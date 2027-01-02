@@ -49,6 +49,8 @@ const ALL = ['alerts:read', 'alerts:write', 'devices:read', 'devices:execute', '
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 let options: () => Promise<Response>;
 let devices: ReturnType<typeof covered>[];
+/** Undefined: an older server, which does not say whether there are more. */
+let hasMore: boolean | undefined;
 /** GET /orgs/sites without an organization: every site with whose it is. */
 let sites: () => Response;
 
@@ -58,12 +60,13 @@ beforeEach(() => {
   grant(...ALL);
   useOrgStore.setState({ currentOrgId: null, allOrgs: true, error: null, organizationsLoaded: true, organizations: [] } as never);
   devices = DEVICES;
+  hasMore = undefined;
   sites = () => json({ data: SITES, pagination: { total: SITES.length } });
   options = async () => json({ data: OPTIONS, page: { nextCursor: null, returned: 3, total: 3, hasMore: false, observedAt: '' } });
   h.fetch.mockReset();
   h.scriptTargets.mockReset();
   h.fetch.mockImplementation(async (url: string) => {
-    if (url === '/monitor-definitions/m1/devices') return json({ data: devices });
+    if (url === '/monitor-definitions/m1/devices') return json({ data: devices, hasMore });
     if (url.startsWith('/devices/options')) return options();
     if (url.startsWith('/orgs/sites')) return sites();
     return json({ data: [] });
@@ -242,6 +245,63 @@ describe('the devices of a monitor are the shared device list (#14958)', () => {
     await open();
     expect(screen.getByTestId('monitor-devices-limit')).toHaveTextContent('This list may not be complete');
   }, 20_000);
+
+  it('says so as well for a short answer when the server has more devices than it looked at', async () => {
+    hasMore = true;
+    await open();
+    expect(screen.getByTestId('monitor-devices-limit')).toHaveTextContent('at most 1,000 devices');
+  });
+
+  it('says nothing of the kind when the server has no more, however long the answer is', async () => {
+    grant('alerts:read');
+    hasMore = false;
+    devices = Array.from({ length: 1000 }, (_, i) => covered(`00000000-0000-4000-8000-${String(i).padStart(12, '0')}`, `host-${i}`));
+    await open();
+    expect(screen.queryByTestId('monitor-devices-limit')).toBeNull();
+  }, 20_000);
+
+  it('does not say that no device is covered while there are devices that were not looked at', async () => {
+    hasMore = true;
+    devices = [];
+    render(<MonitorActivityTab monitorId="m1" />);
+    expect(await screen.findByTestId('monitor-activity-empty')).toHaveTextContent('None of the first 1,000 devices');
+    expect(screen.queryByText('No devices are covered by this monitor yet.')).toBeNull();
+  });
+
+  describe('when the server says whose device it is', () => {
+    beforeEach(() => {
+      devices = [covered(A, 'alpha', { orgId: 'o-1' }), covered(B, 'bravo', { orgId: 'o-2' }), covered(C, 'charlie', { orgId: 'o-2' })];
+      hasMore = false;
+      useOrgStore.setState({ organizations: [{ id: 'o-1', name: 'Contoso' }, { id: 'o-2', name: 'Fabrikam' }] } as never);
+    });
+    const askedForSites = () => h.fetch.mock.calls.some(([url]) => String(url).startsWith('/orgs/sites'));
+
+    it('each device names its organization without a read of all sites, also for a person who may not read sites', async () => {
+      grant(...ALL.filter((p) => p !== 'sites:read'));
+      const table = within(await open());
+      expect(table.getByRole('columnheader', { name: /^Organization/ })).toBeInTheDocument();
+      expect(table.getAllByText('Contoso')).toHaveLength(1);
+      expect(table.getAllByText('Fabrikam')).toHaveLength(2);
+      expect(askedForSites()).toBe(false);
+    });
+
+    it('asks for the sites only when a name is missing, and a failure does not take the organization from the devices', async () => {
+      useOrgStore.setState({ organizations: [{ id: 'o-1', name: 'Contoso' }] } as never);
+      sites = () => json({}, 500);
+      const table = within(await open());
+      expect(await screen.findByTestId('monitor-devices-orgs-failed')).toBeInTheDocument();
+      expect(askedForSites()).toBe(true);
+      // Of one organization, and that is known without its name: software is offered.
+      fireEvent.click(table.getByRole('checkbox', { name: /bravo/ }));
+      expect(await screen.findByRole('button', { name: /deploy software/i })).toBeInTheDocument();
+    });
+
+    it('does not ask for them while the organizations are still being read', async () => {
+      useOrgStore.setState({ organizations: [], organizationsLoaded: false, organizationsFailure: null } as never);
+      await open();
+      expect(askedForSites()).toBe(false);
+    });
+  });
 
   it('says nothing of the kind for a shorter answer', async () => {
     await open();

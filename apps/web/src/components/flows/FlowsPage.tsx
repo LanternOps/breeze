@@ -6,7 +6,7 @@ import { useFlowsGate } from '../../stores/featuresStore';
 import { useOrgScope, orgScopeKey } from '../../hooks/useOrgScope';
 import { keepHashAcrossOrgSwitch } from '../../lib/orgSwitch';
 import { FilterBar } from '../shared/filter';
-import { ScopeBadge } from '../shared/ScopeBadge';
+import { ScriptScope } from '../scripts/ScriptScope';
 import { ObjectList, type ListColumn, type ListSource } from '../shared/list';
 import { useListSetChange } from '../shared/list/useListSetChange';
 import { loadErrorFromThrown, StateRegion } from '../shared/states';
@@ -149,7 +149,7 @@ export default function FlowsPage() {
         id: 'owner',
         label: t('list.owner'),
         card: 'field',
-        cell: (flow) => <ScopeBadge orgId={flow.orgId} partnerId={flow.partnerId} isSystem={false} />,
+        cell: (flow) => <ScriptScope orgId={flow.orgId} partnerId={flow.partnerId} isSystem={false} />,
       },
       {
         id: 'status',

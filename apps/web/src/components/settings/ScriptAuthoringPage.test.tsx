@@ -2,7 +2,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, render, within, waitFor, fireEvent } from '@testing-library/react';
 
 const fetchWithAuth = vi.fn();
+// Who may open an organization has its own test (recordLinks.test.tsx).
+vi.mock('@/hooks/useOpensRecords', () => ({ useOpensRecords: () => ({ org: true, site: true }) }));
 vi.mock('../../stores/auth', () => ({
+  useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }),
   fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
   registerOrgIdProvider: vi.fn(),
 }));

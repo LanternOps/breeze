@@ -13,6 +13,7 @@ import { EntityLink } from '../shared/EntityLink';
 import { ObjectList, type ListColumn, type ListSource } from '../shared/list';
 import type { ListQueryState, ObjectAction } from '../shared/list/types';
 import { usePermissions } from '@/lib/permissions';
+import { useCloseWhenSiteLimited, useSiteLimit } from '@/lib/siteLimit';
 import { setDevicesDialogHash } from '../devices/devicesDialogHash';
 import { getJwtClaims } from '../../lib/authScope';
 import { useDefaultOwnerScope, type OwnerScope } from '../../hooks/useDefaultOwnerScope';
@@ -25,6 +26,7 @@ import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Dialog } from '../shared/Dialog';
 import { PageHeader } from '../shared/PageHeader';
+import SiteLimitNotice from '../shared/SiteLimitNotice';
 import { useUnsavedGuard } from './partnerSettings/useUnsavedGuard';
 import { useDiscardGuard } from './useDiscardGuard';
 
@@ -98,8 +100,12 @@ export default function CustomFieldsPage() {
   // attributable when several orgs' fields are listed together.
   const orgNameById = useMemo(() => new Map((organizations ?? []).map((o) => [o.id, o.name])), [organizations]);
   const { can } = usePermissions();
-  // What POST, PATCH and DELETE /custom-fields and both imports ask for.
-  const canWrite = can('devices', 'write');
+  // What POST, PATCH and DELETE /custom-fields and both imports ask for. The values of a
+  // field belong to a device, so importing them stays open to who is limited to some sites.
+  const permitted = can('devices', 'write');
+  // A field holds for the whole organization.
+  const siteLimited = useSiteLimit() === 'limited' && permitted;
+  const canWrite = permitted && !siteLimited;
   const canOpenOrg = isPartnerScope && can('organizations', 'read');
   const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
   const showOwnerScope = isPartnerScope && canManagePartnerWide;
@@ -191,6 +197,8 @@ export default function CustomFieldsPage() {
     setSelectedField(null);
     resetForm();
   };
+
+  useCloseWhenSiteLimited(siteLimited, modalMode !== 'closed', handleCloseModal);
 
   // The form as it was opened, to tell whether closing it loses anything.
   const formState = JSON.stringify([formName, formFieldKey, formType, formRequired, formScriptWrite, formDefaultValue,
@@ -504,7 +512,7 @@ export default function CustomFieldsPage() {
       <PageHeader
         title={t('customFieldsPage.title')}
         description={t('customFieldsPage.description')}
-        actions={canWrite && (
+        actions={permitted && (
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
@@ -514,7 +522,7 @@ export default function CustomFieldsPage() {
             >
               {t('customFieldsPage.actions.importFromRmm')}
             </button>
-            <button
+            {canWrite && <button
               type="button"
               data-testid="custom-field-add"
               onClick={handleOpenCreate}
@@ -522,11 +530,12 @@ export default function CustomFieldsPage() {
             >
               <Plus className="h-4 w-4" />
               {t('customFieldsPage.actions.add')}
-            </button>
+            </button>}
           </div>
         )}
       />
 
+      {siteLimited && <SiteLimitNotice about="customFields" />}
       <StateRegion label={t('customFieldsPage.title')} className="space-y-4">
       {error && (
         <ErrorState
@@ -595,7 +604,7 @@ export default function CustomFieldsPage() {
       </StateRegion>
 
       {/* Create/Edit Modal */}
-      {(modalMode === 'create' || modalMode === 'edit') && (
+      {!siteLimited && (modalMode === 'create' || modalMode === 'edit') && (
         <Dialog open onClose={requestClose} title={t('customFieldsPage.title')} labelledBy={`${uid}-heading`} maxWidth="2xl" alignTop className="p-6">
             <h2 id={`${uid}-heading`} className="text-lg font-semibold">
               {modalMode === 'create' ? t('customFieldsPage.modal.addTitle') : t('customFieldsPage.modal.editTitle')}
@@ -948,7 +957,7 @@ export default function CustomFieldsPage() {
       {discardDialog}
 
       <ConfirmDialog
-        open={asksDelete}
+        open={!siteLimited && asksDelete}
         onClose={() => { if (!submitting) handleCloseModal(); }}
         onConfirm={() => void handleDelete()}
         isLoading={submitting}

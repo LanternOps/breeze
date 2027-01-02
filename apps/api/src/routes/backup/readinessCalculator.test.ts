@@ -185,6 +185,25 @@ describe('recomputeRecoveryReadinessForDevice — in-flight verifications (#7495
     expect(withInFlight.riskFactors.some((f) => f.code === 'recent_verification_failure')).toBe(false);
   });
 
+  it('gives the number of each sentence beside it, and the low-readiness event without it', async () => {
+    publishEventMock.mockClear();
+    const readiness = await scoreWith([
+      { verificationType: 'integrity', status: 'failed', ageMs: 40 * DAY_MS },
+      { verificationType: 'test_restore', status: 'failed', ageMs: 41 * DAY_MS },
+      { verificationType: 'test_restore', status: 'passed', ageMs: 42 * DAY_MS, restoreTimeSeconds: 50 * 60 - 1 },
+    ]);
+    const plain = [
+      { code: 'recent_verification_failure', severity: 'high', message: '2 recent verification run(s) failed.' },
+      { code: 'stale_verification', severity: 'high', message: 'Last verification is 40 day(s) old.' },
+      { code: 'rto_above_target', severity: 'high', message: 'Average restore duration is 50 minute(s).' },
+      { code: 'restore_test_missing', severity: 'medium', message: 'No restore test has run in the last 30 days.' },
+    ];
+    expect(readiness.riskFactors).toEqual([{ ...plain[0], count: 2 }, { ...plain[1], days: 40 }, { ...plain[2], minutes: 50 }, plain[3]]);
+    const event = publishEventMock.mock.calls.find(([type]) => type === 'backup.recovery_readiness_low');
+    // Webhooks and automations get it: their answer stays as it was.
+    expect(event?.[2].riskFactors).toEqual(plain);
+  });
+
   it('only in-flight rows -> no failure charged', async () => {
     const readiness = await scoreWith([
       { verificationType: 'integrity', status: 'pending', ageMs: 2 * MINUTE_MS },

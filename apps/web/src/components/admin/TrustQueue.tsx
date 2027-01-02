@@ -1,119 +1,43 @@
-import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
-import { ChevronDown, ChevronRight, ShieldCheck } from 'lucide-react';
+import { ShieldCheck } from 'lucide-react';
 import { fetchWithAuth } from '../../stores/auth';
 import { ActionError, runAction } from '../../lib/runAction';
-import { ErrorState, StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
+import { PageHeader } from '../shared/PageHeader';
+import { EmptyState, ErrorState, LoadingState, StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
 import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { useFocusAfterAction } from '../shared/record/useFocusAfterAction';
 // Initializes the shared i18next singleton before the island renders translated text.
 import '../../lib/i18n';
-import {
-  TrustClassifierBanner,
-  blockerLabel,
-  signupSourceLabel,
-  type RecordedPromotionBlockers,
-  type TrustQueueClassifier,
-} from './TrustClassifierBanner';
+import { TrustClassifierBanner, type TrustQueueClassifier } from './TrustClassifierBanner';
+import { TrustQueueList, trustStateLabel, type FraudFlagRestore, type TrustQueueRow } from './TrustQueueList';
 import { TrustActionDialog, type TrustAction } from './TrustActionDialog';
 import { DialogError, useDialogAction, type DialogActionOptions } from './useDialogAction';
-
-type EvidenceCard = {
-  partner: {
-    id: string;
-    name: string;
-    slug: string;
-    plan: string;
-    status: string;
-    trustState: string;
-  };
-  signup: { ip: string | null; ipClass: string; asn: number | null; source?: string | null };
-  emailDomain: { domain: string | null; ageDays: null; hasMx: boolean | null };
-  identity: {
-    userName: string | null;
-    userEmail: string | null;
-    cardholderName: string | null;
-    namesMatch: boolean | null;
-  };
-  billing: {
-    distinctPaymentMethods: number;
-    failedAttempts: number;
-    region: string | null;
-  };
-  devices: Array<{
-    hostname: string;
-    enrollmentIpClass: string;
-    isVirtual: boolean;
-    enrollmentIp: string | null;
-  }>;
-  denials24h: number;
-  sendingDomains: Array<{ domain: string; status: string; verifiedAt: string | null }>;
-  matchedSuspendedAxes: Array<'email_domain' | 'billing_card_fingerprint'>;
-};
-
-type TrustQueueRow = {
-  id: string;
-  name: string;
-  slug: string;
-  plan: string;
-  status: string;
-  trustState: string;
-  trustReason: string | null;
-  trustChangedAt: string | null;
-  trustReviewRequestedAt: string | null;
-  createdAt: string;
-  signupIp: string | null;
-  signupIpClass: string;
-  signupIpAsn: number | null;
-  signupIpClassSource?: string | null;
-  deviceCount: number;
-  promotionBlockers?: RecordedPromotionBlockers | null;
-  card?: EvidenceCard;
-  /** A restriction from a billing fraud flag that Restore can undo (billing#51). */
-  fraudFlagRestore?: FraudFlagRestore | null;
-};
-
-type FraudFlagRestore = {
-  previousTrustState: string;
-  restrictedAt: string;
-  /** Exactly the restriction's flag rows; the restore must name all of them. */
-  flags: Array<{ id: string; kind: string; stripeObjectId: string; outcome: string }>;
-};
 
 /** What a suspension could not end, with what to do about it. The server says it beside its yes. */
 type SuspendLeftovers = { billingCancelFailed?: boolean; billingCheckoutsCloseFailed?: boolean; remoteSessionTeardownFailures?: number };
 
-function leftoversText(name: string, left: SuspendLeftovers | null | undefined): string | null {
+function leftoversText(t: TFunction<'admin'>, name: string, left: SuspendLeftovers | null | undefined): string | null {
   const sessions = left?.remoteSessionTeardownFailures ?? 0;
   const parts = [
-    left?.billingCancelFailed && 'Its subscription could not be canceled and may still be charged. Cancel it in Stripe.',
-    left?.billingCheckoutsCloseFailed && 'Its open checkouts could not be closed. Close them in Stripe.',
-    sessions > 0 && `The remote sessions of ${sessions} ${sessions === 1 ? 'user' : 'users'} could not be ended. End them by hand.`,
+    left?.billingCancelFailed && t('admin.trustQueue.leftovers.subscription'),
+    left?.billingCheckoutsCloseFailed && t('admin.trustQueue.leftovers.checkouts'),
+    sessions > 0 && t('admin.trustQueue.leftovers.sessions', { count: sessions }),
   ].filter(Boolean);
-  return parts.length > 0 ? `${name} is suspended, but not everything was ended. ${parts.join(' ')}` : null;
+  return parts.length > 0 ? t('admin.trustQueue.leftovers.message', { name, rest: parts.join(' ') }) : null;
 }
+
+const failedText = (t: TFunction<'admin'>, action: TrustAction): string => action === 'approve'
+  ? t('admin.trustQueue.errors.approve')
+  : action === 'restrict' ? t('admin.trustQueue.errors.restrict') : t('admin.trustQueue.errors.suspend');
 
 type QueueResponse = {
   partners: TrustQueueRow[];
   nextCursor: string | null;
   classifier?: TrustQueueClassifier;
 };
-
-function BlockersCell({ row }: { row: TrustQueueRow }) {
-  if (row.trustState !== 'probation') return <span className="text-muted-foreground">Held by restriction</span>;
-  if (!row.promotionBlockers) return <span className="text-muted-foreground">Not evaluated yet</span>;
-  const asOf = <div className="mt-1 text-muted-foreground">as of {formatDate(row.promotionBlockers.evaluatedAt)}</div>;
-  if (row.promotionBlockers.blockers.length === 0) return <><span className="text-muted-foreground">None</span>{asOf}</>;
-  return (
-    <>
-      <ul className="space-y-0.5">
-        {row.promotionBlockers.blockers.map((blocker) => <li key={blocker}>{blockerLabel(blocker)}</li>)}
-      </ul>
-      {asOf}
-    </>
-  );
-}
 
 type LoadState = 'loading' | 'ready' | 'unauthorized' | 'error';
 
@@ -123,78 +47,6 @@ type Question =
   | { kind: 'override'; row: TrustQueueRow; reason: string }
   | { kind: 'restore'; row: TrustQueueRow; restorable: FraudFlagRestore };
 
-function formatDate(value: string | null): string {
-  if (!value) return 'Not requested';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return 'Not available';
-  return date.toLocaleString('en-US', {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  });
-}
-
-const displayValue = (value: string | number | null) => value ?? 'Not available';
-const displayBoolean = (value: boolean | null) => value === null ? 'Not available' : value ? 'Yes' : 'No';
-
-function EvidenceCardDetails({ card }: { card: EvidenceCard }) {
-  return (
-    <div className="space-y-5" data-testid={`trust-queue-card-${card.partner.id}`}>
-      <dl className="grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
-        <div><dt className="text-muted-foreground">User name</dt><dd className="font-medium">{displayValue(card.identity.userName)}</dd></div>
-        <div><dt className="text-muted-foreground">Cardholder name</dt><dd className="font-medium">{displayValue(card.identity.cardholderName)}</dd></div>
-        <div><dt className="text-muted-foreground">Names match</dt><dd className="font-medium">{displayBoolean(card.identity.namesMatch)}</dd></div>
-        <div><dt className="text-muted-foreground">Billing region</dt><dd className="font-medium">{displayValue(card.billing.region)}</dd></div>
-        <div><dt className="text-muted-foreground">Payment methods</dt><dd className="font-medium">{card.billing.distinctPaymentMethods}</dd></div>
-        <div><dt className="text-muted-foreground">Payment failures</dt><dd className="font-medium">{card.billing.failedAttempts}</dd></div>
-        <div><dt className="text-muted-foreground">Denials in last 24 h</dt><dd className="font-medium">{card.denials24h}</dd></div>
-        <div>
-          <dt className="text-muted-foreground">Matched suspended axes</dt>
-          <dd className="font-medium">
-            {card.matchedSuspendedAxes.length
-              ? card.matchedSuspendedAxes.map((axis) => axis === 'email_domain' ? 'Email domain' : 'Billing card fingerprint').join(', ')
-              : 'None'}
-          </dd>
-        </div>
-        <div data-testid={`trust-queue-sending-domains-${card.partner.id}`}>
-          <dt className="text-muted-foreground">Sending domains</dt>
-          <dd className="font-medium">
-            {card.sendingDomains.length
-              ? card.sendingDomains.map((d) => `${d.domain} (${d.status})`).join(', ')
-              : 'None'}
-          </dd>
-        </div>
-      </dl>
-
-      <div>
-        <h3 className="text-sm font-semibold">Devices</h3>
-        {card.devices.length === 0 ? (
-          <p className="mt-2 text-sm text-muted-foreground">No enrolled devices</p>
-        ) : (
-          <div className="mt-2 overflow-x-auto rounded-md border">
-            <table className="w-full text-left text-sm">
-              <thead className="bg-muted/40 text-xs uppercase text-muted-foreground">
-                <tr><th className="px-3 py-2">Hostname</th><th className="px-3 py-2">Enrollment IP class</th><th className="px-3 py-2">Virtual</th></tr>
-              </thead>
-              <tbody className="divide-y">
-                {card.devices.map((device, index) => (
-                  <tr key={`${device.hostname}-${index}`}>
-                    <td className="px-3 py-2 font-medium">{device.hostname}</td>
-                    <td className="px-3 py-2">{device.enrollmentIpClass}</td>
-                    <td className="px-3 py-2">{device.isVirtual ? 'Yes' : 'No'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
-
 export default function TrustQueue() {
   const { t } = useTranslation('admin');
   const [rows, setRows] = useState<TrustQueueRow[]>([]);
@@ -203,7 +55,6 @@ export default function TrustQueue() {
   const [loadingMore, setLoadingMore] = useState(false);
   /** A further page that could not be read; the rows already loaded stay. */
   const [moreError, setMoreError] = useState<LoadError | null>(null);
-  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const [classifier, setClassifier] = useState<TrustQueueClassifier | undefined>(undefined);
 
   const [question, setQuestion] = useState<Question | null>(null);
@@ -215,6 +66,23 @@ export default function TrustQueue() {
   const keptReasons = useRef(new Map<string, string>());
 
   const readingMore = useRef(false);
+  /** A 401 or 403 ended the page. An answer that arrives after it is older, and changes nothing. */
+  const lostAccess = useRef(false);
+  const endPage = useCallback(() => {
+    lostAccess.current = true;
+    setQuestion(null);
+    setLoadState('unauthorized');
+  }, []);
+  /** What stands as an error in the open window. */
+  const errorInWindow = useRef<string | null>(null);
+  useEffect(() => {
+    errorInWindow.current = question ? questionError : null;
+  }, [question, questionError]);
+  /** A refusal is shown in its window. Once the page has ended there is none, so a toast says why. */
+  const inWindow = (options: DialogActionOptions, endsPage: (status: number) => boolean): DialogActionOptions => ({
+    suppressErrorToast: (status, ...rest) =>
+      !lostAccess.current && !endsPage(status) && (options.suppressErrorToast?.(status, ...rest) ?? false),
+  });
 
   const loadPage = useCallback(async (cursor?: string) => {
     // One further page at a time: Load more and reading on can ask for the same one.
@@ -229,12 +97,15 @@ export default function TrustQueue() {
       // instant and never triggers an unbounded per-row request waterfall.
       const url = `/admin/trust/queue?limit=50&card=1${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
       const response = await fetchWithAuth(url);
-      if (cursor && !response.ok) {
-        setMoreError(loadErrorFromStatus(response.status, await response.json().catch(() => null)));
+      if (lostAccess.current) return;
+      if (response.status === 401 || response.status === 403) {
+        // The window goes with the page, and nobody may have read it yet.
+        if (errorInWindow.current) showToast({ type: 'error', message: errorInWindow.current });
+        endPage();
         return;
       }
-      if (response.status === 401 || response.status === 403) {
-        setLoadState('unauthorized');
+      if (cursor && !response.ok) {
+        setMoreError(loadErrorFromStatus(response.status, await response.json().catch(() => null)));
         return;
       }
       if (!response.ok) {
@@ -242,6 +113,7 @@ export default function TrustQueue() {
         return;
       }
       const body = await response.json() as QueueResponse;
+      if (lostAccess.current) return;
       setRows((current) => cursor ? [...current, ...body.partners] : body.partners);
       setNextCursor(body.nextCursor);
       if (!cursor) setClassifier(body.classifier);
@@ -253,7 +125,7 @@ export default function TrustQueue() {
       if (cursor) readingMore.current = false;
       setLoadingMore(false);
     }
-  }, []);
+  }, [endPage]);
 
   useEffect(() => {
     void loadPage();
@@ -280,15 +152,10 @@ export default function TrustQueue() {
       setQuestion({ kind: 'override', row, reason });
       return;
     }
-    const result = await run(`Unable to ${action} partner`, (options) => send(row, action, { reason, confirmEmail }, {
-      // A 403 ends the page and the window with it, so a toast says why.
-      suppressErrorToast: (status, ...rest) => status !== 403 && (options.suppressErrorToast?.(status, ...rest) ?? false),
-    }));
+    const result = await run(failedText(t, action), (options) =>
+      send(row, action, { reason, confirmEmail }, inWindow(options, (status) => status === 403)));
     if (result.ok) setQuestion(null);
-    else if (result.status === 401 || result.status === 403) {
-      setQuestion(null);
-      setLoadState('unauthorized');
-    }
+    else if (result.status === 401 || result.status === 403) endPage();
   };
 
   /** Sends the action and shows its outcome in the row. Throws when it is refused. */
@@ -307,18 +174,14 @@ export default function TrustQueue() {
       ? { reason, confirmEmail }
       : { reason, ...(override ? { override } : {}) };
 
-    const landed = () => setRows((current) => current.map((candidate) => candidate.id === row.id
-      ? {
-          ...candidate,
-          trustState: action === 'restrict' ? 'restricted' : candidate.trustState,
-          status: action === 'suspend' ? 'suspended' : candidate.status,
-          trustReason: reason,
-          trustChangedAt: new Date().toISOString(),
-        }
-      : candidate));
+    // A suspension is a state of the account. The trust state keeps its reason and its time.
+    const change: Partial<TrustQueueRow> = action === 'suspend'
+      ? { status: 'suspended' }
+      : { trustState: 'restricted', trustReason: reason, trustChangedAt: new Date().toISOString() };
+    const landed = () => setRows((current) => current.map((candidate) => candidate.id === row.id ? { ...candidate, ...change } : candidate));
     /** Stays until it is closed: somebody has to act on it. */
     const sayLeftovers = (answer: unknown) => {
-      const message = action === 'suspend' ? leftoversText(row.name, answer as SuspendLeftovers | null) : null;
+      const message = action === 'suspend' ? leftoversText(t, row.name, answer as SuspendLeftovers | null) : null;
       if (message) showToast({ type: 'warning', duration: 0, message });
     };
 
@@ -329,15 +192,15 @@ export default function TrustQueue() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       }),
-      errorFallback: `Unable to ${action} partner`,
+      errorFallback: failedText(t, action),
       friendly: (code) => code === 'partial_suspend'
-        ? `${row.name} is suspended, but not every sign-in could be ended. Suspend it again to end the rest.`
+        ? t('admin.trustQueue.partialSuspend', { name: row.name })
         : undefined,
       successMessage: action === 'approve'
-        ? 'Partner approved'
+        ? t('admin.trustQueue.done.approve')
         : action === 'restrict'
-          ? 'Partner restricted'
-          : 'Partner suspended',
+          ? t('admin.trustQueue.done.restrict')
+          : t('admin.trustQueue.done.suspend'),
     }).catch((err: unknown) => {
       // The partner is suspended all the same.
       if (err instanceof ActionError && (err.body as { error?: unknown } | undefined)?.error === 'partial_suspend') {
@@ -366,8 +229,8 @@ export default function TrustQueue() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ flagIds: restorable.flags.map((flag) => flag.id) }),
       }),
-      errorFallback: 'Unable to restore partner',
-      successMessage: 'Partner restored',
+      errorFallback: t('admin.trustQueue.errors.restore'),
+      successMessage: t('admin.trustQueue.done.restore'),
     });
     if (trustState === 'trusted') {
       setRows((current) => current.filter((candidate) => candidate.id !== row.id));
@@ -387,132 +250,36 @@ export default function TrustQueue() {
 
   const confirmed = async (asked: Exclude<Question, { kind: 'action' }>) => {
     const result = asked.kind === 'override'
-      ? await run('Unable to approve partner', (options) => send(asked.row, 'approve', { reason: asked.reason, override: true }, options))
-      : await run('Unable to restore partner', (options) => sendRestore(asked.row, asked.restorable, options));
+      ? await run(failedText(t, 'approve'), (options) => send(asked.row, 'approve', { reason: asked.reason, override: true }, inWindow(options, () => false)))
+      : await run(t('admin.trustQueue.errors.restore'), (options) => sendRestore(asked.row, asked.restorable, inWindow(options, () => false)));
     if (result.ok) setQuestion(null);
-    else if (result.status === 401) {
-      setQuestion(null);
-      setLoadState('unauthorized');
-    }
+    else if (result.status === 401) endPage();
   };
 
-  if (loadState === 'loading') {
-    return <p className="py-12 text-center text-sm text-muted-foreground">Loading partner trust queue…</p>;
-  }
   if (loadState === 'unauthorized') {
-    return <p className="rounded-lg border bg-card p-6" data-testid="trust-queue-requires-platform-admin">Sign in as a platform admin</p>;
-  }
-  if (loadState === 'error') {
-    return (
-      <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center" role="alert">
-        <p className="text-sm text-destructive">Unable to load the partner trust queue</p>
-        <button type="button" onClick={() => void loadPage()} className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground">Retry</button>
-      </div>
-    );
+    return <p role="alert" className="rounded-lg border bg-card p-6" data-testid="trust-queue-requires-platform-admin">{t('admin.trustQueue.requiresPlatformAdmin')}</p>;
   }
 
   return (
     <div ref={rootRef} className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Partner trust queue</h1>
-        <p className="mt-1 text-sm text-muted-foreground">Review partner evidence and take an operator action.</p>
-      </div>
+      <PageHeader title={t('admin.trustQueue.title')} description={t('admin.trustQueue.description')} />
 
       <TrustClassifierBanner classifier={classifier} />
 
-      <StateRegion label="Partner trust queue" className="space-y-6">
-      {readOn ? (
-        !moreError && <p className="py-12 text-center text-sm text-muted-foreground">Loading partner trust queue…</p>
-      ) : rows.length === 0 ? (
-        <div className="rounded-lg border bg-card p-12 text-center" data-testid="trust-queue-empty">
-          <ShieldCheck className="mx-auto h-12 w-12 text-muted-foreground/40" />
-          <h2 className="mt-4 text-lg font-semibold">The trust queue is empty</h2>
-          <p className="mt-2 text-sm text-muted-foreground">There are no partners awaiting trust review.</p>
-        </div>
+      <StateRegion label={t('admin.trustQueue.title')} className="space-y-6">
+      {loadState === 'error' ? (
+        <ErrorState testId="trust-queue-error" title={t('admin.trustQueue.loadFailed')} onRetry={() => void loadPage()} />
+      ) : loadState === 'loading' || (readOn && !moreError) ? (
+        <LoadingState layout="rows" columns={6} label={t('admin.trustQueue.loading')} testId="trust-queue-loading" />
+      ) : readOn ? null : rows.length === 0 ? (
+        <EmptyState
+          icon={<ShieldCheck />}
+          title={t('admin.trustQueue.empty')}
+          description={t('admin.trustQueue.emptyDescription')}
+          testId="trust-queue-empty"
+        />
       ) : (
-        <div className="overflow-x-auto rounded-lg border bg-card">
-          <table className="w-full min-w-[1240px] border-collapse text-left text-sm">
-            <thead className="bg-muted/40 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              <tr>
-                <th className="w-10 px-3 py-3"><span className="sr-only">Evidence</span></th>
-                <th className="px-3 py-3">Partner</th>
-                <th className="px-3 py-3">Plan</th>
-                <th className="px-3 py-3">Trust state</th>
-                <th className="px-3 py-3">Reason</th>
-                <th className="px-3 py-3">Changed</th>
-                <th className="px-3 py-3">Signup IP</th>
-                <th className="px-3 py-3">Promotion blockers</th>
-                <th className="px-3 py-3">Devices</th>
-                <th className="px-3 py-3">Review requested</th>
-                <th className="px-3 py-3 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row) => {
-                const isExpanded = expanded.has(row.id);
-                return (
-                  <Fragment key={row.id}>
-                    <tr className="border-t" data-testid={`trust-queue-row-${row.id}`}>
-                      <td className="px-3 py-3 align-top">
-                        <button
-                          type="button"
-                          onClick={() => setExpanded((current) => {
-                            const next = new Set(current);
-                            if (next.has(row.id)) next.delete(row.id); else next.add(row.id);
-                            return next;
-                          })}
-                          aria-expanded={isExpanded}
-                          aria-label={`${isExpanded ? 'Hide' : 'Show'} evidence for ${row.name}`}
-                          data-testid={`trust-queue-expand-${row.id}`}
-                          className="rounded p-1 hover:bg-muted"
-                        >
-                          {isExpanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
-                        </button>
-                      </td>
-                      <td className="px-3 py-3 align-top"><span className="font-medium">{row.name}</span><div className="text-xs text-muted-foreground">{row.slug}</div></td>
-                      <td className="px-3 py-3 align-top">{row.plan}</td>
-                      <td className="px-3 py-3 align-top">
-                        {row.trustState}
-                        {row.fraudFlagRestore && (
-                          <div className="text-xs text-muted-foreground" data-testid={`trust-queue-fraud-restore-${row.id}`}>
-                            Billing fraud flag ({row.fraudFlagRestore.flags.length}); was {row.fraudFlagRestore.previousTrustState}
-                          </div>
-                        )}
-                      </td>
-                      <td className="max-w-56 px-3 py-3 align-top text-muted-foreground">{row.trustReason ?? 'Not available'}</td>
-                      <td className="px-3 py-3 align-top text-muted-foreground">{formatDate(row.trustChangedAt)}</td>
-                      <td className="px-3 py-3 align-top">
-                        <span>{row.signupIpClass}</span>
-                        <div className="text-xs text-muted-foreground">ASN {displayValue(row.signupIpAsn)}</div>
-                        <div className="text-xs text-muted-foreground" data-testid={`trust-queue-ip-source-${row.id}`}>{signupSourceLabel(row.signupIpClass, row.signupIpClassSource)}</div>
-                      </td>
-                      <td className="max-w-56 px-3 py-3 align-top text-xs" data-testid={`trust-queue-blockers-${row.id}`}><BlockersCell row={row} /></td>
-                      <td className="px-3 py-3 align-top">{row.deviceCount}</td>
-                      <td className="px-3 py-3 align-top text-muted-foreground">{formatDate(row.trustReviewRequestedAt)}</td>
-                      <td className="px-3 py-3 align-top">
-                        <div className="flex justify-end gap-2">
-                          {row.fraudFlagRestore && (
-                            <button type="button" onClick={() => askRestore(row)} className="rounded-md border border-emerald-600 px-3 py-2 text-xs font-medium text-emerald-700">Restore</button>
-                          )}
-                          <button type="button" onClick={() => ask(row, 'approve')} className="rounded-md bg-emerald-600 px-3 py-2 text-xs font-medium text-white">Approve</button>
-                          <button type="button" onClick={() => ask(row, 'restrict')} className="rounded-md border px-3 py-2 text-xs font-medium">Restrict</button>
-                          <button type="button" onClick={() => ask(row, 'suspend')} className="rounded-md bg-destructive px-3 py-2 text-xs font-medium text-destructive-foreground">Suspend</button>
-                        </div>
-                      </td>
-                    </tr>
-                    {isExpanded && (
-                      <tr className="border-t bg-muted/20">
-                        <td colSpan={11} className="px-6 py-5">
-                          {row.card ? <EvidenceCardDetails card={row.card} /> : <p className="text-sm text-muted-foreground">Evidence is not available.</p>}
-                        </td>
-                      </tr>
-                    )}
-                  </Fragment>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+        <TrustQueueList rows={rows} more={nextCursor !== null} onAction={ask} onRestore={askRestore} />
       )}
 
       {moreError && nextCursor && (
@@ -525,7 +292,7 @@ export default function TrustQueue() {
         />
       )}
 
-      {nextCursor && !readOn && !moreError && (
+      {loadState === 'ready' && nextCursor && !readOn && !moreError && (
         <div className="text-center">
           <button
             type="button"
@@ -533,7 +300,7 @@ export default function TrustQueue() {
             disabled={loadingMore}
             className="rounded-md border bg-background px-4 py-2 text-sm font-medium hover:bg-muted disabled:opacity-60"
           >
-            {loadingMore ? 'Loading…' : 'Load more'}
+            {loadingMore ? t('admin.trustQueue.loadingMore') : t('admin.trustQueue.loadMore')}
           </button>
         </div>
       )}
@@ -562,11 +329,11 @@ export default function TrustQueue() {
           }}
           onConfirm={() => void confirmed(question)}
           variant="warning"
-          title={question.kind === 'override' ? `Approve ${question.row.name} with an override?` : `Restore ${question.row.name}?`}
+          title={question.kind === 'override' ? t('admin.trustQueue.override.title', { name: question.row.name }) : t('admin.trustQueue.restore.title', { name: question.row.name })}
           message={question.kind === 'override'
-            ? `${question.row.name} is restricted. An override approves it anyway, and it leaves the queue.`
-            : `${question.row.name} goes back to ${question.restorable.previousTrustState}. The billing objects behind this restriction will not restrict it again. Checkouts closed by the restriction are not reopened.`}
-          confirmLabel={question.kind === 'override' ? 'Approve with override' : 'Restore'}
+            ? t('admin.trustQueue.override.message', { name: question.row.name })
+            : t('admin.trustQueue.restore.message', { name: question.row.name, state: trustStateLabel(t, question.restorable.previousTrustState) })}
+          confirmLabel={question.kind === 'override' ? t('admin.trustQueue.override.confirm') : t('admin.trustQueue.actions.restore')}
           isLoading={busy}
           dialogTestId={`trust-queue-${question.kind}-dialog`}
           confirmTestId={`trust-queue-${question.kind}-confirm`}
@@ -574,7 +341,7 @@ export default function TrustQueue() {
           {(question.kind === 'override' || questionError) && (
             <div className="space-y-3 text-sm">
               {question.kind === 'override' && (
-                <p className="[overflow-wrap:anywhere]"><span className="font-medium">Reason:</span> {question.reason}</p>
+                <p className="[overflow-wrap:anywhere]"><span className="font-medium">{t('admin.trustQueue.override.reason')}</span> {question.reason}</p>
               )}
               <DialogError message={questionError} />
             </div>

@@ -238,6 +238,7 @@
       "site": "Konum",
       "noSite": "Site yok",
       "sitesFailed": "Siteler yüklenemedi.",
+      "noSiteToTest": "Bu kuruluşta siteniz yok, bu nedenle test edilecek bir uyarı da yok.",
       "manage": "Teslimatı yönet",
       "draft": "Önizleme düzenleyicideki güncel değerleri kullanır.",
       "skipped": "Atlandı {{name}}: {{reason}}",
@@ -590,7 +591,7 @@
     "title": "Cihazlar",
     "count": "Cihazlar ({{formatted}})",
     "countAtLeast": "Cihazlar ({{formatted}} veya daha fazla)",
-    "limit": "Bu liste eksik olabilir: en fazla {{formatted}} cihaz içerir ve monitör daha fazlasını kapsayabilir. Buradaki sayılar yalnızca listelenen cihazlara aittir.",
+    "limit": "Bu liste eksik olabilir: bir monitör için en fazla {{formatted}} cihaz denetlenir ve kapsayabileceği başka cihazlar da vardır. Buradaki sayılar yalnızca listelenen cihazlara aittir.",
     "unavailable": "Kaldırıldı veya kullanılamıyor",
     "unavailableTitle": "Kaldırılan veya kullanılamayan ({{formatted}})",
     "unavailableHint": "Monitörde bu cihazlar için hâlâ bir durum var. Üzerlerinde hiçbir işlem çalıştırılamaz.",
@@ -601,6 +602,7 @@
       "source": "Kaynak politika"
     },
     "empty": "Bu monitör tarafından henüz kapsanan bir cihaz yok.",
+    "noneOfFirst": "İlk {{formatted}} cihazın hiçbiri bu monitör tarafından kapsanmıyor. Denetlenmeyen başka cihazlar da var.",
     "openPolicy": "Politikayı aç",
     "errors": {
       "fetch": "Cihazlar yüklenemedi"

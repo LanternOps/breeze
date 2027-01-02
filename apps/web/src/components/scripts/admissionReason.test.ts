@@ -1,8 +1,27 @@
 import { describe, expect, it } from 'vitest';
 import { i18n } from '@/lib/i18n';
-import { ADMISSION_REASON_CODES, DISPATCH_REASON_CODES, admissionReasonMessage, admissionReasonsSummary } from './admissionReason';
+import { ADMISSION_REASON_CODES, DISPATCH_REASON_CODES, admissionReasonMessage, admissionReasonsSummary, refusedTargetMessage } from './admissionReason';
 
 const t = i18n.getFixedT('en', 'scripts');
+
+describe('refusedTargetMessage: why one device did not run the script', () => {
+  it('says a reason that the web knows in its own sentence', () => {
+    expect(refusedTargetMessage(t, { admission: 'denied', reasonCode: 'site_access_denied' })).toBe("You don't have access to this device's site");
+  });
+
+  it.each([
+    ['excluded', 'The server left this device out of the run'],
+    ['suppressed', 'The server skipped this device'],
+    ['denied', 'The server refused to run this script on this device'],
+  ])('%s: says how the device was judged, and keeps a code it does not know behind that', (admission, sentence) => {
+    expect(refusedTargetMessage(t, { admission })).toBe(sentence);
+    expect(refusedTargetMessage(t, { admission, reasonCode: 'quota_used_up' })).toBe(`${sentence} (quota_used_up)`);
+  });
+
+  it('keeps a judgement that the web does not know visible too', () => {
+    expect(refusedTargetMessage(t, { admission: 'postponed' })).toBe('The server refused to run this script on this device (postponed)');
+  });
+});
 
 describe('admissionReasonMessage', () => {
   it('translates a known reason code instead of surfacing the raw token', () => {

@@ -91,3 +91,47 @@ describe('DeliveryPreview', () => {
     expect(window.location.search).toBe('');
   });
 });
+describe('DeliveryRuleSetPreview for a person who is limited to some sites', () => {
+  const resolves = () => fetchMock.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith('/alerts/delivery/resolve'));
+  const withSites = (sites: () => Promise<Response>) => fetchMock.mockImplementation((url) => (String(url).startsWith('/orgs/sites') ? sites() : Promise.resolve(json(answer))));
+  const options = () => [...screen.getByTestId<HTMLSelectElement>('delivery-preview-site').options].map((option) => option.textContent);
+
+  it('starts with the first of their sites and never asks without one', async () => {
+    withSites(async () => json({ data: [{ id: 's-1', name: 'Branch' }, { id: 's-2', name: 'Head office' }] }));
+    render(<DeliveryRuleSetPreview siteLimited orgId="org-1" />);
+    expect(await screen.findByTestId('delivery-preview-result')).toBeInTheDocument();
+    expect(options()).toEqual(['Branch', 'Head office']);
+    expect(screen.getByTestId('delivery-preview-site')).toHaveValue('s-1');
+    expect(resolves()).toHaveLength(1);
+    expect(resolves()[0]).toContain('siteId=s-1');
+  });
+  it('says that they have no site, and asks nothing', async () => {
+    withSites(async () => json({ data: [] }));
+    render(<DeliveryRuleSetPreview siteLimited orgId="org-1" />);
+    expect(await screen.findByTestId('delivery-preview-no-site')).toHaveTextContent('You have no site in this organization, so there is no alert to test.');
+    expect(screen.getByTestId('delivery-preview-site')).toBeDisabled();
+    expect(resolves()).toEqual([]);
+  });
+  it('does not say that they have no site while the sites are read, nor when that failed', async () => {
+    let fail: (reason: Error) => void = () => {};
+    withSites(() => new Promise((_resolve, reject) => { fail = reject; }));
+    render(<DeliveryRuleSetPreview siteLimited orgId="org-1" />);
+    expect(screen.getByRole('status')).toHaveTextContent('Resolving delivery…');
+    await act(async () => fail(new Error('offline')));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load sites.');
+    expect(screen.queryByTestId('delivery-preview-no-site')).toBeNull();
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(resolves()).toEqual([]);
+    withSites(async () => json({ data: [{ id: 's-1', name: 'Head office' }] }));
+    fireEvent.click(screen.getByTestId('delivery-preview-sites-retry'));
+    expect(await screen.findByTestId('delivery-preview-result')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+  it('a person without the limit still starts without a site', async () => {
+    withSites(async () => json({ data: [{ id: 's-1', name: 'Head office' }] }));
+    render(<DeliveryRuleSetPreview orgId="org-1" />);
+    await waitFor(() => expect(options()).toEqual(['No site', 'Head office']));
+    expect(screen.getByTestId('delivery-preview-site')).toHaveValue('all');
+    expect(resolves()[0]).not.toContain('siteId=');
+  });
+});

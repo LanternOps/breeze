@@ -13,9 +13,12 @@ import { useOrgStore } from '../../stores/orgStore';
 import { useDefaultOwnerScope } from '@/hooks/useDefaultOwnerScope';
 import { navigateTo } from '@/lib/navigation';
 import { usePageHistory } from '@/lib/usePageHistory';
+import { usePermissions } from '@/lib/permissions';
+import { useSiteLimit } from '@/lib/siteLimit';
 import AccessDenied from '../shared/AccessDenied';
 import ReadFailed from '../shared/ReadFailed';
 import { ScopeBadge } from '../shared/ScopeBadge';
+import SiteLimitNotice from '../shared/SiteLimitNotice';
 import { LoadErrorState } from '../shared/states/LoadErrorState';
 import { StateRegion } from '../shared/states/StateRegion';
 import { type LoadError } from '../shared/states/loadError';
@@ -37,7 +40,11 @@ export default function DeliveryPage() {
   const onChanged = async () => { setRulesVersion(v => v + 1); await Promise.all([channels.reload(), routing.reload(), policies.reload()]); };
   const outdated = [channels, routing, policies].filter(resource => resource.refreshFailed);
   const choices = [...channels.data.map(({ id, name, type, enabled }) => ({ id, name, type, enabled })), ...channels.inherited];
-  const props = { currentOrgId, isPartnerScope, defaultOwnerScope, onChanged, onUnauthorized };
+  // Channels, escalation policies and the last rule hold for the whole organization; a rule can hold for some sites.
+  const siteLimit = useSiteLimit();
+  const siteLimited = siteLimit === 'limited';
+  const mayWrite = usePermissions().can('alerts', 'write');
+  const props = { siteLimited, currentOrgId, isPartnerScope, defaultOwnerScope, onChanged, onUnauthorized };
   const sectionTitle = {
     channels: t('deliveryPage.sections.channels'),
     routing: t('deliveryPage.sections.routing'),
@@ -60,6 +67,7 @@ export default function DeliveryPage() {
   return <div className="space-y-6">
     <AlertsTabStrip currentPath="/alerts/delivery" />
     <TabIntro>{t('deliveryPage.subtitle')}</TabIntro>
+    {siteLimited && mayWrite && <SiteLimitNotice about="alertDelivery" />}
     {outdated.length > 0 && <ReadFailed variant="warning" message={t('deliveryPage.refreshFailed')} testId="delivery-refresh-failed" retryTestId="delivery-refresh-retry"
       onRetry={() => Promise.all(outdated.map(resource => resource.reload()))} />}
     <StateRegion label={t('deliveryPage.sections.channels')} className="space-y-6">
@@ -83,9 +91,9 @@ export default function DeliveryPage() {
     <StateRegion label={t('deliveryPage.sections.routing')}>
     {state(routing, 'routing')}
     {channels.status === 'success' && routing.status === 'success' && policies.status === 'success' &&
-      <RoutingSection {...props} channels={choices} rules={routing.data} policies={policies.data} />}
+      <RoutingSection {...props} siteLimitUnknown={siteLimit === 'unknown'} channels={choices} rules={routing.data} policies={policies.data} />}
     </StateRegion>
-    <DeliveryRuleSetPreview orgId={currentOrgId} refreshToken={rulesVersion} channels={choices} />
+    <DeliveryRuleSetPreview siteLimited={siteLimited} orgId={currentOrgId} refreshToken={rulesVersion} channels={choices} />
     <StateRegion label={t('deliveryPage.sections.escalation')}>
     {state(policies, 'escalation')}
     {channels.status === 'success' && policies.status === 'success' &&

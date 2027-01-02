@@ -339,7 +339,7 @@ describe('the record on screen', () => {
     serve((path, init) => {
       if (path === `${recordPath}/restore` && init?.method === 'POST') {
         archived = false;
-        return json({ ok: true });
+        return json({ status: 'active', recreateRequired: [] });
       }
       return path === recordPath ? slowly(json(archived ? { ...RECORD, status: 'archived', archived: true } : RECORD)) : undefined;
     });
@@ -360,7 +360,7 @@ describe('the record on screen', () => {
     serve((path, init) => {
       if (path === `${recordPath}/restore` && init?.method === 'POST') {
         archived = false;
-        return json({ ok: true });
+        return json({ status: 'active', recreateRequired: [] });
       }
       return archived && path === recordPath ? json({ ...RECORD, status: 'archived', archived: true }) : undefined;
     });

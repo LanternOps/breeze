@@ -11,6 +11,7 @@ import { fetchWithAuth } from '../../stores/auth';
 // automatic-reminder cadence, saved by the page's one Save button.
 
 vi.mock('../../stores/auth', () => ({
+  registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
   useAuthStore: (sel: (s: { user: { canManagePartnerWide?: boolean } }) => unknown) => sel({ user: { canManagePartnerWide: true } }),
 }));

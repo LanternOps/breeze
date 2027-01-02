@@ -845,6 +845,15 @@
       "partiallyAdmitted": "Certains appareils ont été admis et placés en file d’attente. Examinez les cibles restantes.",
       "rejected": "Aucun appareil n’a été admis. Examinez les raisons ci-dessous.",
       "queued": "En file d’attente",
+      "notQueued": {
+        "excluded": "Exclu",
+        "suppressed": "Ignoré",
+        "denied": "Refusé"
+      },
+      "judged": {
+        "excluded": "Le serveur a exclu cet appareil de l'exécution",
+        "suppressed": "Le serveur a ignoré cet appareil"
+      },
       "reasons": {
         "not_found_or_inaccessible": "Appareil introuvable ou inaccessible",
         "site_access_denied": "Vous n'avez pas accès au site de cet appareil",
@@ -1490,10 +1499,6 @@
     "noDevices": "Aucun appareil ciblé que vous pouvez voir.",
     "visibleDevicesOnly": "Seuls les appareils ciblés que vous pouvez voir sont répertoriés, ici et sous Exécutions. Il peut y en avoir d’autres.",
     "deviceUnnamed": "Appareil sans nom",
-    "riskLow": "Faible",
-    "riskMedium": "Moyen",
-    "riskHigh": "Élevé",
-    "riskCritical": "Critique",
     "reviewInApprovals": "Examiner dans Approbations",
     "status": {
       "proposed": "En attente de revue",

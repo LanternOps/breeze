@@ -38,15 +38,16 @@ export default function OpenPolicy({ id, allow, allowNote, onClose }: {
   onClose: (refresh?: boolean) => void;
 }) {
   const { t } = useTranslation('peripherals');
-  const { mayWrite, mayChange } = useMayChangePolicy();
+  const { mayWrite, siteLimited, mayChange } = useMayChangePolicy();
   const stored = useRead(storedPolicyUrl(id), readStoredPolicy);
   const opened = useRef<PeripheralPolicy | null>(null);
   opened.current ??= stored.data;
   if (opened.current && mayChange(opened.current)) return <PeripheralPolicyForm policy={opened.current} allow={allow} allowNote={allowNote} onClose={onClose} />;
-  const note = opened.current && (mayWrite
+  // The notice of the page says why a person limited to some sites only views it.
+  const note = opened.current && !siteLimited && (mayWrite
     ? t('peripheralPoliciesList.partnerWideOnly', { policy: opened.current.name })
     : t('peripheralPoliciesList.viewOnly'));
-  if (opened.current && !allow) return <PeripheralPolicyView policy={opened.current} note={note ?? ''} onClose={onClose} />;
+  if (opened.current && !allow) return <PeripheralPolicyView policy={opened.current} note={note || ''} onClose={onClose} />;
   const said = note
     ? <p role="status" className="text-sm text-muted-foreground">{note}</p>
     : stored.error && <ErrorState title={t('peripheralPoliciesList.openFailed')} onRetry={stored.reload} testId="peripheral-policy-open-error" />;

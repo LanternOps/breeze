@@ -519,6 +519,8 @@
       "message": "¿Eliminar \"{{name}}\"? Desaparece inmediatamente del selector de plantillas del complemento."
     },
     "editTemplate": "Editar plantilla",
+    "viewTemplate": "Ver plantilla",
+    "linkFailed": "No se pudo abrir la plantilla de este enlace. Es posible que ya no exista o que no tenga acceso a ella.",
     "categoryPlaceholder": "p.ej. finanzas",
     "promptBody": "cuerpo rápido",
     "partnerWide": "Todas las organizaciones (en todo el socio)",
@@ -647,6 +649,7 @@
     "reviewVerdictApprove": "El revisor recomienda aprobar",
     "reviewVerdictChanges": "El revisor recomienda cambios",
     "reviewVerdictReject": "El revisor recomienda rechazar",
+    "reviewVerdictOther": "El revisor recomienda: {{verdict}}",
     "promoteDescription": "Descripción (opcional)",
     "ownerScopeOrganization": "Solo esta organización",
     "ownerScopePartner": "Todas las organizaciones de este partner",

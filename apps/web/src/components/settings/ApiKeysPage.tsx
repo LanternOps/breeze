@@ -15,6 +15,7 @@ import { useRequesterName } from '../auditBaselines/applyRequestParties';
 import { useDiscardGuard } from './useDiscardGuard';
 import McpToolListModeField from '../shared/McpToolListModeField';
 import type { McpToolListMode } from '@breeze/shared';
+import { UserLink } from '../remote/UserLink';
 
 type ModalMode = 'closed' | 'create' | 'view' | 'rotate' | 'revoke';
 
@@ -82,6 +83,8 @@ export default function ApiKeysPage() {
 
   const creatorId = modalMode === 'view' ? selectedKey?.createdBy : undefined;
   const userName = useRequesterName(creatorId ? [creatorId] : []);
+  // Without a name there is nothing to say where a link would lead.
+  const unnamedUser = t('security:auditBaselinesBaselineApplyTab.parties.requesterUnnamed');
 
   const toolListDirty =
     modalMode === 'view' &&
@@ -305,7 +308,7 @@ export default function ApiKeysPage() {
               {creatorId && (
                 <div>
                   <p className="text-xs font-medium uppercase text-muted-foreground">{t('apiKeysPage.createdBy')}</p>
-                  <p className="mt-1 text-sm" data-testid="api-key-creator">{userName(creatorId)}</p>
+                  <p className="mt-1 text-sm" data-testid="api-key-creator"><UserLink id={userName(creatorId) === unnamedUser ? null : creatorId} name={userName(creatorId)} /></p>
                 </div>
               )}
               <div className="grid grid-cols-2 gap-4">

@@ -18,13 +18,12 @@ import { fetchWithAuth, handleSessionExpired, useAuthStore } from '@/stores/auth
 import { useOrgStore } from '@/stores/orgStore';
 import { useJwtClaims } from '@/lib/authScope';
 import { usePermissions } from '@/lib/permissions';
-import { runAction, ActionError, handleActionError } from '@/lib/runAction';
+import { runAction, ActionError } from '@/lib/runAction';
 import { navigateTo } from '@/lib/navigation';
 import { applyOrgSwitch, keepHashAcrossOrgSwitch } from '@/lib/orgSwitch';
 import { usePageHistory } from '@/lib/usePageHistory';
 import { fetchAllOrganizations } from '@/lib/fetchAllOrganizations';
 import { formatNumber } from '@/lib/i18n/format';
-import { statusLabelKeys } from '@/lib/orgStatus';
 import { deriveIntegrationBadges, deriveReadinessChips, type BoardRow } from '@/lib/orgReadiness';
 import { useEventStreamScope } from '@/hooks/useEventStream';
 import { useAccountReadiness } from './useAccountReadiness';
@@ -37,21 +36,13 @@ import { DEFAULT_COLUMNS, REORDER_HINT_ID, useBoardColumns } from './boardColumn
 import { useBoardActions } from './useBoardActions';
 import { useBoardAddress } from './useBoardAddress';
 import { useStableT } from '@/lib/i18n/useStableT';
-import { erasureRefusalText } from '../erasureRefusalText';
+import { restoreOrganization } from '../restoreOrganization';
 
 type BoardOrganization = Organization & { partnerId?: string };
 
 type ModalMode = 'closed' | 'add' | 'archive' | 'merge';
 
 export const ROW_HIGHLIGHT_MS = 2000;
-/**
- * The restore route (`apps/api/src/routes/orgArchive.ts`) answers a purging
- * target with a bare `{ error: '<this text>' }, 410` and no machine `code`,
- * so this literal is the only handle `runAction`'s `friendly` lookup has. A
- * copy edit to that route must update this constant too, or the match falls
- * back to the raw (still correct, just unlocalized) backend text.
- */
-export const RESTORE_PURGING_ERROR_TEXT = 'Organization is already purging and can no longer be restored';
 const ADD_ORG_TITLE_ID = 'org-board-add-dialog-title';
 const noop = () => {};
 const NO_ROWS: BoardRow[] = [];
@@ -442,37 +433,25 @@ export default function OrganizationsBoardPage() {
     handleCloseModal();
   };
 
-  const restoreFriendly = (code: string, name: string) => {
-    if (code === 'MFA_REQUIRED') return t('orgBoard.restore.errors.mfaRequired');
-    if (code === RESTORE_PURGING_ERROR_TEXT) return t('orgBoard.restore.errors.purging');
-    return erasureRefusalText(code, name, t);
-  };
-
   /** Optimistic: drop from the archived rows, add to the live list under the status the API reports; the global store hears about it separately. */
   const handleRestore = async (org: Organization) => {
     setRestoringOrgId(org.id);
     try {
-      const data = await runAction<{ status: string; recreateRequired: string[]; erasureWithdrawn?: boolean }>({
-        request: () => fetchWithAuth(`/orgs/organizations/${org.id}/restore`, { method: 'POST' }),
-        errorFallback: t('orgBoard.restore.errors.restore'),
-        friendly: (code) => restoreFriendly(code, org.name),
-        onUnauthorized: handleSessionExpired,
-      });
-      const restoredStatus = data.status as Organization['status'];
-      const restoredOrg: Organization = { ...org, status: restoredStatus, archived: undefined, purgeAt: undefined, offboardingTarget: undefined };
-      archived.remove(org.id);
-      setOrganizations((prev) => [...prev.filter((o) => o.id !== org.id), restoredOrg]);
+      const result = await restoreOrganization(org, fetchWithAuth, t);
+      if (result.outcome === 'refused') return;
+      if (result.outcome === 'restored') {
+        const restoredOrg: Organization = { ...org, status: result.status, archived: undefined, purgeAt: undefined, offboardingTarget: undefined };
+        archived.remove(org.id);
+        setOrganizations((prev) => [...prev.filter((o) => o.id !== org.id), restoredOrg]);
+      } else {
+        archived.retry();
+      }
       useOrgStore
         .getState()
         .fetchOrganizations()
         .catch((storeErr: unknown) => console.warn('[OrganizationsBoardPage] org store refresh failed after restore', storeErr));
-      const parts = [t('orgBoard.restore.success', { name: org.name, status: tSettings(/* i18n-dynamic */ statusLabelKeys[restoredStatus]) })];
-      if (data.recreateRequired.length > 0) parts.push(t('orgBoard.restore.recreateRequiredNote', { items: data.recreateRequired.join('; ') }));
-      if (restoredStatus === 'suspended') parts.push(t('orgBoard.restore.suspendedNote'));
-      if (data.erasureWithdrawn) parts.push(t('orgBoard.restore.erasureWithdrawnNote'));
-      showToast({ message: parts.join(' '), type: data.erasureWithdrawn ? 'warning' : 'success' });
-    } catch (err) {
-      handleActionError(err, t('orgBoard.restore.errors.restore'));
+      // Awaited: another restore meanwhile would be lost to this older answer.
+      if (result.outcome === 'unknown') await refetchSilently();
     } finally {
       setRestoringOrgId(null);
     }

@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, Plug } from 'lucide-react';
 import { fetchWithAuth } from '../../stores/auth';
+import PermissionFieldset, { useMayChange } from './PermissionFieldset';
 import { runAction, handleActionError } from '../../lib/runAction';
 import { isApiFailure, extractApiError } from '../../lib/apiError';
 import { showToast } from '../shared/Toast';
@@ -138,6 +139,8 @@ function toMoney(value: string): number | null {
 
 export default function TdSynnexCatalogPanel({ onImported }: { onImported?: () => void }) {
   const { t } = useTranslation('settings');
+  const mayConnect = useMayChange('catalog', 'write', { partnerWide: true });
+  const mayImport = useMayChange('catalog', 'write');
   const [status, setStatus] = useState<IntegrationStatus | null>(null);
   const [config, setConfig] = useState<ConfigForm>(EMPTY_CONFIG);
   const [loading, setLoading] = useState(true);
@@ -391,6 +394,7 @@ export default function TdSynnexCatalogPanel({ onImported }: { onImported?: () =
         </div>
       </div>
 
+      <PermissionFieldset allowed={mayConnect} className="space-y-4">
       <div className="grid gap-3 md:grid-cols-2">
         <label className="text-xs font-medium">
           {t('tdSynnexCatalogPanel.baseURL')}<input
@@ -518,6 +522,7 @@ export default function TdSynnexCatalogPanel({ onImported }: { onImported?: () =
           {testing ? t('tdSynnexCatalogPanel.testing') : t('tdSynnexCatalogPanel.testConnection')}
         </button>
       </div>
+      </PermissionFieldset>
 
       <div className="space-y-3 border-t pt-4">
         <div className="flex flex-col gap-2 sm:flex-row">
@@ -563,13 +568,13 @@ export default function TdSynnexCatalogPanel({ onImported }: { onImported?: () =
                   <td className="px-3 py-2">{product.cost ? `${product.currency ?? t('tdSynnexCatalogPanel.uSD')} ${product.cost}` : t('tdSynnexCatalogPanel.nA')}</td>
                   <td className="px-3 py-2">{product.availability ?? t('tdSynnexCatalogPanel.nA')}</td>
                   <td className="px-3 py-2 text-right">
-                    <button
+                    {mayImport && <button
                       type="button"
                       onClick={() => openImport(product)}
                       className="text-sm text-primary hover:underline"
                       data-testid={`td-synnex-import-open-${product.sourceProductId}`}
                     >
-                      {t('tdSynnexCatalogPanel.import')}</button>
+                      {t('tdSynnexCatalogPanel.import')}</button>}
                   </td>
                 </tr>
               ))}

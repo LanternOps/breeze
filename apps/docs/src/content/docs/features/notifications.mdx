@@ -529,7 +529,7 @@ Each section of **Alerts > Delivery** has a search of its own: **Channels**, **R
 
 A monitor's **Notify > Inherit** card shows the channel names, the matching row and its owner, and the escalation policy. Its link opens **Alerts > Delivery**. Changing severity or monitor kind refreshes the preview using the current editor values. Explicit channel and inbox-only choices remain editable on the monitor.
 
-On Delivery, **Test this rule set** previews a severity, optional monitor kind, and optional site. Select an organization first for partner-wide monitors. Without a site, site-specific rows are excluded. This preview does not send notifications.
+On Delivery, **Test this rule set** previews a severity, optional monitor kind, and optional site. Select an organization first for partner-wide monitors. Without a site, site-specific rows are excluded. A person whose access is limited to some sites always tests with one of these. This preview does not send notifications.
 
 The API is `GET /alerts/delivery/resolve?orgId=<uuid>&severity=critical&kind=cpu&siteId=<uuid>&monitorId=<uuid>`. Only `orgId` and `severity` are required. It returns eligible `channelIds`, `skippedChannelIds`, `escalationPolicyId`, `source`, optional `routingRuleId`/`routingRuleName`, a readable `display`, and structured names in `description`. A supplied monitor ID uses that saved monitor's Notify settings. The request is read-only and requires `alerts:read`; an inaccessible org/site/monitor is rejected.
 

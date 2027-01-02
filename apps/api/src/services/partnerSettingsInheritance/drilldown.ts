@@ -2,8 +2,9 @@
  * Drill-down for one catalog field (#9170, spec §5.4, §5.6): the orgs behind a
  * count, keyset-paginated on (lower(name), id).
  *
- * Population = caller-visible orgs ∧ `bucketSql(bucket)`, applied BEFORE the
- * keyset LIMIT (limit + 1 rows fetched for the lookahead). Rows select only the
+ * Population = caller-visible orgs ∧ `bucketSql(bucket)` ∧ the search by name,
+ * which `total` counts over all pages, applied BEFORE the keyset LIMIT (limit + 1
+ * rows fetched for the lookahead). Rows select only the
  * binding's own expression; `classifyOrg` labels them in memory (≤50 per page)
  * and `project()` shapes each value, so secret fields leave as `{ set }` only.
  * Field ids are looked up in the catalog, never interpolated.
@@ -20,6 +21,7 @@ import {
 import { db } from '../../db';
 import { organizations } from '../../db/schema/orgs';
 import { notificationChannels } from '../../db/schema/alerts';
+import { escapeLike } from '../../utils/sql';
 import {
   InheritanceBadRequest,
   InheritanceNotFound,
@@ -60,6 +62,8 @@ export function decodeCursor(raw: string): Cursor {
 export interface DrilldownPage {
   bucket: Bucket;
   cursor: string | null;
+  /** Part of the organization's name; empty finds all. */
+  search?: string;
   limit: number;
 }
 
@@ -85,6 +89,15 @@ function ownValueDto(entry: CatalogEntry, binding: FieldBinding, set: boolean, r
   return value === undefined ? { set } : { set, value };
 }
 
+async function countOrgs(from: SQL, population: SQL[]): Promise<number> {
+  const [row] = (await db.execute(
+    sql`SELECT count(*)::int AS total FROM ${from} WHERE ${sql.join(population, sql` AND `)}`,
+  )) as unknown as { total: number }[];
+  // An aggregate without GROUP BY always returns one row; anything else is a fault, never "no orgs".
+  if (!row) throw new Error('partner settings drill-down count returned no row');
+  return Number(row.total);
+}
+
 export async function listFieldOrgs(
   fieldId: string,
   ctx: InheritanceContext,
@@ -104,35 +117,31 @@ export async function listFieldOrgs(
   const predicate = binding.bucketSql(page.bucket, partnerSettings);
   if (!predicate) throw new InheritanceBadRequest('This count is not available for this setting');
 
-  const conditions: SQL[] = [visibleOrgsSql(accessibleOrgIds)];
-  if (cursor) {
-    conditions.push(sql`(lower(${organizations.name}), ${organizations.id}) > (${cursor[0]}, ${cursor[1]}::uuid)`);
-  }
-
   const isChannels = source.kind === 'pushoverChannels';
-  let query: SQL;
-  if (isChannels) {
-    conditions.push(sql`EXISTS (SELECT 1 FROM ${PUSHOVER_CHANNELS_FROM}
-      WHERE ${PUSHOVER_CHANNELS_WHERE} AND ${notificationChannels.orgId} = ${organizations.id} AND ${predicate})`);
-    query = sql`SELECT ${organizations.id} AS id, ${organizations.name} AS name, lower(${organizations.name}) AS sort_name
-      FROM ${organizations}
-      WHERE ${sql.join(conditions, sql` AND `)}
+  const from = source.kind === 'pushoverChannels' ? sql`${organizations}` : orgSourceFrom(source.kind);
+  const population: SQL[] = [
+    visibleOrgsSql(accessibleOrgIds),
+    isChannels
+      ? sql`EXISTS (SELECT 1 FROM ${PUSHOVER_CHANNELS_FROM}
+      WHERE ${PUSHOVER_CHANNELS_WHERE} AND ${notificationChannels.orgId} = ${organizations.id} AND ${predicate})`
+      : predicate,
+  ];
+  if (page.search) population.push(sql`${organizations.name} ILIKE ${`%${escapeLike(page.search)}%`}`);
+  const after = cursor
+    ? [sql`(lower(${organizations.name}), ${organizations.id}) > (${cursor[0]}, ${cursor[1]}::uuid)`]
+    : [];
+  const value = isChannels ? sql`` : sql`, (${binding.valueSql}) IS NOT NULL AS present, ${binding.valueSql} AS value`;
+  const query = sql`SELECT ${organizations.id} AS id, ${organizations.name} AS name, lower(${organizations.name}) AS sort_name${value}
+      FROM ${from}
+      WHERE ${sql.join([...population, ...after], sql` AND `)}
       ORDER BY lower(${organizations.name}), ${organizations.id}
       LIMIT ${limit + 1}`;
-  } else {
-    conditions.push(predicate);
-    query = sql`SELECT ${organizations.id} AS id, ${organizations.name} AS name, lower(${organizations.name}) AS sort_name,
-        (${binding.valueSql}) IS NOT NULL AS present, ${binding.valueSql} AS value
-      FROM ${orgSourceFrom(source.kind)}
-      WHERE ${sql.join(conditions, sql` AND `)}
-      ORDER BY lower(${organizations.name}), ${organizations.id}
-      LIMIT ${limit + 1}`;
-  }
 
   const fetched = (await db.execute(query)) as unknown as OrgRow[];
   const pageRows = fetched.slice(0, limit);
   const last = pageRows[pageRows.length - 1];
   const nextCursor = fetched.length > limit && last ? encodeCursor([last.sort_name, last.id]) : null;
+  const total = cursor === null && nextCursor === null ? pageRows.length : await countOrgs(from, population);
 
   if (!isChannels) {
     const rows: InheritanceOrgRowDto[] = pageRows.map((row) => {
@@ -145,7 +154,7 @@ export async function listFieldOrgs(
         inEffect: label.inEffect,
       };
     });
-    return { field: fieldId, rows, nextCursor };
+    return { field: fieldId, rows, nextCursor, total };
   }
 
   // Channel-sourced: list every Pushover channel of the page's orgs.
@@ -177,5 +186,5 @@ export async function listFieldOrgs(
       }),
     };
   });
-  return { field: fieldId, rows, nextCursor };
+  return { field: fieldId, rows, nextCursor, total };
 }

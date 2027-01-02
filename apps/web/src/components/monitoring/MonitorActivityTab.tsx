@@ -5,6 +5,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { runAction, handleActionError, ActionError } from '../../lib/runAction';
 import { navigateTo } from '@/lib/navigation';
 import { formatTimeAgo } from '@/lib/formatTime';
+import { formatNumber } from '@/lib/i18n/format';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Drawer } from '../shared/Drawer';
 import ReadFailed from '../shared/ReadFailed';
@@ -22,6 +23,8 @@ type MonitorLastState = 'ok' | 'breach' | 'unknown';
 export interface MonitorActivityRow {
   deviceId: string;
   deviceName: string;
+  /** Whose device it is; an older server does not say it. */
+  orgId?: string;
   /** False where the policy that wins on the device switches the monitor off. */
   enabled: boolean;
   sourcePolicyId: string | null;
@@ -83,19 +86,28 @@ function sortEpisodesNewestFirst(episodes: MonitorEpisodeView[]): MonitorEpisode
 }
 
 /** A list answer. Another shape is not a read, so it is not shown as "nothing yet". */
-async function loadRows<T>(url: string, signal: AbortSignal): Promise<T[]> {
-  const body = await readBody<{ data?: unknown }>(await fetchWithAuth(url, { signal }));
+async function loadList<T>(url: string, signal: AbortSignal): Promise<{ data: T[]; hasMore?: unknown }> {
+  const body = await readBody<{ data?: unknown; hasMore?: unknown }>(await fetchWithAuth(url, { signal }));
   if (!Array.isArray(body?.data)) throw new Error('monitor activity response has no list');
-  return body.data as T[];
+  return { data: body.data as T[], hasMore: body.hasMore };
 }
 
-/** The route answers at most this many devices, and does not say whether there are more. */
+/** The server looks at this many devices, and lists those of them that the monitor covers. */
 export const MAX_COVERED_DEVICES = 1000;
 
-/** The devices a monitor covers, evaluated or not. */
-export const loadCoveredDevices = (url: string, signal: AbortSignal) => loadRows<MonitorActivityRow>(url, signal);
+export interface CoveredDevices {
+  devices: MonitorActivityRow[];
+  /** There are devices that the server did not look at: the monitor may cover more. */
+  hasMore: boolean;
+}
+
+/** The devices a monitor covers, evaluated or not. An older server does not say `hasMore`; there the length tells. */
+export async function loadCoveredDevices(url: string, signal: AbortSignal): Promise<CoveredDevices> {
+  const { data, hasMore } = await loadList<MonitorActivityRow>(url, signal);
+  return { devices: data, hasMore: typeof hasMore === 'boolean' ? hasMore : data.length >= MAX_COVERED_DEVICES };
+}
 const loadEpisodes = async (url: string, signal: AbortSignal) =>
-  sortEpisodesNewestFirst(await loadRows<MonitorEpisodeView>(url, signal));
+  sortEpisodesNewestFirst((await loadList<MonitorEpisodeView>(url, signal)).data);
 
 /** The episodes of the opened device, read each time it is opened. */
 function DeviceEpisodes({ monitorId, deviceId }: { monitorId: string; deviceId: string }) {
@@ -152,7 +164,7 @@ function DeviceEpisodes({ monitorId, deviceId }: { monitorId: string; deviceId: 
 
 export default function MonitorActivityTab({ monitorId, orgId = null, recurrenceThreshold }: MonitorActivityTabProps) {
   const { t } = useTranslation('monitoring');
-  const read = useRead(`/monitor-definitions/${monitorId}/devices`, loadCoveredDevices, { keepOnFailure: (rows) => rows.length > 0 });
+  const read = useRead(`/monitor-definitions/${monitorId}/devices`, loadCoveredDevices, { keepOnFailure: ({ devices }) => devices.length > 0 });
   const [episodesOf, setEpisodesOf] = useState<MonitorActivityRow | null>(null);
   // The device the question was asked for, whatever the list reads meanwhile.
   const [resetOf, setResetOf] = useState<MonitorActivityRow | null>(null);
@@ -179,9 +191,11 @@ export default function MonitorActivityTab({ monitorId, orgId = null, recurrence
 
   return (
     <ReadRegion read={read} label={t('activity.title')} errorTitle={t('activity.loadFailed')} layout="rows" testId="monitor-activity">
-      {(devices) => devices.length === 0 ? (
+      {({ devices, hasMore }) => devices.length === 0 ? (
         <div className="rounded-lg border bg-card p-8 text-center" data-testid="monitor-activity-empty">
-          <p className="text-sm font-medium">{t('devices.empty')}</p>
+          <p className="text-sm font-medium">
+            {hasMore ? t('devices.noneOfFirst', { formatted: formatNumber(MAX_COVERED_DEVICES) }) : t('devices.empty')}
+          </p>
         </div>
       ) : (
         <div className="space-y-4" data-testid="monitor-activity-tab">
@@ -189,7 +203,7 @@ export default function MonitorActivityTab({ monitorId, orgId = null, recurrence
             key={monitorId}
             monitorId={monitorId}
             devices={devices}
-            atLimit={devices.length >= MAX_COVERED_DEVICES}
+            hasMore={hasMore}
             orgId={orgId}
             recurrenceThreshold={recurrenceThreshold}
             onShowEpisodes={setEpisodesOf}

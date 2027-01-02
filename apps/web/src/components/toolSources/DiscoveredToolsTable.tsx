@@ -2,9 +2,14 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { fetchWithAuth } from '../../stores/auth';
+import { useMayChange } from '../settings/PermissionFieldset';
 import { handleActionError } from '../../lib/runAction';
 import { runClientAction } from '../../lib/runClientAction';
 import { ResponsiveTable, DataCard } from '../shared/ResponsiveTable';
+import { ListPager } from '../shared/list/ListPager';
+import { ListSortSelect } from '../shared/list/ListSortSelect';
+import { SortableTh } from '../shared/SortableTh';
+import { useSortedPages } from '../settings/useSortedPages';
 import { Switch } from '../pam/ui';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { bulkTools, patchSourceTool, type ToolSourceKind, type ToolSourceToolDto, type ToolTier } from './api';
@@ -41,12 +46,33 @@ export function DiscoveredToolsTable({
   onTest: (tool: ToolSourceToolDto) => void;
 }) {
   const { t } = useTranslation('toolSources');
+  const mayTest = useMayChange('external_tools', 'use');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [confirmingEnableReads, setConfirmingEnableReads] = useState(false);
   const [bulkBusy, setBulkBusy] = useState(false);
   const isOpenapi = kind === 'openapi';
   const { selection, bar, dialog: enableSelectedDialog } = useEnableSelected({ sourceId, tools, updateTools, onChanged });
-  const pageState = selection.pageState(tools);
+  const list = useSortedPages({
+    rows: tools,
+    testId: 'tools',
+    valueOf: {
+      name: (tool) => tool.qualifiedName,
+      method: (tool) => (isOpenapi ? operationOf(tool)?.method : null),
+      path: (tool) => (isOpenapi ? operationOf(tool)?.path : null),
+      proposed: (tool) => tool.proposedTier,
+      tier: (tool) => tool.tier,
+      // The tools that are on stand first.
+      enabled: (tool) => (tool.enabled ? 0 : 1),
+    },
+  });
+  const columns = [
+    list.column('name', t('tools.name')),
+    ...(isOpenapi ? [list.column('method', t('tools.method')), list.column('path', t('tools.path'))] : []),
+    list.column('proposed', t('tools.proposedTier')),
+    list.column('tier', t('tools.tier')),
+    list.column('enabled', t('tools.enabled')),
+  ];
+  const pageState = selection.pageState(list.pageRows);
 
   const selectBox = (tool: ToolSourceToolDto, surface: 'row' | 'card' = 'row') => {
     const reason = selection.selectableReason(tool);
@@ -58,7 +84,7 @@ export function DiscoveredToolsTable({
         title={reason ?? undefined}
         disabled={reason !== null}
         checked={selection.isSelected(tool.id)}
-        onChange={(event) => selection.toggleRow(tool, { shiftKey: (event.nativeEvent as MouseEvent).shiftKey, pageRows: tools })}
+        onChange={(event) => selection.toggleRow(tool, { shiftKey: (event.nativeEvent as MouseEvent).shiftKey, pageRows: list.pageRows })}
       />
     );
   };
@@ -143,7 +169,7 @@ export function DiscoveredToolsTable({
       aria-label={t('tools.tier')}
       className="h-8 rounded-md border bg-background px-1.5 text-sm"
       value={tool.tier}
-      disabled={tool.removedAt !== null || busyId === tool.id}
+      disabled={!canChange || tool.removedAt !== null || busyId === tool.id}
       onChange={(e) => void patch(tool, { tier: Number(e.target.value) as ToolTier })}
     >
       {TIERS.map((tier) => (
@@ -164,13 +190,13 @@ export function DiscoveredToolsTable({
       // bare { enabled: true }, which the API now refuses — the tier select
       // is the review (clears reviewNeeded server-side). Turning one OFF is
       // never gated. Mirrors the server contract in patchSourceTool.
-      disabled={isUnusable(tool) || busyId === tool.id || (tool.reviewNeeded && !tool.enabled)}
+      disabled={!canChange || isUnusable(tool) || busyId === tool.id || (tool.reviewNeeded && !tool.enabled)}
       onToggle={() => void patch(tool, { enabled: !tool.enabled })}
     />
   );
 
   const testButton = (tool: ToolSourceToolDto, surface: 'row' | 'card' = 'row') =>
-    tool.tier === 1 && !isUnusable(tool) ? (
+    mayTest && tool.tier === 1 && !isUnusable(tool) ? (
       <button
         type="button"
         data-testid={`tool-${surface}-${tool.id}-test`}
@@ -188,7 +214,7 @@ export function DiscoveredToolsTable({
       aria-label={t('common:list.selection.selectPage')}
       checked={pageState === 'all'}
       ref={(input) => { if (input) input.indeterminate = pageState === 'some'; }}
-      onChange={() => selection.togglePage(tools)}
+      onChange={() => selection.togglePage(list.pageRows)}
     />
   );
 
@@ -202,14 +228,14 @@ export function DiscoveredToolsTable({
 
   return (
     <div className={`space-y-3 ${canChange && bar ? 'pb-20 sm:pb-0' : ''}`}>
-      <div className="flex justify-end gap-2">
+      {canChange && <div className="flex justify-end gap-2">
         <button type="button" data-testid="tools-enable-reads" className="h-8 rounded-md border px-2 text-sm" onClick={() => setConfirmingEnableReads(true)}>
           {t('tools.enableReads')}
         </button>
         <button type="button" data-testid="tools-disable-all" className="h-8 rounded-md border px-2 text-sm" onClick={() => void runBulk('disable_all')}>
           {t('tools.disableAll')}
         </button>
-      </div>
+      </div>}
 
       <ConfirmDialog
         open={confirmingEnableReads}
@@ -249,6 +275,11 @@ export function DiscoveredToolsTable({
       {enableSelectedDialog}
       {canChange && <p aria-live="polite" className="sr-only">{selection.announcement}</p>}
 
+      <ListSortSelect
+        {...list.sortSelect}
+        className="sm:hidden"
+        options={columns.map(({ sortKey, label }) => ({ key: sortKey, label }))}
+      />
       <ResponsiveTable
         table={
           <table className="w-full text-sm">
@@ -259,19 +290,19 @@ export function DiscoveredToolsTable({
                     {selectAll('tools-select-all')}
                   </th>
                 )}
-                <th className="p-2">{t('tools.name')}</th>
-                {isOpenapi && <th className="p-2">{t('tools.method')}</th>}
-                {isOpenapi && <th className="p-2">{t('tools.path')}</th>}
+                <SortableTh {...list.column('name', t('tools.name'))} className="p-2" />
+                {isOpenapi && <SortableTh {...list.column('method', t('tools.method'))} className="p-2" />}
+                {isOpenapi && <SortableTh {...list.column('path', t('tools.path'))} className="p-2" />}
                 <th className="p-2">{t('tools.description')}</th>
-                <th className="p-2">{t('tools.proposedTier')}</th>
-                <th className="p-2">{t('tools.tier')}</th>
-                <th className="p-2">{t('tools.enabled')}</th>
+                <SortableTh {...list.column('proposed', t('tools.proposedTier'))} className="p-2" />
+                <SortableTh {...list.column('tier', t('tools.tier'))} className="p-2" />
+                <SortableTh {...list.column('enabled', t('tools.enabled'))} className="p-2" />
                 <th className="p-2">{t('tools.flags')}</th>
                 <th className="p-2">{t('tools.actions')}</th>
               </tr>
             </thead>
             <tbody>
-              {tools.map((tool) => {
+              {list.pageRows.map((tool) => {
                 const op = isOpenapi ? operationOf(tool) : null;
                 return (
                 <tr key={tool.id} data-testid={`tool-row-${tool.id}`} className="border-t">
@@ -309,7 +340,7 @@ export function DiscoveredToolsTable({
                 {t('common:list.selection.selectPage')}
               </label>
             )}
-            {tools.map((tool) => (
+            {list.pageRows.map((tool) => (
               <DataCard key={tool.id}>
                 <div className="space-y-2">
                   <div className="flex items-start gap-2">
@@ -334,6 +365,7 @@ export function DiscoveredToolsTable({
           </>
         }
       />
+      {list.pager && <ListPager {...list.pager} />}
     </div>
   );
 }

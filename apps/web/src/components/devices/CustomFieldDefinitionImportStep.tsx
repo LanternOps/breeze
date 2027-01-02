@@ -7,6 +7,7 @@ import { useDefaultOwnerScope, type OwnerScope } from '../../hooks/useDefaultOwn
 import { runAction } from '../../lib/runAction';
 import { parseCsv } from '../../lib/csvParse';
 import { showToast } from '../shared/Toast';
+import { FileField } from '../shared/form/FileField';
 import { listRowSelection } from '../shared/list/rowSelection';
 import { SelectPageBox, SelectRowBox } from '../shared/list/SelectBoxes';
 import { useListSelection } from '../shared/list/useListSelection';
@@ -155,7 +156,6 @@ export default function CustomFieldDefinitionImportStep({
   onBusyChange,
 }: Props) {
   const { t } = useTranslation('devices');
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const [fileName, setFileName] = useState<string | null>(null);
   const [rows, setRows] = useState<DraftDefinitionRow[]>([]);
 
@@ -184,30 +184,28 @@ export default function CustomFieldDefinitionImportStep({
   const [committing, setCommitting] = useState(false);
   const [summary, setSummary] = useState<DefinitionImportSummary | null>(null);
 
-  function loadFile(file: File) {
-    void file.text().then((text) => {
-      const parsed = parseCsv(text);
-      const mapping = guessDefinitionMapping(source, parsed.headers);
-      const slotCol = mapping.sourceLabel ? parsed.headers.indexOf(mapping.sourceLabel) : 0;
-      const nameCol = mapping.name ? parsed.headers.indexOf(mapping.name) : -1;
-      const typeCol = findTypeColumn(parsed.headers, [mapping.sourceLabel, mapping.name]);
-      const draftRows: DraftDefinitionRow[] = parsed.rows
-        .map((raw) => {
-          const sourceLabel = (raw[slotCol] ?? '').trim();
-          if (!sourceLabel) return null;
-          const label = nameCol >= 0 ? (raw[nameCol] ?? '').trim() : '';
-          const type: CustomFieldType = typeCol >= 0 ? guessFieldType(raw[typeCol] ?? '') : 'text';
-          return { sourceLabel, name: label || sourceLabel, type };
-        })
-        .filter((r): r is DraftDefinitionRow => r !== null);
-      previewSeq.current += 1;
-      setPreviewing(false);
-      setFileName(file.name);
-      setRows(draftRows);
-      setPreviewRows(null);
-      selection.clear();
-      setSummary(null);
-    });
+  function loadFile(text: string, file: File) {
+    const parsed = parseCsv(text);
+    const mapping = guessDefinitionMapping(source, parsed.headers);
+    const slotCol = mapping.sourceLabel ? parsed.headers.indexOf(mapping.sourceLabel) : 0;
+    const nameCol = mapping.name ? parsed.headers.indexOf(mapping.name) : -1;
+    const typeCol = findTypeColumn(parsed.headers, [mapping.sourceLabel, mapping.name]);
+    const draftRows: DraftDefinitionRow[] = parsed.rows
+      .map((raw) => {
+        const sourceLabel = (raw[slotCol] ?? '').trim();
+        if (!sourceLabel) return null;
+        const label = nameCol >= 0 ? (raw[nameCol] ?? '').trim() : '';
+        const type: CustomFieldType = typeCol >= 0 ? guessFieldType(raw[typeCol] ?? '') : 'text';
+        return { sourceLabel, name: label || sourceLabel, type };
+      })
+      .filter((r): r is DraftDefinitionRow => r !== null);
+    previewSeq.current += 1;
+    setPreviewing(false);
+    setFileName(file.name);
+    setRows(draftRows);
+    setPreviewRows(null);
+    selection.clear();
+    setSummary(null);
   }
 
   function updateRow(sourceLabel: string, patch: Partial<DraftDefinitionRow>) {
@@ -312,26 +310,13 @@ export default function CustomFieldDefinitionImportStep({
 
   return (
     <div data-testid="cf-def-import-step" className="space-y-4">
-      <div
-        data-testid="cf-def-dropzone"
-        onClick={() => fileInputRef.current?.click()}
-        className="flex cursor-pointer flex-col items-center justify-center rounded-md border border-dashed px-4 py-6 text-center text-sm text-muted-foreground"
-      >
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept=".csv,text/csv"
-          data-testid="cf-def-file-input"
-          disabled={committing}
-          className="hidden"
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            if (file) loadFile(file);
-            e.target.value = '';
-          }}
-        />
-        {fileName ? <span className="font-medium text-foreground">{fileName}</span> : t('customFieldDefinitionImport.dropzone')}
-      </div>
+      <FileField
+        prompt={t('customFieldDefinitionImport.dropzone')}
+        fileName={fileName}
+        onText={loadFile}
+        disabled={committing}
+        testIdPrefix="cf-def"
+      />
 
       {showOwnerScope && (
         <fieldset disabled={committing} className="space-y-2 rounded-md border p-3" data-testid="cf-def-owner">

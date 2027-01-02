@@ -16,6 +16,7 @@ import { useDiscardGuard } from "../settings/useDiscardGuard";
 import { CHIP_TONE } from "../shared/chipTones";
 import { FilterBar } from "../shared/filter";
 import { ObjectList, type ListColumn, type ListQueryState, type ObjectAction } from "../shared/list";
+import SiteLimitNotice from "../shared/SiteLimitNotice";
 import { EmptyState, MissingValue, readBody } from "../shared/states";
 import { showToast } from "../shared/Toast";
 import { Dialog } from "../shared/Dialog";
@@ -24,6 +25,7 @@ import { runAction, handleActionError } from "@/lib/runAction";
 import { reportActionError } from "@/lib/reportActionError";
 import { isUnknownOutcome, requireApiAnswer } from "@/lib/unknownOutcome";
 import { usePermissions } from "@/lib/permissions";
+import { useCloseWhenSiteLimited, useSiteLimit } from "@/lib/siteLimit";
 import { navigateTo } from "@/lib/navigation";
 import { formatCurrency, formatNumber } from "@/lib/i18n/format";
 import { Trans, useTranslation } from "react-i18next";
@@ -83,7 +85,10 @@ export default function OrgsTab({ onOpenPolicy }: OrgsTabProps) {
   const [wizardOrgId, setWizardOrgId] = useState<string | null>(null);
   const [unmapOrg, setUnmapOrg] = useState<OrgStatusRow | null>(null);
   const [unmapping, setUnmapping] = useState(false);
-  const canWrite = usePermissions().can("organizations", "write");
+  const permitted = usePermissions().can("organizations", "write");
+  const siteLimited = useSiteLimit() === "limited" && permitted;
+  const canWrite = permitted && !siteLimited;
+  useCloseWhenSiteLimited(siteLimited, unmapOrg !== null, () => setUnmapOrg(null));
 
   const list = useWholeList<OrgStatusRow>("/client-ai/admin/orgs", async () => {
     const res = await fetchWithAuth("/client-ai/admin/orgs");
@@ -191,7 +196,7 @@ export default function OrgsTab({ onOpenPolicy }: OrgsTabProps) {
     {
       ...action("unmap", t("orgsTab.unmap"), setUnmapOrg),
       permission: "organizations:write",
-      visibleFor: (row) => row.mapped,
+      visibleFor: (row) => canWrite && row.mapped,
       confirm: "destructive",
     },
   ];
@@ -232,6 +237,7 @@ export default function OrgsTab({ onOpenPolicy }: OrgsTabProps) {
         <h2 className="text-lg font-semibold">{t("orgsTab.title")}</h2>
         <p className="text-sm text-muted-foreground">{t("orgsTab.description")}</p>
       </div>
+      {siteLimited && <SiteLimitNotice about="aiForOffice" />}
       <ObjectList<OrgStatusRow, never>
         listId="ai-office-orgs"
         hashPrefix="orgs"
@@ -262,6 +268,8 @@ export default function OrgsTab({ onOpenPolicy }: OrgsTabProps) {
 
       {wizardRow && (
         <OnboardingWizard
+          // Its steps start again when the limit to sites becomes known.
+          key={canWrite ? "change" : "view"}
           row={wizardRow}
           canWrite={canWrite}
           onClose={() => setWizardOrgId(null)}
@@ -271,7 +279,7 @@ export default function OrgsTab({ onOpenPolicy }: OrgsTabProps) {
       )}
 
       <ConfirmDialog
-        open={unmapOrg !== null}
+        open={canWrite && unmapOrg !== null}
         onClose={() => setUnmapOrg(null)}
         onConfirm={() => { if (unmapOrg) void list.once(unmapOrg.orgId, () => unmap(unmapOrg)); }}
         title={t("orgsTab.removeMapping.title")}

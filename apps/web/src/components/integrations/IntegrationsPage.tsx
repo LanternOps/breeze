@@ -48,6 +48,7 @@ import {
   type AccountingProviderId,
   type AccountingProvidersResponse,
 } from "../../lib/accountingProviders";
+import { OrgName } from "../settings/OrgName";
 
 type TabId =
   | "overview"
@@ -806,7 +807,7 @@ export default function IntegrationsPage({
             >
               <span className="text-muted-foreground">{t("integrationsPage.scopeBar.configuringFor")}</span>
               <strong data-testid="integrations-scope-org" className="font-semibold text-foreground">
-                {scopeOrgName ?? t("integrationsPage.scopeBar.thisOrganization")}
+                {scopeOrgName ? <OrgName id={callbackOrgId} name={scopeOrgName} /> : t("integrationsPage.scopeBar.thisOrganization")}
               </strong>
               {!isOrgScoped && (
                 <button

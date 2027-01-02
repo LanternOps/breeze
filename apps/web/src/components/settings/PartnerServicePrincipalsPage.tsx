@@ -26,6 +26,7 @@ import PrincipalKeys, { dateTime, isPast, shownStatus, type PrincipalKey } from 
 import { useSortedPages } from './useSortedPages';
 import { UserLink } from '../remote/UserLink';
 import { ListPager } from '../shared/list/ListPager';
+import { ListSortSelect } from '../shared/list/ListSortSelect';
 
 // The scope registry, task-named presets and scope ordering live in
 // @breeze/shared (#8173) so this dialog cannot drift from the API's allowlist.
@@ -197,7 +198,7 @@ export default function PartnerServicePrincipalsPage() {
 
   useEffect(() => { void load(); }, [load]);
 
-  const list = useSortedPages({ rows: principals, testId: 'service-principals', valueOf: {} });
+  const list = useSortedPages({ rows: principals, testId: 'service-principals', valueOf: { name: (principal: Principal) => principal.name, expires: (principal: Principal) => (principal.expiresAt ? Date.parse(principal.expiresAt) : null) } });
 
   // UX only: the API enforces ownership. These helpers just keep the page
   // from offering actions that can only come back 403.
@@ -442,6 +443,11 @@ export default function PartnerServicePrincipalsPage() {
     {failure}
 
     {principals.length === 0 && <p className="rounded border p-6 text-center text-muted-foreground">{t('partnerServicePrincipals.empty')}</p>}
+    {principals.length > 1 && <ListSortSelect
+      {...list.sortSelect}
+      options={[{ key: 'name', label: t('partnerServicePrincipals.name') }, { key: 'expires', label: t('partnerServicePrincipals.expiresAt') }]}
+      className="max-w-sm"
+    />}
     {list.pageRows.map((principal) => <section key={principal.id} data-focus-row={principal.id} className="rounded-lg border bg-card p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div><h2 className="font-semibold">{principal.name}</h2><p className="text-sm text-muted-foreground">{principal.description}</p><span data-testid={`principal-status-${principal.id}`} className="text-xs uppercase">{t(/* i18n-dynamic */ `partnerServicePrincipals.statuses.${shownStatus(principal)}`)}</span>

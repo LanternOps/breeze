@@ -519,6 +519,8 @@
       "message": "Excluir \"{{name}}\"? Ele desaparecerá imediatamente do seletor de modelos do suplemento."
     },
     "editTemplate": "Editar modelo",
+    "viewTemplate": "Ver modelo",
+    "linkFailed": "Não foi possível abrir o modelo deste link. Ele pode não existir mais ou você pode não ter acesso a ele.",
     "categoryPlaceholder": "ex.: finanças",
     "promptBody": "Corpo do prompt",
     "partnerWide": "Todas as organizações (todo o parceiro)",
@@ -647,6 +649,7 @@
     "reviewVerdictApprove": "O revisor recomenda aprovar",
     "reviewVerdictChanges": "O revisor recomenda alterações",
     "reviewVerdictReject": "O revisor recomenda rejeitar",
+    "reviewVerdictOther": "O revisor recomenda: {{verdict}}",
     "promoteDescription": "Descrição (opcional)",
     "ownerScopeOrganization": "Somente esta organização",
     "ownerScopePartner": "Todas as organizações deste parceiro",

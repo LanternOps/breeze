@@ -652,10 +652,10 @@ export async function listCatalogItems(query: ListCatalogQuery, actor: CatalogAc
 
 /**
  * One numbered page of the catalog, with the number of items that match. The
- * filter and the order cover the whole catalog, not only the page. Price and
- * margin are read in the partner's currency; an item without a value for the
- * chosen order (no price in that currency, no comparable cost) comes last in
- * both directions, as in the table.
+ * filter and the order cover the whole catalog, not only the page. Price, cost
+ * and margin are read in the partner's currency; an item without a value for
+ * the chosen order (no price in that currency, no comparable cost, no SKU)
+ * comes last in both directions, as in the table.
  */
 export async function listCatalogItemsPage(query: ListCatalogQuery & { page: number }, actor: CatalogActor) {
   const partnerId = requirePartner(actor);
@@ -667,11 +667,15 @@ export async function listCatalogItemsPage(query: ListCatalogQuery & { page: num
     WHERE p.item_id = catalog_items.id)`;
   const comparableCost = sql`(SELECT catalog_items.cost_basis FROM partners pt
     WHERE pt.id = catalog_items.partner_id AND pt.currency_code = catalog_items.cost_currency)`;
-  const key = query.sort === 'unitPrice'
-    ? price
-    : query.sort === 'margin'
-      ? sql`(${price} - ${comparableCost}) / NULLIF(${price}, 0)`
-      : sql`lower(catalog_items.name)`;
+  const keys: Record<NonNullable<ListCatalogQuery['sort']>, SQL> = {
+    name: sql`lower(catalog_items.name)`,
+    type: sql`catalog_items.item_type::text`,
+    sku: sql`NULLIF(lower(catalog_items.sku), '')`,
+    unitPrice: price,
+    cost: comparableCost,
+    margin: sql`(${price} - ${comparableCost}) / NULLIF(${price}, 0)`,
+  };
+  const key = keys[query.sort ?? 'name'];
   const order = query.dir === 'desc' ? sql`${key} DESC NULLS LAST` : sql`${key} ASC NULLS LAST`;
 
   const rows = await db.select(catalogListColumns()).from(catalogItems)

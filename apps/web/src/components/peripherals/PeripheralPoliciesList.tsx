@@ -12,6 +12,7 @@ import { formatNumber } from "../../lib/i18n/format";
 import { navigateTo } from "../../lib/navigation";
 import { ActionError, runAction } from "../../lib/runAction";
 import { markHistoryEntry, replaceUrl } from "../../lib/replaceUrl";
+import { useCloseWhenSiteLimited } from "../../lib/siteLimit";
 import { readId, useHashParams } from "../../lib/useHashParams";
 import { surfaceSyncWarning } from "../dnsSecurity/syncWarning";
 import { oneValuePerField, valueOfField } from "../patches/oneValueFilter";
@@ -48,10 +49,14 @@ export default function PeripheralPoliciesList() {
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
   const organizations = useOrgStore((s) => s.organizations);
   // What POST /peripherals/policies asks for: it creates and updates.
-  const { mayWrite: canWrite, mayChange } = useMayChangePolicy();
+  const { mayWrite: canWrite, siteLimited, mayChange } = useMayChangePolicy();
   const [creating, setCreating] = useState(false);
   const [switching, setSwitching] = useState<PeripheralPolicy | null>(null);
   const [busy, setBusy] = useState(false);
+  useCloseWhenSiteLimited(siteLimited, creating || switching !== null, () => {
+    setCreating(false);
+    setSwitching(null);
+  });
   // A question is about a policy of the organization it was asked in.
   useEffect(() => setSwitching(null), [currentOrgId]);
 
@@ -228,7 +233,7 @@ export default function PeripheralPoliciesList() {
       <UnsavedFormsContext.Provider value={register}>
         {openId
           ? <OpenPolicy key={openId} id={openId} onClose={handleFormClose} />
-          : creating && <PeripheralPolicyForm key="new" onClose={handleFormClose} />}
+          : creating && canWrite && <PeripheralPolicyForm key="new" onClose={handleFormClose} />}
       </UnsavedFormsContext.Provider>
 
       {cut && (
@@ -288,7 +293,7 @@ export default function PeripheralPoliciesList() {
       />
 
       {leaveViewDialog}
-      {switching && (
+      {switching && canWrite && (
         <ConfirmDialog
           open
           variant="warning"

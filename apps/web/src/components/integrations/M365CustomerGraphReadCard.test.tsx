@@ -19,6 +19,7 @@ const state = vi.hoisted(() => ({
 vi.mock("../../stores/auth", () => ({
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),
+  useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }),
 }));
 
 vi.mock("../../stores/orgStore", () => ({
@@ -962,7 +963,8 @@ describe("M365CustomerGraphReadCard", () => {
     state.currentOrgId = null;
     state.jwtScope = "organization";
     state.jwtOrgId = ORG_A;
-    fetchWithAuthMock.mockResolvedValueOnce(makeResponse(envelope()));
+    // The card also asks whether a person of an organization is limited to some sites.
+    fetchWithAuthMock.mockImplementation(async (url) => makeResponse(url === "/users/me" ? { siteRestricted: false } : envelope()));
     const view = render(<M365CustomerGraphReadCard />);
 
     expect(await screen.findByRole("button", { name: "Connect tenant" })).toBeEnabled();

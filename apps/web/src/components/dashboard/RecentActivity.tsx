@@ -5,10 +5,13 @@ import { useAuditActionFormatter } from '@/lib/auditFormat';
 import { useAuditResourceTypeFormatter } from '@/lib/auditResourceType';
 import { useTranslation } from 'react-i18next';
 import { AuditCorrectionMark, AuditCorrectsNote, useAuditCorrectionText } from '../audit/AuditCorrectionMark';
+import { AuditOrganization } from '../audit/AuditOrganization';
 import { auditResourceLink } from '../audit/auditResourceLink';
 import { UserLink } from '../remote/UserLink';
 import { EntityLink } from '../shared/EntityLink';
 import { useOpensRecords } from '../../hooks/useOpensRecords';
+import { useOrgScope } from '../../hooks/useOrgScope';
+import { useOrgStore } from '../../stores/orgStore';
 import { usePermissions } from '../../lib/permissions';
 import type { DashboardQueryState } from '../../hooks/useDashboardQuery';
 import type { AuditLogEntry } from './types';
@@ -42,6 +45,8 @@ export default function RecentActivity({
   const correctionText = useAuditCorrectionText();
   const { can } = usePermissions();
   const opens = useOpensRecords();
+  const allOrgs = useOrgScope().scope === 'all';
+  const organizations = useOrgStore((s) => s.organizations);
 
   // Hidden without audit-read access — the genuine-empty copy ("activity
   // will appear here") would be misleading on a 403.
@@ -62,7 +67,10 @@ export default function RecentActivity({
     </div>
   );
 
-  if (activity.isLoading) {
+  // The rows of a former choice of organization are not shown under this one.
+  const shown = activity.staleScope ? null : activity.data;
+
+  if (activity.isLoading || (activity.staleScope && (activity.isFetching || !activity.error))) {
     return (
       <div className="mt-2 border-t pt-6">
         {header}
@@ -80,7 +88,7 @@ export default function RecentActivity({
     );
   }
 
-  if (activity.error && !activity.data) {
+  if (activity.error && !shown) {
     return (
       <div className="mt-2 border-t pt-6">
         {header}
@@ -98,7 +106,7 @@ export default function RecentActivity({
     );
   }
 
-  const activities = activity.data ?? [];
+  const activities = shown ?? [];
 
   return (
     <div className="mt-2 border-t pt-6">
@@ -138,6 +146,8 @@ export default function RecentActivity({
                   details: JSON.stringify(entry.details ?? {}),
                 }, can);
                 const opensTarget = link !== null && (link.kind !== 'org' || opens.org);
+                // As in the alerts card: an organization without a known name gets no line.
+                const saysWhose = allOrgs && (entry.orgId === null || organizations.some((org) => org.id === entry.orgId && org.name));
                 const timestamp = entry.timestamp || entry.createdAt || '';
 
                 return (
@@ -167,6 +177,12 @@ export default function RecentActivity({
                         <Icon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                         {opensTarget ? <EntityLink kind={link.kind} id={link.id} name={target} /> : <span className="min-w-0 truncate">{target}</span>}
                       </div>
+                      {saysWhose && (
+                        // In line with the name of the target, past its icon.
+                        <div className="max-w-44 truncate pl-6 text-xs xl:max-w-72">
+                          <AuditOrganization orgId={entry.orgId} scope={entry.scope} />
+                        </div>
+                      )}
                     </td>
                     <td className="py-3 text-sm tabular-nums text-muted-foreground">
                       {timestamp ? formatTimeAgo(timestamp) : '-'}

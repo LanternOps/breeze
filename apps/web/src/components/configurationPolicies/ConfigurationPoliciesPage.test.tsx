@@ -1,5 +1,5 @@
 import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 const POLICY = {
@@ -47,6 +47,7 @@ const { showToastMock } = vi.hoisted(() => ({ showToastMock: vi.fn() }));
 vi.mock('../shared/Toast', () => ({ showToast: showToastMock }));
 
 import ConfigurationPoliciesPage from './ConfigurationPoliciesPage';
+import { runLogoutHooks } from '@/stores/logoutHooks';
 import { parseListHash } from './policyListQuery';
 import { inTable, ROW } from './policyListTestUtils';
 
@@ -770,23 +771,23 @@ describe('ConfigurationPoliciesPage shows only the rows of the question it asked
 describe('ConfigurationPoliciesPage for a person who is limited to some sites', () => {
   const own = { ...POLICY, id: 'p-own', name: 'Own', orgId: ORG_A };
   const msp = { ...POLICY, id: 'p-msp', name: 'From the MSP', orgId: null };
-  let access: unknown;
-  let detail: () => Promise<unknown>;
-  const detailReads = () => fetchWithAuthMock.mock.calls.map(([url]) => String(url)).filter((url) => /^\/configuration-policies\/p-/.test(url));
+  // These rows do not say who may change them, so the page has to know it from the session.
+  let me: () => Promise<unknown>;
+  const asked = () => fetchWithAuthMock.mock.calls.map(([url]) => String(url)).filter((url) => url === '/users/me' || /^\/configuration-policies\/p-/.test(url));
   const CHANGES = ['config-policy-edit-button', 'config-policy-delete-button', 'config-policy-copy-button', 'config-policy-row-more'];
   const newLinks = () => document.querySelectorAll('a[href="/configuration-policies/new"]');
 
   beforeEach(() => {
     vi.clearAllMocks();
+    runLogoutHooks();
     window.location.hash = '';
     orgState.value = { currentOrgId: ORG_A, organizations: [{ id: ORG_A, name: 'Org A' }] };
     authState.user = { permissions: [{ resource: 'devices', action: 'write' }] };
     viewer.claims = { scope: 'organization', orgId: ORG_A, partnerId: null };
-    access = { canEdit: false, reason: 'site_restricted' };
-    detail = async () => respond({ body: { ...own, access } });
+    me = async () => respond({ body: { siteRestricted: true } });
     routeFetch(() => page([msp, own], 2));
     const base = fetchWithAuthMock.getMockImplementation()!;
-    fetchWithAuthMock.mockImplementation((url: string, init?: object) => (url === '/configuration-policies/p-own' ? detail() : base(url, init)));
+    fetchWithAuthMock.mockImplementation((url: string, init?: object) => (url === '/users/me' ? me() : base(url, init)));
   });
   afterEach(() => {
     viewer.claims = { scope: 'partner', orgId: null, partnerId: 'partner-1' };
@@ -799,23 +800,48 @@ describe('ConfigurationPoliciesPage for a person who is limited to some sites', 
     expect(await inTable.findAllByTestId(ROW)).toHaveLength(2);
     for (const id of CHANGES) expect(screen.queryByTestId(id), id).toBeNull();
     expect(newLinks()).toHaveLength(0);
-    expect(detailReads()).toEqual(['/configuration-policies/p-own']);
+    expect(asked()).toEqual(['/users/me']);
   });
 
-  it('offers nothing that may be refused before the answer is there', async () => {
-    let answer: (r: unknown) => void = () => {};
-    detail = () => new Promise((resolve) => { answer = resolve; });
+  it('offers nothing before the list is there', async () => {
+    me = () => new Promise(() => {});
+    let answer: () => void = () => {};
+    const base = fetchWithAuthMock.getMockImplementation()!;
+    fetchWithAuthMock.mockImplementation((url: string, init?: object) => (url === '/users/me' ? me() : new Promise((resolve) => {
+      const before = answer;
+      answer = () => { before(); resolve(base(url, init)); };
+    })));
     render(<ConfigurationPoliciesPage />);
-    await inTable.findAllByTestId(ROW);
+    expect(newLinks()).toHaveLength(0);
+    await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalledWith('/users/me'));
+    act(() => answer());
+    await waitFor(() => expect(newLinks().length).toBeGreaterThan(0));
+  });
+
+  it('takes back what it offered, and an open question, when the limit becomes known late', async () => {
+    const user = userEvent.setup();
+    let answer: (r: unknown) => void = () => {};
+    me = () => new Promise((resolve) => { answer = resolve; });
+    render(<ConfigurationPoliciesPage />);
+    await user.click((await inTable.findAllByTestId('config-policy-delete-button'))[0]!);
+    expect(screen.getByTestId('config-policy-delete-modal')).toBeInTheDocument();
+    answer(respond({ body: { siteRestricted: true } }));
+    expect(await screen.findByTestId('config-policies-site-limited')).toBeInTheDocument();
+    expect(screen.queryByTestId('config-policy-delete-modal')).toBeNull();
     expect(screen.queryByTestId('config-policy-edit-button')).toBeNull();
-    answer(respond({ body: { ...own, access: { canEdit: true, reason: null } } }));
+    expect(newLinks()).toHaveLength(0);
+  });
+
+  it('offers every change to a person without the limit', async () => {
+    me = async () => respond({ body: { siteRestricted: false } });
+    render(<ConfigurationPoliciesPage />);
     expect(await inTable.findByTestId('config-policy-edit-button')).toBeInTheDocument();
     expect(screen.queryByTestId('config-policies-site-limited')).toBeNull();
     expect(newLinks().length).toBeGreaterThan(0);
   });
 
   it('leaves it to the server when that cannot be read', async () => {
-    detail = async () => respond({ status: 500, body: {} });
+    me = async () => respond({ status: 500, body: {} });
     render(<ConfigurationPoliciesPage />);
     expect(await inTable.findByTestId('config-policy-edit-button')).toBeInTheDocument();
   });
@@ -824,7 +850,7 @@ describe('ConfigurationPoliciesPage for a person who is limited to some sites', 
     viewer.claims = { scope: 'partner', orgId: null, partnerId: 'partner-1' };
     render(<ConfigurationPoliciesPage />);
     expect((await inTable.findAllByTestId('config-policy-edit-button')).length).toBeGreaterThan(0);
-    expect(detailReads()).toEqual([]);
+    expect(asked()).toEqual([]);
   });
 });
 
@@ -1101,6 +1127,19 @@ describe('ConfigurationPoliciesPage reads from the list who may change a policy'
     await user.selectOptions(screen.getByTestId('config-policy-status-filter'), 'all');
     expect(await inTable.findByTestId('config-policy-edit-button')).toBeInTheDocument();
     expect(screen.queryByTestId('config-policies-site-limited')).toBeNull();
+  });
+
+  it('a row that cannot be understood does not take the known limit away', async () => {
+    runLogoutHooks();
+    const rows = () => page([{ ...own, access: 'later' }], 1);
+    routeFetch(rows);
+    const lists = fetchWithAuthMock.getMockImplementation()!;
+    fetchWithAuthMock.mockImplementation((url: string, init?: object) => (url === '/users/me' ? Promise.resolve(respond({ body: { siteRestricted: true } })) : lists(url, init)));
+    render(<ConfigurationPoliciesPage />);
+    expect(await screen.findByTestId('config-policies-site-limited')).toBeInTheDocument();
+    await inTable.findAllByTestId(ROW);
+    expect(screen.getByTestId('config-policies-site-limited')).toBeInTheDocument();
+    expect(document.querySelectorAll('a[href="/configuration-policies/new"]')).toHaveLength(0);
   });
 
   it('asks for no policy either when the list says that there is no such limit', async () => {

@@ -39,6 +39,8 @@ export interface ScriptAuthorizationPickerProps {
   runScriptAllowed: boolean;
   selectedIds: string[];
   onChange: (ids: string[]) => void;
+  /** False for a person who may only look: the list can still be searched. */
+  mayChange?: boolean;
   /** Override fetcher for tests. Receives the owner org to load for, if any. */
   loadScripts?: (opts: { orgId?: string }) => Promise<ScriptOption[]>;
 }
@@ -71,6 +73,7 @@ export default function ScriptAuthorizationPicker({
   runScriptAllowed,
   selectedIds,
   onChange,
+  mayChange = true,
   loadScripts,
 }: ScriptAuthorizationPickerProps) {
   const { t } = useTranslation('settings');
@@ -205,7 +208,7 @@ export default function ScriptAuthorizationPicker({
               const locked = !runScriptAllowed || !runScriptInCeiling || ceilingUnavailable || ceilingPending;
               // A checked box is never disabled (it must stay removable);
               // an unchecked one is disabled once locked OR outside the ceiling.
-              const disabled = !checked && (locked || !inCeiling);
+              const disabled = !mayChange || (!checked && (locked || !inCeiling));
               return (
                 <li key={script.id}>
                   <label className="flex flex-wrap items-center gap-2 text-sm">

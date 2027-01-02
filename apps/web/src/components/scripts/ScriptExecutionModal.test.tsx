@@ -335,6 +335,8 @@ describe('ScriptExecutionModal admission truth', () => {
     await act(async () => { await Promise.resolve(); });
     expect(screen.getByText('No devices were admitted. Review the reasons below.')).toBeInTheDocument();
     expect(screen.getByText(/You don't have access to this device's site/)).toBeInTheDocument();
+    expect(screen.getByText('Refused')).toBeInTheDocument();
+    expect(screen.queryByText('denied')).toBeNull();
     await act(async () => { await vi.advanceTimersByTimeAsync(1600); });
     expect(onClose).not.toHaveBeenCalled();
   });
@@ -344,7 +346,8 @@ describe('ScriptExecutionModal admission truth', () => {
 
     await execute();
 
-    await vi.waitFor(() => expect(screen.getByText('network unavailable')).toBeInTheDocument());
+    await vi.waitFor(() => expect(screen.getByTestId('script-execute-error')).toHaveTextContent('Execution failed'));
+    expect(screen.queryByText('network unavailable')).toBeNull();
     expect(screen.queryByText('No devices were admitted. Review the reasons below.')).toBeNull();
   });
 

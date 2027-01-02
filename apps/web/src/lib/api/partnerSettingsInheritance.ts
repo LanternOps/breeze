@@ -86,9 +86,11 @@ export async function fetchFieldOrgs(
   field: string,
   cursor: string | null,
   bucket: InheritanceBucket = 'ownValue',
+  search = '',
 ): Promise<InheritanceOrgPageDto> {
   const params = new URLSearchParams({ field, bucket });
   if (cursor) params.set('cursor', cursor);
+  if (search) params.set('search', search);
   const response = await fetchWithAuth(`${INHERITANCE_PATH}/orgs?${params.toString()}`, {
     skipOrgIdInjection: true,
     signal: AbortSignal.timeout(INHERITANCE_TIMEOUT_MS),

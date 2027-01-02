@@ -451,6 +451,43 @@ describe('GET /monitor-definitions/:id/devices', () => {
     expect(seen).toEqual([[7, 5], [6, 5], [1, 1]]);
   });
 
+  runDb('looks at the first 1,000 devices by name, says when there are more, and gives whose device it is', async () => {
+    const t = await alertTenant();
+    const caller = await orgCaller(t.partnerId, t.orgId);
+    const monitorId = await alertMonitor(orgOwned(t));
+    await alertPolicy(orgOwned(t), {
+      monitors: { attach: [{ monitorId }] }, assignments: [{ level: 'organization', targetId: t.orgId, osFilter: ['linux'] }],
+    });
+    // Stored from the last name to the first; the monitor applies to the three of Linux only.
+    // The first is named by its display name, and two share a name.
+    await getTestDb().execute(sql`
+      INSERT INTO devices (org_id, site_id, agent_id, hostname, display_name, os_type, os_version, architecture, agent_version, status)
+      SELECT ${t.orgId}::uuid, ${t.siteId}::uuid, 'agent-' || gen_random_uuid(),
+        CASE n WHEN 1 THEN 'zz-last' WHEN 1000 THEN 'host-0999' ELSE 'host-' || lpad(n::text, 4, '0') END, CASE n WHEN 1 THEN 'A first' ELSE '' END,
+        (CASE WHEN n IN (1, 999, 1000) THEN 'linux' ELSE 'windows' END)::os_type, '11', 'amd64', '2.0.0', 'offline'
+      FROM generate_series(1001, 1, -1) n
+    `);
+    const read = async () => {
+      const res = await app.request(`/monitor-definitions/${monitorId}/devices`, { headers: { Authorization: `Bearer ${caller.token}` } });
+      expect(res.status, await res.clone().text()).toBe(200);
+      return await res.json() as { data: Array<{ deviceId: string; deviceName: string }>; hasMore: boolean };
+    };
+    const first = await read();
+    expect(first.hasMore).toBe(true);
+    expect(first.data.map((row) => row.deviceName)).toEqual(['A first', 'host-0999', 'host-0999']);
+    expect(first.data[1]!.deviceId < first.data[2]!.deviceId).toBe(true);
+    for (const row of first.data) {
+      expect(row).toMatchObject({ orgId: t.orgId });
+      // Nothing reads them from here: the page takes both from the device options.
+      expect(row).not.toHaveProperty('siteId');
+      expect(row).not.toHaveProperty('status');
+    }
+    expect(await read()).toEqual(first);
+
+    await getTestDb().delete(devices).where(eq(devices.hostname, 'host-1001'));
+    expect(await read()).toEqual({ ...first, hasMore: false });
+  });
+
   runDb('reads the policies once, however many devices the monitor reaches', async () => {
     const t = await alertTenant();
     const caller = await orgCaller(t.partnerId, t.orgId);

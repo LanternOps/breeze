@@ -20,6 +20,9 @@ import { replaceUrl } from '@/lib/replaceUrl';
 import { useOrgStore } from '@/stores/orgStore';
 import SoftwarePage from './SoftwarePage';
 
+// jsdom gives every element the width 0, which puts all tabs but one behind "More".
+beforeEach(() => { vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1280); });
+
 describe('SoftwarePage tab from the hash', () => {
   beforeEach(() => window.history.replaceState(null, '', '/software'));
 
@@ -36,9 +39,21 @@ describe('SoftwarePage tab from the hash', () => {
   });
 });
 
+it('has the header and the tabs of the other pages: the open tab names its panel', async () => {
+  window.history.replaceState(null, '', '/software');
+  render(<SoftwarePage />);
+  expect(screen.getByRole('heading', { level: 1, name: 'Software' })).toBeInTheDocument();
+  expect(screen.getByRole('tablist', { name: 'Software' })).toBeInTheDocument();
+  expect(screen.getByRole('tab', { name: 'Inventory' })).toHaveAttribute('aria-selected', 'true');
+  expect(screen.getByRole('tabpanel', { name: 'Inventory' })).toContainElement(screen.getByTestId('inventory-tab'));
+  fireEvent.keyDown(screen.getByRole('tab', { name: 'Inventory' }), { key: 'ArrowRight' });
+  expect(await screen.findByRole('tabpanel', { name: 'Policies' })).toContainElement(screen.getByTestId('policies-tab'));
+  expect(window.location.hash).toBe('#policies');
+});
+
 describe('SoftwarePage keeps the inventory while another tab is open', () => {
   const LIST = 'filters=abc&q=zoom&sort=name.asc&page=3';
-  const tab = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+  const tab = (name: string) => fireEvent.click(screen.getByRole('tab', { name }));
   const open = (at: string, props?: { defaultTab: 'policies' }) => {
     useOrgStore.setState({ currentOrgId: 'org-1' });
     window.history.replaceState(null, '', at);

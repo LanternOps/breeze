@@ -78,6 +78,12 @@
     "back": "Torna ai flussi",
     "trigger": "Trigger",
     "inputs": "Input",
+    "inputType": {
+      "string": "Testo",
+      "number": "Numero",
+      "boolean": "Sì o no",
+      "uuid": "Identificativo"
+    },
     "steps": "Passaggi",
     "version": "Revisione {{version}}",
     "quietPeriod": "Periodo di quiete: {{duration}}",
@@ -927,6 +933,7 @@
     "notFormShaped": "Il modulo non può mostrare tutto il contenuto di questo documento, quindi qui è di sola lettura. Modifica invece il documento.",
     "openDocument": "Apri il documento",
     "validateFailed": "Impossibile controllare il documento: {{message}}",
+    "validateNoReason": "il server non ha indicato il motivo",
     "conflict": "Qualcun altro ha salvato questo flusso mentre lo modificavi. Le tue modifiche sono ancora qui. Ricarica per ottenere l'ultima versione; ricaricando perdi le tue modifiche.",
     "reload": "Ricarica",
     "saveInvalid": "Il flusso non è stato salvato perché il documento contiene errori. Correggi i problemi elencati e salva di nuovo.",

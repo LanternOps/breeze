@@ -20,7 +20,14 @@ export default function MonitorDevicesLink({ monitorId, onOpen }: { monitorId: s
     return <ReadFailed message={t('devices.errors.fetch')} onRetry={reload} retrying={loading} testId="monitor-devices-failed" />;
   }
   if (!data) return <p className="text-sm text-muted-foreground" data-state-loading="">{t('editor.loading')}</p>;
-  if (data.length === 0) return <p className="text-sm text-muted-foreground">{t('devices.empty')}</p>;
+  const { devices, hasMore } = data;
+  if (devices.length === 0) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        {hasMore ? t('devices.noneOfFirst', { formatted: formatNumber(MAX_COVERED_DEVICES) }) : t('devices.empty')}
+      </p>
+    );
+  }
   return (
     <HashLink
       hash="activity"
@@ -33,9 +40,9 @@ export default function MonitorDevicesLink({ monitorId, onOpen }: { monitorId: s
       }}
       className="inline-block text-sm font-medium text-primary hover:underline"
     >
-      {data.length >= MAX_COVERED_DEVICES
-        ? t('devices.countAtLeast', { formatted: formatNumber(data.length) })
-        : t('devices.count', { formatted: formatNumber(data.length) })}
+      {hasMore
+        ? t('devices.countAtLeast', { formatted: formatNumber(devices.length) })
+        : t('devices.count', { formatted: formatNumber(devices.length) })}
     </HashLink>
   );
 }

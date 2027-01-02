@@ -48,6 +48,25 @@ describe('ScriptTestRunner', () => {
   // untestable with real timers.
   const flush = (ms = 0) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 
+  it.each([
+    [{ admission: 'denied', reasonCode: 'quota_used_up' }, 'The server refused to run this script on this device (quota_used_up)'],
+    [{ admission: 'suppressed' }, 'The server skipped this device'],
+    [{ admission: 'excluded' }, 'The server left this device out of the run'],
+  ])('a refused test run says why: %o', async (judged, text) => {
+    fetchWithAuthMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url.startsWith('/devices')) return jsonResponse({ data: [onlineDevice] });
+      if (url === `/scripts/${SCRIPT_ID}/execute` && init?.method === 'POST') {
+        return jsonResponse({ requestId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', status: 'rejected', targets: [{ requestedDeviceId: DEVICE_ID, ...judged }] }, 201);
+      }
+      return jsonResponse({}, 404);
+    });
+    render(<ScriptTestRunner scriptId={SCRIPT_ID} osTypes={['windows']} isDirty={false} onSaveChanges={async () => true} />);
+    await screen.findByRole('option', { name: /test-box/ });
+    fireEvent.change(screen.getByTestId('test-device-select'), { target: { value: DEVICE_ID } });
+    fireEvent.click(screen.getByTestId('test-run-button'));
+    expect(await screen.findByText(text)).toBeInTheDocument();
+  });
+
   describe('no answer to the start', () => {
     const runs = () => fetchWithAuthMock.mock.calls.filter(([url]) => String(url).endsWith('/execute')).length;
     const start = async (isDirty = false) => {
@@ -288,7 +307,7 @@ describe('ScriptTestRunner', () => {
     fireEvent.change(screen.getByTestId('test-device-select'), { target: { value: DEVICE_ID } });
     fireEvent.click(screen.getByTestId('test-run-button'));
 
-    expect(await screen.findByText(/maintenance_suppressed/)).toBeInTheDocument();
+    expect(await screen.findByText('Skipped: device is in a maintenance window')).toBeInTheDocument();
     expect(onExecutionChange).not.toHaveBeenCalled();
     expect(fetchWithAuthMock.mock.calls.some(([url]) => String(url).includes('/executions/'))).toBe(false);
   });

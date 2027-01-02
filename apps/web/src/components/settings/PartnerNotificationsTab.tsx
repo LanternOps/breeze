@@ -7,6 +7,7 @@ import FieldLabel from './partnerSettings/FieldLabel';
 import SettingBadge from './partnerSettings/SettingBadge';
 import InheritanceLine from './partnerSettings/InheritanceLine';
 import OrgChoiceSelect from './partnerSettings/OrgChoiceSelect';
+import { useFormLocked } from './partnerSettings/formLock';
 
 type Props = {
   data: InheritableNotificationSettings;
@@ -15,6 +16,7 @@ type Props = {
 
 export default function PartnerNotificationsTab({ data, onChange }: Props) {
   const { t } = useTranslation('settings');
+  const locked = useFormLocked();
   const set = (patch: Partial<InheritableNotificationSettings>) =>
     onChange({ ...data, ...patch });
 
@@ -25,6 +27,7 @@ export default function PartnerNotificationsTab({ data, onChange }: Props) {
         <div className="space-y-2">
           <label htmlFor="partner-notifications-from-address" className="text-sm font-medium">{t('partnerNotifications.fromAddress')}</label>
           <input
+            disabled={locked}
             id="partner-notifications-from-address"
             type="email"
             value={data.fromAddress ?? ''}
@@ -37,6 +40,7 @@ export default function PartnerNotificationsTab({ data, onChange }: Props) {
         <div className="space-y-2">
           <label htmlFor="partner-notifications-reply-to" className="text-sm font-medium">{t('partnerNotifications.replyTo')}</label>
           <input
+            disabled={locked}
             id="partner-notifications-reply-to"
             type="email"
             value={data.replyTo ?? ''}
@@ -52,6 +56,7 @@ export default function PartnerNotificationsTab({ data, onChange }: Props) {
         <div className="space-y-2">
           <label htmlFor="partner-notifications-use-custom-smtp" className="block text-sm font-medium">{t('partnerNotifications.useCustomSmtp')}</label>
           <OrgChoiceSelect
+            disabled={locked}
             id="partner-notifications-use-custom-smtp"
             value={data.useCustomSmtp}
             onChange={useCustomSmtp => set({ useCustomSmtp })}
@@ -64,6 +69,7 @@ export default function PartnerNotificationsTab({ data, onChange }: Props) {
             <div className="space-y-2">
               <label htmlFor="partner-notifications-smtp-host" className="text-sm font-medium">{t('partnerNotifications.smtpHost')}</label>
               <input
+                disabled={locked}
                 id="partner-notifications-smtp-host"
                 type="text"
                 value={data.smtpHost ?? ''}
@@ -75,6 +81,7 @@ export default function PartnerNotificationsTab({ data, onChange }: Props) {
             <div className="space-y-2">
               <label htmlFor="partner-notifications-smtp-port" className="text-sm font-medium">{t('partnerNotifications.smtpPort')}</label>
               <input
+                disabled={locked}
                 id="partner-notifications-smtp-port"
                 type="number"
                 value={data.smtpPort ?? ''}
@@ -86,6 +93,7 @@ export default function PartnerNotificationsTab({ data, onChange }: Props) {
             <div className="space-y-2">
               <label htmlFor="partner-notifications-smtp-username" className="text-sm font-medium">{t('partnerNotifications.smtpUsername')}</label>
               <input
+                disabled={locked}
                 id="partner-notifications-smtp-username"
                 type="text"
                 value={data.smtpUsername ?? ''}
@@ -97,6 +105,7 @@ export default function PartnerNotificationsTab({ data, onChange }: Props) {
             <div className="space-y-2">
               <label htmlFor="partner-notifications-smtp-encryption" className="text-sm font-medium">{t('partnerNotifications.encryption')}</label>
               <select
+                disabled={locked}
                 id="partner-notifications-smtp-encryption"
                 value={data.smtpEncryption ?? ''}
                 onChange={e => set({ smtpEncryption: (e.target.value || undefined) as InheritableNotificationSettings['smtpEncryption'] })}
@@ -117,6 +126,7 @@ export default function PartnerNotificationsTab({ data, onChange }: Props) {
         <h3 className="text-sm font-semibold">{t('partnerNotifications.slackIntegration')}</h3>
         <div className="grid gap-4 sm:grid-cols-2">
           <SavedSecretInput
+            disabled={locked}
             value={data.slackWebhookUrl}
             onChange={slackWebhookUrl => set({ slackWebhookUrl })}
             label={t('partnerNotifications.slackWebhook')}
@@ -126,6 +136,7 @@ export default function PartnerNotificationsTab({ data, onChange }: Props) {
           <div className="space-y-2">
             <label htmlFor="partner-notifications-slack-channel" className="text-sm font-medium">{t('partnerNotifications.slackChannel')}</label>
             <input
+              disabled={locked}
               id="partner-notifications-slack-channel"
               type="text"
               value={data.slackChannel ?? ''}
@@ -147,6 +158,7 @@ export default function PartnerNotificationsTab({ data, onChange }: Props) {
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <SavedSecretInput
+            disabled={locked}
             value={data.pushoverAppToken}
             onChange={pushoverAppToken => set({ pushoverAppToken })}
             label={t('partnerNotifications.applicationToken')}
@@ -158,6 +170,7 @@ export default function PartnerNotificationsTab({ data, onChange }: Props) {
             <InheritanceLine fieldId="notifications.pushoverAppToken" />
           </SavedSecretInput>
           <SavedSecretInput
+            disabled={locked}
             value={data.pushoverDefaultUser}
             onChange={pushoverDefaultUser => set({ pushoverDefaultUser })}
             label={t('partnerNotifications.defaultUserKey')}
@@ -173,6 +186,7 @@ export default function PartnerNotificationsTab({ data, onChange }: Props) {
           <div className="space-y-2">
             <FieldLabel htmlFor="partner-notifications-pushover-sound" fieldId="notifications.pushoverDefaultSound">{t('partnerNotifications.defaultSound')}</FieldLabel>
             <input
+              disabled={locked}
               id="partner-notifications-pushover-sound"
               type="text"
               value={data.pushoverDefaultSound ?? ''}
@@ -185,6 +199,7 @@ export default function PartnerNotificationsTab({ data, onChange }: Props) {
           <div className="space-y-2 sm:col-span-2">
             <FieldLabel htmlFor="partner-notifications-pushover-priority" fieldId="notifications.pushoverDefaultPriority">{t('partnerNotifications.defaultPriority')}</FieldLabel>
             <select
+              disabled={locked}
               id="partner-notifications-pushover-priority"
               value={data.pushoverDefaultPriority ?? ''}
               onChange={e =>
@@ -209,6 +224,7 @@ export default function PartnerNotificationsTab({ data, onChange }: Props) {
         </div>
         <label className="flex items-start gap-2 text-sm">
           <input
+            disabled={locked}
             type="checkbox"
             checked={data.pushoverTicketAssignmentFallback === true}
             onChange={e => set({ pushoverTicketAssignmentFallback: e.target.checked })}

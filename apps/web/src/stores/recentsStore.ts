@@ -32,8 +32,13 @@ export interface RecentPage {
   title: string;
   /** The item a detail page shows ("Q-0042 Acme firewall"), once it has loaded. */
   name?: string;
+  /** Whose that item is, where its page says so (see `usePageItem`). */
+  orgId?: string;
   visitedAt: number;
 }
+
+/** What a detail page says of the item it shows. */
+type PageItem = Pick<RecentPage, 'name' | 'orgId'>;
 
 export interface RecentsState {
   userId: string | null;
@@ -42,11 +47,15 @@ export interface RecentsState {
   hydrate: (userId: string | null) => void;
   recordDevice: (device: { id: string; name: string; orgId?: string }) => void;
   forgetDevice: (id: string) => void;
-  recordPage: (page: { path: string; title: string }) => void;
-  /** Attach the displayed item's name to a detail page (see `usePageItemName`). */
-  namePage: (path: string, name: string) => void;
-  /** A name reported before its page visit was recorded; applied by `recordPage`. Not persisted. */
-  pendingPageName: { path: string; name: string } | null;
+  /**
+   * A visit, with what is known of the item already. `insteadOf`: another address
+   * of the same item, which is not remembered beside this one.
+   */
+  recordPage: (page: { path: string; title: string; insteadOf?: string } & PageItem) => void;
+  /** Attach the displayed item's name, and its organization where the page knows it, to a detail page (see `usePageItem`). */
+  namePage: (path: string, name: string, orgId?: string | null) => void;
+  /** What was reported before its page visit was recorded; applied by `recordPage`. Not persisted. */
+  pendingPage: { path: string } & PageItem | null;
 }
 
 const STORAGE_PREFIX = 'breeze.recents.';
@@ -69,6 +78,11 @@ export function isRecordablePagePath(path: string): boolean {
 
 type Persisted = { devices: RecentDevice[]; pages: RecentPage[] };
 
+/** The board of tickets shows many of them: each is remembered under its own address, and nothing of it here. */
+function isTicketBoard(path: string): boolean {
+  return path.split('?')[0] === '/tickets';
+}
+
 /** Former addresses become today's; a page saved under both stands once, at its last visit, with its name. */
 function atCurrentAddresses(pages: RecentPage[]): RecentPage[] {
   const byPath = new Map<string, RecentPage>();
@@ -76,7 +90,13 @@ function atCurrentAddresses(pages: RecentPage[]): RecentPage[] {
     const path = currentSiteAddress(page.path);
     const newer = byPath.get(path);
     if (!newer) byPath.set(path, { ...page, path });
-    else if (!newer.name && page.name) byPath.set(path, { ...newer, name: page.name });
+    else {
+      byPath.set(path, {
+        ...newer,
+        ...(!newer.name && page.name ? { name: page.name } : {}),
+        ...(!newer.orgId && page.orgId ? { orgId: page.orgId } : {}),
+      });
+    }
   }
   return [...byPath.values()];
 }
@@ -100,7 +120,9 @@ function readPersisted(userId: string): Persisted {
           (p): p is RecentPage =>
             !!p && typeof p === 'object' && typeof p.path === 'string' && typeof p.title === 'string',
         )
-        .map((p) => (p.name === undefined || typeof p.name === 'string' ? p : { ...p, name: undefined })),
+        .map((p) => (p.name === undefined || typeof p.name === 'string' ? p : { ...p, name: undefined }))
+        .map((p) => (p.orgId === undefined || typeof p.orgId === 'string' ? p : { ...p, orgId: undefined }))
+        .map((p) => (isTicketBoard(p.path) ? { path: p.path, title: p.title, visitedAt: p.visitedAt } : p)),
     ).slice(0, MAX_RECENT_PAGES);
     return { devices, pages };
   } catch {
@@ -120,12 +142,12 @@ export const useRecentsStore = create<RecentsState>()((set, get) => ({
   userId: null,
   devices: [],
   pages: [],
-  pendingPageName: null,
+  pendingPage: null,
 
   hydrate: (userId) => {
     if (userId === get().userId && userId !== null) return;
     if (userId === null) {
-      set({ userId: null, devices: [], pages: [], pendingPageName: null });
+      set({ userId: null, devices: [], pages: [], pendingPage: null });
       return;
     }
     const { devices, pages } = readPersisted(userId);
@@ -150,30 +172,40 @@ export const useRecentsStore = create<RecentsState>()((set, get) => ({
     writePersisted(userId, { devices: next, pages });
   },
 
-  recordPage: ({ path, title }) => {
-    const { userId, devices, pages, pendingPageName } = get();
+  recordPage: ({ path, title, insteadOf, ...item }) => {
+    const { userId, devices, pages, pendingPage } = get();
     if (!userId || !path || !isRecordablePagePath(path.split('?')[0])) return;
-    // The path carries the item id, so a revisit shows the same item: keep its name.
-    const name = pendingPageName?.path === path ? pendingPageName.name : pages.find((p) => p.path === path)?.name;
-    const entry: RecentPage = { path, title: title || path, visitedAt: Date.now(), ...(name ? { name } : {}) };
-    const next = [entry, ...pages.filter((p) => p.path !== path)].slice(0, MAX_RECENT_PAGES);
-    set({ pages: next, pendingPageName: null });
+    // The path carries the item id, so a revisit shows the same item: keep what is known of it.
+    const before = pages.find((p) => p.path === path);
+    const reported = pendingPage?.path === path ? pendingPage : undefined;
+    const name = item.name ?? reported?.name ?? before?.name;
+    const orgId = item.orgId ?? reported?.orgId ?? before?.orgId;
+    const entry: RecentPage = {
+      path, title: title || path, visitedAt: Date.now(), ...(name ? { name } : {}), ...(orgId ? { orgId } : {}),
+    };
+    const next = [entry, ...pages.filter((p) => p.path !== path && p.path !== insteadOf)].slice(0, MAX_RECENT_PAGES);
+    set({ pages: next, pendingPage: null });
     writePersisted(userId, { devices, pages: next });
   },
 
-  namePage: (path, name) => {
-    const { userId, devices, pages } = get();
+  namePage: (path, name, orgId) => {
     const trimmed = name.trim();
-    if (!userId || !path || !trimmed) return;
-    if (!pages.some((p) => p.path === path)) {
-      set({ pendingPageName: { path, name: trimmed } });
-      return;
-    }
-    const next = pages.map((p) => (p.path === path ? { ...p, name: trimmed } : p));
-    set({ pages: next });
-    writePersisted(userId, { devices, pages: next });
+    if (trimmed) describePage(path, { name: trimmed, ...(orgId ? { orgId } : {}) });
   },
 }));
+
+/** Adds to a remembered page, or keeps it for the visit that is about to be recorded. */
+function describePage(path: string, item: PageItem): void {
+  const { userId, devices, pages, pendingPage } = useRecentsStore.getState();
+  if (!userId || !path) return;
+  if (!pages.some((p) => p.path === path)) {
+    useRecentsStore.setState({ pendingPage: { ...(pendingPage?.path === path ? pendingPage : {}), path, ...item } });
+    return;
+  }
+  const next = pages.map((p) => (p.path === path ? { ...p, ...item } : p));
+  useRecentsStore.setState({ pages: next });
+  writePersisted(userId, { devices, pages: next });
+}
 
 export type RecentEntryKind = 'device' | 'org' | 'ticket' | 'alert' | 'site' | 'page';
 
@@ -182,7 +214,7 @@ export interface RecentEntry {
   href: string;
   label: string;
   at: number;
-  /** Known for a device; a page is remembered without its organization. */
+  /** Known for a device, a ticket, an alert and a site; absent from one remembered before it was kept. */
   orgId?: string;
 }
 
@@ -218,7 +250,7 @@ export function selectRecentEntries(
   for (const p of state.pages) {
     const label = p.name?.trim();
     if (!label) continue;
-    entries.push({ kind: kindFromPath(p.path), href: p.path, label, at: p.visitedAt });
+    entries.push({ kind: kindFromPath(p.path), href: p.path, label, at: p.visitedAt, ...(p.orgId ? { orgId: p.orgId } : {}) });
   }
   const seen = new Set<string>();
   return entries

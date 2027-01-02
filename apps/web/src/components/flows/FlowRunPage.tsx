@@ -11,7 +11,7 @@ import { usePermissions } from '@/lib/permissions';
 import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 import type { StatusPillRole } from '../billing/shared/statusPillRoles';
 import ReadFailed from '../shared/ReadFailed';
-import { useSiteLimit } from '../aiAgents/useSiteLimit';
+import { useSiteLimit } from '@/lib/siteLimit';
 import { RecordPage, type RecordHeaderSpec } from '../shared/record';
 import { StateRegion } from '../shared/states';
 import { showToast } from '../shared/Toast';
@@ -90,8 +90,8 @@ function FlowRun({ runId }: { runId: string }) {
 
   const mayWrite = can('automations', 'write');
   // The server refuses Cancel and Start again to a person limited to certain sites. Until that is known it decides.
-  const siteLimited = useSiteLimit(mayWrite && run !== null && (!isTerminalFlowRunStatus(run.status) || CAN_START_AGAIN.has(run.status)));
-  const mayChange = mayWrite && siteLimited !== true;
+  const siteLimit = useSiteLimit();
+  const mayChange = mayWrite && siteLimit !== 'limited';
   const knownOrgName = (r: FlowRunDetailDto) => organizations.find((o) => o.id === r.orgId)?.name;
   const orgNameOf = (r: FlowRunDetailDto) => knownOrgName(r) ?? r.orgId;
 

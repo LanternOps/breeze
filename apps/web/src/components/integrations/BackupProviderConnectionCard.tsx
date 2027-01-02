@@ -11,6 +11,7 @@ import { ActionError, handleActionError, runAction } from "@/lib/runAction";
 import { formatRelativeTime } from "@/lib/dateTimeFormat";
 import { getBackupProviderForm, rotationCredentials, valuesAfterRotation, type BackupCredentialField } from "./backupProviderForms";
 import "@/lib/i18n";
+import PermissionFieldset, { useMayChange } from "../settings/PermissionFieldset";
 
 export type BackupProviderConnection = {
   id: string;
@@ -160,6 +161,7 @@ export default function BackupProviderConnectionCard({
   onTestResult: (result: BackupProviderTestResult) => void;
 }) {
   const { t } = useTranslation("integrations");
+  const mayChange = useMayChange("organizations", "write", { partnerWide: true });
   const form = getBackupProviderForm(connection.provider);
   const isSaas = form.inventory === "saas";
   const [name, setName] = useState(connection.name);
@@ -293,6 +295,7 @@ export default function BackupProviderConnectionCard({
           <button
             type="button"
             data-testid="backup-connection-reauth"
+            disabled={!mayChange}
             onClick={() => setEditingCredentials(true)}
             className="mt-2 rounded-md border border-amber-400 bg-white px-3 py-1.5 text-xs font-medium text-amber-900"
           >
@@ -316,6 +319,7 @@ export default function BackupProviderConnectionCard({
         {!isSaas && (<Counter testId="backup-connection-ambiguous" label={t("backupProviders.ambiguous")} value={connection.lastSyncAmbiguousDevices} />)}
       </dl>
 
+      <PermissionFieldset allowed={mayChange} note={false}>
       <div className="mt-4 grid gap-3 sm:grid-cols-2">
         <label className="text-sm">
           <span className="text-xs text-muted-foreground">{t("common:labels.name")}</span>
@@ -381,6 +385,7 @@ export default function BackupProviderConnectionCard({
           <Trash2 className="h-4 w-4" /> {t("common:actions.delete")}
         </button>
       </div>
+      </PermissionFieldset>
 
       <ConfirmDialog
         open={confirmingDelete}

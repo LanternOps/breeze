@@ -6,6 +6,7 @@ import { errorKindOf, HttpError, type LoadErrorKind } from "@/lib/httpError";
 import { ActionError } from "@/lib/runAction";
 import { friendlyFetchError } from "@/lib/utils";
 import { usePermissions } from "@/lib/permissions";
+import { useCloseWhenSiteLimited, useSiteLimit } from "@/lib/siteLimit";
 import { useAuthStore } from "@/stores/auth";
 import AccessDenied from "../../shared/AccessDenied";
 import { NotFoundState } from "../../shared/states";
@@ -76,6 +77,7 @@ export default function RuleSetEditor({
   const ownerLabel = useOwnerLabel();
   const { can, permissions } = usePermissions();
   const mayWrite = can("devices", "write");
+  const siteLimited = useSiteLimit() === "limited";
   const managesPartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide ?? true);
   const [set, setSet] = useState<YaraRuleSetDetail | null>(null);
   const [errorKind, setErrorKind] = useState<LoadErrorKind | "notFound">("none");
@@ -86,6 +88,12 @@ export default function RuleSetEditor({
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [sweeping, setSweeping] = useState(false);
+
+  useCloseWhenSiteLimited(siteLimited, dialogRule !== undefined || confirm !== null || editing, () => {
+    setDialogRule(undefined);
+    setConfirm(null);
+    setEditing(false);
+  });
 
   // A failed RE-fetch (after a mutation) keeps the last known set on screen,
   // so it must say the view may be out of date instead of passing it off as
@@ -202,9 +210,11 @@ export default function RuleSetEditor({
     ? t("detectionRules.editor.readOnlyBuiltin")
     : !mayWrite
       ? t("detectionRules.editor.readOnlyPermission")
-      : set.orgId === null && !managesPartnerWide
-        ? t("detectionRules.editor.readOnlyPartnerWide")
-        : null;
+      : siteLimited
+        ? "" // The notice of the page says it.
+        : set.orgId === null && !managesPartnerWide
+          ? t("detectionRules.editor.readOnlyPartnerWide")
+          : null;
   const readOnly = readOnlyReason !== null;
   // Auto-quarantine moves files on devices: switching it on, and changing the rules it acts on, needs more.
   const mayExecute = can("devices", "execute");
@@ -499,12 +509,12 @@ export default function RuleSetEditor({
         <SweepDialog prefill={{ ruleSetIds: [set.id], ruleSetNames: [set.name] }} onClose={() => setSweeping(false)} />
       )}
 
-      {dialogRule !== undefined && (
+      {!siteLimited && dialogRule !== undefined && (
         <RuleEditorDialog rule={dialogRule} onClose={() => setDialogRule(undefined)} onSubmit={submitRule} />
       )}
 
       <ConfirmDialog
-        open={confirm !== null}
+        open={!siteLimited && confirm !== null}
         onClose={() => setConfirm(null)}
         onConfirm={() => void confirmDelete()}
         isLoading={busy}

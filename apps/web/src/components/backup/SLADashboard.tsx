@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react';
 import {
   AlertTriangle,
   Clock,
@@ -7,6 +7,10 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { fetchWithAuth } from '../../stores/auth';
+import { seedRouterHistoryState } from '@/lib/replaceUrl';
+import { scrollWithinNearest } from '@/lib/scrollWithin';
+import HashLink from '../shared/HashLink';
+import { activeBreachesHash } from './slaEventFilter';
 import { LinkNotFound } from './LinkNotFound';
 import { useFormInAddress } from './useFormInAddress';
 import SLAConfigDialog from './SLAConfigDialog';
@@ -51,6 +55,18 @@ export default function SLADashboard() {
   const { t } = useTranslation('backup');
   const [dashboard, setDashboard] = useState<SLADashboardData>({});
   const [configs, setConfigs] = useState<SLAConfig[]>([]);
+  const eventsRef = useRef<HTMLDivElement>(null);
+  const eventsHeadingRef = useRef<HTMLHeadingElement>(null);
+  const openActiveBreaches = (event: MouseEvent) => {
+    // Another tab gets the address of the link.
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    window.location.hash = activeBreachesHash(window.location.hash);
+    seedRouterHistoryState();
+    // The list is below the configurations, often out of sight.
+    eventsHeadingRef.current?.focus({ preventScroll: true });
+    if (eventsRef.current) scrollWithinNearest(eventsRef.current, { block: 'start' });
+  };
   // A change reads the page of events on screen again.
   const [eventsToken, setEventsToken] = useState(0);
   const reloadEvents = useCallback(() => setEventsToken((token) => token + 1), []);
@@ -197,7 +213,16 @@ export default function SLADashboard() {
             data-testid="sla-active-breaches-value"
             className={cn('mt-1 text-2xl font-bold', failed.figures ? 'text-muted-foreground' : activeBreaches > 0 ? 'text-destructive' : 'text-foreground')}
           >
-            {failed.figures ? '--' : activeBreaches}
+            {failed.figures ? '--' : activeBreaches > 0 ? (
+              <HashLink
+                hash={activeBreachesHash('#sla')}
+                aria-label={t('sLADashboard.openActiveBreaches', { count: activeBreaches })}
+                onClick={openActiveBreaches}
+                className="underline decoration-border underline-offset-4 hover:decoration-current"
+              >
+                {activeBreaches}
+              </HashLink>
+            ) : activeBreaches}
           </p>
         </div>
         <div className="rounded-lg border bg-card p-4 shadow-xs">
@@ -265,8 +290,8 @@ export default function SLADashboard() {
       </div>
 
       {/* Breach Events */}
-      <div className="rounded-lg border bg-card p-5 shadow-xs">
-        <h3 className="font-semibold">{t('sLADashboard.breachEvents')}</h3>
+      <div ref={eventsRef} className="rounded-lg border bg-card p-5 shadow-xs">
+        <h3 ref={eventsHeadingRef} tabIndex={-1} className="font-semibold focus:outline-hidden">{t('sLADashboard.breachEvents')}</h3>
         <div className="mt-4">
           <SlaEventList refreshToken={eventsToken} />
         </div>

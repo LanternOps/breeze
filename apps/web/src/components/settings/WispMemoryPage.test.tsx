@@ -528,6 +528,14 @@ describe('WispMemoryPage', () => {
     expect(mocks.loadSession.mock.invocationCallOrder[0]).toBeLessThan(mocks.open.mock.invocationCallOrder[0]);
   });
 
+  it('From conversation is not offered for what a colleague told Wisp: their conversation opens only for them', async () => {
+    mocks.fetchWithAuth.mockImplementation(async () =>
+      response({ blocks: [block({ sourceSessionId: SESSION_ID, ownerUserId: 'u2' })] }));
+    render(<WispMemoryPage />);
+    await screen.findByTestId('wisp-memory-table');
+    expect(screen.queryByTestId('wisp-memory-from-conversation')).toBeNull();
+  });
+
   it('From conversation: a session that cannot be restored toasts an error and does not open an empty panel', async () => {
     mocks.loadSession.mockImplementation(async () => { mocks.aiSessionId = null; });
     mocks.fetchWithAuth.mockImplementation(async () => response({ blocks: [block({ sourceSessionId: SESSION_ID })] }));

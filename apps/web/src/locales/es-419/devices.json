@@ -4252,6 +4252,7 @@
       "definitions": "Definiciones de campos",
       "values": "Valores de dispositivos"
     },
+    "definitionsLocked": "Aquí solo pueden crear campos las personas cuyo acceso no está limitado a algunos sitios. Usted puede importar valores para los dispositivos de sus sitios. Los valores de un campo que no existe se omiten.",
     "backToDefinitions": "Volver a las definiciones de campos"
   },
   "customFieldDefinitionImport": {

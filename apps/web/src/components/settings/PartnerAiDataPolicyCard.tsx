@@ -6,6 +6,8 @@ import {
   useAiDataPolicyDraft, type AiDataPolicyValue, type Level,
 } from './partnerSettings/units/aiDataPolicyUnit';
 import TranscriptRetentionPreview, { previewDays } from '../ai/TranscriptRetentionPreview';
+import { ReadOnlyNote, useMayChange } from './PermissionFieldset';
+import { useFormLocked } from './partnerSettings/formLock';
 
 /**
  * Partner-wide AI data policy defaults (device file reads, tool output
@@ -28,12 +30,14 @@ export default function PartnerAiDataPolicyCard() {
   const { t } = useTranslation('settings');
   const levelTexts = levelText(t);
   const { slice, setDraft } = useAiDataPolicyDraft();
+  const mayChange = useMayChange('ai_agents', 'write');
+  const formLocked = useFormLocked();
   const value = slice.draft;
 
   // The card stays hidden until (and unless) the policy loads.
   if (!value) return null;
   const { defaults, canManage } = value;
-  const locked = !canManage;
+  const locked = formLocked || !canManage || !mayChange;
   const set = (patch: Partial<AiDataPolicyValue>) => { if (!locked) setDraft(prev => ({ ...prev, ...patch })); };
   const current = value.level ?? '';
   const keepForever = value.retentionMode === 'forever';
@@ -51,6 +55,7 @@ export default function PartnerAiDataPolicyCard() {
         <h3 className="text-base font-semibold">{t('aiDataPolicy.title')}</h3>
       </div>
       <p className="mt-1 mb-4 text-sm text-muted-foreground">{t('aiDataPolicy.partnerDescription')}</p>
+      <ReadOnlyNote allowed={mayChange || !canManage} className="mb-3" />
       {!canManage && <p className="mb-3 text-xs text-muted-foreground">{t('aiDataPolicy.readOnly')}</p>}
 
       <fieldset disabled={locked}>

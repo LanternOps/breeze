@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
+import { ReadOnlyNote, useMayChange } from './PermissionFieldset';
 import { handleActionError, runAction } from '../../lib/runAction';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
@@ -34,6 +35,7 @@ async function fetchAiReplyLine(): Promise<string | null> {
 
 export default function AiReplyDisclosureCard() {
   const { t } = useTranslation('settings');
+  const mayChange = useMayChange('organizations', 'write', { partnerWide: true });
   const saveError = t('ticketing.aiReplyDisclosure.saveError');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -110,6 +112,7 @@ export default function AiReplyDisclosureCard() {
     <section className="max-w-3xl rounded-lg border p-4" data-testid="ai-reply-disclosure-card">
       <h2 className="mb-1 text-sm font-semibold">{t('ticketing.aiReplyDisclosure.title')}</h2>
       <p className="mb-3 text-xs text-muted-foreground">{t('ticketing.aiReplyDisclosure.description')}</p>
+      <ReadOnlyNote allowed={mayChange} className="mb-3" />
       <label className="text-xs font-medium" htmlFor="ai-reply-disclosure-line">
         {t('ticketing.aiReplyDisclosure.label')}
       </label>
@@ -122,7 +125,7 @@ export default function AiReplyDisclosureCard() {
           type="text"
           maxLength={LINE_MAX + 50}
           value={draft}
-          disabled={saving}
+          disabled={!mayChange || saving}
           placeholder={t('ticketing.aiReplyDisclosure.placeholder')}
           onChange={(e) => {
             setDraft(e.target.value);
@@ -142,7 +145,7 @@ export default function AiReplyDisclosureCard() {
         <button
           type="button"
           onClick={() => void save()}
-          disabled={saving}
+          disabled={!mayChange || saving}
           className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-50"
           data-testid="ai-reply-disclosure-save"
         >

@@ -17,7 +17,7 @@ const orgScopeOf = () =>
     ? { ready: true, status: 'resolved', scope: 'all', orgId: null, org: null, error: null }
     : { ready: true, status: 'resolved', scope: 'org', orgId: scopeState.orgId, org: null, error: null };
 
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(),
   fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args),
   // #4442 W04: AiAgentSchedulesSection now reads the partner-wide capability
   // off the auth store to gate the act-mode arm switch, so this mock has to

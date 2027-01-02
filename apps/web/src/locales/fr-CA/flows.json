@@ -78,6 +78,12 @@
     "back": "Retour aux flux",
     "trigger": "Déclencheur",
     "inputs": "Entrées",
+    "inputType": {
+      "string": "Texte",
+      "number": "Nombre",
+      "boolean": "Oui ou non",
+      "uuid": "Identifiant"
+    },
     "steps": "Étapes",
     "version": "Révision {{version}}",
     "quietPeriod": "Période de silence : {{duration}}",
@@ -927,6 +933,7 @@
     "notFormShaped": "Le formulaire ne peut pas afficher tout le contenu de ce document ; il est donc en lecture seule ici. Modifiez plutôt le document.",
     "openDocument": "Ouvrir le document",
     "validateFailed": "Impossible de vérifier le document : {{message}}",
+    "validateNoReason": "le serveur n’a pas donné de raison",
     "conflict": "Quelqu'un d'autre a enregistré ce flux pendant que vous le modifiiez. Vos modifications sont toujours là. Rechargez pour obtenir la dernière version ; le rechargement supprime vos modifications.",
     "reload": "Recharger",
     "saveInvalid": "Le flux n'a pas été enregistré, car le document contient des erreurs. Corrigez les problèmes indiqués et enregistrez à nouveau.",

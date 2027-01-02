@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { chunkValueRows, mergeCommitChunkResult } from './CustomFieldValueImportStep';
 import type { DeviceCustomFieldImportRow, ValueImportSummary } from './CustomFieldValueImportStep';
@@ -12,6 +12,7 @@ const showToastMock = vi.fn();
 vi.mock('../shared/Toast', () => ({ showToast: (...a: unknown[]) => showToastMock(...a) }));
 
 import CustomFieldValueImportStep from './CustomFieldValueImportStep';
+import { chooseFileByKeyboard, csvFile, loadHiddenClass } from '../shared/form/fileFieldTestKit';
 
 function jsonResponse(body: unknown, status = 200) {
   return Promise.resolve(
@@ -307,5 +308,31 @@ describe('CustomFieldValueImportStep', () => {
     fetchWithAuthMock.mockImplementation(() => Promise.reject(new Error('network down')));
     render(<CustomFieldValueImportStep organizationId="org-1" source="csv" />);
     await waitFor(() => expect(consoleErrorSpy).toHaveBeenCalled());
+  });
+});
+
+describe('CustomFieldValueImportStep without a mouse', () => {
+  let unload: () => void;
+  beforeEach(() => {
+    unload = loadHiddenClass();
+    fetchWithAuthMock.mockImplementation(() => jsonResponse({ data: [] }));
+  });
+  afterEach(() => unload());
+
+  it('a file is chosen with the keyboard, and its name is read out', async () => {
+    render(<CustomFieldValueImportStep source="datto_rmm" organizationId={null} />);
+    await chooseFileByKeyboard('cf-val-file-input', csvFile('hostname,udf1\nPC-1,x\n', 'export.csv'));
+    expect(await screen.findByTestId('cf-val-preview')).toBeInTheDocument();
+    expect(screen.getByText('export.csv').closest('[role="status"]')).toHaveTextContent('Chosen file: export.csv');
+  });
+
+  it('takes a dropped file, and refuses one that is no CSV beside the field', async () => {
+    render(<CustomFieldValueImportStep source="datto_rmm" organizationId={null} />);
+    const drop = (file: File) => fireEvent.drop(screen.getByTestId('cf-val-dropzone'), { dataTransfer: { files: [file] } });
+    drop(csvFile('PK', 'export.xlsx'));
+    expect(await screen.findByTestId('cf-val-file-error')).toHaveTextContent('export.xlsx');
+    expect(screen.queryByTestId('cf-val-preview')).toBeNull();
+    drop(csvFile('hostname,udf1\nPC-1,x\n', 'export.csv'));
+    expect(await screen.findByTestId('cf-val-preview')).toBeInTheDocument();
   });
 });

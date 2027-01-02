@@ -885,6 +885,7 @@
       "system": "Sistema / agenti",
       "loading": "Caricamento dell'utilizzo…",
       "empty": "Nessuna chiamata ai modelli in questo periodo.",
+      "truncated": "Sono elencate solo le {{count}} righe con il costo più alto. Scegli un intervallo più breve o una sola organizzazione per vedere le altre.",
       "searchScope": "Cerca per nome",
       "rows": "voci",
       "cut": "Sono elencate solo le {{count}} righe più costose. I totali le comprendono tutte.",
@@ -1524,6 +1525,10 @@
         "loading": "Caricamento delle organizzazioni…",
         "error": "Impossibile caricare le organizzazioni.",
         "empty": "Nessuna organizzazione in questo elenco.",
+        "notSearched": "Impossibile cercare tra le organizzazioni.",
+        "noMatch": "Nessuna organizzazione di questo elenco corrisponde alla ricerca.",
+        "shown_one": "{{shown}} di {{total}} organizzazione",
+        "shown_other": "{{shown}} di {{total}} organizzazioni",
         "loadMore": "Carica altro",
         "set": "Impostato",
         "notSet": "Non impostato",
@@ -2712,7 +2717,9 @@
       "title": "Siti",
       "empty": "(Nessun sito in questa organizzazione)",
       "activeCount": "{{count}} attivi",
-      "search": "Cerca siti"
+      "search": "Cerca siti",
+      "open": "Apri sito",
+      "openNamed": "Apri il sito {{name}}"
     },
     "allowlist": {
       "title": "Allowlist destinazioni",
@@ -2742,6 +2749,7 @@
       "title": "Tunnel attivi",
       "refreshing": "Aggiornamento...",
       "empty": "(Nessun tunnel attivo)",
+      "newestOnly": "Vengono letti solo i {{count}} tunnel più recenti e alcuni possono appartenere ad altre organizzazioni. Questo sito potrebbe averne altri.",
       "close": "Chiudi tunnel",
       "durationHoursMinutes": "{{hours}}h {{minutes}}m",
       "durationMinutesSeconds": "{{minutes}}m {{seconds}}s",
@@ -3054,7 +3062,6 @@
         "label": "Modalità azione",
         "hint": "Se attivata, questa pianificazione può applicare automaticamente alcune correzioni invece di attendere l'approvazione.",
         "deploymentDisabledHint": "La modalità azione non è disponibile perché BREEZE_AI_AGENTS_SWEEP_ACT_ENABLED è disattivato per questa installazione. Contatta il tuo amministratore per attivarlo.",
-        "disabledHint": "Per attivare la modalità azione è necessario l'accesso completo del partner a tutte le organizzazioni.",
         "scopeNote": "Le correzioni non supervisionate si limitano al riavvio di un servizio arrestato, e solo sui dispositivi la cui organizzazione ha già ricevuto l'autorizzazione manage_services:restart. Tutto il resto attende ancora l'approvazione.",
         "disableForOrg": "Disattiva la modalità azione per questa organizzazione",
         "disableForOrgHint": "Questa organizzazione eredita sempre l'impostazione della modalità azione della baseline del partner, a meno che non venga disattivata qui — non può mai essere attivata in modo indipendente."
@@ -3170,6 +3177,8 @@
       "at": "Ultima esecuzione {{at}}"
     },
     "nextOccurrence": "Prossima esecuzione {{at}}",
+    "sortByLastRun": "Ultima esecuzione",
+    "sortByNextRun": "Prossima esecuzione",
     "runNowNoOrg": "Seleziona un'organizzazione per eseguire un piano patch.",
     "disableDialog": {
       "title": "Disattivare {{name}}?",
@@ -3248,6 +3257,7 @@
     "editor": {
       "newTitle": "Nuovo agente",
       "editTitle": "Modifica agente",
+      "viewTitle": "Visualizza agente",
       "scopeLegend": "Si applica a",
       "allOrgs": "Tutte le organizzazioni",
       "allOrgsHint": "(linea di base a livello di partner)",
@@ -7297,6 +7307,9 @@
     "description": "Limiti di spesa, avvisi e limiti di frequenza di Breeze AI in questa organizzazione. I campi impostati dal partner sono mostrati qui ma possono essere modificati solo nella scheda partner.",
     "selectOrganization": "Seleziona un'organizzazione per configurare il suo budget AI."
   },
+  "permissionFieldset": {
+    "readOnly": "Puoi visualizzare queste impostazioni, ma non modificarle."
+  },
   "orgSettingsPage": {
     "loading": "Caricamento impostazioni organizzazione...",
     "confirmDiscard": "Ci sono modifiche non salvate in questa sezione. Cambiando sezione verranno scartate. Continuare?",
@@ -7761,7 +7774,9 @@
       "updated": "{{count}} aggiornate",
       "skipped": "{{count}} saltate",
       "failed": "{{count}} non riuscite",
-      "allFailed": "Importazione non riuscita — {{summary}}."
+      "allFailed": "Importazione non riuscita — {{summary}}.",
+      "nothingImported": "Non è stato importato nulla: {{summary}}.",
+      "nothingImportedEmpty": "Non è stato importato nulla."
     },
     "failures": {
       "title_one": "{{count}} riga non riuscita",
@@ -8768,7 +8783,6 @@
       "enforcementHard": "Rigida (blocca fino all’approvazione)",
       "ttlLabel": "La richiesta di approvazione scade dopo (ore)",
       "ttlRange": "La scadenza deve essere compresa tra {{min}} e {{max}} ore",
-      "readOnly": "Per modificare questa policy servono i diritti di configurazione a livello di partner. Vengono mostrati i valori attuali.",
       "loadFailed": "Impossibile caricare le impostazioni di approvazione del cliente.",
       "source": {
         "org": "Organizzazione",
@@ -8982,7 +8996,6 @@
     "errors": {
       "previewFailed": "Impossibile confrontare il file con i contatti esistenti.",
       "importFailed": "Impossibile importare i contatti selezionati.",
-      "fileRead": "Impossibile leggere quel file. Selezionatelo di nuovo.",
       "noColumns": "Quel file non ha una riga di intestazione, quindi non c’è nulla da mappare."
     }
   },
@@ -9937,6 +9950,7 @@
       "orgPending_one": "{{count}} in sospeso",
       "orgPending_other": "{{count}} in sospeso",
       "review": "Esamina richieste",
+      "sortByPending": "Richieste aperte",
       "loadError": "Impossibile caricare le richieste di accesso in sospeso."
     },
     "refreshFailed": "Impossibile aggiornare le richieste di accesso: questo elenco potrebbe non essere aggiornato.",

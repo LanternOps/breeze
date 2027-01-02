@@ -206,7 +206,7 @@ describe('ScriptProposalApprovalCard — review failure and the human override',
     render(<ScriptProposalApprovalCard proposalId="p1" />);
     fireEvent.click(screen.getByTestId('script-proposal-override-run'));
     fireEvent.click(screen.getByTestId('script-proposal-override-confirm-submit'));
-    expect(await screen.findByTestId('script-proposal-override-error')).toHaveTextContent('boom');
+    expect(await screen.findByTestId('script-proposal-override-error')).toHaveTextContent('The request failed');
   });
 
   it('opens the save dialog in override mode, saying what the person is signing', async () => {
@@ -417,7 +417,7 @@ describe('ScriptProposalApprovalCard', () => {
 
   // A site-restricted viewer can see an executed proposal with its runs
   // narrowed away; the status alone must keep it out of "not run".
-  it.each(['executed', 'verified', 'verification_failed', 'promoted'])(
+  it.each(['executed', 'verified', 'verification_failed'])(
     'keeps "Verification pending" for a %s proposal even with no visible runs (#10399)',
     (status) => {
       useScriptProposal.mockReturnValue({

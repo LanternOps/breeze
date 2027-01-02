@@ -519,6 +519,8 @@
       "message": "„{{name}}“ löschen? Die Vorlage wird sofort aus der Vorlagenauswahl des Add-Ins entfernt."
     },
     "editTemplate": "Vorlage bearbeiten",
+    "viewTemplate": "Vorlage ansehen",
+    "linkFailed": "Die Vorlage aus diesem Link konnte nicht geöffnet werden. Möglicherweise gibt es sie nicht mehr oder Sie haben keinen Zugriff darauf.",
     "categoryPlaceholder": "z. B. Finanzen",
     "promptBody": "Prompt-Inhalt",
     "partnerWide": "Alle Organisationen (partnerweit)",
@@ -647,6 +649,7 @@
     "reviewVerdictApprove": "Prüfer empfiehlt Genehmigung",
     "reviewVerdictChanges": "Prüfer empfiehlt Änderungen",
     "reviewVerdictReject": "Prüfer empfiehlt Ablehnung",
+    "reviewVerdictOther": "Prüfer empfiehlt: {{verdict}}",
     "promoteDescription": "Beschreibung (optional)",
     "ownerScopeOrganization": "Nur diese Organisation",
     "ownerScopePartner": "Alle Organisationen dieses Partners",

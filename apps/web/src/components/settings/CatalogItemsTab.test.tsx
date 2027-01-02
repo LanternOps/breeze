@@ -74,9 +74,16 @@ function catalogPage(url: string, all: CatalogItem[]): Response {
     .filter((i) => !q.get('itemType') || i.itemType === q.get('itemType'))
     .filter((i) => q.get('isBundle') !== 'false' || !i.isBundle)
     .sort((a, b) => {
-      if (q.get('sort') !== 'unitPrice') return a.name.localeCompare(b.name) * dir;
-      const [x, y] = [eur(a), eur(b)];
-      return x == null ? 1 : y == null ? -1 : (Number(x) - Number(y)) * dir;
+      const valueOf: Record<string, (i: CatalogItem) => string | number | null> = {
+        type: (i) => i.itemType,
+        sku: (i) => i.sku?.toLowerCase() ?? null,
+        cost: (i) => (i.costBasis != null && i.costCurrency === PARTNER_CURRENCY ? Number(i.costBasis) : null),
+        unitPrice: (i) => (eur(i) == null ? null : Number(eur(i))),
+      };
+      const value = valueOf[q.get('sort') ?? ''] ?? ((i: CatalogItem) => i.name);
+      const [x, y] = [value(a), value(b)];
+      if (x === y) return a.id < b.id ? -1 : 1;
+      return x === null ? 1 : y === null ? -1 : (x < y ? -1 : 1) * dir;
     });
   if (!q.get('page')) return jsonResponse({ data: rows, nextCursor: null, partnerCurrencyCode: PARTNER_CURRENCY });
   const [page, limit] = [Number(q.get('page')), Number(q.get('limit'))];
@@ -281,6 +288,56 @@ describe('CatalogItemsTab', () => {
     const desc = screen.getAllByTestId(/^catalog-table-row-/).map((r) => r.textContent ?? '');
     expect(desc.findIndex((n) => n.includes('Laptop'))).toBeLessThan(desc.findIndex((n) => n.includes('Widget Service')));
     expect(desc[desc.length - 1]).toContain('No Euro Price');
+  });
+
+  it.each(['type', 'sku', 'cost'])('a press on the header %s orders the whole catalog on the server, in both directions', async (key) => {
+    render(<CatalogItemsTab />);
+    await screen.findByTestId('catalog-table-row-l1');
+    fireEvent.click(screen.getByTestId(`catalog-table-sort-${key}`));
+    await waitFor(() => expect(catalogCalls().at(-1)).toContain(`sort=${key}&dir=asc`));
+    fireEvent.click(screen.getByTestId(`catalog-table-sort-${key}`));
+    await waitFor(() => expect(catalogCalls().at(-1)).toContain(`sort=${key}&dir=desc`));
+  });
+
+  // Item d4 has a cost in another currency only, and no SKU; d2 and d3 share a type.
+  it.each([
+    ['type', 'asc', ['Delta', 'Alpha', 'Bravo', 'Charlie']],
+    ['type', 'desc', ['Bravo', 'Charlie', 'Alpha', 'Delta']],
+    ['sku', 'asc', ['Charlie', 'Alpha', 'Bravo', 'Delta']],
+    ['sku', 'desc', ['Bravo', 'Alpha', 'Charlie', 'Delta']],
+    ['cost', 'asc', ['Bravo', 'Charlie', 'Alpha', 'Delta']],
+    ['cost', 'desc', ['Alpha', 'Charlie', 'Bravo', 'Delta']],
+  ])('by %s %s the rows on screen stand in the order the server answered', async (key, dir, names) => {
+    const item = (id: string, name: string, itemType: 'hardware' | 'service' | 'software', sku: string | null, costBasis: string, costCurrency = 'EUR') =>
+      ({ ...WIDGET, id, name, itemType, sku, costBasis, costCurrency });
+    seed([
+      item('d1', 'Alpha', 'service', 'm-5', '100.00'), item('d2', 'Bravo', 'software', 'z-9', '9.00'),
+      item('d3', 'Charlie', 'software', 'a-1', '20.00'), item('d4', 'Delta', 'hardware', null, '1.00', 'CAD'),
+    ]);
+    render(<CatalogItemsTab />);
+    const rows = () => screen.getAllByTestId(/^catalog-table-row-/).map((r) => /Alpha|Bravo|Charlie|Delta/.exec(r.textContent ?? '')?.[0]);
+    await screen.findByTestId('catalog-table-row-d1');
+    expect(rows()).toEqual(['Alpha', 'Bravo', 'Charlie', 'Delta']);
+    fireEvent.click(screen.getByTestId(`catalog-table-sort-${key}`));
+    if (dir === 'desc') {
+      await waitFor(() => expect(catalogCalls().at(-1)).toContain(`sort=${key}&dir=asc`));
+      fireEvent.click(screen.getByTestId(`catalog-table-sort-${key}`));
+    }
+    await waitFor(() => expect(rows()).toEqual(names));
+    expect(screen.getByTestId(`catalog-table-sort-${key}`).closest('th')).toHaveAttribute('aria-sort', dir === 'asc' ? 'ascending' : 'descending');
+  });
+
+  it('an older server that refuses the order by cost leaves the list by name, and the header stops offering it', async () => {
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url, opts) => (/sort=(type|sku|cost)&/.test(String(url))
+      ? Promise.resolve(jsonResponse({ error: 'Invalid option' }, 400)) : answer(url, opts)));
+    window.location.hash = '#sort=cost.desc';
+    render(<CatalogItemsTab />);
+    await screen.findByTestId('catalog-table-row-l1');
+    expect(catalogCalls().at(-1)).toContain('sort=name&dir=asc');
+    expect(vi.mocked(showToast)).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning' }));
+    for (const key of ['type', 'sku', 'cost']) expect(screen.queryByTestId(`catalog-table-sort-${key}`)).toBeNull();
+    expect(screen.getByTestId('catalog-table-sort-unitPrice')).toBeInTheDocument();
   });
 
   it('margin is unknown with the "cost in X" title when the cost currency differs from the partner currency', async () => {

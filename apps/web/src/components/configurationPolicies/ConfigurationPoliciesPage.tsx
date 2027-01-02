@@ -25,7 +25,7 @@ import HashLink from "../shared/HashLink";
 import { PageHeader } from "../shared/PageHeader";
 import DeletePolicyDialog from "./page/DeletePolicyDialog";
 import { parsePolicyAccess, resolveViewerAccess } from "./page/viewerAccess";
-import { useSiteLimit } from "./page/useSiteLimit";
+import { useCloseWhenSiteLimited, useSiteLimit } from "@/lib/siteLimit";
 import { LoadErrorState, loadErrorFromThrown, readBody, type LoadError } from "../shared/states";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
@@ -68,16 +68,22 @@ export default function ConfigurationPoliciesPage() {
   const permissions = useAuthStore((s) => s.user?.permissions);
   const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide);
   // A limit to some sites, as the rows say it: they are read anew, so what the last
-  // one of an organization said is kept. Only rows without `access` (an API a
-  // release behind) have to be asked for.
-  const [limitedByRows, setLimitedByRows] = useState(false);
-  const askedSiteLimit = useSiteLimit(policies.filter((policy) => policy.access === undefined), answeredQuery !== null);
-  const siteLimit = limitedByRows ? "limited" : askedSiteLimit;
+  // one of an organization said is kept and comes first. Null while none has said it.
+  const [limitOfRows, setLimitOfRows] = useState<"none" | "limited" | null>(null);
+  const readSiteLimit = useSiteLimit();
+  const siteLimit = limitOfRows ?? readSiteLimit;
+  const siteLimited = siteLimit === "limited";
   // UX only; the create and copy routes re-check. An unknown permission list is left to the server.
   const mayWrite = !permissions || hasPermission(permissions, "devices", "write");
-  const canWrite = mayWrite && siteLimit === "none";
+  // Nothing is offered before the first answer of the list. After it, a limit that is still
+  // unknown, or cannot be read, hides nothing: the server decides.
+  const canWrite = mayWrite && (siteLimit === "none" || (siteLimit === "unknown" && answeredQuery !== null));
   // The policy the delete question is about, or null.
   const [toDelete, setToDelete] = useState<ConfigPolicy | null>(null);
+  useCloseWhenSiteLimited(siteLimited, toDelete !== null || copySource !== null, () => {
+    setToDelete(null);
+    setCopySource(null);
+  });
 
   // Filters, search and the page live in the URL hash (default org = the org
   // switcher's). Writes go through updateState, which keeps the ref current so
@@ -215,7 +221,9 @@ export default function ConfigurationPoliciesPage() {
       if (!parsed) throw new Error("configuration policies: malformed response");
       setPolicies(parsed.data);
       const ofOrganization = parsed.data.find((policy) => policy.orgId !== null && policy.access !== undefined);
-      if (ofOrganization) setLimitedByRows(parsePolicyAccess(ofOrganization.access)?.reason === "site_restricted");
+      const access = ofOrganization && parsePolicyAccess(ofOrganization.access);
+      if (access?.reason === "site_restricted") setLimitOfRows("limited");
+      else if (access?.canEdit) setLimitOfRows("none");
       setAnsweredQuery(listQuery);
       setTotal(parsed.total);
       setTotalUnknown(false);
@@ -357,7 +365,7 @@ export default function ConfigurationPoliciesPage() {
           {i18n.t("policies:configurationPolicies.policyHeader.readOnly.no_write_permission.message")}
         </p>
       )}
-      {mayWrite && siteLimit === "limited" && (
+      {mayWrite && siteLimited && (
         <p role="status" className="text-sm text-muted-foreground" data-testid="config-policies-site-limited">
           {i18n.t("policies:configurationPolicies.configurationPoliciesPage.siteLimited")}
         </p>

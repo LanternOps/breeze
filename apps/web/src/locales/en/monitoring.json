@@ -238,6 +238,7 @@
       "site": "Site",
       "noSite": "No site",
       "sitesFailed": "Could not load sites.",
+      "noSiteToTest": "You have no site in this organization, so there is no alert to test.",
       "manage": "Manage delivery",
       "draft": "Preview uses the current editor values.",
       "skipped": "Skipped {{name}}: {{reason}}",
@@ -590,7 +591,7 @@
     "title": "Devices",
     "count": "Devices ({{formatted}})",
     "countAtLeast": "Devices ({{formatted}} or more)",
-    "limit": "This list may not be complete: it holds at most {{formatted}} devices, and the monitor can cover more. The numbers here are of the listed devices only.",
+    "limit": "This list may not be complete: at most {{formatted}} devices are checked for a monitor, and there are more that it can cover. The numbers here are of the listed devices only.",
     "unavailable": "Removed or not available",
     "unavailableTitle": "Removed or not available ({{formatted}})",
     "unavailableHint": "The monitor still has a state for these devices. No action can be run on them.",
@@ -601,6 +602,7 @@
       "source": "Source policy"
     },
     "empty": "No devices are covered by this monitor yet.",
+    "noneOfFirst": "None of the first {{formatted}} devices is covered by this monitor. There are more devices that were not checked.",
     "openPolicy": "Open policy",
     "errors": {
       "fetch": "Failed to load devices"

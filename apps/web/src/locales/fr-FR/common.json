@@ -289,7 +289,8 @@
     },
     "scope": {
       "system": "Système",
-      "partnerWide": "À l’échelle du partenaire"
+      "partnerWide": "À l’échelle du partenaire",
+      "platform": "Plateforme"
     },
     "toast": {
       "undo": "Annuler",
@@ -305,6 +306,22 @@
       "descending": "Décroissant",
       "sortBy": "Trier par {{label}}",
       "sortByWithDirection": "Trier par {{label}}, {{direction}}"
+    },
+    "siteLimitNotice": {
+      "peripheralPolicies": "Votre accès est limité à certains sites. Les politiques de périphériques valent pour toute l’organisation : vous pouvez les consulter, mais pas les modifier. Une personne dont l’accès n’est pas limité à des sites peut les modifier.",
+      "ruleSets": "Votre accès est limité à certains sites. Les ensembles de règles valent pour toute l’organisation : vous pouvez les consulter et les tester, mais pas les modifier. Une personne dont l’accès n’est pas limité à des sites peut les modifier.",
+      "dnsSecurity": "Votre accès est limité à certains sites. Les intégrations, les politiques et les règles de domaine DNS valent pour toute l’organisation : vous pouvez les consulter, mais pas les modifier. Une personne dont l’accès n’est pas limité à des sites peut les modifier.",
+      "alertDelivery": "Votre accès est limité à certains sites. Les canaux et les politiques d’escalade valent pour toute l’organisation : vous pouvez les consulter, mais pas les modifier. Vous pouvez toujours modifier les règles de routage de vos sites. Une personne dont l’accès n’est pas limité à des sites peut modifier le reste.",
+      "customFields": "Votre accès est limité à certains sites. Les champs personnalisés valent pour toute l’organisation : vous pouvez les consulter, mais pas les modifier. Une personne dont l’accès n’est pas limité à des sites peut les modifier.",
+      "aiForOffice": "Votre accès est limité à certains sites. Les paramètres d’AI for Office valent pour toute l’organisation : vous pouvez les consulter, mais pas les modifier. Une personne dont l’accès n’est pas limité à des sites peut les modifier.",
+      "promptTemplates": "Votre accès est limité à certains sites. Les modèles de prompts valent pour toute l’organisation : vous pouvez les consulter, mais pas les modifier. Une personne dont l’accès n’est pas limité à des sites peut les modifier.",
+      "aiAgents": "Votre accès est limité à certains sites. Les agents IA valent pour toute l’organisation : vous pouvez les consulter, mais pas les modifier. Une personne dont l’accès n’est pas limité à des sites peut les modifier.",
+      "scriptAuthoring": "Votre accès est limité à certains sites. Les paramètres de rédaction de scripts valent pour toute l’organisation : vous pouvez les consulter, mais pas les modifier. Une personne dont l’accès n’est pas limité à des sites peut les modifier.",
+      "aiDataPolicy": "Votre accès est limité à certains sites. Les paramètres de données et de confidentialité de l’IA valent pour toute l’organisation : vous pouvez les consulter, mais pas les modifier. Une personne dont l’accès n’est pas limité à des sites peut les modifier.",
+      "googleWorkspace": "Votre accès est limité à certains sites. La connexion à Google Workspace vaut pour toute l’organisation : vous pouvez la consulter, mais pas la modifier. Une personne dont l’accès n’est pas limité à des sites peut la modifier.",
+      "microsoft365": "Votre accès est limité à certains sites. La connexion à Microsoft 365 vaut pour toute l’organisation : vous pouvez la consulter, mais pas la modifier. Une personne dont l’accès n’est pas limité à des sites peut la modifier.",
+      "signerGroups": "Votre accès est limité à certains sites. Les groupes de signataires valent pour toute l’organisation : vous pouvez les consulter, mais pas les modifier. Une personne dont l’accès n’est pas limité à des sites peut les modifier.",
+      "defaultVerdict": "Votre accès est limité à certains sites. Le verdict par défaut vaut pour toute l’organisation : vous pouvez le consulter, mais pas le modifier. Une personne dont l’accès n’est pas limité à des sites peut le modifier."
     },
     "siteScope": {
       "label": "Emplacement : {{name}}",
@@ -3332,6 +3349,12 @@
     "noneConfigured": "Aucun {{source}} configuré",
     "overriding": "Remplace {{source}}",
     "overridingWithValue": "Remplace {{source}} ({{value}})"
+  },
+  "fileField": {
+    "chosen": "Fichier choisi :",
+    "tooLarge": "{{name}} dépasse {{max}}. Choisissez un fichier plus petit.",
+    "unreadable": "Impossible de lire {{name}}. Choisissez-le à nouveau.",
+    "wrongType": "{{name}} ne peut pas être utilisé ici. Choisissez un fichier de ce type : {{types}}"
   },
   "newRecordOrg": {
     "elsewhere": "Ceci est enregistré pour {{organization}}, même si l’en-tête affiche autre chose. Pour changer cela, choisissez ici une autre organisation.",

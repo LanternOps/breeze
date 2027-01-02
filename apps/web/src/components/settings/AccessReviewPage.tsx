@@ -15,6 +15,9 @@ import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../sha
 import AccessReviewList, { calendarDaysUntil, type AccessReview } from './AccessReviewList';
 import { useDiscardGuard } from './useDiscardGuard';
 import AccessReviewForm, { type AccessReviewFormValues } from './AccessReviewForm';
+import { useSortedPages } from './useSortedPages';
+import { ListPager } from '../shared/list/ListPager';
+import { SortableTh } from '../shared/SortableTh';
 import { formatDate as formatLocaleDate } from '@/lib/dateTimeFormat';
 import { asList } from '@/lib/asList';
 import { UserLink } from '../remote/UserLink';
@@ -692,13 +695,24 @@ export default function AccessReviewPage() {
     return selectedReview.items.filter((item) => item.decision === decisionFilter);
   }, [decisionFilter, selectedReview]);
 
-  const selectableItems = useMemo(
-    () => (selectedReview ? filteredItems.filter((item) => !isOwnItemBlocked(selectedReview, item)) : []),
-    [filteredItems, selectedReview]
-  );
+  const list = useSortedPages({
+    rows: filteredItems, testId: 'access-review', inAddress: false,
+    valueOf: {
+      user: (item) => item.userName,
+      role: (item) => item.roleName,
+      lastLogin: (item) => item.lastActiveAt,
+      decision: (item) => item.decision,
+    },
+  });
+  // Another review or another filter starts on its first page.
+  const { resetPage } = list;
+  const shownReviewId = selectedReview?.id;
+  useEffect(() => resetPage(), [shownReviewId, decisionFilter]);
+
+  const selectableItems = selectedReview ? list.pageRows.filter((item) => !isOwnItemBlocked(selectedReview, item)) : [];
   const selectedItemSet = useMemo(() => new Set(selectedItemIds), [selectedItemIds]);
-  // Only what is on screen is decided on: a filter may hide people who are ticked.
-  const shownSelectedIds = filteredItems.filter((item) => selectedItemSet.has(item.id)).map((item) => item.id);
+  // Only what is on screen is decided on: a filter or another page may hide people who are ticked.
+  const shownSelectedIds = list.pageRows.filter((item) => selectedItemSet.has(item.id)).map((item) => item.id);
   const allSelected =
     selectableItems.length > 0 && selectableItems.every((item) => selectedItemSet.has(item.id));
 
@@ -998,17 +1012,17 @@ export default function AccessReviewPage() {
                         />
                       </th>
                     )}
-                    <th className="px-4 py-3">{t('accessReviewPage.user')}</th>
-                    <th className="px-4 py-3">{t('accessReviewPage.role')}</th>
+                    <SortableTh {...list.column('user', t('accessReviewPage.user'))} className="px-4 py-3" />
+                    <SortableTh {...list.column('role', t('accessReviewPage.role'))} className="px-4 py-3" />
                     <th className="px-4 py-3">{t('accessReviewPage.permissions')}</th>
-                    <th className="px-4 py-3">{t('accessReviewPage.lastLogin')}</th>
-                    <th className="px-4 py-3">{t('accessReviewPage.decision')}</th>
+                    <SortableTh {...list.column('lastLogin', t('accessReviewPage.lastLogin'))} className="px-4 py-3" />
+                    <SortableTh {...list.column('decision', t('accessReviewPage.decision'))} className="px-4 py-3" />
                     <th className="px-4 py-3">{t('accessReviewPage.reason')}</th>
                     <th className="px-4 py-3 text-right">{t('accessReviewPage.actions')}</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredItems.map((item) => {
+                  {list.pageRows.map((item) => {
                     const permissions = item.permissions ?? [];
                     const showAllPermissions = expandedItemIds.includes(item.id);
                     const ownItemBlocked = isOwnItemBlocked(selectedReview, item);
@@ -1177,6 +1191,7 @@ export default function AccessReviewPage() {
                 </tbody>
               </table>
             </div>
+            {list.pager && <ListPager {...list.pager} />}
 
             <div className="mt-6 flex flex-wrap items-center justify-between gap-4 border-t pt-6">
               <div className="text-sm text-muted-foreground">

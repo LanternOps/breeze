@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Clock, Plug, RefreshCw } from 'lucide-react';
 import { fetchWithAuth } from '../../stores/auth';
+import PermissionFieldset, { useMayChange } from './PermissionFieldset';
 import { runAction, handleActionError } from '../../lib/runAction';
 import { isApiFailure, extractApiError } from '../../lib/apiError';
 import { showToast } from '../shared/Toast';
@@ -113,6 +114,7 @@ function toNumber(value: string | number | null | undefined): number | null {
 
 function TdSynnexSftpPanel() {
   const { t } = useTranslation('settings');
+  const mayConnect = useMayChange('catalog', 'write', { partnerWide: true });
   const [status, setStatus] = useState<SftpStatus | null>(null);
   const [config, setConfig] = useState<ConfigForm>(EMPTY_CONFIG);
   // The values the form was filled with. `status` may be refreshed since.
@@ -378,6 +380,7 @@ function TdSynnexSftpPanel() {
         </div>
       </div>
 
+      <PermissionFieldset allowed={mayConnect} className="space-y-4">
       <div className="grid gap-3 md:grid-cols-2">
         <label className="text-xs font-medium">
           {t('tdSynnexSftpPanel.region')}
@@ -519,6 +522,7 @@ function TdSynnexSftpPanel() {
           {syncing ? t('tdSynnexSftpPanel.queueing') : t('tdSynnexSftpPanel.syncNow')}
         </button>
       </div>
+      </PermissionFieldset>
 
       {status?.lastTestStatus === 'error' && status.lastTestError && (
         <p className="text-sm text-red-600" data-testid="td-synnex-sftp-test-error">{status.lastTestError}</p>

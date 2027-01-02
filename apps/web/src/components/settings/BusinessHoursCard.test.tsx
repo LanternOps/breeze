@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import BusinessHoursCard from './BusinessHoursCard';
 import { fetchWithAuth } from '../../stores/auth';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', () => ({ useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }), fetchWithAuth: vi.fn() }));
 
 const showToast = vi.fn();
 vi.mock('../shared/Toast', () => ({ showToast: (a: unknown) => showToast(a) }));
@@ -79,7 +79,7 @@ describe('BusinessHoursCard', () => {
     expect(screen.getByTestId(`business-hours-all-orgs-${CAL_ALL}`).textContent).toBe('All orgs');
     expect(screen.getByTestId(`business-hours-default-${CAL_ALL}`)).toBeInTheDocument();
     expect(screen.queryByTestId(`business-hours-all-orgs-${CAL_ORG}`)).not.toBeInTheDocument();
-    expect(screen.getByTestId(`business-hours-select-${CAL_ORG}`).textContent).toContain('Acme Corp');
+    expect(screen.getByTestId(`business-hours-row-${CAL_ORG}`).textContent).toContain('Acme Corp');
     expect(screen.getByTestId(`business-hours-archived-${CAL_OLD}`)).toBeInTheDocument();
     expect(screen.getByTestId('business-hours-new-tickets-banner').textContent).toMatch(/new tickets only/i);
   });

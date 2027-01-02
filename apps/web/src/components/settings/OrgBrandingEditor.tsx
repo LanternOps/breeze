@@ -15,6 +15,7 @@ import { ErrorState } from '../shared/states/ErrorState';
 import { StateRegion } from '../shared/states/StateRegion';
 import InheritedField from '../shared/InheritedField';
 import { useReportDirty } from './useReportDirty';
+import PermissionFieldset from './PermissionFieldset';
 
 // Everything on this tab lives in portal_branding and is saved through
 // PATCH /orgs/organizations/:id/portal-settings (orgPortalSettings.ts): customCss
@@ -41,6 +42,8 @@ type OrgBrandingEditorProps = {
    *  page could not finish the save, so no success is reported. */
   onSave?: () => boolean | void | Promise<boolean | void>;
   locked?: string[];
+  /** False for a person who may only look: the fields are locked, Retry is not. */
+  allowed?: boolean;
   /** When set, Save is refused with this message before anything is written
    *  (an archived org). */
   saveBlockedMessage?: string;
@@ -55,7 +58,7 @@ const DEFAULT_SECONDARY_COLOR = '#14b8a6';
 
 const CUSTOM_CSS_PLACEHOLDER = '/* Add custom portal styling here */\n.portal-header {\n  letter-spacing: 0.04em;\n}';
 
-export default function OrgBrandingEditor({ organizationName, orgId, legacyLogoUrl, onDirty, onSaving, onSave, locked, saveBlockedMessage }: OrgBrandingEditorProps) {
+export default function OrgBrandingEditor({ organizationName, orgId, legacyLogoUrl, onDirty, onSaving, onSave, locked, saveBlockedMessage, allowed = true }: OrgBrandingEditorProps) {
   const { t } = useTranslation('settings');
   const isLocked = (field: string) => locked?.includes(`branding.${field}`) ?? false;
   const [customCss, setCustomCss] = useState('');
@@ -296,6 +299,7 @@ export default function OrgBrandingEditor({ organizationName, orgId, legacyLogoU
 
   return (
     <StateRegion key="region" label={t('orgBrandingEditor.title')}>
+    <PermissionFieldset allowed={allowed} className="space-y-6">
     <section className="space-y-6 rounded-lg border bg-card p-6 shadow-xs">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
@@ -507,6 +511,7 @@ export default function OrgBrandingEditor({ organizationName, orgId, legacyLogoU
         </div>
       </div>
     </section>
+    </PermissionFieldset>
     </StateRegion>
   );
 }

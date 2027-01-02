@@ -240,6 +240,7 @@
       "title": "Organisations nécessitant un nouveau consentement Microsoft 365",
       "description": "Ces clients utilisent encore un ensemble d'autorisations antérieur. Ouvrez l'organisation pour lancer le nouveau consentement.",
       "empty": "Aucune organisation ne nécessite de nouveau consentement.",
+      "cut": "Seules les {{count}} premières connexions sont affichées. Il peut y en avoir d'autres.",
       "columnOrganization": "Organisation",
       "columnTenant": "Locataire",
       "columnVersion": "Ensemble d'autorisations",
@@ -488,8 +489,6 @@
     "unmap": "Dissocier ",
     "noHuntressOrganizationsDiscoveredYetSaveCredentialsAnd": "Aucune organisation Huntress découverte pour le moment. Enregistrez les identifiants, puis lancez Synchroniser maintenant. ",
     "noOrganizationsMatchTheCurrentFilter": "Aucune organisation ne correspond au filtre actuel. ",
-    "previous": "Précédent ",
-    "next": "Suivant ",
     "recentIncidents": "Incidents récents",
     "liveStatusError": "Le statut Live Huntress n’a pas pu être entièrement chargé. Les données de couverture et d’incidents ci-dessous peuvent être incomplètes ou obsolètes.",
     "severity": {
@@ -536,9 +535,7 @@
     "update": "Mettre à jour",
     "saveAndConnect": "Enregistrer & connecter",
     "unknownTime": "Heure inconnue",
-    "askAdminToConnect": "Huntress se configure une seule fois au niveau du partenaire et est partagé entre toutes les organisations. Demandez à votre administrateur MSP de le connecter.",
-    "showingRange": "Affichage {{start}}–{{end}} de {{total}}",
-    "pageOf": "Page {{current}} de {{total}}"
+    "askAdminToConnect": "Huntress se configure une seule fois au niveau du partenaire et est partagé entre toutes les organisations. Demandez à votre administrateur MSP de le connecter."
   },
   "integrationsPage": {
     "scope": {
@@ -891,6 +888,11 @@
     "subscriptions": "Abonnements",
     "subscriptionObservationDescription": "Abonnements de licence déclarés par Pax8. Liez un abonnement à une ligne de contrat manuelle pour comparer la quantité observée par Pax8 à la quantité facturée par Breeze. La liaison n’écrase jamais la quantité de facturation Breeze. ",
     "noSubscriptionsYetRunASyncToPull": "Pas encore d’abonnement. Faites une synchronisation pour récupérer les abonnements de Pax8. ",
+    "noMappedSubscriptions": "Cette liste ne contient aucun abonnement de sociétés ayant une organisation Breeze.",
+    "pax8Status": "État dans Pax8",
+    "showUnmapped": "Les afficher",
+    "unmappedLeftOut_one": "{{count}} abonnement de sociétés sans organisation Breeze n’est pas dans cette liste.",
+    "unmappedLeftOut_other": "{{count}} abonnements de sociétés sans organisation Breeze ne sont pas dans cette liste.",
     "product": "Produit",
     "company": "Entreprise",
     "qty": "Déclarée par Pax8",

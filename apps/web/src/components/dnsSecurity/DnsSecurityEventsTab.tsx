@@ -12,6 +12,7 @@ import { MissingValue, NoMatchState, ReadRegion, loadErrorFromThrown, useRead } 
 import { readListBody, rowsIn } from '../security/readListBody';
 import { RowOrganization, useShowRowOrganization } from '../security/RowOrganization';
 import { usePermissions } from '@/lib/permissions';
+import { useCloseWhenSiteLimited, useSiteLimit } from '@/lib/siteLimit';
 import { useHashParams } from '@/lib/useHashParams';
 import DnsEventFilterBar from './DnsEventFilterBar';
 import DomainRuleDialog, { type DomainRuleRequest } from './DomainRuleDialog';
@@ -133,7 +134,9 @@ export default function DnsSecurityEventsTab() {
   const countKey = filters.action === 'blocked'
     ? (totalCapped ? 'dnsSecurityDnsSecurityEventsTab.blockedEventCountCapped' : 'dnsSecurityDnsSecurityEventsTab.blockedEventCount')
     : (totalCapped ? 'dnsSecurityDnsSecurityEventsTab.eventCountCapped' : 'dnsSecurityDnsSecurityEventsTab.eventCount');
-  const mayChange = can('organizations', 'write');
+  const siteLimited = useSiteLimit() === 'limited';
+  useCloseWhenSiteLimited(siteLimited, rule !== null, () => setRule(null));
+  const mayChange = can('organizations', 'write') && !siteLimited;
   const columns: HistoryColumn<DnsEvent>[] = [
     {
       id: 'when', label: t('dnsSecurityDnsSecurityEventsTab.table.when'), card: 'subtitle',
@@ -280,7 +283,7 @@ export default function DnsSecurityEventsTab() {
         )}
       </ReadRegion>
 
-      {rule && <DomainRuleDialog request={rule} onClose={() => setRule(null)} />}
+      {mayChange && rule && <DomainRuleDialog request={rule} onClose={() => setRule(null)} />}
     </div>
   );
 }

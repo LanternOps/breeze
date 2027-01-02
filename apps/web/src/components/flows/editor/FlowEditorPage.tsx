@@ -29,6 +29,7 @@ import { useOrgStore } from '../../../stores/orgStore';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import { OverflowTabs, overflowPanelId, overflowTabId } from '../../shared/OverflowTabs';
 import { PageHeader } from '../../shared/PageHeader';
+import { ScriptScope } from '../../scripts/ScriptScope';
 import { RecordState } from '../../shared/record';
 import { loadErrorFromThrown, StateRegion, type LoadError } from '../../shared/states';
 import { showToast } from '../../shared/Toast';
@@ -771,6 +772,7 @@ function FlowEditor({ flowId: initialFlowId, entry, entryGone, onPhase }: FlowEd
       <PageHeader
         title={isNew ? t('flowEditor.titleNew') : t('flowEditor.titleEdit', { name: flow?.name ?? '' })}
         headingTestId="flow-editor-title"
+        badge={!isNew && flow && <ScriptScope orgId={flow.orgId} partnerId={flow.partnerId} isSystem={false} />}
         description={t('flowEditor.subtitle')}
       />
 

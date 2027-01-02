@@ -240,6 +240,7 @@
       "title": "Organizaciones que necesitan un nuevo consentimiento de Microsoft 365",
       "description": "Estos clientes siguen con un conjunto de permisos anterior. Abre la organización para iniciar el nuevo consentimiento.",
       "empty": "Ninguna organización necesita un nuevo consentimiento.",
+      "cut": "Solo se muestran las primeras {{count}} conexiones. Puede haber más.",
       "columnOrganization": "Organización",
       "columnTenant": "Inquilino",
       "columnVersion": "Conjunto de permisos",
@@ -488,8 +489,6 @@
     "unmap": "Desasignar",
     "noHuntressOrganizationsDiscoveredYetSaveCredentialsAnd": "Aún no se han descubierto organizaciones Huntress. Guarde las credenciales y ejecute Sincronizar ahora.",
     "noOrganizationsMatchTheCurrentFilter": "Ninguna organización coincide con el filtro actual.",
-    "previous": "Anterior",
-    "next": "Siguiente",
     "recentIncidents": "Incidentes recientes",
     "liveStatusError": "El estado en vivo Huntress no se pudo cargar completamente. Los datos de cobertura e incidentes que aparecen a continuación pueden estar incompletos o desactualizados.",
     "severity": {
@@ -536,9 +535,7 @@
     "update": "Actualizar",
     "saveAndConnect": "Guardar y conectar",
     "unknownTime": "Hora desconocida",
-    "askAdminToConnect": "Huntress se configura una sola vez a nivel de socio y se comparte con todas las organizaciones. Pide a tu administrador MSP que lo conecte.",
-    "showingRange": "Mostrando {{start}}–{{end}} de {{total}}",
-    "pageOf": "Página {{current}} de {{total}}"
+    "askAdminToConnect": "Huntress se configura una sola vez a nivel de socio y se comparte con todas las organizaciones. Pide a tu administrador MSP que lo conecte."
   },
   "integrationsPage": {
     "scope": {
@@ -891,6 +888,11 @@
     "subscriptions": "Suscripciones",
     "subscriptionObservationDescription": "Suscripciones de licencia informadas por Pax8. Vincule una suscripción a una línea de contrato manual para comparar la cantidad observada por Pax8 con la cantidad de facturación de Breeze. La vinculación nunca sobrescribe la cantidad de facturación de Breeze.",
     "noSubscriptionsYetRunASyncToPull": "Aún no hay suscripciones. Ejecute una sincronización para extraer suscripciones de Pax8.",
+    "noMappedSubscriptions": "Esta lista no tiene suscripciones de empresas con una organización de Breeze.",
+    "pax8Status": "Estado en Pax8",
+    "showUnmapped": "Mostrarlas",
+    "unmappedLeftOut_one": "{{count}} suscripción de empresas sin organización de Breeze no está en esta lista.",
+    "unmappedLeftOut_other": "{{count}} suscripciones de empresas sin organización de Breeze no están en esta lista.",
     "product": "Producto",
     "company": "Compañía",
     "qty": "Informada por Pax8",

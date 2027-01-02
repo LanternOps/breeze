@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
@@ -69,6 +69,7 @@ describe('ScriptsPage built-in provenance', () => {
     fireEvent.click(await screen.findByTestId('script-open-library'));
     await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledWith('/scripts/system-library'));
     expect(screen.getByTestId('scripts-library-dialog')).toHaveTextContent('Built-in cleanup');
+    expect(within(screen.getByTestId('scripts-library-dialog')).getByText('Linux')).toBeInTheDocument();
     expect(screen.getByTestId('script-table-row-custom')).toBeInTheDocument();
     expect(window.location.hash).not.toMatch(/origin|filters/);
     fireEvent.click(screen.getByTestId('scripts-library-close'));

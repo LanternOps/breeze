@@ -41,6 +41,12 @@ vi.mock('../removal/TitleRemovalStatus', async (importOriginal) => ({
   },
 }));
 
+const lateLimit = vi.hoisted(() => ({ known: false }));
+vi.mock('./useSiteLimited', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./useSiteLimited')>();
+  return { useSiteLimited: (...where: Parameters<typeof actual.useSiteLimited>) => actual.useSiteLimited(...where) || lateLimit.known };
+});
+
 import { SOFTWARE_TITLE_BULK_MAX } from '@breeze/shared';
 import { useAuthStore } from '../../../stores/auth';
 import { useOrgStore } from '../../../stores/orgStore';
@@ -1573,6 +1579,34 @@ describe('the questions of a Deny', () => {
     expect(sent(1)).toEqual({ softwareName: 'Zoom', confirm: { takeover: CODE_A } });
     expect(showToastMock.mock.calls).toEqual([[{ type: 'success', message: '"Zoom" added to blocklist' }]]);
     expect(c.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['the confirm of ticked titles', 'software-titles-ticked-confirm', async (h: ReturnType<typeof mountHarness>) => {
+      await act(() => h.action('approve').run({ mode: 'ids', ids: TWO_TITLES, facts: [] }));
+    }],
+    ['the confirm of all matching titles', 'software-titles-bulk-confirm', async (h: ReturnType<typeof mountHarness>) => {
+      fetchMock.mockResolvedValueOnce(json(resolution()));
+      await act(() => h.action('approve').run({ mode: 'matching', query: matchingQuery(), excluded: [] }));
+    }],
+    ['the question of the server', 'software-list-question', async (h: ReturnType<typeof mountHarness>) => {
+      fetchMock.mockResolvedValueOnce(json(takeoverQuestion(), 409));
+      await deny(h, ZOOM);
+    }],
+  ])('the limit to some sites becomes known: %s closes and does not come back', async (_what, dialog, ask) => {
+    const c = ctx({ orgId: ORG_A });
+    const h = mountHarness(c);
+    await ask(h);
+    expect(await screen.findByTestId(dialog)).toBeInTheDocument();
+    try {
+      lateLimit.known = true;
+      h.rerender({ ...c });
+      await waitFor(() => expect(screen.queryByTestId(dialog)).toBeNull());
+    } finally {
+      lateLimit.known = false;
+    }
+    h.rerender({ ...c });
+    expect(screen.queryByTestId(dialog)).toBeNull();
   });
 
   it('yes repeats the same request with the code: many titles', async () => {

@@ -11,6 +11,7 @@ import {
 } from "../../lib/api/contracts";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
+import { useMayChange } from "../settings/PermissionFieldset";
 
 const NEW_LINE = "__new__";
 const MONEY_RE = /^\d+(\.\d{1,2})?$/;
@@ -123,11 +124,14 @@ export default function LinkSubscriptionPicker({
     : !newQuantityValid
       ? t("linkSubscriptionPicker.billingQuantityInvalid")
       : null;
-  const canSubmit =
+  const mayLink = useMayChange("billing", "manage", { partnerWide: true });
+  // A new line is written to the contract before it is linked.
+  const mayAddLine = useMayChange("contracts", "write");
+  const canSubmit = mayLink &&
     !busy &&
     contractId !== "" &&
     lineId !== "" &&
-    (lineId !== NEW_LINE || (newDesc.trim() !== "" && newPriceValid && newQuantityValid));
+    (lineId !== NEW_LINE || (mayAddLine && newDesc.trim() !== "" && newPriceValid && newQuantityValid));
 
   const submit = useCallback(async () => {
     if (!canSubmit) return;
@@ -260,9 +264,11 @@ export default function LinkSubscriptionPicker({
                   {l.description}
                 </option>
               ))}
-              <option value={NEW_LINE}>
-                {t("linkSubscriptionPicker.newManualLine")}
-              </option>
+              {mayAddLine && (
+                <option value={NEW_LINE}>
+                  {t("linkSubscriptionPicker.newManualLine")}
+                </option>
+              )}
             </select>
           </label>
         )}

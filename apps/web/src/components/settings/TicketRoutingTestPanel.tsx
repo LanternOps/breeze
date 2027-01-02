@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import type { TicketRoutingTestResult } from '@breeze/shared';
@@ -9,6 +9,7 @@ import { loginPathWithNext } from '../../lib/authScope';
 import type { OrgOption } from './TicketRoutingRuleDrawer';
 import type { RoutingLookups } from './useTicketRoutingLookups';
 import { ROUTING_PRIORITIES, ROUTING_SOURCES } from './ticketRoutingModel';
+import { UserLink } from '../remote/UserLink';
 
 const inputClass =
   'h-9 w-full rounded-md border bg-background px-2 py-1.5 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring';
@@ -72,7 +73,8 @@ export default function TicketRoutingTestPanel({ orgs, defaultOrgId, lookups }: 
     const u = lookups.users.find((x) => x.id === id);
     return u ? u.name || u.email : id;
   };
-  const appliedLines: string[] = [];
+  const appliedLines: Array<{ key: string; text: ReactNode }> = [];
+  const line = (key: string, label: string, value: ReactNode) => appliedLines.push({ key, text: <>{label}: {value}</> });
   // A rule can still set a category that was switched off since.
   const categoryName = (id: string) => {
     const category = lookups.categoryState(id);
@@ -80,20 +82,14 @@ export default function TicketRoutingTestPanel({ orgs, defaultOrgId, lookups }: 
   };
   if (result) {
     const a = result.applied;
-    if (a.assigneeId) appliedLines.push(`${t('ticketRouting.drawer.setAssignee')}: ${userName(a.assigneeId)}`);
-    if (a.priority)
-      appliedLines.push(
-        `${t('ticketRouting.drawer.setPriority')}: ${t(/* i18n-dynamic */ `ticketRouting.priorities.${a.priority}`)}`,
-      );
-    if (a.categoryId)
-      appliedLines.push(
-        `${t('ticketRouting.drawer.setCategory')}: ${categoryName(a.categoryId)}`,
-      );
-    if (a.statusId)
-      appliedLines.push(
-        `${t('ticketRouting.drawer.setStatus')}: ${lookups.statuses.find((s) => s.id === a.statusId)?.name ?? a.statusId}`,
-      );
-    if (a.tags?.length) appliedLines.push(`${t('ticketRouting.drawer.addTags')}: ${a.tags.join(', ')}`);
+    if (a.assigneeId) {
+      const known = lookups.users.some((x) => x.id === a.assigneeId);
+      line('assignee', t('ticketRouting.drawer.setAssignee'), <UserLink id={known ? a.assigneeId : null} name={userName(a.assigneeId)} />);
+    }
+    if (a.priority) line('priority', t('ticketRouting.drawer.setPriority'), t(/* i18n-dynamic */ `ticketRouting.priorities.${a.priority}`));
+    if (a.categoryId) line('category', t('ticketRouting.drawer.setCategory'), categoryName(a.categoryId));
+    if (a.statusId) line('status', t('ticketRouting.drawer.setStatus'), lookups.statuses.find((s) => s.id === a.statusId)?.name ?? a.statusId);
+    if (a.tags?.length) line('tags', t('ticketRouting.drawer.addTags'), a.tags.join(', '));
   }
 
   return (
@@ -226,7 +222,7 @@ export default function TicketRoutingTestPanel({ orgs, defaultOrgId, lookups }: 
               {appliedLines.length > 0 ? (
                 <ul className="list-disc pl-5">
                   {appliedLines.map((l) => (
-                    <li key={l}>{l}</li>
+                    <li key={l.key}>{l.text}</li>
                   ))}
                 </ul>
               ) : (

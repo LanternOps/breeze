@@ -238,6 +238,7 @@
       "site": "Sitio",
       "noSite": "Sin sitio",
       "sitesFailed": "No se pudieron cargar los sitios.",
+      "noSiteToTest": "No tiene ningún sitio en esta organización, por lo que no hay ninguna alerta que probar.",
       "manage": "Administrar la entrega",
       "draft": "La vista previa usa los valores actuales del editor.",
       "skipped": "Omitido {{name}}: {{reason}}",
@@ -590,7 +591,7 @@
     "title": "Dispositivos",
     "count": "Dispositivos ({{formatted}})",
     "countAtLeast": "Dispositivos ({{formatted}} o más)",
-    "limit": "Es posible que esta lista no esté completa: contiene como máximo {{formatted}} dispositivos y el monitor puede cubrir más. Los números corresponden solo a los dispositivos listados.",
+    "limit": "Es posible que esta lista no esté completa: se comprueban como máximo {{formatted}} dispositivos por monitor y hay más que puede cubrir. Los números corresponden solo a los dispositivos listados.",
     "unavailable": "Eliminado o no disponible",
     "unavailableTitle": "Eliminados o no disponibles ({{formatted}})",
     "unavailableHint": "El monitor aún tiene un estado para estos dispositivos. No se puede ejecutar ninguna acción en ellos.",
@@ -601,6 +602,7 @@
       "source": "Política de origen"
     },
     "empty": "Todavía no hay dispositivos cubiertos por este monitor.",
+    "noneOfFirst": "Este monitor no cubre ninguno de los primeros {{formatted}} dispositivos. Hay más dispositivos que no se comprobaron.",
     "openPolicy": "Abrir política",
     "errors": {
       "fetch": "No se pudieron cargar los dispositivos"

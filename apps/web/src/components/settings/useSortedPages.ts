@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { LIST_PAGE_SIZES, type ListPageSize } from '@breeze/shared';
 import { formatTableSort, nextTableSort, parseTableSort, sortColumns, sortRows, sortSelectProps, type TableSort } from '@/lib/tableSort';
 import { pageFromHash, pageToHash, useHashParam } from '@/lib/useHashParam';
@@ -84,4 +84,11 @@ export function useSortedPages<T, K extends string>({ rows, complete = true, val
       testId: `${testId}-pager`,
     } : null,
   };
+}
+
+/** The same for a list inside a loop, for example one list for each site: a hook cannot stand there. */
+export function SortedPages<T, K extends string>({ children, ...options }: SortedPagesOptions<T, K> & {
+  children: (list: ReturnType<typeof useSortedPages<T, K>>) => ReactNode;
+}): ReactNode {
+  return children(useSortedPages(options));
 }

@@ -144,6 +144,7 @@ function queryChain(rows: unknown[]) {
   chain.from = vi.fn(() => chain);
   chain.where = vi.fn(() => chain);
   chain.innerJoin = vi.fn(() => chain);
+  chain.leftJoin = vi.fn(() => chain);
   chain.for = vi.fn(() => chain);
   chain.orderBy = vi.fn(() => chain);
   chain.limit = vi.fn(async () => rows);
@@ -318,7 +319,7 @@ describe('listPax8Products', () => {
 function pageReads(rows: unknown[], total: number) {
   const chains = [rows, [{ total }]].map((answer) => {
     const chain: Record<string, any> = {};
-    for (const step of ['from', 'innerJoin', 'where', 'orderBy', 'limit', 'offset']) chain[step] = vi.fn(() => chain);
+    for (const step of ['from', 'innerJoin', 'leftJoin', 'where', 'orderBy', 'limit', 'offset']) chain[step] = vi.fn(() => chain);
     chain.then = (resolve: (value: unknown[]) => unknown, reject: (error: unknown) => unknown) =>
       Promise.resolve(answer).then(resolve, reject);
     mocks.db.select.mockReturnValueOnce(chain);

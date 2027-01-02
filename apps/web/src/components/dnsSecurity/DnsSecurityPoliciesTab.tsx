@@ -8,6 +8,7 @@ import { surfaceSyncWarning } from './syncWarning';
 import { navigateTo } from '@/lib/navigation';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { usePermissions } from '@/lib/permissions';
+import { useCloseWhenSiteLimited, useSiteLimit } from '@/lib/siteLimit';
 import { useHashParams } from '@/lib/useHashParams';
 import { writeHashKeys } from '@/lib/hashParams';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
@@ -98,18 +99,25 @@ function PolicySyncState({ policy }: { policy: Policy }) {
 export default function DnsSecurityPoliciesTab() {
   const { t } = useTranslation('security');
   const [showAddModal, setShowAddModal] = useState(false);
-  const mayChange = usePermissions().can('organizations', 'write');
+  const siteLimited = useSiteLimit() === 'limited';
+  const mayChange = usePermissions().can('organizations', 'write') && !siteLimited;
   const showOrg = useShowRowOrganization();
   // The open policy is in the address: `#policies&policy=<id>`.
   const [params, setParams] = useHashParams(DNS_TABS);
   const expandedId = params?.policy?.[0] ?? null;
   // What was typed stays with its policy, also while another one is open.
   const [drafts, setDrafts] = useState<Record<string, string>>({});
-  useUnsavedForm(Object.values(drafts).some((text) => text.trim() !== ''));
+  useUnsavedForm(mayChange && Object.values(drafts).some((text) => text.trim() !== ''));
   const setDraft = (policyId: string, text: string) => setDrafts((prev) => ({ ...prev, [policyId]: text }));
   const [problem, setProblem] = useState<{ policyId: string; text: string } | null>(null);
   const [removing, setRemoving] = useState<{ policy: Policy; domain: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  useCloseWhenSiteLimited(siteLimited, showAddModal || removing !== null || problem !== null || Object.keys(drafts).length > 0, () => {
+    setShowAddModal(false);
+    setRemoving(null);
+    setProblem(null);
+    setDrafts({});
+  });
 
   const read = useRead(
     '/dns-security/policies',
@@ -311,7 +319,7 @@ export default function DnsSecurityPoliciesTab() {
       </ReadRegion>
 
       <ConfirmDialog
-        open={removing !== null}
+        open={mayChange && removing !== null}
         onClose={() => setRemoving(null)}
         onConfirm={() => void removeDomain()}
         isLoading={busy}
@@ -328,7 +336,7 @@ export default function DnsSecurityPoliciesTab() {
         confirmTestId="dns-policy-remove-domain-confirm"
       />
 
-      {showAddModal && (
+      {mayChange && showAddModal && (
         <AddDnsPolicyModal
           onClose={() => setShowAddModal(false)}
           onCreated={read.reload}

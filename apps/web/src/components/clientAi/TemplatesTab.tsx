@@ -12,6 +12,7 @@ import { FilterBar } from "../shared/filter";
 import { ObjectList, type ListColumn, type ListQueryState, type ObjectAction } from "../shared/list";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
 import ReadFailed from "../shared/ReadFailed";
+import SiteLimitNotice from "../shared/SiteLimitNotice";
 import { EmptyState, MissingValue, readBody, useRead } from "../shared/states";
 import { runAction, handleActionError } from "@/lib/runAction";
 import { reportActionError } from "@/lib/reportActionError";
@@ -19,6 +20,8 @@ import { isUnknownOutcome, requireApiAnswer } from "@/lib/unknownOutcome";
 import { navigateTo } from "@/lib/navigation";
 import { formatDate } from "@/lib/dateTimeFormat";
 import { usePermissions } from "@/lib/permissions";
+import { useCloseWhenSiteLimited, useSiteLimit } from "@/lib/siteLimit";
+import { useHashParams } from "@/lib/useHashParams";
 import { useJwtClaims } from "@/lib/authScope";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
@@ -29,6 +32,9 @@ import "@/lib/i18n";
  * orgId NULL = partner-wide ("All orgs") row, else org-scoped. Scope is
  * immutable after create (templateUpdateSchema has no orgId — Plan-4 Task 5;
  * move a template by delete + recreate).
+ *
+ * The open template is in the address (`#templates&template=<id>`). Who is limited
+ * to some sites reads it in the same form, with every field locked.
  *
  * Create/edit/delete controls render only for holders of
  * client_ai_templates:write. The API additionally requires an MFA-assured
@@ -100,8 +106,9 @@ function HostBadges({ hosts }: { hosts: string[] | null }) {
 type EditorState =
   | { mode: "closed" }
   | { mode: "create" }
-  | { mode: "edit"; template: TemplateRow };
+  | { mode: "edit" | "view"; template: TemplateRow };
 
+const HASH_TABS = ["templates"] as const;
 const COLUMNS = ["name", "scope", "apps", "category", "updated"];
 
 /** Who gets the template: every organization, or the one it names. */
@@ -127,7 +134,12 @@ function ScopeCell({ row }: { row: TemplateRow }) {
 export default function TemplatesTab() {
   const { t } = useTranslation("ai");
   const { can } = usePermissions();
-  const canWrite = can("client_ai_templates", "write");
+  const permitted = can("client_ai_templates", "write");
+  const siteLimit = useSiteLimit();
+  // They may read each template that they get, and change none.
+  const mayOnlyRead = siteLimit === "limited";
+  const siteLimited = mayOnlyRead && permitted;
+  const canWrite = permitted && !siteLimited;
   // Choices for the create dialog (writers only). No data: not read yet, or the
   // lookup failed (use the own-org fallback below).
   const orgOptionsRead = useRead(
@@ -169,6 +181,31 @@ export default function TemplatesTab() {
   const { rows } = list.source;
   const { isBusy } = list;
 
+  const [params, setParams] = useHashParams(HASH_TABS);
+  const openId = params?.template?.[0];
+  const openRow = useCallback((template: TemplateRow) => {
+    setEditor({ mode: mayOnlyRead ? "view" : "edit", template });
+    setParams({ template: template.id });
+  }, [mayOnlyRead, setParams]);
+  const closeEditor = () => {
+    setEditor({ mode: "closed" });
+    setParams({ template: null });
+  };
+  // An open form keeps what was typed: the address opens one only when none is open.
+  const named = openId && editor.mode === "closed" ? rows.find((row) => row.id === openId) : undefined;
+  const opens = named && (mayOnlyRead || mayChange(named)) ? named : undefined;
+  useEffect(() => {
+    if (opens) openRow(opens);
+  }, [opens, openRow]);
+  const linkFailed = openId !== undefined && editor.mode === "closed" && !opens
+    && siteLimit !== "unknown" && !list.source.loading && !list.source.error;
+  useCloseWhenSiteLimited(mayOnlyRead, editor.mode === "create" || editor.mode === "edit" || deleting !== null, () => {
+    setDeleting(null);
+    // The saved text of an open template stays, to read.
+    if (editor.mode === "edit") setEditor({ mode: "view", template: editor.template });
+    else if (editor.mode === "create") setEditor({ mode: "closed" });
+  });
+
   const remove = async (row: TemplateRow): Promise<boolean> => {
     setDeleteBusy(true);
     try {
@@ -202,10 +239,10 @@ export default function TemplatesTab() {
       id: "name", label: t("common:labels.name"), locked: true, card: "title", sortKey: "name", exportValue: (row) => row.name,
       cell: (row) => (
         <div className="min-w-0 max-w-[22rem]">
-          {mayChange(row) ? (
+          {mayOnlyRead || mayChange(row) ? (
             <button
               type="button"
-              onClick={() => setEditor({ mode: "edit", template: row })}
+              onClick={() => openRow(row)}
               disabled={isBusy(row.id)}
               className={`${ENTITY_LINK_CLASS} max-w-full text-left font-medium`}
               data-testid={`ai-office-template-name-${row.id}`}
@@ -237,7 +274,7 @@ export default function TemplatesTab() {
       id: "updated", label: t("templatesTab.columns.updated"), sortKey: "updated", exportValue: (row) => row.updatedAt,
       cell: (row) => <span className="whitespace-nowrap text-muted-foreground">{formatDate(row.updatedAt)}</span>,
     },
-  ], [t, mayChange, isBusy]);
+  ], [t, mayOnlyRead, mayChange, isBusy, openRow]);
 
   const actionOn = (id: string, label: string, act: (row: TemplateRow) => void): ObjectAction<TemplateRow, never> => ({
     id,
@@ -252,7 +289,8 @@ export default function TemplatesTab() {
     },
   });
   const actions: ObjectAction<TemplateRow, never>[] = [
-    { ...actionOn("edit", t("common:actions.edit"), (template) => setEditor({ mode: "edit", template })), primary: true },
+    { ...actionOn("edit", t("common:actions.edit"), openRow), primary: true },
+    { ...actionOn("view", t("common:actions.view"), openRow), permission: undefined, visibleFor: () => mayOnlyRead, primary: true },
     { ...actionOn("delete", t("common:actions.delete"), setDeleting), confirm: "destructive" },
   ];
   const matches = useCallback((row: TemplateRow, { search }: ListQueryState) => {
@@ -278,6 +316,12 @@ export default function TemplatesTab() {
           </button>
         )}
       </div>
+      {siteLimited && <SiteLimitNotice about="promptTemplates" />}
+      {linkFailed && (
+        <p role="alert" data-testid="ai-office-template-link-failed" className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning-ink">
+          {t("templatesTab.linkFailed")}
+        </p>
+      )}
       <ObjectList<TemplateRow, never>
         listId="ai-office-templates"
         hashPrefix="templates"
@@ -306,15 +350,17 @@ export default function TemplatesTab() {
         testId="ai-office-templates"
       />
 
-      {canWrite && editor.mode !== "closed" && (
+      {editor.mode !== "closed" && (canWrite || editor.mode === "view") && (
         <TemplateEditorDialog
+          // Typed text does not go along into the form that only reads.
+          key={editor.mode}
           state={editor}
           orgs={orgs}
           offerPartnerWide={offerPartnerWide}
           onRetryOrgs={orgOptionsRead.error && !orgScoped ? orgOptionsRead.reload : undefined}
-          onClose={() => setEditor({ mode: "closed" })}
+          onClose={closeEditor}
           onSaved={() => {
-            setEditor({ mode: "closed" });
+            closeEditor();
             // The row waits for the new answer: until then it holds the old text.
             if (editor.mode === "edit") void list.once(editor.template.id, async () => true);
             else list.read.reload();
@@ -359,7 +405,11 @@ function TemplateEditorDialog({
   onSaved: () => void;
 }) {
   const { t } = useTranslation("ai");
-  const editing = state.mode === "edit" ? state.template : null;
+  const editing = state.mode === "create" ? null : state.template;
+  const readOnly = state.mode === "view";
+  const title = readOnly
+    ? t("templatesTab.viewTemplate")
+    : editing ? t("templatesTab.editTemplate") : t("templatesTab.newTemplate");
   const [name, setName] = useState(editing?.name ?? "");
   const [description, setDescription] = useState(editing?.description ?? "");
   const [category, setCategory] = useState(editing?.category ?? "");
@@ -462,17 +512,11 @@ function TemplateEditorDialog({
     <Dialog
       open
       onClose={requestClose}
-      title={
-        editing ? t("templatesTab.editTemplate") : t("templatesTab.newTemplate")
-      }
+      title={title}
       maxWidth="3xl"
       className="p-6"
     >
-      <h2 className="text-lg font-semibold">
-        {editing
-          ? t("templatesTab.editTemplate")
-          : t("templatesTab.newTemplate")}
-      </h2>
+      <h2 className="text-lg font-semibold">{title}</h2>
       <div className="mt-4 grid gap-4 sm:grid-cols-2">
         <label className="block text-sm">
           <span className="text-muted-foreground">
@@ -482,8 +526,9 @@ function TemplateEditorDialog({
             type="text"
             value={name}
             onChange={(e) => setName(e.target.value)}
+            readOnly={readOnly}
             maxLength={200}
-            className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm"
+            className="read-only:bg-muted/40 mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm"
             data-testid="ai-office-template-name"
           />
         </label>
@@ -495,9 +540,10 @@ function TemplateEditorDialog({
             type="text"
             value={category}
             onChange={(e) => setCategory(e.target.value)}
+            readOnly={readOnly}
             maxLength={100}
-            placeholder={t("templatesTab.categoryPlaceholder")}
-            className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm"
+            placeholder={readOnly ? undefined : t("templatesTab.categoryPlaceholder")}
+            className="read-only:bg-muted/40 mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm"
             data-testid="ai-office-template-category"
           />
         </label>
@@ -509,8 +555,9 @@ function TemplateEditorDialog({
             type="text"
             value={description}
             onChange={(e) => setDescription(e.target.value)}
+            readOnly={readOnly}
             maxLength={2000}
-            className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm"
+            className="read-only:bg-muted/40 mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm"
             data-testid="ai-office-template-description"
           />
         </label>
@@ -521,9 +568,10 @@ function TemplateEditorDialog({
           <textarea
             value={body}
             onChange={(e) => setBody(e.target.value)}
+            readOnly={readOnly}
             rows={6}
             maxLength={20000}
-            className="mt-1 w-full rounded-md border bg-background px-3 py-2 font-mono text-sm"
+            className="read-only:bg-muted/40 mt-1 w-full rounded-md border bg-background px-3 py-2 font-mono text-sm"
             data-testid="ai-office-template-body"
           />
         </label>
@@ -547,8 +595,11 @@ function TemplateEditorDialog({
                   {o.orgName}
                 </option>
               ))}
+              {readOnly && editing?.orgId && !orgs.some((o) => o.orgId === editing.orgId) && (
+                <option value={editing.orgId}>{editing.orgName ?? t("templatesTab.org")}</option>
+              )}
             </select>
-            {editing !== null && (
+            {editing !== null && !readOnly && (
               <span className="mt-1 block text-xs text-muted-foreground">
                 {t("templatesTab.scopeImmutable")}
               </span>
@@ -576,6 +627,7 @@ function TemplateEditorDialog({
                 <input
                   type="checkbox"
                   checked={hosts.includes(h.value)}
+                  disabled={readOnly}
                   onChange={() => toggleHost(h.value)}
                   data-testid={`ai-office-template-host-${h.value}`}
                 />
@@ -583,9 +635,9 @@ function TemplateEditorDialog({
               </label>
             ))}
           </div>
-          <span className="mt-1 block text-xs text-muted-foreground">
+          {!readOnly && <span className="mt-1 block text-xs text-muted-foreground">
             {t("templatesTab.appsHint")}
-          </span>
+          </span>}
         </div>
       </div>
       <div className="mt-4 flex justify-end gap-2">
@@ -593,10 +645,11 @@ function TemplateEditorDialog({
           type="button"
           onClick={requestClose}
           className="rounded-md border px-3 py-1.5 text-sm hover:bg-muted"
+          data-testid="ai-office-template-close"
         >
-          {t("common:actions.cancel")}
+          {readOnly ? t("common:actions.close") : t("common:actions.cancel")}
         </button>
-        <button
+        {!readOnly && <button
           type="button"
           onClick={() => void save()}
           disabled={!valid || saving}
@@ -608,7 +661,7 @@ function TemplateEditorDialog({
             : editing
               ? t("templatesTab.saveChanges")
               : t("templatesTab.createTemplate")}
-        </button>
+        </button>}
       </div>
     </Dialog>
     {discardDialog}

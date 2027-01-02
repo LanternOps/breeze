@@ -67,13 +67,9 @@
     "accountDeletionRequestsList": {
       "title": "Solicitudes de eliminación de cuenta",
       "description": "Usuarios de su inquilino que solicitaron eliminar su cuenta Breeze. Apruebe ponerlos en cola para su procesamiento o rechace con una nota explicando el motivo.",
+      "object": "solicitudes de eliminación de cuenta",
       "filterLabel": "Filtrar por estado",
       "refresh": "Actualizar",
-      "retry": "Intentar otra vez",
-      "errors": {
-        "network": "error de red",
-        "requestFailed": "Solicitud fallida ({{status}})"
-      },
       "status": {
         "pending": "Pendiente",
         "processing": "Procesando",
@@ -91,19 +87,17 @@
       },
       "table": {
         "user": "Usuario",
+        "organization": "Organización",
         "requested": "Solicitado",
-        "processBy": "Procesar por",
+        "processBy": "Procesar antes del",
         "reason": "Razón",
-        "status": "Estado",
-        "action": "Acción"
+        "status": "Estado"
       },
+      "sortNotHere": "Las solicitudes más recientes aparecen primero y no se pueden ordenar.",
       "noReasonGiven": "No se da ninguna razón",
       "review": "Revisar",
-      "pagination": {
-        "showing": "Mostrando {{from}}–{{to}} de {{total}}",
-        "previous": "Anterior",
-        "next": "Siguiente"
-      }
+      "reviewOf": "Revisar la solicitud de {{name}}",
+      "reviewOne": "Revisar la solicitud"
     },
     "orgConnectedAppsPage": {
       "title": "Aplicaciones conectadas (en toda la organización)",
@@ -548,7 +542,8 @@
       "description": "Resumen por socio de las concesiones de Wisp y la actividad de hoy. Solo lectura.",
       "refresh": "Actualizar",
       "retry": "Reintentar",
-      "loading": "Cargando...",
+      "object": "partners",
+      "search": "Buscar por partner",
       "empty": "Aún no hay socios con concesiones de Wisp",
       "disabled": "Wisp no está habilitado en esta implementación (BREEZE_WISP_ENABLED).",
       "errors": {
@@ -570,6 +565,7 @@
       },
       "grants": {
         "loading": "Cargando concesiones...",
+        "loadingAgain": "Las concesiones se están cargando de nuevo. Las que se muestran son las anteriores.",
         "error": "No se pudieron cargar las concesiones",
         "empty": "Este socio no tiene concesiones",
         "grantor": "Otorgante",
@@ -871,12 +867,167 @@
       }
     },
     "trustQueue": {
-      "loadMoreFailed": "No se pudieron cargar más socios"
+      "loadedMore": "Partners cargados: {{loaded}}. Hay más.",
+      "loadedAll": "Partners en la cola: {{loaded}}",
+      "loadMoreFailed": "No se pudieron cargar más partners",
+      "title": "Cola de confianza de partners",
+      "description": "Revise la evidencia de los partners y tome una decisión como operador.",
+      "requiresPlatformAdmin": "Inicie sesión como administrador de la plataforma",
+      "loading": "Cargando la cola de confianza de partners…",
+      "loadFailed": "No se pudo cargar la cola de confianza de partners",
+      "empty": "La cola de confianza está vacía",
+      "emptyDescription": "Ningún partner espera una revisión de confianza.",
+      "loadMore": "Cargar más",
+      "loadingMore": "Cargando…",
+      "columns": {
+        "partner": "Partner",
+        "plan": "Plan",
+        "trustState": "Estado de confianza",
+        "reason": "Motivo",
+        "changed": "Modificado",
+        "signupIp": "IP de registro",
+        "blockers": "Impedimentos para la aprobación",
+        "devices": "Dispositivos",
+        "reviewRequested": "Revisión solicitada"
+      },
+      "trustStates": {
+        "probation": "a prueba",
+        "trusted": "de confianza",
+        "restricted": "restringido"
+      },
+      "accountStates": {
+        "pending": "Cuenta pendiente",
+        "suspended": "Cuenta suspendida",
+        "churned": "Cuenta dada de baja",
+        "offboarding": "Cuenta en proceso de baja"
+      },
+      "ipClasses": {
+        "residential": "residencial",
+        "business": "empresarial",
+        "hosting": "alojamiento",
+        "vpn": "VPN",
+        "tor": "Tor",
+        "unknown": "desconocida"
+      },
+      "ipSources": {
+        "notRecorded": "no registrado",
+        "nothingFound": "sin conexión: no se encontró nada",
+        "baseline": "datos base sin conexión",
+        "torOnly": "sin conexión: solo lista de Tor",
+        "privateAddress": "dirección privada, no verificada"
+      },
+      "notAvailable": "No disponible",
+      "notRequested": "No solicitada",
+      "yes": "Sí",
+      "no": "No",
+      "none": "Ninguno",
+      "fraudFlag": "Alerta de fraude de facturación ({{flags}}); antes: {{state}}",
+      "blockers": {
+        "heldByRestriction": "Retenido por la restricción",
+        "notEvaluated": "Aún no evaluado",
+        "asOf": "al {{date}}",
+        "card_not_settled": "Pago con tarjeta no liquidado",
+        "settled_too_recent": "Pago con tarjeta liquidado hace menos de 24 horas",
+        "signup_ip_hosting": "La IP de registro es de alojamiento, VPN o Tor",
+        "signup_ip_unclassified": "IP de registro sin clasificar",
+        "device_on_tor": "Un dispositivo se inscribió desde Tor",
+        "device_ip_unclassified": "La IP de inscripción de un dispositivo está sin clasificar",
+        "unresolved_alert": "Alerta de abuso sin resolver",
+        "billing_hold": "Retención por riesgo de facturación",
+        "billing_hold_unknown": "Retención por riesgo de facturación desconocida",
+        "email_unverified": "Correo electrónico sin verificar",
+        "too_young": "Partner con menos de 24 horas"
+      },
+      "evidence": {
+        "show": "Mostrar la evidencia de {{name}}",
+        "hide": "Ocultar la evidencia de {{name}}",
+        "missing": "La evidencia no está disponible.",
+        "userName": "Nombre del usuario",
+        "cardholderName": "Nombre del titular de la tarjeta",
+        "namesMatch": "Los nombres coinciden",
+        "billingRegion": "Región de facturación",
+        "paymentMethods": "Métodos de pago",
+        "paymentFailures": "Pagos fallidos",
+        "denials": "Denegaciones en las últimas 24 h",
+        "matchedAxes": "Coincidencias con partners suspendidos",
+        "axes": {
+          "email_domain": "Dominio de correo electrónico",
+          "billing_card_fingerprint": "Huella de la tarjeta de pago"
+        },
+        "sendingDomains": "Dominios de envío",
+        "devices": "Dispositivos",
+        "noDevices": "No hay dispositivos inscritos",
+        "hostname": "Nombre de host",
+        "enrollmentIpClass": "Clase de IP de inscripción",
+        "virtual": "Virtual"
+      },
+      "actions": {
+        "approve": "Aprobar",
+        "approveName": "Aprobar {{name}}",
+        "restrict": "Restringir",
+        "suspend": "Suspender",
+        "restore": "Restaurar"
+      },
+      "done": {
+        "approve": "Partner aprobado",
+        "restrict": "Partner restringido",
+        "suspend": "Partner suspendido",
+        "restore": "Partner restaurado"
+      },
+      "errors": {
+        "approve": "No se pudo aprobar el partner",
+        "restrict": "No se pudo restringir el partner",
+        "suspend": "No se pudo suspender el partner",
+        "restore": "No se pudo restaurar el partner"
+      },
+      "partialSuspend": "{{name}} está suspendido, pero no se pudieron cerrar todos los inicios de sesión. Suspéndalo de nuevo para cerrar los restantes.",
+      "leftovers": {
+        "subscription": "Su suscripción no se pudo cancelar y es posible que se siga cobrando. Cancélela en Stripe.",
+        "checkouts": "Sus pagos abiertos no se pudieron cerrar. Ciérrelos en Stripe.",
+        "sessions_one": "No se pudieron finalizar las sesiones remotas de {{count}} usuario. Finalícelas manualmente.",
+        "sessions_other": "No se pudieron finalizar las sesiones remotas de {{count}} usuarios. Finalícelas manualmente.",
+        "message": "{{name}} está suspendido, pero no se finalizó todo. {{rest}}"
+      },
+      "override": {
+        "title": "¿Aprobar {{name}} con una excepción?",
+        "message": "{{name}} está restringido. Una excepción lo aprueba de todos modos y sale de la cola.",
+        "confirm": "Aprobar con excepción",
+        "reason": "Motivo:"
+      },
+      "restore": {
+        "title": "¿Restaurar {{name}}?",
+        "message": "{{name}} vuelve al estado «{{state}}». Los objetos de facturación que causaron esta restricción no lo restringirán de nuevo. Los pagos cerrados por la restricción no se vuelven a abrir."
+      }
     },
     "sendingDomainsAdmin": {
+      "title": "Dominios de envío de los partners",
+      "object": "dominios de envío",
+      "search": "Buscar por dominio o partner",
+      "empty": "Ningún partner ha añadido todavía un dominio de envío.",
+      "requiresPlatformAdmin": "Inicie sesión como administrador de la plataforma",
+      "columns": {
+        "partner": "Partner",
+        "domain": "Dominio",
+        "status": "Estado",
+        "messages": "Mensajes en 7 días",
+        "bounceRate": "Tasa de rebote",
+        "complaints": "Quejas"
+      },
+      "sortNotHere": "Las cifras de un partner no se pueden ordenar. Ordene por partner, dominio o estado.",
+      "olderServer": {
+        "note": "El servidor es anterior a esta página. Muestra como máximo {{limit}} dominios, los que cambiaron de estado más recientemente, y no se pueden buscar ni ordenar.",
+        "noSort": "El servidor es anterior a esta página y no puede ordenar los dominios."
+      },
       "suspended": "Se suspendió {{domain}}",
       "unsuspended": "Se levantó la suspensión de {{domain}}",
       "forceReleased": "Se liberó {{domain}} de forma forzada",
+      "unsuspend": "Levantar suspensión",
+      "running": "Todavía se está ejecutando una acción para este dominio.",
+      "errors": {
+        "suspend": "No se pudo suspender {{domain}}",
+        "unsuspend": "No se pudo levantar la suspensión de {{domain}}",
+        "forceRelease": "No se pudo liberar {{domain}} de forma forzada"
+      },
       "suspendConfirm": {
         "title": "¿Suspender {{domain}}?",
         "message": "El correo que {{partner}} envía desde {{domain}} queda retenido a partir de ahora y no sale. Podrá volver a salir cuando levante la suspensión del dominio.",
@@ -1445,6 +1596,7 @@
       "requestMetadata": "Solicitar metadatos",
       "fields": {
         "timestamp": "Marca de tiempo:",
+        "organization": "Organización:",
         "action": "Acción:",
         "resource": "Recurso:",
         "details": "Detalles:",

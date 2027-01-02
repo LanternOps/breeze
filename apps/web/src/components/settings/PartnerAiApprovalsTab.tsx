@@ -9,6 +9,7 @@ import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import FieldLabel from './partnerSettings/FieldLabel';
 import InheritanceLine from './partnerSettings/InheritanceLine';
+import { useFormLocked } from './partnerSettings/formLock';
 
 type Props = {
   data: AiApprovalSettings;
@@ -36,6 +37,7 @@ const CANONICAL_MINUTES = [5, 10, 15, 20, 30, 45, 60];
 
 export default function PartnerAiApprovalsTab({ data, onChange, budgets, onBudgetsChange }: Props) {
   const { t } = useTranslation('settings');
+  const locked = useFormLocked();
   const current = data.interactiveTimeoutMinutes;
   const options = current != null && !CANONICAL_MINUTES.includes(current)
     ? [...CANONICAL_MINUTES, current].sort((a, b) => a - b)
@@ -51,6 +53,7 @@ export default function PartnerAiApprovalsTab({ data, onChange, budgets, onBudge
             {t('partnerAiBudgets.approvalMode')}
           </FieldLabel>
           <select
+            disabled={locked}
             id="partner-ai-approvals-mode"
             data-testid="partner-ai-approvals-mode"
             value={approvalMode ?? ''}
@@ -83,6 +86,7 @@ export default function PartnerAiApprovalsTab({ data, onChange, budgets, onBudge
           {t('partnerAiApprovals.timeoutLabel')}
         </FieldLabel>
         <select
+          disabled={locked}
           id="partner-ai-approvals-timeout"
           data-testid="partner-ai-approvals-timeout"
           value={current ?? ''}

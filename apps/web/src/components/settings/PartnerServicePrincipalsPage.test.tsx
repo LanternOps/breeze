@@ -147,6 +147,14 @@ describe('PartnerServicePrincipalsPage', () => {
     expect(screen.queryByText('Weavestream')).toBeNull();
   });
 
+  it('principals can be sorted by name', async () => {
+    const one = (await principalListResponse().json()).data[0];
+    mocks.fetchWithAuth.mockImplementation(async () => response({ data: ['Alpha', 'Zulu'].map((name) => ({ ...one, id: `p-${name}`, name, keys: [] })) }));
+    render(<PartnerServicePrincipalsPage />);
+    fireEvent.change(await screen.findByTestId('service-principals-sort'), { target: { value: 'name:desc' } });
+    expect(screen.getAllByTestId(/^principal-status-/).map((el) => el.dataset.testid)).toEqual(['principal-status-p-Zulu', 'principal-status-p-Alpha']);
+  });
+
   it('the owner opens their user row', async () => {
     render(<PartnerServicePrincipalsPage />);
     expect(await screen.findByRole('link', { name: 'Pat Owner' })).toHaveAttribute('href', `/settings/users#${OWNER_ID}`);

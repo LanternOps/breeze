@@ -272,6 +272,102 @@ describe('Backup health with a server that does not sort', () => {
   });
 });
 
+describe('Backup health: a match that lies far behind in a long list', () => {
+  const answer = (rows: Row[], nextCursor: string | null) => res({ data: { rows: rows.map(full), summary, nextCursor, barFilters: true } });
+  const late: Row = { key: 'late', name: 'LATE', errorsCount: 0 };
+  const open = () => {
+    window.history.replaceState(null, '', '/backup#health.health=critical');
+    return render(<BackupHealthOverview orgId="org-1" />);
+  };
+
+  it('goes on reading until a device is found, and says meanwhile that it is still looking', async () => {
+    fetchMock.mockResolvedValueOnce(answer([], 'c1')).mockResolvedValueOnce(answer([], 'c2'));
+    const last = held();
+    open();
+    expect(await screen.findByTestId('backup-health-looking')).toHaveTextContent('Still looking for matching devices');
+    expect(screen.queryByText('No devices match these filters.')).toBeNull();
+    await last(answer([late], null));
+    expect(names()).toEqual(['LATE']);
+    expect(reads().map((r) => r.cursor)).toEqual([undefined, 'c1', 'c2']);
+    expect(screen.queryByTestId('backup-health-looking')).toBeNull();
+  });
+
+  it('says that no device matches once the list is at its end', async () => {
+    fetchMock.mockResolvedValueOnce(answer([], 'c1')).mockResolvedValueOnce(answer([], null));
+    open();
+    expect(await screen.findByText('No devices match these filters.')).toBeInTheDocument();
+    expect(reads()).toHaveLength(2);
+    expect(screen.queryByTestId('backup-health-looking')).toBeNull();
+    expect(screen.queryByTestId('backup-health-cut')).toBeNull();
+  });
+
+  it('offers Retry when a read on the way fails, and goes on where it stopped', async () => {
+    fetchMock.mockResolvedValueOnce(answer([], 'c1')).mockResolvedValueOnce(res({}, 500));
+    open();
+    const failed = await screen.findByTestId('backup-health-error');
+    expect(screen.queryByText('No devices match these filters.')).toBeNull();
+    // The counts of the first answer stay.
+    expect(screen.getByTestId('backup-health-coverage')).toHaveTextContent('6 of 10');
+    expect(screen.queryByTestId('backup-health-cut')).toBeNull();
+    fetchMock.mockResolvedValueOnce(answer([late], null));
+    fireEvent.click(within(failed).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(names()).toEqual(['LATE']));
+    expect(reads().map((r) => r.cursor)).toEqual([undefined, 'c1', 'c1']);
+    expect(screen.queryByTestId('backup-health-error')).toBeNull();
+  });
+
+  it('keeps the rows that were found when a later page of the same link fails', async () => {
+    window.history.replaceState(null, '', '/backup#health.page=5&health.size=50');
+    fetchMock.mockImplementationOnce(sorting()).mockResolvedValueOnce(res({}, 500));
+    render(<BackupHealthOverview orgId="org-1" />);
+    const failed = await screen.findByTestId('backup-health-error');
+    expect(screen.getByTestId('backup-health-cut')).toHaveTextContent('rows so far: 200');
+    fireEvent.click(within(failed).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.getByTestId('backup-health-cut')).toHaveTextContent('rows so far: 400'));
+    expect(reads().map((r) => r.cursor)).toEqual([undefined, 'device.asc@200', 'device.asc@200']);
+  });
+
+  it('"Load more" goes on to the next device that matches', async () => {
+    fetchMock.mockResolvedValueOnce(answer([{ ...late, key: 'first', name: 'FIRST' }], 'c1'));
+    open();
+    const more = await screen.findByTestId('backup-health-load-more');
+    fetchMock.mockResolvedValueOnce(answer([], 'c2')).mockResolvedValueOnce(answer([late], null));
+    fireEvent.click(more);
+    await waitFor(() => expect(names()).toEqual(['FIRST', 'LATE']));
+  });
+
+  it('stops looking when another filter is chosen', async () => {
+    fetchMock.mockResolvedValueOnce(answer([], 'c1'));
+    const old = held();
+    open();
+    await screen.findByTestId('backup-health-looking');
+    fetchMock.mockResolvedValueOnce(answer([late], null));
+    fireEvent.change(screen.getByTestId('backup-health-filter-health'), { target: { value: 'warning' } });
+    await waitFor(() => expect(names()).toEqual(['LATE']));
+    await old(answer([], 'c9'));
+    expect(reads()).toHaveLength(3);
+    expect(names()).toEqual(['LATE']);
+    expect(screen.queryByTestId('backup-health-looking')).toBeNull();
+  });
+
+  it('stops looking when the page is left', async () => {
+    fetchMock.mockResolvedValueOnce(answer([], 'c1'));
+    const old = held();
+    const view = open();
+    await screen.findByTestId('backup-health-looking');
+    view.unmount();
+    await old(answer([], 'c2'));
+    expect(reads()).toHaveLength(2);
+  });
+
+  it('does not ask for the same place again and again when a server gives one cursor twice', async () => {
+    fetchMock.mockImplementation(async () => answer([], 'c1'));
+    open();
+    expect(await screen.findByTestId('backup-health-error')).toBeInTheDocument();
+    expect(reads()).toHaveLength(2);
+  });
+});
+
 describe('Backup health and the person who is signed in', () => {
   const as = (id: string | null) => act(async () => useAuthStore.setState({ user: id && { id, permissions: [{ resource: 'devices', action: 'execute' }] } } as never));
   const rowsShown = () => screen.queryAllByTestId(/^backup-health-device-link-/);

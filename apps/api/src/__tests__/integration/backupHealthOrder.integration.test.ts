@@ -7,13 +7,14 @@ import { BACKUP_HEALTH_SORTS, type BackupHealthOrder } from '@breeze/shared';
 
 import { db, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
 import { backupConfigs, backupJobs, backupProviderConnections, backupProviderCustomers, backupProviderDevices, devices } from '../../db/schema';
-import { cursorFromRow, encodeBackupHealthCursor } from '../../services/backupHealthCursor';
+import { cursorFromRow, cursorHasFilter, encodeBackupHealthCursor } from '../../services/backupHealthCursor';
 import { decodeOrderedCursor } from '../../services/backupHealthOrder';
 import {
   BACKUP_HEALTH_SUMMARY_MAX_ROWS,
   listBackupHealthRows,
   listOrderedBackupHealth as readOrdered,
   summarizeBackupHealth,
+  type BackupHealthFilter,
   type BackupHealthScope,
 } from '../../services/backupHealthReadModel';
 import { createOrganization, createPartner, createSite, createUser } from './db-utils';
@@ -98,13 +99,13 @@ async function listOrderedBackupHealth(...args: Parameters<typeof readOrdered>) 
 }
 
 /** All pages of the list in this order, each asked for with the cursor of the one before. */
-async function walk(scope: BackupHealthScope, by: BackupHealthOrder, limit: number) {
+async function walk(scope: BackupHealthScope, by: BackupHealthOrder, limit: number, filter: BackupHealthFilter = {}) {
   const keys: string[] = [];
   let token: string | null = null;
   for (let i = 0; i < 50; i += 1) {
     const after = token === null ? null : decodeOrderedCursor(token, by);
     if (token !== null) expect(after).not.toBeNull();
-    const page = await listOrderedBackupHealth(scope, {}, { by, after, limit });
+    const page = await listOrderedBackupHealth(scope, { filter }, { by, after, limit });
     keys.push(...page.rows.map((row) => row.key));
     token = page.nextCursor;
     if (token === null) return keys;
@@ -186,6 +187,41 @@ describe('the order of the backup health list against real policies', () => {
         expect(ordered.summary).toEqual(await summarizeBackupHealth(scope, opts));
       }
     });
+  });
+
+  runDb('opens for every part of the bars as many rows as it counts, page by page, for each caller', async () => {
+    const fx = await seed();
+    for (const [context, scope, size] of [
+      [fx.context, { orgIds: [fx.first, fx.second] }, 12],
+      [fx.orgContext, { orgIds: [fx.first], siteIds: [fx.siteB] }, 4],
+      // The policies keep the second organization from this caller.
+      [fx.orgContext, { orgIds: [fx.first, fx.second] }, 10],
+    ] as const) {
+      const where: BackupHealthScope = { orgIds: [...scope.orgIds], ...('siteIds' in scope && { siteIds: [...scope.siteIds] }) };
+      await withDbAccessContext(context, async () => {
+        const summary = await summarizeBackupHealth(where);
+        for (const [name, counts] of [['lastStatus', summary.byStatus], ['recency', summary.byRecency]] as const) {
+          let counted = 0;
+          for (const [value, count] of Object.entries(counts)) {
+            const filter = { [name]: [value] } as BackupHealthFilter;
+            counted += count;
+            const walked = await walk(where, { sort: 'status', order: 'asc' }, 2, filter);
+            expect({ value, rows: new Set(walked).size, drawn: walked.length }).toEqual({ value, rows: count, drawn: count });
+            const plain: string[] = [];
+            let cursor: string | null = null;
+            do {
+              const page = await listBackupHealthRows(where, { filter, page: { limit: 2, cursor } });
+              plain.push(...page.rows.map((row) => row.key));
+              cursor = page.nextCursor;
+              if (cursor) expect(cursorHasFilter(cursor, filter)).toBe(true);
+            } while (cursor);
+            expect([...plain].sort()).toEqual([...walked].sort());
+            expect(new Set(plain).size).toBe(plain.length);
+          }
+          expect(counted).toBe(size);
+        }
+      });
+    }
   });
 
   runDb('leaves the list without an order and its cursor as they were', async () => {

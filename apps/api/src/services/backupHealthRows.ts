@@ -18,6 +18,7 @@ import {
   worstBackupStatus,
   BACKUP_STATUS_BUCKET_IDS,
   EXTERNAL_BACKUP_STATUSES,
+  type BackupHealth,
   type BackupHealthRow,
   type BackupHealthSummary,
   type ExternalBackupStatus,
@@ -25,7 +26,7 @@ import {
 } from '@breeze/shared';
 
 import { getBackupProvider } from './backupProviders/registry';
-import { compareRowKeys } from './backupHealthCursor';
+import { compareRowKeys, type DerivedStatusFilter } from './backupHealthCursor';
 
 export type BackupJobStatus =
   | 'checkpointed'
@@ -507,6 +508,20 @@ export function emptyBackupHealthSummary(): BackupHealthSummary {
     byHealth: { healthy: 0, warning: 0, critical: 0, unknown: 0 },
     byRecency: { under_24h: 0, under_48h: 0, over_48h: 0, never: 0 },
   };
+}
+
+/**
+ * Whether a list narrowed by `filter` holds this row. It reads the very values
+ * that `foldBackupHealthSummary` counts, so a count and the rows behind it
+ * cannot disagree. Null without such a filter: every row passes.
+ */
+export function derivedRowFilter(
+  { health, lastStatus, recency }: { health?: readonly BackupHealth[] } & DerivedStatusFilter = {},
+): ((row: BackupHealthRow) => boolean) | null {
+  if (!health?.length && !lastStatus?.length && !recency?.length) return null;
+  return (row) => (!health?.length || health.includes(row.health))
+    && (!lastStatus?.length || lastStatus.includes(row.status))
+    && (!recency?.length || recency.includes(row.recency));
 }
 
 /**

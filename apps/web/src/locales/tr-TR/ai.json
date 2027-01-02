@@ -519,6 +519,8 @@
       "message": "\"{{name}}\" silinsin mi? Eklentinin şablon seçicisinden hemen kaybolur."
     },
     "editTemplate": "Şablonu düzenle",
+    "viewTemplate": "Şablonu görüntüle",
+    "linkFailed": "Bu bağlantıdaki şablon açılamadı. Şablon artık mevcut olmayabilir veya erişiminiz olmayabilir.",
     "categoryPlaceholder": "ör. finans",
     "promptBody": "Hızlı yanıt",
     "partnerWide": "Tüm kuruluşlar (iş ortağı çapında)",
@@ -647,6 +649,7 @@
     "reviewVerdictApprove": "İnceleyen onaylanmasını öneriyor",
     "reviewVerdictChanges": "İnceleyen değişiklik öneriyor",
     "reviewVerdictReject": "İnceleyen reddedilmesini öneriyor",
+    "reviewVerdictOther": "İnceleyenin önerisi: {{verdict}}",
     "promoteDescription": "Açıklama (isteğe bağlı)",
     "ownerScopeOrganization": "Yalnızca bu kuruluş",
     "ownerScopePartner": "Bu iş ortağına bağlı tüm kuruluşlar",

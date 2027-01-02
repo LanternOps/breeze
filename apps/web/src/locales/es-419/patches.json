@@ -985,12 +985,12 @@
   "heldVersions": {
     "loading": "Cargando versiones retenidas",
     "loadFailed": "No se pudieron cargar las versiones retenidas.",
-    "refreshFailed": "No se pudo actualizar la lista. Se muestra el último resultado.",
     "description": "Versiones que Breeze no instalará. Una versión se aplica a todos los dispositivos de su cuenta de partner, salvo que se indique que está retenida solo para una organización.",
+    "search": "Buscar versiones retenidas...",
+    "object": "versiones retenidas",
     "onlyFor": "Solo para {{organization}}. Se retiene para todas si la informa una segunda organización.",
     "oneOrganization": "una organización",
     "holdForAll": "Retener para todas",
-    "holdForAllRow": "Retener {{packageId}} {{version}} para todas las organizaciones",
     "holdButton": "Retener una versión",
     "empty": "No hay versiones retenidas.",
     "release": "Liberar",
@@ -1001,7 +1001,6 @@
       "version": "Versión",
       "why": "Motivo",
       "until": "Hasta",
-      "actions": "Acciones",
       "type": "Tipo"
     },
     "why": {

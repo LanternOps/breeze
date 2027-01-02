@@ -238,6 +238,7 @@
       "site": "Standort",
       "noSite": "Kein Standort",
       "sitesFailed": "Standorte konnten nicht geladen werden.",
+      "noSiteToTest": "Sie haben in dieser Organisation keinen Standort, daher gibt es keine Warnung zu testen.",
       "manage": "Zustellung verwalten",
       "draft": "Die Vorschau verwendet die aktuellen Editorwerte.",
       "skipped": "Übersprungen {{name}}: {{reason}}",
@@ -590,7 +591,7 @@
     "title": "Geräte",
     "count": "Geräte ({{formatted}})",
     "countAtLeast": "Geräte ({{formatted}} oder mehr)",
-    "limit": "Diese Liste ist möglicherweise nicht vollständig: Sie enthält höchstens {{formatted}} Geräte, und der Monitor kann mehr abdecken. Die Zahlen hier gelten nur für die aufgeführten Geräte.",
+    "limit": "Diese Liste ist möglicherweise nicht vollständig: Für einen Monitor werden höchstens {{formatted}} Geräte geprüft, und es gibt weitere, die er abdecken kann. Die Zahlen hier gelten nur für die aufgeführten Geräte.",
     "unavailable": "Entfernt oder nicht verfügbar",
     "unavailableTitle": "Entfernt oder nicht verfügbar ({{formatted}})",
     "unavailableHint": "Der Monitor hat für diese Geräte noch einen Zustand. Auf ihnen kann keine Aktion ausgeführt werden.",
@@ -601,6 +602,7 @@
       "source": "Quellrichtlinie"
     },
     "empty": "Diesem Monitor sind noch keine Geräte zugeordnet.",
+    "noneOfFirst": "Keines der ersten {{formatted}} Geräte wird von diesem Monitor abgedeckt. Es gibt weitere Geräte, die nicht geprüft wurden.",
     "openPolicy": "Richtlinie öffnen",
     "errors": {
       "fetch": "Geräte konnten nicht geladen werden"

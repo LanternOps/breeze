@@ -8,6 +8,7 @@ import { useOrgStore } from '../../stores/orgStore';
 import { showToast } from '../shared/Toast';
 import { Dialog } from '../shared/Dialog';
 import { startFlowRun } from './api';
+import { permissionWords } from './flowRunFormat';
 import { FlowTargetCount } from './FlowTargetCount';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -135,7 +136,7 @@ export function FlowRunDialog({
         if (code === 'flow_queue_full' || (err.status === 429 && !(code && CODE_MESSAGES[code]))) setQueueFull(true);
         else if (code === 'permission_missing') {
           const list = (body.permissions ?? body.missing ?? []).map((m) => (typeof m === 'string' ? m : m.permission ?? ''));
-          setPermissionMissing(list.filter(Boolean).join(', '));
+          setPermissionMissing(list.filter(Boolean).map(permissionWords).join(', '));
         } else if (code === 'inputs_invalid') {
           setServerIssues((body.issues ?? []).map((i) => (i.name ? `${i.name}: ${i.message ?? ''}` : (i.message ?? ''))));
         } else if (code === 'not_enabled') setNotEnabled(true);

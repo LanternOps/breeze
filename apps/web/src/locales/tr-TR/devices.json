@@ -4252,6 +4252,7 @@
       "definitions": "Alan tanımları",
       "values": "Cihaz değerleri"
     },
+    "definitionsLocked": "Burada yalnızca erişimi bazı sitelerle sınırlı olmayan kişiler alan oluşturabilir. Sitelerinizdeki cihazlar için değer içe aktarabilirsiniz. Var olmayan bir alanın değerleri atlanır.",
     "backToDefinitions": "Alan tanımlarına dön"
   },
   "customFieldDefinitionImport": {
