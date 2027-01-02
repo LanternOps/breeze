@@ -242,7 +242,7 @@ export default function UserList({
         card: 'subtitle',
         sortKey: 'email',
         exportValue: (user) => user.email,
-        cell: (user) => <span className="break-all text-muted-foreground">{user.email}</span>,
+        cell: (user) => <span className="block min-w-48 break-words text-muted-foreground">{user.email}</span>,
       },
       { id: 'role', label: t('userList.columns.role'), sortKey: 'role', exportValue: (user) => user.role, cell: (user) => user.role },
       showSiteAccess && {

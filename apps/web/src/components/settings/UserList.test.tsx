@@ -149,6 +149,15 @@ describe('UserList — actions follow their handlers', () => {
   });
 });
 
+describe('UserList — mail address', () => {
+  it('breaks only where it cannot stand on one line, never to make the column narrow', () => {
+    render(<UserList users={[base]} />);
+    const mail = screen.getByText('pat@example.com');
+    expect(mail).toHaveClass('block', 'min-w-48', 'break-words');
+    expect(mail).not.toHaveClass('break-all');
+  });
+});
+
 describe('UserList — site access column', () => {
   beforeAll(async () => {
     await i18n.changeLanguage('en');
