@@ -14,6 +14,7 @@ vi.mock('../../stores/ticketSessionStore', async () => {
 });
 const user = { id: 'user-1', permissions: [{ resource: 'tickets', action: 'read' }, { resource: 'tickets', action: 'write' }] };
 vi.mock('../../stores/auth', () => ({
+  fetchAndApplyPreferences: vi.fn(async () => {}),
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),
   useAuthStore: Object.assign((sel?: (s: unknown) => unknown) => (sel ? sel({ user }) : { user }), { getState: () => ({ user }) }),

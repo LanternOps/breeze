@@ -1009,6 +1009,7 @@
       "collapseSections": "Alle Bereiche einklappen",
       "closeMenu": "Menü schließen",
       "recent": "Zuletzt",
+      "recentHistory": "Verlauf: {{name}}",
       "hideRecent": "Zuletzt geöffnete ausblenden",
       "showRecent": "Zuletzt geöffnete anzeigen",
       "pinned": "Angeheftet",

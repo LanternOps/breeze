@@ -22,6 +22,7 @@ const auth = vi.hoisted(() => ({ permissions: [] as Array<{ resource: string; ac
 vi.mock('../../stores/auth', () => {
   const state = () => ({ user: { id: 'user-1', permissions: auth.permissions, canManagePartnerWide: auth.canManagePartnerWide } });
   return {
+    fetchAndApplyPreferences: vi.fn(async () => {}),
     fetchWithAuth: vi.fn(),
     registerOrgIdProvider: vi.fn(),
     useAuthStore: Object.assign((sel?: (s: unknown) => unknown) => (sel ? sel(state()) : state()), { getState: state }),
@@ -825,7 +826,7 @@ describe('what could not be read', () => {
     const { rerender } = open('/tickets#queue=archived');
     const box = screen.getByTestId('tickets-search-input');
     fireEvent.change(box, { target: { value: 'vpn' } });
-    auth.permissions = [{ resource: 'tickets', action: 'manage' }];
+    auth.permissions = [{ resource: 'tickets', action: 'read' }, { resource: 'tickets', action: 'manage' }];
     rerender(<TicketsPage />);
     expect(screen.getByTestId('tickets-search-input')).toBe(box);
     expect(box).toHaveValue('vpn');

@@ -105,6 +105,7 @@
   },
   "drawer": {
     "title": "Occorrenze",
+    "due": "Scadenza",
     "empty_one": "Nessuna occorrenza per ora. La prima viene pianificata {{count}} giorno prima della scadenza.",
     "empty_other": "Nessuna occorrenza per ora. La prima viene pianificata {{count}} giorni prima della scadenza.",
     "emptyWithDate_one": "Nessuna occorrenza per ora. La prima viene pianificata {{count}} giorno prima della scadenza ({{date}}).",

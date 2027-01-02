@@ -290,7 +290,7 @@ export default function AlertsFeed({
             const Icon = severityIcon[severity];
             const title = resolveAlertTitle(
               alert.title || alert.message,
-              alert.subjectName || alert.deviceHostname,
+              alert.subjectName || alert.deviceName || alert.deviceHostname,
               t('dashboard.alerts.fallbackTitle'),
             );
             const timestamp = alert.triggeredAt || alert.createdAt;
@@ -312,7 +312,7 @@ export default function AlertsFeed({
                       <EntityLink
                         kind="device"
                         id={isDeviceAlert(alert) && can('devices', 'read') ? alert.deviceId ?? '' : ''}
-                        name={alert.deviceHostname || t('states.unknown')}
+                        name={alert.deviceName || alert.deviceHostname || t('states.unknown')}
                         tone="muted"
                       />
                     )}

@@ -105,6 +105,7 @@
   },
   "drawer": {
     "title": "Oluşumlar",
+    "due": "Son tarih",
     "empty_one": "Henüz oluşum yok. İlki, son tarihinden {{count}} gün önce planlanır.",
     "empty_other": "Henüz oluşum yok. İlki, son tarihinden {{count}} gün önce planlanır.",
     "emptyWithDate_one": "Henüz oluşum yok. İlki, son tarihinden {{count}} gün önce planlanır ({{date}}).",

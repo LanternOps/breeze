@@ -7,11 +7,12 @@ import { useOrgStore } from '../../stores/orgStore';
 import { useJwtClaims } from '@/lib/authScope';
 import { runAction, ActionError } from '@/lib/runAction';
 import { Dialog } from '../shared/Dialog';
+import { SearchBox } from '../shared/filter/SearchBox';
 import { listRowSelection } from '../shared/list/rowSelection';
 import { SelectPageBox, SelectRowBox } from '../shared/list/SelectBoxes';
 import { useListSelection } from '../shared/list/useListSelection';
 import { showToast } from '../shared/Toast';
-import { loadErrorFromStatus, ReadRegion, useRead } from '../shared/states';
+import { loadErrorFromStatus, NoMatchState, ReadRegion, useRead } from '../shared/states';
 import { fetchAllScripts } from '@/lib/scriptsFetch';
 import { formatNumber } from '@/lib/i18n/format';
 import { asList } from '@/lib/asList';
@@ -100,14 +101,18 @@ export function ScriptBundleExportModal({
 }) {
   const { t } = useTranslation('scripts');
   const [exporting, setExporting] = useState(false);
+  const [search, setSearch] = useState('');
   // Up to 50 pages one after the other.
   const list = useRead(isOpen ? 'scripts' : null, loadExportableScripts, { timeoutMs: 120_000 });
   const listed = list.data?.scripts;
   const scripts = listed ?? [];
   const presentIds = useMemo(() => listed && new Set(listed.map(scriptId)), [listed]);
   const selection = useListSelection<ExportableScript>({ getRowId: scriptId, resetKey: 'export', presentIds });
-  const limit = { max: MAX_BUNDLE_SCRIPTS, reason: t('bundle.exportLimit', { max: MAX_BUNDLE_SCRIPTS }) };
-  const ticks = listRowSelection(selection, { rows: scripts, getRowId: scriptId, rowLabel: scriptName, limit });
+  // What is chosen stays over a search and counts towards the limit; "Select all" and a range take the scripts shown.
+  const needle = search.trim().toLowerCase();
+  const shown = needle ? scripts.filter(script => script.name.toLowerCase().includes(needle)) : scripts;
+  const limit = { max: MAX_BUNDLE_SCRIPTS, reason: t('bundle.exportLimit', { max: MAX_BUNDLE_SCRIPTS }), of: scripts };
+  const ticks = listRowSelection(selection, { rows: shown, getRowId: scriptId, rowLabel: scriptName, limit });
   const chosen = scripts.filter(script => selection.isSelected(script.id));
 
   if (!isOpen) return null;
@@ -149,8 +154,16 @@ export function ScriptBundleExportModal({
         </div>
 
         {scripts.length > 0 && (
-          <div className="border-b px-6 py-2">
-            <SelectPageBox selection={ticks} testId="bundle-export-select-all" label={t('common:list.selection.selectAll')} />
+          <div className="space-y-2 border-b px-6 py-2">
+            <SearchBox framed className="sm:w-full" value={search} onChange={setSearch} scope={t('bundle.exportSearch')} testId="bundle-export-search" />
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+              <SelectPageBox selection={ticks} testId="bundle-export-select-all" label={t('common:list.selection.selectAll')} disabled={shown.length === 0} />
+              {scripts.length > MAX_BUNDLE_SCRIPTS && (
+                <p className="text-sm text-muted-foreground" data-testid="bundle-export-chosen">
+                  {t('bundle.exportChosen', { chosen: formatNumber(chosen.length), total: formatNumber(scripts.length), max: formatNumber(MAX_BUNDLE_SCRIPTS) })}
+                </p>
+              )}
+            </div>
             <span role="status" className="sr-only">{selection.announcement}</span>
           </div>
         )}
@@ -175,8 +188,9 @@ export function ScriptBundleExportModal({
                       {t('bundle.incomplete', { shown: formatNumber(scripts.length) })}
                     </p>
                   )}
+                  {shown.length === 0 && <NoMatchState object={t('bundle.exportObjects')} size="sm" testId="bundle-export-no-match" />}
                   <ul className="space-y-1">
-                    {scripts.map(script => (
+                    {shown.map(script => (
                       <li key={script.id}>
                         <label className="flex cursor-pointer select-none items-center gap-3 rounded-md px-2 py-1.5 text-sm hover:bg-muted">
                           <SelectRowBox row={script} id={script.id} selection={ticks} testId={`bundle-export-check-${script.id}`} />
@@ -195,7 +209,6 @@ export function ScriptBundleExportModal({
         </div>
 
         <div className="flex flex-wrap items-center justify-end gap-3 border-t px-6 py-4">
-          {scripts.length > MAX_BUNDLE_SCRIPTS && <p className="mr-auto text-sm text-muted-foreground">{limit.reason}</p>}
           <button
             type="button"
             onClick={onClose}

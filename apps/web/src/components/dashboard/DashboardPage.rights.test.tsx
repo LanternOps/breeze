@@ -125,4 +125,61 @@ describe('the dashboard asks for alerts and tickets only with the right to read 
     expect(screen.queryByTestId('dashboard-critical-card')).toBeNull();
     expect(screen.getByTestId('dashboard-total-devices-card')).toBeInTheDocument();
   });
+
+  describe('a right that was taken away since the sign-in', () => {
+    const refuse = (...paths: string[]) => {
+      const usual = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (input, init) => (paths.some((path) => String(input).startsWith(path)) ? answer({}, 403) : usual(input, init)));
+    };
+
+    it('a refused tile reads the account again, and goes', async () => {
+      signIn('devices:read', 'alerts:read', 'tickets:read');
+      accountHolds('devices:read', 'tickets:read');
+      refuse('/alerts');
+      render(<DashboardPage />);
+      await settle();
+      expect(readAccount).toHaveBeenCalledTimes(1);
+      expect(screen.queryByTestId('dashboard-critical-card')).toBeNull();
+      expect(screen.getByTestId('dashboard-tickets-card')).toHaveTextContent('7');
+      // And is not asked for again.
+      fetchMock.mockClear();
+      await act(async () => screen.getByRole('button', { name: 'Refresh dashboard' }).click());
+      await settle();
+      expect(asked()).toEqual(['/tickets/stats']);
+    });
+
+    it('goes also when an earlier read of the account had failed', async () => {
+      signIn('devices:read', 'alerts:read');
+      readAccount.mockImplementationOnce(async () => {});
+      readAccount.mockImplementationOnce(async () => { useAuthStore.getState().updateUser({ permissions: grant('devices:read') } as never); });
+      refuse('/alerts', '/tickets/stats');
+      render(<DashboardPage />);
+      await settle();
+      expect(readAccount).toHaveBeenCalledTimes(2);
+      fetchMock.mockClear();
+      await act(async () => screen.getByRole('button', { name: 'Refresh dashboard' }).click());
+      await settle();
+      expect(asked()).toEqual([]);
+    });
+
+    it('reads it once for a page, also when the refusal has another cause and comes again', async () => {
+      signIn('devices:read', 'alerts:read', 'tickets:read');
+      refuse('/alerts', '/tickets/stats');
+      render(<DashboardPage />);
+      await settle();
+      await act(async () => screen.getByRole('button', { name: 'Refresh dashboard' }).click());
+      await settle();
+      expect(readAccount).toHaveBeenCalledTimes(1);
+    });
+
+    it('a failed read or one that is not there is no reason to read the account', async () => {
+      signIn('*:*');
+      const usual = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (input, init) => (String(input).startsWith('/alerts') ? answer({}, 500)
+        : String(input).startsWith('/tickets') ? answer({}, 404) : usual(input, init)));
+      render(<DashboardPage />);
+      await settle();
+      expect(readAccount).not.toHaveBeenCalled();
+    });
+  });
 });

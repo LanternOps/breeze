@@ -105,6 +105,7 @@
   },
   "drawer": {
     "title": "Vorkommen",
+    "due": "Fällig",
     "empty_one": "Noch keine Vorkommen. Das erste wird {{count}} Tag vor seinem Fälligkeitsdatum geplant.",
     "empty_other": "Noch keine Vorkommen. Das erste wird {{count}} Tage vor seinem Fälligkeitsdatum geplant.",
     "emptyWithDate_one": "Noch keine Vorkommen. Das erste wird {{count}} Tag vor seinem Fälligkeitsdatum geplant ({{date}}).",
