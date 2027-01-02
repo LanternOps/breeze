@@ -38,7 +38,6 @@ const PAGES_IN_GERMAN: readonly Known[] = [
   }),
   ...at(1024, {
     '/backup': 194,
-    [`/devices/${ID.device}#details`]: 98,
     [`/tickets/${ID.ticket}`]: 198,
   }),
   ...at(1280, {
