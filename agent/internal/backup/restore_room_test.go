@@ -1,6 +1,7 @@
 package backup
 
 import (
+	"context"
 	"errors"
 	"io/fs"
 	"os"
@@ -8,6 +9,8 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"github.com/breeze-rmm/agent/internal/backup/integrity"
 )
 
 // restoreWithRoom restores three small files and one of 4,000 bytes while the
@@ -120,5 +123,91 @@ func TestRestoreContent_OtherFailureDoesNotBlameTheDrive(t *testing.T) {
 	})
 	if result.Status != "partial" || result.FilesFailed != 1 || len(result.Warnings) != 0 {
 		t.Fatalf("status=%s failed=%v warnings=%v", result.Status, result.FailedFiles, result.Warnings)
+	}
+}
+
+// A computer that went down during a large download leaves part of the file
+// behind. The next run writes over it, so its bytes count as free.
+func TestRestoreContent_LeftoverOfTheSameFileCountsAsFree(t *testing.T) {
+	oldBudget, oldSpace := restoreStagedBytesBudget, driveSpace
+	restoreStagedBytesBudget = 2500
+	defer func() { restoreStagedBytesBudget, driveSpace = oldBudget, oldSpace }()
+	base, snapID := writeRestoreSnapshot(t, []restoreEntry{{source: "big", key: "big", content: strings.Repeat("B", 4000)}})
+	cfg := RestoreConfig{SnapshotID: snapID, TargetPath: t.TempDir(), WorkRoot: t.TempDir()}
+	stagingDir, err := restoreStagingDir(cfg, filepath.Join(cfg.WorkRoot, "restore-work"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(stagingDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	leftover := filepath.Join(stagingDir, stagingFileName(bigKey))
+	if err := os.WriteFile(leftover, make([]byte, 3000), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	driveSpace = func(string) (uint64, uint64, error) {
+		return 5000 - uint64(max(localFileSize(leftover), 0)), 1 << 40, nil
+	}
+	result, err := RestoreFromSnapshot(base, cfg, nil)
+	if err != nil || result.Status != "completed" || result.FilesRestored != 1 {
+		t.Fatalf("result %+v (err %v), want completed", result, err)
+	}
+}
+
+// Small files are staged beside each other and give their room back, so the
+// free space of one moment says nothing about them.
+func TestRestoreContent_SmallFilesAreAlwaysTried(t *testing.T) {
+	oldSpace := driveSpace
+	driveSpace = func(string) (uint64, uint64, error) { return 1, 1 << 40, nil }
+	defer func() { driveSpace = oldSpace }()
+	base, snapID := writeRestoreSnapshot(t, numberedEntries(12))
+	result, err := RestoreFromSnapshot(base, RestoreConfig{SnapshotID: snapID, TargetPath: t.TempDir(), WorkRoot: t.TempDir()}, nil)
+	if err != nil || result.Status != "completed" || result.FilesRestored != 12 {
+		t.Fatalf("result %+v (err %v), want completed with 12 files", result, err)
+	}
+}
+
+// A file that fails its content check keeps that reason.
+func TestRestoreContent_ContentCheckComesBeforeTheDrive(t *testing.T) {
+	result, _, _, _ := restoreWithRoom(t, 1<<30, nil, func(key string) error {
+		if key == bigKey {
+			return errors.Join(integrity.ErrSizeMismatch, syscall.ENOSPC)
+		}
+		return nil
+	})
+	if len(result.Warnings) != 1 || !strings.Contains(result.Warnings[0], "failed size check") {
+		t.Fatalf("warnings %q, want only the size check", result.Warnings)
+	}
+}
+
+func TestContentRestorer_Fits(t *testing.T) {
+	oldBudget, oldSpace := restoreStagedBytesBudget, driveSpace
+	restoreStagedBytesBudget = 2500
+	driveSpace = func(string) (uint64, uint64, error) { return 3000, 1 << 40, nil }
+	defer func() { restoreStagedBytesBudget, driveSpace = oldBudget, oldSpace }()
+	c := &contentRestorer{stagingDir: t.TempDir()}
+	slot := func(f SnapshotFile) contentSlot {
+		return contentSlot{file: f, stagingFile: filepath.Join(c.stagingDir, "f")}
+	}
+	if err := c.fits(slot(SnapshotFile{Size: 4000})); !errors.Is(err, errNoRoom) {
+		t.Errorf("4,000 bytes with 3,000 free: %v, want errNoRoom", err)
+	}
+	// A file that changed during the backup can be stored with fewer bytes
+	// than its entry says.
+	if err := c.fits(slot(SnapshotFile{Size: 4000, Volatile: true})); err != nil {
+		t.Errorf("volatile file: %v, want it tried", err)
+	}
+
+	// Once the run has ended, the file has no verdict.
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if got := c.fetchAndVerify(ctx, slot(SnapshotFile{Size: 4000})); !got.interrupted || got.failed {
+		t.Errorf("after a stop: %+v, want interrupted", got)
+	}
+}
+
+func TestDriveName_VolumeWithoutLetter(t *testing.T) {
+	if got := driveName(`\\?\Volume{0b1c}\work`); got != "the drive for temporary files" {
+		t.Errorf("driveName = %q", got)
 	}
 }

@@ -297,6 +297,9 @@ func driveName(dir string) string {
 	if dir == "" {
 		dir = os.TempDir()
 	}
+	if strings.HasPrefix(dir, `\\?\Volume{`) { // in the recovery environment
+		return "the drive for temporary files"
+	}
 	if v := filepath.VolumeName(dir); v != "" {
 		return "drive " + v
 	}

@@ -468,11 +468,16 @@ func (c *contentRestorer) fail(displayPath string) {
 // fits refuses a file that is larger than the free space of the staging
 // drive: its download would fill the drive of a running computer and then
 // fail. Files within restoreStagedBytesBudget are always tried, because others
-// staged beside them give their room back; a larger one is staged alone.
-func (c *contentRestorer) fits(size int64) error {
-	if size <= restoreStagedBytesBudget {
+// staged beside them give their room back; a larger one is staged alone. A
+// Volatile file is tried too: its object can be smaller than its entry says.
+func (c *contentRestorer) fits(s contentSlot) error {
+	size := s.file.Size
+	if size <= restoreStagedBytesBudget || s.file.Volatile {
 		return nil
 	}
+	// What an interrupted run left of this file is overwritten, so its bytes
+	// are free as well.
+	_ = os.Remove(s.stagingFile)
 	if free, _, err := driveSpace(c.stagingDir); err == nil && free < uint64(size) {
 		return &noRoomError{c.stagingDir, uint64(size), free}
 	}
@@ -495,7 +500,10 @@ func (c *contentRestorer) fetchAndVerify(ctx context.Context, s contentSlot) con
 	if transferCtx == nil {
 		transferCtx = ctx
 	}
-	if err := c.fits(file.Size); err != nil {
+	if err := c.fits(s); err != nil {
+		if ctx != nil && ctx.Err() != nil {
+			return contentFetchOutcome{interrupted: true, err: err}
+		}
 		slog.Warn("file not downloaded: the drive for temporary files is too full",
 			"backupPath", file.BackupPath, "target", s.targetPath, "error", err.Error())
 		return contentFetchOutcome{failed: true, err: err}
