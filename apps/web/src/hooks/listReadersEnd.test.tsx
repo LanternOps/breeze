@@ -3,6 +3,7 @@
  * one that gets no answer (`LIST_READ_LIMIT_MS`), nothing took its place, so they have to end it as well.
  */
 import '@/lib/i18n';
+import type { ReactElement } from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -38,7 +39,7 @@ let body: (url: URL) => unknown;
 let answers: ((url: URL, init?: RequestInit) => unknown) | null;
 const asked = () => fetchWithAuth.mock.calls.filter(([url, init]) => String(url).startsWith(path) && !init?.method).length;
 const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
-const open = (page: JSX.Element, list: string, answer: (url: URL) => unknown, hash = '') => {
+const open = (page: ReactElement, list: string, answer: (url: URL) => unknown, hash = '') => {
   path = list;
   body = answer;
   window.history.replaceState(null, '', `/page${hash}`);

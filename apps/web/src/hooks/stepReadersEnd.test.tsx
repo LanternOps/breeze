@@ -44,7 +44,7 @@ const findSite = (form: string) => {
   fireEvent.change(screen.getByTestId(`${form}-site-search`), { target: { value: 'Row 200' } });
   return screen.queryByText('Row 200') !== null;
 };
-const move = (org?: typeof ORG) => <MoveUserToOrgDialog user={PAT} org={org} onClose={() => {}} onMoved={() => {}} />;
+const move = (org?: typeof ORG) => <MoveUserToOrgDialog user={PAT} org={org} onClose={() => {}} onMoved={() => {}} onListStale={() => {}} />;
 /** `last`: the newest row of the last page is there. `failed`: the page says that the list could not be read. */
 const readers: Array<[string, string, { open: () => void | Promise<void>; last: () => boolean; failed: () => boolean }]> = [
   ['the policies of AddToPolicyDialog', '/software-policies', {
