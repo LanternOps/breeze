@@ -135,7 +135,7 @@ describe('DeviceListView: read again after a change', () => {
 
   it('a ticked device is as it was read last: an action that no longer fits it is off', async () => {
     useAuthStore.setState({ user: { id: 'u1', email: 'u@example.com', name: 'U', permissions: [{ resource: '*', action: '*' }] } } as never);
-    const note: DeviceAction = { ...ACTIONS[0]!, appliesTo: (facts) => facts.status === 'online' || 'Only online' };
+    const note: DeviceAction = { ...ACTIONS[0]!, appliesTo: (facts) => (facts.status === 'online' ? true : { reason: 'Only online' }) };
     answer = () => ({ rows: [summary(1), summary(2)], total: 2 });
     const view = render(<DeviceListView {...PROPS} pageActions={[note]} refreshKey={0} />);
     await waitFor(() => expect(box(1)).toBeInTheDocument());
