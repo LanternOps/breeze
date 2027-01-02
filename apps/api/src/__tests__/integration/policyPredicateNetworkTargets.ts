@@ -495,7 +495,8 @@ export const NETWORK_ORG_TARGETS = NETWORK_TARGETS.filter((x) => x !== NETWORK_M
 export const NETWORK_WITNESS = `
   SELECT w.kind, w.row FROM (
     SELECT 'topology_site_state' AS kind, jsonb_build_array(org_id, site_id, dirty_revision, graph_revision, build_fence, last_build_status)::text AS row FROM public.topology_site_state
-    UNION ALL SELECT 'topology_change_outbox', jsonb_build_array(org_id, site_id, event_kind, aggregate_id, source_revision, payload - 'idempotencyKey')::text FROM public.topology_change_outbox
+    UNION ALL SELECT 'topology_change_outbox', jsonb_build_array(org_id, site_id, event_kind, aggregate_id, payload - 'idempotencyKey' - 'sourceRevision')::text FROM public.topology_change_outbox
+    UNION ALL SELECT 'topology_change_outbox revisions', jsonb_build_array(org_id, site_id, jsonb_agg(source_revision ORDER BY source_revision))::text FROM public.topology_change_outbox GROUP BY org_id, site_id
     UNION ALL SELECT 'topology_node_bindings', jsonb_build_array(id, org_id, site_id, discovered_asset_id)::text FROM public.topology_node_bindings
     UNION ALL SELECT 'topology_org_presence_state', jsonb_build_array(org_id, dirty_seq)::text FROM public.topology_org_presence_state
     UNION ALL SELECT 'partner_export_site_material_state', jsonb_build_array(org_id, site_id, inventory_updated_at = ${SEEDED_TIME}, relationships_updated_at = ${SEEDED_TIME})::text FROM public.partner_export_site_material_state
