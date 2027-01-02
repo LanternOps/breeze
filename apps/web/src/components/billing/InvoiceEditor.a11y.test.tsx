@@ -43,6 +43,13 @@ const detailWith = (lines: InvoiceDetail['lines']): InvoiceDetail => ({
   lines,
 });
 
+it('keeps room for the name of a line: the fields beside it have fixed widths and took it all', async () => {
+  fetchMock.mockImplementation(async () => json({ data: [] }));
+  render(<InvoiceEditor detail={detailWith([namedLine])} onChanged={vi.fn()} />);
+  // jsdom has no layout; the width itself is measured in a browser.
+  expect(await screen.findByRole('columnheader', { name: 'Item' })).toHaveClass('min-w-[11rem]');
+});
+
 describe('InvoiceEditor — line-field accessible names (#2151)', () => {
   beforeEach(() => {
     vi.clearAllMocks();

@@ -2,10 +2,14 @@
 // UTC is where parsing them as UTC midnight renders the previous day (#5573 smoke).
 process.env.TZ = 'America/Denver';
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@/lib/i18n';
+
+const scrollWithinNearest = vi.hoisted(() => vi.fn<typeof import('@/lib/scrollWithin').scrollWithinNearest>(() => true));
+vi.mock('@/lib/scrollWithin', () => ({ scrollWithinNearest }));
+
 import OrgServiceTab from './OrgServiceTab';
 import type { OrgFetch } from './orgRecordFetch';
 import type { Deliverable } from '@/lib/api/serviceDeliverables';
@@ -299,5 +303,51 @@ describe('the upcoming list on a small screen', () => {
     expect(button).toHaveClass('min-w-0', '[overflow-wrap:anywhere]');
     expect(button).not.toHaveClass('truncate');
     expect(item.lastElementChild).toHaveClass('sm:max-w-[50%]');
+  });
+});
+
+describe('a long upcoming list', () => {
+  beforeEach(() => window.history.replaceState(null, '', '/organizations/org-record-1#service'));
+  const due = (n: number) => Array.from({ length: n }, (_, i) => deliverable({ id: `d-${i}`, name: `Report ${String(i + 1).padStart(2, '0')}`, nextDue: isoDaysFromToday(i + 1) }));
+  const shown = () => Array.from(screen.getByTestId('org-service-upcoming').querySelectorAll('li button')).map((b) => b.textContent);
+  const open = async (n: number) => {
+    const view = render(<OrgServiceTab orgId={ORG_ID} orgFetch={fetchFor(due(n))} />);
+    await screen.findByRole('button', { name: 'Report 01' });
+    return view;
+  };
+
+  it('shows the ten that are due first, and all after a press, with the focus on the first new one', async () => {
+    await open(12);
+    expect(shown()).toHaveLength(10);
+    expect(shown().at(-1)).toBe('Report 10');
+    const more = screen.getByRole('button', { name: 'Show all (12)' });
+    await userEvent.click(more);
+    expect(shown()).toHaveLength(12);
+    expect(screen.getByRole('button', { name: 'Report 11' })).toHaveFocus();
+    const less = screen.getByRole('button', { name: 'Show less' });
+    expect(scrollWithinNearest).not.toHaveBeenCalled();
+    await userEvent.click(less);
+    expect(shown()).toHaveLength(10);
+    // The rows above it are gone, and the button with them from where it was.
+    expect(less).toHaveFocus();
+    expect(less).toHaveTextContent('Show all (12)');
+    expect(scrollWithinNearest).toHaveBeenCalledExactlyOnceWith(less);
+  });
+
+  it('keeps the choice over another tab, beside the open tab in the address', async () => {
+    const view = await open(12);
+    await userEvent.click(screen.getByRole('button', { name: 'Show all (12)' }));
+    expect(window.location.hash).toBe('#service&upcoming=all');
+    view.unmount();
+    await open(12);
+    expect(shown()).toHaveLength(12);
+    // Opened like this, nothing was pressed: the focus stays where it is.
+    expect(document.body).toHaveFocus();
+  });
+
+  it('has no button for ten or fewer', async () => {
+    await open(10);
+    expect(shown()).toHaveLength(10);
+    expect(screen.queryByRole('button', { name: /show all/i })).toBeNull();
   });
 });

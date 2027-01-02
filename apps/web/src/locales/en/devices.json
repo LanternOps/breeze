@@ -5246,6 +5246,7 @@
       "loadFailed": "Could not load messages.",
       "retry": "Try again",
       "loadMore": "Load more",
+      "backToList": "Back to the list",
       "selectPrompt": "Select a message to see its delivery details.",
       "detailLoadFailed": "Could not load this message.",
       "notFound": "This message was not found.",

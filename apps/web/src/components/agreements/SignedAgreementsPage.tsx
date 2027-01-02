@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { setHashParams, useHashParam } from '@/lib/useHashParam';
+import { keepHashAcrossOrgSwitch } from '@/lib/orgSwitch';
+import { parseHashGrammar } from '@/lib/hashParams';
 import { usePageHistory } from '@/lib/usePageHistory';
 import { fetchAllOrganizationsFrom } from '../../lib/fetchAllOrganizations';
 import type { AgreementRequestBucket } from '../../lib/api/agreementRequests';
@@ -15,6 +17,13 @@ import { isSignedAgreementsAnchor } from './signedAgreementsAnchor';
 
 export type StatusView = AgreementRequestBucket;
 const STATUS_VIEWS: readonly StatusView[] = ['pending', 'signed', 'closed'];
+
+/** The view alone: the page, the order, the search and the filter are of the organization that is left. */
+function viewAcrossOrgSwitch(hash: string): string | null {
+  const named = parseHashGrammar(hash, []).params.status?.[0];
+  const view = STATUS_VIEWS.find((one) => one === named);
+  return view ? `status=${view}` : null;
+}
 
 interface Organization {
   id: string;
@@ -75,6 +84,9 @@ export default function SignedAgreementsPage({
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, [lockedContractId]);
+
+  // Inside another page the address is that page's.
+  useEffect(() => (locked ? undefined : keepHashAcrossOrgSwitch(() => viewAcrossOrgSwitch(window.location.hash))), [locked]);
 
   /** Shows a view; the one that is shown already is read again. `found`: a new row must be seen there, so no search or page hides it. */
   const show = (nextStatus: StatusView, nextUnlinked: boolean, found = false) => {

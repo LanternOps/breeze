@@ -148,7 +148,9 @@
   },
   "upcoming": {
     "title": "90 prochains jours",
-    "empty": "Aucune échéance au cours des 90 prochains jours."
+    "empty": "Aucune échéance au cours des 90 prochains jours.",
+    "showAll": "Tout afficher ({{count}})",
+    "showLess": "Afficher moins"
   },
   "group": {
     "noContract": "Aucun contrat"

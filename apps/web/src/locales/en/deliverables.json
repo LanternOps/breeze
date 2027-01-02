@@ -148,7 +148,9 @@
   },
   "upcoming": {
     "title": "Upcoming 90 days",
-    "empty": "Nothing due in the next 90 days."
+    "empty": "Nothing due in the next 90 days.",
+    "showAll": "Show all ({{count}})",
+    "showLess": "Show less"
   },
   "group": {
     "noContract": "No contract"

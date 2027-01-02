@@ -8,9 +8,9 @@
 // Kinds and what the shell does with them:
 //   org-or-all       Fleet-state page. Honors the selected org; aggregates
 //                    fleet-wide in All-organizations view (org column appears).
-//   org-required     Meaningless without one org (backup, org
-//                    settings). In fleet view the shell shows a standard
-//                    "choose an organization" affordance.
+//   org-required     Meaningless without one org (backup, DR plans). In fleet
+//                    view the shell shows a standard "choose an organization"
+//                    affordance.
 //   org-record       Pins its org from the URL, not from the switcher. Unlike
 //                    org-required it is never blocked by fleet view — the page
 //                    already knows which org it is about and passes an explicit
@@ -52,17 +52,18 @@ export const ROUTE_SCOPES: Array<{ pattern: RegExp; kind: RouteScopeKind }> = [
   // --- exceptions that must precede broader prefixes ---
   // Execution history is device/org state living under the global /scripts prefix.
   { pattern: /^\/scripts\/[^/]+\/executions(\/.*)?$/, kind: 'org-or-all' },
-  // The organizations LIST is the org picker itself (works fleet-wide); the
-  // per-org detail pages need one org. The singular /settings/organization is a
-  // 301 stub to the LIST, so it takes the LIST's kind (it never renders its own
-  // shell — the classification only has to be self-consistent).
+  // The organizations LIST is the org picker itself (works fleet-wide). The
+  // singular /settings/organization is a 301 stub to the LIST, so it takes the
+  // LIST's kind (it never renders its own shell — the classification only has
+  // to be self-consistent).
   // The organization RECORD pins its org from the URL (spec D2). It neither
   // requires nor follows the OrgSwitcher; the page owns its own scoping.
   { pattern: /^\/organizations\/[^/]+(\/.*)?$/, kind: 'org-record' },
   // The organizations BOARD (account-readiness directory, W02): the org picker
   // itself, so it works fleet-wide like the settings list it replaced.
   { pattern: /^\/organizations\/?$/, kind: 'partner-settings' },
-  { pattern: /^\/settings\/organizations\/[^/]+(\/.*)?$/, kind: 'org-required' },
+  // Its settings page is about the organization in its address as well.
+  { pattern: /^\/settings\/organizations\/[^/]+(\/.*)?$/, kind: 'org-record' },
   { pattern: /^\/settings\/organizations$/, kind: 'partner-settings' },
   { pattern: /^\/settings\/organization$/, kind: 'partner-settings' },
   { pattern: /^\/settings\/profile$/, kind: 'self' },

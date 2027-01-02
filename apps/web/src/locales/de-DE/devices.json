@@ -5246,6 +5246,7 @@
       "loadFailed": "Nachrichten konnten nicht geladen werden.",
       "retry": "Erneut versuchen",
       "loadMore": "Mehr laden",
+      "backToList": "Zurück zur Liste",
       "selectPrompt": "Wählen Sie eine Nachricht aus, um die Zustelldetails zu sehen.",
       "detailLoadFailed": "Diese Nachricht konnte nicht geladen werden.",
       "notFound": "Diese Nachricht wurde nicht gefunden.",

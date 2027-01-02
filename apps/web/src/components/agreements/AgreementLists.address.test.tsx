@@ -11,6 +11,7 @@ vi.mock('./RecordSignedAgreementDialog', () => ({
   default: (p: { open: boolean; onRecorded: () => void }) => (p.open ? <button type="button" data-testid="stub-recorded" onClick={p.onRecorded} /> : null),
 }));
 
+import { orgSwitchKeptHash } from '@/lib/orgSwitch';
 import { useAuthStore } from '../../stores/auth';
 import SignedAgreementsPage from './SignedAgreementsPage';
 import TemplatesPage from './TemplatesPage';
@@ -124,4 +125,31 @@ it.each([
   render(page());
   expect(await shown(word)).not.toHaveLength(0);
   expect(screen.queryByRole('button', { name: /add filter/i })).toBeNull();
+});
+
+describe('a switch of the organization', () => {
+  it.each([
+    ['#status=pending&page=2&q=Waiting&sort=template.asc', 'status=pending'],
+    ['#status=closed', 'status=closed'],
+    ['#unlinked=1&page=2', null],
+    ['#status=other', null],
+    ['', null],
+  ])('keeps the view of %s and nothing of the former list', async (hash, kept) => {
+    at(`/agreements/signed${hash}`);
+    const page = render(<SignedAgreementsPage />);
+    await screen.findByRole('table');
+    expect(orgSwitchKeptHash()).toBe(kept);
+    page.unmount();
+    expect(orgSwitchKeptHash()).toBeNull();
+  });
+
+  it.each([
+    ['an organization', { lockedOrgId: 'org-1' }, '#billing&agreements.status=pending'],
+    ['a contract', { lockedContractId: 'contract-1' }, '#status=pending'],
+  ])('is left to the page around the list of %s', async (_of, locked, hash) => {
+    at(`/somewhere${hash}`);
+    render(<SignedAgreementsPage {...locked} />);
+    await screen.findByRole('table');
+    expect(orgSwitchKeptHash()).toBeNull();
+  });
 });
