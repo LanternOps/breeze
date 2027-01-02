@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useDiscardGuard } from '@/components/settings/useDiscardGuard';
 import { Dialog } from '@/components/shared/Dialog';
 import { showToast } from '@/components/shared/Toast';
 import { ActionError } from '@/lib/runAction';
@@ -49,25 +50,34 @@ export function VerifyCallerModal(props: VerifyCallerModalProps) {
   const { t } = useTranslation('callerVerificationTech');
   const [started, setStarted] = useState<VerificationDetails | null>(null);
   const [setupKey, setSetupKey] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [noteHeld, setNoteHeld] = useState(false);
+  const { requestClose, discardDialog } = useDiscardGuard({ dirty: noteHeld, busy, onClose: props.onClose });
+  const step = { ...props, onClose: requestClose, busy, setBusy };
   return (
-    <Dialog open onClose={props.onClose} title={t('title')} maxWidth="xl" className="p-6">
+    <>
+    <Dialog open onClose={requestClose} title={t('title')} maxWidth="xl" className="p-6">
       <h2 className="mb-4 text-lg font-semibold">{t('title')}</h2>
       {started
-        ? <VerificationFlow {...props} initial={started} onAgain={() => { setStarted(null); setSetupKey((k) => k + 1); }} />
-        : <Setup key={setupKey} {...props} onStarted={(r) => { setStarted(r); props.onChanged?.(r); }} />}
+        ? <VerificationFlow {...step} onNoteHeld={setNoteHeld} initial={started} onAgain={() => { setStarted(null); setSetupKey((k) => k + 1); }} />
+        : <Setup key={setupKey} {...step} onStarted={(r) => { setStarted(r); props.onChanged?.(r); }} />}
     </Dialog>
+    {discardDialog}
+    </>
   );
 }
 
-function Setup({ orgId, initialContactId, lockContact, initialAction, ticketId, workstation, onClose, onStarted }:
-  VerifyCallerModalProps & { onStarted: (row: VerificationDetails) => void }) {
+/** One request at a time in the window, which stays open for it. */
+interface StepProps extends VerifyCallerModalProps { busy: boolean; setBusy: (busy: boolean) => void }
+
+function Setup({ orgId, initialContactId, lockContact, initialAction, ticketId, workstation, onClose, onStarted, busy, setBusy }:
+  StepProps & { onStarted: (row: VerificationDetails) => void }) {
   const { t } = useTranslation('callerVerificationTech');
   const [contactId, setContactId] = useState(initialContactId ?? '');
   const [action, setAction] = useState<CallerVerificationActionScope>(initialAction ?? 'any');
   const [methods, setMethods] = useState<MethodAvailability[] | null>(null);
   const [methodsFailed, setMethodsFailed] = useState(false);
   const [method, setMethod] = useState<StartableMethod | null>(null);
-  const [busy, setBusy] = useState(false);
   const workstationStartable = !!workstation;
 
   useEffect(() => {
@@ -88,6 +98,7 @@ function Setup({ orgId, initialContactId, lockContact, initialAction, ticketId, 
         ...(ticketId ? { ticketId } : {}), ...(method === 'workstation' && workstation ? workstation : {}) }));
     } catch (err) {
       reportUnexpected(err, t('errors.saveFailed'));
+    } finally {
       setBusy(false);
     }
   };
@@ -131,7 +142,7 @@ function Setup({ orgId, initialContactId, lockContact, initialAction, ticketId, 
         </fieldset>
       )}
       <div className="flex justify-end gap-2">
-        <button type="button" className="h-9 rounded-md border px-3" onClick={onClose}>{t('close')}</button>
+        <button type="button" disabled={busy} className="h-9 rounded-md border px-3 disabled:opacity-50" onClick={onClose}>{t('close')}</button>
         <button type="button" data-testid="cv-start" disabled={!contactId || !method || busy} onClick={() => void start()}
           className="h-9 rounded-md bg-primary px-3 text-primary-foreground disabled:opacity-50">
           {busy ? t('modal.starting') : t('modal.start')}
@@ -141,8 +152,8 @@ function Setup({ orgId, initialContactId, lockContact, initialAction, ticketId, 
   );
 }
 
-function VerificationFlow({ orgId, initial, onClose, onChanged, onAgain }:
-  VerifyCallerModalProps & { initial: VerificationDetails; onAgain: () => void }) {
+function VerificationFlow({ orgId, initial, onClose, onChanged, onAgain, busy, setBusy, onNoteHeld }:
+  StepProps & { initial: VerificationDetails; onAgain: () => void; onNoteHeld: (held: boolean) => void }) {
   const { t } = useTranslation('callerVerificationTech');
   const userId = useAuthStore((s) => s.user?.id);
   // A mutation result replaces the polling seed so the new state shows at once.
@@ -150,7 +161,6 @@ function VerificationFlow({ orgId, initial, onClose, onChanged, onAgain }:
   const { row, error } = useVerification(orgId, seed);
   const now = useNow();
   const [note, setNote] = useState('');
-  const [busy, setBusy] = useState(false);
   const changedRef = useRef(onChanged);
   changedRef.current = onChanged;
   const lastKey = useRef('');
@@ -164,16 +174,22 @@ function VerificationFlow({ orgId, initial, onClose, onChanged, onAgain }:
   const mutate = useCallback(async (fn: () => Promise<VerificationDetails>) => {
     setBusy(true);
     try { setSeed(await fn()); } catch (err) { reportUnexpected(err, t('errors.saveFailed')); } finally { setBusy(false); }
-  }, [t]);
+  }, [setBusy, t]);
+
+  const pending = row?.status === 'pending';
+  const takesNote = pending && row?.method === 'callback_attestation' && !!userId && userId === row.initiatedByUserId;
+  const noteHeld = takesNote && note.trim() !== '';
+  useEffect(() => {
+    onNoteHeld(noteHeld);
+    return () => onNoteHeld(false);
+  }, [noteHeld, onNoteHeld]);
 
   if (!row) return null;
-  const pending = row.status === 'pending';
-  const owns = !!userId && userId === row.initiatedByUserId;
   return (
     <div className="space-y-4 text-sm">
       <VerificationStatus row={row} userId={userId} now={now} />
       {error && <p role="alert" className="text-xs text-warning">{t('challenge.pollFailed')}</p>}
-      {pending && row.method === 'callback_attestation' && owns && (
+      {takesNote && (
         <div className="space-y-2 rounded-md border p-3">
           <p className="font-medium">{t('challenge.callbackTitle')}</p>
           <p className="text-muted-foreground">{t('challenge.callbackHelp')}</p>
@@ -195,7 +211,7 @@ function VerificationFlow({ orgId, initial, onClose, onChanged, onAgain }:
           ? <button type="button" data-testid="cv-cancel" disabled={busy} className="h-9 rounded-md border px-3"
               onClick={() => void mutate(() => cancelVerification(orgId, row.id))}>{t('challenge.cancel')}</button>
           : <button type="button" data-testid="cv-again" className="h-9 rounded-md border px-3" onClick={onAgain}>{t('result.startAnother')}</button>}
-        <button type="button" className="h-9 rounded-md bg-primary px-3 text-primary-foreground" onClick={onClose}>{t('close')}</button>
+        <button type="button" disabled={busy} className="h-9 rounded-md bg-primary px-3 text-primary-foreground disabled:opacity-50" onClick={onClose}>{t('close')}</button>
       </div>
     </div>
   );
