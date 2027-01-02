@@ -3786,7 +3786,7 @@
     "label": "Cihaz"
   },
   "openAfterRead": {
-    "readFirst": "Değişiklik kaydedildi, ancak ardından yeniden okunamadı; bu nedenle eski değerlerle açılmıyor. Önce \"Tekrar dene\" seçeneğini belirleyin, sonra yeniden açın."
+    "readFirst": "Veriler değişikliğinizden sonra yeniden okunamadı; bu nedenle bu öğe eski olabilecek değerlerle açılmıyor. Önce \"Tekrar dene\" seçeneğini belirleyin, sonra yeniden açın."
   },
   "loadErrors": {
     "unexpected": "Beklenmeyen bir hata oluştu. Lütfen tekrar deneyin.",

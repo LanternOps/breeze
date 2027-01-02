@@ -3786,7 +3786,7 @@
     "label": "Device"
   },
   "openAfterRead": {
-    "readFirst": "This was saved, but it could not be read again after your change, so it does not open with the old values. Choose Retry first, then open it again."
+    "readFirst": "The data could not be read again after your change, so this does not open with values that may be old. Choose Retry first, then open it again."
   },
   "loadErrors": {
     "unexpected": "An unexpected error occurred. Please try again.",

@@ -3786,7 +3786,7 @@
     "label": "Dispositivo"
   },
   "openAfterRead": {
-    "readFirst": "La modifica è stata salvata, ma poi non è stato possibile rileggere i dati, quindi l'elemento non si apre con i valori precedenti. Scegli prima \"Riprova\", poi aprilo di nuovo."
+    "readFirst": "Non è stato possibile rileggere i dati dopo la modifica, quindi l'elemento non si apre con valori che potrebbero essere vecchi. Scegli prima \"Riprova\", poi aprilo di nuovo."
   },
   "loadErrors": {
     "unexpected": "Si è verificato un errore imprevisto. Riprova.",

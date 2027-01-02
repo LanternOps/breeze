@@ -3786,7 +3786,7 @@
     "label": "Dispositivo"
   },
   "openAfterRead": {
-    "readFirst": "El cambio se guardó, pero después no se pudo volver a leer, por lo que no se abre con los valores anteriores. Elige primero «Reintentar» y luego ábrelo de nuevo."
+    "readFirst": "Los datos no se pudieron volver a leer después de tu cambio, por lo que esto no se abre con valores que pueden ser antiguos. Elige primero «Reintentar» y luego ábrelo de nuevo."
   },
   "loadErrors": {
     "unexpected": "Ocurrió un error inesperado. Vuelva a intentarlo.",

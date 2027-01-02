@@ -3786,7 +3786,7 @@
     "label": "Gerät"
   },
   "openAfterRead": {
-    "readFirst": "Die Änderung wurde gespeichert, konnte danach aber nicht neu gelesen werden. Deshalb wird der Eintrag nicht mit den alten Werten geöffnet. Wählen Sie zuerst „Erneut versuchen“ und öffnen Sie ihn dann noch einmal."
+    "readFirst": "Die Daten konnten nach Ihrer Änderung nicht neu gelesen werden. Deshalb wird der Eintrag nicht mit möglicherweise veralteten Werten geöffnet. Wählen Sie zuerst „Erneut versuchen“ und öffnen Sie ihn dann noch einmal."
   },
   "loadErrors": {
     "unexpected": "Ein unerwarteter Fehler ist aufgetreten. Bitte versuchen Sie es erneut.",
