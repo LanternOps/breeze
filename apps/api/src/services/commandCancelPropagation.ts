@@ -164,6 +164,7 @@ export async function cancelDeviceCommands(params: {
     .select({ id: deviceCommands.id, type: deviceCommands.type, payload: deviceCommands.payload })
     .from(deviceCommands)
     .where(params.where)
+    .orderBy(deviceCommands.id) // one lock order, so that two cancels of the same commands cannot deadlock
     .for('update');
   if (before.length === 0) return [];
   const beforeById = new Map(before.map((row) => [row.id, row]));
