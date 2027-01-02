@@ -5,7 +5,8 @@ import { cn } from '@/lib/utils';
 import { AUDIT_RESULTS, type AuditResult } from '@breeze/shared';
 import { useAuditResultLabels } from './AuditResultChip';
 import { AuditUserPicker, useAuditUsers, type UserOption } from './AuditUserPicker';
-import { auditActionFilterOptions, auditPrefixLabel } from '@/lib/auditFormat';
+import { auditActionFilterOptions, useAuditPrefixLabel } from '@/lib/auditFormat';
+import { useAuditResourceTypeFormatter } from '@/lib/auditResourceType';
 import type { ActiveFilters, DatePreset } from './auditFilterParams';
 
 type AuditFiltersProps = {
@@ -59,6 +60,8 @@ export default function AuditFilters({ initialFilters, onApply, onClear }: Audit
   const [selectedResources, setSelectedResources] = useState<string[]>(initialFilters?.resources ?? []);
   const [selectedResults, setSelectedResults] = useState<AuditResult[]>(initialFilters?.results ?? []);
   const resultLabels = useAuditResultLabels();
+  const prefixLabel = useAuditPrefixLabel();
+  const resourceLabel = useAuditResourceTypeFormatter();
   const [detailsSearch, setDetailsSearch] = useState(initialFilters?.search ?? '');
   const { read: usersRead, denied: usersDenied } = useAuditUsers();
   const users = usersRead.data ?? [];
@@ -242,7 +245,7 @@ export default function AuditFilters({ initialFilters, onApply, onClear }: Audit
                 data-testid={`audit-action-option-${action}`}
                 className="flex items-center justify-between rounded-md border bg-background px-3 py-2 text-sm"
               >
-                <span className="text-foreground">{auditPrefixLabel(action)}</span>
+                <span className="text-foreground">{prefixLabel(action)}</span>
                 <input
                   type="checkbox"
                   checked={selectedActions.includes(action)}
@@ -263,7 +266,7 @@ export default function AuditFilters({ initialFilters, onApply, onClear }: Audit
                 data-testid={`audit-resource-option-${resource}`}
                 className="flex items-center justify-between rounded-md border bg-background px-3 py-2 text-sm"
               >
-                <span className="text-foreground">{auditPrefixLabel(resource)}</span>
+                <span className="text-foreground">{resourceLabel(resource)}</span>
                 <input
                   type="checkbox"
                   checked={selectedResources.includes(resource)}
