@@ -243,10 +243,10 @@ export function readSiteHash(hash: string): string | null {
   return parseHashGrammar(hash, TABS).params.site?.join(',') || null;
 }
 
-/** The hash (no leading `#`) with the site removed; the tab, the drawer and every other key stay. */
+/** The hash (no leading `#`) with the site and the page, a place in the rows of that site, removed; the tab, the drawer and every other key stay. */
 export function withoutSiteHash(hash: string): string {
   const base = parseHashGrammar(hash, TABS).tab === null ? `#inventory&${hash.replace(/^#/, '')}` : hash;
-  return writeHashKeys(base, { site: null }, TABS).replace(/^#/, '');
+  return writeHashKeys(base, { site: null, page: null }, TABS).replace(/^#/, '');
 }
 
 /** The inventory to come back to from another tab: its site, filter, search, sort and page, with no application open. */

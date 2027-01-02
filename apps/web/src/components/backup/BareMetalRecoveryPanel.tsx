@@ -21,6 +21,8 @@ import { loginPathWithNext } from '../../lib/authScope';
 import { usePermissions } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 import { formatDateTime, formatTime } from '@/lib/dateTimeFormat';
+import HashLink from '../shared/HashLink';
+import { buildSnapshotHash } from './snapshotAddress';
 import { EntityLink } from '../shared/EntityLink';
 
 type RecoveryIdentity = 'original' | 'new';
@@ -492,7 +494,10 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
                 : t('bareMetalRecovery.subject.deviceUnknown')}
             </p>
             <p className="text-muted-foreground">
-              {t('bareMetalRecovery.subject.snapshot')}: {snapshotTime(active)}
+              {t('bareMetalRecovery.subject.snapshot')}:{' '}
+              {active.snapshotId && snapshots.some((s) => s.id === active.snapshotId) && can('backup', 'read')
+                ? <HashLink hash={buildSnapshotHash(active.snapshotId)} className="text-primary hover:underline">{snapshotTime(active)}</HashLink>
+                : snapshotTime(active)}
             </p>
           </div>
 

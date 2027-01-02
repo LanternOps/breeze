@@ -80,6 +80,9 @@ crudRoutes.get(
       orgId: query.orgId,
       appliesToOrgId: query.appliesToOrgId,
       notApplied: query.notApplied === 'true',
+      featureType: query.featureType,
+      sort: query.sort,
+      order: query.order,
     }, { page, limit });
 
     // Applies-to summary (#12306 W01a). Merged here, not in listConfigPolicies,
@@ -92,7 +95,9 @@ crudRoutes.get(
       ...result,
       data: result.data.map((row) => {
         const appliesTo = summaries.get(row.id);
-        return appliesTo ? { ...row, appliesTo } : row;
+        // As in GET /:id. Decided from the caller and the row's owner: no read.
+        const access = policyViewerAccess(auth, row);
+        return appliesTo ? { ...row, appliesTo, access } : { ...row, access };
       }),
     });
   }

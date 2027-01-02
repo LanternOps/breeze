@@ -4,6 +4,7 @@ import { cn } from '@/lib/utils';
 import { parseHashGrammar, writeHashKeys } from '@/lib/hashParams';
 import { replaceUrl } from '@/lib/replaceUrl';
 import { scrollWithinNearest } from '@/lib/scrollWithin';
+import { useHashParam } from '@/lib/useHashParam';
 import { useHashState } from '@/lib/useHashState';
 import { useOrgScope } from '@/hooks/useOrgScope';
 import { fetchWithAuth } from '../../stores/auth';
@@ -120,6 +121,28 @@ const tabOfHash = (hash: string): string => {
   const base = hash.split(/[?&]/)[0]!;
   return (ALL_TABS as readonly string[]).includes(base) ? base : 'overview';
 };
+/** The tab, and on Profiles the open profile: another one drops an open editor. */
+const viewKey = (tab: string, profile = '', template = ''): string =>
+  tab === 'profiles' && profile ? `${tab} ${profile} ${template}` : tab;
+const viewOfHash = (hash: string): string => {
+  const { profile, template } = parseHashGrammar(hash, ALL_TABS).params;
+  return viewKey(tabOfHash(hash), profile?.[0], template?.[0]);
+};
+
+/** The tabs' one question about unsaved text, before another tab, Back or a reload drops it. */
+function useFormsOfTabs(activeTab: BackupTab, selectTab: (tab: BackupTab) => void) {
+  const [profile] = useHashParam('profile');
+  const [template] = useHashParam('template');
+  const { register, leaveView, leaveViewDialog } = useUnsavedForms({
+    view: viewKey(activeTab, profile, template),
+    viewOf: viewOfHash,
+  });
+  const guardedSelect = (tab: BackupTab) => {
+    if (tab === activeTab) selectTab(tab);
+    else leaveView(() => selectTab(tab));
+  };
+  return { register, guardedSelect, leaveViewDialog };
+}
 
 function BackupDashboardInner() {
   const { t } = useTranslation('backup');
@@ -127,15 +150,8 @@ function BackupDashboardInner() {
   const orgScope = useOrgScope();
   const orgId = orgScope.scope === 'org' ? orgScope.orgId : null;
   const { activeTab, selectTab, visibleTabs } = useBackupTab();
-  // A form with unsaved text asks before another tab, Back or a reload drops it.
-  const { register, leaveView, leaveViewDialog } = useUnsavedForms({ view: activeTab, viewOf: tabOfHash });
-  const tabs = {
-    visibleTabs,
-    selectTab: (tab: BackupTab) => {
-      if (tab === activeTab) selectTab(tab);
-      else leaveView(() => selectTab(tab));
-    },
-  };
+  const { register, guardedSelect, leaveViewDialog } = useFormsOfTabs(activeTab, selectTab);
+  const tabs = { visibleTabs, selectTab: guardedSelect };
   const [restoreHashParams] = useHashState<RestoreHashParams | null>(
     null,
     (h) => parseRestoreHash(h)
@@ -472,7 +488,7 @@ function BackupDashboardInner() {
           <button
             type="button"
             onClick={fetchOverview}
-            className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
+            className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
           >
             {t('backupDashboard.tryAgain')} </button>
         </div>
@@ -563,7 +579,7 @@ function BackupDashboardInner() {
 
       {activeTab === 'sla' && (
         <Suspense fallback={<TabFallback />}>
-          <SLADashboard />
+          <SLADashboard key={orgId ?? 'none'} />
         </Suspense>
       )}
 
@@ -584,11 +600,13 @@ function BackupDashboardInner() {
 /** All organizations in view: the health of the fleet, and the tabs that each need one organization. */
 function BackupAllOrganizations() {
   const { t } = useTranslation('backup');
-  const { activeTab, ...tabs } = useBackupTab();
+  const { activeTab, selectTab, visibleTabs } = useBackupTab();
+  const { register, guardedSelect, leaveViewDialog } = useFormsOfTabs(activeTab, selectTab);
   const mayRead = useMayReadTab();
   return (
+    <UnsavedFormsContext.Provider value={register}>
     <div className="space-y-6">
-      <BackupTabStrip activeTab={activeTab} {...tabs} />
+      <BackupTabStrip activeTab={activeTab} visibleTabs={visibleTabs} selectTab={guardedSelect} />
       <BackupTabPanel activeTab={activeTab}>
       {!mayRead(activeTab) ? (
         <AccessDenied testId="backup-access-denied" />
@@ -607,6 +625,8 @@ function BackupAllOrganizations() {
       )}
       </BackupTabPanel>
     </div>
+    {leaveViewDialog}
+    </UnsavedFormsContext.Provider>
   );
 }
 

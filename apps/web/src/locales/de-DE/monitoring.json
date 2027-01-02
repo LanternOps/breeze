@@ -531,6 +531,8 @@
     "title": "Ältere Alarmregeln",
     "description": "Eigenständige Alarmregeln, die nicht von einem Monitor verwaltet werden. Konvertieren Sie sie, um Reaktionen, Zustellung und Eskalation an einem Ort zu erhalten.",
     "empty": "Keine eigenständigen Alarmregeln müssen konvertiert werden.",
+    "object": "ältere Alarmregeln",
+    "searchScope": "Alarmregeln nach Name, Vorlage oder Organisation durchsuchen",
     "columns": {
       "name": "Name",
       "template": "Vorlage",
@@ -545,6 +547,8 @@
       "device": "Gerät"
     },
     "convert": "In Monitor umwandeln",
+    "convertNamed": "In Monitor umwandeln: {{name}}",
+    "partnerWideLocked": "Diese Regel gilt für jede Organisation. Nur eine Person mit Zugriff auf alle kann sie umwandeln.",
     "converted": "Umgewandelt",
     "notConvertible": "Die Bedingungen dieser Regel können nicht als einzelner Monitor ausgedrückt werden.",
     "systemManaged": "Systemverwaltete Regel. Breeze löst diesen Alarm selbst aus, daher gibt es nichts zu konvertieren.",
@@ -554,9 +558,17 @@
     },
     "truncated": "Nicht alle Regeln werden aufgeführt. Konvertieren Sie die hier angezeigten Regeln und öffnen Sie diese Liste dann erneut, um die übrigen zu sehen."
   },
+  "ruleLists": {
+    "filterNotHere": "Diese Liste lässt sich nur nach jeweils einem Schweregrad und einem Status filtern.",
+    "cut": "Nicht alle integrierten Alarme werden aufgeführt. Wählen Sie eine Organisation, um alle ihre Alarme zu sehen.",
+    "noneInPart": "Keine der gelesenen Regeln passt. Es wurden nicht alle Regeln gelesen.",
+    "sortCut": "Es wurde nur ein Teil der Regeln gelesen, deshalb lassen sie sich nicht sortieren."
+  },
   "builtInRules": {
     "title": "Integrierte Alarme",
     "description": "Alarme, die Breeze selbst auslöst. Schalten Sie eine Regel aus, um diesen Alarm für ihre Organisation zu beenden; bereits offene Alarme bleiben offen, bis Sie sie auflösen.",
+    "object": "integrierte Alarme",
+    "searchScope": "Integrierte Alarme nach Name oder Organisation durchsuchen",
     "columns": {
       "name": "Bezeichnung",
       "organization": "Organisation",

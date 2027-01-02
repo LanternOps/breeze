@@ -132,6 +132,9 @@ vi.mock('../../services/backupJobCreation', async (importActual) => ({
   deviceHelperQueues: vi.fn().mockResolvedValue(true),
 }));
 
+const { policyOfLinkMock } = vi.hoisted(() => ({ policyOfLinkMock: vi.fn(async (): Promise<unknown> => null) }));
+vi.mock('./readablePolicies', () => ({ readablePolicyOfFeatureLink: policyOfLinkMock }));
+
 const { readOpenSeedSelectionsMock } = vi.hoisted(() => ({ readOpenSeedSelectionsMock: vi.fn() }));
 vi.mock('../../services/backupSeedContinuation', () => ({ readOpenSeedSelections: readOpenSeedSelectionsMock }));
 
@@ -654,6 +657,14 @@ describe('backup jobs routes', () => {
       expect(one).toHaveProperty('verifiedSize', null);
       expect(one).toHaveProperty('verifiedFiles', null);
     });
+  });
+
+  it('GET /jobs/:id names the configuration policy beside the ids', async () => {
+    policyOfLinkMock.mockResolvedValueOnce({ id: 'policy-1', name: 'Servers' });
+    selectMock.mockReturnValueOnce(makeSelectChain([{ job: makeJob({ featureLinkId: 'link-1' }), siteId: null }]));
+    const body = await (await app.request(`/jobs/${JOB_ID}`)).json();
+    expect(body).toMatchObject({ featureLinkId: 'link-1', configurationPolicy: { id: 'policy-1', name: 'Servers' } });
+    expect(policyOfLinkMock).toHaveBeenCalledWith(expect.objectContaining({ orgId: 'org-a' }), undefined, 'link-1');
   });
 
   it('GET /jobs/:id classifies a Hyper-V staging abort as staging_volume_low', async () => {

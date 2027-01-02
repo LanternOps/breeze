@@ -252,12 +252,14 @@
     },
     "title": "Tâches",
     "summary": "{{shown}} sur {{total}} tâches",
+    "object": "tâches",
+    "sortCut": "Seule une partie des tâches a été lue; elles ne peuvent donc pas être triées.",
     "searchPlaceholder": "Rechercher des tâches...",
     "filters": {
       "allTriggers": "Tous les déclencheurs",
-      "allStatus": "Tous les statuts",
       "triggerLabel": "Déclencheur",
-      "statusLabel": "État"
+      "statusLabel": "État",
+      "notHere": "Cette liste ne peut être filtrée que par un statut à la fois."
     },
     "trigger": {
       "schedule": "Planification",
@@ -269,7 +271,7 @@
       "trigger": "Déclencheur",
       "lastRun": "Dernière exécution"
     },
-    "empty": "Aucune tâche trouvée. Essayez d’ajuster votre recherche ou vos filtres.",
+    "empty": "Il n’y a pas encore de tâches ici.",
     "read": {
       "reading": "Lecture des tâches : {{read}} sur {{total}} jusqu’ici.",
       "limit": "Les {{read}} tâches modifiées le plus récemment, sur {{total}}. La recherche, les onglets et les filtres ne portent que sur celles-ci.",
@@ -282,21 +284,16 @@
       "emptyPart": "Aucun résultat dans les {{read}} tâches lues. Il peut y en avoir un dans les autres."
     },
     "partnerWideTitle": "Tâche à l’échelle du partenaire : s’applique à toutes les organisations",
+    "partnerWideLocked": "Cette tâche s’applique à toutes les organisations. Seule une personne ayant accès à toutes peut la modifier ou l’exécuter.",
     "allOrgs": "À l’échelle du partenaire",
     "managedByAgent": "Gérée par un agent IA",
     "managedByAgentHint": "Cette tâche est maintenue par son agent IA. Configurez plutôt l’agent.",
+    "runDisabled": "Cette tâche est désactivée. Activez-la pour l’exécuter.",
     "never": "Jamais",
     "actions": {
-      "runNow": "Exécuter maintenant",
       "runHistory": "Historique d’exécution",
       "runNowNamed": "Exécuter « {{name}} » maintenant",
-      "editNamed": "Modifier « {{name}} »",
-      "moreNamed": "Plus d’actions pour « {{name}} »",
       "enabledNamed": "« {{name}} » est activée"
-    },
-    "pagination": {
-      "showing": "Affichage de {{start}} à {{end}} sur {{total}}",
-      "page": "Page {{page}} sur {{total}}"
     },
     "movedToFlows": "{{formatted}} autres déplacées vers Flux",
     "movedToFlows_one": "{{formatted}} autre déplacée vers Flux",
@@ -525,7 +522,6 @@
       "runAgain": "Exécuter à nouveau"
     },
     "title": "Détails d’exécution",
-    "partial": "Certains détails de cette exécution n’ont pas pu être chargés.",
     "statusDescription": {
       "running": "Le script est en cours d’exécution...",
       "completed": "Script terminé avec succès",
