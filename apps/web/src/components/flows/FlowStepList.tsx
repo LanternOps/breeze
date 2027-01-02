@@ -217,6 +217,7 @@ export function FlowStepList({
                 <button
                   type="button"
                   data-testid={`flow-step-${step.id}-select`}
+                  data-print="keep"
                   className="font-mono text-xs font-medium hover:underline"
                   onClick={() => {
                     window.location.hash = hashWithStep(window.location.hash, step.id);

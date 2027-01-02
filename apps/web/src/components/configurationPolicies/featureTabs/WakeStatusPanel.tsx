@@ -174,6 +174,7 @@ export default function WakeStatusPanel({ policyId }: { policyId: string }) {
         <button
           type="button"
           data-testid="wake-chip-all"
+          data-print="keep"
           onClick={() => { setState(''); setPage(1); }}
           className={`rounded-full border px-3 py-1 text-xs ${state === '' ? 'bg-primary text-primary-foreground' : 'bg-background'}`}
         >
@@ -184,6 +185,7 @@ export default function WakeStatusPanel({ policyId }: { policyId: string }) {
             key={key}
             type="button"
             data-testid={`wake-chip-${key}`}
+            data-print="keep"
             onClick={() => { setState(key); setPage(1); }}
             className={`rounded-full border px-3 py-1 text-xs ${state === key ? 'bg-primary text-primary-foreground' : 'bg-background'}`}
           >

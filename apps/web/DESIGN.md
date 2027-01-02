@@ -517,6 +517,7 @@ There is no shared Button, Input, Card, or Badge component; those primitives are
 - **Do** keep page body text at 14px and metadata at 12px. Put identifiers in `font-mono` and numbers in tabular figures.
 - **Do** keep interaction motion to Tailwind's 150ms `cubic-bezier(0.4, 0, 0.2, 1)` colour transitions. Use the settle easing `cubic-bezier(0.22, 1, 0.36, 1)` only for entrances (fade-up, drawer, slide-in), and leave the global `prefers-reduced-motion` kill switch intact.
 - **Do** use the standard spacing steps (`p-4`, `p-6`, `gap-2`, `space-y-4`) so the compact and dense rules can reach the layout.
+- **Do** mark what paper needs: `print:hidden` on a part that is only for the screen, `data-print="keep"` on a button whose text is a fact (a count, a name, a file), `data-print="one-line"` on a time in a table. `styles/print.css` leaves every other button out.
 
 ### Don't:
 - **Don't** use raw Tailwind palette classes (`bg-amber-50`, `bg-green-100 text-green-800`, `text-gray-500`) for status or neutrals. The roughly 6,400 existing uses are documented debt, not precedent.

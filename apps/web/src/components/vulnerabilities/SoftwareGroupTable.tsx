@@ -204,6 +204,7 @@ export function SoftwareGroupTable({
                 <button
                   type="button"
                   aria-label={t('softwareGroupTable.actions.openDetailsAria', { name: g.name })}
+                  data-print="keep"
                   className={`${ROW_BUTTON} min-w-0 flex-1 truncate text-sm font-semibold`}
                   onClick={(e) => {
                     e.stopPropagation();

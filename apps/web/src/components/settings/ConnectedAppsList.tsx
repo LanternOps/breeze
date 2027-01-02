@@ -75,6 +75,7 @@ function AuthorizedBy({ app }: { app: ConnectedApp }) {
           aria-label={open ? undefined : t('connectedAppsList.showMorePeople', { count: more })}
           onClick={() => setOpen(!open)}
           data-testid={`connected-app-people-${app.client_id}`}
+          data-print={open ? undefined : 'keep'}
           className="inline-flex min-h-6 items-center rounded-sm text-xs font-medium text-primary hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
         >
           {open ? t('connectedAppsList.showFewerPeople') : `+${more}`}

@@ -110,6 +110,7 @@ export default function AcceptanceEvidenceControl({ quoteId, evidence, canAttach
           onClick={() => void download()}
           disabled={downloading}
           data-testid="quote-acceptance-evidence-download"
+          data-print="keep"
           title={t('quotes.detail.evidence.downloadTitle', { filename: evidence.filename })}
           className="text-xs font-medium text-primary underline-offset-2 hover:underline disabled:opacity-60"
         >

@@ -164,8 +164,9 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [mergeOpen, setMergeOpen] = useState(false);
-  // Below 1024px the conversation and the situation column are two tabs.
-  const wide = useMediaQuery('(min-width: 1024px)', true);
+  // Below 1024px the conversation and the situation column are two tabs. A sheet of
+  // paper is narrower than that and gets both.
+  const wide = useMediaQuery('print, (min-width: 1024px)', true);
   const [ownTab, setOwnTab] = useState<TicketTab>('conversation');
   const focusTab = activeTab ?? ownTab;
   const tabHost = useRef({ wide, onTabChange });

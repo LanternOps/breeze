@@ -53,6 +53,7 @@ export default function InheritanceLine({ fieldId }: { fieldId: string }) {
               <button
                 type="button"
                 data-testid={`partner-settings-line-${fieldId}-${clause.drill}`}
+                data-print="keep"
                 onClick={() => ui.openDrill(fieldId, clause.drill!)}
                 className="font-medium text-primary underline-offset-2 hover:underline focus-visible:underline"
               >

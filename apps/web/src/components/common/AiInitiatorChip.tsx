@@ -113,7 +113,7 @@ export function AiInitiatorChip({
 
   return (
     <span className="relative inline-block">
-      <button type="button" onClick={handleToggle} className="cursor-pointer">
+      <button type="button" data-print="keep" onClick={handleToggle} className="cursor-pointer">
         {chip}
       </button>
       {open && (
