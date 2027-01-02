@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../db', () => ({
+  hasDbAccessContext: vi.fn(() => true),
   runOutsideDbContext: vi.fn((fn: any) => fn()),
   withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
@@ -71,7 +72,7 @@ describe('capture_agent_pprof — site scoping (per-device write)', () => {
   it('unrestricted caller is unaffected', async () => {
     mockDb.select.mockReturnValue({ from: () => ({ where: () => ({ limit: () => Promise.resolve([{ id: 'd1', siteId: 'site-Z' }]) }) }) });
     const r = await handlerFor('capture_agent_pprof')({ deviceId: 'd1' }, makeAuth(undefined));
-    expect(r).not.toContain('access denied');
+    expect(JSON.parse(r)).toMatchObject({ status: 'completed', profiles: { goroutine: { sizeBytes: 3 } } });
   });
 });
 

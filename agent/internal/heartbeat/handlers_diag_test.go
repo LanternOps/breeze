@@ -1,8 +1,13 @@
 package heartbeat
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
+	"io"
+	"math"
+	"runtime"
+	"runtime/pprof"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -10,16 +15,21 @@ import (
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/collectors"
+	"github.com/breeze-rmm/agent/internal/remote/tools"
+	"github.com/breeze-rmm/agent/internal/wire"
+	"github.com/breeze-rmm/agent/internal/workerpool"
 )
 
-// newTestHeartbeatForDiag returns a zero-value Heartbeat for exercising
+// newTestHeartbeatForDiag returns a minimal Heartbeat for exercising
 // handleCapturePprof and clears the package-level capture throttle so each
 // test starts with a fresh rate-limit slot.
 func newTestHeartbeatForDiag(t *testing.T) *Heartbeat {
 	t.Helper()
 	resetCapturePprofThrottle()
 	t.Cleanup(resetCapturePprofThrottle)
-	return &Heartbeat{}
+	pool := workerpool.New(1, 1)
+	t.Cleanup(func() { pool.Shutdown(context.Background()) })
+	return &Heartbeat{pool: pool}
 }
 
 // decodeDiagResult parses the JSON payload NewSuccessResult marshals into
@@ -59,6 +69,10 @@ func TestHandleCapturePprofDefaultCapturesBoth(t *testing.T) {
 	result := decodeDiagResult(t, res.Stdout)
 	assertValidPprofBlob(t, result, "heapProfileBase64")
 	assertValidPprofBlob(t, result, "goroutineProfileBase64")
+	assertValidPprofBlob(t, result, "goroutineleakProfileBase64")
+	if _, present := result["cpuProfileBase64"]; present {
+		t.Error("cpuProfileBase64 should not be present for profile=all")
+	}
 
 	if _, ok := result["capturedAt"].(string); !ok {
 		t.Error("capturedAt missing")
@@ -105,13 +119,13 @@ func TestHandleCapturePprofGoroutineOnly(t *testing.T) {
 func TestHandleCapturePprofRejectsUnknownProfile(t *testing.T) {
 	res := handleCapturePprof(newTestHeartbeatForDiag(t), Command{
 		ID: "c4", Type: "capture_pprof",
-		Payload: map[string]any{"profile": "cpu"},
+		Payload: map[string]any{"profile": "bogus"},
 	})
 	if res.Status != "failed" {
 		t.Fatalf("status = %q, want failed for unknown profile", res.Status)
 	}
-	if res.Error == "" {
-		t.Error("expected a descriptive error for an unknown profile")
+	if !strings.Contains(res.Error, "must be heap, goroutine, goroutineleak, cpu, or all") {
+		t.Errorf("error = %q, want the accepted-profile list", res.Error)
 	}
 }
 
@@ -271,7 +285,7 @@ func TestHandleCapturePprofValidationDoesNotConsumeSlot(t *testing.T) {
 
 	res := handleCapturePprof(h, Command{
 		ID: "v1", Type: "capture_pprof",
-		Payload: map[string]any{"profile": "cpu"},
+		Payload: map[string]any{"profile": "bogus"},
 	})
 	if res.Status != "failed" {
 		t.Fatalf("invalid profile: status = %q, want failed", res.Status)
@@ -318,5 +332,185 @@ func TestHeartbeatPayloadAgentRuntimeWireKey(t *testing.T) {
 	}
 	if _, ok := m["agentRuntime"]; ok {
 		t.Error("nil AgentRuntime must be omitted (omitempty) so old-server compat is preserved")
+	}
+}
+
+// setCapturePprofCPUDuration overrides the CPU capture window and restores it
+// on cleanup.
+func setCapturePprofCPUDuration(t testing.TB, d time.Duration) {
+	t.Helper()
+	prev := capturePprofCPUDurationNs.Swap(int64(d))
+	t.Cleanup(func() { capturePprofCPUDurationNs.Store(prev) })
+}
+
+// The CPU tests deliberately skip t.Parallel(): only one CPU profile can run
+// per process.
+
+func TestHandleCapturePprofCPUOnly(t *testing.T) {
+	setCapturePprofCPUDuration(t, 50*time.Millisecond)
+	res := handleCapturePprof(newTestHeartbeatForDiag(t), Command{
+		ID: "cpu1", Type: "capture_pprof",
+		Payload: map[string]any{"profile": "cpu"},
+	})
+	if res.Status != "completed" {
+		t.Fatalf("status = %q (error: %q), want completed", res.Status, res.Error)
+	}
+	result := decodeDiagResult(t, res.Stdout)
+	assertValidPprofBlob(t, result, "cpuProfileBase64")
+	if n, _ := result["cpuProfileBytes"].(float64); n <= 0 {
+		t.Errorf("cpuProfileBytes = %v, want > 0", result["cpuProfileBytes"])
+	}
+	for _, k := range []string{"heapProfileBase64", "goroutineProfileBase64", "goroutineleakProfileBase64"} {
+		if _, present := result[k]; present {
+			t.Errorf("%s should not be present for profile=cpu", k)
+		}
+	}
+}
+
+func TestHandleCapturePprofCPUBusy(t *testing.T) {
+	setCapturePprofCPUDuration(t, 50*time.Millisecond)
+	if err := pprof.StartCPUProfile(io.Discard); err != nil {
+		t.Fatalf("StartCPUProfile: %v", err)
+	}
+	defer pprof.StopCPUProfile()
+
+	res := handleCapturePprof(newTestHeartbeatForDiag(t), Command{
+		ID: "cpu2", Type: "capture_pprof",
+		Payload: map[string]any{"profile": "cpu"},
+	})
+	if res.Status != "failed" {
+		t.Fatalf("status = %q, want failed while a CPU profile is running", res.Status)
+	}
+	if !strings.Contains(res.Error, "CPU profile already running") {
+		t.Errorf("error = %q, want it to mention the running CPU profile", res.Error)
+	}
+}
+
+func TestHandleCapturePprofCPUCancelledMidCapture(t *testing.T) {
+	setCapturePprofCPUDuration(t, time.Hour)
+	h := newTestHeartbeatForDiag(t)
+
+	done := make(chan tools.CommandResult, 1)
+	h.pool.Submit(func() {
+		done <- handleCapturePprof(h, Command{ID: "cpu5", Type: "capture_pprof", Payload: map[string]any{"profile": "cpu"}})
+	})
+
+	// Wait until the capture is blocked in its sampling window.
+	buf := make([]byte, 1<<20)
+	sampling := func() bool {
+		for g := range strings.SplitSeq(string(buf[:runtime.Stack(buf, true)]), "\n\n") {
+			if strings.Contains(g, "[select") && strings.Contains(g, "heartbeat.captureCPUProfile(") {
+				return true
+			}
+		}
+		return false
+	}
+	for deadline := time.Now().Add(5 * time.Second); !sampling(); time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("capture never started sampling")
+		}
+	}
+	// The shutdown sequence agentapp runs.
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	h.StopAcceptingCommands()
+	h.DrainAndWait(ctx)
+
+	select {
+	case res := <-done:
+		if res.Status != "failed" || !strings.Contains(res.Error, "cancelled") {
+			t.Fatalf("status = %q, error = %q, want a failed cancelled capture", res.Status, res.Error)
+		}
+	default:
+		t.Fatal("shutdown drain did not cancel the capture")
+	}
+	if err := pprof.StartCPUProfile(io.Discard); err != nil {
+		t.Fatalf("StartCPUProfile after cancel: %v", err)
+	}
+	pprof.StopCPUProfile()
+}
+
+func TestHandleCapturePprofCPUSizeCap(t *testing.T) {
+	setCapturePprofCPUDuration(t, 50*time.Millisecond)
+	orig := maxProfileBytes
+	maxProfileBytes = 1
+	defer func() { maxProfileBytes = orig }()
+
+	res := handleCapturePprof(newTestHeartbeatForDiag(t), Command{
+		ID: "cpu3", Type: "capture_pprof",
+		Payload: map[string]any{"profile": "cpu"},
+	})
+	if res.Status != "failed" {
+		t.Fatalf("status = %q, want failed when CPU profile exceeds size cap", res.Status)
+	}
+	if !strings.Contains(res.Error, "exceeds the 1 byte result cap") {
+		t.Errorf("error = %q, want size-cap message", res.Error)
+	}
+}
+
+func TestHandleCapturePprofGoroutineLeakOnly(t *testing.T) {
+	if pprof.Lookup("goroutineleak") == nil {
+		t.Fatal("goroutineleak profile not available in this Go toolchain")
+	}
+	res := handleCapturePprof(newTestHeartbeatForDiag(t), Command{
+		ID: "gl1", Type: "capture_pprof",
+		Payload: map[string]any{"profile": "goroutineleak"},
+	})
+	if res.Status != "completed" {
+		t.Fatalf("status = %q (error: %q), want completed", res.Status, res.Error)
+	}
+	result := decodeDiagResult(t, res.Stdout)
+	assertValidPprofBlob(t, result, "goroutineleakProfileBase64")
+	for _, k := range []string{"heapProfileBase64", "goroutineProfileBase64", "cpuProfileBase64"} {
+		if _, present := result[k]; present {
+			t.Errorf("%s should not be present for profile=goroutineleak", k)
+		}
+	}
+}
+
+// TestHandleCapturePprofAllFitsResultBudget verifies "all" stays inside the
+// command result budget when every profile it carries hits maxProfileBytes,
+// so adding a profile to "all" cannot silently push it past the server cap.
+func TestHandleCapturePprofAllFitsResultBudget(t *testing.T) {
+	res := handleCapturePprof(newTestHeartbeatForDiag(t), Command{ID: "all", Type: "capture_pprof"})
+	if res.Status != "completed" {
+		t.Fatalf("status = %q (error: %q), want completed", res.Status, res.Error)
+	}
+	worst := len(res.Stdout)
+	for k, v := range decodeDiagResult(t, res.Stdout) {
+		if strings.HasSuffix(k, "ProfileBase64") {
+			worst += base64.StdEncoding.EncodedLen(maxProfileBytes) - len(v.(string))
+		}
+	}
+	if worst > wire.CommandResultBudget {
+		t.Fatalf("worst-case all result is %d bytes, over the %d byte budget", worst, wire.CommandResultBudget)
+	}
+}
+
+// TestHandleCapturePprofIntervalRunsFromFinish verifies the slot is held while
+// a capture runs and the interval restarts when it finishes.
+func TestHandleCapturePprofIntervalRunsFromFinish(t *testing.T) {
+	h := newTestHeartbeatForDiag(t)
+	cpu := 100 * time.Millisecond
+	setCapturePprofCPUDuration(t, cpu)
+
+	start := time.Now()
+	done := make(chan string, 1)
+	go func() {
+		done <- handleCapturePprof(h, Command{ID: "cpu", Type: "capture_pprof", Payload: map[string]any{"profile": "cpu"}}).Status
+	}()
+	for deadline := time.Now().Add(time.Second); capturePprofLastNs.Load() != math.MaxInt64; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("slot was never held during the cpu capture")
+		}
+	}
+	if res := handleCapturePprof(h, Command{ID: "g", Type: "capture_pprof", Payload: map[string]any{"profile": "goroutine"}}); !strings.Contains(res.Error, "rate-limited") {
+		t.Fatalf("capture during a cpu capture: status = %q (error: %q), want rate-limited", res.Status, res.Error)
+	}
+	if status := <-done; status != "completed" {
+		t.Fatalf("cpu capture status = %q, want completed", status)
+	}
+	if last := capturePprofLastNs.Load(); last < start.Add(cpu).UnixNano() {
+		t.Fatalf("slot stamped at %d, want at or after the capture finished (>= %d)", last, start.Add(cpu).UnixNano())
 	}
 }

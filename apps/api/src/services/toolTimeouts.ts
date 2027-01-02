@@ -24,6 +24,8 @@ const TOOL_TIMEOUT_OVERRIDES: Record<string, number> = {
   // be the run ceiling: the SDK holds a per-tool DB context for the whole
   // call (#1105).
   system_cleanup: 90_000,
+  // A cpu profile samples for 30 s and the handler waits 60 s for it.
+  capture_agent_pprof: 90_000,
   // Security scans — multi-step agent operations
   security_scan: 120_000,
   apply_cis_remediation: 120_000,
