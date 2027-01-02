@@ -2587,8 +2587,6 @@ describe('patch routes', () => {
         .mockReturnValueOnce(selectWhereResult([{ id: DEVICE_A }]) as any)
         // ring-approved patch scope (patch_approvals)
         .mockReturnValueOnce(approvalRead([{ patchId: PATCH_ID }]) as any)
-        // candidatePatchRows
-        .mockReturnValueOnce(selectWhereResult([{ patchId: PATCH_ID }]) as any)
         // approved-patch pre-fetch (patch_approvals)
         .mockReturnValueOnce(approvalRead([{ patchId: PATCH_ID }]) as any)
         // status counts / device breakdown / severity counts
