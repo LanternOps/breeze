@@ -777,6 +777,57 @@ describe('device command offline queue — real PostgreSQL (#5128 W1)', () => {
     expect(after?.errorMessage).not.toContain('no response from agent');
   });
 
+  it("the script reaper recovers the outcome of its own device's command only", async () => {
+    const device = await makeDevice(env.organization.id, env.site.id, 'offline');
+    const otherDevice = await makeDevice(env.organization.id, env.site.id, 'online');
+    const createdAt = new Date(Date.now() - 2 * HOUR_MS);
+
+    const [script] = await getTestDb()
+      .insert(scripts)
+      .values({
+        orgId: env.organization.id,
+        name: 'Recovered Outcome Script',
+        osTypes: ['linux'],
+        language: 'bash',
+        content: 'true',
+        timeoutSeconds: 300,
+      })
+      .returning();
+
+    async function reapedStatus(commandDeviceId: string) {
+      const [execution] = await getTestDb()
+        .insert(scriptExecutions)
+        .values({
+          scriptId: script!.id,
+          deviceId: device.id,
+          orgId: env.organization.id,
+          status: 'queued',
+          createdAt,
+        })
+        .returning();
+      await getTestDb().insert(deviceCommands).values({
+        deviceId: commandDeviceId,
+        type: 'script',
+        payload: { timeoutSeconds: 300, executionId: execution!.id },
+        status: 'completed',
+        result: { status: 'completed' },
+        createdAt,
+        completedAt: new Date(),
+        submittedOrgId: env.organization.id,
+      });
+      await asSystem(() => reapStaleScriptExecutions());
+      const [after] = await getTestDb()
+        .select()
+        .from(scriptExecutions)
+        .where(eq(scriptExecutions.id, execution!.id))
+        .limit(1);
+      return after?.status;
+    }
+
+    expect(await reapedStatus(device.id)).toBe('completed');
+    expect(await reapedStatus(otherDevice.id)).toBe('timeout');
+  });
+
   it('a claim-time cancel terminalises the OWNING deployment_results row, not just the command', async () => {
     // The gap this pins: `partitionClaimable` cancels the device_commands row
     // directly. A cancelled command is TERMINAL, so the command reaper (which

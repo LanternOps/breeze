@@ -940,6 +940,7 @@ export async function reapStaleScriptExecutions(): Promise<number> {
       id: scriptExecutions.id,
       status: scriptExecutions.status,
       scriptId: scriptExecutions.scriptId,
+      deviceId: scriptExecutions.deviceId,
       createdAt: scriptExecutions.createdAt,
       startedAt: scriptExecutions.startedAt,
       // Snapshot first. The join stays only to serve rows written before
@@ -1002,6 +1003,7 @@ export async function reapStaleScriptExecutions(): Promise<number> {
       .from(deviceCommands)
       .where(
         and(
+          eq(deviceCommands.deviceId, exec.deviceId),
           eq(deviceCommands.type, 'script'),
           sql`${deviceCommands.payload}->>'executionId' = ${exec.id}`,
         ),
