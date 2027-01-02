@@ -294,6 +294,18 @@ describe('DiscoveredToolsTable — openapi columns (#5217)', () => {
     expect(screen.queryByTestId('tool-row-t-1-path')).toBeNull();
   });
 
+  // jsdom measures nothing: these hold what lets a narrow window fit the controls.
+  describe('a narrow window', () => {
+    it('lets the list of tiers shrink, and its row and the buttons above the list wrap', () => {
+      renderTable([tool()]);
+      const select = screen.getByTestId('tool-card-t-1-tier');
+      expect(select).toHaveClass('min-w-0', 'max-w-full');
+      expect(select.parentElement).toHaveClass('min-w-0', 'max-w-full', 'flex-wrap');
+      expect(select.parentElement!.parentElement).toHaveClass('flex-wrap');
+      expect(screen.getByTestId('tools-enable-reads').parentElement).toHaveClass('flex-wrap');
+    });
+  });
+
   describe('sorting and pages', () => {
     beforeEach(() => window.history.replaceState({}, '', '/settings/tool-sources/s-1'));
     const shown = () => screen.getAllByTestId(/^tool-row-[^-]+$/).map((row) => row.getAttribute('data-testid')!.replace('tool-row-', ''));

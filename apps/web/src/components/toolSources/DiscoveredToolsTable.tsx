@@ -243,7 +243,7 @@ export function DiscoveredToolsTable({
     };
     const buttonClass = 'h-8 rounded-md border px-2 text-sm aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
     return (
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
         <select
           id={selectId}
           data-testid={`tool-${surface}-${tool.id}-tier`}
@@ -251,7 +251,7 @@ export function DiscoveredToolsTable({
           aria-label={t('tools.tierFor', { name: tool.qualifiedName })}
           aria-describedby={unsavedChoice !== null || wasDropped ? noteId : undefined}
           aria-disabled={isSaving || undefined}
-          className="h-8 max-w-full rounded-md border bg-background px-1.5 text-sm"
+          className="h-8 min-w-0 max-w-full rounded-md border bg-background px-1.5 text-sm"
           value={unsavedChoice ?? tool.tier}
           disabled={!canChange || tool.removedAt !== null}
           onChange={(e) => {
@@ -367,7 +367,7 @@ export function DiscoveredToolsTable({
 
   return (
     <div ref={rootRef} className={`space-y-3 ${canChange && bar ? 'pb-20 sm:pb-0' : ''}`}>
-      {canChange && <div className="flex justify-end gap-2">
+      {canChange && <div className="flex flex-wrap justify-end gap-2">
         <button type="button" data-testid="tools-enable-reads" className="h-8 rounded-md border px-2 text-sm" onClick={() => setConfirmingEnableReads(true)}>
           {t('tools.enableReads')}
         </button>
