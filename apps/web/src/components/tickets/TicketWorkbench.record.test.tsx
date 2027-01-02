@@ -806,6 +806,68 @@ describe('moving the ticket to another organization', () => {
     expect(within(form).queryByTestId('ticket-move-loses-device')).toBeNull();
   });
 
+  describe('the drafts of the assistant', () => {
+    const draft = (id: string) => ({ id, kind: 'reply', content: 'Hello', createdAt: '2027-01-01T00:00:00Z' });
+    const view = (drafts: () => Response | Promise<Response>) => {
+      api((url, init) => {
+        if (reads(url, init)) return json({ data: makeTicket() });
+        if (url.startsWith('/orgs/organizations')) return orgs;
+        if (url === '/tickets/tk-1/links') return json({ data: [] });
+        return url === '/tickets/tk-1/ai-drafts' ? drafts() : undefined;
+      });
+      render(<TicketWorkbench ticketId="tk-1" assignees={[]} />);
+    };
+    const line = () => screen.queryByTestId('ticket-move-loses-drafts');
+
+    it('are read when the window opens, and again the next time; the line waits for them', async () => {
+      let answer: () => Response | Promise<Response> = () => json({ data: [draft('d-1')] });
+      view(() => answer());
+      await screen.findByTestId('ticket-workbench-more');
+      await act(async () => {});
+      let arrive: (res: Response) => void = () => {};
+      answer = () => new Promise<Response>((resolve) => { arrive = resolve; });
+      await open();
+      await act(async () => {});
+      expect(line()).toBeNull();
+      await act(async () => { arrive(json({ data: [draft('d-1'), draft('d-2')] })); });
+      expect(line()).toHaveTextContent('Drafts discarded: 2');
+      fireEvent.click(screen.getByTestId('ticket-workbench-move-org-cancel'));
+      answer = () => json({ data: [] });
+      await open();
+      await waitFor(() => expect(screen.queryByTestId('ticket-move-loses')).toBeNull());
+      expect(showToast).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['a server error', () => json({}, 500)],
+      ['no answer', () => Promise.reject(new TypeError('Failed to fetch'))],
+      ['an answer without a list', () => json({ success: true })],
+    ])('%s: it says that it could not check, and does not show the number of before', async (_name, failed) => {
+      let answer: () => Response | Promise<Response> = () => json({ data: [draft('d-1')] });
+      view(() => answer());
+      await screen.findByTestId('ticket-workbench-more');
+      await act(async () => {});
+      answer = failed;
+      await open();
+      await waitFor(() => expect(showToast).toHaveBeenCalledTimes(1));
+      expect(showToast).toHaveBeenCalledWith({ type: 'warning', message: 'Could not check for AI drafts. The move deletes them if there are any.' });
+      expect(line()).toBeNull();
+    });
+
+    it('a window that was closed meanwhile says nothing', async () => {
+      let answer: () => Response | Promise<Response> = () => json({ data: [] });
+      view(() => answer());
+      await screen.findByTestId('ticket-workbench-more');
+      await act(async () => {});
+      let fail: (err: Error) => void = () => {};
+      answer = () => new Promise<Response>((_resolve, reject) => { fail = reject; });
+      await open();
+      fireEvent.click(screen.getByTestId('ticket-workbench-move-org-cancel'));
+      await act(async () => { fail(new TypeError('Failed to fetch')); });
+      expect(showToast).not.toHaveBeenCalled();
+    });
+  });
+
   it.each([['moved', () => json({ data: {} })], ['not known whether it moved', () => Promise.reject(new TypeError('Failed to fetch'))]])('%s: the list is told', async (_name, answer) => {
     const onChanged = vi.fn();
     api((url, init) => {

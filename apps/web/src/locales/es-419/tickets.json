@@ -728,7 +728,8 @@
       "losesDeviceUnnamed": "El dispositivo vinculado",
       "losesContact": "El contacto del solicitante. Su nombre y correo electrónico permanecen en el ticket.",
       "losesLinks": "Vínculos con tickets relacionados: {{count}}",
-      "losesLinksUnknown": "Vínculos con tickets relacionados, si los tiene"
+      "losesLinksUnknown": "Vínculos con tickets relacionados, si los tiene",
+      "draftsUnknown": "No se pudo comprobar si hay borradores de la IA. Si los hay, se eliminan al mover el ticket."
     },
     "merge": {
       "open": "Fusionar con…",

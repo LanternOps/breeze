@@ -728,7 +728,8 @@
       "losesDeviceUnnamed": "O dispositivo vinculado",
       "losesContact": "O contato do solicitante. O nome e o e-mail permanecem no chamado.",
       "losesLinks": "Vínculos com chamados relacionados: {{count}}",
-      "losesLinksUnknown": "Vínculos com chamados relacionados, se houver"
+      "losesLinksUnknown": "Vínculos com chamados relacionados, se houver",
+      "draftsUnknown": "Não foi possível verificar se há rascunhos da IA. Se houver, eles são excluídos ao mover o chamado."
     },
     "merge": {
       "open": "Mesclar com…",

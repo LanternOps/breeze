@@ -728,7 +728,8 @@
       "losesDeviceUnnamed": "L’appareil lié",
       "losesContact": "Le contact du demandeur. Son nom et son courriel restent sur le billet.",
       "losesLinks": "Liens vers des billets liés : {{count}}",
-      "losesLinksUnknown": "Liens vers des billets liés, s’il y en a"
+      "losesLinksUnknown": "Liens vers des billets liés, s’il y en a",
+      "draftsUnknown": "Impossible de vérifier s’il y a des brouillons de l’IA. S’il y en a, le déplacement les supprime."
     },
     "merge": {
       "open": "Fusionner avec…",

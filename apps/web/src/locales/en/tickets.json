@@ -728,7 +728,8 @@
       "losesDeviceUnnamed": "The linked device",
       "losesContact": "The requester's contact. Their name and email stay on the ticket.",
       "losesLinks": "Links to related tickets: {{count}}",
-      "losesLinksUnknown": "Links to related tickets, if it has any"
+      "losesLinksUnknown": "Links to related tickets, if it has any",
+      "draftsUnknown": "Could not check for AI drafts. The move deletes them if there are any."
     },
     "merge": {
       "open": "Merge into…",
