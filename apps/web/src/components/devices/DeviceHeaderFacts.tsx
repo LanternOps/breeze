@@ -622,7 +622,7 @@ export default function DeviceHeaderFacts({ device, onOpenTab, factsVersion = 0 
       data-testid="device-header-facts"
       aria-label={t('deviceHeaderFacts.ariaLabel')}
       aria-busy={settled ? undefined : true}
-      className={`flex items-center gap-x-5 text-sm text-muted-foreground ${expanded ? 'flex-wrap gap-y-1.5' : 'h-7 flex-nowrap'}`}
+      className={`flex items-center gap-x-5 text-sm text-muted-foreground ${expanded ? 'flex-wrap gap-y-1.5' : 'min-h-7 flex-wrap'}`}
     >
       {/* The sentence of a failed load is long in some languages: it leaves room for "N more". */}
       {facts.map((f) => (
