@@ -2,6 +2,7 @@ import type { BrowserContext, Page, Route } from '@playwright/test';
 import {
   TOPOLOGY_FIXTURE_SEED, topologyGraphFixture, type TopologyGraphFixtureName,
 } from '../../packages/shared/src/testing/topologyFleet';
+import { skipProductTour } from './skipProductTour';
 
 /**
  * Browser performance harness for the topology explorer (design spec §9, M1
@@ -115,6 +116,7 @@ export async function serveProjection(context: BrowserContext, name: ProjectionN
     orgId: ORG, orgName: 'Performance organization', partnerId: null, mfaEnabled: true,
     permissions: [{ resource: '*', action: '*' }],
   };
+  await skipProductTour(context);
   await context.addInitScript(({ user: seeded, orgId }) => {
     localStorage.setItem('breeze-auth', JSON.stringify({ state: { user: seeded, isAuthenticated: true }, version: 2 }));
     localStorage.setItem('breeze-org', JSON.stringify({ state: { currentPartnerId: null, currentOrgId: orgId, allOrgs: false, lastOrgId: orgId, serviceManagementMode: false } }));
@@ -122,11 +124,15 @@ export async function serveProjection(context: BrowserContext, name: ProjectionN
   await context.route('**/api/v1/**', async (route: Route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname.replace('/api/v1', '');
-    if (request.method() !== 'GET' && path.startsWith('/topology')) writes.push(`${request.method()} ${path}`);
+    // The health read carries the visible ids in a body, so it is a POST (useTopologyGraph.ts). It writes nothing.
+    const healthRead = /^\/topology\/sites\/[^/]+\/health$/.test(path);
+    if (request.method() !== 'GET' && !healthRead && path.startsWith('/topology')) writes.push(`${request.method()} ${path}`);
     let payload: unknown = { data: [] };
     if (path === '/auth/refresh') payload = { tokens: { accessToken: 'perf-token', expiresInSeconds: 3600 } };
     else if (path === '/users/me') payload = user;
     else if (path === '/orgs/organizations') payload = { data: [{ id: ORG, name: 'Performance organization', status: 'active' }] };
+    // The site Discovery looks up before it reads `/topology/**`.
+    else if (path === `/orgs/sites/${SITE}`) payload = { id: SITE, orgId: ORG, name: 'Performance site' };
     else if (path === '/orgs/sites' || path.endsWith('/sites')) payload = { data: [{ id: SITE, orgId: ORG, name: 'Performance site' }] };
     else if (/\/topology\/sites\/[^/]+\/settings$/.test(path)) payload = settings();
     else if (/\/topology\/sites\/[^/]+\/graph$/.test(path)) {
