@@ -41,6 +41,7 @@ import {
 } from "../../lib/accountingProviders";
 import { replaceUrl } from '../../lib/replaceUrl';
 import MaturityBadge from '../shared/MaturityBadge';
+import { Switch } from "@/components/shared/Switch";
 
 type ConnectionStatus =
   | "connected"
@@ -857,28 +858,13 @@ export default function AccountingConnectionPanel({ provider, onConnectionChange
                 {t("accountingConnection.pullPaymentsDescription", { provider: providerName })}
               </p>
             </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={status.pullPayments === true}
-              aria-label={t("accountingConnection.pullPayments", { provider: providerName })}
-              onClick={() =>
-                void handleSetPullPayments(status.pullPayments !== true)
-              }
+            <Switch
+              checked={status.pullPayments === true}
+              ariaLabel={t("accountingConnection.pullPayments", { provider: providerName })}
+              onToggle={() => void handleSetPullPayments(status.pullPayments !== true)}
               disabled={savingPullPayments}
-              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition disabled:opacity-50 ${
-                status.pullPayments === true ? "bg-primary" : "bg-muted"
-              }`}
-              data-testid={`${provider}-pullpayments`}
-            >
-              <span
-                className={`inline-block h-5 w-5 rounded-full bg-white transition ${
-                  status.pullPayments === true
-                    ? "translate-x-5"
-                    : "translate-x-1"
-                }`}
-              />
-            </button>
+              testId={`${provider}-pullpayments`}
+            />
           </div>
           )}
 
@@ -894,28 +880,13 @@ export default function AccountingConnectionPanel({ provider, onConnectionChange
                 {t("accountingConnection.pushPaymentsDescription", { provider: providerName })}
               </p>
             </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={status.pushPayments === true}
-              aria-label={t("accountingConnection.pushPayments", { provider: providerName })}
-              onClick={() =>
-                void handleSetPushPayments(status.pushPayments !== true)
-              }
+            <Switch
+              checked={status.pushPayments === true}
+              ariaLabel={t("accountingConnection.pushPayments", { provider: providerName })}
+              onToggle={() => void handleSetPushPayments(status.pushPayments !== true)}
               disabled={savingPushPayments}
-              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition disabled:opacity-50 ${
-                status.pushPayments === true ? "bg-primary" : "bg-muted"
-              }`}
-              data-testid={`${provider}-pushpayments`}
-            >
-              <span
-                className={`inline-block h-5 w-5 rounded-full bg-white transition ${
-                  status.pushPayments === true
-                    ? "translate-x-5"
-                    : "translate-x-1"
-                }`}
-              />
-            </button>
+              testId={`${provider}-pushpayments`}
+            />
           </div>
           )}
 

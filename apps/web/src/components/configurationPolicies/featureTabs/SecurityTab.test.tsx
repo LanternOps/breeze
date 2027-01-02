@@ -100,7 +100,7 @@ describe('SecurityTab inheritance (#5080)', () => {
     // (false) must be reflected, read-only, in the form.
     const toggle = screen.getByText('Auto-quarantine').closest('div')?.parentElement
       ?.querySelector('button');
-    expect(toggle?.className).not.toContain('bg-emerald-500/80');
+    expect(toggle).toHaveAttribute('aria-checked', 'false');
   });
 
   it('Change for this policy saves a copy of the inherited settings as the policy\'s own link', () => {

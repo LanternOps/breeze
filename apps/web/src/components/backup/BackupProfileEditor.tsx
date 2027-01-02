@@ -21,6 +21,7 @@ import {
   type Draft,
   type DraftSelections,
 } from "./backupProfileDraft";
+import { Switch } from "@/components/shared/Switch";
 
 // ── Source section wrapper (flat editor: all four always visible) ─────────────
 function SourceSection({
@@ -43,18 +44,7 @@ function SourceSection({
           <p className="text-sm font-medium">{title}</p>
           <p className="text-xs text-muted-foreground">{description}</p>
         </div>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={enabled}
-          aria-label={title}
-          onClick={() => onToggle(!enabled)}
-          className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring ${enabled ? "bg-emerald-500/80" : "bg-muted"}`}
-        >
-          <span
-            className={`inline-block h-5 w-5 rounded-full bg-white transition ${enabled ? "translate-x-5" : "translate-x-1"}`}
-          />
-        </button>
+        <Switch checked={enabled} ariaLabel={title} onToggle={() => onToggle(!enabled)} />
       </div>
       {enabled && children && (
         <div className="space-y-4 border-t px-4 py-4">{children}</div>

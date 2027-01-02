@@ -19,6 +19,7 @@ import { navigateTo } from '@/lib/navigation';
 import TrustExportMenu from './TrustExportMenu';
 import TrustPublishDialog from './TrustPublishDialog';
 import { publicationPillRole } from './trustCenterPill';
+import { Switch } from '@/components/shared/Switch';
 
 interface Props {
   orgId: string;
@@ -227,21 +228,13 @@ export default function TrustStatusCard({ orgId, orgFetch, state, canWrite, onPa
             <div className="font-medium">{tr('partnerHome.label')}</div>
             <div className="text-xs text-muted-foreground">{tr('partnerHome.description')}</div>
           </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={page.isPartnerHome}
-            aria-labelledby="trust-partner-home-label"
+          <Switch
+            checked={page.isPartnerHome}
+            labelledBy="trust-partner-home-label"
             disabled={!canWrite || busy}
-            onClick={() => void togglePartnerHome()}
-            data-testid="trust-partner-home-switch"
-            className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition disabled:cursor-not-allowed disabled:opacity-50 ${page.isPartnerHome ? 'bg-primary' : 'bg-muted'}`}
-          >
-            <span
-              aria-hidden="true"
-              className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition ${page.isPartnerHome ? 'translate-x-6' : 'translate-x-1'}`}
-            />
-          </button>
+            onToggle={() => void togglePartnerHome()}
+            testId="trust-partner-home-switch"
+          />
         </div>
       )}
 

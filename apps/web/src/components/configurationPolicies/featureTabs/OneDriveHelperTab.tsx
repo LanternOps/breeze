@@ -9,6 +9,7 @@ import FeatureTabShell from './FeatureTabShell';
 import { useChangeForPolicy } from './useChangeForPolicy';
 import { featureEditProps } from './featureEditAction';
 import OneDriveLibraryPicker, { type PickedLibrary } from './OneDriveLibraryPicker';
+import { Switch } from '@/components/shared/Switch';
 
 type TargetingMode = 'everyone' | 'graph_group' | 'local_ad_group';
 type KfmFolder = 'Desktop' | 'Documents' | 'Pictures';
@@ -519,15 +520,7 @@ function ToggleRow({
         <p className="text-sm font-medium">{title}</p>
         <p className="text-xs text-muted-foreground">{description}</p>
       </div>
-      <button
-        type="button"
-        data-testid={testId}
-        aria-pressed={checked}
-        onClick={() => onChange(!checked)}
-        className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition ${checked ? 'bg-primary' : 'bg-muted'}`}
-      >
-        <span className={`inline-block h-5 w-5 rounded-full bg-white transition ${checked ? 'translate-x-5' : 'translate-x-1'}`} />
-      </button>
+      <Switch checked={checked} ariaLabel={title} testId={testId} onToggle={() => onChange(!checked)} />
     </div>
   );
 }

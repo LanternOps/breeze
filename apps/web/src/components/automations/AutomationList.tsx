@@ -20,6 +20,7 @@ import { opensPage } from '../shared/list/opensPage';
 import { useOrgStore } from '../../stores/orgStore';
 import { FidelityBadge } from './conversion/FidelityBadge';
 import { CHIP_TONE } from '../shared/chipTones';
+import { Switch } from '@/components/shared/Switch';
 
 export type TriggerType = 'schedule' | 'event' | 'webhook' | 'manual';
 
@@ -323,22 +324,14 @@ export default function AutomationList({
         if (!onToggle) return automation.enabled ? t('common:states.enabled') : t('common:states.disabled');
         const lock = lockOf(automation);
         return (
-          <label
-            className={cn('relative inline-flex items-center', lock !== null ? 'cursor-not-allowed opacity-50' : 'cursor-pointer')}
+          <Switch
+            checked={automation.enabled}
+            ariaLabel={t('automationList.actions.enabledNamed', { name: automation.name })}
+            onToggle={() => onToggle(automation, !automation.enabled)}
+            disabled={lock !== null}
             title={lock ?? undefined}
-          >
-            <input
-              type="checkbox"
-              role="switch"
-              aria-label={t('automationList.actions.enabledNamed', { name: automation.name })}
-              checked={automation.enabled}
-              onChange={e => onToggle(automation, e.target.checked)}
-              disabled={lock !== null}
-              data-testid={`automation-toggle-${automation.id}`}
-              className="peer sr-only"
-            />
-            <div className="h-6 w-11 rounded-full bg-muted peer-checked:bg-primary peer-focus:ring-2 peer-focus:ring-ring after:absolute after:u-left-px-2 after:u-top-px-2 after:h-5 after:w-5 after:rounded-full after:bg-white after:transition-all peer-checked:after:translate-x-full" />
-          </label>
+            testId={`automation-toggle-${automation.id}`}
+          />
         );
       },
     },

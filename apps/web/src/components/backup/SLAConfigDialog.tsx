@@ -11,6 +11,7 @@ import { useDiscardGuard } from '../settings/useDiscardGuard';
 import { Dialog } from '../shared/Dialog';
 import { ErrorState } from '../shared/states/ErrorState';
 import '../../lib/i18n';
+import { Switch } from '@/components/shared/Switch';
 
 // ── Types ──────────────────────────────────────────────────────────
 
@@ -361,19 +362,7 @@ export default function SLAConfigDialog({ config, onClose }: SLAConfigDialogProp
               <p className="text-sm font-medium">{t('sLAConfigDialog.alertOnBreach')}</p>
               <p className="text-xs text-muted-foreground">{t('sLAConfigDialog.sendAlertWhenSlaIsBreached')}</p>
             </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={alertOnBreach}
-              aria-label={t('sLAConfigDialog.alertOnBreach')}
-              onClick={() => setAlertOnBreach(!alertOnBreach)}
-              className={cn(
-                'relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors',
-                alertOnBreach ? 'bg-primary' : 'bg-muted'
-              )}
-            >
-              <span className={cn('pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow-xs transition-transform', alertOnBreach ? 'translate-x-5' : 'translate-x-0')} />
-            </button>
+            <Switch checked={alertOnBreach} ariaLabel={t('sLAConfigDialog.alertOnBreach')} onToggle={() => setAlertOnBreach(!alertOnBreach)} />
           </div>
 
           <div className="flex items-center justify-between rounded-md border bg-background px-4 py-3">
@@ -381,19 +370,7 @@ export default function SLAConfigDialog({ config, onClose }: SLAConfigDialogProp
               <p className="text-sm font-medium">{t('sLAConfigDialog.active')}</p>
               <p className="text-xs text-muted-foreground">{t('sLAConfigDialog.enableSlaMonitoring')}</p>
             </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={active}
-              aria-label={t('sLAConfigDialog.active')}
-              onClick={() => setActive(!active)}
-              className={cn(
-                'relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors',
-                active ? 'bg-primary' : 'bg-muted'
-              )}
-            >
-              <span className={cn('pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow-xs transition-transform', active ? 'translate-x-5' : 'translate-x-0')} />
-            </button>
+            <Switch checked={active} ariaLabel={t('sLAConfigDialog.active')} onToggle={() => setActive(!active)} />
           </div>
         </div>
 

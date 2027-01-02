@@ -21,6 +21,7 @@ import HelperCustomLinks, {
   validateCustomLinks,
   type CustomLinkValue,
 } from "./HelperCustomLinks";
+import { Switch } from "@/components/shared/Switch";
 type HelperSettings = {
   enabled: boolean;
   showOpenPortal: boolean;
@@ -198,21 +199,14 @@ export default function HelperTab({
               </p>
             )}
           </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={settings.enabled}
-            aria-label={i18n.t(
+          <Switch
+            checked={settings.enabled}
+            ariaLabel={i18n.t(
               "policies:configurationPolicies.featureTabs.helperTab.deployBreezeAssistToDevices",
             )}
-            data-testid="helper-deploy"
-            onClick={() => update("enabled", !settings.enabled)}
-            className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition ${settings.enabled ? "bg-primary" : "bg-muted"}`}
-          >
-            <span
-              className={`inline-block h-5 w-5 rounded-full bg-white transition ${settings.enabled ? "translate-x-5" : "translate-x-1"}`}
-            />
-          </button>
+            testId="helper-deploy"
+            onToggle={() => update("enabled", !settings.enabled)}
+          />
         </div>
 
         {/* Endpoint messaging: independent of the tray options below. */}
@@ -230,24 +224,17 @@ export default function HelperTab({
               </p>
             )}
           </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={settings.endpointMessaging.enabled}
-            aria-labelledby={`${fieldId}-endpointMessaging`}
-            data-testid="helper-endpoint-messaging"
-            onClick={() =>
+          <Switch
+            checked={settings.endpointMessaging.enabled}
+            labelledBy={`${fieldId}-endpointMessaging`}
+            testId="helper-endpoint-messaging"
+            onToggle={() =>
               update("endpointMessaging", {
                 ...settings.endpointMessaging,
                 enabled: !settings.endpointMessaging.enabled,
               })
             }
-            className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition ${settings.endpointMessaging.enabled ? "bg-primary" : "bg-muted"}`}
-          >
-            <span
-              className={`inline-block h-5 w-5 rounded-full bg-white transition ${settings.endpointMessaging.enabled ? "translate-x-5" : "translate-x-1"}`}
-            />
-          </button>
+          />
         </div>
 
         {/*
@@ -361,20 +348,14 @@ export default function HelperTab({
                   {i18n.t("policies:configurationPolicies.featureTabs.helperTab.assistantSwitchHelp")}
                 </p>
               </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={settings.assistantEnabled}
-                aria-labelledby="helper-assistant-label"
+              <Switch
+                checked={settings.assistantEnabled}
+                labelledBy="helper-assistant-label"
                 disabled={!settings.enabled}
-                data-testid="helper-assistant-enabled"
-                onClick={() => update("assistantEnabled", !settings.assistantEnabled)}
-                className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition ${settings.assistantEnabled ? "bg-primary" : "bg-muted"}`}
-              >
-                <span
-                  className={`inline-block h-5 w-5 rounded-full bg-white transition ${settings.assistantEnabled ? "translate-x-5" : "translate-x-1"}`}
-                />
-              </button>
+                className="opacity-100" // the area around it is already pale
+                testId="helper-assistant-enabled"
+                onToggle={() => update("assistantEnabled", !settings.assistantEnabled)}
+              />
             </div>
 
             {/* First-run notice (#13240 W03): once per account, never opens Assist. */}
@@ -387,20 +368,14 @@ export default function HelperTab({
                   {i18n.t("policies:configurationPolicies.featureTabs.helperTab.firstRunNoticeHelp")}
                 </p>
               </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={settings.firstRunNotice}
-                aria-labelledby="helper-first-run-notice-label"
+              <Switch
+                checked={settings.firstRunNotice}
+                labelledBy="helper-first-run-notice-label"
                 disabled={!settings.enabled}
-                data-testid="helper-first-run-notice"
-                onClick={() => update("firstRunNotice", !settings.firstRunNotice)}
-                className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition ${settings.firstRunNotice ? "bg-primary" : "bg-muted"}`}
-              >
-                <span
-                  className={`inline-block h-5 w-5 rounded-full bg-white transition ${settings.firstRunNotice ? "translate-x-5" : "translate-x-1"}`}
-                />
-              </button>
+                className="opacity-100" // as above
+                testId="helper-first-run-notice"
+                onToggle={() => update("firstRunNotice", !settings.firstRunNotice)}
+              />
             </div>
 
             {/* Tab that opens first (#13240): an unavailable tab opens Home. */}

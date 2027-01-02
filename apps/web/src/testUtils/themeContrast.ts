@@ -149,6 +149,18 @@ export function worstContrast(theme: Theme, elementClasses: string, surfaces: st
   return worst;
 }
 
+/** Contrast of a graphic that is drawn by its fill (`bg-*`) on the innermost of `surfaces`, on a card. */
+export function contrastOf(theme: Theme, graphicClasses: string, surfaces: string[]): number {
+  const fill = paintOf(graphicClasses, 'bg', theme);
+  if (!fill) throw new Error(`no fill in "${graphicClasses}"`);
+  let under = paint(theme, { name: 'card', alpha: 1 }, [1, 1, 1]);
+  for (const surface of surfaces) {
+    const bg = paintOf(surface, 'bg', theme);
+    if (bg) under = paint(theme, bg, under);
+  }
+  return ratio(paint(theme, fill, under), under);
+}
+
 export function expectReadable(label: string, elementClasses: string, surfaces: string[], bases: string[]) {
   for (const theme of ['light', 'dark'] as const) {
     const worst = worstContrast(theme, elementClasses, surfaces, bases);

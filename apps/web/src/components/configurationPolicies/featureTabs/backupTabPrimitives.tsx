@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { coveredBackupPath } from "./coveredBackupPath";
 import { i18n } from "@/lib/i18n";
+import { Switch } from "@/components/shared/Switch";
 
 export function ToggleRow({
   label,
@@ -23,18 +24,7 @@ export function ToggleRow({
         <p className="text-sm font-medium">{label}</p>
         <p className="text-xs text-muted-foreground">{description}</p>
       </div>
-      <button
-        type="button"
-        role="switch"
-        aria-checked={checked}
-        aria-label={label}
-        onClick={() => onChange(!checked)}
-        className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring ${checked ? "bg-primary" : "bg-muted"}`}
-      >
-        <span
-          className={`inline-block h-5 w-5 rounded-full bg-white transition ${checked ? "translate-x-5" : "translate-x-1"}`}
-        />
-      </button>
+      <Switch checked={checked} ariaLabel={label} onToggle={() => onChange(!checked)} />
     </div>
   );
 }

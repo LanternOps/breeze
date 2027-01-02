@@ -8,6 +8,7 @@ import { getWispPartnerEnabled, setWispPartnerEnabled } from '@/lib/wispPartnerS
 import { ActionError } from '@/lib/runAction';
 import { showToast } from '@/components/shared/Toast';
 import { useAuthStore } from '@/stores/auth';
+import { Switch } from '@/components/shared/Switch';
 
 /**
  * Settings → AI Agents → Wisp: the partner's "Wisp enabled" switch (W08, w00
@@ -79,23 +80,13 @@ export default function WispPartnerSettingsCard() {
         ) : enabled !== null && (
           <div className="flex shrink-0 items-center gap-2">
             <span id={labelId} className="text-xs font-medium">{t('wisp.partnerSwitch.label')}</span>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={enabled}
-              aria-labelledby={labelId}
+            <Switch
+              checked={enabled}
+              labelledBy={labelId}
               disabled={saving || !canManage}
-              onClick={() => void toggle()}
-              data-testid="wisp-partner-switch"
-              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60 ${
-                enabled ? 'bg-primary' : 'bg-muted'
-              }`}
-            >
-              <span
-                aria-hidden="true"
-                className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition ${enabled ? 'translate-x-6' : 'translate-x-1'}`}
-              />
-            </button>
+              onToggle={() => void toggle()}
+              testId="wisp-partner-switch"
+            />
           </div>
         )}
       </div>

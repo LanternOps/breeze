@@ -18,6 +18,7 @@ import { controlStatusPill } from './trustCenterPill';
 import { useTrustControlCopy } from './trustControlCopy';
 import { isStaleRevision, quietWhenStale } from './trustDraft';
 import { InheritanceBadge, ResetToInheritedButton, resetToInherited, sourceAfterLocalEdit } from './trustInheritance';
+import { Switch } from '@/components/shared/Switch';
 
 type ControlValues = Pick<TrustSettingValues, 'showPercentages' | 'showDeviceCount' | 'showManagedBy' | 'searchIndexable' | 'hiddenControlIds'>;
 
@@ -34,28 +35,6 @@ interface Props {
   onReload: () => Promise<void>;
   /** Reads the controls alone. */
   onReloadControls: () => Promise<void>;
-}
-
-function Switch({ checked, disabled, labelledBy, testId, onClick }: {
-  checked: boolean; disabled: boolean; labelledBy: string; testId: string; onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      aria-labelledby={labelledBy}
-      disabled={disabled}
-      onClick={onClick}
-      data-testid={testId}
-      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition disabled:cursor-not-allowed disabled:opacity-50 ${checked ? 'bg-emerald-500/80' : 'bg-muted'}`}
-    >
-      <span
-        aria-hidden="true"
-        className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition ${checked ? 'translate-x-6' : 'translate-x-1'}`}
-      />
-    </button>
-  );
 }
 
 export default function TrustControlsSection({ orgId, orgFetch, state, controls, canWrite, onReload, onReloadControls }: Props) {
@@ -192,7 +171,7 @@ export default function TrustControlsSection({ orgId, orgFetch, state, controls,
               disabled={!canWrite || busy}
               labelledBy={`trust-toggle-${key}-label`}
               testId={`trust-toggle-${key}`}
-              onClick={() => toggleFlag(key)}
+              onToggle={() => toggleFlag(key)}
             />
           </div>
         ))}
@@ -246,7 +225,7 @@ export default function TrustControlsSection({ orgId, orgFetch, state, controls,
                         disabled={!canWrite || busy}
                         labelledBy={`trust-control-${def.id}-label`}
                         testId={`trust-control-switch-${def.id}`}
-                        onClick={() => toggleControl(def.id)}
+                        onToggle={() => toggleControl(def.id)}
                       />
                     </div>
                   </li>

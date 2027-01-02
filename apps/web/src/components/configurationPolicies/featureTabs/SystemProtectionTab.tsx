@@ -12,6 +12,7 @@ import { useChangeForPolicy } from "./useChangeForPolicy";
 import { featureEditProps } from "./featureEditAction";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
+import { Switch } from "@/components/shared/Switch";
 
 // Inline settings for the `system_protection` feature (#4609 W03): whether the
 // agent attempts a Windows System Restore checkpoint before each risky action.
@@ -139,19 +140,12 @@ export default function SystemProtectionTab({
                 <p className="text-sm font-medium">{label()}</p>
                 <p className="text-xs text-muted-foreground">{help()}</p>
               </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={settings[key]}
-                aria-label={label()}
-                data-testid={testId}
-                onClick={() => setSettings((prev) => ({ ...prev, [key]: !prev[key] }))}
-                className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition ${settings[key] ? "bg-primary" : "bg-muted"}`}
-              >
-                <span
-                  className={`inline-block h-5 w-5 rounded-full bg-white transition ${settings[key] ? "translate-x-5" : "translate-x-1"}`}
-                />
-              </button>
+              <Switch
+                checked={settings[key]}
+                ariaLabel={label()}
+                testId={testId}
+                onToggle={() => setSettings((prev) => ({ ...prev, [key]: !prev[key] }))}
+              />
             </div>
           ))}
         </div>

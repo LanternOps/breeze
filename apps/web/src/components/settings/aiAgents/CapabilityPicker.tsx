@@ -30,6 +30,7 @@ import {
   catalogCapabilityLabel,
   catalogToolLabel,
 } from './catalogLabels';
+import { Switch } from '@/components/shared/Switch';
 
 export interface CapabilityPickerProps {
   catalog: AgentToolCatalogDto;
@@ -685,24 +686,12 @@ export default function CapabilityPicker({
           <span id={showNamesLabelId} className="text-xs font-medium">
             {t('aiAgentsPage.catalog.showToolNames')}
           </span>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={showNames}
-            aria-labelledby={showNamesLabelId}
-            onClick={() => setShowNames((v) => !v)}
-            className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring ${
-              showNames ? 'bg-primary' : 'bg-muted'
-            }`}
-            data-testid="capability-picker-show-names"
-          >
-            <span
-              aria-hidden="true"
-              className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition ${
-                showNames ? 'translate-x-6' : 'translate-x-1'
-              }`}
-            />
-          </button>
+          <Switch
+            checked={showNames}
+            labelledBy={showNamesLabelId}
+            onToggle={() => setShowNames((v) => !v)}
+            testId="capability-picker-show-names"
+          />
         </div>
       </div>
 

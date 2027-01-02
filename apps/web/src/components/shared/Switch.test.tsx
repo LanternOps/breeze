@@ -1,7 +1,11 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
+import { sourceFilesOf } from '../../testUtils/fixedColours';
+import { contrastOf } from '../../testUtils/themeContrast';
 import { Switch } from './Switch';
 
 describe('Switch', () => {
@@ -48,5 +52,52 @@ describe('Switch', () => {
     box.blur();
     await user.tab();
     expect(box).toHaveFocus();
+  });
+
+  it('takes its name and its hint from the page, and shows where the keyboard is', () => {
+    render(
+      <>
+        <span id="name">Share the page</span>
+        <span id="hint">For everybody</span>
+        <Switch checked onToggle={() => {}} labelledBy="name" describedBy="hint" ariaLabel="not this" className="opacity-100" />
+      </>,
+    );
+    const box = screen.getByRole('switch', { name: 'Share the page' });
+    expect(box).toHaveAccessibleDescription('For everybody');
+    expect(box).not.toHaveAttribute('aria-label');
+    expect(box).toHaveClass('focus-visible:ring-2', 'shrink-0', 'h-6', 'w-11', 'opacity-100');
+  });
+
+  it.each(['primary', 'danger'] as const)('the knob is seen on its track in both themes, on and off: %s', (tone) => {
+    for (const checked of [true, false]) {
+      const { unmount } = render(<Switch checked={checked} onToggle={() => {}} ariaLabel="x" tone={tone} />);
+      const box = screen.getByRole('switch');
+      const knob = box.firstElementChild!;
+      for (const theme of ['light', 'dark'] as const) {
+        expect(contrastOf(theme, knob.className, [box.className]), `${theme}, checked ${checked}`).toBeGreaterThanOrEqual(3);
+      }
+      unmount();
+    }
+  });
+
+  it('only "danger" is red', () => {
+    const { rerender } = render(<Switch checked onToggle={() => {}} ariaLabel="x" />);
+    expect(screen.getByRole('switch')).toHaveClass('bg-primary');
+    rerender(<Switch checked onToggle={() => {}} ariaLabel="x" tone="danger" />);
+    expect(screen.getByRole('switch')).toHaveClass('bg-destructive');
+  });
+
+  /** Files that still draw a switch of their own. Only ever take one out. */
+  const OWN_SWITCH = [
+    'configurationPolicies/featureTabs/MonitorsTab.tsx',
+    'configurationPolicies/featureTabs/PatchTab.tsx',
+    'configurationPolicies/featureTabs/RemoteAccessTab.tsx',
+    'peripherals/PeripheralPolicyForm.tsx',
+    'settings/AiAgentSchedulesSection.tsx',
+  ];
+  it('no other file draws a switch by hand', () => {
+    const components = join(import.meta.dirname, '..');
+    expect(sourceFilesOf(components).filter((file) =>
+      file !== 'shared/Switch.tsx' && /\bh-6 w-11\b/.test(readFileSync(join(components, file), 'utf8')))).toEqual(OWN_SWITCH);
   });
 });
