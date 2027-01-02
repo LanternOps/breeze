@@ -584,7 +584,7 @@
     "searchPlaceholder": "Diese Seite durchsuchen …",
     "filters": {
       "allStatus": "Alle Status",
-      "allTime": "Alle Zeit",
+      "allTime": "Gesamter Zeitraum",
       "lastHour": "Letzte Stunde",
       "lastDay": "Letzte 24 Stunden",
       "lastWeek": "Letzte 7 Tage",
@@ -669,14 +669,14 @@
       "opening": "Breeze AI wird geöffnet..."
     },
     "actions": {
-      "stopGenerating": "Hören Sie auf zu generieren",
+      "stopGenerating": "Generierung stoppen",
       "sendMessage": "Nachricht senden"
     }
   },
   "scriptAiMessages": {
     "tool": {
       "applyFailed": "Konnte nicht auf den Editor angewendet werden",
-      "applied": "Auf den Herausgeber angewendet",
+      "applied": "Auf den Editor angewendet",
       "call": "Werkzeugaufruf"
     },
     "approval": {
@@ -717,7 +717,7 @@
     "object": "Skript",
     "actions": {
       "backToScripts": "Zurück zu Skripten",
-      "executionHistory": "Ausführungsgeschichte",
+      "executionHistory": "Ausführungsverlauf",
       "duplicate": "Duplizieren",
       "run": "Auf Geräten ausführen",
       "create": "Skript erstellen",
@@ -760,17 +760,17 @@
       "userDescription": "Wird im Kontext des aktuell angemeldeten Benutzers ausgeführt, wenn ein Benutzerhelfer verbunden ist."
     },
     "sections": {
-      "selectDevices": "Wählen Sie Geräte aus"
+      "selectDevices": "Geräte auswählen"
     },
     "actions": {
       "selectAllOnline": "Wählen Sie alles online aus",
-      "clear": "Löschen ({{count}})",
+      "clear": "Auswahl aufheben ({{count}})",
       "advancedFilters": "Erweiterte Filter",
-      "executing": "Ausführen...",
+      "executing": "Wird ausgeführt...",
       "started": "Begonnen!",
       "queued": "In Warteschlange",
       "reviewResult": "Ergebnis prüfen",
-      "confirmExecute": "Bestätigen Sie Ausführen",
+      "confirmExecute": "Ausführen bestätigen",
       "execute": "Ausführen"
     },
     "searchPlaceholder": "Nach Hostname suchen...",
@@ -797,8 +797,8 @@
     "matchCount_other": "{{count}} Übereinstimmungen",
     "empty": {
       "noCompatibleDevices": "Keine kompatiblen Geräte gefunden. Dieses Skript erfordert {{os}}.",
-      "offlineFiltered_one": "Keine {{status}}-Geräte gefunden. {{count}} kompatibles Gerät ist durch den Statusfilter ausgeblendet — alle Geräte anzeigen, um es einzubeziehen.",
-      "offlineFiltered_other": "Keine {{status}}-Geräte gefunden. {{count}} kompatible Geräte sind durch den Statusfilter ausgeblendet — alle Geräte anzeigen, um sie einzubeziehen.",
+      "offlineFiltered_one": "Keine Geräte mit dem Status „{{status}}“ gefunden. {{count}} kompatibles Gerät ist durch den Statusfilter ausgeblendet — alle Geräte anzeigen, um es einzubeziehen.",
+      "offlineFiltered_other": "Keine Geräte mit dem Status „{{status}}“ gefunden. {{count}} kompatible Geräte sind durch den Statusfilter ausgeblendet — alle Geräte anzeigen, um sie einzubeziehen.",
       "showAllDevices": "Alle Geräte anzeigen"
     },
     "leftOut": {
@@ -806,7 +806,7 @@
       "counted_one": "Es werden nur Geräte mit dem Status „{{status}}“ aufgeführt. {{formatted}} weiteres Gerät kann dieses Skript ausführen.",
       "counted_other": "Es werden nur Geräte mit dem Status „{{status}}“ aufgeführt. {{formatted}} weitere Geräte können dieses Skript ausführen."
     },
-    "orSeparator": "oder",
+    "orSeparator": " oder ",
     "progress": {
       "submitting_one": "Übermittlung an {{count}} Gerät...",
       "submitting_other": "Übermittlung an {{count}} Geräte...",
@@ -853,7 +853,7 @@
       }
     },
     "confirm": {
-      "title": "Bestätigen Sie die Ausführung",
+      "title": "Ausführung bestätigen",
       "question_one": "„{{name}}“ auf {{count}} Gerät als {{runAs}} ausführen.",
       "question_other": "„{{name}}“ auf {{count}} Geräten als {{runAs}} ausführen.",
       "startsNow": "Skripte werden in die Warteschlange gestellt und sofort ausgeführt.",
@@ -957,7 +957,7 @@
       "script": "Skript",
       "executions": "Ausführungen"
     },
-    "title": "Ausführungsgeschichte",
+    "title": "Ausführungsverlauf",
     "fields": {
       "language": "Sprache",
       "category": "Kategorie",
@@ -1029,10 +1029,10 @@
       "categoryRequired": "Die Kategorie ist erforderlich",
       "osRequired": "Wählen Sie mindestens ein Betriebssystem aus",
       "contentRequired": "Der Skriptinhalt ist erforderlich",
-      "timeoutRequired": "Geben Sie ein Zeitlimit ein",
-      "timeoutWhole": "Das Zeitlimit muss eine ganze Zahl sein",
-      "timeoutMin": "Das Zeitlimit muss mindestens 1 Sekunde betragen",
-      "timeoutMax": "Das Zeitlimit darf 1 Stunde (3600 Sekunden) nicht überschreiten",
+      "timeoutRequired": "Geben Sie einen Timeout ein",
+      "timeoutWhole": "Der Timeout muss eine ganze Zahl sein",
+      "timeoutMin": "Der Timeout muss mindestens 1 Sekunde betragen",
+      "timeoutMax": "Der Timeout darf 1 Stunde (3600 Sekunden) nicht überschreiten",
       "exitCodeWhole": "Der Exit-Code muss eine nicht negative ganze Zahl sein",
       "exitCodeDuplicate": "Exit-Code {{code}} ist doppelt"
     },
@@ -1056,7 +1056,7 @@
       "button": "Breeze AI"
     },
     "parameters": {
-      "emptyPrefix": "Noch keine Parameter. Mit Parametern können Benutzer zur Laufzeit Werte angeben – verweisen Sie sie in Ihrem Skript als",
+      "emptyPrefix": "Noch keine Parameter. Mit Parametern können Benutzer zur Laufzeit Werte angeben – im Skript verwenden Sie sie als",
       "emptyMiddle": "(PowerShell/Bash) oder",
       "emptySuffix": "(Python).",
       "sourceAriaLabel": "Quelle für Parameter {{index}}",
@@ -1068,7 +1068,7 @@
     },
     "exitCodeSeverity": {
       "emptyPrefix": "Ordnen Sie spezifische Exit-Codes den Schweregraden von Warnungen zu. Wenn ein unbeaufsichtigter Lauf (geplant, Automatisierung, Richtlinie oder durch eine Warnung ausgelöst) einen dieser Codes zurückgibt, wird eine Warnung mit dem konfigurierten Schweregrad ausgelöst; manuelle Läufe lösen nie eine aus. Ein späterer Lauf, der sauber endet, löst sie auf. Wählen Sie",
-      "suppressAlert": "Alarm unterdrücken",
+      "suppressAlert": "Warnung unterdrücken",
       "emptySuffix": "um einen Code als informativ zu markieren (keine Warnung). Ein nicht aufgeführter Exit-Code ungleich null verwendet den nächstniedrigeren aufgeführten Schweregrad oder „Mittel“.",
       "suppressHint": "Warnung unterdrücken – Der Exit-Code wird als Information behandelt, es wird kein Vorfall ausgelöst."
     },
@@ -1096,17 +1096,17 @@
     },
     "parameterTypes": {
       "string": "Text",
-      "number": "Nummer",
+      "number": "Zahl",
       "boolean": "Boolescher Wert",
-      "select": "Auswählen"
+      "select": "Auswahl"
     },
     "severity": {
       "critical": "Kritisch",
       "high": "Hoch",
       "medium": "Mittel",
       "low": "Niedrig",
-      "info": "Infos",
-      "__suppress__": "Alarm unterdrücken"
+      "info": "Info",
+      "__suppress__": "Warnung unterdrücken"
     },
     "os": {
       "windows": "Windows",
@@ -1156,10 +1156,10 @@
     "customFieldHelp": {
       "title": "Benutzerdefinierte Felder lesen und schreiben",
       "readLabel": "Lesen:",
-      "read": "Binden Sie einen Parameter an ein benutzerdefiniertes Feld (Quelle „Aus einem Gerätefeld“). Der Wert kommt als Umgebungsvariable an",
+      "read": "Binden Sie einen Parameter an ein benutzerdefiniertes Feld (Quelle „Aus einem benutzerdefinierten Gerätefeld“). Der Wert kommt an als Umgebungsvariable",
       "readPlaceholders": "und als Platzhalter",
       "writeLabel": "Schreiben:",
-      "write": "Geben Sie eine Zeile auf stdout in der Form aus",
+      "write": "Geben Sie auf stdout eine Zeile in dieser Form aus:",
       "writeGate": "Für das Feld muss unter Einstellungen → Benutzerdefinierte Felder „Skripte dürfen dieses Feld schreiben“ aktiviert sein. Werte werden gegen den Feldtyp geprüft; abgelehnte Schlüssel erscheinen in den Ausführungsdetails.",
       "secretCaveat": "Der geschriebene Wert erscheint auch in der gespeicherten Skriptausgabe — schreiben Sie so niemals ein Geheimnis. Verwenden Sie stattdessen eine geheime Variable.",
       "insertExample": "Beispiel einfügen",
@@ -1285,7 +1285,7 @@
       "importFromLibrary": "Aus Bibliothek importieren",
       "newScript": "Neues Skript",
       "createScript": "Skript erstellen",
-      "deleting": "Löschen..."
+      "deleting": "Wird gelöscht..."
     },
     "empty": {
       "title": "Noch keine Skripte",
@@ -1382,7 +1382,7 @@
     "noDevices": "Keine kompatiblen Geräte",
     "devicesLoadFailed": "Geräte konnten nicht geladen werden",
     "deviceStatus": {
-      "offline": "nicht verbunden",
+      "offline": "offline",
       "maintenance": "Wartung"
     },
     "run": "Testlauf starten",

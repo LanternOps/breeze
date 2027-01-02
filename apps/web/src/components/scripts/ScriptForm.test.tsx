@@ -14,7 +14,7 @@ const { editorInstances } = vi.hoisted(() => ({
 vi.mock('@monaco-editor/react', async () => {
   const React = (await vi.importActual<typeof import('react')>('react'));
   const loader = { config: vi.fn() };
-  function MockEditor({ onMount, value, onChange }: { onMount?: (e: unknown) => void; value?: string; onChange?: (v: string) => void }) {
+  function MockEditor({ onMount, value, onChange, loading }: { onMount?: (e: unknown) => void; value?: string; onChange?: (v: string) => void; loading?: string }) {
     const valueRef = React.useRef(value ?? '');
     valueRef.current = value ?? '';
     React.useEffect(() => {
@@ -34,7 +34,7 @@ vi.mock('@monaco-editor/react', async () => {
       // The real wrapper disposes on its own unmount; the mock deliberately does
       // NOT, so the test only passes if ScriptForm itself disposes the instance.
     }, []);
-    return React.createElement('div', { 'data-testid': 'mock-monaco' }, value);
+    return React.createElement('div', { 'data-testid': 'mock-monaco', 'data-loading': loading }, value);
   }
   return { __esModule: true, default: MockEditor, loader };
 });
@@ -961,6 +961,11 @@ describe('ScriptForm custom-field help (#5233)', () => {
     render(<ScriptForm isNew />);
     await waitFor(() => expect(editorInstances.length).toBeGreaterThan(0));
     expect(screen.getByTestId('custom-field-help-toggle').textContent).toContain('Reading and writing custom fields');
+  });
+
+  it('the editor says in the language of the page that it loads, not in its own English', async () => {
+    render(<ScriptForm isNew />);
+    expect((await screen.findByTestId('mock-monaco')).getAttribute('data-loading')).toBe('Loading editor...');
   });
 
   it('Insert example writes the snippet into the form content the editor renders', async () => {

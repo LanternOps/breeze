@@ -675,7 +675,7 @@
   },
   "scriptAiMessages": {
     "tool": {
-      "applyFailed": "Editöre başvuru yapılamadı",
+      "applyFailed": "Editöre uygulanamadı",
       "applied": "Editöre uygulandı",
       "call": "Araç çağrısı"
     },
@@ -797,8 +797,8 @@
     "matchCount_other": "{{count}} eşleşme",
     "empty": {
       "noCompatibleDevices": "Uyumlu cihaz bulunamadı. Bu komut dosyası {{os}} gerektirir.",
-      "offlineFiltered_one": "Hiçbir {{status}} cihaz eşleşmiyor. {{count}} uyumlu cihaz durum filtresi tarafından gizleniyor — dahil etmek için tüm cihazları göster.",
-      "offlineFiltered_other": "Hiçbir {{status}} cihaz eşleşmiyor. {{count}} uyumlu cihaz durum filtresi tarafından gizleniyor — dahil etmek için tüm cihazları göster.",
+      "offlineFiltered_one": "“{{status}}” durumunda eşleşen cihaz yok. {{count}} uyumlu cihaz durum filtresi tarafından gizleniyor — dahil etmek için tüm cihazları göster.",
+      "offlineFiltered_other": "“{{status}}” durumunda eşleşen cihaz yok. {{count}} uyumlu cihaz durum filtresi tarafından gizleniyor — dahil etmek için tüm cihazları göster.",
       "showAllDevices": "Tüm cihazları göster"
     },
     "leftOut": {
@@ -806,7 +806,7 @@
       "counted_one": "Yalnızca “{{status}}” durumundaki cihazlar listeleniyor. {{formatted}} cihaz daha bu komut dosyasını çalıştırabilir.",
       "counted_other": "Yalnızca “{{status}}” durumundaki cihazlar listeleniyor. {{formatted}} cihaz daha bu komut dosyasını çalıştırabilir."
     },
-    "orSeparator": "veya ",
+    "orSeparator": " veya ",
     "progress": {
       "submitting_one": "{{count}} cihaza gönderiliyor...",
       "submitting_other": "{{count}} cihaza gönderiliyor...",
@@ -1101,7 +1101,7 @@
       "emptyPrefix": "Çıkış kodlarını uyarı önem derecelerine eşleyin. Gözetimsiz bir çalıştırma (zamanlanmış, otomasyon, ilke veya uyarı tetiklemeli) bu kodlardan birini döndürdüğünde, yapılandırılan önem derecesinde bir uyarı oluşturulur; el ile çalıştırmalar hiçbir zaman uyarı oluşturmaz. Daha sonra başarıyla biten bir çalıştırma uyarıyı çözer. Bir kodu bilgi amaçlı işaretlemek için",
       "suppressAlert": "Uyarıyı bastır",
       "emptySuffix": "seçeneğini seçin (uyarı oluşturulmaz). Listelemediğiniz sıfır dışı bir kod, listelenen en yakın düşük kodun önem derecesini veya orta derecesini kullanır.",
-      "suppressHint": "Uyarıyı gizle — çıkış kodu bilgi amaçlı olarak değerlendirilir, herhangi bir olay ortaya çıkmaz."
+      "suppressHint": "Uyarıyı bastır — çıkış kodu bilgi amaçlı olarak değerlendirilir, herhangi bir olay ortaya çıkmaz."
     },
     "keyboardSave": "{{shortcut}} kaydetmek için",
     "savedWithMore": "Kaydedildi. Kaydetme sırasında yaptığınız değişiklikler henüz kaydedilmedi.",
@@ -1127,9 +1127,9 @@
     },
     "parameterTypes": {
       "string": "Metin",
-      "number": "Numara",
+      "number": "Sayı",
       "boolean": "Boolean",
-      "select": "Seç"
+      "select": "Seçim"
     },
     "severity": {
       "critical": "Kritik",

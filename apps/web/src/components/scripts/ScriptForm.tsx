@@ -550,7 +550,7 @@ export default function ScriptForm({
   const beforeAnswer = useRef<TenantVariableEntry[] | null>(null);
   if (beforeAnswer.current === null && !variablesError) beforeAnswer.current = tenantVariables;
   const noVariablesText = variablesError
-    ? t(variablesError.kind === 'forbidden' ? 'scriptForm.variables.forbidden' : 'scriptForm.variables.unread')
+    ? variablesError.kind === 'forbidden' ? t('scriptForm.variables.forbidden') : t('scriptForm.variables.unread')
     : tenantVariables === beforeAnswer.current ? t('common:states.loading') : undefined;
   const knownVariableKeys = useMemo(
     () => new Set(tenantVariables.map(v => v.key)),
@@ -1022,6 +1022,7 @@ export default function ScriptForm({
                   <MonacoEditor
                     height="600px"
                     language={monacoLanguage}
+                    loading={t('scriptForm.editor.loading')}
                     value={field.value}
                     onChange={(value) => { if (!locked) field.onChange(value || ''); }}
                     onMount={(editor) => {
