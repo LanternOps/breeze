@@ -136,6 +136,8 @@ function unresolvedNamesFromMessage(message: string, knownNames: string[]): stri
 /** The PDF footer is a single ellipsized line on every page; longer text prints
  *  truncated and can spill a near-empty last page (#6648). */
 const QUOTE_FOOTER_MAX = 160;
+/** What the server answers for a line that is no longer on the quote. */
+const LINE_GONE = 'LINE_NOT_FOUND';
 
 interface Props {
   detail: QuoteDetailData;
@@ -2054,6 +2056,8 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
     return () => onRegisterPendingDeleteFlush?.(null);
   }, [onRegisterPendingDeleteFlush, flushAllPendingDeletes, dropPendingDeletes]);
 
+  const lineGone = useCallback((code: string) => (code === LINE_GONE ? t('quotes.editor.errors.lineGone') : undefined), [t]);
+
   // Inline edit of an existing line. `body` carries only the changed fields
   // (matches updateQuoteLineSchema). Routed through runAction so failures are
   // surfaced, then refresh() re-pulls the quote so totals recompute. Returns
@@ -2062,16 +2066,24 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
   // `scopeKey` narrows the pending key to one field (`line:<id>:<field>`) so a
   // slow qty save never disables the price input mid-tab (the scoped-pending
   // backport from InvoiceEditor); omitting it falls back to the whole row.
+  // A line that somebody else deleted answers "not found" each time: read the quote
+  // again, so that it goes and no longer holds back Send with what was refused in it.
   const editLine = useCallback((lineId: string, body: LineUpdate, scopeKey?: string) =>
     runScoped(scopeKey ?? pendingKey.line(lineId), async () => {
-      await runAction({
-        request: () => updateLine(quote.id, lineId, body),
-        errorFallback: t('quotes.editor.errors.updateLine'),
-        onUnauthorized: UNAUTHORIZED,
-      });
+      try {
+        await runAction({
+          request: () => updateLine(quote.id, lineId, body),
+          errorFallback: t('quotes.editor.errors.updateLine'),
+          friendly: lineGone,
+          onUnauthorized: UNAUTHORIZED,
+        });
+      } catch (err) {
+        if (err instanceof ActionError && err.code === LINE_GONE) refresh();
+        throw err;
+      }
       refresh();
     }, t('quotes.editor.errors.updateLine')),
-  [quote.id, refresh, runScoped, t]);
+  [quote.id, refresh, runScoped, lineGone, t]);
 
   // ---- bulk edit (Task D) --------------------------------------------------
   // Multi-select lines → set markup / cost / taxable across the selection.
@@ -2368,6 +2380,7 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
         await runAction({
           request: () => moveLineApi(quote.id, line.id, { blockId: targetBlockId }),
           errorFallback: t('quotes.editor.errors.moveLine'),
+          friendly: lineGone,
           // No success toast — the line visibly lands in the target table.
           onUnauthorized: UNAUTHORIZED,
         });
@@ -2390,7 +2403,7 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
         refresh();
       }
     })();
-  }, [lines, lineBlockOverride, linesForBlock, quote.id, refresh, t]);
+  }, [lines, lineBlockOverride, linesForBlock, quote.id, refresh, lineGone, t]);
 
   const hasRecurring = Number(railMonthly) > 0 || Number(railAnnual) > 0;
 

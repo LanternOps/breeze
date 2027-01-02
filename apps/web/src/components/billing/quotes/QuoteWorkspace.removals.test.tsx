@@ -37,6 +37,8 @@ let stored: ReturnType<typeof line>[];
 /** A DELETE of a line waits here until the test answers it; null = answered at once. */
 let holdDelete: Promise<Response> | null;
 let refuseDraft: boolean;
+/** A line that somebody else deletes as soon as this page sends a change of it. */
+let goneLine: string | null;
 const removeLine = (id: string) => { stored = stored.filter((l) => l.id !== id); };
 
 const settle = (ms = 0) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
@@ -73,6 +75,7 @@ beforeEach(() => {
   stored = [line('l-1', 0), line('l-2', 1)];
   holdDelete = null;
   refuseDraft = false;
+  goneLine = null;
   fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
     const method = init?.method ?? 'GET';
     asked.push(`${method} ${url}`);
@@ -82,6 +85,10 @@ beforeEach(() => {
       return answer;
     }
     if (method === 'DELETE' && refuseDraft) return json({ error: 'no' }, 500);
+    if (method === 'PATCH' && goneLine && url.includes(`/lines/${goneLine}`)) {
+      removeLine(goneLine);
+      return json({ error: 'Line not found', code: 'LINE_NOT_FOUND' }, 404);
+    }
     if (method !== 'GET') return json({ data: {} });
     if (url === '/quotes/q-1') {
       return json({ data: { quote, blocks: [{ id: 'b-1', quoteId: 'q-1', blockType: 'line_items', sortOrder: 0, content: {} }], lines: stored } });
@@ -239,5 +246,30 @@ describe('deleting the draft while a removal waits for Undo', () => {
     await deleteDraft();
     await settle(21_000);
     expect(lineDeletes()).toHaveLength(1);
+  });
+});
+
+describe('a line that somebody else deleted', () => {
+  it('says so, goes, and keeps what is typed elsewhere', async () => {
+    render(<QuoteWorkspace id="q-1" />);
+    await settle();
+    goneLine = 'l-1';
+    const name = screen.getByTestId('quote-line-name-l-2');
+    const qty = screen.getByTestId('quote-line-qty-l-1');
+    fireEvent.change(qty, { target: { value: '5' } });
+    fireEvent.blur(qty);
+    fireEvent.change(name, { target: { value: 'Half a na' } });
+    await settle(1000);
+
+    expect(showToast.mock.calls.map(([toast]) => (toast as { message: string }).message)).toEqual([
+      'Someone else deleted this line in the meantime.',
+    ]);
+    expect(screen.queryByTestId('quote-line-l-1')).toBeNull();
+    expect(screen.getByTestId('quote-line-name-l-2')).toHaveValue('Half a na');
+
+    fireEvent.change(name, { target: { value: 'Item l-2' } });
+    fireEvent.blur(name);
+    await settle(1000);
+    expect(screen.getByTestId('quote-send')).toBeEnabled();
   });
 });

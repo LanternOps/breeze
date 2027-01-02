@@ -1234,7 +1234,8 @@
         "lineAddedListStale": "Satır eklendi ancak liste yenilenemedi. Görmek için sayfayı yeniden yükleyin.",
         "saveExpiry": "Son geçerlilik tarihi kaydedilemedi.",
         "saveIntroNotes": "Giriş notları kaydedilemedi.",
-        "atMostTwoDecimals": "En fazla 2 ondalık basamak kullanın."
+        "atMostTwoDecimals": "En fazla 2 ondalık basamak kullanın.",
+        "lineGone": "Bu satırı bu arada başka biri sildi."
       },
       "image": {
         "alt": "Alıntı görseli",

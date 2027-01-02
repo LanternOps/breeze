@@ -1226,7 +1226,8 @@
         "lineAddedListStale": "Line added, but the list could not refresh. Reload the page to see it.",
         "saveExpiry": "Could not save the expiry date.",
         "saveIntroNotes": "Could not save the intro notes.",
-        "atMostTwoDecimals": "Use at most 2 decimals."
+        "atMostTwoDecimals": "Use at most 2 decimals.",
+        "lineGone": "Someone else deleted this line in the meantime."
       },
       "image": {
         "alt": "Quote image",

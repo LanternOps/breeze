@@ -1226,7 +1226,8 @@
         "lineAddedListStale": "Se agregó la línea, pero no se pudo actualizar la lista. Vuelve a cargar la página para verla.",
         "saveExpiry": "No se pudo guardar la fecha de vencimiento.",
         "saveIntroNotes": "No se pudieron guardar las notas de introducción.",
-        "atMostTwoDecimals": "Usa como máximo 2 decimales."
+        "atMostTwoDecimals": "Usa como máximo 2 decimales.",
+        "lineGone": "Otra persona eliminó esta línea mientras tanto."
       },
       "image": {
         "alt": "Imagen de cotización",

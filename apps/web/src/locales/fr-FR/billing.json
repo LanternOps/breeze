@@ -1226,7 +1226,8 @@
         "lineAddedListStale": "Ligne ajoutée, mais la liste n'a pas pu être actualisée. Rechargez la page pour la voir.",
         "saveExpiry": "Impossible d'enregistrer la date d'expiration.",
         "saveIntroNotes": "Impossible d'enregistrer les notes d'introduction.",
-        "atMostTwoDecimals": "Utilisez au plus 2 décimales."
+        "atMostTwoDecimals": "Utilisez au plus 2 décimales.",
+        "lineGone": "Quelqu’un d’autre a supprimé cette ligne entre-temps."
       },
       "image": {
         "alt": "Image du devis",

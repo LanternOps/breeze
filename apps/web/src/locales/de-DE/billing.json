@@ -1226,7 +1226,8 @@
         "lineAddedListStale": "Position hinzugefügt, aber die Liste konnte nicht aktualisiert werden. Laden Sie die Seite neu, um sie zu sehen.",
         "saveExpiry": "Das Ablaufdatum konnte nicht gespeichert werden.",
         "saveIntroNotes": "Die Einleitung konnte nicht gespeichert werden.",
-        "atMostTwoDecimals": "Verwenden Sie höchstens 2 Dezimalstellen."
+        "atMostTwoDecimals": "Verwenden Sie höchstens 2 Dezimalstellen.",
+        "lineGone": "Diese Position wurde inzwischen von jemand anderem gelöscht."
       },
       "image": {
         "alt": "Angebotsbild",
