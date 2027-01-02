@@ -166,7 +166,7 @@
     "tierLeave": "Um nível de risco escolhido não foi salvo. Sair desta página e descartá-lo?",
     "enabledFor": "Habilitada: {{name}}",
     "testFor": "Testar: {{name}}",
-    "testEnableFirst": "Habilite primeiro a ferramenta: só é possível testar uma ferramenta habilitada",
+    "testOnlyEnabled": "Só é possível testar uma ferramenta habilitada",
     "testSourceInactive": "A fonte não está ativa, por isso não é possível testar suas ferramentas",
     "tierDropped": "Sua escolha não foi mantida: a ferramenta mudou",
     "tierDroppedStatus": "Alterada nesse meio-tempo, por isso sua escolha de nível de risco não foi mantida: {{names}}"

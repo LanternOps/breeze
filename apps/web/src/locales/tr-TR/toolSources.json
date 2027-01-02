@@ -166,7 +166,7 @@
     "tierLeave": "Seçtiğiniz bir risk seviyesi kaydedilmedi. Bu sayfadan çıkılsın ve seçim atılsın mı?",
     "enabledFor": "Etkin: {{name}}",
     "testFor": "Test et: {{name}}",
-    "testEnableFirst": "Önce aracı etkinleştirin: yalnızca etkin bir araç test edilebilir",
+    "testOnlyEnabled": "Yalnızca etkin bir araç test edilebilir",
     "testSourceInactive": "Kaynak etkin değil, bu nedenle araçları test edilemez",
     "tierDropped": "Seçiminiz korunmadı: araç değişti",
     "tierDroppedStatus": "Bu arada değişti, bu nedenle risk seviyesi seçiminiz korunmadı: {{names}}"

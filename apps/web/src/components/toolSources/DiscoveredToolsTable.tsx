@@ -330,7 +330,7 @@ export function DiscoveredToolsTable({
   const testButton = (tool: ToolSourceToolDto, surface: 'row' | 'card' = 'row') => {
     if (!mayTest || tool.tier !== 1 || isUnusable(tool)) return null;
     // The test route takes the tools that the assistant can call: enabled, and of an active source.
-    const offReason = !sourceActive ? t('tools.testSourceInactive') : !tool.enabled ? t('tools.testEnableFirst') : null;
+    const offReason = !sourceActive ? t('tools.testSourceInactive') : !tool.enabled ? t('tools.testOnlyEnabled') : null;
     return (
       <button
         type="button"

@@ -73,7 +73,7 @@ describe('DiscoveredToolsTable', () => {
   });
 
   it.each([
-    ['a tool that is off', { enabled: false }, true, 'Enable the tool first: only an enabled tool can be tested'],
+    ['a tool that is off', { enabled: false }, true, 'Only an enabled tool can be tested'],
     ['a tool of a source that is not active', { enabled: true }, false, 'The source is not active, so its tools cannot be tested'],
   ])('Test of %s can be reached, says why it is off, and opens nothing', async (_what, overrides, sourceActive, reason) => {
     const user = userEvent.setup();
