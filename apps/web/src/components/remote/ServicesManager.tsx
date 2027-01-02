@@ -376,7 +376,7 @@ export default function ServicesManager({
               <SortableTh label={t('common:labels.status')} sortKey="status" {...sortHead} />
               <SortableTh label={t('servicesManager.startup')} sortKey="startupType" {...sortHead} />
               <SortableTh label={t('servicesManager.account')} sortKey="account" {...sortHead} />
-              <th className="px-4 py-3 max-xl:sticky max-xl:right-0 max-xl:bg-muted">{t('common:labels.actions')}</th>
+              <th className="px-4 py-3 sm:max-xl:sticky sm:max-xl:right-0 sm:max-xl:bg-muted">{t('common:labels.actions')}</th>
             </tr>
           </thead>
           <tbody className="divide-y">
@@ -456,7 +456,7 @@ export default function ServicesManager({
                       </span>
                     </td>
                     <td className="px-4 py-3 text-sm text-muted-foreground">{service.account}</td>
-                    <td className="px-4 py-3 max-xl:sticky max-xl:right-0 max-xl:bg-card" onClick={e => e.stopPropagation()}>
+                    <td className="px-4 py-3 sm:max-xl:sticky sm:max-xl:right-0 sm:max-xl:bg-card" onClick={e => e.stopPropagation()}>
                       <div className="flex items-center gap-1">
                         <a
                           href={`/alerts/monitors/new#kind=service&serviceName=${encodeURIComponent(service.name)}`}
