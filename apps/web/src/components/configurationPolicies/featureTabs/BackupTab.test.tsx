@@ -6,7 +6,7 @@ import { FeatureDirtyReporterContext, FeatureReadOnlyContext } from './featureEd
 import { fetchWithAuth } from '../../../stores/auth';
 import { resetHypervCheckpointAvailabilityCache } from '../../../hooks/useHypervCheckpointAvailability';
 import { BACKUP_APP_CACHE_EXCLUSIONS, BACKUP_APP_CACHE_EXCLUSION_GROUPS } from '@breeze/shared';
-import { i18n } from '@/lib/i18n';
+import { i18n, loadLocale } from '@/lib/i18n';
 
 const saveMock = vi.fn();
 const removeMock = vi.fn();
@@ -353,7 +353,7 @@ describe('BackupTab', () => {
     render(<BackupTab policyId="policy-1" existingLink={baseLink} linkedPolicyId={null} onLinkChanged={vi.fn()} />);
     await screen.findByText(/Primary S3/i);
     const test = screen.getByRole('button', { name: /^Test connection$/i });
-    await act(async () => { await i18n.changeLanguage('de-DE'); });
+    await act(async () => { await loadLocale('de-DE'); await i18n.changeLanguage('de-DE'); });
     try {
       fireEvent.click(test);
       expect(await screen.findByText(text)).toBeInTheDocument();

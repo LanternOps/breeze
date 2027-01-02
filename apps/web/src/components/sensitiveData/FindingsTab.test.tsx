@@ -264,10 +264,10 @@ describe('a page past the end', () => {
 describe('which file and which device a finding is about', () => {
   const heads = () => within(screen.getByRole('table')).getAllByRole('columnheader').map((th) => th.textContent?.trim()).filter(Boolean);
 
-  it('shows the device directly behind the path, and the risk before the pattern', async () => {
+  it('shows the device directly behind the path, and the risk and the status before the pattern', async () => {
     await start();
     await waitFor(() => expect(rows()).toHaveLength(25));
-    expect(heads().slice(0, 5)).toEqual(['File Path', 'Device', 'Type', 'Risk', 'Pattern']);
+    expect(heads().slice(0, 6)).toEqual(['File Path', 'Device', 'Type', 'Risk', 'Status', 'Pattern']);
   });
 
   it('tells two long paths apart by their file names', async () => {
