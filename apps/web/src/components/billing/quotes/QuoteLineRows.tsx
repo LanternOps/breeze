@@ -1259,17 +1259,21 @@ export function EditableLineRow({
               real, focusable checkbox even while transparent, so keyboard users
               can Tab to it (focus reveals it via focus-within). */}
           {onToggleSelected && (
-            <input
-              type="checkbox"
-              checked={selected ?? false}
-              onChange={onToggleSelected}
-              disabled={removeBusy}
-              aria-label={t('quotes.editor.bulk.selectLineAria', { name: lineTitle(line) || t('quotes.editor.confirm.thisLine') })}
-              data-testid={`quote-line-select-${line.id}`}
-              className={`mt-2.5 h-3.5 w-3.5 shrink-0 accent-primary transition-opacity focus-visible:opacity-100 ${
-                selected || selectionActive ? 'opacity-100' : 'opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100 [@media(hover:none)]:opacity-100'
-              }`}
-            />
+            // With a finger the whole height of the row beside the name takes the tap:
+            // next to a 14px box it would open the keyboard of the name.
+            <label className="pointer-events-none -mb-2 -ml-1.5 -mt-4 flex shrink-0 items-start self-stretch pl-1.5 pt-4 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:-mr-2 [@media(hover:none)]:w-9">
+              <input
+                type="checkbox"
+                checked={selected ?? false}
+                onChange={onToggleSelected}
+                disabled={removeBusy}
+                aria-label={t('quotes.editor.bulk.selectLineAria', { name: lineTitle(line) || t('quotes.editor.confirm.thisLine') })}
+                data-testid={`quote-line-select-${line.id}`}
+                className={`pointer-events-auto mt-2.5 h-3.5 w-3.5 shrink-0 accent-primary transition-opacity focus-visible:opacity-100 ${
+                  selected || selectionActive ? 'opacity-100' : 'opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100 [@media(hover:none)]:opacity-100'
+                }`}
+              />
+            </label>
           )}
           {line.imageId
             ? <LineImageThumb quoteId={quoteId} imageId={line.imageId} />

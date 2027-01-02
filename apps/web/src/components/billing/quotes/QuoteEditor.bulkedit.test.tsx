@@ -340,4 +340,16 @@ describe('QuoteEditor — on a touch screen', () => {
     await renderEditor();
     expect(screen.getByTestId(id)).toHaveClass('opacity-0', '[@media(hover:none)]:opacity-100');
   });
+
+  it.each(['quote-line-select-line-1', 'quote-block-select-all-blk-1'])('gives %s a label that takes the tap, for a finger only', async (id) => {
+    await renderEditor();
+    const box = screen.getByTestId(id) as HTMLInputElement;
+    const label = box.closest('label')!;
+    expect(label).toHaveClass('pointer-events-none', '[@media(hover:none)]:pointer-events-auto', '[@media(hover:none)]:w-9');
+    expect(box).toHaveClass('pointer-events-auto');
+    fireEvent.click(label);
+    expect(box.checked).toBe(true);
+    fireEvent.click(label);
+    expect(box.checked).toBe(false);
+  });
 });
