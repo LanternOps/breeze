@@ -50,7 +50,7 @@ type DeviceSetForm = {
 
 // ── A single block, with an inline line builder when it is a pricing table ──
 export function BlockCard({
-  block, quoteId, orgId, lines, currency, taxRate, catalog, catalogStatus, onRetryCatalog, isPending, canWrite, canCatalogWrite, showInternal, mixedCadence, depositSelectMode, ecActive, pax8Active, defaultMarkupPct, markupFailed, onAddCatalog, onImportAddDistributor, onImportAddPax8, onAddManual, onEditLine, onEditBlock, onMoveLine, onRemoveLine, onLineDraft,
+  block, quoteId, orgId, lines, currency, taxRate, catalog, catalogStatus, onOpenCatalog, onRetryCatalog, isPending, canWrite, canCatalogWrite, showInternal, mixedCadence, depositSelectMode, ecActive, pax8Active, defaultMarkupPct, markupFailed, onAddCatalog, onImportAddDistributor, onImportAddPax8, onAddManual, onEditLine, onEditBlock, onMoveLine, onRemoveLine, onLineDraft,
   moveTargets, onMoveLineToBlock, revealRequest, hasDirtyLines, onDropLine,
   selectionActive, isLineSelected, onToggleLineSelected, onSetBlockSelection, contractAutoValues,
 }: {
@@ -63,6 +63,8 @@ export function BlockCard({
   catalog: CatalogItem[];
   /** The items offered before a search. Only `ready` makes an empty list an answer. */
   catalogStatus: 'loading' | 'ready' | 'error';
+  /** The catalog field opens: its items are read when the first section does. */
+  onOpenCatalog: () => void;
   /** Returns the read, so that Retry waits for it. */
   onRetryCatalog: () => Promise<void>;
   isPending: (key: string) => boolean;
@@ -126,6 +128,7 @@ export function BlockCard({
 
   const [pickerOpen, setPickerOpen] = useState(false);
   const [mode, setMode] = useState<'catalog' | 'manual' | 'distributor' | 'pax8'>('catalog');
+  const readingCatalog = pickerOpen && mode === 'catalog' && catalogStatus === 'loading';
   const [name, setName] = useState('');
   const [desc, setDesc] = useState('');
   const [qty, setQty] = useState('1');
@@ -756,7 +759,7 @@ export function BlockCard({
               <div className="mt-2 flex flex-wrap items-center gap-1">
                 <button
                   type="button"
-                  onClick={() => { setMode('catalog'); setPickerOpen(true); }}
+                  onClick={() => { setMode('catalog'); setPickerOpen(true); onOpenCatalog(); }}
                   aria-expanded={pickerOpen && mode === 'catalog'}
                   data-testid={`quote-block-add-catalog-${block.id}`}
                   className="inline-flex items-center gap-1.5 rounded-md border border-transparent px-2 py-1 text-xs font-medium text-muted-foreground hover:border-border hover:text-foreground"
@@ -796,7 +799,7 @@ export function BlockCard({
                     key={m}
                     type="button"
                     aria-pressed={mode === m}
-                    onClick={() => setMode(m)}
+                    onClick={() => { setMode(m); if (m === 'catalog') onOpenCatalog(); }}
                     data-testid={`quote-line-mode-${block.id}-${m}`}
                     className={`rounded-md border px-3 py-1 text-xs font-medium ${
                       mode === m ? 'border-primary bg-primary/10 text-primary' : 'hover:bg-muted'
@@ -1164,6 +1167,12 @@ export function BlockCard({
                 </div>
               )}
             </div>
+            )}
+            {/* Mounted before it has words, so that they are announced. */}
+            {canWrite && (
+              <p role="status" className={readingCatalog ? 'mt-1 text-xs text-muted-foreground' : 'sr-only'} data-testid={`quote-catalog-reading-${block.id}`}>
+                {readingCatalog ? t('common:states.loading') : null}
+              </p>
             )}
             </div>
             </BlockCollapse>

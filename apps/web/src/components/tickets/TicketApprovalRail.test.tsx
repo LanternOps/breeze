@@ -112,15 +112,51 @@ describe('TicketApprovalRail scope gating (#13578)', () => {
 });
 
 describe('TicketApprovalRail when the person comes back to the window', () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); });
+  // The reads of one tick are shared: the last one must not answer the next test.
+  afterEach(async () => { await act(async () => { await new Promise((done) => setTimeout(done, 5)); }); vi.useRealTimers(); });
+  /** The clock goes on, and the reads of this moment end. */
+  const later = (seconds: number) => act(async () => {
+    await new Promise((done) => setTimeout(done, 5));
+    vi.setSystemTime(Date.now() + seconds * 1000);
+  });
   const back = () => act(async () => { window.dispatchEvent(new Event('focus')); });
   const withMinutes = (minutes: number) =>
     ({ ok: true, status: 200, json: async () => ({ data: { ...summary, ceiling: { minutes, amount: null } } }) }) as Response;
   const ceiling = () => screen.getByTestId('ticket-budget-ceiling');
 
+  it('asks nothing within half a minute of the last answer, and at once when there was none', async () => {
+    fetchWithAuth.mockResolvedValue(withMinutes(120));
+    render(<TicketApprovalRail ticketId="tk-1" />);
+    await screen.findByTestId('ticket-budget-ceiling');
+    await later(10);
+    await back();
+    expect(fetchWithAuth).toHaveBeenCalledTimes(1);
+    await later(20);
+    await back();
+    expect(fetchWithAuth).toHaveBeenCalledTimes(2);
+    // A change reads at once. Its read fails: the next return does not wait.
+    fetchWithAuth.mockResolvedValue(failRes(500));
+    await act(async () => { notifyApprovalChanged(); });
+    expect(fetchWithAuth).toHaveBeenCalledTimes(3);
+    await later(1);
+    await back();
+    expect(fetchWithAuth).toHaveBeenCalledTimes(4);
+  });
+
+  it('a refusal is an answer: a ticket without approvals is not asked at every return', async () => {
+    fetchWithAuth.mockResolvedValue(failRes(404));
+    render(<TicketApprovalRail ticketId="tk-1" />);
+    await later(5);
+    await back();
+    expect(fetchWithAuth).toHaveBeenCalledTimes(1);
+  });
+
   it('reads the approvals again, in one request with the held time of the ticket', async () => {
     fetchWithAuth.mockResolvedValue(withMinutes(120));
     render(<><TicketApprovalRail ticketId="tk-1" /><AwaitingApprovalChip entry={{ id: 'te-1', ticketId: 'tk-1', approvalRequestId: 'rq-1' }} /></>);
     const before = (await screen.findByTestId('ticket-budget-ceiling')).textContent;
+    await later(31);
     fetchWithAuth.mockClear();
     fetchWithAuth.mockResolvedValue(withMinutes(600));
     act(() => { document.dispatchEvent(new Event('visibilitychange')); });
@@ -149,6 +185,7 @@ describe('TicketApprovalRail when the person comes back to the window', () => {
     fetchWithAuth.mockResolvedValue(okRes());
     render(<TicketApprovalRail ticketId="tk-1" />);
     await screen.findByTestId('ticket-budget-ceiling');
+    await later(31);
     fetchWithAuth.mockClear();
     fetchWithAuth.mockResolvedValue(failRes(500));
     await back();
@@ -162,7 +199,7 @@ describe('TicketApprovalRail when the person comes back to the window', () => {
     fetchWithAuth.mockResolvedValue(withMinutes(120));
     render(<TicketApprovalRail ticketId="tk-1" />);
     await screen.findByTestId('ticket-budget-ceiling');
-    await act(async () => { await new Promise((done) => setTimeout(done, 5)); });
+    await later(31);
     const answers: Array<(res: Response) => void> = [];
     fetchWithAuth.mockImplementation(() => new Promise((resolve) => { answers.push(resolve); }));
     await back();

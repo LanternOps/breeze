@@ -62,6 +62,18 @@ describe('TicketMoveOrgDialog (F9)', () => {
   });
 });
 
+it('says below the choice that the organizations are read, in a region that was there before', () => {
+  fetchWithAuth.mockResolvedValue(res({ data: [] }));
+  const dialog = (reading: boolean) => <TicketMoveOrgDialog open onClose={onClose} ticket={makeTicketDetail()} orgs={[]} reading={reading} onMoved={onMoved} />;
+  const { rerender } = render(dialog(false));
+  const region = screen.getByTestId('ticket-workbench-move-org-reading');
+  expect(region).toHaveAttribute('role', 'status');
+  expect(region).toBeEmptyDOMElement();
+  rerender(dialog(true));
+  expect(screen.getByTestId('ticket-workbench-move-org-reading')).toBe(region);
+  expect(region).toHaveTextContent('Loading…');
+});
+
 describe('what a move takes from the ticket', () => {
   const show = (draftCount?: number) => render(
     <TicketMoveOrgDialog open onClose={onClose} ticket={{ ...makeTicketDetail(), deviceId: null, requesterContactId: null } as never} orgs={orgs as never} draftCount={draftCount} onMoved={onMoved} />,

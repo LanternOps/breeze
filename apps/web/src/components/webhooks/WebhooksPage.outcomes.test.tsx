@@ -16,6 +16,7 @@ vi.mock('../../stores/auth', async (importOriginal) => ({
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
 import { showToast } from '../shared/Toast';
+import { expectReady, expectWaiting, held } from '../../testUtils/waitingButton';
 import WebhooksPage from './WebhooksPage';
 
 const json = (body: unknown, status = 200) =>
@@ -94,6 +95,30 @@ describe('WebhooksPage on a disabled webhook', () => {
 });
 
 describe('WebhooksPage after an action', () => {
+  it('sends one test from the details for two quick presses, and another once the first is done', async () => {
+    serve([hook(), hook({ id: 'wh-2', name: 'Other relay' })]);
+    const first = held<Response>();
+    posts['/webhooks/wh-1/test'] = () => first.promise;
+    render(<WebhooksPage />);
+    await screen.findByText('HTTP 500');
+    const tests = () => fetchWithAuth.mock.calls.filter(([url]) => url === '/webhooks/wh-1/test').length;
+    const button = () => screen.getByRole('button', { name: /^test webhook$/i });
+    button().focus();
+    fireEvent.click(button());
+    fireEvent.click(button());
+    expect(tests()).toBe(1);
+    expectWaiting(button());
+    // Another webhook is not held up by it.
+    fireEvent.click(screen.getByText('Other relay'));
+    await waitFor(() => expectReady(button()));
+    fireEvent.click(screen.getAllByText('Alert relay')[0]!);
+    await waitFor(() => expect(button()).toHaveAttribute('aria-disabled', 'true'));
+    first.answer(await json({ error: 'Too many tests' }, 429));
+    await waitFor(() => expectReady(button()));
+    fireEvent.click(button());
+    expect(tests()).toBe(2);
+  });
+
   it('keeps the delivery history when a retry is refused, and says so once', async () => {
     serve([hook()]);
     posts['/webhooks/wh-1/retry/d-1'] = () => json({ error: 'Only failed deliveries can be retried' }, 400);

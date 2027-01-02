@@ -174,9 +174,6 @@ interface Props {
   onToggleInternal?: () => void;
 }
 
-/** The two ways a pricing section (QuoteBlockCard) opens its catalog field: the button below its lines, and the tab in the open form. */
-const OPENS_CATALOG = '[data-testid^="quote-block-add-catalog-"], [data-testid^="quote-line-mode-"][data-testid$="-catalog"]';
-
 export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, onSaveFailure, onRegisterPendingDeleteFlush, onRemovalsWaitingChange, showInternal: showInternalProp, onToggleInternal }: Props) {
   const { t } = useTranslation('billing');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
@@ -350,7 +347,6 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
   // picker's empty state never tells a tech to re-create items they already have.
   const [catalogStatus, setCatalogStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   // Nothing is read until a section opens its catalog field.
-  const [catalogOpenedIn, setCatalogOpenedIn] = useState<string | null>(null);
   const catalogReads = useRef(0);
   /** The section whose catalog field had the keyboard when its read ended. */
   const leftCatalogField = useRef<string | null>(null);
@@ -757,10 +753,7 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
       setCatalogStatus('error'); // don't block the editor, but remember it failed
     }
   }, []);
-  const openCatalog = useCallback((blockId: string) => {
-    setCatalogOpenedIn(blockId);
-    if (catalogReads.current === 0) void loadCatalog();
-  }, [loadCatalog]);
+  const openCatalog = useCallback(() => { if (catalogReads.current === 0) void loadCatalog(); }, [loadCatalog]);
   /** After a new item. A list that nobody has opened yet will have it anyway. */
   const refreshCatalog = useCallback(() => { if (catalogReads.current > 0) void loadCatalog(); }, [loadCatalog]);
   // "No items" and "could not be read" take the place of the field: the keyboard goes with it.
@@ -2939,7 +2932,6 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
                     ref={(el) => setBlockContainerRef(block.id, el)}
                     tabIndex={-1}
                     data-outline-block-id={block.id}
-                    onClick={(e) => { if ((e.target as Element).closest(OPENS_CATALOG)) openCatalog(block.id); }}
                     data-testid={`quote-block-container-${block.id}`}
                     className={`group/block relative rounded-md focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${dragBlockId === block.id ? 'opacity-40' : ''}`}
                   >
@@ -3039,6 +3031,7 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
                 taxRate={quote.taxRate}
                 catalog={catalog}
                 catalogStatus={catalogStatus}
+                onOpenCatalog={openCatalog}
                 onRetryCatalog={loadCatalog}
                 isPending={isPending}
                 canWrite={canWrite}
@@ -3074,16 +3067,6 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
                 onToggleLineSelected={toggleLineSelected}
                 onSetBlockSelection={setBlockSelection}
               />
-                    {/* Mounted before it has words, so that they are announced. */}
-                    {canWrite && block.blockType === 'line_items' && (
-                      <p
-                        role="status"
-                        className={catalogOpenedIn === block.id && catalogStatus === 'loading' ? 'px-4 pt-1 text-xs text-muted-foreground' : 'sr-only'}
-                        data-testid={`quote-catalog-reading-${block.id}`}
-                      >
-                        {catalogOpenedIn === block.id && catalogStatus === 'loading' ? t('common:states.loading') : null}
-                      </p>
-                    )}
                   </div>
                 </Fragment>
               ))}

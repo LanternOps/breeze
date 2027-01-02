@@ -8,7 +8,7 @@ import { useTicketMessageText } from './ticketActionContext';
 import { runClientAction } from '../../lib/runClientAction';
 import { watchOutcome } from '../../lib/billingWrite';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
-import { useReadOnReturn } from './useReadOnReturn';
+import { useReadOnReturn } from '../../hooks/useReadOnReturn';
 import { useListFocus } from '../shared/list/useListFocus';
 import {
   addChecklistItem,
@@ -121,12 +121,16 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
   // An answer for the ticket shown before must not become this one's steps.
   const latestTicketId = useRef(ticketId);
   latestTicketId.current = ticketId;
+  /** When this ticket's steps were last read; 0 while they were not. */
+  const readAt = useRef(0);
   const refresh = useCallback(async () => {
     if (orgScope || ticketId !== latestTicketId.current) return;
+    readAt.current = 0;
     setLoading(true);
     try {
       const summary = await listChecklist(fetchWithAuth, ticketId);
       if (ticketId !== latestTicketId.current) return;
+      readAt.current = Date.now();
       setItems(summary.items);
       setLoadFailed(false);
     } catch {
@@ -137,7 +141,8 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
       // prompt gates on exactly those counts. Recording the failure is what lets
       // the card show an error instead of unmounting, and lets the host fail
       // CLOSED rather than skipping the prompt on a network blip.
-      if (ticketId === latestTicketId.current) setLoadFailed(true);
+      // The next return to the window reads at once, also when one from before this read was answered meanwhile.
+      if (ticketId === latestTicketId.current) { readAt.current = 0; setLoadFailed(true); }
     } finally {
       if (ticketId === latestTicketId.current) setLoading(false);
     }
@@ -161,9 +166,10 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
     if ((edited && !now.some((i) => i.id === edited)) || (naming && now.length === 0)) return;
     // As after its last step was deleted here: the card stays, with what is typed in it.
     if (stillShown.length > 0 && now.length === 0) setStarted(true);
+    readAt.current = Date.now();
     setItems(now);
     setLoadFailed(false);
-  });
+  }, readAt);
 
   // Reset add/edit form state when switching tickets, same as TicketPartsCard.
   useEffect(() => {

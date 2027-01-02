@@ -816,6 +816,7 @@ describe('canned responses that cannot be loaded', () => {
 describe('the organizations', () => {
   const asked = () => fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/orgs/organizations')).length;
   const names = () => within(screen.getByTestId('ticket-workbench-move-org-select')).getAllByRole('option').map((o) => o.textContent);
+  const status = () => screen.getByTestId('ticket-workbench-move-org-reading');
   const open = async () => {
     fireEvent.click(await screen.findByTestId('ticket-workbench-more'));
     fireEvent.click(screen.getByTestId('ticket-workbench-move-org'));
@@ -838,15 +839,33 @@ describe('the organizations', () => {
     await act(async () => {});
     expect(asked()).toBe(0);
     const select = await open();
-    expect(names()).toEqual(['Select organization…', 'Loading…']);
+    expect(names()).toEqual(['Select organization…']);
+    expect(status()).toHaveTextContent('Loading…');
     expect(asked()).toBe(1);
     select.focus();
     await act(async () => { arrive(json({ data: [{ id: 'org-1', name: 'Acme Corp' }, { id: 'org-3', name: 'Initech' }] })); });
     expect(names()).toEqual(['Select organization…', 'Initech']);
+    expect(status()).toBeEmptyDOMElement();
     expect(select).toHaveFocus();
     fireEvent.click(screen.getByTestId('ticket-workbench-move-org-cancel'));
     await open();
     expect(asked()).toBe(2);
+  });
+
+  it('closed while they are read, the next window says it after it is there, so that it is read out', async () => {
+    organizations = () => new Promise<Response>(() => {});
+    render(<TicketWorkbench ticketId="tk-1" assignees={[]} />);
+    await open();
+    fireEvent.click(screen.getByTestId('ticket-workbench-move-org-cancel'));
+    const changes: MutationRecord[] = [];
+    const watch = new MutationObserver((records) => changes.push(...records));
+    watch.observe(document.body, { childList: true, subtree: true });
+    await open();
+    await act(async () => {});
+    changes.push(...watch.takeRecords());
+    watch.disconnect();
+    expect(status()).toHaveTextContent('Loading…');
+    expect(changes.some((c) => c.target === status() && c.addedNodes.length > 0)).toBe(true);
   });
 
   it('a read that fails keeps the list of the page', async () => {
@@ -864,11 +883,13 @@ describe('the organizations', () => {
     render(<TicketWorkbench ticketId="tk-1" assignees={[]} />);
     const select = await open();
     await act(async () => {});
-    expect(names()).toEqual(['Select organization…', 'Loading…']);
+    expect(names()).toEqual(['Select organization…']);
+    expect(status()).toHaveTextContent('Loading…');
     fireEvent.change(select, { target: { value: '' } });
     expect(screen.getByTestId('ticket-workbench-move-org-confirm')).toBeDisabled();
     await act(async () => { arrive(json({ data: [{ id: 'org-3', name: 'Initech' }] })); });
     expect(names()).toEqual(['Select organization…', 'Initech']);
+    expect(status()).toBeEmptyDOMElement();
   });
 
   it('a ticket whose organization the page does not know reads them for its currency, once', async () => {

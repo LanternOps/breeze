@@ -3,7 +3,7 @@ import { usePageHistory } from '@/lib/usePageHistory';
 import { usePermissions } from '../../lib/permissions';
 import AccessDenied from '../shared/AccessDenied';
 import { Plus, Send, Webhook as WebhookIcon } from 'lucide-react';
-import WebhookList, { type Webhook, type WebhookOwnerFilter, isWebhookActive } from './WebhookList';
+import WebhookList, { type Webhook, type WebhookOwnerFilter, isWebhookActive, NONE_BUSY, whileBusy } from './WebhookList';
 import WebhookForm, { type WebhookFormValues, webhookEventOptions } from './WebhookForm';
 import WebhookDeliveryHistory, { normalizeDelivery, type WebhookDelivery } from './WebhookDeliveryHistory';
 import { fetchWithAuth, handleSessionExpired } from '../../stores/auth';
@@ -99,6 +99,7 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
   const [formError, setFormError] = useState<string>();
   const [activeWebhookId, setActiveWebhookId] = useState<string | null>(null);
   const [testEvent, setTestEvent] = useState<string>(defaultEventType);
+  const [testing, setTesting] = useState(NONE_BUSY);
 
   // The newest request wins. A quiet one, after an action, keeps the list on
   // screen with its search and status filter.
@@ -537,6 +538,7 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
   const inactiveNote = activeWebhook && !isWebhookActive(activeWebhook)
     ? t('longTail.webhooks.WebhooksPage.details.inactiveNote')
     : undefined;
+  const testRuns = Boolean(activeWebhook && testing.has(activeWebhook.id));
   const authSummary = activeWebhook ? webhookFormAuthType(activeWebhook) : 'hmac';
 
   const authLabel = authSummary === 'bearer' ? t('longTail.webhooks.WebhooksPage.auth.bearerToken') : t('longTail.webhooks.WebhooksPage.auth.hmacSignature');
@@ -614,12 +616,16 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
                 >
                   {t('longTail.webhooks.WebhooksPage.actions.editWebhook')}
                 </button>
-                <span title={inactiveNote}>
+                <span title={inactiveNote ?? (testRuns ? t('common:states.processing') : undefined)}>
                 <button
                   type="button"
-                  onClick={() => handleTest(activeWebhook, testEvent)}
+                  onClick={() => {
+                    if (!testRuns) void whileBusy(activeWebhook.id, setTesting, () => handleTest(activeWebhook, testEvent));
+                  }}
                   disabled={Boolean(inactiveNote)}
-                  className="inline-flex h-9 items-center justify-center gap-2 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+                  // Not `disabled`, which would drop the focus of the person who pressed it.
+                  aria-disabled={testRuns || undefined}
+                  className="inline-flex h-9 items-center justify-center gap-2 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
                 >
                   <Send className="h-3.5 w-3.5" />
                   {t('longTail.webhooks.WebhooksPage.actions.testWebhook')}

@@ -1,5 +1,5 @@
 import { useRef, type RefObject } from 'react';
-import { useOnWindowReturn } from '@/hooks/useOnWindowReturn';
+import { useOnWindowReturn } from './useOnWindowReturn';
 
 /** What was read less than this ago is young enough for a person who only looked elsewhere. */
 const YOUNG_MS = 30_000;

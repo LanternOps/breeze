@@ -26,7 +26,7 @@ import { sourceBadgeLabelKey } from '../time/timeEntrySource';
 import { formatMoney } from '../billing/shared/format';
 import { ApproximateMoneyLine } from '../billing/shared/ApproximateMoneyLine';
 import TicketQuickTimeEntry from './TicketQuickTimeEntry';
-import { useReadOnReturn } from './useReadOnReturn';
+import { useReadOnReturn } from '../../hooks/useReadOnReturn';
 import { Trash2 } from 'lucide-react';
 import { billedLaborMinutes } from '@breeze/shared';
 import { laborBreakdown, shownHours } from '../time/laborBreakdown';
@@ -256,12 +256,16 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
   latestTicketId.current = ticketId;
 
   const loadSeq = useRef(0);
+  /** When both lists of this ticket were last read; 0 while they were not. */
+  const readAt = useRef(0);
   /** `quiet`: nobody asked for the read, so only a full answer changes anything and a later read goes before it. */
   const refresh = useCallback(async (quiet = false) => {
     const requested = ticketId;
     // A mutation started on an earlier ticket asks for that ticket's totals.
     if (orgScope || requested !== latestTicketId.current) return;
     const seq = quiet ? loadSeq.current : ++loadSeq.current;
+    // If this read fails, the next return to the window reads at once.
+    if (!quiet) readAt.current = 0;
     const load = (url: string) =>
       fetchWithAuth(url)
         .then(async (r) => ({ forbidden: r.status === 403, body: r.ok ? await r.json() : null }))
@@ -290,8 +294,10 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
     // Applying it would prefill the rate box with another org's number under
     // another org's currency (#5321 review) — drop it instead.
     if (seq !== loadSeq.current || requested !== latestTicketId.current) return;
-    if (quiet && (!sumRes.body?.data || listRes.rows === null)) return;
     const denied = sumRes.forbidden || listRes.forbidden;
+    // A refusal is an answer: it is not asked for at every return.
+    if (denied) readAt.current = Date.now();
+    if (quiet && (!sumRes.body?.data || listRes.rows === null)) return;
     setTimeAccessDenied(denied);
     if (denied) {
       setSummary(null);
@@ -304,6 +310,7 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
     const entriesRead = listRes.rows !== null;
     if (summaryRead) setSummary(sumRes.body.data as BillingSummary);
     if (listRes.rows !== null) { setEntries(listRes.rows); setEntryTotal(listRes.total); }
+    if (summaryRead && entriesRead) readAt.current = Date.now();
     setLoadFailed(!summaryRead || !entriesRead);
     setBillingRead(summaryRead ? 'read' : 'failed');
   }, [ticketId, orgScope, wanted]);
@@ -315,7 +322,7 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
     return () => { unsubTimer(); unsubBilling(); };
   }, [refresh]);
 
-  useReadOnReturn(() => refresh(true));
+  useReadOnReturn(() => refresh(true), readAt);
 
   // The same timer as in the header. It can be stopped or started in another
   // tab or on the phone: the rows of this ticket are then read again.

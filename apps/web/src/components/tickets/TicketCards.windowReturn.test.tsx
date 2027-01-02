@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ReactElement } from 'react';
+import { cloneElement, type ReactElement } from 'react';
 
 // Somebody comes back to the window of a ticket: the cards beside the
 // conversation read again, and nobody notices unless something has changed.
@@ -50,25 +50,41 @@ beforeEach(() => {
     const url = String(input);
     const answer = (body: unknown) => json(status === 200 ? body : { error: 'no' }, status);
     const now = [...ids];
-    if (/^\/tickets\/tk-1\/(parts|time-entries|billing-summary|checklist|links)/.test(url) && hold) await hold;
+    if (/^\/tickets\/tk-[12]\/(parts|time-entries|billing-summary|checklist|links)/.test(url) && hold) await hold;
     if (url === '/tickets/tk-1/parts') return answer({ data: now.map(part) });
     if (url.startsWith('/tickets/tk-1/time-entries')) return answer({ data: now.map(time), total: now.length });
-    if (url === '/tickets/tk-1/billing-summary') return answer({ data: { time: { totalMinutes: 45 * now.length, billableMinutes: 0, billableAmounts: [] }, parts: { partsCount: 0, billableTotals: [] } } });
-    if (url === '/tickets/tk-1/checklist') return answer({ data: { items: now.map(step), done: 0, total: now.length } });
+    if (/^\/tickets\/tk-[12]\/billing-summary$/.test(url)) return answer({ data: { time: { totalMinutes: 45 * now.length, billableMinutes: 0, billableAmounts: [] }, parts: { partsCount: 0, billableTotals: [] } } });
+    if (/^\/tickets\/tk-[12]\/checklist$/.test(url)) return answer({ data: { items: now.map(step), done: 0, total: now.length } });
     if (url === '/tickets/tk-1/links') return answer({ data: now.map(link) });
     if (url.startsWith('/billing-profiles')) return json({ workTypes: [] });
     return json({ data: [] });
   });
 });
 
-const CARDS: Array<[name: string, path: string, card: ReactElement, row: string, trouble: string]> = [
-  ['time', '/tickets/tk-1/time-entries', <TicketTimeBilling ticketId="tk-1" />, 'ticket-billing-delete-', 'ticket-billing-error'],
-  ['parts', '/tickets/tk-1/parts', <TicketPartsCard ticketId="tk-1" />, 'ticket-part-', 'ticket-parts-error'],
-  ['checklist', '/tickets/tk-1/checklist', <TicketChecklistCard ticketId="tk-1" />, 'ticket-checklist-item-', 'ticket-checklist-error'],
-  ['related tickets', '/tickets/tk-1/links', <TicketLinksCard ticketId="tk-1" orgId="org-1" canWrite />, 'ticket-link-row-', 'ticket-links-error'],
+const CARDS: Array<[name: string, path: string, card: ReactElement, row: string, trouble: string, retry: string]> = [
+  ['time', '/tickets/tk-1/time-entries', <TicketTimeBilling ticketId="tk-1" />, 'ticket-billing-delete-', 'ticket-billing-error', 'ticket-billing-retry'],
+  ['parts', '/tickets/tk-1/parts', <TicketPartsCard ticketId="tk-1" />, 'ticket-part-', 'ticket-parts-error', 'ticket-parts-retry'],
+  ['checklist', '/tickets/tk-1/checklist', <TicketChecklistCard ticketId="tk-1" />, 'ticket-checklist-item-', 'ticket-checklist-error', 'ticket-checklist-retry'],
+  ['related tickets', '/tickets/tk-1/links', <TicketLinksCard ticketId="tk-1" orgId="org-1" canWrite />, 'ticket-link-row-', 'ticket-links-error', 'ticket-links-retry'],
 ];
 
-describe.each(CARDS)('back in the window: %s', (_name, path, card, row, trouble) => {
+it('a person without the time entries is not asked for again at every return', async () => {
+  const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+  status = 403;
+  render(<TicketTimeBilling ticketId="tk-1" />);
+  await act(async () => {});
+  const before = reads('/tickets/tk-1/time-entries');
+  expect(before).toBeGreaterThan(0);
+  await comeBack(10);
+  expect(reads('/tickets/tk-1/time-entries')).toBe(before);
+  await comeBack(21);
+  expect(reads('/tickets/tk-1/time-entries')).toBe(before + 1);
+  await comeBack(10);
+  expect(reads('/tickets/tk-1/time-entries')).toBe(before + 1);
+  quiet.mockRestore();
+});
+
+describe.each(CARDS)('back in the window: %s', (_name, path, card, row, trouble, retry) => {
   it('shows what was added meanwhile, with one read and no loading state', async () => {
     const { container } = render(card);
     await screen.findByTestId(`${row}1`);
@@ -112,6 +128,38 @@ describe.each(CARDS)('back in the window: %s', (_name, path, card, row, trouble)
     expect(screen.queryByTestId(trouble)).toBeNull();
     expect(showToast).not.toHaveBeenCalled();
     quiet.mockRestore();
+  });
+
+  it('a first read that failed holds nothing back, and a retry counts as the last read', async () => {
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    status = 500;
+    render(card);
+    await screen.findByTestId(trouble);
+    const before = reads(path);
+    await comeBack(5);
+    expect(reads(path)).toBe(before + 1);
+    vi.setSystemTime(Date.now() + 60_000);
+    status = 200;
+    await act(async () => { fireEvent.click(screen.getByTestId(retry)); });
+    await screen.findByTestId(`${row}1`);
+    expect(reads(path)).toBe(before + 2);
+    await comeBack(10);
+    expect(reads(path)).toBe(before + 2);
+    await comeBack(20);
+    expect(reads(path)).toBe(before + 3);
+    quiet.mockRestore();
+  });
+
+  it('counts for another ticket from the read of that one', async () => {
+    const { rerender } = render(card);
+    await screen.findByTestId(`${row}1`);
+    vi.setSystemTime(Date.now() + 60_000);
+    const other = path.replace('tk-1', 'tk-2');
+    await act(async () => { rerender(cloneElement(card, { ticketId: 'tk-2' } as object)); });
+    const before = reads(other);
+    expect(before).toBeGreaterThan(0);
+    await comeBack(10);
+    expect(reads(other)).toBe(before);
   });
 });
 

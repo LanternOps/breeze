@@ -462,6 +462,18 @@ describe('QuoteEditor', () => {
         expect(screen.getByTestId(place).querySelector(control)).toHaveFocus();
       });
 
+    it.each([['the line typed by hand', 'quote-line-mode-b-1-manual'], ['the closed form', 'quote-block-add-line-toggle-b-1']])(
+      'are not said to be read after the switch to %s', async (_name, away) => {
+        held();
+        render(<QuoteEditor detail={withBlock()} onChanged={vi.fn()} />);
+        fireEvent.click(await screen.findByTestId('quote-block-add-catalog-b-1'));
+        expect(screen.getByTestId('quote-catalog-reading-b-1')).toHaveTextContent('Loading…');
+        fireEvent.click(screen.getByTestId(away));
+        expect(screen.getByTestId('quote-catalog-reading-b-1')).toBeEmptyDOMElement();
+        fireEvent.click(screen.getByTestId('quote-block-add-catalog-b-1'));
+        expect(screen.getByTestId('quote-catalog-reading-b-1')).toHaveTextContent('Loading…');
+      });
+
     it('a late answer moves nobody who is elsewhere', async () => {
       const answer = held();
       render(<QuoteEditor detail={withBlock()} onChanged={vi.fn()} />);

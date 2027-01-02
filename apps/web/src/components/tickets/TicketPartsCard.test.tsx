@@ -674,6 +674,35 @@ describe('TicketPartsCard reads the catalog when it is to be chosen from', () =>
     expect(screen.getByTestId('ticket-parts-catalog-picker')).toBeInTheDocument();
     expect(useOrgStore.getState()).toMatchObject({ currentOrgId: 'org-gone', organizations: [{ id: 'org-gone' }, { id: 'org-1', currencyCode: 'EUR' }] });
   });
+
+  it('the price of a picked item is the one in the currency that was changed to meanwhile', async () => {
+    useOrgStore.setState({ organizations: [{ id: 'org-1', name: 'Acme', currencyCode: 'USD' }] as Organization[] });
+    const answer = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation((url: string) => url.startsWith('/orgs/organizations') ? Promise.resolve(jsonRes([{ id: 'org-1', name: 'Acme', currencyCode: 'EUR' }])) : answer(url));
+    catalog = () => jsonRes([{ ...item, prices: [...item.prices, { currencyCode: 'EUR', unitPrice: '120.00' }] }]);
+    const Host = () => <TicketPartsCard ticketId="tk-1" currencyCode={useOrgStore((state) => state.organizations[0]?.currencyCode)} />;
+    render(<Host />);
+    fireEvent.click(await screen.findByTestId('ticket-parts-add-toggle'));
+    fireEvent.change(await screen.findByTestId('ticket-parts-catalog-picker-input'), { target: { value: 'NVMe' } });
+    fireEvent.click(await screen.findByTestId('ticket-parts-catalog-picker-option-cat-1'));
+    expect(screen.getByTestId('ticket-parts-form-unit-price')).toHaveValue(120);
+  });
+
+  it.each([403, 500])('a currency that could not be read again (%i) gives no price: the person types it, and the choice stays', async (status) => {
+    const answer = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation((url: string) => url.startsWith('/orgs/organizations') ? Promise.resolve(jsonRes(null, status)) : answer(url));
+    catalog = () => jsonRes([{ ...item, costBasis: '90.00', costCurrency: 'USD' }]);
+    render(<TicketPartsCard ticketId="tk-1" currencyCode="USD" />);
+    fireEvent.click(await screen.findByTestId('ticket-parts-add-toggle'));
+    fireEvent.change(await screen.findByTestId('ticket-parts-catalog-picker-input'), { target: { value: 'NVMe' } });
+    const choice = await screen.findByTestId('ticket-parts-catalog-picker-option-cat-1');
+    expect(choice).not.toHaveTextContent('150');
+    fireEvent.click(choice);
+    expect(screen.getByTestId('ticket-parts-form-description')).toHaveValue('NVMe 1TB');
+    expect(screen.getByTestId('ticket-parts-form-unit-price')).toHaveValue(null);
+    expect(screen.getByTestId('ticket-parts-form-cost-basis')).toHaveValue(null);
+    expect(screen.queryByTestId('ticket-parts-catalog-error')).toBeNull();
+  });
 });
 
 describe('TicketPartsCard for a person who may not read the catalog (#14905)', () => {

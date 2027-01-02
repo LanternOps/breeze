@@ -2,8 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
-import { useOrgStore, type Organization } from '../../stores/orgStore';
-import { fetchAllOrganizationsFrom } from '../../lib/fetchAllOrganizations';
+import { readOrganizationsAgain } from '../../lib/readOrganizationsAgain';
 import { useIsOrganizationScope } from '../../lib/partnerOnlyFeatures';
 import { usePermissions } from '../../lib/permissions';
 import { ActionError, handleActionError } from '../../lib/runAction';
@@ -13,7 +12,7 @@ import { watchOutcome } from '../../lib/billingWrite';
 import { requireApiAnswer } from '../../lib/unknownOutcome';
 import CatalogItemPicker from '../catalog/CatalogItemPicker';
 import { CHIP_TONE } from '../shared/chipTones';
-import { useReadOnReturn } from './useReadOnReturn';
+import { useReadOnReturn } from '../../hooks/useReadOnReturn';
 import ReadFailed from '../shared/ReadFailed';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { getCatalogItem, listCatalog, priceFor, type CatalogItem } from '../../lib/api/catalog';
@@ -54,20 +53,6 @@ interface Props {
   readOnly?: boolean;
   /** False without tickets:write: the list alone, with nothing to add or change. */
   canWrite?: boolean;
-}
-
-/**
- * Brings the organizations that the switcher knows up to date. Its own
- * `fetchOrganizations` would also choose another organization for the whole
- * page when the chosen one is gone. A failure leaves what is known.
- */
-async function readOrganizationsAgain(): Promise<void> {
-  const { currentPartnerId } = useOrgStore.getState();
-  const rows = await fetchAllOrganizationsFrom<Organization>(
-    `/orgs/organizations${currentPartnerId ? `?partnerId=${currentPartnerId}` : ''}`,
-  ).catch(() => []);
-  const fresh = new Map(rows.map((o) => [o.id, o]));
-  useOrgStore.setState((s) => ({ organizations: s.organizations.map((o) => fresh.get(o.id) ?? o) }));
 }
 
 export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merged = false, canWrite = true, embedded = false, onCountChange }: Props) {
@@ -161,8 +146,12 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
   // the choice. The link is optional, so a failed read is said in the form and
   // leaves parts free-text.
   const [catalogRead, setCatalogRead] = useState<'not yet' | 'reading' | 'read' | 'failed'>('not yet');
+  // Not read again, the currency may be the one before a change: no price is taken
+  // by it, and the person types the price.
+  const [currencyRead, setCurrencyRead] = useState(false);
+  const priceCurrency = currencyRead ? currencyCode : undefined;
   const loadCatalog = useCallback(async () => {
-    const [body] = await Promise.all([
+    const [body, organizationsRead] = await Promise.all([
       listCatalog({ isActive: true, isBundle: false, limit: 200 })
         .then((r) => (r.ok ? r.json() : null))
         .catch(() => null),
@@ -170,6 +159,7 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
       // organization switcher. That one can be from before the currency was changed.
       readOrganizationsAgain(),
     ]);
+    setCurrencyRead(organizationsRead);
     if (!Array.isArray(body?.data)) { setCatalogRead('failed'); return; }
     setCatalog(body.data as CatalogItem[]);
     setCatalogRead('read');
@@ -202,9 +192,9 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
     setPickedItem(it);
     setDescription(it.name);
     // Price-book row in the org currency, or blank — never another currency's row.
-    const price = priceFor(it, currencyCode);
+    const price = priceFor(it, priceCurrency);
     setUnitPrice(price != null ? String(Number(price)) : '');
-    const costUsable = it.costBasis != null && !!currencyCode && it.costCurrency?.toUpperCase() === currencyCode.toUpperCase();
+    const costUsable = it.costBasis != null && !!priceCurrency && it.costCurrency?.toUpperCase() === priceCurrency.toUpperCase();
     setCostBasis(costUsable ? String(Number(it.costBasis)) : '');
   };
 
@@ -516,7 +506,7 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
             ) : catalog.length > 0 && (
               <CatalogItemPicker
                 items={catalog}
-                currencyCode={currencyCode ?? ''}
+                currencyCode={priceCurrency ?? ''}
                 onSelect={pickCatalogItem}
                 includeBundles={false}
                 placeholder={t('ticketPartsCard.catalogPlaceholder')}

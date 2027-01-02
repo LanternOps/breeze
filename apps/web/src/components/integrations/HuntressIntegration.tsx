@@ -110,7 +110,7 @@ type HuntressOrgMapping = {
 };
 
 type SaveState = {
-  status: "idle" | "saving" | "saved" | "error";
+  status: "idle" | "saving" | "saved" | "warning" | "error";
   message?: string;
 };
 type SyncState = {
@@ -266,7 +266,10 @@ export default function HuntressIntegration() {
   const [mappingSaving, setMappingSaving] = useState<Record<string, boolean>>(
     {},
   );
-  const [mappingError, setMappingError] = useState<string | null>(null);
+  /** By what was to be mapped; two can be saved at the same time. */
+  const [mappingErrors, setMappingErrors] = useState<ReadonlyMap<string, { message: string; orgId: string | null }>>(new Map());
+  /** The question stands over the list and would hide what is said there. */
+  const questionOpen = useRef(false);
   const [mappingSearch, setMappingSearch] = useState("");
   const [showUnmappedOnly, setShowUnmappedOnly] = useState(false);
 
@@ -279,6 +282,13 @@ export default function HuntressIntegration() {
     },
     [],
   );
+
+  // A failed mapping stands in its row; only a person who left the panel is told by a toast.
+  const shown = useRef(false);
+  useEffect(() => {
+    shown.current = true;
+    return () => { shown.current = false; };
+  }, []);
 
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
   // Token-capability gate (two-layer context model): the partner configuration
@@ -549,11 +559,10 @@ export default function HuntressIntegration() {
         });
         return;
       }
+      const warning = (json as { syncWarning?: string }).syncWarning;
       setSaveState({
-        status: "saved",
-        message:
-          (json as { syncWarning?: string }).syncWarning ??
-          t("huntressIntegration.integrationSaved"),
+        status: warning ? "warning" : "saved",
+        message: warning ?? t("huntressIntegration.integrationSaved"),
       });
       setKept({ name, accountId });
       emptySecrets();
@@ -592,6 +601,7 @@ export default function HuntressIntegration() {
       setSyncState({ status: "idle" });
       setIntegration(null);
       setHuntressOrgs([]);
+      setMappingErrors(new Map());
       await load(true);
     } catch (err) {
       setDisconnectOpen(false);
@@ -740,7 +750,8 @@ export default function HuntressIntegration() {
   const handleMap = async (huntressOrgId: string, orgId: string | null): Promise<boolean> => {
     if (!integration) return false;
     setMappingSaving((prev) => ({ ...prev, [huntressOrgId]: true }));
-    setMappingError(null);
+    setMappingErrors((errors) => new Map([...errors].filter(([id]) => id !== huntressOrgId)));
+    let inRow = false;
     try {
       await runAction({
         request: () =>
@@ -753,6 +764,8 @@ export default function HuntressIntegration() {
             }),
           }),
         errorFallback: t("huntressIntegration.failedToMap"),
+        // Said in its row, unless nobody would see it there.
+        suppressErrorToast: () => (inRow = shown.current && !questionOpen.current),
         successMessage: orgId
           ? t("huntressIntegration.organizationMapped")
           : t("huntressIntegration.organizationUnmapped"),
@@ -760,9 +773,7 @@ export default function HuntressIntegration() {
       await Promise.all([fetchMappings(), fetchNumbers()]);
       return true;
     } catch (err) {
-      setMappingError(
-        err instanceof ActionError ? err.message : t("huntressIntegration.networkError"),
-      );
+      if (inRow && err instanceof ActionError) setMappingErrors((errors) => new Map([...errors, [huntressOrgId, { message: err.message, orgId }]]));
       handleActionError(err, t("huntressIntegration.failedToMap"));
       // No clear answer: the list says whether it was changed.
       if (mayHaveHappened(err)) await fetchHuntressOrgs();
@@ -790,6 +801,7 @@ export default function HuntressIntegration() {
     unmapText: (names) => t("mappingMove.huntressUnmap", { ...names }),
     testId: "huntress-org",
   });
+  questionOpen.current = Boolean(mappingMove.question);
   const mappingRef = useRef<HTMLDivElement>(null);
   useListFocus(mappingRef, t("huntressIntegration.organizationMapping"));
 
@@ -803,10 +815,22 @@ export default function HuntressIntegration() {
     />
   );
 
+  const saveMessage = (
+    <span
+      role="status"
+      className={`text-sm empty:sr-only ${saveState.status === "error" ? "text-destructive-ink" : saveState.status === "warning" ? "text-warning-ink" : "text-success-ink"}`}
+      data-testid="huntress-save-message"
+    >
+      {saveState.message}
+    </span>
+  );
+
   if (!read) {
     return (
       <StateRegion label={t("huntressIntegration.huntressIntegration")} className="space-y-6">
         {header}
+        {/* The first save went through and the read after it did not. */}
+        {saveState.message && <p>{saveMessage}</p>}
         {loadError && !loading ? (
           <LoadErrorState
             error={loadError}
@@ -839,7 +863,13 @@ export default function HuntressIntegration() {
       </div>
     </>
   );
+  /** Nothing once the list says that it was done after all. */
+  const errorOf = (row: HuntressOrgMapping) => {
+    const failed = mappingErrors.get(row.huntressOrgId);
+    return failed && failed.orgId !== row.mappedOrgId ? failed.message : undefined;
+  };
   const mappingOrg = (row: HuntressOrgMapping, testId: string) => (
+    <>
     <MappingOrgField
       thing={asThing(row)}
       organizations={orgOptions}
@@ -863,7 +893,13 @@ export default function HuntressIntegration() {
         </button>
       )}
     </MappingOrgField>
+    {errorOf(row) && (
+      <p role="alert" className="mt-1 text-xs text-destructive-ink" data-testid={`${testId}-error`}>{errorOf(row)}</p>
+    )}
+    </>
   );
+  /** A search or another page can take the row away meanwhile: then it is said above the list. */
+  const errorsWithoutRow = huntressOrgs.filter((row) => errorOf(row) && !mappingList.pageRows.includes(row));
   const mappingStatus = (row: HuntressOrgMapping) =>
     mappingMove.busy(row.huntressOrgId) ? (
       <Loader2 className="inline h-4 w-4 animate-spin text-muted-foreground" />
@@ -1113,13 +1149,7 @@ export default function HuntressIntegration() {
               </button>
             )}
             {/* There before its text, or a screen reader may miss it. */}
-            <span
-              role="status"
-              className={`text-sm empty:sr-only ${saveState.status === "error" ? "text-destructive-ink" : "text-success-ink"}`}
-              data-testid="huntress-save-message"
-            >
-              {saveState.message}
-            </span>
+            {saveMessage}
             <span
               role="status"
               className={`text-sm empty:sr-only ${syncState.status === "error" ? "text-destructive-ink" : syncState.status === "warning" ? "text-warning-ink" : "text-success-ink"}`}
@@ -1335,9 +1365,9 @@ export default function HuntressIntegration() {
               </span>
             )}
           </div>
-          {mappingError && (
-            <div className={`mt-4 rounded-md border p-3 text-sm ${CHIP_TONE.danger}`}>
-              {mappingError}
+          {errorsWithoutRow.length > 0 && (
+            <div role="alert" className={`mt-4 rounded-md border p-3 text-sm ${CHIP_TONE.danger}`} data-testid="huntress-mapping-error">
+              {errorsWithoutRow.map((row) => <p key={row.huntressOrgId}>{asThing(row).name}: {errorOf(row)}</p>)}
             </div>
           )}
 
@@ -1379,7 +1409,7 @@ export default function HuntressIntegration() {
                   aria-label={t(
                     "huntressIntegration.searchHuntressOrBreezeOrganizations",
                   )}
-                  className="h-9 w-full rounded-md border bg-background pl-9 pr-8 text-sm outline-hidden focus:ring-2 focus:ring-primary/30"
+                  className="h-9 w-full rounded-md border bg-background pl-9 pr-8! text-sm pointer-coarse:pr-11! outline-hidden focus:ring-2 focus:ring-primary/30"
                 />
                 {mappingSearch && (
                   <button
@@ -1389,7 +1419,7 @@ export default function HuntressIntegration() {
                       setMappingSearch("");
                       mappingList.resetPage();
                     }}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                    className="absolute right-0.5 top-1/2 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:text-foreground pointer-coarse:right-0 pointer-coarse:h-11 pointer-coarse:w-11"
                   >
                     <X className="h-4 w-4" />
                   </button>

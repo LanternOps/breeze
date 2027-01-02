@@ -4,7 +4,7 @@ import { useIsOrganizationScope } from './partnerOnlyFeatures';
 import { formatMinutes } from './timeFormat';
 import { formatMoney } from '../components/billing/shared/format';
 import { broadcastBillingChanged, onBillingChanged, onTimerChanged } from './timerActions';
-import { useOnWindowReturn } from '../hooks/useOnWindowReturn';
+import { useReadOnReturn } from '../hooks/useReadOnReturn';
 
 /** Customer work approval (#8196): shapes of GET /tickets/:id/approval-summary. */
 export type Effective<T> = { value: T; source: 'org' | 'partner' | 'default' };
@@ -150,11 +150,19 @@ export function useTicketApprovalSummary(ticketId: string): {
   // The number of the newest read, and of the newest one that was shown.
   const asked = useRef(0);
   const shown = useRef(0);
+  /** When the newest read was answered; 0 while it was not. */
+  const readAt = useRef(0);
 
   const read = useCallback(async (onReturn: boolean) => {
     if (orgScope) return;
     const requested = ticketId;
     const mine = ++asked.current;
+    // If this read fails, the next return to the window reads at once.
+    if (!onReturn) readAt.current = 0;
+    const answered = () => {
+      shown.current = mine;
+      if (mine === asked.current) readAt.current = Date.now();
+    };
     // An answer for the previously selected ticket, or an older one that comes late.
     const isPast = () => requested !== latest.current || mine < shown.current;
     try {
@@ -162,13 +170,13 @@ export function useTicketApprovalSummary(ticketId: string): {
       if (isPast()) return;
       if (res.status === 403 || res.status === 404) {
         // Not applicable (org-scope caller, or the feature is off): render nothing.
-        shown.current = mine;
+        answered();
         setSummary(null);
         setError(false);
         return;
       }
       if (!res.data) throw new Error(`approval-summary failed (${res.status})`);
-      shown.current = mine;
+      answered();
       setSummary(res.data);
       setError(false);
     } catch (err) {
@@ -181,7 +189,7 @@ export function useTicketApprovalSummary(ticketId: string): {
     }
   }, [ticketId, orgScope]);
   const reload = useCallback(() => read(false), [read]);
-  useOnWindowReturn(() => void read(true));
+  useReadOnReturn(() => read(true), readAt);
 
   useEffect(() => {
     setSummary(null);

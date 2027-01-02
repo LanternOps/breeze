@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const fetchWithAuth = vi.hoisted(() => vi.fn());
 vi.mock('../stores/auth', () => ({ fetchWithAuth }));
 
+import { getPartnerMe } from '../lib/api/sharedRead';
 import { browserTimezone, getPartnerTimezone } from '../lib/defaultTimezone';
 import { useDefaultTimezone } from './useDefaultTimezone';
 
@@ -69,5 +70,12 @@ describe('useDefaultTimezone', () => {
     expect(fetchWithAuth).toHaveBeenCalledTimes(1);
     await getPartnerTimezone();
     expect(fetchWithAuth).toHaveBeenCalledTimes(2);
+  });
+
+  it('shares a read in flight with everyone else who asks for the partner', async () => {
+    fetchWithAuth.mockResolvedValue(answer({ timezone: 'America/Denver' }));
+    const [me, zone] = await Promise.all([getPartnerMe(), getPartnerTimezone()]);
+    expect(fetchWithAuth).toHaveBeenCalledTimes(1);
+    expect([me.ok, zone]).toEqual([true, 'America/Denver']);
   });
 });
