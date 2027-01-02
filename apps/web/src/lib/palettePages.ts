@@ -41,10 +41,7 @@ const topologyRead = { resource: 'topology', action: 'read' } as const;
 const auditRead = { resource: 'audit', action: 'read' } as const;
 const catalogRead = { resource: 'catalog', action: 'read' } as const;
 
-/**
- * Who can open each entry of /integrations, by its hash: what the routes behind
- * its panel ask for. The page reads it for its own list and panels.
- */
+/** Which entries of /integrations a person is offered, by hash. The page reads it for its own list and panels. */
 export const INTEGRATION_GATES = {
   overview: { partnerScopeOnly: true, requiredPermission: orgsRead },
   psa: { requiredPermission: orgsRead },

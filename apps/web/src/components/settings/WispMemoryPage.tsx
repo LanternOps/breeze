@@ -39,7 +39,7 @@ type UserOption = { id: string; name?: string; email?: string };
 /** The API answers at most this many, the most recently updated first (`MEMORY_LIST_LIMIT`), and does not say when it left some out. */
 const LIST_LIMIT = 500;
 
-/** What GET /users asks for, which fills the choice of a technician. */
+/** The right that the tab of the technicians needs. */
 const USERS_READ = { resource: 'users', action: 'read' } as const;
 
 const NONE: MemoryBlockDto[] = [];

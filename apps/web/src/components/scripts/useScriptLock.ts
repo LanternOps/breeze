@@ -10,10 +10,9 @@ export type ScriptLock = 'builtIn' | 'provider' | 'partnerWide' | 'noWrite';
 type Owner = Pick<Script, 'orgId' | 'partnerId' | 'isSystem'>;
 
 /**
- * Why this person may not change or delete a script, as far as its owner decides
- * it: null when nothing is in the way, undefined while the session is not read
- * yet. It mirrors `authorizeScriptWrite` (`apps/api/src/services/scriptWrite.ts`).
- * UX only: the API checks again, and the permission is asked for separately.
+ * Why this person may not change or delete a script because of its owner: null
+ * when nothing is in the way, undefined while the session is not read yet.
+ * UX only: the API decides.
  */
 export function useScriptOwnerLock(): (script: Owner) => ScriptLock | null | undefined {
   const session = useJwtClaims();

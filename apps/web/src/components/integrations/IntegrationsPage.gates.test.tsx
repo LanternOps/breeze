@@ -70,7 +70,7 @@ beforeEach(() => {
 
 const ALL = Object.keys(INTEGRATION_GATES);
 
-// [entry, what its routes ask for]
+// [entry, the right that offers it]
 const NEEDS: ReadonlyArray<[string, string]> = [
   ["overview", "organizations:read"], ["psa", "organizations:read"], ["sentinelone", "devices:read"],
   ["edr", "organizations:read"], ["google", "organizations:read"], ["m365", "organizations:read"],

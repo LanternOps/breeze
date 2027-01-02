@@ -70,7 +70,7 @@ describe('ScriptList offers the actions a person may use', () => {
   });
 });
 
-// PUT and DELETE /scripts/:id and POST /scripts/bulk ask the owner too (`authorizeScriptWrite`).
+// Whether a script can be changed depends on its owner too.
 describe('ScriptList offers changes only for scripts the person may change', () => {
   const ALL = [grant('*')];
   const own = { ...ROWS[0]!, orgId: 'o1', partnerId: 'p1' };

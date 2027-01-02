@@ -49,7 +49,7 @@ export function ScriptTargetField({ id, label, value, onChange, organizations, a
 /**
  * What a copy of a script needs to have an owner: 'ask' when the person has to choose an
  * organization, else the one to send (without one, the server finds the owner by itself).
- * It mirrors `resolveScriptCloneScope` (`apps/api/src/services/scriptWrite.ts`), which decides.
+ * The API decides.
  */
 export function useCopyOwner(): (script: Pick<Script, 'orgId' | 'partnerId' | 'isSystem'>) => 'ask' | { orgId?: string } {
   const ownerLock = useScriptOwnerLock();

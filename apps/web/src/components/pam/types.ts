@@ -219,10 +219,7 @@ export interface PamRule {
   matchRiskTierValidTiers?: number[] | null;
 }
 
-/**
- * One entry of a signer group, as the API stores and answers it (StoredSignerEntry in db/schema/pam.ts):
- * a name alone, or an object that pins a name, a certificate thumbprint, or both.
- */
+/** One entry of a signer group: a name alone, or an object with a name, a certificate thumbprint, or both. */
 export type PamSigner = string | { subjectCn?: string; thumbprint?: string };
 
 /**
@@ -347,7 +344,7 @@ export const VERDICT_KEYS: Record<PamVerdict, string> = {
   ignore: 'security:pamWords.verdict.ignore',
 };
 
-// English only, for the window of a rule (PamRuleModal), which does not use the keys yet.
+// English only, for the window of a rule.
 export const STATUS_LABELS: Record<ElevationStatus, string> = {
   pending: 'Pending',
   approved: 'Approved',
