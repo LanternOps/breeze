@@ -91,25 +91,23 @@ function DueDateField({ saved, disabled, onSave }: { saved: string; disabled: bo
     return !!field && !field.disabled && (field.validity.badInput || field.value !== saved);
   }, t('settings:partnerSettingsPage.unsavedConfirm'));
 
-  const latestSave = useRef(onSave);
-  latestSave.current = onSave;
-  /** The newest day to send, null while no save is under way. */
-  const wanted = useRef<string | null>(null);
+  /** The newest day to send, null while no save is under way. With the save it was picked with:
+   *  this field can be gone by then, and the page shows another ticket. */
+  const wanted = useRef<{ day: string; onSave: typeof onSave } | null>(null);
   // One save at a time: the next day goes out after the answer to the one before, so a
   // slow answer to an older day is never the last word, neither here nor on the server.
-  const sendWanted = () => {
-    const day = wanted.current ?? '';
-    void Promise.resolve(latestSave.current(day || null)).finally(() => {
-      if (wanted.current !== day) { sendWanted(); return; }
+  const sendWanted = (next: { day: string; onSave: typeof onSave }) => {
+    void Promise.resolve(next.onSave(next.day || null)).finally(() => {
+      if (wanted.current && wanted.current.day !== next.day) { sendWanted(wanted.current); return; }
       wanted.current = null;
-      setSent({ day, waiting: false });
+      setSent({ day: next.day, waiting: false });
     });
   };
   const send = (day: string) => {
     const underWay = wanted.current !== null;
-    wanted.current = day;
+    wanted.current = { day, onSave };
     setSent({ day, waiting: true });
-    if (!underWay) sendWanted();
+    if (!underWay) sendWanted(wanted.current);
   };
 
   const save = (field: HTMLInputElement, again = false) => {

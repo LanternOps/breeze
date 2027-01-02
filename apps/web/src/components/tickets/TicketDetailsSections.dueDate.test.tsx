@@ -12,11 +12,11 @@ import type { TicketDetail } from './ticketConfig';
 import { confirmLeave } from '../../lib/unsavedWork';
 
 const onFieldSave = vi.fn();
-const ui = (dueDate: string | null, id = 'tk-1') => (
+const ui = (dueDate: string | null, id = 'tk-1', save: typeof onFieldSave = onFieldSave) => (
   <TicketDetailsSections
     ticket={{ id, orgId: 'o-1', ticketType: 'incident', tags: [], dueDate, createdAt: '2026-06-01T00:00:00Z' } as unknown as TicketDetail}
     merged={false} canEdit canWrite categories={[]}
-    onTypeChange={() => {}} onCategoryChange={() => {}} onFieldSave={onFieldSave}
+    onTypeChange={() => {}} onCategoryChange={() => {}} onFieldSave={save}
   />
 );
 const field = () => screen.getByTestId<HTMLInputElement>('ticket-workbench-due');
@@ -65,6 +65,24 @@ describe('due date', () => {
   };
   const retry = () => screen.queryByTestId('ticket-workbench-due-retry');
   const sentDays = () => onFieldSave.mock.calls.map(([patch]) => patch.dueDate?.slice(0, 10) ?? null);
+
+  it('sends a waiting day to the ticket it was picked for, also when another one is open by then', async () => {
+    const user = userEvent.setup();
+    const answers = heldSaves();
+    const saveOfNext = vi.fn();
+    const view = render(ui('2026-01-02T00:00:00.000Z'));
+    field().focus();
+    typeYear(['2027-06-15']);
+    await user.keyboard('{Enter}');
+    typeYear(['2027-06-16']);
+    await user.keyboard('{Enter}');
+    // The page hands down the save of the next ticket one render before its data.
+    view.rerender(ui('2026-01-02T00:00:00.000Z', 'tk-1', saveOfNext));
+    view.rerender(ui(null, 'tk-2', saveOfNext));
+    await answers[0]!();
+    expect(saveOfNext).not.toHaveBeenCalled();
+    expect(sentDays()).toEqual(['2027-06-15', '2027-06-16']);
+  });
 
   it('sends the former date when it is picked again while the first save is under way', async () => {
     const user = userEvent.setup();
