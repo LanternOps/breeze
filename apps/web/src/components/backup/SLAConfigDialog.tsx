@@ -321,7 +321,7 @@ export default function SLAConfigDialog({ config, onClose }: SLAConfigDialogProp
                         onChange={() => toggleGroup(g.id)}
                         className="h-3.5 w-3.5"
                       />
-                      <span className="text-foreground">{g.name}</span>
+                      <span className="min-w-0 break-words text-foreground">{g.name}</span>
                     </label>
                   ))
                 )}
