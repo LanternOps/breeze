@@ -20,6 +20,7 @@ import { useRead } from "../shared/states/useRead";
 import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from "../shared/states/loadError";
 import "@/lib/i18n";
 import { ReadOnlyNote, useMayChange } from "../settings/PermissionFieldset";
+import { CHIP_TONE } from "../shared/chipTones";
 
 const emptyForm = { provider: "cove", name: "", baseUrl: "", showInPortal: false, values: {} as Record<string, string> };
 
@@ -269,7 +270,7 @@ export default function BackupProvidersIntegration() {
           <div data-testid="backup-test-modal">
             <h3 id="backup-test-modal-title" className="text-lg font-semibold">{testTitle}</h3>
             {testResult.success ? (
-              <div className="mt-4 rounded-md border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">
+              <div className={`mt-4 rounded-md border p-4 text-sm ${CHIP_TONE.success}`}>
                 <p>{t("backupProviders.testSignedIn", { name: testResult.rootName ?? "" })}</p>
                 <p className="mt-1">{t("backupProviders.testVisible", { value: testResult.customerCount ?? 0 })}</p>
               </div>

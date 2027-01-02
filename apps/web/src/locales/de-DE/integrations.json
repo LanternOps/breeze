@@ -396,7 +396,7 @@
     "disconnect": "Trennen",
     "connectionDetails": "Verbindungsdetails",
     "domain": "Domäne",
-    "adminImpersonated": "Admin (imitiert)",
+    "adminImpersonated": "Admin (in dessen Namen gehandelt wird)",
     "serviceAccount": "Dienstkonto",
     "lastVerified": "Zuletzt überprüft",
     "never": "Nie",

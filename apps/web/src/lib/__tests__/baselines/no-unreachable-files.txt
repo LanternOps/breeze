@@ -15,5 +15,4 @@ components/security/threats/readFinding.ts
 components/security/threats/sendFindingActions.ts
 components/shared/record/recordRoots.ts
 components/topology/topologyFetchAllowlist.ts
-lib/executionRefusedFields.ts
 lib/runActionAllowlist.ts

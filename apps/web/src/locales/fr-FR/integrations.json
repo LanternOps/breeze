@@ -396,7 +396,7 @@
     "disconnect": "Déconnecter ",
     "connectionDetails": "Détails de la connexion",
     "domain": "Domaine",
-    "adminImpersonated": "Admin (usurisé d’usurpation)",
+    "adminImpersonated": "Admin (au nom duquel Breeze agit)",
     "serviceAccount": "Compte de service",
     "lastVerified": "Dernière vérification",
     "never": "Jamais",
