@@ -376,6 +376,17 @@ describe('OrgBrandingEditor logo (#9673)', () => {
     expect(screen.getByText('No Partner logo configured')).toBeTruthy();
   });
 
+  // No layout in jsdom: 13rem is what a card needs to show a whole colour code.
+  it('puts the two colours side by side only where a whole colour code fits', async () => {
+    mockPortal({ logoUrl: null, partnerLogoUrl: null });
+    const { container } = render(<OrgBrandingEditor organizationName="Acme" orgId={ORG_ID} />);
+    await loaded(container);
+    const grid = screen.getByTestId('branding-primary-color').closest('.grid')!;
+    expect(grid).toContainElement(screen.getByTestId('branding-secondary-color'));
+    expect(grid).toHaveClass('grid-cols-[repeat(auto-fit,minmax(13rem,1fr))]');
+    expect(grid).not.toHaveClass('md:grid-cols-2');
+  });
+
   it('a person without a mouse reaches the upload with Tab and uploads a logo', async () => {
     const unloadHiddenClass = loadHiddenClass();
     try {
