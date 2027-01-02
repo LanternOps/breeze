@@ -93,6 +93,13 @@ describe('TicketCategoriesPage', () => {
     expect(screen.getByTestId('ticket-categories-create-button')).toBeInTheDocument();
   });
 
+  // Measured in a browser at 360 to 1280 px: without this one long name moves the buttons of every row out of the table's view.
+  it('a long word in a name breaks, and the name keeps a width that can be read', async () => {
+    mockGetCategories([CAT_PARENT]);
+    render(<TicketCategoriesPage />);
+    expect(await screen.findByTestId('ticket-category-name-p1')).toHaveClass('min-w-32', '[overflow-wrap:anywhere]');
+  });
+
   it('shows empty state when no categories', async () => {
     mockGetCategories([]);
     render(<TicketCategoriesPage />);
