@@ -578,7 +578,6 @@
     "reopen": "Riapri",
     "reopenDone": "\"{{title}}\" è di nuovo aperto per {{org}}.",
     "reopensOnReading": "Un consiglio completato si riapre quando una lettura successiva mostra ancora il problema. Uno ignorato resta tale finché non lo riapri.",
-    "next": "Avanti",
     "loadFailed": "Impossibile caricare le raccomandazioni",
     "urgentCountFailed": "Impossibile contare i consigli critici e alti aperti.",
     "notMeasuredTitle": "Ancora nessun dato",
@@ -602,10 +601,8 @@
       "defaultAccounts": "Account amministratore predefiniti",
       "criticalPatches": "Dispositivi a cui ora mancano patch critiche"
     },
-    "pageOf": "Pagina {{page}} di {{totalPages}}",
     "passwordPolicy": "Criterio password",
     "patchCompliance": "Conformità patch",
-    "previous": "Indietro",
     "prioritizedRemediationGuidance": "Indicazioni di remediation con priorità",
     "securityRecommendations": "Raccomandazioni di sicurezza",
     "total": "Totale",
@@ -879,7 +876,8 @@
     "oneDevice": "Un dispositivo",
     "stateActive": "In coda o in esecuzione",
     "stateAll": "Tutte le scansioni",
-    "stateEnded": "Terminate"
+    "stateEnded": "Terminate",
+    "selectionMode": "Numero di dispositivi"
   },
   "threatFilters": {
     "search": "Cerca minacce",
@@ -3350,7 +3348,10 @@
         "compileFailed": "Questo set non si compila con le regole attuali, quindi non è stato analizzato nulla:",
         "bodyTimeout": "Il caricamento ha richiesto troppo tempo. Riprova.",
         "unexpected": "Non è stato possibile completare il test. Riprova."
-      }
+      },
+      "matched": "{{count}} regole corrispondono.",
+      "matched_one": "{{count}} regola corrisponde.",
+      "matched_other": "{{count}} regole corrispondono."
     },
     "severity": {
       "low": "Bassa",
@@ -3577,7 +3578,9 @@
     "message": "Breeze crea un incidente di sicurezza in Risposta di sicurezza da questo rilevamento. Sul dispositivo non cambia nulla.",
     "confirm": "Crea incidente",
     "created": "L’incidente di sicurezza è stato creato.",
-    "open": "Apri incidente"
+    "open": "Apri incidente",
+    "promoteNamed": "Promuovi a incidente: {{target}}",
+    "openNamed": "Apri incidente: {{target}}"
   },
   "vulnExplanations": {
     "risk": "Punteggio di priorità Breeze (0–100): il punteggio CVSS riportato su 100, più un aumento per la probabilità di sfruttamento (EPSS). Le CVE con sfruttamento noto (KEV) non scendono mai sotto 85. Più è alto, prima va corretta.",

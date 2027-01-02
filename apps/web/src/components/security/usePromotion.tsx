@@ -1,4 +1,4 @@
-import { useState, type JSX } from 'react';
+import { useEffect, useRef, useState, type JSX } from 'react';
 import { Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
@@ -24,7 +24,7 @@ export interface PromotionRequest {
 export type PromotionState = { state: 'sending' } | { state: 'created'; incidentId: string } | { state: 'exists' } | null;
 
 export interface PromotionActionProps {
-  /** Built when the button is pressed. */
+  /** Built for the name of the control, and again when the button is pressed. */
   request: () => PromotionRequest;
   id: string;
   /** The incident the server already links to this finding. */
@@ -52,6 +52,17 @@ export function usePromotion(prefix: string): {
   const [created, setCreated] = useState<ReadonlyMap<string, string>>(new Map());
   // The server says that there is an incident, not which one.
   const [conflicts, setConflicts] = useState<ReadonlySet<string>>(new Set());
+  // The finding whose button had the focus when its incident was there: what replaces the button takes it.
+  const handOver = useRef<string | null>(null);
+  const takeOver = (id: string) => (element: HTMLElement | null) => {
+    if (element && handOver.current === id && document.activeElement === document.body) element.focus();
+  };
+  useEffect(() => {
+    handOver.current = null;
+  }, [created, conflicts]);
+  const buttonGoes = (id: string) => {
+    if (document.activeElement?.getAttribute('data-testid') === `${prefix}-promote-${id}`) handOver.current = id;
+  };
 
   const promote = async ({ id, input, onDone }: PromotionRequest) => {
     setSending((ids) => new Set(ids).add(id));
@@ -61,6 +72,7 @@ export function usePromotion(prefix: string): {
         errorFallback: t('securityOtherEdr.promoteFailed'),
         suppressErrorToast: (status) => status === 409,
       });
+      buttonGoes(id);
       setCreated((ids) => new Map(ids).set(id, incident.id));
       showToast({
         type: 'success',
@@ -70,6 +82,7 @@ export function usePromotion(prefix: string): {
       incidentId = incident.id;
     } catch (err) {
       if (err instanceof ActionError && err.status === 409) {
+        buttonGoes(id);
         setConflicts((ids) => new Set(ids).add(id));
         incidentId = null;
       } else handleActionError(err, t('securityOtherEdr.promoteFailed'));
@@ -90,14 +103,22 @@ export function usePromotion(prefix: string): {
     if (canPromote && stateOf(request.id) === null) setQuestion(request);
   };
 
+  const targetOf = ({ threat, device }: PromotionRequest) =>
+    t('threatActionDialog.target', {
+      threat: threat || t('threatActionDialog.unknownThreat'),
+      device: device || t('threatActionDialog.unknownDevice'),
+    });
+
   const renderAction = ({ request, id, incidentId }: PromotionActionProps) => {
     const incident = incidentId ?? created.get(id);
     if (incident) {
       return (
         <a
+          ref={takeOver(id)}
           href={`/incidents/${incident}`}
           data-testid={`${prefix}-promoted-${id}`}
           onClick={(event) => event.stopPropagation()}
+          aria-label={t('securityPromotion.openNamed', { target: targetOf(request()) })}
           className="text-xs font-medium text-primary hover:underline"
         >
           {t('securityPromotion.open')}
@@ -106,7 +127,7 @@ export function usePromotion(prefix: string): {
     }
     if (conflicts.has(id)) {
       return (
-        <span data-testid={`${prefix}-already-promoted-${id}`} className="text-xs text-muted-foreground">
+        <span ref={takeOver(id)} tabIndex={-1} data-testid={`${prefix}-already-promoted-${id}`} className="text-xs text-muted-foreground">
           {t('securityOtherEdr.alreadyPromoted')}
         </span>
       );
@@ -123,9 +144,10 @@ export function usePromotion(prefix: string): {
         }}
         // Not `disabled`: the question returns the focus here.
         aria-disabled={busy}
+        aria-label={t('securityPromotion.promoteNamed', { target: targetOf(request()) })}
         className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
       >
-        {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+        {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
         {t('securityOtherEdr.promoteToIncident')}
       </button>
     );
@@ -147,10 +169,7 @@ export function usePromotion(prefix: string): {
       dialogTestId="promotion-dialog"
     >
       <p className="wrap-break-word text-sm">
-        {t('threatActionDialog.target', {
-          threat: question.threat || t('threatActionDialog.unknownThreat'),
-          device: question.device || t('threatActionDialog.unknownDevice'),
-        })}
+        {targetOf(question)}
       </p>
     </ConfirmDialog>
   );

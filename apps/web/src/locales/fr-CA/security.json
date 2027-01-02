@@ -578,7 +578,6 @@
     "reopen": "Rouvrir",
     "reopenDone": "« {{title}} » est de nouveau ouverte pour {{org}}.",
     "reopensOnReading": "Une recommandation terminée se rouvre lorsqu’un relevé ultérieur montre encore le problème. Une recommandation ignorée le reste jusqu’à ce que vous la rouvriez.",
-    "next": "Suivant",
     "loadFailed": "Impossible de charger les recommandations",
     "urgentCountFailed": "Les recommandations critiques et élevées ouvertes n’ont pas pu être comptées.",
     "notMeasuredTitle": "Pas encore de données",
@@ -602,10 +601,8 @@
       "defaultAccounts": "Comptes administrateur par défaut",
       "criticalPatches": "Appareils auxquels il manque actuellement des correctifs critiques"
     },
-    "pageOf": "Page {{page}} de {{totalPages}}",
     "passwordPolicy": "Politique des mots de passe",
     "patchCompliance": "Conformité aux correctifs",
-    "previous": "Précédent",
     "prioritizedRemediationGuidance": "Directives prioritaires pour la remédiation",
     "securityRecommendations": "Recommandations de sécurité",
     "total": "Total",
@@ -879,7 +876,8 @@
     "oneDevice": "Un appareil",
     "stateActive": "En attente ou en cours",
     "stateAll": "Toutes les analyses",
-    "stateEnded": "Terminées"
+    "stateEnded": "Terminées",
+    "selectionMode": "Nombre d’appareils"
   },
   "threatFilters": {
     "search": "Rechercher des menaces",
@@ -3350,7 +3348,10 @@
         "compileFailed": "Cet ensemble ne compile pas avec ses règles actuelles, donc rien n’a été balayé :",
         "bodyTimeout": "Le téléversement a pris trop de temps. Réessayez.",
         "unexpected": "Le test n’a pas pu être effectué. Réessayez."
-      }
+      },
+      "matched": "{{count}} règles ont correspondu.",
+      "matched_one": "{{count}} règle a correspondu.",
+      "matched_other": "{{count}} règles ont correspondu."
     },
     "severity": {
       "low": "Faible",
@@ -3577,7 +3578,9 @@
     "message": "Breeze crée un incident de sécurité dans Réponse de sécurité à partir de ce résultat. Rien ne change sur l’appareil.",
     "confirm": "Créer l’incident",
     "created": "L’incident de sécurité a été créé.",
-    "open": "Ouvrir l’incident"
+    "open": "Ouvrir l’incident",
+    "promoteNamed": "Promouvoir en incident : {{target}}",
+    "openNamed": "Ouvrir l’incident : {{target}}"
   },
   "vulnExplanations": {
     "risk": "Score de priorité Breeze (0–100) : le score CVSS ramené sur 100, plus un supplément selon la probabilité d’exploitation (EPSS). Les CVE dont l’exploitation est connue (KEV) ne descendent jamais sous 85. Plus le score est élevé, plus il faut corriger tôt.",

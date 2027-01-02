@@ -578,7 +578,6 @@
     "reopen": "Reabrir",
     "reopenDone": "«{{title}}» está abierta de nuevo para {{org}}.",
     "reopensOnReading": "Una recomendación completada se vuelve a abrir cuando una lectura posterior aún muestra el problema. Una descartada sigue así hasta que la reabra.",
-    "next": "Siguiente",
     "loadFailed": "No se pudieron cargar las recomendaciones",
     "urgentCountFailed": "No se pudieron contar las recomendaciones abiertas críticas y altas.",
     "notMeasuredTitle": "Aún no hay datos",
@@ -602,10 +601,8 @@
       "defaultAccounts": "Cuentas de administrador predeterminadas",
       "criticalPatches": "Dispositivos a los que ahora les faltan parches críticos"
     },
-    "pageOf": "Página {{page}} de {{totalPages}}",
     "passwordPolicy": "Política de contraseñas",
     "patchCompliance": "Cumplimiento de parches",
-    "previous": "Anterior",
     "prioritizedRemediationGuidance": "Orientación de remediación priorizada",
     "securityRecommendations": "Recomendaciones de seguridad",
     "total": "Total",
@@ -879,7 +876,8 @@
     "oneDevice": "Un dispositivo",
     "stateActive": "En cola o en ejecución",
     "stateAll": "Todos los escaneos",
-    "stateEnded": "Finalizados"
+    "stateEnded": "Finalizados",
+    "selectionMode": "Cantidad de dispositivos"
   },
   "threatFilters": {
     "search": "Buscar amenazas",
@@ -3350,7 +3348,10 @@
         "compileFailed": "Este conjunto no compila con sus reglas actuales, así que no se escaneó nada:",
         "bodyTimeout": "La carga tardó demasiado. Inténtelo de nuevo.",
         "unexpected": "No se pudo completar la prueba. Inténtelo de nuevo."
-      }
+      },
+      "matched": "Coincidieron {{count}} reglas.",
+      "matched_one": "Coincidió {{count}} regla.",
+      "matched_other": "Coincidieron {{count}} reglas."
     },
     "severity": {
       "low": "Baja",
@@ -3577,7 +3578,9 @@
     "message": "Breeze crea un incidente de seguridad en Respuesta de seguridad a partir de este hallazgo. Nada cambia en el dispositivo.",
     "confirm": "Crear incidente",
     "created": "Se creó el incidente de seguridad.",
-    "open": "Abrir incidente"
+    "open": "Abrir incidente",
+    "promoteNamed": "Promover a incidente: {{target}}",
+    "openNamed": "Abrir incidente: {{target}}"
   },
   "vulnExplanations": {
     "risk": "Puntuación de prioridad de Breeze (0–100): la puntuación CVSS llevada a una escala de 100, más un aumento por la probabilidad de explotación (EPSS). Las CVE con explotación conocida (KEV) nunca bajan de 85. Cuanto más alta, antes hay que corregir.",

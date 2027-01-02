@@ -578,7 +578,6 @@
     "reopen": "Yeniden aç",
     "reopenDone": "\"{{title}}\", {{org}} için yeniden açık.",
     "reopensOnReading": "Tamamlanan bir öneri, sonraki bir okuma sorunu hâlâ gösterdiğinde yeniden açılır. Kapatılan öneri, siz yeniden açana kadar kapalı kalır.",
-    "next": "Sonraki",
     "loadFailed": "Öneriler yüklenemedi",
     "urgentCountFailed": "Açık kritik ve yüksek öneriler sayılamadı.",
     "notMeasuredTitle": "Henüz veri yok",
@@ -602,10 +601,8 @@
       "defaultAccounts": "Varsayılan yönetici hesapları",
       "criticalPatches": "Şu anda kritik yamaları eksik cihazlar"
     },
-    "pageOf": "Sayfa {{page}} / {{totalPages}}",
     "passwordPolicy": "Şifre Politikası",
     "patchCompliance": "Yama Uyumluluğu",
-    "previous": "Önceki",
     "prioritizedRemediationGuidance": "Öncelikli düzeltme kılavuzu",
     "securityRecommendations": "Güvenlik Önerileri",
     "total": "Toplam",
@@ -879,7 +876,8 @@
     "oneDevice": "Bir cihaz",
     "stateActive": "Kuyrukta veya çalışıyor",
     "stateAll": "Tüm taramalar",
-    "stateEnded": "Sona erenler"
+    "stateEnded": "Sona erenler",
+    "selectionMode": "Cihaz sayısı"
   },
   "threatFilters": {
     "search": "Tehditlerde ara",
@@ -3350,7 +3348,10 @@
         "compileFailed": "Bu küme güncel kurallarıyla derlenmiyor, bu nedenle hiçbir şey taranmadı:",
         "bodyTimeout": "Yükleme çok uzun sürdü. Yeniden deneyin.",
         "unexpected": "Test tamamlanamadı. Yeniden deneyin."
-      }
+      },
+      "matched": "{{count}} kural eşleşti.",
+      "matched_one": "{{count}} kural eşleşti.",
+      "matched_other": "{{count}} kural eşleşti."
     },
     "severity": {
       "low": "Düşük",
@@ -3577,7 +3578,9 @@
     "message": "Breeze bu bulgudan Güvenlik Müdahalesi içinde bir güvenlik olayı oluşturur. Cihazda hiçbir şey değişmez.",
     "confirm": "Olay oluştur",
     "created": "Güvenlik olayı oluşturuldu.",
-    "open": "Olayı aç"
+    "open": "Olayı aç",
+    "promoteNamed": "Olaya yükselt: {{target}}",
+    "openNamed": "Olayı aç: {{target}}"
   },
   "vulnExplanations": {
     "risk": "Breeze öncelik puanı (0–100): 100 ölçeğine çevrilmiş CVSS puanı ve istismar olasılığı (EPSS) için bir ek. İstismar edildiği bilinen (KEV) CVE’ler asla 85’in altında puan almaz. Puan ne kadar yüksekse o kadar erken düzeltin.",
