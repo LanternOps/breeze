@@ -431,7 +431,7 @@ async function readCatalogRows(
   );
 }
 
-async function listVulnerabilities(filters: {
+type FindingFilters = {
   status: string;
   deviceId?: string;
   severity?: string;
@@ -445,7 +445,10 @@ async function listVulnerabilities(filters: {
   allowedSiteIds?: string[];
   /** Org narrowing (web org selector); access pre-checked via auth.canAccessOrg. */
   orgId?: string;
-}) {
+};
+
+/** WHERE clause over device_vulnerabilities; null = nothing is in the caller's scope. */
+async function findingConditions(filters: FindingFilters): Promise<SQL[] | null> {
   const conditions: SQL[] = [];
   // 'all' means no status filter — return every status. Any other value is
   // treated as a specific status to match (open | patched | mitigated | accepted).
@@ -471,7 +474,7 @@ async function listVulnerabilities(filters: {
   // the allowedSiteIds filter pattern in reports/data.ts.
   if (filters.allowedSiteIds !== undefined) {
     if (filters.allowedSiteIds.length === 0) {
-      return [];
+      return null;
     }
     // Ephemeral Quick Support devices stay inside accessibleOrgIds for RLS, so
     // exclude them from this site-axis device enumeration explicitly.
@@ -481,10 +484,16 @@ async function listVulnerabilities(filters: {
       .where(and(inArray(devices.siteId, filters.allowedSiteIds), eq(devices.isEphemeral, false), notParkedDeviceCondition()));
     const allowedDeviceIds = allowedDeviceRows.map((r) => r.id);
     if (allowedDeviceIds.length === 0) {
-      return [];
+      return null;
     }
     conditions.push(inArray(deviceVulnerabilities.deviceId, allowedDeviceIds));
   }
+  return conditions;
+}
+
+async function listVulnerabilities(filters: FindingFilters) {
+  const conditions = await findingConditions(filters);
+  if (!conditions) return [];
 
   const deviceRows = await db
     .select({
@@ -510,8 +519,6 @@ async function listVulnerabilities(filters: {
   return mergeRows(deviceRows, catalogRows);
 }
 
-type MergedItem = ReturnType<typeof mergeRows>[number];
-
 type FleetRow = {
   id: string;
   cveId: string;
@@ -529,65 +536,84 @@ type FleetRow = {
 };
 
 /**
- * Collapse per-device findings into one row per CVE for the fleet view.
+ * One row per CVE for the fleet view, aggregated in Postgres: a large partner
+ * has hundreds of thousands of findings and a few thousand CVEs. Readiness is
+ * resolved only for the CVEs the response can show, since rank ignores it.
  * `id` = vulnerabilityId (stable aggregate key). Risk fields are CVE-constant;
  * we take the max riskScore across devices to be safe. Sort: riskScore DESC,
- * knownExploited (true first), epssScore DESC, cvssScore DESC — all nulls last.
+ * knownExploited (true first), epssScore DESC, cvssScore DESC (all nulls last),
+ * then cveId.
  */
-function aggregateFleet(items: MergedItem[], readyIds: ReadonlySet<string>): FleetRow[] {
-  const byVuln = new Map<string, FleetRow>();
-  const statusesByVuln = new Map<string, Set<string>>();
-  const readyDevicesByVuln = new Map<string, Set<string>>();
-  for (const item of items) {
-    if (readyIds.has(item.id)) {
-      const devicesReady = readyDevicesByVuln.get(item.vulnerabilityId) ?? new Set<string>();
-      devicesReady.add(item.deviceId);
-      readyDevicesByVuln.set(item.vulnerabilityId, devicesReady);
-    }
-    const statuses = statusesByVuln.get(item.vulnerabilityId);
-    if (statuses) {
-      statuses.add(item.status);
-    } else {
-      statusesByVuln.set(item.vulnerabilityId, new Set([item.status]));
-    }
+async function listFleetRows(filters: FindingFilters): Promise<FleetRow[]> {
+  const conditions = await findingConditions(filters);
+  if (!conditions) return [];
 
-    const existing = byVuln.get(item.vulnerabilityId);
-    if (existing) {
-      existing.deviceCount += 1;
-      if ((item.riskScore ?? -1) > (existing.riskScore ?? -1)) {
-        existing.riskScore = item.riskScore;
-      }
-      continue;
-    }
-    byVuln.set(item.vulnerabilityId, {
-      id: item.vulnerabilityId,
-      cveId: item.cveId,
-      cvssScore: item.cvssScore,
-      severity: item.severity,
-      knownExploited: item.knownExploited,
-      epssScore: item.epssScore,
-      riskScore: item.riskScore,
-      deviceCount: 1,
-      patchAvailable: item.patchAvailable,
-      patchReadyDeviceCount: 0,
-      statuses: [],
-    });
+  const groups = await db
+    .select({
+      vulnerabilityId: deviceVulnerabilities.vulnerabilityId,
+      deviceCount: sql<number>`count(*)::int`,
+      riskScore: sql<string | null>`max(${deviceVulnerabilities.riskScore})`,
+      statuses: sql<string[]>`array_agg(DISTINCT ${deviceVulnerabilities.status}::text)`,
+      // "device,software;…" per open finding: all Ready needs, so the findings are read once.
+      open: sql<string | null>`string_agg(concat_ws(',', ${deviceVulnerabilities.deviceId}, ${deviceVulnerabilities.softwareInventoryId}), ';') FILTER (WHERE ${deviceVulnerabilities.status} = 'open')`,
+    })
+    .from(deviceVulnerabilities)
+    .where(and(...conditions))
+    .groupBy(deviceVulnerabilities.vulnerabilityId);
+
+  const catalogRows = await readCatalogRows(groups.map((g) => g.vulnerabilityId), filters);
+  const catalogById = new Map(catalogRows.map((row) => [row.id, row]));
+
+  const ranked = groups
+    .flatMap((group): FleetRow[] => {
+      const catalog = catalogById.get(group.vulnerabilityId);
+      if (!catalog) return [];
+      return [{
+        id: group.vulnerabilityId,
+        cveId: catalog.cveId,
+        cvssScore: numericOrNull(catalog.cvssScore),
+        severity: catalog.severity,
+        knownExploited: catalog.knownExploited ?? false,
+        epssScore: numericOrNull(catalog.epssScore),
+        riskScore: numericOrNull(group.riskScore),
+        deviceCount: group.deviceCount,
+        patchAvailable: catalog.patchAvailable ?? false,
+        patchReadyDeviceCount: 0,
+        statuses: [...group.statuses].sort(),
+      }];
+    })
+    .sort((a, b) =>
+      compareScoresDescNullsLast(a.riskScore, b.riskScore)
+      || Number(b.knownExploited) - Number(a.knownExploited)
+      || compareScoresDescNullsLast(a.epssScore, b.epssScore)
+      || compareScoresDescNullsLast(a.cvssScore, b.cvssScore)
+      || (a.cveId < b.cveId ? -1 : a.cveId > b.cveId ? 1 : 0));
+
+  // "Ready" means what it means on the By-software column and the "Patch
+  // ready" tile: Remediate's resolver finds a pending, partner-approved patch
+  // (#7499). The catalog flag alone is vendor-level, and showing it as Ready
+  // gave this lens a third answer to "is there a patch?" (#9533).
+  // The patch-ready filter needs the answer for every CVE before it can cap.
+  const shown = filters.patchAvailable ? ranked : ranked.slice(0, FLEET_CVE_CAP);
+  const fixable = new Map(shown.filter((r) => r.patchAvailable && r.statuses.includes('open')).map((r) => [r.id, r]));
+  const openById = new Map(groups.map((g) => [g.vulnerabilityId, g.open]));
+  const open = [...fixable.values()].flatMap(({ id: vulnerabilityId, cveId }) =>
+    openById.get(vulnerabilityId)!.split(';').map((pair, i) => {
+      const [deviceId, softwareInventoryId = null] = pair.split(',') as [string, string?];
+      // The resolver only uses `id` to say which findings are Ready.
+      return { id: `${vulnerabilityId}:${i}`, deviceId, vulnerabilityId, softwareInventoryId, cveId, status: 'open', patchAvailable: true };
+    }));
+  const readyIds = await resolveReadyFindingIds(open);
+  const readyDevices = new Map<string, Set<string>>();
+  for (const f of open) {
+    if (!readyIds.has(f.id)) continue;
+    readyDevices.set(f.vulnerabilityId, (readyDevices.get(f.vulnerabilityId) ?? new Set()).add(f.deviceId));
   }
+  for (const [id, deviceIds] of readyDevices) fixable.get(id)!.patchReadyDeviceCount = deviceIds.size;
 
-  for (const row of byVuln.values()) {
-    const statuses = statusesByVuln.get(row.id);
-    row.statuses = statuses ? [...statuses].sort() : [];
-    row.patchReadyDeviceCount = readyDevicesByVuln.get(row.id)?.size ?? 0;
-  }
-
-  return Array.from(byVuln.values()).sort((a, b) => {
-    const byRisk = compareScoresDescNullsLast(a.riskScore, b.riskScore);
-    if (byRisk !== 0) return byRisk;
-    if (a.knownExploited !== b.knownExploited) return a.knownExploited ? -1 : 1;
-    const byEpss = compareScoresDescNullsLast(a.epssScore, b.epssScore);
-    if (byEpss !== 0) return byEpss;
-    return compareScoresDescNullsLast(a.cvssScore, b.cvssScore);
-  });
+  // The patch-ready filter (the tile's preset) narrows to CVEs with a Ready
+  // finding; readCatalogRows' catalog-flag condition is only a pre-filter.
+  return filters.patchAvailable ? ranked.filter((r) => r.patchReadyDeviceCount > 0) : ranked;
 }
 
 /** Map a fleet finding row to the per-device wire DTO, tagged with its
@@ -625,19 +651,7 @@ vulnerabilityRoutes.get('/', zValidator('query', fleetListQuerySchema), async (c
   // assertDeviceSiteAccess; this fleet (all-devices) query must also restrict to
   // the caller's allowed sites. Mirrors the site-filter pattern in core.ts.
   const perms = c.get('permissions') as UserPermissions | undefined;
-  const items = await listVulnerabilities({
-    ...query,
-    allowedSiteIds: perms?.allowedSiteIds,
-  });
-  // "Ready" means what it means on the By-software column and the "Patch
-  // ready" tile: Remediate's resolver finds a pending, partner-approved patch
-  // (#7499). The catalog flag alone is vendor-level, and showing it as Ready
-  // gave this lens a third answer to "is there a patch?" (#9533).
-  const readyIds = await resolveReadyFindingIds(items);
-  let rows = aggregateFleet(items, readyIds);
-  // The patch-ready filter (the tile's preset) narrows to CVEs with a Ready
-  // finding; readCatalogRows' catalog-flag condition is only a pre-filter.
-  if (query.patchAvailable) rows = rows.filter((r) => r.patchReadyDeviceCount > 0);
+  const rows = await listFleetRows({ ...query, allowedSiteIds: perms?.allowedSiteIds });
   return c.json({
     items: rows.slice(0, FLEET_CVE_CAP),
     hasMore: rows.length > FLEET_CVE_CAP,

@@ -236,6 +236,8 @@ describe('vulnerability accept-risk / reopen RBAC', () => {
 
 import { db } from '../db';
 
+const whereRows = (rows: unknown[]) => Object.assign(Promise.resolve(rows), { groupBy: () => Promise.resolve(rows) });
+
 describe('vulnerability fleet GET / — site-axis narrowing', () => {
   function fleetApp() {
     const a = new Hono();
@@ -271,10 +273,10 @@ describe('vulnerability fleet GET / — site-axis narrowing', () => {
         where: vi.fn().mockResolvedValue([{ id: 'dev-abc' }]),
       }),
     } as never);
-    // Second call: query deviceVulnerabilities (returns empty → no findings).
+    // Second call: aggregate deviceVulnerabilities (returns empty → no findings).
     selectMock.mockReturnValueOnce({
       from: vi.fn().mockReturnValue({
-        where: vi.fn().mockResolvedValue([]),
+        where: vi.fn(() => whereRows([])),
       }),
     } as never);
 
@@ -292,7 +294,7 @@ describe('vulnerability fleet GET / — site-axis narrowing', () => {
     // Only one select: deviceVulnerabilities (no site device-id lookup).
     selectMock.mockReturnValueOnce({
       from: vi.fn().mockReturnValue({
-        where: vi.fn().mockResolvedValue([]),
+        where: vi.fn(() => whereRows([])),
       }),
     } as never);
 
@@ -315,7 +317,7 @@ describe('GET /vulnerabilities — kevOnly/patchAvailable params', () => {
     // db.select falls back to the default mock chain (resolves []), so an
     // empty fleet is fine — this asserts schema acceptance, not data flow.
     vi.mocked(db.select).mockReturnValue({
-      from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([]) }),
+      from: vi.fn().mockReturnValue({ where: vi.fn(() => whereRows([])) }),
     } as never);
     const res = await app().request('/vulnerabilities?kevOnly=true&patchAvailable=false');
     expect(res.status).toBe(200);
@@ -332,7 +334,7 @@ describe('GET /vulnerabilities — kevOnly/patchAvailable params', () => {
 
   it('accepts expiringWithinDays and rejects out-of-range / non-numeric values', async () => {
     vi.mocked(db.select).mockReturnValue({
-      from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([]) }),
+      from: vi.fn().mockReturnValue({ where: vi.fn(() => whereRows([])) }),
     } as never);
     const ok = await app().request('/vulnerabilities?status=accepted&expiringWithinDays=14');
     expect(ok.status).toBe(200);
@@ -342,7 +344,7 @@ describe('GET /vulnerabilities — kevOnly/patchAvailable params', () => {
   });
 
   it('accepts an accessible orgId (org-selector narrowing) and 403s a denied one', async () => {
-    const where = vi.fn().mockResolvedValue([]);
+    const where = vi.fn((_condition: unknown) => whereRows([]));
     vi.mocked(db.select).mockReturnValue({
       from: vi.fn().mockReturnValue({ where }),
     } as never);
@@ -361,13 +363,6 @@ describe('GET /vulnerabilities — By-CVE "Ready" uses the Remediate resolver (#
   const V1 = 'v-ready';
   const V2 = 'v-vendor-only';
   const V3 = 'v-none';
-  const detectedAt = new Date('2026-06-01T00:00:00.000Z');
-  const deviceRows = [
-    { id: 'dv-1', deviceId: 'dev-1', vulnerabilityId: V1, softwareInventoryId: 'sw-1', status: 'open', riskScore: '90', detectedAt },
-    { id: 'dv-2', deviceId: 'dev-2', vulnerabilityId: V1, softwareInventoryId: 'sw-2', status: 'open', riskScore: '90', detectedAt },
-    { id: 'dv-3', deviceId: 'dev-1', vulnerabilityId: V2, softwareInventoryId: 'sw-1', status: 'open', riskScore: '80', detectedAt },
-    { id: 'dv-4', deviceId: 'dev-1', vulnerabilityId: V3, softwareInventoryId: 'sw-1', status: 'open', riskScore: '70', detectedAt },
-  ];
   const catalog = (id: string, cveId: string, patchAvailable: boolean) => ({
     id, cveId, cvssScore: '9.0', cvssVector: null, severity: 'critical', knownExploited: false, epssScore: null, patchAvailable,
   });
@@ -382,11 +377,16 @@ describe('GET /vulnerabilities — By-CVE "Ready" uses the Remediate resolver (#
     delete permissionsState.allowedSiteIds;
     granted.add('devices:read');
     vi.mocked(db.select).mockReset();
+    // `open` is the aggregate's "device,software;…" list; an OS finding has no software.
+    const group = (vulnerabilityId: string, open: string) =>
+      ({ vulnerabilityId, deviceCount: open.split(';').length, riskScore: '90', statuses: ['open'], open });
+    const groups = [group(V1, 'dev-1,sw-1;dev-2,sw-2'), group(V2, 'dev-1'), group(V3, 'dev-1,sw-1')];
+    // Aggregate, then catalog: the findings are read once.
     vi.mocked(db.select)
-      .mockReturnValueOnce({ from: () => ({ where: () => Promise.resolve(deviceRows) }) } as never)
+      .mockReturnValueOnce({ from: () => ({ where: () => whereRows(groups) }) } as never)
       .mockReturnValueOnce({ from: () => ({ where: () => ({ orderBy: () => Promise.resolve(catalogRows) }) }) } as never);
-    // Only dv-1 has a pending, partner-approved patch.
-    vi.mocked(resolveReadyFindingIds).mockReset().mockResolvedValue(new Set(['dv-1']));
+    // Only the first V1 finding has a pending, partner-approved patch.
+    vi.mocked(resolveReadyFindingIds).mockReset().mockResolvedValue(new Set([`${V1}:0`]));
   });
 
   it('reports Ready devices per CVE from the resolver, keeping the catalog flag as the vendor-fix signal', async () => {
@@ -398,9 +398,10 @@ describe('GET /vulnerabilities — By-CVE "Ready" uses the Remediate resolver (#
     // Vendor fix exists but no managed patch is Ready → not Ready.
     expect(byCve['CVE-2026-1002']).toMatchObject({ patchAvailable: true, patchReadyDeviceCount: 0 });
     expect(byCve['CVE-2026-1003']).toMatchObject({ patchAvailable: false, patchReadyDeviceCount: 0 });
-    // The resolver sees every merged finding (it applies the open + catalog pre-filter itself).
-    const seen = vi.mocked(resolveReadyFindingIds).mock.calls[0]?.[0].map((f: { id: string }) => f.id);
-    expect(seen).toEqual(expect.arrayContaining(['dv-1', 'dv-2', 'dv-3', 'dv-4']));
+    // The resolver sees the findings of the CVEs with a vendor fix, not the rest.
+    const seen = vi.mocked(resolveReadyFindingIds).mock.calls[0]?.[0]
+      .map((f) => [f.vulnerabilityId, f.deviceId, f.softwareInventoryId]);
+    expect(seen).toEqual([[V1, 'dev-1', 'sw-1'], [V1, 'dev-2', 'sw-2'], [V2, 'dev-1', null]]);
   });
 
   it('patchAvailable=true narrows to CVEs with a Ready finding — the same set the "Patch ready" tile counts', async () => {
@@ -408,6 +409,57 @@ describe('GET /vulnerabilities — By-CVE "Ready" uses the Remediate resolver (#
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.items.map((r: any) => r.cveId)).toEqual(['CVE-2026-1001']);
+  });
+});
+
+describe('GET /vulnerabilities — By-CVE ranking and cap', () => {
+  const group = (vulnerabilityId: string, riskScore: number) =>
+    ({ vulnerabilityId, deviceCount: 1, riskScore: String(riskScore), statuses: ['open'], open: 'dev-1,sw-1' });
+  const catalog = (id: string, cveId: string, patchAvailable: boolean) => ({
+    id, cveId, cvssScore: '9.0', cvssVector: null, severity: 'critical', knownExploited: false, epssScore: null, patchAvailable,
+  });
+  const mockList = (groups: unknown[], catalogRows: unknown[]) => {
+    vi.mocked(db.select)
+      .mockReturnValueOnce({ from: () => ({ where: () => whereRows(groups) }) } as never)
+      .mockReturnValueOnce({ from: () => ({ where: () => ({ orderBy: () => Promise.resolve(catalogRows) }) }) } as never);
+  };
+  const resolvedCves = (call: number) =>
+    vi.mocked(resolveReadyFindingIds).mock.calls[call]?.[0].map((f) => f.vulnerabilityId);
+
+  beforeEach(() => {
+    granted.clear();
+    delete permissionsState.allowedSiteIds;
+    granted.add('devices:read');
+    vi.mocked(db.select).mockReset();
+    vi.mocked(resolveReadyFindingIds).mockReset().mockResolvedValue(new Set());
+  });
+
+  it('breaks score ties by CVE ID, whatever order the rows arrive in', async () => {
+    mockList(
+      [group('v-1', 90), group('v-2', 90)],
+      [catalog('v-1', 'CVE-2026-2002', false), catalog('v-2', 'CVE-2026-2001', false)],
+    );
+    const body = await (await app().request('/vulnerabilities')).json();
+    expect(body.items.map((r: any) => r.cveId)).toEqual(['CVE-2026-2001', 'CVE-2026-2002']);
+  });
+
+  it('works out Ready only for the CVEs it returns, unless filtering on patch availability', async () => {
+    // 501 CVEs with a vendor fix, v-500 ranked last: one past the cap.
+    const ids = Array.from({ length: 501 }, (_, i) => `v-${i}`);
+    const groups = ids.map((id, i) => group(id, 1000 - i));
+    const catalogRows = ids.map((id, i) => catalog(id, `CVE-2026-${3000 + i}`, true));
+
+    mockList(groups, catalogRows);
+    const body = await (await app().request('/vulnerabilities')).json();
+    expect(body.items).toHaveLength(500);
+    expect(body.hasMore).toBe(true);
+    expect(resolvedCves(0)).toContain('v-499');
+    expect(resolvedCves(0)).not.toContain('v-500');
+
+    // The patch-ready filter needs every answer before it can cap.
+    mockList(groups, catalogRows);
+    await app().request('/vulnerabilities?patchAvailable=true');
+    expect(resolvedCves(1)).toContain('v-500');
   });
 });
 
