@@ -131,6 +131,8 @@ export default function InboundEmailCard() {
         });
         setCfg(next);
         if (patch.unknownSenderMode) setSenderDraft(null);
+        // Nowhere to route to any more: another organization chosen later must not bring the draft back.
+        if (patch.defaultTriageOrgId === null) setSenderDraft((mode) => (mode === 'triage' ? null : mode));
       } catch (err) {
         handleActionError(err, saveError);
       } finally {

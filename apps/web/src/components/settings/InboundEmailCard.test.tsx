@@ -470,5 +470,10 @@ describe('InboundEmailCard: unknown senders', () => {
     fireEvent.change(screen.getByTestId('inbound-triage-org'), { target: { value: '' } });
     await waitFor(() => expect(radio('quarantine')).toBeChecked());
     expect(save()).toHaveAttribute('aria-disabled', 'true');
+    // Nor does it come back with the next one.
+    await waitFor(() => expect(screen.getByTestId('inbound-triage-org')).toBeEnabled());
+    fireEvent.change(screen.getByTestId('inbound-triage-org'), { target: { value: 'o-1' } });
+    await waitFor(() => expect(radio('triage')).toBeEnabled());
+    expect(radio('quarantine')).toBeChecked();
   });
 });
