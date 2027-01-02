@@ -253,7 +253,9 @@
         "edit": "Editar",
         "editNamed": "Editar: {{item}}",
         "removeNamed": "Remover: {{item}}",
-        "listName": "Linhas do contrato"
+        "listName": "Linhas do contrato",
+        "count_one": "{{count}} linha",
+        "count_other": "{{count}} linhas"
       },
       "addLine": {
         "integrationHint": "Adicione de uma integração — ela preenche uma linha.",
@@ -2579,7 +2581,9 @@
     "fromContract": "Do contrato {{name}}"
   },
   "missingRate": {
-    "listLabel": "Lançamentos de tempo sem valor por hora",
+    "count_one": "{{count}} lançamento de tempo sem valor por hora",
+    "count_other": "{{count}} lançamentos de tempo sem valor por hora",
+    "openTicket": "Chamado {{number}} (abre em uma nova aba)",
     "hours": "Horas: {{hours}}",
     "setRate": "Definir valor",
     "setRateFor": "Definir valor para {{description}} (abre em uma nova aba)",

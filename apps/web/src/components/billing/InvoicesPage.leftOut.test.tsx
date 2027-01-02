@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import InvoicesPage from './InvoicesPage';
+import { MissingRateList } from './shared/MissingRateList';
 import { fetchWithAuth } from '../../stores/auth';
 
 type Perm = { resource: string; action: string };
@@ -100,6 +101,32 @@ describe('InvoicesPage — work that the draft left out', () => {
     expect(beside).not.toBeNull();
     fireEvent.click(beside);
     expect(screen.getByTestId('invoices-left-out')).toBeInTheDocument();
+  });
+
+  it('says how many entries have no rate, in a box of half the window', async () => {
+    await openAndAssemble();
+    expect(await screen.findByTestId('invoices-left-out-missing-rate-count')).toHaveTextContent('2 time entries with no hourly rate');
+    const list = screen.getByRole('list', { name: '2 time entries with no hourly rate' });
+    expect(list).toHaveClass('max-h-[50vh]');
+  });
+
+  it('names the ticket of an entry as a link, when the answer has its number', async () => {
+    assembleAnswer = async () => json({ data: { ...DRAFT, missingRate: [{ ...MINE, ticketNumber: 'T-2026-0042' }, { ...MINE, timeEntryId: 'te-3' }, THEIRS] } });
+    await openAndAssemble();
+    const link = await screen.findByTestId('invoices-left-out-ticket-te-1');
+    expect(link).toHaveTextContent('T-2026-0042');
+    expect(link).toHaveAttribute('href', '/tickets/t-1');
+    // The list exists only here.
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAccessibleName('Ticket T-2026-0042 (opens in a new tab)');
+    expect(screen.queryByTestId('invoices-left-out-ticket-te-3')).toBeNull();
+    expect(screen.queryByTestId('invoices-left-out-ticket-te-2')).toBeNull();
+  });
+
+  it('does not link the ticket that the person is on', () => {
+    render(<MissingRateList entries={[{ ...MINE, ticketNumber: 'T-2026-0042' }]} testIdPrefix="x" onTicketId="t-1" />);
+    expect(screen.getByTestId('x-missing-rate-te-1')).toHaveTextContent('Printer repair');
+    expect(screen.queryByRole('link', { name: /T-2026-0042/ })).toBeNull();
   });
 
   it('lists the oldest day first, and entries without a day at the end', async () => {

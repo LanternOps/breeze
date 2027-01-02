@@ -70,6 +70,13 @@ describe('ContractDetail names what it points at', () => {
     expect(screen.getByTestId('period-invoice-link-p3')).toHaveTextContent('View invoice');
   });
 
+  it('says above the table how many lines there are', () => {
+    const { rerender } = render(<ContractDetail onChanged={vi.fn()} detail={detail({ lines: [line({}), line({ id: 'l2' })] })} />);
+    expect(screen.getByTestId('contract-detail-lines-count')).toHaveTextContent('2 lines');
+    rerender(<ContractDetail onChanged={vi.fn()} detail={detail()} />);
+    expect(screen.queryByTestId('contract-detail-lines-count')).toBeNull();
+  });
+
   it('links the site and the device group of a line (F10)', () => {
     render(<ContractDetail onChanged={vi.fn()} detail={detail({ lines: [
       line({ siteId: SITE, siteName: 'HQ', site: { id: SITE, name: 'HQ' } }),

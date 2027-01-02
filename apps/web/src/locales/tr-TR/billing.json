@@ -253,7 +253,9 @@
         "edit": "Düzenle",
         "editNamed": "Düzenle: {{item}}",
         "removeNamed": "Kaldır: {{item}}",
-        "listName": "Sözleşme satırları"
+        "listName": "Sözleşme satırları",
+        "count_one": "{{count}} satır",
+        "count_other": "{{count}} satır"
       },
       "addLine": {
         "integrationHint": "Entegrasyondan ekleme — bir satırı önceden doldurur.",
@@ -2579,7 +2581,9 @@
     "fromContract": "{{name}} sözleşmesinden"
   },
   "missingRate": {
-    "listLabel": "Saatlik ücreti olmayan zaman kayıtları",
+    "count_one": "Saatlik ücreti olmayan {{count}} zaman kaydı",
+    "count_other": "Saatlik ücreti olmayan {{count}} zaman kaydı",
+    "openTicket": "Talep {{number}} (yeni sekmede açılır)",
     "hours": "Saat: {{hours}}",
     "setRate": "Ücret belirle",
     "setRateFor": "{{description}} için ücret belirle (yeni sekmede açılır)",

@@ -433,6 +433,11 @@ export default function ContractDetail({ detail, onChanged, agreementsVersion = 
 
           {/* Lines (read-only) */}
           <div className="rounded-lg border bg-card shadow-xs">
+            {lines.length > 0 && (
+              <p className="border-b px-3 py-2 text-sm text-muted-foreground" data-testid="contract-detail-lines-count">
+                {t('contracts.contractEditor.lines.count', { count: lines.length })}
+              </p>
+            )}
             {/* The table scrolls inside its card and never widens the page. */}
             <div
               className="overflow-x-auto focus-visible:-outline-offset-2"

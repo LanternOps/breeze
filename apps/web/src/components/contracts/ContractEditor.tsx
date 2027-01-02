@@ -37,6 +37,8 @@ import { contractQuantityIssue, type ContractQuantityIssue, isOnlyManualQuantity
 import CatalogItemPicker, { type CatalogItemPickerHandle } from '../catalog/CatalogItemPicker';
 import MissingFieldsHint from '../shared/MissingFieldsHint';
 import ReadFailed from '../shared/ReadFailed';
+import HashLink from '../shared/HashLink';
+import { scrollWithinNearest } from '@/lib/scrollWithin';
 import CatalogDistributorDrawer from '../settings/CatalogDistributorDrawer';
 import Pax8CatalogDrawer from '../settings/Pax8CatalogDrawer';
 import ContractPax8Drawer from './ContractPax8Drawer';
@@ -413,6 +415,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
   const addButtonRef = useRef<HTMLButtonElement>(null);
   const lineSearchRef = useRef<CatalogItemPickerHandle>(null);
   const lineDescRef = useRef<HTMLInputElement>(null);
+  const lineTypeRef = useRef<HTMLSelectElement>(null);
   const linePriceRef = useRef<HTMLInputElement>(null);
   const lineQtyRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -1528,6 +1531,30 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
           {/* Lines (edit mode only — a contract needs an id before lines attach) */}
           {!isCreate && (
             <div className="space-y-4">
+              {lines.length > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm" data-testid="contract-editor-lines-head">
+                  <span className="text-muted-foreground" data-testid="contract-editor-lines-count">{t('contracts.contractEditor.lines.count', { count: lines.length })}</span>
+                  {linesEditable && (
+                    <HashLink
+                      hash="contract-add-line"
+                      // Not through the address: its hash holds the state of this page.
+                      onClick={(e) => {
+                        e.preventDefault();
+                        // The form takes no focus while it saves.
+                        const field = lineTypeRef.current;
+                        if (busy || !field) return;
+                        scrollWithinNearest(field, { block: 'center' });
+                        field.focus({ preventScroll: true });
+                      }}
+                      aria-disabled={busy || undefined}
+                      data-testid="contract-editor-go-add-line"
+                      className="inline-flex min-h-[24px] items-center font-medium text-primary-ink underline aria-disabled:cursor-not-allowed aria-disabled:opacity-50 print:hidden"
+                    >
+                      {t('contracts.contractEditor.addLine.addLine')}
+                    </HashLink>
+                  )}
+                </div>
+              )}
               {/* The table scrolls in this box, not the page; `@container` gives the edit form the width of the box. */}
               <div ref={linesRef} className="@container overflow-x-auto rounded-lg border bg-card shadow-xs" data-testid="contract-editor-lines-scroll">
                 <table className="w-full text-sm" data-testid="contract-editor-lines">
@@ -1976,7 +2003,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
               </div>
 
               {/* Add line */}
-              <div className="rounded-lg border bg-card p-4 shadow-xs">
+              <div id="contract-add-line" className="rounded-lg border bg-card p-4 shadow-xs">
                 {/* Not the button: an inert one would lose the focus. */}
                 <div data-testid="contract-add-line" inert={busy}>
                 {can('contracts', 'write') && (ecActive || pax8Active || (pax8IntegrationId && orgId)) && (
@@ -2020,6 +2047,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
                   <label className="flex flex-col gap-1 text-xs text-muted-foreground">
                     {t('contracts.contractEditor.addLine.lineType')}
                     <select
+                      ref={lineTypeRef}
                       value={lineType}
                       onChange={(e) => {
                         setLineType(e.target.value as ContractLineType);

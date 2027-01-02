@@ -31,6 +31,7 @@ import {
 } from './quoteTypes';
 import { UNAUTHORIZED, type LineUpdate, SrSaved, fieldRing, pendingKey, seamless, unsavedHintId, UnsavedFieldHint } from './quoteEditorShared';
 import { useHeldEdits } from '../shared/useHeldEdits';
+import { measureTogether } from '../shared/measureTogether';
 import { hasText, isTyped, useUnsavedForm } from '../shared/draftWork';
 import { BILLABLE_DEVICE_ROLES, getDeviceRoleLabel } from '@/lib/deviceRoles';
 
@@ -908,10 +909,10 @@ export function EditableLineRow({
   useEffect(() => {
     const el = descRef.current;
     if (!el) return;
-    el.style.height = 'auto';
-    const full = el.scrollHeight;
-    setDescLong(full > DESC_CLAMP_PX + 8);
-    el.style.height = `${descClamped ? Math.min(full, DESC_CLAMP_PX) : full}px`;
+    return measureTogether(el, (full) => {
+      setDescLong(full > DESC_CLAMP_PX + 8);
+      el.style.height = `${descClamped ? Math.min(full, DESC_CLAMP_PX) : full}px`;
+    });
   }, [desc, descClamped, descOpen]);
   useEffect(() => { if (!qtyEdited.current) setQty(formatQuantity(line.quantity)); }, [line.quantity]);
   useEffect(() => { if (!priceEdited.current) setPrice(line.unitPrice); }, [line.unitPrice]);

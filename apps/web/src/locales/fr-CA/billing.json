@@ -253,7 +253,9 @@
         "edit": "Modifier",
         "editNamed": "Modifier : {{item}}",
         "removeNamed": "Retirer : {{item}}",
-        "listName": "Lignes du contrat"
+        "listName": "Lignes du contrat",
+        "count_one": "{{count}} ligne",
+        "count_other": "{{count}} lignes"
       },
       "addLine": {
         "integrationHint": "Ajouter depuis une intégration : une ligne sera préremplie.",
@@ -2579,7 +2581,9 @@
     "fromContract": "Du contrat {{name}}"
   },
   "missingRate": {
-    "listLabel": "Saisies de temps sans taux horaire",
+    "count_one": "{{count}} saisie de temps sans taux horaire",
+    "count_other": "{{count}} saisies de temps sans taux horaire",
+    "openTicket": "Billet {{number}} (s’ouvre dans un nouvel onglet)",
     "hours": "Heures : {{hours}}",
     "setRate": "Définir le taux",
     "setRateFor": "Définir le taux pour {{description}} (s’ouvre dans un nouvel onglet)",

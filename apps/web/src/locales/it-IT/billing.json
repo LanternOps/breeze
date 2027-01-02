@@ -253,7 +253,9 @@
         "edit": "Modifica",
         "editNamed": "Modifica: {{item}}",
         "removeNamed": "Rimuovi: {{item}}",
-        "listName": "Righe del contratto"
+        "listName": "Righe del contratto",
+        "count_one": "{{count}} riga",
+        "count_other": "{{count}} righe"
       },
       "addLine": {
         "integrationHint": "Aggiungi da un'integrazione: precompila una riga.",
@@ -2579,7 +2581,9 @@
     "fromContract": "Dal contratto {{name}}"
   },
   "missingRate": {
-    "listLabel": "Registrazioni di tempo senza tariffa oraria",
+    "count_one": "{{count}} registrazione di tempo senza tariffa oraria",
+    "count_other": "{{count}} registrazioni di tempo senza tariffa oraria",
+    "openTicket": "Ticket {{number}} (si apre in una nuova scheda)",
     "hours": "Ore: {{hours}}",
     "setRate": "Imposta tariffa",
     "setRateFor": "Imposta tariffa per {{description}} (si apre in una nuova scheda)",
