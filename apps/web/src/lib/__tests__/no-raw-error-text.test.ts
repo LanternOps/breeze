@@ -4,9 +4,7 @@
  * in the state and give it to `friendlyFetchError` when drawing; a press goes
  * through `runAction`.
  * Found by its form: `err instanceof Error ? err.message : …`, also with `&&` and
- * over several lines. An error read in another way is not covered: `String(err)`,
- * `(err as Error).message`, `if (err instanceof Error) setError(err.message)`, or the
- * server's sentence that a helper put into an `Error`.
+ * over several lines. It finds this form only.
  * Baseline: baselines/no-raw-error-text.txt (shrink-only), one `path: count` for each
  * file, so an old file cannot take a second one either.
  */

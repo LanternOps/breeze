@@ -35,8 +35,8 @@ describe('listWithSearch', () => {
     expect(parseAlertsHash(hashOf(href))).toMatchObject({ search: TEXT, site: null, unreadable: false });
   });
 
-  // The search finds removed devices and dismissed alerts; the lists leave both out unless asked.
-  it('asks each list for everything that the search looks at', () => {
+  // Removed devices and every state of an alert are named in the address, in the words of the lists' own filters.
+  it('names removed devices and every state of an alert in the address', () => {
     const devices = hashOf(listWithSearch('devices', TEXT)!);
     const parts = (hash: string) => hash.slice(1).split('&').sort();
     expect(parts(withRemovedInHash(devices, true))).toEqual(parts(devices));

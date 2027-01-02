@@ -181,7 +181,7 @@ export default function AiRunCard({ runId, initialStatus, run, onContinue, pollP
   // answers that step's approve with `reauth_required`; and the step's last
   // decide failure that has its own copy.
   const reauth = useApprovalReauth();
-  // An account with neither a password nor an authenticator is not asked to confirm with one.
+  // Without a password and an authenticator there is nothing to confirm with: the text then says only how to get one.
   const canConfirm = approvalReauthModes(useAuthStore((state) => state.user)).length > 0;
   const [stepErrors, setStepErrors] = useState<Record<string, string>>({});
 

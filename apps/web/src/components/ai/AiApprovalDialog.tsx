@@ -346,7 +346,7 @@ export default function AiApprovalDialog({
   // #13279: the critical (L4) re-auth, asked for once the server answers an
   // approve with `reauth_required` (this card is not told the risk tier).
   const reauth = useApprovalReauth();
-  // An account with neither a password nor an authenticator is not asked to confirm with one.
+  // Without a password and an authenticator there is nothing to confirm with: the text then says only how to get one.
   const canConfirm = approvalReauthModes(useAuthStore((state) => state.user)).length > 0;
 
   const canSelfDecide = Boolean(intentBacked && selfApprovalRequestId);

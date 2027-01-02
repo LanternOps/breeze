@@ -5,7 +5,7 @@ import { applyOrgSwitch, keepHashAcrossOrgSwitch } from './orgSwitch';
 
 // The palette shows a few rows of each kind. What ends a kind of which there is more.
 
-/** A list that can be opened with a search in its address, and what else makes it look at all that the search did. */
+/** A list that can be opened with a search in its address, and the filters that go with it. */
 type List = { path: string; hash?: string; min?: number };
 // Removed devices too. The list drops a search of one character (`MIN_SEARCH` in `deviceListClient.ts`).
 const DEVICES: List = { path: '/devices', hash: 'removed=1', min: 2 };
