@@ -231,7 +231,8 @@ function BackupDashboardInner() {
       const attentionFailed = overview.attentionError === true;
       // An API without `overdueError` reports both lists under one flag.
       const overdueFailed = typeof overview.overdueError === 'boolean' ? overview.overdueError : attentionFailed;
-      setAttentionUnknown(attentionFailed);
+      // A read that stopped before it found anything does not say that all is well either.
+      setAttentionUnknown(attentionFailed || (overview.attentionTotalIsMinimum === true && overview.attentionTotal === 0));
       setOverdueUnknown(overdueFailed);
       const nothing = overview.coverage?.nothingBackedUp === true && !overdueFailed;
       setNothingBackedUp(!nothing ? null : overview.coverage.firstBackupUnfinished === true ? 'firstUnfinished' : 'nothing');
