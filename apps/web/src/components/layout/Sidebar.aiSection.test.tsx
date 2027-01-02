@@ -162,7 +162,7 @@ describe('Sidebar — the AI section (#10135)', () => {
   it('keeps Breeze AI for Office outside the Workers group', async () => {
     // Partner scope, Office on, no AI permission at all: Office is the only
     // visible entry, and it is not a worker, so no heading sits over it.
-    state.user.permissions = BILLING_ONLY;
+    state.user.permissions = [...BILLING_ONLY, { resource: 'organizations', action: 'read' }];
     mockServer({ aiForOfficeEnabled: true });
     const { container } = render(<Sidebar currentPath="/" />);
     await waitFor(() => expect(aiSectionEntries(container)).toContain('Breeze AI for Office (Beta)'));
