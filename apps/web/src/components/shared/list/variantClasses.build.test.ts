@@ -16,7 +16,7 @@ it('the classes of a ticked row and of whole names are in the stylesheet', async
   const compiler = await compile(readFileSync(join(styles, 'globals.css'), 'utf8'), { base: styles, onDependency: () => {} });
   const classes = [...new Set(FILES.flatMap((file) =>
     [...readFileSync(join(SRC, file), 'utf8').matchAll(/(?<=['" ])[^\s'"`]*(?:data-tick|\[&)[^\s'"`]*:[^\s'"`]+/g)].map(([name]) => name)))];
-  expect(classes.filter((name) => name.includes('data-ticked'))).toHaveLength(4);
+  expect(classes.filter((name) => name.includes('data-ticked'))).toHaveLength(6);
   const without = classes.filter((name) => {
     const before = compiler.build([]).length;
     return compiler.build([name]).length === before;

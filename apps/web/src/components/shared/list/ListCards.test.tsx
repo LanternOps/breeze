@@ -162,8 +162,12 @@ describe('ListCards selection', () => {
 
   it('marks a ticked card with a ring', () => {
     setup({ selection: selectionOf({ isSelected: (id) => id === 'a' }) });
-    expect(screen.getByTestId('lc-card-a').innerHTML).toContain('ring-primary/40');
-    expect(screen.getByTestId('lc-card-b').innerHTML).not.toContain('ring-primary/40');
+    const [ticked, other] = [screen.getByTestId('lc-card-a'), screen.getByTestId('lc-card-b')];
+    expect(ticked).toHaveAttribute('data-ticked');
+    expect(other).not.toHaveAttribute('data-ticked');
+    expect(ticked.firstElementChild).toHaveClass('group-data-ticked/card:ring-2');
+    // No class changes with a tick: the browser would style the whole page anew, 200 cards at once.
+    expect([ticked.className, ticked.firstElementChild!.className]).toEqual([other.className, other.firstElementChild!.className]);
   });
 
   it('disables an unselectable row and shows the reason', () => {

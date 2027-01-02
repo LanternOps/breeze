@@ -5,7 +5,7 @@ import { cn } from '@/lib/utils';
 import { CardActions, CardField, DataCard } from '../ResponsiveTable';
 import { ListSortSelect } from './ListSortSelect';
 import { SelectPageBox } from './SelectBoxes';
-import { CURRENT_ROW, TICKED_CARD_CLASS, type ListRowSelection, type ListSort } from './parts';
+import { CURRENT_ROW, type ListRowSelection, type ListSort } from './parts';
 import type { ListColumn, RowLayout } from './types';
 import { useRowRefresh } from './useRowRefresh';
 
@@ -32,6 +32,9 @@ export interface ListCardsProps<Row> {
 
 /** The group's left edge on a card. */
 const GROUP_EDGE_CARD = 'border-l-2 border-l-primary/40';
+
+/** `TICKED_CARD_CLASS` by an attribute of the card's place: another `class` makes the browser style the page anew. */
+const TICKED_CARD = 'group-data-ticked/card:ring-2 group-data-ticked/card:ring-primary/40';
 
 /** A card has room below: the name of the customer wraps there and is read whole, in every list. */
 const WHOLE_NAME = '[&_.truncate]:line-clamp-none [&_.truncate]:whitespace-normal [&_.truncate]:[word-break:normal] [&_.truncate]:[overflow-wrap:anywhere] [&_.rounded-full:has(.truncate)]:rounded-lg';
@@ -91,8 +94,8 @@ const RowCard = memo(function RowCard<Row>({
   const rowActions = renderRowActions ? renderRowActions(row, index) : null;
   return (
     <>
-      <li data-testid={`${testId}-card-${id}`} data-focus-row={id} aria-current={current ? 'true' : undefined}>
-        <DataCard className={cn(ticked && TICKED_CARD_CLASS, grouped && GROUP_EDGE_CARD, current && [CURRENT_ROW.opaque, CURRENT_ROW.ink])}>
+      <li data-testid={`${testId}-card-${id}`} data-focus-row={id} data-ticked={ticked ? '' : undefined} className="group/card" aria-current={current ? 'true' : undefined}>
+        <DataCard className={cn(TICKED_CARD, grouped && GROUP_EDGE_CARD, current && [CURRENT_ROW.opaque, CURRENT_ROW.ink])}>
           <div className="flex items-start gap-3">
             {onToggleRow && (
               // A finger needs 40 px: the area goes 10 px past the box on each side, over the padding of the card.
