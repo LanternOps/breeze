@@ -31,6 +31,8 @@ export function createPolicyServer(seed: { policies?: Row[]; links?: Record<stri
     readsDown: false,
     /** When set, the list is refused with this status. */
     readsRefused: 0,
+    /** When set, the read of a policy's features is refused with this status. */
+    featuresRefused: 0,
     /** When set, every answer to a read waits for it. */
     readGate: null as Promise<void> | null,
     calls: [] as { method: string; url: string; body?: Row }[],
@@ -53,6 +55,7 @@ export function createPolicyServer(seed: { policies?: Row[]; links?: Record<stri
         if (server.readGate) await server.readGate;
         if (server.readsDown) throw new TypeError('Failed to fetch');
         if (server.readsRefused && path === '/configuration-policies') return answer({ error: 'Too many requests' }, server.readsRefused);
+        if (server.featuresRefused && path.endsWith('/features')) return answer({ error: 'Too many requests' }, server.featuresRefused);
         return read(path, new URLSearchParams(query));
       }
       const fault = server.writeFaults.shift();

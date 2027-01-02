@@ -318,7 +318,7 @@ export default function MonitorsTab({
       // Remove = stop overriding: an empty `replace` link would block every
       // monitor the parent attaches, so the kept link goes back to cumulative.
       inlineSettings: { items: [], inheritance: "cumulative", ...intervalPayload() },
-    }, { successMessage: i18n.t("policies:configurationPolicies.featureTabs.removedDone") });
+    }, { successMessage: i18n.t("policies:configurationPolicies.featureTabs.removedDone"), removing: true });
     if (result) {
       onLinkChanged(result, "monitors");
       setCheckIntervalEdited(false);

@@ -189,3 +189,65 @@ describe('Monitors: the check interval', () => {
     expect(stored().checkIntervalSeconds).toBe(120);
   });
 });
+
+describe('Monitors: a Remove that was not done', () => {
+  const ITEMS = { items: [{ monitorId: '20000000-0000-4000-8000-000000000001', enabled: true }], inheritance: 'cumulative' };
+  const remove = async () => {
+    fireEvent.click(within(screen.getByTestId('feature-tab-footer')).getByRole('button', { name: /^Remove/ }));
+    fireEvent.click(await screen.findByTestId('feature-tab-remove-confirm'));
+  };
+  const error = () => screen.findByTestId('feature-tab-error');
+  const attached = () => screen.queryAllByTestId(/^monitors-tab-item-detach-/).length;
+
+  it('lost before the server: says that the settings were not removed', async () => {
+    await open('monitors', ITEMS);
+    server.writeFaults = ['lostBefore'];
+    await remove();
+    expect(await error()).toHaveTextContent('the settings were not removed');
+    expect(document.body).not.toHaveTextContent('your change was not saved');
+    expect(attached()).toBe(1);
+  });
+
+  it('lost after it: removed, and said as such', async () => {
+    await open('monitors', ITEMS);
+    server.writeFaults = ['lostAfter'];
+    await remove();
+    await waitFor(() => expect(vi.mocked(showToast).mock.calls.map(([t]) => t.message)).toEqual(['Removed from this policy']));
+    expect(attached()).toBe(0);
+  });
+
+  it('somebody else removed them already: nothing is sent, and it is said as done', async () => {
+    await open('monitors', ITEMS);
+    server.links[POLICY] = [];
+    await remove();
+    await waitFor(() => expect(vi.mocked(showToast).mock.calls.map(([t]) => t.message)).toEqual(['Removed from this policy']));
+    expect(server.writes()).toEqual([]);
+    expect(attached()).toBe(0);
+  });
+
+  it('the check is refused: says that it is not known', async () => {
+    await open('monitors', ITEMS);
+    let release!: () => void;
+    server.writeFaults = [new Promise<void>((_resolve, reject) => { release = () => reject(new TypeError('Failed to fetch')); })];
+    await remove();
+    await waitFor(() => expect(server.writes()).toHaveLength(1));
+    // The read before the Remove was answered, the one after it is refused.
+    server.featuresRefused = 429;
+    await act(async () => release());
+    expect(await error()).toHaveTextContent('it is not known whether the settings were removed');
+  });
+
+  it('somebody else changed them meanwhile: shows what is stored, and keeps nothing unsaved', async () => {
+    await open('monitors', ITEMS);
+    let release!: () => void;
+    server.writeFaults = [new Promise<void>((_resolve, reject) => { release = () => reject(new TypeError('Failed to fetch')); })];
+    await remove();
+    await waitFor(() => expect(server.writes()).toHaveLength(1));
+    server.links[POLICY][0].inlineSettings = ITEMS;
+    server.changeLink(POLICY, 'monitors', { inheritance: 'replace' });
+    await act(async () => release());
+    expect(await error()).toHaveTextContent('The settings were not removed, and somebody else changed them');
+    expect(attached()).toBe(1);
+    expect(screen.getByTestId('monitors-tab-inheritance-replace')).toBeChecked();
+  });
+});

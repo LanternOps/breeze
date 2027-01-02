@@ -33,6 +33,8 @@ async function beforeLaterSave(
   policyId: string,
   opened: FeatureLink,
   unsure: SentLink | null,
+  /** A Remove whose settings are gone already has nothing left to do. */
+  whenGone?: () => void,
 ): Promise<{ current?: FeatureLink | null } | null> {
   for (;;) {
     const now = await readStoredLink(policyId, opened.featureType).catch(() => null);
@@ -41,6 +43,10 @@ async function beforeLaterSave(
     if (read && !changedSince(opened, read.link)) return { current: read.link };
     // The person's own last save, which arrived after the page had looked for it.
     if (read?.link && unsure && wasStored(read.link, unsure, null)) return { current: read.link };
+    if (whenGone && read && !read.link) {
+      whenGone();
+      return null;
+    }
     const answer = await page.ask(
       !read ? { kind: 'unread' } : read.link ? { kind: 'changed', names: changedSettingNames(opened, read.link) } : { kind: 'removed' },
     );
@@ -103,7 +109,11 @@ export function useFeatureLink(policyId: string) {
     async (
       openedLinkId: string | null,
       payload: SavePayload,
-      opts: { successMessage?: string | null } = {},
+      opts: {
+        successMessage?: string | null;
+        /** The save takes the settings away (Monitors keeps an empty link): it has its own words when it was not done. */
+        removing?: boolean;
+      } = {},
     ): Promise<FeatureLink | null> => {
       setSaving(true);
       setError(undefined);
@@ -143,9 +153,13 @@ export function useFeatureLink(policyId: string) {
       const successMessage = opts.successMessage === null ? null : opts.successMessage ?? i18n.t('common:states.saved');
       let existingLinkId = openedLinkId;
       let before = page?.stored() ?? null;
+      const gone = () => {
+        page?.load(null);
+        if (successMessage !== null) showToast({ type: 'success', message: successMessage });
+      };
       let current: FeatureLink | null | undefined = existingLinkId ? undefined : null;
       if (page && existingLinkId && before) {
-        const checked = await beforeLaterSave(page, targetId, before, unsure.current);
+        const checked = await beforeLaterSave(page, targetId, before, unsure.current, opts.removing ? gone : undefined);
         if (!checked) {
           setSaving(false);
           return null;
@@ -220,7 +234,11 @@ export function useFeatureLink(policyId: string) {
           const now = page ? await page.readUntilKnown(read) : await read().catch(() => null);
           if (now?.kind !== 'known') {
             known = false;
-            failOnce(i18n.t('policies:configurationPolicies.lostAnswer.notKnown'));
+            failOnce(
+              opts.removing
+                ? i18n.t('policies:configurationPolicies.lostAnswer.removeNotKnown')
+                : i18n.t('policies:configurationPolicies.lostAnswer.notKnown'),
+            );
             return null;
           }
           if (now.link && wasStored(now.link, sent, before, refused)) {
@@ -229,16 +247,29 @@ export function useFeatureLink(policyId: string) {
             if (successMessage !== null) showToast({ type: 'success', message: successMessage });
             return now.link;
           }
+          if (opts.removing && page && !now.link) {
+            gone();
+            return null;
+          }
           const unchanged = !!before && !!now.link && !changedSince(before, now.link);
           if (now.link && !unchanged) {
             // The feature is stored, so the page does not call its first save failed.
             ok = true;
-            page?.keepMine(now.link, sent);
-            failOnce(i18n.t('policies:configurationPolicies.lostAnswer.differs'));
+            // A Remove has nothing to keep: the form shows what is stored.
+            page?.keepMine(now.link, opts.removing ? {} : sent);
+            failOnce(
+              opts.removing
+                ? i18n.t('policies:configurationPolicies.lostAnswer.removeDiffers')
+                : i18n.t('policies:configurationPolicies.lostAnswer.differs'),
+            );
           } else if (refused) {
             failOnce(err.message);
           } else {
-            failOnce(i18n.t('policies:configurationPolicies.lostAnswer.notSaved'));
+            failOnce(
+              opts.removing
+                ? i18n.t('policies:configurationPolicies.lostAnswer.removeNotSaved')
+                : i18n.t('policies:configurationPolicies.lostAnswer.notSaved'),
+            );
           }
           return null;
         }

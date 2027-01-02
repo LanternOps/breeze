@@ -325,7 +325,7 @@ describe('MonitorsTab — check interval on monitors (W05d)', () => {
     await waitFor(() => expect(saveMock).toHaveBeenCalledWith('link-1', {
       featureType: 'monitors', featurePolicyId: null,
       inlineSettings: { items: [], inheritance: 'cumulative' },
-    }, { successMessage: 'Removed from this policy' }));
+    }, { successMessage: 'Removed from this policy', removing: true }));
     expect(saveMock).toHaveBeenCalledTimes(1);
     expect(removeMock).not.toHaveBeenCalled();
     expect(baseProps.onLinkChanged).toHaveBeenCalledWith({ id: 'link-1' }, 'monitors');
