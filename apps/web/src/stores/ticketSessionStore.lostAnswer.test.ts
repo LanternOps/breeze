@@ -138,6 +138,88 @@ describe('send() without an answer', () => {
     expect(reads()).toBe(4); // and the second look
   });
 
+  describe('the server stored it after the last look', () => {
+    const ok = async () => json({ success: true });
+    /** Lost, looked for twice and not found. */
+    const miss = (isPublic = true, text = 'On my way') => expect(state().send('t1', text, isPublic)).rejects.toBeTruthy();
+    const pass = (ms: number) => vi.setSystemTime(Date.now() + ms);
+
+    it.each([
+      ['a reply', true, comment(), 'success: The reply was sent.'],
+      ['a note', false, comment({ isPublic: false, commentType: 'internal' }), 'success: The internal note was added.'],
+    ])('the next press with the same words finds %s and sends no second one', async (_name, isPublic, stored, said) => {
+      await miss(isPublic);
+      vi.mocked(showToast).mockClear();
+      pass(60_000);
+      post = ok;
+      read = conversation({ ...stored, createdAt: at(40_000) });
+      await state().send('t1', ' On my way', isPublic);
+      expect(posts()).toBe(1);
+      expect(toasts()).toEqual([said]);
+      expect(state().pendingSends.t1).toEqual([]);
+    });
+
+    it('the files that went with it leave, a file added since stays', async () => {
+      const file = (id: string) => ({ key: id, ticketId: 't1', name: `${id}.png`, size: 1, status: 'done' as const, id });
+      useTicketSessionStore.setState({ attachments: { t1: [file('a1')] } });
+      await miss();
+      useTicketSessionStore.setState({ attachments: { t1: [file('a1'), file('a2')] } });
+      read = conversation(comment({ attachments: [{ id: 'a1' }] }));
+      await state().send('t1', 'On my way', true);
+      expect(posts()).toBe(1);
+      expect(state().attachments.t1).toMatchObject([{ id: 'a2' }]);
+    });
+
+    it.each([
+      ['it is not there either', conversation()],
+      ['the ticket cannot be read', lost],
+      ['there is only an older one', conversation(comment({ createdAt: at(-60_000) }))],
+    ])('%s: the next press sends it', async (_name, answer) => {
+      await miss();
+      post = ok;
+      read = answer;
+      await state().send('t1', 'On my way', true);
+      expect([posts(), reads()]).toEqual([2, 3]);
+      // Settled: the same words again are a new message.
+      await state().send('t1', 'On my way', true);
+      expect([posts(), reads()]).toEqual([3, 3]);
+    });
+
+    it.each([['other words', 'Done', true], ['the other kind', 'On my way', false]])('%s are not held by it', async (_name, text, isPublic) => {
+      await miss();
+      post = ok;
+      read = conversation(comment());
+      await state().send('t1', text, isPublic);
+      expect(posts()).toBe(2);
+    });
+
+    it('a slow read holds the press for three seconds at most', async () => {
+      vi.useRealTimers();
+      vi.useFakeTimers({ now: NOW });
+      const first = miss();
+      await vi.advanceTimersByTimeAsync(10);
+      await first;
+      read = () => new Promise(() => {});
+      post = ok;
+      const second = state().send('t1', 'On my way', true);
+      await vi.advanceTimersByTimeAsync(2_900);
+      expect(posts()).toBe(1);
+      await vi.advanceTimersByTimeAsync(200);
+      await second;
+      expect(posts()).toBe(2);
+    });
+
+    it('lost a second time: the first one, stored meanwhile, counts', async () => {
+      await miss();
+      pass(60_000);
+      let looks = 0;
+      read = async () => (++looks === 1 ? conversation()() : conversation(comment({ createdAt: at(50_000) }))());
+      await state().send('t1', 'On my way', true);
+      expect(posts()).toBe(2);
+      expect(state().pendingSends.t1).toEqual([]);
+    });
+  });
+
   it('a person who may not read the ticket any more decides: it stays not known', async () => {
     read = async () => json({ error: 'no' }, 404);
     await expect(state().send('t1', 'On my way', true)).rejects.toBeTruthy();

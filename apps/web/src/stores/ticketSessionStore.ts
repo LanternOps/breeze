@@ -13,6 +13,7 @@ import { watchOutcome } from '../lib/watchOutcome';
 import { requireApiAnswer } from '../lib/unknownOutcome';
 import { readForCheck, readUntilAnswered, type CheckState, type OutcomeCheck, type ServerRead } from '../lib/outcomeCheck';
 import { showToast } from '../components/shared/Toast';
+import { sameWords, wasStored, type LostMessage } from './ticketSent';
 import { baseOf, newsSince, sameNews, type OthersNews, type WritingBase } from './ticketOthers';
 import { fetchWithAuth, useAuthStore } from './auth';
 import { claimDock, registerDockTool, releaseDock, useDockStore } from './dockStore';
@@ -108,8 +109,8 @@ type Session = {
   /** There is text for this ticket, or none any more. What others do in between is news. */
   beginWriting(ticketId: string): void;
   endWriting(ticketId: string): void;
-  /** Reads the ticket quietly for news of others. */
-  readOthers(ticketId: string): Promise<void>;
+  /** Reads the ticket quietly for news of others. Undefined: it could not be read. */
+  readOthers(ticketId: string): Promise<ServerRead<TicketDetail> | undefined>;
   endLive(ticketId: string, end: AssistLiveEnd): void;
   refresh(): Promise<void>;
   registerPage(ticketId: string, reload: () => void): () => void;
@@ -184,6 +185,8 @@ const files = new Map<string, File>();
 const sendChecks = new Map<string, OutcomeCheck<unknown>>();
 /** Per ticket with text: how it was when the person began to write, and how it was read last. */
 const writing = new Map<string, { base: WritingBase; last?: TicketDetail }>();
+/** Messages of a ticket that got no answer and were not found. The server can store one after the last look. */
+const unsettled = new Map<string, LostMessage[]>();
 /** The reply boxes on screen. */
 const replyBoxes = new Set<{ ticketId: string }>();
 /** When a ticket was last read, by this store or by the page that shows it. */
@@ -445,15 +448,16 @@ export const useTicketSessionStore = create<Session>((set, get) => ({
 
   async readOthers(ticketId) {
     const mine = writing.get(ticketId);
-    if (!mine) return;
+    const owner = generation;
     try {
-      const { data } = await readForCheck<TicketDetail>(`/tickets/${ticketId}`);
+      const read = await readForCheck<TicketDetail>(`/tickets/${ticketId}`);
       // Sent, or the text was taken back: nothing is being written any more.
-      if (writing.get(ticketId) !== mine) return;
-      if (!noteRead(ticketId, data)) return;
+      if (!mine || writing.get(ticketId) !== mine || owner !== generation) return read;
+      if (!noteRead(ticketId, read.data)) return read;
       // The conversation shows what the line speaks of.
       if (page?.ticketId === ticketId) void reloadPage(page.reload);
       else if (get().carried?.ticketId === ticketId) void get().refresh();
+      return read;
     } catch { /* Quiet: the next read comes in a moment, and no read holds a reply. */ }
   },
 
@@ -464,7 +468,6 @@ export const useTicketSessionStore = create<Session>((set, get) => ({
   async send(ticketId, content, isPublic, toastText, opts) {
     const owner = generation;
     const pressedAt = Date.now();
-    const before = knownComments(ticketId);
     const key = localKey();
     const items = get().attachments[ticketId] ?? [];
     const sourcePage = page?.ticketId === ticketId ? page : undefined;
@@ -478,19 +481,32 @@ export const useTicketSessionStore = create<Session>((set, get) => ({
     const update = (next: PendingSend) => {
       if (generation === owner) set({ pendingSends: { ...get().pendingSends, [ticketId]: sends().map(s => s.key === key ? next : s) } });
     };
-    if (isPublic && !opts?.withoutFiles && await othersCameFirst(ticketId)) {
+    const text = toastText ?? ((words: string) => words);
+    const earlier = unsettled.get(ticketId)?.find(lost => sameWords(lost, payload));
+    // What came late can be one of two with the same words: both look from the first press on.
+    const lost: LostMessage = {
+      ...payload, userId: useAuthStore.getState().user?.id,
+      before: earlier?.before ?? knownComments(ticketId), pressedAt: earlier?.pressedAt ?? pressedAt,
+    };
+    const settle = (next?: LostMessage) => {
+      const others = (unsettled.get(ticketId) ?? []).filter(item => !sameWords(item, payload));
+      unsettled.set(ticketId, next ? [...others, next] : others);
+    };
+    const look = await lookBeforeSend(ticketId, earlier, isPublic && !opts?.withoutFiles);
+    if (generation !== owner) throw new Error('Signed out');
+    if (look === 'others') {
       update({ ...pending, status: 'error', held: true });
       // The line under the box says it; somebody who has gone on hears it in a message.
-      if (generation === owner && ![...replyBoxes].some(box => box.ticketId === ticketId)) {
-        showToast({ type: 'warning', message: (toastText ?? (words => words))(i18n.t('tickets:ticketComposer.others.held')) });
+      if (![...replyBoxes].some(box => box.ticketId === ticketId)) {
+        showToast({ type: 'warning', message: text(i18n.t('tickets:ticketComposer.others.held')) });
       }
       throw new Error('Held: another person answered meanwhile');
     }
-    if (generation !== owner) throw new Error('Signed out');
-    const text = toastText ?? ((words: string) => words);
     const outcome = watchOutcome();
+    const saySent = () => showToast({ type: 'success', message: text(isPublic ? i18n.t('tickets:ticketComposer.replyWasSent') : i18n.t('tickets:ticketComposer.noteWasAdded')) });
     try {
-      await runAction({
+      if (look === 'sent') saySent();
+      else await runAction({
         request: outcome.sent(() => fetchWithAuth(`/tickets/${ticketId}/comments`, { method: 'POST', body: JSON.stringify(payload) })),
         errorFallback: i18n.t('tickets:ticketWorkbench.toast.replyFailed'),
         toastText,
@@ -505,9 +521,7 @@ export const useTicketSessionStore = create<Session>((set, get) => ({
       }
       if (generation !== owner) throw err;
       // No answer came: a second reply would reach the customer twice. The conversation says what happened.
-      const isThere = ({ data, since }: ServerRead<TicketDetail>) => !!data.comments?.some(comment =>
-        !before.has(comment.id) && since(comment.createdAt, pressedAt)
-        && isSameMessage(comment, payload, useAuthStore.getState().user?.id));
+      const isThere = (read: ServerRead<TicketDetail>) => wasStored(earlier ?? lost, read) || wasStored(lost, read);
       const check = readUntilAnswered(
         () => readForCheck<TicketDetail>(`/tickets/${ticketId}`),
         state => update({ ...pending, check: state }),
@@ -518,6 +532,8 @@ export const useTicketSessionStore = create<Session>((set, get) => ({
       sendChecks.delete(key);
       if (generation !== owner) throw err;
       if (!answer || !isThere(answer)) {
+        // The files of the first press: what it stored has those.
+        settle(earlier ?? lost);
         const error = answer ? i18n.t('tickets:ticketComposer.notInConversation') : i18n.t('tickets:ticketComposer.sendNotKnown');
         update({ ...pending, status: 'error', error, ...(answer ? {} : { notKnown: true }) });
         showToast(answer
@@ -525,9 +541,10 @@ export const useTicketSessionStore = create<Session>((set, get) => ({
           : { type: 'warning', message: text(error) });
         throw err;
       }
-      showToast({ type: 'success', message: text(isPublic ? i18n.t('tickets:ticketComposer.replyWasSent') : i18n.t('tickets:ticketComposer.noteWasAdded')) });
+      saySent();
     }
     if (generation !== owner) return;
+    settle();
     // Answered with the news in sight: from here on only what comes later is news.
     const mine = writing.get(ticketId);
     if (mine && isPublic) {
@@ -535,7 +552,8 @@ export const useTicketSessionStore = create<Session>((set, get) => ({
       if (get().othersNews[ticketId]) set({ othersNews: { ...get().othersNews, [ticketId]: undefined } });
     }
     // Only what was sent leaves; a failed chip stays so the composer can say it was not sent.
-    const sent = (get().attachments[ticketId] ?? []).filter(a => a.id !== undefined && attachmentIds.includes(a.id));
+    const sentIds = look === 'sent' && earlier ? earlier.attachmentIds : attachmentIds;
+    const sent = (get().attachments[ticketId] ?? []).filter(a => a.id !== undefined && sentIds.includes(a.id));
     for (const item of sent) files.delete(item.key);
     set({
       pendingSends: { ...get().pendingSends, [ticketId]: sends().filter(s => s.key !== key) },
@@ -613,23 +631,22 @@ function noteRead(ticketId: string, ticket: TicketDetail): boolean {
   return news !== undefined;
 }
 
-/** One last look before a reply goes out, when the last one is a while ago. True: it shows something new. */
-async function othersCameFirst(ticketId: string): Promise<boolean> {
-  if (!writing.has(ticketId) || Date.now() - (readAt.get(ticketId) ?? 0) <= OTHERS_FRESH_MS) return false;
+/**
+ * One last look before a message goes out. `sent`: an earlier press with the
+ * same words, whose answer was lost, has reached the server after all.
+ * `others`: somebody else did something new; asked with `minds`, when the last
+ * read is a while ago. Undefined: nothing holds it, also when the read fails or is slow.
+ */
+async function lookBeforeSend(ticketId: string, earlier: LostMessage | undefined, minds: boolean): Promise<'sent' | 'others' | undefined> {
+  const stale = minds && writing.has(ticketId) && Date.now() - (readAt.get(ticketId) ?? 0) > OTHERS_FRESH_MS;
+  if (!earlier && !stale) return undefined;
   const before = getState().othersNews[ticketId];
   let timer: ReturnType<typeof setTimeout>;
-  const late = new Promise<void>(resolve => { timer = setTimeout(resolve, OTHERS_WAIT_MS); });
-  await Promise.race([getState().readOthers(ticketId), late]).finally(() => clearTimeout(timer));
+  const late = new Promise<undefined>(resolve => { timer = setTimeout(() => resolve(undefined), OTHERS_WAIT_MS); });
+  const read = await Promise.race([getState().readOthers(ticketId), late]).finally(() => clearTimeout(timer));
+  if (earlier && read && wasStored(earlier, read)) return 'sent';
   const now = getState().othersNews[ticketId];
-  return now !== undefined && !sameNews(before, now);
-}
-
-/** `comment` is what this person sent: same words, same readers, same files. */
-function isSameMessage(comment: TicketComment, sent: { content: string; isPublic: boolean; attachmentIds: string[] }, userId: string | undefined): boolean {
-  return comment.commentType === (sent.isPublic ? 'comment' : 'internal') && !comment.deleted
-    && !!userId && comment.userId === userId
-    && comment.isPublic === sent.isPublic && comment.content.trim() === sent.content.trim()
-    && sent.attachmentIds.every(id => comment.attachments?.some(file => file.id === id));
+  return stale && now !== undefined && !sameNews(before, now) ? 'others' : undefined;
 }
 
 async function reloadPage(reload: () => void) {
@@ -681,6 +698,7 @@ function reset(restore = false) {
   for (const check of sendChecks.values()) check.stop();
   sendChecks.clear();
   writing.clear();
+  unsettled.clear();
   readAt.clear();
   setState(initialState(restore));
   releaseDock('ticketReply');
