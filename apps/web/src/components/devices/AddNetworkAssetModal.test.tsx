@@ -25,6 +25,7 @@ vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], 
 import { navigateTo } from '@/lib/navigation';
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 
+import { confirmLeave } from '@/lib/unsavedWork';
 import AddNetworkAssetModal from './AddNetworkAssetModal';
 import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
@@ -277,5 +278,59 @@ describe('AddNetworkAssetModal', () => {
       expect(navigateTo).toHaveBeenCalledWith('/alerts/monitors/new#kind=network_check&assetId=web-2&checkType=http_check&target=https%3A%2F%2Fshop.example');
       expect(fetchWithAuthMock).toHaveBeenCalledTimes(1);
     });
+  });
+});
+
+describe('what was typed', () => {
+  const question = () => screen.queryByTestId('settings-discard-dialog');
+  const open = async () => {
+    access.monitors = true;
+    vi.clearAllMocks();
+    setOrgStore();
+    const onClose = vi.fn();
+    render(<AddNetworkAssetModal isOpen onClose={onClose} />);
+    await waitForDialogFocus();
+    return { user: userEvent.setup(), onClose };
+  };
+
+  it('closes without a question while nothing is typed, also with the one site filled in', async () => {
+    const { user, onClose } = await open();
+    await waitFor(() => expect(screen.getByTestId('asset-site')).toHaveValue(SITE_A.id));
+    expect(confirmLeave()).toBe(true);
+    await user.keyboard('{Escape}');
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(question()).toBeNull();
+  });
+
+  it.each(['Escape', 'Cancel'])('asks once before %s drops it, and holds the page', async (way) => {
+    const { user, onClose } = await open();
+    const leave = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    await user.type(screen.getByTestId('asset-notes'), 'Closet A');
+    expect(confirmLeave()).toBe(false);
+    expect(leave).toHaveBeenCalledTimes(1);
+    if (way === 'Escape') await user.keyboard('{Escape}');
+    else await user.click(screen.getByRole('button', { name: /cancel/i }));
+    expect(onClose).not.toHaveBeenCalled();
+    await user.click(screen.getByTestId('settings-discard-confirm'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    leave.mockRestore();
+  });
+
+  it('stays while the asset is being created, and asks nothing once it is', async () => {
+    const { user, onClose } = await open();
+    let answer: (r: Response) => void = () => {};
+    fetchWithAuthMock.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    await user.type(screen.getByTestId('asset-label'), 'Shop');
+    await user.selectOptions(screen.getByTestId('asset-type'), 'website');
+    await user.type(screen.getByTestId('asset-url'), 'https://shop.example.com');
+    await user.click(screen.getByTestId('asset-submit'));
+    await user.keyboard('{Escape}');
+    expect(onClose).not.toHaveBeenCalled();
+    expect(question()).toBeNull();
+    answer(makeJsonResponse({ id: 'asset-1' }));
+    await screen.findByTestId('asset-post-create');
+    expect(confirmLeave()).toBe(true);
+    await user.keyboard('{Escape}');
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
