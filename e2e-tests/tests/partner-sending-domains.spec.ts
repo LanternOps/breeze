@@ -3,6 +3,7 @@ import { test, expect } from '../fixtures';
 import { clearRefreshState } from '../test-helpers';
 import { persistStorageState } from '../auth-state';
 import { PartnerSendingDomainsPage } from '../pages/PartnerSendingDomainsPage';
+import { skipProductTour } from '../helpers/skipProductTour';
 
 /**
  * Partner sending domains W05 — the browser slice of spec §14's E2E bullet.
@@ -42,6 +43,7 @@ test.describe('Partner sending domains', () => {
 
   test.beforeAll(async ({ browser, workerStorageState }) => {
     ctx = await browser.newContext({ storageState: workerStorageState });
+    await skipProductTour(ctx);
     authedPage = await ctx.newPage();
   });
   test.afterAll(async ({ workerStorageState }) => {

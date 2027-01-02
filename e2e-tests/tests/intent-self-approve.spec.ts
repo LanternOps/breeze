@@ -6,6 +6,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { addVirtualAuthenticator, removeVirtualAuthenticator, registerApproverDevice } from '../webauthn';
+import { skipProductTour } from '../helpers/skipProductTour';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -60,6 +61,7 @@ function seedSoleOperatorApproval(): string {
 
 test.describe.configure({ mode: 'serial' });
 test.beforeEach(clearRefreshState);
+test.beforeEach(({ cleanPage }) => skipProductTour(cleanPage));
 
 test.describe('inline sole-operator self-approve', () => {
   test('a browser WebAuthn assertion satisfies the L3 self-approve gate', async ({ cleanPage }) => {

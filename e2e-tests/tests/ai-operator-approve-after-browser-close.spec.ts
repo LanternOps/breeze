@@ -17,6 +17,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { skipProductTour } from '../helpers/skipProductTour';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -151,6 +152,7 @@ test.describe('AI Operator: delegate, close the browser, approve from a new sess
 
     // ---- Session A: delegate from the device page.
     const ctxA: BrowserContext = await browser.newContext();
+    await skipProductTour(ctxA);
     const pageA = await ctxA.newPage();
     let taskId: string;
     let approverCredentials: unknown[] = [];
@@ -239,6 +241,7 @@ test.describe('AI Operator: delegate, close the browser, approve from a new sess
 
     // ---- Session B: a brand-new browser session approves it.
     const ctxB: BrowserContext = await browser.newContext();
+    await skipProductTour(ctxB);
     const pageB = await ctxB.newPage();
     try {
       // Installed before any navigator.credentials call: the inbox always

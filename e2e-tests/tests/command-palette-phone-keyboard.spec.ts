@@ -5,6 +5,8 @@
  * real browser. The answer of `GET /search` is a fixture.
  */
 import { test, expect } from '../fixtures';
+import { waitForHydration } from '../pages/hydration';
+import { skipProductTour } from '../helpers/skipProductTour';
 
 const DEVICES = Array.from({ length: 12 }, (_, i) => ({
   id: `00000000-0000-4000-8000-0000000000${String(i + 10)}`,
@@ -17,9 +19,12 @@ const DEVICES = Array.from({ length: 12 }, (_, i) => ({
 }));
 
 test('the arrow keys keep the marked row in view at 390 px, and Enter opens it', async ({ authedPage: page }) => {
+  await skipProductTour(page);
   await page.setViewportSize({ width: 390, height: 700 });
   await page.route('**/search?*', (route) => route.fulfill({ json: { results: DEVICES } }));
   await page.goto('/');
+  // The palette lives in the header: a shortcut pressed before React drives the header is lost.
+  await waitForHydration(page, 'org-switcher-trigger');
   await page.keyboard.press('ControlOrMeta+k');
   await page.getByRole('searchbox').fill('zzqq');
   const last = page.getByRole('button', { name: /phone-row-12/ });

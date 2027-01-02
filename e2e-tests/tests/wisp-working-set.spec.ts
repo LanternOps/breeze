@@ -1,10 +1,11 @@
 import { test, expect } from '../fixtures';
 import type { Page } from '@playwright/test';
 import { waitForAppReady } from '../pages/hydration';
+import { skipProductTour } from '../helpers/skipProductTour';
 
 /**
  * W04 #10368: run on an isolated worktree stack after W02, with
- * BREEZE_WISP_ENABLED=true and E2E_WISP_ENABLED=1. Seed an entitled
+ * BREEZE_WISP_ENABLED=true, IS_HOSTED=true and E2E_WISP_ENABLED=1. Seed an entitled
  * partner-scoped user with an ACTIVE partner-wide grant, a ticket in its
  * ceiling (E2E_WISP_TICKET_ID), and an accessible device in that ceiling
  * (E2E_WISP_DEVICE_ID) that is not already linked or a concern subject.
@@ -30,6 +31,7 @@ test.describe('Wisp working set', () => {
 
   test('talk pins a ticket without sending, then a focal device read appears in Recent', async ({ authedPage: page }) => {
     test.setTimeout(180_000);
+    await skipProductTour(page);
     await page.goto(`/tickets/${ticketId}`);
     await waitForAppReady(page, 'ticket-workbench');
     const subject = (await page.getByTestId('ticket-workbench-subject').textContent())?.trim();

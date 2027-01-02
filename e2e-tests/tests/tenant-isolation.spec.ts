@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { skipProductTour } from '../helpers/skipProductTour';
 
 /**
  * Cross-tenant isolation through the browser.
@@ -101,6 +102,7 @@ async function loginAsTenantB(browser: Browser, baseURL: string): Promise<Browse
   const password = process.env.E2E_ADMIN_PASSWORD;
   if (!password) throw new Error('E2E_ADMIN_PASSWORD must be set (tenant B shares the seeded admin password)');
   const ctx = await browser.newContext({ baseURL });
+  await skipProductTour(ctx);
   const page = await ctx.newPage();
   await page.goto('/login');
   await page.locator('[data-testid="login-email-input"]').fill(TENANT_B_EMAIL);
@@ -161,6 +163,7 @@ test.describe('Tenant isolation (browser)', () => {
     b = seedTenantB();
     const baseURL = testInfo.project.use.baseURL as string;
     ctxA = await browser.newContext({ baseURL, storageState: workerStorageState });
+    await skipProductTour(ctxA);
     ctxB = await loginAsTenantB(browser, baseURL);
     pageA = await ctxA.newPage();
     pageB = await ctxB.newPage();
