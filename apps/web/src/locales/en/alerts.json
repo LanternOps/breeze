@@ -820,7 +820,18 @@
     "ticketCreated": "Ticket created",
     "openTicketWarning": "This alert already has open ticket {{ticket}}. Creating another is allowed but may duplicate work.",
     "creating": "Creating…",
-    "createTicket": "Create ticket"
+    "createTicket": "Create ticket",
+    "target": "Where the work goes",
+    "targetNew": "Create a new ticket",
+    "targetExisting": "Add to an existing ticket",
+    "ticketsLoading": "Loading the alert's organization…",
+    "ticketsFailed": "The alert's organization could not be loaded, so its tickets cannot be searched.",
+    "addToTicket": "Add to ticket",
+    "adding": "Adding…",
+    "added": "Alert added to ticket {{ticket}}",
+    "addFailed": "The alert could not be added to the ticket.",
+    "alreadyLinked": "The alert is already on this ticket.",
+    "chooseTicket": "Ticket the alert is added to"
   },
   "notificationChannelForm": {
     "channelName": "Channel name",

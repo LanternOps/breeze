@@ -66,7 +66,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   // jsdom measures every width as 0, and the tab strip would fold its tabs away.
   vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(2000);
-  perms.list = [{ resource: 'alerts', action: 'read' }, { resource: 'alerts', action: 'write' }];
+  perms.list = [{ resource: 'alerts', action: 'read' }, { resource: 'alerts', action: 'write' }, { resource: 'organizations', action: 'read' }];
   useOrgStore.setState({
     organizations: [{ id: 'org-1', name: 'Acme Dental' }] as never, organizationsLoaded: true, currentOrgId: 'org-1', allOrgs: false, error: null,
   });

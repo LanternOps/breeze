@@ -2,6 +2,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { i18n } from '@/lib/i18n';
 import { RecordHeader } from '@/components/shared/record';
+import { useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
 import { policyBreadcrumbs, policyHeader, type PolicyHeaderOptions } from './PolicyHeader';
 
@@ -45,6 +46,7 @@ const baseProps: Props = {
 
 describe('PolicyHeader (#12469)', () => {
   beforeEach(async () => {
+    useAuthStore.setState({ user: { permissions: [{ resource: 'organizations', action: 'read' }] } as never });
     await i18n.changeLanguage('en');
   });
 

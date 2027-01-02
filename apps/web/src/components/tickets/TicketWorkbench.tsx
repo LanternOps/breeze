@@ -15,8 +15,10 @@ import { useTicketSessionStore } from '../../stores/ticketSessionStore';
 import { useTicketOnScreen } from './useTicketOnScreen';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
+import { scrollWithinNearest } from '../../lib/scrollWithin';
 import { usePermissions } from '../../lib/permissions';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { useOnWindowReturn } from '@/hooks/useOnWindowReturn';
 import { useOrgScope } from '@/hooks/useOrgScope';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { OverflowTabs, overflowPanelId, overflowTabId } from '../shared/OverflowTabs';
@@ -216,14 +218,15 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
   // same transaction as the resolve CAS.
   const [resolveDraftId, setResolveDraftId] = useState<string | null>(null);
 
-  // Partner canned responses for the reply composer. Best-effort: an empty list
-  // (or a failed/forbidden load) simply hides the picker.
+  // Partner canned responses for the reply composer. An empty list hides the
+  // picker; a list that could not be read is said in its place.
   const [cannedTemplates, setCannedTemplates] = useState<CannedResponse[]>([]);
+  const [cannedFailed, setCannedFailed] = useState(false);
   const agentName = useAuthStore((s) => s.user?.name) ?? '';
   // #9180: offer "all organizations" when saving checklist steps as a template.
   // UI hint only — the API re-checks canManagePartnerWidePolicies.
   // Checklists are partner/system-scope only, so this flag alone is the gate.
-  const canSavePartnerWideChecklist = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
+  const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
 
   // null = picker hidden (no USERS_READ etc.); degrade to a label, with Unassign in More.
   const [fetchedAssignees, setFetchedAssignees] = useState<UserOption[] | null>(null);
@@ -309,25 +312,38 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
   onReadyRef.current = onReady;
   useEffect(() => { if (loadedId) onReadyRef.current?.(loadedId); }, [loadedId]);
 
-  // Load the partner's canned responses once; failure just leaves the picker hidden.
+  // Load the partner's canned responses once, and again when asked to.
   // Response templates are partner-only on the API: an organization-scope token
   // gets an empty picker without asking (#13578).
   const orgScope = useIsOrganizationScope();
+  const readingCannedRef = useRef(false);
+  const loadCanned = useCallback(async (): Promise<boolean> => {
+    readingCannedRef.current = true;
+    try {
+      setCannedTemplates(await listCannedResponses());
+      setCannedFailed(false);
+      return true;
+    } catch (e) {
+      console.debug('[TicketWorkbench] canned responses unavailable', e);
+      setCannedTemplates([]);
+      setCannedFailed(true);
+      return false;
+    } finally {
+      readingCannedRef.current = false;
+    }
+  }, []);
   useEffect(() => {
     if (orgScope) {
       setCannedTemplates([]);
+      setCannedFailed(false);
       return;
     }
-    listCannedResponses()
-      .then(setCannedTemplates)
-      .catch((e) => {
-        // Best-effort: hide the picker on failure, but leave a breadcrumb so a
-        // real load error (403 regression, malformed payload, 500) is
-        // distinguishable from "this partner has no templates".
-        console.debug('[TicketWorkbench] canned responses unavailable; hiding picker', e);
-        setCannedTemplates([]);
-      });
-  }, [orgScope]);
+    void loadCanned();
+  }, [orgScope, loadCanned]);
+  const retryCanned = useCallback(async () => {
+    if (readingCannedRef.current) return;
+    if (!(await loadCanned())) showToast({ type: 'error', message: stableT('cannedResponsePicker.loadFailed') });
+  }, [loadCanned, stableT]);
 
   // Merge-variable values resolved from the current ticket + signed-in agent,
   // applied when a canned response is inserted into the composer. `partner_name`
@@ -377,6 +393,14 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
   // Join live: the same background reload every mutation uses (the composer
   // stays mounted, keyed by ticket id), skipped when nothing changed.
   const reloadLiveFeed = useCallback(() => load({ background: true, keepIfUnchanged: true }), [load]);
+  // Somebody else may have changed the ticket while this window was away. The
+  // browser can say "back" twice (visible, then focused): that is one read.
+  const returnReadRef = useRef(false);
+  useOnWindowReturn(() => {
+    if (!hasTicketRef.current || returnReadRef.current) return;
+    returnReadRef.current = true;
+    void reloadLiveFeed().finally(() => { returnReadRef.current = false; });
+  });
   const reloadAfterRefusedJoin = useCallback(() => { void load(); }, [load]);
   useTicketOnScreen(ticketId, reloadLiveFeed, ticket);
   useEffect(() => {
@@ -468,6 +492,25 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
   useEffect(() => {
     if (resolveOpen) resolveNoteRef.current?.focus();
   }, [resolveOpen, resolveRequestToken, loadedId]);
+
+  // From the resolve form to a linked alert: its row is in the Details column,
+  // which below 1024px is the other tab. The form stays as it is.
+  const railRef = useRef<HTMLElement>(null);
+  const [alertToShow, setAlertToShow] = useState<string | null>(null);
+  const showAlert = useCallback((alertId: string) => {
+    setFocusTab('details');
+    setAlertToShow(alertId);
+  }, [setFocusTab]);
+  useEffect(() => {
+    if (!alertToShow || (!wide && focusTab !== 'details')) return;
+    setAlertToShow(null);
+    const row = railRef.current?.querySelector<HTMLElement>(`[data-testid="ticket-alert-${CSS.escape(alertToShow)}"]`);
+    if (!row) return;
+    const target = row.querySelector('a') ?? row;
+    if (target === row) row.tabIndex = -1; // a person who may not open alerts has no link in it
+    target.focus({ preventScroll: true });
+    scrollWithinNearest(row, { block: 'center' });
+  }, [alertToShow, wide, focusTab]);
 
   // Page-level `r` / `n`: the composer, in that mode, from either tab. As with
   // `e`, the token a workbench mounts with is an old press. While a resolve or
@@ -1041,6 +1084,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
               noteRef: resolveNoteRef,
               onCancel: () => { setResolveOpen(false); setPendingStatusId(null); },
               onSubmit: () => void submitResolve(),
+              onShowAlert: showAlert,
             }}
             pending={{
               open: pendingOpen,
@@ -1055,6 +1099,8 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
             onSend={sendComment}
             onUploadAttachment={uploadAttachment}
             templates={cannedTemplates}
+            // The API refuses them to a partner person limited to some organizations: nothing to try again.
+            onRetryTemplates={cannedFailed && !orgScope && canManagePartnerWide ? () => void retryCanned() : undefined}
             templateVars={templateVars}
             toolbarExtra={askAi}
             composerFocus={composerFocus}
@@ -1062,6 +1108,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
           />
         </div>
         <aside
+          ref={railRef}
           id={overflowPanelId('details', TAB_ID_PREFIX)}
           role={showTabs ? 'tabpanel' : undefined}
           aria-labelledby={showTabs ? overflowTabId('details', TAB_ID_PREFIX) : undefined}
@@ -1089,7 +1136,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
             onTypeChange={onTypeChange}
             onCategoryChange={onCategoryChange}
             onChecklistCounts={onChecklistCounts}
-            canSavePartnerWideChecklist={canSavePartnerWideChecklist}
+            canSavePartnerWideChecklist={canManagePartnerWide}
             endpoint={endpoint}
             onConfirmDevice={onConfirmDevice}
             onContactConfirmed={() => void load({ background: true })}
@@ -1106,10 +1153,9 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
       <TicketMoveOrgDialog
         open={moveOrgOpen && canMove}
         onClose={() => setMoveOrgOpen(false)}
-        ticketId={ticket.id}
-        currentOrgId={ticket.orgId}
+        ticket={ticket}
         orgs={orgs}
-        onMoved={() => void load({ background: true })}
+        onMoved={() => afterMutation()}
       />
       {canEdit && mergeOpen && (
         <MergeTicketDialog

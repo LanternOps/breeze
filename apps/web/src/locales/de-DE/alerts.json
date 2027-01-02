@@ -820,7 +820,18 @@
     "ticketCreated": "Ticket erstellt",
     "openTicketWarning": "Für diese Warnung ist bereits das Ticket {{ticket}} geöffnet. Das Erstellen eines weiteren ist zulässig, es kann jedoch zu doppelter Arbeit kommen.",
     "creating": "Erstellen…",
-    "createTicket": "Ticket erstellen"
+    "createTicket": "Ticket erstellen",
+    "target": "Wohin die Arbeit geht",
+    "targetNew": "Neues Ticket erstellen",
+    "targetExisting": "Zu einem vorhandenen Ticket hinzufügen",
+    "ticketsLoading": "Organisation der Warnung wird geladen…",
+    "ticketsFailed": "Die Organisation der Warnung konnte nicht geladen werden. Ihre Tickets lassen sich daher nicht durchsuchen.",
+    "addToTicket": "Zum Ticket hinzufügen",
+    "adding": "Wird hinzugefügt…",
+    "added": "Warnung zum Ticket {{ticket}} hinzugefügt",
+    "addFailed": "Die Warnung konnte nicht zum Ticket hinzugefügt werden.",
+    "alreadyLinked": "Die Warnung ist bereits mit diesem Ticket verknüpft.",
+    "chooseTicket": "Ticket, zu dem die Warnung hinzugefügt wird"
   },
   "notificationChannelForm": {
     "channelName": "Kanalname",

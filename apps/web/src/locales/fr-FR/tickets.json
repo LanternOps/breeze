@@ -69,7 +69,8 @@
     }
   },
   "cannedResponsePicker": {
-    "button": "Réponse préfabriquée"
+    "button": "Réponse préfabriquée",
+    "loadFailed": "Impossible de charger les réponses préfabriquées."
   },
   "deviceTicketsTab": {
     "earlierChats": {
@@ -721,7 +722,13 @@
       "notKnown": "Aucune réponse n’est arrivée ; on ne sait donc pas si le ticket a été déplacé. Il est relu.",
       "blockedCurrency": "Ce ticket comporte {{timeCount}} saisies de temps non facturées et {{partCount}} pièces non facturées valorisées en {{sourceCurrency}}, mais {{targetOrg}} facture en {{targetCurrency}}. Facturez-les d’abord, ou déplacez quand même : les montants restent en {{sourceCurrency}} et ne peuvent être facturés que sur un brouillon en {{sourceCurrency}}.",
       "acceptCurrency": "Je comprends que ces montants restent en {{sourceCurrency}} et ne sont pas convertis.",
-      "moveAnyway": "Déplacer quand même"
+      "moveAnyway": "Déplacer quand même",
+      "loses": "Le déplacement retire de ce ticket :",
+      "losesDevice": "L’appareil {{device}}",
+      "losesDeviceUnnamed": "L’appareil lié",
+      "losesContact": "Le contact du demandeur. Son nom et son e-mail restent sur le ticket.",
+      "losesLinks": "Liens vers des tickets liés : {{count}}",
+      "losesLinksUnknown": "Liens vers des tickets liés, s’il y en a"
     },
     "merge": {
       "open": "Fusionner avec…",
@@ -883,7 +890,11 @@
     },
     "resolve": {
       "noteLabel": "Note de résolution (visible pour le demandeur)",
-      "submit": "Résoudre le ticket"
+      "submit": "Résoudre le ticket",
+      "timerRunning": "Votre minuteur est toujours en cours sur ce ticket. La résolution ne l’arrête pas.",
+      "alertsOpen_one": "{{count}} alerte liée est encore ouverte. La résolution du ticket ne la ferme pas.",
+      "alertsOpen_other": "{{count}} alertes liées sont encore ouvertes. La résolution du ticket ne les ferme pas.",
+      "showAlerts": "Afficher les alertes liées"
     },
     "pending": {
       "reasonLabel": "Qu’attendez-vous ? (optionnel)",

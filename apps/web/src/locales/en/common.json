@@ -2153,7 +2153,9 @@
           "entryDrawnByBlock": "This entry was taken from a block of prepaid hours. Only its description can still be changed.",
           "notOwnEntryDelete": "You can only delete your own time entries.",
           "entryDeleteLost": "The entry changed while it was being deleted. Reload and try again.",
-          "entryNotFound": "This entry no longer exists."
+          "entryNotFound": "This entry no longer exists.",
+          "ticketCurrency": "The customer of this ticket is billed in another currency, so the time cannot be moved there.",
+          "ticketMerged": "This ticket was merged into another one. Choose the ticket it was merged into."
         },
         "errors": {
           "bulkApprovalFailed": "Bulk approval failed. Retry.",
@@ -2249,7 +2251,9 @@
         "deleteConfirmTitle": "Delete time entry?",
         "deleteConfirmMessage": "This permanently removes the {{duration}} entry on ticket {{ticket}}. It can't be undone.",
         "deleteConfirmMessageNoTicket": "This permanently removes the {{duration}} entry. It can't be undone.",
-        "noteInvoiceCue": "Customers see this note on their invoice unless your billing settings hide notes."
+        "noteInvoiceCue": "Customers see this note on their invoice unless your billing settings hide notes.",
+        "ticketStays": "No other ticket is chosen: the time stays on {{ticket}}.",
+        "ticketRecalculated": "Billable and the rate are recalculated for this ticket when saved."
       },
       "sourceBadge": {
         "timer": "Timer",

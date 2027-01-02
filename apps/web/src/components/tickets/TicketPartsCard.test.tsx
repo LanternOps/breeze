@@ -413,6 +413,25 @@ describe('TicketPartsCard', () => {
     });
   });
 
+  it('a billed part says so, and is not offered for deletion', async () => {
+    fetchWithAuth.mockImplementation(async (url: string) => (url === '/tickets/tk-1/parts'
+      ? jsonRes([{ ...parts[0], id: 'p-b', billingStatus: 'billed' }, parts[0]]) : jsonRes({})));
+    render(<TicketPartsCard ticketId="tk-1" />);
+    expect(await screen.findByTestId('ticket-part-invoiced-p-b')).toHaveTextContent('Invoiced');
+    expect(screen.queryByTestId('ticket-part-delete-p-b')).toBeNull();
+    // Its description can still be changed.
+    expect(screen.getByTestId('ticket-part-edit-p-b')).toBeInTheDocument();
+    expect(screen.queryByTestId('ticket-part-invoiced-p-1')).toBeNull();
+    expect(screen.getByTestId('ticket-part-delete-p-1')).toBeInTheDocument();
+  });
+
+  it('a billed part says so also to a person who may only read', async () => {
+    fetchWithAuth.mockImplementation(async (url: string) => (url === '/tickets/tk-1/parts'
+      ? jsonRes([{ ...parts[0], id: 'p-b', billingStatus: 'billed' }]) : jsonRes({})));
+    render(<TicketPartsCard ticketId="tk-1" canWrite={false} />);
+    expect(await screen.findByTestId('ticket-part-invoiced-p-b')).toBeInTheDocument();
+  });
+
   // #10073: a merged tombstone answers every part write with 409 TICKET_MERGED.
   describe('read-only (merged tombstone)', () => {
     it('lists parts but offers no add, edit or delete', async () => {

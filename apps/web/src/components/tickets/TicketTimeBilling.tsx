@@ -451,18 +451,18 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
               billable-hours figure. Rendered BELOW the amount row it refers
               to ("not counted in the amount above") — must stay below it. */}
           {(summary.time.missingRateCount ?? 0) > 0 && (
-            <div className="flex justify-end text-xs text-muted-foreground" data-testid="ticket-billing-missing-rate">
+            <div className="flex justify-end text-right text-xs text-muted-foreground" data-testid="ticket-billing-missing-rate">
               {t('ticketTimeBilling.missingRateCount', { count: summary.time.missingRateCount })}
             </div>
           )}
           {/* #9561: the amount above is a sum of per-entry figures, each billed
               at its minutes rounded to 2-decimal hours × rate (by design). */}
           {(summary.time.billableAmounts?.length ?? 0) > 0 && (
-            <div className="flex justify-end text-right text-[11px] text-muted-foreground" data-testid="ticket-billing-labor-rule">
+            <div className="flex justify-end text-right text-xs text-muted-foreground" data-testid="ticket-billing-labor-rule">
               {t('ticketTimeBilling.laborRule')}
             </div>
           )}
-          <div className="flex justify-end">
+          <div className="flex justify-end text-right">
             <ApproximateMoneyLine byCurrency={toReportingGroups(summary.time.billableAmounts ?? [])} testId="ticket-labor-approx" />
           </div>
           <div className="flex justify-between text-xs">
@@ -471,7 +471,7 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
               <CurrencyAmounts amounts={summary.parts.billableTotals ?? []} testIdPrefix="ticket-billing-parts-total" empty={t('ticketTimeBilling.noAmount')} />
             </dd>
           </div>
-          <div className="flex justify-end">
+          <div className="flex justify-end text-right">
             <ApproximateMoneyLine byCurrency={toReportingGroups(summary.parts.billableTotals ?? [])} testId="ticket-parts-approx" />
           </div>
         </dl>
@@ -480,7 +480,7 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
       {canWriteTime && <>
       {/* It is chosen for a start, never when stopping. */}
       {!runsHere && (
-        <label className="mt-2 block text-[11px] text-muted-foreground">
+        <label className="mt-2 block text-xs text-muted-foreground">
           {t('workType.label')}
           <WorkTypeSelect value={timerWorkTypeId === undefined ? summary?.defaults?.workTypeId ?? null : timerWorkTypeId} onChange={setTimerWorkTypeId} testId="timer-work-type" disabled={startingTimer || readOnly} />
         </label>
@@ -489,12 +489,14 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
         {/* One button, so that the focus stays on it when Start becomes Stop. */}
         <button
           type="button"
-          onClick={(event) => { if (runsHere) askToStopTimer(event.currentTarget); else void startTimer(); }}
+          onClick={(event) => { if (startingTimer) return; if (runsHere) askToStopTimer(event.currentTarget); else void startTimer(); }}
           // Enter held down in the window of the header would go on here, as Start.
           onKeyDown={(event) => { if (event.repeat) event.preventDefault(); }}
-          disabled={startingTimer || readOnly}
+          disabled={readOnly}
+          // Not `disabled` while it starts: the focus would go from it.
+          aria-disabled={startingTimer || undefined}
           aria-haspopup={runsHere ? 'dialog' : undefined}
-          className="rounded-md border px-2 py-1 text-xs hover:bg-muted disabled:opacity-50"
+          className="rounded-md border px-2 py-1 text-xs hover:bg-muted disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
           data-testid={runsHere ? 'ticket-billing-stop-timer' : 'ticket-billing-start-timer'}
         >
           {runsHere ? t('ticketTimeBilling.stopTimer') : startingTimer ? t('ticketTimeBilling.starting') : t('ticketTimeBilling.startTimer')}
@@ -556,8 +558,9 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
       {entries.length > 0 && (
         <ul className="mt-2 space-y-1" data-testid="ticket-billing-entries">
           {entries.map((entry) => (
-            <li key={entry.id} className="flex items-start justify-between gap-1 text-xs">
-              <span className="min-w-0 text-muted-foreground">
+            // In the narrow rail the figures and buttons go below the words, not over them.
+            <li key={entry.id} className="flex flex-wrap items-start justify-end gap-1 text-xs">
+              <span className="min-w-0 grow basis-40 text-muted-foreground">
                 <span className="block truncate">
                   {entry.userName ?? t('ticketTimeBilling.techFallback')}
                   {entry.description ? ` — ${entry.description}` : ''}
@@ -577,14 +580,14 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
                   {sourceBadgeLabelKey(entry.source) && (
                     <span
                       data-testid={`time-entry-source-${entry.id}`}
-                      className="rounded-full bg-muted px-1.5 py-0.5 text-xs"
+                      className="rounded-full bg-muted px-1.5 py-0.5 text-xs text-foreground"
                     >
                       {t(/* i18n-dynamic */ `common:${sourceBadgeLabelKey(entry.source)!}`)}
                     </span>
                   )}
                 </span>
               </span>
-              <span className="shrink-0 text-right">
+              <span className="text-right">
                 {entry.endedAt == null ? t('ticketTimeBilling.running') : formatMinutes(entry.durationMinutes)}
                 {entry.endedAt != null && billedVsWorked(t, entry.durationMinutes, entry.billableMinutes) && (
                   <span className="block text-xs text-muted-foreground" data-testid={`time-entry-billed-vs-worked-${entry.id}`}>

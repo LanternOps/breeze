@@ -10,6 +10,7 @@ import { broadcastBillingChanged } from '../../lib/timerActions';
 import { watchOutcome } from '../../lib/billingWrite';
 import { requireApiAnswer } from '../../lib/unknownOutcome';
 import CatalogItemPicker from '../catalog/CatalogItemPicker';
+import { CHIP_TONE } from '../shared/chipTones';
 import ReadFailed from '../shared/ReadFailed';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { getCatalogItem, listCatalog, priceFor, type CatalogItem } from '../../lib/api/catalog';
@@ -398,6 +399,14 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
                     </span>
                   )}
                 </div>
+                {part.billingStatus === 'billed' && (
+                  <span
+                    className={`mt-0.5 inline-block rounded-full border px-1.5 py-0.5 text-xs font-medium ${CHIP_TONE.neutral}`}
+                    data-testid={`ticket-part-invoiced-${part.id}`}
+                  >
+                    {t('ticketTimeBilling.invoiced')}
+                  </span>
+                )}
                 {readOnly ? null : (
                   <div className="mt-0.5 flex gap-1">
                     <button
@@ -408,14 +417,17 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
                     >
                       {t('common:actions.edit')}
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => setPendingDelete(part)}
-                      className="rounded px-1 py-0.5 text-xs text-destructive hover:bg-muted"
-                      data-testid={`ticket-part-delete-${part.id}`}
-                    >
-                      {t('common:actions.delete')}
-                    </button>
+                    {/* The API refuses to delete a part that is on an invoice. */}
+                    {part.billingStatus !== 'billed' && (
+                      <button
+                        type="button"
+                        onClick={() => setPendingDelete(part)}
+                        className="rounded px-1 py-0.5 text-xs text-destructive-ink hover:bg-muted"
+                        data-testid={`ticket-part-delete-${part.id}`}
+                      >
+                        {t('common:actions.delete')}
+                      </button>
+                    )}
                   </div>
                 )}
               </li>

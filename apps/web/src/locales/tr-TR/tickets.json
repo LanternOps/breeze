@@ -69,7 +69,8 @@
     }
   },
   "cannedResponsePicker": {
-    "button": "Hazır yanıt"
+    "button": "Hazır yanıt",
+    "loadFailed": "Hazır yanıtlar yüklenemedi."
   },
   "deviceTicketsTab": {
     "earlierChats": {
@@ -721,7 +722,13 @@
       "notKnown": "Yanıt gelmedi, bu yüzden biletin taşınıp taşınmadığı bilinmiyor. Bilet yeniden yükleniyor.",
       "blockedCurrency": "Bu bilette {{sourceCurrency}} ile fiyatlandırılmış {{timeCount}} faturalanmamış zaman kaydı ve {{partCount}} faturalanmamış parça var, ancak {{targetOrg}} {{targetCurrency}} ile faturalandırıyor. Önce bunları faturalandırın ya da yine de taşıyın: tutarlar {{sourceCurrency}} olarak kalır ve yalnızca {{sourceCurrency}} taslağında faturalandırılabilir.",
       "acceptCurrency": "Bu tutarların {{sourceCurrency}} olarak kalacağını ve dönüştürülmeyeceğini anlıyorum.",
-      "moveAnyway": "Yine de taşı"
+      "moveAnyway": "Yine de taşı",
+      "loses": "Taşıma bu biletten şunları kaldırır:",
+      "losesDevice": "{{device}} cihazı",
+      "losesDeviceUnnamed": "Bağlantılı cihaz",
+      "losesContact": "Talep sahibinin kişi kaydı. Adı ve e-postası bilette kalır.",
+      "losesLinks": "İlişkili biletlerle bağlantılar: {{count}}",
+      "losesLinksUnknown": "Varsa ilişkili biletlerle bağlantılar"
     },
     "merge": {
       "open": "Birleştir…",
@@ -883,7 +890,11 @@
     },
     "resolve": {
       "noteLabel": "Çözüm notu (talep sahibi tarafından görülebilir)",
-      "submit": "Bileti çözümle"
+      "submit": "Bileti çözümle",
+      "timerRunning": "Zamanlayıcınız bu bilette hâlâ çalışıyor. Bileti çözümlemek onu durdurmaz.",
+      "alertsOpen_one": "Bağlantılı {{count}} uyarı hâlâ açık. Bileti çözümlemek onu kapatmaz.",
+      "alertsOpen_other": "Bağlantılı {{count}} uyarı hâlâ açık. Bileti çözümlemek onları kapatmaz.",
+      "showAlerts": "Bağlantılı uyarıları göster"
     },
     "pending": {
       "reasonLabel": "Ne bekliyorsunuz? (isteğe bağlı)",

@@ -13,12 +13,12 @@ vi.mock('@/stores/aiStore', () => ({ useAiStore: (select: (s: unknown) => unknow
 type Perm = { resource: string; action: string };
 /** What a technician may do; a case with fewer or more sets its own. */
 const TECHNICIAN: Perm[] = [{ resource: 'tickets', action: 'write' }, { resource: 'organizations', action: 'write' }, { resource: 'time_entries', action: 'write' }];
-const authState = vi.hoisted(() => ({ permissions: [] as Perm[] }));
+const authState = vi.hoisted(() => ({ permissions: [] as Perm[], partnerWide: undefined as boolean | undefined }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),
   useAuthStore: Object.assign((selector: (s: unknown) => unknown) =>
-    selector({ user: { name: 'Test Agent', permissions: authState.permissions }, tokens: null }), { subscribe: vi.fn(), getState: () => ({ sessionGeneration: 1 }) }),
+    selector({ user: { name: 'Test Agent', permissions: authState.permissions, canManagePartnerWide: authState.partnerWide }, tokens: null }), { subscribe: vi.fn(), getState: () => ({ sessionGeneration: 1 }) }),
 }));
 vi.mock('./TicketPartsCard', () => ({ default: () => null }));
 vi.mock('./TicketChecklistCard', () => ({ default: () => null }));
@@ -51,6 +51,7 @@ const originalMatchMedia = window.matchMedia;
 beforeEach(() => {
   vi.clearAllMocks();
   authState.permissions = [...TECHNICIAN];
+  authState.partnerWide = undefined;
   selectOrg(null);
   runLogoutHooks();
   setViewport(true);
@@ -617,5 +618,215 @@ describe('what is typed in the resolve and pending forms', () => {
     refused = false;
     rerender(<TicketWorkbench ticketId="tk-1" assignees={[]} refreshToken={2} />);
     expect(await screen.findByTestId(box)).toHaveValue('Half');
+  });
+});
+
+describe('back in the window', () => {
+  const comeBack = () => act(async () => {
+    // A browser says it twice: the tab is visible again, and the window has the focus.
+    document.dispatchEvent(new Event('visibilitychange'));
+    window.dispatchEvent(new Event('focus'));
+  });
+
+  it('shows what a colleague has changed meanwhile, with one read and no loading state', async () => {
+    let ticket = makeTicket();
+    api((url, init) => (reads(url, init) ? json({ data: ticket }) : undefined));
+    render(<TicketWorkbench ticketId="tk-1" assignees={[]} />);
+    await screen.findByTestId('ticket-workbench-priority');
+    const before = ticketReads();
+    ticket = makeTicket({ priority: 'urgent', description: 'Now error 50.' });
+    await comeBack();
+    expect(ticketReads()).toBe(before + 1);
+    expect(screen.getByTestId('ticket-workbench-priority')).toHaveValue('urgent');
+    expect(screen.getByText('Now error 50.')).toBeInTheDocument();
+    await comeBack();
+    expect(ticketReads()).toBe(before + 2);
+  });
+
+  it('keeps everything that is being typed', async () => {
+    let ticket = makeTicket();
+    api((url, init) => (reads(url, init) ? json({ data: ticket }) : undefined));
+    render(<TicketWorkbench ticketId="tk-1" assignees={[]} />);
+    const reply = await screen.findByTestId('ticket-composer-input');
+    fireEvent.change(reply, { target: { value: 'Half a reply' } });
+    fireEvent.click(screen.getByTestId('ticket-workbench-description-edit-btn'));
+    const description = screen.getByTestId('ticket-workbench-description-textarea');
+    fireEvent.change(description, { target: { value: 'Half a description' } });
+    fireEvent.change(screen.getByTestId('ticket-workbench-status'), { target: { value: 'resolved' } });
+    const note = screen.getByTestId('ticket-workbench-resolve-note');
+    fireEvent.change(note, { target: { value: 'Half a note' } });
+    // Last: the subject is saved when its field loses the focus.
+    fireEvent.click(screen.getByTestId('ticket-workbench-subject-edit-btn'));
+    const subject = screen.getByTestId('ticket-workbench-subject-edit');
+    fireEvent.change(subject, { target: { value: 'Half a subject' } });
+    ticket = makeTicket({ priority: 'urgent', subject: 'Theirs', description: 'Theirs too' });
+    await comeBack();
+    expect(screen.getByTestId('ticket-workbench-priority')).toHaveValue('urgent');
+    expect(reply).toHaveValue('Half a reply');
+    expect(reply).toBeInTheDocument();
+    expect(subject).toHaveValue('Half a subject');
+    expect(subject).toBeInTheDocument();
+    expect(description).toHaveValue('Half a description');
+    expect(description).toBeInTheDocument();
+    expect(note).toHaveValue('Half a note');
+    expect(note).toBeInTheDocument();
+  });
+
+  it('a read that fails says nothing and changes nothing', async () => {
+    let status = 200;
+    api((url, init) => (reads(url, init) ? (status === 200 ? json({ data: makeTicket() }) : json({ error: 'no' }, status)) : undefined));
+    render(<TicketWorkbench ticketId="tk-1" assignees={[]} />);
+    await screen.findByTestId('ticket-workbench-subject');
+    status = 503;
+    const before = ticketReads();
+    await comeBack();
+    expect(ticketReads()).toBe(before + 1);
+    expect(screen.getByTestId('ticket-workbench-subject')).toHaveTextContent('Printer is down');
+    expect(screen.queryByTestId('ticket-workbench-refresh-failed')).toBeNull();
+    expect(showToast).not.toHaveBeenCalled();
+  });
+});
+
+describe('canned responses that cannot be loaded', () => {
+  const TEMPLATE = { id: 'tpl-1', name: 'Greeting', body: 'Hello', category: null, sortOrder: 0, isActive: true };
+  const route = (canned: () => Response | Promise<Response>) => api((url, init) => {
+    if (reads(url, init)) return json({ data: makeTicket() });
+    return url === '/ticket-response-templates' ? canned() : undefined;
+  });
+  const asks = () => fetchMock.mock.calls.filter(([url]) => url === '/ticket-response-templates').length;
+
+  it('the picker stays, says so, and offers to try again', async () => {
+    let works = false;
+    route(() => (works ? json({ data: [TEMPLATE] }) : json({}, 500)));
+    render(<TicketWorkbench ticketId="tk-1" assignees={[]} />);
+    expect(await screen.findByTestId('canned-picker-failed')).toHaveAccessibleName('Canned response: Canned responses could not be loaded.');
+    fireEvent.click(screen.getByTestId('canned-picker-failed'));
+    expect(screen.getByText('Canned responses could not be loaded.')).toBeInTheDocument();
+    const before = asks();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Retry' }));
+    await waitFor(() => expect(asks()).toBe(before + 1));
+    expect(await screen.findByTestId('canned-picker-failed')).toBeInTheDocument();
+    works = true;
+    fireEvent.click(screen.getByTestId('canned-picker-failed'));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Retry' }));
+    const picker = await screen.findByTestId('canned-picker-button');
+    expect(screen.queryByTestId('canned-picker-failed')).toBeNull();
+    // The pressed control is gone: the focus is on what took its place.
+    await waitFor(() => expect(picker).toHaveFocus());
+  });
+
+  it('a try that fails is said, and a second press while it runs asks nothing', async () => {
+    let answer: ((r: Response) => void) | undefined;
+    let hold = false;
+    route(() => (hold ? new Promise<Response>((r) => { answer = r; }) : json({}, 500)));
+    render(<TicketWorkbench ticketId="tk-1" assignees={[]} />);
+    const failed = await screen.findByTestId('canned-picker-failed');
+    hold = true;
+    const press = () => { fireEvent.click(screen.getByTestId('canned-picker-failed')); fireEvent.click(screen.getByRole('menuitem')); };
+    press();
+    const before = asks();
+    press();
+    expect(asks()).toBe(before);
+    await act(async () => answer!(json({}, 500)));
+    expect(showToast).toHaveBeenCalledWith({ type: 'error', message: 'Canned responses could not be loaded.' });
+    expect(failed).toBeInTheDocument();
+  });
+
+  it('a partner person limited to some organizations may not have them: no picker, no message', async () => {
+    authState.partnerWide = false;
+    route(() => json({}, 403));
+    render(<TicketWorkbench ticketId="tk-1" assignees={[]} />);
+    await screen.findByTestId('ticket-composer-input');
+    await act(async () => {});
+    expect(screen.queryByTestId('canned-picker-failed')).toBeNull();
+  });
+
+  it('a partner without any: no picker', async () => {
+    route(() => json({ data: [] }));
+    render(<TicketWorkbench ticketId="tk-1" assignees={[]} />);
+    await screen.findByTestId('ticket-composer-input');
+    await act(async () => {});
+    expect(screen.queryByTestId('canned-picker-failed')).toBeNull();
+    expect(screen.queryByTestId('canned-picker-button')).toBeNull();
+  });
+});
+
+describe('moving the ticket to another organization', () => {
+  const orgs = json({ data: [{ id: 'org-1', name: 'Acme Corp' }, { id: 'org-2', name: 'Globex' }] });
+  const LINKED = makeTicket({ deviceId: 'd-1', deviceHostname: 'PRN-01', requesterContactId: 'c-1' });
+  const open = async () => {
+    fireEvent.click(await screen.findByTestId('ticket-workbench-more'));
+    fireEvent.click(screen.getByTestId('ticket-workbench-move-org'));
+    return screen.findByTestId('ticket-workbench-move-org-form');
+  };
+  const route = (ticket: ReturnType<typeof makeTicket>, links: () => Response) => api((url, init) => {
+    if (reads(url, init)) return json({ data: ticket });
+    if (url.startsWith('/orgs/organizations')) return orgs;
+    return url === '/tickets/tk-1/links' ? links() : undefined;
+  });
+
+  it('names what is lost', async () => {
+    route(LINKED, () => json({ data: [{ id: 'k-1' }, { id: 'k-2' }] }));
+    render(<TicketWorkbench ticketId="tk-1" assignees={[]} />);
+    const form = await open();
+    expect(within(form).getByTestId('ticket-move-loses-device')).toHaveTextContent('PRN-01');
+    expect(within(form).getByTestId('ticket-move-loses-contact')).toHaveTextContent("The requester's contact. Their name and email stay on the ticket.");
+    await waitFor(() => expect(within(form).getByTestId('ticket-move-loses-links')).toHaveTextContent('Links to related tickets: 2'));
+    expect(within(form).getByTestId('ticket-workbench-move-org-select')).toHaveAccessibleDescription(/PRN-01/);
+  });
+
+  it('a ticket with nothing to lose: no list', async () => {
+    route(makeTicket(), () => json({ data: [] }));
+    render(<TicketWorkbench ticketId="tk-1" assignees={[]} />);
+    const form = await open();
+    await waitFor(() => expect(within(form).queryByTestId('ticket-move-loses')).toBeNull());
+  });
+
+  it('links that cannot be counted are still named', async () => {
+    route(makeTicket(), () => json({}, 500));
+    render(<TicketWorkbench ticketId="tk-1" assignees={[]} />);
+    const form = await open();
+    await act(async () => {});
+    expect(within(form).getByTestId('ticket-move-loses-links')).toHaveTextContent('Links to related tickets, if it has any');
+    expect(within(form).queryByTestId('ticket-move-loses-device')).toBeNull();
+  });
+
+  it.each([['moved', () => json({ data: {} })], ['not known whether it moved', () => Promise.reject(new TypeError('Failed to fetch'))]])('%s: the list is told', async (_name, answer) => {
+    const onChanged = vi.fn();
+    api((url, init) => {
+      if (reads(url, init)) return json({ data: LINKED });
+      if (url.startsWith('/orgs/organizations')) return orgs;
+      return url === '/tickets/tk-1/move-org' ? answer() : undefined;
+    });
+    render(<TicketWorkbench ticketId="tk-1" assignees={[]} onChanged={onChanged} />);
+    await open();
+    fireEvent.change(screen.getByTestId('ticket-workbench-move-org-select'), { target: { value: 'org-2' } });
+    fireEvent.click(screen.getByTestId('ticket-workbench-move-org-confirm'));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe('from the resolve form to the linked alerts', () => {
+  const withAlert = makeTicket({ alertLinks: [{ id: 'l-1', alertId: 'al-1', linkType: 'attached', alertTitle: 'Disk full', alertSeverity: 'high', alertStatus: 'active' } as never] });
+
+  it.each([['beside each other', true], ['on two tabs', false]])('%s: the alert has the focus, and the note stays', async (_name, wide) => {
+    setViewport(wide);
+    authState.permissions = [...TECHNICIAN, { resource: 'alerts', action: 'read' }];
+    api((url, init) => (reads(url, init) ? json({ data: withAlert }) : undefined));
+    render(<TicketWorkbench ticketId="tk-1" assignees={[]} />);
+    fireEvent.change(await screen.findByTestId('ticket-workbench-status'), { target: { value: 'resolved' } });
+    fireEvent.change(screen.getByTestId('ticket-workbench-resolve-note'), { target: { value: 'Half' } });
+    fireEvent.click(screen.getByTestId('ticket-resolve-show-alerts'));
+    await waitFor(() => expect(screen.getByTestId('ticket-alert-link-al-1')).toHaveFocus());
+    expect(screen.getByTestId('ticket-workbench-rail')).toBeVisible();
+    expect(screen.getByTestId('ticket-workbench-resolve-note')).toHaveValue('Half');
+  });
+
+  it('without the right to open alerts the row itself has it', async () => {
+    api((url, init) => (reads(url, init) ? json({ data: withAlert }) : undefined));
+    render(<TicketWorkbench ticketId="tk-1" assignees={[]} />);
+    fireEvent.change(await screen.findByTestId('ticket-workbench-status'), { target: { value: 'resolved' } });
+    fireEvent.click(screen.getByTestId('ticket-resolve-show-alerts'));
+    await waitFor(() => expect(screen.getByTestId('ticket-alert-al-1')).toHaveFocus());
   });
 });

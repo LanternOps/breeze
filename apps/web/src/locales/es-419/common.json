@@ -2153,7 +2153,9 @@
           "entryDrawnByBlock": "Esta entrada se descontó de un bloque de horas prepagadas. Solo se puede cambiar su descripción.",
           "notOwnEntryDelete": "Solo puedes eliminar tus propias entradas de tiempo.",
           "entryDeleteLost": "La entrada cambió mientras se eliminaba. Recarga e inténtalo de nuevo.",
-          "entryNotFound": "Esta entrada ya no existe."
+          "entryNotFound": "Esta entrada ya no existe.",
+          "ticketCurrency": "Al cliente de este ticket se le factura en otra moneda, por lo que el tiempo no se puede mover allí.",
+          "ticketMerged": "Este ticket se fusionó con otro. Elija el ticket en el que se fusionó."
         },
         "errors": {
           "bulkApprovalFailed": "La aprobación masiva falló. Reintentar.",
@@ -2249,7 +2251,9 @@
         "deleteConfirmTitle": "¿Eliminar entrada de tiempo?",
         "deleteConfirmMessage": "Esto elimina de forma permanente la entrada de {{duration}} del ticket {{ticket}}. No se puede deshacer.",
         "deleteConfirmMessageNoTicket": "Esto elimina de forma permanente la entrada de {{duration}}. No se puede deshacer.",
-        "noteInvoiceCue": "Los clientes ven esta nota en su factura, a menos que tu configuración de facturación oculte las notas."
+        "noteInvoiceCue": "Los clientes ven esta nota en su factura, a menos que tu configuración de facturación oculte las notas.",
+        "ticketStays": "No se eligió otro ticket: el tiempo permanece en {{ticket}}.",
+        "ticketRecalculated": "Si es facturable y la tarifa se vuelven a calcular para este ticket al guardar."
       },
       "sourceBadge": {
         "timer": "Temporizador",

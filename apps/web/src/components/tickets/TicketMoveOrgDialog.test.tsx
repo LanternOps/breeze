@@ -9,6 +9,7 @@ vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../../lib/authScope', () => ({ loginPathWithNext: () => '/login' }));
 
 import TicketMoveOrgDialog from './TicketMoveOrgDialog';
+import { makeTicketDetail } from './ticketRecordTestHelpers';
 
 const orgs = [{ id: 'org-1', name: 'Contoso' }, { id: 'org-2', name: 'Fabrikam' }];
 const res = (body: unknown, status = 200) => ({ ok: status < 400, status, json: async () => body }) as unknown as Response;
@@ -16,7 +17,7 @@ const onClose = vi.fn();
 const onMoved = vi.fn();
 
 function open() {
-  render(<TicketMoveOrgDialog open onClose={onClose} ticketId="tk-1" currentOrgId="org-1" orgs={orgs as never} onMoved={onMoved} />);
+  render(<TicketMoveOrgDialog open onClose={onClose} ticket={makeTicketDetail()} orgs={orgs as never} onMoved={onMoved} />);
   fireEvent.change(screen.getByTestId('ticket-workbench-move-org-select'), { target: { value: 'org-2' } });
 }
 beforeEach(() => vi.clearAllMocks());
@@ -28,7 +29,7 @@ describe('TicketMoveOrgDialog (F9)', () => {
     act(() => { const b = screen.getByTestId('ticket-workbench-move-org-confirm'); b.click(); b.click(); });
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: 'Ticket moved to Fabrikam' }));
-    expect(fetchWithAuth).toHaveBeenCalledTimes(1);
+    expect(fetchWithAuth.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
     expect(onMoved).toHaveBeenCalledTimes(1);
   });
 

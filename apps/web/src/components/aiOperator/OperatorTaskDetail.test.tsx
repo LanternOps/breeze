@@ -577,6 +577,7 @@ describe('OperatorTaskDetail live updates', () => {
 
 describe('OperatorTaskDetail organization', () => {
   it('names and links the organization of the task, and never shows its id', async () => {
+    viewerPermissions = [{ resource: 'organizations', action: 'read' }];
     useOrgStore.setState({ organizations: [{ id: 'org-1', name: 'Acme' }] as never, organizationsLoaded: true });
     fetchMock.mockResolvedValueOnce(json({ data: buildTask() }));
     const { unmount } = render(<OperatorTaskDetail taskId="task-1" />);
