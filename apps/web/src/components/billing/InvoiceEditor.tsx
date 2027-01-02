@@ -15,6 +15,7 @@ import type { DropRemovals, SendRemovals } from './shared/pendingRemovals';
 import { useServerSyncedDraft } from './shared/useServerSyncedDraft';
 import { useBarScrollPadding } from './shared/useBarScrollPadding';
 import { useHeldEdits } from './shared/useHeldEdits';
+import { measureTogether } from './shared/measureTogether';
 import { hasText, isTyped, useUnsavedForm } from './shared/draftWork';
 import {
   type InvoiceDetail,
@@ -1201,15 +1202,12 @@ function LineRow({
   // Auto-grow the (full-width) description textarea to fit its content, while
   // still letting the user drag the resize handle for a bigger/smaller box.
   const descRef = useRef<HTMLTextAreaElement>(null);
-  const autoGrowDesc = () => {
-    const el = descRef.current;
-    if (!el) return;
-    el.style.height = 'auto';
-    el.style.height = `${el.scrollHeight}px`;
-  };
   useEffect(() => { if (!nameEdited.current) setName(line.name ?? ''); }, [line.name]);
   useEffect(() => { if (!descEdited.current) setDesc(line.description ?? ''); }, [line.description]);
-  useEffect(() => { autoGrowDesc(); }, [desc]);
+  useEffect(() => {
+    const el = descRef.current;
+    return el ? measureTogether(el, (full) => { el.style.height = `${full}px`; }) : undefined;
+  }, [desc]);
   useEffect(() => { if (!qtyEdited.current) setQty(line.quantity); }, [line.quantity]);
   useEffect(() => { if (!priceEdited.current) setPrice(line.unitPrice); }, [line.unitPrice]);
 
@@ -1439,7 +1437,7 @@ function LineRow({
             aria-label={t('invoiceEditor.fields.lineDescription')}
             placeholder={t('invoiceEditor.fields.descriptionOptional')}
             aria-describedby={descDirty ? unsavedHintId('invoice-line', line.id, 'desc') : undefined}
-            onChange={(e) => { setDesc(e.target.value); descEdited.current = true; hold(descKey); autoGrowDesc(); }}
+            onChange={(e) => { setDesc(e.target.value); descEdited.current = true; hold(descKey); }}
             onBlur={commitDesc}
             rows={2}
             data-testid={`invoice-line-desc-${line.id}`}
