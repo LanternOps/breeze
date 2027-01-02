@@ -31,6 +31,7 @@ import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { hashForConcern } from '@/components/wisp/wispThreadHash';
 import { playNotificationChime } from '@/lib/notificationChime';
 import { fetchWithAuth } from '../../stores/auth';
+import { useClickOutside } from '../../hooks/useClickOutside';
 import { useEventStream } from '../../hooks/useEventStream';
 import { useTranslation } from 'react-i18next';
 import { useStableT } from '@/lib/i18n/useStableT';
@@ -474,16 +475,7 @@ export default function NotificationCenter() {
     };
   }, [subscribe, unsubscribe]);
 
-  useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
-        setIsOpen(false);
-      }
-    }
-
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
+  useClickOutside(isOpen, dropdownRef, () => setIsOpen(false));
 
   // Reset the Clear-all arm state whenever the panel closes.
   useEffect(() => {

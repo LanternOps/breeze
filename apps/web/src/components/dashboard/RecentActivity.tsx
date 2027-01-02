@@ -187,11 +187,11 @@ export default function RecentActivity({
                       <td className="max-w-36 truncate py-3 pr-3 text-sm xl:max-w-56" title={parts.userName}>
                         {parts.user}
                       </td>
-                      <td className="py-3 text-sm text-muted-foreground">
+                      <td className="py-3 pr-3 text-sm text-muted-foreground">
                         {formatAuditAction(entry.action)}
-                        {parts.result && <div className="mt-1 pr-3">{parts.result}</div>}
-                        {parts.correction && <div className="mt-1 pr-3">{parts.correction}</div>}
-                        {entry.corrects && <AuditCorrectsNote corrects={entry.corrects} className="mt-0.5 pr-3" />}
+                        {parts.result && <div className="mt-1">{parts.result}</div>}
+                        {parts.correction && <div className="mt-1">{parts.correction}</div>}
+                        {entry.corrects && <AuditCorrectsNote corrects={entry.corrects} className="mt-0.5" />}
                       </td>
                       <td className="max-w-44 py-3 pr-3 xl:max-w-80" title={parts.target}>
                         <div className="flex min-w-0 items-center gap-2 text-sm">{parts.targetLink}</div>

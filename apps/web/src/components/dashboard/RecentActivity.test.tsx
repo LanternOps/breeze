@@ -49,6 +49,11 @@ describe('RecentActivity target column (#9856)', () => {
     expect(rows[1]).toHaveTextContent('-');
   });
 
+  it('keeps a long action off the symbol of the next column', () => {
+    render(<RecentActivity onRetry={() => {}} activity={loaded([{ id: '1', action: 'user.login', timestamp: ts }])} />);
+    expect(table().getAllByRole('cell')[1]).toHaveClass('pr-3');
+  });
+
   it('keeps filter previews out of the widget', () => {
     expect(DEFAULT_DASHBOARD_EXCLUDE_ACTIONS).toContain('filter.preview');
   });

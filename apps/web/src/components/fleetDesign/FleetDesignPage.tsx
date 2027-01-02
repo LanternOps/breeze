@@ -591,7 +591,7 @@ export default function FleetDesignPage() {
           data-testid="fleet-design-designer-setup"
           data-status={setup.status}
         >
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0 flex-1 basis-60">
             <p className="font-medium">{t(/* i18n-dynamic */ `page.designerSetup.status.${toCamelCase(setup.status)}`)}</p>
             <p className="mt-0.5 text-xs text-muted-foreground">
               {setup.status === "kill_switch_off"

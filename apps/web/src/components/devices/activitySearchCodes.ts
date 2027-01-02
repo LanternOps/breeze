@@ -50,7 +50,7 @@ const NAMED_BY_RULE: readonly string[] = `
 `.trim().split(/\s+/);
 
 /** Codes with a text that never stand in the record of a device. They would take the room of those that do. */
-const NEVER_OF_A_DEVICE = /^(?:api_key|audit_logs|contact|enrollment_key|huntress|mcp|oauth|organization|partner|partner_api|partner_sending_domain|pax8|report|site|unifi|user|webhook)\./;
+const NEVER_OF_A_DEVICE = /^(?:(?:ai\.(?:budget|plan_approval|tool_approval)|api_key|audit_logs|backup\.storage_credential|backup_provider\.connection|contact|edr\.connection|enrollment_key|huntress|mcp|oauth|organization|partner|partner_api|partner_sending_domain|patch\.advisory|pax8|report|site|unifi|user|webhook)\.|vulnerability\.manual_sync$|(?:un)?install_plugin$)/;
 
 /** The words of a text without accents and capitals, as somebody may type them. */
 const wordsOf = (text: string): string[] =>

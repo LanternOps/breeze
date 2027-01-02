@@ -139,31 +139,34 @@ export default function TicketMoveOrgDialog({ open, onClose, ticket, orgs, readi
         <p role="status" className={reading ? 'text-xs text-muted-foreground' : 'sr-only'} data-testid="ticket-workbench-move-org-reading">
           {reading ? t('common:states.loading') : null}
         </p>
-        {losesSomething && (
-          <div id={LOSES_ID} className="text-sm" data-testid="ticket-move-loses">
-            <p className="font-medium">{t('ticketWorkbench.move.loses')}</p>
-            <ul className="mt-1 list-disc pl-5">
-              {ticket.deviceId && (
-                <li className="break-words" data-testid="ticket-move-loses-device">
-                  {ticket.deviceHostname
-                    ? t('ticketWorkbench.move.losesDevice', { device: ticket.deviceHostname })
-                    : t('ticketWorkbench.move.losesDeviceUnnamed')}
-                </li>
-              )}
-              {ticket.requesterContactId && <li data-testid="ticket-move-loses-contact">{t('ticketWorkbench.move.losesContact')}</li>}
-              {linkCount !== 0 && (
-                <li data-testid="ticket-move-loses-links">
-                  {linkCount === null ? t('ticketWorkbench.move.losesLinksUnknown') : t('ticketWorkbench.move.losesLinks', { count: linkCount })}
-                </li>
-              )}
-              {draftCount !== 0 && (
-                <li data-testid="ticket-move-loses-drafts">
-                  {draftCount === null ? t('ticketWorkbench.move.draftsUnknown') : t('ticketWorkbench.merge.counts.ticket_drafts', { count: draftCount })}
-                </li>
-              )}
-            </ul>
-          </div>
-        )}
+        {/* It stands here while it is empty: only then is what the counts add later read out. */}
+        <div role="status" className="empty:m-0!" data-testid="ticket-move-loses-status">
+          {losesSomething && (
+            <div id={LOSES_ID} className="text-sm" data-testid="ticket-move-loses">
+              <p className="font-medium">{t('ticketWorkbench.move.loses')}</p>
+              <ul className="mt-1 list-disc pl-5">
+                {ticket.deviceId && (
+                  <li className="break-words" data-testid="ticket-move-loses-device">
+                    {ticket.deviceHostname
+                      ? t('ticketWorkbench.move.losesDevice', { device: ticket.deviceHostname })
+                      : t('ticketWorkbench.move.losesDeviceUnnamed')}
+                  </li>
+                )}
+                {ticket.requesterContactId && <li data-testid="ticket-move-loses-contact">{t('ticketWorkbench.move.losesContact')}</li>}
+                {linkCount !== 0 && (
+                  <li data-testid="ticket-move-loses-links">
+                    {linkCount === null ? t('ticketWorkbench.move.losesLinksUnknown') : t('ticketWorkbench.move.losesLinks', { count: linkCount })}
+                  </li>
+                )}
+                {draftCount !== 0 && (
+                  <li data-testid="ticket-move-loses-drafts">
+                    {draftCount === null ? t('ticketWorkbench.move.draftsUnknown') : t('ticketWorkbench.merge.counts.ticket_drafts', { count: draftCount })}
+                  </li>
+                )}
+              </ul>
+            </div>
+          )}
+        </div>
         {moveBlocked && (
           <div className="rounded-md border border-warning/40 bg-warning/10 p-2 text-sm" role="status">
             <p data-testid="ticket-move-blocked-currency">

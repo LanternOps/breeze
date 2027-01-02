@@ -1,4 +1,4 @@
-import '@/lib/i18n';
+import { i18n, loadLocale } from '@/lib/i18n';
 
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -454,6 +454,25 @@ describe('DevicePatchStatusTab', () => {
       node.textContent.includes('Completed')
     );
     expect(screen.queryByText(/updates? from earlier scans/i)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['completed', 'Abgeschlossen'],
+    ['failed', 'Fehlgeschlagen'],
+    ['timeout', 'Keine Antwort rechtzeitig'],
+    ['odd', 'Unbekannt (odd)'],
+  ])('says the result "%s" of the last scan in the words of the history below', async (status, word) => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+    try {
+      fetchWithAuthMock.mockResolvedValue(makeJsonResponse({
+        data: { compliancePercent: 100, lastPatchScanAt: '2026-06-22T06:15:00.000Z', lastPatchScanStatus: status, pending: [], missing: [], installed: [], patches: [] },
+      }));
+      render(<DevicePatchStatusTab deviceId={deviceId} osType="macos" />);
+      expect(await screen.findByText(`(${word})`)).toBeInTheDocument();
+    } finally {
+      await i18n.changeLanguage('en');
+    }
   });
 
   it('sends only approved pending OS patch ids to the install endpoint', async () => {

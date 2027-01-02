@@ -159,6 +159,20 @@ describe('Sidebar tablet rail (768–1023px)', () => {
     expect(localStorage.getItem('sidebar-mode')).toBe('open');
   });
 
+  it('closes on a press into a framed page, which this page does not hear', async () => {
+    state.tablet = true;
+    await renderSidebar('open');
+    fireEvent.click(screen.getByRole('button', { name: 'Expand sidebar' }));
+    const help = document.body.appendChild(document.createElement('iframe'));
+    try {
+      help.focus();
+      window.dispatchEvent(new Event('blur'));
+      await waitFor(() => expect(screen.queryByTestId('nav-section-toggle-security')).not.toBeInTheDocument());
+    } finally {
+      help.remove();
+    }
+  });
+
   it('toggles the overlay from the `[` shortcut instead of cycling the desktop mode', async () => {
     state.tablet = true;
     await renderSidebar('open');

@@ -5,6 +5,8 @@ const PHONE_BELOW = 640;
 const GAP = 8;
 /** The row of buttons at the foot of a window, with its margin. */
 const FOOT = 80;
+/** An iPhone keeps a row free for its own bar at the lower edge: a docked bar can end above it. */
+const HOME_ROW = 40;
 
 export type ToastPlace = { top: string; bottom: string };
 
@@ -29,10 +31,10 @@ function findPlace(stack: HTMLElement): ToastPlace | null {
   }
   // An open dock lies over the bar and has its own rule (globals.css).
   if (document.documentElement.hasAttribute('data-toast-dock')) return null;
-  for (const bar of document.querySelectorAll('[role="toolbar"]')) {
+  for (const bar of document.querySelectorAll('[role="toolbar"], [data-selection-bar]')) {
     if (getComputedStyle(bar).position !== 'fixed') continue;
     const rect = bar.getBoundingClientRect();
-    if (rect.height > 0 && rect.bottom >= screen - 1) return { top: 'auto', bottom: `${Math.round(screen - rect.top + GAP)}px` };
+    if (rect.height > 0 && rect.bottom >= screen - HOME_ROW) return { top: 'auto', bottom: `${Math.round(screen - rect.top + GAP)}px` };
   }
   return null;
 }
@@ -54,7 +56,7 @@ export function useToastPhonePlace(stack: RefObject<HTMLElement | null>, shown: 
       const next = findPlace(stack.current);
       setPlace((was) => (was?.top === next?.top && was?.bottom === next?.bottom ? was : next));
       // Observing what is observed already does nothing.
-      for (const el of document.querySelectorAll('.dialog-panel, .drawer-panel, [role="toolbar"]')) resized?.observe(el);
+      for (const el of document.querySelectorAll('.dialog-panel, .drawer-panel, [role="toolbar"], [data-selection-bar]')) resized?.observe(el);
     };
     const soon = () => { frame ||= requestAnimationFrame(measure); };
     measure();

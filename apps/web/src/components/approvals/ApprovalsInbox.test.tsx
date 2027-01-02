@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AiAgentGraduationDto, AiAgentGraduationRowDto } from '@breeze/shared';
 import ApprovalsInbox from './ApprovalsInbox';
+import { announceApprovalsChanged, onApprovalsChanged } from '@/lib/approvalsChanged';
 import { ActionError } from '@/lib/runAction';
 import { fetchWithAuth } from '../../stores/auth';
 import { AssertionChallengeError } from '../../stores/authenticator';
@@ -605,6 +606,75 @@ describe('ApprovalsInbox', () => {
 
     await waitFor(() => expect(screen.queryByTestId('approval-row-approval-1')).not.toBeInTheDocument());
     expect(showToastMock).toHaveBeenCalledWith({ type: 'error', message: 'This request was already decided, or it has expired.' });
+  });
+
+  describe('tells the menu', () => {
+    const told = vi.fn();
+    let stop = () => {};
+    let rows: Record<string, unknown>[];
+    beforeEach(() => {
+      told.mockReset();
+      stop = onApprovalsChanged(told);
+      rows = [pendingApproval];
+      fetchMock.mockImplementation((async (url: string) => (String(url).includes('/pending/count')
+        ? response({ count: rows.length })
+        : response({ approvals: rows, nextCursor: null }))) as unknown as typeof fetchWithAuth);
+    });
+    afterEach(() => stop());
+
+    it('the number that it has read itself, so that nobody reads it twice', async () => {
+      render(<ApprovalsInbox />);
+      await screen.findByTestId('approval-row-approval-1');
+      await waitFor(() => expect(told).toHaveBeenCalledExactlyOnceWith(1));
+      rows = [];
+      // As the real one: it announces when the server has answered.
+      intentApprovalsMock.decide.mockImplementation(async () => { announceApprovalsChanged(); return 'decided'; });
+      fireEvent.click(screen.getByTestId('approval-approve-approval-1'));
+      await waitFor(() => expect(told).toHaveBeenLastCalledWith(0));
+      await act(async () => {});
+      expect(told).toHaveBeenCalledTimes(2);
+    });
+
+    it('to read for itself when the page could not read the number after a decision', async () => {
+      render(<ApprovalsInbox />);
+      await screen.findByTestId('approval-row-approval-1');
+      await waitFor(() => expect(told).toHaveBeenCalledTimes(1));
+      fetchMock.mockResolvedValue(response({}, false));
+      intentApprovalsMock.decide.mockImplementation(async () => { announceApprovalsChanged(); return 'decided'; });
+      fireEvent.click(screen.getByTestId('approval-approve-approval-1'));
+      await waitFor(() => expect(told).toHaveBeenCalledTimes(2));
+      expect(told).toHaveBeenLastCalledWith(undefined);
+    });
+
+    it('no number from before a decision that was made in another panel', async () => {
+      let answer = (_: unknown) => {};
+      fetchMock.mockImplementation((async (url: string) => (String(url).includes('/pending/count')
+        ? new Promise((resolve) => { answer = resolve; })
+        : response({ approvals: rows, nextCursor: null }))) as unknown as typeof fetchWithAuth);
+      render(<ApprovalsInbox />);
+      await screen.findByTestId('approval-row-approval-1');
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/approvals/pending/count'));
+      announceApprovalsChanged();
+      await act(async () => { answer(response({ count: 1 })); });
+      expect(told.mock.calls).toEqual([[undefined]]);
+    });
+
+    it('that other requests wait, when a read without the number brings them, and nothing when it brings the same', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        render(<ApprovalsInbox />);
+        await screen.findByTestId('approval-row-approval-1');
+        await waitFor(() => expect(told).toHaveBeenCalledTimes(1));
+        await act(async () => { await vi.advanceTimersByTimeAsync(31_000); });
+        expect(told).toHaveBeenCalledTimes(1);
+        rows = [pendingApproval, { ...pendingApproval, id: 'approval-2' }];
+        await act(async () => { await vi.advanceTimersByTimeAsync(31_000); });
+        expect(told).toHaveBeenCalledTimes(2);
+        expect(told).toHaveBeenLastCalledWith(undefined);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 
   it('keeps "already decided" on the card, not "verification failed", when the list still names it', async () => {

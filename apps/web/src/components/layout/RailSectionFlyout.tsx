@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ComponentType, type CSSProperties, type ReactNode } from 'react';
+import { useClickOutside } from '@/hooks/useClickOutside';
 import { cn } from '@/lib/utils';
 
 /** Gap between the sidebar's right edge and the flyout, and the viewport margin. */
@@ -45,17 +46,11 @@ export default function RailSectionFlyout({ sectionId, label, icon: Icon, active
 
   useEffect(() => {
     if (!open) return;
-    const onDocumentMouseDown = (event: MouseEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
-    };
     const onNavigate = () => setOpen(false);
-    document.addEventListener('mousedown', onDocumentMouseDown);
     document.addEventListener('astro:after-swap', onNavigate);
-    return () => {
-      document.removeEventListener('mousedown', onDocumentMouseDown);
-      document.removeEventListener('astro:after-swap', onNavigate);
-    };
+    return () => document.removeEventListener('astro:after-swap', onNavigate);
   }, [open]);
+  useClickOutside(open, rootRef, () => setOpen(false));
 
   // Anchor beside the sidebar, top-aligned with the icon; slide up when the
   // section would run off the bottom of the viewport. Follows the rail's own

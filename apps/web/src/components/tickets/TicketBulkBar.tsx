@@ -79,6 +79,7 @@ export default function TicketBulkBar({ count, offPage, shown, running, loading,
     // Reuses the global fade-up keyframes (translate-y + fade) at 180ms ease-out.
     <div
       ref={bar}
+      data-selection-bar=""
       className="absolute inset-x-0 bottom-0 z-10 border-t bg-background px-3 py-2 shadow-[0_-4px_12px_-6px_rgba(0,0,0,0.15)] max-sm:fixed max-sm:z-20 max-sm:px-4 animate-[fade-up_0.18s_ease-out_both]"
       data-testid="tickets-bulk-bar"
     >

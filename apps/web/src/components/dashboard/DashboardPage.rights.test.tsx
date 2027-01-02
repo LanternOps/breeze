@@ -50,6 +50,26 @@ beforeEach(() => {
 });
 
 describe('the dashboard asks for alerts and tickets only with the right to read them', () => {
+  it('Fleet status takes the whole row when there is no card of alerts beside it', async () => {
+    signIn('devices:read');
+    accountHolds('devices:read');
+    render(<DashboardPage />);
+    await settle();
+    const row = screen.getByTestId('dashboard-fleet-status').parentElement!;
+    expect(row.children).toHaveLength(1);
+    expect(row).not.toHaveClass('lg:grid-cols-3');
+  });
+
+  it('and leaves it a third beside the alerts', async () => {
+    signIn('devices:read', 'alerts:read');
+    accountHolds('devices:read', 'alerts:read');
+    render(<DashboardPage />);
+    await settle();
+    const row = screen.getByTestId('dashboard-fleet-status').parentElement!;
+    expect(row.children).toHaveLength(2);
+    expect(row).toHaveClass('lg:grid-cols-3');
+  });
+
   it('without the rights it asks for neither, and leaves their cards out', async () => {
     signIn('devices:read');
     accountHolds('devices:read');

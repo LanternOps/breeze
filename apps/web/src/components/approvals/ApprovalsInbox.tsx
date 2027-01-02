@@ -33,6 +33,7 @@ import {
   isTargetRemovedRefusal,
   type BatchRowResult,
 } from '@/lib/intentApprovals';
+import { announceApprovalsChanged, claimApprovalsChanged } from '@/lib/approvalsChanged';
 import { loginPathWithNext } from '@/lib/authScope';
 import { navigateTo } from '@/lib/navigation';
 import { usePermissions } from '@/lib/permissions';
@@ -603,6 +604,23 @@ export default function ApprovalsInbox() {
   // `decideGroup` bumps the version whenever it touches `totalCount` itself,
   // discarding any such stale response in flight.
   const countVersionRef = useRef(0);
+  // A decision on one card reads the number itself (`loadApprovals`), so its
+  // announcement waits for that read. `endOwnDecision` makes up for a read
+  // that failed or never came.
+  const ownDecisionRef = useRef(false);
+  const menuWaitsRef = useRef(false);
+  useEffect(() => claimApprovalsChanged(() => {
+    // Decided here or elsewhere: a count asked for before it no longer counts.
+    countVersionRef.current += 1;
+    if (ownDecisionRef.current) menuWaitsRef.current = true;
+    return ownDecisionRef.current;
+  }), []);
+  const endOwnDecision = () => {
+    ownDecisionRef.current = false;
+    if (!menuWaitsRef.current) return;
+    menuWaitsRef.current = false;
+    announceApprovalsChanged();
+  };
   // When the rows on screen were read, and whether a refresh has failed since:
   // they stay, and the page says how old they are.
   const [readAt, setReadAt] = useState<number | null>(null);
@@ -655,6 +673,9 @@ export default function ApprovalsInbox() {
         const countBody = (await countRes.json()) as { count?: unknown };
         if (typeof countBody.count === 'number' && version === countVersionRef.current) {
           setTotalCount(countBody.count);
+          // With the number: the menu beside the page does not read it again.
+          menuWaitsRef.current = false;
+          announceApprovalsChanged(countBody.count);
         }
       }
     } catch {
@@ -744,6 +765,11 @@ export default function ApprovalsInbox() {
       if (version !== listVersionRef.current) return;
       const loaded = inPages();
       linkedExtraIdRef.current = extraId;
+      // This read brings no number, but other requests than before: the menu reads its own.
+      const has = (list: readonly PendingApproval[], row: PendingApproval) => list.some((other) => other.id === row.id);
+      const othersWait = rows.some((row) => row.id !== extraId && !has(loaded, row))
+        || (loaded.length <= refreshLimit && loaded.some((row) => !has(rows, row)));
+      if (!withCount && othersWait) announceApprovalsChanged();
       if (loaded.length > refreshLimit) {
         // More is loaded than this fetch asked for: past the server's page
         // maximum (`refreshLimit` was clamped), or by a "Load more" that
@@ -1397,6 +1423,7 @@ export default function ApprovalsInbox() {
     setDecidingIds(new Set([approval.id]));
     clearRowErrors([approval.id]);
     let codeSent = false;
+    ownDecisionRef.current = true;
 
     try {
       // Every approve passes the row's approvalScope: a SUPERVISED card is the
@@ -1445,6 +1472,8 @@ export default function ApprovalsInbox() {
       // At once, so that the focus goes on and a read that fails does not leave
       // a decided request with its buttons; the list is read behind it.
       removeApprovals(new Set([approval.id]));
+      // A count asked for before the decision no longer counts.
+      countVersionRef.current += 1;
       await loadApprovals({ silent: true, withCount: true });
     } catch (err) {
       if (secret && !codeSent) restoreCode(approval.id, secret.value);
@@ -1459,6 +1488,7 @@ export default function ApprovalsInbox() {
       if (kind !== null && STALE_LIST_KINDS.has(kind)) await loadApprovals({ silent: true, withCount: true });
     } finally {
       setDecidingIds(new Set());
+      endOwnDecision();
     }
   };
 
@@ -1495,6 +1525,8 @@ export default function ApprovalsInbox() {
     setDecidingIds(new Set([target.approval.id]));
     clearRowErrors([target.approval.id]);
     let codeSent = false;
+    let readBehind: Promise<void> | undefined;
+    ownDecisionRef.current = true;
 
     try {
       const scope = knownApprovalScope(target.approval.approvalScope);
@@ -1519,7 +1551,7 @@ export default function ApprovalsInbox() {
       forgetCode(target.approval.id);
       // Decided either way: the card goes at once, and the list is read behind it.
       removeApprovals(new Set([target.approval.id]));
-      void loadApprovals({ silent: true, withCount: true });
+      readBehind = loadApprovals({ silent: true, withCount: true });
 
       // The approve was refused (already shown as an error) and the request
       // denied, so there is nothing to always allow.
@@ -1573,6 +1605,7 @@ export default function ApprovalsInbox() {
       setAlwaysAllowBusy(false);
       setAlwaysAllowTarget(null);
       setDecidingIds(new Set());
+      void Promise.resolve(readBehind).finally(endOwnDecision);
     }
   };
 

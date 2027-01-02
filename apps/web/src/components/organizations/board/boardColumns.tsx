@@ -223,8 +223,8 @@ export function useBoardColumns(input: BoardColumnsInput): ListColumn<BoardRow>[
             }}
           >
             <span title={row.org.name}>
-              {/* A long name leaves the other columns their room at 1024 px. */}
-              <EntityLink kind="org" id={row.org.id} name={row.org.name} testId={`org-board-name-${row.org.id}`} className="font-medium sm:max-w-36 xl:max-w-xs" />
+              {/* A long name leaves the other columns their room, also the longer words of German at 1280 px. */}
+              <EntityLink kind="org" id={row.org.id} name={row.org.name} testId={`org-board-name-${row.org.id}`} className="font-medium sm:max-w-36 xl:max-w-56 2xl:max-w-xs" />
             </span>
             {meta(row)}
           </NameCell>

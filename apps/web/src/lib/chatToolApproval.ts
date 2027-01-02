@@ -2,6 +2,7 @@ import type { AiApprovalOutcome } from '@breeze/shared';
 import { showToast } from '../components/shared/Toast';
 import { fetchWithAuth } from '../stores/auth';
 import { alreadyDecidedOutcome } from '../stores/processStreamEvent';
+import { announcingDecision } from './approvalsChanged';
 import { ActionError, runAction } from './runAction';
 
 /**
@@ -64,13 +65,13 @@ export async function decideChatToolExecution(
   const expected = (status: number, body: unknown) =>
     alreadyDecidedOutcome(status, body) !== null || chatApprovalPolicyRefusal(status, body) !== null;
   try {
-    await runAction({
+    await announcingDecision(runAction({
       request: () => fetchWithAuth(path, { method: 'POST', body: JSON.stringify({ approved }) }),
       errorFallback,
       // The chat routes never answer a policy refusal with a 401, so a 401 is
       // an expired session and keeps runAction's sign-in handling.
       suppressErrorToast: (status, _code, body) => expected(status, body),
-    });
+    }));
     return { kind: 'decided' };
   } catch (err) {
     if (err instanceof ActionError) {
@@ -104,13 +105,13 @@ export async function decideChatPlan(
   errorFallback: string,
 ): Promise<ChatPlanDecisionResult> {
   try {
-    await runAction({
+    await announcingDecision(runAction({
       request: () => fetchWithAuth(path, { method: 'POST', body: JSON.stringify({ approved }) }),
       errorFallback,
       // The plan route never answers a policy refusal with a 401, so a 401 is
       // an expired session and keeps runAction's sign-in handling.
       suppressErrorToast: (status, _code, body) => chatApprovalPolicyRefusal(status, body) !== null,
-    });
+    }));
     return { kind: 'decided' };
   } catch (err) {
     if (err instanceof ActionError) {

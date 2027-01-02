@@ -35,6 +35,7 @@ vi.mock('@/lib/navigation', () => ({
 }));
 
 import PamRespondModal from './PamRespondModal';
+import { onApprovalsChanged } from '../../lib/approvalsChanged';
 
 function makeJsonResponse(payload: unknown, ok = true, status = ok ? 200 : 500): Response {
   return {
@@ -88,6 +89,19 @@ function respondBody(): Record<string, unknown> {
   if (!call) throw new Error('respond endpoint was not called');
   return JSON.parse((call[1] as RequestInit).body as string);
 }
+
+describe('PamRespondModal and the menu', () => {
+  it('tells it that one request fewer waits', async () => {
+    const told = vi.fn();
+    const stop = onApprovalsChanged(told);
+    respondRecordsRequestedDecision();
+    getApprovalAssertionMock.mockResolvedValueOnce(proofFixture);
+    render(<PamRespondModal request={requestFixture()} onClose={() => {}} onActioned={() => {}} />);
+    fireEvent.submit(screen.getByTestId('pam-respond-submit').closest('form')!);
+    await waitFor(() => expect(told).toHaveBeenCalledExactlyOnceWith(undefined));
+    stop();
+  });
+});
 
 describe('PamRespondModal names', () => {
   it('Approve and Deny say which request they are for', () => {

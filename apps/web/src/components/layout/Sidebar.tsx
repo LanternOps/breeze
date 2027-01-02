@@ -78,6 +78,8 @@ import { SIDEBAR_CYCLE_MODE_EVENT } from '../../lib/keyboard/useGlobalShortcuts'
 import type { PermissionGrant } from '@breeze/shared';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { getPartnersMe } from '../../lib/api/partnersMe';
+import { onApprovalsChanged } from '../../lib/approvalsChanged';
+import { useClickOutside } from '../../hooks/useClickOutside';
 import { SERVICE_MANAGEMENT_MODES, useOrgStore, type ServiceManagementMode } from '../../stores/orgStore';
 import { navItemHref } from '../../lib/navGates';
 import { useToolSourcesGate, useFlowsGate, usePreAssignmentGate, useAiOperatorTasksGate } from '../../stores/featuresStore';
@@ -771,30 +773,41 @@ function usePendingApprovalsBadge(): { count: number | undefined; failed: boolea
   const [lastReadFailed, setLastReadFailed] = useState(false);
   useEffect(() => {
     let cancelled = false;
+    // Only the newest answer counts: a read from before a decision can arrive after it.
+    let newest = 0;
     const load = async () => {
+      const read = ++newest;
+      const overtaken = () => cancelled || read !== newest;
       try {
         const response = await fetchWithAuth('/approvals/pending/count');
         if (!response.ok) {
           if (response.status >= 500) throw new Error(`HTTP ${response.status}`);
-          if (!cancelled) setLastReadFailed(false);
+          if (!overtaken()) setLastReadFailed(false);
           return;
         }
         // A malformed body throws: keep the previously shown count. Coercing a
         // parse failure to 0 would affirmatively claim "nothing pending".
         const data: unknown = await response.json();
         const nextCount = (data as { count?: unknown } | null | undefined)?.count;
-        if (cancelled) return;
+        if (overtaken()) return;
         setCount(typeof nextCount === 'number' ? nextCount : 0);
         setLastReadFailed(false);
       } catch (err) {
         warnApprovalsBadgeFailureOnce(err);
-        if (!cancelled) setLastReadFailed(true);
+        if (!overtaken()) setLastReadFailed(true);
       }
     };
     void load();
     const stopPolling = pollWhileVisible(() => void load(), 30_000);
+    const stopListening = onApprovalsChanged((known) => {
+      if (known === undefined) return void load();
+      newest += 1;
+      setCount(known);
+      setLastReadFailed(false);
+    });
     return () => {
       cancelled = true;
+      stopListening();
       stopPolling();
     };
   }, []);
@@ -1093,21 +1106,17 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
   }, [isTabletRail]);
 
   // The peek closes on Escape, a click outside the sidebar, or navigation.
+  useClickOutside(tabletPeek, asideRef, () => setPeek(false));
   useEffect(() => {
     if (!tabletPeek) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') setPeek(false);
     };
-    const onMouseDown = (event: MouseEvent) => {
-      if (!asideRef.current?.contains(event.target as Node)) setPeek(false);
-    };
     const onNavigate = () => setPeek(false);
     document.addEventListener('keydown', onKeyDown);
-    document.addEventListener('mousedown', onMouseDown);
     document.addEventListener('astro:after-swap', onNavigate);
     return () => {
       document.removeEventListener('keydown', onKeyDown);
-      document.removeEventListener('mousedown', onMouseDown);
       document.removeEventListener('astro:after-swap', onNavigate);
     };
   }, [tabletPeek]);

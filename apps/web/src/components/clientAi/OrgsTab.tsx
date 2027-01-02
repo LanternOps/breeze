@@ -175,7 +175,8 @@ export default function OrgsTab({ onOpenPolicy }: OrgsTabProps) {
       {
         id: "organization", label: t("common:labels.organization"), locked: true, card: "title",
         sortKey: "organization", exportValue: (row) => row.orgName,
-        cell: (row) => <span className="font-medium"><OrgName orgId={row.orgId} name={row.orgName} /></span>,
+        // A long name leaves the other columns their room, as in the list of organizations.
+        cell: (row) => <span className="block break-words font-medium sm:max-w-36 xl:max-w-56 2xl:max-w-xs"><OrgName orgId={row.orgId} name={row.orgName} /></span>,
       },
       {
         id: "status", label: t("common:labels.status"), card: "subtitle", sortKey: "status", exportValue: statusLabel,

@@ -155,7 +155,7 @@ describe('formatAuditAction', () => {
   it('never renders an unmapped ai.* or mcp.* code with a lower-case acronym', () => {
     expect(formatAuditAction('ai.script_lane.reset')).toBe('AI \u203a Script lane: reset');
     expect(formatAuditAction('ai.some_future.thing')).toBe('AI \u203a Some future \u203a Thing');
-    expect(formatAuditAction('mcp.prompts.list')).toBe('MCP prompts list');
+    expect(formatAuditAction('mcp.some_future.thing')).toBe('MCP some future thing');
   });
 
   it('labels the common AI session and security events', () => {

@@ -5,7 +5,7 @@ import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authNext';
 import { stateBadgeClass, stateLabel } from './orgDomains/labels';
 import { useOpensRecords } from '@/hooks/useOpensRecords';
-import { EntityLink } from '../shared/EntityLink';
+import { EntityLink, WHOLE_ENTITY_NAME } from '../shared/EntityLink';
 import { ListPager } from '../shared/list/ListPager';
 import { ListSortSelect } from '../shared/list/ListSortSelect';
 import { CardActions, CardField, DataCard, ResponsiveTable } from '../shared/ResponsiveTable';
@@ -73,7 +73,7 @@ export function CustomerDomainsCard() {
     status: t('customerDomainsCard.columns.status'),
   };
   const organization = (row: DomainRow) => (
-    <EntityLink kind="org" id={opens.org ? row.orgId : ''} name={row.orgName ?? t('common:states.unknown')} tone="muted" />
+    <EntityLink kind="org" id={opens.org ? row.orgId : ''} name={row.orgName ?? t('common:states.unknown')} tone="muted" className={WHOLE_ENTITY_NAME} />
   );
   const status = (row: DomainRow, testId?: string) => {
     const state = rowState(row);

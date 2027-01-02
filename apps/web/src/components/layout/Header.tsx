@@ -37,6 +37,7 @@ import {
 } from '../../stores/auth';
 import { useAiStore } from '../../stores/aiStore';
 import { usePermissions } from '../../lib/permissions';
+import { useClickOutside } from '../../hooks/useClickOutside';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { useJwtClaims } from '../../lib/authScope';
 import { useShortcutKeys } from '../../lib/keyboard/shortcutKeys';
@@ -202,19 +203,8 @@ export default function Header() {
   };
 
   // Close dropdowns when clicking outside
-  useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
-        setShowUserMenu(false);
-      }
-      if (themeRef.current && !themeRef.current.contains(event.target as Node)) {
-        setShowThemeMenu(false);
-      }
-    }
-
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
+  useClickOutside(showUserMenu, dropdownRef, () => setShowUserMenu(false));
+  useClickOutside(showThemeMenu, themeRef, () => setShowThemeMenu(false));
 
   // When the theme menu opens, move focus into it; Escape closes it and returns
   // focus to the trigger so keyboard users aren't stranded behind an open panel.

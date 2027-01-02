@@ -305,6 +305,9 @@ export default function DashboardPage() {
   // failure itself must be visible somewhere, or a wall-mounted dashboard
   // ages silently during an outage.
   const refreshFailed = allQueries.some((q) => q.error != null && q.data != null);
+  // When these two cards draw nothing: the other one then takes the whole row.
+  const showAlertsFeed = !alerts.unavailable;
+  const showFleetStatus = devices.data ? devices.data.total > 0 : !devices.unavailable;
   const showPosture = !(security.unavailable && patch.unavailable && vulns.unavailable);
   const showSideColumn = !dashboardGroups.unavailable || showRecentlyViewed;
   // The role decides, not the refusals: a 403 can have another cause (an address
@@ -357,16 +360,18 @@ export default function DashboardPage() {
           <KpiStrip devices={devices} alerts={alertsSummary} tickets={tickets} patch={patch} onRetry={refresh} />
 
           {/* `grid-cols-1` is minmax(0, 1fr): without it one long device name sets the width of the whole column. */}
-          <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-3">
-            <div className="min-w-0 lg:col-span-2">
-              <AlertsFeed
-                alerts={alerts}
-                summary={alertsSummary}
-                devices={devices}
-                showOrg={currentOrgId === null}
-                onRetry={refresh}
-              />
-            </div>
+          <div className={cn('grid grid-cols-1 items-start gap-6', showAlertsFeed && showFleetStatus && 'lg:grid-cols-3')}>
+            {showAlertsFeed && (
+              <div className={cn('min-w-0', showFleetStatus && 'lg:col-span-2')}>
+                <AlertsFeed
+                  alerts={alerts}
+                  summary={alertsSummary}
+                  devices={devices}
+                  showOrg={currentOrgId === null}
+                  onRetry={refresh}
+                />
+              </div>
+            )}
             <FleetStatusCard
               devices={devices}
               offline={offline}

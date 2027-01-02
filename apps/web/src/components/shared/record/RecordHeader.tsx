@@ -355,7 +355,7 @@ function ScopeOf({ kind, id, scope, slot }: { kind: EntityKind; id: string; scop
     />
   );
   const wrapped = (children: ReactNode) => (
-    <span data-testid={slot('scope', 'scope')} className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+    <span data-testid={slot('scope', 'scope')} className="flex min-w-0 max-w-full flex-wrap items-center gap-x-3 gap-y-1">
       {children}
     </span>
   );

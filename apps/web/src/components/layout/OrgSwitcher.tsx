@@ -17,6 +17,7 @@ import { showToast } from '@/components/shared/Toast';
 import { navigateTo } from '@/lib/navigation';
 import { usePermissions } from '@/lib/permissions';
 import { titleWhileCut } from '@/components/shared/titleWhileCut';
+import { useClickOutside } from '@/hooks/useClickOutside';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import OrgSwitcherPane from './OrgSwitcherPane';
 import { recordStayDestination, visibleDestinations } from './orgSwitcherDestinations';
@@ -110,16 +111,7 @@ export default function OrgSwitcher() {
   }, [fetchOrganizations]);
 
   // Close dropdown when clicking outside
-  useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
-        setIsOpen(false);
-      }
-    }
-
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
+  useClickOutside(isOpen, dropdownRef, () => setIsOpen(false));
 
   // Pages that state which organization they act on (the Integrations scope
   // bar, #9318) offer a "Change" control; it asks this persisted island to open

@@ -10,6 +10,7 @@ const navigateTo = vi.fn();
 vi.mock('@/lib/navigation', () => ({ navigateTo: (...a: unknown[]) => navigateTo(...a) }));
 
 import { CustomerDomainsCard } from './CustomerDomainsCard';
+import { WHOLE_ENTITY_NAME } from '../shared/EntityLink';
 
 function jsonRes(body: unknown, ok = true, status = 200) {
   return { ok, status, json: async () => body } as unknown as Response;
@@ -44,6 +45,13 @@ describe('CustomerDomainsCard (read-only summary)', () => {
     expect(screen.getByTestId('customer-domain-state-2')).toHaveTextContent(/declared — mail routing only/i);
     expect(screen.getByTestId('customer-domain-state-3')).toHaveTextContent(/declared — mail routing only/i);
     expect(screen.getByTestId('customer-domains-managed-per-org')).toHaveTextContent(/managed per organization/i);
+  });
+
+  it('wraps a long name of an organization, so that it does not push the status under the fixed column', async () => {
+    fetchWithAuth.mockResolvedValue(jsonRes({ data: ROWS }));
+    render(<CustomerDomainsCard />);
+    const link = within(await screen.findByTestId('customer-domain-row-1')).getByRole('link', { name: /ACME/ });
+    expect(link.className).toContain(WHOLE_ENTITY_NAME);
   });
 
   it('CustomerDomainsCard renders no add, edit or delete controls', async () => {
