@@ -198,6 +198,11 @@ async function listRemoteTools(
   return { listing: await client.listTools(), skipped: [], warnings: [], operationCount: null };
 }
 
+/** Cuts a text, never inside a character of two units: jsonb refuses the half that would stay. */
+function cut(text: string, max: number): string {
+  return text.slice(0, max).replace(/[\uD800-\uDBFF]$/, '');
+}
+
 /** Builds the bounded `last_discovery_summary` for a COMPLETED run (D17). */
 export function buildDiscoverySummary(
   at: Date,
@@ -210,9 +215,9 @@ export function buildDiscoverySummary(
     at: at.toISOString(),
     operationCount,
     skipped: skipped.slice(0, SUMMARY_MAX_SKIPPED).map((s) => ({
-      name: String(s.name).slice(0, SUMMARY_MAX_NAME_CHARS),
+      name: cut(String(s.name), SUMMARY_MAX_NAME_CHARS),
       ...(s.method !== undefined ? { method: String(s.method).slice(0, 16) } : {}),
-      ...(s.path !== undefined ? { path: String(s.path).slice(0, SUMMARY_MAX_PATH_CHARS) } : {}),
+      ...(s.path !== undefined ? { path: cut(String(s.path), SUMMARY_MAX_PATH_CHARS) } : {}),
       reason: s.reason,
     })),
     skippedTotal: skipped.length,
@@ -302,6 +307,9 @@ export async function discoverSource(sourceId: string, deps?: DiscoveryDeps): Pr
       if (!addressable) {
         skipped.push({ name: tool.name, reason: NOT_ADDRESSABLE_ERROR });
         summarySkipped.push({ name: tool.name, reason: NOT_ADDRESSABLE_ERROR });
+        // `name` and `qualified_name` hold 64 characters, and the qualified name is the longer of the two.
+        // Postgres refuses a longer one, which ended the run and kept the good tools of the server away.
+        if (qualifiedToolName(source.slug, tool.name).length > QUALIFIED_TOOL_NAME_MAX) continue;
       }
       const operation = isOpenApi ? annotations.operation : undefined;
 

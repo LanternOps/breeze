@@ -370,6 +370,35 @@ describe('discoverSource', () => {
     expect(outcome.skipped).toEqual([{ name: 'bad name with spaces', reason: 'name_not_addressable' }]);
   });
 
+  it('a name too long for its columns is left out and named, and the good tool of the same server arrives', async () => {
+    mockSourceLookup(makeSourceRow());
+    mockExistingTools([]);
+    // As Postgres does with a value longer than its column.
+    const values = vi.fn(async (row: { name: string; qualifiedName: string }) => {
+      if (row.name.length > 64 || row.qualifiedName.length > 64) {
+        throw Object.assign(new Error('value too long for type character varying(64)'), { code: '22001' });
+      }
+    });
+    shared.insertMock.mockReturnValue({ values } as any);
+    const { set } = mockUpdateCapture();
+    const tooLong = 'a'.repeat(65);
+    // Fits alone, and not behind `acme__`.
+    const tooLongWithSlug = 'b'.repeat(60);
+    const fakeClient = {
+      initialize: vi.fn().mockResolvedValue({}),
+      listTools: vi.fn().mockResolvedValue([{ name: tooLong }, { name: tooLongWithSlug }, { name: 'get_widget' }]),
+    };
+
+    const outcome = await discoverSource(SOURCE_ID, { clientFactory: () => fakeClient as any });
+
+    expect(values.mock.calls.map(([row]) => row.name)).toEqual(['get_widget']);
+    const leftOut = [tooLong, tooLongWithSlug].map((name) => ({ name, reason: 'name_not_addressable' }));
+    expect(outcome).toMatchObject({ added: 1, status: 'active', skipped: leftOut });
+    expect(set.mock.calls.at(-1)![0]).toMatchObject({
+      status: 'active', lastError: null, lastDiscoverySummary: { skipped: leftOut, skippedTotal: 2 },
+    });
+  });
+
   it('an auth error sets the source status to error with a redacted message', async () => {
     mockSourceLookup(makeSourceRow({ authKind: 'bearer', authConfigEncrypted: 'ENCRYPTED_BLOB' }));
     const { set } = mockUpdateCapture();
