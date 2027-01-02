@@ -10,6 +10,7 @@ import {
 } from './trustDraft';
 import { TrustConflictChoice, TrustTakenOver, useSaveOutcomeToast } from './TrustDraftNotices';
 import { InheritanceBadge } from './trustInheritance';
+import { isEmptyHtml } from '@/lib/isEmptyHtml';
 
 /** Where the page's intro comes from: inherited (null), explicitly none (''), or its own HTML. */
 type IntroMode = 'template' | 'none' | 'custom';
@@ -28,11 +29,6 @@ function isHttpsUrl(v: string): boolean {
   } catch {
     return false;
   }
-}
-
-/** The editor emits `<p></p>` for an empty document; that is "no intro". */
-function isEmptyHtml(html: string): boolean {
-  return html.replace(/<[^>]*>/g, '').trim() === '' && !/<(img|table|hr)\b/i.test(html);
 }
 
 interface ContentValues {

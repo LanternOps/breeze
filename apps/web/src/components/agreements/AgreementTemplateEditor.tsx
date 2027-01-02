@@ -46,6 +46,7 @@ import { useHashState } from '@/lib/useHashState';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { usePageItemName } from '../layout/usePageItemName';
 import { useUnsavedGuard } from '../settings/partnerSettings/useUnsavedGuard';
+import { isEmptyHtml } from '../../lib/isEmptyHtml';
 
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
 
@@ -283,7 +284,7 @@ function TemplateEditorBody({ templateId }: Props) {
   // in the editor, so none of these may be published.
   const stale = error !== undefined;
   // An empty editor holds no text to lose, and the archive dialog has already asked.
-  const hasText = body.replace(/<[^>]*>|&nbsp;|\s/g, '') !== '';
+  const hasText = useMemo(() => !isEmptyHtml(body), [body]);
   const losesText = dirty && hasText;
   // A link can ask for the preview of a template without a text; a reader has nothing to go back to then.
   const previewing = showPreview && (canWrite || hasText);

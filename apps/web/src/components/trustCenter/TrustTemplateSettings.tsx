@@ -13,7 +13,8 @@ import {
 import { formatNumber } from '@/lib/i18n/format';
 import RichTextEditor from '@/components/common/RichTextEditor';
 import { usePartnerSettingsDraftStore } from '@/components/settings/partnerSettings/partnerSettingsDraftStore';
-import { TRUST_INTRO_FIELD_ID, isEmptyHtml, useTrustCenterDraft, type TrustCenterValue } from '@/components/settings/partnerSettings/units/trustCenterUnit';
+import { TRUST_INTRO_FIELD_ID, useTrustCenterDraft, type TrustCenterValue } from '@/components/settings/partnerSettings/units/trustCenterUnit';
+import { isEmptyHtml } from '@/lib/isEmptyHtml';
 import { ReadOnlyNote, useMayChange } from '../settings/PermissionFieldset';
 import { useFormLocked } from '../settings/partnerSettings/formLock';
 import { useTrustControlCopy } from './trustControlCopy';
