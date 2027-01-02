@@ -16,6 +16,7 @@ import { OrgStatusBadge, OrgStatusDot } from './OrgStatusGlyphs';
 import { showToast } from '@/components/shared/Toast';
 import { navigateTo } from '@/lib/navigation';
 import { usePermissions } from '@/lib/permissions';
+import { titleWhileCut } from '@/components/shared/titleWhileCut';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import OrgSwitcherPane from './OrgSwitcherPane';
 import { recordStayDestination, visibleDestinations } from './orgSwitcherDestinations';
@@ -309,7 +310,7 @@ export default function OrgSwitcher() {
         <div className="flex min-w-0 items-center gap-2">
           <Building2 className="h-4 w-4 shrink-0 text-muted-foreground" />
           <OrgStatusDot status={org.status} />
-          <span className="truncate font-medium">{org.name}</span>
+          <span className="min-w-0 text-left font-medium wrap-anywhere">{org.name}</span>
           {isSelected && <Check className="h-4 w-4 shrink-0 text-primary" />}
         </div>
         {highlighted && isWide && (
@@ -352,6 +353,7 @@ export default function OrgSwitcher() {
         )}
         <span
           data-testid="org-switcher-label"
+          onPointerEnter={(event) => titleWhileCut(event, { besideOuterTitle: true })}
           className="inline-block min-w-0 max-w-[7.5rem] truncate max-sm:sr-only sm:max-w-40 lg:max-w-[200px]"
         >
           {displayText}
