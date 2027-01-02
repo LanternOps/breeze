@@ -3,7 +3,6 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { skipProductTour } from '../helpers/skipProductTour';
 
 const directory = path.dirname(fileURLToPath(import.meta.url));
 const ALERT_ID = 'e2e10727-0000-4000-8000-000000000004';
@@ -25,7 +24,6 @@ test.describe('Org-subject alerts', () => {
   });
 
   test.beforeEach(async ({ authedPage }) => {
-    await skipProductTour(authedPage);
     // Avoid inheriting a different organization selected by an earlier spec.
     await authedPage.addInitScript(() => {
       const current = JSON.parse(localStorage.getItem('breeze-org') || '{}');

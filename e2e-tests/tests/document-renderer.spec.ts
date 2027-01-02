@@ -2,7 +2,6 @@ import { writeFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
 import { test, expect } from '../fixtures';
 import { QuotesPage } from '../pages/QuotesPage';
-import { skipProductTour } from '../helpers/productTour';
 
 /**
  * One Document Renderer — W1 slice (#9414, spec §8.2): the invoice on the web
@@ -47,7 +46,6 @@ const STAFF_DETAIL = {
 };
 
 async function mockStaff(page: Page) {
-  await skipProductTour(page);
   await page.route(new RegExp(`/api/v1/invoices/${INVOICE_ID}/customer-view(\\?.*)?$`), (r) => r.fulfill({ json: { data: CUSTOMER_DOC } }));
   await page.route(new RegExp(`/api/v1/invoices/${INVOICE_ID}(\\?.*)?$`), (r) => r.fulfill({ json: { data: STAFF_DETAIL } }));
 }
@@ -183,7 +181,6 @@ test('web dense density does not re-space the Preview paper', async ({ authedPag
 // staff Preview with the customer's public link for it.
 
 async function sendRealQuote(authedPage: Page): Promise<{ quoteId: string; token: string }> {
-  await skipProductTour(authedPage);
   const quotes = new QuotesPage(authedPage);
   await quotes.goto();
   await quotes.createOpen().click();

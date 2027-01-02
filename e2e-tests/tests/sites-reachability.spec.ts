@@ -3,7 +3,8 @@ import { persistStorageState } from '../auth-state';
 import { SitesPage } from '../pages/SitesPage';
 import { DevicesPage } from '../pages/DevicesPage';
 import { forgetOrganizationInView, startInAllOrganizations } from '../helpers/orgScope';
-import { skipProductTour } from '../helpers/productTour';
+import { waitForLoginFormReady } from '../pages/hydration';
+import { skipProductTour } from '../helpers/skipProductTour';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
@@ -63,6 +64,7 @@ async function loginAsOrgUser(browser: Browser, baseURL: string): Promise<Browse
   const ctx = await browser.newContext({ baseURL });
   const page = await ctx.newPage();
   await page.goto('/login');
+  await waitForLoginFormReady(page);
   await page.getByTestId('login-email-input').fill(ORG_USER_EMAIL);
   await page.getByTestId('login-password-input').fill(password);
   await page.getByTestId('login-submit').click();
@@ -183,12 +185,13 @@ test.describe('Sites reachability', () => {
     });
 
     test('bulk-moves a device into the new site from the devices list', async () => {
-      const sites = new SitesPage(page);
       const devices = new DevicesPage(page);
       await devices.goto();
-      await sites.deviceSelect(seed.deviceAId).check({ timeout: 15_000 });
+      await devices.listRowSelect(seed.deviceAId).check({ timeout: 15_000 });
       const move = await devices.listBulkActionControl('move-site');
       await expect(move).toBeEnabled();
+      // The bar shows a reason against an action as its title; here there is none.
+      await expect(move).not.toHaveAttribute('title');
       await move.click();
       await expect(devices.moveSiteCurrent()).toBeVisible();
       await devices.moveSiteSelect().selectOption(newSiteId);
@@ -264,13 +267,13 @@ test.describe('Sites reachability', () => {
     });
 
     test('bulk move is disabled with a reason for devices of two organizations', async () => {
-      const sites = new SitesPage(page);
       const devices = new DevicesPage(page);
       await devices.goto();
-      await sites.deviceSelect(seed.deviceAId).check({ timeout: 15_000 });
-      await sites.deviceSelect(seed.deviceBId).check();
-      await expect(await devices.listBulkActionControl('move-site')).toBeDisabled();
-      expect(await devices.listBulkActionReason('move-site')).toContain('The selection spans more than one organization.');
+      await devices.listRowSelect(seed.deviceAId).check({ timeout: 15_000 });
+      await devices.listRowSelect(seed.deviceBId).check();
+      const move = await devices.listBulkActionControl('move-site');
+      await expect(move).toBeDisabled();
+      await expect(move).toHaveAttribute('title', 'The selection spans more than one organization.');
     });
 
     // #14519: a site link resolves the site before any read, then switches the

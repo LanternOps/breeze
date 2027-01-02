@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Page } from '@playwright/test';
 import { test as base, expect } from '../fixtures';
-import { skipOnboardingTour } from '../helpers/onboardingTour';
 import { clearRefreshState } from '../test-helpers';
 import { TEMPLATE_AGENT_ID, pinTemplateOrg, sql, sqlValue, waitForDevicesList } from '../helpers/devicesListPreview';
 import { DevicesPage } from '../pages/DevicesPage';
@@ -163,7 +162,6 @@ async function saveAndEnable(page: Page, editor: FlowEditorPage): Promise<string
   return id!;
 }
 
-test.beforeEach(({ authedPage }) => skipOnboardingTour(authedPage));
 
 test.describe('Schedule… in the run dialogs', () => {
   // Several full page loads in each test: more than the 30 s of the config allow for on a busy stack.

@@ -2,7 +2,7 @@ import type { BrowserContext, Page } from '@playwright/test';
 import { test, expect } from '../fixtures';
 import { clearRefreshState } from '../test-helpers';
 import { persistStorageState } from '../auth-state';
-import { skipOnboardingTour } from '../helpers/onboardingTour';
+import { skipProductTour } from '../helpers/skipProductTour';
 import { PLATFORM_ADMIN_HOOK_MS, claimPlatformAdmin } from '../helpers/platformAdmin';
 import { advisoryRow, seedPatchAdvisories, type PatchAdvisoriesFixture } from '../helpers/patchAdvisoriesSeed';
 
@@ -31,7 +31,7 @@ test.describe('Patch advisories (platform admin)', () => {
     fx = seedPatchAdvisories();
     ctx = await browser.newContext({ storageState: workerStorageState });
     page = await ctx.newPage();
-    await skipOnboardingTour(page);
+    await skipProductTour(page);
   });
   test.afterAll(async ({ workerStorageState }) => {
     try {

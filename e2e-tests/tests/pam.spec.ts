@@ -1,21 +1,17 @@
 import { test, expect } from '../fixtures';
 import { clearRefreshState } from '../test-helpers';
 import { AuthPage } from '../pages/AuthPage';
-import { waitForLoginFormReady } from '../pages/hydration';
 import { PamPage } from '../pages/PamPage';
-import { skipProductTour } from '../helpers/skipProductTour';
 
 test.describe.configure({ mode: 'serial' });
 test.beforeEach(clearRefreshState);
-test.beforeEach(({ cleanPage }) => skipProductTour(cleanPage));
 
 test.describe('pam admin', () => {
   test('tabs, rule create and delete', async ({ cleanPage }) => {
     test.setTimeout(120_000);
 
     const auth = new AuthPage(cleanPage);
-    await cleanPage.goto(`${auth.url}?next=${encodeURIComponent('/pam')}`);
-    await waitForLoginFormReady(cleanPage);
+    await auth.goto('/pam');
     await auth.signIn(process.env.E2E_ADMIN_EMAIL!, process.env.E2E_ADMIN_PASSWORD!, /\/pam(\?|$|#)/);
 
     const pam = new PamPage(cleanPage);

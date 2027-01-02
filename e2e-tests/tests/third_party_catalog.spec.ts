@@ -1,5 +1,4 @@
 import { test, expect } from '../fixtures';
-import { skipOnboardingTour } from '../helpers/onboardingTour';
 import { PLATFORM_ADMIN_HOOK_MS, claimPlatformAdmin } from '../helpers/platformAdmin';
 import { clearRefreshState } from '../test-helpers';
 import { ThirdPartyCatalogPage } from '../pages/ThirdPartyCatalogPage';
@@ -10,7 +9,6 @@ import { ThirdPartyCatalogPage } from '../pages/ThirdPartyCatalogPage';
  */
 test.describe.configure({ mode: 'serial', timeout: 120_000 });
 test.beforeEach(clearRefreshState);
-test.beforeEach(({ authedPage }) => skipOnboardingTour(authedPage));
 
 test.describe('Third-Party Package Catalog', () => {
   let releasePlatformAdmin: (() => void) | undefined;

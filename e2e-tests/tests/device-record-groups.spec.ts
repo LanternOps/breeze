@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import { test, expect } from '../fixtures';
-import { skipOnboardingTour } from '../helpers/onboardingTour';
 import { clearRefreshState } from '../test-helpers';
 import { TEMPLATE_AGENT_ID, hashParams, pinTemplateOrg, sql } from '../helpers/devicesListPreview';
 import { DevicesPage } from '../pages/DevicesPage';
@@ -36,7 +35,6 @@ function cleanup(): void {
   `);
 }
 
-test.beforeEach(({ authedPage }) => skipOnboardingTour(authedPage));
 
 test.describe('Device groups on the device record', () => {
   test.beforeAll(seed);

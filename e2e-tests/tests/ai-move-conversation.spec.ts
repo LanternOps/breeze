@@ -11,7 +11,6 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { skipProductTour } from '../helpers/skipProductTour';
 
 /**
  * Move AI conversations between the side panel and the AI Assistant
@@ -126,7 +125,6 @@ const deletes = (reqs: Req[]) => reqs.filter((r) => r.method === 'DELETE');
  * navigation, which would defeat the reload and leave-and-return legs.
  */
 async function startEmpty(page: Page) {
-  await skipProductTour(page);
   await page.addInitScript(() => {
     if (sessionStorage.getItem('e2e-move-cleared')) return;
     localStorage.removeItem('breeze-workspace');
@@ -451,7 +449,6 @@ test.describe('AI chat: move conversations between the side panel and the AI Ass
     // cleanPage, never authedPage: authedPage writes its storage state back on
     // teardown, so a sign-out there would log the whole worker out.
     clearLoginRateLimit();
-    await skipProductTour(page);
     const reqs = recordSessionRequests(page);
     const login = new LoginPage(page);
     await login.goto();

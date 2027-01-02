@@ -1,6 +1,5 @@
 import { test, expect } from '../fixtures';
 import { ConfigPolicyPage } from '../pages/ConfigPolicyPage';
-import { skipProductTour } from '../helpers/skipProductTour';
 
 // #12622: with an unsaved feature edit on a policy, a sidebar link click asks
 // once. Cancel keeps the user on the policy with the edit; Leave goes. Neither
@@ -9,7 +8,6 @@ import { skipProductTour } from '../helpers/skipProductTour';
 // palette. jsdom cannot show it: the order in which a real browser calls the
 // popstate listeners decides who asks first, the page or Astro's router.
 test.describe.configure({ mode: 'serial' });
-test.beforeEach(({ authedPage }) => skipProductTour(authedPage));
 
 test.describe('config policy unsaved-changes guard (#12622)', () => {
   let policyId = '';

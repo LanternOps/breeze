@@ -1,9 +1,7 @@
 import { test, expect } from '../fixtures';
 import { LoginPage } from '../pages/LoginPage';
-import { skipProductTour } from '../helpers/skipProductTour';
 
 test.describe('Login', () => {
-  test.beforeEach(({ cleanPage }) => skipProductTour(cleanPage));
 
   test('login page renders with form fields', async ({ cleanPage }) => {
     const login = new LoginPage(cleanPage);

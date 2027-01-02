@@ -1,6 +1,5 @@
 import { test, expect } from '../fixtures';
 import { sql } from '../helpers/devicesListPreview';
-import { skipOnboardingTour } from '../helpers/onboardingTour';
 import { VulnerabilitiesPage } from '../pages/VulnerabilitiesPage';
 
 // Fixed Windows device id from seed-fixtures.sql (carries the seeded open CVE).
@@ -23,7 +22,6 @@ test.beforeEach(() => {
       AND vulnerability_id IN (SELECT id FROM vulnerabilities WHERE cve_id = '${SEEDED_CVE}');
   `);
 });
-test.beforeEach(({ authedPage }) => skipOnboardingTour(authedPage));
 
 test.describe('Vulnerabilities', () => {
   test('fleet dashboard lists CVE rows', async ({ authedPage }) => {

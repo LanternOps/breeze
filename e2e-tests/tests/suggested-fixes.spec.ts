@@ -7,6 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { skipProductTour } from '../helpers/skipProductTour';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -63,6 +64,7 @@ test.describe('AI suggested fixes', () => {
     // Fresh ids every run, so a serial retry never trips over leftover rows.
     seed = seedFromFile<Seed>('seed-fix-memory.sql', ['ALERT_ID', 'MEMORY_SUGGESTION_ID', 'BUILTIN_ID', 'STEPS_ID', 'DRAFT_ID', 'MEMORY_ID']);
     ctx = await browser.newContext({ storageState: workerStorageState });
+    await skipProductTour(ctx);
     page = await ctx.newPage();
   });
   test.afterAll(async ({ workerStorageState }) => {

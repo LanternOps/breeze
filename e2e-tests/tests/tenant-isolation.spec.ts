@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { waitForLoginFormReady } from '../pages/hydration';
 import { skipProductTour } from '../helpers/skipProductTour';
 
 /**
@@ -105,6 +106,7 @@ async function loginAsTenantB(browser: Browser, baseURL: string): Promise<Browse
   await skipProductTour(ctx);
   const page = await ctx.newPage();
   await page.goto('/login');
+  await waitForLoginFormReady(page);
   await page.locator('[data-testid="login-email-input"]').fill(TENANT_B_EMAIL);
   await page.locator('[data-testid="login-password-input"]').fill(password);
   await page.locator('[data-testid="login-submit"]').click();

@@ -1,7 +1,6 @@
 import type { Page } from '@playwright/test';
 import { test, expect } from '../fixtures';
 import { pinTemplateOrg } from '../helpers/devicesListPreview';
-import { skipOnboardingTour } from '../helpers/onboardingTour';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -89,7 +88,6 @@ async function showHundredPerPage(page: Page) {
   await page.getByTestId('software-titles-pager-size').selectOption('100');
 }
 
-test.beforeEach(({ authedPage }) => skipOnboardingTour(authedPage));
 
 test.describe('Software Inventory bulk approve', () => {
   test.beforeAll(() => {

@@ -1,5 +1,4 @@
 import { test, expect } from '../fixtures';
-import { skipOnboardingTour } from '../helpers/onboardingTour';
 import { clearRefreshState } from '../test-helpers';
 import { RmmCustomFieldImportPage } from '../pages/RmmCustomFieldImportPage';
 
@@ -39,7 +38,6 @@ const IMPORTED_VALUE = `Imported via E2E ${Date.now()}`;
 
 test.describe.configure({ mode: 'serial' });
 test.beforeEach(clearRefreshState);
-test.beforeEach(({ authedPage }) => skipOnboardingTour(authedPage));
 
 test.describe('RMM custom-field import wizard', () => {
   test('upload -> map -> preview -> commit definitions, then values, then the value shows on the device', async ({

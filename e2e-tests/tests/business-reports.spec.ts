@@ -1,7 +1,6 @@
 import { test, expect } from '../fixtures';
 import { clearRefreshState } from '../test-helpers';
 import { ReportsPage } from '../pages/ReportsPage';
-import { skipProductTour } from '../helpers/productTour';
 
 /**
  * Business reports (#3198 W03) — a partner-owned AR aging report, end to end:
@@ -17,7 +16,6 @@ import { skipProductTour } from '../helpers/productTour';
  * so the list must show it there — the regression this spec pins.
  */
 test.beforeEach(clearRefreshState);
-test.beforeEach(({ authedPage }) => skipProductTour(authedPage));
 
 test.describe('Business reports — partner-owned AR aging', () => {
   test('create from the Business template, generate, and download the run', async ({ authedPage: page }) => {

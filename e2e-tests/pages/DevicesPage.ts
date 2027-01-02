@@ -2,11 +2,7 @@ import type { Page } from '@playwright/test';
 import { BasePage } from './BasePage';
 import { waitForAppReady } from './hydration';
 
-/**
- * Page Object for the unified Devices list (#1322 network arm, #4622 manual
- * assets). Covers only the manual-asset add/edit/delete flow this wave's E2E
- * spec drives — the agent and network arms have no POM here yet.
- */
+/** Page Object for the Devices list: its rows, filters and bulk bar, and hand-entered (manual) assets. */
 export class DevicesPage extends BasePage {
   url = '/devices';
 
@@ -21,25 +17,12 @@ export class DevicesPage extends BasePage {
   siteSelect = () => this.page.getByTestId('manual-asset-site');
   submitButton = () => this.page.getByTestId('manual-asset-submit');
 
-  editButton = (id: string) => this.page.getByTestId(`device-${id}-edit-manual`);
-  deleteButton = (id: string) => this.page.getByTestId(`device-${id}-delete-manual`);
-  confirmDeviceAction = () => this.page.getByTestId('confirm-device-action');
-
   agentSegment = () => this.page.getByTestId('device-class-segment-agent');
-  statusChip = () => this.page.getByTestId('filter-chip-status');
-  countLine = () => this.page.getByTestId('device-list-count');
-  noMatches = () => this.page.getByTestId('device-list-no-matches');
-  rowCell = (id: string) => this.page.locator(`[data-testid^="device-${id}-"]`).first();
-  rowSelect = (id: string) => this.page.getByTestId(`device-${id}-select`);
-  bulkActionsTrigger = () => this.page.getByTestId('bulk-actions-trigger');
-  bulkActionsMenu = () => this.page.getByTestId('bulk-actions-menu');
-  bulkMoveSite = () => this.page.getByTestId('devices-bulk-move-site');
-  bulkMoveSiteDisabledReason = () => this.page.getByTestId('devices-bulk-move-site-disabled-reason');
   moveSiteCurrent = () => this.page.getByTestId('change-site-bulk-current');
   moveSiteSelect = () => this.page.getByTestId('change-site-bulk-select');
   moveSiteSubmit = () => this.page.getByTestId('change-site-submit');
 
-  // The new list (the default since #13852 W3a4; testId `devices-list-v2`; shared core in components/shared/list).
+  // The list (testId `devices-list-v2`; shared core in components/shared/list).
   listTable = () => this.page.getByTestId('devices-list-v2-table');
   listRows = () => this.page.locator('[data-testid^="devices-list-v2-table-row-"]');
   listSearch = () => this.page.getByTestId('device-filter-search');
@@ -72,16 +55,17 @@ export class DevicesPage extends BasePage {
     return (await action.getAttribute('title')) ?? (await action.textContent()) ?? '';
   }
 
-  /** `{shown, total}` parsed from "{shown} of {total} device(s)". */
-  async countParts(): Promise<{ shown: number; total: number }> {
-    const text = (await this.countLine().textContent()) ?? '';
-    const m = /(\d[\d,]*) of (\d[\d,]*) devices?/.exec(text);
-    if (!m) throw new Error(`device-list-count text not parseable: "${text}"`);
-    return { shown: parseInt(m[1]!.replace(/,/g, ''), 10), total: parseInt(m[2]!.replace(/,/g, ''), 10) };
-  }
-
-  /** One row of the new list, by device id. */
+  /** One row of an agent device, by device id, and its tick box. */
   listRow = (id: string) => this.page.getByTestId(`devices-list-v2-table-row-agent:${id}`);
+  listRowSelect = (id: string) => this.page.getByTestId(`devices-list-v2-table-select-agent:${id}`);
+
+  // A hand-entered asset has the row id `manual:<asset id>`. The phone cards have the same buttons
+  // under the same ids, so they are looked up in the row of the table.
+  manualRow = (id: string) => this.page.getByTestId(`devices-list-v2-table-row-manual:${id}`);
+  /** The name of the asset opens its edit dialog. */
+  manualOpen = (id: string) => this.manualRow(id).getByTestId(`device-${id}-open-manual`);
+  manualMenu = (id: string) => this.manualRow(id).getByTestId(`devices-list-v2-menu-manual:${id}`);
+  manualDeleteAction = (id: string) => this.page.getByTestId(`devices-list-v2-action-delete-manual-manual:${id}`);
 
   /** Total parsed from the pager range ("{from}–{to} of {total}"); throws when the pager shows no range. */
   async listTotal(): Promise<number> {
@@ -89,17 +73,6 @@ export class DevicesPage extends BasePage {
     const m = /of\s+(\d[\d,.\s]*\d|\d)\s*$/.exec(text.trim());
     if (!m) throw new Error(`devices-list-v2-pager-range text not parseable: "${text}"`);
     return parseInt(m[1]!.replace(/[^\d]/g, ''), 10);
-  }
-
-  // The old list stays reachable for one release at `#list=classic` (#13852 W3a4); W3b removes it.
-  async gotoClassicAgents() {
-    await this.page.goto('/devices#list=classic&deviceClass=agent');
-    await waitForAppReady(this.page, 'devices-heading');
-  }
-
-  async gotoClassic() {
-    await this.page.goto('/devices#list=classic');
-    await waitForAppReady(this.page, 'devices-heading');
   }
 
   async goto() {
@@ -162,13 +135,15 @@ export class DevicesPage extends BasePage {
     ]);
   }
 
-  async deleteAsset(id: string): Promise<void> {
-    await this.deleteButton(id).click();
-    await this.confirmDeviceAction().waitFor();
-    await Promise.all([
+  /** Delete is in the menu of the row and asks first. Returns the status of the answer. */
+  async deleteManualAsset(id: string): Promise<number> {
+    await this.manualMenu(id).click();
+    await this.manualDeleteAction(id).click();
+    const [response] = await Promise.all([
       this.page.waitForResponse((r) => r.url().includes(`/devices/manual/${id}`) && r.request().method() === 'DELETE'),
-      this.confirmDeviceAction().click(),
+      this.page.getByTestId('confirm-bulk-delete-manual').click(),
     ]);
+    return response.status();
   }
 }
 

@@ -2,7 +2,6 @@ import type { Page, Route } from '@playwright/test';
 import { test, expect } from '../fixtures';
 import { TicketImportPage } from '../pages/TicketImportPage';
 import { TicketsPage } from '../pages/TicketsPage';
-import { skipProductTour } from '../helpers/productTour';
 
 /**
  * The ticket import wizard end to end (#8313 W6; spec 2026-10-19 §5.11, §7,
@@ -292,7 +291,6 @@ class FakeImportApi {
 }
 
 test.describe('ticket import wizard', () => {
-  test.beforeEach(({ authedPage }) => skipProductTour(authedPage));
 
   test('connect, preflight, map, dry run, window, bulk, delta and close (#8313)', async ({ authedPage: page }) => {
     test.setTimeout(240_000);

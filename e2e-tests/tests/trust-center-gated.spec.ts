@@ -2,7 +2,6 @@ import { test, expect } from '../fixtures';
 import { waitForHydration } from '../pages/hydration';
 import { clearRefreshState } from '../test-helpers';
 import { TrustAccessPage, createTrustOrg, knownToken, plantToken, psql, retireTrustOrg } from '../pages/TrustAccessPage';
-import { skipProductTour } from '../helpers/productTour';
 
 /**
  * Trust Center W2 gated documents (#8770 W02d):
@@ -14,7 +13,6 @@ import { skipProductTour } from '../helpers/productTour';
  * requireMfa() on the wt-stack (see trust-center.spec.ts), so approve needs no step-up here.
  */
 test.beforeEach(clearRefreshState);
-test.beforeEach(({ authedPage }) => skipProductTour(authedPage));
 test.describe.configure({ timeout: 240_000 });
 
 test('gated document: request → verify → approve → download → revoke', async ({ authedPage: page, browser, baseURL }) => {

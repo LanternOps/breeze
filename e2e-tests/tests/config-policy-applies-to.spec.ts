@@ -2,14 +2,12 @@ import { test, expect } from '../fixtures';
 import { clearRefreshState } from '../test-helpers';
 import { AuthPage } from '../pages/AuthPage';
 import { ConfigPolicyPage } from '../pages/ConfigPolicyPage';
-import { skipProductTour } from '../helpers/skipProductTour';
 
 // #12306: a saved policy says where it applies, on its page and in the list.
 // Needs an API that sends `appliesTo` (plan W01a) and the staged Apply and
 // reach routes (W02a, W02b).
 test.describe.configure({ mode: 'serial' });
 test.beforeEach(clearRefreshState);
-test.beforeEach(({ cleanPage }) => skipProductTour(cleanPage));
 
 test.describe('config policy applies-to', () => {
   test('create, see not applied, assign, see it applied', async ({ cleanPage }) => {
@@ -18,13 +16,7 @@ test.describe('config policy applies-to', () => {
     const auth = new AuthPage(cleanPage);
     const policies = new ConfigPolicyPage(cleanPage);
 
-    // Same hydration wait as pam.spec.ts.
-    await cleanPage.goto(`${auth.url}?next=${encodeURIComponent(policies.newUrl)}`);
-    await auth.page_().waitFor();
-    await cleanPage.waitForFunction(() => {
-      const form = document.querySelector('form');
-      return !!form && Object.keys(form).some((k) => k.startsWith('__reactFiber$'));
-    });
+    await auth.goto(policies.newUrl);
     await auth.signIn(
       process.env.E2E_ADMIN_EMAIL!,
       process.env.E2E_ADMIN_PASSWORD!,

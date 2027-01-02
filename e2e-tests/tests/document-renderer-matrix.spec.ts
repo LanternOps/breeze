@@ -110,8 +110,6 @@ test.describe('document renderer — screenshot matrix (W4)', () => {
     test.setTimeout(1_800_000);
     const baseURL = testInfo.project.use.baseURL as string;
     const origin = new URL(baseURL).origin;
-    // The first-run onboarding tour is host chrome that would dim the Preview: mark it already seen.
-    await authedPage.addInitScript(() => { try { localStorage.setItem('breeze-onboarding-complete', 'true'); } catch { /* storage blocked */ } });
     const token = await readAccessToken(authedPage);
     const orgId = portalOrgId();
 

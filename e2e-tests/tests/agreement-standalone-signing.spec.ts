@@ -2,7 +2,6 @@ import type { Page } from '@playwright/test';
 import { test, expect } from '../fixtures';
 import { clearRefreshState } from '../test-helpers';
 import { waitForHydration } from '../pages/hydration';
-import { skipProductTour } from '../helpers/productTour';
 
 // Standalone agreement signing (#9075, spec 2026-10-15 §8 E2E): an agreement
 // sent for signature on its own — no $0 quote — signed on the public link and
@@ -16,7 +15,6 @@ import { skipProductTour } from '../helpers/productTour';
 
 test.describe.configure({ mode: 'serial' });
 test.beforeEach(clearRefreshState);
-test.beforeEach(({ authedPage }) => skipProductTour(authedPage));
 
 // 1×1 PNG — an "externally signed scan".
 const PNG_SCAN = Buffer.from(

@@ -2,7 +2,6 @@ import { test, expect } from '../fixtures';
 import { waitForHydration } from '../pages/hydration';
 import { createTrustOrg, retireTrustOrg } from '../pages/TrustAccessPage';
 import { clearRefreshState } from '../test-helpers';
-import { skipProductTour } from '../helpers/productTour';
 
 /**
  * Trust Center W1 (#8768): publish -> public page renders -> unpublish -> 404.
@@ -14,7 +13,6 @@ import { skipProductTour } from '../helpers/productTour';
  * structure ("Not assessed" pills), not green results.
  */
 test.beforeEach(clearRefreshState);
-test.beforeEach(({ authedPage }) => skipProductTour(authedPage));
 test.describe.configure({ timeout: 180_000 });
 
 test('publish -> public page renders -> unpublish -> 404', async ({ authedPage: page, browser, baseURL }) => {

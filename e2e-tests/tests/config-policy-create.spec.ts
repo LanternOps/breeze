@@ -5,6 +5,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ConfigPolicyPage } from '../pages/ConfigPolicyPage';
+import { waitForLoginFormReady } from '../pages/hydration';
 import { skipProductTour } from '../helpers/skipProductTour';
 
 // #12471 (plan W03d, feature #12462 W3): one-page create, inactive until
@@ -47,6 +48,7 @@ async function loginAs(browser: Browser, baseURL: string, email: string): Promis
   await skipProductTour(ctx);
   const page = await ctx.newPage();
   await page.goto('/login');
+  await waitForLoginFormReady(page);
   await page.locator('[data-testid="login-email-input"]').fill(email);
   await page.locator('[data-testid="login-password-input"]').fill(password);
   await page.locator('[data-testid="login-submit"]').click();
@@ -67,7 +69,6 @@ test.describe('config policy one-page create (#12471)', () => {
   });
 
   test('create, set a feature, stage a target, Activate, and see it listed as Active', async ({ authedPage: page }) => {
-    await skipProductTour(page);
     test.setTimeout(120_000);
     const policies = new ConfigPolicyPage(page);
     policyName = `E2E create ${Date.now()}`;
@@ -112,7 +113,6 @@ test.describe('config policy one-page create (#12471)', () => {
   });
 
   test('Breeze Defaults opens a new policy on that feature', async ({ authedPage: page }) => {
-    await skipProductTour(page);
     const policies = new ConfigPolicyPage(page);
     await page.goto('/configuration-policies/defaults');
     await page.locator('a[href="/configuration-policies/new?feature=patch"]').first().click();
@@ -158,7 +158,6 @@ test.describe('config policy one-page create (#12471)', () => {
   });
 
   test('clean up', async ({ authedPage: page }) => {
-    await skipProductTour(page);
     const policies = new ConfigPolicyPage(page);
     test.skip(!policyId, 'nothing was created');
     await page.goto(`${policies.listUrl}#org=all&q=${encodeURIComponent(policyName)}`);

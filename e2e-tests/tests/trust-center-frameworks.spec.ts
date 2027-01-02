@@ -2,7 +2,6 @@ import { test, expect } from '../fixtures';
 import { waitForHydration } from '../pages/hydration';
 import { createTrustOrg, retireTrustOrg } from '../pages/TrustAccessPage';
 import { clearRefreshState } from '../test-helpers';
-import { skipProductTour } from '../helpers/productTour';
 
 /**
  * Trust Center W02e (#8770 of #8768): choose frameworks -> publish -> the public page shows the framework view.
@@ -12,7 +11,6 @@ import { skipProductTour } from '../helpers/productTour';
  * how many safeguards are evidenced.
  */
 test.beforeEach(clearRefreshState);
-test.beforeEach(({ authedPage }) => skipProductTour(authedPage));
 test.describe.configure({ timeout: 180_000 });
 
 test('framework picker -> publish -> public framework view', async ({ authedPage: page, browser, baseURL }) => {
@@ -35,7 +33,10 @@ test('framework picker -> publish -> public framework view', async ({ authedPage
     if (!(await nist.isChecked())) await nist.check();
     if (!(await e8.isChecked())) await e8.check();
     await page.getByTestId('trust-frameworks-save').click();
-    await expect(page.getByTestId('trust-frameworks-source')).toBeVisible();
+    // Off while it saves. Once the boxes can be ticked again the save is over, and nothing is left to save.
+    await expect(page.getByTestId('trust-frameworks-save')).toBeDisabled();
+    await expect(nist).toBeEnabled();
+    await expect(page.getByTestId('trust-frameworks-save')).toBeDisabled();
 
     await publish.click();
     await page.getByTestId('trust-publish-authorized-checkbox').check();

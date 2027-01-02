@@ -1,6 +1,5 @@
 import { test, expect } from '../fixtures';
 import { SettingsAppearancePage } from '../pages/SettingsAppearancePage';
-import { skipProductTour } from '../helpers/skipProductTour';
 
 // Exact strings pulled from apps/web/src/locales/{en,pt-BR}/{common,settings}.json.
 // settings.json: language.title, themingSettings.themingPreferencesSaved,
@@ -31,7 +30,6 @@ test.describe.configure({ mode: 'serial' });
 test.describe('Cross-island language switching', () => {
   test('pt-BR selection propagates to independent islands, survives reload, and reverts to en', async ({ authedPage }) => {
     test.setTimeout(60_000);
-    await skipProductTour(authedPage);
     const settings = new SettingsAppearancePage(authedPage);
     await settings.goto();
 

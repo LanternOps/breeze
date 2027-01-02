@@ -4,7 +4,6 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from '../fixtures';
-import { skipProductTour } from '../helpers/skipProductTour';
 
 /**
  * The UPS story from #10538, on the real alert worker: authored in the editor,
@@ -43,7 +42,6 @@ const literal = (value: string) => `'${value.replaceAll("'", "''")}'`;
 test.describe('Monitor "Clears when"', () => {
   test('an event_log monitor clears on its recovery event and only re-opens on new evidence', async ({ authedPage: page }) => {
     test.setTimeout(15 * 60 * 1000);
-    await skipProductTour(page);
 
     const deviceId = randomUUID();
     const name = `E2E UPS on battery ${deviceId.slice(0, 8)}`;

@@ -6,7 +6,6 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { addVirtualAuthenticator, removeVirtualAuthenticator, registerApproverDevice } from '../webauthn';
-import { skipProductTour } from '../helpers/skipProductTour';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -61,7 +60,6 @@ function seedSoleOperatorApproval(): string {
 
 test.describe.configure({ mode: 'serial' });
 test.beforeEach(clearRefreshState);
-test.beforeEach(({ cleanPage }) => skipProductTour(cleanPage));
 
 test.describe('inline sole-operator self-approve', () => {
   test('a browser WebAuthn assertion satisfies the L3 self-approve gate', async ({ cleanPage }) => {
@@ -76,12 +74,7 @@ test.describe('inline sole-operator self-approve', () => {
     const authenticator = await addVirtualAuthenticator(cleanPage);
 
     const auth = new AuthPage(cleanPage);
-    await cleanPage.goto(`${auth.url}?next=${encodeURIComponent('/dashboard')}`);
-    await auth.page_().waitFor();
-    await cleanPage.waitForFunction(() => {
-      const form = document.querySelector('form');
-      return !!form && Object.keys(form).some((k) => k.startsWith('__reactFiber$'));
-    });
+    await auth.goto('/dashboard');
     await auth.signIn(process.env.E2E_ADMIN_EMAIL!, process.env.E2E_ADMIN_PASSWORD!, /\/dashboard(\?|$|#)/);
 
     // ---- 1. Register an approver device through the real API, in the real

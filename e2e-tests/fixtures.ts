@@ -1,6 +1,7 @@
 import { test as base, expect, type Page } from '@playwright/test';
 import { loginAndSaveState, persistStorageState, trackRefreshes, workerStoragePath } from './auth-state';
 import { clearLoginRateLimit } from './test-helpers';
+import { skipProductTour } from './helpers/skipProductTour';
 
 type Fixtures = {
   authedPage: Page;
@@ -38,6 +39,7 @@ export const test = base.extend<Fixtures, WorkerFixtures>({
   // from the latest refresh rotation rather than replaying a stale one.
   authedPage: async ({ browser, workerStorageState }, use) => {
     const ctx = await browser.newContext({ storageState: workerStorageState });
+    await skipProductTour(ctx);
     const refreshes = trackRefreshes(ctx);
     const page = await ctx.newPage();
     await use(page);
@@ -45,10 +47,11 @@ export const test = base.extend<Fixtures, WorkerFixtures>({
     await ctx.close();
   },
 
-  // Fresh BrowserContext, no cookies, no localStorage. Use for tests that
-  // exercise real login/logout/redirect flows.
+  // Fresh BrowserContext, no cookies; its storage holds only the mark that the
+  // product tour was seen. Use for tests that exercise real login/logout/redirect flows.
   cleanPage: async ({ browser }, use) => {
     const ctx = await browser.newContext();
+    await skipProductTour(ctx);
     const page = await ctx.newPage();
     await use(page);
     await ctx.close();

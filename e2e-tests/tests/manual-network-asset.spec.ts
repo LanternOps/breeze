@@ -1,5 +1,4 @@
 import { test, expect } from '../fixtures';
-import { skipOnboardingTour } from '../helpers/onboardingTour';
 import { clearRefreshState } from '../test-helpers';
 
 /**
@@ -15,7 +14,6 @@ import { clearRefreshState } from '../test-helpers';
  */
 test.describe.configure({ mode: 'serial' });
 test.beforeEach(clearRefreshState);
-test.beforeEach(({ authedPage }) => skipOnboardingTour(authedPage));
 
 test.describe('manual network asset — website target', () => {
   test('create a website asset from the Devices page and see it in the Network segment', async ({ authedPage }) => {

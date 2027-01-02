@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import { waitForLoginFormReady } from './hydration';
 
 export class AuthPage {
   url = '/auth';
@@ -18,7 +19,7 @@ export class AuthPage {
     const target = next ? `${this.url}?next=${encodeURIComponent(next)}` : this.url;
     await this.page.goto(target);
     await this.page_().waitFor();
-    await this.page.locator('form[data-hydrated="true"]').waitFor({ timeout: 30_000 });
+    await waitForLoginFormReady(this.page);
   }
 
   async clickSignupTab() {

@@ -1,6 +1,5 @@
 import type { Page } from '@playwright/test';
 import { test, expect } from '../fixtures';
-import { skipOnboardingTour } from '../helpers/onboardingTour';
 import { clearRefreshState } from '../test-helpers';
 import {
   DEVICES_LIST_TESTID as LIST,
@@ -45,7 +44,6 @@ async function openDevices(page: Page, hash = ''): Promise<void> {
 
 test.describe.configure({ mode: 'serial' });
 
-test.beforeEach(({ authedPage }) => skipOnboardingTour(authedPage));
 
 test.describe('Devices list v2', () => {
   test.beforeAll(() => {

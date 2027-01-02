@@ -1,6 +1,5 @@
 import type { Page } from '@playwright/test';
 import { test, expect } from '../fixtures';
-import { skipOnboardingTour } from '../helpers/onboardingTour';
 import { clearRefreshState } from '../test-helpers';
 import { DevicesPage } from '../pages/DevicesPage';
 import {
@@ -51,7 +50,6 @@ const SEEDED = `#q=${SEED_PREFIX}&size=10`;
 
 test.describe.configure({ mode: 'serial' });
 
-test.beforeEach(({ authedPage }) => skipOnboardingTour(authedPage));
 
 test.describe('Devices list', () => {
   test.beforeAll(() => {

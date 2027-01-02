@@ -1,9 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { test, expect } from '../fixtures';
 import { sql } from '../helpers/devicesListPreview';
-import { skipProductTour } from '../helpers/productTour';
 import { AuthPage } from '../pages/AuthPage';
-import { waitForLoginFormReady } from '../pages/hydration';
 import { addVirtualAuthenticator } from '../webauthn';
 
 /**
@@ -34,12 +32,9 @@ test('reminder settings save with a second factor and reload on the Payments tab
   test.setTimeout(120_000);
   const password = process.env.E2E_ADMIN_PASSWORD!;
   const { email } = seedPartnerAdmin();
-  await skipProductTour(page);
   await addVirtualAuthenticator(page);
   const auth = new AuthPage(page);
-  // Not auth.goto(): it waits for a mark on the form that the page does not set.
-  await page.goto(`${auth.url}?next=${encodeURIComponent('/settings/profile')}`);
-  await waitForLoginFormReady(page);
+  await auth.goto('/settings/profile');
   await auth.signIn(email, password, /\/settings\/profile/);
 
   await page.getByTestId('passkey-add').click();

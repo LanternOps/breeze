@@ -3,7 +3,6 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Page } from '@playwright/test';
 import { expect, test } from '../fixtures';
-import { skipOnboardingTour } from '../helpers/onboardingTour';
 import { BrowserDesktopPage } from '../pages/BrowserDesktopPage';
 
 /**
@@ -47,7 +46,6 @@ function watch(page: Page): string[] {
   return urls;
 }
 
-test.beforeEach(({ authedPage }) => skipOnboardingTour(authedPage));
 
 test('flag off: says so and asks for no session', async ({ authedPage: page }) => {
   const urls = watch(page);

@@ -2,7 +2,6 @@ import type { APIRequestContext, Page, Request } from '@playwright/test';
 import { test, expect } from '../fixtures';
 import { clearRefreshState } from '../test-helpers';
 import { OrganizationsBoardPage } from '../pages/OrganizationsBoardPage';
-import { skipProductTour } from '../helpers/productTour';
 
 /**
  * Organizations account board (W02). One serial test sharing one login and
@@ -13,7 +12,6 @@ import { skipProductTour } from '../helpers/productTour';
  */
 test.describe.configure({ mode: 'serial' });
 test.beforeEach(clearRefreshState);
-test.beforeEach(({ authedPage }) => skipProductTour(authedPage));
 
 /** Recover the access token the app itself is using (minting one here would rotate the refresh cookie and revoke the page's session). */
 async function readAccessToken(page: Page): Promise<string> {

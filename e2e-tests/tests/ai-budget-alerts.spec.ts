@@ -1,7 +1,6 @@
 import { test, expect } from '../fixtures';
 import { AiUsagePage } from '../pages/AiUsagePage';
 import { pinTemplateOrg } from '../helpers/devicesListPreview';
-import { skipProductTour } from '../helpers/skipProductTour';
 
 /**
  * #4388 W03 — org AI budget threshold alerts, browser slice.
@@ -22,7 +21,6 @@ import { skipProductTour } from '../helpers/skipProductTour';
 test.describe('AI budget alert thresholds', () => {
   test('a fired rung renders, and thresholds saved for the organization are in force', async ({ authedPage }) => {
     test.setTimeout(90_000);
-    await skipProductTour(authedPage);
     // The organization with the seeded rung, whichever one this worker used last.
     const orgId = await pinTemplateOrg(authedPage);
     const aiUsage = new AiUsagePage(authedPage);

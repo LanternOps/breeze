@@ -5,7 +5,6 @@ import { waitForAppReady, waitForHydration } from '../pages/hydration';
 import { OrgBillingSettingsPage } from '../pages/OrgBillingSettingsPage';
 import { InvoicesPage } from '../pages/InvoicesPage';
 import { QuotesPage } from '../pages/QuotesPage';
-import { skipProductTour } from '../helpers/productTour';
 
 /**
  * Multi-currency wave 6 (#3778) — the §14 browser slices.
@@ -34,7 +33,6 @@ import { skipProductTour } from '../helpers/productTour';
  */
 test.describe.configure({ mode: 'serial' });
 test.beforeEach(clearRefreshState);
-test.beforeEach(({ authedPage }) => skipProductTour(authedPage));
 
 /** Serial-mode state produced by slice A and consumed by slices B and C. */
 let orgId = '';

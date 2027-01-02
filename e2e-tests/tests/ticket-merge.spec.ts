@@ -3,25 +3,16 @@ import { test, expect } from '../fixtures';
 import { clearRefreshState } from '../test-helpers';
 import { AuthPage } from '../pages/AuthPage';
 import { TicketsPage } from '../pages/TicketsPage';
-import { skipProductTour } from '../helpers/productTour';
 
 // #8972 W2: merge the newer ticket into the older one through the dialog, then
 // check the survivor's timeline and the tombstone's read-only view.
 
 test.describe.configure({ mode: 'serial' });
 test.beforeEach(clearRefreshState);
-test.beforeEach(({ cleanPage }) => skipProductTour(cleanPage));
 
 async function signIn(page: Page): Promise<TicketsPage> {
   const auth = new AuthPage(page);
-  // Wait for React hydration via the fiber expando on the login form (see
-  // tickets.spec.ts): clicking submit pre-hydration does a native GET submit.
-  await page.goto(`${auth.url}?next=${encodeURIComponent('/tickets')}`);
-  await auth.page_().waitFor();
-  await page.waitForFunction(() => {
-    const form = document.querySelector('form');
-    return !!form && Object.keys(form).some((k) => k.startsWith('__reactFiber$'));
-  });
+  await auth.goto('/tickets');
   await auth.signIn(process.env.E2E_ADMIN_EMAIL!, process.env.E2E_ADMIN_PASSWORD!, /\/tickets(\?|$|#)/);
   const tickets = new TicketsPage(page);
   await tickets.heading().waitFor();

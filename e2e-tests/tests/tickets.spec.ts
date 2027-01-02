@@ -2,27 +2,16 @@ import { test, expect } from '../fixtures';
 import { clearRefreshState } from '../test-helpers';
 import { AuthPage } from '../pages/AuthPage';
 import { TicketsPage } from '../pages/TicketsPage';
-import { skipProductTour } from '../helpers/productTour';
 
 test.describe.configure({ mode: 'serial' });
 test.beforeEach(clearRefreshState);
-test.beforeEach(({ cleanPage }) => skipProductTour(cleanPage));
 
 test.describe('tickets', () => {
   test('create, reply, internal note, resolve', async ({ cleanPage }) => {
     test.setTimeout(120_000); // serial multi-step flow: login + create + reply + note + resolve
 
     const auth = new AuthPage(cleanPage);
-    // Not auth.goto(): its form[data-hydrated="true"] hydration sentinel was
-    // never merged into the app code, so that wait always times out. Wait for
-    // React hydration via the fiber expando on the login form instead —
-    // clicking submit pre-hydration triggers a native GET form submission.
-    await cleanPage.goto(`${auth.url}?next=${encodeURIComponent('/tickets')}`);
-    await auth.page_().waitFor();
-    await cleanPage.waitForFunction(() => {
-      const form = document.querySelector('form');
-      return !!form && Object.keys(form).some((k) => k.startsWith('__reactFiber$'));
-    });
+    await auth.goto('/tickets');
     await auth.signIn(process.env.E2E_ADMIN_EMAIL!, process.env.E2E_ADMIN_PASSWORD!, /\/tickets(\?|$|#)/);
 
     const tickets = new TicketsPage(cleanPage);
@@ -67,12 +56,7 @@ test.describe('tickets', () => {
     test.setTimeout(120_000); // serial multi-step flow: login + create + reply + edit + delete + subject edit
 
     const auth = new AuthPage(cleanPage);
-    await cleanPage.goto(`${auth.url}?next=${encodeURIComponent('/tickets')}`);
-    await auth.page_().waitFor();
-    await cleanPage.waitForFunction(() => {
-      const form = document.querySelector('form');
-      return !!form && Object.keys(form).some((k) => k.startsWith('__reactFiber$'));
-    });
+    await auth.goto('/tickets');
     await auth.signIn(process.env.E2E_ADMIN_EMAIL!, process.env.E2E_ADMIN_PASSWORD!, /\/tickets(\?|$|#)/);
 
     const tickets = new TicketsPage(cleanPage);

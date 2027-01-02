@@ -17,7 +17,6 @@
  * apps/api/src/__tests__/integration/deviceReattachRoute.integration.test.ts.
  */
 import { test, expect } from '../fixtures';
-import { skipOnboardingTour } from '../helpers/onboardingTour';
 import { clearRefreshState } from '../test-helpers';
 import { DeviceReattachPage } from '../pages/DeviceReattachPage';
 import { execFileSync } from 'node:child_process';
@@ -84,7 +83,6 @@ function side(hostname: string, extra: Record<string, unknown> = {}) {
 
 test.describe.configure({ mode: 'serial' });
 test.beforeEach(clearRefreshState);
-test.beforeEach(({ authedPage }) => skipOnboardingTour(authedPage));
 
 test('possible-replacement banner → reattach dialog → confirm → pending', async ({ authedPage: page }) => {
   const sourceId = randomUUID();

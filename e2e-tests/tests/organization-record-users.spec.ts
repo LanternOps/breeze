@@ -2,7 +2,6 @@ import type { APIRequestContext, Page, Request } from '@playwright/test';
 import { test, expect } from '../fixtures';
 import { clearRefreshState } from '../test-helpers';
 import { OrganizationRecordPage } from '../pages/OrganizationRecordPage';
-import { skipProductTour } from '../helpers/productTour';
 
 /**
  * The organization record's Users tab (#12683): a full-partner member invites,
@@ -15,7 +14,6 @@ import { skipProductTour } from '../helpers/productTour';
  */
 test.describe.configure({ mode: 'serial' });
 test.beforeEach(clearRefreshState);
-test.beforeEach(({ authedPage }) => skipProductTour(authedPage));
 
 /** Recover the access token the app itself is using (see multi-currency.spec.ts
  *  for why: the durable credential is an httpOnly refresh cookie, and minting a

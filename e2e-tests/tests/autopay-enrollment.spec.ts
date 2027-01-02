@@ -6,7 +6,6 @@ import { PortalVisibilityPage } from '../pages/PortalVisibilityPage';
 import { test, expect } from '../fixtures';
 import { AutopayEnrollmentPage } from '../pages/AutopayEnrollmentPage';
 import { forgetOrganizationInView, startInAllOrganizations } from '../helpers/orgScope';
-import { skipProductTour } from '../helpers/productTour';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 function fixtureSql(sql: string): string {
@@ -28,7 +27,6 @@ test('bulk requests, unasked banner and skipped-recipient feedback', async ({ au
   await authedPage.route(/\/api\/v1\/billing\/autopay\/requests(\?.*)?$/, route => route.fulfill({ json: { requested: [], skipped: [{ orgId, reason: 'no_billing_contact' }] } }));
   // The list follows the organization in view; the invented one is only in the list of all.
   await startInAllOrganizations(authedPage);
-  await skipProductTour(authedPage);
   const page = new AutopayEnrollmentPage(authedPage); await page.openList();
   await expect(page.unasked()).toBeVisible(); await page.sendNow().click();
   await page.sendNowConfirm().click();
@@ -57,7 +55,6 @@ test('ACH-only never offers card and stop page GET never submits', async ({ clea
   await page.stop().click(); await expect(page.stopDone()).toContainText('Automatic payments are off'); expect(posts).toBe(1);
 });
 test('Payments hash mounts inheritance without a second save action', async ({ authedPage }) => {
-  await skipProductTour(authedPage);
   const inherited = { autopayOffsetDays: { value: 7, source: 'partner' }, autopayOffsetRule: { value: 'later', source: 'partner' },
     autopayCap: { value: { enabled: false }, source: 'partner' }, achMode: { value: 'ach_preferred', source: 'partner' },
     cardFeeBps: { value: 0, source: 'default' }, achFeeAmount: { value: '0.00', source: 'default' }, feeAttested: false,

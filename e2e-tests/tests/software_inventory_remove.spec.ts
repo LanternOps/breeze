@@ -1,7 +1,6 @@
 import type { Page } from '@playwright/test';
 import { test, expect } from '../fixtures';
 import { pinTemplateOrg } from '../helpers/devicesListPreview';
-import { skipOnboardingTour } from '../helpers/onboardingTour';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -169,7 +168,6 @@ function latestRun(): { id: string; targets: number; byStatus: string } {
   return { id, targets: Number(targets), byStatus };
 }
 
-test.beforeEach(({ authedPage }) => skipOnboardingTour(authedPage));
 
 test.describe('Software Inventory: remove an application from its devices', () => {
   test.describe.configure({ mode: 'serial' });

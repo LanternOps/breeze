@@ -1,7 +1,5 @@
 import { test, expect } from '../fixtures';
-import { skipOnboardingTour } from '../helpers/onboardingTour';
 
-test.beforeEach(({ authedPage }) => skipOnboardingTour(authedPage));
 
 // Live verification of the single-step Add Package modal + installer URL
 // variables (PR: ToddHebebrand/software-deploy-UI). Kept as ONE test in a single

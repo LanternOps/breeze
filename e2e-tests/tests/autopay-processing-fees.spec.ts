@@ -1,6 +1,5 @@
 import {test,expect} from '../fixtures';
 import { AutopayProcessingFeesPage } from '../pages/AutopayProcessingFeesPage';
-import { skipProductTour } from '../helpers/productTour';
 test('processing fees display and save through the actual Payments page',async({authedPage:page})=>{
   const effective={autopayOffsetDays:{value:0,source:'default'},autopayOffsetRule:{value:'later',source:'default'},
     autopayCap:{value:{enabled:false},source:'default'},achMode:{value:'ach_preferred',source:'default'},
@@ -13,7 +12,6 @@ test('processing fees display and save through the actual Payments page',async({
     await route.fulfill({json:{autopayEnabled:true,effective,inherited:effective,values:{autopayOffsetDays:null,autopayOffsetRule:null,
       autopayCapEnabled:null,autopayCapAmount:null,autopayCapCurrency:null,achMode:null,cardFeeBps:null,achFeeAmount:null}}});
   });
-  await skipProductTour(page);
   const fees = new AutopayProcessingFeesPage(page);
   await fees.goto();
   await fees.cardFee.fill('3');

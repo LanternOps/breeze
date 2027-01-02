@@ -1,7 +1,6 @@
 import { test, expect } from '../fixtures';
 import { clearRefreshState } from '../test-helpers';
 import { createTrustOrg, retireTrustOrg } from '../pages/TrustAccessPage';
-import { skipProductTour } from '../helpers/productTour';
 
 /**
  * Trust Center W03a (#8771): the framable embed card and its live allowlist.
@@ -19,7 +18,6 @@ import { skipProductTour } from '../helpers/productTour';
 const ORIGIN = 'https://www.example.com';
 
 test.beforeEach(clearRefreshState);
-test.beforeEach(({ authedPage }) => skipProductTour(authedPage));
 test.describe.configure({ timeout: 180_000 });
 
 test('embed allowlist → framable card; cleared list → 404; full page stays DENY', async ({ authedPage: page, baseURL }) => {

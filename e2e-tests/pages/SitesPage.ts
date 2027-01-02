@@ -14,8 +14,6 @@ export class SitesPage extends BasePage {
   // Rendered twice (desktop table + mobile cards); only one is visible per viewport.
   deviceCountLink = (siteId: string) =>
     this.page.getByTestId(`sites-device-count-link-${siteId}`).filter({ visible: true });
-  /** The tick box of an agent device in the devices list. */
-  deviceSelect = (deviceId: string) => this.page.getByTestId(`devices-list-v2-table-select-agent:${deviceId}`);
   formName = () => this.page.getByTestId('site-form-name');
   formSubmit = () => this.page.getByTestId('site-form-submit');
 
