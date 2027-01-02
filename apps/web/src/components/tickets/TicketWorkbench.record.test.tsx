@@ -619,3 +619,69 @@ describe('what is typed in the resolve and pending forms', () => {
     expect(await screen.findByTestId(box)).toHaveValue('Half');
   });
 });
+
+describe('back in the window', () => {
+  const comeBack = () => act(async () => {
+    // A browser says it twice: the tab is visible again, and the window has the focus.
+    document.dispatchEvent(new Event('visibilitychange'));
+    window.dispatchEvent(new Event('focus'));
+  });
+
+  it('shows what a colleague has changed meanwhile, with one read and no loading state', async () => {
+    let ticket = makeTicket();
+    api((url, init) => (reads(url, init) ? json({ data: ticket }) : undefined));
+    render(<TicketWorkbench ticketId="tk-1" assignees={[]} />);
+    await screen.findByTestId('ticket-workbench-priority');
+    const before = ticketReads();
+    ticket = makeTicket({ priority: 'urgent', description: 'Now error 50.' });
+    await comeBack();
+    expect(ticketReads()).toBe(before + 1);
+    expect(screen.getByTestId('ticket-workbench-priority')).toHaveValue('urgent');
+    expect(screen.getByText('Now error 50.')).toBeInTheDocument();
+    await comeBack();
+    expect(ticketReads()).toBe(before + 2);
+  });
+
+  it('keeps everything that is being typed', async () => {
+    let ticket = makeTicket();
+    api((url, init) => (reads(url, init) ? json({ data: ticket }) : undefined));
+    render(<TicketWorkbench ticketId="tk-1" assignees={[]} />);
+    const reply = await screen.findByTestId('ticket-composer-input');
+    fireEvent.change(reply, { target: { value: 'Half a reply' } });
+    fireEvent.click(screen.getByTestId('ticket-workbench-description-edit-btn'));
+    const description = screen.getByTestId('ticket-workbench-description-textarea');
+    fireEvent.change(description, { target: { value: 'Half a description' } });
+    fireEvent.change(screen.getByTestId('ticket-workbench-status'), { target: { value: 'resolved' } });
+    const note = screen.getByTestId('ticket-workbench-resolve-note');
+    fireEvent.change(note, { target: { value: 'Half a note' } });
+    // Last: the subject is saved when its field loses the focus.
+    fireEvent.click(screen.getByTestId('ticket-workbench-subject-edit-btn'));
+    const subject = screen.getByTestId('ticket-workbench-subject-edit');
+    fireEvent.change(subject, { target: { value: 'Half a subject' } });
+    ticket = makeTicket({ priority: 'urgent', subject: 'Theirs', description: 'Theirs too' });
+    await comeBack();
+    expect(screen.getByTestId('ticket-workbench-priority')).toHaveValue('urgent');
+    expect(reply).toHaveValue('Half a reply');
+    expect(reply).toBeInTheDocument();
+    expect(subject).toHaveValue('Half a subject');
+    expect(subject).toBeInTheDocument();
+    expect(description).toHaveValue('Half a description');
+    expect(description).toBeInTheDocument();
+    expect(note).toHaveValue('Half a note');
+    expect(note).toBeInTheDocument();
+  });
+
+  it('a read that fails says nothing and changes nothing', async () => {
+    let status = 200;
+    api((url, init) => (reads(url, init) ? (status === 200 ? json({ data: makeTicket() }) : json({ error: 'no' }, status)) : undefined));
+    render(<TicketWorkbench ticketId="tk-1" assignees={[]} />);
+    await screen.findByTestId('ticket-workbench-subject');
+    status = 503;
+    const before = ticketReads();
+    await comeBack();
+    expect(ticketReads()).toBe(before + 1);
+    expect(screen.getByTestId('ticket-workbench-subject')).toHaveTextContent('Printer is down');
+    expect(screen.queryByTestId('ticket-workbench-refresh-failed')).toBeNull();
+    expect(showToast).not.toHaveBeenCalled();
+  });
+});

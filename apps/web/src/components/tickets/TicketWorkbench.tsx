@@ -17,6 +17,7 @@ import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
 import { usePermissions } from '../../lib/permissions';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { useOnWindowReturn } from '@/hooks/useOnWindowReturn';
 import { useOrgScope } from '@/hooks/useOrgScope';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { OverflowTabs, overflowPanelId, overflowTabId } from '../shared/OverflowTabs';
@@ -377,6 +378,14 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
   // Join live: the same background reload every mutation uses (the composer
   // stays mounted, keyed by ticket id), skipped when nothing changed.
   const reloadLiveFeed = useCallback(() => load({ background: true, keepIfUnchanged: true }), [load]);
+  // Somebody else may have changed the ticket while this window was away. The
+  // browser can say "back" twice (visible, then focused): that is one read.
+  const returnReadRef = useRef(false);
+  useOnWindowReturn(() => {
+    if (!hasTicketRef.current || returnReadRef.current) return;
+    returnReadRef.current = true;
+    void reloadLiveFeed().finally(() => { returnReadRef.current = false; });
+  });
   const reloadAfterRefusedJoin = useCallback(() => { void load(); }, [load]);
   useTicketOnScreen(ticketId, reloadLiveFeed, ticket);
   useEffect(() => {
