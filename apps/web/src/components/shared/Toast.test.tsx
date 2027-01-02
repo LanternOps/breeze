@@ -395,6 +395,30 @@ describe('ToastContainer action button (#9840 W3)', () => {
     expect(within(screen.getByTestId('toast')).getAllByRole('button')).toEqual([action, screen.getByTestId('toast-dismiss')]);
   });
 
+  const showUndo = (message: string) => {
+    render(<ToastContainer />);
+    const onUndo = vi.fn();
+    act(() => { showToast({ type: 'undo', message, onUndo }); });
+    return { onUndo, text: screen.getByText(message).parentElement!, button: screen.getByRole('button', { name: 'Undo' }) };
+  };
+
+  it('beside a long message Undo stands under the text too, and works as elsewhere', () => {
+    const { onUndo, text, button } = showUndo('The device "reception-desk-04" was taken out of the group "Kiosks of the harbour".');
+    expect(text).toContainElement(button);
+    expect(button.parentElement).toHaveClass('flex', 'justify-start');
+    // The order of the Tab key.
+    expect(within(screen.getByTestId('toast')).getAllByRole('button')).toEqual([button, screen.getByTestId('toast-dismiss')]);
+    act(() => { button.click(); });
+    expect(onUndo).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('toast')).not.toBeInTheDocument();
+  });
+
+  it('beside a short message Undo stays in the row', () => {
+    const { text, button } = showUndo('Alert dismissed');
+    expect(text).not.toContainElement(button);
+    expect(button.parentElement).toBe(screen.getByTestId('toast'));
+  });
+
   it('a long message breaks inside a word that is wider than the toast, and keeps the close button in it', () => {
     render(<ToastContainer />);
     act(() => { showToast({ type: 'error', message: `Copy it by hand: https://example.com/sign/${'a'.repeat(400)}` }); });
