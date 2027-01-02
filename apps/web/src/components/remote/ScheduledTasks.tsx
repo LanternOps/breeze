@@ -789,6 +789,12 @@ export default function ScheduledTasks({
     if (detail.getBoundingClientRect().top >= list.getBoundingClientRect().bottom) scrollWithinNearest(detail, { block: 'start' });
   }, [opened]);
 
+  // Beside an open task the list goes by its own width (`@container`), not by the window's,
+  // and leaves out first what the details show as well.
+  const column = selectedTaskPath
+    ? { status: 'md:@max-[22rem]:hidden', triggers: 'hidden @4xl:table-cell', runs: 'hidden @4xl:table-cell', result: 'hidden @lg:table-cell' }
+    : { status: '', triggers: 'hidden lg:table-cell', runs: 'hidden md:table-cell', result: 'hidden sm:table-cell' };
+
   // Handle refresh
   const handleRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -864,7 +870,7 @@ export default function ScheduledTasks({
         </div>
 
         {/* Task List */}
-        <div ref={listRef} className={cn('flex max-h-96 flex-auto flex-col overflow-hidden md:max-h-none md:flex-1', selectedTaskPath ? 'md:w-1/2' : 'md:w-3/4')}>
+        <div ref={listRef} className={cn('@container flex max-h-96 flex-auto flex-col overflow-hidden md:max-h-none md:flex-1', selectedTaskPath ? 'md:w-1/2' : 'md:w-3/4')}>
           {loading && tasks.length === 0 ? (
             <div className="flex-1 flex items-center justify-center">
               <Loader2 className="h-8 w-8 animate-spin text-blue-600" />
@@ -904,11 +910,11 @@ export default function ScheduledTasks({
                 <thead className="sticky top-0 z-10 bg-background bg-linear-to-r from-muted/64 to-muted/64">
                   <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                     <th className="px-4 py-3">{t('common:labels.name')}</th>
-                    <th className="px-4 py-3">{t('common:labels.status')}</th>
-                    <th className="px-4 py-3 hidden lg:table-cell">{t('scheduledTasks.tabs.triggers')}</th>
-                    <th className="px-4 py-3 hidden md:table-cell">{t('scheduledTasks.nextRun')}</th>
-                    <th className="px-4 py-3 hidden md:table-cell">{t('scheduledTasks.lastRun')}</th>
-                    <th className="px-4 py-3 hidden sm:table-cell">{t('scheduledTasks.lastResult')}</th>
+                    <th className={cn('px-4 py-3', column.status)}>{t('common:labels.status')}</th>
+                    <th className={cn('px-4 py-3', column.triggers)}>{t('scheduledTasks.tabs.triggers')}</th>
+                    <th className={cn('px-4 py-3', column.runs)}>{t('scheduledTasks.nextRun')}</th>
+                    <th className={cn('px-4 py-3', column.runs)}>{t('scheduledTasks.lastRun')}</th>
+                    <th className={cn('px-4 py-3', column.result)}>{t('scheduledTasks.lastResult')}</th>
                     <th className="px-4 py-3 text-right sticky right-0 bg-background bg-linear-to-r from-muted/64 to-muted/64">{t('common:labels.actions')}</th>
                   </tr>
                 </thead>
@@ -941,10 +947,10 @@ export default function ScheduledTasks({
                           <p className="text-xs text-muted-foreground truncate max-w-[200px]">{task.folder}</p>
                         </div>
                       </td>
-                      <td className="px-4 py-3">
+                      <td className={cn('px-4 py-3', column.status)}>
                         <StatusBadge status={task.status} />
                       </td>
-                      <td className="px-4 py-3 hidden lg:table-cell">
+                      <td className={cn('px-4 py-3', column.triggers)}>
                         <span className="text-sm text-muted-foreground">
                           {task.triggers[0] ? taskTriggerText(t, task.triggers[0]) : '-'}
                           {task.triggers.length > 1 && (
@@ -954,13 +960,13 @@ export default function ScheduledTasks({
                           )}
                         </span>
                       </td>
-                      <td className="px-4 py-3 hidden md:table-cell">
+                      <td className={cn('px-4 py-3', column.runs)}>
                         <span className="text-sm text-muted-foreground">{task.nextRun ? formatDateTime(task.nextRun) : t('scheduledTasks.notScheduled')}</span>
                       </td>
-                      <td className="px-4 py-3 hidden md:table-cell">
+                      <td className={cn('px-4 py-3', column.runs)}>
                         <span className="text-sm text-muted-foreground">{task.lastRun ? formatDateTime(task.lastRun) : t('scheduledTasks.result.neverRun')}</span>
                       </td>
-                      <td className="px-4 py-3 hidden sm:table-cell">
+                      <td className={cn('px-4 py-3', column.result)}>
                         <ResultBadge code={task.lastResult} lastRun={task.lastRun} />
                       </td>
                       {/* Opaque, with the tint of its row on top: the other cells pass under it. */}
