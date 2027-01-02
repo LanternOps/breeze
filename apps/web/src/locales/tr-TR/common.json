@@ -843,7 +843,9 @@
       "onlyAppTitle": "Bu sizin tek yetkili uygulamanızdır.",
       "onlyAppDescription": "İptal ettikten sonra, herhangi bir AI istemcisinin kiracınız üzerinde işlem yapabilmesi için yeniden yetkilendirme yapmanız gerekecektir.",
       "reasonPlaceholder": "Artık gerekmiyor, şüpheli etkinlik, …",
-      "revokeAction": "Erişimi iptal et"
+      "revokeAction": "Erişimi iptal et",
+      "revokeNamed": "İptal Et: {{app}}",
+      "saveNamed": "Araç listesini kaydet: {{app}}"
     }
   },
   "layout": {

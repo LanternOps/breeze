@@ -44,7 +44,7 @@ const getAccentClass = (path: string): string => {
 const accentClass = getAccentClass(currentPath);
 ---
 
-<Layout title={title} titleKey={titleKey}>
+<Layout title={title} titleKey={titleKey} ownMain>
   {/* The first control of the page: nothing that takes the focus goes above it. */}
   <SkipLink client:load transition:persist />
   <AuthOverlay client:load transition:persist />

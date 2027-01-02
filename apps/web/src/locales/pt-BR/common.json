@@ -843,7 +843,9 @@
       "onlyAppTitle": "Este é seu único aplicativo autorizado.",
       "onlyAppDescription": "Após revogar, será necessário autorizar novamente antes que qualquer cliente de IA possa agir no seu tenant.",
       "reasonPlaceholder": "Não é mais necessário, atividade suspeita, …",
-      "revokeAction": "Revogar acesso"
+      "revokeAction": "Revogar acesso",
+      "revokeNamed": "Revogar: {{app}}",
+      "saveNamed": "Salvar lista de ferramentas: {{app}}"
     }
   },
   "layout": {

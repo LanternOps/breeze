@@ -69,6 +69,11 @@ describe('the dock and the keyboard', () => {
     expect(screen.getByRole('complementary', { name: 'Help and docs' })).toBe(dock());
   });
 
+  it('a page that loads with nothing open leaves the focus where the browser starts', () => {
+    open();
+    expect(document.body).toHaveFocus();
+  });
+
   it('opened from the header, the chat has the focus in its field; Close gives it back', async () => {
     const user = open();
     button('AI').focus();

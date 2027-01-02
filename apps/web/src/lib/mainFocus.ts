@@ -1,6 +1,6 @@
 import { focusLost } from '../components/shared/overlayFocus';
 
-/** The `<main>` of the dashboard frame (DashboardLayout.astro). */
+/** The `<main>` of a page with the frame (DashboardLayout.astro) and of one without it (Layout.astro). */
 export const MAIN_ID = 'main-content';
 
 /**

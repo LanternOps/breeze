@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { signupIntentSchema, signupIntentHandoffQuery } from '@breeze/shared';
 import { useTranslation } from 'react-i18next';
+import { fieldState } from './FormMessage';
+import ResultCard from './ResultCard';
 import StatusIcon from './StatusIcon';
 import { apiVerifyEmail, useAuthStore } from '../../stores/auth';
 import { navigateTo } from '../../lib/navigation';
@@ -46,6 +48,9 @@ export default function VerifyEmailPage() {
   const login = useAuthStore((s) => s.login);
   const [state, setState] = useState<State>({ phase: 'loading' });
   const [signupPassword, setSignupPassword] = useState('');
+  const passwordId = useId();
+  const passwordHelpId = useId();
+  const passwordErrorId = useId();
   // Consume the single-use token at most once — guards a double-click of Confirm
   // and dev strict-mode double-invocation of the click handler.
   const submittedRef = useRef(false);
@@ -141,22 +146,24 @@ export default function VerifyEmailPage() {
           </p>
         </div>
         {state.requirePassword && (
-          <label className="block space-y-2 text-sm">
-            <span>{t('verifyEmail.password.label', { defaultValue: 'Signup password' })}</span>
-            <input type="password" autoComplete="current-password" value={signupPassword}
+          <div className="space-y-2 text-sm">
+            <label htmlFor={passwordId} className="block">{t('verifyEmail.password.label', { defaultValue: 'Signup password' })}</label>
+            {/* This step comes in the place of the button that was pressed, so the focus is free. */}
+            <input id={passwordId} type="password" autoComplete="current-password" autoFocus value={signupPassword}
               onChange={(event) => setSignupPassword(event.target.value)}
+              {...fieldState(passwordErrorId, state.passwordRejected, passwordHelpId)}
               className="h-11 w-full rounded-md border bg-background px-3" />
-            <span className="block text-muted-foreground">
+            <p id={passwordHelpId} className="text-muted-foreground">
               {t('verifyEmail.password.description', { defaultValue: 'Enter the password you chose when signing up to finish creating your account.' })}
-            </span>
+            </p>
             {state.passwordRejected && (
-              <span role="alert" className="block text-destructive">
+              <p id={passwordErrorId} role="alert" className="text-destructive">
                 {t('verifyEmail.password.notAccepted', {
                   defaultValue: 'That password was not accepted. Check it and try again. After several failed attempts, wait a few minutes before trying again.',
                 })}
-              </span>
+              </p>
             )}
-          </label>
+          </div>
         )}
         <button
           type="button"
@@ -172,91 +179,74 @@ export default function VerifyEmailPage() {
 
   if (state.phase === 'no-token') {
     return (
-      <div className="space-y-6 rounded-lg border bg-card p-6 shadow-xs">
-        <div className="space-y-2 text-center">
-          <StatusIcon variant="error" />
-          <h2 className="text-lg font-semibold">{t('verifyEmail.noToken.title', { defaultValue: 'No verification token' })}</h2>
-          <p className="text-sm text-muted-foreground">
-            {t('verifyEmail.noToken.description', {
-              defaultValue: 'This link is missing its token. Open the verification email and click the button again.',
-            })}
-          </p>
-        </div>
+      <ResultCard
+        variant="error"
+        title={t('verifyEmail.noToken.title', { defaultValue: 'No verification token' })}
+        description={t('verifyEmail.noToken.description', {
+          defaultValue: 'This link is missing its token. Open the verification email and click the button again.',
+        })}
+      >
         <a
           href="/login"
           className="flex h-11 w-full items-center justify-center rounded-md bg-primary text-sm font-medium text-primary-foreground transition hover:opacity-90"
         >
           {t('common.goToSignIn', { defaultValue: 'Go to sign in' })}
         </a>
-      </div>
+      </ResultCard>
     );
   }
 
   if (state.phase === 'registered') {
     return (
-      <div className="space-y-6 rounded-lg border bg-card p-6 shadow-xs" aria-busy="true">
-        <div className="space-y-2 text-center">
-          <StatusIcon variant="success" />
-          <h2 className="text-lg font-semibold">
-            {t('verifyEmail.registered.title', { defaultValue: 'Account created' })}
-          </h2>
-          <p className="text-sm text-muted-foreground">
-            {t('verifyEmail.registered.description', {
-              defaultValue: "You're all set — taking you to your dashboard.",
-            })}
-          </p>
-        </div>
-      </div>
+      <ResultCard
+        variant="success"
+        title={t('verifyEmail.registered.title', { defaultValue: 'Account created' })}
+        description={t('verifyEmail.registered.description', {
+          defaultValue: "You're all set — taking you to your dashboard.",
+        })}
+      />
     );
   }
 
   if (state.phase === 'sign_in') {
     return (
-      <div className="space-y-6 rounded-lg border bg-card p-6 shadow-xs">
-        <div className="space-y-2 text-center">
-          <StatusIcon variant="success" />
-          <h2 className="text-lg font-semibold">
-            {t('verifyEmail.signIn.title', { defaultValue: 'This address already has an account' })}
-          </h2>
-          <p className="text-sm text-muted-foreground">
-            {t('verifyEmail.signIn.description', {
-              defaultValue: 'Your email is already registered. Sign in to continue.',
-            })}
-          </p>
-        </div>
+      <ResultCard
+        variant="success"
+        title={t('verifyEmail.signIn.title', { defaultValue: 'This address already has an account' })}
+        description={t('verifyEmail.signIn.description', {
+          defaultValue: 'Your email is already registered. Sign in to continue.',
+        })}
+      >
         <a
           href={state.loginUrl}
           className="flex h-11 w-full items-center justify-center rounded-md bg-primary text-sm font-medium text-primary-foreground transition hover:opacity-90"
         >
           {t('common.signIn', { defaultValue: 'Sign in' })}
         </a>
-      </div>
+      </ResultCard>
     );
   }
 
   if (state.phase === 'success') {
     return (
-      <div className="space-y-6 rounded-lg border bg-card p-6 shadow-xs">
-        <div className="space-y-2 text-center">
-          <StatusIcon variant="success" />
-          <h2 className="text-lg font-semibold">{t('verifyEmail.success.title', { defaultValue: 'Email verified' })}</h2>
-          <p className="text-sm text-muted-foreground">
-            {state.autoActivated
-              ? t('verifyEmail.success.autoActivated', {
-                  defaultValue: 'Your account is now active. You can sign in to start using Breeze.',
-                })
-              : t('verifyEmail.success.confirmed', {
-                  defaultValue: 'Thanks for confirming your email. You can close this tab and return to Breeze.',
-                })}
-          </p>
-        </div>
+      <ResultCard
+        variant="success"
+        title={t('verifyEmail.success.title', { defaultValue: 'Email verified' })}
+        description={state.autoActivated
+          ? t('verifyEmail.success.autoActivated', {
+              defaultValue: 'Your account is now active. You can sign in to start using Breeze.',
+            })
+          : t('verifyEmail.success.confirmed', {
+              defaultValue: 'Thanks for confirming your email. You can close this tab and return to Breeze.',
+            })}
+      >
         <a
           href="/login"
           className="flex h-11 w-full items-center justify-center rounded-md bg-primary text-sm font-medium text-primary-foreground transition hover:opacity-90"
         >
           {t('common.signIn', { defaultValue: 'Sign in' })}
         </a>
-      </div>
+      </ResultCard>
     );
   }
 
@@ -282,12 +272,11 @@ export default function VerifyEmailPage() {
   const showResendLink = state.reason === 'invalid';
 
   return (
-    <div className="space-y-6 rounded-lg border bg-card p-6 shadow-xs">
-      <div className="space-y-2 text-center">
-        <StatusIcon variant="error" />
-        <h2 className="text-lg font-semibold">{copy.title}</h2>
-        <p className="text-sm text-muted-foreground">{copy.body}</p>
-      </div>
+    <ResultCard
+      variant="error"
+      title={copy.title}
+      description={copy.body}
+    >
       <a
         href="/login"
         className="flex h-11 w-full items-center justify-center rounded-md bg-primary text-sm font-medium text-primary-foreground transition hover:opacity-90"
@@ -303,6 +292,6 @@ export default function VerifyEmailPage() {
           {t('verifyEmail.startSignupAgain', { defaultValue: 'Start sign-up again' })}
         </a>
       )}
-    </div>
+    </ResultCard>
   );
 }

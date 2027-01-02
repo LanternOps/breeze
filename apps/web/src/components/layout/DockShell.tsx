@@ -88,7 +88,8 @@ export default function DockShell() {
     const inDock = !!element && !!frame.current?.contains(element);
     if (!shown?.id) {
       // However it was closed, the focus does not stay in what is now inert.
-      if (inDock || nowhere) {
+      // A page that loads had nothing open: the browser starts at its beginning.
+      if (lastShownId.current && (inDock || nowhere)) {
         const back = opener.current?.isConnected ? opener.current : document.querySelector<HTMLElement>(TOGGLE);
         back?.focus({ preventScroll: true });
       }

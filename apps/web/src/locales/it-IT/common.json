@@ -843,7 +843,9 @@
       "onlyAppTitle": "Questa è la tua unica app autorizzata.",
       "onlyAppDescription": "Dopo la revoca, dovrai autorizzare nuovamente prima che qualsiasi client AI possa agire sul tuo tenant.",
       "reasonPlaceholder": "Non più necessario, attività sospetta...",
-      "revokeAction": "Revoca l'accesso"
+      "revokeAction": "Revoca l'accesso",
+      "revokeNamed": "Revoca: {{app}}",
+      "saveNamed": "Salva elenco degli strumenti: {{app}}"
     }
   },
   "layout": {

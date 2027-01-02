@@ -1,6 +1,7 @@
 import '@/lib/i18n';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import ForgotPasswordForm from './ForgotPasswordForm';
 import ResetPasswordForm from './ResetPasswordForm';
 
 const RULE = 'Use 8 to 128 characters, with a lowercase letter, an uppercase letter and a number.';
@@ -30,5 +31,29 @@ describe('ResetPasswordForm (reset and invitation)', () => {
     const onSubmit = send('Password1', 'Pass');
     expect(await screen.findByText('Passwords do not match')).toBeInTheDocument();
     expect(onSubmit).not.toHaveBeenCalled();
+  });
+});
+
+describe('the button that waits', () => {
+  const password = () => fireEvent.change(screen.getByLabelText('New password'), { target: { value: 'Password1' } });
+  it.each([
+    ['ResetPasswordForm', ResetPasswordForm, () => { password(); fireEvent.change(screen.getByLabelText('Confirm password'), { target: { value: 'Password1' } }); }],
+    ['ForgotPasswordForm', ForgotPasswordForm, () => fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'tech@example.com' } })],
+  ] as const)('%s sends once and keeps the focus', async (_name, Form, fill) => {
+    let answer: () => void = () => {};
+    const onSubmit = vi.fn(() => new Promise<void>((resolve) => { answer = resolve; }));
+    const { container } = render(<Form onSubmit={onSubmit} />);
+    fill();
+    const button = container.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    button.focus();
+    fireEvent.click(button);
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(button).toBeEnabled();
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    await act(async () => { fireEvent.click(button); });
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(button).toHaveFocus();
+    await act(async () => answer());
+    expect(button).not.toHaveAttribute('aria-disabled');
   });
 });
