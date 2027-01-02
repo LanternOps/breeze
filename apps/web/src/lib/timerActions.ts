@@ -2,7 +2,9 @@ import { useCallback, useSyncExternalStore } from 'react';
 import type { BillingOutcomeStamp } from '../components/time/BillingOutcome';
 import { fetchWithAuth } from '../stores/auth';
 import { runAction } from './runAction';
-import { watchOutcome } from './billingWrite';
+import { watchOutcome } from './watchOutcome';
+import { ReadRefusedError, readUntilAnswered } from './outcomeCheck';
+import { startUndoClock, type UndoClock } from './undoClock';
 import { requireApiAnswer } from './unknownOutcome';
 import { i18n } from './i18n';
 import { useJwtClaims } from './authScope';
@@ -44,7 +46,7 @@ function broadcastTimerChanged(): void {
 /** Null only when the server says that no timer runs; every other failure throws. */
 export async function readRunningTimer(): Promise<RunningTimer | null> {
   const res = await fetchWithAuth('/time-entries/running');
-  if (!res.ok) throw new Error(`The running timer answered ${res.status}`);
+  if (!res.ok) throw new (res.status === 403 ? ReadRefusedError : Error)(`The running timer answered ${res.status}`);
   const body = (await res.json()) as { data?: RunningTimer | null } | null;
   if (body?.data === undefined) throw new Error('The running timer answered without data');
   return body.data;
@@ -157,8 +159,35 @@ export function onTimerStopAsked(cb: (from: HTMLElement) => void): () => void {
   return () => window.removeEventListener(STOP_ASKED_EVENT, listener);
 }
 
+/** A message with Retry stays until an answer is there; a timer of the browser takes no longer time. */
+const UNTIL_ANSWERED_MS = 2 ** 31 - 1;
+
 /**
- * @throws {ActionError} Failures are already toasted by runAction — callers should swallow
+ * Which timer runs, after a start whose answer was lost. Undefined: this person
+ * may not read it. While no read works, one message says so and offers Retry.
+ */
+async function runningAfterLostAnswer(text: (message: string) => string): Promise<RunningTimer | null | undefined> {
+  let shown: UndoClock | undefined;
+  const check = readUntilAnswered(readRunningTimer, (state) => {
+    if (state !== 'unread' || shown) return;
+    shown = startUndoClock(UNTIL_ANSWERED_MS);
+    showToast({
+      type: 'warning',
+      message: text(i18n.t('tickets:timerActions.startNotKnown')),
+      clock: shown,
+      // The message goes with the press; the next failed read brings it again.
+      action: { label: i18n.t('common:actions.retry'), onClick: () => { shown?.cancel(); shown = undefined; check.retry(); } },
+    });
+  });
+  const answer = await check.answer;
+  shown?.cancel();
+  return answer?.value;
+}
+
+/**
+ * After a lost answer the promise waits until it is known which timer runs, so
+ * the caller's button waits too.
+ * @throws {ActionError} Failures are already toasted — callers should swallow
  * ActionError (return early on 401) and only toast non-ActionError.
  */
 export async function startTimerAction(
@@ -166,13 +195,36 @@ export async function startTimerAction(
   friendlyOverride?: (code: string) => string | undefined,
   toastText?: (message: string) => string,
 ): Promise<void> {
-  const answer = await runAction<{ data?: Partial<RunningTimer> | null } | null>({
-    toastText,
-    request: () => fetchWithAuth('/time-entries/start', { method: 'POST', body: JSON.stringify(input) }),
-    errorFallback: i18n.t('tickets:ticketTimeBilling.toast.startTimerFailed'),
-    successMessage: i18n.t('tickets:timerActions.started'),
-    friendly: (code) => friendlyOverride?.(code) ?? friendly(code),
-  });
+  const outcome = watchOutcome();
+  // The timer that the page knows from before the press is not the one that was asked for.
+  const before = known?.id;
+  let answer: { data?: Partial<RunningTimer> | null } | null;
+  try {
+    answer = await runAction<{ data?: Partial<RunningTimer> | null }>({
+      toastText,
+      request: outcome.sent(() => fetchWithAuth('/time-entries/start', { method: 'POST', body: JSON.stringify(input) })),
+      errorFallback: i18n.t('tickets:ticketTimeBilling.toast.startTimerFailed'),
+      successMessage: i18n.t('tickets:timerActions.started'),
+      friendly: (code) => friendlyOverride?.(code) ?? friendly(code),
+      parseSuccess: requireApiAnswer,
+      suppressErrorToast: outcome.suppressErrorToast,
+    });
+  } catch (err) {
+    if (!outcome.isNotKnown()) throw err;
+    const text = toastText ?? ((message: string) => message);
+    const running = await runningAfterLostAnswer(text);
+    if (running !== undefined) noteRunningTimer(running);
+    if (!running || running.id === before || running.ticketId !== (input.ticketId ?? null)) {
+      showToast(running === undefined
+        ? { type: 'warning', message: text(i18n.t('tickets:timerActions.startNotKnown')) }
+        : { type: 'error', message: text(i18n.t('tickets:ticketTimeBilling.toast.startTimerFailed')) });
+      // The start ends the timer that ran before: the header looks again.
+      broadcastTimerChanged();
+      throw err;
+    }
+    showToast({ type: 'success', message: text(i18n.t('tickets:timerActions.started')) });
+    answer = null;
+  }
   // Known at once, also when the read that follows fails. That read brings the number of the ticket.
   const { id, startedAt } = answer?.data ?? {};
   if (id && startedAt) {

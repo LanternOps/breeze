@@ -365,7 +365,8 @@
     "started": "Timer avviato",
     "stopFailed": "Impossibile arrestare il timer",
     "entrySaved": "Voce di tempo salvata",
-    "heldForApproval": "Questo tempo attende l'approvazione del cliente prima di poter essere fatturato."
+    "heldForApproval": "Questo tempo attende l'approvazione del cliente prima di poter essere fatturato.",
+    "startNotKnown": "Non è arrivata alcuna risposta, quindi non si sa se il timer è stato avviato."
   },
   "inboundReviewQueue": {
     "title": "Coda di revisione",

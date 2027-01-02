@@ -365,7 +365,8 @@
     "started": "Cronômetro iniciado",
     "stopFailed": "Falha ao parar o cronômetro",
     "entrySaved": "Entrada de tempo salva",
-    "heldForApproval": "Este tempo aguarda a aprovação do cliente antes de poder ser faturado."
+    "heldForApproval": "Este tempo aguarda a aprovação do cliente antes de poder ser faturado.",
+    "startNotKnown": "Nenhuma resposta chegou, então não se sabe se o cronômetro foi iniciado."
   },
   "inboundReviewQueue": {
     "title": "Fila de revisão",

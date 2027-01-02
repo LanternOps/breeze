@@ -365,7 +365,8 @@
     "started": "Timer started",
     "stopFailed": "Failed to stop timer",
     "entrySaved": "Time entry saved",
-    "heldForApproval": "It waits for the customer's approval before it can be invoiced."
+    "heldForApproval": "It waits for the customer's approval before it can be invoiced.",
+    "startNotKnown": "No answer came back, so it is not known whether the timer was started."
   },
   "inboundReviewQueue": {
     "title": "Review queue",

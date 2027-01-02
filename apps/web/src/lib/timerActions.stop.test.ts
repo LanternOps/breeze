@@ -89,6 +89,9 @@ describe('a timer, in another language', () => {
 
   it('says that it did not start or stop', async () => {
     answer(500);
+    // A 500 does not say whether it started: the timer that runs does.
+    fetchWithAuth.mockImplementation(async (url: string) => (url === '/time-entries/running'
+      ? { ok: true, status: 200, json: async () => ({ data: null }) } : { ok: false, status: 500, json: async () => ({}) }) as Response);
     await expect(startTimerAction()).rejects.toThrow();
     expect(said()).toBe('Der Timer konnte nicht gestartet werden.');
     await expect(stopTimerAction()).rejects.toThrow();

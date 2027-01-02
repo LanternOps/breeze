@@ -365,7 +365,8 @@
     "started": "Timer gestartet",
     "stopFailed": "Der Timer konnte nicht gestoppt werden",
     "entrySaved": "Zeiteintrag gespeichert",
-    "heldForApproval": "Die Zeit wartet auf die Freigabe des Kunden und kann erst danach in Rechnung gestellt werden."
+    "heldForApproval": "Die Zeit wartet auf die Freigabe des Kunden und kann erst danach in Rechnung gestellt werden.",
+    "startNotKnown": "Es kam keine Antwort, daher ist nicht bekannt, ob der Timer gestartet wurde."
   },
   "inboundReviewQueue": {
     "title": "Prüfwarteschlange",

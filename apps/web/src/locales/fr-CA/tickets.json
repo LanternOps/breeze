@@ -365,7 +365,8 @@
     "started": "Minuteur démarré",
     "stopFailed": "Impossible d’arrêter le minuteur",
     "entrySaved": "Entrée de temps enregistrée",
-    "heldForApproval": "Ce temps attend l'approbation du client avant de pouvoir être facturé."
+    "heldForApproval": "Ce temps attend l'approbation du client avant de pouvoir être facturé.",
+    "startNotKnown": "Aucune réponse n’est arrivée; on ignore donc si le minuteur a démarré."
   },
   "inboundReviewQueue": {
     "title": "File de révision",

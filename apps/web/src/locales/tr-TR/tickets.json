@@ -365,7 +365,8 @@
     "started": "Zamanlayıcı başlatıldı",
     "stopFailed": "Zamanlayıcı durdurulamadı",
     "entrySaved": "Zaman girişi kaydedildi",
-    "heldForApproval": "Bu süre, faturalandırılmadan önce müşterinin onayını bekliyor."
+    "heldForApproval": "Bu süre, faturalandırılmadan önce müşterinin onayını bekliyor.",
+    "startNotKnown": "Yanıt gelmedi, bu yüzden zamanlayıcının başlatılıp başlatılmadığı bilinmiyor."
   },
   "inboundReviewQueue": {
     "title": "İnceleme kuyruğu",
