@@ -327,7 +327,7 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
   const [aiApprovalTimeout, setAiApprovalTimeout] = useState<ResolvedAiApprovalTimeout | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
-  // The organization whose settings were refused: a late answer says nothing about the next one.
+  // The organization whose settings were refused.
   const [deniedOrgId, setDeniedOrgId] = useState<string | null>(null);
   const [copiedOrgId, setCopiedOrgId] = useState(false);
   const [nameDraft, setNameDraft] = useState('');
@@ -404,6 +404,8 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
 
   const { currentOrgId, organizations } = useOrgStore();
   const effectiveOrgId = propOrgId || currentOrgId;
+  const shownOrgId = useRef(effectiveOrgId);
+  shownOrgId.current = effectiveOrgId;
 
   // Two settings tabs moved onto the organization record: contracts to its
   // Contracts & Billing tab (#5075 W03) and contacts to its Contacts tab
@@ -458,7 +460,7 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
           return;
         }
         if (response.status === 403 && !silent) {
-          setDeniedOrgId(effectiveOrgId);
+          if (shownOrgId.current === effectiveOrgId) setDeniedOrgId(effectiveOrgId);
           return;
         }
         throw new Error(stableT('orgSettingsPage.errors.fetchDetails'));

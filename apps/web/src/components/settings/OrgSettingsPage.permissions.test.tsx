@@ -1,5 +1,5 @@
 import '@/lib/i18n';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /** What a person who may read the settings of an organization, but not change all of them, is offered. */
@@ -156,5 +156,18 @@ describe('OrgSettingsPage for a person whose request is refused', () => {
     rerender(<OrgSettingsPage orgId="org-1" />);
     expect(await screen.findByTestId('org-settings-header')).toBeInTheDocument();
     expect(screen.queryByTestId('org-settings-denied')).toBeNull();
+  });
+
+  it('a refusal that comes late for the organization before leaves the one on screen refused', async () => {
+    let refuseFirst = () => {};
+    fetchWithAuth.mockImplementation((url: string) => (url.includes('/orgs/organizations/org-1')
+      ? new Promise((resolve) => { refuseFirst = () => resolve(new Response('{}', { status: 403 })); })
+      : Promise.resolve(new Response('{}', { status: 403 }))));
+    const { rerender } = render(<OrgSettingsPage orgId="org-1" />);
+    await waitFor(() => expect(fetchWithAuth).toHaveBeenCalled());
+    rerender(<OrgSettingsPage orgId="org-2" />);
+    expect(await screen.findByTestId('org-settings-denied')).toBeInTheDocument();
+    await act(async () => refuseFirst());
+    expect(screen.getByTestId('org-settings-denied')).toBeInTheDocument();
   });
 });
