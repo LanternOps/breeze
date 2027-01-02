@@ -583,6 +583,8 @@ describe('patch compliance device percent + device list (#9791 C)', () => {
     details: unknown[];
     statusRows?: Array<{ status: string; count: number }>;
     breakdown?: unknown[];
+    /** A partner-scope caller's approvals are read right after the devices. */
+    approvals?: Array<{ patchId: string }>;
   }) {
     let deviceWhere: unknown;
     const chain = vi.mocked(db.select).mockReturnValueOnce({
@@ -593,6 +595,11 @@ describe('patch compliance device percent + device list (#9791 C)', () => {
         }),
       }),
     } as never);
+    if (opts.approvals) {
+      chain.mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(opts.approvals) }),
+      } as never);
+    }
     if (opts.details.length > 0) {
       chain
         .mockReturnValueOnce({
@@ -778,11 +785,41 @@ describe('patch compliance device percent + device list (#9791 C)', () => {
   it('fleet view (no orgId) lists devices across the accessible orgs', async () => {
     const getWhere = mockQueries({
       details: [detailRow(DEVICE_ID), detailRow(OTHER_DEVICE_ID, { orgId: PARTNER_ORG_B })],
+      approvals: [],
     });
     const data = await get('', mountFleetApp());
     expect(conditionText(getWhere())).toContain(PARTNER_ORG_B);
     expect(data.totalDevices).toBe(2);
     expect(new Set(data.devices.map((d: { orgId: string }) => d.orgId))).toEqual(new Set([ORG_ID, PARTNER_ORG_B]));
+  });
+
+  const PATCH_ID = '88888888-8888-4888-8888-888888888888';
+
+  /** Answers each query by the columns it selects, in any order, and returns every selection as text. */
+  async function selectionsOf(qs: string): Promise<string[]> {
+    vi.mocked(db.select).mockImplementation(((selection: Record<string, unknown>) => {
+      const rows = 'lastPatchScanAt' in selection ? [detailRow(DEVICE_ID)]
+        : 'missingCount' in selection ? [breakdownRow(DEVICE_ID)]
+        : 'partnerId' in selection ? [{ partnerId: 'partner-1' }]
+        : 'patchId' in selection ? [{ patchId: PATCH_ID }] : [];
+      const query: Record<string, unknown> = Promise.resolve(rows) as never;
+      for (const step of ['from', 'innerJoin', 'where', 'groupBy', 'having', 'orderBy', 'limit']) query[step] = () => query;
+      return query;
+    }) as never);
+    await get(qs, mountFleetApp());
+    return vi.mocked(db.select).mock.calls.map(([selection]) => conditionText(selection));
+  }
+
+  it('fleet view reads the partner approvals once, with no organization lookup per device patch', async () => {
+    const selections = await selectionsOf('');
+    expect(selections.filter((s) => s.includes('from organizations'))).toEqual([]);
+    expect(selections.some((s) => s.includes('missingCount') && s.includes(PATCH_ID))).toBe(true);
+  });
+
+  it('a ring request never reads the patch id of every device patch', async () => {
+    const selections = await selectionsOf('?ringId=66666666-6666-4666-8666-666666666666');
+    expect(selections).not.toContain(conditionText({ patchId: 'devicePatches.patchId' }));
+    expect(selections.some((s) => s.includes('missingCount') && s.includes(PATCH_ID))).toBe(true);
   });
 
   it.each([['?status=bogus'], ['?limit=0'], ['?limit=201'], ['?offset=-1']])('rejects %s', async (qs) => {
@@ -805,7 +842,7 @@ describe('patch compliance device percent + device list (#9791 C)', () => {
         where: vi.fn().mockResolvedValue([detailRow(DEVICE_ID), detailRow(OTHER_DEVICE_ID, { orgId: PARTNER_ORG_B })]),
       }),
     } as never);
-    // ring approvals (none), then candidate patch ids (none)
+    // the ring's approvals (none), read for the patch scope and for the counts
     for (let i = 0; i < 2; i++) {
       select.mockReturnValueOnce({
         from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([]) }),

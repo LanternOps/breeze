@@ -5,6 +5,7 @@ import { and, eq, sql, inArray } from 'drizzle-orm';
 import { requirePermission, requireScope } from '../../middleware/auth';
 import { db } from '../../db';
 import { readOwnPartnerAxisRows } from '../../db/partnerAxisRead';
+import { uuidIsOneOf } from '../../db/sqlValues';
 import { writeRouteAudit } from '../../services/auditEvents';
 import { enqueuePatchComplianceReport } from '../../jobs/patchComplianceReportWorker';
 import { approvalStandsSql } from '../../services/patchManualDecisions';
@@ -107,6 +108,8 @@ complianceRoutes.get(
     if (effectivePartnerId === null && effectiveOrgId) {
       effectivePartnerId = await resolvePartnerIdForOrg(effectiveOrgId);
     }
+    // Every organization a partner-scope caller can reach belongs to their own partner.
+    if (effectivePartnerId === null && auth.scope === 'partner') effectivePartnerId = auth.partnerId;
 
     // Get devices scoped to org (or all accessible orgs for partner/system).
     // Same population as the device KPIs (#9611): decommissioned, ephemeral
@@ -220,37 +223,27 @@ complianceRoutes.get(
     // readOwnPartnerAxisRows reads it on the request's own connection when the
     // ambient context covers the partner and only falls back to the system
     // escape otherwise (#7663). The partner is SERVER-DERIVED from the org/ring
-    // (already access-checked) and the query stays pinned to it.
-    // For the system-wide case (effectivePartnerId=null, no ringId, no orgId),
-    // we fall back to the correlated SQL subquery which resolves per-device partner.
+    // (already access-checked) or the caller's own session, and the query stays
+    // pinned to it. With no known partner (system scope, or organization scope
+    // without orgId) we fall back to the correlated SQL subquery, which resolves
+    // each device's partner.
     let preApprovedPatchIds: Set<string> | null = null;
     if (effectivePartnerId !== null) {
-      const candidatePatchRows = await db
-        .select({ patchId: devicePatches.patchId })
-        .from(devicePatches)
-        .where(inArray(devicePatches.deviceId, deviceIds));
-      const candidatePatchIds = [...new Set(candidatePatchRows.map(r => r.patchId))];
-
-      if (candidatePatchIds.length > 0) {
-        const approvalConditions: Parameters<typeof and>[0][] = [
-          eq(patchApprovals.partnerId, effectivePartnerId),
-          inArray(patchApprovals.patchId, candidatePatchIds),
-          eq(patchApprovals.status, 'approved'),
-          approvalStands
-        ];
-        if (query.ringId) {
-          approvalConditions.push(eq(patchApprovals.ringId, query.ringId));
-        }
-        const approvedRows = await readOwnPartnerAxisRows(effectivePartnerId, () =>
-          db
-            .select({ patchId: patchApprovals.patchId })
-            .from(patchApprovals)
-            .where(and(...approvalConditions))
-        );
-        preApprovedPatchIds = new Set(approvedRows.map(r => r.patchId));
-      } else {
-        preApprovedPatchIds = new Set();
+      const approvalConditions: Parameters<typeof and>[0][] = [
+        eq(patchApprovals.partnerId, effectivePartnerId),
+        eq(patchApprovals.status, 'approved'),
+        approvalStands
+      ];
+      if (query.ringId) {
+        approvalConditions.push(eq(patchApprovals.ringId, query.ringId));
       }
+      const approvedRows = await readOwnPartnerAxisRows(effectivePartnerId, () =>
+        db
+          .select({ patchId: patchApprovals.patchId })
+          .from(patchApprovals)
+          .where(and(...approvalConditions))
+      );
+      preApprovedPatchIds = new Set(approvedRows.map(r => r.patchId));
     }
 
     // Get patch status counts
@@ -293,14 +286,11 @@ complianceRoutes.get(
       ? sql`and (pa.ring_id = ${query.ringId}::uuid or pa.ring_id is null)`
       : sql``;
     // patch_approvals has no org_id — correlate per-row through the device's org
-    // to find the owning partner. This is correct for all scopes:
-    //  - org scope: each device has the same org/partner, correlated correctly.
-    //  - partner scope: devices span multiple orgs, all under the same partner.
-    //  - ring scope: effectivePartnerId is set; ring scope is handled by approvalRingScope.
-    //  - system scope (no orgId, no ringId): effectivePartnerId is null here, so
-    //    a scalar bind of NULL::uuid would make every device-patch show as
-    //    unapproved. The correlated subquery resolves each device's partner
-    //    independently, so the system-wide aggregate view is correct.
+    // to find the owning partner. Used only when effectivePartnerId is null, so
+    // preApprovedPatchIds is too:
+    //  - system scope (no orgId, no ringId): devices span partners, so each
+    //    device's partner is resolved independently.
+    //  - organization scope without orgId: every device has the same org/partner.
     const isApprovedForInstall = sql`exists (
       select 1
       from patch_approvals pa
@@ -384,14 +374,14 @@ complianceRoutes.get(
         approvedMissing: preApprovedPatchIds !== null
           ? sql<number>`count(*) filter (where ${isOutstanding} and not ${isFailedInstall} and ${
               preApprovedPatchIds.size > 0
-                ? inArray(devicePatches.patchId, [...preApprovedPatchIds])
+                ? uuidIsOneOf(devicePatches.patchId, [...preApprovedPatchIds])
                 : sql`false`
             })`
           : sql<number>`count(*) filter (where ${isOutstanding} and not ${isFailedInstall} and ${isApprovedForInstall})`,
         unapprovedMissing: preApprovedPatchIds !== null
           ? sql<number>`count(*) filter (where ${isOutstanding} and not ${isFailedInstall} and ${
               preApprovedPatchIds.size > 0
-                ? sql`not ${inArray(devicePatches.patchId, [...preApprovedPatchIds])}`
+                ? sql`not ${uuidIsOneOf(devicePatches.patchId, [...preApprovedPatchIds])}`
                 : sql`true`
             })`
           : sql<number>`count(*) filter (where ${isOutstanding} and not ${isFailedInstall} and not ${isApprovedForInstall})`,
