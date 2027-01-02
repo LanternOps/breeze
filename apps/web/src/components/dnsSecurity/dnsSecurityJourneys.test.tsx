@@ -524,6 +524,26 @@ describe('Which organizations DNS security covers', () => {
     expect(coverage()).toHaveTextContent('Organizations with an active DNS integration: 0 of 3');
   });
 
+  it('says of how many of them the last sync failed, each organization once', async () => {
+    all();
+    routes[INTEGRATIONS] = json({ data: [
+      integration({ lastSyncStatus: 'error' }), integration({ id: 'int-2', name: 'Second', lastSyncStatus: 'error' }),
+      integration({ id: 'int-3', orgId: 'org-2', name: 'Third', lastSyncStatus: 'partial' }),
+      // Switched off: it covers nobody, so its failure is not counted either.
+      integration({ id: 'int-4', orgId: 'org-3', name: 'Fourth', isActive: false, lastSyncStatus: 'error' }),
+    ] });
+    open('#integrations');
+    await screen.findByText('Second');
+    expect(coverage()).toHaveTextContent('Organizations with an active DNS integration: 2 of 3, 1 with a failed sync');
+  });
+
+  it('says nothing of a failed sync where none failed', async () => {
+    all();
+    open('#integrations');
+    await screen.findByText('Main Umbrella');
+    expect(coverage()).not.toHaveTextContent('failed');
+  });
+
   it('says so as well when no organization has an integration', async () => {
     all();
     routes[INTEGRATIONS] = json({ data: [] });

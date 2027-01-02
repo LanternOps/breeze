@@ -5,7 +5,7 @@ import { formatNumber } from '@/lib/i18n/format';
 import { useOrgStore } from '../../stores/orgStore';
 import { EntityLink } from '../shared/EntityLink';
 
-type Coverage = ReadonlyArray<{ orgId: string | null; isActive?: boolean }>;
+type Coverage = ReadonlyArray<{ orgId: string | null; isActive?: boolean; lastSyncStatus?: string | null }>;
 
 /** Tells of an organization whether an integration covers it: its own, or one for all organizations. */
 export function coverageOf(integrations: Coverage): (orgId: string) => boolean {
@@ -27,13 +27,19 @@ export default function DnsCoverage({ integrations }: { integrations: Coverage }
     const isCovered = coverageOf(integrations);
     return organizations.filter((org) => !isCovered(org.id)).sort((a, b) => a.name.localeCompare(b.name));
   }, [integrations, organizations]);
+  // How many organizations the last sync failed for: each once, however many of its integrations failed.
+  const failed = useMemo(() => {
+    const hasFailed = coverageOf(integrations.filter((it) => it.lastSyncStatus === 'error'));
+    return organizations.filter((org) => hasFailed(org.id)).length;
+  }, [integrations, organizations]);
   if (!known || organizations.length === 0) return null;
+  const counts = { covered: formatNumber(organizations.length - without.length), total: formatNumber(organizations.length) };
   return (
     <div data-testid="dns-coverage" className="space-y-1 rounded-md border bg-muted/30 px-4 py-3 text-sm">
       <p className="font-medium">
-        {t('dnsSecurityDnsSecurityIntegrationsTab.coverage.with', {
-          covered: formatNumber(organizations.length - without.length), total: formatNumber(organizations.length),
-        })}
+        {failed > 0
+          ? t('dnsSecurityDnsSecurityIntegrationsTab.coverage.withFailed', { ...counts, failed: formatNumber(failed) })
+          : t('dnsSecurityDnsSecurityIntegrationsTab.coverage.with', counts)}
       </p>
       <p className="text-xs text-muted-foreground">{t('dnsSecurityDnsSecurityIntegrationsTab.coverage.sites')}</p>
       {without.length > 0 && (

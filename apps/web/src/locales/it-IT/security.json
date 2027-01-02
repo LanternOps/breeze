@@ -2221,6 +2221,7 @@
     },
     "coverage": {
       "with": "Organizzazioni con un’integrazione DNS attiva: {{covered}} di {{total}}",
+      "withFailed": "Organizzazioni con un’integrazione DNS attiva: {{covered}} di {{total}}, {{failed}} con una sincronizzazione non riuscita",
       "sites": "Un’integrazione viene configurata per un’intera organizzazione. Non può essere limitata a una sede.",
       "without": "Organizzazioni senza un’integrazione DNS attiva: {{total}}"
     },
