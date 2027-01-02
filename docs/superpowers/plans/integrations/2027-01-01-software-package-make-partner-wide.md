@@ -1,6 +1,6 @@
 # Make a software package partner-wide (#15261)
 
-Status: plan only. Nothing is built.
+Status: plan. The build follows in a separate change.
 
 ## Goal
 
@@ -55,7 +55,9 @@ In one transaction:
 3. Take a partner-level advisory lock, then check the name (trimmed, ignoring case)
    against live partner-owned packages. There is no unique index on the name.
 4. Set `org_id = NULL`, `partner_id` = the organization's partner.
-5. Audit `software.catalog.make_partner_wide` with the previous `org_id`.
+5. Repoint `automation_resource_bindings` for this package. Each binding stores the
+   owner it expects, and the automation refuses to run on a mismatch.
+6. Audit `software.catalog.make_partner_wide` with the previous `org_id`.
 
 The lock in step 3 does not cover a partner-wide package created or renamed at the
 same moment. Closing that means taking the same lock on those two paths.
@@ -69,8 +71,8 @@ Read from the code, not yet run:
 - Installers stay under their old `software/<orgId>/...` keys. Downloads use the
   stored key, and erasure collects keys through catalog ownership, so deleting the
   original organization would no longer remove this package.
-- Policy remediation, the compliance worker and automation references already
-  accept a partner-wide package for an organization of that partner.
+- Policy remediation and the compliance worker already accept a partner-wide
+  package for an organization of that partner.
 
 Not checked: tenant variables in install arguments that only the original
 organization defines, and every web view that looks up a package name for an
@@ -80,9 +82,9 @@ organization-scope user.
 
 A **Make partner-wide** button beside Edit in the package details, shown only for
 organization-owned custom packages to users who can manage partner-wide items. The
-confirmation says all organizations will be able to use it, that it cannot be
-undone from the dashboard, and that the organization's own users will
-no longer see it. Send it through `runAction`.
+confirmation says it will be available to deploy to every organization, that
+sign-ins belonging to one organization will no longer see it, and that it cannot
+be undone from the dashboard. Send it through `runAction`.
 
 ## Tests
 
