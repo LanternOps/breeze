@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AlertTriangle, Clock } from "lucide-react";
 import { fetchWithAuth } from "@/stores/auth";
@@ -6,9 +6,11 @@ import { runAction, ActionError } from "@/lib/runAction";
 import { usePermissions } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 import { formatDateTime } from "@/lib/dateTimeFormat";
+import { focusMain } from "@/lib/mainFocus";
 import { deviceScriptsHref } from "@/lib/deviceScriptsLink";
 import { claimSamePageHashClick } from "@/lib/samePageHashClick";
 import { ENTITY_LINK_CLASS } from "../shared/EntityLink";
+import { focusLost } from "../shared/overlayFocus";
 import { COMMAND_QUEUED_EVENT } from "./commandQueuedEvent";
 import { useQueuedActionName } from "./queuedActionName";
 import { useDeviceTimezone } from "./deviceTimezone";
@@ -54,6 +56,8 @@ let allShownFor: string | null = null;
 type DeviceQueuedActionsProps = {
   deviceId: string;
 };
+
+const cancelButtonId = (commandId: string) => `queued-action-cancel-${commandId}`;
 
 /** The run that a queued script belongs to. */
 function scriptRunId(command: QueuedCommand): string | undefined {
@@ -232,8 +236,30 @@ export default function DeviceQueuedActions({ deviceId }: DeviceQueuedActionsPro
     }
   };
 
+  // The row whose Cancel has the keyboard, and the rows after it. When that row
+  // goes, the focus goes to the next one that is still there, else to the heading.
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const cancelledRow = useRef<{ id: string; after: string[] } | null>(null);
+  useLayoutEffect(() => {
+    const cancelled = cancelledRow.current;
+    if (!cancelled || rows.some((row) => row.id === cancelled.id)) return;
+    cancelledRow.current = null;
+    // The person is somewhere else by now.
+    if (!focusLost()) return;
+    const next = cancelled.after
+      .map((id) => document.getElementById(cancelButtonId(id)))
+      .find((button) => button !== null);
+    const target = next ?? headingRef.current;
+    if (target) target.focus();
+    else focusMain(); // The card went with its last row.
+  }, [rows]);
+
   const handleCancel = async (commandId: string) => {
     if (cancellingIds.has(commandId)) return;
+    if (document.activeElement?.id === cancelButtonId(commandId)) {
+      const at = rows.findIndex((row) => row.id === commandId);
+      cancelledRow.current = { id: commandId, after: rows.slice(at + 1).map((row) => row.id) };
+    }
     setCancellingIds((prev) => new Set(prev).add(commandId));
     try {
       await runAction({
@@ -251,6 +277,8 @@ export default function DeviceQueuedActions({ deviceId }: DeviceQueuedActionsPro
       // Any other ActionError was already toasted by runAction.
       if (err instanceof ActionError && err.status === 409) {
         void load();
+      } else {
+        cancelledRow.current = null;
       }
     } finally {
       setCancellingIds((prev) => {
@@ -271,7 +299,7 @@ export default function DeviceQueuedActions({ deviceId }: DeviceQueuedActionsPro
     <div className="rounded-lg border bg-card p-4 shadow-xs" data-testid="device-queued-actions">
       <div className="flex items-center gap-2">
         <Clock className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-        <h3 className="text-sm font-semibold">{t("queuedActions.title")}</h3>
+        <h3 ref={headingRef} tabIndex={-1} className="text-sm font-semibold">{t("queuedActions.title")}</h3>
       </div>
       {showHold && heldPowerRow && (
         <div
@@ -365,7 +393,7 @@ export default function DeviceQueuedActions({ deviceId }: DeviceQueuedActionsPro
                     name
                   )}
                 </p>
-                <p className="truncate text-xs text-muted-foreground">
+                <p className="text-xs text-muted-foreground sm:truncate">
                   {/* `createdBy` is a bare user id (no name join on this
                       endpoint) — a raw UUID would be meaningless to an
                       operator, so this only distinguishes human- from
@@ -386,10 +414,12 @@ export default function DeviceQueuedActions({ deviceId }: DeviceQueuedActionsPro
                 <button
                   type="button"
                   data-testid="queued-action-cancel"
+                  id={cancelButtonId(row.id)}
                   aria-describedby={nameId}
                   onClick={() => handleCancel(row.id)}
-                  disabled={cancellingIds.has(row.id)}
-                  className="shrink-0 rounded-md border px-2 py-1 text-xs font-medium text-muted-foreground transition hover:bg-muted hover:text-foreground disabled:opacity-50"
+                  // Not `disabled`, which would drop the focus.
+                  aria-disabled={cancellingIds.has(row.id) || undefined}
+                  className="shrink-0 rounded-md border px-2 py-1 text-xs font-medium text-muted-foreground transition hover:bg-muted hover:text-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                 >
                   {t("queuedActions.cancel")}
                 </button>
