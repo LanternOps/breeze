@@ -11,14 +11,19 @@ export const heldBy = ({ waiting }: { waiting: boolean }, noticeId: string) =>
 /** The look of a button that waits. */
 export const HELD_BUTTON = 'aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
 
+/** The line about the check, for each state. `retrying` keeps the words of `unread`: only its button changes. */
+export type NoticeLines = Partial<Record<Exclude<NoticeState, 'retrying'>, string>>;
+
 interface Props {
   /** The control that waits names it in `aria-describedby`. */
   id: string;
   state: NoticeState;
   /** That no answer came and what is therefore not known, in the page's own words. */
   message: string;
+  /** Where the general words do not fit: what is read, and where it would show. */
+  lines?: NoticeLines;
   onRetry: () => void;
-  /** The notice goes while the focus is on its Retry: where the person goes on. */
+  /** Retry goes while the focus is on it: where the person goes on. */
   returnFocus: () => void;
   testId?: string;
   retryTestId?: string;
@@ -28,34 +33,39 @@ interface Props {
 
 /**
  * Stands while the page reads what became of a write whose answer was lost
- * (`lib/outcomeCheck`). The first sentence stays as it is, so it is read out
- * once; only the line about the check changes.
+ * (`lib/outcomeCheck`), and after it while nobody knows. The first sentence
+ * stays as it is, so it is read out once; only the line about the check changes.
  */
-export default function OutcomeNotice({ id, state, message, onRetry, returnFocus, testId, retryTestId, children }: Props) {
+export default function OutcomeNotice({ id, state, message, lines = {}, onRetry, returnFocus, testId, retryTestId, children }: Props) {
   const { t } = useTranslation('common');
+  const general: NoticeLines = {
+    checking: t('lostAnswer.checking'), unread: t('lostAnswer.checkFailed'), absent: t('lostAnswer.absent'),
+  };
+  const line = { ...general, ...lines }[state === 'retrying' ? 'unread' : state];
+  return (
+    <div id={id} className="mt-2 space-y-1 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning-ink" data-testid={testId}>
+      <p role="alert">{message}</p>
+      {children}
+      {state === 'open'
+        ? line && <p>{line}</p>
+        : <CheckLine line={line!} retrying={state === 'checking' || state === 'retrying'} onRetry={onRetry} returnFocus={returnFocus} retryTestId={retryTestId} />}
+    </div>
+  );
+}
+
+/** One line for every state that has Retry, so that the button stays where it is, with the focus on it. */
+function CheckLine({ line, retrying, onRetry, returnFocus, retryTestId }: { line: string; retrying: boolean } & Pick<Props, 'onRetry' | 'returnFocus' | 'retryTestId'>) {
   const root = useRef<HTMLDivElement>(null);
   const latest = useRef(returnFocus);
   latest.current = returnFocus;
-  // The clean-up of a layout effect runs while the notice is still in the page.
+  // The clean-up of a layout effect runs while the line is still in the page.
   useLayoutEffect(() => {
     const node = root.current;
     return () => { if (node?.contains(document.activeElement)) latest.current(); };
   }, []);
   return (
-    <div ref={root} id={id} className="mt-2 space-y-1 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning-ink" data-testid={testId}>
-      <p role="alert">{message}</p>
-      {children}
-      {state !== 'open' && (
-        // One line for every state, so that Retry stays where it is, with the focus on it.
-        <div className="[&>div]:text-inherit">
-          <ReadFailed
-            message={state === 'checking' ? t('outcome.checking') : state === 'absent' ? t('lostAnswer.absent') : t('outcome.checkFailed')}
-            retrying={state === 'checking' || state === 'retrying'}
-            onRetry={onRetry}
-            retryTestId={retryTestId}
-          />
-        </div>
-      )}
+    <div ref={root} className="[&>div]:text-inherit">
+      <ReadFailed message={line} retrying={retrying} onRetry={onRetry} retryTestId={retryTestId} />
     </div>
   );
 }

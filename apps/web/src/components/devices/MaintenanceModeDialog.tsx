@@ -393,7 +393,8 @@ export default function MaintenanceModeDialog({
             id={LOST_ID}
             testId="maintenance-lost"
             messages={{
-              reading: t('maintenanceModeDialog.lost.reading'),
+              notKnown: t('maintenanceModeDialog.lost.notKnown'),
+              checking: t('maintenanceModeDialog.lost.reading'),
               unread: t('maintenanceModeDialog.lost.unread'),
               absent: isBulk ? t('maintenanceModeDialog.lost.absentMany') : t('maintenanceModeDialog.lost.absent'),
             }}

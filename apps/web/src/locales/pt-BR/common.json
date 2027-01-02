@@ -3856,14 +3856,14 @@
     "create_operator_task": "Criar tarefa de IA",
     "operator_recipe": "Tarefa de IA"
   },
-  "outcome": {
-    "checking": "Verificando se foi feito…",
-    "checkFailed": "A verificação também não teve resposta. Ela é repetida quando a conexão voltar."
-  },
   "lostAnswer": {
-    "reading": "Nenhuma resposta chegou, por isso não se sabe se isto foi salvo. A lista está sendo lida para verificar.",
-    "unread": "Nenhuma resposta chegou, por isso não se sabe se isto foi salvo, e não foi possível ler a lista. Ela será lida novamente quando a conexão voltar.",
-    "absent": "Nenhuma resposta chegou e o novo item ainda não está na lista. O que você digitou continua aqui: salve novamente ou consulte a lista mais uma vez com Tentar novamente.",
+    "notKnown": "Nenhuma resposta chegou, por isso não se sabe se isto foi salvo.",
+    "checking": "Verificando se foi feito…",
+    "checkFailed": "A verificação também não teve resposta. Ela é repetida quando a conexão voltar.",
+    "reading": "A lista está sendo lida para verificar.",
+    "unread": "A verificação foi tentada, mas não foi possível ler a lista. Ela será lida novamente quando a conexão voltar.",
+    "absent": "Foi verificado, e o novo item ainda não está na lista. O que você digitou continua aqui: salve novamente ou consulte a lista mais uma vez com Tentar novamente.",
+    "refused": "Você não tem acesso à lista, por isso não é possível saber. Salvar novamente pode criar um segundo item.",
     "found": "Nenhuma resposta chegou, mas \"{{name}}\" está na lista: foi salvo.",
     "closed": "Nenhuma resposta chegou, por isso não se sabe se \"{{name}}\" foi salvo. Confira a lista antes de criar novamente."
   }

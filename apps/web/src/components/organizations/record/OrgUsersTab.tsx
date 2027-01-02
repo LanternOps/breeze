@@ -313,10 +313,10 @@ export default function OrgUsersTab({ orgId, orgName, orgFetch, keepFocus }: Org
           onSubmit={invite}
           onCancel={close}
           loading={submitting}
-          lost={lostInvite.form.lost}
-          errorMessage={lostInvite.form.errorMessage ?? (refusal && isSelf ? t('orgRecord.users.refusals.partnerSelf') : (refusal ?? rolesError))}
+          {...lostInvite.form}
+          errorMessage={refusal && isSelf ? t('orgRecord.users.refusals.partnerSelf') : (refusal ?? rolesError)}
           errorAction={
-            lostInvite.form.errorAction || (refusal &&
+            refusal &&
             teammate &&
             !isSelf && (
               <button
@@ -330,7 +330,7 @@ export default function OrgUsersTab({ orgId, orgName, orgFetch, keepFocus }: Org
               >
                 {t('settings:moveUserToOrg.actionFor', { name: teammate.name || teammate.email })}
               </button>
-            ))
+            )
           }
           title={t('orgRecord.users.invite.title', { orgName })}
           description={t('orgRecord.users.invite.description')}

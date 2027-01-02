@@ -3607,10 +3607,11 @@
     "cancel": "Cancelar",
     "genericError": "Não foi possível iniciar o modo de manutenção.",
     "lost": {
-      "reading": "Nenhuma resposta chegou, por isso não se sabe se a manutenção foi iniciada. Os dispositivos estão sendo lidos para verificar.",
-      "unread": "Nenhuma resposta chegou, por isso não se sabe se a manutenção foi iniciada, e não foi possível ler os dispositivos. Eles serão lidos novamente quando a conexão voltar.",
-      "absent": "Nenhuma resposta chegou, e o dispositivo ainda não mostra esta janela de manutenção. O que você digitou continua aqui: inicie-a novamente ou verifique mais uma vez com Tentar novamente.",
-      "absentMany": "Nenhuma resposta chegou, e nem todos os dispositivos já mostram esta janela de manutenção. O que você digitou continua aqui: inicie-a novamente para todos ou verifique mais uma vez com Tentar novamente.",
+      "notKnown": "Nenhuma resposta chegou, por isso não se sabe se a manutenção foi iniciada.",
+      "reading": "Os dispositivos estão sendo lidos para verificar.",
+      "unread": "A verificação foi tentada, mas não foi possível ler os dispositivos. Eles serão lidos novamente quando a conexão voltar.",
+      "absent": "Foi verificado, e o dispositivo ainda não mostra esta janela de manutenção. O que você digitou continua aqui: inicie-a novamente ou verifique mais uma vez com Tentar novamente.",
+      "absentMany": "Foi verificado, e nem todos os dispositivos já mostram esta janela de manutenção. O que você digitou continua aqui: inicie-a novamente para todos ou verifique mais uma vez com Tentar novamente.",
       "closed": "Nenhuma resposta chegou, então não se sabe se a manutenção foi iniciada. Verifique os dispositivos antes de iniciá-la novamente."
     }
   },

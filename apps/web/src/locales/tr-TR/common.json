@@ -3856,14 +3856,14 @@
     "create_operator_task": "Yapay Zekâ Görevi Oluştur",
     "operator_recipe": "Yapay Zekâ Görevi"
   },
-  "outcome": {
-    "checking": "Yapılıp yapılmadığı denetleniyor…",
-    "checkFailed": "Denetim de yanıt almadı. Bağlantı geri geldiğinde yinelenir."
-  },
   "lostAnswer": {
-    "reading": "Yanıt gelmediği için bunun kaydedilip kaydedilmediği bilinmiyor. Öğrenmek için liste okunuyor.",
-    "unread": "Yanıt gelmediği için bunun kaydedilip kaydedilmediği bilinmiyor ve liste okunamadı. Bağlantı geri geldiğinde yeniden okunacak.",
-    "absent": "Yanıt gelmedi ve yeni kayıt henüz listede yok. Girdikleriniz hâlâ burada: yeniden kaydedin veya Tekrar dene ile listeye bir kez daha bakın.",
+    "notKnown": "Yanıt gelmediği için bunun kaydedilip kaydedilmediği bilinmiyor.",
+    "checking": "Yapılıp yapılmadığı denetleniyor…",
+    "checkFailed": "Denetim de yanıt almadı. Bağlantı geri geldiğinde yinelenir.",
+    "reading": "Öğrenmek için liste okunuyor.",
+    "unread": "Denetim yapıldı ama liste okunamadı. Bağlantı geri geldiğinde yeniden okunacak.",
+    "absent": "Denetlendi: yeni kayıt henüz listede yok. Girdikleriniz hâlâ burada: yeniden kaydedin veya Tekrar dene ile listeye bir kez daha bakın.",
+    "refused": "Listeye erişiminiz olmadığı için bu bilinemiyor. Yeniden kaydetmek ikinci bir kayıt oluşturabilir.",
     "found": "Yanıt gelmedi ama \"{{name}}\" listede: kaydedildi.",
     "closed": "Yanıt gelmediği için \"{{name}}\" öğesinin kaydedilip kaydedilmediği bilinmiyor. Yeniden oluşturmadan önce listeye bakın."
   }

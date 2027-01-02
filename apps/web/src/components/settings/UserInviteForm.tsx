@@ -1,4 +1,4 @@
-import { useMemo, type ReactNode } from 'react';
+import { useMemo, type ComponentProps, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { useForm } from 'react-hook-form';
@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import type { LostAnswer } from '@/lib/useLostAnswer';
 import { Dialog } from '../shared/Dialog';
-import { HELD_BUTTON, heldBy, LostAnswerFields } from '../shared/LostAnswerNotice';
+import { HELD_BUTTON, heldBy, LostAnswerFields, LostAnswerNotice } from '../shared/LostAnswerNotice';
 import type { AccessOption } from './AccessPicker';
 import OrgAccessFields from './OrgAccessFields';
 import SiteAccessFields from './SiteAccessFields';
@@ -60,8 +60,9 @@ type UserInviteFormProps = {
   errorMessage?: string;
   /** What the viewer can do about `errorMessage`, shown with it. */
   errorAction?: ReactNode;
-  /** After an invitation without an answer; `errorMessage` says what is known. */
+  /** After an invitation without an answer (`useLostInvite`). */
   lost?: LostAnswer;
+  lostMessages?: ComponentProps<typeof LostAnswerNotice>['messages'];
   submitLabel?: string;
   loading?: boolean;
   title?: string;
@@ -85,6 +86,7 @@ export default function UserInviteForm({
   errorMessage,
   errorAction,
   lost,
+  lostMessages,
   submitLabel,
   loading,
   title,
@@ -296,7 +298,9 @@ export default function UserInviteForm({
 
           </LostAnswerFields>
 
-          {errorMessage && (
+          {lost?.state ? (
+            <LostAnswerNotice lost={lost} id={ERROR_ID} testId="invite-error" retryTestId="invite-look-again" messages={lostMessages} />
+          ) : errorMessage && (
             <div id={ERROR_ID} role="alert" data-testid="invite-error" className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
               {errorMessage}
               {errorAction}

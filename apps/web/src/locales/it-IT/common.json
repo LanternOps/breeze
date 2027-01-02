@@ -3856,14 +3856,14 @@
     "create_operator_task": "Crea attività IA",
     "operator_recipe": "Attività IA"
   },
-  "outcome": {
-    "checking": "Verifica in corso…",
-    "checkFailed": "Neanche la verifica ha avuto risposta. Viene ripetuta quando torna la connessione."
-  },
   "lostAnswer": {
-    "reading": "Non è arrivata alcuna risposta, quindi non è noto se il salvataggio sia avvenuto. L'elenco viene letto per verificarlo.",
-    "unread": "Non è arrivata alcuna risposta, quindi non è noto se il salvataggio sia avvenuto, e non è stato possibile leggere l'elenco. Verrà riletto quando la connessione sarà ripristinata.",
-    "absent": "Non è arrivata alcuna risposta e la nuova voce non è ancora nell'elenco. I dati inseriti sono ancora qui: salvali di nuovo, oppure controlla ancora l'elenco con Riprova.",
+    "notKnown": "Non è arrivata alcuna risposta, quindi non è noto se il salvataggio sia avvenuto.",
+    "checking": "Verifica in corso…",
+    "checkFailed": "Neanche la verifica ha avuto risposta. Viene ripetuta quando torna la connessione.",
+    "reading": "L'elenco viene letto per verificarlo.",
+    "unread": "La verifica è stata tentata, ma non è stato possibile leggere l'elenco. Verrà riletto quando la connessione sarà ripristinata.",
+    "absent": "Dalla verifica risulta che la nuova voce non è ancora nell'elenco. I dati inseriti sono ancora qui: salvali di nuovo, oppure controlla ancora l'elenco con Riprova.",
+    "refused": "Non hai accesso all'elenco, quindi non è possibile saperlo. Salvando di nuovo può nascere una seconda voce.",
     "found": "Non è arrivata alcuna risposta, ma \"{{name}}\" è nell'elenco: il salvataggio è avvenuto.",
     "closed": "Non è arrivata alcuna risposta, quindi non è noto se \"{{name}}\" sia stato salvato. Controlla l'elenco prima di crearlo di nuovo."
   }

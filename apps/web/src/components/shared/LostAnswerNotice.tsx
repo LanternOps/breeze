@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
 import type { LostAnswer } from '../../lib/useLostAnswer';
-import ReadFailed from './ReadFailed';
+import OutcomeNotice, { type NoticeLines } from './OutcomeNotice';
 
 export { HELD_BUTTON, heldBy } from './OutcomeNotice';
 
@@ -43,27 +43,28 @@ export function LostAnswerFields({ lost, noticeId, className = '', children }: {
 }
 
 /** What is known after a lost answer, above the buttons of the form. See `useLostAnswer`. */
-export function LostAnswerNotice({ lost, id, messages, testId = 'lost-answer' }: {
+export function LostAnswerNotice({ lost, id, messages, testId = 'lost-answer', retryTestId = `${testId}-retry` }: {
   lost: LostAnswer;
   id: string;
-  /** Where the general words do not fit. */
-  messages?: Partial<Record<'reading' | 'unread' | 'absent', string>>;
+  /** Where the general words do not fit: what is not known, and the lines of the check. */
+  messages?: NoticeLines & { notKnown: string };
   testId?: string;
+  retryTestId?: string;
 }) {
   const { t } = useTranslation('common');
   if (!lost.state) return null;
-  const line = lost.state === 'absent' ? 'absent' : lost.state === 'unread' || lost.state === 'open' ? 'unread' : 'reading';
-  const general = { reading: t('lostAnswer.reading'), unread: t('lostAnswer.unread'), absent: t('lostAnswer.absent') };
+  const { notKnown = t('lostAnswer.notKnown'), ...lines } = messages ?? { open: t('lostAnswer.refused') };
   return (
-    <div id={id}>
-      <ReadFailed
-        variant="warning"
-        message={messages?.[line] ?? general[line]}
-        onRetry={lost.lookAgain}
-        retrying={line === 'reading'}
-        testId={testId}
-        retryTestId={`${testId}-retry`}
-      />
-    </div>
+    <OutcomeNotice
+      id={id}
+      state={lost.state}
+      message={notKnown}
+      lines={{ checking: t('lostAnswer.reading'), unread: t('lostAnswer.unread'), ...lines }}
+      onRetry={lost.lookAgain}
+      // To the button that waits for it (`heldBy`).
+      returnFocus={() => document.querySelector<HTMLElement>(`button[aria-describedby="${id}"]`)?.focus()}
+      testId={testId}
+      retryTestId={retryTestId}
+    />
   );
 }

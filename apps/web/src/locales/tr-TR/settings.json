@@ -8734,14 +8734,13 @@
       "confirm": "MFA'yı sıfırla"
     },
     "lostInvite": {
-      "reading": "Yanıt gelmediği için davetin gönderilip gönderilmediği bilinmiyor. Öğrenmek için liste okunuyor.",
-      "unread": "Yanıt gelmediği için davetin gönderilip gönderilmediği bilinmiyor ve liste okunamadı. Bağlantı geri geldiğinde yeniden okunacak.",
-      "absent": "Yanıt gelmedi ve bu kişi henüz listede yok. Girdikleriniz hâlâ burada: daveti yeniden gönderin veya Tekrar dene ile listeye bir kez daha bakın.",
+      "notKnown": "Yanıt gelmediği için davetin gönderilip gönderilmediği bilinmiyor.",
+      "absent": "Denetlendi: bu kişi henüz listede yok. Girdikleriniz hâlâ burada: daveti yeniden gönderin veya Tekrar dene ile listeye bir kez daha bakın.",
       "foundSent": "Yanıt gelmedi ama {{email}} listede ve davet e-postası gönderildi.",
       "foundPending": "Yanıt gelmedi ama {{email}} listede ve davet e-postası yolda.",
       "foundNotSent": "Yanıt gelmedi. {{email}} listede ama davet e-postası gönderilmedi. Daveti listeden yeniden gönderin.",
       "foundUnknown": "Yanıt gelmedi. {{email}} listede ama davet e-postasının gönderilip gönderilmediği bilinmiyor.",
-      "wasListed": "Yanıt gelmedi. Bu kişi zaten listedeydi ve listedeki bir kişi ikinci kez davet edilemez. Rolü değiştirin veya daveti listeden yeniden gönderin.",
+      "wasListed": "Bu kişi zaten listedeydi ve listedeki bir kişi ikinci kez davet edilemez. Rolü değiştirin veya daveti listeden yeniden gönderin.",
       "closed": "Yanıt gelmedi, bu nedenle {{email}} adresine davetin gönderilip gönderilmediği bilinmiyor. Bu kişiyi yeniden davet etmeden önce listeye bakın."
     }
   },

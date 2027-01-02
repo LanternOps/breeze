@@ -3856,14 +3856,14 @@
     "create_operator_task": "Crear tarea de IA",
     "operator_recipe": "Tarea de IA"
   },
-  "outcome": {
-    "checking": "Comprobando si se hizo…",
-    "checkFailed": "La comprobación tampoco obtuvo respuesta. Se repite cuando vuelva la conexión."
-  },
   "lostAnswer": {
-    "reading": "No llegó respuesta, por lo que no se sabe si esto se guardó. Se está leyendo la lista para averiguarlo.",
-    "unread": "No llegó respuesta, por lo que no se sabe si esto se guardó, y no se pudo leer la lista. Se leerá de nuevo cuando vuelva la conexión.",
-    "absent": "No llegó respuesta y la nueva entrada aún no está en la lista. Lo que ingresó sigue aquí: guárdelo de nuevo o revise la lista otra vez con Reintentar.",
+    "notKnown": "No llegó respuesta, por lo que no se sabe si esto se guardó.",
+    "checking": "Comprobando si se hizo…",
+    "checkFailed": "La comprobación tampoco obtuvo respuesta. Se repite cuando vuelva la conexión.",
+    "reading": "Se está leyendo la lista para averiguarlo.",
+    "unread": "Se buscó, pero no se pudo leer la lista. Se leerá de nuevo cuando vuelva la conexión.",
+    "absent": "Se buscó, y la nueva entrada aún no está en la lista. Lo que ingresó sigue aquí: guárdelo de nuevo o revise la lista otra vez con Reintentar.",
+    "refused": "No tiene acceso a la lista, por lo que no se puede saber. Guardar de nuevo puede crear una segunda entrada.",
     "found": "No llegó respuesta, pero \"{{name}}\" está en la lista: se guardó.",
     "closed": "No llegó respuesta, por lo que no se sabe si \"{{name}}\" se guardó. Revise la lista antes de crearlo de nuevo."
   }

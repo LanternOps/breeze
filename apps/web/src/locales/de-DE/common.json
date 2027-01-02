@@ -3856,14 +3856,14 @@
     "create_operator_task": "KI-Aufgabe erstellen",
     "operator_recipe": "KI-Aufgabe"
   },
-  "outcome": {
-    "checking": "Es wird geprüft, ob es geschehen ist…",
-    "checkFailed": "Auch die Prüfung bekam keine Antwort. Sie wird wiederholt, sobald die Verbindung wieder da ist."
-  },
   "lostAnswer": {
-    "reading": "Es kam keine Antwort, daher ist nicht bekannt, ob dies gespeichert wurde. Die Liste wird gelesen, um es herauszufinden.",
-    "unread": "Es kam keine Antwort, daher ist nicht bekannt, ob dies gespeichert wurde, und die Liste konnte nicht gelesen werden. Sie wird wieder gelesen, sobald die Verbindung zurück ist.",
-    "absent": "Es kam keine Antwort, und der neue Eintrag steht noch nicht in der Liste. Ihre Eingaben sind noch da: Speichern Sie erneut, oder sehen Sie mit „Erneut versuchen“ noch einmal in der Liste nach.",
+    "notKnown": "Es kam keine Antwort, daher ist nicht bekannt, ob dies gespeichert wurde.",
+    "checking": "Es wird geprüft, ob es geschehen ist…",
+    "checkFailed": "Auch die Prüfung bekam keine Antwort. Sie wird wiederholt, sobald die Verbindung wieder da ist.",
+    "reading": "Die Liste wird gelesen, um es herauszufinden.",
+    "unread": "Es wurde danach gesucht, und die Liste konnte nicht gelesen werden. Sie wird wieder gelesen, sobald die Verbindung zurück ist.",
+    "absent": "Es wurde danach gesucht, und der neue Eintrag steht noch nicht in der Liste. Ihre Eingaben sind noch da: Speichern Sie erneut, oder sehen Sie mit „Erneut versuchen“ noch einmal in der Liste nach.",
+    "refused": "Sie haben keinen Zugriff auf die Liste, daher bleibt es unbekannt. Erneutes Speichern kann einen zweiten Eintrag anlegen.",
     "found": "Es kam keine Antwort, aber „{{name}}“ steht in der Liste: Der Eintrag wurde gespeichert.",
     "closed": "Es kam keine Antwort, daher ist nicht bekannt, ob „{{name}}“ gespeichert wurde. Sehen Sie in der Liste nach, bevor Sie es erneut anlegen."
   }

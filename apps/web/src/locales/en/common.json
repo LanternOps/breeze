@@ -3856,14 +3856,14 @@
     "create_operator_task": "Create AI Task",
     "operator_recipe": "AI Task"
   },
-  "outcome": {
-    "checking": "Checking whether it was done…",
-    "checkFailed": "The check got no answer either. It is repeated when the connection is back."
-  },
   "lostAnswer": {
-    "reading": "No answer came back, so it is not known whether this was saved. The list is being read to find out.",
-    "unread": "No answer came back, so it is not known whether this was saved, and the list could not be read. It is read again when the connection is back.",
-    "absent": "No answer came back, and the new entry is not in the list yet. What you entered is still here: save it again, or look in the list once more with Retry.",
+    "notKnown": "No answer came back, so it is not known whether this was saved.",
+    "checking": "Checking whether it was done…",
+    "checkFailed": "The check got no answer either. It is repeated when the connection is back.",
+    "reading": "The list is being read to find out.",
+    "unread": "It was looked for, and the list could not be read. It is read again when the connection is back.",
+    "absent": "It was looked for, and the new entry is not in the list yet. What you entered is still here: save it again, or look in the list once more with Retry.",
+    "refused": "You do not have access to the list, so it stays unknown. Saving again can make a second entry.",
     "found": "No answer came back, but \"{{name}}\" is in the list: it was saved.",
     "closed": "No answer came back, so it is not known whether \"{{name}}\" was saved. Look in the list before you make it again."
   }

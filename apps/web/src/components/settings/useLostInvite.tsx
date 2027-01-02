@@ -1,4 +1,4 @@
-import { useCallback, useRef, type ReactNode } from 'react';
+import { useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { useLostAnswer } from '@/lib/useLostAnswer';
@@ -54,23 +54,10 @@ export function useLostInvite({ readUsers, onFound, onUnknown }: {
     onUnknown();
   }), [beginLook, readUsers, onFound, onUnknown, t]);
 
-  const reading = lost.state === 'checking' || lost.state === 'retrying';
-  const errorMessage = reading ? t('usersPage.lostInvite.reading')
-    : lost.state === 'unread' || lost.state === 'open' ? t('usersPage.lostInvite.unread')
-    : lost.state === 'absent' ? (notByThis.current ? t('usersPage.lostInvite.wasListed') : t('usersPage.lostInvite.absent'))
-    : undefined;
-  const errorAction: ReactNode = lost.state && (
-    <button
-      type="button"
-      // Not `disabled`, which would drop focus.
-      aria-disabled={reading || undefined}
-      onClick={lost.lookAgain}
-      data-testid="invite-look-again"
-      className="ml-1 font-medium underline hover:text-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-    >
-      {t('common:actions.retry')}
-    </button>
-  );
+  const lostMessages = {
+    notKnown: t('usersPage.lostInvite.notKnown'),
+    absent: notByThis.current ? t('usersPage.lostInvite.wasListed') : t('usersPage.lostInvite.absent'),
+  };
   /** `form` goes to `UserInviteForm`. */
-  return { begin, press: lost.press, clear: lost.clear, form: { errorMessage, errorAction, lost } };
+  return { begin, press: lost.press, clear: lost.clear, form: { lost, lostMessages } };
 }

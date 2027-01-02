@@ -8668,14 +8668,13 @@
       "confirm": "Restablecer MFA"
     },
     "lostInvite": {
-      "reading": "No llegó respuesta, por lo que no se sabe si se envió la invitación. Se está leyendo la lista para averiguarlo.",
-      "unread": "No llegó respuesta, por lo que no se sabe si se envió la invitación, y no se pudo leer la lista. Se leerá de nuevo cuando vuelva la conexión.",
-      "absent": "No llegó respuesta y esta persona aún no está en la lista. Lo que ingresó sigue aquí: envíe la invitación de nuevo o revise la lista otra vez con Reintentar.",
+      "notKnown": "No llegó respuesta, por lo que no se sabe si se envió la invitación.",
+      "absent": "Se buscó, y esta persona aún no está en la lista. Lo que ingresó sigue aquí: envíe la invitación de nuevo o revise la lista otra vez con Reintentar.",
       "foundSent": "No llegó respuesta, pero {{email}} está en la lista y el correo de invitación se envió.",
       "foundPending": "No llegó respuesta, pero {{email}} está en la lista y el correo de invitación está en camino.",
       "foundNotSent": "No llegó respuesta. {{email}} está en la lista, pero el correo de invitación no se envió. Reenvíe la invitación desde la lista.",
       "foundUnknown": "No llegó respuesta. {{email}} está en la lista, pero no se sabe si se envió un correo de invitación.",
-      "wasListed": "No llegó respuesta. Esta persona ya estaba en la lista, y quien está en la lista no puede ser invitado otra vez. Cambie el rol o reenvíe la invitación desde la lista.",
+      "wasListed": "Esta persona ya estaba en la lista, y quien está en la lista no puede ser invitado otra vez. Cambie el rol o reenvíe la invitación desde la lista.",
       "closed": "No llegó respuesta, así que no se sabe si se envió la invitación a {{email}}. Revise la lista antes de volver a invitar a esta persona."
     }
   },
