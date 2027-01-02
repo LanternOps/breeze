@@ -933,9 +933,13 @@ describe('AgentCreateFlow — keyboard and screen reader', () => {
     await press(user, next());
     await user.click(screen.getByTestId('ai-agent-severity-critical'));
     await user.click(screen.getByTestId('ai-agent-severity-high'));
+    expect(screen.getByRole('checkbox', { name: 'Critical' })).toBeValid();
     await press(user, next());
     expect(screen.getByTestId('agent-create-flow-problems')).toHaveTextContent('Select at least one alert severity.');
     expect(screen.getByRole('checkbox', { name: 'Critical' })).toHaveFocus();
+    expect(screen.getByRole('checkbox', { name: 'Critical' })).toBeInvalid();
+    await user.click(screen.getByRole('checkbox', { name: 'High' }));
+    expect(screen.getByRole('checkbox', { name: 'Critical' })).toBeValid();
   });
 
   it('a jump that stops at an earlier step goes to the field that is missing there', async () => {

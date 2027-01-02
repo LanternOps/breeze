@@ -122,14 +122,11 @@ export default function AgentCreateFlow({
   useEffect(() => {
     // The flow takes the place of the list, and of the button that opened it.
     if (focusOn.place === 'opened' && document.activeElement && document.activeElement !== document.body) return;
-    // The severities carry no mark of their own; they are the first fields of their step.
-    const field = focusOn.place === 'problem'
-      ? fieldsRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')
-        ?? fieldsRef.current?.querySelector<HTMLElement>('input:enabled, select:enabled, textarea:enabled')
-      : null;
+    const field = focusOn.place === 'problem' ? fieldsRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]') : null;
     (field ?? headingRef.current)?.focus();
   }, [focusOn]);
   const [forceNameError, setForceNameError] = useState(false);
+  const [severitiesMissing, setSeveritiesMissing] = useState(false);
   const [actAck, setActAck] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -172,6 +169,7 @@ export default function AgentCreateFlow({
     }
     if (stepKeys[index] === 'does' && ALERT_SEVERITY_KINDS.has(draft.kind) && draft.severities.length === 0) {
       found.push(t('aiAgentsPage.issues.severities'));
+      setSeveritiesMissing(true);
     }
     return found;
   };
@@ -346,6 +344,7 @@ export default function AgentCreateFlow({
               ceiling={ceiling}
               ceilingState={ceilingState}
               catalogLoading={catalogLoading}
+              severitiesMissing={severitiesMissing}
               // #5065: scripts ticked on the Safety step drive run_script's
               // outcome here (partner ∩ org, like effectivePolicy.ts). Nothing
               // counts until an org draft's ceiling is actually KNOWN — an
