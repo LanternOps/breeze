@@ -188,7 +188,7 @@ describe('Schedule… for devices', () => {
       override = (url) => (!url.startsWith('/devices/options?') || url.includes('limit=1&') ? undefined
         : status === null ? new Promise<Response>(() => {}) : respond({ error: 'boom' }, status));
       view.rerender(modal({ orgId: 'org-c' }));
-      if (status) await screen.findByRole('alert');
+      if (status) await screen.findByText('Unable to load devices.');
       await press();
       expect(ownerReads()[0]).toBe('/devices/d-1');
       expect(stored().owner).toEqual({ scope: 'organization', orgId: 'org-b' });
@@ -225,7 +225,7 @@ describe('Schedule… for devices', () => {
     await waitFor(() => expect(notices()).toContain('Some devices belong to another organization or are no longer available.'));
     await expectNoHandOff();
     // The run is as before.
-    expect(runButton().disabled).toBe(false);
+    expect(runButton().getAttribute('aria-disabled')).toBeNull();
   });
 
   it('the answer goes away with the choice it was about', async () => {
@@ -349,7 +349,7 @@ describe('Schedule… for groups', () => {
     refused = true;
     render(modal());
     await chooseGroups('g-1');
-    await waitFor(() => expect(runButton().disabled).toBe(true));
+    await waitFor(() => expect(runButton().getAttribute('aria-disabled')).toBe('true'));
     fireEvent.click(scheduleButton());
     expect(notices()).toBe('The selected groups have no devices you can run a script on.');
     await expectNoHandOff();
@@ -360,7 +360,7 @@ describe('Schedule… for groups', () => {
     render(modal());
     await chooseGroups('g-p');
     await screen.findByTestId('group-over-cap');
-    expect(runButton().disabled).toBe(true);
+    expect(runButton().getAttribute('aria-disabled')).toBe('true');
     expect(scheduleButton().disabled).toBe(false);
     expect(notices()).toContain('The limit of 500 counts for each organization when it runs.');
     await press();
@@ -497,7 +497,7 @@ describe('Schedule… while it works', () => {
     expect(document.activeElement).toBe(scheduleButton());
     expect(screen.getByDisplayValue('7').matches(':disabled')).toBe(true);
     expect(screen.getByTestId('run-target-mode-groups').matches(':disabled')).toBe(true);
-    expect(runButton().disabled).toBe(true);
+    expect(runButton().getAttribute('aria-disabled')).toBe('true');
     expect(scheduleButton().getAttribute('aria-disabled')).toBe('true');
     // A second press does not ask again.
     fireEvent.click(scheduleButton());
@@ -541,8 +541,8 @@ describe('Schedule… while it works', () => {
     render(modal({ orgId: 'org-b' }));
     fireEvent.click(await listed());
     await press();
-    expect((screen.getByText('Cancel') as HTMLButtonElement).disabled).toBe(true);
-    expect(runButton().disabled).toBe(true);
+    expect((screen.getByText('Cancel') as HTMLButtonElement).getAttribute('aria-disabled')).toBe('true');
+    expect(runButton().getAttribute('aria-disabled')).toBe('true');
     fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
     expect(onClose).not.toHaveBeenCalled();
     await act(async () => { stay(); });
@@ -657,7 +657,7 @@ describe('who sees Schedule…', () => {
     fireEvent.click(await listed());
     expect(scheduleButton().disabled).toBe(true);
     expect(notices()).toBe('Scheduling needs the permission to change automations.');
-    expect(runButton().disabled).toBe(false);
+    expect(runButton().getAttribute('aria-disabled')).toBeNull();
   });
 
   it('an elevated script: blocked for a person who may not choose an identity, else as the system', async () => {

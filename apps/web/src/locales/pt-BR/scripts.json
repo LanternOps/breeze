@@ -1007,14 +1007,17 @@
     "editor": {
       "loadError": "Falha ao carregar o editor de código. Tente atualizar a página.",
       "refreshPage": "Atualizar página",
+      "leaveHint": "No editor, Tab insere um recuo. Pressione {{shortcut}} para que Tab saia do editor, e de novo para que insira um recuo.",
       "loading": "Carregando editor..."
     },
     "unsavedConfirm": "Você tem alterações não salvas. Sair desta página?",
     "actions": {
       "saveScript": "Salvar script",
       "removeParameter": "Remover parâmetro",
+      "removeParameterNamed": "Remover parâmetro: {{name}}",
       "addParameter": "Adicionar parâmetro",
       "removeMapping": "Remover mapeamento",
+      "removeMappingNamed": "Remover mapeamento: código de saída {{code}}",
       "addExitCode": "Adicionar código de saída"
     },
     "availability": {
@@ -1068,14 +1071,15 @@
       "exitCodeSeverity": "Gravidade por código de saída"
     },
     "ai": {
-      "toggleTitle": "Alternar Breeze AI (⌘⇧I)",
+      "toggleTitle": "Alternar Breeze AI ({{shortcut}})",
       "button": "Breeze AI"
     },
     "parameters": {
       "emptyPrefix": "Ainda não há parâmetros. Parâmetros permitem que usuários informem valores em tempo de execução — referencie-os no script como",
       "emptyMiddle": "(PowerShell/Bash) ou",
       "emptySuffix": "(Python).",
-      "sourceAriaLabel": "Origem do parâmetro {{index}}"
+      "sourceAriaLabel": "Origem do parâmetro {{index}}",
+      "rowLabel": "Parâmetro {{index}}"
     },
     "execution": {
       "timeoutHint": "O script é encerrado após essa duração. O padrão de 300s (5 min) é adequado para a maioria das tarefas. Máximo de 3600s (1 hora).",

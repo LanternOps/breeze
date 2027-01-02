@@ -98,9 +98,6 @@ components/scripts/GroupTargetPicker.tsx GroupTargetPicker field 1
 components/scripts/ScriptAiInput.tsx ScriptAiInput field 1
 components/scripts/ScriptAiPanel.tsx ScriptAiPanel control 1
 components/scripts/ScriptCategoryTree.tsx ScriptCategoryTree control 2
-components/scripts/ScriptExecutionModal.tsx ScriptExecutionModal control 1
-components/scripts/ScriptExecutionModal.tsx ScriptExecutionModal field 3
-components/scripts/ScriptForm.tsx ScriptForm field 9
 components/scripts/ScriptTagManager.tsx ScriptTagManager field 2
 components/scripts/ScriptTemplateGallery.tsx ScriptTemplateGallery field 3
 components/scripts/ScriptsPage.tsx ScriptsPage field 2

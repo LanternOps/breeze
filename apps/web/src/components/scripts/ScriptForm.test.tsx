@@ -1160,14 +1160,14 @@ describe('ScriptForm while it saves', () => {
     render(<ScriptForm onSubmit={onSubmit} onCancel={onCancel} defaultValues={values} />);
     fireEvent.click(saveButton());
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
-    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveAttribute('aria-disabled', 'true');
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(onCancel).not.toHaveBeenCalled();
     fireEvent.keyDown(window, { key: 's', ctrlKey: true });
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     expect(onSubmit).toHaveBeenCalledTimes(1);
     await act(async () => settle.fail(new Error('refused')));
-    expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).not.toHaveAttribute('aria-disabled');
   });
 
   it('keeps what is typed during the save, says so, and does not leave', async () => {
@@ -1197,8 +1197,8 @@ describe('ScriptForm while it saves', () => {
   it('is held while the page does something else with the script', async () => {
     const onCancel = vi.fn();
     render(<ScriptForm onSubmit={onSubmit} onCancel={onCancel} defaultValues={values} held />);
-    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
-    expect(saveButton()).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveAttribute('aria-disabled', 'true');
+    expect(saveButton()).toHaveAttribute('aria-disabled', 'true');
     fireEvent.keyDown(window, { key: 's', ctrlKey: true });
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     expect(onSubmit).not.toHaveBeenCalled();
@@ -1305,6 +1305,6 @@ describe('ScriptForm says what it could not read, and keeps what was chosen', ()
     render(<ScriptForm defaultValues={stored} saveError="A secret cannot be used here" />);
     const alert = screen.getByTestId('script-save-error');
     expect(alert).toHaveTextContent('A secret cannot be used here');
-    expect(alert.parentElement).toContainElement(screen.getByRole('button', { name: 'Save script' }));
+    expect(alert.closest('[role="alert"]')!.parentElement!.parentElement).toContainElement(screen.getByRole('button', { name: 'Save script' }));
   });
 });

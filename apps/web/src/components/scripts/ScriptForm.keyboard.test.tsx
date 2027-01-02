@@ -19,8 +19,12 @@ vi.mock('@monaco-editor/react', async () => {
       onChange: (e: { target: { value: string } }) => onChange?.(e.target.value),
     });
   }
-  return { __esModule: true, get default() { if (!editor.loads) throw new Error('no editor'); return MockEditor; }, loader: { config: vi.fn() } };
+  return { __esModule: true, default: MockEditor, loader: { config: vi.fn() } };
 });
+
+vi.mock('@/lib/monacoLoader', () => ({
+  configureMonacoLoader: async () => { if (!editor.loads) throw new Error('no editor'); },
+}));
 
 vi.mock('./ScriptAiPanel', async () => {
   const { useScriptAiStore } = await import('@/stores/scriptAiStore');

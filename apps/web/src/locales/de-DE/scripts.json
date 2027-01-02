@@ -1007,14 +1007,17 @@
     "editor": {
       "loadError": "Der Code-Editor konnte nicht geladen werden. Versuchen Sie, die Seite zu aktualisieren.",
       "refreshPage": "Seite aktualisieren",
+      "leaveHint": "Im Editor rückt Tab ein. Drücken Sie {{shortcut}}, damit Tab den Editor verlässt, und noch einmal, damit es wieder einrückt.",
       "loading": "Editor wird geladen..."
     },
     "unsavedConfirm": "Sie haben nicht gespeicherte Änderungen. Diese Seite verlassen?",
     "actions": {
       "saveScript": "Skript speichern",
       "removeParameter": "Parameter entfernen",
+      "removeParameterNamed": "Parameter entfernen: {{name}}",
       "addParameter": "Parameter hinzufügen",
       "removeMapping": "Zuordnung entfernen",
+      "removeMappingNamed": "Zuordnung entfernen: Exit-Code {{code}}",
       "addExitCode": "Exit-Code hinzufügen"
     },
     "availability": {
@@ -1068,14 +1071,15 @@
       "exitCodeSeverity": "Schweregrad des Exit-Codes"
     },
     "ai": {
-      "toggleTitle": "Breeze AI umschalten (⌘⇧I)",
+      "toggleTitle": "Breeze AI umschalten ({{shortcut}})",
       "button": "Breeze AI"
     },
     "parameters": {
       "emptyPrefix": "Noch keine Parameter. Mit Parametern können Benutzer zur Laufzeit Werte angeben – verweisen Sie sie in Ihrem Skript als",
       "emptyMiddle": "(PowerShell/Bash) oder",
       "emptySuffix": "(Python).",
-      "sourceAriaLabel": "Quelle für Parameter {{index}}"
+      "sourceAriaLabel": "Quelle für Parameter {{index}}",
+      "rowLabel": "Parameter {{index}}"
     },
     "execution": {
       "timeoutHint": "Das Skript wird nach dieser Dauer beendet. Die Standardeinstellung von 300 Sekunden (5 Minuten) ist für die meisten Aufgaben geeignet. Maximal 3600 Sekunden (1 Stunde).",
