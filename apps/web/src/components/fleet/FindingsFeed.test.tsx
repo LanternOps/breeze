@@ -29,6 +29,7 @@ vi.mock('@/lib/navigation', async (importOriginal) => ({
 }));
 
 import FindingsFeed from './FindingsFeed';
+import { useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
 import { orgSwitchKeptHash } from '@/lib/orgSwitch';
 import { ActionError } from '@/lib/runAction';
@@ -109,6 +110,7 @@ function deferred<T>() {
 }
 
 beforeEach(() => {
+  useAuthStore.setState({ user: { id: 'u1', email: 'u@example.com', name: 'U', permissions: [{ resource: '*', action: '*' }] } } as never);
   window.location.hash = '';
   useOrgStore.setState({
     currentOrgId: null, allOrgs: true, error: null, organizationsLoaded: true,

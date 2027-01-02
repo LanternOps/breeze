@@ -31,6 +31,7 @@ vi.mock('./FindingMembersList', () => ({
 }));
 
 import FindingDrawer from './FindingDrawer';
+import { useAuthStore } from '@/stores/auth';
 import RunProgressPanel from './RunProgressPanel';
 import type { FleetFindingDetail } from '@/services/fleetFindings';
 
@@ -66,6 +67,7 @@ function detail(over: Partial<FleetFindingDetail> = {}): FleetFindingDetail {
 }
 
 beforeEach(() => {
+  useAuthStore.setState({ user: { id: 'u1', email: 'u@example.com', name: 'U', permissions: [{ resource: '*', action: '*' }] } } as never);
   getFindingMock.mockReset();
   getFindingMock.mockResolvedValue(detail());
   getRunMock.mockReset();

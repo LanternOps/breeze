@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { ChevronRight, Loader2, Wrench, XCircle } from 'lucide-react';
 import { cn, formatRelativeTime } from '@/lib/utils';
 import { formatNumber } from '@/lib/i18n/format';
+import { usePermissions } from '@/lib/permissions';
 import { handleActionError } from '@/lib/runAction';
 import { getFinding, patchFinding } from '@/services/fleetFindings';
 import type {
@@ -167,14 +168,18 @@ export default function FindingDrawer({
     [findingId, onStatusChange, t]
   );
 
+  const { can } = usePermissions();
+  // What the routes ask for: a change of the finding is a write, a fix runs on its devices.
+  const mayChange = can('devices', 'write');
   const status = finding?.status;
-  const canAcknowledge = status === 'open';
-  const canDismiss = status === 'open' || status === 'acknowledged';
-  const canReopen = status === 'acknowledged' || status === 'dismissed';
+  const canAcknowledge = mayChange && status === 'open';
+  const canDismiss = mayChange && (status === 'open' || status === 'acknowledged');
+  const canReopen = mayChange && (status === 'acknowledged' || status === 'dismissed');
   // A closed finding (resolved or dismissed) can no longer be remediated —
   // its device membership may be stale, and dismissal was a deliberate call
   // not to act. Reopening (see canReopen) is the only way back to actionable.
-  const canRemediate = status === 'open' || status === 'acknowledged';
+  const canRemediate = can('devices', 'execute') && (status === 'open' || status === 'acknowledged');
+  const offersAnything = canRemediate || canAcknowledge || canDismiss || canReopen;
   const hasRemediationTargets = (finding?.deviceCount ?? 0) > 0;
   const busy = pendingAction !== null;
 
@@ -366,9 +371,9 @@ export default function FindingDrawer({
         </div>
 
         {/* Actions */}
-        {finding && !error && (
+        {finding && !error && offersAnything && (
           <div className="border-t px-5 py-4">
-            {showDismiss && (
+            {showDismiss && canDismiss && (
               <div className="mb-3 rounded-md border bg-muted/30 p-3" data-testid="finding-dismiss-popover">
                 <label
                   htmlFor="finding-dismiss-notes"
