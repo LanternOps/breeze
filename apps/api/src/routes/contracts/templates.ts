@@ -84,9 +84,10 @@ contractTemplateRoutes.get('/', scopes, readPerm, zValidator('query', listQuery)
   try {
     const { includeArchived } = c.req.valid('query');
     const templates = await listTemplates(authFrom(c), { includeArchived });
-    const data = templates.map(({ latestVersion, ...template }) => ({
+    const data = templates.map(({ latestVersion, latestPublishedVersion, ...template }) => ({
       ...serializeTemplate(template),
       latestVersion: latestVersion ? deriveTemplateOwnership(latestVersion) : null,
+      latestPublishedVersion: latestPublishedVersion ? deriveTemplateOwnership(latestPublishedVersion) : null,
     }));
     return c.json({ data });
   } catch (err) {

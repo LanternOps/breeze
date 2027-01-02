@@ -15,6 +15,7 @@ import { isUnknownOutcome, requireApiAnswer } from '../../lib/unknownOutcome';
 import {
   getContractTemplate,
   listContractTemplates,
+  publishedVersionOf,
   type ContractTemplateDetail,
   type ContractTemplateWithLatest,
   type TemplateVersionSummary,
@@ -109,7 +110,7 @@ export default function SendAgreementDialog({ open, onClose, lockedOrgId, locked
   const [lockedContractName, setLockedContractName] = useState('');
   const [templates, setTemplates] = useState<ContractTemplateWithLatest[]>([]);
   const [templatesFailed, setTemplatesFailed] = useState(false);
-  /** Of templates whose newest version is a draft: the published one before it. Null: there is none. */
+  /** From an older server, of templates whose newest version is a draft: the published one before it. Null: there is none. */
   const [publishedBefore, setPublishedBefore] = useState<Record<string, TemplateVersionSummary | null>>({});
   const [versionsFailed, setVersionsFailed] = useState(false);
   const [contracts, setContracts] = useState<ContractSummary[]>([]);
@@ -304,15 +305,14 @@ export default function SendAgreementDialog({ open, onClose, lockedOrgId, locked
     () => (orgId ? templates.filter((tpl) => tpl.status === 'active' && (tpl.ownerScope === 'partner' || tpl.orgId === orgId)) : []),
     [templates, orgId],
   );
-  // The list names only the newest version. The server sends the newest published one,
-  // which a template still has after someone started a further draft.
+  // The server sends the newest published version, which a template still has after someone
+  // started a further draft. An older server does not name it in the list: it is read per template.
   useEffect(() => {
     setVersionsFailed(false);
     if (!open) return;
     let cancelled = false;
     for (const tpl of inReach) {
-      const newest = tpl.latestVersion;
-      if (!newest || newest.status === 'published' || newest.versionNumber <= 1) continue;
+      if (publishedVersionOf(tpl) !== undefined) continue;
       void (async () => {
         try {
           const res = await getContractTemplate(tpl.id);
@@ -336,11 +336,11 @@ export default function SendAgreementDialog({ open, onClose, lockedOrgId, locked
     const offered: { id: string; name: string; versionNumber: number }[] = [];
     let without = 0;
     for (const tpl of inReach) {
-      const newest = tpl.latestVersion;
-      const published = newest?.status === 'published' ? newest : publishedBefore[tpl.id];
+      const named = publishedVersionOf(tpl);
+      const published = named === undefined ? publishedBefore[tpl.id] : named;
       if (published) offered.push({ id: tpl.id, name: tpl.name, versionNumber: published.versionNumber });
       // Undefined: a later draft whose older versions are not read (yet).
-      else if (published === null || !newest || newest.versionNumber <= 1) without += 1;
+      else if (published === null) without += 1;
     }
     return { usable: offered, unpublished: without };
   }, [inReach, publishedBefore]);
