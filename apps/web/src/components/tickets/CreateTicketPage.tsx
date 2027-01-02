@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchAndApplyPreferences, fetchWithAuth } from '../../stores/auth';
 import { usePermissions } from '../../lib/permissions';
 import { fetchAllOrganizationsFrom } from '../../lib/fetchAllOrganizations';
 import { ListFetchError } from '../../lib/fetchAllSites';
@@ -117,6 +117,17 @@ export default function CreateTicketPage() {
   // Without it the device list is refused, so no device is offered.
   const { permissions, can } = usePermissions();
   const mayLinkDevice = can('devices', 'read');
+  // The shell reads them once for a session. A link that waits for them asks itself,
+  // to know when that has ended: a read that failed must not hold the ticket.
+  const awaitsPermissions = !!linkedDeviceId && !permissions;
+  const [permissionsReadEnded, setPermissionsReadEnded] = useState(false);
+  useEffect(() => {
+    if (!awaitsPermissions) return;
+    let gone = false;
+    setPermissionsReadEnded(false);
+    void fetchAndApplyPreferences().then(() => { if (!gone) setPermissionsReadEnded(true); });
+    return () => { gone = true; };
+  }, [awaitsPermissions]);
   const selectedForm = forms.find((f) => f.id === formId) ?? null;
   const deviceOptions = useDeviceOptions({
     search: deviceSearch,
@@ -197,7 +208,8 @@ export default function CreateTicketPage() {
   // nothing. In the pass where the organization changes, or where the list is
   // first asked for, even the state is the previous one, so that pass is skipped.
   // A list that is not asked for says 'truncated' too: while the permissions
-  // are not known, that is no answer about the device.
+  // are not known, that is no answer about the device. When their read has ended
+  // without them, the link is given up as well.
   const linkedDeviceScope = useRef({ orgId, mayLinkDevice });
   useEffect(() => {
     const before = linkedDeviceScope.current;
@@ -205,7 +217,7 @@ export default function CreateTicketPage() {
       linkedDeviceScope.current = { orgId, mayLinkDevice };
       return;
     }
-    if (!orgId || !linkedDeviceId || !permissions) return;
+    if (!orgId || !linkedDeviceId || (!permissions && !permissionsReadEnded)) return;
     const state = deviceOptions.state;
     const found = (state === 'ready' || state === 'truncated') && deviceOptions.options.some((d) => d.id === linkedDeviceId);
     if (!found && state !== 'truncated' && state !== 'error') return;
@@ -213,7 +225,7 @@ export default function CreateTicketPage() {
     setPrefilledDeviceId(found ? linkedDeviceId : '');
     setDeviceLinkFailed(!found);
     setLinkedDeviceId('');
-  }, [orgId, mayLinkDevice, permissions, linkedDeviceId, deviceOptions.state, deviceOptions.options, setLinkedDeviceId]);
+  }, [orgId, mayLinkDevice, permissions, permissionsReadEnded, linkedDeviceId, deviceOptions.state, deviceOptions.options, setLinkedDeviceId]);
 
   // Contacts and portal users follow the organization. Reset
   // the selection on org change so a stale requester from the previous org can't

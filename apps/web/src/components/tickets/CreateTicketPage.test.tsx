@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import CreateTicketPage from './CreateTicketPage';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchAndApplyPreferences, fetchWithAuth } from '../../stores/auth';
 import { i18n, loadLocale } from '../../lib/i18n';
 import { confirmLeave } from '../../lib/unsavedWork';
 import type { OrgScopeState } from '../../hooks/useOrgScope';
@@ -10,6 +10,8 @@ import type { OrgScopeState } from '../../hooks/useOrgScope';
 const auth = vi.hoisted(() => ({ permissions: undefined as Array<{ resource: string; action: string }> | undefined }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
+  // Without end, until a test lets it end.
+  fetchAndApplyPreferences: vi.fn(() => new Promise<void>(() => {})),
   registerOrgIdProvider: vi.fn(),
   useAuthStore: (sel: (s: unknown) => unknown) => sel({ user: { id: 'u-1', permissions: auth.permissions } }),
 }));
@@ -439,6 +441,23 @@ describe('CreateTicketPage', () => {
       expect(await screen.findByTestId('create-ticket-device-link-failed')).toBeInTheDocument();
       expect(await submittedBody()).not.toHaveProperty('deviceId');
       expect(readDevices()).toBe(false);
+    });
+
+    it('gives the device up when the read of the permissions ended without them, and the ticket can be created', async () => {
+      auth.permissions = undefined;
+      let ended!: () => void;
+      vi.mocked(fetchAndApplyPreferences).mockReturnValueOnce(new Promise((resolve) => { ended = resolve; }));
+      window.history.replaceState(null, '', `#orgId=org-b&deviceId=${DEVICE}`);
+      mockDeviceInOrgB();
+      render(<CreateTicketPage />);
+      await screen.findByRole('option', { name: 'New user onboarding' });
+      fireEvent.change(screen.getByTestId('create-ticket-subject-input'), { target: { value: 'Printer' } });
+      expect(screen.getByTestId('create-ticket-submit')).toBeDisabled();
+      expect(screen.queryByTestId('create-ticket-device-link-failed')).toBeNull();
+      await act(async () => { ended(); });
+      expect(await screen.findByTestId('create-ticket-device-link-failed')).toBeInTheDocument();
+      expect(screen.getByTestId('create-ticket-submit')).toBeEnabled();
+      expect(await submittedBody()).not.toHaveProperty('deviceId');
     });
 
     it('lets the user clear the prefilled device', async () => {
