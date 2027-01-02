@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { sourceBadgeLabelKey } from './timeEntrySource';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { runAction, ActionError, handleActionError } from '../../lib/runAction';
+import TicketChoice, { type ChosenTicket } from '../tickets/TicketChoice';
 import { showToast } from '../shared/Toast';
 import AccessDenied from '../shared/AccessDenied';
 import ReadFailed from '../shared/ReadFailed';
@@ -27,7 +28,7 @@ import { formatNumber } from '../../lib/i18n/format';
 import { formatMinutes } from '../../lib/timeFormat';
 import { formatMoney } from '../billing/shared/format';
 import { ApproximateMoneyLine } from '../billing/shared/ApproximateMoneyLine';
-import { onTimerChanged, deleteTimeEntryAction, withApprovalHold } from '../../lib/timerActions';
+import { onTimerChanged, deleteTimeEntryAction, refreshRunningTimer, withApprovalHold } from '../../lib/timerActions';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { EntityLink } from '../shared/EntityLink';
 import { useOpensRecords } from '@/hooks/useOpensRecords';
@@ -82,7 +83,13 @@ interface TsSheet {
 const entryId = (entry: TsEntry) => entry.id;
 type RowTicks = ListRowSelection<TsEntry>;
 
+const ticketOf = (entry: TsEntry): ChosenTicket | null => (entry.ticketId
+  ? { id: entry.ticketId, internalNumber: entry.ticketNumber, subject: entry.ticketSubject ?? '', orgName: entry.orgName }
+  : null);
+
 interface EditForm {
+  /** Null: none chosen, and the time stays where it is. */
+  ticket: ChosenTicket | null;
   workTypeId: string | null;
   description: string;
   isBillable: boolean;
@@ -148,6 +155,12 @@ function writeHash(week: string, tech: string | null): void {
 // ---------------------------------------------------------------------------
 // Friendly error codes
 // ---------------------------------------------------------------------------
+
+const EDIT_FRIENDLY: Record<string, string> = {
+  ...FRIENDLY,
+  CURRENCY_MISMATCH: 'friendly.ticketCurrency',
+  TICKET_MERGED: 'friendly.ticketMerged',
+};
 
 // #8133: refusals of a DELETE. NOT_OWN_ENTRY and ENTRY_BILLED need delete
 // wording (the edit copy says "edit"); the rest reuse FRIENDLY.
@@ -236,7 +249,7 @@ function WeekTimesheet({ active }: { active: boolean }) {
   const { users, usersFailed, loadUsers } = useTechnicians();
   const [adminDenied, setAdminDenied] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [editForm, setEditForm] = useState<EditForm>({ workTypeId: null, description: '', isBillable: true, hourlyRate: '' });
+  const [editForm, setEditForm] = useState<EditForm>({ ticket: null, workTypeId: null, description: '', isBillable: true, hourlyRate: '' });
   // Start and end, for an entry whose times this person may correct; else null.
   const [timesEdit, setTimesEdit] = useState<TimesEdit | null>(null);
   const [pendingDelete, setPendingDelete] = useState<TsEntry | null>(null);
@@ -260,6 +273,9 @@ function WeekTimesheet({ active }: { active: boolean }) {
       canLogTime && !!entry.endedAt && !entry.isApproved && entry.billingStatus !== 'billed',
     [canLogTime],
   );
+  // To another ticket: as above, and also a timer that runs and, for an approver,
+  // the time of somebody else. Who may change which entry, the server decides.
+  const canEditTicket = (entry: TsEntry) => canWriteTime && can('tickets', 'read') && !entry.isApproved && entry.billingStatus !== 'billed';
   const [logOpen, setLogOpen] = useState(false);
   // Whether something is typed in the Log time form.
   const [logTyped, setLogTyped] = useState(false);
@@ -306,7 +322,9 @@ function WeekTimesheet({ active }: { active: boolean }) {
   const selectionRef = useRef(selection);
   selectionRef.current = selection;
   const friendly = useCallback((code: string): string | undefined => {
-    const key = FRIENDLY[code];
+    if (code === 'TICKET_WRONG_PARTNER') return t('tickets:timerActions.ticketWrongPartner');
+    if (code === 'TICKET_NOT_FOUND') return t('tickets:timerActions.ticketNotFound');
+    const key = EDIT_FRIENDLY[code];
     return key ? t(/* i18n-dynamic */ `longTail.time.TimesheetPage.${key}`) : undefined;
   }, [t]);
   const deleteFriendly = useCallback((code: string): string | undefined => {
@@ -527,6 +545,8 @@ function WeekTimesheet({ active }: { active: boolean }) {
   const editSession = useRef(0);
   // As the form was opened: only what differs from it is somebody's work.
   const openedForm = useRef(editForm);
+  /** Another ticket brings its own billing, unless somebody set the entry's by hand. */
+  const ticketRecalculates = (entry: TsEntry) => !entry.billingOverridden && editForm.ticket !== null && editForm.ticket.id !== entry.ticketId;
   const editDirty = editingId !== null && (JSON.stringify(editForm) !== JSON.stringify(openedForm.current)
     || (timesEdit?.entryId === editingId && timesTyped(timesEdit)));
   editDirtyRef.current = editDirty;
@@ -580,6 +600,7 @@ function WeekTimesheet({ active }: { active: boolean }) {
     selectionRef.current.untickRows([entry]);
     setEditingId(entry.id);
     const form: EditForm = {
+      ticket: ticketOf(entry),
       workTypeId: entry.workTypeId ?? null,
       description: entry.description ?? '',
       isBillable: entry.isBillable,
@@ -625,6 +646,7 @@ function WeekTimesheet({ active }: { active: boolean }) {
     let isSaved = false;
     setSaving(true);
     const outcome = watchOutcome();
+    const movedTo = editForm.ticket && editForm.ticket.id !== entry.ticketId ? editForm.ticket : null;
     // Billed rows (#3776 review #5): the API rejects the PATCH when a locked
     // field is present at all, not just when it changed — send only the
     // description. The locked inputs are disabled in the form for the same reason.
@@ -632,6 +654,7 @@ function WeekTimesheet({ active }: { active: boolean }) {
       ? { description: editForm.description || null, ...newTimes }
       : {
           description: editForm.description || null,
+          ...(movedTo ? { ticketId: movedTo.id } : {}),
           ...(editForm.workTypeId !== (entry.workTypeId ?? null) ? { workTypeId: editForm.workTypeId } : {}),
           ...(canManageBilling && editForm.isBillable !== entry.isBillable ? { isBillable: editForm.isBillable } : {}),
           ...(canManageBilling && editForm.hourlyRate !== (entry.hourlyRate ?? '') ? { hourlyRate: editForm.hourlyRate === '' ? null : Number(editForm.hourlyRate) } : {}),
@@ -676,6 +699,8 @@ function WeekTimesheet({ active }: { active: boolean }) {
         },
       });
       isSaved = true;
+      // The header names the ticket of a running timer.
+      if (movedTo && !entry.endedAt) refreshRunningTimer();
       setEditingId((cur) => (cur === entry.id ? null : cur));
       if (timesSent) {
         // Until the sheet is read again, Edit must open with what was saved.
@@ -988,6 +1013,26 @@ function WeekTimesheet({ active }: { active: boolean }) {
                           <p className="mt-1 w-full text-xs text-muted-foreground" data-testid="time-entry-note-invoice-cue">
                             {t('longTail.time.TimesheetPage.noteInvoiceCue')}
                           </p>
+                          {canEditTicket(entry) && (
+                            <div className="w-full max-w-xl space-y-1">
+                              <span id={`timesheet-edit-ticket-label-${entry.id}`} className="block text-xs text-muted-foreground">{t('tickets:ticketTimeBilling.chooseTicket')}</span>
+                              <TicketChoice
+                                value={editForm.ticket}
+                                onChange={(ticket) => setEditForm((f) => ({ ...f, ticket }))}
+                                testId="timesheet-edit-ticket"
+                                labelId={`timesheet-edit-ticket-label-${entry.id}`}
+                              />
+                              {/* Always there, so that a screen reader hears what appears in it. */}
+                              <div role="status" className="text-xs text-muted-foreground">
+                                {entry.ticketId && !editForm.ticket && (
+                                  <p data-testid="timesheet-edit-ticket-stays">
+                                    {t('longTail.time.TimesheetPage.ticketStays', { ticket: entry.ticketNumber ?? entry.ticketSubject ?? '' })}
+                                  </p>
+                                )}
+                                {ticketRecalculates(entry) && <p data-testid="timesheet-edit-ticket-recalculated">{t('longTail.time.TimesheetPage.ticketRecalculated')}</p>}
+                              </div>
+                            </div>
+                          )}
                           {timesEdit?.entryId === entry.id && (
                             <EntryTimesFields edit={timesEdit} onEdit={(change) => setTimesEdit((cur) => cur && change(cur))} />
                           )}
@@ -1000,7 +1045,7 @@ function WeekTimesheet({ active }: { active: boolean }) {
                               testId="timesheet-edit-work-type"
                             />
                           </div>
-                          <BillingOutcome stamp={entry} overrides={canManageBilling ? { ...(editForm.isBillable !== entry.isBillable ? { isBillable: editForm.isBillable } : {}), ...(editForm.hourlyRate !== (entry.hourlyRate ?? '') ? { hourlyRate: editForm.hourlyRate === '' ? null : editForm.hourlyRate } : {}) } : undefined} pending={!entry.billingOverridden && editForm.workTypeId !== (entry.workTypeId ?? null)} testId={`timesheet-edit-outcome-${entry.id}`} />
+                          {!ticketRecalculates(entry) && <BillingOutcome stamp={entry} overrides={canManageBilling ? { ...(editForm.isBillable !== entry.isBillable ? { isBillable: editForm.isBillable } : {}), ...(editForm.hourlyRate !== (entry.hourlyRate ?? '') ? { hourlyRate: editForm.hourlyRate === '' ? null : editForm.hourlyRate } : {}) } : undefined} pending={!entry.billingOverridden && editForm.workTypeId !== (entry.workTypeId ?? null)} testId={`timesheet-edit-outcome-${entry.id}`} />}
                           <label className="flex items-center gap-1 text-sm">
                             <input
                               type="checkbox"

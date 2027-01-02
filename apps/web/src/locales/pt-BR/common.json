@@ -2151,7 +2151,9 @@
           "entryDrawnByBlock": "Esta entrada foi descontada de um bloco de horas pré-pagas. Só a descrição ainda pode ser alterada.",
           "notOwnEntryDelete": "Você só pode excluir suas próprias entradas de tempo.",
           "entryDeleteLost": "A entrada mudou enquanto era excluída. Recarregue e tente novamente.",
-          "entryNotFound": "Esta entrada não existe mais."
+          "entryNotFound": "Esta entrada não existe mais.",
+          "ticketCurrency": "O cliente deste chamado é faturado em outra moeda, por isso o tempo não pode ser movido para lá.",
+          "ticketMerged": "Este chamado foi mesclado com outro. Escolha o chamado no qual ele foi mesclado."
         },
         "errors": {
           "bulkApprovalFailed": "Falha na aprovação em massa. Tente novamente.",
@@ -2247,7 +2249,9 @@
         "deleteConfirmTitle": "Excluir entrada de tempo?",
         "deleteConfirmMessage": "Isso remove permanentemente a entrada de {{duration}} do ticket {{ticket}}. Não é possível desfazer.",
         "deleteConfirmMessageNoTicket": "Isso remove permanentemente a entrada de {{duration}}. Não é possível desfazer.",
-        "noteInvoiceCue": "Os clientes veem esta observação na fatura, a menos que suas configurações de faturamento ocultem observações."
+        "noteInvoiceCue": "Os clientes veem esta observação na fatura, a menos que suas configurações de faturamento ocultem observações.",
+        "ticketStays": "Nenhum outro chamado foi escolhido: o tempo permanece em {{ticket}}.",
+        "ticketRecalculated": "O faturamento é recalculado para este chamado ao salvar."
       },
       "sourceBadge": {
         "timer": "Cronômetro",

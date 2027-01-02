@@ -2151,7 +2151,9 @@
           "entryDrawnByBlock": "Dieser Eintrag wurde von einem Kontingent vorausbezahlter Stunden abgezogen. Nur seine Beschreibung kann noch geändert werden.",
           "notOwnEntryDelete": "Sie können nur Ihre eigenen Zeiteinträge löschen.",
           "entryDeleteLost": "Der Eintrag wurde während des Löschens geändert. Neu laden und erneut versuchen.",
-          "entryNotFound": "Dieser Eintrag existiert nicht mehr."
+          "entryNotFound": "Dieser Eintrag existiert nicht mehr.",
+          "ticketCurrency": "Der Kunde dieses Tickets wird in einer anderen Währung abgerechnet. Die Zeit kann daher nicht dorthin verschoben werden.",
+          "ticketMerged": "Dieses Ticket wurde mit einem anderen zusammengeführt. Wählen Sie das Ticket, in dem es aufgegangen ist."
         },
         "errors": {
           "bulkApprovalFailed": "Die Massengenehmigung ist fehlgeschlagen. Wiederholen.",
@@ -2247,7 +2249,9 @@
         "deleteConfirmTitle": "Zeiteintrag löschen?",
         "deleteConfirmMessage": "Damit wird der Eintrag über {{duration}} im Ticket {{ticket}} endgültig entfernt. Dies kann nicht rückgängig gemacht werden.",
         "deleteConfirmMessageNoTicket": "Damit wird der Eintrag über {{duration}} endgültig entfernt. Dies kann nicht rückgängig gemacht werden.",
-        "noteInvoiceCue": "Kunden sehen diese Notiz auf ihrer Rechnung, sofern Ihre Abrechnungseinstellungen Notizen nicht ausblenden."
+        "noteInvoiceCue": "Kunden sehen diese Notiz auf ihrer Rechnung, sofern Ihre Abrechnungseinstellungen Notizen nicht ausblenden.",
+        "ticketStays": "Kein anderes Ticket ausgewählt: Die Zeit bleibt auf {{ticket}}.",
+        "ticketRecalculated": "Die Abrechnung wird beim Speichern für dieses Ticket neu berechnet."
       },
       "sourceBadge": {
         "timer": "Timer",

@@ -2151,7 +2151,9 @@
           "entryDrawnByBlock": "Bu giriş, ön ödemeli bir saat bloğundan düşüldü. Artık yalnızca açıklaması değiştirilebilir.",
           "notOwnEntryDelete": "Yalnızca kendi zaman girişlerini silebilirsin.",
           "entryDeleteLost": "Giriş silinirken değişti. Yeniden yükleyip tekrar dene.",
-          "entryNotFound": "Bu giriş artık mevcut değil."
+          "entryNotFound": "Bu giriş artık mevcut değil.",
+          "ticketCurrency": "Bu biletin müşterisi başka bir para biriminde faturalandırılıyor, bu yüzden süre oraya taşınamaz.",
+          "ticketMerged": "Bu bilet başka bir biletle birleştirildi. Birleştirildiği bileti seçin."
         },
         "errors": {
           "bulkApprovalFailed": "Toplu onay başarısız oldu. Tekrar dene.",
@@ -2247,7 +2249,9 @@
         "deleteConfirmTitle": "Zaman girişi silinsin mi?",
         "deleteConfirmMessage": "Bu işlem {{ticket}} biletindeki {{duration}} girişini kalıcı olarak kaldırır. Geri alınamaz.",
         "deleteConfirmMessageNoTicket": "Bu işlem {{duration}} girişini kalıcı olarak kaldırır. Geri alınamaz.",
-        "noteInvoiceCue": "Faturalama ayarlarınız notları gizlemedikçe müşteriler bu notu faturalarında görür."
+        "noteInvoiceCue": "Faturalama ayarlarınız notları gizlemedikçe müşteriler bu notu faturalarında görür.",
+        "ticketStays": "Başka bir bilet seçilmedi: süre {{ticket}} biletinde kalır.",
+        "ticketRecalculated": "Kaydedildiğinde faturalandırma bu bilet için yeniden hesaplanır."
       },
       "sourceBadge": {
         "timer": "Zamanlayıcı",
