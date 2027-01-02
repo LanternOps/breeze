@@ -207,6 +207,12 @@ describe('ConnectSsoCard: Retry after a failed read', () => {
     expect(screen.queryByTestId('connect-sso-load-error')).toBeNull();
   });
 
+  it('an answer that holds no list is a failure, not "nothing to link"', async () => {
+    fetchWithAuthMock.mockResolvedValue(jsonResponse({ error: 'maintenance' }));
+    render(<ConnectSsoCard />);
+    expect(await screen.findByTestId('connect-sso-load-error')).toBeInTheDocument();
+  });
+
   it('takes the card away when there is nothing to link, and keeps the focus in its place', async () => {
     fetchWithAuthMock.mockResolvedValueOnce(jsonResponse({}, false, 500)).mockResolvedValue(jsonResponse({ data: [] }));
     render(<ConnectSsoCard />);

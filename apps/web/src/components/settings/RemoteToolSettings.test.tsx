@@ -154,3 +154,9 @@ it('reads the tools again after a failed load, and keeps the focus in the card',
   expect(screen.queryByTestId('remote-tool-load-error')).toBeNull();
   await waitFor(() => expect(screen.getByTestId('remote-tool-settings').contains(document.activeElement)).toBe(true));
 });
+
+it('an answer that holds no list is a failure, not "no tools configured"', async () => {
+  mocks.fetchWithAuth.mockResolvedValue({ ok: true, status: 200, json: async () => ({ error: 'maintenance' }) });
+  render(<RemoteToolSettings preferences={{}} />);
+  expect(await screen.findByTestId('remote-tool-load-error')).toBeTruthy();
+});
