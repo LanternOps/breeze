@@ -526,8 +526,8 @@ export default function DeviceLogsTab({
                 onClick={() => setExpandedId(isExpanded ? null : log.id)}
                 className="w-full text-left px-4 py-3 hover:bg-muted/50 transition"
               >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-start gap-3 min-w-0">
+                <div className="flex items-start justify-between gap-3 max-sm:flex-col max-sm:gap-2">
+                  <div className="flex items-start gap-3 min-w-0 max-sm:w-full">
                     <Icon className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
                     <div className="min-w-0">
                       <p
@@ -543,7 +543,7 @@ export default function DeviceLogsTab({
                       </p>
                     </div>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex items-center gap-2 shrink-0 max-sm:w-full max-sm:flex-wrap max-sm:pl-7">
                     <span
                       className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${cc.color}`}
                     >
@@ -556,7 +556,7 @@ export default function DeviceLogsTab({
                     </span>
                     <ChevronDown
                       aria-hidden="true"
-                      className={`h-4 w-4 text-muted-foreground transition-transform ${isExpanded ? "rotate-180" : ""}`}
+                      className={`h-4 w-4 text-muted-foreground transition-transform max-sm:ml-auto ${isExpanded ? "rotate-180" : ""}`}
                     />
                   </div>
                 </div>
