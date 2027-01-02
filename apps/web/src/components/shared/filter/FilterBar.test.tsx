@@ -776,4 +776,24 @@ describe('FilterBar: quick chips that do not all fit', () => {
     resized();
     expect(all()).toBe('492px');
   });
+
+  it.each<[string, () => void]>([
+    ['the scroll button', () => fireEvent.click(get('quick-right'))],
+    ['the focus of another chip', () => get('quick-open').focus()],
+    ['a pointer', () => fireEvent.pointerDown(get('quick'))],
+    ['a finger', () => fireEvent.touchStart(get('quick'))],
+    ['a wheel', () => fireEvent.wheel(get('quick'))],
+  ])('a press does not take the strip back after %s', (_, next) => {
+    vi.useFakeTimers();
+    const state = strip(150);
+    show();
+    state.pressed = true;
+    fireEvent.click(get('quick-closed'));
+    act(() => vi.advanceTimersByTime(300));
+    next();
+    // Where the person went in the meantime: the pressed chip is cut off there.
+    state.scrollLeft = 10;
+    act(() => vi.advanceTimersByTime(1000));
+    expect(state.scrollLeft).toBe(10);
+  });
 });

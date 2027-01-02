@@ -83,7 +83,10 @@ export function ChipStrip({
     clearTimeout(way.current?.timer);
     clearTimeout(afterPress.current);
   }, []);
+  /** Whoever moves on after a press, or moves the strip, is not taken back to the chip. */
+  const stayHere = () => clearTimeout(afterPress.current);
   const scroll = (direction: -1 | 1) => {
+    stayHere();
     const el = ref.current;
     if (!el) return;
     const ahead = way.current ? way.current.to - el.scrollLeft : 0;
@@ -118,7 +121,7 @@ export function ChipStrip({
     <>
     {/* Their room stays when no chip is left, also where it is a line of its own. */}
     {none ? <div className="hidden h-6 min-w-0 flex-[9999_999_auto] sm:block sm:max-w-(--all-chips) sm:basis-(--chips)" style={room} aria-hidden="true" data-testid={idOf('quick-room')} /> : (
-    <div className="relative flex min-w-0 flex-[9999_999_auto] items-center sm:max-w-(--all-chips) sm:basis-(--chips)" style={room}>
+    <div className="relative flex min-w-0 flex-[9999_999_auto] items-center sm:max-w-(--all-chips) sm:basis-(--chips)" style={room} onFocus={stayHere} onPointerDown={stayHere} onTouchStart={stayHere} onWheel={stayHere}>
       <div
         ref={ref}
         role="group"
@@ -139,7 +142,7 @@ export function ChipStrip({
                 onToggle(chip);
                 // Once the mark is drawn, and a second click can no longer meet the chip beside it.
                 const pressed = event.currentTarget;
-                clearTimeout(afterPress.current);
+                stayHere();
                 afterPress.current = setTimeout(() => { if (pressed.isConnected) showWhole(pressed); }, SCROLL_MS);
               }}
               title={chip.title}
