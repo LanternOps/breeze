@@ -131,7 +131,7 @@ export function ToolDiscoveryPanel({ since }: Props) {
         {header}
         <div
           data-testid="ai-risk-discovery-error"
-          className="flex items-center justify-between gap-4 rounded-lg border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-700"
+          className="flex items-center justify-between gap-4 rounded-lg border border-red-500/30 bg-red-500/10 p-4 text-sm text-destructive-ink"
         >
           <span>{state.timedOut ? t("aiRiskToolDiscovery.timeout") : t("aiRiskToolDiscovery.error")}</span>
           <button

@@ -251,7 +251,7 @@ export default function ThirdPartyCatalogEditor({ initial, onClose, onSaved }: P
             data-testid="catalog-editor-submit"
             onClick={() => void submit()}
             disabled={!canSubmit || saving}
-            className="px-3 py-2 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+            className="px-3 py-2 text-sm bg-primary text-primary-foreground rounded hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
           >
             {saving && <Loader2 className="w-4 h-4 animate-spin" />}
             {editing ? t('admin.thirdPartyCatalogEditor.saveChanges') : t('admin.thirdPartyCatalogEditor.addPackage')}

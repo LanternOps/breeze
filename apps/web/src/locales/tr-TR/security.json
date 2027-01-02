@@ -214,6 +214,7 @@
   "aiRiskToolExecutionAnalytics": {
     "avgDurationByToolMs": "Araca Göre Ortalama Süre (ms)",
     "avgMs": "Ort ms",
+    "executions": "Yürütmeler",
     "executionsOverTime": "Zaman içinde çalıştırmalar",
     "mostUsedToolsTop10": "En Çok Kullanılan Araçlar (İlk 10)",
     "noDurationDataAvailable": "Süre verisi mevcut değil",

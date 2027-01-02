@@ -11,10 +11,10 @@ import {
   ShieldOff,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import { formatToolName } from "../../lib/utils";
 import { isToolHiddenForViewer, usePreviewFeatures } from "../../lib/featureMaturity";
 import { TIER_DEFINITIONS, TOOL_CATEGORY_LABEL_KEYS, groupByCategory } from "./tierConfig";
 import type { ToolCategory, TierIconName } from "./tierConfig";
+import { useToolName } from "./useToolName";
 
 // tierConfig.ts is imported by an api-side contract test (issue #2686) and so
 // must stay dependency-free; it names its icons and they are resolved here.
@@ -76,6 +76,7 @@ function TierCard({
   onToggle: (key: string) => void;
 }) {
   const { t } = useTranslation("security");
+  const toolName = useToolName();
   const Icon = TIER_ICONS[tier.iconName];
   // Tools of hidden features the server does not preview are not listed.
   const previewFeatures = usePreviewFeatures();
@@ -85,10 +86,10 @@ function TierCard({
     return tools.filter(
       (t) =>
         t.name.toLowerCase().includes(search) ||
-        formatToolName(t.name).toLowerCase().includes(search) ||
+        toolName(t.name).toLowerCase().includes(search) ||
         t.description.toLowerCase().includes(search),
     );
-  }, [tier.tools, search, previewFeatures]);
+  }, [tier.tools, search, previewFeatures, toolName]);
   const groups = useMemo(() => groupByCategory(filteredTools), [filteredTools]);
   if (search && filteredTools.length === 0) return null;
   return (
@@ -148,6 +149,7 @@ function CategoryGroup({
   onToggle: () => void;
 }) {
   const { t } = useTranslation("security");
+  const toolName = useToolName();
   return (
     <div className="border-b last:border-b-0">
       <button
@@ -171,7 +173,7 @@ function CategoryGroup({
             <div key={tool.name} className="flex gap-2 text-xs leading-5 pl-5">
               <span className="mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full bg-muted-foreground/40" />
               <p>
-                <span className="font-medium">{formatToolName(tool.name)}</span>
+                <span className="font-medium">{toolName(tool.name)}</span>
                 <span className="ml-1 text-muted-foreground">
                   — {tool.description}
                 </span>

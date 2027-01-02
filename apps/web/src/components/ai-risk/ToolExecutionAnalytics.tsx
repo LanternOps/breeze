@@ -170,7 +170,7 @@ export function ToolExecutionAnalytics({ data, loading }: Props) {
                   <Bar
                     dataKey="count"
                     fill="#3b82f6"
-                    name="Executions"
+                    name={t("aiRiskToolExecutionAnalytics.executions")}
                     radius={[0, 4, 4, 0]}
                   />
                 </BarChart>

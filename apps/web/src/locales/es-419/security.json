@@ -214,6 +214,7 @@
   "aiRiskToolExecutionAnalytics": {
     "avgDurationByToolMs": "Duración promedio por herramienta (ms)",
     "avgMs": "ms promedio",
+    "executions": "Ejecuciones",
     "executionsOverTime": "Ejecuciones a lo largo del tiempo",
     "mostUsedToolsTop10": "Herramientas más utilizadas (Top 10)",
     "noDurationDataAvailable": "No hay datos de duración disponibles",
