@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type FormEvent, useCallback } from 
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { MAX_DISCOVERY_SUBNET_HOSTS, findOversizedDiscoverySubnet } from '@breeze/shared';
+import { formatNumber } from '@/lib/i18n/format';
 import TimezoneSelect from '../shared/TimezoneSelect';
 import { useDefaultTimezone } from '../../hooks/useDefaultTimezone';
 import StoredSecretField, { type StoredSecret } from './StoredSecretField';
@@ -152,7 +153,7 @@ function validateSubnets(lines: string[], deepScan: boolean, t: TFunction): stri
         // @breeze/shared discoverySubnetLimit).
         errors.push(t('discoveryProfileForm.validation.subnetTooLarge', {
           value: line,
-          limit: MAX_DISCOVERY_SUBNET_HOSTS.toLocaleString(),
+          limit: formatNumber(MAX_DISCOVERY_SUBNET_HOSTS),
         }));
       }
     } else if (IP_REGEX.test(line)) {

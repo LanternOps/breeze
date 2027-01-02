@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { formatsIn } from '@/testUtils/formatsIn';
 
 import DiscoveryProfileForm, { type DiscoveryProfileFormValues } from './DiscoveryProfileForm';
 
@@ -329,4 +330,12 @@ it('keeps what was typed when the list of sites arrives later', () => {
   expect(screen.getByLabelText('Profile name')).toHaveValue('Typed');
   // The only site there is, is chosen.
   expect(screen.getByLabelText('Site')).toHaveValue('site-1');
+});
+
+it('writes the largest subnet in the language of the person', () => {
+  formatsIn('de-DE');
+  const { container } = render(<DiscoveryProfileForm initialValues={baseProfile} sites={[]} onSubmit={vi.fn()} />);
+  fireEvent.change(screen.getByDisplayValue('192.0.2.0/24'), { target: { value: '0.0.0.0/0' } });
+  fireEvent.submit(container.querySelector('form')!);
+  expect(screen.getByText(/subnet is too large/)).toHaveTextContent('65.536');
 });

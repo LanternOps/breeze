@@ -16,6 +16,7 @@ import { EntityLink, type EntityKind } from '@/components/shared/EntityLink';
 import { showToast } from '@/components/shared/Toast';
 import { useAiStore } from '@/stores/aiStore';
 import { useOrgStore } from '@/stores/orgStore';
+import { formatDateTime } from '@/lib/dateTimeFormat';
 import { formatRelativeTime } from '@/lib/utils';
 import { parseConcernProposal } from '@/lib/wispConcernProposal';
 import { wispAttemptSentence } from '@/lib/wispAttemptSentence';
@@ -462,7 +463,7 @@ export function WispConcernsPanel({
           <span>{formatRelativeTime(created)}</span>
           {!live && <span data-testid="wisp-concern-status">{t(/* i18n-dynamic */ `wispConcerns.${c.status}`)}</span>}
           {quiet && (
-            <span data-testid="wisp-concern-quiet">{t('wispConcerns.quietUntil', { when: quiet.toLocaleString() })}</span>
+            <span data-testid="wisp-concern-quiet">{t('wispConcerns.quietUntil', { when: formatDateTime(quiet) })}</span>
           )}
           {c.recipient?.digestOnly && <span data-testid="wisp-concern-digest">{t('wispConcerns.digestOnly')}</span>}
         </div>

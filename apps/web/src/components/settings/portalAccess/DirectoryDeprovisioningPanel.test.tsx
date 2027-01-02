@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { formatsIn } from '@/testUtils/formatsIn';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { DirectoryDeprovisioningPanel } from './DirectoryDeprovisioningPanel';
 import type { PortalDirectoryActionRow, PortalDirectoryRunSummary, PortalDirectoryStatusView } from './types';
@@ -230,4 +231,11 @@ describe('DirectoryDeprovisioningPanel', () => {
     const { container } = render(<DirectoryDeprovisioningPanel orgId={ORG} canEdit providers={{ microsoft: false, google: false }} />);
     expect(container).toBeEmptyDOMElement();
   });
+});
+
+it('writes when a directory was read in the language of the person', async () => {
+  formatsIn('de-DE');
+  mockStatus(view());
+  render(<DirectoryDeprovisioningPanel orgId={ORG} canEdit providers={BOTH} />);
+  expect(await screen.findByTestId('portal-directory-source-entra')).toHaveTextContent(/14\.11\.2026, \d/);
 });

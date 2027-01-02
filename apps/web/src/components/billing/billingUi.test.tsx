@@ -1,5 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+import { formatsIn } from '@/testUtils/formatsIn';
 
 import { MarginPanel } from './billingUi';
 import type { QuoteProfit } from '@breeze/shared';
@@ -63,4 +64,15 @@ describe('MarginPanel — profit margin percent', () => {
     render(<MarginPanel profit={profit({ oneTimeNet: '30.00', oneTimeRevenue: '50.00' })} currency="USD" idPrefix="invoice" />);
     expect(screen.getByTestId('invoice-margin-pct-onetime')).toHaveTextContent('(60.0%)');
   });
+});
+
+it('MarginPanel writes each percent in the language of the person', () => {
+  formatsIn('de-DE');
+  render(<MarginPanel profit={profit({
+    oneTimeNet: '30.00', oneTimeRevenue: '50.00', monthlyRecurringNet: '15.00', monthlyRecurringRevenue: '40.00',
+    annualRecurringNet: '10.00', annualRecurringRevenue: '60.00',
+  })} currency="USD" />);
+  expect(screen.getByTestId('quote-margin-pct-onetime')).toHaveTextContent('(60,0 %)');
+  expect(screen.getByTestId('quote-margin-pct-monthly')).toHaveTextContent('(37,5 %)');
+  expect(screen.getByTestId('quote-margin-pct-annual')).toHaveTextContent('(16,7 %)');
 });

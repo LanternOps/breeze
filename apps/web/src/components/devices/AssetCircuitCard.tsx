@@ -6,6 +6,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { useRecordFetch } from '@/hooks/useRecordOrg';
 import { ActionError, handleActionError, runAction } from '../../lib/runAction';
 import { usePermissions } from '../../lib/permissions';
+import { formatNumber } from '@/lib/i18n/format';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
 import FeatureGate from '../shared/FeatureGate';
@@ -100,8 +101,8 @@ function isRoleResponse(v: unknown): v is RoleResponse {
 }
 
 function formatBandwidth(bps: number): string {
-  if (bps >= 1e9) return `${Number((bps / 1e9).toFixed(2))} Gbps`;
-  return `${Number((bps / 1e6).toFixed(2))} Mbps`;
+  if (bps >= 1e9) return `${formatNumber(bps / 1e9, { maximumFractionDigits: 2 })} Gbps`;
+  return `${formatNumber(bps / 1e6, { maximumFractionDigits: 2 })} Mbps`;
 }
 
 /**

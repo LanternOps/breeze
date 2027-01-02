@@ -84,7 +84,7 @@ describe('SystemCleanupPanel — cancel', () => {
     const result = screen.getByTestId('system-cleanup-result');
     await waitFor(() => expect(result).toHaveFocus());
     expect(result).toHaveTextContent('Cancelled. The device had started already and reported what it still did:');
-    expect(result).toHaveTextContent('Freed 1 KB');
+    expect(result).toHaveTextContent('Freed 1.00 KB');
     expect(result).toHaveTextContent('Component store cleanup: completed');
     expect(screen.queryByTestId('system-cleanup-running')).toBeNull();
     expect(screen.queryByText(/cancelled_by_operator/)).toBeNull();
@@ -112,7 +112,7 @@ describe('SystemCleanupPanel — cancel', () => {
     fireEvent.click(button);
     await poll();
     expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
-    expect(screen.getByTestId('system-cleanup-result')).toHaveTextContent('Freed 2 KB');
+    expect(screen.getByTestId('system-cleanup-result')).toHaveTextContent('Freed 2.00 KB');
   });
 
   it.each([
@@ -193,7 +193,7 @@ describe('SystemCleanupPanel — where the focus is', () => {
     await startByKeyboard();
     run = done;
     await poll();
-    expect(screen.getByTestId('system-cleanup-volume-C:')).toHaveTextContent(/^C: 1 KB freed$/);
-    expect(screen.getByTestId('system-cleanup-volume-/')).toHaveTextContent(/^\/: 0 Bytes freed$/);
+    expect(screen.getByTestId('system-cleanup-volume-C:')).toHaveTextContent(/^C: 1\.00 KB freed$/);
+    expect(screen.getByTestId('system-cleanup-volume-/')).toHaveTextContent(/^\/: 0 B freed$/);
   });
 });

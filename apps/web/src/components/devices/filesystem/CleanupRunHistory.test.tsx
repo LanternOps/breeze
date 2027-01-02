@@ -117,7 +117,7 @@ describe('CleanupRunHistory', () => {
     render(<CleanupRunHistory deviceId="dev-1" refreshToken={0} />);
 
     const row = await screen.findByTestId('cleanup-run-r1');
-    expect(within(row).getByText(/4\.0 KB reclaimable/)).toBeInTheDocument();
+    expect(within(row).getByText(/4\.00 KB reclaimable/)).toBeInTheDocument();
   });
 
   it('labels the kind and the status from the catalog, not from the raw token', async () => {
@@ -134,7 +134,7 @@ describe('CleanupRunHistory', () => {
     const first = await screen.findByTestId('cleanup-run-r1');
     expect(within(first).getByText('File cleanup')).toBeInTheDocument();
     expect(within(first).getByText('Executed')).toBeInTheDocument();
-    expect(within(first).getByText('2.0 KB reclaimed')).toBeInTheDocument();
+    expect(within(first).getByText('2.00 KB reclaimed')).toBeInTheDocument();
 
     const second = screen.getByTestId('cleanup-run-r2');
     expect(within(second).getByText('System cleanup')).toBeInTheDocument();

@@ -4,6 +4,7 @@ import '@/lib/i18n';
 import { ScrollText, RefreshCw } from 'lucide-react';
 import { fetchWithAuth } from '../../stores/auth';
 import { formatDateTime } from '@/lib/dateTimeFormat';
+import { formatNumber } from '@/lib/i18n/format';
 import { deviceDisplayLabel } from '@/lib/deviceDisplayLabel';
 import { DeviceCell } from '../shared/list';
 import ReadFailed from '../shared/ReadFailed';
@@ -190,8 +191,8 @@ export default function DnsSecurityEventsTab() {
               ? t('dnsSecurityDnsSecurityEventsTab.loading')
               : t(/* i18n-dynamic */ countKey, {
                   count: total,
-                  shown: events.length.toLocaleString(),
-                  total: total.toLocaleString(),
+                  shown: formatNumber(events.length),
+                  total: formatNumber(total),
                 })}
           </p>
           )}

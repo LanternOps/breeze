@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { formatsIn } from '@/testUtils/formatsIn';
 import { expectReady, expectWaiting, held } from '../../testUtils/waitingButton';
 
 const fetchWithAuth = vi.fn();
@@ -292,4 +293,14 @@ describe('work that the invoice left out', () => {
     expect(await screen.findByTestId('ticket-invoice-waiting')).toBeInTheDocument();
     expect(screen.getByRole('dialog')).toHaveTextContent('Nothing could be invoiced. The work below cannot be billed yet.');
   });
+});
+
+it.each([
+  ['beside an invoice', () => ok({ ...made, heldForHourBlock: { count: 2, hours: 1.5 } })],
+  ['when nothing else is there', () => failed(409, { error: 'nothing', code: 'NOTHING_TO_INVOICE', details: { heldForHourBlock: { count: 2, hours: 1.5 } } })],
+])('writes the hours that wait for a block in the language of the person: %s', async (_when, answer) => {
+  formatsIn('de-DE');
+  post = answer;
+  show(); press();
+  await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'warning', message: expect.stringContaining('(1,5 hours)') }));
 });

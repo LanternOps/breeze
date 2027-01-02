@@ -5,11 +5,12 @@ import {
   type SlaPriority,
   type TicketSlaPerformanceRow,
 } from '@breeze/shared';
+import { formatPercent } from '@/lib/i18n/format';
 
 const NOT_MEASURED = 'N/A';
 
 function percent(ratio: number | null): string {
-  return ratio === null ? NOT_MEASURED : `${(ratio * 100).toFixed(1)}%`;
+  return ratio === null ? NOT_MEASURED : formatPercent(ratio, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 }
 
 function PriorityRow({ row, label }: { row: TicketSlaPerformanceRow; label: string }) {

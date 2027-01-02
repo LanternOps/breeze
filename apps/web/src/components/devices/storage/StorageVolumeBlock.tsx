@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { HardDrive } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { useChartWidth } from '../usePrinting';
+import { useChartWidth } from '@/hooks/usePrinting';
 import type { YAxisTickContentProps } from 'recharts';
 import type { DeviceVolumeHistory } from '@breeze/shared';
 import { formatStorage } from './storageSize';

@@ -5,6 +5,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { ActionError } from '../../lib/runAction';
 import { useTicketAction, useTicketMessageText } from './ticketActionContext';
 import { navigateTo } from '@/lib/navigation';
+import { formatNumber } from '@/lib/i18n/format';
 import { loginPathWithNext } from '../../lib/authScope';
 import { showToast } from '../shared/Toast';
 import { Dialog } from '../shared/Dialog';
@@ -15,6 +16,9 @@ import TicketInvoiceLinks from './TicketInvoiceLinks';
 import { NO_DRAFTS_SEEN, WORK_ON_DRAFT, countLeftOut, leftOutOf, workOnDraftsOf, type LeftOutWork, type WorkOnDrafts } from '../../lib/api/invoices';
 import type { BillingReadState } from './TicketTimeBilling';
 import type { AssembleInvoiceResponse, BlockedCurrencyGroup, MissingRateEntry } from './ticketWorkbenchTypes';
+
+/** 1.5 -> "1.5", 2 -> "2": hours have two decimals at most, never padded. */
+const hoursText = (hours: number | string): string => formatNumber(Number(hours), { maximumFractionDigits: 2 });
 
 const TITLE_ID = 'ticket-invoice-blocked-title';
 
@@ -95,7 +99,7 @@ export default function TicketInvoiceAction({ ticketId, billingRead }: {
       // Entries inside a block-hours window are held until the block period closes (#4547).
       const held = result?.data?.heldForHourBlock;
       if (held && held.count > 0) {
-        showToast({ type: 'warning', message: text(t('ticketWorkbench.invoice.heldForHourBlock', { count: held.count, hours: Number(Number(held.hours).toFixed(2)) })) });
+        showToast({ type: 'warning', message: text(t('ticketWorkbench.invoice.heldForHourBlock', { count: held.count, hours: hoursText(held.hours) })) });
       }
       const complete = blocked.length === 0 && missing.length === 0 && countLeftOut(leftOut) === 0;
       if (!shown.current) {
@@ -148,7 +152,7 @@ export default function TicketInvoiceAction({ ticketId, billingRead }: {
         // runAction already toasted the server's message; add WHY when the work is merely held for a block.
         const held = (err.body as { details?: { heldForHourBlock?: { count: number; hours: number } } } | undefined)?.details?.heldForHourBlock;
         if (held && held.count > 0) {
-          showToast({ type: 'warning', message: text(t('ticketWorkbench.invoice.heldForHourBlock', { count: held.count, hours: Number(Number(held.hours).toFixed(2)) })) });
+          showToast({ type: 'warning', message: text(t('ticketWorkbench.invoice.heldForHourBlock', { count: held.count, hours: hoursText(held.hours) })) });
         }
       }
     } finally {

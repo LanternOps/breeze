@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { formatsIn } from '@/testUtils/formatsIn';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
@@ -762,4 +763,11 @@ describe('OrgDocumentsTab (#5573 W03)', () => {
       expect(await screen.findByTestId('org-documents-table')).toBeInTheDocument();
     });
   });
+});
+
+it('writes the size of a document in the language of the person', async () => {
+  formatsIn('de-DE');
+  orgFetch.mockResolvedValue(json({ data: [doc({ byteSize: 1_572_864 })] }));
+  renderTab();
+  expect(await screen.findAllByText('1,50 MB')).not.toHaveLength(0);
 });

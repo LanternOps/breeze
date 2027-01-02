@@ -2,12 +2,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import type { HourBlockEstimate } from '@breeze/shared';
+import { formatNumber } from '@/lib/i18n/format';
 import { listContractHourPeriods, type HourPeriodRow } from '../../lib/api/contracts';
 import { formatDate, formatMoney } from '../billing/invoiceTypes';
 import { InvoiceNameLink } from './contractLinks';
 
-/** 6.5 -> "6.5", 10 -> "10", "12.00" -> "12": hours are 2-dp, never padded. */
-const fmtHours = (n: number | string): string => String(Number(Number(n).toFixed(2)));
+/** 6.5 -> "6.5", 10 -> "10", "12.00" -> "12": hours are 2-dp, never padded, in the language of the person. */
+const fmtHours = (n: number | string): string => formatNumber(Number(n), { maximumFractionDigits: 2 });
 const PAGE = 12;
 
 interface Props {

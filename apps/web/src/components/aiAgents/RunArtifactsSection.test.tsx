@@ -1,5 +1,6 @@
 import { fireEvent, render, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { formatsIn } from '@/testUtils/formatsIn';
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock('@/stores/auth', () => ({ fetchWithAuth: vi.fn(), handleSessionExpired: vi.fn() }));
@@ -87,4 +88,10 @@ describe('RunArtifactsSection wording', () => {
     const { getByTestId } = render(<RunArtifactsSection artifacts={[artifact]} orgId="org-1" />);
     expect(getByTestId('run-artifact-row-a1')).toHaveTextContent('aiAgentsPage.runs.detail.artifacts.kinds.output');
   });
+});
+
+it('writes the size of a file in the language of the person', () => {
+  formatsIn('de-DE');
+  const { getByTestId } = render(<RunArtifactsSection artifacts={[artifact]} orgId="org-1" />);
+  expect(getByTestId('run-artifact-row-a1')).toHaveTextContent('39,2 KB');
 });

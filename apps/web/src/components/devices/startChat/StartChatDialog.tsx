@@ -9,6 +9,7 @@ import { showToast } from '@/components/shared/Toast';
 import { useOpensRecords } from '@/hooks/useOpensRecords';
 import { getAssistRecipients, startAssistRequest } from '@/lib/assistRecipients';
 import { ENABLE_ENDPOINT_MESSAGING } from '@/lib/featureFlags';
+import { formatNumber } from '@/lib/i18n/format';
 import { navigateTo } from '@/lib/navigation';
 import { usePermissions } from '@/lib/permissions';
 import { randomUuid } from '@/lib/randomUuid';
@@ -255,7 +256,7 @@ function Compose({ device, onClose, onMessage }: Omit<Props, 'open'> & { onMessa
               <textarea data-testid="start-chat-message" className={field + ' py-2'} rows={4} disabled={sending}
                 value={message} onChange={e => setMessage(e.target.value)} aria-invalid={tooLong} />
               {tooLong && <span className="text-xs text-destructive">
-                {message.length.toLocaleString()} / {messageLimit.toLocaleString()}
+                {formatNumber(message.length)} / {formatNumber(messageLimit)}
               </span>}
             </label>
             <label className="block">

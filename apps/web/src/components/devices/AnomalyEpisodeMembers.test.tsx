@@ -1,5 +1,6 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { formatsIn } from '@/testUtils/formatsIn';
 import AnomalyEpisodeMembers from './AnomalyEpisodeMembers';
 import { fetchWithAuth } from '../../stores/auth';
 
@@ -48,5 +49,12 @@ describe('AnomalyEpisodeMembers', () => {
     render(<AnomalyEpisodeMembers deviceId="dev-1" episodeId="episode-1" />);
 
     expect(await screen.findByTestId('anomaly-episode-members-error')).toBeTruthy();
+  });
+
+  it('writes the score in the language of the person', async () => {
+    formatsIn('de-DE');
+    fetchWithAuthMock.mockResolvedValue(makeJsonResponse({ data: { id: 'episode-1', members: [member], membersTruncated: false } }));
+    render(<AnomalyEpisodeMembers deviceId="dev-1" episodeId="episode-1" />);
+    expect(await screen.findByText('8,1')).toBeTruthy();
   });
 });

@@ -2,6 +2,7 @@ import '@/lib/i18n';
 
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { formatsIn } from '@/testUtils/formatsIn';
 
 import AssetCircuitCard from './AssetCircuitCard';
 import { fetchWithAuth } from '../../stores/auth';
@@ -343,5 +344,12 @@ describe('AssetCircuitCard', () => {
     render(<AssetCircuitCard subject="device" id={ID} />);
     await screen.findByText('lan1');
     expect(screen.queryByTestId(`asset-circuit-toggle-${IF2}`)).toBeNull();
+  });
+
+  it.each([[2_500_000_000, '2,5 Gbps'], [1_544_000, '1,54 Mbps']])('writes %s bits per second in the language of the person', async (bandwidthBps, text) => {
+    formatsIn('de-DE');
+    route(() => res(payload({ circuits: [circuit({ bandwidthBps })] })));
+    render(<AssetCircuitCard subject="device" id={ID} />);
+    expect(await screen.findByTestId('asset-circuit-bandwidth')).toHaveTextContent(text);
   });
 });

@@ -84,7 +84,7 @@ describe('FileField', () => {
     const big = csvFile('a', 'huge.csv');
     Object.defineProperty(big, 'size', { value: FILE_FIELD_MAX_BYTES + 1 });
     drop(big);
-    expect(await screen.findByRole('alert')).toHaveTextContent('huge.csv is larger than 10 MB. Choose a smaller file.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('huge.csv is larger than 10.0 MB. Choose a smaller file.');
     expect(onText).not.toHaveBeenCalled();
   });
 

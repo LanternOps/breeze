@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { formatsIn } from '@/testUtils/formatsIn';
 
 const { fetchWithAuthMock } = vi.hoisted(() => ({ fetchWithAuthMock: vi.fn() }));
 vi.mock('@/stores/auth', () => ({ fetchWithAuth: fetchWithAuthMock }));
@@ -139,4 +140,10 @@ describe('TicketAttachmentList', () => {
     expect(await screen.findByTestId('ticket-attachment-error-a-9')).toHaveTextContent("You don't have permission to view this.");
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
   });
+});
+
+it('writes the size of a file in the language of the person', () => {
+  formatsIn('de-DE');
+  render(<TicketAttachmentList ticketId="t-1" attachments={[{ ...pdf('a-1'), byteSize: 1_572_864 }]} />);
+  expect(screen.getByText('1,50 MB')).toBeInTheDocument();
 });
