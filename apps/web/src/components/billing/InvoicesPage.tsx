@@ -33,7 +33,7 @@ import { TotalsUnavailableCard } from './shared/TotalsUnavailableCard';
 import { StateRegion } from '../shared/states/StateRegion';
 import { type CursorRequest, type PagedQuery, useCursorPages } from './shared/useCursorPages';
 import { AskedRecords } from './shared/AskedRecords';
-import { MissingRateList } from './shared/MissingRateList';
+import { LeftOutWorkList, MissingRateList } from './shared/MissingRateList';
 import { WorkOnDraftQuestion } from './shared/WorkOnDraftQuestion';
 import { useBillingListFilter } from './shared/useBillingListFilter';
 import { useAskedRows } from './shared/useAskedRows';
@@ -42,7 +42,7 @@ import { showsStatusAlone, statusAlone, statusChips } from './shared/statusFilte
 import { INVOICE_COLUMNS, INVOICE_SORTS, invoiceColumns } from './invoiceColumns';
 import { type InvoiceFilterParams, invoiceFilterFields, invoiceFilterParams, invoiceName, invoiceStateLabel, invoiceStatusLabel, invoiceFilterSupports, invoiceLegacyKeys } from './invoiceListFilter';
 import { appendBillingListParams } from '../../lib/api/billingList';
-import { NO_DRAFTS_SEEN, WORK_ON_DRAFT, workOnDraftsOf, type WorkOnDrafts } from '../../lib/api/invoices';
+import { NO_DRAFTS_SEEN, WORK_ON_DRAFT, countLeftOut, leftOutOf, workOnDraftsOf, type LeftOutWork, type WorkOnDrafts } from '../../lib/api/invoices';
 import { FilterBar } from '../shared/filter/FilterBar';
 import { ObjectList, type ListQueryState, type ObjectAction } from '../shared/list';
 import { EmptyState } from '../shared/states';
@@ -67,14 +67,14 @@ interface Site {
 
 interface HeldForHourBlock { count: number; hours: number }
 interface AssembleResult {
-  data: { id?: string; invoice?: { id?: string }; blockedByCurrency?: BlockedCurrencyGroup[]; missingRate?: MissingRateEntry[]; heldForHourBlock?: HeldForHourBlock };
+  data: { id?: string; invoice?: { id?: string }; blockedByCurrency?: BlockedCurrencyGroup[]; missingRate?: MissingRateEntry[]; heldForHourBlock?: HeldForHourBlock; leftOut?: LeftOutWork };
 }
 /** What an assembly was asked with: "make another one" repeats exactly that. */
 interface AssembleRequest { orgId: string; body: { siteId?: string; from: string; to: string; currencyCode?: string } }
 /** A draft that exists, and the work that is not on it. */
-interface LeftOut { draftId?: string; missingRate: MissingRateEntry[]; notes: string[] }
+interface LeftOut { draftId?: string; missingRate: MissingRateEntry[]; work?: LeftOutWork; notes: string[] }
 /** Why nothing could be assembled. `of` is the work that was asked for, so that it is not shown for other work. */
-interface Refused { of: string; blocked: BlockedCurrencyGroup[]; missingRate: MissingRateEntry[] }
+interface Refused { of: string; blocked: BlockedCurrencyGroup[]; missingRate: MissingRateEntry[]; work?: LeftOutWork }
 
 /** What the bulk actions answer; the lists come from the issue alone. */
 interface BulkAnswer {
@@ -218,6 +218,7 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
   // becomes an "assemble in <code>" shortcut, or ALL_MISSING_RATE). Cleared on every submit.
   const [refused, setRefused] = useState<Refused | null>(null);
   const [leftOut, setLeftOut] = useState<LeftOut | null>(null);
+  const leftOutCount = (leftOut?.missingRate.length ?? 0) + countLeftOut(leftOut?.work);
   // The work is on a draft already, and nothing was made yet.
   const [onDraft, setOnDraft] = useState<{ drafts: WorkOnDrafts; request: AssembleRequest } | null>(null);
   // Counts the openings of the dialog: a question is for the one it was pressed in.
@@ -344,9 +345,10 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
         notes.push(t('invoicesPage.dialog.heldForHourBlock', { count: held.count, hours: formatNumber(Number(held.hours), { maximumFractionDigits: 2 }) }));
       }
       const missingRate = result?.data?.missingRate ?? [];
-      if (missingRate.length > 0) {
-        // Somebody has to set a rate, or these hours are never billed: stay and list them.
-        setLeftOut({ draftId: newId, missingRate, notes });
+      const work = result?.data?.leftOut;
+      if (missingRate.length > 0 || countLeftOut(work) > 0) {
+        // Somebody has to act, or these hours are never billed: stay and list them.
+        setLeftOut({ draftId: newId, missingRate, work, notes });
         refresh();
         return;
       }
@@ -361,14 +363,16 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
         return;
       }
       setOnDraft(null);
+      const work = leftOutOf(err);
       if (err instanceof ActionError && (err.code === 'ALL_BLOCKED_BY_CURRENCY' || err.code === 'ALL_MISSING_RATE')) {
         // runAction already toasted the server's explanation; keep the dialog
         // open and surface the per-currency shortcuts and the entries without a rate.
         const details = (err.body as { details?: { blockedByCurrency?: BlockedCurrencyGroup[]; missingRate?: MissingRateEntry[] } } | undefined)?.details;
-        setRefused({ of: assembleWork, blocked: details?.blockedByCurrency ?? [], missingRate: details?.missingRate ?? [] });
+        setRefused({ of: assembleWork, blocked: details?.blockedByCurrency ?? [], missingRate: details?.missingRate ?? [], work });
         return;
       }
       if (err instanceof ActionError && err.code === 'NOTHING_TO_INVOICE') {
+        if (countLeftOut(work) > 0) setRefused({ of: assembleWork, blocked: [], missingRate: [], work });
         // runAction already toasted the server's message; say WHY when the work is merely held for a block.
         const held = (err.body as { details?: { heldForHourBlock?: HeldForHourBlock } } | undefined)?.details?.heldForHourBlock;
         if (held && held.count > 0) {
@@ -887,6 +891,10 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
               <MissingRateList entries={shownRefusal.missingRate} testIdPrefix="invoices-assemble" />
             </div>
           )}
+          {/* Always there: a screen reader says what arrives in it, not a region that appears. */}
+          <div className={shownRefusal?.work ? 'space-y-3 text-sm' : 'sr-only'} role="status">
+            {shownRefusal?.work && <LeftOutWorkList work={shownRefusal.work} testIdPrefix="invoices-assemble" />}
+          </div>
 
           <div className="flex justify-end gap-2 pt-2">
             <button
@@ -918,11 +926,11 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
         onMakeAnother={() => { if (onDraft) void submitDialog(undefined, onDraft); }}
       />
 
-      {/* The draft exists, but hours without a rate are not on it */}
+      {/* The draft exists, but some time is not on it */}
       <Dialog
         open={leftOut !== null}
         onClose={() => setLeftOut(null)}
-        title={t('invoicesPage.leftOut.title', { count: leftOut?.missingRate.length ?? 0 })}
+        title={t('invoicesPage.leftOut.title', { count: leftOutCount })}
         labelledBy="invoices-left-out-title"
         // The list exists only here, and assembling again would make a second draft.
         dismissOnBackdrop={false}
@@ -931,10 +939,15 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
         {leftOut && (
           <div className="space-y-4 text-sm" data-testid="invoices-left-out">
             <h2 id="invoices-left-out-title" className="text-base font-semibold">
-              {t('invoicesPage.leftOut.title', { count: leftOut.missingRate.length })}
+              {t('invoicesPage.leftOut.title', { count: leftOutCount })}
             </h2>
-            <p>{t('invoicesPage.leftOut.explanation')}</p>
-            <MissingRateList entries={leftOut.missingRate} testIdPrefix="invoices-left-out" />
+            {leftOut.missingRate.length > 0 ? (
+              <>
+                <p>{t('invoicesPage.leftOut.explanation')}</p>
+                <MissingRateList entries={leftOut.missingRate} testIdPrefix="invoices-left-out" />
+              </>
+            ) : <p>{t('leftOutWork.draftMade')}</p>}
+            {leftOut.work && <LeftOutWorkList work={leftOut.work} testIdPrefix="invoices-left-out" />}
             {leftOut.notes.map((note) => <p key={note}>{note}</p>)}
             <div className="flex flex-wrap justify-end gap-2">
               <button

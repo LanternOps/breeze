@@ -45,9 +45,11 @@ async function entry(f: Fixture, patch: EntryPatch = {}): Promise<string> {
     return row!.id;
   });
 }
+const running = (f: Fixture, patch: EntryPatch = {}) => entry(f, { endedAt: null, durationMinutes: null, startedAt: at(0), description: 'Running', ...patch });
+
 const ctx = (f: Fixture): DbAccessContext => ({ scope: 'partner', orgId: null, accessibleOrgIds: [f.orgId], accessiblePartnerIds: [f.partnerId], userId: f.userId });
 const admin = (f: Fixture): review.AssemblyActor => ({
-  userId: f.userId, partnerId: f.partnerId, accessibleOrgIds: [f.orgId], seesAllTime: true, readsInvoices: true,
+  userId: f.userId, partnerId: f.partnerId, accessibleOrgIds: [f.orgId], seesAllTime: true, readsInvoices: true, readsTime: true, readsTickets: true,
 });
 const month = (f: Fixture) => ({ orgId: f.orgId, from: iso(at(30)), to: iso(at(-1)) });
 const fromTicket = (f: Fixture, draftsSeen?: string, actor = admin(f)) =>
@@ -163,6 +165,91 @@ describe.runIf(RUN).each([['EUR', '100.00', '100.00'], ['JPY', '9000.00', '9000.
       const named = await withDbAccessContext(ctx(f), () => review.listTicketInvoices(f.ticketId, admin(f)));
       expect(named).toEqual([{ id: draft.invoice.id, invoiceNumber: null, status: 'draft', sentAt: null, createdAt: draft.invoice.createdAt, issueDate: null }]);
       await expect(withDbAccessContext(ctx(f), () => review.listTicketInvoices(other.ticketId, admin(f)))).rejects.toMatchObject({ status: 404 });
+    });
+  });
+
+  describe('work that is left out', () => {
+    it('counts and names older, waiting and running entries, and bills none of them', async () => {
+      const billed = await entry(f);
+      const older = await entry(f, { startedAt: at(49), description: 'Seven weeks ago' });
+      const waiting = await entry(f, { billingStatus: 'awaiting_approval', description: 'Waits' });
+      const timer = await running(f);
+      // Not left out: written off, covered, not billable.
+      await entry(f, { billingStatus: 'no_charge', startedAt: at(49) });
+      await entry(f, { billingStatus: 'contract', startedAt: at(49) });
+      await entry(f, { isBillable: false, startedAt: at(49) });
+
+      const out = await fromOrg(f, 'none');
+      expect(out.invoice.total).toBe(total);
+      expect(out.lines.map((l) => l.sourceId)).toEqual([billed]);
+      expect(out.leftOut).toEqual({
+        older: { count: 1, entries: [{ timeEntryId: older, ticketId: f.ticketId, description: 'Seven weeks ago', day: iso(at(49)), hours: '1.00', technicianId: f.userId, technicianName: 'Tech a' }] },
+        waiting: { count: 1, entries: [expect.objectContaining({ timeEntryId: waiting, hours: '1.00' })] },
+        running: { count: 1, entries: [expect.objectContaining({ timeEntryId: timer })] },
+      });
+      expect(out.leftOut.running.entries[0]).not.toHaveProperty('hours');
+      const now = Object.fromEntries((await statuses(f)).map((r) => [r.id, r.s]));
+      expect([now[older], now[waiting], now[timer]]).toEqual(['not_billed', 'awaiting_approval', 'not_billed']);
+    });
+
+    it('the ticket has no period: older work is on the draft, waiting and running work is named', async () => {
+      await entry(f, { startedAt: at(49) });
+      await entry(f, { billingStatus: 'awaiting_approval' });
+      await running(f);
+      const out = await fromTicket(f, 'none');
+      expect(out.invoice.total).toBe(total);
+      expect([out.leftOut.older.count, out.leftOut.waiting.count, out.leftOut.running.count]).toEqual([0, 1, 1]);
+    });
+
+    it('says it also when there is nothing to invoice', async () => {
+      await running(f);
+      const err = await refused(f, () => svc.assembleDraftFromTicket(f.ticketId, admin(f)));
+      expect(err).toMatchObject({ code: 'NOTHING_TO_INVOICE', details: { leftOut: { running: { count: 1 } } } });
+      expect(await invoicesOf(f)).toEqual([]);
+    });
+
+    it('older work that is on a draft already is not called left out', async () => {
+      await entry(f, { startedAt: at(49) });
+      await fromTicket(f);
+      await entry(f);
+      expect((await fromOrg(f)).leftOut.older).toEqual({ count: 0, entries: [] });
+    });
+
+    it('in the evening west of UTC a timer of today is counted, and for a period that is over it is not', async () => {
+      const asOf = new Date('2026-07-16T00:30:00Z'); // 15 July, 17:30 in Los Angeles
+      await running(f, { startedAt: new Date('2026-07-16T00:05:00Z') });
+      await entry(f, { startedAt: new Date('2026-07-15T23:10:00Z'), billingStatus: 'awaiting_approval' });
+      const ask = (from: string, to: string) => withDbAccessContext(ctx(f), () => review.leftOutOfOrg(f.orgId, { from, to, timeZone: 'America/Los_Angeles' }, admin(f), asOf));
+      const today = await ask('2026-07-01', '2026-07-15');
+      expect([today.waiting.count, today.running.count]).toEqual([1, 1]);
+      const before = await ask('2026-06-01', '2026-06-30');
+      expect([before.waiting.count, before.running.count]).toEqual([0, 0]);
+    });
+
+    it('names fifty of a group, the oldest first, and counts all', async () => {
+      await withSystemDbAccessContext(() => db.insert(timeEntries).values(Array.from({ length: 53 }, (_, i) => ({
+        partnerId: f.partnerId, orgId: f.orgId, userId: f.userId, ticketId: f.ticketId, startedAt: at(100 - i), endedAt: new Date(at(100 - i).getTime() + 3_600_000),
+        durationMinutes: 60, description: `Old ${i}`, isBillable: true, hourlyRate: rate, billingStatus: 'not_billed' as const, isApproved: true, currencyCode: currency,
+      }))));
+      const { older } = (await refused(f, () => svc.assembleDraftFromOrg(month(f), admin(f)))).details.leftOut;
+      expect(older.count).toBe(53);
+      expect(older.entries.map((e: review.LeftOutEntry) => e.description)).toEqual(Array.from({ length: 50 }, (_, i) => `Old ${i}`));
+    });
+
+    it('names only entries that the person may open; the others are counted', async () => {
+      const waits = (patch: EntryPatch) => entry(f, { billingStatus: 'awaiting_approval', ...patch });
+      const mine = await waits({});
+      const theirs = await waits({ userId: f.otherUserId });
+      await waits({ userId: f.otherUserId, ticketId: null });
+      await entry(f);
+      const technician = { ...admin(f), seesAllTime: false };
+      const some = (await fromOrg(f, undefined, technician)).leftOut.waiting;
+      expect(some.count).toBe(3);
+      // One's own on the timesheet; a colleague's on the ticket, where its time is listed, without the person.
+      expect(some.entries.map((e) => [e.timeEntryId, e.technicianId]).sort()).toEqual([[mine, f.userId], [theirs, undefined]].sort());
+      expect(some.entries.every((e) => e.technicianName === undefined)).toBe(true);
+      expect((await fromOrg(f, undefined, { ...technician, readsTickets: false })).leftOut.waiting.entries.map((e) => e.timeEntryId)).toEqual([mine]);
+      expect((await fromOrg(f, undefined, { ...technician, readsTime: false })).leftOut.waiting).toEqual({ count: 3, entries: [] });
     });
   });
 

@@ -2538,6 +2538,20 @@
     "setRateFor": "Definir tarifa para {{description}} (se abre en una pestaña nueva)",
     "whoCan": "Un administrador puede definir todas estas tarifas. Un técnico cuyo rol permita administrar la facturación de los registros de tiempo puede definir las de sus propios registros hasta que se aprueben."
   },
+  "leftOutWork": {
+    "older_one": "{{count}} registro de tiempo es anterior al período elegido. Para facturarlo, arma una factura para sus fechas.",
+    "older_other": "{{count}} registros de tiempo son anteriores al período elegido. Para facturarlos, arma una factura para sus fechas.",
+    "waiting_one": "{{count}} registro de tiempo espera la aprobación del cliente.",
+    "waiting_other": "{{count}} registros de tiempo esperan la aprobación del cliente.",
+    "running_one": "{{count}} temporizador sigue en marcha.",
+    "running_other": "{{count}} temporizadores siguen en marcha.",
+    "notListed_one": "{{count}} registro de tiempo más no aparece aquí.",
+    "notListed_other": "{{count}} registros de tiempo más no aparecen aquí.",
+    "open": "Abrir",
+    "openFor": "Abrir {{description}} (se abre en una pestaña nueva)",
+    "draftMade": "Se creó el borrador. El siguiente trabajo no está incluido y sigue sin facturar.",
+    "nothingMade": "No se pudo facturar nada. El siguiente trabajo todavía no se puede facturar."
+  },
   "workOnDraft": {
     "title": "Este trabajo ya está en un borrador",
     "one": "Este trabajo ya está en un borrador del {{date}}. ¿Quieres abrirlo?",

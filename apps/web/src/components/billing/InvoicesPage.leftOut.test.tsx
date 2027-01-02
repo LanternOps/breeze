@@ -256,6 +256,41 @@ describe('InvoicesPage — work that the draft left out', () => {
       expect(screen.getByTestId('invoices-assemble-missing-rate-te-1')).toBeInTheDocument();
     });
   });
+
+  describe('older, waiting and running work', () => {
+    const none = { count: 0, entries: [] };
+    const entry = (id: string, more = {}) => ({ timeEntryId: id, ticketId: 't-9', description: `Work ${id}`, day: '2026-06-03', hours: '2.00', ...more });
+    const leftOut = {
+      older: { count: 3, entries: [entry('te-5', { technicianId: 'tech-me' }), entry('te-6')] },
+      waiting: { count: 1, entries: [] },
+      running: none,
+    };
+
+    it('is counted and named, and the draft is not opened over it', async () => {
+      assembleAnswer = async () => json({ data: { ...DRAFT, missingRate: [], leftOut } });
+      await openAndAssemble();
+      const older = await screen.findByTestId('invoices-left-out-older');
+      expect(screen.getByRole('dialog')).toHaveAccessibleName('4 time entries are not on the draft');
+      expect(older).toHaveTextContent('3 time entries are older than the chosen period. To bill them, assemble an invoice for their dates.');
+      expect(older).toHaveTextContent('1 more time entry is not listed here.');
+      expect(screen.getByTestId('invoices-left-out-older-open-te-5')).toHaveAttribute('href', '/timesheet#week=2026-06-01&tech=tech-me&entry=te-5');
+      expect(screen.getByTestId('invoices-left-out-older-open-te-6')).toHaveAttribute('href', expect.stringContaining('t-9'));
+      expect(screen.getByTestId('invoices-left-out-waiting')).toHaveTextContent("1 time entry is waiting for the customer's approval.");
+      expect(screen.queryByTestId('invoices-left-out-running')).toBeNull();
+      // No word about rates when no rate is missing.
+      expect(screen.queryByTestId('invoices-left-out-missing-rate')).toBeNull();
+      expect(navigateTo).not.toHaveBeenCalled();
+      expect(screen.getByTestId('invoices-left-out-open-draft')).toHaveAttribute('href', '/billing/invoices/inv-9');
+    });
+
+    it('is named in the form when nothing could be invoiced, until the period is another one', async () => {
+      assembleAnswer = async () => json({ error: 'No work', code: 'NOTHING_TO_INVOICE', details: { leftOut } }, false, 409);
+      await openAndAssemble();
+      expect(await screen.findByTestId('invoices-assemble-older')).toHaveTextContent('Work te-5');
+      fireEvent.change(screen.getByTestId('invoices-assemble-from'), { target: { value: '2026-01-01' } });
+      expect(screen.queryByTestId('invoices-assemble-older')).toBeNull();
+    });
+  });
 });
 
 describe('InvoicesPage — work that is on a draft already', () => {

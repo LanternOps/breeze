@@ -2538,6 +2538,20 @@
     "setRateFor": "Imposta tariffa per {{description}} (si apre in una nuova scheda)",
     "whoCan": "Un amministratore può impostare tutte queste tariffe. Un tecnico il cui ruolo consente di gestire la fatturazione delle registrazioni di tempo può impostare quelle delle proprie registrazioni finché non vengono approvate."
   },
+  "leftOutWork": {
+    "older_one": "{{count}} registrazione di tempo è precedente al periodo scelto. Per fatturarla, componi una fattura per le sue date.",
+    "older_other": "{{count}} registrazioni di tempo sono precedenti al periodo scelto. Per fatturarle, componi una fattura per le loro date.",
+    "waiting_one": "{{count}} registrazione di tempo attende l'approvazione del cliente.",
+    "waiting_other": "{{count}} registrazioni di tempo attendono l'approvazione del cliente.",
+    "running_one": "{{count}} timer è ancora in corso.",
+    "running_other": "{{count}} timer sono ancora in corso.",
+    "notListed_one": "Un'altra registrazione di tempo ({{count}}) non è elencata qui.",
+    "notListed_other": "Altre {{count}} registrazioni di tempo non sono elencate qui.",
+    "open": "Apri",
+    "openFor": "Apri {{description}} (si apre in una nuova scheda)",
+    "draftMade": "La bozza è stata creata. Il lavoro seguente non vi compare e non è ancora fatturato.",
+    "nothingMade": "Non è stato possibile fatturare nulla. Il lavoro seguente non può ancora essere fatturato."
+  },
   "workOnDraft": {
     "title": "Questo lavoro è già in una bozza",
     "one": "Questo lavoro è già in una bozza del {{date}}. Vuoi aprirla?",

@@ -28,7 +28,7 @@ const parseJson = (text: string): unknown => { try { return JSON.parse(text); } 
 function assemblyActorFrom(c: { get: (k: string) => unknown }): AssemblyActor {
   const perms = c.get('permissions') as UserPermissions | undefined;
   const may = (p: { resource: string; action: string }) => !!perms && hasPermission(perms, p.resource, p.action);
-  return { ...invoiceActorFrom(c), readsInvoices: may(PERMISSIONS.INVOICES_READ) };
+  return { ...invoiceActorFrom(c), readsInvoices: may(PERMISSIONS.INVOICES_READ), readsTime: may(PERMISSIONS.TIME_ENTRIES_READ), readsTickets: may(PERMISSIONS.TICKETS_READ) };
 }
 
 // Mounted at top level so the paths read /orgs/:orgId/invoices/assemble and /tickets/:ticketId/invoice

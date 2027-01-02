@@ -2538,6 +2538,20 @@
     "setRateFor": "Définir le taux pour {{description}} (s’ouvre dans un nouvel onglet)",
     "whoCan": "Un administrateur peut définir tous ces taux. Un technicien dont le rôle permet de gérer la facturation des saisies de temps peut définir ceux de ses propres saisies tant qu'elles ne sont pas approuvées."
   },
+  "leftOutWork": {
+    "older_one": "{{count}} saisie de temps est antérieure à la période choisie. Pour la facturer, assemblez une facture pour ses dates.",
+    "older_other": "{{count}} saisies de temps sont antérieures à la période choisie. Pour les facturer, assemblez une facture pour leurs dates.",
+    "waiting_one": "{{count}} saisie de temps attend l'approbation du client.",
+    "waiting_other": "{{count}} saisies de temps attendent l'approbation du client.",
+    "running_one": "{{count}} minuteur tourne encore.",
+    "running_other": "{{count}} minuteurs tournent encore.",
+    "notListed_one": "{{count}} autre saisie de temps n'est pas affichée ici.",
+    "notListed_other": "{{count}} autres saisies de temps ne sont pas affichées ici.",
+    "open": "Ouvrir",
+    "openFor": "Ouvrir {{description}} (s’ouvre dans un nouvel onglet)",
+    "draftMade": "Le brouillon a été créé. Le travail ci-dessous n'y figure pas et reste non facturé.",
+    "nothingMade": "Rien n'a pu être facturé. Le travail ci-dessous ne peut pas encore être facturé."
+  },
   "workOnDraft": {
     "title": "Ce travail figure déjà dans un brouillon",
     "one": "Ce travail figure déjà dans un brouillon du {{date}}. Voulez-vous l'ouvrir ?",

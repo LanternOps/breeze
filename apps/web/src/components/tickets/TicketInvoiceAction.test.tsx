@@ -23,6 +23,7 @@ const D2 = { id: 'inv-d2', createdAt: '2026-06-05T12:00:00Z', currencyCode: 'JPY
 const onDraft = (drafts: unknown[], hidden: number, seen: string, shared = 2) =>
   failed(409, { error: 'on a draft', code: 'WORK_ON_DRAFT', details: { onDrafts: { drafts, hidden, shared, of: 2, seen } } });
 const made = { invoice: { id: 'inv-new' }, blockedByCurrency: [], missingRate: [] };
+const none = { count: 0, entries: [] };
 
 let list: () => Response | Promise<Response>;
 let post: () => Response | Promise<Response>;
@@ -165,9 +166,42 @@ describe('the invoices of the ticket', () => {
   });
 
   it('are read again after an invoice was made', async () => {
+    post = () => ok({ ...made, missingRate: [], leftOut: { older: none, waiting: none, running: { count: 1, entries: [] } } });
     show();
     await waitFor(() => expect(lists()).toHaveLength(1));
     press();
     await waitFor(() => expect(lists().length).toBeGreaterThan(1));
+  });
+});
+
+describe('work that the invoice left out', () => {
+  const leftOut = {
+    older: none,
+    waiting: { count: 3, entries: [
+      { timeEntryId: 'te-1', ticketId: 'tk-1', description: 'Printer repair', day: '2026-06-03', hours: '2.00', technicianId: 'tech-me' },
+      { timeEntryId: 'te-2', ticketId: 'tk-1', description: 'Server move', day: '2026-06-04', hours: '1.50' },
+    ] },
+    running: { count: 1, entries: [] },
+  };
+
+  it('is counted and named, with a link where the person may open it, and the draft is one press away', async () => {
+    post = () => ok({ ...made, leftOut });
+    show(); press();
+    const waiting = await screen.findByTestId('ticket-invoice-waiting');
+    expect(waiting).toHaveTextContent("3 time entries are waiting for the customer's approval.");
+    expect(waiting).toHaveTextContent('1 more time entry is not listed here.');
+    expect(screen.getByTestId('ticket-invoice-waiting-open-te-1')).toHaveAttribute('href', '/timesheet#week=2026-06-01&tech=tech-me&entry=te-1');
+    // That entry is on the ticket on screen.
+    expect(screen.queryByTestId('ticket-invoice-waiting-open-te-2')).toBeNull();
+    expect(screen.getByTestId('ticket-invoice-running')).toHaveTextContent('1 timer is still running.');
+    expect(screen.queryByTestId('ticket-invoice-older')).toBeNull();
+    expect(navigateTo).not.toHaveBeenCalled();
+  });
+
+  it('is named when there was nothing to invoice', async () => {
+    post = () => failed(409, { error: 'x', code: 'NOTHING_TO_INVOICE', details: { leftOut } });
+    show(); press();
+    expect(await screen.findByTestId('ticket-invoice-waiting')).toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toHaveTextContent('Nothing could be invoiced. The work below cannot be billed yet.');
   });
 });

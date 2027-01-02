@@ -2538,6 +2538,20 @@
     "setRateFor": "Definir valor para {{description}} (abre em uma nova aba)",
     "whoCan": "Um administrador pode definir todos estes valores. Um técnico cuja função permita gerenciar o faturamento dos lançamentos de tempo pode definir os dos próprios lançamentos até que sejam aprovados."
   },
+  "leftOutWork": {
+    "older_one": "{{count}} lançamento de tempo é anterior ao período escolhido. Para faturá-lo, monte uma fatura para as datas dele.",
+    "older_other": "{{count}} lançamentos de tempo são anteriores ao período escolhido. Para faturá-los, monte uma fatura para as datas deles.",
+    "waiting_one": "{{count}} lançamento de tempo aguarda a aprovação do cliente.",
+    "waiting_other": "{{count}} lançamentos de tempo aguardam a aprovação do cliente.",
+    "running_one": "{{count}} cronômetro ainda está em andamento.",
+    "running_other": "{{count}} cronômetros ainda estão em andamento.",
+    "notListed_one": "Mais {{count}} lançamento de tempo não está listado aqui.",
+    "notListed_other": "Mais {{count}} lançamentos de tempo não estão listados aqui.",
+    "open": "Abrir",
+    "openFor": "Abrir {{description}} (abre em uma nova aba)",
+    "draftMade": "O rascunho foi criado. O trabalho abaixo não está nele e continua não faturado.",
+    "nothingMade": "Nada pôde ser faturado. O trabalho abaixo ainda não pode ser faturado."
+  },
   "workOnDraft": {
     "title": "Este trabalho já está em um rascunho",
     "one": "Este trabalho já está em um rascunho de {{date}}. Deseja abri-lo?",

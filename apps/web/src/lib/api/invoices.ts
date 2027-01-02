@@ -25,6 +25,24 @@ export function workOnDraftsOf(err: unknown): WorkOnDrafts | null {
   return q && Array.isArray(q.drafts) && typeof q.seen === 'string' ? q : null;
 }
 
+/** Time that an assembly left out. Nothing of it was billed. */
+export interface LeftOutEntry {
+  timeEntryId: string; ticketId: string | null; description: string;
+  /** The timesheet day (`YYYY-MM-DD`). */
+  day: string;
+  /** Absent while the timer runs. */
+  hours?: string;
+  /** Present when this person may open the timesheet the entry is on. */
+  technicianId?: string; technicianName?: string;
+}
+/** `count` is of all; `entries` are those that this person may open. */
+export interface LeftOutGroup { count: number; entries: LeftOutEntry[] }
+export interface LeftOutWork { older: LeftOutGroup; waiting: LeftOutGroup; running: LeftOutGroup }
+
+export const countLeftOut = (work: LeftOutWork | undefined): number => (work ? work.older.count + work.waiting.count + work.running.count : 0);
+/** What a refused assembly left out; undefined on an older API. */
+export const leftOutOf = (err: unknown): LeftOutWork | undefined => detailsOf(err)?.leftOut as LeftOutWork | undefined;
+
 /** An invoice that bills work of a ticket. */
 export interface TicketInvoice {
   id: string; invoiceNumber: string | null; status: string; sentAt: string | null; createdAt: string; issueDate: string | null;

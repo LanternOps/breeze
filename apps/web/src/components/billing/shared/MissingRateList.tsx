@@ -7,10 +7,12 @@ import { usePermissions } from '../../../lib/permissions';
 import { claimSamePageHashClick } from '../../../lib/samePageHashClick';
 import { useAuthStore } from '../../../stores/auth';
 import type { MissingRateEntry } from '../../tickets/ticketWorkbenchTypes';
+import type { LeftOutEntry, LeftOutGroup, LeftOutWork } from '../../../lib/api/invoices';
+import { entityHref } from '../../shared/EntityLink';
 import { timesheetWeekOf } from '../../time/timeEntryDay';
 
 /** The entry on the timesheet of its technician; the timesheet alone when the answer did not say whose or when. */
-function timesheetHref({ day, technicianId, timeEntryId }: MissingRateEntry): string {
+function timesheetHref({ day, technicianId, timeEntryId }: Pick<MissingRateEntry, 'day' | 'technicianId' | 'timeEntryId'>): string {
   if (!day || !technicianId) return '/timesheet';
   return `/timesheet#week=${timesheetWeekOf(day)}&tech=${encodeURIComponent(technicianId)}&entry=${encodeURIComponent(timeEntryId)}`;
 }
@@ -35,6 +37,84 @@ function useTimeRights(): { maySetRate: (entry: MissingRateEntry) => boolean; ma
     maySetRate: ({ technicianId, isApproved }) => mayPrice && (mayEditAll || (!isApproved && (!technicianId || technicianId === myId))),
     maySeeNames: mayEditAll && !isOrgUser,
   };
+}
+
+const dayText = (day: string) => formatDate(`${day}T00:00:00Z`, { timeZone: 'UTC', year: 'numeric', month: 'short', day: 'numeric' });
+
+/** One kind of left-out time: how much there is, and each entry that this person may open. */
+function LeftOutEntries({ group: { count, entries }, heading, testId, onTicketId }: {
+  group: LeftOutGroup;
+  heading: string;
+  testId: string;
+  onTicketId?: string;
+}) {
+  const { t } = useTranslation('billing');
+  const hrefOf = (entry: LeftOutEntry) => (entry.technicianId ? timesheetHref(entry)
+    : entry.ticketId && entry.ticketId !== onTicketId ? entityHref('ticket', entry.ticketId) : null);
+  const notListed = count - entries.length;
+  if (count === 0) return null;
+  return (
+    <section className="space-y-2" data-testid={testId}>
+      <p className="font-medium">{heading}</p>
+      {entries.length > 0 && (
+        <ul
+          // It scrolls, so the keyboard has to reach it.
+          tabIndex={0}
+          aria-label={heading}
+          className="max-h-48 space-y-2 overflow-y-auto rounded-md border bg-muted/30 p-2 text-sm"
+        >
+          {entries.map((entry) => {
+            const href = hrefOf(entry);
+            return (
+              <li key={entry.timeEntryId} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1" data-testid={`${testId}-${entry.timeEntryId}`}>
+                <span className="min-w-0 break-words">
+                  <span className="font-medium">{entry.description}</span>
+                  <span className="text-foreground/70">
+                    {entry.technicianName && <> · {entry.technicianName}</>}
+                    {' · '}{dayText(entry.day)}
+                    {entry.hours !== undefined && <> · {t('missingRate.hours', { hours: formatNumber(Number(entry.hours)) })}</>}
+                  </span>
+                </span>
+                {href && (
+                  <a
+                    href={href}
+                    // A tab of its own: this list exists only here.
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={(event) => claimSamePageHashClick(event)}
+                    aria-label={t('leftOutWork.openFor', { description: entry.description })}
+                    className="shrink-0 font-medium text-primary-ink underline"
+                    data-testid={`${testId}-open-${entry.timeEntryId}`}
+                  >
+                    {t('leftOutWork.open')}
+                  </a>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {notListed > 0 && <p className="text-muted-foreground">{t('leftOutWork.notListed', { count: notListed })}</p>}
+    </section>
+  );
+}
+
+/** Time that an invoice did not take for another reason than its rate: older than the period, held for the customer, still running. */
+export function LeftOutWorkList({ work, testIdPrefix, onTicketId }: {
+  work: LeftOutWork;
+  testIdPrefix: string;
+  /** The ticket on screen: no link leads to where the person is. */
+  onTicketId?: string;
+}) {
+  const { t } = useTranslation('billing');
+  const { older, waiting, running } = work;
+  return (
+    <>
+      <LeftOutEntries group={older} heading={t('leftOutWork.older', { count: older.count })} testId={`${testIdPrefix}-older`} onTicketId={onTicketId} />
+      <LeftOutEntries group={waiting} heading={t('leftOutWork.waiting', { count: waiting.count })} testId={`${testIdPrefix}-waiting`} onTicketId={onTicketId} />
+      <LeftOutEntries group={running} heading={t('leftOutWork.running', { count: running.count })} testId={`${testIdPrefix}-running`} onTicketId={onTicketId} />
+    </>
+  );
 }
 
 /** Billable time entries that an invoice left out because they have no hourly rate, each with the way to set one. */
@@ -65,7 +145,7 @@ export function MissingRateList({ entries, testIdPrefix }: {
               <span className="font-medium">{entry.description}</span>
               <span className="text-foreground/70">
                 {maySeeNames && entry.technicianName && <> · {entry.technicianName}</>}
-                {entry.day && <> · {formatDate(`${entry.day}T00:00:00Z`, { timeZone: 'UTC', year: 'numeric', month: 'short', day: 'numeric' })}</>}
+                {entry.day && <> · {dayText(entry.day)}</>}
                 {' · '}{t('missingRate.hours', { hours: formatNumber(Number(entry.hours)) })}
               </span>
             </span>

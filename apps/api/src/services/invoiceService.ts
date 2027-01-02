@@ -43,7 +43,7 @@ import { isInvoiceRemoteDeletedMarker, type AccountingProviderId } from './accou
 import { accountingProviderDisplayName, LEGACY_UNTARGETED_JOB_PROVIDER } from './accounting/providerRegistry';
 import { gatherOrgTimeEntries, gatherOrgParts, gatherOrgAiUsageCharges, gatherTicketBillables, mergeAssembly, type AssemblyResult, type DraftLineSpec, type MissingRateSpec } from './invoiceAssembly';
 import {
-  findDraftsHolding, lockInvoiceAssembly, workOnDraftError, type AssemblyActor,
+  countLeftOut, findDraftsHolding, leftOutOfOrg, leftOutOfTicket, lockInvoiceAssembly, workOnDraftError, type AssemblyActor, type LeftOutWork,
 } from './invoiceAssemblyReview';
 import { buildSellerSnapshot, buildBillToAddress } from './sellerSnapshot';
 import { hourBlockHoldWindows, isHeldForHourBlock } from './contractHourBlockHolds';
@@ -1625,6 +1625,7 @@ async function finishAssembly(
   gathered: AssemblyResult,
   nothingMessage: string,
   actor: AssemblyActor,
+  leftOut: LeftOutWork,
   draftsSeen: string | undefined
 ) {
   const blockedByCurrency = summarizeBlocked(gathered.blockedByCurrency);
@@ -1638,23 +1639,23 @@ async function finishAssembly(
     if (blockedByCurrency.length > 0) {
       throw new InvoiceServiceError(
         `All unbilled work is in ${blockedByCurrency.map((b) => b.currencyCode).join(', ')}; this draft is in ${inv.currencyCode} — assemble a draft in that currency instead`,
-        409, 'ALL_BLOCKED_BY_CURRENCY', { blockedByCurrency, missingRate, heldForHourBlock }
+        409, 'ALL_BLOCKED_BY_CURRENCY', { blockedByCurrency, missingRate, heldForHourBlock, leftOut }
       );
     }
     if (missingRate.length > 0) {
       throw new InvoiceServiceError(
         `${missingRate.length} billable time ${missingRate.length === 1 ? 'entry has' : 'entries have'} no hourly rate in ${inv.currencyCode} — set a rate on ${missingRate.length === 1 ? 'it' : 'them'} and assemble again`,
-        409, 'ALL_MISSING_RATE', { missingRate, heldForHourBlock }
+        409, 'ALL_MISSING_RATE', { missingRate, heldForHourBlock, leftOut }
       );
     }
     if (heldForHourBlock.count > 0) {
       const n = heldForHourBlock.count;
       throw new InvoiceServiceError(
         `${nothingMessage} — ${n} ${n === 1 ? 'entry' : 'entries'} (${heldForHourBlock.hours} h) ${n === 1 ? 'is' : 'are'} held for a block of hours and will bill when its period closes`,
-        409, 'NOTHING_TO_INVOICE', { heldForHourBlock }
+        409, 'NOTHING_TO_INVOICE', { heldForHourBlock, leftOut }
       );
     }
-    throw new InvoiceServiceError(nothingMessage, 409, 'NOTHING_TO_INVOICE');
+    throw new InvoiceServiceError(nothingMessage, 409, 'NOTHING_TO_INVOICE', countLeftOut(leftOut) > 0 ? { leftOut } : undefined);
   }
   if (draftsSeen !== undefined) {
     const onDrafts = await findDraftsHolding(inv, gathered.included, actor);
@@ -1665,7 +1666,7 @@ async function finishAssembly(
   }
   await materializeLines(inv.id, inv.orgId, gathered.included);
   await recomputeInvoiceTotals(inv.id);
-  return { ...(await getInvoice(inv.id, actor)), blockedByCurrency, missingRate, heldForHourBlock };
+  return { ...(await getInvoice(inv.id, actor)), blockedByCurrency, missingRate, heldForHourBlock, leftOut };
 }
 
 export async function assembleDraftFromOrg(
@@ -1703,7 +1704,8 @@ export async function assembleDraftFromOrg(
     await gatherOrgParts(input.orgId, from, to, inv!.currencyCode),
     await gatherOrgAiUsageCharges(input.orgId, to, inv!.currencyCode, documentLocale)
   );
-  return finishAssembly(inv!, gathered, 'No unbilled billable work in range', actor, input.draftsSeen);
+  const leftOut = await leftOutOfOrg(input.orgId, { from: input.from, to: input.to, timeZone }, actor);
+  return finishAssembly(inv!, gathered, 'No unbilled billable work in range', actor, leftOut, input.draftsSeen);
 }
 
 export async function assembleDraftFromTicket(ticketId: string, actor: AssemblyActor, opts: { currencyCode?: string; draftsSeen?: string } = {}) {
@@ -1728,7 +1730,8 @@ export async function assembleDraftFromTicket(ticketId: string, actor: AssemblyA
     return tx.insert(invoices).values({ partnerId, orgId: tk.orgId, status: 'draft', currencyCode, createdBy: actor.userId }).returning();
   });
   const gathered = await gatherTicketBillables(ticketId, inv!.currencyCode, new Date(), timeZone);
-  return finishAssembly(inv!, gathered, 'Nothing billable on this ticket', actor, opts.draftsSeen);
+  const leftOut = await leftOutOfTicket(ticketId, actor);
+  return finishAssembly(inv!, gathered, 'Nothing billable on this ticket', actor, leftOut, opts.draftsSeen);
 }
 
 // ---------------------------------------------------------------------------

@@ -2538,6 +2538,20 @@
     "setRateFor": "Satz für {{description}} festlegen (öffnet in einem neuen Tab)",
     "whoCan": "Ein Administrator kann alle diese Sätze festlegen. Techniker, deren Rolle die Abrechnung von Zeiteinträgen verwalten darf, können die Sätze ihrer eigenen Einträge festlegen, solange diese nicht genehmigt sind."
   },
+  "leftOutWork": {
+    "older_one": "{{count}} Zeiteintrag ist älter als der gewählte Zeitraum. Um ihn abzurechnen, stellen Sie eine Rechnung für seinen Zeitraum zusammen.",
+    "older_other": "{{count}} Zeiteinträge sind älter als der gewählte Zeitraum. Um sie abzurechnen, stellen Sie eine Rechnung für ihren Zeitraum zusammen.",
+    "waiting_one": "{{count}} Zeiteintrag wartet auf die Freigabe des Kunden.",
+    "waiting_other": "{{count}} Zeiteinträge warten auf die Freigabe des Kunden.",
+    "running_one": "{{count}} Timer läuft noch.",
+    "running_other": "{{count}} Timer laufen noch.",
+    "notListed_one": "{{count}} weiterer Zeiteintrag ist hier nicht aufgeführt.",
+    "notListed_other": "{{count}} weitere Zeiteinträge sind hier nicht aufgeführt.",
+    "open": "Öffnen",
+    "openFor": "{{description}} öffnen (öffnet in einem neuen Tab)",
+    "draftMade": "Der Entwurf wurde erstellt. Die folgende Arbeit steht nicht darin und ist weiterhin nicht abgerechnet.",
+    "nothingMade": "Es konnte nichts in Rechnung gestellt werden. Die folgende Arbeit kann noch nicht abgerechnet werden."
+  },
   "workOnDraft": {
     "title": "Diese Arbeit steht bereits in einem Entwurf",
     "one": "Diese Arbeit steht bereits in einem Entwurf vom {{date}}. Möchten Sie ihn öffnen?",

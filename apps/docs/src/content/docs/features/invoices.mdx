@@ -52,6 +52,16 @@ Tracked time and parts keep the currency they were priced in when they were logg
 
 Time entries without an hourly rate are never billed at zero. They stay off the draft, and Breeze lists them with a link to set the rate. Afterwards, delete the draft and assemble again, or issue it and assemble the rest as a second invoice.
 
+### Work that is left out
+
+After assembling, Breeze counts the time entries that are not on the draft, and names those you may open:
+
+- **Older than the chosen period**: unbilled entries from before the **From** date that are not on a draft either. Assemble an invoice for their dates to bill them.
+- **Waiting for the customer's approval**: they can be billed once the customer has approved them.
+- **Timer still running**: they can be billed once the timer is stopped.
+
+Nothing of this is billed or changed by the message. Entries that you may not open are only counted. **Create invoice** on a ticket shows the waiting and running entries of that ticket in the same way.
+
 ### Work that is on a draft already
 
 Work can be on more than one draft until one of them is issued. When you assemble work that is on a draft already, Breeze asks first: **Open the draft** takes you to it, and **Make another one** creates a second draft. Of the drafts with the same work only one can be issued. When only part of the work is on a draft, the question says how many items that are; the others are not billed by issuing that draft. If somebody else creates a draft while the question is open, Breeze asks again.
