@@ -144,8 +144,11 @@ export function scheduleStoredLocaleAfterHydration(
   });
 }
 
-/** Longest wait for the islands of a new frame: one whose code never loads keeps its `ssr` marker for ever. */
-const NEW_FRAME_WAIT_MS = 5_000;
+/**
+ * Longest wait for the islands of a new frame: one whose code never loads keeps its `ssr` marker for
+ * ever. Long, because a language that changes before a slow line has brought the code is the mismatch again.
+ */
+const NEW_FRAME_WAIT_MS = 20_000;
 /** Set while the islands of a new frame hydrate; `locale` is what was asked for meanwhile. */
 let newFrame: { locale?: LocalePreference } | null = null;
 

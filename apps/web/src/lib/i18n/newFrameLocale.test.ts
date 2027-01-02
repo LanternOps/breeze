@@ -68,10 +68,24 @@ describe('the language while a new frame hydrates', () => {
     await vi.waitFor(() => expect(i18n.language).toBe('tr-TR'));
   });
 
+  it('waits for the islands of the last page when two pages follow each other', async () => {
+    swapTo(ISLAND);
+    swapTo(ISLAND);
+    await settle();
+    expect(i18n.language).toBe('en');
+    hydrated();
+    await vi.waitFor(() => expect(i18n.language).toBe('de-DE'));
+  });
+
+  it('comes at once on a page without islands', async () => {
+    swapTo('<p>plain page</p>');
+    await vi.waitFor(() => expect(i18n.language).toBe('de-DE'));
+  });
+
   it('does not wait for ever for an island that never comes alive', async () => {
     vi.useFakeTimers();
     swapTo(ISLAND);
-    await vi.advanceTimersByTimeAsync(4_000);
+    await vi.advanceTimersByTimeAsync(19_000);
     expect(i18n.language).toBe('en');
     await vi.advanceTimersByTimeAsync(1_500);
     expect(i18n.language).toBe('de-DE');
