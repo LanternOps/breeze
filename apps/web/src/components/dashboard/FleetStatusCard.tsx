@@ -2,6 +2,7 @@ import { isInMaintenance } from '../../lib/maintenanceResource';
 import { CheckCircle2, WifiOff } from 'lucide-react';
 import { formatTimeAgo } from '@/lib/formatTime';
 import { useTranslation } from 'react-i18next';
+import { cn } from '@/lib/utils';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { deviceDisplayLabel } from '@/lib/deviceDisplayLabel';
 import { EntityLink } from '@/components/shared/EntityLink';
@@ -27,6 +28,7 @@ export default function FleetStatusCard({
   alerts,
   showOrg,
   onChanged,
+  wide = false,
 }: {
   devices: DashboardQueryState<DeviceStats>;
   offline: DashboardQueryState<OfflineDevice[]>;
@@ -36,6 +38,8 @@ export default function FleetStatusCard({
   showOrg: boolean;
   /** An offline device is no longer one, by what its menu did: read the card again. */
   onChanged: () => void;
+  /** The card has the whole row: its parts stand side by side where there is room. */
+  wide?: boolean;
 }) {
   const { t } = useTranslation('common');
   const organizations = useOrgStore((s) => s.organizations);
@@ -99,86 +103,88 @@ export default function FleetStatusCard({
         </span>
       </div>
 
-      <SegmentedBar
-        data={{ devices: stats }}
-        ariaLabel={t('dashboard.fleetStatus.onlineCount', { online: stats.online, total: stats.total })}
-        segments={[
-          { key: 'online', metric: 'fleet.legend.online', label: t('states.online'), count: stats.online, colorClass: 'bg-success' },
-          { key: 'offline', metric: 'fleet.legend.offline', label: t('states.offline'), count: offlineExact, colorClass: 'bg-chart-neutral' },
-          // Deliberately omitted when zero (unlike SegmentedBar's stable-legend
-          // default): "Other" is rare, and a permanent 0-count legend entry
-          // would beg the question of what it means.
-          ...(other > 0
-            ? [{ key: 'other', metric: 'fleet.legend.other' as const, label: t('dashboard.fleetStatus.other'), count: other, colorClass: 'bg-info' }]
-            : []),
-        ]}
-      />
+      <div data-testid="dashboard-fleet-parts" className={cn(wide && 'md:grid md:grid-cols-2 md:items-start md:gap-8')}>
+        <SegmentedBar
+          data={{ devices: stats }}
+          ariaLabel={t('dashboard.fleetStatus.onlineCount', { online: stats.online, total: stats.total })}
+          segments={[
+            { key: 'online', metric: 'fleet.legend.online', label: t('states.online'), count: stats.online, colorClass: 'bg-success' },
+            { key: 'offline', metric: 'fleet.legend.offline', label: t('states.offline'), count: offlineExact, colorClass: 'bg-chart-neutral' },
+            // Deliberately omitted when zero (unlike SegmentedBar's stable-legend
+            // default): "Other" is rare, and a permanent 0-count legend entry
+            // would beg the question of what it means.
+            ...(other > 0
+              ? [{ key: 'other', metric: 'fleet.legend.other' as const, label: t('dashboard.fleetStatus.other'), count: other, colorClass: 'bg-info' }]
+              : []),
+          ]}
+        />
 
-      {allOnline ? (
-        <div className="flex flex-col items-center py-5 text-center">
-          <div className="mb-2.5 rounded-full bg-success/10 p-2.5">
-            <CheckCircle2 className="h-5 w-5 text-success" />
-          </div>
-          <p className="text-sm font-medium text-foreground">{t('dashboard.fleetStatus.allOnline')}</p>
-          {noSeriousAlert && (
-            <p className="mt-0.5 text-xs text-muted-foreground" data-testid="dashboard-fleet-healthy">
-              {t('dashboard.fleetStatus.healthy')}
-            </p>
-          )}
-        </div>
-      ) : (
-        <div className="mt-4 space-y-0.5">
-          {offline.error != null && !offline.data && (
-            <p className="px-2 py-1.5 text-xs text-muted-foreground">{t('dashboard.stats.loadFailed')}</p>
-          )}
-          {offlineDevices.map((device) => {
-            const name = deviceDisplayLabel(device.displayName, device.hostname) || t('states.unknown');
-            const orgName = showOrg ? organizations?.find((org) => org.id === device.orgId)?.name : undefined;
-            return (
-              <div
-                key={device.id}
-                data-testid={`dashboard-offline-device-${device.id}`}
-                className="flex items-center gap-2.5 rounded-md px-2 py-1.5 text-sm transition-colors hover:bg-muted/40"
-              >
-                <WifiOff className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-                <div className="min-w-0 flex-1">
-                  <div className="truncate font-medium">
-                    <EntityLink kind="device" id={device.id} name={name} />
-                  </div>
-                  {orgName && (
-                    <div className="truncate text-xs">
-                      <EntityLink kind="org" id={opens.org ? device.orgId! : ''} name={orgName} tone="muted" />
-                    </div>
-                  )}
-                </div>
-                <span
-                  className="shrink-0 text-xs tabular-nums text-muted-foreground"
-                  title={device.lastSeenAt
-                    ? t('dashboard.fleetStatus.lastSeenAt', { time: formatDateTime(device.lastSeenAt), interpolation: { escapeValue: false } })
-                    : undefined}
-                >
-                  {device.lastSeenAt ? formatTimeAgo(device.lastSeenAt) : t('dashboard.fleetStatus.neverSeen')}
-                </span>
-                <DeviceMenuOnDemand
-                  deviceId={device.id}
-                  name={name}
-                  testId={`dashboard-offline-menu-${device.id}`}
-                  onRead={(read, _asked, before) => {
-                    if (!read || (before && !countsAsGone(before) && countsAsGone(read))) onChanged();
-                  }}
-                />
-              </div>
-            );
-          })}
-          {offlineExact > offlineDevices.length && (
-            <div className="pt-2 text-center text-xs font-medium text-primary">
-              <DashboardMetric metric="fleet.viewOffline" data={{ devices: stats }}>
-                {t('dashboard.fleetStatus.viewOffline', { count: offlineExact })}
-              </DashboardMetric>
+        {allOnline ? (
+          <div className={cn('flex flex-col items-center py-5 text-center', wide && 'md:py-0')}>
+            <div className="mb-2.5 rounded-full bg-success/10 p-2.5">
+              <CheckCircle2 className="h-5 w-5 text-success" />
             </div>
-          )}
-        </div>
-      )}
+            <p className="text-sm font-medium text-foreground">{t('dashboard.fleetStatus.allOnline')}</p>
+            {noSeriousAlert && (
+              <p className="mt-0.5 text-xs text-muted-foreground" data-testid="dashboard-fleet-healthy">
+                {t('dashboard.fleetStatus.healthy')}
+              </p>
+            )}
+          </div>
+        ) : (
+          <div className={cn('mt-4 min-w-0 space-y-0.5', wide && 'md:mt-0')}>
+            {offline.error != null && !offline.data && (
+              <p className="px-2 py-1.5 text-xs text-muted-foreground">{t('dashboard.stats.loadFailed')}</p>
+            )}
+            {offlineDevices.map((device) => {
+              const name = deviceDisplayLabel(device.displayName, device.hostname) || t('states.unknown');
+              const orgName = showOrg ? organizations?.find((org) => org.id === device.orgId)?.name : undefined;
+              return (
+                <div
+                  key={device.id}
+                  data-testid={`dashboard-offline-device-${device.id}`}
+                  className="flex items-center gap-2.5 rounded-md px-2 py-1.5 text-sm transition-colors hover:bg-muted/40"
+                >
+                  <WifiOff className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate font-medium">
+                      <EntityLink kind="device" id={device.id} name={name} />
+                    </div>
+                    {orgName && (
+                      <div className="truncate text-xs">
+                        <EntityLink kind="org" id={opens.org ? device.orgId! : ''} name={orgName} tone="muted" />
+                      </div>
+                    )}
+                  </div>
+                  <span
+                    className="shrink-0 text-xs tabular-nums text-muted-foreground"
+                    title={device.lastSeenAt
+                      ? t('dashboard.fleetStatus.lastSeenAt', { time: formatDateTime(device.lastSeenAt), interpolation: { escapeValue: false } })
+                      : undefined}
+                  >
+                    {device.lastSeenAt ? formatTimeAgo(device.lastSeenAt) : t('dashboard.fleetStatus.neverSeen')}
+                  </span>
+                  <DeviceMenuOnDemand
+                    deviceId={device.id}
+                    name={name}
+                    testId={`dashboard-offline-menu-${device.id}`}
+                    onRead={(read, _asked, before) => {
+                      if (!read || (before && !countsAsGone(before) && countsAsGone(read))) onChanged();
+                    }}
+                  />
+                </div>
+              );
+            })}
+            {offlineExact > offlineDevices.length && (
+              <div className="pt-2 text-center text-xs font-medium text-primary">
+                <DashboardMetric metric="fleet.viewOffline" data={{ devices: stats }}>
+                  {t('dashboard.fleetStatus.viewOffline', { count: offlineExact })}
+                </DashboardMetric>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

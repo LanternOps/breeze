@@ -357,17 +357,20 @@ export default function DashboardPage() {
           <KpiStrip devices={devices} alerts={alertsSummary} tickets={tickets} patch={patch} onRetry={refresh} />
 
           {/* `grid-cols-1` is minmax(0, 1fr): without it one long device name sets the width of the whole column. */}
-          <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-3">
-            <div className="min-w-0 lg:col-span-2">
-              <AlertsFeed
-                alerts={alerts}
-                summary={alertsSummary}
-                devices={devices}
-                showOrg={currentOrgId === null}
-                onRetry={refresh}
-              />
-            </div>
+          <div className={cn('grid grid-cols-1 items-start gap-6', !alerts.unavailable && 'lg:grid-cols-3')}>
+            {!alerts.unavailable && (
+              <div className="min-w-0 lg:col-span-2">
+                <AlertsFeed
+                  alerts={alerts}
+                  summary={alertsSummary}
+                  devices={devices}
+                  showOrg={currentOrgId === null}
+                  onRetry={refresh}
+                />
+              </div>
+            )}
             <FleetStatusCard
+              wide={alerts.unavailable}
               devices={devices}
               offline={offline}
               alerts={alertsSummary}

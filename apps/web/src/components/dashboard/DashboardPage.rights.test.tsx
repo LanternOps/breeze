@@ -70,6 +70,24 @@ describe('the dashboard asks for alerts and tickets only with the right to read 
     expect(asked()).toEqual([]);
   });
 
+  it('the card of the devices takes the whole row when there is no card of alerts', async () => {
+    signIn('devices:read');
+    accountHolds('devices:read');
+    const { unmount } = render(<DashboardPage />);
+    await settle();
+    const row = () => screen.getByTestId('dashboard-fleet-status').parentElement!;
+    expect(row().children).toHaveLength(1);
+    expect(row()).not.toHaveClass('lg:grid-cols-3');
+    expect(screen.getByTestId('dashboard-fleet-parts')).toHaveClass('md:grid-cols-2');
+    unmount();
+    signIn('*:*');
+    render(<DashboardPage />);
+    await settle();
+    expect(row().children).toHaveLength(2);
+    expect(row()).toHaveClass('lg:grid-cols-3');
+    expect(screen.getByTestId('dashboard-fleet-parts')).not.toHaveClass('md:grid-cols-2');
+  });
+
   it.each([
     ['alerts:read', ['/alerts/summary', '/alerts?']],
     ['tickets:read', ['/tickets/stats']],
