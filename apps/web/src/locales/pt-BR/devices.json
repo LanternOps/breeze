@@ -3838,11 +3838,8 @@
     "autoLinkSuppressed": "A vinculação automática está desativada para este ativo porque alguém o desvinculou. Vincule-o manualmente para reativá-la.",
     "autoLinkSuppressedRead": "A vinculação automática está desativada para este ativo porque alguém o desvinculou.",
     "linkManually": "Vincular manualmente…",
-    "linkManuallySelectDevice": "Selecionar um dispositivo",
     "linkManuallyLinking": "Vinculando…",
     "linkManuallyErrors": {
-      "loadDevices": "Falha ao carregar dispositivos",
-      "noDevices": "Nenhum dispositivo gerenciado neste site.",
       "noSite": "Não foi possível determinar o site deste ativo."
     },
     "provenance": {

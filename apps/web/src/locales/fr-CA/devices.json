@@ -3838,11 +3838,8 @@
     "autoLinkSuppressed": "La liaison automatique est désactivée pour cet actif parce que quelqu'un l'a dissocié. Liez-le manuellement pour la réactiver.",
     "autoLinkSuppressedRead": "La liaison automatique est désactivée pour cet actif parce que quelqu'un l'a dissocié.",
     "linkManually": "Lier manuellement…",
-    "linkManuallySelectDevice": "Sélectionner un appareil",
     "linkManuallyLinking": "Liaison en cours…",
     "linkManuallyErrors": {
-      "loadDevices": "Échec du chargement des appareils",
-      "noDevices": "Aucun appareil géré à ce site.",
       "noSite": "Impossible de déterminer le site de cet actif."
     },
     "provenance": {

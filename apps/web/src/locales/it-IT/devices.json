@@ -3838,11 +3838,8 @@
     "autoLinkSuppressed": "Il collegamento automatico è disattivato per questo asset perché qualcuno lo ha scollegato. Collegalo manualmente per riattivarlo.",
     "autoLinkSuppressedRead": "Il collegamento automatico è disattivato per questo asset perché qualcuno lo ha scollegato.",
     "linkManually": "Collega manualmente…",
-    "linkManuallySelectDevice": "Seleziona un dispositivo",
     "linkManuallyLinking": "Collegamento in corso…",
     "linkManuallyErrors": {
-      "loadDevices": "Impossibile caricare i dispositivi",
-      "noDevices": "Nessun dispositivo gestito in questo sito.",
       "noSite": "Impossibile determinare il sito di questa risorsa."
     },
     "provenance": {

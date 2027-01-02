@@ -4061,11 +4061,8 @@
     "autoLinkSuppressed": "Auto-linking is off for this asset because someone unlinked it. Link it manually to turn it back on.",
     "autoLinkSuppressedRead": "Auto-linking is off for this asset because someone unlinked it.",
     "linkManually": "Link manually…",
-    "linkManuallySelectDevice": "Select a device",
     "linkManuallyLinking": "Linking…",
     "linkManuallyErrors": {
-      "loadDevices": "Failed to load devices",
-      "noDevices": "No managed devices at this site.",
       "noSite": "Unable to determine this asset's site."
     },
     "provenance": {

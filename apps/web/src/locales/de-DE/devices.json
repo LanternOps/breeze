@@ -3838,11 +3838,8 @@
     "autoLinkSuppressed": "Die automatische Verknüpfung ist für dieses Asset deaktiviert, weil es manuell getrennt wurde. Verknüpfen Sie es manuell, um sie wieder zu aktivieren.",
     "autoLinkSuppressedRead": "Die automatische Verknüpfung ist für dieses Asset deaktiviert, weil es manuell getrennt wurde.",
     "linkManually": "Manuell verknüpfen…",
-    "linkManuallySelectDevice": "Gerät auswählen",
     "linkManuallyLinking": "Wird verknüpft…",
     "linkManuallyErrors": {
-      "loadDevices": "Geräte konnten nicht geladen werden",
-      "noDevices": "Keine verwalteten Geräte an diesem Standort.",
       "noSite": "Der Standort dieses Assets konnte nicht ermittelt werden."
     },
     "provenance": {
