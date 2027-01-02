@@ -281,7 +281,8 @@
       "deleteFailedSentence": "Falha ao excluir peça."
     },
     "linkedUnnamed": "item vinculado",
-    "catalogUnread": "Não foi possível ler o catálogo. Você ainda pode inserir a peça manualmente."
+    "catalogUnread": "Não foi possível ler o catálogo. Você ainda pode inserir a peça manualmente.",
+    "currencyUnread": "Não foi possível ler a moeda, então insira o preço manualmente."
   },
   "ticketTimeBilling": {
     "title": "Tempo e Faturamento",

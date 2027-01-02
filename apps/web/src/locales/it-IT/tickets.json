@@ -281,7 +281,8 @@
       "deleteFailedSentence": "Impossibile eliminare la parte."
     },
     "linkedUnnamed": "articolo collegato",
-    "catalogUnread": "Non è stato possibile leggere il catalogo. È comunque possibile inserire il componente a mano."
+    "catalogUnread": "Non è stato possibile leggere il catalogo. È comunque possibile inserire il componente a mano.",
+    "currencyUnread": "Non è stato possibile leggere la valuta, quindi inserisci il prezzo a mano."
   },
   "ticketTimeBilling": {
     "title": "Tempo e fatturazione",

@@ -281,7 +281,8 @@
       "deleteFailedSentence": "Parça silinemedi."
     },
     "linkedUnnamed": "bağlı öğe",
-    "catalogUnread": "Katalog okunamadı. Parçayı yine de elle girebilirsiniz."
+    "catalogUnread": "Katalog okunamadı. Parçayı yine de elle girebilirsiniz.",
+    "currencyUnread": "Para birimi okunamadı, bu nedenle fiyatı elle girin."
   },
   "ticketTimeBilling": {
     "title": "Zaman ve Faturalandırma",

@@ -22,6 +22,13 @@ import { useOrgStore, type Organization } from '../../stores/orgStore';
 const parts = [{ id: 'p-1', ticketId: 'tk-1', description: 'SSD 1TB', partNumber: null, vendor: null, quantity: '2.00', unitPrice: '99.00', costBasis: '60.00', isBillable: true, billingStatus: 'not_billed', notes: null, currencyCode: 'EUR' }];
 const jsonRes = (data: unknown, status = 200) => ({ ok: status < 400, status, json: async () => ({ data }) }) as Response;
 
+/** The organizations, read again, say that the one of the ticket is billed in `code`. */
+const organizationIn = (code: string) => {
+  const answer = fetchWithAuth.getMockImplementation()!;
+  fetchWithAuth.mockImplementation((url: string, init?: RequestInit) => (url.startsWith('/orgs/organizations')
+    ? Promise.resolve(jsonRes([{ id: 'org-1', name: 'Acme', currencyCode: code }])) : answer(url, init)));
+};
+
 beforeEach(() => {
   grants.value = [{ resource: 'catalog', action: 'read' }];
   fetchWithAuth.mockReset();
@@ -285,7 +292,8 @@ describe('TicketPartsCard', () => {
       return jsonRes({});
     });
 
-    render(<TicketPartsCard ticketId="tk-1" currencyCode="USD" />);
+    organizationIn('USD');
+    render(<TicketPartsCard ticketId="tk-1" orgId="org-1" currencyCode="USD" />);
     fireEvent.click(await screen.findByTestId('ticket-parts-add-toggle'));
 
     fireEvent.change(await screen.findByTestId('ticket-parts-catalog-picker-input'), { target: { value: 'NVMe' } });
@@ -318,7 +326,8 @@ describe('TicketPartsCard', () => {
       if (url.startsWith('/catalog')) return jsonRes(url.includes('search=') ? [catItem('cat-900', 'Zebra scanner')] : [catItem('cat-1', 'NVMe 1TB')]);
       return url === '/tickets/tk-1/parts' ? jsonRes(parts) : jsonRes({});
     });
-    render(<TicketPartsCard ticketId="tk-1" currencyCode="USD" />);
+    organizationIn('USD');
+    render(<TicketPartsCard ticketId="tk-1" orgId="org-1" currencyCode="USD" />);
     fireEvent.click(await screen.findByTestId('ticket-parts-add-toggle'));
     fireEvent.change(await screen.findByTestId('ticket-parts-catalog-picker-input'), { target: { value: 'Zebra' } });
     fireEvent.click(await screen.findByTestId('ticket-parts-catalog-picker-option-cat-900'));
@@ -332,7 +341,7 @@ describe('TicketPartsCard', () => {
       if (url.startsWith('/catalog')) return failing ? jsonRes(null, 500) : jsonRes([{ id: 'cat-1', name: 'NVMe', isActive: true, isBundle: false, prices: [] }]);
       return url === '/tickets/tk-1/parts' ? jsonRes(parts) : jsonRes({});
     });
-    render(<TicketPartsCard ticketId="tk-1" currencyCode="USD" />);
+    render(<TicketPartsCard ticketId="tk-1" orgId="org-1" currencyCode="USD" />);
     fireEvent.click(await screen.findByTestId('ticket-parts-add-toggle'));
     const error = await screen.findByTestId('ticket-parts-catalog-error');
     failing = false;
@@ -346,7 +355,7 @@ describe('TicketPartsCard', () => {
       if (url.startsWith('/catalog')) return jsonRes([]);
       return url === '/tickets/tk-1/parts' ? jsonRes([{ ...parts[0], catalogItemId: 'cat-900' }]) : jsonRes({});
     });
-    render(<TicketPartsCard ticketId="tk-1" currencyCode="USD" />);
+    render(<TicketPartsCard ticketId="tk-1" orgId="org-1" currencyCode="USD" />);
     fireEvent.click(await screen.findByTestId('ticket-part-edit-p-1'));
     await waitFor(() => expect(screen.getByTestId('ticket-parts-form-linked')).toHaveTextContent('Zebra scanner'));
     fireEvent.click(screen.getByTestId('ticket-parts-form-unlink'));
@@ -395,7 +404,8 @@ describe('TicketPartsCard', () => {
       ...over,
     });
     const pick = async (currencyCode?: string) => {
-      render(<TicketPartsCard ticketId="tk-1" currencyCode={currencyCode} />);
+      if (currencyCode) organizationIn(currencyCode);
+      render(<TicketPartsCard ticketId="tk-1" orgId="org-1" currencyCode={currencyCode} />);
       fireEvent.click(await screen.findByTestId('ticket-parts-add-toggle'));
       fireEvent.change(await screen.findByTestId('ticket-parts-catalog-picker-input'), { target: { value: 'NVMe' } });
       fireEvent.click(await screen.findByTestId('ticket-parts-catalog-picker-option-cat-1'));
@@ -613,7 +623,7 @@ describe('TicketPartsCard reads the catalog when it is to be chosen from', () =>
   it('not before the form opens, and once for all its openings; it says so and leaves the keyboard alone', async () => {
     let arrive: (r: Response) => void = () => {};
     catalog = () => new Promise<Response>((resolve) => { arrive = resolve; });
-    render(<TicketPartsCard ticketId="tk-1" currencyCode="USD" />);
+    render(<TicketPartsCard ticketId="tk-1" orgId="org-1" currencyCode="USD" />);
     await screen.findByTestId('ticket-part-p-1');
     await act(async () => {});
     expect(lists()).toHaveLength(0);
@@ -660,18 +670,13 @@ describe('TicketPartsCard reads the catalog when it is to be chosen from', () =>
     expect(calls('/catalog')).toHaveLength(0);
   });
 
-  it('the organizations are read with it, before a price can be taken: the currency may have changed. The chosen one stays', async () => {
+  it('the organizations are read with it: the currency may have changed. The chosen one stays', async () => {
     useOrgStore.setState({ currentOrgId: 'org-gone', allOrgs: false, organizations: [{ id: 'org-gone', name: 'Gone' }, { id: 'org-1', name: 'Acme', currencyCode: 'USD' }] as Organization[] });
-    let arrive: (r: Response) => void = () => {};
-    const answer = fetchWithAuth.getMockImplementation()!;
-    fetchWithAuth.mockImplementation((url: string) => url.startsWith('/orgs/organizations') ? new Promise<Response>((resolve) => { arrive = resolve; }) : answer(url));
-    render(<TicketPartsCard ticketId="tk-1" currencyCode="USD" />);
+    organizationIn('EUR');
+    render(<TicketPartsCard ticketId="tk-1" orgId="org-1" currencyCode="USD" />);
     fireEvent.click(await screen.findByTestId('ticket-parts-add-toggle'));
-    await act(async () => {});
-    expect(screen.queryByTestId('ticket-parts-catalog-picker')).toBeNull();
+    expect(await screen.findByTestId('ticket-parts-catalog-picker')).toBeInTheDocument();
     expect(useOrgStore.getState().isLoading).toBe(false);
-    await act(async () => { arrive(jsonRes([{ id: 'org-1', name: 'Acme', currencyCode: 'EUR' }])); });
-    expect(screen.getByTestId('ticket-parts-catalog-picker')).toBeInTheDocument();
     expect(useOrgStore.getState()).toMatchObject({ currentOrgId: 'org-gone', organizations: [{ id: 'org-gone' }, { id: 'org-1', currencyCode: 'EUR' }] });
   });
 
@@ -680,7 +685,7 @@ describe('TicketPartsCard reads the catalog when it is to be chosen from', () =>
     const answer = fetchWithAuth.getMockImplementation()!;
     fetchWithAuth.mockImplementation((url: string) => url.startsWith('/orgs/organizations') ? Promise.resolve(jsonRes([{ id: 'org-1', name: 'Acme', currencyCode: 'EUR' }])) : answer(url));
     catalog = () => jsonRes([{ ...item, prices: [...item.prices, { currencyCode: 'EUR', unitPrice: '120.00' }] }]);
-    const Host = () => <TicketPartsCard ticketId="tk-1" currencyCode={useOrgStore((state) => state.organizations[0]?.currencyCode)} />;
+    const Host = () => <TicketPartsCard ticketId="tk-1" orgId="org-1" currencyCode={useOrgStore((state) => state.organizations[0]?.currencyCode)} />;
     render(<Host />);
     fireEvent.click(await screen.findByTestId('ticket-parts-add-toggle'));
     fireEvent.change(await screen.findByTestId('ticket-parts-catalog-picker-input'), { target: { value: 'NVMe' } });
@@ -692,7 +697,7 @@ describe('TicketPartsCard reads the catalog when it is to be chosen from', () =>
     const answer = fetchWithAuth.getMockImplementation()!;
     fetchWithAuth.mockImplementation((url: string) => url.startsWith('/orgs/organizations') ? Promise.resolve(jsonRes(null, status)) : answer(url));
     catalog = () => jsonRes([{ ...item, costBasis: '90.00', costCurrency: 'USD' }]);
-    render(<TicketPartsCard ticketId="tk-1" currencyCode="USD" />);
+    render(<TicketPartsCard ticketId="tk-1" orgId="org-1" currencyCode="USD" />);
     fireEvent.click(await screen.findByTestId('ticket-parts-add-toggle'));
     fireEvent.change(await screen.findByTestId('ticket-parts-catalog-picker-input'), { target: { value: 'NVMe' } });
     const choice = await screen.findByTestId('ticket-parts-catalog-picker-option-cat-1');
@@ -702,6 +707,137 @@ describe('TicketPartsCard reads the catalog when it is to be chosen from', () =>
     expect(screen.getByTestId('ticket-parts-form-unit-price')).toHaveValue(null);
     expect(screen.getByTestId('ticket-parts-form-cost-basis')).toHaveValue(null);
     expect(screen.queryByTestId('ticket-parts-catalog-error')).toBeNull();
+  });
+});
+
+describe('TicketPartsCard reads the currency at each opening for a new part', () => {
+  const item = { id: 'cat-1', name: 'NVMe 1TB', isActive: true, isBundle: false, itemType: 'hardware', sku: null, costBasis: '60.00', costCurrency: 'EUR', prices: [{ currencyCode: 'EUR', unitPrice: '120.00' }, { currencyCode: 'USD', unitPrice: '100.00' }] };
+  const calls = (path: string) => fetchWithAuth.mock.calls.filter(([url]) => String(url).startsWith(path)).length;
+  const price = () => screen.getByTestId('ticket-parts-form-unit-price');
+  const cost = () => screen.getByTestId('ticket-parts-form-cost-basis');
+  const note = () => screen.getByTestId('ticket-parts-form-price-note');
+  let organizations: () => Response | Promise<Response>;
+  const inCurrency = (code: string, id = 'org-1') => () => jsonRes([{ id, name: 'Acme', currencyCode: code }]);
+  beforeEach(() => {
+    organizations = inCurrency('EUR');
+    fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (init?.method) return jsonRes({});
+      if (url.startsWith('/catalog')) return jsonRes([item]);
+      if (url.startsWith('/orgs/organizations')) return organizations();
+      return jsonRes(/^\/tickets\/tk-\d\/parts$/.test(url) ? parts : []);
+    });
+  });
+  const openForm = async () => {
+    fireEvent.click(await screen.findByTestId('ticket-parts-add-toggle'));
+    await screen.findByTestId('ticket-parts-catalog-picker');
+    await act(async () => {});
+  };
+  const pick = async () => {
+    fireEvent.change(await screen.findByTestId('ticket-parts-catalog-picker-input'), { target: { value: 'NVMe' } });
+    fireEvent.click(await screen.findByTestId('ticket-parts-catalog-picker-option-cat-1'));
+  };
+  /** The organizations answer when the test says so. */
+  const heldOrganizations = () => {
+    let arrive: (r: Response) => void = () => {};
+    organizations = () => new Promise<Response>((resolve) => { arrive = resolve; });
+    return (r: Response) => act(async () => { arrive(r); });
+  };
+
+  it('a change in another tab between two openings counts, and the catalog is read once', async () => {
+    render(<TicketPartsCard ticketId="tk-1" orgId="org-1" currencyCode="EUR" />);
+    await openForm();
+    await pick();
+    expect(price()).toHaveValue(120);
+    fireEvent.click(screen.getByTestId('ticket-parts-form-cancel'));
+    organizations = inCurrency('USD');
+    await openForm();
+    await pick();
+    expect(price()).toHaveValue(100);
+    expect(calls('/orgs/organizations')).toBe(2);
+    expect(fetchWithAuth.mock.calls.filter(([url]) => String(url).startsWith('/catalog?') && !String(url).includes('search=')).length).toBe(1);
+  });
+
+  it('another ticket of another organization takes the currency of that one', async () => {
+    const all = () => jsonRes([{ id: 'org-1', name: 'Acme', currencyCode: 'EUR' }, { id: 'org-2', name: 'Globex', currencyCode: 'USD' }]);
+    organizations = all;
+    const { rerender } = render(<TicketPartsCard ticketId="tk-1" orgId="org-1" currencyCode="EUR" />);
+    await openForm();
+    // The page knows an older currency of it.
+    rerender(<TicketPartsCard ticketId="tk-2" orgId="org-2" currencyCode="EUR" />);
+    await openForm();
+    await pick();
+    expect(price()).toHaveValue(100);
+  });
+
+  it('a failed read is said beside the price, and the next opening with a good one gives prices', async () => {
+    organizations = () => jsonRes(null, 500);
+    render(<TicketPartsCard ticketId="tk-1" orgId="org-1" currencyCode="EUR" />);
+    await openForm();
+    expect(note()).toHaveTextContent('The currency could not be read, so enter the price by hand.');
+    expect(note()).toHaveAttribute('role', 'status');
+    await pick();
+    expect(price()).toHaveValue(null);
+    expect(price()).toHaveAccessibleDescription(/could not be read/);
+    fireEvent.click(screen.getByTestId('ticket-parts-form-cancel'));
+    organizations = inCurrency('EUR');
+    await openForm();
+    expect(note()).toBeEmptyDOMElement();
+    await pick();
+    expect(price()).toHaveValue(120);
+  });
+
+  it('an answer without the organization of the ticket gives no price, whatever the page knows of it', async () => {
+    organizations = inCurrency('EUR', 'org-9');
+    render(<TicketPartsCard ticketId="tk-1" orgId="org-1" currencyCode="EUR" />);
+    await openForm();
+    await pick();
+    expect(price()).toHaveValue(null);
+    expect(note()).toHaveTextContent('The currency could not be read');
+  });
+
+  it('a pick while it is read is filled when it has ended', async () => {
+    const arrive = heldOrganizations();
+    render(<TicketPartsCard ticketId="tk-1" orgId="org-1" currencyCode="USD" />);
+    await openForm();
+    await pick();
+    expect(price()).toHaveValue(null);
+    expect(note()).toHaveTextContent('Loading…');
+    await arrive(inCurrency('EUR')());
+    expect(price()).toHaveValue(120);
+    expect(cost()).toHaveValue(60);
+    expect(note()).toBeEmptyDOMElement();
+  });
+
+  it('what was typed meanwhile stays', async () => {
+    const arrive = heldOrganizations();
+    render(<TicketPartsCard ticketId="tk-1" orgId="org-1" currencyCode="EUR" />);
+    await openForm();
+    await pick();
+    fireEvent.change(price(), { target: { value: '5' } });
+    await arrive(inCurrency('EUR')());
+    expect(price()).toHaveValue(5);
+    expect(cost()).toHaveValue(60);
+  });
+
+  it.each([
+    ['the link removed', () => fireEvent.click(screen.getByTestId('ticket-parts-form-unlink'))],
+    ['another part edited', () => fireEvent.click(screen.getByTestId('ticket-part-edit-p-1'))],
+  ])('a late answer fills nothing after %s', async (_name, meanwhile) => {
+    const arrive = heldOrganizations();
+    render(<TicketPartsCard ticketId="tk-1" orgId="org-1" currencyCode="EUR" />);
+    await openForm();
+    await pick();
+    meanwhile();
+    const before = (price() as HTMLInputElement).value;
+    await arrive(inCurrency('EUR')());
+    expect((price() as HTMLInputElement).value).toBe(before);
+  });
+
+  it('a part that is edited has its currency and reads no organizations', async () => {
+    render(<TicketPartsCard ticketId="tk-1" orgId="org-1" currencyCode="EUR" />);
+    fireEvent.click(await screen.findByTestId('ticket-part-edit-p-1'));
+    await screen.findByTestId('ticket-parts-catalog-picker');
+    expect(calls('/orgs/organizations')).toBe(0);
   });
 });
 
@@ -720,7 +856,7 @@ describe('TicketPartsCard changes a part in the currency of the part', () => {
     });
   });
   const pickAnother = async () => {
-    render(<TicketPartsCard ticketId="tk-1" currencyCode="EUR" />);
+    render(<TicketPartsCard ticketId="tk-1" orgId="org-1" currencyCode="EUR" />);
     fireEvent.click(await screen.findByTestId('ticket-part-edit-p-1'));
     fireEvent.click(screen.getByTestId('ticket-parts-form-unlink'));
     fireEvent.change(await screen.findByTestId('ticket-parts-catalog-picker-input'), { target: { value: 'NVMe' } });
@@ -751,7 +887,7 @@ describe('TicketPartsCard changes a part in the currency of the part', () => {
   });
 
   it('shows no currency beside the price of a part in the currency of the organization, or of a new one', async () => {
-    render(<TicketPartsCard ticketId="tk-1" currencyCode="EUR" />);
+    render(<TicketPartsCard ticketId="tk-1" orgId="org-1" currencyCode="EUR" />);
     fireEvent.click(await screen.findByTestId('ticket-part-edit-p-2'));
     expect(screen.queryByTestId('ticket-parts-form-currency')).toBeNull();
     fireEvent.click(screen.getByTestId('ticket-part-edit-p-1'));

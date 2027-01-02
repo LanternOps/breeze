@@ -281,7 +281,8 @@
       "deleteFailedSentence": "No se pudo eliminar la parte."
     },
     "linkedUnnamed": "artículo vinculado",
-    "catalogUnread": "No se pudo leer el catálogo. Aún puede introducir la pieza manualmente."
+    "catalogUnread": "No se pudo leer el catálogo. Aún puede introducir la pieza manualmente.",
+    "currencyUnread": "No se pudo leer la moneda, así que introduce el precio manualmente."
   },
   "ticketTimeBilling": {
     "title": "Tiempo y facturación",
