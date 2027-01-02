@@ -5,7 +5,9 @@
       "checking": "Es wird geprüft, was gespeichert ist. Bis dahin wartet das Speichern.",
       "checkFailed": "Auch die Prüfung bekam keine Antwort. Sie wird wiederholt, sobald die Verbindung wieder da ist oder Sie zu diesem Fenster zurückkehren. Bis dahin wartet das Speichern.",
       "policyNotKnown": "Es kam keine Antwort, daher ist nicht bekannt, ob die Richtlinie erstellt wurde. Der nächste Versuch sucht sie zuerst, damit keine zweite entsteht.",
-      "policyNotCreated": "Es kam keine Antwort, und die Richtlinie wurde nicht erstellt. Ihre Eingaben sind noch da: Versuchen Sie es erneut."
+      "policyNotCreated": "Es kam keine Antwort, und die Richtlinie wurde nicht erstellt. Ihre Eingaben sind noch da: Versuchen Sie es erneut.",
+      "notSaved": "Es kam keine Antwort, und Ihre Änderung wurde nicht gespeichert. Ihre Eingaben sind noch da: Speichern Sie sie erneut.",
+      "differs": "Die gespeicherten Einstellungen weichen von Ihrer Auswahl ab. Ihre Auswahl ist noch da und noch nicht gespeichert. Beim Speichern ersetzt sie die gespeicherten Einstellungen."
     },
     "assignmentsTab": {
       "windows": "Windows",

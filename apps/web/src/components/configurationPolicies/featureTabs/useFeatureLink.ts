@@ -2,7 +2,9 @@ import { runAction, ActionError } from '@/lib/runAction';
 import { navigateTo } from '@/lib/navigation';
 import { i18n } from '@/lib/i18n';
 import { useState, useCallback, useContext } from 'react';
+import { isUnknownOutcome } from '@/lib/unknownOutcome';
 import { FeatureSaveContext } from '../page/featureSaveContext';
+import { changedSince, readStoredLink, wasStored, type SentLink } from '../page/storedFeatureLink';
 import { usePolicyCreate } from './policyCreateContext';
 import { YARA_MAX_RULE_SETS_PER_POLICY } from '@breeze/shared';
 import { fetchWithAuth } from '../../../stores/auth';
@@ -14,6 +16,10 @@ type SavePayload = {
   featurePolicyId?: string | null;
   inlineSettings?: Record<string, unknown> | null;
 };
+
+/** The refusal of a first save whose link exists: an answer that was lost, or somebody else. It has no code. */
+const isAlreadyLinked = (method: string, status: number, code: string | undefined): boolean =>
+  method === 'POST' && status === 409 && !code;
 
 /** Structured failure of the last save/remove, for tabs that render code-specific UI. */
 export type FeatureLinkErrorDetail = { status: number; code?: string; body?: unknown };
@@ -61,6 +67,11 @@ export function useFeatureLink(policyId: string) {
         createdNow = ensured.created;
       }
       let ok = false;
+      let known = true;
+      const successMessage = opts.successMessage === null ? null : opts.successMessage ?? i18n.t('common:states.saved');
+      const before = page?.stored() ?? null;
+      let readAgain = false;
+      let sent: SentLink = {};
       try {
         const url = existingLinkId
           ? `/configuration-policies/${targetId}/features/${existingLinkId}`
@@ -76,11 +87,20 @@ export function useFeatureLink(policyId: string) {
           if (payload.featurePolicyId) body.featurePolicyId = payload.featurePolicyId;
         }
         if (payload.inlineSettings) body.inlineSettings = payload.inlineSettings;
+        // The Monitors tab sends its interval only when it was edited; one that
+        // the form kept unsaved does not count as edited there.
+        const keptInterval = payload.featureType === 'monitors' ? page?.kept()?.inlineSettings?.checkIntervalSeconds : undefined;
+        if (keptInterval !== undefined && payload.inlineSettings) {
+          body.inlineSettings = { checkIntervalSeconds: keptInterval, ...payload.inlineSettings };
+        }
 
+        sent = body;
         const link = await runAction<FeatureLink>({
           request: () => fetchWithAuth(url, { method, body: JSON.stringify(body) }),
           parseSuccess: (value) => (value as { data: FeatureLink }).data ?? value as FeatureLink,
           errorFallback: i18n.t('common:states.error'),
+          suppressErrorToast: (status, code, raw) =>
+            (readAgain = isUnknownOutcome(status, code, raw) || isAlreadyLinked(method, status, code)),
           friendly: (code) => {
             if (code === 'MONITOR_NOT_ATTACHABLE') {
               return i18n.t('policies:configurationPolicies.featureTabs.monitorsTab.notAttachable');
@@ -101,15 +121,39 @@ export function useFeatureLink(policyId: string) {
             }
             return undefined;
           },
-          ...(opts.successMessage === null
-            ? {}
-            : { successMessage: opts.successMessage ?? i18n.t('common:states.saved') }),
+          ...(successMessage === null ? {} : { successMessage }),
           onUnauthorized: () => void navigateTo('/login', { replace: true }),
         });
         ok = true;
         return link;
       } catch (err) {
         if (err instanceof ActionError && err.status === 401) return null;
+        if (readAgain) {
+          const read = () => readStoredLink(targetId, payload.featureType);
+          const now = page ? await page.readUntilKnown(read) : await read().catch(() => null);
+          if (now?.kind !== 'known') {
+            known = false;
+            failOnce(i18n.t('policies:configurationPolicies.lostAnswer.notKnown'));
+            return null;
+          }
+          if (now.link && wasStored(now.link, sent, before)) {
+            ok = true;
+            if (successMessage !== null) showToast({ type: 'success', message: successMessage });
+            return now.link;
+          }
+          const unchanged = !!before && !!now.link && !changedSince(before, now.link);
+          if (now.link && !unchanged) {
+            // The feature is stored, so the page does not call its first save failed.
+            ok = true;
+            page?.keepMine(now.link, sent);
+            failOnce(i18n.t('policies:configurationPolicies.lostAnswer.differs'));
+          } else if (err instanceof ActionError && err.status === 409) {
+            failOnce(err.message);
+          } else {
+            failOnce(i18n.t('policies:configurationPolicies.lostAnswer.notSaved'));
+          }
+          return null;
+        }
         if (!(err instanceof ActionError)) showToast({ type: 'error', message: i18n.t('common:states.error') });
         setError(err instanceof Error ? err.message : i18n.t('common:states.error'));
         setErrorDetail(
@@ -118,7 +162,7 @@ export function useFeatureLink(policyId: string) {
         return null;
       } finally {
         setSaving(false);
-        if (createdNow && create) create.reportFirstFeatureSave({ featureType: payload.featureType, ok });
+        if (createdNow && create && known) create.reportFirstFeatureSave({ featureType: payload.featureType, ok });
       }
     },
     [policyId, create, page]

@@ -5,7 +5,9 @@
       "checking": "Neyin kayıtlı olduğu denetleniyor. Kaydetme o zamana kadar bekler.",
       "checkFailed": "Denetim de yanıt alamadı. Bağlantı geri geldiğinde veya bu pencereye döndüğünüzde yinelenir. Kaydetme o zamana kadar bekler.",
       "policyNotKnown": "Yanıt gelmediği için politikanın oluşturulup oluşturulmadığı bilinmiyor. İkinci bir politika oluşmaması için sonraki deneme önce onu arar.",
-      "policyNotCreated": "Yanıt gelmedi ve politika oluşturulmadı. Girdikleriniz hâlâ burada: yeniden deneyin."
+      "policyNotCreated": "Yanıt gelmedi ve politika oluşturulmadı. Girdikleriniz hâlâ burada: yeniden deneyin.",
+      "notSaved": "Yanıt gelmedi ve değişikliğiniz kaydedilmedi. Girdikleriniz hâlâ burada: yeniden kaydedin.",
+      "differs": "Kayıtlı ayarlar seçtiklerinizden farklı. Seçtikleriniz hâlâ burada ve henüz kaydedilmedi. Kaydederseniz kayıtlı ayarların yerini alır."
     },
     "assignmentsTab": {
       "windows": "Windows",

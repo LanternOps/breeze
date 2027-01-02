@@ -5,7 +5,9 @@
       "checking": "Verifica di ciò che è memorizzato in corso. Fino ad allora il salvataggio attende.",
       "checkFailed": "Anche la verifica non ha ricevuto risposta. Viene ripetuta quando torna la connessione o quando si torna a questa finestra. Fino ad allora il salvataggio attende.",
       "policyNotKnown": "Non è arrivata alcuna risposta, quindi non è noto se il criterio è stato creato. Il prossimo tentativo lo cerca prima, per non crearne un secondo.",
-      "policyNotCreated": "Non è arrivata alcuna risposta e il criterio non è stato creato. I dati inseriti sono ancora qui: riprova."
+      "policyNotCreated": "Non è arrivata alcuna risposta e il criterio non è stato creato. I dati inseriti sono ancora qui: riprova.",
+      "notSaved": "Non è arrivata alcuna risposta e la modifica non è stata salvata. I dati inseriti sono ancora qui: salvali di nuovo.",
+      "differs": "Le impostazioni salvate sono diverse da quelle scelte. Le tue scelte sono ancora qui e non sono ancora salvate. Salvandole si sostituiscono le impostazioni salvate."
     },
     "assignmentsTab": {
       "windows": "Windows",

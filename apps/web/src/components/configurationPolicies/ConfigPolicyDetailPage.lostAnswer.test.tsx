@@ -21,7 +21,7 @@ vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 
 import ConfigPolicyDetailPage from './ConfigPolicyDetailPage';
-import { createPolicyServer, type PolicyServer } from './lostAnswerTestUtils';
+import { createPolicyServer, EVENT_LOG, type PolicyServer } from './lostAnswerTestUtils';
 import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { showToast } from '../shared/Toast';
@@ -137,5 +137,128 @@ describe('creating a policy without an answer', () => {
     fireEvent.click(saveButton());
     expect(await screen.findByTestId('feature-tab-error')).toHaveTextContent('the policy was not created');
     expect(window.location.pathname).toBe('/configuration-policies/new');
+  });
+});
+
+const POLICY = '10000000-0000-4000-8000-0000000000aa';
+const policyRow = { id: POLICY, name: 'Workstations', description: 'All desks', status: 'inactive', orgId: null, partnerId: 'p-1', parentPolicyId: null, createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' };
+const eventLogLink = (settings: Record<string, unknown> = {}) => ({
+  id: 'link-e', featureType: 'event_log', featurePolicyId: null, inlineSettings: { ...EVENT_LOG, ...settings }, updatedAt: '2026-01-01T00:00:00.000Z',
+});
+
+async function openPolicy(links: Record<string, unknown>[] = []) {
+  serve(createPolicyServer({ policies: [{ ...policyRow }], links: { [POLICY]: links } }));
+  window.history.replaceState(null, '', `/configuration-policies/${POLICY}#event_log`);
+  render(<ConfigPolicyDetailPage policyId={POLICY} />);
+  await waitFor(() => expect(retention().value).toBe(String((links[0]?.inlineSettings as typeof EVENT_LOG | undefined)?.retentionDays ?? 30)));
+  // Both first reads (the policy and its features) fill the form.
+  await waitFor(() => expect(server.calls.some((c) => c.url.endsWith('/features'))).toBe(true));
+  await act(async () => {});
+}
+const featureWrites = () => server.writes().map((c) => c.method);
+const storedRetention = () => (server.links[POLICY][0]?.inlineSettings as typeof EVENT_LOG | undefined)?.retentionDays;
+const badge = (text: string) => within(screen.getByTestId('config-policy-feature-panel')).getByText(text);
+
+describe('saving a feature without an answer', () => {
+  it.each(['lostAfter', 'gateway'] as const)('%s on the first save: the page sees that it was saved', async (fault) => {
+    await openPolicy();
+    server.writeFaults = [fault];
+    fireEvent.change(retention(), { target: { value: '60' } });
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(toasts('success')).toEqual(['Saved']));
+    expect(toasts('error')).toEqual([]);
+    expect(screen.queryByTestId('feature-tab-error')).toBeNull();
+    expect(badge('Set here')).toBeInTheDocument();
+    // The next save changes that link.
+    fireEvent.change(retention(), { target: { value: '90' } });
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(storedRetention()).toBe(90));
+    expect(featureWrites()).toEqual(['POST', 'PATCH']);
+  });
+
+  it('lost before the server: says once that it was not saved, and the next press saves', async () => {
+    await openPolicy();
+    server.writeFaults = ['lostBefore'];
+    fireEvent.change(retention(), { target: { value: '60' } });
+    fireEvent.click(saveButton());
+    expect(await screen.findByTestId('feature-tab-error')).toHaveTextContent('your change was not saved');
+    await waitFor(() => expect(screen.getByTestId('feature-tab-error')).toHaveFocus());
+    expect(shown(/your change was not saved/)).toBe(1);
+    expect(toasts('error')).toEqual([]);
+    expect(retention().value).toBe('60');
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(storedRetention()).toBe(60));
+  });
+
+  it('refused: as before, with the reason', async () => {
+    await openPolicy();
+    server.writeFaults = ['refused'];
+    fireEvent.click(saveButton());
+    expect(await screen.findByTestId('feature-tab-error')).toHaveTextContent('The server says no');
+    expect(toasts('error')).toEqual(['The server says no']);
+  });
+
+  it('already linked with the same settings: a success', async () => {
+    await openPolicy();
+    server.links[POLICY] = [eventLogLink({ retentionDays: 60 })];
+    fireEvent.change(retention(), { target: { value: '60' } });
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(toasts('success')).toEqual(['Saved']));
+    expect(document.body).not.toHaveTextContent('already linked');
+    expect(toasts('error')).toEqual([]);
+  });
+
+  it('already linked with other settings: keeps what was chosen, says so once, and the next press saves it', async () => {
+    await openPolicy();
+    server.links[POLICY] = [eventLogLink({ retentionDays: 45 })];
+    fireEvent.change(retention(), { target: { value: '60' } });
+    fireEvent.click(saveButton());
+    expect(await screen.findByTestId('feature-tab-error')).toHaveTextContent('The saved settings differ from what you chose');
+    await waitFor(() => expect(screen.getByTestId('feature-tab-error')).toHaveFocus());
+    expect(shown(/The saved settings differ from what you chose/)).toBe(1);
+    expect(document.body).not.toHaveTextContent('already linked');
+    expect(toasts('error')).toEqual([]);
+    expect(badge('Set here')).toBeInTheDocument();
+    expect(retention().value).toBe('60');
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(storedRetention()).toBe(60));
+    expect(featureWrites()).toEqual(['POST', 'PATCH']);
+  });
+
+  it('a later save that was lost before the server is not called saved', async () => {
+    await openPolicy([eventLogLink()]);
+    server.writeFaults = ['lostBefore'];
+    fireEvent.change(retention(), { target: { value: '60' } });
+    fireEvent.click(saveButton());
+    expect(await screen.findByTestId('feature-tab-error')).toHaveTextContent('your change was not saved');
+    expect(toasts('success')).toEqual([]);
+    expect(retention().value).toBe('60');
+  });
+
+  it('the check fails too: Retry and the return to the window repeat it', async () => {
+    await openPolicy();
+    server.writeFaults = ['lostAfter'];
+    server.readsDown = true;
+    fireEvent.change(retention(), { target: { value: '60' } });
+    fireEvent.click(saveButton());
+    fireEvent.click(await screen.findByTestId('config-policy-not-known-retry'));
+    expect(await screen.findByTestId('config-policy-not-known-retry')).toBeInTheDocument();
+    expect(saveButton()).toHaveAttribute('aria-disabled', 'true');
+    server.readsDown = false;
+    act(() => void window.dispatchEvent(new Event('focus')));
+    await waitFor(() => expect(toasts('success')).toEqual(['Saved']));
+    expect(featureWrites()).toEqual(['POST']);
+  });
+
+  it('a slow answer: Save works until it is there, and a second press sends nothing', async () => {
+    await openPolicy();
+    let release!: () => void;
+    server.writeFaults = [new Promise<void>((resolve) => { release = resolve; })];
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(saveButton()).toHaveTextContent('Saving'));
+    fireEvent.click(saveButton());
+    await act(async () => release());
+    await waitFor(() => expect(toasts('success')).toEqual(['Saved']));
+    expect(featureWrites()).toEqual(['POST']);
   });
 });

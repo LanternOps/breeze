@@ -119,20 +119,27 @@ export default function PolicyFeatureEditor({
     onLinkChanged(link, type);
   };
   return (
-    <FeatureSaveProvider key={featureType}>
-      <Editor
-        key={removals}
-        policyId={policyId}
-        existingLink={linkFor(featureType)}
-        allLinks={effectiveLinks}
-        inheritedMonitorsLink={parentLinkFor('monitors')}
-        onLinkChanged={handleLinkChanged}
-        linkedPolicyId={linkedPolicyId}
-        parentLink={parentLinkFor(featureType)}
-        siblingLinks={featureLinks}
-        orgId={orgId}
-        partnerId={partnerId}
-      />
+    <FeatureSaveProvider
+      key={featureType}
+      featureType={featureType}
+      link={linkFor(featureType)}
+      onLinkChanged={handleLinkChanged}
+    >
+      {(formLink, onFormLinkChanged) => (
+        <Editor
+          key={removals}
+          policyId={policyId}
+          existingLink={formLink}
+          allLinks={effectiveLinks}
+          inheritedMonitorsLink={parentLinkFor('monitors')}
+          onLinkChanged={onFormLinkChanged}
+          linkedPolicyId={linkedPolicyId}
+          parentLink={parentLinkFor(featureType)}
+          siblingLinks={featureLinks}
+          orgId={orgId}
+          partnerId={partnerId}
+        />
+      )}
     </FeatureSaveProvider>
   );
 }

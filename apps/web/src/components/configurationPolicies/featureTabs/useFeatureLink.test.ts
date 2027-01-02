@@ -142,7 +142,7 @@ describe('structured save errors', () => {
 describe('shared hook stays feature-neutral', () => {
   beforeEach(() => vi.clearAllMocks());
   it('falls back to a neutral error, never the monitor-specific "Failed to save monitor"', async () => {
-    vi.mocked(fetchWithAuth).mockImplementation(async () => new Response(JSON.stringify({}), { status: 500 }));
+    vi.mocked(fetchWithAuth).mockImplementation(async () => new Response(JSON.stringify({}), { status: 400 }));
     const { result } = renderHook(() => useFeatureLink(POLICY));
     await act(async () => { await result.current.save(LINK, { ...payload, featureType: 'patch' as never }); });
     await act(async () => { await result.current.remove(LINK); });
