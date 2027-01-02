@@ -1,0 +1,95 @@
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import DeliverableForm from './DeliverableForm';
+import { showToast } from '../shared/Toast';
+
+vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
+const toast = vi.mocked(showToast);
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+const LIST = '/orgs/org-1/deliverables';
+const made = (over: object = {}) => ({ id: 'd-new', name: 'Monthly report', contractId: 'ct-1', createdAt: new Date().toISOString(), ...over });
+
+let list: object[];
+let listFails: boolean;
+let create: () => Promise<Response>;
+const fetcher = vi.fn(async (path: string, init?: RequestInit) => {
+  if (path === LIST && init?.method === 'POST') return create();
+  if (path.startsWith(`${LIST}?`)) return listFails ? json({}, 503) : json({ data: list });
+  return json({ data: [] });
+});
+const posts = () => fetcher.mock.calls.filter(([, init]) => init?.method === 'POST').length;
+const onSaved = vi.fn();
+const save = () => fireEvent.click(screen.getByTestId('deliverable-form-save'));
+
+async function send() {
+  render(<DeliverableForm fetcher={fetcher} orgId="org-1" contractId="ct-1" onSaved={onSaved} onCancel={vi.fn()} />);
+  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Monthly report' } });
+  save();
+  await waitFor(() => expect(posts()).toBe(1));
+}
+
+describe('DeliverableForm: a save without an answer', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    list = [];
+    listFails = false;
+  });
+
+  it('lost after the server: says that it was saved, and closes as after a success', async () => {
+    create = async () => { list = [made({ id: 'other', contractId: null }), made()]; throw new TypeError('Failed to fetch'); };
+    await send();
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ id: 'd-new' })));
+    expect(toast.mock.calls).toEqual([[{ type: 'success', message: expect.stringMatching(/"Monthly report" is in the list: it was saved/) }]]);
+  });
+
+  it('lost before the server: says what is known, keeps the text, and can be saved again', async () => {
+    create = async () => { throw new TypeError('Failed to fetch'); };
+    await send();
+    expect(await screen.findByText(/the new entry is not in the list/)).toBeInTheDocument();
+    expect(toast).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('deliverable-form-error')).toBeNull();
+    expect(screen.getByLabelText('Name')).toHaveValue('Monthly report');
+    create = async () => json({ data: made() }, 201);
+    save();
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    expect(screen.queryByTestId('deliverable-form-lost')).toBeNull();
+  });
+
+  it('holds the button, with the reason, until the list could be read', async () => {
+    create = async () => { list = [made()]; listFails = true; return new Response('<html>', { status: 504 }); };
+    await send();
+    expect(await screen.findByText(/the list could not be read/)).toBeInTheDocument();
+    const button = screen.getByTestId('deliverable-form-save');
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    expect(button).toBeEnabled();
+    expect(button).toHaveAccessibleDescription(/No answer came back/);
+    save();
+    fireEvent.submit(screen.getByTestId('deliverable-form'));
+    await act(async () => {});
+    expect(posts()).toBe(1);
+    listFails = false;
+    fireEvent.click(screen.getByTestId('deliverable-form-lost-retry'));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+  });
+
+  it('a refusal stays as it was', async () => {
+    create = async () => json({ error: 'Name taken', code: 'DUPLICATE_NAME' }, 409);
+    await send();
+    expect(await screen.findByTestId('deliverable-form-error')).toBeInTheDocument();
+    expect(screen.queryByTestId('deliverable-form-lost')).toBeNull();
+    expect(fetcher.mock.calls.some(([path]) => path.startsWith(`${LIST}?`))).toBe(false);
+  });
+
+  it('a slow answer is waited for', async () => {
+    let answer!: (response: Response) => void;
+    create = () => new Promise((resolve) => { answer = resolve; });
+    await send();
+    expect(screen.getByTestId('deliverable-form-save')).toBeDisabled();
+    expect(screen.queryByTestId('deliverable-form-lost')).toBeNull();
+    await act(async () => answer(json({ data: made() }, 201)));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    expect(toast).toHaveBeenCalledTimes(1);
+  });
+});

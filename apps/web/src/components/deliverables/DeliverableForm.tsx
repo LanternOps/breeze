@@ -20,9 +20,14 @@ import {
 import { listChecklistTemplates, type ChecklistTemplate } from '../../lib/api/ticketChecklistTemplates';
 import { ActionError, handleActionError } from '../../lib/runAction';
 import { runClientAction } from '../../lib/runClientAction';
+import { findMade } from '../../lib/findMade';
+import { isUnknownOutcome } from '../../lib/unknownOutcome';
+import { useLostAnswer } from '../../lib/useLostAnswer';
 import { fetchAllPages, ListFetchError } from '../../lib/fetchAllPages';
 import { formatNumber } from '../../lib/i18n/format';
 import { localDateInputValue } from '../../lib/localDate';
+import { HELD_BUTTON, heldBy, LostAnswerNotice } from '../shared/LostAnswerNotice';
+import { showToast } from '../shared/Toast';
 import { OwnerField, TicketCategoryField } from './RoutingFields';
 
 const CADENCES: readonly DeliverableCadence[] = ['monthly', 'quarterly', 'semiannual', 'annual', 'one_time'];
@@ -45,6 +50,10 @@ function managedTypeOf(row: Record<string, unknown>): ManagedEvidenceReportType 
   if (row.portalSelfService !== true) return null;
   return MANAGED_EVIDENCE_REPORT_TYPES.find((type) => type === row.type) ?? null;
 }
+
+/** The client refuses a 2xx that is no answer of the API: that, too, leaves open whether it was saved. */
+const isLost = (status: number, code: string | undefined, body: unknown) =>
+  isUnknownOutcome(status, code, body) || (status >= 200 && status < 300);
 
 export interface DeliverableFormProps {
   fetcher: Fetcher;
@@ -172,6 +181,7 @@ export default function DeliverableForm({
 }: DeliverableFormProps) {
   const { t } = useTranslation('deliverables');
   const { t: tReports } = useTranslation('reports');
+  const { t: tCommon } = useTranslation('common');
   const uid = useId();
   const id = (field: string) => `${uid}-${field}`;
   const isEdit = Boolean(initial);
@@ -183,6 +193,7 @@ export default function DeliverableForm({
   // stored value is a real choice, and cadence is read-only there anyway.
   const [portalTouched, setPortalTouched] = useState(isEdit);
   const [saving, setSaving] = useState(false);
+  const lostAnswer = useLostAnswer();
   const [error, setError] = useState<string | null>(null);
   // null = not known (still loading, or the load failed): never shown as "none".
   const [evidenceReports, setEvidenceReports] = useState<EvidenceReportOption[] | null>(null);
@@ -290,9 +301,12 @@ export default function DeliverableForm({
     e.preventDefault();
     // Enter in a field submits past the disabled Save button; the guard has to
     // live here too or a failed contracts load still files the row standalone.
-    if (saving || contractsFailed) return;
+    if (saving || contractsFailed || lostAnswer.waiting) return;
     setError(null);
+    lostAnswer.clear();
     setSaving(true);
+    const pressedAt = Date.now();
+    const sent = { name: form.name.trim(), contractId: resolvedContractId() ?? null };
     try {
       const common = {
         name: form.name.trim(),
@@ -334,12 +348,28 @@ export default function DeliverableForm({
         saved = await runClientAction(() => createDeliverable(fetcher, orgId, body), {
           errorFallback: t('errors.saveFailed'),
           successMessage: t('toast.saved'),
+          suppressErrorToast: isLost,
         });
       }
       onSaved(saved);
     } catch (err) {
       if (err instanceof ActionError && err.status === 409 && err.code === 'DUPLICATE_NAME') {
         setError(t('errors.duplicateName'));
+        return;
+      }
+      if (!initial && err instanceof ActionError && isLost(err.status, err.code, err.body)) {
+        lostAnswer.begin(async () => {
+          const made = await findMade<Deliverable>({
+            pressedAt,
+            // The whole list: this route has no pages.
+            read: () => fetcher(`/orgs/${encodeURIComponent(orgId)}/deliverables?includeInactive=true`),
+            fits: (row) => row.name === sent.name && row.contractId === sent.contractId,
+          });
+          return made && (() => {
+            showToast({ type: 'success', message: tCommon('lostAnswer.found', { name: made.name }) });
+            onSaved(made);
+          });
+        });
         return;
       }
       if (err instanceof ActionError && err.status !== 401) setError(err.message);
@@ -640,6 +670,7 @@ export default function DeliverableForm({
           {error}
         </p>
       )}
+      <LostAnswerNotice lost={lostAnswer} id={id('lost')} testId="deliverable-form-lost" />
       <div className="flex justify-end gap-2 pt-1">
         <button
           type="button"
@@ -653,7 +684,8 @@ export default function DeliverableForm({
         <button
           type="submit"
           disabled={saving || !form.name.trim() || contractsFailed}
-          className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+          {...heldBy(lostAnswer, id('lost'))}
+          className={`rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50 ${HELD_BUTTON}`}
           data-testid="deliverable-form-save"
         >
           {t('actions.save')}
