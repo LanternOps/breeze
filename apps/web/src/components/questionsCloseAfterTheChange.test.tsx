@@ -509,7 +509,7 @@ it.each([
   ['policies of a site', [() => rowAction('Baseline', 'Remove'), () => rowAction('Servers', 'Remove')]],
   ['Gmail mailboxes', [firstButton(/^disconnect$/i), firstButton(/^disconnect$/i)]],
   ['device groups', [firstButton(/^delete$/i), firstButton(/^delete$/i)]],
-  ['work types', [firstButton(/^archive: /i), firstButton(/^archive: /i)]],
+  ['work types', [firstButton(/^archive$/i), firstButton(/^archive$/i)]],
 ] as const)(
   '%s: a list read before a second change does not bring back what that change took out', async (page, asks) => {
     const c = CASES.find((one) => one.page === page)!;
