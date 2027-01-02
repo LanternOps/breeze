@@ -200,6 +200,18 @@ describe('LlmProviderCatalog', () => {
       }
     });
 
+    it('each filled field still shows its name', async () => {
+      await openForm();
+      for (const [field, name] of [
+        ['providermodel', 'Provider model id'], ['input', 'Input'], ['output', 'Output'], ['cacheread', 'Cache read'], ['cachewrite', 'Cache write'],
+      ] as const) {
+        if (field !== 'providermodel') type(`${MODEL}-${field}`, '300');
+        const control = screen.getByTestId(`${MODEL}-${field}`);
+        expect(within(control.closest('label') ?? control).getByText(name)).toBeVisible();
+        expect(control).toHaveAccessibleName(name);
+      }
+    });
+
     it('an empty price is refused at its field and nothing is saved', async () => {
       await openForm();
       type(`${MODEL}-input`, '300');

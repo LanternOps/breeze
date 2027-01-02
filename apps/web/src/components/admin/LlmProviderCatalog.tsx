@@ -933,29 +933,31 @@ export default function LlmProviderCatalog() {
                           </label>
                           {row.included && (
                             <div className="grid grid-cols-2 gap-2 sm:grid-cols-6">
-                              <input
-                                data-testid={`llm-catalog-modelmap-${modelId}-providermodel`}
-                                type="text"
-                                value={row.providerModel}
-                                onChange={(e) => updateModelMapRow(modelId, { providerModel: e.target.value })}
-                                placeholder={t('admin.llmProviderCatalog.revisionForm.modelMap.providerModel')}
-                                className="col-span-2 border rounded px-2 py-1 text-xs font-mono bg-background text-foreground dark:[color-scheme:dark]"
-                              />
-                              {PRICE_FIELDS.map(({ key, testId, label }) => (
+                              <label className="col-span-2 flex min-w-0 flex-col justify-end gap-1 text-xs">
+                                <span>{t('admin.llmProviderCatalog.revisionForm.modelMap.providerModel')}</span>
                                 <input
-                                  key={key}
-                                  data-testid={`llm-catalog-modelmap-${modelId}-${testId}`}
-                                  type="number"
-                                  min={0}
-                                  step={1}
-                                  value={row[key]}
-                                  onChange={(e) => updateModelMapRow(modelId, { [key]: e.target.value })}
-                                  placeholder={t(/* i18n-dynamic */ `admin.llmProviderCatalog.revisionForm.modelMap.${label}`)}
-                                  aria-label={t(/* i18n-dynamic */ `admin.llmProviderCatalog.revisionForm.modelMap.${label}`)}
-                                  aria-invalid={priceInvalid(row[key]) || undefined}
-                                  aria-describedby={priceInvalid(row[key]) ? priceErrorId : undefined}
-                                  className="border rounded px-2 py-1 text-xs bg-background text-foreground aria-[invalid=true]:border-destructive dark:[color-scheme:dark]"
+                                  data-testid={`llm-catalog-modelmap-${modelId}-providermodel`}
+                                  type="text"
+                                  value={row.providerModel}
+                                  onChange={(e) => updateModelMapRow(modelId, { providerModel: e.target.value })}
+                                  className="w-full border rounded px-2 py-1 text-xs font-mono bg-background text-foreground dark:[color-scheme:dark]"
                                 />
+                              </label>
+                              {PRICE_FIELDS.map(({ key, testId, label }) => (
+                                <label key={key} className="flex min-w-0 flex-col justify-end gap-1 text-xs">
+                                  <span className="hyphens-auto wrap-break-word">{t(/* i18n-dynamic */ `admin.llmProviderCatalog.revisionForm.modelMap.${label}`)}</span>
+                                  <input
+                                    data-testid={`llm-catalog-modelmap-${modelId}-${testId}`}
+                                    type="number"
+                                    min={0}
+                                    step={1}
+                                    value={row[key]}
+                                    onChange={(e) => updateModelMapRow(modelId, { [key]: e.target.value })}
+                                    aria-invalid={priceInvalid(row[key]) || undefined}
+                                    aria-describedby={priceInvalid(row[key]) ? priceErrorId : undefined}
+                                    className="w-full border rounded px-2 py-1 text-xs bg-background text-foreground aria-[invalid=true]:border-destructive dark:[color-scheme:dark]"
+                                  />
+                                </label>
                               ))}
                               {PRICE_FIELDS.some(({ key }) => priceInvalid(row[key])) && (
                                 <p id={priceErrorId} className="col-span-2 text-xs sm:col-span-6 text-destructive">
