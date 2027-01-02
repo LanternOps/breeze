@@ -1703,12 +1703,14 @@
     "dragDevicesBetweenGroups": "Arrastrar dispositivos entre grupos",
     "dropDevicesHereOrAssignThem": "Suelte los dispositivos aquí o asígnelos en el editor de grupos.",
     "members": {
-      "showing_one": "Se muestran {{shown}} de {{count}} dispositivo.",
-      "showing_other": "Se muestran {{shown}} de {{count}} dispositivos.",
-      "readingRest_one": "Se muestran {{shown}} de {{count}} dispositivo. Leyendo el resto…",
-      "readingRest_other": "Se muestran {{shown}} de {{count}} dispositivos. Leyendo el resto…",
-      "loadFailed_one": "Se muestran {{shown}} de {{count}} dispositivo. No se pudo leer el resto.",
-      "loadFailed_other": "Se muestran {{shown}} de {{count}} dispositivos. No se pudo leer el resto."
+      "show": "Mostrar miembros ({{formatted}})",
+      "showMore": "Mostrar {{formatted}} más",
+      "showing_one": "Se muestran {{shown}} de {{formatted}} dispositivo.",
+      "showing_other": "Se muestran {{shown}} de {{formatted}} dispositivos.",
+      "readingRest_one": "Se muestran {{shown}} de {{formatted}} dispositivo. Leyendo el resto…",
+      "readingRest_other": "Se muestran {{shown}} de {{formatted}} dispositivos. Leyendo el resto…",
+      "loadFailed_one": "Se muestran {{shown}} de {{formatted}} dispositivo. No se pudo leer el resto.",
+      "loadFailed_other": "Se muestran {{shown}} de {{formatted}} dispositivos. No se pudo leer el resto."
     },
     "createDeviceGroup": "Crear grupo de dispositivos",
     "editDeviceGroup": "Editar grupo de dispositivos",

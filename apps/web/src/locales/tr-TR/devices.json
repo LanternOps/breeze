@@ -1703,12 +1703,14 @@
     "dragDevicesBetweenGroups": "Cihazları gruplar arasında sürükleyin",
     "dropDevicesHereOrAssignThem": "Cihazları buraya bırakın veya grup düzenleyicide atayın.",
     "members": {
-      "showing_one": "{{count}} cihazdan {{shown}} tanesi gösteriliyor.",
-      "showing_other": "{{count}} cihazdan {{shown}} tanesi gösteriliyor.",
-      "readingRest_one": "{{count}} cihazdan {{shown}} tanesi gösteriliyor. Kalanlar okunuyor…",
-      "readingRest_other": "{{count}} cihazdan {{shown}} tanesi gösteriliyor. Kalanlar okunuyor…",
-      "loadFailed_one": "{{count}} cihazdan {{shown}} tanesi gösteriliyor. Kalanlar okunamadı.",
-      "loadFailed_other": "{{count}} cihazdan {{shown}} tanesi gösteriliyor. Kalanlar okunamadı."
+      "show": "Üyeleri göster ({{formatted}})",
+      "showMore": "{{formatted}} tane daha göster",
+      "showing_one": "{{formatted}} cihazdan {{shown}} tanesi gösteriliyor.",
+      "showing_other": "{{formatted}} cihazdan {{shown}} tanesi gösteriliyor.",
+      "readingRest_one": "{{formatted}} cihazdan {{shown}} tanesi gösteriliyor. Kalanlar okunuyor…",
+      "readingRest_other": "{{formatted}} cihazdan {{shown}} tanesi gösteriliyor. Kalanlar okunuyor…",
+      "loadFailed_one": "{{formatted}} cihazdan {{shown}} tanesi gösteriliyor. Kalanlar okunamadı.",
+      "loadFailed_other": "{{formatted}} cihazdan {{shown}} tanesi gösteriliyor. Kalanlar okunamadı."
     },
     "createDeviceGroup": "Cihaz Grubu Oluştur",
     "editDeviceGroup": "Cihaz Grubunu Düzenle",
