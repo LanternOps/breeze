@@ -110,7 +110,7 @@ export default function InvoiceDocumentPreview({
           </div>
         )}
         {model && (
-          <div ref={accentRef} data-testid="invoice-preview-paper" className="mx-auto max-w-3xl">
+          <div ref={accentRef} data-print-alone data-testid="invoice-preview-paper" className="mx-auto max-w-3xl">
             <InvoiceDocumentView model={model} components={components} />
           </div>
         )}

@@ -384,6 +384,23 @@ describe('ToastContainer action button (#9840 W3)', () => {
     expect(buttons[0]).toBe(action);
   });
 
+  it('beside a long message the action would leave the text a third of the width, so it stands under it', () => {
+    render(<ToastContainer />);
+    const message = 'The script was sent to 12 devices. Three of them are offline and run it when they are back.';
+    act(() => { showToast({ type: 'warning', message, duration: 0, action: { label: 'Show', onClick: vi.fn() } }); });
+    const action = screen.getByTestId('toast-action');
+    expect(screen.getByText(message).parentElement).toContainElement(action);
+    expect(action.parentElement).toHaveClass('flex', 'justify-start');
+    // The order of the Tab key.
+    expect(within(screen.getByTestId('toast')).getAllByRole('button')).toEqual([action, screen.getByTestId('toast-dismiss')]);
+  });
+
+  it('a long message breaks inside a word that is wider than the toast, and keeps the close button in it', () => {
+    render(<ToastContainer />);
+    act(() => { showToast({ type: 'error', message: `Copy it by hand: https://example.com/sign/${'a'.repeat(400)}` }); });
+    expect(screen.getByText(/^Copy it by hand/).parentElement).toHaveClass('min-w-0', 'flex-1', '[overflow-wrap:anywhere]');
+  });
+
   it('the detail is shown whole: nothing clamps it', () => {
     showWithAction({ detail: 'the detail' });
     expect(screen.getByText('the detail').className).not.toMatch(/line-clamp|truncate/);
