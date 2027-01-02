@@ -3776,6 +3776,7 @@
       "readOnly": "You can view these settings. Changing them needs the permission to edit devices.",
       "navLabel": "Asset settings sections",
       "unsavedChanges": "Unsaved changes",
+      "discardMessage": "What you entered in this section has not been saved. If you go on, it is lost.",
       "refreshFailed": "Saved, but the page could not refresh. Reload to see the change.",
       "sections": {
         "identity": "Identity",

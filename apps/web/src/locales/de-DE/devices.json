@@ -3859,6 +3859,7 @@
       "readOnly": "Sie können diese Einstellungen ansehen. Zum Ändern brauchen Sie die Berechtigung, Geräte zu bearbeiten.",
       "navLabel": "Bereiche der Asset-Einstellungen",
       "unsavedChanges": "Ungespeicherte Änderungen",
+      "discardMessage": "Ihre Eingaben in diesem Abschnitt sind nicht gespeichert. Wenn Sie fortfahren, gehen sie verloren.",
       "refreshFailed": "Gespeichert, aber die Seite konnte nicht aktualisiert werden. Laden Sie die Seite neu, um die Änderung zu sehen.",
       "sections": {
         "identity": "Identität",

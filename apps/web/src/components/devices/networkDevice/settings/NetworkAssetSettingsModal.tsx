@@ -4,15 +4,18 @@
 // URL state (`#<tab>/settings/<section>`), owned by the page, so a rail click,
 // a deep link from Discovery, and browser back/forward all agree.
 
+import { useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Info, Link2, Radio, ShieldAlert, X } from 'lucide-react';
 
 import { useMayChange } from '@/components/settings/PermissionFieldset';
+import { UnsavedFormsContext, useUnsavedForms } from '@/components/settings/unsavedForms';
 import { Dialog } from '@/components/shared/Dialog';
 import { usePermissions } from '@/lib/permissions';
 import type { DiscoveredAsset } from '@/components/networkAssets/assetTypes';
 import type { NetworkAssetExtras } from '../types';
-import { SETTINGS_SECTIONS, type SettingsSection } from './settingsHash';
+import { parseDetailHash, SETTINGS_SECTIONS, type SettingsSection } from './settingsHash';
+import { SettingsRequestContext } from './settingsRequest';
 import { IdentitySection } from './IdentitySection';
 import { MonitoringSection } from './MonitoringSection';
 import { LinkSection } from './LinkSection';
@@ -53,6 +56,21 @@ export function NetworkAssetSettingsModal({
   // As the routes of every section ask. One line here says it for all of them.
   const readOnly = !useMayChange('devices', 'write');
   const mayChange = usePermissions().can('devices', 'write');
+  // A section that is left is gone with what was entered in it. `useUnsavedForms`
+  // is `useDiscardGuard` for a change of the section in the address too.
+  const { register, leaveView, leaveViewDialog } = useUnsavedForms({
+    view: section ?? '',
+    viewOf: (hash) => parseDetailHash(hash).settings ?? '',
+    message: t('networkDeviceDetailPage.settings.discardMessage'),
+  });
+  const requests = useRef(0);
+  const countRequest = useCallback(<T,>(request: Promise<T>): Promise<T> => {
+    requests.current += 1;
+    return request.finally(() => { requests.current -= 1; });
+  }, []);
+  const leave = (then: () => void) => { if (requests.current === 0) leaveView(then); };
+  const requestClose = () => leave(onClose);
+
   // `section === null` is the closed state in the hash grammar; rendering the
   // Dialog with no section would show an empty shell on a plain `#overview`.
   if (!open || section === null) return null;
@@ -60,9 +78,10 @@ export function NetworkAssetSettingsModal({
   const displayName = asset.label || asset.hostname || asset.ip;
 
   return (
+    <>
     <Dialog
       open
-      onClose={onClose}
+      onClose={requestClose}
       title={t('networkDeviceDetailPage.settings.title', { name: displayName })}
       maxWidth="4xl"
       alignTop
@@ -76,7 +95,7 @@ export function NetworkAssetSettingsModal({
             </h2>
             <button
               type="button"
-              onClick={onClose}
+              onClick={requestClose}
               aria-label={t('common:actions.close')}
               title={t('common:actions.close')}
               className="shrink-0 rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
@@ -110,7 +129,7 @@ export function NetworkAssetSettingsModal({
                   type="button"
                   data-testid={`network-settings-nav-${id}`}
                   aria-current={active ? 'true' : undefined}
-                  onClick={() => onSectionChange(id)}
+                  onClick={() => { if (!active) leave(() => onSectionChange(id)); }}
                   className={`flex items-center gap-2 whitespace-nowrap rounded-md px-3 py-2 text-left text-sm font-medium transition focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring ${
                     active ? 'bg-muted text-foreground' : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
                   }`}
@@ -122,6 +141,8 @@ export function NetworkAssetSettingsModal({
             })}
           </nav>
 
+          <UnsavedFormsContext.Provider value={register}>
+          <SettingsRequestContext.Provider value={countRequest}>
           {section === 'identity' && (
             <IdentitySection asset={asset} assetId={assetId} extras={extras} onSaved={onSaved} onAnnounce={onAnnounce} />
           )}
@@ -134,8 +155,12 @@ export function NetworkAssetSettingsModal({
           {section === 'danger' && (
             <DangerSection asset={asset} assetId={assetId} onSaved={onSaved} onClose={onClose} onAnnounce={onAnnounce} />
           )}
+          </SettingsRequestContext.Provider>
+          </UnsavedFormsContext.Provider>
         </div>
       </div>
     </Dialog>
+    {leaveViewDialog}
+    </>
   );
 }

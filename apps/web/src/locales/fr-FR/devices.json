@@ -3859,6 +3859,7 @@
       "readOnly": "Vous pouvez consulter ces paramètres. Les modifier nécessite l’autorisation de modifier des appareils.",
       "navLabel": "Sections des paramètres de l’actif",
       "unsavedChanges": "Modifications non enregistrées",
+      "discardMessage": "Vos saisies dans cette section ne sont pas enregistrées. Si vous continuez, elles seront perdues.",
       "refreshFailed": "Enregistré, mais la page n’a pas pu être actualisée. Rechargez-la pour voir la modification.",
       "sections": {
         "identity": "Identité",
