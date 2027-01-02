@@ -3,6 +3,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FilterConditionGroup } from '@breeze/shared';
+import { confirmLeave } from '@/lib/unsavedWork';
 import { DeviceGroupFormDialog, filterWindowShorterThanLag } from './DeviceGroupFormDialog';
 import { fieldLabel } from '../filters/filterFields';
 import { fetchWithAuth, useAuthStore } from '@/stores/auth';
@@ -606,5 +607,84 @@ describe('filterWindowShorterThanLag', () => {
     ['no filter', null, false],
   ])('%s → %s', (_label, filter, expected) => {
     expect(filterWindowShorterThanLag(filter)).toBe(expected);
+  });
+});
+
+describe('what was typed', () => {
+  const question = () => screen.queryByTestId('settings-discard-dialog');
+  const open = async (props: Partial<React.ComponentProps<typeof DeviceGroupFormDialog>> = {}) => {
+    const onClose = vi.fn();
+    const onSaved = vi.fn();
+    const view = render(<DeviceGroupFormDialog open mode="create" onClose={onClose} onSaved={onSaved} {...props} />);
+    await settle();
+    return { onClose, onSaved, ...view };
+  };
+  const held = () => {
+    const leave = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const stays = !confirmLeave();
+    const asked = leave.mock.calls.length;
+    leave.mockRestore();
+    return { stays, asked };
+  };
+
+  it.each([
+    ['a new group', {}],
+    ['a new group from a filter', { initialFilter: webFilter }],
+    ['a dynamic group', { mode: 'edit', group: { id: 'g1', orgId: 'org-1', name: 'Web', type: 'dynamic', filterConditions: webFilter } }],
+    ['a static group', { mode: 'edit', group: { id: 'g1', orgId: 'org-1', name: 'Servers', type: 'static', deviceIds: ['gone'] } }],
+  ] as const)('%s closes without a question while nothing is changed', async (_name, props) => {
+    serve();
+    const { onClose } = await open(props as never);
+    await waitFor(() => expect(screen.getByTestId('group-form-submit')).toBeEnabled());
+    expect(held()).toEqual({ stays: false, asked: 0 });
+    await userEvent.keyboard('{Escape}');
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(question()).toBeNull();
+  });
+
+  it.each(['Escape', 'Cancel', 'Close'])('asks once before %s drops it, and holds the page', async (way) => {
+    serve();
+    const { onClose } = await open();
+    await userEvent.type(screen.getByTestId('group-description-input'), 'Every web server');
+    expect(held()).toEqual({ stays: true, asked: 1 });
+    if (way === 'Escape') await userEvent.keyboard('{Escape}');
+    else await userEvent.click(screen.getByRole('button', { name: way }));
+    expect(onClose).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByTestId('settings-discard-confirm'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('a changed rule asks too', async () => {
+    serve();
+    const { onClose } = await open({ initialFilter: webFilter });
+    await userEvent.type(screen.getByTestId('value-text-input'), '-01');
+    await userEvent.keyboard('{Escape}');
+    expect(question()).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('a saved group is not asked about while the page reads its list again', async () => {
+    serve();
+    const { onSaved, onClose } = await open();
+    await userEvent.type(screen.getByTestId('group-name-input'), 'Servers');
+    await userEvent.click(screen.getByTestId('group-form-submit'));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(held().stays).toBe(false);
+    await userEvent.keyboard('{Escape}');
+    expect(question()).toBeNull();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the text after a refusal, and asks', async () => {
+    mockFetch.mockImplementation(async (_url, options) =>
+      options?.method === 'POST' ? response({ error: 'Name is taken' }, 409) : response({ data: [], total: 0 }));
+    const { onClose } = await open();
+    await userEvent.type(screen.getByTestId('group-name-input'), 'Servers');
+    await userEvent.click(screen.getByTestId('group-form-submit'));
+    await screen.findByTestId('group-form-error');
+    await userEvent.keyboard('{Escape}');
+    expect(question()).toBeInTheDocument();
+    expect(screen.getByTestId('group-name-input')).toHaveValue('Servers');
+    expect(onClose).not.toHaveBeenCalled();
   });
 });

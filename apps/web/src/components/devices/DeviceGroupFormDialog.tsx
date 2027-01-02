@@ -34,6 +34,7 @@ import { extractApiError } from "@/lib/apiError";
 import { useDefaultOwnerScope } from "@/hooks/useDefaultOwnerScope";
 import { useFleetOrgOwner } from "@/hooks/useFleetOrgOwner";
 import { Dialog } from "../shared/Dialog";
+import { useDiscardGuard } from "../settings/useDiscardGuard";
 import { ErrorState } from "../shared/states";
 import { showToast } from "../shared/Toast";
 import { FilterBuilder } from "../filters/FilterBuilder";
@@ -245,6 +246,9 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
 
   const [ownerScope, setOwnerScope] = useState<GroupOwnerScope>(startOwner);
   const [form, setForm] = useState<GroupFormState>(() => initialForm(props, startOwner()));
+  // What the form opened with, and whether what it holds has been saved since.
+  const [opened, setOpened] = useState(form);
+  const [settled, setSettled] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string>();
   const [orgGroups, setOrgGroups] = useState<DeviceGroupFormGroup[]>([]);
@@ -385,7 +389,10 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
     if (!open) return;
     const owner = startOwner();
     setOwnerScope(owner);
-    setForm(initialForm({ mode, group, initialFilter }, owner));
+    const start = initialForm({ mode, group, initialFilter }, owner);
+    setForm(start);
+    setOpened(start);
+    setSettled(false);
     setFormError(undefined);
     setMembershipError(undefined);
     setReviewPrompt(null);
@@ -511,10 +518,19 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
     }
   };
 
-  const handleClose = () => {
-    if (submitting || removalOffer) return;
-    onClose();
-  };
+  // The members are compared with what the server answered; until then nobody can tick one.
+  const membersChanged = baselineDeviceIds !== undefined
+    && (form.deviceIds.length !== baselineDeviceIds.length || form.deviceIds.some((id) => !baselineDeviceIds.includes(id)));
+  const { requestClose, discardDialog } = useDiscardGuard({
+    dirty: open && !settled && (
+      form.name.trim() !== opened.name.trim()
+      || form.description.trim() !== opened.description.trim()
+      || JSON.stringify(form.filterConditions) !== JSON.stringify(opened.filterConditions)
+      || membersChanged
+    ),
+    busy: submitting || Boolean(removalOffer),
+    onClose,
+  });
 
   // The rule an edited dynamic group opened with, including one seeded from
   // legacy `rules`: saving it back unchanged is not authoring a new rule.
@@ -685,6 +701,8 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
         }
       }
 
+      // All of it is saved. The page reads its list before it closes this, and asks nothing meanwhile.
+      setSettled(true);
       const result = saved?.data ?? { ...(group as DeviceGroupFormGroup), name: trimmedName };
       // Admitted devices the narrowed rule no longer matches: organization
       // groups only, and only for someone who may decide admissions. After a
@@ -718,7 +736,7 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
     <>
     <Dialog
       open={open}
-      onClose={handleClose}
+      onClose={requestClose}
       title={mode === "create" ? t("deviceGroupsPage.createDeviceGroup") : t("deviceGroupsPage.editDeviceGroup")}
       labelledBy={titleId}
       maxWidth="3xl"
@@ -969,7 +987,7 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
           <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
             <button
               type="button"
-              onClick={handleClose}
+              onClick={requestClose}
               className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground"
             >
               {t("deviceGroupsPage.cancel")}
@@ -991,7 +1009,7 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
             first field; shown at the top right. */}
         <button
           type="button"
-          onClick={handleClose}
+          onClick={requestClose}
           aria-label={t("common:actions.close")}
           className="absolute right-0 top-0 rounded-md p-2 text-muted-foreground transition hover:bg-muted"
         >
@@ -999,6 +1017,7 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
         </button>
       </div>
     </Dialog>
+    {discardDialog}
     <ReviewChangeConfirm
       changes={open ? reviewPrompt?.changes ?? null : null}
       changedAgain={reviewPrompt?.again}
