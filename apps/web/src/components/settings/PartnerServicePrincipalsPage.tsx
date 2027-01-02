@@ -14,6 +14,7 @@ import { useListFocus } from '../shared/list/useListFocus';
 import MissingFieldsHint from '../shared/MissingFieldsHint';
 import { LoadErrorState } from '../shared/states/LoadErrorState';
 import { StateRegion } from '../shared/states/StateRegion';
+import { showToast } from '../shared/Toast';
 import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
 import {
   PARTNER_SERVICE_PRINCIPAL_READ_SCOPES,
@@ -248,6 +249,17 @@ export default function PartnerServicePrincipalsPage() {
     setOriginalDraft(seeded);
   };
 
+  /** The row shows what the server saved, before the list is read again. Owner and keys are not in its answer. */
+  const showSaved = (id: string, saved: Partial<Principal>) => {
+    const { name, description, status, scopes, expiresAt, sourceCidrs } = saved;
+    const told = Object.entries({ name, description, status, scopes, expiresAt, sourceCidrs }).filter(([, value]) => value !== undefined);
+    setPrincipals((shown) => shown.map((row) => (row.id === id ? { ...row, ...Object.fromEntries(told) } : row)));
+  };
+  const showRevoked = (principalId: string, keyId: string) =>
+    setPrincipals((shown) => shown.map((row) => (row.id === principalId
+      ? { ...row, keys: row.keys.map((key) => (key.id === keyId ? { ...key, status: 'revoked' } : key)) }
+      : row)));
+
   const savePrincipal = async () => {
     if (saving || !editing || !draft.name.trim() || draft.scopes.length === 0) return;
     // A half-typed date reads as '', which would be saved as "no expiry".
@@ -262,17 +274,19 @@ export default function PartnerServicePrincipalsPage() {
     }
     setSaving(true);
     try {
-      await runAction({
+      const saved = await runAction<{ data?: Partial<Principal> } | null>({
         request: () => fetchWithAuth(
           creating ? '/partner-service-principals' : `/partner-service-principals/${editing.id}`,
           { method: creating ? 'POST' : 'PATCH', body: JSON.stringify(payload) },
         ),
         errorFallback: t('partnerServicePrincipals.saveFailed'),
-        successMessage: creating ? t('partnerServicePrincipals.created') : t('partnerServicePrincipals.updated'),
         onUnauthorized: UNAUTHORIZED,
       });
+      // The window goes, the row shows what was saved, then the message; the list is read behind them.
       setEditing(null);
-      await load();
+      if (!creating) showSaved(editing.id, { ...payload, ...saved?.data });
+      showToast({ type: 'success', message: creating ? t('partnerServicePrincipals.created') : t('partnerServicePrincipals.updated') });
+      void load();
     } catch (error) {
       handleActionError(error, t('partnerServicePrincipals.saveFailed'));
     } finally {
@@ -280,7 +294,11 @@ export default function PartnerServicePrincipalsPage() {
     }
   };
 
+  // Enable is on the page and has no question: a second press must not send it again.
+  const changingStatus = useRef(false);
   const setPrincipalStatus = async (principal: Principal, status: 'active' | 'disabled') => {
+    if (changingStatus.current) return;
+    changingStatus.current = true;
     const failed = status === 'active' ? t('partnerServicePrincipals.enableFailed') : t('partnerServicePrincipals.disableFailed');
     try {
       await runAction({
@@ -291,9 +309,12 @@ export default function PartnerServicePrincipalsPage() {
         successMessage: status === 'active' ? t('partnerServicePrincipals.enabled') : t('partnerServicePrincipals.disabled'),
         onUnauthorized: UNAUTHORIZED,
       });
-      await load();
+      showSaved(principal.id, { status });
+      void load();
     } catch (error) {
       handleActionError(error, failed);
+    } finally {
+      changingStatus.current = false;
     }
   };
 
@@ -324,12 +345,12 @@ export default function PartnerServicePrincipalsPage() {
           }),
         }),
         errorFallback: t('partnerServicePrincipals.issueFailed'),
-        successMessage: t('partnerServicePrincipals.issued'),
         onUnauthorized: UNAUTHORIZED,
       });
       setIssueTarget(null);
       setNewKey(issued.key);
-      await load();
+      showToast({ type: 'success', message: t('partnerServicePrincipals.issued') });
+      void load();
     } catch (error) {
       handleActionError(error, t('partnerServicePrincipals.issueFailed'));
     } finally {
@@ -350,7 +371,8 @@ export default function PartnerServicePrincipalsPage() {
         onUnauthorized: UNAUTHORIZED,
       });
       setNewKey(rotated.key);
-      await load();
+      showRevoked(principal.id, key.id);
+      void load();
     } catch (error) {
       handleActionError(error, t('partnerServicePrincipals.rotateFailed'));
     } finally {
@@ -366,7 +388,8 @@ export default function PartnerServicePrincipalsPage() {
         successMessage: t('partnerServicePrincipals.revoked'),
         onUnauthorized: UNAUTHORIZED,
       });
-      await load();
+      showRevoked(principal.id, key.id);
+      void load();
     } catch (error) {
       handleActionError(error, t('partnerServicePrincipals.revokeFailed'));
     }

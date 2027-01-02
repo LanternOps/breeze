@@ -159,27 +159,30 @@ export default function ConnectedAppsList() {
     if (!app) return;
     setRevoking(app.client_id);
     try {
-      await runAction<number | null>({
+      const count = await runAction<number | null>({
         request: () =>
           fetchWithAuth(`/settings/connected-apps/${encodeURIComponent(app.client_id)}`, {
             method: 'DELETE',
           }),
         errorFallback: t('connectedAppsList.revokeFailedGeneric'),
-        successMessage: (count) =>
-          count === null
-            ? t('connectedAppsList.revokeSuccess', { name: app.client_name })
-            : count === 0
-              ? t('connectedAppsList.revokeSuccessNobody', { name: app.client_name })
-              : t('connectedAppsList.revokeSuccessPeople', { name: app.client_name, count }),
         parseSuccess: (body) => {
-          const count = (body as { affected_people?: unknown } | null)?.affected_people;
-          return typeof count === 'number' ? count : null;
+          const affected = (body as { affected_people?: unknown } | null)?.affected_people;
+          return typeof affected === 'number' ? affected : null;
         },
       });
+      // The question and the row go at once, then the message; the list is read behind them.
       setRevokeTarget(null);
       setStatus((current) =>
         current.kind === 'ready' ? { ...current, apps: current.apps.filter((a) => a.client_id !== app.client_id) } : current);
-      await load();
+      showToast({
+        type: 'success',
+        message: count === null
+          ? t('connectedAppsList.revokeSuccess', { name: app.client_name })
+          : count === 0
+            ? t('connectedAppsList.revokeSuccessNobody', { name: app.client_name })
+            : t('connectedAppsList.revokeSuccessPeople', { name: app.client_name, count }),
+      });
+      void load();
     } catch (err) {
       setRevokeTarget(null);
       if (err instanceof ActionError && err.status === 401) return; // auth redirect handles it

@@ -188,6 +188,11 @@ export function useSiteCrud(orgId: string | null, opts: UseSiteCrudOptions): Use
     [orgId, fleet],
   );
 
+  // The list a change is shown in is the one on screen when its answer comes: a
+  // read of the organization it started in would take the place of the newer one.
+  const latest = useRef({ orgId, refresh });
+  latest.current = { orgId, refresh };
+
   const clear = useCallback(() => {
     refreshSeq.current += 1; // an in-flight refresh must not repopulate a cleared list
     setSitesLoading(false);
@@ -289,33 +294,44 @@ export function useSiteCrud(orgId: string | null, opts: UseSiteCrudOptions): Use
           },
         };
 
-        const url = siteModalMode === 'edit' && selectedSite ? `/orgs/sites/${selectedSite.id}` : '/orgs/sites';
+        const edited = siteModalMode === 'edit' ? selectedSite : null;
+        const url = edited ? `/orgs/sites/${edited.id}` : '/orgs/sites';
         const method = siteModalMode === 'edit' ? 'PATCH' : 'POST';
 
-        await runAction({
+        const saved = await runAction<Partial<Site> | null>({
           request: () => fetchWithAuth(url, { method, body: JSON.stringify(payload), orgIdOverride: targetOrgId }),
           // `organizationsPage.errors.saveSite` interpolates {{status}}, which
           // runAction does not expose when building the fallback — this is the
           // existing status-free sibling, present in all 8 locales.
           errorFallback: t('settings:siteDetailPage.errors.saveSite'),
-          // #10084: confirm the write — the modal closing alone read as nothing happening.
-          successMessage:
-            method === 'POST'
-              ? t('settings:sites.toasts.created', { name: values.name })
-              : t('settings:sites.toasts.saved', { name: values.name }),
           onUnauthorized,
         });
 
-        await refresh();
-        onChanged?.();
+        // The window goes, the row shows what was saved, then the message; the list is read behind them.
         close();
+        if (edited) {
+          setSites((shown) => shown.map((site) => (site.id === edited.id ? { ...site, ...(payload as Partial<Site>), ...saved } : site)));
+        } else if (saved?.id && (!latest.current.orgId || latest.current.orgId === targetOrgId)) {
+          const created = { deviceCount: 0, ...saved } as Site;
+          setSites((shown) => [...shown.filter((site) => site.id !== created.id), created]);
+        }
+        // #10084: confirm the write — the modal closing alone read as nothing happening.
+        showToast({
+          type: 'success',
+          message:
+            method === 'POST'
+              ? t('settings:sites.toasts.created', { name: values.name })
+              : t('settings:sites.toasts.saved', { name: values.name }),
+        });
+        onChanged?.();
+        void latest.current.refresh();
       } catch (err) {
         surfaceUnexpectedError(err);
       } finally {
         setSiteSubmitting(false);
       }
     },
-    [writeOrgId, siteModalMode, selectedSite, refresh, close, onUnauthorized, t, surfaceUnexpectedError, refuseNoOrg, onChanged],
+    [writeOrgId, siteModalMode, selectedSite, close, onUnauthorized, t, surfaceUnexpectedError, refuseNoOrg, onChanged],
   );
 
   const confirmDelete = useCallback(async () => {
@@ -330,19 +346,21 @@ export function useSiteCrud(orgId: string | null, opts: UseSiteCrudOptions): Use
       await runAction({
         request: () => fetchWithAuth(`/orgs/sites/${selectedSite.id}`, { method: 'DELETE', orgIdOverride: targetOrgId }),
         errorFallback: t('settings:organizationsPage.errors.deleteSite'),
-        successMessage: t('settings:sites.toasts.deleted', { name: selectedSite.name }),
         onUnauthorized,
       });
 
-      await refresh();
-      onChanged?.();
+      // The question and the row go at once, then the message; the list is read behind them.
       close();
+      setSites((shown) => shown.filter((site) => site.id !== selectedSite.id));
+      showToast({ type: 'success', message: t('settings:sites.toasts.deleted', { name: selectedSite.name }) });
+      onChanged?.();
+      void latest.current.refresh();
     } catch (err) {
       surfaceUnexpectedError(err);
     } finally {
       setSiteSubmitting(false);
     }
-  }, [selectedSite, writeOrgId, refresh, close, onUnauthorized, t, surfaceUnexpectedError, refuseNoOrg, onChanged]);
+  }, [selectedSite, writeOrgId, close, onUnauthorized, t, surfaceUnexpectedError, refuseNoOrg, onChanged]);
 
   const getSiteFormDefaults = useCallback(
     (site: Site): SiteFormDefaults => ({

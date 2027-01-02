@@ -465,6 +465,23 @@ describe('useSiteCrud', () => {
       expect(result.current.sitesLoading).toBe(false);
     });
 
+    it('a change that ends after an org switch reads the organization that is shown now', async () => {
+      let saved!: (res: Response) => void;
+      fetchMock.mockImplementation((url: string, init?: RequestInit) => (init?.method
+        ? new Promise<Response>((resolve) => { saved = resolve; })
+        : Promise.resolve(jsonResponse({ data: url.includes(ORG_B) ? [SITE_B] : [SITE_A] }))));
+      const { result, rerender } = renderHook(({ org }) => useSiteCrud(org, { onUnauthorized, t }), { initialProps: { org: ORG_A } });
+      await act(async () => { await result.current.refresh(); });
+      act(() => result.current.openAdd());
+      let submitted!: Promise<void>;
+      act(() => { submitted = result.current.submit({ name: 'New Site' }); });
+      rerender({ org: ORG_B });
+      await act(async () => { await result.current.refresh(); });
+      await act(async () => { saved(jsonResponse({ ...SITE_A, id: 'site-new' })); await submitted; });
+      expect(result.current.sites).toEqual([SITE_B]);
+      expect(result.current.sitesListed).toBe(true);
+    });
+
     it('a write with no resolvable org is refused loudly, not silently', async () => {
       const { result } = renderHook(() => useSiteCrud(null, { onUnauthorized, t, fleet: true }));
       const orphan = { ...SITE, id: 'site-x' }; // a row without orgId

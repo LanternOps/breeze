@@ -140,7 +140,8 @@ function GmailHandlingRow({
   /** The id of the text that says why this person cannot change it. Absent = they can. */
   blockedReasonId: string | undefined;
   busy: boolean;
-  onSave: (id: string, label: string | null, archive: boolean) => Promise<boolean>;
+  /** `onSaved` runs when the server has answered, before the message. */
+  onSave: (id: string, label: string | null, archive: boolean, onSaved: () => void) => Promise<void>;
 }) {
   const { t } = useTranslation('settings');
   const handling = connection.gmailHandling ?? { label: null, archive: true, error: null };
@@ -156,8 +157,7 @@ function GmailHandlingRow({
     setOpen(true);
   };
   const save = async () => {
-    const ok = await onSave(connection.id, label.trim() ? label.trim() : null, archive);
-    if (ok) setOpen(false);
+    await onSave(connection.id, label.trim() ? label.trim() : null, archive, () => setOpen(false));
   };
 
   return (
@@ -265,10 +265,13 @@ function GmailMailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean
 
   // An older answer never replaces a newer one.
   const readRef = useRef(0);
+  // Without a list to keep there is nothing a quiet read could leave on screen.
+  const listed = useRef(false);
   // `quiet` keeps the list on screen, and with it what is typed in a row.
   const refresh = useCallback(async (quiet = false) => {
     const read = ++readRef.current;
-    if (!quiet) setLoading(true);
+    if (!quiet || !listed.current) setLoading(true);
+    const fail = () => { listed.current = false; setLoadError(true); };
     setLoadError(false);
     try {
       const res = await fetchWithAuth('/tickets/mailbox/connections');
@@ -276,21 +279,22 @@ function GmailMailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean
       // A failed or malformed list must surface as an ERROR, never as an empty
       // "no mailbox connected" state — that would tell an operator the mailbox is
       // gone when the API was merely unavailable.
-      if (!res.ok) { setLoadError(true); return; }
+      if (!res.ok) { fail(); return; }
       const body = await res.json().catch(() => null);
       if (read !== readRef.current) return;
-      if (!isRecord(body) || !Array.isArray(body.connections)) { setLoadError(true); return; }
+      if (!isRecord(body) || !Array.isArray(body.connections)) { fail(); return; }
       const parsed = body.connections.map(parseMailboxConnection);
       // One malformed row is a malformed list: dropping it could leave the
       // "no mailbox connected" state showing while a mailbox is connected.
-      if (parsed.some((connection) => connection === null)) { setLoadError(true); return; }
+      if (parsed.some((connection) => connection === null)) { fail(); return; }
       setConnections(
         parsed
           .filter((connection): connection is GmailMailboxConnectionDTO => connection !== null)
           .filter((connection) => connection.provider === 'gmail'),
       );
+      listed.current = true;
     } catch {
-      if (read === readRef.current) setLoadError(true);
+      if (read === readRef.current) fail();
     } finally {
       if (read === readRef.current) setLoading(false);
     }
@@ -322,11 +326,11 @@ function GmailMailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean
   // Microsoft consent redirect). Provisioning against the org's stored Google
   // Workspace credential; a missing credential surfaces as the route's error.
   const connectGmail = useCallback(
-    async (targetOrgId: string, mailboxAddress: string, mailboxDisplayName: string | null) => {
-      if (!targetOrgId || !mailboxAddress.trim()) return false;
+    async (targetOrgId: string, mailboxAddress: string, mailboxDisplayName: string | null, onConnected?: () => void) => {
+      if (!targetOrgId || !mailboxAddress.trim()) return;
       setBusy(true);
       try {
-        await runAction({
+        const saved = await runAction<{ connectionId?: string } | null>({
           request: () =>
             fetchWithAuth('/tickets/mailbox/connect/gmail', {
               method: 'POST',
@@ -338,14 +342,16 @@ function GmailMailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean
               }),
             }),
           errorFallback: t('gmailMailbox.connectFailed'),
-          successMessage: t('gmailMailbox.connected'),
           onUnauthorized,
         });
-        await refresh();
-        return true;
+        onConnected?.();
+        // The row shows its new state before the list is read again.
+        setConnections((shown) => shown.map((connection) => (
+          connection.id === saved?.connectionId ? { ...connection, status: 'connected', verificationError: null } : connection)));
+        showToast({ type: 'success', message: t('gmailMailbox.connected') });
+        void refresh(true);
       } catch (err) {
         if (!(err instanceof ActionError)) handleActionError(err, t('gmailMailbox.connectFailed'));
-        return false;
       } finally {
         setBusy(false);
       }
@@ -354,11 +360,10 @@ function GmailMailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean
   );
 
   const handleConnect = useCallback(async () => {
-    const ok = await connectGmail(orgId, address, displayName);
-    if (ok) {
+    await connectGmail(orgId, address, displayName, () => {
       setAddress('');
       setDisplayName('');
-    }
+    });
   }, [orgId, address, displayName, connectGmail]);
 
   const handleReconnect = useCallback(
@@ -382,12 +387,12 @@ function GmailMailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean
         await runAction({
           request: () => fetchWithAuth(`/tickets/mailbox/connections/${id}`, { method: 'DELETE' }),
           errorFallback: t('gmailMailbox.disconnectFailed'),
-          successMessage: t('gmailMailbox.disconnected'),
           onUnauthorized,
         });
         // The question and the row go at once; the list is read behind them.
         setDisconnecting(null);
         setConnections((shown) => shown.filter((connection) => connection.id !== id));
+        showToast({ type: 'success', message: t('gmailMailbox.disconnected') });
         void refresh(true);
       } catch (err) {
         if (!(err instanceof ActionError)) handleActionError(err, t('gmailMailbox.disconnectFailed'));
@@ -399,10 +404,10 @@ function GmailMailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean
   );
 
   const saveHandling = useCallback(
-    async (id: string, label: string | null, archive: boolean) => {
+    async (id: string, label: string | null, archive: boolean, onSaved: () => void) => {
       setBusy(true);
       try {
-        await runAction({
+        const saved = await runAction<{ gmailHandling?: unknown } | null>({
           request: () =>
             fetchWithAuth(`/tickets/mailbox/connections/${id}/gmail-handling`, {
               method: 'PATCH',
@@ -410,14 +415,16 @@ function GmailMailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean
               body: JSON.stringify({ label, archive }),
             }),
           errorFallback: t('gmailMailbox.handling.saveFailed'),
-          successMessage: t('gmailMailbox.handling.saved'),
           onUnauthorized,
         });
-        await refresh();
-        return true;
+        // The form goes, the row shows what was saved, then the message; the list is read behind them.
+        onSaved();
+        setConnections((shown) => shown.map((connection) => (
+          connection.id === id ? { ...connection, gmailHandling: parseGmailHandling(saved?.gmailHandling) ?? { label, archive, error: null } } : connection)));
+        showToast({ type: 'success', message: t('gmailMailbox.handling.saved') });
+        void refresh(true);
       } catch (err) {
         if (!(err instanceof ActionError)) handleActionError(err, t('gmailMailbox.handling.saveFailed'));
-        return false;
       } finally {
         setBusy(false);
       }
