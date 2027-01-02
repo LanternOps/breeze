@@ -177,6 +177,7 @@
     "newConversation": "Neue Unterhaltung",
     "unflagConversation": "Markierung der Unterhaltung aufheben",
     "flagConversation": "Unterhaltung zur Überprüfung markieren",
+    "flaggedLocked": "Zur Überprüfung markiert. Nur Ihr Dienstleister kann die Markierung aufheben.",
     "closeShortcut": "Schließen (Cmd+Shift+A)",
     "searchPlaceholder": "Unterhaltungen suchen…",
     "noResults": "Keine Ergebnisse gefunden",

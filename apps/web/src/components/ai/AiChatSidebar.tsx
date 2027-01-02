@@ -154,7 +154,9 @@ export default function AiChatSidebar() {
   // Hooks above/below still run unconditionally — only the render is gated.
   const { can } = usePermissions();
   const canUseAi = can("ai_sessions", "use");
-  const mayFlag = useMayFlagConversation(isFlagged);
+  const flagAccess = useMayFlagConversation(isFlagged);
+  const flagLabel = flagAccess === "locked" ? t("aiChatSidebar.flaggedLocked")
+    : isFlagged ? t("aiChatSidebar.unflagConversation") : t("aiChatSidebar.flagConversation");
 
   const restoredSessionIdRef = useRef<string | null>(null);
 
@@ -458,10 +460,11 @@ export default function AiChatSidebar() {
     </>
   );
   // Under a Wisp header, Flag is an item in Wisp's overflow menu.
-  const wispPaneMenuItems: ActionMenuItem[] = sessionId && mayFlag
+  const wispPaneMenuItems: ActionMenuItem[] = sessionId && flagAccess !== "none"
     ? [{
         id: "flag",
-        label: isFlagged ? t("aiChatSidebar.unflagConversation") : t("aiChatSidebar.flagConversation"),
+        label: flagLabel,
+        disabled: flagAccess === "locked",
         onSelect: () => void (isFlagged ? unflagSession() : flagSession()),
         testId: "ai-chat-flag",
       }]
@@ -532,19 +535,19 @@ export default function AiChatSidebar() {
               </button>
             )}
             {newConversationControl}
-            {!showHistory && sessionId && mayFlag && (
+            {!showHistory && sessionId && flagAccess !== "none" && (
               <button
-                onClick={() => (isFlagged ? unflagSession() : flagSession())}
-                className={`rounded p-1.5 transition-colors ${
+                onClick={() => {
+                  if (flagAccess === "open") void (isFlagged ? unflagSession() : flagSession());
+                }}
+                // Not `disabled`: whoever just set the flag keeps the focus on it.
+                aria-disabled={flagAccess === "locked" || undefined}
+                className={`rounded p-1.5 transition-colors aria-disabled:cursor-not-allowed ${
                   isFlagged
                     ? "text-amber-400 hover:bg-muted hover:text-amber-300"
                     : "text-muted-foreground hover:bg-muted hover:text-foreground"
                 }`}
-                title={
-                  isFlagged
-                    ? t("aiChatSidebar.unflagConversation")
-                    : t("aiChatSidebar.flagConversation")
-                }
+                title={flagLabel}
               >
                 <Flag
                   className="h-4 w-4"

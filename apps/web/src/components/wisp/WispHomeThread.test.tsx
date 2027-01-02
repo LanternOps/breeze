@@ -1161,13 +1161,23 @@ describe('WispHomeThread check-ins (W05 #10996)', () => {
     it.each([
       ['without organizations:write', { canWriteOrgs: false }, false],
       ['without organizations:write, when it is flagged', { canWriteOrgs: false }, true],
-      ['to an organization user when it is flagged: taking a flag away is the partner\'s', { scope: 'organization' }, true],
     ])('is not offered %s', async (_, person, isFlagged) => {
       Object.assign(viewer, person);
       reset({ wisp, sessionId: 's-live', isFlagged });
       render(<WispHomeThread {...extra} wisp={wisp} lastSessionId="s-old" />);
       expect(await screen.findByTestId('wisp-composer-link')).toBeInTheDocument();
       expect(screen.queryByTestId('wisp-home-thread-flag')).toBeNull();
+    });
+
+    it('a flag that an organization user may not take away stays as a state', async () => {
+      viewer.scope = 'organization';
+      reset({ wisp, sessionId: 's-live', isFlagged: true });
+      render(<WispHomeThread {...extra} wisp={wisp} lastSessionId="s-old" />);
+      const flag = await screen.findByTestId('wisp-home-thread-flag');
+      expect(flag).toHaveAttribute('aria-disabled', 'true');
+      expect(flag).toHaveAccessibleName(/only your service provider can remove/i);
+      fireEvent.click(flag);
+      expect(h.state.unflagSession).not.toHaveBeenCalled();
     });
 
     it('the composer offers Flag for the bound session and flags it', async () => {

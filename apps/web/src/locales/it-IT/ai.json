@@ -177,6 +177,7 @@
     "newConversation": "Nuova conversazione",
     "unflagConversation": "Rimuovi segnalazione conversazione",
     "flagConversation": "Segnala conversazione per revisione",
+    "flaggedLocked": "Segnalata per la revisione. Solo il fornitore di servizi può rimuovere la segnalazione.",
     "closeShortcut": "Chiudi (Cmd+Shift+A)",
     "searchPlaceholder": "Cerca conversazioni...",
     "noResults": "Nessun risultato trovato",

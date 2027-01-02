@@ -177,6 +177,7 @@
     "newConversation": "Nueva conversación",
     "unflagConversation": "Desmarcar conversación",
     "flagConversation": "Marcar conversación para revisión",
+    "flaggedLocked": "Marcada para revisión. Solo su proveedor de servicios puede quitar la marca.",
     "closeShortcut": "Cerrar (Cmd+Mayús+A)",
     "searchPlaceholder": "Buscar conversaciones...",
     "noResults": "No se encontraron resultados",

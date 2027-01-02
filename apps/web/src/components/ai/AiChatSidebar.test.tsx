@@ -378,7 +378,7 @@ describe('AiChatSidebar notification bell (#9429)', () => {
 // The routes: flagging asks for organizations:write, taking a flag away also for partner or system scope.
 describe('AiChatSidebar review flag', () => {
   const wisp = { grantId: 'g-1', threadId: 'th-1', scopeOrgId: null, focusOrgId: null, focusOrgName: null, status: 'active' as const, expiresAt: '2026-12-01T00:00:00Z', summary: '', budgetCentsPerDay: 200, floorTickMinutes: 30, wideningAvailable: false };
-  const flag = () => screen.queryByTitle('Flag conversation for review') ?? screen.queryByTitle('Unflag conversation');
+  const flag = () => screen.queryByTitle('Flag conversation for review') ?? screen.queryByTitle('Unflag conversation') ?? screen.queryByTitle(/^Flagged for review/);
   const show = (isFlagged: boolean) => {
     vi.mocked(useAiStore).mockReturnValue({ ...baseState, isOpen: true, sessionId: 's-1', isFlagged });
     return render(<AiChatSidebar />);
@@ -390,7 +390,7 @@ describe('AiChatSidebar review flag', () => {
     ['partner', true, true, true],
     ['system', true, true, true],
     ['organization', true, false, true],
-    ['organization', true, true, false],
+    ['organization', true, true, true],
     ['partner', false, false, false],
     ['partner', false, true, false],
     ['organization', false, false, false],
@@ -399,6 +399,20 @@ describe('AiChatSidebar review flag', () => {
     show(isFlagged);
     expect(flag() !== null).toBe(offered);
     expect(screen.getByTestId('ai-chat-close')).toBeInTheDocument();
+  });
+
+  it('a flag that the person may set but not take away stays as a state, where the focus is', () => {
+    const unflagSession = vi.fn();
+    permState.scope = 'organization';
+    const { rerender } = show(false);
+    flag()!.focus();
+    vi.mocked(useAiStore).mockReturnValue({ ...baseState, isOpen: true, sessionId: 's-1', isFlagged: true, unflagSession });
+    rerender(<AiChatSidebar />);
+    expect(flag()).toHaveFocus();
+    expect(flag()).toHaveAttribute('aria-disabled', 'true');
+    expect(flag()).toHaveAccessibleName(/only your service provider can remove/i);
+    fireEvent.click(flag()!);
+    expect(unflagSession).not.toHaveBeenCalled();
   });
 
   it('is not in the menu of Wisp either, without the right', () => {

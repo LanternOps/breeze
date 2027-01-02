@@ -177,6 +177,7 @@
     "newConversation": "Yeni görüşme",
     "unflagConversation": "Konuşmanın işaretini kaldır",
     "flagConversation": "Konuşmayı incelenmek üzere işaretle",
+    "flaggedLocked": "İncelenmek üzere işaretlendi. İşareti yalnızca hizmet sağlayıcınız kaldırabilir.",
     "closeShortcut": "Kapat (Cmd+Shift+A)",
     "searchPlaceholder": "Konuşmaları arayın...",
     "noResults": "Sonuç bulunamadı",
