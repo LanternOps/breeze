@@ -2170,6 +2170,7 @@
       "unlinkedToast": "Verknüpfung des Anbietergeräts gelöst",
       "errorUnlink": "Verknüpfung des Anbietergeräts konnte nicht gelöst werden",
       "error": "Externer Sicherungsstatus konnte nicht geladen werden",
+      "denied": "Sie sind nicht berechtigt, den externen Sicherungsstatus anzuzeigen.",
       "alsoCheck": "Prüfen Sie auch die Verbindungen zu externen Backup-Produkten unter \"Integrationen\"."
     },
     "saasAccountsSubtitle": "Microsoft 365 / Google Workspace",

@@ -115,7 +115,7 @@ export default function ExternalBackupCard({
   if (error?.kind === 'forbidden') {
     return (
       <p role="alert" data-testid="external-backup-denied" className="text-sm text-muted-foreground">
-        {t('backupHealth.external.error')} {t('common:shared.accessDenied.message')}
+        {t('backupHealth.external.denied')}
       </p>
     );
   }
