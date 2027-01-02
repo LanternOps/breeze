@@ -174,9 +174,6 @@ interface Props {
   onToggleInternal?: () => void;
 }
 
-/** The two ways a pricing section (QuoteBlockCard) opens its catalog field: the button below its lines, and the tab in the open form. */
-const OPENS_CATALOG = '[data-testid^="quote-block-add-catalog-"], [data-testid^="quote-line-mode-"][data-testid$="-catalog"]';
-
 export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, onSaveFailure, onRegisterPendingDeleteFlush, onRemovalsWaitingChange, showInternal: showInternalProp, onToggleInternal }: Props) {
   const { t } = useTranslation('billing');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
@@ -2939,7 +2936,6 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
                     ref={(el) => setBlockContainerRef(block.id, el)}
                     tabIndex={-1}
                     data-outline-block-id={block.id}
-                    onClick={(e) => { if ((e.target as Element).closest(OPENS_CATALOG)) openCatalog(block.id); }}
                     data-testid={`quote-block-container-${block.id}`}
                     className={`group/block relative rounded-md focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${dragBlockId === block.id ? 'opacity-40' : ''}`}
                   >
@@ -3039,6 +3035,7 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
                 taxRate={quote.taxRate}
                 catalog={catalog}
                 catalogStatus={catalogStatus}
+                onOpenCatalog={() => openCatalog(block.id)}
                 onRetryCatalog={loadCatalog}
                 isPending={isPending}
                 canWrite={canWrite}

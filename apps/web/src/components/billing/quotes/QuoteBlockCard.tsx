@@ -50,7 +50,7 @@ type DeviceSetForm = {
 
 // ── A single block, with an inline line builder when it is a pricing table ──
 export function BlockCard({
-  block, quoteId, orgId, lines, currency, taxRate, catalog, catalogStatus, onRetryCatalog, isPending, canWrite, canCatalogWrite, showInternal, mixedCadence, depositSelectMode, ecActive, pax8Active, defaultMarkupPct, markupFailed, onAddCatalog, onImportAddDistributor, onImportAddPax8, onAddManual, onEditLine, onEditBlock, onMoveLine, onRemoveLine, onLineDraft,
+  block, quoteId, orgId, lines, currency, taxRate, catalog, catalogStatus, onOpenCatalog, onRetryCatalog, isPending, canWrite, canCatalogWrite, showInternal, mixedCadence, depositSelectMode, ecActive, pax8Active, defaultMarkupPct, markupFailed, onAddCatalog, onImportAddDistributor, onImportAddPax8, onAddManual, onEditLine, onEditBlock, onMoveLine, onRemoveLine, onLineDraft,
   moveTargets, onMoveLineToBlock, revealRequest, hasDirtyLines, onDropLine,
   selectionActive, isLineSelected, onToggleLineSelected, onSetBlockSelection, contractAutoValues,
 }: {
@@ -64,6 +64,8 @@ export function BlockCard({
   /** The items offered before a search. Only `ready` makes an empty list an answer. */
   catalogStatus: 'loading' | 'ready' | 'error';
   /** Returns the read, so that Retry waits for it. */
+  /** The catalog field opens: its items are read when the first section does. */
+  onOpenCatalog: () => void;
   onRetryCatalog: () => Promise<void>;
   isPending: (key: string) => boolean;
   canWrite: boolean;
@@ -756,7 +758,7 @@ export function BlockCard({
               <div className="mt-2 flex flex-wrap items-center gap-1">
                 <button
                   type="button"
-                  onClick={() => { setMode('catalog'); setPickerOpen(true); }}
+                  onClick={() => { setMode('catalog'); setPickerOpen(true); onOpenCatalog(); }}
                   aria-expanded={pickerOpen && mode === 'catalog'}
                   data-testid={`quote-block-add-catalog-${block.id}`}
                   className="inline-flex items-center gap-1.5 rounded-md border border-transparent px-2 py-1 text-xs font-medium text-muted-foreground hover:border-border hover:text-foreground"
@@ -796,7 +798,7 @@ export function BlockCard({
                     key={m}
                     type="button"
                     aria-pressed={mode === m}
-                    onClick={() => setMode(m)}
+                    onClick={() => { setMode(m); if (m === 'catalog') onOpenCatalog(); }}
                     data-testid={`quote-line-mode-${block.id}-${m}`}
                     className={`rounded-md border px-3 py-1 text-xs font-medium ${
                       mode === m ? 'border-primary bg-primary/10 text-primary' : 'hover:bg-muted'
