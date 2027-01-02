@@ -75,6 +75,13 @@ describe('PatchComplianceDeviceList report export', () => {
     expect(showToast).not.toHaveBeenCalled();
   });
 
+  it('is off without reports:read, which the state of the report asks for', async () => {
+    signIn(['devices:read', 'reports:export']);
+    fetchMock.mockImplementation(emptyComplianceImpl(() => null));
+    render(<PatchComplianceDeviceList ringId={null} />);
+    expect(await screen.findByRole('button', { name: /Export/i })).toHaveAttribute('aria-disabled', 'true');
+  });
+
   it('claims no missing permission while the permissions are not known', async () => {
     signIn(undefined);
     fetchMock.mockImplementation(emptyComplianceImpl(() => null));

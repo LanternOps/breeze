@@ -79,8 +79,8 @@ export function PatchComplianceDeviceList({ ringId, onOpenJob, chosenPatchTitles
   // The report needs one organization: the switcher's, or the ring's.
   const canExport = currentOrgId !== null || !!ringId;
   const { permissions, can } = usePermissions();
-  /** Not said while the permissions are still being read. */
-  const exportDenied = permissions !== undefined && !can('reports', 'export');
+  /** The report and its download ask for reports:export, its state for reports:read. Not said while the permissions are still being read. */
+  const exportDenied = permissions !== undefined && !(can('reports', 'export') && can('reports', 'read'));
   const context = useMemo<DeviceListContext>(
     () => (currentOrgId ? { scope: 'org', orgId: currentOrgId } : { scope: 'all' }),
     [currentOrgId],
