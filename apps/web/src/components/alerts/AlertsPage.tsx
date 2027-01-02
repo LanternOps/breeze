@@ -715,16 +715,9 @@ export default function AlertsPage() {
     if (request !== newestRowTicket.current) return;
     setRowTicket({ alert, open: linked.find((ticket) => isOpenTicketStatus(ticket.status)) ?? null, checkFailed });
   };
-  // With tickets in the PSA the row does what the alert's own page does. The list
-  // offers it for every row, so an alert that the route refuses gets its reason here.
+  // With tickets in the PSA the row does what the alert's own page does.
   const psaTicket = usePsaTicket(serviceManagementMode);
-  const requestPsaTicket = (alert: Alert) => {
-    if (offersPsaTicket(serviceManagementMode, alert.status)) void psaTicket.create(alert.id);
-    else showToast({ type: 'warning', message: t('alertDetailPage.psaTicketOnlyOpen') });
-  };
-  const rowTicketAction = serviceManagementMode === 'native' && can('tickets', 'write')
-    ? (alert: Alert) => void requestRowTicket(alert)
-    : psaTicket.mayCreate ? requestPsaTicket : undefined;
+  const submittingIds = useMemo(() => new Set([...actions.submittingIds, ...psaTicket.pendingIds]), [actions.submittingIds, psaTicket.pendingIds]);
   // A form that waits for its answer named an alert of the previous scope.
   useLayoutEffect(() => {
     newestRowTicket.current += 1;
@@ -1072,7 +1065,13 @@ export default function AlertsPage() {
             onSuppress={actions.requestSuppress}
             onUnsuppress={alert => void actions.unsuppress(alert)}
             onDismiss={actions.requestDismiss}
-            onCreateTicket={rowTicketAction}
+            onCreateTicket={serviceManagementMode === 'native' && can('tickets', 'write')
+              ? alert => void requestRowTicket(alert)
+              : undefined}
+            psaTicket={psaTicket.mayCreate ? {
+              offered: alert => offersPsaTicket(serviceManagementMode, alert.status),
+              onCreate: alert => void psaTicket.create(alert.id),
+            } : undefined}
             onBulkAction={handleBulkAction}
             matching={matchingAlerts.matching}
             selectingMatching={matchingAlerts.reading}
@@ -1081,7 +1080,7 @@ export default function AlertsPage() {
             bulkSubmitting={bulkSubmitting}
             bulkDone={bulkDone}
             actionsBlocked={actionsBlocked}
-            submittingIds={actions.submittingIds}
+            submittingIds={submittingIds}
             alertCorrelationDisabled={alertCorrelationDisabled}
             showOrgColumn={isFleetView}
             total={totalOf === filterKey ? listTotal : null}

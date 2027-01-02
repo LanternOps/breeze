@@ -85,7 +85,6 @@
     "psaTicketExists": "This alert already has a PSA ticket: {{number}}.",
     "psaTicketNotRequested": "No new PSA ticket was requested. The earlier request for this alert has the state: {{state}}.",
     "failedToCreatePsaTicket": "Failed to request PSA ticket",
-    "psaTicketOnlyOpen": "A PSA ticket can only be created for an active or acknowledged alert.",
     "lifecycleLine": {
       "text": "{{rearm}} · cooldown {{minutes}} min ({{source}})",
       "rearmNewEvidence": "Re-arms on new evidence",
@@ -233,6 +232,7 @@
     "resolveAlert": "Resolve: {{title}}",
     "suppressAlert": "Suppress: {{title}}",
     "createTicketFor": "Create ticket: {{title}}",
+    "createPsaTicketFor": "Create PSA ticket: {{title}}",
     "dismissAlert": "Dismiss: {{title}}",
     "severityLabel": {
       "critical": "Critical",
@@ -1104,6 +1104,8 @@
     "deleteEmptiesRoutingRules_other": "Leaves {{count}} routing rules with no channels: {{names}}",
     "deleteReducesRoutingRules_one": "Also removed from {{count}} routing rule: {{names}}",
     "deleteReducesRoutingRules_other": "Also removed from {{count}} routing rules: {{names}}",
+    "deleteHiddenRules_one": "{{count}} routing rule that you cannot see loses this channel.",
+    "deleteHiddenRules_other": "{{count}} routing rules that you cannot see lose this channel.",
     "deleteStopsPolicies_one": "{{count}} escalation policy no longer notifies through it: {{names}}",
     "deleteStopsPolicies_other": "{{count}} escalation policies no longer notify through it: {{names}}",
     "deleteHiddenPolicies_one": "Also used in {{count}} escalation policy that you cannot see.",

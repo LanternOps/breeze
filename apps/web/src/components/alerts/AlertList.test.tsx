@@ -121,7 +121,7 @@ vi.mock('../../lib/permissions', () => ({
 describe('AlertList org subjects', () => {
   it('renders a workload chip and no device link', () => {
     const { container } = render(<AlertList alerts={[{ ...baseAlert, deviceId: null, deviceName: '', ownerKind: 'backup_workload', subjectName: 'Microsoft 365 mail backup · Example organization' }]} />);
-    expect(screen.getByTestId('alert-subject-chip')).toHaveAttribute('href', '/backup');
+    expect(screen.getByTestId('alert-subject-chip')).toHaveAttribute('href', '/backup#overview&health.source=provider');
     expect(container.querySelector('a[href*="/devices/"]')).toBeNull();
   });
 

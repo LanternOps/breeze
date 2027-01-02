@@ -38,7 +38,7 @@ beforeEach(() => {
   h.ticketsWrite = true;
   refs = [];
   status = 'acknowledged';
-  post = async () => { refs = [psaTicket]; return response({ status: 'admitted' }, 202); };
+  post = async () => { refs = [psaTicket]; return response({ result: 'admitted', data: { createState: 'never_attempted', externalTicketNumber: null } }, 202); };
   h.fetch.mockImplementation(async (url: string, options?: RequestInit) => {
     if (options?.method === 'POST') return post();
     if (url.endsWith('/external-tickets')) return response({ data: refs });
@@ -88,6 +88,22 @@ describe('AlertDetailPage manual PSA ticket', () => {
     expect(h.toast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
   });
 
+  it('says that there is a PSA ticket already, and shows it', async () => {
+    post = async () => { refs = [psaTicket]; return response({ result: 'exists', data: { createState: 'created', externalTicketNumber: 'CW-42' } }); };
+    render(<AlertDetailPage alertId={alert.id} />);
+    fireEvent.click(await psaAction());
+    expect(await screen.findByTestId('alert-external-ticket-link')).toHaveTextContent('CW-42');
+    expect(h.toast).toHaveBeenCalledExactlyOnceWith({ type: 'info', message: 'This alert already has a PSA ticket: CW-42.' });
+  });
+
+  it('does not read the tickets again when the request failed', async () => {
+    post = async () => response({ error: 'Broken' }, 500);
+    render(<AlertDetailPage alertId={alert.id} />);
+    fireEvent.click(await psaAction());
+    await waitFor(() => expect(h.toast).toHaveBeenCalledWith({ message: 'Broken', type: 'error' }));
+    expect(h.fetch.mock.calls.filter(([url]) => url === '/alerts/alert-1/external-tickets')).toHaveLength(1);
+  });
+
   it('refreshes the chip after a 409 so a mapping admitted elsewhere becomes visible', async () => {
     post = async () => { refs = [psaTicket]; return response({ error: 'The PSA binding changed during admission.' }, 409); };
     render(<AlertDetailPage alertId={alert.id} />);
@@ -105,7 +121,7 @@ describe('AlertDetailPage manual PSA ticket', () => {
     expect(entry).toHaveAttribute('aria-disabled', 'true');
     fireEvent.click(entry);
     expect(h.fetch.mock.calls.filter(([, options]) => options?.method === 'POST')).toHaveLength(1);
-    finish(response({ status: 'exists' }));
+    finish(response({ result: 'exists', data: { createState: 'created', externalTicketNumber: 'CW-42' } }));
     await waitFor(async () => expect(await psaAction()).not.toHaveAttribute('aria-disabled', 'true'));
   });
 

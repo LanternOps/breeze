@@ -85,7 +85,6 @@
     "psaTicketExists": "Bu uyarının zaten bir PSA bileti var: {{number}}.",
     "psaTicketNotRequested": "Yeni bir PSA bileti istenmedi. Bu uyarı için önceki isteğin durumu: {{state}}.",
     "failedToCreatePsaTicket": "PSA bileti istenemedi",
-    "psaTicketOnlyOpen": "PSA bileti yalnızca etkin veya onaylanmış bir uyarı için oluşturulabilir.",
     "lifecycleLine": {
       "text": "{{rearm}} · bekleme süresi {{minutes}} dk ({{source}})",
       "rearmNewEvidence": "Yeni kanıtla yeniden devreye girer",
@@ -233,6 +232,7 @@
     "resolveAlert": "Çöz: {{title}}",
     "suppressAlert": "Bastır: {{title}}",
     "createTicketFor": "Bilet oluştur: {{title}}",
+    "createPsaTicketFor": "PSA bileti oluştur: {{title}}",
     "dismissAlert": "Kapat: {{title}}",
     "severityLabel": {
       "critical": "Kritik",
@@ -1104,6 +1104,8 @@
     "deleteEmptiesRoutingRules_other": "{{count}} yönlendirme kuralını kanalsız bırakır: {{names}}",
     "deleteReducesRoutingRules_one": "Ayrıca {{count}} yönlendirme kuralından kaldırılır: {{names}}",
     "deleteReducesRoutingRules_other": "Ayrıca {{count}} yönlendirme kuralından kaldırılır: {{names}}",
+    "deleteHiddenRules_one": "Göremediğiniz {{count}} yönlendirme kuralı bu kanalı kaybeder.",
+    "deleteHiddenRules_other": "Göremediğiniz {{count}} yönlendirme kuralı bu kanalı kaybeder.",
     "deleteStopsPolicies_one": "{{count}} yükseltme ilkesi artık bu kanaldan bildirim göndermez: {{names}}",
     "deleteStopsPolicies_other": "{{count}} yükseltme ilkesi artık bu kanaldan bildirim göndermez: {{names}}",
     "deleteHiddenPolicies_one": "Göremediğiniz {{count}} yükseltme ilkesinde de kullanılıyor.",

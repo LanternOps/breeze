@@ -85,7 +85,6 @@
     "psaTicketExists": "Questo avviso ha già un ticket PSA: {{number}}.",
     "psaTicketNotRequested": "Non è stato richiesto un nuovo ticket PSA. Stato della richiesta precedente per questo avviso: {{state}}.",
     "failedToCreatePsaTicket": "Impossibile richiedere il ticket PSA",
-    "psaTicketOnlyOpen": "Un ticket PSA può essere creato solo per un avviso attivo o confermato.",
     "lifecycleLine": {
       "text": "{{rearm}} · raffreddamento {{minutes}} min ({{source}})",
       "rearmNewEvidence": "Si riattiva con nuove evidenze",
@@ -233,6 +232,7 @@
     "resolveAlert": "Risolvi: {{title}}",
     "suppressAlert": "Sopprimi: {{title}}",
     "createTicketFor": "Crea ticket: {{title}}",
+    "createPsaTicketFor": "Crea ticket PSA: {{title}}",
     "dismissAlert": "Ignora: {{title}}",
     "severityLabel": {
       "critical": "Critica",
@@ -1104,6 +1104,8 @@
     "deleteEmptiesRoutingRules_other": "Lascia {{count}} regole di instradamento senza canali: {{names}}",
     "deleteReducesRoutingRules_one": "Rimosso anche da {{count}} regola di instradamento: {{names}}",
     "deleteReducesRoutingRules_other": "Rimosso anche da {{count}} regole di instradamento: {{names}}",
+    "deleteHiddenRules_one": "{{count}} regola di instradamento che non puoi vedere perde questo canale.",
+    "deleteHiddenRules_other": "{{count}} regole di instradamento che non puoi vedere perdono questo canale.",
     "deleteStopsPolicies_one": "{{count}} criterio di escalation non invia più notifiche tramite questo canale: {{names}}",
     "deleteStopsPolicies_other": "{{count}} criteri di escalation non inviano più notifiche tramite questo canale: {{names}}",
     "deleteHiddenPolicies_one": "Usato anche in {{count}} criterio di escalation che non puoi vedere.",

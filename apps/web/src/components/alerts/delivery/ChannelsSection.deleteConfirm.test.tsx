@@ -91,6 +91,21 @@ describe('ChannelsSection delete confirm (#12002)', () => {
     expect(screen.getByTestId('channel-delete-hidden-policies')).toHaveTextContent('Also used in 1 escalation policy that you cannot see');
   });
 
+  it.each([[1, '1 routing rule that you cannot see loses this channel.'], [3, '3 routing rules that you cannot see lose this channel.']])(
+    'says in a sentence of its own that %s rules out of sight lose it too', async (hiddenRules, text) => {
+      answers({ emptied: [], reduced: [rule('r-2', 'Disk alerts')], hiddenRules });
+      openDeleteConfirm();
+      expect((await screen.findByTestId('channel-delete-hidden-rules')).textContent).toBe(text);
+      expect(screen.getByTestId('channel-delete-reduced-rules')).toHaveTextContent('Also removed from 1 routing rule: Disk alerts');
+    });
+
+  it.each([[{ hiddenRules: 0 }], [{}]])('says nothing of them when there are none, or an older server does not count them: %j', async (part) => {
+    answers({ emptied: [], reduced: [rule('r-2', 'Disk alerts')], ...part });
+    openDeleteConfirm();
+    await screen.findByTestId('channel-delete-reduced-rules');
+    expect(screen.queryByTestId('channel-delete-hidden-rules')).toBeNull();
+  });
+
   it('with several organizations in view, each rule and policy says whose it is', async () => {
     answers({
       emptied: [owned('r-1', 'Critical', 'org-1', 'Northwind')], reduced: [owned('r-2', 'Critical', 'org-2', 'Contoso')],
