@@ -18,6 +18,19 @@ describe('neutralizeSpreadsheetFormula', () => {
   });
 });
 
+// A loss written as text is left out of every sum in the spreadsheet.
+describe('a value that is only a negative number', () => {
+  it.each(['-120.50', '-3', '-0.5', -120.5])('is written unchanged: %s', (value) => {
+    expect(escapeCsvCell(value)).toBe(`"${value}"`);
+    expect(escapeTsvCell(value)).toBe(String(value));
+  });
+
+  it.each(['-', '--1', '-1+1', '-1.', '-.5', '-1,5', '-1e5', '- 1', '-1\n', '-1 EUR', '-10.0.0.1', '-2+cmd|calc', '+5', '=-1', '@1'])(
+    'anything else keeps its quote: %j',
+    (value) => expect(neutralizeSpreadsheetFormula(value)).toBe(`'${value}`),
+  );
+});
+
 describe('escapeCsvCell', () => {
   it('neutralizes a =HYPERLINK payload and doubles its quotes', () => {
     expect(escapeCsvCell(HYPERLINK)).toBe(

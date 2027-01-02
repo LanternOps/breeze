@@ -15,13 +15,17 @@
 
 const FORMULA_PREFIXES = new Set(['=', '+', '-', '@', '\t', '\r', '\n']);
 
+/** A loss such as `-120.50`: a number, not a formula. As text it would be left out of every sum. */
+const NEGATIVE_NUMBER = /^-\d+(\.\d+)?$/;
+
 /**
  * Neutralize a value a spreadsheet would interpret as a formula by prefixing a
  * single quote when it starts with a dangerous character. Standard CSV-injection
- * mitigation for dynamic content (e.g. agent-supplied event-log text).
+ * mitigation for dynamic content (e.g. agent-supplied event-log text). A value
+ * that is only a negative number stays as it is.
  */
 export function neutralizeSpreadsheetFormula(value: string): string {
-  if (value.length === 0) return value;
+  if (value.length === 0 || NEGATIVE_NUMBER.test(value)) return value;
   return FORMULA_PREFIXES.has(value[0]!) ? `'${value}` : value;
 }
 

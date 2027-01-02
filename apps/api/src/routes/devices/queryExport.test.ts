@@ -407,9 +407,9 @@ describe('POST /devices/query/export', () => {
   });
 
   it('formula-leading cells (= + - @) are neutralized', async () => {
-    stubRows(['=cmd|calc', '+1+1', '-2', '@SUM(A1)', '\tTAB'].map((hostname, i) => summary(i, { hostname })));
+    stubRows(['=cmd|calc', '+1+1', '-2+1', '@SUM(A1)', '\tTAB'].map((hostname, i) => summary(i, { hostname })));
     const res = await post({ query: QUERY, columns: ['hostname'] });
-    expect((await res.text()).split('\n').slice(1)).toEqual([`"'=cmd|calc"`, `"'+1+1"`, `"'-2"`, `"'@SUM(A1)"`, `"'\tTAB"`].map((cell) => `${cell},${cell}`));
+    expect((await res.text()).split('\n').slice(1)).toEqual([`"'=cmd|calc"`, `"'+1+1"`, `"'-2+1"`, `"'@SUM(A1)"`, `"'\tTAB"`].map((cell) => `${cell},${cell}`));
   });
 
   it('a cell with a comma, quote or newline is quoted', async () => {
