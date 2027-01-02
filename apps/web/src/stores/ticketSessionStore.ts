@@ -8,7 +8,7 @@ import { createAssistLiveSession, joinAssistLive, type AssistLiveEnd } from '../
 import { loginPathWithNext } from '../lib/authNext';
 import { i18n } from '../lib/i18n';
 import { navigateTo } from '../lib/navigation';
-import { runAction } from '../lib/runAction';
+import { ActionError, runAction } from '../lib/runAction';
 import { watchOutcome } from '../lib/watchOutcome';
 import { requireApiAnswer } from '../lib/unknownOutcome';
 import { readForCheck, readUntilAnswered, type CheckState, type OutcomeCheck, type ServerRead } from '../lib/outcomeCheck';
@@ -96,8 +96,8 @@ type Session = {
   putAway(): Promise<void>;
   join(ticketId: string, opts?: { takeover?: boolean; switchTicket?: boolean }): Promise<void>;
   leave(): Promise<void>;
-  /** `toastText`: see `runAction`; the open ticket names itself once it is no longer on screen. `withoutFiles`: the files in the composer are for another message. */
-  send(ticketId: string, content: string, isPublic: boolean, toastText?: (message: string) => string, opts?: { withoutFiles?: boolean }): Promise<void>;
+  /** `toastText`: see `runAction`; the open ticket names itself once it is no longer on screen. `withoutFiles`: the files in the composer are for another message. `onFailure`: what else the message of a failure has. */
+  send(ticketId: string, content: string, isPublic: boolean, toastText?: (message: string) => string, opts?: { withoutFiles?: boolean; onFailure?: () => Partial<Parameters<typeof showToast>[0]> }): Promise<void>;
   upload(ticketId: string, file: File, toastText?: (message: string) => string): Promise<void>;
   attachmentFile(ticketId: string, key: string): File | undefined;
   removeAttachment(ticketId: string, key: string): void;
@@ -512,10 +512,14 @@ export const useTicketSessionStore = create<Session>((set, get) => ({
         toastText,
         onUnauthorized,
         parseSuccess: requireApiAnswer,
-        suppressErrorToast: outcome.suppressErrorToast,
+        // With `onFailure` it is said below.
+        suppressErrorToast: (...answer) => outcome.suppressErrorToast(...answer) || !!opts?.onFailure,
       });
     } catch (err) {
       if (!outcome.isNotKnown()) {
+        if (opts?.onFailure && generation === owner && !(err instanceof ActionError && err.status === 401)) {
+          showToast({ type: 'error', message: text(message(err)), ...opts.onFailure() });
+        }
         update({ ...pending, status: 'error', error: message(err) });
         throw err;
       }
@@ -536,9 +540,12 @@ export const useTicketSessionStore = create<Session>((set, get) => ({
         settle(earlier ?? lost);
         const error = answer ? i18n.t('tickets:ticketComposer.notInConversation') : i18n.t('tickets:ticketComposer.sendNotKnown');
         update({ ...pending, status: 'error', error, ...(answer ? {} : { notKnown: true }) });
-        showToast(answer
-          ? { type: 'error', message: text(i18n.t('tickets:ticketComposer.failedSend', { error })) }
-          : { type: 'warning', message: text(error) });
+        showToast({
+          ...(answer
+            ? { type: 'error' as const, message: text(i18n.t('tickets:ticketComposer.failedSend', { error })) }
+            : { type: 'warning' as const, message: text(error) }),
+          ...opts?.onFailure?.(),
+        });
         throw err;
       }
       saySent();

@@ -165,6 +165,52 @@ describe('another person resolved the ticket first', () => {
     expect(submit()).not.toHaveAttribute('aria-disabled', 'true');
   });
 
+  describe('the person goes on with the note not saved', () => {
+    const toCopy = (message: RegExp) => expect.objectContaining({ type: 'warning', message: expect.stringMatching(message), copyValue: 'My own words', duration: 0 });
+
+    it('the message stays, names the ticket and has the note to copy, as it stands in the form', async () => {
+      const view = await faster();
+      await screen.findByTestId('ticket-resolve-conflict');
+      fireEvent.change(note(), { target: { value: 'My own words' } });
+      view.rerender(<TicketWorkbench ticketId="tk-2" />);
+      await screen.findByText('N-tk-2');
+      expect(showToast.mock.calls).toEqual([[toCopy(/N-tk-1.*already resolved by Sam\. Your note was not saved/)]]);
+    });
+
+    it('the same when the view goes', async () => {
+      const view = await faster();
+      await screen.findByTestId('ticket-resolve-conflict');
+      fireEvent.change(note(), { target: { value: 'My own words' } });
+      view.unmount();
+      expect(showToast.mock.calls).toEqual([[toCopy(/already resolved by Sam/)]]);
+    });
+
+    it.each([
+      ['a refusal', async () => json({ error: 'No' }, 403), 'error', /N-tk-1.*No/],
+      ['a lost answer that is not in the conversation', lost, 'error', /N-tk-1.*not in the conversation/],
+    ])('"Add internal note" fails after leaving, %s: one message with the note', async (_name, answer, type, message) => {
+      let settle!: () => void;
+      const view = await faster();
+      await screen.findByTestId('ticket-resolve-conflict');
+      fireEvent.change(note(), { target: { value: 'My own words' } });
+      const before = vi.mocked(fetchWithAuth).getMockImplementation()!;
+      vi.mocked(fetchWithAuth).mockImplementation(async (url, init) => {
+        if (!String(url).endsWith('/comments')) return before(url, init);
+        await new Promise<void>((done) => { settle = done; });
+        return answer();
+      });
+      fireEvent.click(submit());
+      await waitFor(() => expect(settle).toBeTypeOf('function'));
+      view.rerender(<TicketWorkbench ticketId="tk-2" />);
+      await screen.findByText('N-tk-2');
+      expect(showToast).not.toHaveBeenCalled();
+      await act(async () => settle());
+      await waitFor(() => expect(showToast).toHaveBeenCalled());
+      await flush();
+      expect(showToast.mock.calls).toEqual([[expect.objectContaining({ type, message: expect.stringMatching(message), copyValue: 'My own words', duration: 0 })]]);
+    });
+  });
+
   it('says it without a name when the ticket cannot be read', async () => {
     await openForm();
     read = lost;
