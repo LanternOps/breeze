@@ -1,7 +1,3 @@
-## State
-
-Working: all repairs are pushed, `astro check` and `pnpm pre-pr` still run. The text below is complete except for their results.
-
 # Handoff: Back keeps your place, and the tour fits a phone
 
 Branch `fix/back-keeps-your-place`, from `origin/fix/shared-parts-joined-46`. No pull request is open. Nothing under `apps/api`, no migration, no new word in a language file.
@@ -81,7 +77,16 @@ The title did not move: on the quote 73 px below the line at 360 px and 61 px ab
 
 ## Checks
 
-Web tests: 1061 files of 3707, 18078 tests passed. `astro check` and `pnpm pre-pr`: running.
+All on the final commit, `b8d856ee5f`.
+
+| Check | Result |
+|---|---|
+| Web tests: the folders changed, and every test that reads the source from disk | 1061 files of 3707 ran, all passed; 18078 tests passed, 1 is a `todo` |
+| `npx astro check` in `apps/web` | 7226 files, 0 errors, 0 warnings, 532 hints |
+| `pnpm pre-pr` | 80 passed, 1 failed (`golangci-lint`), 0 skipped |
+| `golangci-lint` again, alone | 0 issues |
+
+`golangci-lint` failed because a system header (`pcap.h`) was missing on the machine. With the header installed the same command passed. `pnpm pre-pr` as a whole was not run a second time. This branch changes no Go file; the step runs because `pre-pr` compares with `origin/main`.
 
 API tests, contract and integration tests: none run, no route or service was changed.
 
