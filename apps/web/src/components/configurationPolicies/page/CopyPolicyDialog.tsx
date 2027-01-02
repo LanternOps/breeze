@@ -7,7 +7,9 @@ import { navigateTo } from '@/lib/navigation';
 import { useFeatureAvailable } from '../../../lib/featureMaturity';
 import { Dialog } from '../../shared/Dialog';
 import { useDiscardGuard } from '../../settings/useDiscardGuard';
+import { OrgChoice, type OrgChoiceOption } from '../../shared/OrgChoice';
 import { showToast } from '../../shared/Toast';
+import { useOrgStore } from '../../../stores/orgStore';
 import PolicyLinkSelector from '../featureTabs/PolicyLinkSelector';
 import { eligibleParentsUrl } from '../ConfigPolicyCreatePage';
 import { configFeatureLabel } from '../configPolicyLabels';
@@ -27,7 +29,7 @@ type CopyPolicyDialogProps = {
   onClose: () => void;
   source: CopySource;
   /** The organizations the caller can access (org switcher's list). */
-  organizations: { id: string; name: string }[];
+  organizations: OrgChoiceOption[];
   currentOrgId: string | null;
   creator: CreatorKind;
   /**
@@ -72,6 +74,7 @@ export default function CopyPolicyDialog(props: CopyPolicyDialogProps) {
   const { open, onClose, source, organizations, creator } = props;
   useTranslation(['policies', 'common']);
   const { available: hpCollectionAvailable } = useFeatureAvailable('hp_warranty_collection');
+  const organizationsReading = useOrgStore((s) => !s.organizationsLoaded && !s.error);
   const titleId = useId();
   const [name, setName] = useState(() => i18n.t('policies:configurationPolicies.copyPolicy.defaultName', { name: source.name }));
   const [owner, setOwner] = useState<OwnerChoice>(() => initialOwnerFor(props));
@@ -188,27 +191,18 @@ export default function CopyPolicyDialog(props: CopyPolicyDialogProps) {
 
         <div className="space-y-1">
           {offersOrgChoice(creator) ? (
-            <>
-              <label htmlFor="config-policy-copy-owner" className="text-sm font-medium">
-                {i18n.t('policies:configurationPolicies.policyCreate.managedByLabel')}
-              </label>
-              <select
-                id="config-policy-copy-owner"
-                data-testid="config-policy-copy-owner"
-                value={ownerKey}
-                onChange={(e) => changeOwner(e.target.value)}
-                className="block h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-              >
-                {offersMspOwner(creator) ? (
-                  <option value={MSP_VALUE}>{i18n.t('policies:configurationPolicies.policyCreate.managedByMspOption')}</option>
-                ) : (
-                  <option value="">{i18n.t('policies:configurationPolicies.policyCreate.chooseOrganizationOption')}</option>
-                )}
-                {organizations.map((org) => (
-                  <option key={org.id} value={org.id}>{org.name}</option>
-                ))}
-              </select>
-            </>
+            <OrgChoice
+              id="config-policy-copy-owner"
+              label={i18n.t('policies:configurationPolicies.policyCreate.managedByLabel')}
+              labelClassName="text-sm font-medium"
+              options={organizations}
+              first={offersMspOwner(creator) ? { id: MSP_VALUE, name: i18n.t('policies:configurationPolicies.policyCreate.managedByMspOption') } : undefined}
+              unchosen={i18n.t('policies:configurationPolicies.policyCreate.chooseOrganizationOption')}
+              value={ownerKey}
+              chosenName={organizationsReading ? i18n.t('common:states.loading') : undefined}
+              busy={organizationsReading}
+              onChange={changeOwner}
+            />
           ) : (
             <p className="text-sm" data-testid="config-policy-copy-owner-fixed">
               {ownerOrgName

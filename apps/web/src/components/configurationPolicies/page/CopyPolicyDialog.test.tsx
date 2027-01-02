@@ -10,6 +10,7 @@ import { navigateTo } from '@/lib/navigation';
 import { showToast } from '../../shared/Toast';
 import { i18n } from '@/lib/i18n';
 import { useFeaturesStore } from '../../../stores/featuresStore';
+import { useOrgStore } from '../../../stores/orgStore';
 import CopyPolicyDialog from './CopyPolicyDialog';
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -257,5 +258,46 @@ describe('CopyPolicyDialog', () => {
 
     fireEvent.change(screen.getByTestId('config-policy-copy-owner'), { target: { value: BIRCH.id } });
     await waitFor(() => expect(copyBodies().at(-1)).toMatchObject({ orgId: BIRCH.id, parentPolicyId: null }));
+  });
+});
+
+describe('the owner of the copy among more than ten organizations', () => {
+  const MANY = Array.from({ length: 12 }, (_, i) => ({ id: `org-${i}`, name: `Customer ${i}` }));
+  const field = () => screen.getByLabelText(i18n.t('policies:configurationPolicies.policyCreate.managedByLabel'));
+  const elsewhere = { id: 'pol-1', name: 'Desks', orgId: 'org-elsewhere', parentPolicyId: null };
+
+  it('is found by its name, below the MSP', async () => {
+    open({ organizations: MANY });
+    await screen.findByTestId('config-policy-copy-carried');
+    expect(field().tagName).toBe('BUTTON');
+    expect(field()).toHaveTextContent(i18n.t('policies:configurationPolicies.policyCreate.managedByMspOption'));
+    fireEvent.click(field());
+    expect(screen.getAllByRole('option')[0]).toHaveTextContent(i18n.t('policies:configurationPolicies.policyCreate.managedByMspOption'));
+    fireEvent.change(screen.getByTestId('config-policy-copy-owner-search'), { target: { value: 'customer 7' } });
+    fireEvent.keyDown(screen.getByTestId('config-policy-copy-owner-search'), { key: 'Enter' });
+    await waitFor(() => expect(copyBodies().at(-1)).toMatchObject({ ownerScope: 'organization', orgId: 'org-7' }));
+  });
+
+  it.each([['few', [ACME, BIRCH]], ['many', MANY]])('is not said to be the MSP when it is none of the %s', async (_, organizations) => {
+    useOrgStore.setState({ organizationsLoaded: true });
+    open({ organizations, source: elsewhere });
+    await screen.findByTestId('config-policy-copy-carried');
+    expect(field()).toHaveTextContent('Unknown organization');
+    expect(field()).not.toHaveValue('__msp__');
+    expect(copyBodies()[0]).toMatchObject({ ownerScope: 'organization', orgId: 'org-elsewhere' });
+  });
+
+  it('says that the list is still read', async () => {
+    useOrgStore.setState({ organizationsLoaded: false, error: null });
+    open({ organizations: [], source: elsewhere });
+    await screen.findByTestId('config-policy-copy-carried');
+    expect(field()).toHaveTextContent(i18n.t('common:states.loading'));
+    expect(field()).toHaveAttribute('aria-busy', 'true');
+  });
+
+  it('is asked for when a person who may not choose the MSP has none', async () => {
+    open({ organizations: MANY, creator: 'limited_partner', currentOrgId: null });
+    await waitFor(() => expect(field()).toHaveTextContent(i18n.t('policies:configurationPolicies.policyCreate.chooseOrganizationOption')));
+    expect(screen.getByTestId('config-policy-copy-confirm')).toBeDisabled();
   });
 });
