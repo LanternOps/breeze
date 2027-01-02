@@ -19,6 +19,7 @@ import { STATUS_ROLES, type QuoteDetail as QuoteDetailData, resolveQuoteOrgName 
 import { useStableT } from '@/lib/i18n/useStableT';
 import { usePermissions } from '@/lib/permissions';
 import { UnsavedDraft, type DraftState } from '../shared/draftWork';
+import { betterAhead, serverAhead } from '../shared/serverAhead';
 import { useStaleRead } from '../shared/useStaleRead';
 import type { DropRemovals, SendRemovals } from '../shared/pendingRemovals';
 import { useHashState } from '@/lib/useHashState';
@@ -102,6 +103,8 @@ function QuoteRecord({ id, draft }: Props & { draft: DraftState }) {
   // may call setDetail (see useStaleRead).
   const { stale, readingSaved, reads } = useStaleRead();
   const [retrying, setRetrying] = useState(false);
+  // The moment of a scheduled send is the server's; the clock here can be wrong by minutes.
+  const [serverAheadMs, setServerAheadMs] = useState<number | null>(null);
 
   // A `quiet` reload (after an inline edit) refetches without leaving the page,
   // so the editor stays mounted — a loading state would remount the form and
@@ -140,6 +143,7 @@ function QuoteRecord({ id, draft }: Props & { draft: DraftState }) {
       // dropping this payload is the correct outcome, and the view IS fresh — the
       // newer response made it so — so report success rather than a false alarm.
       if (!reads.accept(seq)) return true;
+      setServerAheadMs((known) => betterAhead(known, serverAhead(res)));
       setDetail(body.data);
       setStatus('ready');
       return true;
@@ -258,7 +262,7 @@ function QuoteRecord({ id, draft }: Props & { draft: DraftState }) {
                   <MarginToggle show={showInternal} onToggle={toggleShowInternal} testId="quote-editor-toggle-internal" size="md" />
                 )}
                 <WispTalkButton kind="quote" id={quote.id} orgId={quote.orgId} label={quote.quoteNumber ?? (quote.title?.trim() || t('quotes.workspace.draftTitle'))} />
-                <QuoteActions detail={d} onChanged={reload} onDocumentDone={documentDone} variant="header" savePending={editorSavePending || titleSavePending || customerSavePending || readingSaved} unsavedFieldLabel={draft.refused?.name ?? null} onShowUnsaved={showRefused} saveFailureNonce={saveFailureNonce} sendRemovals={flushEditorPendingDeletes} stale={stale !== null} />
+                <QuoteActions detail={d} onChanged={reload} onDocumentDone={documentDone} variant="header" savePending={editorSavePending || titleSavePending || customerSavePending || readingSaved} unsavedFieldLabel={draft.refused?.name ?? null} onShowUnsaved={showRefused} saveFailureNonce={saveFailureNonce} sendRemovals={flushEditorPendingDeletes} stale={stale !== null} serverAheadMs={serverAheadMs ?? 0} />
               </>
             ),
           };

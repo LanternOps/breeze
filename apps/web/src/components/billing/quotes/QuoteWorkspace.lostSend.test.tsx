@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import QuoteWorkspace from './QuoteWorkspace';
 import { fetchWithAuth } from '../../../stores/auth';
@@ -305,5 +305,48 @@ describe('a cancellation of the send that has no clear answer', () => {
     server.doc = document_();
     await act(async () => answer(json({ data: { canceled: true } })));
     expect(messages()).toEqual(['Send canceled — the quote is still a draft.']);
+  });
+});
+
+describe('a clock of this computer that is wrong', () => {
+  const T0 = Date.parse('2026-06-01T10:00:00Z');
+  /** What the server makes of `later` milliseconds after now; its clock is `ahead` of the one here. */
+  const serverTime = (ahead: number, later = 0) => new Date(Date.now() + ahead + later);
+  const seconds = async (n: number) => { for (let i = 0; i < n; i += 1) await act(async () => { await vi.advanceTimersByTimeAsync(1_000); }); };
+  const open = async (ahead: number) => {
+    server.doc = document_({ sendScheduledAt: serverTime(ahead, 30_000).toISOString() });
+    server.read = async () => ({ ...json({ data: server.doc }), headers: new Headers({ date: serverTime(ahead).toUTCString() }) }) as Response;
+    render(<QuoteWorkspace id="q-1" />);
+    await seconds(1);
+  };
+  afterEach(() => { vi.useRealTimers(); });
+
+  it.each([['two minutes slow', 120_000], ['two minutes fast', -120_000], ['right', 0]])('%s: it counts the 30 seconds of the server, with Undo', async (_n, ahead) => {
+    vi.useFakeTimers({ now: T0 });
+    await open(ahead);
+    expect(screen.getByTestId('quote-send-undo')).toBeInTheDocument();
+    await seconds(10);
+    expect(screen.getByTestId('quote-send-countdown')).toHaveTextContent(/Sending in (19|20)s/);
+    await seconds(21);
+    expect(screen.queryByTestId('quote-send-undo')).toBeNull();
+  });
+
+  it('a slow answer in between does not move the countdown', async () => {
+    vi.useFakeTimers({ now: T0 });
+    await open(120_000);
+    const date = serverTime(120_000).toUTCString();
+    server.read = async () => { await new Promise((r) => { setTimeout(r, 4_000); }); return { ...json({ data: server.doc }), headers: new Headers({ date }) } as Response; };
+    server.write = () => lost();
+    await act(async () => { fireEvent.click(screen.getByTestId('quote-send-undo')); });
+    await seconds(9);
+    expect(screen.getByTestId('quote-send-countdown')).toHaveTextContent(/Sending in (19|20|21)s/);
+  });
+
+  it('where the time of the server cannot be read, the clock here counts as before', async () => {
+    vi.useFakeTimers({ now: T0 });
+    server.doc = scheduled();
+    render(<QuoteWorkspace id="q-1" />);
+    await seconds(10);
+    expect(screen.getByTestId('quote-send-countdown')).toHaveTextContent('Sending in 20s');
   });
 });

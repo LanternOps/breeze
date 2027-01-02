@@ -5,6 +5,7 @@ import { ActionError } from '../../../lib/runAction';
 import { isUnknownOutcome } from '../../../lib/unknownOutcome';
 import ReadFailed from '../../shared/ReadFailed';
 import { showToast } from '../../shared/Toast';
+import { serverAhead } from './serverAhead';
 import { useReadAgain } from './useReadAgain';
 
 interface DraftRow { id: string; createdAt: string; createdBy?: string | null }
@@ -53,12 +54,12 @@ export function useLostDraft<Row extends DraftRow>(userId: string | undefined, s
     if (!current) return;
     setPhase('reading');
     let rows: Row[] | null = null;
-    let serverNow = NaN;
+    let ahead: number | null = null;
     try {
       const res = await current.read();
       const body = res.ok ? ((await res.json()) as { data?: Row[] } | null) : null;
       if (Array.isArray(body?.data)) rows = body.data;
-      serverNow = Date.parse(res.headers?.get('date') ?? '');
+      ahead = serverAhead(res);
     } catch { /* not read */ }
     if (search.current !== current) return;
     // The page was left or the window closed, and the notice with it: a message says what is known.
@@ -70,7 +71,7 @@ export function useLostDraft<Row extends DraftRow>(userId: string | undefined, s
       return;
     }
     // The row has the server's time, so the press is put on that clock too.
-    const since = Number.isNaN(serverNow) ? current.pressedAt - CLOCK_SLACK_MS : serverNow - (Date.now() - current.pressedAt);
+    const since = current.pressedAt + (ahead ?? -CLOCK_SLACK_MS);
     const found = rows.find((row) => Date.parse(row.createdAt) >= since
       && (!userId || !row.createdBy || row.createdBy === userId)
       && current.matches(row));

@@ -139,6 +139,21 @@ describe('QuoteActions — post-send success copy', () => {
     }
   });
 
+  it.each([[120_000], [-120_000]])('a waiting removal goes before the send also when the server is %i ms ahead', (serverAheadMs) => {
+    vi.useFakeTimers({ now: new Date('2026-06-01T10:00:00Z') });
+    try {
+      const sendRemovals = vi.fn(async () => true);
+      const sendScheduledAt = new Date(Date.now() + serverAheadMs + 30_000).toISOString();
+      render(<QuoteActions detail={draft({ sendScheduledAt })} onChanged={vi.fn()} variant="rail" sendRemovals={sendRemovals} savePending serverAheadMs={serverAheadMs} />);
+      act(() => { vi.advanceTimersByTime(19_000); });
+      expect(sendRemovals).not.toHaveBeenCalled();
+      act(() => { vi.advanceTimersByTime(3_000); });
+      expect(sendRemovals).toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('a removal that is refused takes the scheduled send back, once', async () => {
     vi.useFakeTimers({ now: new Date('2026-06-01T10:00:00Z') });
     try {

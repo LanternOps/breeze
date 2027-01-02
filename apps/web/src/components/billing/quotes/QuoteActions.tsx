@@ -261,6 +261,8 @@ interface Props {
   /** The page could not be read again. Issuing and sending are held until a read
    *  succeeds: the customer may be another one, and it may have been sent already. */
   stale?: boolean;
+  /** How far the server's clock is ahead of the one here (`shared/serverAhead`). 0 = not known. */
+  serverAheadMs?: number;
 }
 
 /**
@@ -269,7 +271,7 @@ interface Props {
  * Detail rail and the workspace header can't drift in behavior or copy; the
  * data-testids are stable across both variants.
  */
-export default function QuoteActions({ detail, onChanged, onDocumentDone, variant, savePending = false, unsavedFieldLabel = null, onShowUnsaved, saveFailureNonce = 0, sendRemovals, stale = false }: Props) {
+export default function QuoteActions({ detail, onChanged, onDocumentDone, variant, savePending = false, unsavedFieldLabel = null, onShowUnsaved, saveFailureNonce = 0, sendRemovals, stale = false, serverAheadMs = 0 }: Props) {
   const { t } = useTranslation('billing');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { can } = usePermissions();
@@ -945,7 +947,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
   // (draft→sent) lands. A PAST sendScheduledAt on a still-draft quote means
   // the job was lost or rejected at fire time — treated as "not scheduled",
   // which quietly restores the normal Send button.
-  const scheduledAtMs = quote.sendScheduledAt ? new Date(quote.sendScheduledAt).getTime() : null;
+  const scheduledAtMs = quote.sendScheduledAt ? new Date(quote.sendScheduledAt).getTime() - serverAheadMs : null;
   const [nowMs, setNowMs] = useState(() => Date.now());
   const scheduleLive = isDraft && scheduledAtMs != null && scheduledAtMs > nowMs;
   useEffect(() => {
