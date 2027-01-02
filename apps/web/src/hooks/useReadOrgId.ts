@@ -12,5 +12,6 @@ import { useOrgStore } from '../stores/orgStore';
  */
 export function useReadOrgId(): string | null {
   // zustand hands the selector the state from before the storage was read on that render, so it is not used.
-  return useOrgStore(() => useOrgStore.getState().currentOrgId);
+  // A stand-in store of a test may have no getState: then what it hands the selector counts.
+  return useOrgStore((state) => (useOrgStore.getState?.() ?? state).currentOrgId);
 }
