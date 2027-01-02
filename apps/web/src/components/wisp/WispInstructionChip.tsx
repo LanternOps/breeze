@@ -2,11 +2,10 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Brain } from 'lucide-react';
 import type { CapturedInstructionDto } from '@breeze/shared';
+import { formatDateTime } from '@/lib/dateTimeFormat';
 import { ActionError } from '@/lib/runAction';
 import { showToast } from '@/components/shared/Toast';
 import { useWispInstructionCaptureStore } from '@/stores/wispInstructionCaptureStore';
-
-const DATE_TIME = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
 type Action = 'keep' | 'forget' | 'keepForOrg';
 
@@ -58,7 +57,7 @@ export default function WispInstructionChip({
     ? t('wisp.instruction.enforcedForm', {
         verb: verbLabels[instruction.verb as keyof typeof verbLabels] ?? instruction.verb,
         targets: instruction.targetLabels.join(', '),
-        until: instruction.until ? DATE_TIME.format(new Date(instruction.until)) : t('wisp.instruction.noEnd'),
+        until: instruction.until ? formatDateTime(instruction.until, { dateStyle: 'medium', timeStyle: 'short' }) : t('wisp.instruction.noEnd'),
       })
     : null;
 

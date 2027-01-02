@@ -10,6 +10,7 @@ import SoftwareVersionManager from './SoftwareVersionManager';
 import { fetchWithAuth } from '../../stores/auth';
 import { uploadPackageVersion } from '../../lib/softwarePackageUpload';
 import { showToast } from '../shared/Toast';
+import { LOCALE_STORAGE_KEY } from '@/lib/appearance';
 
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock('../../lib/softwarePackageUpload', () => ({ uploadPackageVersion: vi.fn() }));
@@ -351,4 +352,15 @@ describe('The question about the latest version of a package from a package mana
     ask('1.0.0');
     expect(screen.getByRole('dialog')).not.toHaveTextContent('not this mark');
   });
+});
+
+it('the release date is in the language of the person, not in that of the browser', async () => {
+  localStorage.setItem(LOCALE_STORAGE_KEY, 'de-DE');
+  try {
+    versions = [{ ...NEW, releaseDate: '2026-07-08T12:00:00Z' }, OLD];
+    await renderLoaded({ timezone: 'UTC' });
+    expect(row('2.0.0')).toHaveTextContent('8.7.2026');
+  } finally {
+    localStorage.removeItem(LOCALE_STORAGE_KEY);
+  }
 });

@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
+import { LOCALE_STORAGE_KEY } from '@/lib/appearance';
 
 import AutomationRunHistory, {
   type AutomationRun,
@@ -463,4 +464,14 @@ describe('AutomationRunHistory — execute_command output (#3188)', () => {
       vi.useRealTimers();
     }
   });
+});
+
+it('the date of an older run is in the language of the person, not in that of the browser', () => {
+  localStorage.setItem(LOCALE_STORAGE_KEY, 'de-DE');
+  try {
+    render(<AutomationRunHistory runs={[makeRun({ startedAt: '2026-07-08T12:00:00.000Z' })]} timezone="UTC" isOpen onClose={() => {}} />);
+    expect(screen.getByText('8.7.2026')).toBeInTheDocument();
+  } finally {
+    localStorage.removeItem(LOCALE_STORAGE_KEY);
+  }
 });

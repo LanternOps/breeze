@@ -5,6 +5,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import type { WispCheckIn } from '@breeze/shared';
+import { LOCALE_STORAGE_KEY } from '@/lib/appearance';
 import WispCheckInChip from './WispCheckInChip';
 
 const at = (h: number, m: number, dayOffset = 0) => {
@@ -112,4 +113,20 @@ describe('WispCheckInChip', () => {
     const empty = render(<WispCheckInChip checkIns={[]} onCancel={vi.fn()} />);
     expect(empty.container.innerHTML).toBe('');
   });
+});
+
+it('writes the time in the language of the person, also after it changes', () => {
+  const checkIns = [checkIn('c1', 'scheduled', at(21, 5)), checkIn('c2', 'scheduled', at(21, 5, 3))];
+  const words = () => screen.getAllByTestId('wisp-check-in-chip').map((chip) => chip.textContent ?? '');
+  const { rerender } = render(<WispCheckInChip checkIns={checkIns} onCancel={vi.fn()} />);
+  expect(words()[0]).toContain('9:05');
+  localStorage.setItem(LOCALE_STORAGE_KEY, 'de-DE');
+  try {
+    rerender(<WispCheckInChip checkIns={checkIns} onCancel={vi.fn()} />);
+    expect(words()[0]).toMatch(/21:05$/);
+    // "Di., 5. Jan., 21:05"
+    expect(words()[1]).toMatch(/\p{L}{2}\., \d{1,2}\. \p{L}+\.?,? 21:05$/u);
+  } finally {
+    localStorage.removeItem(LOCALE_STORAGE_KEY);
+  }
 });

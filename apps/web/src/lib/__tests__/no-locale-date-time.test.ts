@@ -46,10 +46,6 @@ const TAX = `${FIELD}; the totals of a quote or an invoice still draw it`;
 const SENT = 'a value that is sent';
 
 const BROWSER_LANGUAGE: Allowed = {
-  'components/automations/AutomationRunHistory.tsx': [1, STILL_DRAWN],
-  'components/software/SoftwareVersionManager.tsx': [1, STILL_DRAWN],
-  'components/wisp/WispCheckInChip.tsx': [2, STILL_DRAWN],
-  'components/wisp/WispInstructionChip.tsx': [1, STILL_DRAWN],
   'lib/appearance.ts': [1, 'asks whether the browser counts 12 or 24 hours'],
 };
 

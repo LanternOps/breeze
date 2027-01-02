@@ -2,9 +2,7 @@ import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { Clock, X } from 'lucide-react';
 import type { WispCheckIn, WispCheckInTriggerEvent } from '@breeze/shared';
-
-const TIME = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
-const DAY_AND_TIME = new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+import { formatDateTime, formatTime } from '@/lib/dateTimeFormat';
 
 /**
  * The due time in the viewer's local time zone. A check-in can be up to 7
@@ -13,7 +11,10 @@ const DAY_AND_TIME = new Intl.DateTimeFormat(undefined, { weekday: 'short', mont
  */
 function dueLabel(dueAt: string, now: Date): string {
   const due = new Date(dueAt);
-  return due.toDateString() === now.toDateString() ? TIME.format(due) : DAY_AND_TIME.format(due);
+  const time = { hour: 'numeric', minute: '2-digit' } as const;
+  return due.toDateString() === now.toDateString()
+    ? formatTime(due, time)
+    : formatDateTime(due, { weekday: 'short', month: 'short', day: 'numeric', ...time });
 }
 
 /** What an event check-in waits for (#11675): its chip names the trigger, and `dueAt` is when it gives up. */

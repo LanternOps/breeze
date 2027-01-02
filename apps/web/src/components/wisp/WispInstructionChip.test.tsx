@@ -16,6 +16,7 @@ vi.mock('react-i18next', () => ({
 
 import WispInstructionChip from './WispInstructionChip';
 import { ActionError } from '@/lib/runAction';
+import { LOCALE_STORAGE_KEY } from '@/lib/appearance';
 
 const dto = (over: Partial<CapturedInstructionDto> = {}): CapturedInstructionDto => ({
   instructionId: 'i-1', captureId: 'c-1', capturedAt: '2026-11-08T10:00:00.000Z', text: "don't reboot PC-01 and PC-02",
@@ -103,4 +104,17 @@ describe('WispInstructionChip', () => {
     await waitFor(() => expect(store.forget).toHaveBeenCalled());
     expect(toast.showToast).toHaveBeenCalledTimes(1);
   });
+});
+
+it('writes the end of an instruction in the language of the person, also after it changes', () => {
+  const chip = <WispInstructionChip sessionId="s1" instruction={dto({ until: new Date(2026, 10, 9, 21, 5).toISOString() })} />;
+  const { rerender } = render(chip);
+  expect(screen.getByTestId('wisp-instruction-chip').textContent).toContain('Nov 9, 2026');
+  localStorage.setItem(LOCALE_STORAGE_KEY, 'de-DE');
+  try {
+    rerender(<WispInstructionChip sessionId="s1" instruction={dto({ until: new Date(2026, 10, 9, 21, 5).toISOString() })} />);
+    expect(screen.getByTestId('wisp-instruction-chip').textContent).toContain('09.11.2026, 21:05');
+  } finally {
+    localStorage.removeItem(LOCALE_STORAGE_KEY);
+  }
 });

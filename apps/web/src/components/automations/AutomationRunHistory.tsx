@@ -19,7 +19,7 @@ import {
   Info
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { formatDateTime } from '@/lib/dateTimeFormat';
+import { formatDate as formatUserDate, formatDateTime } from '@/lib/dateTimeFormat';
 import { formatNumber } from '@/lib/i18n/format';
 import { hasPermission } from '@/lib/permissions';
 import type { Permission } from '@/stores/auth';
@@ -308,7 +308,7 @@ function formatRelativeTime(dateString: string, timezone: string, t: ScriptsT): 
   if (diffMins < 60) return t('automationRunHistory.relativeTime.minutesAgo', { count: diffMins });
   if (diffHours < 24) return t('automationRunHistory.relativeTime.hoursAgo', { count: diffHours });
   if (diffDays < 7) return t('automationRunHistory.relativeTime.daysAgo', { count: diffDays });
-  return date.toLocaleDateString([], { timeZone: timezone });
+  return formatUserDate(date, { timeZone: timezone });
 }
 
 /**

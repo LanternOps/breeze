@@ -21,6 +21,7 @@ import {
   type SoftwareFileType,
 } from "@breeze/shared";
 import { applySilentArgsPrefill } from "@/lib/installerArgsPrefill";
+import { formatDate as formatUserDate } from "@/lib/dateTimeFormat";
 import { cn } from "@/lib/utils";
 import { ActionError, handleActionError, runAction } from "@/lib/runAction";
 import { isTrustDenial } from "@/lib/trustProbation";
@@ -77,9 +78,7 @@ function hasInactiveStoredScripts(entry: VersionEntry): boolean {
  *  (validateSoftwareVersionInstallSpec, #9983), so the form never offers them. */
 const ARGS_HIDDEN_FILE_TYPES: ReadonlySet<string> = new Set(["pkg", "dmg", "deb", "zip"]);
 function formatDate(dateString: string, timezone?: string): string {
-  const date = new Date(dateString);
-  if (Number.isNaN(date.getTime())) return dateString;
-  return date.toLocaleDateString([], { timeZone: timezone });
+  return formatUserDate(dateString, { timeZone: timezone });
 }
 function normalizeVersion(
   raw: Record<string, unknown>,
