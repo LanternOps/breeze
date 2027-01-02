@@ -300,3 +300,20 @@ describe('what was typed for the key', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
+
+it('stays while the key is being issued after the second factor: nobody would see it', async () => {
+  const user = userEvent.setup();
+  fetchMock.mockReset()
+    .mockResolvedValueOnce(json(403, { error: 'Step-up required', code: 'STEP_UP_REQUIRED' }))
+    .mockReturnValueOnce(new Promise(() => {}));
+  tierMock.mockResolvedValue('totp');
+  mintMock.mockResolvedValue(GRANT);
+  const { onClose } = renderDialog({ rotateFrom: oldKey });
+  await user.click(screen.getByTestId('deploy-key-issue-submit'));
+  await user.type(await screen.findByTestId('deploy-key-issue-stepup-code'), '654321');
+  await user.click(screen.getByTestId('deploy-key-issue-stepup-confirm'));
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+  await user.keyboard('{Escape}');
+  expect(onClose).not.toHaveBeenCalled();
+  expect(screen.queryByTestId('settings-discard-dialog')).toBeNull();
+});

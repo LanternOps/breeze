@@ -204,7 +204,7 @@ export default function DeployKeyIssueDialog({ open, partnerId, requestPartnerId
   const { requestClose, discardDialog } = useDiscardGuard({
     dirty: open && !issued && changed,
     // The prompt for the second factor can be left.
-    busy: submitting && !stepUp.pending,
+    busy: submitting && (!stepUp.pending || stepUp.busy),
     onClose: close,
   });
 

@@ -54,6 +54,8 @@ export function useDeployKeyStepUp(testIdPrefix: string, introKey = 'deployKeys.
   run: (request: DeployKeyStepUpRequest) => Promise<boolean>;
   prompt: ReactNode;
   pending: boolean;
+  /** The factor is being checked, or the request is on its way with it. */
+  busy: boolean;
   cancel: () => void;
 } {
   const { t } = useTranslation('devices');
@@ -203,5 +205,5 @@ export function useDeployKeyStepUp(testIdPrefix: string, introKey = 'deployKeys.
     <p role="alert" className="text-sm text-destructive" data-testid={`${testIdPrefix}-stepup-error`}>{error}</p>
   ) : null;
 
-  return { run, prompt, pending: pending !== null, cancel };
+  return { run, prompt, pending: pending !== null, busy, cancel };
 }
