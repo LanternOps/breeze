@@ -484,11 +484,20 @@ describe('a clock of this computer that is wrong', () => {
     expect(screen.queryByTestId('quote-send-undo')).toBeNull();
   });
 
-  it('a slow answer in between does not move the countdown', async () => {
+  /** An answer whose headers take `way` and whose body takes `body` milliseconds to come here. */
+  const slowRead = (way: number, body = 0) => {
+    const wait = (ms: number) => new Promise((r) => { setTimeout(r, ms); });
+    return async () => {
+      const date = serverTime(120_000).toUTCString();
+      await wait(way);
+      return { ...json(null), json: async () => { await wait(body); return { data: server.doc }; }, headers: new Headers({ date }) } as Response;
+    };
+  };
+
+  it.each([['the headers', 8_000, 0], ['the body', 0, 8_000]])('a slow answer in between does not move the countdown: 8 seconds for %s', async (_n, way, body) => {
     vi.useFakeTimers({ now: T0 });
     await open(120_000);
-    const date = serverTime(120_000).toUTCString();
-    server.read = async () => { await new Promise((r) => { setTimeout(r, 4_000); }); return { ...json({ data: server.doc }), headers: new Headers({ date }) } as Response; };
+    server.read = slowRead(way, body);
     server.write = () => lost();
     await act(async () => { fireEvent.click(screen.getByTestId('quote-send-undo')); });
     await seconds(9);
