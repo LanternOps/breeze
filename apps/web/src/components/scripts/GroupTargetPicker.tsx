@@ -260,6 +260,7 @@ export default function GroupTargetPicker({
           onChange={(e) => setSearch(e.target.value)}
           placeholder={t('scriptExecutionModal.groups.searchPlaceholder')}
           data-testid="group-search"
+          aria-label={t('scriptExecutionModal.groups.searchPlaceholder')}
           className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring sm:w-72"
         />
         <span className="shrink-0 text-xs text-muted-foreground">

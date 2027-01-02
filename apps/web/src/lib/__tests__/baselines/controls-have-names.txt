@@ -82,7 +82,6 @@ components/remote/RemoteDeviceLauncherPage.tsx LegacyLauncherBody field 1
 components/remote/ScheduledTasks.tsx ScheduledTasks field 1
 components/remote/ServicesManager.tsx ServicesManager field 2
 components/reports/ReportBuilder.tsx ReportBuilder field 1
-components/scripts/GroupTargetPicker.tsx GroupTargetPicker field 1
 components/scripts/ScriptAiInput.tsx ScriptAiInput field 1
 components/scripts/ScriptsPage.tsx ScriptsPage field 2
 components/security/ThreatList.tsx ThreatList field 2

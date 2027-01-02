@@ -351,6 +351,7 @@ function DeploymentWizardSteps({
   // injects ?orgId= and the API stamps the deployment's org from it), so state
   // that context explicitly instead of leaving the user to infer it.
   const orgScope = useOrgScope();
+  const { eligible: mayDeployToAll } = useFleetDeploymentMode();
   const [fleetGroupIds, setFleetGroupIds] = useState<string[]>([]);
   const [fleetPreview, setFleetPreview] = useState<FleetPreviewState>({ status: "loading" });
   const [fleetPreviewAttempt, setFleetPreviewAttempt] = useState(0);
@@ -1803,6 +1804,11 @@ function DeploymentWizardSteps({
               orgId={orgScope.scope === "org" ? orgScope.orgId : undefined}
               onCanSubmitChange={setAdvancedTargetsReady}
             />
+            {targetConfig.type === "groups" && orgScope.scope === "org" && mayDeployToAll && !initialDeviceIds?.length && (
+              <p className="mt-2 text-xs text-muted-foreground">
+                {i18n.t("scripts:scriptExecutionModal.groups.allOrganizationsHint")}
+              </p>
+            )}
             {targetFilterMessage && (
               <div
                 role="alert"
