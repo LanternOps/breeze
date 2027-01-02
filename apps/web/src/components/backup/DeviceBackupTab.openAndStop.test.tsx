@@ -218,6 +218,65 @@ describe('Stop on the running backup (S19)', () => {
     expect(cancels()).toHaveLength(0);
   });
 
+  const pressStop = async (n = 0) => {
+    const buttons = await screen.findAllByTestId('device-backup-active-job-stop');
+    buttons[n]!.focus();
+    fireEvent.keyDown(buttons[n]!, { key: 'Enter' });
+    fireEvent.click(buttons[n]!);
+  };
+
+  it('leaves the focus on a heading, not on the page, when the stopped backup has gone', async () => {
+    cancel = async () => { active = []; return respond({ id: 'live', status: 'cancelled' }); };
+    show();
+    await pressStop();
+    const confirm = await screen.findByTestId('device-backup-stop-confirm');
+    confirm.focus();
+    fireEvent.click(confirm);
+    await waitFor(() => expect(screen.queryByTestId('device-backup-active-job')).toBeNull());
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Job History' })).toHaveFocus());
+  });
+
+  it('does the same when the question closes by itself because the backup ended', async () => {
+    show();
+    await pressStop();
+    (await screen.findByTestId('device-backup-stop-confirm')).focus();
+    active = [];
+    await act(async () => { fireEvent.click(screen.getByText('Refresh')); });
+    await waitFor(() => expect(screen.queryByTestId('device-backup-stop-dialog')).toBeNull());
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Job History' })).toHaveFocus());
+  });
+
+  it('goes on in the card while another backup still runs there', async () => {
+    active = [live(), live('second')];
+    cancel = async () => { active = [live('second')]; return respond({ id: 'live', status: 'cancelled' }); };
+    show();
+    await pressStop();
+    const confirm = await screen.findByTestId('device-backup-stop-confirm');
+    confirm.focus();
+    fireEvent.click(confirm);
+    await waitFor(() => expect(screen.getAllByTestId('device-backup-active-job')).toHaveLength(1));
+    await waitFor(() => expect(screen.getByTestId('device-backup-active-jobs')).toContainElement(document.activeElement as HTMLElement));
+  });
+
+  it('keeps the focus on Stop while the answer is under way, and asks nothing twice', async () => {
+    active = [live(), live('second')];
+    let answer!: (r: Response) => void;
+    cancel = () => new Promise((resolve) => { answer = resolve; });
+    show();
+    await pressStop();
+    fireEvent.click(await screen.findByTestId('device-backup-stop-confirm'));
+    const [first, second] = screen.getAllByTestId('device-backup-active-job-stop');
+    for (const button of [first!, second!]) {
+      expect(button).not.toBeDisabled();
+      expect(button).toHaveAttribute('aria-disabled', 'true');
+    }
+    fireEvent.click(second!);
+    expect(screen.getAllByTestId('device-backup-stop-dialog')).toHaveLength(1);
+    await act(async () => answer(respond({ id: 'live', status: 'cancelled' })));
+    await waitFor(() => expect(screen.queryByTestId('device-backup-stop-dialog')).toBeNull());
+    expect(cancels().map(([url]) => url)).toEqual(['/backup/jobs/live/cancel']);
+  });
+
   it('asks about "this device" while its name is not known', async () => {
     jobs = [];
     points = [];

@@ -44,6 +44,7 @@ import DeviceJobHistoryLimit from './DeviceJobHistoryLimit';
 import { useDeviceJobStop } from './useDeviceJobStop';
 import { mayReadTab } from './backupTabAccess';
 import { usePermissions } from '@/lib/permissions';
+import { useListFocus } from '../shared/list/useListFocus';
 import { SeedSeriesRow, type SeedSeries } from './SeedSeriesRow';
 import { type JobPhaseFields, phaseWithWait, checkPassBytes, translateSeedLog } from './backupJobProgress';
 import { deviceStartBlock } from './deviceAgentConnection';
@@ -336,6 +337,9 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
   const fetchWithAuth = useRecordFetch();
   const { t } = useTranslation('backup');
   const { can } = usePermissions();
+  // A running backup goes when it has ended, and its Stop with it.
+  const jobsRef = useRef<HTMLDivElement>(null);
+  useListFocus(jobsRef, t('deviceBackupTab.jobHistory'));
   const [openSeries, setOpenSeries] = useState<SeedSeries[]>([]);
   const series = openSeries.filter(row => row.deviceId === deviceId);
   const [status, setStatus] = useState<BackupStatus | null>(null);
@@ -865,6 +869,7 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
       <DeviceBackupActiveJobs
         jobs={activeJobs}
         onStop={jobStop.ask}
+      <div ref={jobsRef} className="space-y-6">
         stoppingId={jobStop.stoppingId}
       />
       {jobStop.question}
@@ -1031,6 +1036,7 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
 
       {/* Latest-run diagnostic. Rendered whether or not there is VSS metadata:
           a run whose shadow copy could not be created reports its degradation
+      </div>
           ONLY here, and that is precisely the run that would otherwise look
           clean. Styled by the job's real status — a completed-but-degraded run
           is a warning, not an error (the job list's blanket "error log" framing

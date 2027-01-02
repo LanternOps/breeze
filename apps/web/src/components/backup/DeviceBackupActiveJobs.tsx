@@ -98,6 +98,7 @@ export default function DeviceBackupActiveJobs({ jobs, onStop, stoppingId }: Dev
           return (
             <li
               key={job.id}
+              data-focus-row={job.id}
               data-testid="device-backup-active-job"
               data-phase={reported ? activity : uploading ? 'uploading' : phase}
               className="rounded-md border bg-background p-4"
@@ -143,9 +144,10 @@ export default function DeviceBackupActiveJobs({ jobs, onStop, stoppingId }: Dev
                   <button
                     type="button"
                     data-testid="device-backup-active-job-stop"
-                    onClick={() => onStop(job.id)}
-                    disabled={stoppingId != null}
-                    className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs font-medium text-muted-foreground hover:bg-accent disabled:opacity-50"
+                    // Not `disabled`: the focus comes back here when the question closes.
+                    onClick={() => { if (stoppingId == null) onStop(job.id); }}
+                    aria-disabled={stoppingId != null}
+                    className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs font-medium text-muted-foreground hover:bg-accent aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                   >
                     {stoppingId === job.id ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
