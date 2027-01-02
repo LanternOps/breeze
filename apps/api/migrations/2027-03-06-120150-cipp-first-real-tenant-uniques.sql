@@ -17,7 +17,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_cipp_integrations_partner_id
 CREATE UNIQUE INDEX IF NOT EXISTS uq_cipp_groups_org_tenant_group
   ON cipp_groups (org_id, tenant_id, group_id);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_cipp_licenses_org_tenant_sku
-  ON cipp_licenses (org_id, tenant_id, sku_id);
+  ON cipp_licenses (org_id, tenant_id, sku);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_cipp_devices_org_tenant_device
   ON cipp_devices (org_id, tenant_id, device_id);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_cipp_mfa_org_tenant_upn
