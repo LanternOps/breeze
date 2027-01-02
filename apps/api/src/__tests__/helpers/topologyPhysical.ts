@@ -253,7 +253,7 @@ export async function seedTopologyPhysicalFixture(tenant: TopologyPhysicalTenant
     // One active integration per partner: reuse the partner's own when a previous seed created it.
     const [existing] = await db.execute<{ id: string }>(sql`SELECT id FROM unifi_integrations WHERE partner_id=${tenant.partnerId}::uuid AND is_active LIMIT 1`);
     if (existing) ids.integration = existing.id;
-    else await db.execute(sql`INSERT INTO unifi_integrations (id, partner_id, api_key_encrypted) VALUES (${ids.integration}::uuid, ${tenant.partnerId}::uuid, 'fixture-key')`);
+    else await db.execute(sql`INSERT INTO unifi_integrations (id, partner_id) VALUES (${ids.integration}::uuid, ${tenant.partnerId}::uuid)`);
     await db.execute(sql`INSERT INTO unifi_collectors (id, integration_id, org_id, site_id, unifi_host_id, collector_device_id, controller_url, local_api_key_encrypted)
       VALUES (${ids.collector}::uuid, ${ids.integration}::uuid, ${scope.orgId}::uuid, ${scope.siteId}::uuid, ${unifiHost}, ${ids.agentDevice}::uuid, 'https://controller.example.invalid', 'fixture-key')`);
     await db.execute(sql`INSERT INTO unifi_site_mappings (id, integration_id, org_id, site_id, unifi_host_id, unifi_site_id)

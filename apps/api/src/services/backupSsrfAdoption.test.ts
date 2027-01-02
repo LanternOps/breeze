@@ -41,7 +41,7 @@ const ALLOWLIST: Record<string, Record<string, string>> = {
     'new S3Client(':
       'This IS the guard — the single sanctioned S3Client construction, wrapping every client in urlSafety-backed agents.',
     'new http(s).Agent(':
-      'The guarded agents themselves; their lookup is urlSafety.createGuardedLookup.',
+      'The guarded agents themselves, from urlSafety.createGuardedHttpAgents.',
   },
 };
 

@@ -42,6 +42,9 @@ const wsMocks = vi.hoisted(() => ({
 }));
 vi.mock('../../routes/agentWs', () => ({
   sendCommandToAgent: wsMocks.sendCommandToAgent,
+  // The relay facade's local write (#13656 W2b), answered by the same mock.
+  writeCommandToLocalSocket: (...args: unknown[]) =>
+    ((wsMocks.sendCommandToAgent as (...a: unknown[]) => unknown)(...args) ? 'written' : 'not_connected'),
   isAgentConnected: wsMocks.isAgentConnected,
 }));
 

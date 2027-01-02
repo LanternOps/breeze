@@ -3,6 +3,8 @@ import { authMiddleware, requireScope } from '../../middleware/auth';
 import { configsRoutes } from './configs';
 import { profilesRoutes } from './profiles';
 import { jobsRoutes } from './jobs';
+import { jobsBulkRoutes } from './jobsBulk';
+import { finishOutstandingRead, seedSeriesRoutes } from './seedSeries';
 import { snapshotsRoutes } from './snapshots';
 import { reconcileRoutes } from './reconcile';
 import { restoreRoutes } from './restore';
@@ -30,6 +32,7 @@ backupRoutes.route('/', bmrPublicRoutes);
 // token-less/token-authed public endpoints — same placement requirement.
 backupRoutes.route('/', bmrRecoveryPublicRoutes);
 
+backupRoutes.use('/seed-series/:id/outstanding', finishOutstandingRead);
 backupRoutes.use('*', authMiddleware);
 backupRoutes.use('*', requireScope('organization', 'partner', 'system'));
 
@@ -38,6 +41,9 @@ backupRoutes.route('/', configsRoutes);
 backupRoutes.route('/', storageCredentialRoutes);
 backupRoutes.route('/', profilesRoutes);
 backupRoutes.route('/', jobsRoutes);
+// POST /backup/jobs/bulk (#7947 W8a); no collision with /jobs/:id/cancel, /jobs/run/:deviceId or /jobs/run-all.
+backupRoutes.route('/', jobsBulkRoutes);
+backupRoutes.route('/', seedSeriesRoutes);
 backupRoutes.route('/', snapshotsRoutes);
 backupRoutes.route('/', reconcileRoutes);
 backupRoutes.route('/', restoreRoutes);

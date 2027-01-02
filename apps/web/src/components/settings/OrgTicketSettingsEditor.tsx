@@ -5,11 +5,13 @@ import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 import { showToast } from '../shared/Toast';
 import { runAction, ActionError } from '@/lib/runAction';
-import { fetchTicketConfig, priorityLabel } from '@/lib/ticketConfigApi';
+import { fetchTicketConfig } from '@/lib/ticketConfigApi';
 import type { TicketConfig } from '@/lib/ticketConfigApi';
 import { priorityConfig } from '../tickets/ticketConfig';
 import type { TicketPriority } from '../tickets/ticketConfig';
 import InheritedField from '../shared/InheritedField';
+import { useReportDirty } from './useReportDirty';
+import PermissionFieldset, { ReadOnlyNote, useMayChange } from './PermissionFieldset';
 import type { BusinessCalendarDto, ResolvedBusinessCalendarDto } from '@breeze/shared';
 
 const PRIORITIES = Object.keys(priorityConfig) as TicketPriority[];
@@ -28,6 +30,27 @@ type DraftSlaRow = {
   responseMinutes: string;
   resolutionMinutes: string;
 };
+
+function rowsFrom(overrides: OrgTicketSettings['slaOverrides'] | undefined): Record<TicketPriority, DraftSlaRow> {
+  return Object.fromEntries(PRIORITIES.map(p => [p, {
+    responseMinutes: String(overrides?.[p]?.responseMinutes ?? ''),
+    resolutionMinutes: String(overrides?.[p]?.resolutionMinutes ?? '')
+  }])) as Record<TicketPriority, DraftSlaRow>;
+}
+
+/** All non-blank cells: a blank one means absent, which clears the override. */
+function overridesFrom(rows: Record<TicketPriority, DraftSlaRow>): OrgTicketSettings['slaOverrides'] {
+  const overrides: OrgTicketSettings['slaOverrides'] = {};
+  for (const p of PRIORITIES) {
+    const { responseMinutes, resolutionMinutes } = rows[p];
+    if (responseMinutes.trim() === '' && resolutionMinutes.trim() === '') continue;
+    overrides[p] = {
+      ...(responseMinutes.trim() !== '' ? { responseMinutes: Number(responseMinutes) } : {}),
+      ...(resolutionMinutes.trim() !== '' ? { resolutionMinutes: Number(resolutionMinutes) } : {}),
+    };
+  }
+  return overrides;
+}
 
 // Customer work approval overrides (#8196). Blank string = inherit; the API
 // returns the RESOLVED value + source, so a field is an override iff source==='org'.
@@ -66,12 +89,15 @@ type CalendarEnvelope<T> = { data?: T };
 
 type OrgTicketSettingsEditorProps = {
   orgId: string;
-  onDirty: () => void;
+  onDirty: (dirty?: boolean) => void;
+  /** Fired as a save starts: an edit made after it is not part of that save. */
+  onSaving?: () => void;
   onSave: () => void;
 };
 
-export default function OrgTicketSettingsEditor({ orgId, onDirty, onSave }: OrgTicketSettingsEditorProps) {
+export default function OrgTicketSettingsEditor({ orgId, onDirty, onSaving, onSave }: OrgTicketSettingsEditorProps) {
   const { t } = useTranslation('settings');
+  const mayChange = useMayChange('organizations', 'write');
   const [settings, setSettings] = useState<OrgTicketSettings | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
@@ -92,8 +118,15 @@ export default function OrgTicketSettingsEditor({ orgId, onDirty, onSave }: OrgT
   const [calendarLoadFailed, setCalendarLoadFailed] = useState(false);
 
   // Draft state for the form
-  const [slaRows, setSlaRows] = useState<Record<TicketPriority, DraftSlaRow>>(
-    () => Object.fromEntries(PRIORITIES.map(p => [p, { responseMinutes: '', resolutionMinutes: '' }])) as Record<TicketPriority, DraftSlaRow>
+  const [slaRows, setSlaRows] = useState<Record<TicketPriority, DraftSlaRow>>(() => rowsFrom(undefined));
+
+  useReportDirty(
+    !loading && settings !== null && (
+      JSON.stringify(overridesFrom(slaRows)) !== JSON.stringify(overridesFrom(rowsFrom(settings.slaOverrides)))
+      || (approvalResolved !== null && APPROVAL_FIELDS.some(field => approval[field] !== approvalBase[field]))
+      || (calendarResolved !== null && calendarDraft !== calendarBase)
+    ),
+    onDirty,
   );
 
   const load = useCallback(async () => {
@@ -113,19 +146,7 @@ export default function OrgTicketSettingsEditor({ orgId, onDirty, onSave }: OrgT
       const data = body.data;
       setSettings(data);
       setPartnerConfig(config);
-
-      // Populate draft fields from fetched settings
-      const newRows = Object.fromEntries(
-        PRIORITIES.map(p => {
-          const override = data.slaOverrides?.[p];
-          return [p, {
-            responseMinutes: override?.responseMinutes != null ? String(override.responseMinutes) : '',
-            resolutionMinutes: override?.resolutionMinutes != null ? String(override.resolutionMinutes) : ''
-          }];
-        })
-      ) as Record<TicketPriority, DraftSlaRow>;
-      setSlaRows(newRows);
-
+      setSlaRows(rowsFrom(data.slaOverrides));
     } catch (err) {
       console.warn('[OrgTicketSettingsEditor] load failed', err);
       setLoadError(true);
@@ -136,7 +157,8 @@ export default function OrgTicketSettingsEditor({ orgId, onDirty, onSave }: OrgT
 
   useEffect(() => { void load(); }, [load]);
 
-  const loadApproval = useCallback(async () => {
+  // `sent`: a re-read after a save of those values; a field edited since stays.
+  const loadApproval = useCallback(async (sent?: ApprovalDraft) => {
     setApprovalLoadFailed(false);
     try {
       const res = await fetchWithAuth(`/orgs/${orgId}/ticketing/approval-settings`);
@@ -145,7 +167,9 @@ export default function OrgTicketSettingsEditor({ orgId, onDirty, onSave }: OrgT
       const parsed = parseApproval(body.data);
       if (!parsed) throw new Error('approval settings response malformed');
       setApprovalBase(parsed.draft);
-      setApproval(parsed.draft);
+      setApproval(current => (sent
+        ? (Object.fromEntries(APPROVAL_FIELDS.map(f => [f, current[f] === sent[f] ? parsed.draft[f] : current[f]])) as ApprovalDraft)
+        : parsed.draft));
       setApprovalResolved(parsed.resolved);
     } catch (err) {
       console.warn('[OrgTicketSettingsEditor] approval settings load failed', err);
@@ -156,7 +180,7 @@ export default function OrgTicketSettingsEditor({ orgId, onDirty, onSave }: OrgT
 
   useEffect(() => { void loadApproval(); }, [loadApproval]);
 
-  const loadCalendars = useCallback(async () => {
+  const loadCalendars = useCallback(async (sent?: string) => {
     setCalendarLoadFailed(false);
     try {
       const [listRes, resolvedRes] = await Promise.all([
@@ -170,7 +194,8 @@ export default function OrgTicketSettingsEditor({ orgId, onDirty, onSave }: OrgT
       setCalendarOptions((list.data ?? []).filter((c) => !c.archivedAt));
       setCalendarResolved(resolved.data);
       setCalendarBase(resolved.data.overrideCalendarId ?? '');
-      setCalendarDraft(resolved.data.overrideCalendarId ?? '');
+      const stored = resolved.data.overrideCalendarId ?? '';
+      setCalendarDraft(current => (sent === undefined || current === sent ? stored : current));
     } catch (err) {
       console.warn('[OrgTicketSettingsEditor] business calendar load failed', err);
       setCalendarResolved(null);
@@ -182,12 +207,10 @@ export default function OrgTicketSettingsEditor({ orgId, onDirty, onSave }: OrgT
 
   const updateApproval = (field: ApprovalField, value: string) => {
     setApproval(prev => ({ ...prev, [field]: value }));
-    onDirty();
   };
 
   const updateSlaRow = (priority: TicketPriority, field: keyof DraftSlaRow, value: string) => {
     setSlaRows(prev => ({ ...prev, [priority]: { ...prev[priority], [field]: value } }));
-    onDirty();
   };
 
   const save = useCallback(async () => {
@@ -202,20 +225,9 @@ export default function OrgTicketSettingsEditor({ orgId, onDirty, onSave }: OrgT
     }
     setApprovalError(null);
     setSaving(true);
+    onSaving?.();
     try {
-      // Build slaOverrides from all non-blank cells (blank means absent = cleared)
-      const slaOverrides: Partial<Record<TicketPriority, SlaOverride>> = {};
-      for (const p of PRIORITIES) {
-        const row = slaRows[p];
-        const responseMinutes = row.responseMinutes.trim() !== '' ? Number(row.responseMinutes) : undefined;
-        const resolutionMinutes = row.resolutionMinutes.trim() !== '' ? Number(row.resolutionMinutes) : undefined;
-        if (responseMinutes !== undefined || resolutionMinutes !== undefined) {
-          slaOverrides[p] = {};
-          if (responseMinutes !== undefined) slaOverrides[p]!.responseMinutes = responseMinutes;
-          if (resolutionMinutes !== undefined) slaOverrides[p]!.resolutionMinutes = resolutionMinutes;
-        }
-      }
-
+      const slaOverrides = overridesFrom(slaRows);
       const patch = { slaOverrides };
 
       // Only changed fields go out; `null` clears an override (= inherit).
@@ -242,6 +254,7 @@ export default function OrgTicketSettingsEditor({ orgId, onDirty, onSave }: OrgT
         successMessage: hasApprovalPatch || hasCalendarPatch ? undefined : t('orgTicketSettingsEditor.toasts.saved'),
         onUnauthorized: () => void navigateTo('/login', { replace: true })
       });
+      setSettings(current => (current ? { ...current, slaOverrides } : current));
       if (hasApprovalPatch) {
         await runAction({
           request: () => fetchWithAuth(`/orgs/${orgId}/ticketing/approval-settings`, {
@@ -253,7 +266,7 @@ export default function OrgTicketSettingsEditor({ orgId, onDirty, onSave }: OrgT
           onUnauthorized: () => void navigateTo('/login', { replace: true })
         });
         // Re-fetch so a cleared field shows the inherited value and its source.
-        await loadApproval();
+        await loadApproval(approval);
       }
       if (hasCalendarPatch) {
         // null = inherit the partner default.
@@ -266,7 +279,7 @@ export default function OrgTicketSettingsEditor({ orgId, onDirty, onSave }: OrgT
           successMessage: t('orgTicketSettingsEditor.toasts.saved'),
           onUnauthorized: () => void navigateTo('/login', { replace: true })
         });
-        await loadCalendars();
+        await loadCalendars(calendarDraft);
       }
       onSave();
     } catch (err) {
@@ -275,11 +288,15 @@ export default function OrgTicketSettingsEditor({ orgId, onDirty, onSave }: OrgT
     } finally {
       setSaving(false);
     }
-  }, [settings, saving, slaRows, orgId, onSave, t, approval, approvalBase, approvalResolved, loadApproval, calendarResolved, calendarDraft, calendarBase, loadCalendars]);
+  }, [settings, saving, slaRows, orgId, onSaving, onSave, t, approval, approvalBase, approvalResolved, loadApproval, calendarResolved, calendarDraft, calendarBase, loadCalendars]);
 
   // The inherited (partner-default) SLA number for a given priority+field, or
   // null when the partner has no value configured — feeds InheritedField's
   // inheritedValue prop (rule 4: always show the VALUE, not just the source).
+  /** The partner's own name for a priority, or its name in the language of the page. */
+  const priorityName = (priority: TicketPriority) =>
+    partnerConfig?.priorities[priority]?.label || t(/* i18n-dynamic */ `tickets:ticketsPage.priority.${priority}`);
+
   const partnerSlaValue = (priority: TicketPriority, field: 'response' | 'resolution'): string | null => {
     const pSetting = partnerConfig?.priorities[priority];
     if (!pSetting) return null;
@@ -390,6 +407,8 @@ export default function OrgTicketSettingsEditor({ orgId, onDirty, onSave }: OrgT
 
   return (
     <div className="space-y-6" data-testid="org-ticket-settings">
+      {/* One fieldset per form, so that the Retry buttons beside them keep working. */}
+      <ReadOnlyNote allowed={mayChange} className="" />
       <section className="rounded-lg border bg-card p-6 shadow-xs">
         <h2 className="text-lg font-semibold">{t('orgTicketSettingsEditor.sla.title')}</h2>
         <p className="mt-1 text-sm text-muted-foreground">
@@ -398,7 +417,7 @@ export default function OrgTicketSettingsEditor({ orgId, onDirty, onSave }: OrgT
         <p className="mt-1 text-xs text-amber-700" data-testid="org-ticket-sla-direction-note">
           {t('orgTicketSettingsEditor.sla.categoryOverridesNote')}
         </p>
-        <div className="mt-4 overflow-x-auto">
+        <PermissionFieldset allowed={mayChange} note={false} className="mt-4 overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
               <tr className="text-left text-xs text-muted-foreground">
@@ -410,13 +429,13 @@ export default function OrgTicketSettingsEditor({ orgId, onDirty, onSave }: OrgT
             <tbody className="space-y-2">
               {PRIORITIES.map(p => (
                 <tr key={p}>
-                  <td className="py-1.5 pr-4 font-medium capitalize">
-                    {priorityLabel(partnerConfig, p)}
+                  <td className="py-1.5 pr-4 font-medium">
+                    {priorityName(p)}
                   </td>
                   <td className="py-1.5 pr-4">
                     <InheritedField
                       id={`org-ticket-sla-${p}-response`}
-                      label={`${priorityLabel(partnerConfig, p)} ${t('orgTicketSettingsEditor.sla.response')}`}
+                      label={`${priorityName(p)} ${t('orgTicketSettingsEditor.sla.response')}`}
                       hideLabel
                       value={slaRows[p].responseMinutes}
                       onChange={(v) => updateSlaRow(p, 'responseMinutes', v)}
@@ -431,7 +450,7 @@ export default function OrgTicketSettingsEditor({ orgId, onDirty, onSave }: OrgT
                   <td className="py-1.5">
                     <InheritedField
                       id={`org-ticket-sla-${p}-resolution`}
-                      label={`${priorityLabel(partnerConfig, p)} ${t('orgTicketSettingsEditor.sla.resolution')}`}
+                      label={`${priorityName(p)} ${t('orgTicketSettingsEditor.sla.resolution')}`}
                       hideLabel
                       value={slaRows[p].resolutionMinutes}
                       onChange={(v) => updateSlaRow(p, 'resolutionMinutes', v)}
@@ -447,7 +466,7 @@ export default function OrgTicketSettingsEditor({ orgId, onDirty, onSave }: OrgT
               ))}
             </tbody>
           </table>
-        </div>
+        </PermissionFieldset>
       </section>
 
       <section className="rounded-lg border bg-card p-6 shadow-xs" data-testid="org-approval-section">
@@ -461,7 +480,7 @@ export default function OrgTicketSettingsEditor({ orgId, onDirty, onSave }: OrgT
             </button>
           </div>
         )}
-        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+        <PermissionFieldset allowed={mayChange} note={false} className="mt-4 grid gap-4 sm:grid-cols-2">
           {approvalSelect('enabled', t('orgTicketSettingsEditor.approval.enabled'), onOffOptions)}
           {approvalSelect('budgetTrigger', t('orgTicketSettingsEditor.approval.budgetTrigger'), onOffOptions)}
           {approvalSelect('afterHoursTrigger', t('orgTicketSettingsEditor.approval.afterHoursTrigger'), onOffOptions)}
@@ -485,7 +504,7 @@ export default function OrgTicketSettingsEditor({ orgId, onDirty, onSave }: OrgT
             />
             {clearButton('requestTtlHours')}
           </div>
-        </div>
+        </PermissionFieldset>
         {approvalError && (
           <p className="mt-2 text-sm text-destructive" data-testid="org-approval-error">{approvalError}</p>
         )}
@@ -509,8 +528,8 @@ export default function OrgTicketSettingsEditor({ orgId, onDirty, onSave }: OrgT
             data-testid="org-business-calendar"
             className="mt-1 w-full rounded-md border bg-background px-3 py-1.5 text-sm disabled:opacity-50"
             value={calendarDraft}
-            disabled={!calendarResolved}
-            onChange={(e) => { setCalendarDraft(e.target.value); onDirty(); }}
+            disabled={!mayChange || !calendarResolved}
+            onChange={(e) => setCalendarDraft(e.target.value)}
           >
             <option value="">{t('orgTicketSettingsEditor.businessCalendar.inherit')}</option>
             {overrideMissing && (
@@ -536,7 +555,7 @@ export default function OrgTicketSettingsEditor({ orgId, onDirty, onSave }: OrgT
         <button
           type="button"
           onClick={() => void save()}
-          disabled={saving}
+          disabled={!mayChange || saving}
           className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
           data-testid="org-ticket-save"
         >

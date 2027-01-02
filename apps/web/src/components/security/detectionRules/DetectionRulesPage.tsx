@@ -1,11 +1,19 @@
-import { useCallback, useEffect, useState } from "react";
-import { ArrowLeft, Loader2, Plus } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeft, Plus } from "lucide-react";
+import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import { useHashState } from "@/lib/useHashState";
+import { usePageHistory } from "@/lib/usePageHistory";
+import { usePermissions } from "@/lib/permissions";
+import { useCloseWhenSiteLimited, useSiteLimit } from "@/lib/siteLimit";
+import { useOrgScope } from "@/hooks/useOrgScope";
 import { errorKindOf, type LoadErrorKind } from "@/lib/httpError";
 import { friendlyFetchError } from "@/lib/utils";
 import AccessDenied from "../../shared/AccessDenied";
+import SiteLimitNotice from "../../shared/SiteLimitNotice";
+import { LoadingState } from "../../shared/states";
+import { UnsavedFormsContext, useUnsavedForms } from "../../settings/unsavedForms";
 import SecurityPageHeader from "../SecurityPageHeader";
 import RuleSetList from "./RuleSetList";
 import RuleSetEditor, { type EditorTab } from "./RuleSetEditor";
@@ -15,12 +23,15 @@ import { listRuleSets, type YaraRuleSetSummary } from "./ruleSetsApi";
 type Selection = { setId: string; tab: EditorTab } | null;
 
 /**
- * Hash format: empty = list; `#<setId>` = that set's rules; `#<setId>/import`
- * and `#<setId>/test` = the editor's import and test tabs.
+ * Hash format: empty = list; `#<key>=<value>[&…]` = the list with its search,
+ * filter, sort and page (`shared/list`); `#<setId>` = that set's rules;
+ * `#<setId>/import` and `#<setId>/test` = the editor's import and test tabs.
  */
 export function parseDetectionRulesHash(hash: string): Selection | undefined {
-  if (!hash) return undefined;
-  const [setId, tab, ...rest] = hash.split("/");
+  // The list's keys can follow a set; an address that begins with one is the list's own.
+  const first = hash.split("&")[0]!;
+  if (!first || first.includes("=")) return undefined;
+  const [setId, tab, ...rest] = first.split("/");
   if (!setId || rest.length > 0) return undefined;
   if (tab === undefined) return { setId, tab: "rules" };
   if (tab === "import" || tab === "test") return { setId, tab };
@@ -33,45 +44,96 @@ export function detectionRulesHash(sel: Selection): string {
 }
 
 export default function DetectionRulesPage() {
+  usePageHistory();
   const { t } = useTranslation("security");
+  const permitted = usePermissions().can("devices", "write");
+  const siteLimited = useSiteLimit() === "limited" && permitted;
+  const mayWrite = permitted && !siteLimited;
+  const { status: scopeStatus, orgId: selectedOrgId } = useOrgScope();
   const [selection, setSelection] = useHashState<Selection>(null, parseDetectionRulesHash);
+  // The list writes its order and page size into the address, so it waits until the
+  // address was read: it can name a set, and the first render does not know it.
+  const [addressRead, setAddressRead] = useState(false);
+  useEffect(() => setAddressRead(true), []);
   const [sets, setSets] = useState<YaraRuleSetSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [errorKind, setErrorKind] = useState<LoadErrorKind>("none");
   const [error, setError] = useState<string>();
   const [creating, setCreating] = useState(false);
+  useCloseWhenSiteLimited(siteLimited, creating, () => setCreating(false));
 
+  // Only the newest read may fill the list.
+  const readSeq = useRef(0);
   const load = useCallback(async () => {
+    const seq = ++readSeq.current;
     setLoading(true);
     try {
       const rows = await listRuleSets();
+      if (seq !== readSeq.current) return;
       setSets(rows);
       setErrorKind("none");
       setError(undefined);
     } catch (err) {
+      if (seq !== readSeq.current) return;
       console.error("[DetectionRulesPage] list:", err);
       const kind = errorKindOf(err);
       setErrorKind(kind);
       if (kind === "other") setError(friendlyFetchError(err));
     } finally {
-      setLoading(false);
+      if (seq === readSeq.current) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
+    setSets([]);
+    setErrorKind("none");
     void load();
-  }, [load]);
+  }, [load, selectedOrgId]);
 
+  // The answer holds the sets of every organization the person can reach. With one
+  // selected: its own, and those that reach it (for all organizations, built-in).
+  // Until the selection is known, nobody knows whose sets to show.
+  const selectionKnown = scopeStatus !== "loading";
+  const listed = useMemo(() => {
+    if (!selectionKnown) return [];
+    return selectedOrgId === null ? sets : sets.filter((set) => set.orgId === null || set.orgId === selectedOrgId);
+  }, [sets, selectedOrgId, selectionKnown]);
+
+  // The list's own address (search, filter, sort) when a set was last opened, in whatever way: the way back.
+  const listHash = useRef("");
+  useEffect(() => {
+    const onHashChange = (event: HashChangeEvent) => {
+      const left = new URL(event.oldURL).hash;
+      if (!parseDetectionRulesHash(left.slice(1))) listHash.current = left;
+    };
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, []);
+  // A new set that was given up for another view does not wait in the list.
+  const setIsOpen = selection !== null;
+  useEffect(() => {
+    if (setIsOpen) setCreating(false);
+  }, [setIsOpen]);
   const select = useCallback(
     (next: Selection) => {
-      window.location.hash = detectionRulesHash(next);
-      setSelection(next);
+      // The view first: a form that was just saved is gone before the address change is checked for unsaved ones.
+      flushSync(() => setSelection(next));
+      window.location.hash = next ? detectionRulesHash(next) : listHash.current;
     },
     [setSelection],
   );
 
+  // A rule, a list of indicators or a new set asks before another view drops it.
+  const { register, leaveView, leaveViewDialog } = useUnsavedForms({
+    view: detectionRulesHash(selection),
+    viewOf: (hash) => detectionRulesHash(parseDetectionRulesHash(hash) ?? null),
+  });
+
   const header = (
-    <SecurityPageHeader title={t("detectionRules.title")} subtitle={t("detectionRules.subtitle")} />
+    <>
+      <SecurityPageHeader title={t("detectionRules.title")} subtitle={t("detectionRules.subtitle")} />
+      {siteLimited && errorKind !== "denied" && <SiteLimitNotice about="ruleSets" />}
+    </>
   );
 
   if (errorKind === "denied") {
@@ -85,12 +147,13 @@ export default function DetectionRulesPage() {
 
   if (selection) {
     return (
+      <UnsavedFormsContext.Provider value={register}>
       <div className="space-y-6">
         {header}
         <button
           type="button"
           data-testid="rule-set-back"
-          onClick={() => select(null)}
+          onClick={() => leaveView(() => select(null))}
           className="inline-flex items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground"
         >
           <ArrowLeft className="h-4 w-4" />
@@ -100,7 +163,10 @@ export default function DetectionRulesPage() {
           key={selection.setId}
           setId={selection.setId}
           tab={selection.tab}
-          onTabChange={(tab) => select({ setId: selection.setId, tab })}
+          onTabChange={(tab) => {
+            if (tab !== selection.tab) leaveView(() => select({ setId: selection.setId, tab }));
+          }}
+          onImported={() => select({ setId: selection.setId, tab: "rules" })}
           onChanged={() => void load()}
           onDeleted={() => {
             select(null);
@@ -108,28 +174,36 @@ export default function DetectionRulesPage() {
           }}
         />
       </div>
+      {leaveViewDialog}
+      </UnsavedFormsContext.Provider>
     );
   }
 
+  const newRuleSet = (testId: string) => (
+    <button
+      type="button"
+      data-testid={testId}
+      onClick={() => setCreating(true)}
+      className="inline-flex shrink-0 items-center gap-2 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
+    >
+      <Plus className="h-4 w-4" />
+      {t("detectionRules.newRuleSet")}
+    </button>
+  );
+
   return (
+    <UnsavedFormsContext.Provider value={register}>
     <div className="space-y-6">
       {header}
       <div className="flex items-center justify-between gap-3">
         <p className="text-sm text-muted-foreground">{t("detectionRules.listHelp")}</p>
-        <button
-          type="button"
-          data-testid="rule-set-new"
-          onClick={() => setCreating(true)}
-          className="inline-flex shrink-0 items-center gap-2 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
-        >
-          <Plus className="h-4 w-4" />
-          {t("detectionRules.newRuleSet")}
-        </button>
+        {mayWrite && newRuleSet("rule-set-new")}
       </div>
 
-      {creating && (
+      {creating && mayWrite && (
         <CreateRuleSetForm
           onCancel={() => setCreating(false)}
+          onLateCreated={() => void load()}
           onCreated={(created) => {
             setCreating(false);
             void load();
@@ -138,28 +212,19 @@ export default function DetectionRulesPage() {
         />
       )}
 
-      {errorKind === "other" ? (
-        <div
-          role="alert"
-          className="flex items-center justify-between gap-3 rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
-        >
-          <span>{error ?? t("detectionRules.loadFailed")}</span>
-          <button
-            type="button"
-            data-testid="detection-rules-retry"
-            onClick={() => void load()}
-            className="rounded-md border border-destructive/40 bg-background px-3 py-1 text-xs font-medium"
-          >
-            {t("common:actions.retry")}
-          </button>
-        </div>
-      ) : loading && sets.length === 0 ? (
-        <div className="flex justify-center py-16">
-          <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-        </div>
+      {addressRead ? (
+        <RuleSetList
+          sets={listed}
+          loading={loading || !selectionKnown}
+          error={errorKind === "other" ? { kind: "network", message: error ?? t("detectionRules.loadFailed") } : null}
+          onRetry={() => void load()}
+          emptyAction={mayWrite && !creating && newRuleSet("rule-set-empty-new")}
+        />
       ) : (
-        <RuleSetList sets={sets} onSelect={(id) => select({ setId: id, tab: "rules" })} />
+        <LoadingState layout="rows" columns={4} testId="detection-rules-loading" />
       )}
     </div>
+    {leaveViewDialog}
+    </UnsavedFormsContext.Provider>
   );
 }

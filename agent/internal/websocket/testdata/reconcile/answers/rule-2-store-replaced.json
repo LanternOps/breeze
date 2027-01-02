@@ -1,0 +1,54 @@
+{
+  "spec": "4.3 rule 2; 4.4 missing store",
+  "why": "the store was lost, so the new one lists only its own session and says nothing about a delivery to an earlier one",
+  "store": {
+    "storeId": "8d6a1f30-2c4b-4e7d-9f15-73b0c8e2a466",
+    "lineage": [
+      "f4b1d2c6-7e80-4a39-b5c4-09d8e7f6a155"
+    ],
+    "degraded": false,
+    "disownFails": false,
+    "commands": []
+  },
+  "request": {
+    "type": "reconcile_request",
+    "requestId": "7d3e2f1a-0b9c-4d8e-a7f6-5e4d3c2b1a44",
+    "commands": [
+      {
+        "id": "11111111-aaaa-4aaa-8aaa-111111111111",
+        "type": "collect_inventory"
+      }
+    ]
+  },
+  "answer": {
+    "type": "reconcile_answer",
+    "requestId": "7d3e2f1a-0b9c-4d8e-a7f6-5e4d3c2b1a44",
+    "storeId": "8d6a1f30-2c4b-4e7d-9f15-73b0c8e2a466",
+    "answers": [
+      {
+        "id": "11111111-aaaa-4aaa-8aaa-111111111111",
+        "state": "never_accepted"
+      }
+    ]
+  },
+  "replays": [],
+  "storeAfter": [
+    {
+      "id": "11111111-aaaa-4aaa-8aaa-111111111111",
+      "state": "disowned",
+      "disownedFor": "7d3e2f1a-0b9c-4d8e-a7f6-5e4d3c2b1a44"
+    }
+  ],
+  "server": {
+    "deliveries": {
+      "11111111-aaaa-4aaa-8aaa-111111111111": [
+        {
+          "session": "0e9d8c7b-6a5f-4e3d-8c2b-1a0f9e8d7c33",
+          "connectionEnded": true,
+          "secondsAgo": 120
+        }
+      ]
+    },
+    "believes": []
+  }
+}

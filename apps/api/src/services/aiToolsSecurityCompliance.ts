@@ -25,21 +25,24 @@ import { pageEnvelope, pageParamSchema, readPageArgs } from './aiToolPagination'
 import { filterToDeviceScope, siteAllowlistOf } from './aiToolsSiteScope';
 import { getSecurityPostureTrend, listLatestSecurityPosture } from './securityPosture';
 import {
-  averageFactorScore,
-  buildBe9Recommendations,
-  computeSecurityScore,
-  countFactorBelow,
+  commonPasswordPolicyFailures,
   deriveEncryptionMethod,
   listStatusRows,
   listThreatRows,
-  normalizeEncryption,
   parseEncryptionVolumes,
   parseLocalAdminSummary,
   parsePasswordPolicySummary,
+  passwordComplianceCounts,
+  passwordComplianceOf,
   resolveScopedOrgIds,
   toStatusResponse,
 } from '../routes/security/helpers';
-import { postureComponentModel } from '../routes/security/schemas';
+import {
+  listOpenRecommendations,
+  overallSecurityScore,
+  scoreBreakdown,
+} from '../routes/security/scoreAnswers';
+import { listUnlistedDeviceIds, passwordPolicyShare } from '../routes/security/passwordPolicyShare';
 import { SECURITY_COMPLIANCE_FILTERS, SECURITY_COMPLIANCE_VIEWS } from './aiToolSchemasSecurityPolicy';
 import { bounded, deviceBoundDenied, jsonError, notFound, str, thrown } from './aiToolsSecurityPolicyShared';
 
@@ -48,9 +51,6 @@ const TOOL = 'get_security_compliance';
 const PAGE = { defaultLimit: 25, maxLimit: 100 } as const;
 /** The REST dashboard's posture sample size; a fuller org is summarised over the newest rows and says so. */
 const POSTURE_LIMIT = 2000;
-
-const grade = (score: number) => (score >= 90 ? 'A' : score >= 80 ? 'B' : score >= 70 ? 'C' : score >= 60 ? 'D' : 'F');
-const mean = (xs: number[]) => (xs.length === 0 ? 0 : Math.round(xs.reduce((a, b) => a + b, 0) / xs.length));
 
 /** The status rows this caller may see: org + site axes in SQL (`listStatusRows`), exact-device axis here. */
 async function visibleStatusRows(auth: AuthContext, orgId: string | undefined) {
@@ -86,31 +86,17 @@ async function aggregateView(view: 'dashboard' | 'score_breakdown' | 'trends', i
   const posture = await listLatestSecurityPosture({ orgIds: scope.orgIds, siteIds, limit: POSTURE_LIMIT });
   const postureCapped = posture.length >= POSTURE_LIMIT ? { postureSampleCapped: POSTURE_LIMIT } : {};
   if (view === 'score_breakdown') {
-    const total = posture.length;
-    const overallScore = mean(posture.map((item) => item.overallScore));
-    return bounded({
-      view,
-      overallScore,
-      grade: grade(overallScore),
-      devicesAudited: total,
-      ...postureCapped,
-      components: postureComponentModel.map((component) => {
-        const score = averageFactorScore(posture, component.category);
-        return {
-          category: component.category, label: component.label, score, weight: component.weight,
-          status: score >= 90 ? 'good' : score >= 75 ? 'warning' : 'critical',
-          affectedDevices: countFactorBelow(posture, component.category, 80), totalDevices: total,
-        };
-      }),
-    });
+    return bounded({ view, ...scoreBreakdown(posture), ...postureCapped });
   }
 
   // dashboard: the counts of GET /security/dashboard, without the per-provider catalog names and the chart series.
-  const [statusRows, threats, recs] = await Promise.all([
+  const [statusRows, threats, recs, unlisted] = await Promise.all([
     listStatusRows(auth, orgId),
     listThreatRows(auth, undefined, orgId),
-    buildBe9Recommendations(auth, orgId),
+    listOpenRecommendations(auth, orgId),
+    listUnlistedDeviceIds(auth, orgId),
   ]);
+  const passwordPolicy = passwordPolicyShare(statusRows, unlisted);
   const statuses = statusRows.map(toStatusResponse);
   const triState = (pick: (s: (typeof statuses)[number]) => boolean | null) => {
     let on = 0; let off = 0; let unknown = 0;
@@ -126,16 +112,17 @@ async function aggregateView(view: 'dashboard' | 'score_breakdown' | 'trends', i
     view,
     totalDevices: usePosture ? posture.length : statuses.length,
     protectedDevices: usePosture ? posture.filter((p) => p.deviceStatus === 'online' && p.riskLevel === 'low').length : statuses.filter((s) => s.status === 'protected').length,
-    atRiskDevices: usePosture ? posture.filter((p) => p.riskLevel === 'medium' || p.riskLevel === 'high').length : statuses.filter((s) => s.status === 'at_risk').length,
+    atRiskDevices: usePosture ? posture.filter((p) => p.riskLevel === 'medium' || p.riskLevel === 'high').length : statuses.filter((s) => s.reported && s.status === 'at_risk').length,
     unprotectedDevices: usePosture ? posture.filter((p) => p.riskLevel === 'critical').length : statuses.filter((s) => s.status === 'unprotected').length,
     offlineDevices: usePosture ? posture.filter((p) => p.deviceStatus !== 'online').length : statuses.filter((s) => s.status === 'offline').length,
-    securityScore: usePosture ? mean(posture.map((p) => p.overallScore)) : computeSecurityScore(statuses, threats),
+    securityScore: overallSecurityScore(posture, statuses, threats),
     ...postureCapped,
     threats: {
       total: threats.length,
       active: threats.filter((t) => t.status === 'active').length,
       quarantined: threats.filter((t) => t.status === 'quarantined').length,
       removed: threats.filter((t) => t.status === 'removed').length,
+      restored: threats.filter((t) => t.status === 'restored').length,
     },
     antivirus: { protected: av.on, unprotected: av.off, unknown: av.unknown },
     firewall: { enabled: fw.on, disabled: fw.off, unknown: fw.unknown },
@@ -144,13 +131,14 @@ async function aggregateView(view: 'dashboard' | 'score_breakdown' | 'trends', i
       filevaultEnabled: encrypted('macos', 'encrypted'), filevaultPartial: encrypted('macos', 'partial'),
       total: statuses.length,
     },
-    passwordPolicyCompliance: averageFactorScore(posture, 'password_policy'),
+    passwordPolicyCompliance: passwordPolicy.compliancePercent,
+    passwordPolicy,
     adminAudit: {
       defaultAccounts: admins.reduce((n, a) => n + a.issueCounts.defaultAccounts, 0),
       weakAccounts: admins.reduce((n, a) => n + a.issueCounts.weakPasswords, 0),
       devicesWithIssues: admins.filter((a) => a.issueTypes.length > 0).length,
     },
-    recommendations: (recs.error ? [] : recs.recommendations).map((r) => ({ id: r.id, title: r.title, priority: r.priority, category: r.category })),
+    recommendations: recs.map((r) => ({ id: r.id, title: r.title, priority: r.priority, category: r.category })),
   });
 }
 
@@ -202,52 +190,50 @@ async function deviceView(view: Exclude<View, 'dashboard' | 'score_breakdown' | 
       return {
         deviceId: s.deviceId, deviceName: s.deviceName, os: s.os,
         encryptionMethod: deriveEncryptionMethod(row.encryptionDetails, s.encryptionStatus),
-        encryptionStatus: s.encryptionStatus,
+        encryptionStatus: s.reported ? s.encryptionStatus : 'not_reported' as const,
         volumes: parseEncryptionVolumes(row.encryptionDetails) ?? [],
         recoveryKeyEscrowed: escrowed.has(s.deviceId),
       };
     }).filter((d) => (!filter || d.encryptionStatus === filter) && (!os || d.os === os) && matchesSearch(d.deviceName, search));
-    const state = (want: string) => items.filter((d) => normalizeEncryption(d.encryptionStatus) === want).length;
+    const state = (want: string) => items.filter((d) => d.encryptionStatus === want).length;
     return finish(items, {
       total: items.length, fullyEncrypted: state('encrypted'), partial: state('partial'), unencrypted: state('unencrypted'),
+      unknown: state('unknown'), notReported: state('not_reported'),
       recoveryKeysEscrowed: items.filter((d) => d.recoveryKeyEscrowed).length,
     });
   }
 
   if (view === 'password_policy') {
     const items = rows.map((row) => {
-      const policy = parsePasswordPolicySummary(row.passwordPolicySummary);
+      const policy = parsePasswordPolicySummary(row.passwordPolicySummary, row.os);
       const admin = parseLocalAdminSummary(row.localAdminSummary);
       return {
-        deviceId: row.deviceId, deviceName: row.deviceName, os: row.os, compliant: policy.compliant,
-        checks: policy.checks.map((c) => ({ rule: c.rule, pass: c.pass })),
+        deviceId: row.deviceId, deviceName: row.deviceName, os: row.os, compliant: policy.compliant, compliance: passwordComplianceOf(row),
+        checks: policy.checks.map((c) => ({ rule: c.rule, pass: c.pass, result: c.result })),
         localAccounts: admin.localAccounts, adminAccounts: admin.totalAdmins,
       };
-    }).filter((d) => (!filter || d.compliant === (filter === 'compliant')) && (!os || d.os === os) && matchesSearch(d.deviceName, search));
-    const failures: Record<string, number> = {};
-    for (const d of items) for (const c of d.checks) if (!c.pass) failures[c.rule] = (failures[c.rule] ?? 0) + 1;
-    const compliant = items.filter((d) => d.compliant).length;
-    return finish(items, {
-      total: items.length, compliant, nonCompliant: items.length - compliant,
-      compliancePercent: items.length ? Math.round((compliant / items.length) * 100) : 0,
-      commonFailures: Object.entries(failures).sort((a, b) => b[1] - a[1]).map(([rule, count]) => ({ rule, count })),
-    });
+    }).filter((d) => (!filter || d.compliance === filter) && (!os || d.os === os) && matchesSearch(d.deviceName, search));
+    return finish(items, { ...passwordComplianceCounts(items), commonFailures: commonPasswordPolicyFailures(items, rows) });
   }
 
   // admin_audit: local admin account names are device-reported text (fenced by RAW_TEXT_FIELDS_BY_TOOL).
   const items = rows.map((row) => {
     const parsed = parseLocalAdminSummary(row.localAdminSummary);
     return {
-      deviceId: row.deviceId, deviceName: row.deviceName, os: row.os,
+      deviceId: row.deviceId, deviceName: row.deviceName, os: row.os, reported: parsed.reported,
       adminAccounts: parsed.accounts.map((a) => ({ username: a.username, isBuiltIn: a.isBuiltIn, enabled: a.enabled, issues: a.issues })),
       totalAdmins: parsed.totalAdmins, issueTypes: parsed.issueTypes, issueCounts: parsed.issueCounts,
     };
-  }).filter((d) => (!filter || (filter === 'no_issues' ? d.issueTypes.length === 0 : (d.issueTypes as string[]).includes(filter)))
+  }).filter((d) => (!filter
+    || (filter === 'no_issues' ? d.reported && d.issueTypes.length === 0
+      : filter === 'not_reported' ? !d.reported
+        : (d.issueTypes as string[]).includes(filter)))
     && (!os || d.os === os)
     && (!search || matchesSearch(d.deviceName, search) || d.adminAccounts.some((a) => matchesSearch(a.username, search))));
   return finish(items.map(({ issueCounts: _c, ...rest }) => rest), {
     totalDevices: items.length,
     devicesWithIssues: items.filter((d) => d.issueTypes.length > 0).length,
+    notReported: items.filter((d) => !d.reported).length,
     totalAdmins: items.reduce((n, d) => n + d.totalAdmins, 0),
     defaultAccounts: items.reduce((n, d) => n + d.issueCounts.defaultAccounts, 0),
     weakPasswords: items.reduce((n, d) => n + d.issueCounts.weakPasswords, 0),

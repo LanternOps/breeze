@@ -40,6 +40,12 @@ type SNMPDevice struct {
 	Timeout        time.Duration
 	Retries        int
 	MaxRepetitions uint32
+	// Bind, if set, completes the client's configuration: a guarded poll binds the
+	// socket to one network with it (#12380).
+	Bind func(SNMPClientConfig) SNMPClientConfig
+	// Clock measures Limits.MaxDuration; nil is time.Now. That of a guarded poll
+	// stands still while the poll is held back.
+	Clock func() time.Time
 }
 
 // SNMPMetric represents a single SNMP value read.
@@ -106,7 +112,7 @@ func CollectMetrics(device SNMPDevice) ([]SNMPMetric, error) {
 	}
 	defer client.Close()
 
-	return collectWithSource(client, specs, limits, time.Now().UTC())
+	return collectWithSource(client, specs, limits, time.Now().UTC(), device.Clock)
 }
 
 // collectWithSource is CollectMetrics with the transport and the clock supplied.
@@ -353,7 +359,7 @@ func pduErrorCode(pdu gosnmp.SnmpPDU) string {
 
 // ClientConfig converts an SNMPDevice into an SNMPClientConfig.
 func (d SNMPDevice) ClientConfig() SNMPClientConfig {
-	return SNMPClientConfig{
+	config := SNMPClientConfig{
 		Target:         d.IP,
 		Port:           d.Port,
 		Version:        d.Version,
@@ -362,6 +368,10 @@ func (d SNMPDevice) ClientConfig() SNMPClientConfig {
 		Retries:        d.Retries,
 		MaxRepetitions: d.MaxRepetitions,
 	}
+	if d.Bind != nil {
+		config = d.Bind(config)
+	}
+	return config
 }
 
 // parseValue converts SNMP PDUs into Go-friendly values, plus an encoding flag:

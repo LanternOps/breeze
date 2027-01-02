@@ -281,6 +281,9 @@ const (
 
 // amfCall invokes a COM-style vtable method on an AMF object.
 // obj is the interface pointer; vtableIdx is the 0-based method index.
+// The uintptrescapes directive is required, see comCall.
+//
+//go:uintptrescapes
 func amfCall(obj uintptr, vtableIdx int, args ...uintptr) uintptr {
 	vtable := *(*uintptr)(unsafe.Pointer(obj))
 	fn := *(*uintptr)(unsafe.Pointer(vtable + uintptr(vtableIdx)*unsafe.Sizeof(uintptr(0))))

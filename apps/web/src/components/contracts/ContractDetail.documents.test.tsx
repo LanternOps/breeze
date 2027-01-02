@@ -1,6 +1,7 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { rowAction, tableRow } from '@/__tests__/listRowKit';
 import ContractDetail from './ContractDetail';
 import * as contractsApi from '../../lib/api/contracts';
 import * as documentsApi from '../../lib/api/contractDocuments';
@@ -13,6 +14,8 @@ const state = vi.hoisted(() => ({ permissions: [] as Perm[] }));
 
 const fetchWithAuthMock = vi.fn();
 vi.mock('../../stores/auth', () => ({
+  // The shared list of deliverables reads the organization store.
+  registerOrgIdProvider: vi.fn(),
   fetchWithAuth: (...a: unknown[]) => fetchWithAuthMock(...a),
   useAuthStore: Object.assign(
     (selector: (s: { user: { permissions: Perm[] } }) => unknown) =>
@@ -101,12 +104,9 @@ describe('ContractDetail — executed documents section', () => {
 
   it('shows template name + version, signer, signed date, and a quote link for each document', async () => {
     render(<ContractDetail detail={activeDetail} onChanged={vi.fn()} />);
-    await waitFor(() => expect(screen.getByTestId('contract-document-row')).toBeInTheDocument());
-
-    expect(screen.getByText(/MSA/)).toBeInTheDocument();
-    expect(screen.getByText(/3/)).toBeInTheDocument();
-    expect(screen.getByText('Jane Doe')).toBeInTheDocument();
-    const quoteLink = screen.getByTestId('contract-document-quote-link-doc-1');
+    const row = within(await tableRow('MSA — v3'));
+    expect(row.getByText('Jane Doe')).toBeInTheDocument();
+    const quoteLink = row.getByTestId('contract-document-quote-link-doc-1');
     expect(quoteLink).toHaveAttribute('href', '/billing/quotes/q-1');
     expect(quoteLink).toHaveTextContent('Q-2026-0001');
   });
@@ -134,7 +134,7 @@ describe('ContractDetail — executed documents section', () => {
     });
 
     render(<ContractDetail detail={activeDetail} onChanged={vi.fn()} />);
-    const downloadBtn = await screen.findByTestId('contract-document-download-doc-1');
+    const downloadBtn = rowAction(await tableRow('MSA — v3'), 'Download PDF');
     fireEvent.click(downloadBtn);
 
     await waitFor(() =>
@@ -161,7 +161,7 @@ describe('ContractDetail — executed documents section', () => {
     });
 
     render(<ContractDetail detail={activeDetail} onChanged={vi.fn()} />);
-    fireEvent.click(await screen.findByTestId('contract-document-download-doc-1'));
+    fireEvent.click(rowAction(await tableRow('MSA — v3'), 'Download PDF'));
 
     await waitFor(() =>
       expect(fetchWithAuthMock).toHaveBeenCalledWith('/contracts/contract-documents/doc-1/pdf?copy=certified'),

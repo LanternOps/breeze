@@ -71,8 +71,8 @@ vi.mock('../services/monitors/episodeReset', () => ({
 }));
 
 vi.mock('../services/monitors/monitorCompiler', () => ({ buildCompiledCondition: vi.fn() }));
-vi.mock('../services/monitors/monitorResolver', () => ({
-  resolveMonitorsForDevice: vi.fn(async () => ({ kind: 'resolved', monitors: [] })),
+vi.mock('../services/monitors/monitorBatchResolver', () => ({
+  resolveMonitorsForDevices: vi.fn(async () => new Map()),
 }));
 vi.mock('../services/alertConditions', () => ({ evaluateConditions: vi.fn() }));
 vi.mock('../services/configurationPolicy', () => ({
@@ -226,13 +226,13 @@ describe('GET /monitor-definitions/:id/devices — activity projection', () => {
     let i = 0;
     selectMock.mockImplementation(() => chains[i++] ?? selectChain([]));
 
-    const { resolveMonitorsForDevice } = await import('../services/monitors/monitorResolver');
-    (resolveMonitorsForDevice as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+    const { resolveMonitorsForDevices } = await import('../services/monitors/monitorBatchResolver');
+    (resolveMonitorsForDevices as unknown as ReturnType<typeof vi.fn>).mockResolvedValue(new Map([[DEVICE_ID, {
       kind: 'resolved',
       monitors: [
         { monitorId: MONITOR_ID, enabled: true, overrides: null, sourcePolicyId: 'pol-1', sourceLevel: 'organization' },
       ],
-    });
+    }]]));
 
     listMonitorDeviceActivityMock.mockResolvedValue([
       {

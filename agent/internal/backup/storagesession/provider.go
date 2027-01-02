@@ -222,6 +222,10 @@ func storageClient(injected *http.Client) *http.Client {
 	}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.ResponseHeaderTimeout = 2 * time.Minute
+	// Every object of a run lives on one host. The default keeps two idle
+	// connections to it, so concurrent workers would set up a new one for
+	// most small files.
+	transport.MaxIdleConnsPerHost = 32
 	c.Transport = transport
 	return c
 }
@@ -255,6 +259,7 @@ func (p *Provider) Delete(string) error {
 func (p *Provider) PrepareDownloads(keys []string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	previous := p.plan
 	p.plan = make([]string, 0, len(keys))
 	for _, k := range keys {
 		if k != "" {
@@ -265,6 +270,14 @@ func (p *Provider) PrepareDownloads(keys []string) {
 	for i, k := range p.plan {
 		if _, seen := p.planIndex[k]; !seen {
 			p.planIndex[k] = i
+		}
+	}
+	// Restore and verify replace their plan after draining each batch.
+	// Preserve overlapping grants, and release completed keys and headers.
+	for _, k := range previous {
+		if _, keep := p.planIndex[k]; !keep {
+			delete(p.cache, k)
+			delete(p.denied, k)
 		}
 	}
 }

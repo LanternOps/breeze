@@ -39,6 +39,15 @@ describe('FlowIssuesPanel friendly messages (#12497)', () => {
     expect(text).toContain('/steps/0/input/scriptId');
   });
 
+  it.each(['error', 'warning'] as const)('names the filter fields a step cannot use, in place of the server text (%s)', (severity) => {
+    render(<FlowIssuesPanel issues={[issue({
+      code: 'target_filter_refused', severity, stepId: 'targets', pointer: '/steps/0/input/target', fields: ['hostname', 'custom.rack'], message: 'server text (hostname, custom.rack)',
+    })]} />);
+    const text = screen.getByTestId('flow-issue-target_filter_refused').textContent ?? '';
+    expect(text).toMatch(/This filter cannot be used as a target: .*\(Hostname, custom\.rack\).*device group/);
+    expect(text).not.toContain('server text');
+  });
+
   it('keeps the server message beside the sentence when it names the culprit, and only then', () => {
     render(
       <FlowIssuesPanel
@@ -77,6 +86,25 @@ describe('FlowIssuesPanel friendly messages (#12497)', () => {
     const sentence = row.querySelector('span:nth-of-type(2)')?.textContent ?? '';
     expect(sentence).not.toBe('SERVER-TEXT');
     expect(sentence.length).toBeGreaterThan(10);
+  });
+
+  it.each<[string, RegExp]>([
+    ['/triggers/0/cron', /not a valid cron expression/],
+    ['/triggers/2/timezone', /time zone is not recognized/],
+    ['/triggers/1/eventType', /Choose the event/],
+    ['/triggers/1/filter/bad key', /event filter field name/],
+    ['/triggers/0/orgResolver', /organization lookup/],
+    ['/triggers/0/orgResolver/path', /organization lookup/],
+    ['/triggers/0/devicePath', /device field is not valid/],
+    ['/quietPeriodMinutes', /quiet period from 0 to 1440/],
+    ['/triggers', /up to 5 triggers/],
+    ['/triggers/3', /up to 5 triggers/],
+    ['/triggers/3/kind', /up to 5 triggers/],
+  ])('maps the version 2 pointer %s to its sentence', (pointer, expected) => {
+    render(<FlowIssuesPanel issues={[issue({ pointer, message: 'SERVER-TEXT' })]} />);
+    const text = screen.getByTestId('flow-issue-schema').textContent ?? '';
+    expect(text).toMatch(expected);
+    expect(text).not.toContain('SERVER-TEXT');
   });
 
   it('does not print the server message twice when a name-carrying code falls back to it', () => {

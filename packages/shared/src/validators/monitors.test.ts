@@ -224,6 +224,13 @@ describe('W04 coverage condition schemas (#5291)', () => {
     expect(monitorConditionSchemas.script.safeParse({ scriptId: '11111111-2222-4333-8444-555555555555', intervalMinutes: 1 }).success).toBe(false);
   });
 
+  it('script: durationMinutes is optional, whole minutes from 1 to 1440 (#13083)', () => {
+    const parse = (durationMinutes: unknown) =>
+      monitorConditionSchemas.script.safeParse({ scriptId: '11111111-2222-4333-8444-555555555555', durationMinutes }).success;
+    expect([undefined, 1, 1440].map(parse)).toEqual([true, true, true]);
+    expect([0, 1441, 1.5, null].map(parse)).toEqual([false, false, false, false]);
+  });
+
   it('network_check: tcp_port requires a port', () => {
     expect(monitorConditionSchemas.network_check.safeParse({ checkType: 'icmp_ping', target: '10.0.0.1' }).success).toBe(true);
     expect(monitorConditionSchemas.network_check.safeParse({ checkType: 'tcp_port', target: '10.0.0.1', port: 443 }).success).toBe(true);
@@ -592,4 +599,27 @@ describe('monitor recovery condition (alert re-arm W3, #10765, #10935)', () => {
     expect(isLegacyRecoveryCondition(recovery)).toBe(false);
     expect(RECOVERY_CONDITION_KINDS).toEqual(['event_log']);
   });
+});
+
+describe('event_log eventIds (#14799)', () => {
+  const base = { category: 'security', level: 'warning', countThreshold: 1, windowMinutes: 60 };
+  const parse = (eventIds: unknown) => monitorConditionSchemas.event_log.safeParse({ ...base, eventIds });
+
+  it('accepts an optional list of event IDs and keeps it absent when not given', () => {
+    expect(parse([4625, 4740]).success).toBe(true);
+    expect(parse([]).success).toBe(true);
+    expect(monitorConditionSchemas.event_log.parse(base)).not.toHaveProperty('eventIds');
+  });
+
+  it('accepts the 0 and 65535 bounds and exactly 50 entries', () => {
+    expect(parse([0, 65535]).success).toBe(true);
+    expect(parse(Array.from({ length: 50 }, (_, i) => i)).success).toBe(true);
+  });
+
+  it.each([[[-1]], [[65536]], [[1.5]], [['4625']], [[Number.NaN]], ['4625'], [Array.from({ length: 51 }, (_, i) => i)]])(
+    'rejects %j',
+    (value) => {
+      expect(parse(value).success).toBe(false);
+    },
+  );
 });

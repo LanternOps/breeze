@@ -1,8 +1,14 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
-import { RejectionDenialLog } from './RejectionDenialLog';
+import { useState, type ComponentProps } from 'react';
+import { RejectionDenialLog as Log, type DenialStatusFilter } from './RejectionDenialLog';
 import type { SecurityEvent, ToolExecution } from './AiRiskDashboard';
+
+function RejectionDenialLog(props: Omit<ComponentProps<typeof Log>, 'filter' | 'onFilterChange'>) {
+  const [filter, setFilter] = useState<DenialStatusFilter>('all');
+  return <Log {...props} filter={filter} onFilterChange={setFilter} />;
+}
 
 function execution(overrides: Partial<ToolExecution>): ToolExecution {
   return {
@@ -39,6 +45,46 @@ function guardrailBlock(): SecurityEvent {
 }
 
 const EXECUTIONS = [execution({ id: 'e-denied' }), execution({ id: 'e-failed', status: 'failed' })];
+
+describe('RejectionDenialLog search by tool', () => {
+  it.each(['Run Script', 'run script', 'run_script'])('finds the row that shows "Run Script" by %s', (words) => {
+    render(
+      <RejectionDenialLog
+        executions={[execution({ id: 'e1' }), execution({ id: 'e2', toolName: 'query_devices' })]}
+        securityEvents={[]}
+        loading={false}
+      />,
+    );
+    fireEvent.change(screen.getByTestId('ai-risk-denials-search'), { target: { value: words } });
+    expect(screen.getByText('Run Script')).toBeTruthy();
+    expect(screen.queryByText('Query Devices')).toBeNull();
+  });
+});
+
+describe('RejectionDenialLog error codes', () => {
+  it('shows a known code as a text, an unknown one in words, and leaves a sentence alone', () => {
+    render(
+      <RejectionDenialLog
+        executions={[
+          execution({ id: 'e1', status: 'failed', errorMessage: 'device_offline' }),
+          execution({ id: 'e2', status: 'failed', errorMessage: 'no_sweep_schedule' }),
+          execution({ id: 'e3', status: 'failed', errorMessage: 'Denied by approver' }),
+        ]}
+        securityEvents={[]}
+        loading={false}
+      />,
+    );
+    expect(screen.getByText('The device is offline.')).toBeTruthy();
+    expect(screen.getByText('No sweep schedule')).toBeTruthy();
+    expect(screen.getByText('Denied by approver')).toBeTruthy();
+    expect(screen.queryByText(/device_offline|no_sweep_schedule/)).toBeNull();
+
+    // The search finds what the row shows.
+    fireEvent.change(screen.getByTestId('ai-risk-denials-search'), { target: { value: 'is offline' } });
+    expect(screen.getByText('The device is offline.')).toBeTruthy();
+    expect(screen.queryByText('Denied by approver')).toBeNull();
+  });
+});
 
 // #10198: a person's decision on an AI action is "Denied" (#10157); a
 // guardrail stopping it is "Blocked" (the Tier 4 name). The log used to show
@@ -88,5 +134,43 @@ describe('RejectionDenialLog platform refusals (#10411)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Denied' }));
     expect(screen.queryByText('Rate limit exceeded for query_devices')).toBeNull();
     expect(screen.getByText('Denied by approver')).toBeTruthy();
+  });
+});
+
+describe('RejectionDenialLog search', () => {
+  const log = (completeSince: number | null) => (
+    <RejectionDenialLog executions={EXECUTIONS} securityEvents={[]} loading={false} completeSince={completeSince} />
+  );
+
+  it('says what it looks in', () => {
+    render(log(null));
+    const box = screen.getByRole('textbox', { name: 'Search tool, error or conversation' });
+    fireEvent.change(box, { target: { value: 'no such tool' } });
+    expect(screen.getByTestId('ai-risk-denials-no-match')).toHaveTextContent(/^No entry matches your search\.$/);
+  });
+
+  it('says that it looks only in the newest entries while the log is cut', () => {
+    render(log(0));
+    const box = screen.getByRole('textbox', { name: 'Search the newest entries by tool, error or conversation' });
+    fireEvent.change(box, { target: { value: 'no such tool' } });
+    expect(screen.getByTestId('ai-risk-denials-no-match')).toHaveTextContent('Only the newest entries were searched.');
+
+    fireEvent.keyDown(box, { key: 'Escape' });
+    expect(box).toHaveValue('');
+    expect(screen.queryByTestId('ai-risk-denials-no-match')).toBeNull();
+  });
+});
+
+describe('RejectionDenialLog what was not read', () => {
+  it('says there were none only when everything was read', () => {
+    const { rerender } = render(<RejectionDenialLog executions={[]} securityEvents={[]} loading={false} incomplete />);
+    expect(screen.queryByText(/no denied, blocked or failed actions/i)).toBeNull();
+    rerender(<RejectionDenialLog executions={[]} securityEvents={[]} loading={false} />);
+    expect(screen.getByText(/no denied, blocked or failed actions/i)).toBeInTheDocument();
+  });
+
+  it('says when the log is cut', () => {
+    render(<RejectionDenialLog executions={EXECUTIONS} securityEvents={[]} loading={false} completeSince={0} />);
+    expect(screen.getByTestId('ai-risk-denials-truncated')).toHaveTextContent('newest 2');
   });
 });

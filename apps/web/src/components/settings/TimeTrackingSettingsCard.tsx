@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
-import { fetchWithAuth, useAuthStore } from '../../stores/auth';
+import { fetchWithAuth } from '../../stores/auth';
+import PermissionFieldset, { useMayChange } from './PermissionFieldset';
 import { runAction, handleActionError } from '../../lib/runAction';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
+import { useUnsavedForm } from './unsavedForms';
 
 /**
  * W06 (#3900) — Settings → Ticketing → Time Tracking.
@@ -120,7 +122,7 @@ export default function TimeTrackingSettingsCard() {
   const [saving, setSaving] = useState(false);
   // Customer approval policy: PATCHing it needs partner-wide rights, so without
   // them the section renders read-only instead of letting Save 403.
-  const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
+  const mayChange = useMayChange('organizations', 'write', { partnerWide: true });
   const [approval, setApproval] = useState<ApprovalDraft>(APPROVAL_DEFAULTS);
   const [approvalBase, setApprovalBase] = useState<ApprovalDraft>(APPROVAL_DEFAULTS);
   const [approvalSources, setApprovalSources] = useState<ApprovalSources>(APPROVAL_DEFAULT_SOURCES);
@@ -128,6 +130,9 @@ export default function TimeTrackingSettingsCard() {
   const [approvalLoadFailed, setApprovalLoadFailed] = useState(false);
   const [approvalError, setApprovalError] = useState<string | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
+  const form = JSON.stringify([enabled, minSession, mergeGap, locationEnabled, radius]);
+  const [savedForm, setSavedForm] = useState(form);
+  useUnsavedForm(form !== savedForm || JSON.stringify(approval) !== JSON.stringify(approvalBase));
 
   useEffect(() => {
     let cancelled = false;
@@ -145,6 +150,10 @@ export default function TimeTrackingSettingsCard() {
             const loc = readLocationBlock(body.settings);
             setLocationEnabled(loc.enabled);
             setRadius(String(loc.defaultRadiusM));
+            setSavedForm(JSON.stringify([
+              block.enabled, String(block.minSessionSeconds), String(block.mergeGapMinutes),
+              loc.enabled, String(loc.defaultRadiusM),
+            ]));
           }
         } else if (!cancelled) {
           setLoadFailed(true);
@@ -199,7 +208,7 @@ export default function TimeTrackingSettingsCard() {
     const locationRadius = radiusValid ? defaultRadiusM : LOCATION_DEFAULTS.defaultRadiusM;
     // Only fields that actually changed go to the approval endpoint.
     const approvalPatch: Record<string, unknown> = {};
-    if (approvalLoaded && canManagePartnerWide) {
+    if (approvalLoaded && mayChange) {
       if (approval.enabled !== approvalBase.enabled) approvalPatch.enabled = approval.enabled;
       if (approval.budgetTrigger !== approvalBase.budgetTrigger) approvalPatch.budgetTrigger = approval.budgetTrigger;
       if (approval.afterHoursTrigger !== approvalBase.afterHoursTrigger) approvalPatch.afterHoursTrigger = approval.afterHoursTrigger;
@@ -239,6 +248,7 @@ export default function TimeTrackingSettingsCard() {
         successMessage: hasApprovalPatch ? undefined : t('timeTrackingSettingsCard.saved'),
         onUnauthorized: UNAUTHORIZED,
       });
+      setSavedForm(form);
       if (hasApprovalPatch) {
         const res = await runAction<{ data?: unknown }>({
           request: () =>
@@ -260,9 +270,9 @@ export default function TimeTrackingSettingsCard() {
     } finally {
       setSaving(false);
     }
-  }, [enabled, minSession, mergeGap, locationEnabled, radius, loadFailed, approval, approvalBase, approvalLoaded, canManagePartnerWide, t]);
+  }, [form, enabled, minSession, mergeGap, locationEnabled, radius, loadFailed, approval, approvalBase, approvalLoaded, mayChange, t]);
 
-  const approvalDisabled = !approvalLoaded || !canManagePartnerWide;
+  const approvalDisabled = !approvalLoaded || !mayChange;
   const sourceBadge = (field: keyof ApprovalDraft, testId: string) => (
     <span
       className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground"
@@ -287,7 +297,8 @@ export default function TimeTrackingSettingsCard() {
         </p>
       )}
 
-      <label className="mt-4 flex items-center gap-2 text-sm">
+      <PermissionFieldset allowed={mayChange} className="mt-4">
+      <label className="flex items-center gap-2 text-sm">
         <input
           type="checkbox"
           data-testid="time-suggestions-enabled"
@@ -371,11 +382,6 @@ export default function TimeTrackingSettingsCard() {
             {t('timeTrackingSettingsCard.approval.loadFailed')}
           </p>
         )}
-        {!canManagePartnerWide && (
-          <p className="mt-2 text-sm text-muted-foreground" data-testid="approval-readonly-note">
-            {t('timeTrackingSettingsCard.approval.readOnly')}
-          </p>
-        )}
         <div className="mt-3 space-y-2">
           {([
             ['enabled', 'approval-enabled', t('timeTrackingSettingsCard.approval.enabledLabel')],
@@ -443,6 +449,7 @@ export default function TimeTrackingSettingsCard() {
       >
         {t('timeTrackingSettingsCard.save')}
       </button>
+      </PermissionFieldset>
     </div>
   );
 }

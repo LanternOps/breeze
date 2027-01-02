@@ -36,11 +36,12 @@ import {
   oemReleaseCommandFilter,
 } from './dispatch';
 import { maxDispatchPerTick } from './candidates';
+import { OEM_RELEASE_GAVE_UP } from './releaseReasons';
 import { resolveOemUpdatesLinksForDevices, type ResolvedOemUpdatesLink } from './resolver';
 
 export const OEM_RELEASE_MAX_ATTEMPTS = 3;
 export const OEM_RELEASE_RETRY_SPACING_MS = 24 * 60 * 60 * 1000;
-export const OEM_RELEASE_GAVE_UP = 'release_gave_up';
+export { OEM_RELEASE_GAVE_UP };
 
 const PAGE_SIZE = 500;
 const HISTORY_LIMIT = 10;

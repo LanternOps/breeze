@@ -5,6 +5,7 @@ import {
   type NetworkBaselineAlertSettings
 } from '@breeze/shared';
 import { formatDateTime as formatUserDateTime } from '@/lib/dateTimeFormat';
+import { CHIP_TONE } from '../shared/chipTones';
 
 export { NETWORK_EVENT_TYPES };
 export type { NetworkEventType, NetworkBaselineScanSchedule, NetworkBaselineAlertSettings };
@@ -48,6 +49,8 @@ export type NetworkChangeEvent = {
   acknowledgedAt: string | null;
   alertId: string | null;
   linkedDeviceId: string | null;
+  /** The one network asset of the site that has the address now; null when there is none or it cannot be told. */
+  assetId: string | null;
   notes: string | null;
   createdAt: string;
 };
@@ -71,10 +74,10 @@ export function isManualLink(
 }
 
 export const eventTypeConfig: Record<NetworkEventType, { label: string; color: string }> = {
-  new_device: { label: 'New Device', color: 'bg-success/15 text-success border-success/30' },
-  device_disappeared: { label: 'Disappeared', color: 'bg-warning/15 text-warning border-warning/30' },
-  device_changed: { label: 'Changed', color: 'bg-blue-500/20 text-blue-700 border-blue-500/40' },
-  rogue_device: { label: 'Rogue', color: 'bg-destructive/15 text-destructive border-destructive/30' }
+  new_device: { label: 'New Device', color: CHIP_TONE.success },
+  device_disappeared: { label: 'Disappeared', color: CHIP_TONE.warning },
+  device_changed: { label: 'Changed', color: CHIP_TONE.info },
+  rogue_device: { label: 'Rogue', color: CHIP_TONE.danger }
 };
 
 function asObject(value: unknown): Record<string, unknown> | null {
@@ -121,7 +124,8 @@ function parseScanSchedule(value: unknown): NetworkBaselineScanSchedule {
   return {
     enabled: asBoolean(schedule?.enabled) ?? true,
     intervalHours: interval !== null ? Math.min(Math.max(interval, 1), 168) : 4,
-    nextScanAt: asString(schedule?.nextScanAt) ?? new Date().toISOString()
+    // Empty when the server names no next scan: the time of this read is not one.
+    nextScanAt: asString(schedule?.nextScanAt) ?? ''
   };
 }
 
@@ -214,6 +218,7 @@ export function mapNetworkChangeEvent(raw: unknown): NetworkChangeEvent | null {
     acknowledgedAt: asString(row.acknowledgedAt),
     alertId: asString(row.alertId),
     linkedDeviceId: asString(row.linkedDeviceId),
+    assetId: asString(row.assetId),
     notes: asString(row.notes),
     createdAt
   };

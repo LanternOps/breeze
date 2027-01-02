@@ -26,6 +26,7 @@ describe('ContactResponsibilitiesCard', () => {
     canMock.mockReturnValue(true);
   });
 
+  // The card stands on the record of a site or device, whose organization need not be the header's.
   it('requests the site-scoped resolution and renders responsible contacts with their scope', async () => {
     vi.mocked(fetchWithAuth).mockResolvedValue(jsonResponse({
       responsibilities: [
@@ -44,6 +45,7 @@ describe('ContactResponsibilitiesCard', () => {
     expect(await screen.findByText('Maria Silva')).toBeTruthy();
     expect(fetchWithAuth).toHaveBeenCalledWith(
       `/orgs/organizations/${ORG_ID}/contact-responsibilities?siteId=${SITE_ID}`,
+      { orgIdOverride: ORG_ID },
     );
     expect(screen.getByText('This site')).toBeTruthy();
     expect(screen.getByText('Primary')).toBeTruthy();
@@ -68,6 +70,7 @@ describe('ContactResponsibilitiesCard', () => {
     await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledTimes(1));
     expect(fetchWithAuth).toHaveBeenCalledWith(
       `/orgs/organizations/${ORG_ID}/contact-responsibilities?deviceId=33333333-3333-4333-8333-333333333333`,
+      { orgIdOverride: ORG_ID },
     );
   });
 

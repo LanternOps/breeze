@@ -129,6 +129,20 @@ describe('shadowTriggerVerdict (the fan-out, both directions)', () => {
     expect(shadowTriggerVerdict({ flowTrigger, eventType: 'device.online', payload: { device: { siteId: 'site-1' } }, legacyMatched: false })).toBeNull();
   });
 
+  it('a draft with several triggers matches through the trigger of that event type (#13824)', () => {
+    const triggers = [
+      { id: 'a', kind: 'schedule', cron: '0 6 * * *', timezone: 'UTC' },
+      { id: 'b', kind: 'event', eventType: 'device.offline', filter: { 'device.siteId': 'site-1' } },
+      { id: 'c', kind: 'event', eventType: 'device.online', filter: {} },
+    ];
+    const at = (eventType: string, siteId: string) =>
+      shadowTriggerVerdict({ flowTrigger: triggers, eventType, payload: { device: { siteId } }, legacyMatched: true });
+    expect(at('device.offline', 'site-1')).toBeNull();
+    expect(at('device.online', 'site-2')).toBeNull();
+    expect(at('device.offline', 'site-2')).toMatchObject({ kind: 'trigger_mismatch' });
+    expect(at('alert.triggered', 'site-1')).toMatchObject({ kind: 'trigger_mismatch' });
+  });
+
   it('flows compare strictly: a string expectation never matches a number', () => {
     const t = { type: 'event', event: 'alert.triggered', filter: { severity: '3' } };
     expect(shadowTriggerVerdict({ flowTrigger: t, eventType: 'alert.triggered', payload: { severity: 3 }, legacyMatched: true }))
@@ -164,7 +178,8 @@ describe('observeShadowRun (after legacy run creation)', () => {
     h.resolveTargetsOnce.mockResolvedValue({ deviceIds: [D(1)], devices: [], warnings: [], problems: [] });
     h.responses.push([{ id: CONV }]);
     await observeShadowRun(base);
-    expect(h.resolveTargetsOnce).toHaveBeenCalledWith({ orgId: ORG, partnerId: PARTNER }, { target: { type: 'all' } });
+    // The flow owner is the automation's axes, apart from the run org (#14682).
+    expect(h.resolveTargetsOnce).toHaveBeenCalledWith({ orgId: ORG, partnerId: PARTNER }, { target: { type: 'all' } }, { orgId: ORG, partnerId: PARTNER });
     const r = recorded()!;
     expect(r.update).toContain('shadow_divergences = shadow_divergences + 1');
     expect(r.params).toEqual(expect.arrayContaining(['target_set_mismatch', DIGEST]));

@@ -79,7 +79,9 @@ export async function readWithPartnerAxisVisibility<T>(fn: () => Promise<T>): Pr
  * SELECT-only policy `partner_id = public.breeze_current_partner_id()`
  * (writes stay on `breeze_has_partner_access`). Today that is ONLY
  * `patch_policies` and `patch_approvals`
- * (2026-11-13-140000-patch-partner-axis-own-partner-select.sql), and the
+ * (2026-11-13-140000-patch-partner-axis-own-partner-select.sql),
+ * `patch_version_holds` (2027-02-28-210000-patch-version-holds-org-reach.sql;
+ * without the holds limited to an org the session cannot access), and the
  * partner ceiling rows (`org_id IS NULL`) of the dual-owner `ai_data_policies`
  * (`ai_data_policies_partner_wide_select`, 2026-12-29-230000-ai-data-policies.sql;
  * the query must stay pinned to `org_id IS NULL` too). Do not route any other

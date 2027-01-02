@@ -254,13 +254,14 @@ func (h *Heartbeat) desktopOwnerSession(desktopSessionID string) *sessionbroker.
 // On macOS, it pre-checks TCC Screen Recording permission and returns a clear error
 // if the required permissions haven't been configured yet.
 func (h *Heartbeat) startDesktopViaHelper(sessionID, offer string, iceServers []desktop.ICEServerConfig, displayIndex int, policy desktop.SessionPolicy, payload map[string]any) tools.CommandResult {
-	return h.startDesktopViaHelperFor(sessionID, offer, iceServers, displayIndex, policy, payload, "")
+	return h.startDesktopViaHelperFor(sessionID, offer, iceServers, displayIndex, policy, payload, "", nil)
 }
 
 // startDesktopViaHelperFor is startDesktopViaHelper with the Linux routing
 // decision: a non-empty linuxLogindSession sends the start to that logind
 // session's Linux desktop helper (#12117) instead of a payload-targeted one.
-func (h *Heartbeat) startDesktopViaHelperFor(sessionID, offer string, iceServers []desktop.ICEServerConfig, displayIndex int, policy desktop.SessionPolicy, payload map[string]any, linuxLogindSession string) tools.CommandResult {
+// hold is the lease of this start in on-demand mode, otherwise nil.
+func (h *Heartbeat) startDesktopViaHelperFor(sessionID, offer string, iceServers []desktop.ICEServerConfig, displayIndex int, policy desktop.SessionPolicy, payload map[string]any, linuxLogindSession string, hold *desktopLeaseHold) tools.CommandResult {
 	// Log TCC status for diagnostics but don't gate — the cached status may be
 	// stale (e.g. permission just granted). Let the capturer attempt and fail
 	// with the real error instead of blocking on a potentially outdated check.
@@ -311,6 +312,7 @@ func (h *Heartbeat) startDesktopViaHelperFor(sessionID, offer string, iceServers
 		GPUVendor:               gpuVendor,
 		ClipboardHostToViewer:   &clipHostToViewer,
 		ClipboardViewerToHost:   &clipViewerToHost,
+		KeepWallpaper:           policy.KeepWallpaper,
 		IdleTimeoutMinutes:      int(policy.IdleTimeout / time.Minute),
 		MaxSessionDurationHours: int(policy.MaxDuration / time.Hour),
 		RevocationLease:         desktop.RevocationLeaseToIPC(policy.RevocationLease),
@@ -340,7 +342,7 @@ func (h *Heartbeat) startDesktopViaHelperFor(sessionID, offer string, iceServers
 		// wait for the lifecycle manager to bring it up. Strict by design (#434) —
 		// no fallback to another session.
 		if h.lifecycleMode() == "on-demand" {
-			return h.startDesktopOnDemand(sessionID, targetSession, req, fenceInput)
+			return h.startDesktopOnDemand(sessionID, targetSession, req, fenceInput, hold)
 		}
 		return h.startDesktopAlwaysOn(sessionID, targetSession, req)
 	})
@@ -365,14 +367,7 @@ func (h *Heartbeat) startDesktopAlwaysOn(sessionID, targetSession string, req ip
 
 		session := h.helperSessionForTarget(targetSession)
 		if session == nil {
-			// Carry lastError: on the retry pass the reason the FIRST helper
-			// went away is the actionable half of this failure, and it would
-			// otherwise survive only in a log line.
-			if lastError != "" {
-				return tools.NewErrorResult(
-					fmt.Errorf("no capable helper available after spawn attempt (previous attempt failed: %s)", lastError), 0)
-			}
-			return tools.NewErrorResult(fmt.Errorf("no capable helper available after spawn attempt"), 0)
+			return tools.NewErrorResult(noHelperAfterSpawnError(lastError), 0)
 		}
 
 		result, helperDied := h.startDesktopOnSession(session, sessionID, req)
@@ -393,6 +388,27 @@ func (h *Heartbeat) startDesktopAlwaysOn(sessionID, targetSession string, req ip
 	// failures that had nothing to do with a crash (#3107).
 	return tools.NewErrorResult(
 		fmt.Errorf("desktop start failed after %d attempts (helper session dropped each time): %s", maxAttempts, lastError), 0)
+}
+
+// noHelperAfterSpawnError is the always-on start's failure when
+// findOrSpawnHelper found no capable helper. The technician reads it (it
+// becomes the session's error message). One common cause is a start retried
+// right after a desktop session ended, while that session's helper is still
+// reconnecting (#12792): a helper whose healthy connection dropped is back in
+// a second or two the first time, and in 30s or more after repeated drops
+// (userhelper.UserHelperReconnectPolicy). Other causes (a helper that cannot
+// capture, a failed spawn) are not helped by a retry, and this function
+// cannot tell them apart, so the hint is conditional rather than a promise.
+//
+// A non-empty lastError is carried: on the retry pass the reason the FIRST
+// helper went away is the actionable half of this failure, and it would
+// otherwise survive only in a log line.
+func noHelperAfterSpawnError(lastError string) error {
+	const retryHint = "if a desktop session on this device just ended, its helper may still be reconnecting: retry in a few seconds, and wait a minute if it fails again"
+	if lastError != "" {
+		return fmt.Errorf("no capable helper available after spawn attempt (previous attempt failed: %s); %s", lastError, retryHint)
+	}
+	return fmt.Errorf("no capable helper available after spawn attempt; %s", retryHint)
 }
 
 // waitBeforeDesktopRetry sleeps desktopStartRetryBackoff between desktop-start
@@ -523,14 +539,14 @@ func (h *Heartbeat) startDesktopOnSession(session *sessionbroker.Session, sessio
 // Its failure exits release the session-keyed target and leases through
 // releaseFailedDesktopStart: if a newer start for the session was admitted
 // while this one waited on its helper, those now belong to the newer start.
-func (h *Heartbeat) startDesktopOnDemand(sessionID, targetSession string, req ipc.DesktopStartRequest, fenceInput desktopStartFenceInput) tools.CommandResult {
+func (h *Heartbeat) startDesktopOnDemand(sessionID, targetSession string, req ipc.DesktopStartRequest, fenceInput desktopStartFenceInput, hold *desktopLeaseHold) tools.CommandResult {
 	lc := h.lifecycleController()
 	if lc == nil {
 		return tools.NewErrorResult(errors.New("helper lifecycle manager is not running"), 0)
 	}
 	winID, err := resolveDesktopTargetWinID(targetSession)
 	if err != nil {
-		h.releaseFailedDesktopStart(sessionID, fenceInput)
+		h.releaseFailedDesktopStart(sessionID, fenceInput, hold)
 		return tools.NewErrorResult(err, 0)
 	}
 
@@ -540,7 +556,7 @@ func (h *Heartbeat) startDesktopOnDemand(sessionID, targetSession string, req ip
 	if res.Status != sessionbroker.HelperWaitReady {
 		log.Warn("on-demand desktop helper never became ready",
 			"sessionId", sessionID, "winSession", winID, "status", string(res.Status))
-		h.releaseFailedDesktopStart(sessionID, fenceInput)
+		h.releaseFailedDesktopStart(sessionID, fenceInput, hold)
 		return tools.NewErrorResult(errors.New(helperWaitFailureMessage(res)), 0)
 	}
 
@@ -549,10 +565,10 @@ func (h *Heartbeat) startDesktopOnDemand(sessionID, targetSession string, req ip
 	// a different session is exactly what strict targeting forbids.
 	result, _ := h.startDesktopOnSession(res.Session, sessionID, req)
 	if result.Status == "failed" {
-		h.releaseFailedDesktopStart(sessionID, fenceInput)
+		h.releaseFailedDesktopStart(sessionID, fenceInput, hold)
 		return result
 	}
-	h.startDesktopLeaseRenewal(sessionID)
+	h.desktopLeasesLive(sessionID, hold, res.Session.SessionID)
 	return result
 }
 

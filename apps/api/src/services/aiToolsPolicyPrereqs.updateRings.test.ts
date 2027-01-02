@@ -43,6 +43,9 @@ vi.mock('../jobs/peripheralJobs', () => ({
   resolvePeripheralPolicyDeviceIds: vi.fn(async () => []),
   schedulePeripheralPolicyDevices: vi.fn(async () => undefined),
 }));
+vi.mock('./patchCompliance/marks', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./patchCompliance/marks')>()), schedulePatchComplianceMarks: vi.fn(),
+}));
 vi.mock('./aiToolsSoftwarePolicyAudit', () => ({
   auditSoftwarePolicyToolEvent: vi.fn(),
   summarizeEnforcementChange: vi.fn(() => ({})),
@@ -51,6 +54,7 @@ vi.mock('./aiToolsSoftwarePolicyAudit', () => ({
 }));
 
 import { registerPolicyPrereqTools } from './aiToolsPolicyPrereqs';
+import { schedulePatchComplianceMarks } from './patchCompliance/marks';
 
 const PARTNER_ID = '00000000-0000-0000-0000-000000000001';
 const RING_ID = '22222222-2222-2222-2222-222222222222';
@@ -131,18 +135,63 @@ describe('manage_update_rings partner-wide capability gate', () => {
     expect(updateMock).not.toHaveBeenCalled();
   });
 
-  it('update proceeds for all access', async () => {
+  it.each([
+    ['a new name leaves its devices as they were', { name: 'Production' }, 0],
+    ['a new deadline has them judged again', { name: 'Production', deadlineDays: 3 }, 1],
+  ])('update proceeds for all access: %s', async (_, changes, marks) => {
     mockExistingRing();
     updateMock.mockReturnValue({
       set: vi.fn(() => ({ where: vi.fn().mockResolvedValue(undefined) })),
     });
 
     const output = await getUpdateRingsTool().handler(
-      { action: 'update', ringId: RING_ID, name: 'Production' },
+      { action: 'update', ringId: RING_ID, ...changes },
       makeAuth('all'),
     );
 
     expect(JSON.parse(output).success).toBe(true);
     expect(updateMock).toHaveBeenCalledOnce();
+    expect(vi.mocked(schedulePatchComplianceMarks).mock.calls).toEqual(Array(marks).fill([{ kind: 'ring', ringId: RING_ID }]));
+  });
+});
+
+// #14133: the ring's outcome switches are optional on create and update.
+describe('manage_update_rings outcome switches (#14133)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  function mockInsert() {
+    const values = vi.fn((_row: Record<string, unknown>) => ({ returning: vi.fn(async () => [{ id: RING_ID, name: 'Pilot' }]) }));
+    insertMock.mockReturnValue({ values });
+    return values;
+  }
+
+  it('create defaults both switches to true and persists explicit false', async () => {
+    let values = mockInsert();
+    await getUpdateRingsTool().handler({ action: 'create', name: 'Pilot' }, makeAuth('all'));
+    expect(values.mock.calls[0]![0]).toMatchObject({ holdFailingVersions: true, restorePreviousOnMissing: true });
+
+    values = mockInsert();
+    await getUpdateRingsTool().handler(
+      { action: 'create', name: 'Pilot', holdFailingVersions: false, restorePreviousOnMissing: false },
+      makeAuth('all'),
+    );
+    expect(values.mock.calls[0]![0]).toMatchObject({ holdFailingVersions: false, restorePreviousOnMissing: false });
+  });
+
+  it('update writes only the switches it was given', async () => {
+    mockExistingRing();
+    const set = vi.fn((_updates: Record<string, unknown>) => ({ where: vi.fn().mockResolvedValue(undefined) }));
+    updateMock.mockReturnValue({ set });
+
+    await getUpdateRingsTool().handler(
+      { action: 'update', ringId: RING_ID, holdFailingVersions: false },
+      makeAuth('all'),
+    );
+
+    const updates = set.mock.calls[0]![0];
+    expect(updates.holdFailingVersions).toBe(false);
+    expect(updates).not.toHaveProperty('restorePreviousOnMissing');
   });
 });

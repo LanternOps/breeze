@@ -150,6 +150,7 @@ assignmentApplyRoutes.post(
         const targetId = addTargets[index];
         return targetId ? [{ level: entry.level, targetId }] : [];
       }),
+      auth,
     );
 
     const ceilingRefusal = async (level: ConfigAssignmentLevel, targetId: string, entry: ApplyEntry) => {

@@ -165,3 +165,11 @@ func TestValidateRejectsDurationInsideRampAndWarmup(t *testing.T) {
 		t.Fatalf("SteadyWindow() = %s, %s", open, closeAt)
 	}
 }
+
+func TestLedgerDrainMustLeaveTimeToQueueCommands(t *testing.T) {
+	cfg := validConfig()
+	cfg.LedgerDrain = cfg.Duration
+	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "--ledger-drain") {
+		t.Fatalf("a drain as long as the run must be refused: %v", err)
+	}
+}

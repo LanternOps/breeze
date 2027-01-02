@@ -5,7 +5,7 @@ import { eq } from 'drizzle-orm';
 import { db, withDbTransaction } from '../../db';
 import { readWithPartnerAxisVisibility } from '../../db/partnerAxisRead';
 import { clientAiOrgPolicies, clientAiTenantMappings } from '../../db/schema/clientAi';
-import { partners } from '../../db/schema/orgs';
+import { organizations, partners } from '../../db/schema/orgs';
 import { authMiddleware, requireMfa, requirePermission } from '../../middleware/auth';
 import { writeRouteAudit } from '../../services/auditEvents';
 import { PERMISSIONS } from '../../services/permissions';
@@ -246,7 +246,13 @@ clientAiAdminRoutes.get('/orgs/:orgId/policy', requireOrgsRead, async (c) => {
   if (!orgId) return c.json({ error: 'Organization not found' }, 404);
 
   const policy = await getOrgPolicy(orgId);
-  return c.json({ policy });
+  // The editor says whose policy it changes.
+  const [org] = await db
+    .select({ name: organizations.name })
+    .from(organizations)
+    .where(eq(organizations.id, orgId))
+    .limit(1);
+  return c.json({ policy, orgName: org?.name ?? null });
 });
 
 /**

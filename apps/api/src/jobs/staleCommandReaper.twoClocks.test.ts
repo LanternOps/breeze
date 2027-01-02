@@ -181,6 +181,20 @@ describe('reapStaleDeviceCommands — two clocks (#5128)', () => {
     expect(setArg.result.error).toContain('never delivered');
   });
 
+  it('a lock past its 15-minute deadline is recorded as expired and never sent (#14375)', async () => {
+    const deliverBy = new Date(NOW - 1000);
+    selectMock.mockReturnValue(selectChain([scriptRow({ type: 'lock', payload: {}, createdAt: new Date(NOW - 16 * 60 * 1000), deliverBy })]));
+    const { command: update } = routeUpdates([{ id: 'c1' }]);
+
+    expect(await reapStaleDeviceCommands()).toBe(1);
+    const setArg = update.set.mock.calls[0]![0] as { status: string; result: Record<string, unknown> };
+    expect(setArg.status).toBe('failed');
+    expect(setArg.result).toMatchObject({ status: 'timeout', reason: 'not_delivered_before_deadline', clock: 'delivery' });
+    expect(setArg.result.error).toBe(
+      `Lock expired: the device did not reconnect before ${deliverBy.toISOString()}, so the lock was never sent`,
+    );
+  });
+
   it('a row expired because its delivery was refused reports the refusal, not a reconnect deadline', async () => {
     const deliverBy = new Date(NOW - 1000);
     selectMock.mockReturnValue(selectChain([scriptRow({

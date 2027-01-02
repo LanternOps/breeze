@@ -11,10 +11,12 @@ import { useTranslation } from 'react-i18next';
 import '../../../lib/i18n';
 import { fromCents, toCents } from '@breeze/shared';
 import { Dialog } from '../../shared/Dialog';
+import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import { handleActionError, runAction } from '../../../lib/runAction';
 import { createQuoteOrder, updateQuoteOrderLine } from '../../../lib/api/quotes';
 import { formatDate, formatQuantity, procurementSourceLabel, type QuoteOrderLine } from './quoteTypes';
 import { randomUuid } from '@/lib/randomUuid';
+import { resolvedFormattingLocale } from '@/lib/i18n/format';
 
 /** A quote line the tech has selected to order, with the quantity that is not
  *  yet covered by an active (non-cancelled) allocation. */
@@ -60,6 +62,7 @@ export function QuoteOrderTrackingDialog({
   open,
   quoteId,
   candidates,
+  leftOut = 0,
   onClose,
   onChanged,
 }: {
@@ -68,6 +71,8 @@ export function QuoteOrderTrackingDialog({
   /** The selected lines. Lines with nothing left to order are filtered out by
    *  the caller; an empty list renders the empty state with submit disabled. */
   candidates: QuoteOrderCandidate[];
+  /** Selected lines that are not in `candidates`: nothing of them is left to order. */
+  leftOut?: number;
   onClose: () => void;
   onChanged?: () => void;
 }) {
@@ -102,9 +107,12 @@ export function QuoteOrderTrackingDialog({
     () => rows.map((r) => ({ quoteLineId: r.lineId, orderedQty: Number(qty[r.lineId]) })),
     [rows, qty],
   );
-  const valid =
-    parsedLines.length > 0 &&
-    parsedLines.every((l) => Number.isFinite(l.orderedQty) && l.orderedQty > 0);
+  const wrongQty = new Set(
+    parsedLines.filter((l) => !(Number.isFinite(l.orderedQty) && l.orderedQty > 0)).map((l) => l.quoteLineId),
+  );
+  const valid = parsedLines.length > 0 && wrongQty.size === 0;
+  // What the disabled submit points at for its reason.
+  const offWhyId = rows.length === 0 ? `${fieldId}-empty` : wrongQty.size > 0 ? `${fieldId}-qty-wrong` : undefined;
 
   const handleSubmit = useCallback(async () => {
     if (pendingRef.current || !valid) return;
@@ -152,8 +160,14 @@ export function QuoteOrderTrackingDialog({
           {t('quotes.detail.orderBreakdown.fulfillment.dialog.title')}
         </h2>
 
+        {rows.length > 0 && leftOut > 0 && (
+          <p className="mt-2 text-xs text-muted-foreground" data-testid="quote-order-tracking-left-out">
+            {t('quotes.detail.orderBreakdown.fulfillment.dialog.leftOut', { count: leftOut })}
+          </p>
+        )}
+
         {rows.length === 0 ? (
-          <p className="mt-3 text-sm text-muted-foreground" data-testid="quote-order-tracking-empty">
+          <p id={`${fieldId}-empty`} className="mt-3 text-sm text-muted-foreground" data-testid="quote-order-tracking-empty">
             {t('quotes.detail.orderBreakdown.fulfillment.dialog.empty')}
           </p>
         ) : (
@@ -171,6 +185,7 @@ export function QuoteOrderTrackingDialog({
                   step="0.01"
                   inputMode="decimal"
                   aria-label={t('quotes.detail.orderBreakdown.fulfillment.dialog.qtyAria', { item: r.title })}
+                  aria-invalid={wrongQty.has(r.lineId) || undefined}
                   className={`${INPUT_CLASS} w-24 text-right tabular-nums`}
                   value={qty[r.lineId] ?? ''}
                   onChange={(e) => setQty((prev) => ({ ...prev, [r.lineId]: e.target.value }))}
@@ -236,6 +251,15 @@ export function QuoteOrderTrackingDialog({
           </div>
         </div>
 
+        {rows.length > 0 && wrongQty.size > 0 && (
+          <p id={offWhyId} className="mt-3 text-xs text-destructive" data-testid="quote-order-tracking-qty-wrong">
+            {t('quotes.detail.orderBreakdown.fulfillment.dialog.qtyWrong', {
+              items: new Intl.ListFormat(resolvedFormattingLocale(), { style: 'long', type: 'conjunction' })
+                .format(rows.filter((r) => wrongQty.has(r.lineId)).map((r) => r.title)),
+            })}
+          </p>
+        )}
+
         <div className="mt-4 flex justify-end gap-2">
           <button
             type="button"
@@ -248,6 +272,7 @@ export function QuoteOrderTrackingDialog({
           <button
             type="submit"
             disabled={!valid || pending}
+            aria-describedby={offWhyId}
             data-testid="quote-order-tracking-submit"
             className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
@@ -277,6 +302,7 @@ function Field({ id, label, children }: { id: string; label: string; children: R
 export function QuoteOrderAllocationRow({
   quoteId,
   allocation,
+  lineTitle,
   vendorLabel,
   orderRef,
   colSpan,
@@ -285,6 +311,8 @@ export function QuoteOrderAllocationRow({
 }: {
   quoteId: string;
   allocation: QuoteOrderLine;
+  /** The quote line above this row, as that row names it. */
+  lineTitle: string;
   /** Display name of the owning order's vendor (already label-mapped). */
   vendorLabel: string | null;
   orderRef: string | null;
@@ -295,6 +323,7 @@ export function QuoteOrderAllocationRow({
   const { t } = useTranslation('billing');
   const [pending, setPending] = useState(false);
   const pendingRef = useRef(false);
+  const [cancelOpen, setCancelOpen] = useState(false);
   const cancelled = Boolean(allocation.cancelledAt);
   const orderedCents = toCents(allocation.orderedQty);
   const fullyReceived = toCents(allocation.receivedQty) >= orderedCents;
@@ -400,11 +429,7 @@ export function QuoteOrderAllocationRow({
                 type="button"
                 disabled={pending}
                 data-testid={`quote-order-breakdown-cancel-${allocation.id}`}
-                onClick={() => void patch(
-                  { cancelled: true },
-                  t('quotes.detail.orderBreakdown.fulfillment.cancelError'),
-                  t('quotes.detail.orderBreakdown.fulfillment.cancelSuccess'),
-                )}
+                onClick={() => setCancelOpen(true)}
                 className="rounded-md border px-2 py-0.5 font-medium text-foreground hover:bg-muted disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
               >
                 {t('quotes.detail.orderBreakdown.fulfillment.cancel')}
@@ -412,6 +437,27 @@ export function QuoteOrderAllocationRow({
             </span>
           )}
         </div>
+        <ConfirmDialog
+          open={cancelOpen}
+          onClose={() => setCancelOpen(false)}
+          onConfirm={() => {
+            setCancelOpen(false);
+            void patch(
+              { cancelled: true },
+              t('quotes.detail.orderBreakdown.fulfillment.cancelError'),
+              t('quotes.detail.orderBreakdown.fulfillment.cancelSuccess'),
+            );
+          }}
+          title={t('quotes.detail.orderBreakdown.fulfillment.cancelConfirm.title')}
+          message={t('quotes.detail.orderBreakdown.fulfillment.cancelConfirm.message', {
+            item: lineTitle,
+            qty: formatQuantity(allocation.orderedQty),
+          })}
+          confirmLabel={t('quotes.detail.orderBreakdown.fulfillment.cancel')}
+          cancelLabel={t('quotes.detail.orderBreakdown.fulfillment.cancelConfirm.keep')}
+          confirmTestId={`quote-order-breakdown-cancel-confirm-${allocation.id}`}
+          dialogTestId={`quote-order-breakdown-cancel-dialog-${allocation.id}`}
+        />
       </td>
     </tr>
   );

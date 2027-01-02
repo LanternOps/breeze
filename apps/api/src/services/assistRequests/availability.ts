@@ -2,6 +2,7 @@ import { assistRequestsStage } from '../assistRollout';
 import type { ServiceManagementMode } from '../serviceManagement';
 import type { HelperSettings } from '../helperSettings';
 import type { RequestPrincipal } from './access';
+import { checkDeviceStatus, checkDeviceTokenSuspension } from '../../middleware/deviceCredentialLifecycle';
 
 type RequestsRefusal = 'requests_unavailable' | 'service_management_off';
 
@@ -11,7 +12,7 @@ type RequestsRefusal = 'requests_unavailable' | 'service_management_off';
  * rollout, see assistRollout.ts), and Service Management is on for the partner.
  * A null mode means it was not loaded for this call and reads as unavailable.
  */
-function requestsFeatureRefusal(
+export function requestsFeatureRefusal(
   serviceManagementMode: ServiceManagementMode | null,
   partnerId: string | null | undefined,
   settings: Pick<HelperSettings, 'showRequestSupport'> | undefined,
@@ -42,6 +43,17 @@ export function assistRequestsAvailability(...args: Parameters<typeof requestRef
 export interface PerPersonSignInState {
   assistIdentityEnforcedAt: Date | null;
   assistPrincipalProtocolVersion: number;
+}
+
+/**
+ * Breeze Assist cannot authenticate on this device right now: the same device
+ * checks helperAuth runs (no decommissioned uninstall-drain exception). A plain
+ * offline device is reachable later, so it is not refused here.
+ */
+export function assistDeviceUnreachable(device: {
+  status: string | null; agentTokenSuspendedAt: Date | null;
+}): boolean {
+  return checkDeviceStatus(device) !== null || checkDeviceTokenSuspension(device) !== null;
 }
 
 /**

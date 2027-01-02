@@ -3,10 +3,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import UnifiIntegration from "./UnifiIntegration";
 import { fetchWithAuth } from "../../stores/auth";
 
-vi.mock("../../stores/auth", () => ({ fetchWithAuth: vi.fn() }));
+vi.mock("../../stores/auth", () => ({ useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }), fetchWithAuth: vi.fn() }));
 vi.mock("@/lib/navigation", () => ({ navigateTo: vi.fn() }));
 vi.mock("../../lib/authScope", () => ({
   getJwtClaims: vi.fn(() => ({ scope: "partner" })),
+  useJwtClaims: () => ({ status: "resolved", claims: { scope: "partner" } }),
   loginPathWithNext: vi.fn(() => "/login"),
 }));
 

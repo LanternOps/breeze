@@ -559,6 +559,7 @@ describe('passkey MFA auth routes', () => {
     vi.mocked(getEffectiveMfaPolicy).mockResolvedValue({
       required: false,
       allowedMethods: { totp: true, sms: true, passkey: true },
+      idpStepUpAllowed: false,
       pendingEnrollment: null,
       source: { roleForceMfa: false, settingsRequireMfa: false, killSwitchOff: false, graceWindow: 'none' as const },
     });
@@ -1257,6 +1258,7 @@ describe('passkey MFA auth routes', () => {
     vi.mocked(getEffectiveMfaPolicy).mockResolvedValueOnce({
       required: false,
       allowedMethods: { totp: true, sms: true, passkey: false },
+      idpStepUpAllowed: false,
       pendingEnrollment: null,
       source: { roleForceMfa: false, settingsRequireMfa: false, killSwitchOff: false, graceWindow: 'none' as const },
     });
@@ -1543,6 +1545,7 @@ describe('passkey MFA auth routes', () => {
     vi.mocked(getEffectiveMfaPolicy).mockResolvedValueOnce({
       required: true,
       allowedMethods: { totp: true, sms: true, passkey: true },
+      idpStepUpAllowed: false,
       pendingEnrollment: null,
       source: { roleForceMfa: true, settingsRequireMfa: false, killSwitchOff: true, graceWindow: 'none' as const },
     });
@@ -2088,6 +2091,7 @@ describe('passkey MFA auth routes', () => {
     const totpDisallowed = {
       required: false,
       allowedMethods: { totp: false, sms: true, passkey: true },
+      idpStepUpAllowed: false,
       pendingEnrollment: null,
       source: { roleForceMfa: false, settingsRequireMfa: false, killSwitchOff: false, graceWindow: 'none' as const },
     };

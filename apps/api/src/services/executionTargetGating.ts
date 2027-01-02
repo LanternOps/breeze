@@ -32,6 +32,12 @@ import {
  */
 
 export const UNRESOLVABLE_EXECUTION_GROUP_FIELD = 'unresolvable';
+/**
+ * The `refusedFields` marker of a group whose rules changed while the shared
+ * member reader read it (`executionGroupMembers.ts`): `unavailable` for that
+ * call only. It is a refusal the caller reports, never a group not found.
+ */
+export const CHANGED_WHILE_READ_EXECUTION_GROUP_FIELD = 'changed_while_read';
 
 export interface RefusedExecutionGroup {
   /** The requested group. */
@@ -48,9 +54,22 @@ export interface ExecutionSafeGroupsResult {
   refusedGroups: RefusedExecutionGroup[];
 }
 
+/** {@link resolveExecutionSafeGroupIds}' answer, with what the shared member reader needs besides. */
+export interface ExecutionGroupJudgement extends ExecutionSafeGroupsResult {
+  /**
+   * The refused requested groups (as requested) a person could review: refused
+   * only because a field the device reports decides who is in them
+   * (`reviewable` in `deviceGroupTargetJudge.ts`).
+   */
+  reviewableGroupIds: string[];
+  /** Each requested group's `filter_revision` as judged, by lower-case id; absent when not read. */
+  revisions: ReadonlyMap<string, number>;
+}
+
 /** No group on its own: an id the judge was not asked about. */
 export function isMissingRequestedGroup(group: RefusedExecutionGroup): boolean {
-  return group.reason === 'unavailable' && group.causeGroupId.toLowerCase() === group.id.toLowerCase();
+  return group.reason === 'unavailable' && group.causeGroupId.toLowerCase() === group.id.toLowerCase()
+    && !group.refusedFields.includes(CHANGED_WHILE_READ_EXECUTION_GROUP_FIELD);
 }
 
 /**
@@ -65,12 +84,14 @@ export function isMissingRequestedGroup(group: RefusedExecutionGroup): boolean {
  *    exclusion is read once for the whole scan; the device's own rows are
  *    read every time and never kept in the scan. For a caller that judges
  *    many devices in one request or pass.
+ *    With `batch`, the device's own rows come from one read for all the
+ *    devices of the batch ({@link DeviceRowsBatch}); the answer is the same.
  *  - `group`: every row of each judged group. For a caller that acts on all of
  *    a group's members, which it reads anyway. With `scan`, each group is read
  *    once for the whole scan, however many resolutions ask for it.
  */
 export type ExecutionTargetMembers =
-  | { scope: 'device'; deviceId: string; scan?: ExecutionTargetScan }
+  | { scope: 'device'; deviceId: string; scan?: ExecutionTargetScan; batch?: DeviceRowsBatch }
   | { scope: 'group'; scan?: ExecutionTargetScan };
 
 /**
@@ -97,10 +118,31 @@ export interface ExecutionTargetScan {
   readonly notFound: Set<string>;
   /** The read in flight for each key, until it settles. */
   readonly pending: Map<string, Promise<void>>;
+  /**
+   * The admitted devices of each reviewed group the member reader read during
+   * the scan (`executionGroupMembers.ts`), by lower-case group id.
+   */
+  readonly admitted: Map<string, readonly string[]>;
 }
 
 export function createExecutionTargetScan(): ExecutionTargetScan {
-  return { rows: new Map(), notFound: new Set(), pending: new Map() };
+  return { rows: new Map(), notFound: new Set(), pending: new Map(), admitted: new Map() };
+}
+
+/**
+ * The groups read once for the `device` checks of several devices: each group
+ * with the devices of the batch whose own membership row its definition does
+ * not explain. One per batch read, never kept: a judgement repeated because a
+ * group changed reads the device's rows itself, without it.
+ */
+export interface DeviceRowsBatch {
+  readonly deviceIds: readonly string[];
+  /** By lower-case group id; null for a group the context cannot see. */
+  readonly groups: Map<string, { group: GatedGroup; unexplained: ReadonlySet<string> } | null>;
+}
+
+export function createDeviceRowsBatch(deviceIds: readonly string[]): DeviceRowsBatch {
+  return { deviceIds, groups: new Map() };
 }
 
 /**
@@ -122,7 +164,20 @@ export function createExecutionTargetScan(): ExecutionTargetScan {
  * an interpolated column bare, and a bare "id" would bind to the log's own id
  * inside the subquery.
  */
-function unexplainedMembers(members: ExecutionTargetMembers) {
+function unexplainedMembers(members: ExecutionTargetMembers | DeviceRowsBatch) {
+  if (!('scope' in members)) {
+    // The same two checks, answered with the devices they are true for.
+    return sql<unknown>`CASE
+    WHEN device_groups.type = 'static' OR device_groups.filter_conditions IS NULL OR device_groups.filter_conditions = 'null'::jsonb THEN
+      (SELECT coalesce(jsonb_agg(m.device_id), '[]'::jsonb) FROM device_group_memberships m
+        WHERE m.group_id = device_groups.id
+          AND m.device_id IN (${sql.join(members.deviceIds.map((id) => sql`${id}::uuid`), sql`, `)})
+          AND (m.added_by <> 'manual' OR (m.is_pinned = false AND EXISTS (
+            SELECT 1 FROM group_membership_log l
+             WHERE l.group_id = m.group_id AND l.device_id = m.device_id AND l.created_at >= m.added_at AND l.reason = 'pinned'))))
+    ELSE '[]'::jsonb
+  END`;
+  }
   const onDevice = members.scope === 'device' ? sql` AND m.device_id = ${members.deviceId}` : sql``;
   return sql<boolean>`CASE
     WHEN device_groups.type = 'static' OR device_groups.filter_conditions IS NULL OR device_groups.filter_conditions = 'null'::jsonb THEN (
@@ -137,21 +192,69 @@ function unexplainedMembers(members: ExecutionTargetMembers) {
 }
 
 /** The groups among `ids` the ambient DB context can see, as the judge reads them, in ONE statement. */
-async function loadExecutionTargetGroups(ids: string[], members: ExecutionTargetMembers): Promise<GatedGroup[]> {
+async function loadExecutionTargetGroups(ids: string[], members: ExecutionTargetMembers, onRead?: () => void): Promise<GatedGroup[]> {
   const wanted = ids.filter(isGroupId);
   if (wanted.length === 0) return [];
+  onRead?.();
   return db
-    .select({
-      id: deviceGroups.id,
-      orgId: deviceGroups.orgId,
-      type: deviceGroups.type,
-      siteId: deviceGroups.siteId,
-      filterFieldsUsed: deviceGroups.filterFieldsUsed,
-      filterConditions: deviceGroups.filterConditions,
-      hasRuleMembers: unexplainedMembers(members),
-    })
+    .select({ ...groupColumns(), hasRuleMembers: unexplainedMembers(members) })
     .from(deviceGroups)
     .where(inArray(deviceGroups.id, wanted)) as Promise<GatedGroup[]>;
+}
+
+const groupColumns = () => ({
+  id: deviceGroups.id,
+  orgId: deviceGroups.orgId,
+  type: deviceGroups.type,
+  siteId: deviceGroups.siteId,
+  filterFieldsUsed: deviceGroups.filterFieldsUsed,
+  filterConditions: deviceGroups.filterConditions,
+  filterRevision: deviceGroups.filterRevision,
+});
+
+/** `load` for one device of a batch: a group no device of the batch asked for yet is read once, for all of them. */
+function batchReader(batch: DeviceRowsBatch, deviceId: string, onRead?: () => void): (ids: string[]) => Promise<GatedGroup[]> {
+  return async (ids) => {
+    const keys = [...new Set(ids.map((id) => id.toLowerCase()))];
+    const unread = keys.filter((id) => !batch.groups.has(id) && isGroupId(id));
+    if (unread.length > 0) {
+      onRead?.();
+      const rows = await db
+        .select({ ...groupColumns(), unexplained: unexplainedMembers(batch) })
+        .from(deviceGroups)
+        .where(inArray(deviceGroups.id, unread));
+      for (const id of unread) batch.groups.set(id, null);
+      for (const { unexplained, ...group } of rows) {
+        // Fails the judgement rather than read a list it cannot use as "nobody".
+        if (!Array.isArray(unexplained)) throw new Error('execution target judge: the unexplained members are not a list');
+        batch.groups.set(group.id.toLowerCase(), {
+          group: { ...group, hasRuleMembers: false } as GatedGroup,
+          unexplained: new Set(unexplained.map((id) => String(id).toLowerCase())),
+        });
+      }
+    }
+    return keys.flatMap((id) => {
+      const read = batch.groups.get(id);
+      return read ? [{ ...read.group, hasRuleMembers: read.unexplained.has(deviceId.toLowerCase()) }] : [];
+    });
+  };
+}
+
+/**
+ * A scan holding `groupIds` as the judge reads them, each with its stored
+ * field list left out, so a judgement with it decides each group by its
+ * current rules alone (the judge reads the stored list together with the
+ * rules' fields). For a partner-wide group's save, which stores the union of
+ * its old and new rules' fields until the queued evaluation narrows it: the
+ * state the group heads to is its rule's alone (#13824 C7). Groups those rows
+ * reference are read as stored.
+ */
+export async function createRuleAloneScan(groupIds: readonly string[]): Promise<ExecutionTargetScan> {
+  const scan = createExecutionTargetScan();
+  for (const row of await loadExecutionTargetGroups([...groupIds], { scope: 'group' })) {
+    scan.rows.set(row.id.toLowerCase(), { ...row, filterFieldsUsed: [] });
+  }
+  return scan;
 }
 
 /**
@@ -159,9 +262,10 @@ async function loadExecutionTargetGroups(ids: string[], members: ExecutionTarget
  * one statement for the rest. The keys a call reads are marked in flight
  * before its first `await`, so a concurrent call waits for them.
  */
-function groupReader(members: ExecutionTargetMembers): (ids: string[]) => Promise<GatedGroup[]> {
+function groupReader(members: ExecutionTargetMembers, onRead?: () => void): (ids: string[]) => Promise<GatedGroup[]> {
+  if (members.scope === 'device' && members.batch) return batchReader(members.batch, members.deviceId, onRead);
   const scan = members.scope === 'group' ? members.scan : undefined;
-  if (!scan) return (ids) => loadExecutionTargetGroups(ids, members);
+  if (!scan) return (ids) => loadExecutionTargetGroups(ids, members, onRead);
   return async (ids) => {
     const keys = [...new Set(ids.map((id) => id.toLowerCase()))];
     const waits = new Set<Promise<void>>();
@@ -174,7 +278,7 @@ function groupReader(members: ExecutionTargetMembers): (ids: string[]) => Promis
     }
     if (unread.length > 0) {
       const read = (async () => {
-        const rows = await loadExecutionTargetGroups(unread, members);
+        const rows = await loadExecutionTargetGroups(unread, members, onRead);
         for (const row of rows) scan.rows.set(row.id.toLowerCase(), row);
         for (const key of unread) if (!scan.rows.has(key)) scan.notFound.add(key);
       })();
@@ -206,31 +310,75 @@ export async function resolveExecutionSafeGroupIds(
   groupIds: string[],
   options: { members: ExecutionTargetMembers; orgId?: string },
 ): Promise<ExecutionSafeGroupsResult> {
+  const { allowedGroupIds, refusedGroups } = await judgeExecutionTargetGroups(groupIds, options);
+  return { allowedGroupIds, refusedGroups };
+}
+
+/**
+ * {@link resolveExecutionSafeGroupIds}, also naming the reviewable refusals and
+ * the revision each requested group was judged at. For the shared member
+ * reader (`executionGroupMembers.ts`), which compares that revision with the
+ * one it reads members at.
+ */
+export async function judgeExecutionTargetGroups(
+  groupIds: string[],
+  options: {
+    members: ExecutionTargetMembers;
+    orgId?: string;
+    /** Called once for every group read the judgement runs (a read the scan already holds is not one). */
+    onRead?: () => void;
+  },
+): Promise<ExecutionGroupJudgement> {
   const requested = new Map<string, string>();
   for (const id of groupIds) if (!requested.has(id.toLowerCase())) requested.set(id.toLowerCase(), id);
-  if (requested.size === 0) return { allowedGroupIds: [], refusedGroups: [] };
+  if (requested.size === 0) return { allowedGroupIds: [], refusedGroups: [], reviewableGroupIds: [], revisions: new Map() };
 
+  const revisions = new Map<string, number>();
+  const load = groupReader(options.members, options.onRead);
   const { verdicts } = await judgeGroupGraph(requested.keys(), {
-    load: groupReader(options.members),
+    load: async (ids) => {
+      const rows = await load(ids);
+      for (const row of rows) {
+        const key = row.id.toLowerCase();
+        if (requested.has(key) && typeof row.filterRevision === 'number') revisions.set(key, row.filterRevision);
+      }
+      return rows;
+    },
     // Behind an exclusion the whole group is read, the same for every device: the scan keeps it.
-    loadExcluded: options.members.scope === 'device' ? groupReader({ scope: 'group', scan: options.members.scan }) : undefined,
+    loadExcluded: options.members.scope === 'device' ? groupReader({ scope: 'group', scan: options.members.scan }, options.onRead) : undefined,
     rootOrgId: options.orgId,
   });
   const allowedGroupIds: string[] = [];
   const refusedGroups: RefusedExecutionGroup[] = [];
   const notFound: RefusedExecutionGroup[] = [];
+  const reviewableGroupIds: string[] = [];
   for (const [key, id] of requested) {
-    const verdict = verdicts.get(key) ?? { allowed: false, reason: 'unavailable', fields: [], causeGroupId: id };
+    const verdict = verdicts.get(key) ?? { allowed: false, reason: 'unavailable', fields: [], causeGroupId: id, reviewable: false };
     if (verdict.allowed) {
       allowedGroupIds.push(id);
       continue;
     }
+    if (verdict.reviewable) reviewableGroupIds.push(id);
     const causeGroupId = verdict.causeGroupId === key ? id : verdict.causeGroupId;
     const refusedFields = verdict.reason === 'unavailable' ? [UNRESOLVABLE_EXECUTION_GROUP_FIELD] : verdict.fields;
     const refused = { id, refusedFields, reason: verdict.reason, causeGroupId };
     (isMissingRequestedGroup(refused) ? notFound : refusedGroups).push(refused);
   }
-  return { allowedGroupIds, refusedGroups: [...refusedGroups, ...notFound] };
+  return { allowedGroupIds, refusedGroups: [...refusedGroups, ...notFound], reviewableGroupIds, revisions };
+}
+
+/**
+ * Forget what `scan` read for `groupIds`, so the next judgement with it reads
+ * them again. For the member reader, when a group's rules changed after the
+ * scan read it.
+ */
+export function forgetScannedGroups(scan: ExecutionTargetScan, groupIds: readonly string[]): void {
+  for (const id of groupIds) {
+    const key = id.toLowerCase();
+    scan.rows.delete(key);
+    scan.notFound.delete(key);
+    scan.admitted.delete(key);
+  }
 }
 
 /**
@@ -328,6 +476,9 @@ function refusalCause(group: RefusedExecutionGroup): string {
     case 'refused_fields':
       return `${where} match on agent-reported field(s) (${group.refusedFields.join(', ')}) that the device reports about itself; a device group used as an execution target must key on server-controlled or low-risk agent-reported fields only`;
     case 'unavailable':
+      if (self && group.refusedFields.includes(CHANGED_WHILE_READ_EXECUTION_GROUP_FIELD)) {
+        return 'its rules changed while its members were being read; it runs again at the next attempt';
+      }
       return self
         ? 'it could not be resolved (it no longer exists or is not visible here)'
         : `device group ${group.causeGroupId}, which its rules reference, could not be resolved (it no longer exists or is not in the same organization); remove the reference, or point it at a group of the same organization`;

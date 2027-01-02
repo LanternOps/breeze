@@ -45,6 +45,7 @@ export const ticketOutboxEventEnum = [
   // #8972 ticket merge (spec §3.7): written on the SURVIVOR, payload
   // { sourceTicketId, targetTicketId, sourceInternalNumber, targetInternalNumber }.
   'ticket.merged',
+  'ticket.requester_replied',
 ] as const;
 export type TicketOutboxEvent = (typeof ticketOutboxEventEnum)[number];
 
@@ -63,6 +64,9 @@ export const ticketOutbox = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     publishedAt: timestamp('published_at', { withTimezone: true }),
     publishAttempts: integer('publish_attempts').notNull().default(0),
+    // While a worker publishes the row: when another may take over. After a
+    // failed publish: when to try again. NULL: due now.
+    nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true }),
   },
   (table) => ({
     orgIdx: index('ticket_outbox_org_id_idx').on(table.orgId),

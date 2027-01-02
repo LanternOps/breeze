@@ -37,6 +37,7 @@ export type DeliveryRefreshContext = {
    * path (fall back to the stored column).
    */
   reportedBackupHypervCheckpointProtocolVersion?: number | null;
+  reportedBackupManifestProtocolVersion?: number | null;
 };
 
 /** The helper-protocol fields a heartbeat hands to delivery refreshers. */
@@ -46,6 +47,7 @@ export type ReportedBackupHelperProtocols = Pick<
   | 'reportedBackupIntegrityProtocolVersion'
   | 'reportedBackupWriteProtocolVersion'
   | 'reportedBackupHypervCheckpointProtocolVersion'
+  | 'reportedBackupManifestProtocolVersion'
 >;
 
 /**

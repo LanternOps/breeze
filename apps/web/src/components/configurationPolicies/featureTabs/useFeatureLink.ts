@@ -113,12 +113,16 @@ export function useFeatureLink(policyId: string) {
   );
 
   /**
-   * Remove / Revert to Parent confirm with a "Saved" toast by default (#5313 —
-   * a 200 with no feedback was indistinguishable from a no-op). Tabs that toast
-   * their own, more specific outcome (PatchTab) pass `successMessage: null`.
+   * Remove and Reset to parent are the same delete, and each says what it did
+   * (#5313: a 200 with no feedback was indistinguishable from a no-op).
+   * `toParent`: the parent policy has the feature, so its settings apply again.
+   * Tabs that toast their own outcome (PatchTab) pass `successMessage: null`.
    */
   const remove = useCallback(
-    async (linkId: string, opts: { successMessage?: string | null } = {}): Promise<boolean> => {
+    async (
+      linkId: string,
+      opts: { successMessage?: string | null; toParent?: boolean } = {},
+    ): Promise<boolean> => {
       // A policy that does not exist yet has no link to remove.
       if (!policyId) return false;
       setSaving(true);
@@ -129,7 +133,11 @@ export function useFeatureLink(policyId: string) {
           request: () => fetchWithAuth(`/configuration-policies/${policyId}/features/${linkId}`, { method: 'DELETE' }),
           ...(opts.successMessage === null
             ? {}
-            : { successMessage: opts.successMessage ?? i18n.t('common:states.saved') }),
+            : {
+                successMessage: opts.successMessage ?? (opts.toParent
+                  ? i18n.t('policies:configurationPolicies.featureTabs.resetToParentDone')
+                  : i18n.t('policies:configurationPolicies.featureTabs.removedDone')),
+              }),
           errorFallback: i18n.t('common:states.error'),
           onUnauthorized: () => void navigateTo('/login', { replace: true }),
         });

@@ -12,14 +12,17 @@ import {
 import { FEATURE_META } from "./types";
 import { useFeatureLink } from "./useFeatureLink";
 import FeatureTabShell from "./FeatureTabShell";
+import { NumberInput } from "./DraftInputs";
 import { useChangeForPolicy } from "./useChangeForPolicy";
 import { featureEditProps } from "./featureEditAction";
 import TimezoneSelect from "@/components/shared/TimezoneSelect";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
+import { useDefaultTimezone } from "@/hooks/useDefaultTimezone";
 type MaintenanceSettings = {
   recurrence: "once" | "daily" | "weekly" | "monthly";
   durationHours: number;
+  /** Empty until one is chosen or stored: the default zone then applies. */
   timezone: string;
   /**
    * When the window opens, in the configured timezone. Recurrence-discriminated:
@@ -36,14 +39,15 @@ type MaintenanceSettings = {
   suppressAutomations: boolean;
   suppressScripts: boolean;
   rebootIfPending: boolean;
-  notifyBeforeMinutes: number;
-  notifyOnStart: boolean;
-  notifyOnEnd: boolean;
+  /** No control in the form; see `hydrate`. */
+  notifyBeforeMinutes?: number;
 };
+/** The range `maintenanceInlineSettingsSchema` accepts for `notifyBeforeMinutes`. */
+const NOTIFY_BEFORE_MAX_MINUTES = 1440;
 const defaults: MaintenanceSettings = {
   recurrence: "weekly",
   durationHours: 2,
-  timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  timezone: "",
   windowStart: "",
   // The days the scheduler pinned before #9574, so a link saved without
   // them reads (and re-saves) as the schedule it has been running on.
@@ -54,9 +58,6 @@ const defaults: MaintenanceSettings = {
   suppressAutomations: false,
   suppressScripts: false,
   rebootIfPending: false,
-  notifyBeforeMinutes: 15,
-  notifyOnStart: true,
-  notifyOnEnd: true,
 };
 /** Anchor a recurring window inherits when nothing else is stored — matches the API fallback. */
 const DEFAULT_START_TIME = "00:00";
@@ -107,11 +108,22 @@ function normalizeWindowStart(
  * Settings straight off a feature link may predate #4224 (`windowStart` null or
  * absent for a recurring cadence). Normalising on the way in makes the midnight
  * anchor the API has been applying all along visible in the form.
+ *
+ * Fields the form does not know stay in the state and go back unchanged on
+ * save: the stored notification settings (`notifyBeforeMinutes`,
+ * `notifyOnStart`, `notifyOnEnd`) have no control because nothing sends those
+ * notifications, and the API would reset a missing one to its default. A
+ * stored `notifyBeforeMinutes` outside the range the API accepts is moved into
+ * it: every save would fail on a value that the form does not show.
  */
 function hydrate(raw: Partial<MaintenanceSettings>): MaintenanceSettings {
   const merged = { ...defaults, ...raw };
+  const notifyBefore = merged.notifyBeforeMinutes;
   return {
     ...merged,
+    ...(typeof notifyBefore === "number" && {
+      notifyBeforeMinutes: Math.min(Math.max(notifyBefore, 0), NOTIFY_BEFORE_MAX_MINUTES),
+    }),
     windowStart: normalizeWindowStart(merged.recurrence, merged.windowStart),
   };
 }
@@ -234,6 +246,8 @@ export default function MaintenanceTab({
         | undefined),
     }),
   );
+  const defaultTimezone = useDefaultTimezone(!settings.timezone);
+  const timezone = settings.timezone || defaultTimezone;
   useEffect(() => {
     const link = existingLink ?? parentLink;
     if (link?.inlineSettings) {
@@ -260,18 +274,18 @@ export default function MaintenanceTab({
     const result = await save(existingLink?.id ?? null, {
       featureType: "maintenance",
       featurePolicyId: null, // #5080: inline settings — never stamp the parent CONFIG policy's own id here
-      inlineSettings: toPayload(settings),
+      inlineSettings: toPayload({ ...settings, timezone }),
     });
     if (result) onLinkChanged(result, "maintenance");
   };
   const handleRemove = async () => {
     if (!existingLink) return;
-    const ok = await remove(existingLink.id);
+    const ok = await remove(existingLink.id, { toParent: !!parentLink });
     if (ok) onLinkChanged(null, "maintenance");
   };
   const handleRevert = async () => {
     if (!existingLink) return;
-    const ok = await remove(existingLink.id);
+    const ok = await remove(existingLink.id, { toParent: !!parentLink });
     if (ok) onLinkChanged(null, "maintenance");
   };
   const meta = FEATURE_META.maintenance;
@@ -443,14 +457,11 @@ export default function MaintenanceTab({
               "policies:configurationPolicies.featureTabs.maintenanceTab.durationHours",
             )}
           </label>
-          <input
-            type="number"
+          <NumberInput
             min={1}
             max={72}
             value={settings.durationHours}
-            onChange={(e) =>
-              update("durationHours", Number(e.target.value) || 1)
-            }
+            onValueChange={(n) => update("durationHours", n)}
             className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
           />
         </div>
@@ -468,30 +479,11 @@ export default function MaintenanceTab({
               label={i18n.t(
                 "policies:configurationPolicies.featureTabs.maintenanceTab.timezone",
               )}
-              value={settings.timezone}
+              value={timezone}
               onChange={(timezone) => update("timezone", timezone)}
               testId="maintenance-timezone"
             />
           </div>
-        </div>
-
-        {/* Notify before */}
-        <div>
-          <label className="text-sm font-medium">
-            {i18n.t(
-              "policies:configurationPolicies.featureTabs.maintenanceTab.notifyBeforeMinutes",
-            )}
-          </label>
-          <input
-            type="number"
-            min={0}
-            max={1440}
-            value={settings.notifyBeforeMinutes}
-            onChange={(e) =>
-              update("notifyBeforeMinutes", Number(e.target.value) || 0)
-            }
-            className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-          />
         </div>
       </div>
 
@@ -561,35 +553,6 @@ export default function MaintenanceTab({
           checked={settings.rebootIfPending}
           onChange={(v) => update("rebootIfPending", v)}
           testId="maintenance-reboot-if-pending-toggle"
-        />
-      </div>
-
-      {/* Notification toggles */}
-      <div className="mt-6 space-y-3">
-        <h3 className="text-sm font-semibold">
-          {i18n.t(
-            "policies:configurationPolicies.featureTabs.maintenanceTab.notifications",
-          )}
-        </h3>
-        <ToggleRow
-          label={i18n.t(
-            "policies:configurationPolicies.featureTabs.maintenanceTab.notifyOnStart",
-          )}
-          description={i18n.t(
-            "policies:configurationPolicies.featureTabs.maintenanceTab.sendNotificationWhenWindowOpens",
-          )}
-          checked={settings.notifyOnStart}
-          onChange={(v) => update("notifyOnStart", v)}
-        />
-        <ToggleRow
-          label={i18n.t(
-            "policies:configurationPolicies.featureTabs.maintenanceTab.notifyOnEnd",
-          )}
-          description={i18n.t(
-            "policies:configurationPolicies.featureTabs.maintenanceTab.sendNotificationWhenWindowCloses",
-          )}
-          checked={settings.notifyOnEnd}
-          onChange={(v) => update("notifyOnEnd", v)}
         />
       </div>
     </FeatureTabShell>

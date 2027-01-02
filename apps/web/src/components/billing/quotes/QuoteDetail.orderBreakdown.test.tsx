@@ -162,6 +162,21 @@ describe('QuoteDetail — to-be-ordered breakdown', () => {
     expect(screen.getByTestId('quote-order-breakdown-missing-cost')).toHaveTextContent('1 item has no cost recorded');
     expect(screen.getByTestId('quote-order-breakdown-cost-total')).toHaveTextContent('$900.00');
   });
+
+  it('tells a cost nobody entered from a cost of zero, which has no markup', async () => {
+    localStorage.setItem(SHOW_INTERNAL_MARGIN_KEY, '1');
+    render(<QuoteDetail detail={acceptedDetail([
+      line({ id: 'l-1', partNumber: 'MFG-1', unitCost: null }),
+      line({ id: 'l-2', sku: 'KB-5', procurementSource: 'td_synnex', unitCost: '0.00' }),
+    ])} />);
+    await waitFor(() => expect(screen.getByTestId('quote-order-breakdown')).toBeInTheDocument());
+    const cells = (id: string) => [...screen.getByTestId(`quote-order-breakdown-line-${id}`).querySelectorAll('td')].map((c) => c.textContent);
+    // Vendor, SKU, part number, quantity, unit cost, extended cost, markup.
+    const no = '—Not reported';
+    expect(cells('l-1').slice(-7)).toEqual([no, no, 'MFG-1', '1', no, no, no]);
+    expect(cells('l-2')[3]).toBe(no);
+    expect(cells('l-2').slice(-3)).toEqual(['$0.00', '$0.00', '—Not applicable']);
+  });
 });
 
 describe('QuoteDetail — part number required for the parts order (#8232)', () => {
@@ -506,6 +521,22 @@ describe('QuoteDetail — breakdown fulfillment (chips, mark ordered, receive/ca
     // l-1 already has 1 of 3 on order → 2 remain; l-2 has nothing on order → 5.
     expect(screen.getByTestId('quote-order-tracking-qty-l-1')).toHaveValue(2);
     expect(screen.getByTestId('quote-order-tracking-qty-l-2')).toHaveValue(5);
+  });
+
+  it('counts the selected lines that are already on order in the dialog', async () => {
+    render(<QuoteDetail detail={acceptedDetail(
+      [
+        line({ id: 'l-1', sku: 'LT-100', quantity: '1.00' }),
+        line({ id: 'l-2', sku: 'KB-5', name: 'Keyboard', quantity: '5.00' }),
+      ],
+      'accepted',
+      undefined,
+      [order([alloc({ id: 'a-1', quoteLineId: 'l-1', orderedQty: '1.00' })])],
+    )} />);
+    await userEvent.click(await screen.findByTestId('quote-order-breakdown-select-l-1'));
+    await userEvent.click(screen.getByTestId('quote-order-breakdown-select-l-2'));
+    await userEvent.click(screen.getByTestId('quote-order-breakdown-mark-ordered'));
+    expect(screen.getByTestId('quote-order-tracking-left-out')).toHaveTextContent('1 selected line was left out');
   });
 
   it('POSTs the order once with a clientRequestId and the selected quote line ids', async () => {

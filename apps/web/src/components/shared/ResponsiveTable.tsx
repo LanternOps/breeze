@@ -65,14 +65,18 @@ export function DataCard({
   children,
   onClick,
   className,
+  rowId,
 }: {
   children: ReactNode;
   onClick?: () => void;
   className?: string;
+  /** The id of its row, in a list that uses `useListFocus`. */
+  rowId?: string;
 }) {
   return (
     <div
       onClick={onClick}
+      data-focus-row={rowId}
       className={cn(
         'rounded-md border bg-card p-4 text-sm',
         onClick && 'cursor-pointer transition active:bg-muted/60',

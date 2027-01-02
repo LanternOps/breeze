@@ -95,6 +95,8 @@ export interface BundleComponentRow {
   partnerId: string;
   bundleItemId: string;
   componentItemId: string;
+  /** Absent on an API that does not send it yet. */
+  componentName?: string;
   quantity: string;
   showOnInvoice: boolean;
   revenueAllocation: string | null;
@@ -169,9 +171,18 @@ export interface ListCatalogQuery {
   isActive?: boolean;
   isBundle?: boolean;
   search?: string;
+  /** `relevance`: exact name or SKU first. One page only, no cursor. */
+  order?: 'id' | 'relevance';
   limit?: number;
   cursor?: string;
+  /** Numbered pages: the answer then carries `pagination.total`. */
+  page?: number;
+  sort?: CatalogSortKey;
+  dir?: 'asc' | 'desc';
 }
+
+/** `unitPrice`, `cost` and `margin` are in the partner's currency. */
+export type CatalogSortKey = 'name' | 'type' | 'sku' | 'unitPrice' | 'cost' | 'margin';
 
 /** Server caps a single page at 200 rows (listCatalogQuerySchema). */
 export const CATALOG_PAGE_LIMIT = 200;
@@ -182,16 +193,21 @@ function buildQuery(q: ListCatalogQuery): string {
   if (q.isActive != null) params.set('isActive', String(q.isActive));
   if (q.isBundle != null) params.set('isBundle', String(q.isBundle));
   if (q.search) params.set('search', q.search);
+  if (q.order) params.set('order', q.order);
   if (q.limit != null) params.set('limit', String(q.limit));
   if (q.cursor) params.set('cursor', q.cursor);
+  if (q.page != null) params.set('page', String(q.page));
+  if (q.sort) params.set('sort', q.sort);
+  if (q.dir) params.set('dir', q.dir);
   const qs = params.toString();
   return qs ? `?${qs}` : '';
 }
 
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
 
-export function listCatalog(query: ListCatalogQuery = {}): Promise<Response> {
-  return fetchWithAuth(`/catalog${buildQuery(query)}`);
+export function listCatalog(query: ListCatalogQuery = {}, signal?: AbortSignal): Promise<Response> {
+  const path = `/catalog${buildQuery(query)}`;
+  return signal ? fetchWithAuth(path, { signal }) : fetchWithAuth(path);
 }
 
 export function getCatalogItem(id: string): Promise<Response> {

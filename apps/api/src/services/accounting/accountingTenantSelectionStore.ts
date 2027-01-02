@@ -11,9 +11,10 @@ import { decryptSecret, encryptSecret, hmacFingerprint } from '../secretCrypto';
 import { isPgUniqueViolation } from '../../utils/pgErrors';
 import { captureException } from '../sentry';
 import {
-  AccountingTenantHeldError, collectOwedPaymentDeletes, mapConnection, owedPaymentDeletesOfConnection, PENDING_TENANT_STATUS,
-  readOwedPaymentDeletes, REALM_FINGERPRINT_UNIQUE_INDEX,
-  type AccountingConnection, type DbExecutor, type OwedPaymentDeletes,
+  AccountingTenantHeldError, collectOwedInvoiceVoids, collectOwedPaymentDeletes, mapConnection,
+  owedInvoiceVoidsOfConnection, owedPaymentDeletesOfConnection, PENDING_TENANT_STATUS,
+  readOwedInvoiceVoids, readOwedPaymentDeletes, REALM_FINGERPRINT_UNIQUE_INDEX,
+  type AccountingConnection, type DbExecutor, type OwedInvoiceVoids, type OwedPaymentDeletes,
 } from './accountingConnectionService';
 import type { AccountingProviderId, ProviderTenant } from './types';
 
@@ -125,13 +126,16 @@ export interface DeletedPendingRow {
   accessTokenExpiresAt: Date | null;
   /** Payment deletes the row's mappings still owed, discarded by the cascade. Already warned + Sentry-captured; the caller's route writes the audit. */
   owedPaymentDeletes: OwedPaymentDeletes;
+  /** The same for invoice voids (#15344). */
+  owedInvoiceVoids: OwedInvoiceVoids;
 }
 
-/** The reaper's refusal: the row still owes payment deletes, so it was left in place (#7289). */
+/** The reaper's refusal: the row still owes payment deletes or invoice voids, so it was left in place (#7289). */
 export interface KeptPendingRow {
   kind: 'kept_owed_payment_deletes';
   id: string;
   owedPaymentDeletes: OwedPaymentDeletes;
+  owedInvoiceVoids: OwedInvoiceVoids;
 }
 
 /**
@@ -166,14 +170,21 @@ export async function deletePendingTenantRow(dbc: DbExecutor, input: {
   if (!locked) return null;
 
   const owedWhere = owedPaymentDeletesOfConnection(locked.id, input.partnerId);
+  const owedVoidsWhere = owedInvoiceVoidsOfConnection(locked.id, input.partnerId);
   let owedPaymentDeletes: OwedPaymentDeletes;
+  let owedInvoiceVoids: OwedInvoiceVoids;
   if (input.keepIfOwedPaymentDeletes) {
     owedPaymentDeletes = await readOwedPaymentDeletes(dbc, owedWhere);
-    if (owedPaymentDeletes.count > 0) return { kind: 'kept_owed_payment_deletes', id: locked.id, owedPaymentDeletes };
+    owedInvoiceVoids = await readOwedInvoiceVoids(dbc, owedVoidsWhere);
+    if (owedPaymentDeletes.count > 0 || owedInvoiceVoids.count > 0) {
+      return { kind: 'kept_owed_payment_deletes', id: locked.id, owedPaymentDeletes, owedInvoiceVoids };
+    }
   } else {
-    owedPaymentDeletes = await collectOwedPaymentDeletes(dbc, owedWhere, {
+    const context = {
       connectionId: locked.id, partnerId: input.partnerId, provider: input.provider, reason: `pending_tenant_${input.reason}`,
-    });
+    };
+    owedPaymentDeletes = await collectOwedPaymentDeletes(dbc, owedWhere, context);
+    owedInvoiceVoids = await collectOwedInvoiceVoids(dbc, owedVoidsWhere, context);
   }
 
   const [row] = await dbc.delete(accountingConnections).where(and(
@@ -191,6 +202,7 @@ export async function deletePendingTenantRow(dbc: DbExecutor, input: {
   return {
     kind: 'deleted',
     owedPaymentDeletes,
+    owedInvoiceVoids,
     id: row.id,
     accessToken: decryptOrNull(row.accessTokenEncrypted, { connectionId: row.id, provider: input.provider, field: 'access_token' }),
     refreshToken: decryptOrNull(row.refreshTokenEncrypted, { connectionId: row.id, provider: input.provider, field: 'refresh_token' }),

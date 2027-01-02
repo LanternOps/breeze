@@ -47,10 +47,10 @@ import { randomUUID } from 'node:crypto';
 import {
   evaluateExpr,
   FLOW_RUN_LIMITS,
-  flowDocumentV1Schema,
+  flowDocumentSchema,
   isTruthy,
   parseExpr,
-  type FlowDocumentV1,
+  type FlowDocument,
   type FlowPausedReason,
   type FlowRunErrorCode,
   type FlowRunTerminalStatus,
@@ -91,7 +91,7 @@ import { assertDelegatorAuthority, pauseFlow } from './versions';
 
 export type FlowSliceResult = { kind: 'done' } | { kind: 'no_slot' };
 
-type FlowStep = FlowDocumentV1['steps'][number];
+type FlowStep = FlowDocument['steps'][number];
 type UnitResult =
   | { flow: 'stop' }
   | { flow: 'continue'; status: 'completed' | 'skipped' | 'failed'; output: FlowValue | null };
@@ -156,7 +156,7 @@ interface Slice {
   activeMs: number;
   anyContinueFailure: boolean;
   /** Filled after the preconditions pass. */
-  doc?: FlowDocumentV1;
+  doc?: FlowDocument;
   pins?: Map<string, FlowStepPin>;
   auth?: AuthContext;
   latest?: Map<string, FlowRunStepRow>;
@@ -234,8 +234,8 @@ function ownerOf(flow: store.SliceFlowRow, orgPartnerId: string | null): ToolOwn
 }
 
 /** The publication, parsed: a failure is drift (jsonb decides unattended work — never trust it). */
-function parsePublication(publication: FlowVersionRow): { doc: FlowDocumentV1; pins: Map<string, FlowStepPin> } | null {
-  const doc = flowDocumentV1Schema.safeParse(publication.definition);
+function parsePublication(publication: FlowVersionRow): { doc: FlowDocument; pins: Map<string, FlowStepPin> } | null {
+  const doc = flowDocumentSchema.safeParse(publication.definition);
   if (!doc.success) return null;
   if (!Array.isArray(publication.stepPins) || !Array.isArray(publication.preApprovals)) return null;
   const pins = new Map<string, FlowStepPin>();

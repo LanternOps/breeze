@@ -141,6 +141,9 @@ export const HYPERV_CHECKPOINT_HELPER_UPDATE_REQUIRED_MESSAGE =
   'Update the Breeze agent on this device, then try again. This Hyper-V backup uses the checkpoint method, '
   + 'and the backup component on this device does not support it yet.';
 
+export const MANIFEST_V4_HELPER_UPDATE_REQUIRED_MESSAGE =
+  'Update the Breeze agent on this device, then try again. The backup component must support segmented snapshot manifests.';
+
 /** Whether a command is a checkpoint-method Hyper-V backup or a restore of a checkpoint snapshot. */
 export function isHypervCheckpointPayload(type: string, payload: unknown): boolean {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return false;

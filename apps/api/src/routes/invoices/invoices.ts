@@ -1,18 +1,22 @@
+import { canManagePartnerWidePolicies } from '../../services/partnerWideAccess';
 import { Hono } from 'hono';
 import { heldSendHttpResponse, isEmailSendHeldError } from '../../services/emailDomains/heldSend';
 import { zValidator } from '../../lib/validation';
 import { z } from 'zod';
 import { requireScope, requirePermission, type AuthContext } from '../../middleware/auth';
-import { PERMISSIONS } from '../../services/permissions';
+import { PERMISSIONS, hasPermission, type UserPermissions } from '../../services/permissions';
 import {
   createManualInvoiceSchema, updateInvoiceSchema, manualLineSchema, catalogLineSchema,
-  bundleLineSchema, updateLineSchema, listInvoicesQuerySchema, changeCurrencySchema
+  bundleLineSchema, updateLineSchema, listInvoicesQuerySchema, billingListTotalsQuerySchema, changeCurrencySchema
 } from '@breeze/shared';
 import {
   createManualInvoice, getInvoice, listInvoices, addManualLine, addCatalogLine, addBundleLine,
   updateLine, removeLine, deleteDraftInvoice, updateInvoice, updateIssuedDueDate,
-  changeInvoiceCurrency, refreshDraftTimeLines, getOwnedInvoiceOr404, requireInvoiceAccess
+  changeInvoiceCurrency, refreshDraftTimeLines, getInvoiceTimeChanges, takeOverTimeHours, getOwnedInvoiceOr404, requireInvoiceAccess
 } from '../../services/invoiceService';
+import { readInvoiceSource, type InvoiceSourceReader } from '../../services/invoiceSource';
+import { contractAccessConditions } from '../../services/contractListQuery';
+import { countInvoices, getInvoiceTotals } from '../../services/invoiceListQuery';
 import { assembleCustomerInvoiceDocument } from '../../services/customerDocument';
 import { writeRouteAudit } from '../../services/auditEvents';
 import { auditBillingDocument } from '../../services/billingDocumentAudit';
@@ -25,6 +29,10 @@ const readPerm = requirePermission(PERMISSIONS.INVOICES_READ.resource, PERMISSIO
 const writePerm = requirePermission(PERMISSIONS.INVOICES_WRITE.resource, PERMISSIONS.INVOICES_WRITE.action);
 const idParam = z.object({ id: z.string().guid() });
 const lineParam = z.object({ id: z.string().guid(), lineId: z.string().guid() });
+const takeOverTimeHoursSchema = z.object({
+  lines: z.array(z.object({ lineId: z.string().guid(), entryQuantity: z.string().regex(/^\d{1,8}(\.\d{1,2})?$/) })).min(1).max(1000)
+    .refine((lines) => new Set(lines.map((l) => l.lineId)).size === lines.length, 'a line is named twice'),
+});
 const dueDateSchema = z.object({
   dueDate: z.string()
     .regex(/^\d{4}-\d{2}-\d{2}$/, 'expected YYYY-MM-DD')
@@ -44,7 +52,18 @@ export function invoiceActorFrom(c: { get: (k: string) => unknown }): InvoiceAct
   // These routes require partner/system scope, where allowedSiteIds is undefined
   // (unrestricted) — threading it is a no-op today but keeps the actor honest if an
   // org/site-scoped token is ever admitted here.
-  return { userId: auth.user.id, partnerId: auth.partnerId ?? null, accessibleOrgIds: auth.accessibleOrgIds, allowedSiteIds: auth.allowedSiteIds };
+  return { userId: auth.user.id, partnerId: auth.partnerId ?? null, accessibleOrgIds: auth.accessibleOrgIds, allowedSiteIds: auth.allowedSiteIds, partnerWide: canManagePartnerWidePolicies(auth) };
+}
+/** The contract and the quote behind an invoice are named only to a caller who may open them. */
+function sourceReaderFrom(c: { get: (k: string) => unknown }): InvoiceSourceReader {
+  const perms = c.get('permissions') as UserPermissions | undefined;
+  const may = (p: { resource: string; action: string }) => !!perms && hasPermission(perms, p.resource, p.action);
+  const actor = invoiceActorFrom(c);
+  return {
+    contractReadable: may(PERMISSIONS.CONTRACTS_READ) ? contractAccessConditions({}, actor) : undefined,
+    canReadQuotes: may(PERMISSIONS.QUOTES_READ),
+    allowedSiteIds: actor.allowedSiteIds,
+  };
 }
 export function handleServiceError(
   c: { json: (b: unknown, s: number, h?: Record<string, string>) => Response },
@@ -64,7 +83,18 @@ export function handleServiceError(
 }
 
 invoiceCrudRoutes.get('/', scopes, readPerm, zValidator('query', listInvoicesQuerySchema), async (c) => {
-  try { return c.json({ data: await listInvoices(c.req.valid('query'), invoiceActorFrom(c)) }); }
+  try {
+    const { includeTotal, ...query } = c.req.valid('query');
+    const actor = invoiceActorFrom(c);
+    const data = await listInvoices(query, actor);
+    return c.json(includeTotal ? { data, total: await countInvoices(query, actor) } : { data });
+  }
+  catch (err) { return handleServiceError(c, err); }
+});
+// Before /:id. Totals of the whole book in the organization in view: same scope,
+// permission and row access as the list, but none of the list's filters.
+invoiceCrudRoutes.get('/totals', scopes, readPerm, zValidator('query', billingListTotalsQuerySchema), async (c) => {
+  try { return c.json({ data: await getInvoiceTotals(c.req.valid('query'), invoiceActorFrom(c)) }); }
   catch (err) { return handleServiceError(c, err); }
 });
 invoiceCrudRoutes.post('/', scopes, writePerm, zValidator('json', createManualInvoiceSchema), async (c) => {
@@ -84,7 +114,8 @@ invoiceCrudRoutes.get('/:id', scopes, readPerm, zValidator('param', idParam), as
     // (#6227): the invoice's issue-time snapshot, or the partner's live values
     // for a draft — the same answer the public customer view gives.
     const branding = await resolveInvoiceBranding(detail.invoice);
-    return c.json({ data: { ...detail, branding } });
+    const source = await readInvoiceSource(detail.invoice, sourceReaderFrom(c));
+    return c.json({ data: { ...detail, branding, source } });
   } catch (err) { return handleServiceError(c, err); }
 });
 // GET /:id/customer-view — the staff Preview's read of the CUSTOMER document
@@ -160,6 +191,25 @@ invoiceCrudRoutes.post('/:id/refresh-time-lines', scopes, writePerm, zValidator(
       resourceType: 'invoice',
       resourceId: result.invoiceId,
       details: { ...result.summary },
+    });
+    return c.json({ data: result });
+  } catch (err) { return handleServiceError(c, err); }
+});
+// #15335: before a draft is issued, the lines whose time entry was corrected
+// since. Taking the hours over is the caller's choice, line by line.
+invoiceCrudRoutes.get('/:id/time-changes', scopes, readPerm, zValidator('param', idParam), async (c) => {
+  try { return c.json({ data: { lines: await getInvoiceTimeChanges(c.req.valid('param').id, invoiceActorFrom(c)) } }); }
+  catch (err) { return handleServiceError(c, err); }
+});
+invoiceCrudRoutes.post('/:id/time-changes', scopes, writePerm, zValidator('param', idParam), zValidator('json', takeOverTimeHoursSchema), async (c) => {
+  try {
+    const result = await takeOverTimeHours(c.req.valid('param').id, c.req.valid('json').lines, invoiceActorFrom(c));
+    writeRouteAudit(c, {
+      orgId: result.orgId,
+      action: 'invoice.time_lines.hours_taken_over',
+      resourceType: 'invoice',
+      resourceId: result.invoiceId,
+      details: { lines: result.lines.map(({ lineId, timeEntryId, lineQuantity, entryQuantity }) => ({ lineId, timeEntryId, from: lineQuantity, to: entryQuantity })) },
     });
     return c.json({ data: result });
   } catch (err) { return handleServiceError(c, err); }

@@ -248,6 +248,29 @@ describe('neighbour-cache corroboration in the inspector (#7816, #7817)', () => 
     expect(summary).not.toHaveTextContent('Devices on this range report different gateways');
   });
 
+  it('lists devices only the neighbor caches know as text, apart from the counted devices (#7842)', () => {
+    const row = { mac: '00:11:22:33:55:60', addresses: ['10.1.2.60'], addressCount: 3, observerCount: 1, observerNodeId: OBSERVER, observerLabel: 'FRONT-DESK', interfaceName: 'eth0',
+      state: 'permanent', confirmedAt: '2026-10-02T11:55:00.000Z', expiresAt: '2026-10-02T12:10:00.000Z' };
+    const open = (cacheOnly?: Record<string, unknown>) => render(<TopologyInspector graph={withPhone({}, cacheOnly ? { cacheOnly } : {})} selection={{ kind: 'node', id: 'presentation:overview:s:net-a' }}
+      canDiagnose onDiagnose={vi.fn()} onClose={vi.fn()} onExpand={vi.fn()} />);
+    const first = open({ deviceCount: 1, coverage: 'complete', rows: [row] });
+    const section = screen.getByTestId('topology-cache-only');
+    expect(section).toHaveTextContent('1 more device in neighbor caches only');
+    expect(section).toHaveTextContent('10.1.2.60 and 2 more addresses · 00:11:22:33:55:60');
+    expect(section).toHaveTextContent("In FRONT-DESK's neighbor cache");
+    expect(section).toHaveTextContent('Static cache entry.');
+    expect(section).not.toHaveTextContent('not listed');
+    expect(section.querySelector('button')).toBeNull();
+    first.unmount();
+    const second = open({ deviceCount: 70, coverage: 'limited', rows: [row] });
+    expect(screen.getByTestId('topology-cache-only')).toHaveTextContent('At least 70 more devices in neighbor caches only');
+    expect(screen.getByTestId('topology-cache-only')).toHaveTextContent('Some cache entries were not read, so there can be more.');
+    expect(screen.getByTestId('topology-cache-only')).toHaveTextContent('69 more not listed');
+    second.unmount();
+    open();
+    expect(screen.queryByTestId('topology-cache-only')).toBeNull();
+  });
+
   it('says whether a network card is declared for the site, and names the empty declared card', () => {
     const open = (extra: Record<string, unknown>) => {
       const graph = withPhone({}, extra);
@@ -279,4 +302,14 @@ describe('neighbour-cache corroboration in the inspector (#7816, #7817)', () => 
     expect(macs).toHaveTextContent(/Gateway MAC 00:00:5e:00:01:01: in 2 devices' neighbor caches; last confirmed .+/);
     expect(macs.textContent).not.toMatch(/verified/i);
   });
+});
+
+it('writes the time of the evidence the German way when the console is German', () => {
+  localStorage.setItem('breeze.locale', 'de-DE');
+  try {
+    render(<TopologyInspector graph={topologyGraphFixture()} selection={{ kind: 'node', id: NODE }} canDiagnose onDiagnose={vi.fn()} onClose={vi.fn()} onExpand={vi.fn()} />);
+    expect(screen.getByText(/· 16\.9\.2026, \d{2}:\d{2}:\d{2}$/)).toBeInTheDocument();
+  } finally {
+    localStorage.clear();
+  }
 });

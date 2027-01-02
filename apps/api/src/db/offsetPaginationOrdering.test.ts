@@ -59,9 +59,14 @@ const ALLOWED_WITHOUT_LITERAL_ID: ReadonlyArray<{
   reason: string;
 }> = [
   {
+    file: 'services/fleetDeploymentRequests.ts',
+    orderByContains: 'desc(softwareDeployments.requestId)',
+    reason: 'fleet request list (#13183): grouped BY request_id, one row per request, so request_id is the unique key of each result row',
+  },
+  {
     file: 'services/timeSync/fleet.ts',
-    orderByContains: '...fleetOrder',
-    reason: 'time sync fleet: fleetOrder is a shared array ending in asc(devices.id), the base table key',
+    orderByContains: '...rowOrder(q)',
+    reason: 'time sync fleet: rowOrder (same file) ends both of its branches in asc(devices.id), the base table key; without a sort it is the shared array fleetOrder',
   },
   {
     file: 'services/aiAgents/agentService.ts',
@@ -82,6 +87,12 @@ const ALLOWED_WITHOUT_LITERAL_ID: ReadonlyArray<{
     file: 'routes/patches/list.ts',
     orderByContains: 'orderByClause',
     reason: 'orderByClause always ends in asc/desc(patches.id) — see the #3157 comment there',
+  },
+  {
+    file: 'routes/reports/data.ts',
+    orderByContains: 'title.name, rowId',
+    reason:
+      'software list (#14914): one row per folded title, and rowId is min(software_inventory.id) of its group. A stored row is in exactly one group, so no two result rows share it. softwareReportSource.integration.test.ts walks pages over equal names on real Postgres and pins the order',
   },
   {
     file: 'routes/devices/core.ts',
@@ -111,6 +122,12 @@ const ALLOWED_WITHOUT_LITERAL_ID: ReadonlyArray<{
     orderByContains: 'pageQuery.offset(opts.offset)',
     reason:
       'legacy offset paging is applied in a separate statement (`!opts.cursor && opts.offset ? pageQuery.offset(opts.offset) : pageQuery`); pageQuery orders by desc(dnsSecurityEvents.timestamp), desc(dnsSecurityEvents.id) — the same key the keyset cursor uses',
+  },
+  {
+    file: 'services/pax8OrderService.ts',
+    orderByContains: 'readPax8Products(where).limit(input.limit).offset(',
+    reason:
+      'readPax8Products (same file) orders by catalog name, pax8ProductId, catalogItems.id. The page holds one partner\'s active integration (at most one per partner, pax8_integrations_partner_active_idx), and pax8ProductId is unique within an integration (pax8_product_mappings_integration_product_uq)',
   },
   {
     file: 'services/reliabilityScoring.ts',

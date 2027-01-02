@@ -9,7 +9,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FilterConditionGroup } from '@breeze/shared';
-import { DeviceGroupMenu } from './DeviceGroupMenu';
+import { DeviceGroupMenu, type DeviceGroupMenuProps } from './DeviceGroupMenu';
 import { fetchWithAuth, useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
 import { i18n } from '@/lib/i18n';
@@ -27,7 +27,8 @@ const changedRule: FilterConditionGroup = {
   conditions: [{ field: 'osType', operator: 'equals', value: 'windows' }, { field: 'status', operator: 'equals', value: 'online' }],
 };
 const legacyRule: FilterConditionGroup = { operator: 'AND', conditions: [{ field: 'osType', operator: 'equals', value: 'macos' }] };
-const orgGroup = { id: 'g-org', orgId: 'org-1', ownerScope: 'organization', name: 'Windows desktops', type: 'dynamic', filterConditions: windowsRule, evaluation: evaluated, createdByMe: true };
+const LOADED_AT = '2026-12-01T09:00:00.123Z';
+const orgGroup = { id: 'g-org', orgId: 'org-1', ownerScope: 'organization', name: 'Windows desktops', type: 'dynamic', filterConditions: windowsRule, evaluation: evaluated, createdByMe: true, updatedAt: LOADED_AT };
 const partnerGroup = { id: 'g-partner', orgId: null, partnerId: 'p-1', ownerScope: 'partner', name: 'Every Windows desktop', type: 'dynamic', filterConditions: windowsRule, evaluation: evaluated, createdByMe: false };
 
 let groups: unknown[] = [];
@@ -37,7 +38,7 @@ let rereadResponse: Response = response({ data: orgGroup });
 const onApply = vi.fn();
 const onSaveAsGroup = vi.fn();
 
-function Harness() {
+function Harness({ pageRule }: { pageRule?: DeviceGroupMenuProps['pageRule'] } = {}) {
   const [value, setValue] = useState<FilterConditionGroup | null>(null);
   return (
     <>
@@ -48,8 +49,10 @@ function Harness() {
           setValue(next);
         }}
         onSaveAsGroup={onSaveAsGroup}
+        pageRule={pageRule}
       />
       <button type="button" data-testid="harness-change-rule" onClick={() => setValue(changedRule)} />
+      <button type="button" data-testid="harness-other-rule" onClick={() => setValue(legacyRule)} />
     </>
   );
 }
@@ -119,6 +122,14 @@ describe('changing an opened group\'s rule', () => {
     expect(writes()).toHaveLength(0);
   });
 
+  it('drops the Update group confirmation when the list\'s filter changes under it', async () => {
+    await editRuleThenChange('g-org');
+    await openUpdateConfirm();
+    fireEvent.click(screen.getByTestId('harness-other-rule'));
+    await waitFor(() => expect(screen.queryByTestId('update-group-confirm')).not.toBeInTheDocument());
+    expect(writes()).toHaveLength(0);
+  });
+
   describe('a rule changed by someone else since Edit rule', () => {
     it('re-reads the group and warns that updating replaces the other change', async () => {
       rereadResponse = response({ data: { ...orgGroup, filterConditions: legacyRule } });
@@ -167,10 +178,101 @@ describe('changing an opened group\'s rule', () => {
     const [url, init] = writes()[0]!;
     expect(url).toBe('/device-groups/g-org');
     expect(init!.method).toBe('PATCH');
-    expect(JSON.parse(String(init!.body))).toEqual({ filterConditions: changedRule });
+    expect(JSON.parse(String(init!.body))).toEqual({ filterConditions: changedRule, expectedUpdatedAt: LOADED_AT });
     await waitFor(() => expect(onApply).toHaveBeenLastCalledWith({ operator: 'AND', conditions: [{ field: 'groupId', operator: 'equals', value: 'g-org' }] }));
     expect(screen.queryByTestId('update-group-confirm')).not.toBeInTheDocument();
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
+  });
+
+  describe('the update precondition (#13450)', () => {
+    const patches = () => writes().filter(([, init]) => init?.method === 'PATCH');
+    const rereads = () => mockFetch.mock.calls.filter(([url, init]) => url === '/device-groups/g-org' && !init?.method);
+
+    it('sends the updatedAt of the group the confirmation read', async () => {
+      rereadResponse = response({ data: { ...orgGroup, filterConditions: legacyRule, updatedAt: '2026-12-02T08:00:00.000Z' } });
+      await editRuleThenChange('g-org');
+      await openUpdateConfirm();
+      fireEvent.click(screen.getByTestId('update-group-confirm-button'));
+      await waitFor(() => expect(patches()).toHaveLength(1));
+      expect(JSON.parse(String(patches()[0]![1]!.body))).toEqual({ filterConditions: changedRule, expectedUpdatedAt: '2026-12-02T08:00:00.000Z' });
+    });
+
+    it('sends the updatedAt Edit rule loaded when the re-read fails', async () => {
+      rereadResponse = response({ error: 'Internal error' }, 500);
+      await editRuleThenChange('g-org');
+      await openUpdateConfirm();
+      fireEvent.click(screen.getByTestId('update-group-confirm-button'));
+      await waitFor(() => expect(patches()).toHaveLength(1));
+      expect(JSON.parse(String(patches()[0]![1]!.body))).toEqual({ filterConditions: changedRule, expectedUpdatedAt: LOADED_AT });
+    });
+
+    it('on 409 GROUP_CHANGED keeps the filter, says nothing was saved, and offers a reload that re-reads the group', async () => {
+      patchResponse = response({ error: 'This group was changed after you loaded it', code: 'GROUP_CHANGED' }, 409);
+      await editRuleThenChange('g-org');
+      await openUpdateConfirm();
+      fireEvent.click(screen.getByTestId('update-group-confirm-button'));
+
+      const conflict = await screen.findByTestId('update-group-confirm-conflict');
+      expect(conflict).toHaveTextContent(i18n.t('devices:deviceGroupMenu.updateConflict'));
+      expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
+      expect(onApply).not.toHaveBeenCalledWith({ operator: 'AND', conditions: [{ field: 'groupId', operator: 'equals', value: 'g-org' }] });
+      const button = screen.getByTestId('update-group-confirm-button');
+      expect(button).toHaveTextContent(i18n.t('devices:deviceGroupMenu.reload'));
+
+      // Someone else changed the rule; the reload shows it and the next update is sent against it.
+      rereadResponse = response({ data: { ...orgGroup, filterConditions: legacyRule, updatedAt: '2026-12-03T07:00:00.000Z' } });
+      patchResponse = response({ data: { ...orgGroup, filterConditions: changedRule } });
+      const readsBefore = rereads().length;
+      fireEvent.click(button);
+      await waitFor(() => expect(rereads().length).toBe(readsBefore + 1));
+      await screen.findByTestId('update-group-confirm-stale');
+      expect(screen.queryByTestId('update-group-confirm-conflict')).not.toBeInTheDocument();
+      await waitFor(() => expect(screen.getByTestId('update-group-confirm-button')).toHaveTextContent(i18n.t('devices:deviceGroupMenu.updateConfirm')));
+
+      fireEvent.click(screen.getByTestId('update-group-confirm-button'));
+      await waitFor(() => expect(patches()).toHaveLength(2));
+      expect(JSON.parse(String(patches()[1]![1]!.body))).toEqual({ filterConditions: changedRule, expectedUpdatedAt: '2026-12-03T07:00:00.000Z' });
+      await waitFor(() => expect(screen.queryByTestId('update-group-confirm')).not.toBeInTheDocument());
+    });
+  });
+
+  it('keeps the refusal and Reload when the reload cannot read the group', async () => {
+    patchResponse = response({ error: 'changed', code: 'GROUP_CHANGED' }, 409);
+    await editRuleThenChange('g-org');
+    await openUpdateConfirm();
+    fireEvent.click(screen.getByTestId('update-group-confirm-button'));
+    await screen.findByTestId('update-group-confirm-conflict');
+
+    rereadResponse = response({ error: 'Internal error' }, 500);
+    fireEvent.click(screen.getByTestId('update-group-confirm-button'));
+    await waitFor(() => expect(screen.getByTestId('update-group-confirm-button')).toHaveTextContent(i18n.t('devices:deviceGroupMenu.reload')));
+    expect(screen.getByTestId('update-group-confirm-conflict')).toBeInTheDocument();
+    expect(writes().filter(([, init]) => init?.method === 'PATCH')).toHaveLength(1);
+  });
+
+  it('can be closed while Reload reads the group, which changes nothing', async () => {
+    patchResponse = response({ error: 'changed', code: 'GROUP_CHANGED' }, 409);
+    await editRuleThenChange('g-org');
+    await openUpdateConfirm();
+    fireEvent.click(screen.getByTestId('update-group-confirm-button'));
+    await screen.findByTestId('update-group-confirm-conflict');
+
+    rereadResponse = new Promise<Response>(() => {}) as unknown as Response;
+    fireEvent.click(screen.getByTestId('update-group-confirm-button'));
+    await waitFor(() => expect(screen.getByTestId('update-group-confirm-button')).toHaveAttribute('aria-busy', 'true'));
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('common:actions.cancel') }));
+    await waitFor(() => expect(screen.queryByTestId('update-group-confirm')).not.toBeInTheDocument());
+  });
+
+  it('stays open while the update is sent', async () => {
+    patchResponse = new Promise<Response>(() => {}) as unknown as Response;
+    await editRuleThenChange('g-org');
+    await openUpdateConfirm();
+    fireEvent.click(screen.getByTestId('update-group-confirm-button'));
+    await waitFor(() => expect(screen.getByTestId('update-group-confirm-button')).toHaveAttribute('aria-busy', 'true'));
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('common:actions.cancel') }));
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    expect(screen.getByTestId('update-group-confirm')).toBeInTheDocument();
   });
 
   it('changes nothing when the confirmation is cancelled', async () => {
@@ -224,5 +326,19 @@ describe('changing an opened group\'s rule', () => {
     fireEvent.click(screen.getByTestId('device-group-menu-button'));
     await screen.findByTestId('device-group-menu');
     expect(screen.queryByTestId('device-group-menu-editing')).not.toBeInTheDocument();
+  });
+});
+
+describe('on a page with a filter of its own (#15696)', () => {
+  it('offers a new group, whose dialog shows the whole rule, and no update with the person\'s part alone', async () => {
+    render(<Harness pageRule={{ label: 'Site: Main', filter: { operator: 'AND', conditions: [{ field: 'siteId', operator: 'equals', value: 's-1' }] } }} />);
+    fireEvent.click(screen.getByTestId('device-group-menu-button'));
+    fireEvent.click(await screen.findByTestId('device-group-menu-edit-rule-g-org'));
+    fireEvent.click(screen.getByTestId('harness-change-rule'));
+    fireEvent.click(screen.getByTestId('device-group-menu-button'));
+    const editing = await screen.findByTestId('device-group-menu-editing');
+    expect(screen.getByTestId('device-group-menu-save-as-new-group')).toBeInTheDocument();
+    expect(screen.queryByTestId('device-group-menu-update-group')).not.toBeInTheDocument();
+    expect(editing).toHaveTextContent(i18n.t('devices:deviceGroupMenu.updateGroupPageFilter', { name: 'Site: Main' }));
   });
 });

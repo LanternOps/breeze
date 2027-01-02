@@ -24,6 +24,10 @@ export const HOST_MODE_SANDBOX =
 export const PATH_MODE_SANDBOX = 'allow-scripts allow-forms allow-popups';
 
 const TUNNEL_ENTER_PATH = '/__bz/enter';
+// The `/i/<slot>` prefix and the `--<slot>` host suffix (apps/api/src/services/apiSlots.ts).
+const SLOT = '[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?';
+const SLOT_PATH_PREFIX = new RegExp(`^/i/${SLOT}(?=/api/v1/)`);
+const HOST_SLOT_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,23}[a-z0-9])?$/;
 // encodeURIComponent output of an opaque ticket: unreserved chars + %XX.
 const TICKET_CHARS = /^[A-Za-z0-9._~%-]+$/;
 
@@ -49,11 +53,18 @@ function isSameOrDescendant(host: string, ancestor: string): boolean {
 }
 
 function resolvePathTarget(url: string, tunnelId: string, apiBase: string): ProxyTarget | null {
+  const slot = SLOT_PATH_PREFIX.exec(url)?.[0] ?? '';
   const prefix = `/api/v1/tunnel-http/${tunnelId}/?__bzt=`;
-  if (!url.startsWith(prefix)) return null;
-  const ticket = url.slice(prefix.length);
+  if (!url.startsWith(prefix, slot.length)) return null;
+  const ticket = url.slice(slot.length + prefix.length);
   if (!TICKET_CHARS.test(ticket)) return null;
   return { mode: 'path', src: `${apiBase.replace(/\/+$/, '')}${url}` };
+}
+
+function isTunnelLabel(label: string, tunnelId: string): boolean {
+  const id = tunnelId.toLowerCase();
+  if (label === id) return true;
+  return label.startsWith(`${id}--`) && HOST_SLOT_LABEL.test(label.slice(id.length + 2));
 }
 
 export function resolveProxyTarget(input: {
@@ -89,7 +100,7 @@ export function resolveProxyTarget(input: {
   // "under the app host" comparison below: refuse it outright.
   if (hostname.endsWith('.')) return null;
   const labels = hostname.split('.');
-  if (labels.length < 3 || labels[0] !== tunnelId.toLowerCase()) return null;
+  if (labels.length < 3 || !isTunnelLabel(labels[0], tunnelId)) return null;
   const tunnelSuffix = labels.slice(1).join('.');
 
   // Never on the app or API origin, never under their hosts, and the tunnel

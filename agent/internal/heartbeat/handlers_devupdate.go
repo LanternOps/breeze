@@ -346,7 +346,13 @@ func handleDevUpdateAgent(h *Heartbeat, start time.Time, downloadURL, checksum, 
 
 	// Run the update in a goroutine since UpdateFromURL triggers a restart
 	handedOff = true
+	// A forced developer push cannot wait for publication. Request a
+	// checkpoint and hold new seeds through handoff, bounded like an
+	// automatic upgrade if the updater or service restart never returns.
+	until := h.seedTime().Add(30 * time.Minute)
+	h.seedDevUntil.Store(&until)
 	go func() {
+		(rebootBackupGate{h}).StopSeedRuns(h.seedTime())
 		h.sendUpdateStatus(version)
 		// dev_push is agent-only — no user-helper swap on this path. If a
 		// future dev-push surface needs to swap a companion binary too, pass
@@ -361,6 +367,7 @@ func handleDevUpdateAgent(h *Heartbeat, start time.Time, downloadURL, checksum, 
 			// repeats the full request URL, capability query string
 			// included.
 			key, value := updater.SafeDownloadErrorFields(err)
+			h.seedDevUntil.CompareAndSwap(&until, nil)
 			log.Error("dev_update failed", "version", version, key, value)
 		}
 	}()

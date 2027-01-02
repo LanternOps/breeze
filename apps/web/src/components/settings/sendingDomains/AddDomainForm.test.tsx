@@ -62,12 +62,26 @@ describe('AddDomainForm', () => {
 
   it('empties the field after a successful add', async () => {
     const user = userEvent.setup();
-    render(<AddDomainForm disabled={false} showRecommendation={false} onAdd={vi.fn()} />);
+    render(<AddDomainForm disabled={false} showRecommendation={false} onAdd={vi.fn().mockResolvedValue(true)} />);
     const input = screen.getByTestId('sending-domains-add-input') as HTMLInputElement;
 
     await user.type(input, 'mail.acme.test');
     await user.click(screen.getByTestId('sending-domains-add-submit'));
 
     expect(input.value).toBe('');
+  });
+
+  it('keeps a refused domain in its field, and clears an accepted one', async () => {
+    const onAdd = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    const user = userEvent.setup();
+    render(<AddDomainForm disabled={false} showRecommendation={false} onAdd={onAdd} />);
+    const field = screen.getByTestId('sending-domains-add-input') as HTMLInputElement;
+
+    await user.type(field, 'mail.acme.com');
+    await user.click(screen.getByTestId('sending-domains-add-submit'));
+    expect(field.value).toBe('mail.acme.com');
+
+    await user.click(screen.getByTestId('sending-domains-add-submit'));
+    expect(field.value).toBe('');
   });
 });

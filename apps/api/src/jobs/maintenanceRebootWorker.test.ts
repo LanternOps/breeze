@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 vi.mock('../db', () => ({
   db: {},
@@ -32,6 +32,7 @@ import {
 } from './maintenanceRebootWorker';
 import { DEFAULT_REBOOT_DELAY_MINUTES, DEFERRAL_OFF } from '../services/patchRebootHandler';
 import { emitRebootPendingAlert, loadOldestRebootRequiredSince } from '../services/patchAlerts';
+import { isInMaintenanceWindow } from '../services/featureConfigResolver';
 import { captureException, captureMessage } from '../services/sentry';
 
 beforeEach(() => {
@@ -405,6 +406,7 @@ describe('processRebootCandidate', () => {
         emitRebootPendingAlert: vi.fn().mockResolvedValue(null),
         loadOldestRebootRequiredSince: vi.fn().mockResolvedValue(null),
         resolveClearedRebootPendingAlerts: vi.fn().mockResolvedValue(0),
+        loadQuietCandidateSettings: vi.fn().mockResolvedValue(new Map()),
       } as never);
 
       expect(result).toEqual({ issued: 1, checked: 2 });
@@ -421,6 +423,29 @@ describe('processRebootCandidate', () => {
       warn.mockRestore();
       debug.mockRestore();
       log.mockRestore();
+    }
+  });
+
+  // #13202: the device's patch policy suspends BitLocker before restarts and
+  // its agent is too old to. Expected on every sweep until the agent updates,
+  // so it is a quiet skip like an inactive tenant, never a tracker event.
+  it('an agent too old to suspend BitLocker is a quiet skip: no warning line, no tracker event', async () => {
+    const deps = makeDeps({
+      queueCommandForExecution: vi.fn().mockResolvedValue({
+        error: 'agent too old', refusal: 'bitlocker_agent_too_old',
+      }),
+    } as never);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const debug = vi.spyOn(console, 'debug').mockImplementation(() => {});
+    try {
+      await expect(processRebootCandidate(winDevice, deps)).resolves.toEqual({ issued: false, reason: 'agent too old' });
+      expect(warn).not.toHaveBeenCalled();
+      expect(captureMessage).not.toHaveBeenCalled();
+      expect(captureException).not.toHaveBeenCalled();
+      expect(debug).toHaveBeenCalledWith(expect.stringContaining(winDevice.id));
+    } finally {
+      warn.mockRestore();
+      debug.mockRestore();
     }
   });
 
@@ -556,6 +581,7 @@ describe('runMaintenanceRebootSweep', () => {
       emitRebootPendingAlert: vi.fn().mockResolvedValue(null),
       loadOldestRebootRequiredSince: vi.fn().mockResolvedValue(null),
       resolveClearedRebootPendingAlerts: vi.fn().mockResolvedValue(0),
+      loadQuietCandidateSettings: vi.fn().mockResolvedValue(new Map()),
       ...overrides,
     };
   }
@@ -698,6 +724,72 @@ describe('runMaintenanceRebootSweep', () => {
     // it already reported it did not. The emitter/loader stubs above prove
     // nothing else in the sweep did either.
     expect(deps.processRebootCandidate).toHaveBeenCalledTimes(1);
+  });
+});
+
+// The bulk read only ever rules a device out. Every other answer, or none,
+// leaves the device to the per-device path.
+describe('runMaintenanceRebootSweep — bulk rule-out', () => {
+  const device = (id: string) => ({ id, orgId: 'org-1', osType: 'windows' as const, hostname: id, uptimeSeconds: 60 });
+  const rebooting = { rebootIfPending: true } as never;
+  const sweep = async (ids: string[], loadQuietCandidateSettings: (batch: ReadonlyArray<{ id: string }>) => Promise<Map<string, never>>) => {
+    const processRebootCandidate = vi.fn().mockResolvedValue({ issued: true, reason: 'issued' });
+    const result = await runMaintenanceRebootSweep({
+      getRebootCandidates: vi.fn().mockResolvedValue(ids.map(device)),
+      processRebootCandidate,
+      emitRebootPendingAlert: vi.fn().mockResolvedValue(null),
+      loadOldestRebootRequiredSince: vi.fn().mockResolvedValue(null),
+      resolveClearedRebootPendingAlerts: vi.fn().mockResolvedValue(0),
+      loadQuietCandidateSettings: loadQuietCandidateSettings as never,
+    });
+    return { result, processed: processRebootCandidate.mock.calls.map(([d]) => d.id) };
+  };
+  const windowOpen = (active: boolean) => vi.mocked(isInMaintenanceWindow).mockReturnValue({ active } as never);
+
+  beforeEach(() => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+  afterEach(() => {
+    vi.mocked(isInMaintenanceWindow).mockReset();
+    vi.restoreAllMocks();
+  });
+
+  it('passes over a device with no policy, a closed window or reboots off, and still counts it', async () => {
+    windowOpen(false);
+    const closed = await sweep(['no-policy', 'closed'], async () => new Map([['no-policy', null as never], ['closed', rebooting]]));
+    expect(closed).toEqual({ result: { issued: 0, checked: 2 }, processed: [] });
+    windowOpen(true);
+    const off = await sweep(['off'], async () => new Map([['off', { rebootIfPending: false } as never]]));
+    expect(off.processed).toEqual([]);
+  });
+
+  it('processes a device whose window is open, and one the bulk read does not answer for', async () => {
+    windowOpen(true);
+    const { result, processed } = await sweep(['open', 'missing'], async () => new Map([['open', rebooting]]));
+    expect(processed).toEqual(['open', 'missing']);
+    expect(result).toEqual({ issued: 2, checked: 2 });
+  });
+
+  it('sees a window that opens after the bulk read', async () => {
+    vi.mocked(isInMaintenanceWindow).mockReturnValueOnce({ active: false } as never).mockReturnValue({ active: true } as never);
+    const { processed } = await sweep(['before', 'after'], async () => new Map([['before', rebooting], ['after', rebooting]]));
+    expect(processed).toEqual(['after']);
+  });
+
+  it('a failed bulk read is reported and its batch is processed per device; the next batch is read again', async () => {
+    const ids = Array.from({ length: 501 }, (_, n) => `dev-${n}`);
+    const load = vi.fn()
+      .mockRejectedValueOnce(new Error('canceling statement due to statement timeout'))
+      .mockResolvedValue(new Map([['dev-500', null]]));
+    const { result, processed } = await sweep(ids, load);
+    expect(load.mock.calls.map(([batch]) => batch.length)).toEqual([500, 1]);
+    expect(processed).toEqual(ids.slice(0, 500));
+    expect(result).toEqual({ issued: 500, checked: 501 });
+    expect(captureException).toHaveBeenCalledTimes(1);
+    expect(captureException).toHaveBeenCalledWith(expect.any(Error), undefined, {
+      worker: 'maintenanceRebootWorker', stage: 'bulk-rule-out',
+    });
   });
 });
 

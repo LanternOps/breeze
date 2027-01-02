@@ -5,11 +5,12 @@
  */
 
 import { z } from 'zod';
-import { filterConditionSchema } from '@breeze/shared/validators';
+import { filterConditionFieldsSchema } from '@breeze/shared/validators';
 import { describeGroupRule, groupDescriptionText, MAX_GROUP_DESCRIPTION_TEXT, MAX_GROUP_RULE_TEXT } from './deviceGroupRuleText';
 import { FULLY_COMPARED_SOFTWARE_VERSION, isRuleDateText, RULE_DATE_TEXT } from './deviceGroupRuleValues';
 import { pageZodShape } from './aiToolPagination';
 import { GENERATE_REPORT_TYPES } from './aiReportTypes';
+import { ERROR_CODES, GROUP_ADMISSION_STATES, type GroupAdmissionState } from '@breeze/shared';
 
 const uuid = z.string().guid();
 
@@ -35,6 +36,18 @@ export const STATIC_GROUP_RULE_REFUSAL =
 export const RULE_LESS_GROUP_UPDATE_REFUSAL =
   'This group is dynamic and has no rule, and saving it removes the devices a former rule added. '
   + 'Send filterConditions: null to save it with no rule, or send a rule.';
+
+/**
+ * Most review changes one assistant update confirms. Each one is named in the
+ * approval text; a save that moves more groups into review is made in the web
+ * app.
+ */
+export const MAX_ASSISTANT_REVIEW_CONFIRMATIONS = 50;
+
+/** The assistant may confirm entering review, never leaving it (#13824 ruling Q3). */
+export const ASSISTANT_REVIEW_EXIT_REFUSAL =
+  `${ERROR_CODES.REVIEW_EXIT_REQUIRES_PERSON}: only a person signed in to the dashboard can take a device group out of review. `
+  + 'Ask the user to save this change in Device Groups.';
 
 const MAKE_IT_IN_THE_WEB_APP = 'Ask the user to create or edit this group in the Breeze web app instead.';
 
@@ -109,7 +122,7 @@ const toolFilterValueSchema = z.union([
   }),
 ]);
 
-const toolFilterConditionSchema = filterConditionSchema.extend({ value: toolFilterValueSchema.optional() });
+const toolFilterConditionSchema = filterConditionFieldsSchema.extend({ value: toolFilterValueSchema.optional() });
 
 type ToolFilterGroup = {
   operator: 'AND' | 'OR';
@@ -247,7 +260,7 @@ export const fleetToolInputSchemas: Record<string, z.ZodType> = {
   ),
 
   manage_groups: z.object({
-    action: z.enum(['list', 'get', 'preview', 'membership_log', 'create', 'update', 'delete', 'add_devices', 'remove_devices']),
+    action: z.enum(['list', 'get', 'preview', 'membership_log', 'review_state', 'create', 'update', 'delete', 'add_devices', 'remove_devices']),
     groupId: uuid.optional(),
     name: z.string().trim().min(1, 'Group name is required').max(255).optional(),
     description: groupDescriptionSchema.nullable().optional(),
@@ -261,9 +274,25 @@ export const fleetToolInputSchemas: Record<string, z.ZodType> = {
     deviceIds: z.array(uuid).max(100).optional(),
     limit: z.number().int().min(1).max(200).optional(),
     orgId: uuid.optional(),
+    // review_state (#13824 A5): one admission state's page, keyed by device id.
+    admissionState: z.enum(GROUP_ADMISSION_STATES as [GroupAdmissionState, ...GroupAdmissionState[]]).optional(),
+    cursor: uuid.optional(),
+    // update: the review changes a 409 GROUP_REVIEW_CHANGE_CONFIRMATION_REQUIRED
+    // listed, each bound to its revision. The approval text names every one.
+    confirmReviewChange: z.array(z.object({
+      groupId: uuid,
+      direction: z.enum(['enter', 'exit']),
+      revision: z.number().int().min(0),
+    }).strict()).max(MAX_ASSISTANT_REVIEW_CONFIRMATIONS).optional(),
   }).refine(
+    (d) => d.confirmReviewChange === undefined || d.action === 'update',
+    { message: 'confirmReviewChange is only for update' },
+  ).refine(
+    (d) => !(d.confirmReviewChange ?? []).some((change) => change.direction === 'exit'),
+    { message: ASSISTANT_REVIEW_EXIT_REFUSAL, path: ['confirmReviewChange'] },
+  ).refine(
     (d) => {
-      const needsId = ['get', 'membership_log', 'update', 'delete', 'add_devices', 'remove_devices'];
+      const needsId = ['get', 'membership_log', 'review_state', 'update', 'delete', 'add_devices', 'remove_devices'];
       return !needsId.includes(d.action) || !!d.groupId;
     },
     { message: 'groupId is required for this action' },

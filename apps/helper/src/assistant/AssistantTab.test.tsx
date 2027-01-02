@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../components/shell/ChatView', () => ({ default: () => <div data-testid="chat-view" /> }));
 
 import { setUiContext } from '../i18n/uiContext';
 import { ShellIdentityContext, type ShellIdentity } from '../shell/identity';
+import { CapabilitiesContext } from '../shell/capabilities';
+import { composeCapabilities } from '../shell/capabilitiesStore';
 import { ShellNavContext } from '../shell/nav';
 import { ChatDraftContext } from './draft';
 import { useChatStore } from '../stores/chatStore';
@@ -73,5 +75,39 @@ describe('AssistantTab', () => {
     });
     expect(screen.queryByTestId('chat-view')).toBeNull();
     expect(screen.queryByText(/555/)).toBeNull();
+  });
+
+  it.each([true, false])('no AI model on the server is a sentence, with a request button only while requests are on (%s) (#14420)', (requests) => {
+    useChatStore.setState({ error: 'ai_unavailable' });
+    const go = vi.fn();
+    render(
+      <CapabilitiesContext.Provider
+        value={composeCapabilities({ assistant: 'on', requests: requests ? 'on' : 'off', firstTab: 'home' }, null, false)}
+      >
+        <ShellNavContext.Provider value={{ tab: 'assistant', go }}>
+          <ChatDraftContext.Provider value={{ draft: '', setDraft: () => {} }}>
+            <AssistantTab />
+          </ChatDraftContext.Provider>
+        </ShellNavContext.Provider>
+      </CapabilitiesContext.Provider>,
+    );
+    expect(screen.getByText("The assistant isn't available right now.")).toBeInTheDocument();
+    expect(screen.queryByText(/ai_unavailable/)).toBeNull();
+    // The chat stays: the next message may be answered.
+    expect(screen.getByTestId('chat-view')).toBeInTheDocument();
+    const send = screen.queryByRole('button', { name: 'Send a request' });
+    if (!requests) {
+      expect(send).toBeNull();
+      return;
+    }
+    fireEvent.click(send!);
+    expect(go).toHaveBeenCalledWith('requests');
+  });
+
+  it('any other error is shown as the server wrote it', () => {
+    useChatStore.setState({ error: 'Another response is still in progress.' });
+    renderTab();
+    expect(screen.getByText('Another response is still in progress.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Send a request' })).toBeNull();
   });
 });

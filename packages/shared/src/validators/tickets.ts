@@ -1,17 +1,35 @@
 import { z } from 'zod';
 import { TICKET_ATTACHMENT_LIMITS } from '../constants/ticketAttachments';
+import { TIME_ENTRY_MAX_MINUTES, TIME_ENTRY_TOO_LONG_MESSAGE } from '../constants/timeEntryLimits';
 import { retiredLabourPricingFields } from './retiredLabourPricing';
 import { positiveMoneyAmountSchema } from './ticketApproval';
 
 export const ticketStatusSchema = z.enum(['new', 'open', 'pending', 'on_hold', 'resolved', 'closed']);
 export const ticketPrioritySchema = z.enum(['low', 'normal', 'high', 'urgent']);
 export const ticketSourceSchema = z.enum(['portal', 'email', 'alert', 'manual', 'api', 'ai', 'assist']);
+export const TICKET_COMMENT_CHANNELS = ['assist', 'email', 'portal', 'console'] as const;
+export const TICKET_AUTHOR_ROLES = ['requester', 'participant', 'technician', 'ai_assistant', 'system'] as const;
+export const ticketCommentChannelSchema = z.enum(TICKET_COMMENT_CHANNELS);
+export const ticketAuthorRoleSchema = z.enum(TICKET_AUTHOR_ROLES);
+export type TicketCommentChannel = z.infer<typeof ticketCommentChannelSchema>;
+export type TicketAuthorRole = z.infer<typeof ticketAuthorRoleSchema>;
+
 // #7900: the fixed ITIL core set (tickets.ticket_type). Separate axis from
 // work_kind; display labels come from i18n, never from these keys.
 export const TICKET_TYPES = ['incident', 'service_request', 'problem', 'change'] as const;
 export const ticketTypeSchema = z.enum(TICKET_TYPES);
 export type TicketType = z.infer<typeof ticketTypeSchema>;
 export type TicketStatus = z.infer<typeof ticketStatusSchema>;
+
+// Lifecycle per spec §2 (docs/superpowers/specs/ticketing/2026-06-09-native-ticketing-design.md). Closed/resolved reopen only to 'open'; any active status can short-circuit to resolved/closed. The API enforces this table (409 INVALID_TRANSITION) and the web status select offers only these targets.
+export const TICKET_STATUS_TRANSITIONS: Record<TicketStatus, readonly TicketStatus[]> = {
+  new: ['open', 'pending', 'on_hold', 'resolved', 'closed'],
+  open: ['pending', 'on_hold', 'resolved', 'closed'],
+  pending: ['open', 'on_hold', 'resolved', 'closed'],
+  on_hold: ['open', 'pending', 'resolved', 'closed'],
+  resolved: ['open', 'closed'],
+  closed: ['open']
+};
 export type TicketPriority = z.infer<typeof ticketPrioritySchema>;
 
 // #7900 W02: ticket-to-ticket links (ticket_links). A stored row reads
@@ -115,7 +133,7 @@ export const createTicketFromChatSchema = z
     description: z.string().max(50_000).optional(),
     status: z.enum(['open', 'resolved']),
     resolutionNote: z.string().max(50_000).optional(),
-    timeMinutes: z.number().int().min(0).max(24 * 60),
+    timeMinutes: z.number().int().min(0).max(TIME_ENTRY_MAX_MINUTES, TIME_ENTRY_TOO_LONG_MESSAGE),
     billable: z.boolean().optional(),
     priority: ticketPrioritySchema.optional(),
   })
@@ -199,25 +217,34 @@ export const assignTicketSchema = z.object({
   assigneeId: z.string().guid().nullable()
 });
 
-// Bulk queue actions (assign / status / delete). Resolving is intentionally
-// excluded: it requires a per-ticket resolution note, so it stays a per-ticket
-// action. 'delete' is a soft-delete and carries no extra fields; the route gates
-// it on tickets:manage (assign/status only need tickets:write).
-export const bulkTicketActionSchema = z.object({
-  ticketIds: z.array(z.string().guid()).min(1).max(100),
-  action: z.enum(['assign', 'status', 'delete']),
-  assigneeId: z.string().guid().nullable().optional(),
-  status: ticketStatusSchema.optional()
-}).refine(
-  (v) => v.action !== 'assign' || v.assigneeId !== undefined,
-  { message: 'assigneeId is required when action is assign (null to unassign)', path: ['assigneeId'] }
-).refine(
-  (v) => v.action !== 'status' || v.status !== undefined,
-  { message: 'status is required when action is status', path: ['status'] }
-).refine(
-  (v) => v.action !== 'status' || v.status !== 'resolved',
-  { message: 'Resolving requires a per-ticket resolution note; resolve tickets individually', path: ['status'] }
-);
+// Bulk queue actions. Resolving is intentionally excluded: it requires a
+// per-ticket resolution note, so it stays a per-ticket action. 'delete' is a
+// soft-delete and carries no extra fields; the route gates it on tickets:manage
+// (every other action only needs tickets:write). 'priority', 'category' and
+// 'type' each take one field; a key of another action is ignored, not refused.
+const bulkTicketIds = z.array(z.string().guid()).min(1).max(100);
+
+export const bulkTicketActionSchema = z.discriminatedUnion('action', [
+  z.object({
+    ticketIds: bulkTicketIds,
+    action: z.enum(['assign', 'status', 'delete']),
+    assigneeId: z.string().guid().nullable().optional(),
+    status: ticketStatusSchema.optional()
+  }).refine(
+    (v) => v.action !== 'assign' || v.assigneeId !== undefined,
+    { message: 'assigneeId is required when action is assign (null to unassign)', path: ['assigneeId'] }
+  ).refine(
+    (v) => v.action !== 'status' || v.status !== undefined,
+    { message: 'status is required when action is status', path: ['status'] }
+  ).refine(
+    (v) => v.action !== 'status' || v.status !== 'resolved',
+    { message: 'Resolving requires a per-ticket resolution note; resolve tickets individually', path: ['status'] }
+  ),
+  z.object({ ticketIds: bulkTicketIds, action: z.literal('priority'), priority: ticketPrioritySchema }),
+  // null takes the category away.
+  z.object({ ticketIds: bulkTicketIds, action: z.literal('category'), categoryId: z.string().guid().nullable() }),
+  z.object({ ticketIds: bulkTicketIds, action: z.literal('type'), ticketType: ticketTypeSchema })
+]);
 
 /**
  * Portal (customer) comment cap, enforced by the API on create and edit and
@@ -284,6 +311,9 @@ export const listTicketsQuerySchema = z.object({
   statusGroup: z.enum(['open', 'closed']).optional(),
   orgId: z.string().guid().optional(),
   deviceId: z.string().guid().optional(),
+  // #14528: tickets whose device is currently at this site. Device-less
+  // tickets are excluded under this filter only.
+  siteId: z.string().guid().optional(),
   assignee: z.union([z.literal('me'), z.literal('unassigned'), z.string().guid()]).optional(),
   categoryId: z.string().guid().optional(),
   // #7900: `?ticketType=incident,change` (comma list; a repeated key works
@@ -301,6 +331,8 @@ export const listTicketsQuerySchema = z.object({
   // #8313: `imported=true` lists only tickets a migration window imported
   // (migration_window_id set, served by idx_tickets_migration_window).
   imported: z.enum(['true', 'false']).transform((v) => v === 'true').optional(),
+  unreadReplies: z.enum(['true', 'false']).transform((v) => v === 'true').optional(),
+  waitingForTechnician: z.enum(['true', 'false']).transform((v) => v === 'true').optional(),
   // #13240 W07: `wantsPerson=true` lists only tickets whose Breeze Assist
   // request asked for a person; `false` lists the rest.
   wantsPerson: z.enum(['true', 'false']).transform((v) => v === 'true').optional()
@@ -319,7 +351,7 @@ export const ticketCategoryInputSchema = z.object({
   // #4615 / spec §3.1: applied server-side at stamp time when the entry has
   // no workTypeId. The work type selects a row in the resolved billing profile.
   defaultWorkTypeId: z.string().uuid().nullable().optional(),
-  defaultTimeEntryMinutes: z.number().int().min(1).max(1440).nullable().optional(),
+  defaultTimeEntryMinutes: z.number().int().min(1).max(TIME_ENTRY_MAX_MINUTES).nullable().optional(),
   sortOrder: z.number().int().optional(),
   isActive: z.boolean().optional()
 });

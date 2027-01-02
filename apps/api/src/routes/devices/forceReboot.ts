@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
+import { RESTART_BITLOCKER_CHOICES } from '@breeze/shared';
 import { zValidator } from '../../lib/validation';
 import { db, runAfterDbContextCommit, withDbTransaction } from '../../db';
 import {
@@ -54,6 +55,9 @@ const forceRebootSchema = z.object({
   // to { deviceId }. Optional in the schema so a missing grant answers the
   // same 403 as a stale one; required whenever 2FA is enabled.
   stepUpGrant: z.string().uuid().optional(),
+  // #13203: 'none' sends this one restart without the BitLocker suspension. It
+  // adds no gate and is NOT part of the grant digest (the same grant works).
+  bitLockerChoice: z.enum(RESTART_BITLOCKER_CHOICES).optional(),
 }).strict();
 
 /**
@@ -90,7 +94,7 @@ forceRebootRoutes.post(
   zValidator('json', forceRebootSchema),
   async (c) => {
     const auth = c.get('auth') as AuthContext;
-    const { stepUpGrant } = c.req.valid('json');
+    const { stepUpGrant, bitLockerChoice } = c.req.valid('json');
 
     const device = await getDeviceWithOrgCheck(c.req.param('id')!, auth);
     if (!device) {
@@ -196,6 +200,7 @@ forceRebootRoutes.post(
           deferDelivery: true,
           // live_only, but never longer than 15 minutes (services/forceReboot.ts).
           offlinePolicy: forceRebootOfflinePolicy(),
+          bitLockerChoice,
         });
         if (!dispatched.ok) return dispatched;
         // The device went offline between the check above and the seam's own
@@ -217,6 +222,16 @@ forceRebootRoutes.post(
       if (res.code === 'device_offline') return c.json(DEVICE_OFFLINE_BODY, 409);
       if (res.code === 'device_pending_assignment') return c.json({ error: res.error, code: res.code }, 409);
       if (res.code === 'tenant_inactive') return c.json({ error: res.error, code: 'TENANT_INACTIVE' }, 409);
+      // #13202: the device's patch policy suspends BitLocker before restarts,
+      // and this agent is too old to. Same body as the force-reboot version gate.
+      if (res.code === 'bitlocker_agent_too_old') {
+        return c.json({
+          error: res.error,
+          code: 'AGENT_UPGRADE_REQUIRED',
+          agentVersion: res.agentVersion,
+          minAgentVersion: res.minAgentVersion,
+        }, 409);
+      }
       if (res.code === 'device_decommissioned') {
         return c.json({ error: 'Cannot send commands to a decommissioned device' }, 400);
       }
@@ -247,6 +262,7 @@ forceRebootRoutes.post(
         argv,
         stepUp: grantBinding ? 'device_force_reboot' : 'not_required',
         delivery: res.delivery,
+        ...(bitLockerChoice === 'none' ? { bitLockerChoice: 'none' } : {}),
       },
     });
 
@@ -266,6 +282,7 @@ forceRebootRoutes.post(
       delivery: res.delivery,
       deliverBy: res.deliverBy,
       argv,
+      ...(bitLockerChoice ? { bitLockerChoice } : {}),
     }, 201);
   },
 );

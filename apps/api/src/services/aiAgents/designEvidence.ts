@@ -65,6 +65,7 @@
  * `assembleDesignEvidence` is the pure core (fixture-testable, no DB) that
  * `loadDesignEvidence` wraps with the actual reads.
  */
+import { intentionalSeedStop } from '../backupSeedOutcome';
 import { and, eq, sql, type SQL } from 'drizzle-orm';
 
 import { FLEET_DESIGN_PRECURSOR_THRESHOLDS, type FleetDesignBaselineNumbers, type FleetDesignPrecursorCondition } from '@breeze/shared';
@@ -631,6 +632,14 @@ async function loadServices(orgId: string, siteId: string | null | undefined): P
   }));
 }
 
+/** `discovered_assets.open_ports` holds `{ port, service }` objects; bare numbers are accepted too. */
+function portNumbers(openPorts: unknown): number[] {
+  if (!Array.isArray(openPorts)) return [];
+  return openPorts
+    .map((entry) => Number(typeof entry === 'object' && entry !== null ? (entry as { port?: unknown }).port : entry))
+    .filter((port) => Number.isInteger(port) && port >= 1 && port <= 65535);
+}
+
 /**
  * Network: `discovered_assets`/`network_topology`/`network_baselines`/
  * `network_change_events` all carry `org_id` directly (shape 1) — every
@@ -663,7 +672,7 @@ async function loadNetwork(orgId: string, siteId: string | null | undefined): Pr
   return {
     assets: assets.map((a) => ({
       ip: a.ip_address ?? '', type: a.asset_type, hostname: a.hostname,
-      openPorts: Array.isArray(a.open_ports) ? (a.open_ports as unknown[]).map((p) => Number(p)).filter((p) => Number.isFinite(p)) : [],
+      openPorts: portNumbers(a.open_ports),
       linkedDeviceId: a.linked_device_id,
     })),
     topology: topology.map((t) => ({ source: t.source_id, target: t.target_id, connectionType: t.connection_type })),
@@ -748,7 +757,7 @@ async function loadHealth(orgId: string, siteId: string | null | undefined): Pro
            COUNT(DISTINCT bj.device_id) FILTER (WHERE bj.status = 'failed')::int AS devices_failed
     FROM backup_jobs bj
     JOIN devices d ON d.id = bj.device_id AND d.org_id = ${orgId}
-    WHERE bj.org_id = ${orgId} AND bj.started_at > now() - interval '30 days' ${siteJoinFilter}
+    WHERE bj.org_id = ${orgId} AND NOT ${intentionalSeedStop('bj')} AND bj.started_at > now() - interval '30 days' ${siteJoinFilter}
   `);
   const [missedRow] = await query<{ missed: number | string | null }>(sql`
     SELECT COUNT(DISTINCT bse.device_id)::int AS missed

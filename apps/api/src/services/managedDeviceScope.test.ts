@@ -58,7 +58,7 @@ function recordSelects() {
     for (const m of ['orderBy', 'groupBy', 'limit']) chain[m] = () => chain;
     for (const m of ['innerJoin', 'leftJoin']) {
       chain[m] = (t: never) => {
-        if (fromTable === 'device_software' && getTableName(t) === 'devices') isDevices = true;
+        if (fromTable === 'software_inventory' && getTableName(t) === 'devices') isDevices = true;
         return chain;
       };
     }

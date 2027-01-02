@@ -39,16 +39,22 @@ function inSystem<T>(fn: () => Promise<T>): Promise<T> {
   return runOutsideDbContext(() => withSystemDbAccessContext(fn, 'flows.webhook.resolveOrg'));
 }
 
-/** The resolver value at `body.<a>.<b>…`, or null when absent, inherited, non-scalar, empty or over 256 chars. */
-export function readResolverValue(path: string, body: Record<string, unknown>): string | null {
+/** What the body holds at `body.<a>.<b>…` (own properties only), or undefined when the path names nothing. */
+export function readWebhookBodyPath(path: string, body: Record<string, unknown>): unknown {
   const segments = path.split('.');
-  if (segments[0] !== 'body' || segments.length < 2) return null;
+  if (segments[0] !== 'body' || segments.length < 2) return undefined;
   let cur: unknown = body;
   for (const seg of segments.slice(1)) {
-    if (FORBIDDEN_SEGMENTS.has(seg)) return null;
-    if (cur === null || typeof cur !== 'object' || Array.isArray(cur) || !Object.hasOwn(cur, seg)) return null;
+    if (FORBIDDEN_SEGMENTS.has(seg)) return undefined;
+    if (cur === null || typeof cur !== 'object' || Array.isArray(cur) || !Object.hasOwn(cur, seg)) return undefined;
     cur = (cur as Record<string, unknown>)[seg];
   }
+  return cur;
+}
+
+/** The resolver value at `body.<a>.<b>…`, or null when absent, inherited, non-scalar, empty or over 256 chars. */
+export function readResolverValue(path: string, body: Record<string, unknown>): string | null {
+  const cur = readWebhookBodyPath(path, body);
   const value = typeof cur === 'string' ? cur : typeof cur === 'number' && Number.isFinite(cur) ? String(cur) : null;
   if (value === null || value.length === 0 || value.length > FLOW_WEBHOOK_RESOLVER_VALUE_MAX) return null;
   return value;

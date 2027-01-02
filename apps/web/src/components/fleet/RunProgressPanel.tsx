@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Loader2, RefreshCw, X, XCircle } from 'lucide-react';
+import { Loader2, RefreshCw, XCircle } from 'lucide-react';
 import { cn, formatRelativeTime } from '@/lib/utils';
 import { formatNumber } from '@/lib/i18n/format';
 import { getRun, isTerminalRunStatus } from '@/services/fleetFindings';
@@ -10,6 +10,8 @@ import {
   TARGET_STATUS_CHIP_CLASSES, TARGET_STATUS_LABEL_KEYS, skipReasonLabelKey,
 } from './findingLabels';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { Drawer } from '../shared/Drawer';
+import { EntityLink } from '../shared/EntityLink';
 
 /** Poll cadence while the run is `queued` or `running`. Exported so the test
  *  advances the exact interval rather than a magic number that can silently
@@ -18,7 +20,8 @@ export const RUN_POLL_INTERVAL_MS = 5000;
 
 /** Agent result summaries are capped at 2000 chars server-side
  *  (REMEDIATION_RESULT_SUMMARY_MAX) — still far too long for a table row, so
- *  bound it again here rather than letting one failure blow out the panel. */
+ *  bound it again here rather than letting one failure blow out the panel. The
+ *  whole text is one click away. */
 const SUMMARY_MAX_CHARS = 200;
 
 function truncate(value: string): string {
@@ -28,9 +31,12 @@ function truncate(value: string): string {
 interface RunProgressPanelProps {
   runId: string;
   onClose: () => void;
+  /** Called with each answer: an address names only the run, not its organization. */
+  onLoaded?: (run: FleetRemediationRunDetail) => void;
 }
 
-export default function RunProgressPanel({ runId, onClose }: RunProgressPanelProps) {
+/** One remediation run and what became of each device, over the page or the finding it belongs to. */
+export default function RunProgressPanel({ runId, onClose, onLoaded }: RunProgressPanelProps) {
   const { t } = useTranslation('common');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [run, setRun] = useState<FleetRemediationRunDetail | null>(null);
@@ -39,16 +45,8 @@ export default function RunProgressPanel({ runId, onClose }: RunProgressPanelPro
   // Bumped by the retry button to re-arm the effect after a poll failure.
   const [retryToken, setRetryToken] = useState(0);
 
-  // This panel is the topmost layer when open, so it owns Escape. The finding
-  // drawer beneath it defers to any modal above itself; without a handler here
-  // Escape would do nothing at all while the panel is up.
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose]);
+  const onLoadedRef = useRef(onLoaded);
+  onLoadedRef.current = onLoaded;
 
   useEffect(() => {
     let cancelled = false;
@@ -63,6 +61,7 @@ export default function RunProgressPanel({ runId, onClose }: RunProgressPanelPro
         const data = await getRun(runId);
         if (cancelled) return;
         setRun(data);
+        onLoadedRef.current?.(data);
         setError(null);
         if (!isTerminalRunStatus(data.status)) {
           timer = setTimeout(() => { void tick(); }, RUN_POLL_INTERVAL_MS);
@@ -123,41 +122,30 @@ export default function RunProgressPanel({ runId, onClose }: RunProgressPanelPro
   })();
 
   return (
-    <div
-      data-testid="run-progress"
-      className="flex h-full flex-col border-l bg-card text-card-foreground"
+    <Drawer
+      open
+      onClose={onClose}
+      width="max-w-2xl"
+      dataTestId="run-progress"
+      title={t('longTail.fleet.RunProgress.heading')}
     >
-      <div className="flex items-start justify-between gap-3 border-b p-4">
-        <div className="min-w-0">
-          <h2 className="text-base font-semibold">{t('longTail.fleet.RunProgress.heading')}</h2>
-          {run && (
-            <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-              <span
-                data-testid="run-progress-status"
-                className={cn(
-                  'rounded-full px-2 py-0.5 font-medium',
-                  RUN_STATUS_CHIP_CLASSES[run.status] ?? 'bg-muted text-muted-foreground'
-                )}
-              >
-                {t(/* i18n-dynamic */ RUN_STATUS_LABEL_KEYS[run.status])}
-              </span>
-              <span>{run.commandType ?? run.actionKind}</span>
-              <span>{formatRelativeTime(new Date(run.startedAt ?? run.createdAt))}</span>
-            </div>
-          )}
+      {run && (
+        <div className="flex flex-wrap items-center gap-2 border-b px-5 py-2 text-xs text-muted-foreground">
+          <span
+            data-testid="run-progress-status"
+            className={cn(
+              'rounded-full px-2 py-0.5 font-medium',
+              RUN_STATUS_CHIP_CLASSES[run.status] ?? 'bg-muted text-muted-foreground'
+            )}
+          >
+            {t(/* i18n-dynamic */ RUN_STATUS_LABEL_KEYS[run.status])}
+          </span>
+          <span>{run.commandType ?? run.actionKind}</span>
+          <span>{formatRelativeTime(new Date(run.startedAt ?? run.createdAt))}</span>
         </div>
-        <button
-          type="button"
-          onClick={onClose}
-          data-testid="run-progress-close"
-          aria-label={t('actions.close')}
-          className="rounded-md border p-1.5 text-muted-foreground transition-colors hover:bg-muted"
-        >
-          <X className="h-4 w-4" />
-        </button>
-      </div>
+      )}
 
-      <div className="flex-1 overflow-y-auto p-4">
+      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
         {isLoading && !run && (
           <div className="flex items-center justify-center p-10" data-testid="run-progress-loading">
             <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
@@ -234,7 +222,9 @@ export default function RunProgressPanel({ runId, onClose }: RunProgressPanelPro
                       </span>
                       <span className="min-w-0 flex-1">
                         <span className="block truncate font-medium">
-                          {target.hostname ?? target.deviceId}
+                          {target.hostname
+                            ? <EntityLink kind="device" id={target.deviceId} name={target.hostname} />
+                            : target.deviceId}
                         </span>
                         {detail && (
                           <span
@@ -243,6 +233,12 @@ export default function RunProgressPanel({ runId, onClose }: RunProgressPanelPro
                           >
                             {detail}
                           </span>
+                        )}
+                        {!target.skipReason && target.resultSummary && target.resultSummary.length > SUMMARY_MAX_CHARS && (
+                          <details className="mt-1 text-xs text-muted-foreground" data-testid={`run-progress-whole-${target.deviceId}`}>
+                            <summary className="cursor-pointer">{t('longTail.fleet.RunProgress.wholeResult')}</summary>
+                            <pre className="mt-1 whitespace-pre-wrap break-words font-sans">{target.resultSummary}</pre>
+                          </details>
                         )}
                       </span>
                     </li>
@@ -253,6 +249,6 @@ export default function RunProgressPanel({ runId, onClose }: RunProgressPanelPro
           </div>
         )}
       </div>
-    </div>
+    </Drawer>
   );
 }

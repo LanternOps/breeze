@@ -329,7 +329,7 @@ describe('handleTicketCreatedEvent', () => {
   // above) are plain strings rather than real Drizzle Column instances,
   // which is exactly what compiles them to bound parameters below instead of
   // quoted identifiers.
-  it('loop guard WHERE clause: scopes to the ticket AND requires the origin OR (non-human origin OR a set agent_run_id)', async () => {
+  it('loop guard WHERE clause: scopes to the ticket AND requires (origin neither human nor system OR a set agent_run_id)', async () => {
     mockCleanTicket();
 
     await handleTicketCreatedEvent(ticketCreatedEvent());
@@ -337,11 +337,13 @@ describe('handleTicketCreatedEvent', () => {
     const whereArg = lastOriginWhereMock!.mock.calls[0]?.[0];
     const { sql: sqlText, params } = new PgDialect().sqlToQuery(whereArg as never);
 
-    // `($1 = $2 and ($3 <> $4 or $5 is not null))` — the ticket-id scope
-    // ANDed with an OR of the two origin arms, i.e. deleting either the
-    // ticket-id scope, the AND, or either OR arm changes this string.
-    expect(sqlText).toBe('($1 = $2 and ($3 <> $4 or $5 is not null))');
-    expect(params).toEqual(['ticket_id', TICKET_ID, 'origin_principal_kind', 'user', 'agent_run_id']);
+    // `($1 = $2 and ($3 not in ($4, $5) or $6 is not null))` — the ticket-id
+    // scope ANDed with an OR of the two origin arms, i.e. deleting either the
+    // ticket-id scope, the AND, or either OR arm changes this string. #13952:
+    // a run-less 'system' note (the routing-rule audit note) is not agent
+    // activity, but the agent_run_id arm still catches anything a run wrote.
+    expect(sqlText).toBe('($1 = $2 and ($3 not in ($4, $5) or $6 is not null))');
+    expect(params).toEqual(['ticket_id', TICKET_ID, 'origin_principal_kind', 'user', 'system', 'agent_run_id']);
   });
 
   // Wave 6 PR 3 review follow-up (#3828): `loadTicketFilterContext` runs

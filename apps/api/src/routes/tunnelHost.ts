@@ -13,6 +13,7 @@ import { Hono, type Context } from 'hono';
 import type { ContentfulStatusCode, UnofficialStatusCode } from 'hono/utils/http-status';
 import { getCookie, generateCookie } from 'hono/cookie';
 import { randomBytes } from 'node:crypto';
+import { isForAnotherSlot } from '../middleware/apiSlotRouting';
 import { consumeWsTicket } from '../services/remoteSessionAuth';
 import { getTrustedClientIp } from '../services/clientIp';
 import { isTunnelOriginEnabledForOrg } from '../services/tunnelOriginOptIn';
@@ -26,11 +27,13 @@ import {
 import {
   HOST_COOKIE_AUDIENCE, HTTP_TUNNEL_COOKIE_TTL_SECONDS, activateTunnelSessionOnExchange,
   authorizeTunnelContinuation, bumpTunnelActivity, decodeUpstreamBody, deviceTargetOrigin,
-  dispatchTunnelHttpRequest, loadOwnedTunnelSession, runTunnelRequestGates, signTunnelCookie, verifyTunnelCookie,
-  type TunnelDispatchOutcome,
+  dispatchTunnelHttpRequest, loadOwnedTunnelSession, nextTunnelCookie, readTunnelCookie,
+  runTunnelRequestGates, signTunnelCookie,
+  type TunnelCookie, type TunnelDispatchOutcome,
 } from './tunnelHttpCore';
 import { TUNNEL_ENTER_PATH, admitTunnelHostRequest, isReservedTunnelPath } from './tunnelHostAdmission';
 import { isNullBodyStatus } from './tunnelDeviceResponse';
+import { isEmbeddedFrameRequest, isMainPageRequest, tunnelFailureResponse, tunnelRefusalResponse } from './tunnelTargetFailure';
 import {
   TUNNEL_FRAME_COOKIE, TUNNEL_TAB_COOKIE, buildHostModeResponseHeaders, buildHostModeUpstreamHeaders, hostModeCsp,
 } from './tunnelHostHeaders';
@@ -74,8 +77,8 @@ function cookieName(context: TunnelCookieContext): string {
 }
 
 /** `__Host-`: no Domain, `Path=/`, `Secure` — a sibling tunnel host can neither set nor overwrite it. */
-async function proxyAuthCookie(userId: string, tunnelId: string, context: TunnelCookieContext): Promise<string> {
-  const value = await signTunnelCookie(userId, tunnelId, { audience: HOST_COOKIE_AUDIENCE, context });
+async function proxyAuthCookie(userId: string, tunnelId: string, context: TunnelCookieContext, first: boolean): Promise<string> {
+  const value = await signTunnelCookie(userId, tunnelId, { audience: HOST_COOKIE_AUDIENCE, context, first });
   return context === 'tab'
     ? generateCookie(TUNNEL_TAB_COOKIE, value, {
       path: '/', secure: true, httpOnly: true, sameSite: 'Lax', maxAge: HTTP_TUNNEL_COOKIE_TTL_SECONDS,
@@ -86,10 +89,10 @@ async function proxyAuthCookie(userId: string, tunnelId: string, context: Tunnel
 }
 
 /** The cookie's JWT binds tunnel id, audience AND context, so a frame token under the tab name fails. */
-async function authenticate(c: Context, tunnelId: string): Promise<{ userId: string; context: TunnelCookieContext } | null> {
+async function authenticate(c: Context, tunnelId: string): Promise<(TunnelCookie & { context: TunnelCookieContext }) | null> {
   for (const context of ['frame', 'tab'] as const) {
-    const userId = await verifyTunnelCookie(getCookie(c, cookieName(context)), tunnelId, { audience: HOST_COOKIE_AUDIENCE, context });
-    if (userId) return { userId, context };
+    const cookie = await readTunnelCookie(getCookie(c, cookieName(context)), tunnelId, { audience: HOST_COOKIE_AUDIENCE, context });
+    if (cookie) return { ...cookie, context };
   }
   return null;
 }
@@ -145,6 +148,10 @@ async function handleEnter(c: Context, tunnelId: string, frameAncestor: string):
   }
 
   const consumed = await consumeWsTicket(ticket, { ip: getTrustedClientIp(c), userAgent: c.req.header('user-agent') ?? '' });
+  if (!consumed.ok && consumed.reason === 'owner_unavailable') {
+    recordTunnelHttpOutcome('host', 'owner_unavailable');
+    return c.text('Service unavailable', 503);
+  }
   if (!consumed.ok || consumed.sessionId !== tunnelId || consumed.sessionType !== 'tunnel-http') return authFailed(c);
 
   const liveAuthority = await authorizeTunnelContinuation(tunnelId, consumed.userId);
@@ -157,7 +164,8 @@ async function handleEnter(c: Context, tunnelId: string, frameAncestor: string):
   // refused exchange leaves the row untouched.
   if (!(await isTunnelOriginEnabledForOrg(owned.orgId))) return gateDenied(c, 'Not found', 404);
   // Conditional on the row still being connectable: never reopens a closed session.
-  if (!(await activateTunnelSessionOnExchange(tunnelId, !owned.startedAt))) return gateDenied(c, 'Not found', 404);
+  const framed = context === 'frame';
+  if (!(await activateTunnelSessionOnExchange(tunnelId, !owned.startedAt, { retry: framed }))) return gateDenied(c, 'Not found', 404);
 
   const nonce = randomBytes(16).toString('base64');
   const headers = new Headers({
@@ -165,7 +173,7 @@ async function handleEnter(c: Context, tunnelId: string, frameAncestor: string):
     'content-security-policy':
       `default-src 'none'; script-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; ${hostModeCsp(frameAncestor)}`,
   });
-  headers.append('set-cookie', await proxyAuthCookie(consumed.userId, tunnelId, context));
+  headers.append('set-cookie', await proxyAuthCookie(consumed.userId, tunnelId, context, framed));
   return new Response(enterPage(nonce, tunnelId, frameAncestor, context), { status: 200, headers });
 }
 
@@ -179,9 +187,15 @@ const CLIENT_CLOSED_REQUEST = 499 as UnofficialStatusCode;
 tunnelHostRoutes.all('*', async (c) => {
   const config = getTunnelOriginConfig();
   if (!config) return c.text('Not found', 404);
-  const tunnelId = matchTunnelHost(c.req.header('host'), config);
-  if (!tunnelId) return c.text('Not found', 404);
-  const tunnelOrigin = buildTunnelOrigin(config, tunnelId);
+  const host = matchTunnelHost(c.req.header('host'), config);
+  if (!host) return c.text('Not found', 404);
+  // This surface ends before the API's own slot check (index.ts).
+  if (isForAnotherSlot(c)) {
+    recordTunnelHttpOutcome('host', 'host_rejected');
+    return c.text('Please try again', 409);
+  }
+  const { tunnelId } = host;
+  const tunnelOrigin = buildTunnelOrigin(config, tunnelId, host.slot);
   const url = new URL(c.req.url);
 
   const admission = admitTunnelHostRequest({
@@ -204,8 +218,13 @@ tunnelHostRoutes.all('*', async (c) => {
   if (isReservedTunnelPath(url.pathname)) return c.text('Not found', 404);
   if (!auth) return authFailed(c);
 
+  const mainPage = isMainPageRequest(c.req.method, (name) => c.req.header(name));
+  const page = { mainPage, frameRules: hostModeCsp(config.frameAncestor) };
   const gate = await runTunnelRequestGates(tunnelId, auth.userId);
-  if (!gate.ok) return gateDenied(c, gate.message, gate.status);
+  if (!gate.ok) {
+    recordTunnelHttpOutcome('host', 'gate_denied');
+    return tunnelRefusalResponse(gate, page);
+  }
   const { session } = gate;
   const targetOrigin = deviceTargetOrigin(session);
 
@@ -245,6 +264,7 @@ tunnelHostRoutes.all('*', async (c) => {
     recordTunnelHttpOutcome('host', 'client_aborted');
     return c.body(null, CLIENT_CLOSED_REQUEST);
   }
+  const firstPage = auth.first && auth.context === 'frame' && isEmbeddedFrameRequest(c.req.method, (name) => c.req.header(name));
   let outcome: TunnelDispatchOutcome;
   try {
     // All gates and budgets passed: the one point for the activity bump.
@@ -256,6 +276,8 @@ tunnelHostRoutes.all('*', async (c) => {
       path: url.pathname + url.search,
       headers: buildHostModeUpstreamHeaders(c.req.header(), { tunnelOrigin, targetOrigin }),
       bodyB64,
+      firstPage,
+      signal,
     });
   } finally {
     slot.release();
@@ -263,20 +285,21 @@ tunnelHostRoutes.all('*', async (c) => {
   if (!outcome.ok) {
     recordTunnelHttpOutcome('host', 'dispatch_failed');
     console.warn(`[tunnel-host] dispatch failed tunnel=${tunnelId} reason=${outcome.reason}`);
-    return c.text(outcome.message, outcome.status);
+    return tunnelFailureResponse(outcome, page);
   }
 
   const { upstream } = outcome;
   if (!isServableStatus(upstream.status)) {
     recordTunnelHttpOutcome('host', 'dispatch_failed');
     console.warn(`[tunnel-host] dispatch failed tunnel=${tunnelId} reason=unservable_status status=${String(upstream.status).slice(0, 16)}`);
-    return c.text('Malformed upstream response', 502);
+    return tunnelRefusalResponse({ status: 502, message: 'Malformed upstream response' }, page);
   }
   const { headers, contentType } = buildHostModeResponseHeaders(upstream.headers ?? {}, {
     context: auth.context, targetOrigin, frameAncestor: config.frameAncestor,
   });
   // Sliding refresh: appended after the device's own (already filtered) cookies.
-  headers.append('set-cookie', await proxyAuthCookie(auth.userId, tunnelId, auth.context));
+  const refreshed = nextTunnelCookie(auth, { firstPage, status: upstream.status });
+  if (refreshed) headers.append('set-cookie', await proxyAuthCookie(auth.userId, tunnelId, auth.context, refreshed.first));
 
   if (isNullBodyStatus(upstream.status)) {
     headers.delete('content-encoding');
@@ -294,7 +317,7 @@ tunnelHostRoutes.all('*', async (c) => {
     if (!decoded.ok) {
       recordTunnelHttpOutcome('host', 'dispatch_failed');
       console.warn(`[tunnel-host] dispatch failed tunnel=${tunnelId} reason=content_encoding`);
-      return c.text('Malformed upstream content encoding', 502);
+      return tunnelRefusalResponse({ status: 502, message: 'Malformed upstream content encoding' }, page);
     }
     if (decoded.decoded) {
       // Host mode: the device owns the origin; only absolute device-origin URLs are mapped.
@@ -310,7 +333,9 @@ tunnelHostRoutes.all('*', async (c) => {
         const status = noteTunnelRewriteOversize('host', tunnelId, rewrite);
         if (rewrite.action === 'refuse') {
           recordTunnelHttpOutcome('host', 'dispatch_failed');
-          return c.text(tunnelRewriteRefusalMessage(rewrite), 502, { [TUNNEL_REWRITE_STATUS_HEADER]: status });
+          return tunnelRefusalResponse(
+            { status: 502, message: tunnelRewriteRefusalMessage(rewrite), headers: { [TUNNEL_REWRITE_STATUS_HEADER]: status } }, page,
+          );
         }
         headers.set(TUNNEL_REWRITE_STATUS_HEADER, status);
       }

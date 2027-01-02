@@ -3,14 +3,13 @@ import { randomUUID } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
 import { canonicalizeScriptParameters, hasVariableTokens } from '@breeze/shared';
 
-import { db, runOutsideDbContext, withSystemDbAccessContext, withDbTransactionIfHeld } from '../db';
+import { db, withSystemDbAccessContext, withDbTransactionIfHeld } from '../db';
 import {
-  buildRestorePointRequest,
-  discardRestorePointRequest,
+  discardRecordedRestorePointRequest,
+  recordRestorePointRequest,
   restorePointPayloadField,
 } from './restorePointRequest';
-import type { RestorePointRequestBlock } from '@breeze/shared';
-import { devices, scriptExecutions, scripts, users } from '../db/schema';
+import { devices, scriptExecutions, scripts } from '../db/schema';
 import type { ScriptProposalRow } from '../db/schema/scriptProposals';
 import type { ScriptApprovalMethod } from '@breeze/shared';
 import { sha256Content } from './scriptVersions';
@@ -32,12 +31,22 @@ import {
 import { dispatchCommandToAgent, dispatchDisposition } from './agentCommandRelay';
 import { captureException } from './sentry';
 import { isParkedDevice, PARKED_DEVICE_COMMAND_REFUSAL_MESSAGE } from './unassignedPool/deliveryEligibility';
-import { deviceTenantAcceptsCommand, TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE } from './tenantWorkEligibility';
+import {
+  deviceTenantAcceptsCommand,
+  TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE,
+  TenantInactiveCommandRefusedError,
+} from './tenantWorkEligibility';
+import { orgAcceptsWorkOnHeldTransaction } from './heldTenantStatus';
 import { createAuditLogAsync } from './auditService';
 import { checkScriptMaintenanceSuppression } from './scriptMaintenanceGate';
+import {
+  preparedFactsFor,
+  probeScriptActor,
+  resolveScriptRestorePoint,
+  type ScriptDispatchPreparation,
+} from './scriptDispatchPreparation';
 import { loadBuiltinNameContext } from './sourcedParameterNames';
 import {
-  devicesOutsideRequesterScriptAuthority,
   REQUESTER_NO_SCRIPT_AUTHORITY_MESSAGE,
   REQUESTER_NO_SCRIPT_AUTHORITY_REASON,
 } from './scriptRequesterAuthority';
@@ -200,6 +209,14 @@ export type DispatchScriptInput = {
    * and calls `deliver()` after its transaction commits.
    */
   deferDelivery?: boolean;
+  /**
+   * #15416 — this device's entry from `prepareScriptDispatches`. REQUIRED for a
+   * caller whose transaction has a tenant scope: without it the system-scope
+   * reads would need a second connection while that transaction holds locks, so
+   * a dispatch in a held tenant scope without a preparation throws. A caller in
+   * a system context leaves it out.
+   */
+  preparation?: ScriptDispatchPreparation;
 };
 
 /** Why an attempted delivery did or did not reach the agent. */
@@ -377,7 +394,12 @@ export async function dispatchScriptToDevice(input: DispatchScriptInput): Promis
   if (await isParkedDevice(db, device.id)) {
     return { ok: false, code: 'device_pending_assignment', error: PARKED_DEVICE_COMMAND_REFUSAL_MESSAGE };
   }
-  if (!(await deviceTenantAcceptsCommand({ deviceId: device.id, commandType: 'script' }))) {
+  // #15416 — what a tenant-scoped caller read before its transaction. Without
+  // it, each read below joins the caller's system context.
+  const facts = preparedFactsFor(input.preparation, device, input);
+  const tenantAccepts = facts?.tenantAccepts
+    ?? await deviceTenantAcceptsCommand({ deviceId: device.id, commandType: 'script' });
+  if (!tenantAccepts) {
     return { ok: false, code: 'tenant_inactive', error: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE };
   }
   // #4919 — before the liveness read and before any row is written. Ordered
@@ -587,70 +609,14 @@ export async function dispatchScriptToDevice(input: DispatchScriptInput): Promis
   }
 
   // #3826 Wave 4A Task 3: agent principals reach dispatch through the SAME
-  // handlers humans use (an `ai_agent` AuthContext's `auth.user.id` is the
-  // agent's `ai_agents.id`, not a `users.id` — see
-  // services/aiAgents/agentAuthContext.ts). Both `triggeredBy` (inserted
-  // below into `script_executions.triggered_by`, FK -> users.id,
-  // schema/scripts.ts:126) and `createdBy` (forwarded to queueCommand, whose
-  // `device_commands.created_by` is the SAME FK shape) would otherwise die on
-  // a 23503 the first time an agent-released run reaches here. Mirrors the
-  // shipped `commandQueue.ts:855-889` probe precedent: one indexed PK lookup
-  // on whichever id is present, run inside `withSystemDbAccessContext` (same
-  // as the precedent) since `users` is an RLS-forced dual-axis table and a
-  // contextless read DENIES rather than bypassing — any id that isn't a
-  // users row degrades to NULL on both columns rather than aborting the
-  // dispatch.
-  //
-  // Single probe for both columns: every real caller passes the SAME id for
-  // triggeredBy and createdBy (or supplies only one — automation's raw
-  // command action has no execution row and so no triggeredBy at all), so
-  // one lookup on whichever is present settles both writes. `createdBy` is
-  // preferred as the probe candidate since it is the one that always reaches
-  // queueCommand.
-  //
-  // #4299: the probe must ESCAPE the caller's context before opening the
-  // system one. `withDbAccessContext` short-circuits when a store already
-  // exists, so `withSystemDbAccessContext` on its own is a no-op inside a
-  // request — the "system" probe silently inherits the caller's scope. Under
-  // the org-scoped, user-less context `dbAccessContextFromAuth` builds for an
-  // `ai_agent` principal, a partner-level human (`users.org_id IS NULL`)
-  // matches NO branch of the RLS SELECT policy on `users` (partner access is
-  // not granted to an org-scoped caller, the org branch is skipped on a NULL
-  // `org_id`, and `breeze_current_user_id()` is null), so the probe reads zero
-  // rows and degrades a REAL human to NULL on both columns. This path is
-  // FK-safe, so that damage is silent — no 23503, just attribution quietly
-  // lost. `runOutsideDbContext` clears both stores, which is what lets the
-  // nested `withSystemDbAccessContext` open a genuinely fresh system-scoped
-  // transaction. Mirrors the fix shipped for `resolveCommandCreatedBy` in
-  // commandQueue.ts (#4292); note the directly-imported `runOutsideDbContext`
-  // is used, never `db.runOutsideDbContext` (the `db` proxy delegates to the
-  // active transaction, which has no such method).
-  //
-  // #13624: the same system context also answers the delivery-time requester
-  // authority question for `createdBy` (scriptRequesterAuthority.ts) — the
-  // rule `scriptCommandRevalidation.ts` applies to this command's
-  // `created_by` before it is handed to the agent. A requester it would
-  // cancel for is refused HERE, before the execution or command row exists.
-  // Only a real `createdBy` is asked: a degraded id becomes `created_by =
-  // NULL`, which delivery does not revalidate, and a dispatch with no
-  // requester (automation, monitors, system work) is never refused by it.
+  // handlers humans use, with an `ai_agents.id` as `auth.user.id`. Both
+  // `triggeredBy` and `createdBy` are written to FKs on users.id, so an id that
+  // is not a users row degrades to NULL on both columns instead of dying on a
+  // 23503. The same probe answers the delivery-time requester authority
+  // question (#13624): a requester delivery would cancel for is refused HERE,
+  // before the execution or command row exists. See `probeScriptActor`.
   const actorCandidateId = input.createdBy ?? input.triggeredBy ?? null;
-  const actorProbe = actorCandidateId
-    ? await runOutsideDbContext(() =>
-        withSystemDbAccessContext(async () => {
-          const [userRow] = await db
-            .select({ id: users.id })
-            .from(users)
-            .where(eq(users.id, actorCandidateId))
-            .limit(1);
-          if (!userRow) return { isRealUser: false, requesterOutsideAuthority: false };
-          const requesterOutsideAuthority = input.createdBy
-            ? (await devicesOutsideRequesterScriptAuthority(db, input.createdBy, [device])).size > 0
-            : false;
-          return { isRealUser: true, requesterOutsideAuthority };
-        }),
-      )
-    : { isRealUser: true, requesterOutsideAuthority: false };
+  const actorProbe = facts?.actor ?? await probeScriptActor(input, device);
   if (actorProbe.requesterOutsideAuthority) {
     return { ok: false, code: REQUESTER_NO_SCRIPT_AUTHORITY_REASON, error: REQUESTER_NO_SCRIPT_AUTHORITY_MESSAGE };
   }
@@ -684,6 +650,13 @@ export async function dispatchScriptToDevice(input: DispatchScriptInput): Promis
       );
     }
   }
+
+  // #4609 W05 / #15416 — the System Restore checkpoint decision, made BEFORE
+  // the first write: from the insert below until the caller commits, its
+  // transaction holds locks on the device and the organization, so nothing
+  // after this line may wait on another connection. A resolution failure
+  // therefore leaves no row to clean up.
+  const restorePoint = facts ? facts.restorePoint : await resolveScriptRestorePoint(source, device);
 
   let executionId: string | null = null;
   if (source.kind === 'saved' || source.kind === 'proposal') {
@@ -753,8 +726,7 @@ export async function dispatchScriptToDevice(input: DispatchScriptInput): Promis
 
   let payload: Record<string, unknown>;
   let command: Awaited<ReturnType<typeof queueCommand>>;
-  let stage: 'payload build' | 'queueCommand' = 'payload build';
-  let restorePoint: RestorePointRequestBlock | null = null;
+  let stage: 'payload build' | 'restore point record' | 'tenant status read' | 'queueCommand' = 'payload build';
   try {
     // Payload build lives inside this guarded region (not after it) so a seal
     // failure — #3409 PR4a made the 'script' entry real — also discards the
@@ -766,22 +738,9 @@ export async function dispatchScriptToDevice(input: DispatchScriptInput): Promis
     // Live since PR4c-2: `secretEnv` is set for `tenantSecret` parameters and
     // sealed here into `secretEnvEnvelope`; without one this is a passthrough.
     const reservedCommandId = randomUUID();
-    // #4609 W05: the System Restore checkpoint decision, resolved inside this
-    // guarded region so a resolution failure also discards the pending
-    // execution row. Stamped BEFORE encryption; the block carries no secret
-    // material and the encryptor passes it through untouched. Null (no
+    // The restore-point block is stamped BEFORE encryption; it carries no
+    // secret material and the encryptor passes it through untouched. Null (no
     // policy, toggle off, non-Windows) adds no key at all.
-    restorePoint = await buildRestorePointRequest({
-      deviceId: device.id,
-      orgId: device.orgId,
-      osType: device.osType,
-      trigger: 'script',
-      label: source.kind === 'saved' ? `run script ${source.script.name}`
-        : source.kind === 'proposal' ? 'run reviewed script'
-          : 'run command',
-      deviceCommandId: reservedCommandId,
-      scriptExecutionId: executionId,
-    });
     payload = encryptSensitivePayloadFields('script', {
       scriptId: payloadScriptId,
       ...(executionId ? { executionId } : {}),
@@ -816,8 +775,25 @@ export async function dispatchScriptToDevice(input: DispatchScriptInput): Promis
       ...(input.targetSessionId != null ? { targetSessionId: input.targetSessionId } : {}),
       ...restorePointPayloadField(restorePoint),
     }, { commandId: reservedCommandId, deviceId: device.id });
+    // The ledger row, on this transaction: it commits or rolls back with the
+    // command. Nothing is written when no checkpoint is asked for.
+    stage = 'restore point record';
+    await recordRestorePointRequest(restorePoint, {
+      deviceId: device.id,
+      orgId: device.orgId,
+      trigger: 'script',
+      deviceCommandId: reservedCommandId,
+      scriptExecutionId: executionId,
+    });
+    // Prepared facts were read before the caller's transaction, so the tenant
+    // status is read again here, on that transaction. Without a preparation the
+    // read above was made in this dispatch already.
+    stage = 'tenant status read';
+    const tenantStillAccepts = facts ? await orgAcceptsWorkOnHeldTransaction(device.orgId) : tenantAccepts;
+    if (!tenantStillAccepts) throw new TenantInactiveCommandRefusedError(device.id, 'script');
     stage = 'queueCommand';
-    command = await queueCommand(device.id, 'script', payload, safeCreatedBy ?? undefined, {
+    // In a savepoint: after a failed insert the discards below still work.
+    command = await withDbTransactionIfHeld(() => queueCommand(device.id, 'script', payload, safeCreatedBy ?? undefined, {
       commandId: reservedCommandId,
       // #5128: the DELIVERY deadline. Before this, a script queued for an
       // offline laptop was reaped after ~10 min by its own 300 s EXECUTION
@@ -825,6 +801,7 @@ export async function dispatchScriptToDevice(input: DispatchScriptInput): Promis
       // reconnects".
       deliverBy,
       submittedOrgId: device.orgId,
+      preread: { tenantAccepts: tenantStillAccepts, orgId: device.orgId, createdBy: safeCreatedBy },
       // #5022 W01: the script's own command row carries the origin too, so a
       // reader of device_commands alone can still answer "who decided this" --
       // but NOT a second audit row, ONLY when the `ai.script.executed` write
@@ -839,15 +816,18 @@ export async function dispatchScriptToDevice(input: DispatchScriptInput): Promis
       ...(input.aiOrigin
         ? { aiOrigin: input.aiOrigin, suppressAiCommandAudit: Boolean(executionId) }
         : {}),
-    });
+    }));
   } catch (err) {
     await discardPendingExecution(`${stage} threw`);
-    await discardRestorePointRequest(restorePoint);
+    await discardRecordedRestorePointRequest(restorePoint);
+    if (err instanceof TenantInactiveCommandRefusedError) {
+      return { ok: false, code: 'tenant_inactive', error: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE };
+    }
     throw err;
   }
   if (!command) {
     await discardPendingExecution('queueCommand returned no row');
-    await discardRestorePointRequest(restorePoint);
+    await discardRecordedRestorePointRequest(restorePoint);
     return { ok: false, code: 'insert_failed', error: 'Failed to create command' };
   }
 
@@ -949,7 +929,7 @@ export async function dispatchScriptToDevice(input: DispatchScriptInput): Promis
             // #8318 §6.4: to the agent_id read IN the claim, not `device.agentId`
             // read before it (a reattach or re-enroll may have committed since).
             disposition = dispatchDisposition(
-              await dispatchCommandToAgent(claimed.agentId, toAgentCommandFrame(deliverable)),
+              await dispatchCommandToAgent(claimed.agentId, toAgentCommandFrame(deliverable), { recordUnder: claimed.recordUnder }),
             );
           } catch (sendErr) {
             // Contract violation (the facade never rejects). The frame may

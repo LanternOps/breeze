@@ -7,7 +7,7 @@
  * Approve and Deny each auto-create an org-level, priority-0 assignment, so the
  * second default list used to tie with the first and silently govern zero
  * devices. Both functions here read the real resolver
- * (resolveSoftwarePolicyWinnerForDevice / resolveSoftwarePolicyCoverage), so
+ * (resolveSoftwarePolicyWinnersForDevices / resolveSoftwarePolicyCoverage), so
  * what they report is what the compliance worker will do.
  *
  * Runs in the caller's DB context (RLS applies).
@@ -24,9 +24,10 @@ import {
 import {
   compareByHierarchy,
   resolveSoftwarePolicyCoverage,
-  resolveSoftwarePolicyWinnerForDevice,
+  resolveSoftwarePolicyWinnersForDevices,
   type SoftwarePolicyOverride,
 } from './featureConfigResolver';
+import { createExecutionTargetScan } from './executionTargetGating';
 import { notParkedDeviceCondition } from './unassignedPool/selectorPredicate';
 
 /** Stable error code: the write would go into a policy that governs no device. */
@@ -125,10 +126,11 @@ function describeCompetitor(c: SoftwarePolicyCompetitor): string {
  * org-level software policy assignment that outranks ours would win every
  * device that enrolls, so that refuses too.
  *
- * Known gap: the check runs before the write and holds no lock, so two
- * simultaneous first-time Approve and Deny calls in one org can both pass and
- * tie. The coverage indicator then shows the loser as "applies to 0 devices",
- * and the next write into it is refused.
+ * The check itself holds no lock. The default-list write
+ * (softwareInventoryDefaultLists.ts) runs it under a per-organization advisory
+ * lock held until the request transaction ends, so two first-time Approve and
+ * Deny calls in one org no longer both pass it and tie: the second sees the
+ * first one's list and assignment (#7947).
  */
 export async function checkDefaultListPlacement(params: {
   orgId: string;
@@ -242,9 +244,11 @@ export async function checkDefaultListPlacement(params: {
   };
 
   const BATCH_SIZE = 50;
+  const scan = createExecutionTargetScan();
   for (let i = 0; i < orgDevices.length; i += BATCH_SIZE) {
     const batch = orgDevices.slice(i, i + BATCH_SIZE);
-    const winners = await Promise.all(batch.map((d) => resolveSoftwarePolicyWinnerForDevice(d.id)));
+    const byDevice = await resolveSoftwarePolicyWinnersForDevices(batch.map((d) => d.id), { scan });
+    const winners = batch.map((d) => byDevice.get(d.id) ?? null);
     for (const winner of winners) {
       const alreadyOurs = winner !== null && isOurs(winner);
       if (winner === null || alreadyOurs || compareByHierarchy(ours, winner) < 0) {

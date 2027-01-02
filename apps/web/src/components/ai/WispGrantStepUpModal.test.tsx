@@ -458,6 +458,49 @@ describe('WispGrantStepUpModal (W04 Task 7, w00 A4 handshake)', () => {
     expect(h.showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: 'Unattended reads turned on' }));
   });
 
+  it('turning it on with the event logs names them, and both flags reach the preview and the refresh', async () => {
+    routes((url, init) => (url === '/wisp/grants/g-1/refresh' && init?.method === 'POST' ? res(grantDto(null)) : undefined));
+    const onGranted = vi.fn();
+    render(
+      <WispGrantStepUpModal open defaultOrgId={null} refresh={{ grantId: 'g-1', orgId: null, unattendedReads: true, unattendedEventLogs: true }} onClose={vi.fn()} onGranted={onGranted} />,
+    );
+    expect(screen.getAllByText('Turn on unattended reads').length).toBeGreaterThan(0);
+    expect(screen.getByTestId('wisp-grant-event-logs')).toHaveTextContent('Windows Hello');
+    expect(screen.getByTestId('wisp-grant-event-logs')).toHaveTextContent('PowerShell logs always ask');
+    // The confirmation covers the whole switch, so it names all of it, not only the logs.
+    for (const read of ['Read a registry key', 'Read a registry value', 'Search the Security event log', 'Save a note about a device']) {
+      expect(screen.getByTestId('wisp-grant-event-logs')).toHaveTextContent(read);
+    }
+    await confirmWithCode();
+    await waitFor(() => expect(onGranted).toHaveBeenCalledTimes(1));
+    expect(calls('/wisp/grants/preview')[0]![0]).toBe('/wisp/grants/preview?grantId=g-1&unattendedReads=true&unattendedEventLogs=true');
+    const post = h.fetchWithAuth.mock.calls.find(([u]) => u === '/wisp/grants/g-1/refresh')!;
+    expect(JSON.parse(String((post[1] as RequestInit).body))).toEqual({ stepUpGrantId: 'su-1', unattendedReads: true, unattendedEventLogs: true });
+  });
+
+  it('confirming the event logs on a grant that is already on: its own title and toast, and only that flag', async () => {
+    routes((url, init) => (url === '/wisp/grants/g-1/refresh' && init?.method === 'POST' ? res(grantDto(null)) : undefined));
+    const onGranted = vi.fn();
+    render(
+      <WispGrantStepUpModal open defaultOrgId={null} refresh={{ grantId: 'g-1', orgId: null, unattendedEventLogs: true }} onClose={vi.fn()} onGranted={onGranted} />,
+    );
+    expect(screen.getAllByText('Let Wisp read more event logs').length).toBeGreaterThan(0);
+    expect(screen.getByTestId('wisp-grant-event-logs')).toHaveTextContent('Application');
+    expect(screen.getByTestId('wisp-grant-event-logs')).not.toHaveTextContent('registry');
+    expect(screen.getByTestId('wisp-grant-modal')).toHaveTextContent('Applies to new conversations and new background runs.');
+    await confirmWithCode();
+    await waitFor(() => expect(onGranted).toHaveBeenCalledTimes(1));
+    expect(calls('/wisp/grants/preview')[0]![0]).toBe('/wisp/grants/preview?grantId=g-1&unattendedEventLogs=true');
+    const post = h.fetchWithAuth.mock.calls.find(([u]) => u === '/wisp/grants/g-1/refresh')!;
+    expect(JSON.parse(String((post[1] as RequestInit).body))).toEqual({ stepUpGrantId: 'su-1', unattendedEventLogs: true });
+    expect(h.showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: 'Wisp can now read these event logs without asking' }));
+  });
+
+  it('a plain refresh says nothing about event logs', () => {
+    render(<WispGrantStepUpModal open defaultOrgId={null} refresh={{ grantId: 'g-1', orgId: null }} onClose={vi.fn()} onGranted={vi.fn()} />);
+    expect(screen.queryByTestId('wisp-grant-event-logs')).toBeNull();
+  });
+
   it('#10973: the thread read after turning it on carries the switch to onGranted', async () => {
     const on = { ...threadBody(null), data: { ...threadBody(null).data, grant: { ...threadBody(null).data.grant, unattendedReads: true } } };
     routes((url, init) => {

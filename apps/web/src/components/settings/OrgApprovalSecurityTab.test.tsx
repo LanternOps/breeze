@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { getPolicyMock, putPolicyMock, runActionMock } = vi.hoisted(() => ({
@@ -64,8 +64,67 @@ describe('OrgApprovalSecurityTab', () => {
     render(<OrgApprovalSecurityTab />);
     await waitFor(() => screen.getByTestId('approval-security-tab'));
     expect(screen.getByTestId('approval-security-scope-note').textContent).toMatch(
-      /every organization under your partner account/i,
+      /every organization under your partner account, not only this one/i,
     );
+  });
+
+  it('says so before the first field, and links the partner settings only for someone who can open them', async () => {
+    const { rerender } = render(<OrgApprovalSecurityTab />);
+    const note = await screen.findByTestId('approval-security-scope-note');
+    expect(note.compareDocumentPosition(screen.getByTestId('level-low')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(note).toHaveAttribute('role', 'note');
+    expect(screen.queryByTestId('approval-security-partner-link')).toBeNull();
+    rerender(<OrgApprovalSecurityTab canOpenPartnerSettings />);
+    expect(screen.getByTestId('approval-security-partner-link')).toHaveAttribute('href', '/settings/partner#security');
+  });
+
+  it('the message after saving says that every organization follows the rule', async () => {
+    render(<OrgApprovalSecurityTab />);
+    fireEvent.click(await screen.findByTestId('save-approval-security'));
+    await waitFor(() => expect(runActionMock).toHaveBeenCalled());
+    expect(runActionMock.mock.calls[0]![0].successMessage).toMatch(/every organization under your partner account/i);
+  });
+
+  it('reports unsaved edits, and none after a value is put back or saved', async () => {
+    const onDirty = vi.fn();
+    render(<OrgApprovalSecurityTab onDirty={onDirty} />);
+    fireEvent.change(await screen.findByTestId('level-low'), { target: { value: '2' } });
+    expect(onDirty).toHaveBeenLastCalledWith(true);
+    fireEvent.change(screen.getByTestId('level-low'), { target: { value: '1' } });
+    expect(onDirty).toHaveBeenLastCalledWith(false);
+    fireEvent.change(screen.getByTestId('level-low'), { target: { value: '2' } });
+    getPolicyMock.mockResolvedValue({ ...inheritingState(), policy: { floorOverrides: { low: 2 }, requireEnrollment: null, enforceFrom: null } });
+    fireEvent.click(screen.getByTestId('save-approval-security'));
+    await waitFor(() => expect(onDirty).toHaveBeenLastCalledWith(false));
+  });
+
+  it('a read from an earlier save never replaces the form of a later one', async () => {
+    render(<OrgApprovalSecurityTab />);
+    await screen.findByTestId('level-low');
+    let first: (state: unknown) => void = () => {};
+    getPolicyMock.mockReturnValueOnce(new Promise((resolve) => { first = resolve; }));
+    fireEvent.click(screen.getByTestId('save-approval-security'));
+    await waitFor(() => expect(getPolicyMock).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.getByTestId('save-approval-security')).toBeEnabled());
+    fireEvent.change(screen.getByTestId('level-low'), { target: { value: '2' } });
+    let failSecond: (error: Error) => void = () => {};
+    putPolicyMock.mockReturnValueOnce(new Promise((_, reject) => { failSecond = reject; }));
+    fireEvent.click(screen.getByTestId('save-approval-security'));
+    await act(async () => { first(inheritingState()); });
+    await act(async () => { failSecond(new Error('refused')); });
+    expect(screen.getByTestId('level-low')).toHaveValue('2');
+  });
+
+  it('keeps what was chosen while the saved policy is read again', async () => {
+    render(<OrgApprovalSecurityTab />);
+    await screen.findByTestId('level-low');
+    let answer: (state: unknown) => void = () => {};
+    getPolicyMock.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    fireEvent.click(screen.getByTestId('save-approval-security'));
+    await waitFor(() => expect(getPolicyMock).toHaveBeenCalledTimes(2));
+    fireEvent.change(screen.getByTestId('level-low'), { target: { value: '2' } });
+    await act(async () => { answer(inheritingState()); });
+    expect(screen.getByTestId('level-low')).toHaveValue('2');
   });
 
   it('loads the policy and renders a per-tier control for all four tiers', async () => {

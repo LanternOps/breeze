@@ -426,7 +426,10 @@ const CANONICAL_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
  * refuses it at boot). Empty or absent → empty set. Read at CALL time.
  */
 export function wispActOrgIds(): ReadonlySet<string> {
-  const raw = process.env.BREEZE_WISP_ACT_ORG_IDS;
+  return uuidList(process.env.BREEZE_WISP_ACT_ORG_IDS);
+}
+
+function uuidList(raw: string | undefined): ReadonlySet<string> {
   const ids = new Set<string>();
   if (!raw) return ids;
   for (const entry of raw.split(',')) {
@@ -434,6 +437,18 @@ export function wispActOrgIds(): ReadonlySet<string> {
     if (CANONICAL_UUID.test(id)) ids.add(id);
   }
   return ids;
+}
+
+/**
+ * AI auto mode, wave 1 (#11990): the partners whose already decided AI
+ * approvals jobs/aiActionReviewShadow.ts reviews, from
+ * BREEZE_AI_ACTION_REVIEW_SHADOW_PARTNER_IDS (comma-separated UUIDs, parsed as
+ * above). Empty or absent = the job reads nothing and calls no model. Each
+ * review is paid from the AI budget of the conversation's org, so list only
+ * partners whose AI use you pay for. Read at CALL time.
+ */
+export function aiActionReviewShadowPartnerIds(): ReadonlySet<string> {
+  return uuidList(process.env.BREEZE_AI_ACTION_REVIEW_SHADOW_PARTNER_IDS);
 }
 
 export type WispActingAvailability = 'available' | 'off' | 'org_not_listed';
@@ -885,6 +900,94 @@ export function breezeRole(): BreezeRole {
   if (raw === 'api' || raw === 'worker') return raw;
   console.warn(`[config] BREEZE_ROLE="${raw}" is not all|api|worker — treating as all`);
   return 'all';
+}
+
+/** A slot goes into a URL path (`/i/<slot>`), so: one DNS-label-like segment. */
+const INSTANCE_SLOT_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/;
+
+export function isValidInstanceSlot(value: string): boolean {
+  return INSTANCE_SLOT_PATTERN.test(value);
+}
+
+/**
+ * This API process's stable name among several (`api-1`, `api-2`, …), or `null`
+ * (#13656 W3a1). Unlike the instance id it survives a restart, so it can be
+ * routed to; it therefore never proves which process holds a socket. An invalid
+ * value refuses boot (validate.ts); here it reads as unset.
+ */
+export function breezeInstanceSlot(): string | null {
+  const raw = (process.env.BREEZE_INSTANCE_SLOT ?? '').trim();
+  return isValidInstanceSlot(raw) ? raw : null;
+}
+
+/**
+ * Longest slot name the proxy routes. A host-mode tunnel carries the slot in its
+ * leftmost DNS label, `<tunnel uuid>--<slot>`: 36 + 2 + 25 is the 63 characters
+ * a label may have.
+ */
+export const ROUTED_SLOT_MAX_LENGTH = 25;
+
+/**
+ * The entries of a `BREEZE_API_SLOTS` value, separated by commas, spaces, tabs,
+ * CRs or LFs, unchecked. Exactly the separators of
+ * docker/render-caddy-api-slots.sh (#14260): any other whitespace (a vertical
+ * tab, a no-break space…) stays inside an entry, which is then not a valid
+ * name, so the API refuses every list the proxy renderer refuses.
+ */
+export function splitApiSlots(raw: string | undefined): string[] {
+  return (raw ?? '').split(/[ \t\r\n,]+/).filter(Boolean);
+}
+
+/** A slot-valued variable with surrounding spaces, tabs, CRs and LFs dropped, as the proxy renderer reads it (#14260). */
+export function trimSlotValue(raw: string | undefined): string {
+  return (raw ?? '').replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, '');
+}
+
+export function isRoutableSlot(value: string): boolean {
+  return value.length <= ROUTED_SLOT_MAX_LENGTH && isValidInstanceSlot(value);
+}
+
+/**
+ * The slots the proxy has a route for (`BREEZE_API_SLOTS`, the value
+ * docker/render-caddy-api-slots.sh renders the proxy file from), or an empty
+ * list (#13656 W3a2). Empty is every one-process install: no slot URL is minted
+ * and no slot check runs. An invalid list refuses boot (validate.ts); here its
+ * invalid entries are dropped.
+ */
+export function breezeApiSlots(): string[] {
+  return splitApiSlots(process.env.BREEZE_API_SLOTS).filter(isRoutableSlot);
+}
+
+/**
+ * The slot whose process serves every AI session (#13656 W4d), or `null` with
+ * no slots configured. `BREEZE_AI_SLOT` names it; unset, it is the first slot
+ * of `BREEZE_API_SLOTS`. The proxy sends the AI session routes there
+ * (docker/render-caddy-api-slots.sh) and every other process refuses them
+ * (middleware/aiProcessPin.ts). A value that is not a listed slot refuses boot
+ * (validate.ts); here it reads as unset.
+ */
+export function breezeAiSlot(): string | null {
+  const slots = breezeApiSlots();
+  if (slots.length === 0) return null;
+  const named = trimSlotValue(process.env.BREEZE_AI_SLOT);
+  return slots.includes(named) ? named : slots[0]!;
+}
+
+/** Whether this process serves AI sessions: always with no slots, else only the AI slot's process. */
+export function isAiProcess(): boolean {
+  const aiSlot = breezeAiSlot();
+  return aiSlot === null || breezeInstanceSlot() === aiSlot;
+}
+
+/**
+ * Whether viewer tickets are minted as V3, bound to the agent socket's owner
+ * (#13656 W3a1). Every process reads V3 whatever this says; it may be on only
+ * once no process of a release without the V3 reader is left. On, it also makes
+ * this process refuse tickets that name no owner while another API process is
+ * proven live (services/remoteTicketOwner.ts); off, those are redeemed as always.
+ */
+export function remoteTicketV3Enabled(): boolean {
+  return envFlag('BREEZE_REMOTE_TICKET_V3', false);
 }
 
 // Recognizes an AFFIRMATIVE self-host declaration: IS_HOSTED explicitly set to

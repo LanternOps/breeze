@@ -1,3 +1,4 @@
+import { refuseBitLockerChoiceMisuse } from './devices/bitLockerChoiceGuard';
 import { isDeviceOwned } from '../services/alertOwner';
 import { Hono, type Context } from 'hono';
 import { zValidator } from '../lib/validation';
@@ -38,7 +39,7 @@ import { executeScriptOnDevices } from '../services/scriptExecution';
 import { getTrustedClientIpOrUndefined } from '../services/clientIp';
 import { emitAlertStateFeedback } from '../services/mlFeedbackEmitters';
 import { resolveMobileInstallationId } from '../services/mobileDeviceBinding';
-import { planMobileDeviceId, saltDeviceId, unregisterMobileDevices } from '../services/mobileDeviceIdentity';
+import { holdLiveSession, planMobileDeviceId, saltDeviceId, unregisterMobileDevices } from '../services/mobileDeviceIdentity';
 import { captureMessage } from '../services/sentry';
 import { createReportThrottle } from '../utils/reportThrottle';
 import { isPgUniqueViolation } from '../utils/pgErrors';
@@ -63,6 +64,12 @@ import { topologySessionAccessCondition } from '../services/topology/aiSessionAc
 
 import { notParkedDeviceCondition } from '../services/unassignedPool/selectorPredicate';
 import { wakeFailureStatus } from '../services/wakeFailureStatus';
+import {
+  bitLockerAgentTooOldMessage,
+  BITLOCKER_SUSPEND_DELAY_MESSAGE,
+  decideRestartBitLocker,
+} from '../services/restartBitLocker';
+import { withRestartSuspendKey } from '../services/restartSuspendFence';
 export const mobileRoutes = new Hono();
 const requireMobileAlertRead = requirePermission(PERMISSIONS.ALERTS_READ.resource, PERMISSIONS.ALERTS_READ.action);
 const requireMobileAlertAcknowledge = requirePermission(PERMISSIONS.ALERTS_ACKNOWLEDGE.resource, PERMISSIONS.ALERTS_ACKNOWLEDGE.action);
@@ -469,7 +476,8 @@ const registerDeviceSchema = z.object({
 
 const registerPushTokenSchema = z.object({
   token: z.string().min(1),
-  platform: z.enum(['ios', 'android'])
+  platform: z.enum(['ios', 'android']),
+  appVersion: z.string().max(50).optional()
 });
 
 const unregisterPushTokenSchema = z.object({
@@ -522,6 +530,9 @@ const summaryQuerySchema = z.object({
   orgId: z.string().guid().optional()
 });
 
+/** The answer of the auth middleware to a token that no longer counts. */
+const sessionEnded = (c: Context) => c.json({ error: 'Invalid or expired token' }, 401);
+
 // Apply auth middleware to all routes
 mobileRoutes.use('*', authMiddleware);
 
@@ -532,8 +543,9 @@ mobileRoutes.post(
   zValidator('json', registerPushTokenSchema),
   async (c) => {
     const auth = c.get('auth');
-    const { token, platform } = c.req.valid('json');
+    const { token, platform, appVersion } = c.req.valid('json');
     const now = new Date();
+    if (!(await holdLiveSession(auth.user.id, auth.token?.sid))) return sessionEnded(c);
 
     // #2913: key the row on the phone's per-install id (the value the
     // blocked-device middleware looks up) rather than on the push-token hash.
@@ -574,6 +586,8 @@ mobileRoutes.post(
     }
 
     const tokenFields = {
+      ...(appVersion !== undefined ? { appVersion } : {}),
+      installationId,
       fcmToken: platform === 'android' ? token : null,
       apnsToken: platform === 'ios' ? token : null,
       notificationsEnabled: true,
@@ -780,6 +794,7 @@ mobileRoutes.post(
   async (c) => {
     const auth = c.get('auth');
     const data = c.req.valid('json');
+    if (!(await holdLiveSession(auth.user.id, auth.token?.sid))) return sessionEnded(c);
     // Key the row on the same installation id the blocked-device check looks
     // up (signed claim, then the pre-binding header). The body id is never a
     // key: every released app sends the installation header, so a caller
@@ -801,6 +816,7 @@ mobileRoutes.post(
 
     const updateSet: Record<string, unknown> = {
       userId: auth.user.id,
+      installationId: deviceId,
       platform: data.platform,
       fcmToken,
       apnsToken,
@@ -845,6 +861,7 @@ mobileRoutes.post(
       .values({
         userId: auth.user.id,
         deviceId: insertDeviceId,
+        installationId: deviceId,
         platform: data.platform,
         model: data.model,
         osVersion: data.osVersion,
@@ -903,6 +920,7 @@ mobileRoutes.patch(
     if (data.enabled === undefined && data.severities === undefined && data.quietHours === undefined) {
       return c.json({ error: 'No settings provided' }, 400);
     }
+    if (data.enabled && !(await holdLiveSession(auth.user.id, auth.token?.sid))) return sessionEnded(c);
 
     const updates: Record<string, unknown> = {
       updatedAt: new Date()
@@ -1493,6 +1511,8 @@ mobileRoutes.post(
   requireScope('organization', 'partner', 'system'),
   requireMobileDeviceExecute,
   requireMfa(),
+  // #13203: quick actions stay policy-only; refuse rather than strip the field.
+  refuseBitLockerChoiceMisuse('refuse-all'),
   zValidator('json', deviceActionSchema),
   requireScriptExecuteForRunScript,
   async (c) => {
@@ -1532,6 +1552,8 @@ mobileRoutes.post(
         network: wake.network,
         broadcast: wake.broadcast,
         macs: wake.macs,
+        // The send may have been made but was not confirmed (services/wakeOnLan.ts).
+        ...(wake.delivery ? { delivery: wake.delivery } : {}),
       }, 202);
     }
 
@@ -1673,14 +1695,34 @@ async function runNonScriptQuickAction(
     // A device of a tenant that is not active receives removal and teardown only.
     await assertDeviceTenantAcceptsCommand({ deviceId: device.id, commandType: action });
     await assertDeviceExecuteAllowed(device.id, action, auth.user.id);
+    // #13202: a raw insert, outside the dispatch seam, so it asks the restart
+    // decision itself (services/restartBitLocker.ts). The payload is built
+    // here, never from the request.
+    const payload = { source: 'mobile' };
+    const bitlocker = await decideRestartBitLocker(device, action, payload);
+    if (bitlocker.kind === 'agent_too_old') {
+      return c.json({
+        error: bitLockerAgentTooOldMessage(bitlocker.minAgentVersion),
+        code: 'AGENT_UPGRADE_REQUIRED',
+        agentVersion: bitlocker.agentVersion,
+        minAgentVersion: bitlocker.minAgentVersion,
+      }, 409);
+    }
+    // Unreachable today (the payload carries no delay); kept so a future delay
+    // cannot slip past the decision.
+    if (bitlocker.kind === 'delay_not_allowed') {
+      return c.json({ error: BITLOCKER_SUSPEND_DELAY_MESSAGE, code: 'BITLOCKER_SUSPEND_DELAY' }, 400);
+    }
+    const bitlockerSuspend = bitlocker.kind === 'suspend';
     cmdResult = await db
       .insert(deviceCommands)
       .values({
         deviceId: device.id,
         type: action,
-        payload: { source: 'mobile' },
+        payload: bitlockerSuspend ? withRestartSuspendKey(payload) : payload,
         status: 'pending',
-        createdBy: auth.user.id
+        createdBy: auth.user.id,
+        ...(bitlockerSuspend ? { bitlockerSuspend: true } : {}),
       })
       .returning();
   } catch (e) {

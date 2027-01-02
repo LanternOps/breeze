@@ -5,12 +5,15 @@ import { and, eq, sql } from 'drizzle-orm';
 import { createHash } from 'crypto';
 import type { z } from 'zod';
 import { db, withRequestDbAccessContext, withSystemDbAccessContext } from '../../db';
-import { runDetachedFromRequest, runWithRequestStatementBudget } from '../../db/requestStatementBudget';
+import { runWithRequestStatementBudget } from '../../db/requestStatementBudget';
 import { getDbRequestStatementTimeoutMs } from '../../db/requestStatementTimeout';
-import { organizations, partners, portalBranding, portalUsers } from '../../db/schema';
+import { portalBranding, portalUsers } from '../../db/schema';
 import { getDummyPasswordHash, hashPassword, isPasswordStrong, verifyPassword } from '../../services/password';
-import { getEmailService } from '../../services/email';
+import { enqueueMailLink, mailLinkError, requestMailLink } from '../../services/mailLinks';
+import { noPortalPasswordReset, type PortalPasswordResetRequest } from '../../services/portalPasswordResetMail';
 import { getRedis } from '../../services/redis';
+import { warnRedisStoreError } from '../../services/redisStoreWarning';
+import { captureException } from '../../services/sentry';
 import { getActiveOrgTenant } from '../../services/tenantStatus';
 import { rateLimitIpKey } from '../../services/clientIp';
 import { authResponseFloorPromise } from '../auth/helpers';
@@ -47,12 +50,10 @@ import {
   clearRateLimitKeys,
   buildPortalUserPayload,
   validatePortalCookieCsrfRequest,
-  buildPortalUrl,
   purgePortalSessionsForUsers,
 } from './helpers';
 import {
   consumePortalCapabilityToken,
-  issuePortalCapabilityToken,
   validatePortalCapability,
 } from './capabilityTokens';
 import { PortalAccountTransitionError, isPasswordEligible, planPortalAccountTransition } from '../../services/portalAccountState';
@@ -72,6 +73,7 @@ import { purgeClientAiSessionsForUsers } from '../../services/clientAiSessionSto
 import { portalSessionRevokedSql, revokePortalSessionDurably } from '../../services/portal/sessionRevocation';
 import { ANONYMOUS_ACTOR_ID, writeAuditEventAsync } from '../../services/auditEvents';
 import { portalLoginEmailEquals, portalLoginEmailMatchIsAmbiguous } from '../../services/portalLoginEmail';
+import { withPoolLane } from '../../middleware/poolLane';
 
 export const authRoutes = new Hono();
 const ALLOW_IN_MEMORY_PORTAL_STATE = !PORTAL_USE_REDIS;
@@ -202,6 +204,10 @@ async function isPortalPasswordResetEnabled(orgId: string): Promise<boolean> {
 const portalOrgNameSql = () => sql<string | null>`(select o.name from organizations o where o.id = ${portalUsers.orgId})`;
 
 export async function portalAuthMiddleware(c: Context, next: Next) {
+  return withPoolLane(c, 'interactive', () => portalAuthMiddlewareOnPoolLane(c, next));
+}
+
+async function portalAuthMiddlewareOnPoolLane(c: Context, next: Next) {
   sweepPortalState();
 
   const authHeader = c.req.header('Authorization');
@@ -221,18 +227,19 @@ export async function portalAuthMiddleware(c: Context, next: Next) {
 
   if (PORTAL_USE_REDIS) {
     const redis = getRedis();
-    if (!redis) {
-      if (process.env.NODE_ENV === 'production') {
-        return c.json({ error: 'Service temporarily unavailable' }, 503);
-      }
-    } else {
-      const raw = await redis.get(PORTAL_REDIS_KEYS.session(token));
-      if (raw) {
-        try {
-          sessionData = parseStoredPortalSession(JSON.parse(raw));
-        } catch (err) {
-          console.error('[portal] Failed to parse Redis session data:', (err as Error).message);
-        }
+    if (!redis) return c.json({ error: 'Service temporarily unavailable' }, 503);
+    let raw: string | null;
+    try {
+      raw = await redis.get(PORTAL_REDIS_KEYS.session(token));
+    } catch (error) {
+      warnRedisStoreError('[portal] Session lookup failed', error);
+      return c.json({ error: 'Service temporarily unavailable' }, 503);
+    }
+    if (raw) {
+      try {
+        sessionData = parseStoredPortalSession(JSON.parse(raw));
+      } catch (err) {
+        console.error('[portal] Failed to parse Redis session data:', (err as Error).message);
       }
     }
   }
@@ -705,27 +712,8 @@ async function forgotPasswordResponse(c: Context, body: z.infer<typeof forgotPas
         // The reset token is bound to this generation (W2): a password change
         // or disable after issue invalidates it.
         authEpoch: portalUsers.authEpoch,
-        // The partner that owns this customer's org — the `support` stream's
-        // sender (spec §8.2). PUBLIC, UNAUTHENTICATED ROUTE: the id is derived
-        // from the org the portal_users row points at, never from the request
-        // body, whose only tenant input (`orgId`) is already constrained by the
-        // WHERE below. portal_users.org_id is NOT NULL with an FK to
-        // organizations, so the inner join never drops a row that the old query
-        // would have returned.
-        //
-        // This read MUST stay inside withSystemDbAccessContext. An
-        // unauthenticated request carries no DB access context, and
-        // organizations is org-axis: outside a context the query matches zero
-        // rows SILENTLY under forced RLS rather than raising, so a mocked-DB
-        // test cannot see the breakage. The live proof drives THIS route with
-        // no auth context and asserts the envelope that reaches the transport:
-        // __tests__/integration/portalPasswordResetPartnerLane.integration.test.ts.
-        partnerId: organizations.partnerId,
-        partnerName: partners.name,
       })
       .from(portalUsers)
-      .innerJoin(organizations, eq(organizations.id, portalUsers.orgId))
-      .leftJoin(partners, eq(partners.id, organizations.partnerId))
       .where(
         orgId
           ? and(eq(portalUsers.orgId, orgId), portalLoginEmailEquals(normalizedEmail), eq(portalUsers.authMethod, 'password'), eq(portalUsers.browserAccess, 'granted'))
@@ -761,39 +749,24 @@ async function forgotPasswordResponse(c: Context, body: z.infer<typeof forgotPas
     // Operator signal only; the response is the same uniform 200.
     console.warn('[portal] password reset not sent: the address reached its reset mail limit', { orgId: user.orgId });
   }
-  const resetToken = user && resetEligible && withinMailCap
-    ? await issuePortalCapabilityToken({ purpose: 'reset', portalUserId: user.id, orgId: user.orgId, email: user.email, authEpoch: user.authEpoch })
-    : null;
-  if (user && resetEligible && withinMailCap && !resetToken) {
-    // Redis went away after the pre-check. The response stays the uniform
-    // success (no enumeration), so record that no email went out.
-    console.error('[portal] password reset token not issued (state backend unavailable)', { orgId: user.orgId });
+  // Every address leaves a request of the same form; the link is made, and mailed,
+  // by the worker. So the answer does not wait for a mail provider, and a lost job
+  // or a killed process does not lose the mail (services/mailLinks).
+  const orgPage = orgId ?? '';
+  const request: PortalPasswordResetRequest = user && resetEligible && withinMailCap
+    ? { send: 1, email: user.email, portalUserId: user.id, orgId: user.orgId, authEpoch: user.authEpoch, orgPage }
+    : noPortalPasswordReset(normalizedEmail, orgPage);
+  let requestId: string;
+  try {
+    requestId = await requestMailLink({ purpose: 'portal_password_reset', address: normalizedEmail, mail: { ...request } });
+  } catch (error) {
+    // Nothing was accepted, so do not say it was: identical for every address.
+    const reported = mailLinkError('portal password reset request not stored', error);
+    console.error(reported.message);
+    captureException(reported);
+    return c.json({ error: 'Service temporarily unavailable' }, 503);
   }
-  if (user && resetToken) {
-    const orgQuery = orgId ? `&orgId=${encodeURIComponent(orgId)}` : '';
-    const resetUrl = buildPortalUrl(`/reset-password?token=${encodeURIComponent(resetToken)}${orgQuery}`);
-    const emailService = getEmailService();
-
-    if (emailService) {
-      // Not awaited: a slow mail provider must not lengthen this answer only
-      // for addresses that get a mail. The send opens its own database access
-      // and may outlive the request, so it runs detached from it.
-      const mail = {
-        to: user.email,
-        resetUrl,
-        purpose: 'portal.password_reset' as const,
-        // External (#12249): anyone can ask for a reset of any address.
-        trigger: 'external' as const,
-        partnerId: user.partnerId ?? null,
-        partnerName: user.partnerName ?? null,
-      };
-      void runDetachedFromRequest(() => Promise.resolve().then(() => emailService.sendPasswordReset(mail))).catch((error: unknown) => {
-        console.error('[portal] Failed to send password reset email:', error);
-      });
-    } else {
-      console.warn('[PortalAuth] Email service not configured; password reset email was not sent');
-    }
-  }
+  await enqueueMailLink(requestId, 'portal_password_reset');
 
   return c.json({ success: true, message: 'If this email exists, a reset link will be sent.' });
 }

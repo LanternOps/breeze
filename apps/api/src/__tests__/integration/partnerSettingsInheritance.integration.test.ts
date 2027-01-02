@@ -513,6 +513,47 @@ describe('partner settings inheritance under real RLS', () => {
       .toEqual(whole.filter((r) => r.orgName.toLowerCase() === 'delta').map((r) => r.orgId));
   });
 
+  runDb('every page of a list says how many organizations it has, as the count it was opened from', async () => {
+    const f = await seed();
+    const page = async (query: string) => {
+      const res = await get(f.tokenA, `/orgs/partners/me/settings-inheritance/orgs?${query}`);
+      expect(res.status, query).toBe(200);
+      return ((await res.json()) as { data: InheritanceOrgPageDto }).data;
+    };
+    for (const tab of ['security', 'notifications'] as const) {
+      for (const field of (await getTab(f.tokenA, tab)).fields.filter((entry) => entry.counts)) {
+        const first = await page(`field=${field.id}&limit=1`);
+        expect(first.total, field.id).toBe(field.counts!.ownValue);
+        if (first.nextCursor) expect((await page(`field=${field.id}&limit=1&cursor=${first.nextCursor}`)).total, field.id).toBe(field.counts!.ownValue);
+      }
+    }
+  });
+
+  runDb('the search finds organizations by a part of the name over all pages, with % and _ as they are typed', async () => {
+    const f = await seed();
+    for (const name of ['Dental 100% North', 'dental south', 'Dental_west', 'Plumber']) {
+      await createOrganization({ partnerId: f.partnerA, name, settings: { security: { requireMfa: false } } });
+    }
+    // Same name, but without a value of its own: not in this list.
+    await createOrganization({ partnerId: f.partnerA, name: 'Dental without', settings: {} });
+    const find = async (search: string, more = '') => {
+      const query = new URLSearchParams({ field: 'security.requireMfa', limit: '2', search });
+      const res = await get(f.tokenA, `/orgs/partners/me/settings-inheritance/orgs?${query}${more}`);
+      expect(res.status).toBe(200);
+      return ((await res.json()) as { data: InheritanceOrgPageDto }).data;
+    };
+    const first = await find('DENTAL');
+    expect(first).toMatchObject({ total: 3 });
+    const second = await find('DENTAL', `&cursor=${first.nextCursor}`);
+    expect(second).toMatchObject({ total: 3, nextCursor: null });
+    expect([...first.rows, ...second.rows].map((row) => row.orgName).sort()).toEqual(['Dental 100% North', 'Dental_west', 'dental south']);
+    expect((await find('%')).rows.map((row) => row.orgName)).toEqual(['Dental 100% North']);
+    expect((await find('l_w')).rows.map((row) => row.orgName)).toEqual(['Dental_west']);
+    expect(await find('nobody')).toMatchObject({ rows: [], total: 0, nextCursor: null });
+    expect((await get(f.tokenA, `/orgs/partners/me/settings-inheritance/orgs?field=security.requireMfa&search=${'x'.repeat(201)}`)).status).toBe(400);
+    expect((await get(f.tokenA, '/orgs/partners/me/settings-inheritance/orgs?field=security.requireMfa&search=%00')).status).toBe(400);
+  });
+
   runDb('real middleware: an org-scope token and a partner role without orgs:read get 403', async () => {
     const f = await seed();
     const database = getTestDb();

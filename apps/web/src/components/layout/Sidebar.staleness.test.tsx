@@ -31,24 +31,24 @@ describe('VersionSpan', () => {
     expect(span.getAttribute('title')).toContain('latest version unknown');
   });
 
-  it('renders green when running version equals latest', () => {
+  it('adds no colour when running version equals latest', () => {
     const { container } = render(<VersionSpan version="0.65.9" latest="0.65.9" component="Web" />);
     const span = container.querySelector('span')!;
-    expect(span.className).toContain('text-green');
+    expect(span.className).toBe('');
     expect(span.getAttribute('title')).toContain('up to date');
   });
 
-  it('renders green when running version is newer than latest (dev build)', () => {
+  it('adds no colour when running version is newer than latest (dev build)', () => {
     const { container } = render(<VersionSpan version="0.65.11-dev" latest="0.65.10" component="API" />);
     const span = container.querySelector('span')!;
-    expect(span.className).toContain('text-green');
+    expect(span.className).toBe('');
     expect(span.getAttribute('title')).toContain('up to date');
   });
 
-  it('renders red with upgrade tooltip when running version is older than latest', () => {
+  it('renders in warning ink with upgrade tooltip when running version is older than latest', () => {
     const { container } = render(<VersionSpan version="0.65.5" latest="0.65.10" component="API" />);
     const span = container.querySelector('span')!;
-    expect(span.className).toContain('text-red');
+    expect(span.className).toContain('text-warning-ink');
     const title = span.getAttribute('title')!;
     expect(title).toContain('update available');
     expect(title).toContain('0.65.10');

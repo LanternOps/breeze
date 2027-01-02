@@ -17,6 +17,8 @@
  *   revision) instead of coalescing on the old install's applied digest
  *   (F11's fail-open). There is no per-device config-policy applied state on
  *   main to clear.
+ * - `device_patch_compliance` is reset: it was judged from the old
+ *   install's patches and scan dates (#15191).
  * - Agent cursors and acceptance gates keyed to the old install are dropped,
  *   each re-created by the new install's first report:
  *     - `device_software_inventory_state`: its count-collapse gate would reject
@@ -29,6 +31,10 @@
  *       library tagging in config delivery;
  *     - `software_compliance_status`: remediation in flight for the old
  *       install blocks auto-remediation; the worker re-derives the rest.
+ *     - `device_broken_installs` (#14129): the old install's broken third-party
+ *       installs. The new OS never had those packages; its own installs open
+ *       new records. Their alerts are history (§5.1) and stay for a person.
+ *       The install-outcome rows they point at are history and stay too.
  *     - `device_oem_update_status`: the old install's vendor tool version,
  *       owed reboot and armed not-returned monitor (#11065); the next run
  *       rebuilds the row, and run history stays in `device_commands`.
@@ -53,6 +59,7 @@ export const installStateHandler: BoundaryHandler = {
   spec: '§5.7',
   tables: [
     'device_patches',
+    'device_patch_compliance',
     'deployment_devices',
     'cis_remediation_actions',
     'peripheral_policy_device_states',
@@ -60,6 +67,7 @@ export const installStateHandler: BoundaryHandler = {
     'device_time_status',
     'device_wake_status',
     'device_oem_update_status',
+    'device_broken_installs',
     'device_filesystem_scan_state',
     'onedrive_device_state',
     'software_compliance_status',
@@ -71,6 +79,19 @@ export const installStateHandler: BoundaryHandler = {
 
     const patches = rowCount(await db.execute(sql`
       DELETE FROM device_patches WHERE device_id = ${d}::uuid RETURNING id`));
+
+    // Reset and not deleted: `dirty_seq` has to keep counting, or a result that is
+    // being computed from the old install could be stored as the new install's.
+    const patchCompliance = rowCount(await db.execute(sql`
+      UPDATE device_patch_compliance
+         SET ring_id = NULL, os_scanned_at = NULL, third_party_scanned_at = NULL,
+             os_covered = false, third_party_covered = false,
+             os_expected = 0, third_party_expected = 0, os_due_at = NULL, third_party_due_at = NULL,
+             os_awaiting = 0, third_party_awaiting = 0, exceptions = DEFAULT,
+             evaluated_at = NULL, next_evaluation_at = NULL,
+             dirty_at = now(), dirty_seq = dirty_seq + 1
+       WHERE device_id = ${d}::uuid
+      RETURNING device_id`));
 
     const deployments = rowCount(await db.execute(sql`
       UPDATE deployment_devices
@@ -101,6 +122,8 @@ export const installStateHandler: BoundaryHandler = {
       DELETE FROM device_wake_status WHERE device_id = ${d}::uuid RETURNING device_id`));
     const oemUpdateStatus = rowCount(await db.execute(sql`
       DELETE FROM device_oem_update_status WHERE device_id = ${d}::uuid RETURNING device_id`));
+    const brokenInstalls = rowCount(await db.execute(sql`
+      DELETE FROM device_broken_installs WHERE device_id = ${d}::uuid RETURNING id`));
     const scanState = rowCount(await db.execute(sql`
       DELETE FROM device_filesystem_scan_state WHERE device_id = ${d}::uuid RETURNING device_id`));
     const onedrive = rowCount(await db.execute(sql`
@@ -118,6 +141,7 @@ export const installStateHandler: BoundaryHandler = {
 
     return {
       'device_patches.deleted': patches,
+      'device_patch_compliance.reset': patchCompliance,
       'deployment_devices.reset': deployments,
       'cis_remediation_actions.cancelled': cis,
       'peripheral_policy_device_states.reset': peripheral,
@@ -125,6 +149,7 @@ export const installStateHandler: BoundaryHandler = {
       'device_time_status.deleted': timeStatus,
       'device_wake_status.deleted': wakeStatus,
       'device_oem_update_status.deleted': oemUpdateStatus,
+      'device_broken_installs.deleted': brokenInstalls,
       'device_filesystem_scan_state.deleted': scanState,
       'onedrive_device_state.deleted': onedrive,
       'software_compliance_status.deleted': compliance,

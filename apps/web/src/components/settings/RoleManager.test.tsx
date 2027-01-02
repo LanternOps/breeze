@@ -1,7 +1,8 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { createRoot } from 'react-dom/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import RoleManager, { DeleteRoleModal, PermissionMatrix, RoleFormModal, type PermissionCatalog, type Permission, type Role } from './RoleManager';
+import RoleManager, { DeleteRoleModal, PermissionMatrix, RoleFormModal, RoleUsersModal, type PermissionCatalog, type Permission, type Role } from './RoleManager';
 import { fetchWithAuth } from '../../stores/auth';
 
 vi.mock('../../stores/auth', () => ({
@@ -61,28 +62,8 @@ const sampleCatalog: PermissionCatalog = {
 
 describe('RoleManager role-type filter select accessible name (#7156)', () => {
   it('gives the role-type filter select a real accessible name', () => {
-    render(<RoleManager roles={[]} />);
+    render(<RoleManager roles={[]} onViewUsers={() => {}} />);
     expect(screen.getByRole('combobox', { name: 'Role type' })).toBeInTheDocument();
-  });
-});
-
-describe('RoleManager — catalog-driven matrix (issue #801)', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    fetchWithAuthMock.mockImplementation(async (input) => {
-      const url = String(input);
-      if (url === '/permissions/catalog') {
-        return makeJsonResponse(sampleCatalog);
-      }
-      return makeJsonResponse({ permissions: [] });
-    });
-  });
-
-  it('fetches the catalog on mount', async () => {
-    render(<RoleManager roles={[]} />);
-    await waitFor(() => {
-      expect(fetchWithAuthMock).toHaveBeenCalledWith('/permissions/catalog');
-    });
   });
 });
 
@@ -112,6 +93,9 @@ describe('DeleteRoleModal translations', () => {
     expect(screen.getByText('This role has 2 assigned users and cannot be deleted.')).toBeTruthy();
   });
 });
+
+const openAdministrator = () =>
+  fireEvent.click(within(screen.getByTestId('roles-list-table-row-sys-1')).getByRole('button', { name: 'Administrator' }));
 
 describe('RoleManager — catalog fetch failure handling (Todd review on #802)', () => {
   beforeEach(() => {
@@ -197,7 +181,7 @@ describe('RoleManager — catalog fetch failure handling (Todd review on #802)',
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
   });
 
-  it('expansion row shows the role-permissions error UI when /roles/:id fetch fails (issue #832)', async () => {
+  it('the permissions window shows the role-permissions error UI when /roles/:id fetch fails (issue #832)', async () => {
     // Catalog loads fine; the role-detail fetch fails. Previously the
     // expansion row would render a misleading zero-permissions matrix.
     // Now it should render the inline error block with a Retry button.
@@ -227,22 +211,16 @@ describe('RoleManager — catalog fetch failure handling (Todd review on #802)',
       updatedAt: '2026-05-21T00:00:00Z'
     };
 
-    render(<RoleManager roles={[systemRole]} />);
+    render(<RoleManager roles={[systemRole]} onViewUsers={() => {}} />);
 
-    await waitFor(() => {
-      expect(fetchWithAuthMock).toHaveBeenCalledWith('/permissions/catalog');
-    });
-
-    const adminRow = screen.getByText('Administrator').closest('tr');
-    expect(adminRow).toBeTruthy();
-    fireEvent.click(adminRow!);
+    openAdministrator();
 
     // Inline error block + Retry — NOT a blank PermissionMatrix.
     await screen.findByText((t) => t.startsWith('Failed to load permissions'));
     expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
   });
 
-  it('expansion-row Retry refetches /roles/:id and renders the matrix on the second attempt (issue #832)', async () => {
+  it('Retry in the permissions window refetches /roles/:id and renders the matrix on the second attempt (issue #832)', async () => {
     // First call to /roles/:id fails 500; second call (after Retry) succeeds.
     let roleCallCount = 0;
     fetchWithAuthMock.mockImplementation(async (input) => {
@@ -273,13 +251,8 @@ describe('RoleManager — catalog fetch failure handling (Todd review on #802)',
       updatedAt: '2026-05-21T00:00:00Z'
     };
 
-    render(<RoleManager roles={[systemRole]} />);
-    await waitFor(() => {
-      expect(fetchWithAuthMock).toHaveBeenCalledWith('/permissions/catalog');
-    });
-
-    const adminRow = screen.getByText('Administrator').closest('tr');
-    fireEvent.click(adminRow!);
+    render(<RoleManager roles={[systemRole]} onViewUsers={() => {}} />);
+    openAdministrator();
     await screen.findByText((t) => t.startsWith('Failed to load permissions'));
 
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
@@ -293,7 +266,7 @@ describe('RoleManager — catalog fetch failure handling (Todd review on #802)',
     });
   });
 
-  it('expansion row in the table shows the error UI when catalog fetch fails (and /roles/:id succeeds)', async () => {
+  it('the permissions window shows the error UI when catalog fetch fails (and /roles/:id succeeds)', async () => {
     fetchWithAuthMock.mockImplementation(async (input) => {
       const url = String(input);
       if (url === '/permissions/catalog') {
@@ -316,17 +289,9 @@ describe('RoleManager — catalog fetch failure handling (Todd review on #802)',
       updatedAt: '2026-05-21T00:00:00Z'
     };
 
-    render(<RoleManager roles={[systemRole]} />);
+    render(<RoleManager roles={[systemRole]} onViewUsers={() => {}} />);
 
-    // Wait for the catalog fetch failure to register.
-    await waitFor(() => {
-      expect(fetchWithAuthMock).toHaveBeenCalledWith('/permissions/catalog');
-    });
-
-    // Click the system role row to expand it.
-    const adminRow = screen.getByText('Administrator').closest('tr');
-    expect(adminRow).toBeTruthy();
-    fireEvent.click(adminRow!);
+    openAdministrator();
 
     await screen.findByText((t) => t.startsWith('Failed to load permissions'));
     expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
@@ -410,6 +375,45 @@ describe('PermissionMatrix — renders sparsely from catalog', () => {
     // alerts has read + acknowledge in the catalog. Nothing else.
     const keys = emitted.map((p) => `${p.resource}:${p.action}`).sort();
     expect(keys).toEqual(['alerts:acknowledge', 'alerts:read']);
+  });
+});
+
+describe('RoleFormModal — opening', () => {
+  // React runs passive effects some time after the window is on the page. A form
+  // that is filled there overwrites what was typed in between.
+  it.each(['edit', 'clone'] as const)('%s: keeps what is typed the moment the window is on the page', async (mode) => {
+    vi.mocked(fetchWithAuth).mockResolvedValue({ ok: true, status: 200, json: async () => ({ permissions: [], resourceLabels: {}, actionLabels: {} }) } as Response);
+    const role = { id: 'r1', name: 'Child', description: null, scope: 'organization', isSystem: false, userCount: 0, createdAt: '2026-01-01', updatedAt: '2026-01-01', permissions: [] } as unknown as Role;
+    const container = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(container);
+    const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    const wasActEnv = env.IS_REACT_ACT_ENVIRONMENT;
+    env.IS_REACT_ACT_ENVIRONMENT = false; // as in a browser: nothing flushes the effects for us
+    try {
+      const modal = (isOpen: boolean) => (
+        <RoleFormModal isOpen={isOpen} mode={mode} role={isOpen ? role : null} onSubmit={vi.fn()} onCancel={vi.fn()} />
+      );
+      const typed = new Promise<HTMLInputElement>((resolve) => {
+        new MutationObserver((_, observer) => {
+          const name = document.querySelector<HTMLInputElement>('input[placeholder="e.g., Technician"]');
+          if (!name) return;
+          observer.disconnect();
+          fireEvent.change(name, { target: { value: 'Dup' } });
+          resolve(name);
+        }).observe(document.body, { childList: true, subtree: true });
+      });
+      root.render(modal(false));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      root.render(modal(true));
+      const name = await typed;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(name).toHaveValue('Dup');
+    } finally {
+      root.unmount();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      env.IS_REACT_ACT_ENVIRONMENT = wasActEnv;
+      container.remove();
+    }
   });
 });
 
@@ -586,5 +590,82 @@ describe('RoleFormModal — submits catalog-valid pairs', () => {
       expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Role B');
     });
     expect((screen.getByLabelText('Description') as HTMLInputElement).value).toBe('B');
+  });
+});
+
+describe('PermissionMatrix — accessible names', () => {
+  it('names every checkbox by its resource and action', () => {
+    render(<PermissionMatrix catalog={sampleCatalog} permissions={[{ resource: 'devices', action: 'write' }]} onChange={() => {}} />);
+    expect(screen.getByRole('checkbox', { name: 'Devices: Write' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Alerts: Acknowledge' })).not.toBeChecked();
+  });
+});
+
+describe('role windows are dialogs', () => {
+  const role: Role = {
+    id: 'custom-1', name: 'Technician', description: null, scope: 'partner', isSystem: false,
+    userCount: 0, createdAt: '2026-05-21T00:00:00Z', updatedAt: '2026-05-21T00:00:00Z', permissions: [],
+  };
+  const escape = (el: HTMLElement) => fireEvent.keyDown(el, { key: 'Escape' });
+  const hasFocus = (el: HTMLElement) => waitFor(() => expect(el.contains(document.activeElement)).toBe(true));
+
+  beforeEach(() => {
+    fetchWithAuthMock.mockReset();
+    fetchWithAuthMock.mockImplementation(async () => makeJsonResponse(sampleCatalog));
+  });
+
+  function openForm(loading = false) {
+    const onCancel = vi.fn();
+    render(<RoleFormModal isOpen mode="edit" role={role} onSubmit={vi.fn()} onCancel={onCancel} loading={loading} />);
+    return { onCancel, dialog: screen.getByRole('dialog', { name: 'Edit Role' }) };
+  }
+
+  it('the form takes the focus, and Escape closes it while nothing was changed', async () => {
+    const { onCancel, dialog } = openForm();
+    await hasFocus(dialog);
+    escape(dialog);
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('Escape asks before typed input is lost', async () => {
+    const { onCancel, dialog } = openForm();
+    const name = within(dialog).getByLabelText('Name');
+    fireEvent.change(name, { target: { value: 'Senior technician' } });
+    escape(dialog);
+    const question = (await screen.findByTestId('settings-discard-dialog')).closest<HTMLElement>('[role="dialog"]')!;
+    expect(onCancel).not.toHaveBeenCalled();
+
+    fireEvent.click(within(question).getByRole('button', { name: 'Cancel' }));
+    expect(name).toHaveValue('Senior technician');
+    expect(onCancel).not.toHaveBeenCalled();
+
+    escape(dialog);
+    fireEvent.click(await screen.findByTestId('settings-discard-confirm'));
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('Escape does nothing while the role is being saved', () => {
+    const { onCancel, dialog } = openForm(true);
+    escape(dialog);
+    expect(onCancel).not.toHaveBeenCalled();
+  });
+
+  it('the delete window closes on Escape', async () => {
+    const onCancel = vi.fn();
+    render(<DeleteRoleModal isOpen role={role} onConfirm={vi.fn()} onCancel={onCancel} />);
+    const dialog = screen.getByRole('dialog', { name: 'Delete role' });
+    await hasFocus(dialog);
+    escape(dialog);
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('the users window closes on Escape and its close button has a name', async () => {
+    const onClose = vi.fn();
+    render(<RoleUsersModal isOpen role={role} users={[]} onClose={onClose} />);
+    const dialog = screen.getByRole('dialog');
+    await hasFocus(dialog);
+    escape(dialog);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(onClose).toHaveBeenCalledTimes(2);
   });
 });

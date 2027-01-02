@@ -12,11 +12,14 @@ import { fetchTicketConfig } from '../../lib/ticketConfigApi';
 import type { TicketDetail } from './ticketConfig';
 
 type Perm = { resource: string; action: string };
+/** What a technician may do; a case with fewer or more sets its own. */
+const TECHNICIAN: Perm[] = [{ resource: 'tickets', action: 'write' }, { resource: 'organizations', action: 'write' }, { resource: 'time_entries', action: 'write' }];
 const authState = vi.hoisted(() => ({ permissions: [] as Perm[] }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
-  useAuthStore: (selector: (s: { user: { name: string; permissions: Perm[] } | null }) => unknown) =>
-    selector({ user: { name: 'Test Agent', permissions: authState.permissions } }),
+  registerOrgIdProvider: vi.fn(),
+  useAuthStore: Object.assign((selector: (s: { user: { name: string; permissions: Perm[] } | null }) => unknown) =>
+    selector({ user: { name: 'Test Agent', permissions: authState.permissions } }), { subscribe: vi.fn(), getState: () => ({ sessionGeneration: 1 }) }),
 }));
 
 vi.mock('./TicketPartsCard', () => ({ default: () => <div data-testid="ticket-parts-card-stub" /> }));
@@ -105,7 +108,7 @@ const emitCounts = (counts: Counts) => act(() => checklistStub.onCountsChange?.(
 
 beforeEach(() => {
   vi.clearAllMocks();
-  authState.permissions = [];
+  authState.permissions = [...TECHNICIAN];
   checklistStub.onCountsChange = null;
 });
 
@@ -121,6 +124,20 @@ describe('TicketWorkbench checklist resolve/close confirm', () => {
     expect(await screen.findByTestId('ticket-checklist-resolve-confirm')).toBeInTheDocument();
     expect(screen.queryByTestId('ticket-workbench-resolve-form')).toBeNull();
     expect(mutationCalls()).toHaveLength(0);
+  });
+
+  it('tells the queue the counts, so closing several tickets asks by the same ones', async () => {
+    mockTicketApi({ 'tk-1': makeTicket() });
+    const onTicketPatched = vi.fn();
+    render(<TicketWorkbench ticketId="tk-1" onTicketPatched={onTicketPatched} />);
+    await screen.findByTestId('ticket-workbench');
+    emitCounts({ done: 1, total: 3, known: true });
+    expect(onTicketPatched).toHaveBeenLastCalledWith('tk-1', { checklist: { done: 1, total: 3 } });
+    emitCounts({ done: 0, total: 0, known: true });
+    expect(onTicketPatched).toHaveBeenLastCalledWith('tk-1', { checklist: null });
+    // A failed read says nothing about the steps.
+    emitCounts({ done: 0, total: 0, known: false });
+    expect(onTicketPatched).toHaveBeenCalledTimes(2);
   });
 
   it('confirms before closing when the checklist has unticked steps', async () => {

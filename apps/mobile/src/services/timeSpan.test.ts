@@ -77,8 +77,8 @@ describe('shiftIntoPast', () => {
   });
 
   it('translates BOTH bounds when the device clock is ahead of the server', () => {
-    // A phone three hours fast. `createTimeEntrySchema` refines startedAt with
-    // notFarFuture (5 minutes), so an unshifted span is a permanent 400.
+    // A phone three hours fast. The server refuses a start in the future (5
+    // minutes of tolerance), so an unshifted span is a permanent 400.
     const shifted = shiftIntoPast('2026-08-30T11:20:00.000Z', '2026-08-30T12:00:00.000Z', serverNow);
     expect(shifted).toEqual({
       startedAt: '2026-08-30T08:20:00.000Z',

@@ -161,9 +161,9 @@ export async function checkMaintenanceTargetsWithinSiteScope(
  * caller can actually see.
  *
  * Visibility is deliberately INTERSECTION, not the containment the write gate
- * demands. A window spanning Site A and Site B really does suppress the Site-A
- * tech's own devices; hiding it would leave them unable to explain why their
- * fleet is in maintenance. They still cannot mutate it. `targetType: 'all'`
+ * demands. A window spanning Site A and Site B really does cover the Site-A
+ * tech's own devices; hiding it would leave them unable to explain what is
+ * scheduled for their fleet. They still cannot mutate it. `targetType: 'all'`
  * windows reach every site and so stay visible for the same reason.
  *
  * Redaction closes the other half: visibility alone would hand the Site-A tech

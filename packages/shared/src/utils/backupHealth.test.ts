@@ -7,6 +7,7 @@ import {
   EXTERNAL_BACKUP_STATUS_SEVERITY,
   bucketForBackupRow,
   bucketForBackupStatus,
+  checkpointRestoreRefusal,
   deriveBackupHealth,
   isFirstBackupInProgress,
   isOverdueBackup,
@@ -468,5 +469,78 @@ describe('verifiedBootableState', () => {
     [{ providerKey: 'axcient' }, 'not_applicable'],
   ] as const)('verifiedBootableState(%j) => %s', (row, expected) => {
     expect(verifiedBootableState(row)).toBe(expected);
+  });
+});
+
+describe('seed checkpoint health', () => {
+  it.each([
+    ['pending', 'in_progress', 'critical'], ['running', 'in_progress', 'warning'],
+    ['completed', 'completed', 'critical'], ['completed_with_errors', 'completed_with_errors', 'warning'],
+    ['partial', 'completed_with_errors', 'warning'], ['failed', 'failed', 'critical'],
+    ['cancelled', 'interrupted', 'warning'], [null, 'no_backups', 'critical'],
+  ] as const)('preserves %s without a series or recent success', (job, expected, health) => {
+    const status = mapBackupJobStatus(job);
+    expect(status).toBe(expected);
+    expect(deriveBackupHealth({ status, errorsCount: 0, lastSuccessAt: null, runIsSupervised: job === 'running' }))
+      .toEqual({ health, covered: false, recency: 'never' });
+  });
+
+  it.each([
+    ['pending', 'healthy'], ['running', 'healthy'], ['completed', 'healthy'],
+    ['completed_with_errors', 'warning'], ['partial', 'warning'], ['failed', 'critical'],
+    ['cancelled', 'warning'], [null, 'critical'],
+  ] as const)('preserves %s with a recent success and no series', (job, health) => {
+    const status = mapBackupJobStatus(job);
+    expect(deriveBackupHealth({ status, errorsCount: 0, lastSuccessAt: ago(1), now: NOW, runIsSupervised: job === 'running' }))
+      .toStrictEqual({ health, covered: true, recency: 'under_24h' });
+  });
+
+  it('only offers indexed, promoted checkpoint files for explicit selection', () => {
+    const ready = { seedPromotedAt: ago(1), seedDroppedAt: null, fileIndexStatus: 'complete' };
+    expect(checkpointRestoreRefusal(ready, 'selective')).toBeNull();
+    expect(checkpointRestoreRefusal(ready, 'bare_metal')?.code).toBe('checkpoint_selective_only');
+    expect(checkpointRestoreRefusal(ready, 'full')?.code).toBe('checkpoint_selective_only');
+    expect(checkpointRestoreRefusal({ ...ready, seedPromotedAt: null }, 'selective')?.code).toBe('checkpoint_not_ready');
+  });
+
+  it('maps a checkpoint to progress', () => {
+    expect(mapBackupJobStatus('checkpointed')).toBe('in_progress');
+  });
+
+  it.each([[false, false, 'warning'], [true, false, 'critical'], [false, true, 'critical']] as const)(
+    'grades a seed stalled=%s overdue=%s independently of prior coverage', (stalled, overdue, health) => {
+      const input = { status: 'in_progress' as const, errorsCount: 0, seed: { stalled, overdue }, now: NOW };
+      expect(deriveBackupHealth({ ...input, lastSuccessAt: ago(1) })).toEqual({ health, recency: 'under_24h', covered: true });
+      expect(deriveBackupHealth({ ...input, lastSuccessAt: null })).toEqual({ health, recency: 'never', covered: false });
+      expect(isFirstBackupInProgress({ ...input, health: 'warning', recency: 'never' })).toBe(false);
+    });
+});
+
+describe('large backup in parts (#14633)', () => {
+  // A system image completed an hour ago: healthy without the rule.
+  const judge = (parts: { stalled?: boolean; overdue?: boolean; age: number | null }[], status: ExternalBackupStatus = 'completed') =>
+    deriveBackupHealth({
+      status, lastSuccessAt: ago(1), errorsCount: 0, now: NOW,
+      largeBackups: parts.map(({ stalled = false, overdue = false, age }) => ({
+        stalled, overdue, lastCompleteAt: age === null ? null : ago(age),
+      })),
+    });
+
+  it.each([
+    ['recent, whatever the series does', { age: 47.9, stalled: true, overdue: true }, 'healthy'],
+    ['old and progressing', { age: 48 }, 'warning'],
+    ['old and stalled', { age: 48, stalled: true }, 'critical'],
+    ['old and overdue', { age: 48, overdue: true }, 'critical'],
+    ['never recorded', { age: null }, 'warning'],
+  ] as const)('last complete backup %s', (_name, part, health) => {
+    // Only the verdict moves. The restore point of the image still counts.
+    expect(judge([part])).toEqual({ health, recency: 'under_24h', covered: true });
+  });
+
+  it('takes the worst of several selections and never improves a verdict', () => {
+    expect(judge([{ age: 1 }, { age: 72 }, { age: 72, stalled: true }]).health).toBe('critical');
+    expect(judge([{ age: 72 }], 'failed').health).toBe('critical');
+    expect(judge([{ age: 1 }], 'completed_with_errors').health).toBe('warning');
+    expect(judge([]).health).toBe('healthy');
   });
 });

@@ -1,4 +1,5 @@
-// The network device page's URL fragment grammar: `#<tab>[/settings/<section>]`.
+// The network device page's URL fragment grammar: `#<tab>[/settings/<section>][&<key>=<value>…]`.
+// The keys behind `&` belong to the history charts (chartHash.ts).
 // Both halves are parsed here so the page, the header button, and the two
 // launcher surfaces (Discovery rows, /monitoring rows) can never
 // disagree about what a hash means. Tab-only hashes are unchanged from before
@@ -16,7 +17,7 @@ const DEFAULT_TAB: Tab = 'overview';
 export type DetailHash = { tab: Tab; settings: SettingsSection | null };
 
 export function parseDetailHash(hash: string): DetailHash {
-  const segments = hash.replace(/^#/, '').split('/');
+  const segments = hash.replace(/^#/, '').split('&')[0]!.split('/');
   const rawTab = segments[0] ?? '';
   const tab = (VALID_TABS as readonly string[]).includes(rawTab) ? (rawTab as Tab) : DEFAULT_TAB;
 
@@ -27,6 +28,12 @@ export function parseDetailHash(hash: string): DetailHash {
     ? (rawSection as SettingsSection)
     : DEFAULT_SETTINGS_SECTION;
   return { tab, settings };
+}
+
+/** The `&key=value` part of a hash, with its leading `&`; '' when there is none. */
+export function detailHashParams(hash: string): string {
+  const start = hash.indexOf('&');
+  return start === -1 ? '' : hash.slice(start);
 }
 
 /**

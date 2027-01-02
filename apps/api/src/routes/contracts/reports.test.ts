@@ -1,10 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+vi.mock('../../services/contractListQuery', () => ({ countContracts: vi.fn(), getContractTotals: vi.fn() }));
 // Mock the report service — the route is thin; we assert MOUNT ORDERING,
 // validation, actor plumbing and error mapping (#3778, Task 15).
 vi.mock('../../services/contractCurrencyReportService', () => ({
   listContractCurrencyMismatches: vi.fn(),
 }));
+
+const grants = vi.hoisted(() => ({ extra: [] as { resource: string; action: string }[] }));
 
 // The crud/lifecycle/line/generate siblings are pulled in by ./index; mock the
 // service they share so importing the mounted app stays cheap and side-effect free.
@@ -38,6 +41,7 @@ vi.mock('../../middleware/auth', () => ({
     c.set('auth', { user: { id: 'u1' }, partnerId: 'p1', orgId: null, scope: 'partner', accessibleOrgIds: ['org-1'] });
     c.set('permissions', {
       permissions: [
+        ...grants.extra,
         { resource: 'contracts', action: 'read' },
         { resource: 'contracts', action: 'write' },
       ],
@@ -59,7 +63,7 @@ const CONTRACT_ID = '11111111-1111-1111-1111-111111111111';
 const EMPTY = { items: [], nextCursor: null };
 
 describe('GET /contracts/currency-mismatches', () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => { vi.clearAllMocks(); grants.extra = []; });
 
   it('is NOT swallowed by GET /:id — returns the report body, not an invalid-uuid 400', async () => {
     (svc.listContractCurrencyMismatches as any).mockResolvedValue({
@@ -92,6 +96,17 @@ describe('GET /contracts/currency-mismatches', () => {
     expect(actor).toMatchObject({ userId: 'u1', partnerId: 'p1', accessibleOrgIds: ['org-1'] });
     // Permission evidence is plumbed through contractActorFrom, not re-derived.
     expect([...actor.permissions].sort()).toEqual(['contracts:read', 'contracts:write']);
+  });
+
+  it.each([
+    ['names the drafts for a caller with invoices:read', [{ resource: 'invoices', action: 'read' }], true],
+    ['does not name them for a caller without it', [], false],
+    ['does not take invoices:write for it', [{ resource: 'invoices', action: 'write' }], false],
+  ])('%s', async (_name, extra, canReadInvoices) => {
+    grants.extra = extra;
+    (svc.listContractCurrencyMismatches as any).mockResolvedValue(EMPTY);
+    expect((await contractRoutes.request('/currency-mismatches')).status).toBe(200);
+    expect((svc.listContractCurrencyMismatches as any).mock.calls[0][2]).toMatchObject({ canReadInvoices });
   });
 
   it('rejects a malformed query (400) without reaching the service', async () => {

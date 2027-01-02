@@ -181,6 +181,8 @@ export default function TimezoneSelect({ value, onChange, label, id, testId }: P
   const onSearchKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'Escape') {
       event.preventDefault();
+      // Only the list closes, not the dialog that this field may stand in.
+      event.stopPropagation();
       close();
       return;
     }

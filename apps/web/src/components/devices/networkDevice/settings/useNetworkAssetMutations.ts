@@ -17,7 +17,7 @@ import { useTranslation } from 'react-i18next';
 
 import { fetchWithAuth } from '@/stores/auth';
 import { runAction } from '@/lib/runAction';
-import type { DiscoveredAssetType } from '@/components/discovery/DiscoveredAssetList';
+import type { DiscoveredAssetType } from '@/components/networkAssets/assetTypes';
 
 export type SnmpVersion = 'v1' | 'v2c' | 'v3';
 export type SnmpAuthProtocol = 'md5' | 'sha' | 'sha256';

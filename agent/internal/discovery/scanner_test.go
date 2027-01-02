@@ -211,11 +211,11 @@ func TestScanPortsUseAliveSubsetWhileSNMPUsesAllTargets(t *testing.T) {
 	}
 
 	var portTargets []string
-	scanPorts = func(targets []net.IP, portRanges []PortRange, timeout time.Duration, workers int) map[string][]OpenPort {
+	scanPorts = func(targets []net.IP, portRanges []PortRange, timeout time.Duration, workers int) (map[string][]OpenPort, map[string]bool) {
 		for _, target := range targets {
 			portTargets = append(portTargets, target.String())
 		}
-		return map[string][]OpenPort{}
+		return map[string][]OpenPort{}, nil
 	}
 
 	var snmpTargets []string

@@ -13,6 +13,7 @@ import { ticketChecklistRoutes } from './checklist';
 import { ticketLinkRoutes } from './links';
 import { ticketDeviceLinkRoutes } from './deviceLink';
 import { ticketAssistConversationRoutes } from './assistConversation';
+import { ticketReplyNotificationRoutes } from './replyNotifications';
 import { ticketAssistPresenceRoutes } from './assistPresence';
 
 export const ticketsRoutes = new Hono();
@@ -55,4 +56,5 @@ ticketsRoutes.route('/', ticketDeviceLinkRoutes);
 // assist-conversation (#13240 W07) BEFORE core /:id routes, same rule.
 ticketsRoutes.route('/', ticketAssistConversationRoutes);
 ticketsRoutes.route('/', ticketAssistPresenceRoutes);
+ticketsRoutes.route('/', ticketReplyNotificationRoutes);
 ticketsRoutes.route('/', ticketsApiRoutes);

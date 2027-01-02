@@ -20,7 +20,7 @@ import (
 // Without LockOSThread the Go scheduler could move us between OS threads
 // and the keystrokes would land on whatever desktop the new thread had —
 // usually the default winsta0\Default, NOT Winlogon — silently dropping
-// them. The same pattern is used by WindowsInputHandler.ensureInputDesktop.
+// them. The same pattern is used by the input thread of remote desktop.
 type windowsActuator struct{}
 
 func newActuator() Actuator { return &windowsActuator{} }

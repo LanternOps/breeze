@@ -24,6 +24,12 @@ vi.mock('../db/schema', () => ({
   auditLogs: {}
 }));
 
+// The fleet's Quick Support and parked devices: none here.
+vi.mock('./security/passwordPolicyShare', async () => ({
+  ...(await vi.importActual<any>('./security/passwordPolicyShare')),
+  listUnlistedDeviceIds: vi.fn(async () => new Set()),
+}));
+
 vi.mock('../services/commandQueue', () => ({
   CommandTypes: {
     SECURITY_SCAN: 'security_scan',
@@ -540,6 +546,13 @@ describe('security routes', () => {
         }
       ]);
 
+      // The completed and dismissed recommendations: none.
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({ orderBy: vi.fn().mockResolvedValue([]) })
+        })
+      } as any);
+
       vi.mocked(listLatestSecurityPosture).mockResolvedValue([
         makePostureRow({
           overallScore: 62,
@@ -595,7 +608,8 @@ describe('security routes', () => {
       expect(body.data.recommendations.length).toBeGreaterThan(0);
       expect(body.data.recommendations.some((rec: any) => rec.id === 'rec-enable-firewall')).toBe(true);
       expect(body.data.trend).toHaveLength(3);
-      expect(body.data.passwordPolicyCompliance).toBe(85);
+      // Both devices comply: a share, not the average of their posture scores (78 and 92).
+      expect(body.data.passwordPolicyCompliance).toBe(100);
       expect(body.data.adminAudit.defaultAccounts).toBeGreaterThanOrEqual(1);
     });
   });

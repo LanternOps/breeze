@@ -1,7 +1,9 @@
 import { sql, type SQL } from 'drizzle-orm';
 
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
+import { extractRowCount } from '../db/rowCount';
 import { metricRollupRawWriteFloor } from './metricRollupRetention';
+import { recordMetricRowsWritten } from './metricsStore';
 import { shouldProduceMlOutput } from './mlFeatureFlags';
 import { recordRollupRun } from './retentionMetrics';
 
@@ -208,9 +210,10 @@ function inRollupDbContext<T>(label: string, fn: () => Promise<T>): Promise<T> {
   return runOutsideDbContext(() => withSystemDbAccessContext(fn, label));
 }
 
-/** One rollup statement, in its own context. */
-function execInRollupDbContext(label: string, statement: SQL): Promise<unknown> {
-  return inRollupDbContext(label, () => db.execute(statement));
+/** One rollup upsert, in its own context; its rows are counted once that has committed. */
+async function execInRollupDbContext(label: string, statement: SQL): Promise<void> {
+  const result = await inRollupDbContext(label, () => db.execute(statement));
+  recordMetricRowsWritten('metric_rollups', extractRowCount(result));
 }
 
 function expandRangeToBucketBounds(from: Date, to: Date, bucketSeconds: number): { from: Date; to: Date } {
@@ -787,9 +790,16 @@ async function runRollupDeviceMetricsRange(options: MetricRollupRange): Promise<
         : hourWindow;
   // The gate reads `organizations` + `partners`, both RLS-forced — with no
   // context the read returns zero rows and every org would look disabled.
-  const produceOutput = await inRollupDbContext('metricRollups.mlFeatureGate', () =>
-    shouldProduceMlOutput(options.orgId, 'ml.metric_rollups.enabled')
-  );
+  // Only anomaly detection reads process rollups (#14620), so without it their
+  // raw and derived passes are left out. Rows already written age out by
+  // retention.
+  const { produceOutput, processRollups } = await inRollupDbContext('metricRollups.mlFeatureGate', async () => {
+    const produceOutput = await shouldProduceMlOutput(options.orgId, 'ml.metric_rollups.enabled');
+    return {
+      produceOutput,
+      processRollups: produceOutput && await shouldProduceMlOutput(options.orgId, 'ml.anomalies.enabled'),
+    };
+  });
   if (!produceOutput) {
     return {
       orgId: options.orgId,
@@ -823,14 +833,17 @@ async function runRollupDeviceMetricsRange(options: MetricRollupRange): Promise<
     await rollupRawDeviceMetrics(rawOptions);
     statements += 1;
 
-    await rollupRawProcessSampleMetrics(rawOptions);
-    statements += 1;
+    if (processRollups) {
+      await rollupRawProcessSampleMetrics(rawOptions);
+      statements += 1;
+    }
 
     await rollupRawSnmpMetrics(rawOptions);
     statements += 1;
   }
 
   for (const sourceTable of ['device_metrics', 'device_process_samples', 'snmp_metrics'] as const) {
+    if (sourceTable === 'device_process_samples' && !processRollups) continue;
     await rollupDerivedMetricSource(options, hourWindow, sourceTable, RAW_BUCKET_SECONDS, HOUR_BUCKET_SECONDS);
     statements += 1;
     if (dayWindow) {

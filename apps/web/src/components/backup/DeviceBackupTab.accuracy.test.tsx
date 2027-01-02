@@ -6,7 +6,11 @@ import { fetchWithAuth } from '../../stores/auth';
 
 // #13805: the device Backup tab misreported a running, resuming backup.
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ can: () => false }) }));
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
+  fetchWithAuth: vi.fn(),
+}));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('./BackupVerificationTab', () => ({ default: () => <div>Verification stub</div> }));
 vi.mock('./DeviceVaultStatus', () => ({ default: () => <div>Vault stub</div> }));
@@ -87,7 +91,7 @@ function mockTab({ status, jobs }: { status: Record<string, unknown>; jobs: unkn
   fetchMock.mockImplementation(async (input) => {
     const url = String(input);
     if (url === '/backup/status/device-1') return json({ data: { protected: true, ...status } });
-    if (url === '/backup/jobs?deviceId=device-1') return json({ data: jobs });
+    if (url === '/backup/jobs?deviceId=device-1&limit=20') return json({ data: jobs });
     if (url === '/backup/snapshots?deviceId=device-1') return json({ data: [] });
     return json({}, false, 404);
   });
@@ -118,6 +122,17 @@ describe('DeviceBackupTab accuracy (#13805)', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it.each([
+    ['scanning', 'Scanning files'],
+    ['waiting_for_previous_writer', 'up to 5 min left'],
+  ])('shows %s in the status header even when history is unavailable', async (phase, label) => {
+    const lastJob = { ...checkPassJob, phase, writerWaitUntil: '2026-12-11T12:05:00.000Z' };
+    mockTab({ status: { lastJob }, jobs: [] });
+    render(<DeviceBackupTab deviceId="device-1" />);
+    await flush();
+    expect(screen.getByText(label, { exact: false })).toBeVisible();
   });
 
   describe('1. offline message', () => {
@@ -195,6 +210,15 @@ describe('DeviceBackupTab accuracy (#13805)', () => {
   });
 
   describe('4. failure reason', () => {
+    it('shows the helper detail on the failed job and its latest-run banner', async () => {
+      const job = { ...failedJob, errorLog: 'Session ended', failureSummary: 'Session ended', errorDetail: 'Job detail' };
+      mockTab({ status: { lastJob: job }, jobs: [job] });
+      render(<DeviceBackupTab deviceId="device-1" />);
+      await flush();
+      expect(within(rowFor('job-failed')).getByTestId('backup-job-error-details').textContent).toContain('Job detail');
+      expect(screen.getByTestId('backup-last-job-diagnostic').textContent).toContain('Job detail');
+    });
+
     it('shows the failure summary after the category chip and keeps scan warnings behind details', async () => {
       mockTab({ status: { lastJob: failedJob, lastFinishedJob: failedJob }, jobs: [failedJob] });
       render(<DeviceBackupTab deviceId="device-1" />);
@@ -291,6 +315,23 @@ describe('DeviceBackupTab accuracy (#13805)', () => {
       expect(screen.getByText('Device is updating, cannot execute backup')).toBeTruthy();
     });
 
+    it('says it in the language of the person when the refusal has the code for it', async () => {
+      mockTab({ status: { lastJob: failedJob, lastFinishedJob: failedJob, activeJobs: [] }, jobs: [failedJob] });
+      const base = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (input, init) => (String(input) === '/backup/jobs/run/device-1'
+        ? json({ code: 'offline', error: 'Device is updating, cannot execute backup' }, false, 409)
+        : base(input, init)));
+      render(<DeviceBackupTab deviceId="device-1" deviceStatus="online" />);
+      await flush();
+      await act(async () => {
+        screen.getByRole('button', { name: /Run backup now/i }).click();
+      });
+      await flush();
+
+      expect(screen.getByText("Backups start only when the device's status is Online. Try again when it is.")).toBeTruthy();
+      expect(screen.queryByText(/cannot execute backup/)).toBeNull();
+    });
+
     it('is enabled for an online, protected device with no backup in flight', async () => {
       mockTab({ status: { lastJob: failedJob, lastFinishedJob: failedJob, activeJobs: [] }, jobs: [failedJob] });
       render(<DeviceBackupTab deviceId="device-1" deviceStatus="online" />);
@@ -332,7 +373,7 @@ describe('DeviceBackupTab accuracy (#13805)', () => {
       fetchMock.mockImplementation(async (input) => {
         const url = String(input);
         if (url === '/backup/status/device-1') return json({ data: { protected: true, lastJob: failedJob } });
-        if (url === '/backup/jobs?deviceId=device-1') return json({}, false, 500);
+        if (url === '/backup/jobs?deviceId=device-1&limit=20') return json({}, false, 500);
         if (url === '/backup/snapshots?deviceId=device-1') return json({ data: [] });
         return json({}, false, 404);
       });

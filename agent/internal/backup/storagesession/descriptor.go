@@ -73,6 +73,9 @@ const (
 	CapabilityList      = "list"
 	CapabilityDelete    = "delete"
 	CapabilityResume    = "resume"
+	// CapabilityManifestSegments is optional: the server reads a manifest
+	// stored in parts, so one above its single-object limit can be published.
+	CapabilityManifestSegments = "manifest_segments_v1"
 
 	// ScopeSnapshotWrite is the scope of a write session. A read session
 	// carries no scope.
@@ -116,6 +119,8 @@ type Descriptor struct {
 	Deadline     string   `json:"deadline"`
 	Capabilities []string `json:"capabilities"`
 	MaxBatch     int      `json:"maxBatch"`
+	// A restore read lease may be renewed past its initial deadline.
+	RollingDeadline bool `json:"rollingDeadline,omitempty"`
 	// ControlRate, when present, is the rate the control plane lets this
 	// session's calls through (its own limiter, separate from the agent's).
 	ControlRate *ControlRate `json:"controlRate,omitempty"`
@@ -128,6 +133,8 @@ type Descriptor struct {
 	// StorageIdentity names the destination the way the credential-based
 	// S3 provider does (s3|<endpoint>|<region>|<bucket>); optional.
 	StorageIdentity string `json:"storageIdentity,omitempty"`
+	// Decode limits only when the seed command opts in.
+	Limits json.RawMessage `json:"limits,omitempty"`
 
 	baseURL   *url.URL
 	expiresAt time.Time

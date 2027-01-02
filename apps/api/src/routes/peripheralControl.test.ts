@@ -13,6 +13,7 @@ const { permissionGate, mfaGate, permsState } = vi.hoisted(() => ({
 }));
 
 vi.mock('../db', () => ({
+  runAfterDbContextCommit: vi.fn((_label: string, work: () => unknown) => { void work(); }),
   db: {
     select: vi.fn(),
     insert: vi.fn(),
@@ -583,7 +584,8 @@ describe('peripheralControl routes', () => {
     expect(body.error).toBe('No matching exception rule found');
   });
 
-  it('includes warning when device reconciliation scheduling fails', async () => {
+  it('succeeds and logs when delivery cannot be queued', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
     const created = { ...basePolicy };
 
     vi.mocked(db.insert).mockReturnValue({
@@ -607,12 +609,17 @@ describe('peripheralControl routes', () => {
       })
     });
 
+    // Queuing runs after the commit, so the response can't carry its failure.
     expect(res.status).toBe(201);
     const body = await res.json();
-    expect(body.warning).toContain('reconciliation scheduling failed for 1 device(s)');
+    expect(body.warning).toBeUndefined();
+    await vi.waitFor(() => expect(console.error).toHaveBeenCalledWith(
+      expect.stringContaining('after policy-created'),
+      expect.any(Error)
+    ));
   });
 
-  it('includes both error messages when reconciliation and event publish fail', async () => {
+  it('still reports an event publish failure when queuing also fails', async () => {
     const created = { ...basePolicy };
 
     vi.mocked(db.insert).mockReturnValue({
@@ -641,9 +648,7 @@ describe('peripheralControl routes', () => {
 
     expect(res.status).toBe(201);
     const body = await res.json();
-    expect(body.warning).toContain('reconciliation scheduling failed for 1 device(s)');
     expect(body.warning).toContain(`event publish failed for 1/1 org(s): ${orgId}`);
-    expect(body.warning).toContain(';');
   });
 
   it('lists activity with pagination (happy path)', async () => {

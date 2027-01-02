@@ -107,6 +107,13 @@ describe('escalation validation and read failures', () => {
     fireEvent.click(screen.getByTestId('escalation-step-0-users-retry'));
     await waitFor(() => expect(screen.getByTestId('escalation-policy-drawer-save')).toBeEnabled());
   });
+  it('a refused user read says that access is missing and offers no Retry', async () => {
+    fetchMock.mockResolvedValueOnce(json({ error: 'Forbidden' }, false, 403));
+    renderSection([{ id: 'ep', orgId: 'org-1', partnerId: null, name: 'On-call', steps: [{ delayMinutes: 5, channelIds: ['ch-1'] }] }]);
+    fireEvent.click(screen.getByTestId('escalation-row-edit'));
+    expect(await screen.findByRole('alert')).toHaveTextContent("You don't have permission to view this.");
+    expect(screen.queryByTestId('escalation-step-0-users-retry')).toBeNull();
+  });
   it('clears user targets and reloads the picker when ownership changes', async () => {
     renderSection([]);
     fireEvent.click(screen.getByTestId('escalation-new'));

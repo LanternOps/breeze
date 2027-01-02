@@ -587,6 +587,15 @@ describe('aiToolsHyperv handlers', () => {
       vi.unstubAllEnvs();
     });
 
+    it('refuses a seed checkpoint before Hyper-V restore', async () => {
+      mockSelectSequence([
+        [{ id: DEVICE_ID }],
+        [{ id: SNAPSHOT_ID, orgId: ORG_ID, coverageKind: 'seed_checkpoint' }],
+      ]);
+      expect(await restore()).toMatchObject({ code: 'checkpoint_selective_only' });
+      expect(aiQueueCommandForExecution).not.toHaveBeenCalled();
+    });
+
     it('restores a hyperv_checkpoint snapshot with backupKind in the payload, with the flag off', async () => {
       vi.stubEnv('BACKUP_HYPERV_CHECKPOINT', 'off');
       withSnapshot({ backupKind: 'hyperv_checkpoint', vmName: 'APP01' });

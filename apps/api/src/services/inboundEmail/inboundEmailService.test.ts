@@ -254,17 +254,20 @@ vi.mock('./resolvePartner', () => ({ resolvePartnerByRecipient: resolveMock }));
 
 // Phase 5: sender-domain routing helpers. Mocked so the dispatch-precedence
 // tests don't hit the DB — resolveOrg has its own integration suite.
-const { resolveOrgMock, resolveRequesterMock, loadPolicyMock } = vi.hoisted(() => ({
+const { resolveOrgMock, resolveRequesterMock, loadPolicyMock, resolveContactOrgMock } = vi.hoisted(() => ({
   resolveOrgMock: vi.fn(),
   resolveRequesterMock: vi.fn(),
+  resolveContactOrgMock: vi.fn(),
   loadPolicyMock: vi.fn()
 }));
 vi.mock('./resolveOrg', () => ({
   resolveOrgBySenderDomain: resolveOrgMock,
+  resolveOrgBySenderContact: resolveContactOrgMock,
   resolveEmailRequester: resolveRequesterMock,
   loadPartnerInboundPolicy: loadPolicyMock
 }));
 
+const replyMock = vi.hoisted(() => vi.fn());
 const { createTicketMock, changeStatusMock, assignTicketMock, TicketServiceErrorMock, announceCustomerCommentMock } = vi.hoisted(() => ({
   assignTicketMock: vi.fn(),
   announceCustomerCommentMock: vi.fn(),
@@ -288,6 +291,7 @@ vi.mock('../ticketService', () => ({
   // ticket.commented outbox row through it (payload pinned in
   // ticketEventsContract.test.ts).
   announceCustomerComment: announceCustomerCommentMock,
+  writeRequesterRepliedOutbox: replyMock,
 }));
 
 const { emitMock } = vi.hoisted(() => ({ emitMock: vi.fn() }));
@@ -413,6 +417,7 @@ beforeEach(() => {
   assignTicketMock.mockResolvedValue({});
   emitMock.mockReset();
   announceCustomerCommentMock.mockReset();
+  replyMock.mockReset();
   maybeSendAutoresponseMock.mockReset();
   captureExceptionMock.mockReset();
   captureMessageMock.mockReset();
@@ -1416,6 +1421,7 @@ describe('processInboundEmail', () => {
     expect(changeStatusMock).not.toHaveBeenCalled();
     expect(createTicketMock).not.toHaveBeenCalled();
 
+    expect(replyMock).not.toHaveBeenCalled();
     // Routed to quarantine for human review.
     const log = inboundOf();
     expect(log).toHaveLength(1);
@@ -1525,6 +1531,7 @@ describe('processInboundEmail — Phase 5 sender-domain routing', () => {
     resolveOrgMock.mockReset();
     resolveRequesterMock.mockReset();
     loadPolicyMock.mockReset();
+    resolveContactOrgMock.mockReset();
     // Safe defaults: no domain match, quarantine unknown senders.
     resolveOrgMock.mockResolvedValue(null);
     loadPolicyMock.mockResolvedValue({ enabled: true, unknownSenderMode: 'quarantine', defaultTriageOrgId: null, dropUnverifiedSenders: false });
@@ -1755,6 +1762,38 @@ describe('processInboundEmail — Phase 5 sender-domain routing', () => {
     await processInboundEmail(email({ senderAuth: { spf: 'fail', dkim: 'fail', dmarc: 'fail', verified: false } }));
 
     expect(resolveOrgMock).not.toHaveBeenCalled();
+    expect(createTicketMock).not.toHaveBeenCalled();
+    expect(inboundOf()[0]!.parseStatus).toBe('quarantined');
+  });
+
+  it.each(['quarantine', 'triage', 'drop'] as const)('files mail of a known contact in their org, also when unknown senders get %s (#15065)', async (unknownSenderMode) => {
+    state.selectRows['organizations'] = [{ id: 'o-c' }];
+    loadPolicyMock.mockResolvedValue({ enabled: true, unknownSenderMode, defaultTriageOrgId: 'o-triage', dropUnverifiedSenders: false });
+    resolveContactOrgMock.mockResolvedValue('o-c');
+    resolveRequesterMock.mockResolvedValue({ kind: 'contact', contactId: 'ct-1', created: false, trustedOrigin: true });
+    createTicketMock.mockResolvedValue({ id: 't-c', internalNumber: 'T-2026-0102' });
+
+    await processInboundEmail(email());
+
+    expect(resolveContactOrgMock).toHaveBeenCalledWith('jane@customer.com', 'p-1');
+    expect(createTicketMock).toHaveBeenCalledTimes(1);
+    expect(createTicketMock.mock.calls[0]![0]).toMatchObject({ orgId: 'o-c', requesterContactId: 'ct-1', requesterVerification: 'matched_contact' });
+    expect(inboundOf()[0]!.parseStatus).toBe('created');
+    expect(maybeSendAutoresponseMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('a mapped domain wins over a known contact (#15065)', async () => {
+    state.selectRows['organizations'] = [{ id: 'o-9' }];
+    resolveOrgMock.mockResolvedValue({ orgId: 'o-9', autoCreateContact: false });
+    createTicketMock.mockResolvedValue({ id: 't-d', internalNumber: 'T-2026-0103' });
+    await processInboundEmail(email());
+    expect(resolveContactOrgMock).not.toHaveBeenCalled();
+  });
+
+  it.each(['exchange-internal', 'mailbox-domain-stamp'] as const)('does not look for a contact when the verdict (%s) does not prove the From address (#15065)', async (source) => {
+    resolveContactOrgMock.mockResolvedValue('o-c');
+    await processInboundEmail(email({ senderAuth: { spf: 'pass', dkim: 'pass', dmarc: 'pass', verified: true, source, authenticatedDomain: 'customer.com' } }));
+    expect(resolveContactOrgMock).not.toHaveBeenCalled();
     expect(createTicketMock).not.toHaveBeenCalled();
     expect(inboundOf()[0]!.parseStatus).toBe('quarantined');
   });
@@ -2380,13 +2419,14 @@ describe('processInboundEmail — inbound attachments (#6688)', () => {
 
     const comments = state.inserts.filter((i) => i.table === 'ticket_comments').map((i) => i.values);
     expect(comments).toHaveLength(1);
-    expect(comments[0]).toMatchObject({ ticketId: 't-created', authorType: 'email', isPublic: true, portalUserId: 'pu-1' });
+    expect(comments[0]).toMatchObject({ ticketId: 't-created', authorType: 'email', channel: 'email', authorRole: 'requester', isPublic: true, portalUserId: 'pu-1' });
 
     const rows = state.inserts.filter((i) => i.table === 'ticket_attachments').map((i) => i.values as unknown);
     expect(rows).toEqual([[expect.objectContaining({
       id: 'att-1', ticketId: 't-created', orgId: 'o-1', commentId: 'c-1', originalFilename: 'report.pdf',
     })]]);
     expect(n.attachments[0]!.persisted).toBe(true);
+    expect(replyMock).not.toHaveBeenCalled();
     // ticket.created already notifies; the attachment carrier comment must not add a ticket.commented.
     expect(emitMock).not.toHaveBeenCalled();
     expect(announceCustomerCommentMock).not.toHaveBeenCalled();
@@ -3025,6 +3065,36 @@ describe('reply sender contact stamp (#4176 W05)', () => {
     createContactMock.mockReset();
   });
 
+  it.each([
+    ['pu-1', null, 'requester'],
+    [null, C1, 'requester'],
+    ['pu-other', null, 'participant'],
+  ] as const)('attributes the sender for submitter %s and requester contact %s as %s', async (submittedBy, requesterContactId, authorRole) => {
+    replyFixture();
+    // The email snapshot admits the reply independently of the two IDs used for attribution.
+    state.selectRows['tickets'] = [{
+      ...state.selectRows['tickets']![0]!, submitterEmail: 'jane@customer.com', submittedBy, requesterContactId,
+    }];
+    matchContactByEmailMock.mockResolvedValue({ kind: 'contact', contactId: C1 });
+
+    await processInboundEmail(email({ inReplyTo: '<msg-1@tickets.example.com>' }));
+
+    expect(commentRows()).toEqual([expect.objectContaining({ channel: 'email', authorRole })]);
+    expect(replyMock).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      ticketId: 't-1', orgId: 'o-1', channel: 'email', liveUserId: null,
+    }));
+  });
+
+  it('stores a reply from active partner staff as technician without a requester notification', async () => {
+    replyFixture();
+    state.selectRows['users'] = [{ orgAccess: 'all', orgIds: null }];
+    await processInboundEmail(email({ inReplyTo: '<msg-1@tickets.example.com>' }));
+
+    expect(commentRows()).toEqual([expect.objectContaining({ channel: 'email', authorRole: 'technician' })]);
+    expect(announceCustomerCommentMock).toHaveBeenCalledOnce();
+    expect(replyMock).not.toHaveBeenCalled();
+  });
+
   it('a verified reply from a known contact stamps sender_contact_id from the ticket\'s org', async () => {
     replyFixture();
     matchContactByEmailMock.mockResolvedValue({ kind: 'contact', contactId: C1 });
@@ -3140,6 +3210,7 @@ describe('reply sender contact stamp (#4176 W05)', () => {
     }));
 
     expect(commentRows()).toEqual([expect.objectContaining({
+      channel: 'email', authorRole: 'participant',
       portalUserId: null,
       senderContactId: null,
       authorName: 'Jane Doe',

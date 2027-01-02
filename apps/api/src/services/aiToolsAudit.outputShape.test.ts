@@ -21,7 +21,9 @@ import { expectDefaultPageFits, fixtureRow } from './aiToolOutputBudget.testkit'
 const dbMock = vi.hoisted(() => {
   let rows: unknown[] = [];
   let total = 0;
+  let corrections: unknown[] = [];
   const rowsWhereSpy = vi.fn();
+  const lookupWhereSpy = vi.fn();
   function rowsChain() {
     return {
       where: (w: unknown) => {
@@ -34,6 +36,10 @@ const dbMock = vi.hoisted(() => {
     if (cols && typeof cols === 'object' && 'count' in cols && Object.keys(cols).length === 1) {
       return { from: () => ({ where: () => Promise.resolve([{ count: total }]) }) };
     }
+    // The lookup of corrections (#14783) reads the id and the details, nothing else.
+    if (cols && Object.keys(cols).sort().join() === 'details,id') {
+      return { from: () => ({ where: (w: unknown) => { lookupWhereSpy(w); return Promise.resolve(corrections); } }) };
+    }
     return {
       from: () => ({
         ...rowsChain(),
@@ -45,7 +51,9 @@ const dbMock = vi.hoisted(() => {
     select,
     setRows: (r: unknown[]) => { rows = r; },
     setTotal: (t: number) => { total = t; },
+    setCorrections: (c: unknown[]) => { corrections = c; },
     rowsWhereSpy,
+    lookupWhereSpy,
   };
 });
 vi.mock('../db', () => ({
@@ -106,6 +114,34 @@ describe('query_audit_log output shape (A-W05 keyset)', () => {
     };
   }
 
+  it('marks a corrected entry and links the correcting one (#14783)', async () => {
+    const first = '3f0c1b52-7a7e-4c5e-9a53-0d7f7a1f2b11';
+    const correcting = '3f0c1b52-7a7e-8c5e-9a53-0d7f7a1f2b11';
+    const plain = '6a1f0b0e-1111-4222-8333-444455556666';
+    const beyondPage = '7b2f0b0e-1111-4222-8333-444455556666';
+    const details = { correctsEntryId: first, correctsAction: 'device.update', outcome: 'not_saved', part: 'request' };
+    dbMock.setCorrections([{ id: correcting, details }]);
+    dbMock.setRows([
+      auditRow(0, { id: correcting, action: 'audit.entry.corrected', result: 'failure', details }),
+      auditRow(1, { id: first, action: 'device.update' }),
+      auditRow(2, { id: plain }),
+      auditRow(3, { id: beyondPage }),
+    ]);
+    const { entries } = JSON.parse(await tool.handler({ limit: 3 }, auth())) as { entries: Array<Record<string, unknown>> };
+    dbMock.setCorrections([]);
+    expect(entries.map((e) => [e.id, e.correction])).toEqual([
+      [correcting, undefined], [first, { id: correcting, outcome: 'not_saved', part: 'request' }], [plain, undefined],
+    ]);
+    expect(entries.map((e) => e.corrects)).toEqual([{ id: first, action: 'device.update', outcome: 'not_saved' }, undefined, undefined]);
+    // Only entries this caller is given are looked up: not the row that only says there is a next page.
+    const { params } = new PgDialect().sqlToQuery(dbMock.lookupWhereSpy.mock.calls.at(-1)![0] as SQL);
+    expect(params).toEqual([correcting, '6a1f0b0e-1111-8222-8333-444455556666', 'audit.entry.corrected']);
+  });
+
+  it('says in one sentence what the mark means', () => {
+    expect(tool.definition.description).toMatch(/A correction on an entry means [^.]*not_saved[^.]*unknown[^.]*\.$/);
+  });
+
   it('declares limit and cursor but NOT offset, and adds includeDetails', () => {
     const props = (tool.definition.input_schema as { properties: Record<string, unknown> }).properties;
     expect(props.limit).toBeDefined();
@@ -153,6 +189,14 @@ describe('query_audit_log output shape (A-W05 keyset)', () => {
     const raw = await tool.handler({ includeDetails: true }, auth());
     const out = JSON.parse(raw) as { entries: Array<{ details?: unknown }> };
     expect(out.entries[0]!.details).toEqual({ scriptId: 'sc-1', exitCode: 0, durationMs: 842 });
+  });
+
+  it('includeDetails shows a startup item the way the startup item tools do', async () => {
+    const payload = { itemName: 'Sync', itemType: 'service', itemPath: 'C:\\App\\sync.exe -p example', itemId: 'service|c:/app/sync.exe -p example', action: 'disable' };
+    dbMock.setRows([auditRow(0, { action: 'agent.command.manage_startup_item', details: { commandId: 'c-1', payload } })]);
+    const raw = await tool.handler({ includeDetails: true }, auth());
+    expect((JSON.parse(raw) as { entries: Array<{ details?: unknown }> }).entries[0]!.details)
+      .toEqual({ commandId: 'c-1', payload: { itemName: 'Sync', itemType: 'service', itemPath: 'C:\\App\\sync.exe', action: 'disable' } });
   });
 
   it('a nextCursor carries the exact microsecond-precision timestamp text and turns into a (timestamp, id) < (t, i) predicate on the next call', async () => {
@@ -248,6 +292,24 @@ describe('query_change_log output shape (A-W05 keyset)', () => {
     const out = JSON.parse(raw) as { changes: Array<{ beforeValue?: unknown; afterValue?: unknown }> };
     expect(out.changes[0]!.beforeValue).toEqual({ version: '138.0.7204' });
     expect(out.changes[0]!.afterValue).toEqual({ version: '139.0.7258', installedAt: '2026-09-20T10:00:00Z' });
+  });
+
+  it('tells the model that a command is shortened', () => {
+    expect(tool.definition.description).toMatch(/commandShortened means part of the command was left out/);
+    // Off and on again days apart is not a change of the command.
+    const props = (tool.definition.input_schema as { properties: Record<string, { description: string }> }).properties;
+    expect(props.includeValues!.description).toMatch(/at the same timestamp/);
+  });
+
+  it('shows the program of a scheduled task or startup item, with and without includeValues', async () => {
+    const afterValue = { path: '/etc/crontab:3', status: 'active', schedule: '0 3 * * *', command: 'MODE=a/b/example /opt/job.sh --mode example' };
+    for (const input of [{}, { includeValues: true }]) {
+      dbMock.setRows([changeRow(0, { changeType: 'scheduled_task', subject: 'example', beforeValue: null, afterValue })]);
+      dbMock.setTotal(1);
+      const raw = await tool.handler(input, auth());
+      expect(raw).not.toContain('example');
+      expect(JSON.parse(raw).changes[0].subject).toBe('job.sh');
+    }
   });
 
   it('a nextCursor carries the exact microsecond-precision timestamp text and turns into a (timestamp, id) < (t, i) predicate on the next call', async () => {

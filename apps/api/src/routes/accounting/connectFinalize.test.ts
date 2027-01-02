@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const m = vi.hoisted(() => ({
   getConnection: vi.fn(),
-  resetConnectionForRealmChange: vi.fn(async () => ({ mappingsDeleted: 3, owedPaymentDeletes: { count: 0, remoteEntityIds: [] as string[] } })),
+  resetConnectionForRealmChange: vi.fn(async () => ({ mappingsDeleted: 3, owedPaymentDeletes: { count: 0, remoteEntityIds: [] as string[] }, owedInvoiceVoids: { count: 0, remoteEntityIds: [] as string[], invoiceIds: [] as string[] } })),
   updateHomeCurrency: vi.fn(async () => new Date()),
   updateMultiCurrencyEnabled: vi.fn(async () => undefined),
   fetchRealmSettings: vi.fn(async (): Promise<{ homeCurrency: string | null; multiCurrencyEnabled: boolean | null }> => ({ homeCurrency: 'NZD', multiCurrencyEnabled: false })),

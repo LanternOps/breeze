@@ -6,11 +6,11 @@
 
 import { Hono } from 'hono';
 import { routePath as honoRoutePath } from 'hono/route';
-import { avg, and, eq, gte, inArray, lt, sql } from 'drizzle-orm';
+import { and, eq, gte, inArray, lt, sql } from 'drizzle-orm';
 import { Counter, Gauge, Histogram } from 'prom-client';
 
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
-import { deviceMetrics, devices, metricRollups, recoveryReadiness as recoveryReadinessTable, remoteSessions } from '../db/schema';
+import { devices, recoveryReadiness as recoveryReadinessTable, remoteSessions } from '../db/schema';
 import { authMiddleware, requirePermission, requireScope } from '../middleware/auth';
 import { getTrustedClientIpOrUndefined } from '../services/clientIp';
 import { metricsRegistry } from '../services/metricsRegistry';
@@ -38,6 +38,7 @@ import {
   recordBackupVerificationSkip,
   recordRestoreTimeout,
   setLowReadinessDevices,
+  recordBackupGcUnitMetric,
   setBackupMetricsRecorder,
 } from '../services/backupMetrics';
 import {
@@ -73,6 +74,13 @@ import { envFloat } from '../utils/envFloat';
 import { notParkedDeviceCondition } from '../services/unassignedPool/selectorPredicate';
 import { admissionRouteLabelOf } from '../services/safeRequestLabel';
 import { resolveAnalyticsDateWindow, resolveAnalyticsOrgScope } from './analyticsQueryScope';
+import {
+  dailyRollupAverages,
+  openEndedTo,
+  rawDailyCpuRam,
+  scopeOrgIds,
+  type TenantScope,
+} from '../services/metricsStore';
 export {
   recordBackupCommandTimeout,
   recordBackupDispatchFailure,
@@ -332,7 +340,7 @@ const backupStorageSessionCallsTotal = new Counter({
 
 const backupStorageSessionObjectsTotal = new Counter({
   name: 'breeze_backup_storage_session_objects_total',
-  help: 'Presigned object URLs issued through storage sessions by session scope and method',
+  help: 'Presigned object URLs and HEAD metadata returned through storage sessions by session scope and method',
   labelNames: ['scope', 'method'] as const,
   registers: [register]
 });
@@ -1066,7 +1074,7 @@ function recordStorageSessionCallMetric(scope: string, op: string, status: numbe
     .inc(safeCount);
 }
 
-const STORAGE_SESSION_OBJECT_METHODS = new Set(['GET', 'PUT', 'UPLOAD_PART']);
+const STORAGE_SESSION_OBJECT_METHODS = new Set(['GET', 'PUT', 'UPLOAD_PART', 'HEAD']);
 
 function recordStorageSessionObjectsMetric(scope: string, method: string, count = 1): void {
   const safeCount = safeMetricCount(count);
@@ -1322,6 +1330,7 @@ function bindMetricsRecorders(): void {
   });
 
   setBackupMetricsRecorder({
+    onGcUnit: recordBackupGcUnitMetric,
     onDispatchFailure: recordBackupDispatchFailureMetric,
     onVerificationSkip: recordBackupVerificationSkipMetric,
     onRestoreTimeout: recordRestoreTimeoutMetric,
@@ -1623,7 +1632,7 @@ function emptyDashboardMetrics() {
       uptime: 0,
       remoteSessions: 0,
       sessions: 0,
-      devices: { total: 0, online: 0, offline: 0, pending: 0 },
+      devices: { total: 0, online: 0, offline: 0, pending: 0, byStatus: {} },
       business_metrics: {
         devices_total: 0,
         devices_active: 0,
@@ -1686,12 +1695,15 @@ metricsRoutes.get('/', authMiddleware, requireScope('organization', 'partner', '
     let online = 0;
     let offline = 0;
     let pending = 0;
+    // Per status: `offline` here also counts devices in maintenance.
+    const byStatus: Record<string, number> = {};
     for (const row of statusCounts) {
       const n = Number(row.count);
       total += n;
       if (row.status === 'online') online = n;
       if (row.status === 'offline' || row.status === 'maintenance') offline += n;
       if (row.status === 'pending') pending = n;
+      byStatus[row.status] = n;
     }
 
     // Exclude pending (admin pre-created, not yet enrolled) from uptime denominator
@@ -1730,7 +1742,7 @@ metricsRoutes.get('/', authMiddleware, requireScope('organization', 'partner', '
         uptime,
         remoteSessions: activeSessions,
         sessions: totalSessions,
-        devices: { total, online, offline, pending },
+        devices: { total, online, offline, pending, byStatus },
         business_metrics: {
           devices_total: total,
           devices_active: online,
@@ -1764,6 +1776,11 @@ function trendBucketToIso(bucket: unknown): string {
   return parsed.toISOString();
 }
 
+/** A daily average as a whole percentage; null when nothing was measured that day. */
+function trendAverage(value: string | number | null | undefined): number | null {
+  return value === null || value === undefined ? null : Math.round(Number(value));
+}
+
 metricsRoutes.get('/trends', authMiddleware, requireScope('organization', 'partner', 'system'), requireMetricsRead, async (c) => {
   // Trend metrics aggregate `metric_rollups`, which is pre-aggregated per
   // organization and carries no site axis. There is no safe site predicate to
@@ -1785,7 +1802,6 @@ metricsRoutes.get('/trends', authMiddleware, requireScope('organization', 'partn
   if (!orgScope.ok) {
     return c.json({ error: orgScope.error }, orgScope.status);
   }
-  const orgCondition = orgScope.orgCondition(devices.orgId);
   // Custom range (`startDate`/`endDate`) wins over the `range` preset (#9649).
   const dateWindow = resolveAnalyticsDateWindow(
     { range: c.req.query('range'), startDate: c.req.query('startDate'), endDate: c.req.query('endDate') },
@@ -1797,66 +1813,37 @@ metricsRoutes.get('/trends', authMiddleware, requireScope('organization', 'partn
   const { since, until } = dateWindow;
 
   try {
-    const rollupOrgCondition = orgScope.orgCondition(metricRollups.orgId);
-    const rollupCondition = and(
-      eq(metricRollups.sourceTable, 'device_metrics'),
-      eq(metricRollups.bucketSeconds, 86400),
-      inArray(metricRollups.metricName, ['cpu_percent', 'ram_percent']),
-      gte(metricRollups.bucketStart, since),
-      ...(until ? [lt(metricRollups.bucketStart, until)] : []),
-      sql`${metricRollups.sampleCount} > 0`,
-      sql`${metricRollups.avgValue} IS NOT NULL`,
-      ...(rollupOrgCondition ? [rollupOrgCondition] : [])
-    );
-    const rollupRows = await db
-      .select({
-        bucket: metricRollups.bucketStart,
-        metricName: metricRollups.metricName,
-        value: sql<number>`sum(${metricRollups.avgValue} * ${metricRollups.sampleCount}) / nullif(sum(${metricRollups.sampleCount}), 0)`
-      })
-      .from(metricRollups)
-      .where(rollupCondition)
-      .groupBy(metricRollups.bucketStart, metricRollups.metricName)
-      .orderBy(metricRollups.bucketStart);
+    // The selected org (`?orgId=`) only narrows the token's reach.
+    const orgIds = await scopeOrgIds(auth, orgScope.orgId);
+    if (orgIds.length === 0) return c.json([]);
+    const scope: TenantScope = { orgIds };
+    const window = { from: since, to: until ?? openEndedTo() };
+    const rollupRows = await dailyRollupAverages(scope, window, ['cpu_percent', 'ram_percent']);
 
     if (rollupRows.length > 0) {
-      const byBucket = new Map<string, { timestamp: string; cpu: number; memory: number }>();
+      // A day can hold one of the two only: the other is null, never 0.
+      const byBucket = new Map<string, { timestamp: string; cpu: number | null; memory: number | null }>();
       for (const row of rollupRows) {
         const timestamp = row.bucket instanceof Date ? row.bucket.toISOString() : String(row.bucket);
-        const bucket = byBucket.get(timestamp) ?? { timestamp, cpu: 0, memory: 0 };
+        const bucket = byBucket.get(timestamp) ?? { timestamp, cpu: null, memory: null };
         if (row.metricName === 'cpu_percent') {
-          bucket.cpu = Math.round(Number(row.value ?? 0));
+          bucket.cpu = trendAverage(row.value);
         } else if (row.metricName === 'ram_percent') {
-          bucket.memory = Math.round(Number(row.value ?? 0));
+          bucket.memory = trendAverage(row.value);
         }
         byBucket.set(timestamp, bucket);
       }
       return c.json(Array.from(byBucket.values()));
     }
 
-    const trendsCondition = and(
-      gte(deviceMetrics.timestamp, since),
-      ...(until ? [lt(deviceMetrics.timestamp, until)] : []),
-      ...(orgCondition ? [orgCondition] : [])
-    );
-    const rows = await db
-      .select({
-        bucket: sql<string>`date_trunc('day', ${deviceMetrics.timestamp})`.as('bucket'),
-        cpu: avg(deviceMetrics.cpuPercent).as('cpu'),
-        memory: avg(deviceMetrics.ramPercent).as('memory')
-      })
-      .from(deviceMetrics)
-      .innerJoin(devices, eq(deviceMetrics.deviceId, devices.id))
-      .where(trendsCondition)
-      .groupBy(sql`date_trunc('day', ${deviceMetrics.timestamp})`)
-      .orderBy(sql`date_trunc('day', ${deviceMetrics.timestamp})`);
+    const rows = await rawDailyCpuRam(scope, window);
 
     if (rows.length > 0) {
       return c.json(
         rows.map((r) => ({
           timestamp: trendBucketToIso(r.bucket),
-          cpu: Math.round(Number(r.cpu ?? 0)),
-          memory: Math.round(Number(r.memory ?? 0))
+          cpu: trendAverage(r.cpu),
+          memory: trendAverage(r.memory)
         }))
       );
     }

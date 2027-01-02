@@ -9,6 +9,17 @@ describe('buildTicketSummary', () => {
       .toBe('[CRITICAL] Disk full — HOST01');
   });
 
+  it('does not repeat a hostname that the title already has (#12320)', () => {
+    const of = (title: string, hostname: string) => buildTicketSummary({ severity: 'high', title, hostname }, { maxCodePoints: 100 });
+    expect(of('Hyper-V Checkpoint Check on HOST01', 'HOST01')).toBe('[HIGH] Hyper-V Checkpoint Check on HOST01');
+    expect(of('host01 is offline', 'HOST01')).toBe('[HIGH] host01 is offline');
+    expect(of('Backup of (srv+1) failed', 'srv+1')).toBe('[HIGH] Backup of (srv+1) failed');
+    // Part of a longer name is another host.
+    expect(of('Ping to PC-10 failed', 'PC-1')).toBe('[HIGH] Ping to PC-10 failed — PC-1');
+    expect(of('Ping to web.example.com failed', 'web')).toBe('[HIGH] Ping to web.example.com failed — web');
+    expect(of('Front desk is offline', 'HOST01')).toBe('[HIGH] Front desk is offline — HOST01');
+  });
+
   it('has no trailing separator for an alert without a device (Review 1)', () => {
     expect(buildTicketSummary({ severity: 'medium', title: 'Switch port down', hostname: null }, { maxCodePoints: 100 }))
       .toBe('[MEDIUM] Switch port down');

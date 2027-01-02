@@ -12,8 +12,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  *
  * The db double below is the same queue-based shape used by dispatch.test.ts:
  * each `db.select(...)` consumes the next queued row set in call order.
- * `getRemediationRun` issues exactly two selects — the run row, then its
- * target rows.
+ * `getRemediationRun` issues the run row, then its target rows, and, only for a
+ * script run whose caller may read scripts, the script's parameter definitions.
  */
 const h = vi.hoisted(() => {
   const selectQueue: unknown[][] = [];
@@ -43,6 +43,7 @@ vi.mock('../../db', () => ({ db: { select: h.mockSelect } }));
 vi.mock('../../db/schema', () => ({
   devices: { id: 'd.id', orgId: 'd.orgId', siteId: 'd.siteId', hostname: 'd.hostname', displayName: 'd.displayName' },
   organizations: { id: 'o.id', name: 'o.name' },
+  scripts: { id: 's.id', parameters: 's.parameters' },
 }));
 
 vi.mock('../../db/schema/fleetFindings', () => ({
@@ -62,10 +63,12 @@ vi.mock('drizzle-orm', () => ({
   eq: (column: unknown, value: unknown) => ({ op: 'eq', column, value }),
   inArray: (column: unknown, values: unknown[]) => ({ op: 'inArray', column, values }),
   desc: (column: unknown) => ({ op: 'desc', column }),
-  sql: (strings: TemplateStringsArray, ...values: unknown[]) => ({ op: 'sql', strings, values }),
+  sql: (strings: TemplateStringsArray, ...values: unknown[]) => ({
+    op: 'sql', strings, values, mapWith() { return this; },
+  }),
 }));
 
-import { getRemediationRun } from './query';
+import { getFleetFinding, getRemediationRun, listFleetFindings } from './query';
 
 const ORG_1 = '11111111-1111-4111-8111-111111111111';
 const USER_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -204,5 +207,265 @@ describe('getRemediationRun — site-axis fail-closed', () => {
 
     expect(run).not.toBeNull();
     expect(run!.targets).toEqual([]);
+  });
+});
+
+const SCRIPT_1 = 'c1111111-1111-4111-8111-111111111111';
+
+function scriptRun(overrides: Record<string, unknown> = {}) {
+  return runRow({
+    actionKind: 'script',
+    scriptId: SCRIPT_1,
+    commandType: null,
+    parameterSnapshot: { path: 'C:\\Temp', licence: 'LIC-12345', password: 'hunter2-hunter2' },
+    ...overrides,
+  });
+}
+
+/**
+ * Script executions and the script pages need `scripts:read` for a script's
+ * parameters; device command history shows command payloads under
+ * `devices:read` with sensitive keys masked. A remediation run follows the same
+ * two rules.
+ */
+describe('getRemediationRun — parameter snapshot', () => {
+  it('gives a script run snapshot of null to a caller who may not read scripts', async () => {
+    h.selectQueue.push([scriptRun()], [targetRow(DEVICE_1, SITE_1)]);
+
+    const run = await getRemediationRun(makeAuth(), RUN_1);
+
+    expect(run).toHaveProperty('parameterSnapshot', null);
+    expect(JSON.stringify(run)).not.toContain('LIC-12345');
+    // The definitions are not even looked up.
+    expect(h.mockSelect).toHaveBeenCalledTimes(2);
+  });
+
+  it('gives a script reader the values, with secret and server-resolved parameters masked', async () => {
+    h.selectQueue.push(
+      [scriptRun()],
+      [targetRow(DEVICE_1, SITE_1)],
+      [{ parameters: [
+        { name: 'path', type: 'string', source: 'runtime' },
+        { name: 'licence', source: 'tenantSecret', variableKey: 'licence_key' },
+        { name: 'password', type: 'string' },
+      ] }],
+    );
+
+    const run = await getRemediationRun(makeAuth(), RUN_1, { canReadScripts: true });
+
+    expect(run!.parameterSnapshot).toEqual({
+      path: 'C:\\Temp',
+      licence: '[REDACTED]',
+      password: '[REDACTED]',
+    });
+  });
+
+  it('masks a parameter whose stored definition cannot be parsed but names a source', async () => {
+    h.selectQueue.push(
+      [scriptRun({ parameterSnapshot: { licence: 'LIC-12345', path: 'x' } })],
+      [targetRow(DEVICE_1, SITE_1)],
+      [{ parameters: [null, 'junk', { name: 'licence', source: 'somethingNew' }] }],
+    );
+
+    const run = await getRemediationRun(makeAuth(), RUN_1, { canReadScripts: true });
+
+    expect(run!.parameterSnapshot).toEqual({ licence: '[REDACTED]', path: 'x' });
+  });
+
+  it('gives null when the script cannot be read, because nothing says which values are secret', async () => {
+    h.selectQueue.push([scriptRun()], [targetRow(DEVICE_1, SITE_1)], []);
+
+    const run = await getRemediationRun(makeAuth(), RUN_1, { canReadScripts: true });
+
+    expect(run!.parameterSnapshot).toBeNull();
+  });
+
+  it('shows a command run payload with sensitive keys masked, as device command history does', async () => {
+    h.selectQueue.push(
+      [runRow({ commandType: 'restart_service', parameterSnapshot: { serviceName: 'Spooler', token: 'tok-123456' } })],
+      [targetRow(DEVICE_1, SITE_1)],
+    );
+
+    const run = await getRemediationRun(makeAuth(), RUN_1);
+
+    expect(run!.parameterSnapshot).toEqual({ serviceName: 'Spooler', token: '[REDACTED]' });
+    expect(h.mockSelect).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('getRemediationRun — target results', () => {
+  const RESULT = JSON.stringify({ status: 'completed', exitCode: 0, stdout: 'OUTPUT-MARKER', stderr: '' });
+  const target = (resultSummary: string) => ({ ...targetRow(DEVICE_1, SITE_1), resultSummary });
+
+  it.each([
+    ['the script result', RESULT],
+    // Cut at the stored maximum, so it is no longer JSON.
+    ['a cut script result', RESULT.slice(0, 60)],
+    ['a failure text', 'OUTPUT-MARKER'],
+  ])('withholds %s of a script run from a caller who may not read scripts', async (_label, summary) => {
+    h.selectQueue.push([scriptRun()], [target(summary)]);
+
+    const run = await getRemediationRun(makeAuth(), RUN_1);
+
+    expect(run!.targets[0]).toMatchObject({ status: 'succeeded', resultSummary: null });
+    expect(JSON.stringify(run)).not.toContain('OUTPUT-MARKER');
+  });
+
+  it('gives a script reader the result of a script run', async () => {
+    h.selectQueue.push([scriptRun()], [target(RESULT)], [{ parameters: [] }]);
+
+    const run = await getRemediationRun(makeAuth(), RUN_1, { canReadScripts: true });
+
+    expect(run!.targets[0]!.resultSummary).toBe(RESULT);
+  });
+
+  it('keeps the result of a command run', async () => {
+    h.selectQueue.push([runRow()], [target('{"status":"completed"}')]);
+
+    const run = await getRemediationRun(makeAuth(), RUN_1);
+
+    expect(run!.targets[0]!.resultSummary).toBe('{"status":"completed"}');
+  });
+});
+
+const at = (minute: number) => new Date(Date.UTC(2026, 7, 7, 12, minute));
+
+/** A run over a visible and a hidden device, whose stored roll-up covers both. */
+const mixedRun = (overrides: Record<string, unknown> = {}) => runRow({
+  status: 'partial', targetCount: 2, succeededCount: 1, failedCount: 1,
+  startedAt: at(1), completedAt: at(50), ...overrides,
+});
+
+describe('getRemediationRun — progress as a limited caller sees it', () => {
+  it('derives status and times from the visible targets only', async () => {
+    h.selectQueue.push(
+      [mixedRun()],
+      [{ ...targetRow(DEVICE_1, SITE_1), queuedAt: at(5), completedAt: at(9) }],
+    );
+
+    const run = await getRemediationRun(makeAuth([SITE_1]), RUN_1);
+
+    expect(run).toMatchObject({
+      status: 'succeeded',
+      targetCount: 1, succeededCount: 1, failedCount: 0, skippedCount: 0,
+      startedAt: at(5).toISOString(),
+      completedAt: at(9).toISOString(),
+      // Kept, as script execution and automation run reads keep them.
+      createdBy: USER_ID,
+    });
+    expect(JSON.stringify(run)).not.toContain(at(1).toISOString());
+    expect(JSON.stringify(run)).not.toContain(at(50).toISOString());
+  });
+
+  it('reports a finished visible device as finished while a hidden one still runs', async () => {
+    h.selectQueue.push(
+      [mixedRun({ status: 'running', failedCount: 0, completedAt: null })],
+      [{ ...targetRow(DEVICE_1, SITE_1), queuedAt: at(5), completedAt: at(9) }],
+    );
+
+    const run = await getRemediationRun(makeAuth([SITE_1]), RUN_1);
+
+    expect(run).toMatchObject({ status: 'succeeded', completedAt: at(9).toISOString() });
+  });
+
+  it('reports a run as queued while no visible device has been started', async () => {
+    h.selectQueue.push(
+      [mixedRun({ status: 'running', completedAt: null })],
+      [{ ...targetRow(DEVICE_1, SITE_1), status: 'pending', queuedAt: null, completedAt: null }],
+    );
+
+    const run = await getRemediationRun(makeAuth([SITE_1]), RUN_1);
+
+    expect(run).toMatchObject({ status: 'queued', startedAt: null, completedAt: null });
+  });
+
+  it('keeps the stored status and times for an unrestricted caller', async () => {
+    h.selectQueue.push(
+      [mixedRun()],
+      [
+        { ...targetRow(DEVICE_1, SITE_1), queuedAt: at(5), completedAt: at(9) },
+        { ...targetRow(DEVICE_2, SITE_2), status: 'failed', queuedAt: at(5), completedAt: at(49) },
+      ],
+    );
+
+    const run = await getRemediationRun(makeAuth(), RUN_1);
+
+    expect(run).toMatchObject({
+      status: 'partial', startedAt: at(1).toISOString(), completedAt: at(50).toISOString(),
+    });
+  });
+});
+
+function findingRow(overrides: Record<string, unknown> = {}) {
+  const t = at(0);
+  return {
+    id: FINDING_1, orgId: ORG_1, orgName: 'Org', kind: 'log_correlation', semanticKey: 'k',
+    algorithmVersion: 1, status: 'dismissed', severity: 'warning', title: 'T', summary: 'S',
+    evidence: {}, deviceCount: 1, revision: 1, firstSeenAt: t, lastSeenAt: t, lastReconciledAt: null,
+    acknowledgedAt: null, acknowledgedBy: null, dismissedAt: t, dismissedBy: USER_ID,
+    dismissNotes: 'WS-HIDDEN is being replaced', resolvedAt: null, resolutionReason: null,
+    createdAt: t, updatedAt: t, ...overrides,
+  };
+}
+
+const memberRow = (deviceId: string, siteId: string) => ({
+  deviceId, siteId, sourceKind: 'k', sourceRowId: null, memberEvidence: {}, firstSeenAt: at(0),
+  lastSeenAt: at(0), hostname: 'WS-01', displayName: null, osType: 'windows',
+});
+
+describe('getFleetFinding — run list as a limited caller sees it', () => {
+  // The aggregates come from SQL; this pins what is built from them.
+  const aggregate = (overrides: Record<string, unknown>) => ({
+    ...mixedRun(), targetCount: 1, succeededCount: 1, failedCount: 0, skippedCount: 0,
+    inFlightCount: 0, startedCount: 1, firstQueuedAt: at(5), lastCompletedAt: at(9), ...overrides,
+  });
+
+  it('derives status and times from the visible aggregates', async () => {
+    h.selectQueue.push([findingRow()], [memberRow(DEVICE_1, SITE_1)], [aggregate({})]);
+
+    const finding = await getFleetFinding(makeAuth([SITE_1]), FINDING_1);
+
+    expect(finding!.runs[0]).toMatchObject({
+      status: 'succeeded', startedAt: at(5).toISOString(), completedAt: at(9).toISOString(),
+    });
+    // The aggregates are an input, not part of the answer.
+    expect(finding!.runs[0]).not.toHaveProperty('inFlightCount');
+    expect(finding!.runs[0]).not.toHaveProperty('firstQueuedAt');
+  });
+
+  it('keeps the stored values for an unrestricted caller', async () => {
+    h.selectQueue.push([findingRow()], [memberRow(DEVICE_1, SITE_1)], [mixedRun()]);
+
+    const finding = await getFleetFinding(makeAuth(), FINDING_1);
+
+    expect(finding!.runs[0]).toMatchObject({
+      status: 'partial', startedAt: at(1).toISOString(), completedAt: at(50).toISOString(),
+    });
+  });
+});
+
+describe('dismissal note', () => {
+  const memberLink = { findingId: FINDING_1, deviceId: DEVICE_1 };
+  const filters = { statuses: ['dismissed'], limit: 50, offset: 0 } as any;
+
+  it('is null for a site-limited caller, in the detail and in the list', async () => {
+    h.selectQueue.push([findingRow()], [memberRow(DEVICE_1, SITE_1)], []);
+    expect(await getFleetFinding(makeAuth([SITE_1]), FINDING_1)).toHaveProperty('dismissNotes', null);
+
+    h.selectQueue.push([findingRow()], [memberLink]);
+    const list = await listFleetFindings(makeAuth([SITE_1]), filters);
+    expect(list.findings[0]).toHaveProperty('dismissNotes', null);
+  });
+
+  it('is null for a device-limited caller', async () => {
+    h.selectQueue.push([findingRow()], [memberRow(DEVICE_1, SITE_1)], []);
+    const finding = await getFleetFinding({ ...makeAuth(), allowedDeviceIds: [DEVICE_1] }, FINDING_1);
+    expect(finding).toHaveProperty('dismissNotes', null);
+  });
+
+  it('stays for an unrestricted caller, also when the cached metadata is replaced', async () => {
+    h.selectQueue.push([findingRow({ deviceCount: 9 })], [memberRow(DEVICE_1, SITE_1)], []);
+    const finding = await getFleetFinding(makeAuth(), FINDING_1);
+    expect(finding).toMatchObject({ summary: null, dismissNotes: 'WS-HIDDEN is being replaced' });
   });
 });

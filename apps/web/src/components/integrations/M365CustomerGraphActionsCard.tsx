@@ -15,14 +15,16 @@ import {
 import { useTranslation } from "react-i18next";
 import { M365_PERMISSION_PROFILES } from "@breeze/shared";
 import { fetchWithAuth } from "../../stores/auth";
+import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { useOrgStore } from "../../stores/orgStore";
-import { getJwtClaims } from "../../lib/authScope";
+import { useJwtClaims } from "../../lib/authScope";
 import { usePermissions } from "../../lib/permissions";
 import { handleActionError, runAction } from "../../lib/runAction";
 import { showToast } from "../shared/Toast";
 import { navigateToMicrosoftLogin } from "@/lib/navigation";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import "@/lib/i18n";
+import { useCloseWhenSiteLimited, useSiteLimit } from "@/lib/siteLimit";
 import { M365ConfirmTenantPanel, M365ConsentSteps } from "./M365ConfirmTenantPanel";
 import { parseOnboardingAvailability } from "./m365ConsentSummary";
 import type { M365ConsentStepSummary, M365OnboardingAvailability } from "./m365ConsentSummary";
@@ -51,6 +53,7 @@ const STABLE_ERROR_CODES = [
   "conditional_access_blocked",
   "consent_provider_error",
   "user_consent_blocked",
+  "admin_roles_claim_missing",
   "admin_role_required",
   "tenant_mismatch",
   "tenant_already_bound",
@@ -431,8 +434,8 @@ export default function M365CustomerGraphActionsCard({
   const { t } = useTranslation("integrations");
   const currentOrgId = useOrgStore((value) => value.currentOrgId);
   const { can } = usePermissions();
-  const claims = getJwtClaims();
-  const orgId = currentOrgId || (claims.scope === "organization" ? claims.orgId : null);
+  const jwt = useJwtClaims();
+  const orgId = currentOrgId || (jwt.status === "resolved" && jwt.claims.scope === "organization" ? jwt.claims.orgId : null);
   const scopeRef = useRef<OrgGeneration>({ orgId, generation: 0, requestSequence: 0 });
   if (scopeRef.current.orgId !== orgId) {
     scopeRef.current = {
@@ -455,7 +458,16 @@ export default function M365CustomerGraphActionsCard({
   const preflightTriggerRef = useRef<HTMLButtonElement>(null);
   const preflightHeadingRef = useRef<HTMLHeadingElement>(null);
   const preflightId = useId();
-  const canWrite = can("organizations", "write");
+  // Keeps the connection it was opened for; an organization switch closes it.
+  const [disconnectQuestion, setDisconnectQuestion] = useState<{ scope: OrgGeneration; connection: Connection } | null>(null);
+  const mayWrite = can("organizations", "write");
+  // A tenant belongs to the whole organization: with a limit to some sites the card shows its state and offers nothing. The step above it says why.
+  const siteLimited = useSiteLimit() === "limited" && mayWrite;
+  const canWrite = mayWrite && !siteLimited;
+  useCloseWhenSiteLimited(siteLimited, disconnectQuestion !== null || preflightScope !== null, () => {
+    setDisconnectQuestion(null);
+    setPreflightScope(null);
+  });
   const isCurrent = useCallback((target: OrgGeneration) => scopeRef.current === target, []);
 
   const load = useCallback(async (target: OrgGeneration) => {
@@ -649,11 +661,14 @@ export default function M365CustomerGraphActionsCard({
     });
   }, [canWrite, data, isCurrent, load, orgId, perform, scope, scopedRequest, t]);
 
-  const disconnect = useCallback(() => {
+  const askDisconnect = useCallback(() => {
     if (!orgId || !data?.connection || !canWrite) return;
-    if (!window.confirm(t("m365CustomerGraphActions.actions.disconnectWarning"))) return;
-    const target = scope;
-    const connectionId = data.connection.id;
+    setDisconnectQuestion({ scope, connection: data.connection });
+  }, [canWrite, data, orgId, scope]);
+
+  const disconnect = useCallback((target: OrgGeneration, connectionId: string) => {
+    setDisconnectQuestion(null);
+    if (!isCurrent(target)) return;
     void perform(target, "disconnect", async () => {
       try {
         await runAction({
@@ -674,7 +689,7 @@ export default function M365CustomerGraphActionsCard({
         }
       }
     });
-  }, [canWrite, data, isCurrent, load, orgId, perform, scope, scopedRequest, t]);
+  }, [isCurrent, load, perform, scopedRequest, t]);
 
   const connection = data?.connection ?? null;
 
@@ -816,7 +831,7 @@ export default function M365CustomerGraphActionsCard({
         </p>
       )}
 
-      {showConfirmTenant && orgId && (
+      {showConfirmTenant && orgId && !siteLimited && (
         <M365ConfirmTenantPanel
           key={orgId}
           apiBase="/m365/customer-graph-actions/connections/consent"
@@ -895,7 +910,7 @@ export default function M365CustomerGraphActionsCard({
                   );
                 })}
               </ul>
-              <button
+              {!siteLimited && <button
                 type="button"
                 onClick={startUpgradeConsent}
                 disabled={!canWrite || !data.onboardingEnabled || action !== null}
@@ -903,7 +918,7 @@ export default function M365CustomerGraphActionsCard({
               >
                 {action === "upgrade" && <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />}
                 {t("m365CustomerGraphActions.v2.upgradeAction")}
-              </button>
+              </button>}
             </div>
           )}
 
@@ -978,7 +993,7 @@ export default function M365CustomerGraphActionsCard({
             </div>
           )}
 
-          <div className="flex flex-col gap-3 border-t pt-5 sm:flex-row sm:flex-wrap sm:items-center">
+          {!siteLimited && <div className="flex flex-col gap-3 border-t pt-5 sm:flex-row sm:flex-wrap sm:items-center">
             <button
               ref={preflightTriggerRef}
               type="button"
@@ -997,13 +1012,13 @@ export default function M365CustomerGraphActionsCard({
                     <RefreshCw aria-hidden="true" className={`h-4 w-4 ${action === "retest" ? "animate-spin" : ""}`} />{t("m365CustomerGraphActions.actions.retest")}
                   </button>
                 )}
-                <button type="button" onClick={disconnect} disabled={!canWrite || action !== null} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-destructive/40 px-4 py-2 text-sm font-medium text-destructive hover:bg-destructive/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-destructive disabled:cursor-not-allowed disabled:opacity-50">
+                <button type="button" onClick={askDisconnect} disabled={!canWrite || action !== null} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-destructive/40 px-4 py-2 text-sm font-medium text-destructive hover:bg-destructive/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-destructive disabled:cursor-not-allowed disabled:opacity-50">
                   <Unplug aria-hidden="true" className="h-4 w-4" />{t("m365CustomerGraphActions.actions.disconnect")}
                 </button>
               </>
             )}
             {!canWrite && <p className="text-sm text-muted-foreground">{t("m365CustomerGraphActions.actions.permissionRequired")}</p>}
-          </div>
+          </div>}
 
           {preflightOpen && (
             <div
@@ -1066,6 +1081,20 @@ export default function M365CustomerGraphActionsCard({
             <a href="https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/manage-application-permissions" target="_blank" rel="noreferrer noopener" className="font-medium text-primary underline-offset-4 hover:underline">{t("m365CustomerGraphActions.microsoftConsentDocs")}</a>
           </p>
         </div>
+      )}
+      {disconnectQuestion?.scope === scope && (
+        <ConfirmDialog
+          open
+          onClose={() => setDisconnectQuestion(null)}
+          onConfirm={() => disconnect(disconnectQuestion.scope, disconnectQuestion.connection.id)}
+          title={t("m365CustomerGraphActions.actions.disconnectTitle", {
+            tenant: disconnectQuestion.connection.displayName ?? disconnectQuestion.connection.tenantId,
+          })}
+          message={t("m365CustomerGraphActions.actions.disconnectWarning")}
+          confirmLabel={t("m365CustomerGraphActions.actions.disconnect")}
+          confirmTestId="m365-actions-disconnect-confirm"
+          dialogTestId="m365-actions-disconnect-dialog"
+        />
       )}
     </section>
   );

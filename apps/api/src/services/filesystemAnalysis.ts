@@ -537,9 +537,10 @@ export async function setFilesystemScanGeneration(
 export async function clearFilesystemScanGeneration(
   deviceId: string,
   scanPath: string,
-  commandId: string
+  commandId: string,
+  executor: FilesystemDb = db,
 ): Promise<void> {
-  await db.update(deviceFilesystemScanState)
+  await executor.update(deviceFilesystemScanState)
     .set({ scanGeneration: null })
     .where(and(
       eq(deviceFilesystemScanState.deviceId, deviceId),

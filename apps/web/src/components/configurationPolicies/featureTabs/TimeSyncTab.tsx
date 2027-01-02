@@ -66,7 +66,7 @@ export default function TimeSyncTab({
     if (result) onLinkChanged(result, 'time_sync');
   };
   const discard = async () => {
-    if (existingLink && (await remove(existingLink.id)))
+    if (existingLink && (await remove(existingLink.id, { toParent: !!parentLink })))
       onLinkChanged(null, 'time_sync');
   };
   const errors = parsed.success

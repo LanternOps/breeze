@@ -131,6 +131,11 @@ export function seedProxyTunnel(): string {
   return id;
 }
 
+/** What the seeded device's row says of its agent; `offline` is what a stopped agent leaves behind. */
+export function setBridgeStatus(status: 'online' | 'offline'): void {
+  psql(`UPDATE devices SET status = '${status}', last_seen_at = NOW() WHERE agent_id = '${DEVICE_AGENT_ID}';`);
+}
+
 export function tunnelStatus(id: string): string {
   return psql(`SELECT status FROM tunnel_sessions WHERE id = '${id}';`).split('\n').map((l) => l.trim()).filter(Boolean).pop() ?? '';
 }

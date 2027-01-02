@@ -552,3 +552,52 @@ it('does not raise member_not_on_hierarchy when the W32Time type is unknown', ()
   s.config.type = 'NTP';
   expect(codes(s)).toContain('member_not_on_hierarchy');
 });
+// VMICTimeProvider\Enabled is 1 by default on every Windows install, physical
+// hardware included, where the provider has no host to talk to. The registry
+// flag alone is therefore only evidence on a virtual machine.
+it('does not raise dc_vm_host_sync from the registry flag on a physical DC', () => {
+  const s = snapshot();
+  s.domain.role = 'forest_root_pdc_emulator';
+  s.config.hostTimeProviderEnabled = true;
+  s.status.sourceKind = 'ntp_peer';
+  expect(codes(s, { ...base, deviceIsVirtual: false })).not.toContain(
+    'dc_vm_host_sync',
+  );
+  expect(codes(s, { ...base, deviceIsVirtual: true })).toContain(
+    'dc_vm_host_sync',
+  );
+  // An observed host source is direct evidence whatever the inventory says.
+  s.status.sourceKind = 'vm_host';
+  expect(codes(s, { ...base, deviceIsVirtual: false })).toContain(
+    'dc_vm_host_sync',
+  );
+});
+
+it.each([
+  ['two minutes ahead', 120, null],
+  ['just over two minutes ahead', 121, '+00:02:01'],
+  ['a day and a half ahead', 129_600, '+36:00:00'],
+  // Up to a minute can be the upload itself, not the clock.
+  ['three minutes behind', -180, null],
+  ['just over three minutes behind', -181, '-00:03:01'],
+])('clock_offset: %s (#13666)', (_name, seconds, offset) => {
+  const s = snapshot();
+  const receivedAt = new Date(Date.parse(s.collectedAt) - seconds * 1000);
+  const found = resolveTimeFindings(s, { ...base, receivedAt }).findings.filter(
+    (f) => f.code === 'clock_offset',
+  );
+  expect(found).toEqual(
+    offset === null
+      ? []
+      : [
+          {
+            code: 'clock_offset',
+            severity: 'warning',
+            detail: { offset, offsetSeconds: seconds },
+          },
+        ],
+  );
+});
+it('does not judge the clock without the time of arrival', () => {
+  expect(codes(snapshot())).not.toContain('clock_offset');
+});

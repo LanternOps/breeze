@@ -32,6 +32,8 @@ beforeEach(() => {
   listAssignableMock.mockReset();
 });
 
+const partnerRequiresSso = vi.hoisted(() => vi.fn(async (_partnerId: string) => false));
+vi.mock('./auth/ssoPolicy', () => ({ partnerRequiresSso }));
 vi.mock('../services', () => ({}));
 
 // #13578 — the own-organization read gate resolves an organization user's
@@ -2230,6 +2232,33 @@ describe('org routes', () => {
     });
   });
 
+  describe('GET /orgs/partners/me — ssoRequired (#13413)', () => {
+    async function read(settings: Record<string, unknown>) {
+      setAuthContext({ scope: 'partner', partnerId: 'partner-123' });
+      vi.mocked(db.select).mockReturnValue({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([{ id: 'partner-123', name: 'P', settings }]) }),
+        }),
+      } as any);
+      const res = await app.request('/orgs/partners/me');
+      expect(res.status).toBe(200);
+      return res.json();
+    }
+
+    it('says whether single sign-on is enforced while MFA is not required', async () => {
+      partnerRequiresSso.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+      expect(await read({ security: { requireMfa: false } })).toMatchObject({ ssoRequired: true });
+      expect(await read({})).toMatchObject({ ssoRequired: false });
+      expect(partnerRequiresSso).toHaveBeenCalledWith('partner-123');
+    });
+
+    it('does not ask when MFA is required', async () => {
+      partnerRequiresSso.mockClear();
+      expect(await read({ security: { requireMfa: true } })).not.toHaveProperty('ssoRequired');
+      expect(partnerRequiresSso).not.toHaveBeenCalled();
+    });
+  });
+
   describe('PATCH /orgs/partners/me — ticketing.inbound merge safety', () => {
     // Local copies of the :id-block helpers (plain functions, safe to duplicate).
     // mockCurrentPartnerSelect seeds the current partner row; mockUpdateCapture
@@ -3284,6 +3313,33 @@ describe('org routes', () => {
 
       expect(res.status).toBe(200);
       expect(getCaptured().settings.security.sessionTimeout).toBe(720);
+    });
+
+    it('removes a stored requireMfa and ipAllowlist on an explicit null, so organizations decide again', async () => {
+      setAuthContext({ scope: 'partner', partnerId: 'partner-123' });
+      mockCurrentPartnerSelect({ security: { requireMfa: false, ipAllowlist: ['203.0.113.0/24'], sessionTimeout: 720 } });
+      const getCaptured = mockUpdateCapture();
+
+      const res = await patchMe({ settings: { security: { requireMfa: null, ipAllowlist: null } } });
+
+      expect(res.status).toBe(200);
+      expect(getCaptured().settings.security).toEqual({ sessionTimeout: 720 });
+    });
+
+    it('removes the date format, time format and language on an explicit null and keeps every setting not sent', async () => {
+      setAuthContext({ scope: 'partner', partnerId: 'partner-123' });
+      mockCurrentPartnerSelect({
+        timezone: 'Europe/Berlin', dateFormat: 'DD/MM/YYYY', timeFormat: '24h', language: 'de-DE',
+        defaults: { maintenanceWindow: '02:00-04:00' },
+      });
+      const getCaptured = mockUpdateCapture();
+
+      const res = await patchMe({ settings: { dateFormat: null, timeFormat: null, language: null } });
+
+      expect(res.status).toBe(200);
+      expect(getCaptured().settings).toEqual({
+        timezone: 'Europe/Berlin', defaults: { maintenanceWindow: '02:00-04:00' },
+      });
     });
 
     // #10081: the bounds come from @breeze/shared (securityLimits.ts), which the
@@ -7698,6 +7754,18 @@ describe('org routes', () => {
           expect.objectContaining({ id: 'site-a1', orgId: ORG_A, orgName: 'Alpha' }),
         ]);
         expect(inArray).toHaveBeenCalledWith(sites.id, ['site-a1']);
+        // The web asks such a user for a site when they create a device group.
+        expect(body.limitedToSites).toBe(true);
+      });
+
+      it('says that a user without any site is limited to sites, and says nothing for an unconfined one', async () => {
+        const read = async (allowedSiteIds?: string[]) => {
+          setAuthContext({ scope: 'partner', partnerId: 'partner-123', accessibleOrgIds: [ORG_A], allowedSiteIds });
+          return (await (await app.request('/orgs/sites')).json()) as Record<string, unknown>;
+        };
+        expect(await read([])).toMatchObject({ data: [], limitedToSites: true });
+        mockCrossOrgPage([{ id: 'site-a1', orgId: ORG_A }], [{ id: ORG_A, name: 'Alpha' }]);
+        expect(await read()).not.toHaveProperty('limitedToSites');
       });
 
       it('scopes an org-scoped caller to its own org and still names it', async () => {
@@ -9930,6 +9998,24 @@ describe('org routes', () => {
         } as any);
         return () => captured;
       }
+
+      it.each([true, false])('persists the explicit partner IdP step-up choice (%s) without replacing MFA policy', async allowIdpStepUp => {
+        const getCaptured = mockPartnerUpdateCapture({
+          security: { requireMfa: true, allowedMethods: { sms: false }, allowIdpStepUp: !allowIdpStepUp },
+        });
+        const res = await patchPartner({ settings: { security: { allowIdpStepUp } } });
+        expect(res.status).toBe(200);
+        expect(getCaptured().settings.security).toEqual({
+          requireMfa: true, allowedMethods: { sms: false }, allowIdpStepUp,
+        });
+      });
+
+      it('preserves IdP step-up opt-in on a sibling security edit and rejects non-boolean input', async () => {
+        const getCaptured = mockPartnerUpdateCapture({ security: { allowIdpStepUp: true } });
+        expect((await patchPartner({ settings: { security: { requireMfa: true } } })).status).toBe(200);
+        expect(getCaptured().settings.security).toEqual({ allowIdpStepUp: true, requireMfa: true });
+        expect((await patchPartner({ settings: { security: { allowIdpStepUp: 'true' } } })).status).toBe(400);
+      });
 
       it('deep-merges security: a PATCH omitting ipAllowlist preserves the active allowlist and siblings', async () => {
         const getCaptured = mockPartnerUpdateCapture({

@@ -59,7 +59,7 @@ test('every script and local action ci.yml names is a policy path and exists', (
 
 test('the classifier reads only sidecar files that are listed policy files', () => {
   const classifier = read('.github/scripts/classify-pr-paths.sh');
-  const sidecars = Object.fromEntries([...classifier.matchAll(/^(\w+)="\$\(dirname "\$\{BASH_SOURCE\[0\]\}"\)\/([\w.-]+)"$/gm)]
+  const sidecars = Object.fromEntries([...classifier.matchAll(/^(\w+)="\$\{BASH_SOURCE\[0\]%\/\*\}\/([\w.-]+)"$/gm)]
     .map(([, name, file]) => [name, `.github/scripts/${file}`]));
   assert.deepEqual(Object.values(sidecars).sort(), ['.github/scripts/integration-floor-paths.txt',
     '.github/scripts/path-reader-map.txt', '.github/scripts/qemu-gate-paths.txt']);

@@ -48,6 +48,11 @@ vi.mock('../wisp/concerns', () => concerns);
 
 const deliverInApp = vi.hoisted(() => vi.fn());
 vi.mock('../wisp/deliver', () => ({ deliverInApp }));
+const concernSubjectNames = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => new Map<string, string>()));
+vi.mock('../wisp/concernLine', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../wisp/concernLine')>()),
+  concernSubjectNames,
+}));
 const notifyUser = vi.hoisted(() => vi.fn());
 vi.mock('../wisp/notifyUser', () => ({ notifyUser }));
 
@@ -350,7 +355,7 @@ describe('finalizeAssessment (Wisp W05b)', () => {
         userId: GRANTOR,
         category: 'wisp_nudge',
         kind: 'concern',
-        title: `Wisp: ${concern().summary.slice(0, 80)}`,
+        title: `Wisp: ${concern().summary.replace(/\.$/, '')}`,
         body: NUDGE.nextStep,
         deepLink: `breeze://wisp/thread/${THREAD_ID}?concern=${C1}`,
         concernId: C1,
@@ -361,6 +366,14 @@ describe('finalizeAssessment (Wisp W05b)', () => {
       // notifyUser writes the in-app row through deliverInApp and counts the nudge itself.
       expect(deliverInApp).not.toHaveBeenCalled();
       expect(concerns.recordNudge).not.toHaveBeenCalled();
+    });
+
+    it('the title names the subject and does not cut a word (#12942)', async () => {
+      const c = concern({ summary: 'Backups have failed for six nights in a row because the destination is full. Update: seven.' });
+      concerns.getConcernForCeiling.mockResolvedValue(c);
+      concernSubjectNames.mockResolvedValueOnce(new Map([[c.id, 'NW-FS-01']]));
+      await finalizeAssessment(makeCtx(), makeResult(calls({ nudges: [NUDGE] })));
+      expect(notifyUser.mock.calls[0]![0].title).toBe('Wisp: NW-FS-01: Backups have failed for six nights in a row…');
     });
 
     it('notifyUser reporting backoff with nothing delivered → nudge_backoff', async () => {

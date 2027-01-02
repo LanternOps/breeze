@@ -176,3 +176,16 @@ describe('DomainStatusPanel — lastSendError', () => {
     expect(screen.queryByTestId('sending-domain-d-1-send-error')).toBeNull();
   });
 });
+
+describe('DomainStatusPanel: the test message', () => {
+  it.each([
+    [false, 'pending', true],
+    [true, 'pending', false],
+    [false, 'verified', true],
+    [true, 'verified', true],
+    [false, 'failed', false],
+  ] as const)('verifiesByDns %s, status %s: offered %s', (verifiesByDns, status, offered) => {
+    renderPanel(domain({ status }), { verifiesByDns, children: <button type="button">Send test</button> });
+    expect(screen.queryByRole('button', { name: 'Send test' }) !== null).toBe(offered);
+  });
+});

@@ -11,6 +11,7 @@
 // Money / quantity fields arrive from the API as numeric(12,2) strings
 // (e.g. '150.00'), matching the invoice client's string-money convention.
 
+import { appendBillingListParams, type BillingListParams } from './billingList';
 import { fetchWithAuth } from '../../stores/auth';
 import type { StatusPillRole } from '../../components/billing/shared/statusPillRoles';
 import type { ContractLineType, HourBlockEstimate, RelatedContract } from '@breeze/shared';
@@ -147,6 +148,9 @@ export interface ContractBillingPeriod {
   periodStart: string;
   periodEnd: string;
   invoiceId: string | null;
+  /** Null when there is no number yet (see the status), or when this person may not read the invoice. */
+  invoiceNumber?: string | null;
+  invoiceStatus?: string | null;
   generatedAt: string;
   snapshotDeviceTotal: number | null;
   uncoveredTotal: number | null;
@@ -178,19 +182,20 @@ export interface ContractDetail {
   /** #10361: the quote whose accept created this contract (contract page read
    *  only). Absent on older payloads; null when there is none. */
   sourceQuote?: { id: string; quoteNumber: string | null } | null;
+  /** Null when this person may not read organizations. */
+  organization?: { id: string; name: string } | null;
 }
 
-export interface ListContractsQuery {
+export interface ListContractsQuery extends BillingListParams<'name' | 'org' | 'status' | 'estimate' | 'start'> {
   orgId?: string;
   status?: ContractStatus | '';
-  limit?: number;
 }
 
 function buildQuery(q: ListContractsQuery): string {
   const params = new URLSearchParams();
   if (q.orgId) params.set('orgId', q.orgId);
   if (q.status) params.set('status', q.status);
-  if (q.limit != null) params.set('limit', String(q.limit));
+  appendBillingListParams(params, q);
   const qs = params.toString();
   return qs ? `?${qs}` : '';
 }
@@ -215,6 +220,16 @@ export type ContractCurrencyIneligibleReason =
   | 'BROKEN_CONTRACT_LINEAGE'
   | 'UNBILLED_MONETARY_ROWS';
 
+/** A draft invoice that blocks a change of currency. */
+export interface BlockingDraftInvoice {
+  id: string;
+  invoiceNumber: string | null;
+  issueDate: string | null;
+  createdAt: string;
+  total: string;
+  currencyCode: string;
+}
+
 export interface ContractCurrencyMismatch {
   contractId: string;
   contractName: string;
@@ -226,6 +241,8 @@ export interface ContractCurrencyMismatch {
   nextBillingAt: string | null;
   draftMonetaryInvoiceCount: number;
   blockingDraftInvoiceIds: string[];
+  /** The newest of them, ten at most. Absent for a person who may not read invoices. */
+  blockingDraftInvoices?: BlockingDraftInvoice[];
   orphanedBillingPeriodCount: number;
   activeChangeEligible: boolean;
   ineligibleReason: ContractCurrencyIneligibleReason | null;
@@ -343,7 +360,8 @@ export interface HourPeriodRow {
   id: string; contractLineId: string; periodStart: string; periodEnd: string;
   includedHours: string; carriedInHours: string; consumedHours: string; overageHours: string; carriedOutHours: string;
   foreignCurrencyHours: string; entryCount: number; overageUnitPrice: string; currencyCode: string;
-  overageInvoiceId: string | null; closeSource: 'billing_run' | 'close_out'; closedAt: string;
+  overageInvoiceId: string | null; overageInvoiceNumber?: string | null; overageInvoiceStatus?: string | null;
+  closeSource: 'billing_run' | 'close_out'; closedAt: string;
 }
 
 export function listContractHourPeriods(contractId: string, query: { limit?: number; cursor?: string } = {}): Promise<Response> {
@@ -369,6 +387,20 @@ export interface ChangeContractCurrencyBody {
   confirmActiveChange?: boolean;
 }
 
+/** One blocking row in words, as far as this person may read it. `id` is one of the ids in the details. */
+export interface ContractCurrencyBlockerRow {
+  id: string;
+  invoiceId: string | null;
+  invoiceNumber: string | null;
+  invoiceStatus: string | null;
+  invoiceTotal: string | null;
+  currencyCode: string | null;
+  invoiceCreatedAt: string | null;
+  periodStart: string | null;
+  periodEnd: string | null;
+  description: string | null;
+}
+
 /** The `details` payload carried by a 409 from the change-currency op — the
  *  exact rows that block the restamp, keyed by the error `code`. */
 export interface ContractCurrencyBlockerDetails {
@@ -376,6 +408,7 @@ export interface ContractCurrencyBlockerDetails {
   billingPeriodIds?: string[];
   lineIds?: string[];
   invoiceIds?: string[];
+  rows?: ContractCurrencyBlockerRow[];
 }
 
 export function changeContractCurrency(id: string, body: ChangeContractCurrencyBody): Promise<Response> {

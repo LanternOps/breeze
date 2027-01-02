@@ -54,6 +54,8 @@ vi.mock('./permissions', async (importOriginal) => {
   return { ...actual, getUserPermissions: (...a: unknown[]) => getUserPermissionsMock(...a) };
 });
 vi.mock('./unassignedPool/selectorPredicate', () => ({ notParkedDeviceCondition: () => NOT_PARKED }));
+const { readProtectiveGroupMembersMock } = vi.hoisted(() => ({ readProtectiveGroupMembersMock: vi.fn() }));
+vi.mock('./executionGroupMembers', () => ({ readProtectiveGroupMembers: readProtectiveGroupMembersMock }));
 
 import { db } from '../db';
 import { findPartnerOwnedGroupIds } from './deviceGroupOwnership';
@@ -375,17 +377,24 @@ describe('resolveSweepTargets', () => {
     ).toMatchObject({ ok: false, status: 403, code: 'ORG_OUT_OF_SCOPE' });
   });
 
-  it('groups resolve through device_group_memberships under the tenant fence', async () => {
+  it('groups resolve through the protective member reader: every stored member and a reviewed group\'s admitted devices, under the tenant fence', async () => {
     queue('yara_rule_sets', [partnerSet()]);
-    const d = dev(ORG_A);
-    queue('device_group_memberships', [{ deviceId: d.id }, { deviceId: d.id }]);
-    queue('devices', [d]);
-    const result = await resolveSweepTargets(partnerAuth(), { ...base, scope: { kind: 'groups', groupIds: ['g1'] } });
+    const stored = dev(ORG_A);
+    const admittedOnly = dev(ORG_A);
+    // A scan detects; it grants nothing. It covers every stored member of a
+    // group whatever its verdict, as before, and an admitted device the rule
+    // no longer matches (#13824).
+    readProtectiveGroupMembersMock.mockResolvedValueOnce({
+      members: new Map([['g1', [stored.id, admittedOnly.id]], ['g3', [stored.id]]]), refusedGroups: [],
+    });
+    queue('devices', [stored, admittedOnly]);
+    const result = await resolveSweepTargets(partnerAuth(), { ...base, scope: { kind: 'groups', groupIds: ['g1', 'g3'] } });
     if (!result.ok) throw new Error(result.code);
-    expect(devicesQuery().args).toContainEqual({ op: 'inArray', args: [devices.id, [d.id]] });
+    expect(readProtectiveGroupMembersMock).toHaveBeenCalledWith(['g1', 'g3'], { judge: false });
+    expect(devicesQuery().args).toContainEqual({ op: 'inArray', args: [devices.id, [stored.id, admittedOnly.id]] });
 
     queue('yara_rule_sets', [partnerSet()]);
-    queue('device_group_memberships', []);
+    readProtectiveGroupMembersMock.mockResolvedValueOnce({ members: new Map([['g2', []]]), refusedGroups: [] });
     expect(await resolveSweepTargets(partnerAuth(), { ...base, scope: { kind: 'groups', groupIds: ['g2'] } })).toMatchObject({
       ok: false, code: 'NO_ELIGIBLE_DEVICES',
     });

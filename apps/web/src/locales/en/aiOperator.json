@@ -13,7 +13,8 @@
     "expired": "Expired"
   },
   "operatorTaskDetail": {
-    "loading": "Loading task...",
+    "object": "AI task",
+    "back": "Back to AI tasks",
     "agent": "Handled by {{name}}",
     "requestedBy": "Requested by",
     "wispFor": "Wisp for {{name}}",
@@ -35,6 +36,7 @@
       "label": "State"
     },
     "phase": {
+      "label": "Phase",
       "investigate": "Investigate",
       "plan": "Plan",
       "execute": "Execute",
@@ -42,7 +44,7 @@
       "document": "Document"
     },
     "waitReason": {
-      "label": "Waiting on",
+      "label": "Waiting for",
       "approval": "Approval",
       "information": "Information",
       "execution": "Execution",
@@ -103,15 +105,16 @@
     },
     "runs": {
       "heading": "Linked runs",
-      "empty": "No linked runs yet."
+      "empty": "No linked runs yet.",
+      "numbered": "Run {{number}}"
     },
     "notFound": {
-      "title": "Task not found",
       "description": "This task doesn't exist, or you don't have access to it."
     },
     "errors": {
       "load": "The task failed to load."
-    }
+    },
+    "refreshFailed": "The task could not be updated. This page shows it as of {{time}}."
   },
   "operatorTaskFeed": {
     "loading": "Loading AI tasks…",
@@ -170,8 +173,13 @@
     "loadFailed": "Tasks failed to load.",
     "empty": "No AI tasks yet.",
     "emptyHint": "Tasks you start from the Library, a ticket, a contact or an alert appear here.",
+    "allStates": "All states",
+    "waitingAny": "Waiting or not",
+    "waitingPerson": "Waiting for a person",
+    "search": "Search tasks by objective or target",
     "loadMore": "Load more",
-    "loadMoreFailed": "More tasks failed to load."
+    "loadMoreFailed": "More tasks failed to load.",
+    "refreshFailed": "The tasks could not be updated. The list shows them as of {{time}}."
   },
   "recipeLibrary": {
     "loading": "Loading recipes...",
@@ -218,6 +226,8 @@
       "offboard": "Offboard a person",
       "notEnabled": "This recipe is not enabled for this deployment.",
       "fromDeviceOrAlert": "Start this recipe from a device or an alert.",
+      "openDevices": "Open devices",
+      "openAlerts": "Open alerts",
       "onboard": "Onboard a person"
     },
     "recipe": {
@@ -233,6 +243,8 @@
   "startRecipe": {
     "title": "Offboard a person",
     "close": "Close",
+    "unnamedContact": "Contact without a name",
+    "unnamedSite": "Site without a name",
     "person": {
       "label": "Person leaving",
       "hintLabel": "Name or email",
@@ -399,7 +411,6 @@
     }
   },
   "taskPanels": {
-    "tabsLabel": "Task views",
     "tabs": {
       "steps": "Steps",
       "plan": "Plan",
@@ -425,6 +436,7 @@
         "effects": "Approve and make the changes",
         "manualWork": "Checklist work",
         "verifyOutcome": "Verify the outcome",
+        "observe": "Observe",
         "document": "Write the record",
         "confirmDetails": "Confirm the new person's details",
         "createAccounts": "Approve and create the accounts",

@@ -3,6 +3,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 // Membership writers take the org export lock first; it is a database call
 // this file's mocked db cannot run. Each writer's lock order is checked on
 // real Postgres by its own race in groupMembershipWriteOrder.integration.test.ts.
+// The stored evaluation is read by its own query; ringCompliance.integration.test.ts covers it.
+vi.mock('./patchCompliance/standings', () => ({ loadDeviceRingFacts: vi.fn(async () => []) }));
+
 vi.mock('./deviceGroupOwnership', async (importOriginal) => ({
   ...await importOriginal<typeof import('./deviceGroupOwnership')>(),
   acquireMembershipExportOrgLock: vi.fn(async () => {}),
@@ -466,13 +469,13 @@ describe('SR5-05 manage_automations — target site scoping', () => {
     expect(r).toContain('target sites denied');
   });
 
-  it('run denies an unbounded (all-devices) automation for a restricted caller', async () => {
+  it('disable denies an unbounded (all-devices) automation for a restricted caller', async () => {
     mockCheck.mockResolvedValue({ ok: false, unbounded: true, outOfScopeDeviceIds: [] });
-    mockDb.select.mockReturnValue({ from: () => ({ where: () => ({ limit: () => Promise.resolve([autoRow]) }) }) });
-    (db as any).insert = vi.fn();
-    const r = await handlerFor('manage_automations')({ action: 'run', automationId: 'a1' }, makeAuth(['site-A']));
+    mockDb.select.mockReturnValue({ from: () => ({ where: () => ({ limit: () => ({ for: () => Promise.resolve([autoRow]) }) }) }) });
+    (db as any).update = vi.fn();
+    const r = await handlerFor('manage_automations')({ action: 'disable', automationId: 'a1' }, makeAuth(['site-A']));
     expect(r).toContain('target all devices');
-    expect((db as any).insert).not.toHaveBeenCalled();
+    expect((db as any).update).not.toHaveBeenCalled();
   });
 
   it('get allows an unrestricted caller (check passes)', async () => {
@@ -759,13 +762,14 @@ describe('SR5-20 manage_patches — compliance site scoping', () => {
       selected.push(keys);
       const rows = keys.includes('approved') ? [{ total: 3 }]
         : keys.includes('devicesNeedingPatches') ? [{ pending: 4, installed: 2, failed: 0, missing: 0, devicesNeedingPatches: 3 }]
-          : [{ deviceCount: 10 }];
+          : [{ total: 10, scanned: 8 }];
       const where = () => Promise.resolve(rows);
       return { from: () => ({ where, innerJoin: () => ({ where }) }) };
     });
     const parsed = JSON.parse(await handlerFor('manage_patches')({ action: 'compliance' }, makeAuthWithPartner(undefined, 'p1')));
     expect(parsed.snapshot.totalDevices).toBe(10);
-    expect(parsed.snapshot.compliantDevices).toBe(7);
+    expect(parsed.snapshot.compliantDevices).toBe(5);
+    expect(parsed.snapshot.notScannedDevices).toBe(2);
     expect(parsed.snapshot.siteScoped).toBeUndefined();
     expect(parsed.approvals.total).toBe(3);
     // No per-device site scan for an unrestricted caller.
@@ -877,6 +881,7 @@ describe('manage_maintenance_windows — site-axis read scoping (#3654)', () => 
     expect(body.count).toBe(1);
     expect(raw).not.toContain('site-FORBIDDEN');
     expect(body.activeWindows[0]).not.toHaveProperty('siteIds');
+    expect(body.note).toMatch(/standalone windows.*suppress nothing/i); // #15483
   });
 
   it('narrows a spanning window to the caller\u2019s own sites on get', async () => {

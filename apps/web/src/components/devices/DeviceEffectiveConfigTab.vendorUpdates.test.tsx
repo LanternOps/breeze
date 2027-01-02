@@ -37,7 +37,9 @@ const response = {
 // The tab reads JWT scope to decide which policy names link (#12306); these
 // cases do not exercise links, so the scope stays unresolved.
 vi.mock('../../lib/authScope', () => ({ useJwtClaims: () => ({ status: 'unresolved' as const }) }));
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../stores/auth')>(),
+ 
   fetchWithAuth: vi.fn(async () => ({ ok: true, status: 200, statusText: 'OK', json: async () => response })),
 }));
 
@@ -50,7 +52,7 @@ describe('DeviceEffectiveConfigTab — Vendor updates card (#11281)', () => {
     const card = name.closest('div.rounded-lg') as HTMLElement;
     expect(card).not.toBeNull();
     expect(card.textContent).not.toMatch(/version/i);
-    expect(card.textContent).toMatch(/second tue, 02:00, 4 h window/i);
+    expect(card.textContent).toMatch(/second tuesday, 02:00, 4 h window/i);
     expect(card.textContent).toMatch(/Dell/);
     expect(card.textContent).not.toMatch(/Lenovo/);
   });

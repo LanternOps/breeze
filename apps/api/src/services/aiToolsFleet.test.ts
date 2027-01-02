@@ -41,6 +41,8 @@ const { mockUpdateOrgDeviceGroup, actualSave } = vi.hoisted(() => ({
   mockUpdateOrgDeviceGroup: vi.fn(),
   actualSave: { updateOrgDeviceGroup: undefined as unknown as (...args: unknown[]) => unknown },
 }));
+// The execution summary of manage_groups get reads the database; aiToolsFleet.deviceScope.test.ts covers it.
+vi.mock('./groupExecutionSummary', () => ({ summarizeGroupExecution: vi.fn(async () => new Map()), UNAVAILABLE_EXECUTION: { source: 'refused', reason: 'unavailable', memberCount: 0 } }));
 vi.mock('./deviceGroupSave', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./deviceGroupSave')>();
   actualSave.updateOrgDeviceGroup = actual.updateOrgDeviceGroup as never;
@@ -290,6 +292,13 @@ vi.mock('./aiDispatch', async (importOriginal) => ({
   aiQueueCommandForExecution: mockAiQueue,
 }));
 
+// The deployment save rule's judge: the real one unless a test gives its answer.
+vi.mock('./executionTargetGating', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./executionTargetGating')>();
+  return { ...actual, resolveExecutionSafeGroupIds: vi.fn(actual.resolveExecutionSafeGroupIds) };
+});
+import { resolveExecutionSafeGroupIds } from './executionTargetGating';
+
 import { db } from '../db';
 import { registerFleetTools, requireOrgOwnedReportRow } from './aiToolsFleet';
 import { RULE_LESS_GROUP_UPDATE_REFUSAL, STATIC_GROUP_RULE_REFUSAL } from './aiToolSchemasFleet';
@@ -299,6 +308,7 @@ import { upsertPatchApproval, declineAllRingApprovals } from '../routes/patches/
 import { visibleCatalogIds } from '../routes/patches/catalogVisibility';
 import { listFleetFindings } from './fleetFindings/query';
 import { DeviceGroupDeleteError } from './deviceGroupDelete';
+import { ConfigPolicyCodeAuthoringError } from './configPolicyCodeAuthoring';
 
 const mockListFleetFindings = listFleetFindings as unknown as ReturnType<typeof vi.fn>;
 
@@ -577,6 +587,24 @@ describe('manage_groups peripheral reconciliation', () => {
     });
   });
 
+  it('manage_groups:delete passes the caller\'s authority on and answers its refusal', async () => {
+    const tool = toolMap.get('manage_groups')!;
+    vi.mocked(db.select).mockReturnValueOnce({
+      from: vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({
+          limit: vi.fn().mockResolvedValue([{ id: 'group-1', orgId: 'org-1', siteId: null, name: 'Servers' }]),
+        }),
+      }),
+    } as any);
+    const refusal = new ConfigPolicyCodeAuthoringError('ARM_REMOVE_EXECUTE_DENIED');
+    mockDeleteDeviceGroup.mockRejectedValueOnce(refusal);
+
+    expect(JSON.parse(await tool.handler({ action: 'delete', groupId: 'group-1' }, auth))).toEqual(refusal.body);
+    expect(mockDeleteDeviceGroup).toHaveBeenLastCalledWith(
+      'group-1', { orgId: 'org-1' }, { codeAuthority: expect.objectContaining({ canAccessOrg: expect.any(Function) }) },
+    );
+  });
+
   it('returns the service error when an open quote prices the deleted group', async () => {
     vi.mocked(db.select).mockReturnValue({
       from: vi.fn().mockReturnValue({
@@ -708,19 +736,6 @@ describe('manage_automations managed-row protection', () => {
 
     expect(handler.slice(createIdx, updateIdx)).toContain('containsAiTriageAction(input.actions)');
     expect(handler.slice(updateIdx, deleteIdx)).toContain('containsAiTriageAction(input.actions)');
-  });
-
-  it('refuses to run a managed automation before inserting an automation run', async () => {
-    const result = JSON.parse(await tool.handler({
-      action: 'run',
-      automationId: managed.id,
-    }, auth));
-
-    expect(result).toEqual({
-      error: 'automation_managed_by_agent',
-      agentId: 'agent-1',
-    });
-    expect(vi.mocked(db.insert)).not.toHaveBeenCalled();
   });
 });
 
@@ -854,19 +869,6 @@ describe('manage_automations managed-by-monitor guard (#5289)', () => {
     });
     expect(vi.mocked(db.update)).not.toHaveBeenCalled();
   });
-
-  it('refuses to run a monitor-managed automation', async () => {
-    const result = JSON.parse(await tool.handler({
-      action: 'run',
-      automationId: monitorManaged.id,
-    }, auth));
-
-    expect(result).toEqual({
-      error: 'automation_managed_by_monitor',
-      monitorId: 'monitor-1',
-    });
-    expect(vi.mocked(db.insert)).not.toHaveBeenCalled();
-  });
 });
 
 describe('manage_automations on a switched (converted) row (#5221 W06 B7)', () => {
@@ -915,11 +917,18 @@ describe('manage_automations on a switched (converted) row (#5221 W06 B7)', () =
     vi.mocked(db.select).mockImplementation(defaultSelectImplementation!);
   });
 
-  it('manage_automations run on a switched row is automation_converted', async () => {
+  it('manage_automations run starts nothing and says where a person starts one', async () => {
     const result = JSON.parse(await tool.handler({ action: 'run', automationId: switched.id }, auth));
-    expect(result).toEqual({ error: 'automation_converted', flowId: FLOW_ID });
+    expect(result).toEqual({ error: expect.stringContaining('Jobs page') });
+    expect(vi.mocked(db.select)).not.toHaveBeenCalled();
     expect(vi.mocked(db.insert)).not.toHaveBeenCalled();
     expect(vi.mocked(db.update)).not.toHaveBeenCalled();
+  });
+
+  it('manage_automations does not offer run', () => {
+    const { description, input_schema: schema } = tool.definition;
+    expect((schema.properties as { action: { enum: string[] } }).action.enum).not.toContain('run');
+    expect(description).toContain('cannot start a run');
   });
 
   it.each(['enable', 'disable'])('manage_automations %s on a switched row is automation_converted', async (action) => {
@@ -947,6 +956,20 @@ describe('manage_maintenance_windows handler', () => {
     expect(findPartnerOwnedGroupIds).toHaveBeenCalledWith([groupId]);
     expect(db.insert).not.toHaveBeenCalled();
     expect(db.update).not.toHaveBeenCalled();
+  });
+
+  it('says that standalone windows suppress nothing: in the description, the inputs and the list (#15483)', async () => {
+    expect(tool.definition.description).toMatch(/standalone.*suppress nothing/i);
+    const inputs = tool.definition.input_schema.properties as Record<string, { description: string }>;
+    for (const key of ['suppressAlerts', 'suppressPatching', 'suppressAutomations']) {
+      expect(inputs[key]!.description).not.toMatch(/^Suppress/);
+    }
+    const auth = {
+      user: { id: 'u1' }, orgId: 'org-1', scope: 'organization', partnerId: null,
+      accessibleOrgIds: ['org-1'], canAccessOrg: () => true, orgCondition: () => undefined,
+    } as any;
+    // `active_now` and `get`: in the site-scope and device-scope suites.
+    expect(JSON.parse(await tool.handler({ action: 'list' }, auth)).note).toMatch(/standalone windows.*suppress nothing/i);
   });
 
   // Regression guard for the #2131 scripted-edit self-recursion bug:
@@ -1870,6 +1893,35 @@ describe('manage_deployments:create refuses target device ids it cannot own (#12
     expect(result.code).toBe('VALIDATION_FAILED');
     expect(result.limit).toBe(MAX_TARGET_DEVICE_IDS);
     expect(db.select).not.toHaveBeenCalled();
+    expect(db.insert).not.toHaveBeenCalled();
+  });
+
+  it('returns the broken-group refusal for a groups target instead of inserting', async () => {
+    const GROUP_ID = 'a0000000-0000-4000-8000-000000000001';
+    vi.mocked(resolveExecutionSafeGroupIds).mockResolvedValueOnce({
+      allowedGroupIds: [],
+      refusedGroups: [{ id: GROUP_ID, refusedFields: [], reason: 'unreadable_rules', causeGroupId: GROUP_ID }],
+    });
+    // The disclosure rule's read of the refused group (groupRefusalDisclosure.ts).
+    vi.mocked(db.select).mockReturnValueOnce({
+      from: () => ({ where: () => Promise.resolve([{ id: GROUP_ID, orgId: 'org-1', partnerId: null, siteId: null }]) }),
+    } as any);
+    const result = JSON.parse(await deploymentsTool.handler(
+      {
+        action: 'create',
+        name: 'Rollout',
+        type: 'agent_update',
+        payload: { version: '1.2.3' },
+        targetType: 'groups',
+        targetConfig: { type: 'groups', groupIds: [GROUP_ID] },
+        rolloutConfig: { batchSize: 1 },
+      },
+      approverAuth,
+      { approverRelease: { approverUserId: approverId } } as any,
+    ));
+
+    expect(result).toMatchObject({ code: 'GROUP_TARGET_BROKEN', groupIds: [GROUP_ID], groups: [{ groupId: GROUP_ID, reason: 'unreadable_rules' }] });
+    expect(resolveExecutionSafeGroupIds).toHaveBeenCalledWith([GROUP_ID], { members: { scope: 'group' }, orgId: 'org-1' });
     expect(db.insert).not.toHaveBeenCalled();
   });
 });

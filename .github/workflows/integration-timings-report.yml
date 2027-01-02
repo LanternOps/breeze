@@ -39,7 +39,7 @@ jobs:
     name: Report integration timing coverage
     if: github.repository == 'LanternOps/breeze'
     runs-on: ubuntu-latest
-    # 10 runs x 16 shard logs; the refresh reads each log through the API.
+    # 10 runs x 16 shard logs and the queue selection log; the refresh reads each log through the API.
     timeout-minutes: 45
     env:
       GH_TOKEN: ${{ github.token }}
@@ -65,7 +65,8 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p "$RUNNER_TEMP/refreshed"
-          node .github/scripts/test-timings.mjs refresh --out "$RUNNER_TEMP/refreshed/integration.json" 2>&1 | tee "$RUNNER_TEMP/refresh.log"
+          node .github/scripts/test-timings.mjs refresh --out "$RUNNER_TEMP/refreshed/integration.json" \
+            --profile "$RUNNER_TEMP/refreshed/profile.json" 2>&1 | tee "$RUNNER_TEMP/refresh.log"
 
       - name: Coverage of the refreshed table
         if: steps.refresh.outcome == 'success'
@@ -92,6 +93,8 @@ jobs:
             if [ "$REFRESH_OUTCOME" = success ] && [ -f "$RUNNER_TEMP/after.json" ]; then
               echo "- Refreshed table: **$(jq -r '"\(.known)/\(.total) files, \((.ratio * 1000 | floor) / 10)%"' "$RUNNER_TEMP/after.json")**, files with no timing: $(jq -r '.missing | length' "$RUNNER_TEMP/after.json")"
               echo "- Runs used: $(jq -r '.runs | join(", ")' "$RUNNER_TEMP/after.json")"
+              echo
+              sed -n '/^### Integration performance/,$p' "$RUNNER_TEMP/refresh.log"
             else
               echo '- Refresh: **failed** (see the log of the refresh step; usually fewer than 10 usable recent merge-queue runs, or logs that no longer parse)'
               if [ -f "$RUNNER_TEMP/refresh.log" ]; then
@@ -115,7 +118,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: integration-timings
-          path: ${{ runner.temp }}/refreshed/integration.json
+          path: ${{ runner.temp }}/refreshed/*.json
           retention-days: 14
           if-no-files-found: error
 

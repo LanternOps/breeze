@@ -114,6 +114,8 @@ describe('flow-eligible core tools: id-typed inputs are classified', () => {
   // auth.wispGrant, which a flow step never carries, so W05 excludes them from flows
   // (FLOW_EXCLUDED_CORE_TOOLS). Same for the W08 link tools (link_entity.id /
   // link_entity.orgId are id-typed, but link_entity never runs in a flow).
+  // #14146: query_backups resolves orgId against caller access and looks up seriesId
+  // through the scoped device join (aiToolsBackupReadsSiteScope).
   // #10396 added search_agent_logs.orgId: resolveReadableToolOrgScope re-checks
   // it against auth.canAccessOrg at run time and refuses an org outside reach.
   // #10161: manage_tickets.intoTicketId uses findTicketWithAccess for org +
@@ -168,7 +170,6 @@ describe('flow-eligible core tools: id-typed inputs are classified', () => {
         "get_alert_correlations.orgId",
         "get_audit_retention.orgId",
         "get_backup_health.orgId",
-        "get_browser_security.orgId",
         "get_catalog_item.catalogItemId",
         "get_cis_compliance.baselineId",
         "get_cis_compliance.orgId",
@@ -302,8 +303,6 @@ describe('flow-eligible core tools: id-typed inputs are classified', () => {
         "manage_billing_profiles.profileId",
         "manage_billing_profiles.workTypeId",
         "manage_billing_settings.orgId",
-        "manage_browser_policy.orgId",
-        "manage_browser_policy.policyId",
         "manage_compliance_policies.policyId",
         "manage_configuration_policy.orgId",
         "manage_configuration_policy.policyId",
@@ -337,6 +336,7 @@ describe('flow-eligible core tools: id-typed inputs are classified', () => {
         "manage_dr_plan.orgId",
         "manage_dr_plan.planId",
         "manage_fleet_findings.findingId",
+        "manage_groups.cursor",
         "manage_groups.groupId",
         "manage_groups.orgId",
         "manage_groups.siteId",
@@ -473,6 +473,8 @@ describe('flow-eligible core tools: id-typed inputs are classified', () => {
         "query_analytics.slaId",
         "query_audit_log.resourceId",
         "query_backups.configId",
+        "query_backups.orgId",
+        "query_backups.seriesId",
         "query_devices.siteId",
         "query_psa_status.connectionId",
         "read_artifact.handle",

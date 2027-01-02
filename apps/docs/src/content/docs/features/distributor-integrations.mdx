@@ -7,7 +7,7 @@ sidebar:
 
 import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
 
-Distributor integrations live on the **Distributors** tab of the Integrations page (**Integrations → Distributors**, `/integrations#distributors`). They let you bring vendor licenses and live product pricing into Breeze: **Pax8** syncs client companies and license subscriptions you can map to organizations and link to recurring contract lines, and **TD SYNNEX Pricing** (EC Express) looks up real-time cost, MSRP, and stock availability you can import straight into your [Product Catalog](/features/product-catalog/).
+Distributor integrations live on the **Distributors** tab of the Integrations page (**Settings → Integrations → Distributors**, `/integrations#distributors`). They let you bring vendor licenses and live product pricing into Breeze: **Pax8** syncs client companies and license subscriptions you can map to organizations and link to recurring contract lines, and **TD SYNNEX Pricing** (EC Express) looks up real-time cost, MSRP, and stock availability you can import straight into your [Product Catalog](/features/product-catalog/).
 
 The tab has two sub-tabs:
 
@@ -32,7 +32,7 @@ The tab has two sub-tabs:
 Pax8 connects with your Pax8 **OAuth client credentials**. Once connected, Breeze pulls your Pax8 companies and their license subscriptions so you can map them to Breeze organizations and link them to recurring contract lines.
 
 <Steps>
-1. Open **Integrations → Distributors → Pax8** (`/integrations#pax8`).
+1. Open **Settings → Integrations → Distributors → Pax8** (`/integrations#pax8`).
 
 2. In the **Connection** card, fill in:
    - **Display name** — a label for this connection (defaults to `Pax8`).
@@ -51,9 +51,19 @@ Pax8 connects with your Pax8 **OAuth client credentials**. Once connected, Breez
   Pax8 write actions (connecting, syncing, mapping companies, linking subscriptions, and authoring or submitting orders) are **MFA-gated** on the server. If you see an "MFA required" message, enable multi-factor authentication on your Breeze account and retry.
 </Aside>
 
+**Disconnecting Pax8**
+
+Click **Disconnect** in the **Connection** card. The button is shown to users who can manage billing, and the action is MFA-gated. Breeze asks first and names how many customers are mapped.
+
+- **What stops:** the client ID, the client secret, the webhook secret, and the cached access token are deleted. Breeze no longer reads from Pax8 or sends orders to it. Quotes accepted while Pax8 is disconnected do not create a Pax8 order, also not after you connect again.
+- **What stays:** the company mapping, the linked subscriptions, and all orders with their history.
+- **Open orders:** if an order was sent to Pax8 and its answer is still open, Breeze refuses to disconnect and names the organization. Wait until the order has finished, or open it in the organization's **Pax8** tab and click **Reconcile**. Then disconnect again.
+
+To connect again, enter both credentials in the same card. Breeze goes on with the same mapping. If you connect a different Pax8 account, a mapped company that does not exist in that account keeps its organization but gets no new data, and an order for it fails at Pax8. Set its organization to **Unmapped** in the **Company mapping** table, and map the company of the new account.
+
 **What syncs from Pax8**
 
-- **Companies** — your Pax8 client companies, with status, shown in the **Company mapping** table. Map each Pax8 company to a Breeze organization (or leave it unmapped).
+- **Companies** — your Pax8 client companies, with status, shown in the **Company mapping** table. Map each Pax8 company to a Breeze organization (or leave it unmapped). Search the table, or filter it to the **Unmapped** companies or the ones **With a suggestion**.
 - **Suggested matches** — for each unmapped company, Breeze looks for a Breeze organization with the same name and shows a **Suggested** chip on the row. There are two tiers:
   - **Same name** (exact) — the names are identical, ignoring upper and lower case.
   - **Same name, ignoring suffixes** (normalized) — the names also match once punctuation, accents, a leading "The" and legal suffixes such as Inc, LLC, Ltd, GmbH and Pty Ltd are ignored.
@@ -71,7 +81,9 @@ Pax8 connects with your Pax8 **OAuth client credentials**. Once connected, Breez
 
 **Subscription links on the Integrations page**
 
-A subscription only becomes linkable after its company is mapped to a Breeze organization. On **Integrations → Distributors → Pax8**, each subscription row offers:
+The list holds the subscriptions of companies that are mapped to a Breeze organization. When there are others, a line above the list says how many, and **Show them** lists exactly those.
+
+A subscription only becomes linkable after its company is mapped to a Breeze organization. On **Settings → Integrations → Distributors → Pax8**, **Link for observation** stands on the row of a subscription that is not linked yet. The actions of a linked one are in the row's menu:
 
 | Action | Description |
 |--------|-------------|
@@ -88,7 +100,7 @@ These Integrations-page actions manage the contract-line link and whether schedu
 Ordering is managed from the organization's **Pax8** settings tab, but remains a partner-account operation:
 
 1. Sync the integration so the Pax8 company, subscriptions, and product mappings are current.
-2. Open **Settings → Organizations → _organization_ → Pax8**, or go directly to `/settings/organizations/<org-id>#pax8`.
+2. Open **Organizations → _organization_ → Settings → Pax8**, or go directly to `/settings/organizations/<org-id>#pax8`.
 3. Map exactly one Pax8 company to the organization.
 4. Confirm the mapped company is **Active** in Pax8 and has primary **Admin**, **Billing**, and **Technical** contacts. The organization tab shows the Pax8 company status. When the mapping is not order-ready, it shows one combined warning; it does not show contact details or separate indicators for the three contact roles.
 5. Link recurring subscriptions to the corresponding manual contract lines. A linked line is required before the organization tab can stage a quantity change or cancellation.
@@ -106,7 +118,7 @@ The organization tab keeps one mutable direct order per organization. Returning 
 
 3. Add the product to the order. You can edit its commitment and provisioning details or remove the line while the order is still mutable.
 
-4. To change an existing subscription, enter the target **Breeze quantity** and click **Stage change**. To cancel, click **Cancel** and confirm the warning. Breeze checks the subscription's active commitment dependencies before staging either action and blocks increases, decreases, or early cancellation that Pax8 says are not allowed. If the active commitment cannot be determined unambiguously, refresh the Pax8 data and resolve that ambiguity before ordering.
+4. To change an existing subscription, enter the **Target quantity** and click **Stage change**. To cancel, choose **Cancel** in the row's menu and confirm the warning. Breeze checks the subscription's active commitment dependencies before staging either action and blocks increases, decreases, or early cancellation that Pax8 says are not allowed. If the active commitment cannot be determined unambiguously, refresh the Pax8 data and resolve that ambiguity before ordering.
 
 5. Click **Review & submit**. Breeze first sends a mock Pax8 order for new-subscription lines. If Pax8 returns validation details, Breeze shows the raw message beside the affected line so you can add or correct provisioning values. Quantity changes and cancellations are dependency-checked when staged; Pax8's mock-order preflight applies only to new subscriptions.
 
@@ -131,7 +143,7 @@ On a converted quote, technicians see **“This quote staged a Pax8 order (N ite
 **TD SYNNEX Pricing** connects to TD SYNNEX **EC Express** to look up real-time cost, MSRP, and stock availability, and import products straight into your [Product Catalog](/features/product-catalog/). It authenticates with your EC Express account credentials.
 
 <Steps>
-1. Open **Integrations → Distributors → TD SYNNEX Pricing** (`/integrations#tdsynnex-ec`).
+1. Open **Settings → Integrations → Distributors → TD SYNNEX Pricing** (`/integrations#tdsynnex-ec`).
 
 2. Fill in your EC Express connection details:
    - **Customer No** — your TD SYNNEX customer number.

@@ -1,6 +1,6 @@
-import { and, eq, inArray, isNull, or, type SQL } from 'drizzle-orm';
+import { and, eq, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
 import { db } from '../../db';
-import { tickets, devices } from '../../db/schema';
+import { tickets, devices, sites } from '../../db/schema';
 import { siteAccessCheck } from '../../middleware/auth';
 import type { AuthContext } from '../../middleware/auth';
 
@@ -127,6 +127,77 @@ export function ticketSiteScopeCondition(auth: Pick<AuthContext, 'allowedSiteIds
       db.select({ id: devices.id }).from(devices).where(inArray(devices.siteId, allowed))
     )
   )!;
+}
+
+/**
+ * The outcome of resolving `GET /tickets?siteId=` (#14528): either the WHERE
+ * fragment for "tickets on this site's devices", or the refusal to send.
+ */
+export type TicketSiteFilterResult =
+  | { ok: true; condition: SQL }
+  | { ok: false; status: 403 | 404; error: string };
+
+/**
+ * Resolve the queue's `siteId` filter: tickets whose device is currently at
+ * the site. Device-less tickets are excluded under this filter only; without
+ * it, {@link ticketSiteScopeCondition} keeps them visible to site-restricted
+ * readers.
+ *
+ * The site axis is app-layer (RLS does not enforce it), so a caller with a
+ * site allowlist naming a site outside it — an empty list included — is
+ * refused before anything is read, as `GET /discovery/assets` does. The site
+ * is then read on the request's DB access context, so a site the caller's RLS
+ * context cannot see has no row and answers 404, as does a site in an
+ * organization the caller cannot access. Both the ticket rows and the devices
+ * subquery are pinned to the site's organization, so a site id can never pull
+ * rows from another organization.
+ */
+export async function resolveTicketSiteFilter(
+  auth: Pick<AuthContext, 'scope' | 'allowedSiteIds' | 'canAccessOrg'>,
+  siteId: string,
+): Promise<TicketSiteFilterResult> {
+  if (auth.allowedSiteIds && !siteAccessCheck(auth.allowedSiteIds)(siteId)) {
+    return { ok: false, status: 403, error: 'Access to this site denied' };
+  }
+  const [site] = await db
+    .select({ id: sites.id, orgId: sites.orgId })
+    .from(sites)
+    .where(eq(sites.id, siteId))
+    .limit(1);
+  if (!site || (auth.scope !== 'system' && !auth.canAccessOrg(site.orgId))) {
+    return { ok: false, status: 404, error: 'Site not found' };
+  }
+  const siteDevices = db
+    .select({ id: devices.id })
+    .from(devices)
+    .where(and(eq(devices.siteId, site.id), eq(devices.orgId, site.orgId)));
+  return {
+    ok: true,
+    condition: and(eq(tickets.orgId, site.orgId), inArray(tickets.deviceId, siteDevices))!,
+  };
+}
+
+/** Sentinel returned by buildScopeConditions when the caller context is broken. */
+export const SCOPE_MISSING = Symbol('SCOPE_MISSING');
+
+/**
+ * Build the scope conditions for bulk queries (stats, list, global search).
+ * Returns an array of SQL conditions to splice into a caller's conditions array,
+ * or the SCOPE_MISSING sentinel when partner scope lacks a partnerId (broken context).
+ * Caller is responsible for checking auth.orgId and returning 403 before calling
+ * this when scope === 'organization' and orgId is missing.
+ */
+export function buildScopeConditions(auth: AuthContext): SQL[] | typeof SCOPE_MISSING {
+  const conditions: SQL[] = [];
+  if (auth.scope === 'organization' && auth.orgId) {
+    conditions.push(eq(tickets.orgId, auth.orgId));
+  } else if (auth.scope === 'partner') {
+    if (!auth.partnerId) return SCOPE_MISSING;
+    conditions.push(eq(tickets.partnerId, auth.partnerId));
+    const orgIds = auth.accessibleOrgIds ?? [];
+    conditions.push(orgIds.length > 0 ? inArray(tickets.orgId, orgIds) : sql`false`);
+  }
+  return conditions;
 }
 
 /**

@@ -272,9 +272,9 @@ func TestVerificationQueuedPastAUsefulRunFailsWithoutReachingTheHelper(t *testin
 // Unchanged when nothing waited: the forward wait is the whole budget.
 func TestVerificationWithoutAWaitForwardsTheWholeBudget(t *testing.T) {
 	h, _, fwd := newQueueWaitHeartbeat(t, "")
-	result, executed := h.executeCommandViaPoolReportingDelivery(verifyWithBudget("ws-nowait", tools.CmdBackupVerify, 395*time.Minute))
-	if !executed || result.Status != "completed" {
-		t.Fatalf("executed=%v result=%+v", executed, result)
+	result, fate := h.executeCommandViaPoolReportingDelivery(verifyWithBudget("ws-nowait", tools.CmdBackupVerify, 395*time.Minute))
+	if fate != fateRan || result.Status != "completed" {
+		t.Fatalf("fate=%v result=%+v", fate, result)
 	}
 	if got := <-fwd.sent; got != 395*time.Minute {
 		t.Fatalf("forwarded TimeoutMs %v, want the whole budget", got)

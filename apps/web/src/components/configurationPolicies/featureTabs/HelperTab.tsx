@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useId } from "react";
 import { LifeBuoy } from "lucide-react";
 import type { FeatureTabProps } from "./types";
 import { FEATURE_META } from "./types";
@@ -29,9 +29,8 @@ type HelperSettings = {
   portalUrl?: string;
   lifecycleMode?: "auto" | "always-on" | "on-demand";
   // Lets technicians send messages to the person at the device (#8742).
-  // `allowUserReply` (#8743) lets the user answer a technician-started chat;
-  // absent means on.
-  endpointMessaging: { enabled: boolean; allowUserReply: boolean };
+  // Preserve legacy allowUserReply values only when already stored.
+  endpointMessaging: { enabled: boolean; allowUserReply?: boolean };
   // Runtime Helper branding (#7567): text and colours only; absent field = inherit.
   branding?: BrandingValues;
   // Assist (#13240): the assistant feature inside Assist (absent = on) and
@@ -52,7 +51,7 @@ const FIRST_TAB_LABELS: Record<AssistFirstTab, () => string> = {
   computer: () => i18n.t("policies:configurationPolicies.featureTabs.helperTab.firstTabComputer"),
 };
 const defaults: HelperSettings = {
-  endpointMessaging: { enabled: false, allowUserReply: true },
+  endpointMessaging: { enabled: false },
   enabled: false,
   showOpenPortal: true,
   showDeviceInfo: true,
@@ -73,7 +72,7 @@ function storedSettings(raw: unknown): Partial<HelperSettings> {
   if (rest.endpointMessaging !== undefined) {
     rest.endpointMessaging = {
       enabled: rest.endpointMessaging?.enabled === true,
-      allowUserReply: rest.endpointMessaging?.allowUserReply !== false,
+      ...(rest.endpointMessaging?.allowUserReply !== undefined && { allowUserReply: rest.endpointMessaging.allowUserReply }),
     };
   }
   if (rest.branding !== undefined) rest.branding = readBranding(rest.branding);
@@ -89,6 +88,7 @@ export default function HelperTab({
   onLinkChanged,
   parentLink,
 }: FeatureTabProps) {
+  const fieldId = useId();
   useTranslation("policies");
   const { save, remove, saving, error, clearError } = useFeatureLink(policyId);
   const isInherited = !!parentLink && !existingLink;
@@ -154,12 +154,12 @@ export default function HelperTab({
   };
   const handleRemove = async () => {
     if (!existingLink) return;
-    const ok = await remove(existingLink.id);
+    const ok = await remove(existingLink.id, { toParent: !!parentLink });
     if (ok) onLinkChanged(null, "helper");
   };
   const handleRevert = async () => {
     if (!existingLink) return;
-    const ok = await remove(existingLink.id);
+    const ok = await remove(existingLink.id, { toParent: !!parentLink });
     if (ok) onLinkChanged(null, "helper");
   };
   const meta = FEATURE_META.helper;
@@ -191,6 +191,12 @@ export default function HelperTab({
                 "policies:configurationPolicies.featureTabs.helperTab.installAndRunTheBreezeAssistTray",
               )}
             </p>
+            {/* Off is a decision, not "nothing set": it wins over a broader policy (#13137). */}
+            {!settings.enabled && (
+              <p className="mt-1 text-xs text-warning-ink" data-testid="helper-deploy-off-note">
+                {i18n.t("policies:configurationPolicies.featureTabs.helperTab.deployOffWins")}
+              </p>
+            )}
           </div>
           <button
             type="button"
@@ -212,17 +218,23 @@ export default function HelperTab({
         {/* Endpoint messaging: independent of the tray options below. */}
         <div className="flex items-center justify-between rounded-md border bg-background px-4 py-3">
           <div>
-            <p className="text-sm font-medium">
+            <p className="text-sm font-medium" id={`${fieldId}-endpointMessaging`}>
               {i18n.t("policies:configurationPolicies.featureTabs.helperTab.endpointMessaging")}
             </p>
             <p className="text-xs text-muted-foreground">
               {i18n.t("policies:configurationPolicies.featureTabs.helperTab.endpointMessagingHelp")}
             </p>
+            {!settings.enabled && settings.endpointMessaging.enabled && (
+              <p className="mt-1 text-xs text-warning-ink" data-testid="helper-messaging-note">
+                {i18n.t("policies:configurationPolicies.featureTabs.helperTab.messagingWithoutAssist")}
+              </p>
+            )}
           </div>
           <button
             type="button"
             role="switch"
             aria-checked={settings.endpointMessaging.enabled}
+            aria-labelledby={`${fieldId}-endpointMessaging`}
             data-testid="helper-endpoint-messaging"
             onClick={() =>
               update("endpointMessaging", {
@@ -234,35 +246,6 @@ export default function HelperTab({
           >
             <span
               className={`inline-block h-5 w-5 rounded-full bg-white transition ${settings.endpointMessaging.enabled ? "translate-x-5" : "translate-x-1"}`}
-            />
-          </button>
-        </div>
-
-        {/* Chat replies (#8743): stored beside `enabled`, settable while messaging is off. */}
-        <div className={`flex items-center justify-between rounded-md border bg-background px-4 py-3 ${settings.endpointMessaging.enabled ? "" : "opacity-60"}`}>
-          <div>
-            <p className="text-sm font-medium">
-              {i18n.t("policies:configurationPolicies.featureTabs.helperTab.allowUserReply")}
-            </p>
-            <p className="text-xs text-muted-foreground">
-              {i18n.t("policies:configurationPolicies.featureTabs.helperTab.allowUserReplyHelp")}
-            </p>
-          </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={settings.endpointMessaging.allowUserReply}
-            data-testid="helper-allow-user-reply"
-            onClick={() =>
-              update("endpointMessaging", {
-                ...settings.endpointMessaging,
-                allowUserReply: !settings.endpointMessaging.allowUserReply,
-              })
-            }
-            className={`relative inline-flex h-6 w-11 items-center rounded-full border transition ${settings.endpointMessaging.allowUserReply ? "bg-emerald-500/80" : "bg-muted"}`}
-          >
-            <span
-              className={`inline-block h-5 w-5 rounded-full bg-white transition ${settings.endpointMessaging.allowUserReply ? "translate-x-5" : "translate-x-1"}`}
             />
           </button>
         </div>
@@ -454,12 +437,13 @@ export default function HelperTab({
 
             {/* Portal URL */}
             <div>
-              <label className="text-sm font-medium">
+              <label htmlFor={`${fieldId}-customPortalURL`} className="text-sm font-medium">
                 {i18n.t(
                   "policies:configurationPolicies.featureTabs.helperTab.customPortalURL",
                 )}
               </label>
               <input
+                id={`${fieldId}-customPortalURL`}
                 type="text"
                 value={settings.portalUrl ?? ""}
                 disabled={!settings.enabled}
@@ -478,12 +462,13 @@ export default function HelperTab({
 
             {/* Helper lifecycle mode (RD Session Hosts) */}
             <div>
-              <label className="text-sm font-medium">
+              <label htmlFor={`${fieldId}-lifecycleMode`} className="text-sm font-medium">
                 {i18n.t(
                   "policies:configurationPolicies.featureTabs.helperTab.lifecycleMode",
                 )}
               </label>
               <select
+                id={`${fieldId}-lifecycleMode`}
                 value={settings.lifecycleMode ?? "auto"}
                 disabled={!settings.enabled}
                 onChange={(e) =>

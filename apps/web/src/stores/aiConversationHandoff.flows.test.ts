@@ -32,6 +32,7 @@ import {
   moveToAssistant,
   useHandoffStore,
 } from './aiConversationHandoff';
+import { guardUnsavedWork } from '@/lib/unsavedWork';
 
 const fetchMock = vi.mocked(fetchWithAuth);
 const navigateMock = vi.mocked(navigate);
@@ -103,6 +104,17 @@ afterEach(() => {
 });
 
 describe('moveToAssistant (panel → workspace)', () => {
+  it('asks before the page with unsaved work is left, and Stay starts nothing', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const release = guardUnsavedWork({ dirty: () => true, question: () => 'Leave?' });
+    await expect(moveToAssistant(S)).resolves.toBe('aborted');
+    release();
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(navigateMock).not.toHaveBeenCalled();
+    expect(useHandoffStore.getState().pending).toBeNull();
+    confirm.mockRestore();
+  });
+
   it('five other tabs → tab_cap toast, panel untouched, no navigation, no hand-off', async () => {
     useWorkspaceStore.setState({ tabs: [1, 2, 3, 4, 5].map((i) => tab({ id: `t${i}`, sessionId: `s${i}` })), activeTabId: 't1' });
     await expect(moveToAssistant(S, { draft: 'half a thought' })).resolves.toBe('tab_cap');

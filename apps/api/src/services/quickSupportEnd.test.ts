@@ -15,6 +15,15 @@ const { dispatchCommandToAgent, evictAgentSockets } = vi.hoisted(() => ({
   evictAgentSockets: vi.fn(),
 }));
 
+// Group admissions (#13824) are deleted and audited against real Postgres in
+// deviceGroupAdmissionsLifecycle.integration.test.ts; stubbed here.
+vi.mock('./deviceGroupAdmissionEnd', () => ({
+  deleteDeviceAdmissions: vi.fn(async () => []),
+  deleteDeviceAdmissionsOutsideSite: vi.fn(async () => []),
+  deleteGroupAdmissionsOutsideSite: vi.fn(async () => []),
+  auditEndedAdmissions: vi.fn(),
+}));
+
 vi.mock('./agentCommandRelay', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./agentCommandRelay')>()),
   dispatchCommandToAgent,

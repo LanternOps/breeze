@@ -1,19 +1,32 @@
-import { useCallback, useEffect, useState } from 'react';
-import { ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
+import { useCallback, useLayoutEffect, useMemo, useReducer, useState, type MouseEvent } from 'react';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
+import type { FilterFieldDefinition } from '@breeze/shared';
 import { cn } from '@/lib/utils';
 import { formatDateTime } from '@/lib/dateTimeFormat';
-import { ResponsiveTable, DataCard, CardField } from '../shared/ResponsiveTable';
+import { asList, hasList } from '@/lib/asList';
+import { URL_CHANGE_EVENT, replaceUrl } from '@/lib/replaceUrl';
 import { fetchWithAuth } from '../../stores/auth';
-import { navigateTo } from '@/lib/navigation';
-import { asList } from '@/lib/asList';
+import { useOrgStore } from '../../stores/orgStore';
+import { useOrgScope } from '../../hooks/useOrgScope';
 import '../../lib/i18n';
-import { useStableT } from '@/lib/i18n/useStableT';
+import { ENTITY_LINK_CLASS, EntityLink } from '../shared/EntityLink';
+import { FilterBar } from '../shared/filter/FilterBar';
+import type { QuickFilter } from '../shared/filter/types';
+import HashLink from '../shared/HashLink';
+import { ObjectList, type ListColumn, type ListQueryState, type Page } from '../shared/list';
+import { EmptyState, MissingValue, readBody } from '../shared/states';
+import { JOBS_LIST_HASH_PREFIX, jobsListHasNoSize, withJobsPageSize, withOpenJob } from './patchesHash';
+import { patchJobName } from './patchJobName';
+import { PATCH_CHIP } from './patchChips';
+import { oneValuePerField, valueOfField } from './oneValueFilter';
 
-export type PatchJobStatus = 'scheduled' | 'running' | 'completed' | 'failed' | 'cancelled';
+const PATCH_JOB_STATUSES = ['scheduled', 'running', 'completed', 'failed', 'cancelled'] as const;
+export type PatchJobStatus = (typeof PATCH_JOB_STATUSES)[number];
 
 export type PatchJobRow = {
   id: string;
+  orgId: string | null;
   name: string;
   status: PatchJobStatus;
   scheduledAt: string | null;
@@ -25,19 +38,20 @@ export type PatchJobRow = {
   createdByName: string | null;
 };
 
-const JOBS_PAGE_LIMIT = 25;
+type T = TFunction<'patches'>;
 
 const STATUS_STYLES: Record<PatchJobStatus, string> = {
-  scheduled: 'bg-blue-500/20 text-blue-700 border-blue-500/40',
-  running: 'bg-amber-500/20 text-amber-700 border-amber-500/40',
-  completed: 'bg-green-500/20 text-green-700 border-green-500/40',
-  failed: 'bg-red-500/20 text-red-700 border-red-500/40',
-  cancelled: 'bg-muted text-muted-foreground border-border',
+  scheduled: PATCH_CHIP.info,
+  running: PATCH_CHIP.warn,
+  completed: PATCH_CHIP.good,
+  failed: PATCH_CHIP.bad,
+  cancelled: PATCH_CHIP.neutral,
 };
 
 function normalizeJob(row: Record<string, unknown>): PatchJobRow {
   return {
     id: String(row.id ?? ''),
+    orgId: typeof row.orgId === 'string' ? row.orgId : null,
     name: typeof row.name === 'string' ? row.name : '',
     status: (typeof row.status === 'string' ? row.status : 'scheduled') as PatchJobStatus,
     scheduledAt: typeof row.scheduledAt === 'string' ? row.scheduledAt : null,
@@ -50,178 +64,181 @@ function normalizeJob(row: Record<string, unknown>): PatchJobRow {
   };
 }
 
+async function readJobs(query: URLSearchParams, signal: AbortSignal): Promise<{ rows: PatchJobRow[]; total: number }> {
+  const body = await readBody<{ pagination?: { total?: unknown } } | null>(await fetchWithAuth(`/patches/jobs?${query.toString()}`, { signal }));
+  if (!hasList(body, 'jobs', 'items')) throw new Error('patch jobs: the answer has no list');
+  const rows = asList<Record<string, unknown>>(body, 'jobs', 'items').map(normalizeJob);
+  return { rows, total: Number(body?.pagination?.total) || rows.length };
+}
+
+/** One page of jobs. The list became shorter than the page asked for: then its last page, which the pager moves to. */
+async function loadJobs(queryText: string, signal: AbortSignal): Promise<Page<PatchJobRow>> {
+  const query = new URLSearchParams(queryText);
+  const answer = await readJobs(query, signal);
+  if (answer.rows.length > 0 || answer.total === 0) return answer;
+  query.set('page', String(Math.ceil(answer.total / Number(query.get('limit')))));
+  return readJobs(query, signal);
+}
+
+function toServerQuery({ page, pageSize, filter }: ListQueryState): string {
+  const query = new URLSearchParams({ page: String(page), limit: String(pageSize) });
+  const status = valueOfField(filter, 'status');
+  if (status !== null) query.set('status', status);
+  return query.toString();
+}
+
+const statusLabels = (t: T): Record<PatchJobStatus, string> => ({
+  scheduled: t('patchJobsList.status.scheduled'),
+  running: t('patchJobsList.status.running'),
+  completed: t('patchJobsList.status.completed'),
+  failed: t('patchJobsList.status.failed'),
+  cancelled: t('patchJobsList.status.cancelled'),
+});
+
+const ENDED: readonly PatchJobStatus[] = ['completed', 'failed', 'cancelled'];
+/** A time of the job. `due`: there should be one by now. */
+export const jobTime = (value: string | null, due: boolean) => (value ? formatDateTime(value) : <MissingValue reason={due ? 'notReported' : 'notApplicable'} />);
+export const jobEnded = ({ status }: { status: PatchJobStatus }) => ENDED.includes(status);
+const isPlainClick = (event: MouseEvent) => event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
+
+function OrgOfJob({ orgId }: { orgId: string | null }) {
+  const { t } = useTranslation('patches');
+  const organizations = useOrgStore((state) => state.organizations);
+  const organizationsLoaded = useOrgStore((state) => state.organizationsLoaded);
+  const org = organizations.find((o) => o.id === orgId);
+  if (org) return <EntityLink kind="org" id={org.id} name={org.name} tone="muted" />;
+  return organizationsLoaded ? <>{t('patchJobsList.unknownOrganization')}</> : <MissingValue reason="notReported" />;
+}
+
+function columnsOf(t: T, showOrg: boolean, onSelectJob: (jobId: string) => void): ListColumn<PatchJobRow>[] {
+  const sortDisabledReason = t('patchJobsList.sortNotHere');
+  const labels = statusLabels(t);
+  const columns: ListColumn<PatchJobRow>[] = [
+    {
+      id: 'name', label: t('patchJobsList.columns.name'), locked: true, card: 'title',
+      cell: (job) => (
+        // The link's own address is for a new tab. A click opens the job over the list as it stands.
+        <HashLink
+          hash={withOpenJob('#jobs', job.id)}
+          onClick={(event) => {
+            if (!isPlainClick(event)) return;
+            event.preventDefault();
+            onSelectJob(job.id);
+          }}
+          className={cn(ENTITY_LINK_CLASS, 'break-words font-medium')}
+        >
+          {patchJobName(job.name)}
+        </HashLink>
+      ),
+    },
+    {
+      id: 'organization', label: t('patchJobsList.columns.organization'), available: () => showOrg,
+      cell: (job) => <span className="text-muted-foreground"><OrgOfJob orgId={job.orgId} /></span>,
+    },
+    {
+      id: 'status', label: t('patchJobsList.columns.status'),
+      cell: (job) => (
+        <span className={cn('inline-flex w-fit items-center whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium', STATUS_STYLES[job.status])}>
+          {labels[job.status] ?? job.status}
+        </span>
+      ),
+    },
+    {
+      id: 'devices', label: t('patchJobsList.columns.devices'),
+      cell: (job) => {
+        const counts = { completed: job.devicesCompleted, total: job.devicesTotal, failed: job.devicesFailed };
+        return job.devicesFailed > 0 ? t('patchJobsList.devicesSummaryWithFailed', counts) : t('patchJobsList.devicesSummary', counts);
+      },
+    },
+    { id: 'createdBy', label: t('patchJobsList.columns.createdBy'), cell: (job) => job.createdByName ?? t('patchJobsList.createdBySystem') },
+    { id: 'scheduled', label: t('patchJobsList.columns.scheduled'), cell: (job) => jobTime(job.scheduledAt, false) },
+    { id: 'started', label: t('patchJobsList.columns.started'), cell: (job) => jobTime(job.startedAt, job.status === 'running') },
+    { id: 'completed', label: t('patchJobsList.columns.completed'), cell: (job) => jobTime(job.completedAt, jobEnded(job)) },
+  ];
+  // The server sends one page, newest first, and takes no other order.
+  return columns.map((column) => ({ ...column, sortDisabledReason }));
+}
+
+export function patchJobFilterFields(t: T): FilterFieldDefinition[] {
+  return [{
+    key: 'status', label: t('patchJobsList.columns.status'), category: 'patchJob', categoryLabel: t('patchJobsList.object'),
+    type: 'enum', operators: ['equals'], enumValues: [...PATCH_JOB_STATUSES], enumLabels: statusLabels(t),
+  }];
+}
+
+const DEFAULT_COLUMNS = ['name', 'organization', 'status', 'devices', 'createdBy', 'scheduled', 'started', 'completed'];
+const STATUS_VALUES = { status: PATCH_JOB_STATUSES };
+const getRowId = (job: PatchJobRow) => job.id;
+
 type PatchJobsListProps = {
   onSelectJob: (jobId: string) => void;
 };
 
 export default function PatchJobsList({ onSelectJob }: PatchJobsListProps) {
   const { t } = useTranslation('patches');
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
-  const [jobs, setJobs] = useState<PatchJobRow[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
-  const [page, setPage] = useState(1);
-  const [total, setTotal] = useState(0);
+  const scope = useOrgScope();
+  const scopeOrgId = scope.scope === 'org' ? scope.orgId : null;
+  // The list can hold jobs of other organizations than the selected one: then each is named.
+  const [foreignIn, setForeignIn] = useState<string | null>(null);
+  const showOrg = scope.scope === 'all' || (scopeOrgId !== null && foreignIn === scopeOrgId);
 
-  const fetchJobs = useCallback(async (requestedPage: number) => {
-    try {
-      setLoading(true);
-      setError(undefined);
-      const response = await fetchWithAuth(`/patches/jobs?page=${requestedPage}&limit=${JOBS_PAGE_LIMIT}`);
-      if (!response.ok) {
-        if (response.status === 401) { void navigateTo('/login', { replace: true }); return; }
-        throw new Error(stableT('patchesPage.errors.fetchJobs'));
-      }
-      const data = await response.json();
-      const rows = asList(data, 'jobs', 'items');
-      setJobs(Array.isArray(rows) ? rows.map((r) => normalizeJob(r as Record<string, unknown>)) : []);
-      const pagination = (data?.pagination ?? {}) as { total?: unknown };
-      setTotal(Number(pagination.total) || 0);
-    } catch (err) {
-      setJobs([]);
-      setError(err instanceof Error ? err.message : stableT('patchesPage.errors.fetchJobs'));
-    } finally {
-      setLoading(false);
-    }
-  }, [stableT]);
+  // The address of the list always names its page size: a page of the list means other rows with another size.
+  const [reading, readAddress] = useReducer((n: number) => n + 1, 0);
+  useLayoutEffect(() => {
+    const nameSize = () => {
+      const hash = withJobsPageSize(window.location.hash);
+      if (hash !== window.location.hash) replaceUrl(`${window.location.pathname}${window.location.search}${hash}`);
+    };
+    // A link from before the list wrote its size counts its pages by 25. Written before the list reads the address.
+    nameSize();
+    readAddress();
+    const path = window.location.pathname;
+    // The page or a link wrote an address without the list's keys (`#jobs`): the list starts again from it, and names its size.
+    const startAgain = () => {
+      if (window.location.pathname === path && jobsListHasNoSize(window.location.hash)) readAddress();
+    };
+    // `capture`, so that it comes before the list reads the address.
+    const onHashChange = () => { nameSize(); startAgain(); };
+    window.addEventListener('hashchange', onHashChange, true);
+    window.addEventListener(URL_CHANGE_EVENT, startAgain);
+    return () => {
+      window.removeEventListener('hashchange', onHashChange, true);
+      window.removeEventListener(URL_CHANGE_EVENT, startAgain);
+    };
+  }, []);
 
-  useEffect(() => {
-    void fetchJobs(page);
-  }, [fetchJobs, page]);
+  const load = useCallback(async (query: string, signal: AbortSignal) => {
+    const answer = await loadJobs(query, signal);
+    if (!signal.aborted) setForeignIn(answer.rows.some((job) => job.orgId !== null && job.orgId !== scopeOrgId) ? scopeOrgId : null);
+    return answer;
+  }, [scopeOrgId]);
 
-  const totalPages = Math.max(1, Math.ceil(total / JOBS_PAGE_LIMIT));
+  const columns = useMemo(() => columnsOf(t, showOrg, onSelectJob), [t, showOrg, onSelectJob]);
+  const supports = useMemo(() => oneValuePerField(STATUS_VALUES, t('patchJobsList.filterNotHere')), [t]);
+  const fields = useMemo(() => patchJobFilterFields(t), [t]);
+  const quickFilters = useMemo<QuickFilter[]>(() => (['running', 'failed', 'scheduled'] as const).map((value) => ({
+    id: value, label: statusLabels(t)[value], condition: { field: 'status', operator: 'equals', value },
+  })), [t]);
 
-  const renderDevices = (job: PatchJobRow) =>
-    job.devicesFailed > 0
-      ? t('patchJobsList.devicesSummaryWithFailed', {
-          completed: job.devicesCompleted,
-          total: job.devicesTotal,
-          failed: job.devicesFailed,
-        })
-      : t('patchJobsList.devicesSummary', { completed: job.devicesCompleted, total: job.devicesTotal });
-
-  const renderDate = (value: string | null) => (value ? formatDateTime(value) : t('patchJobsList.notScheduled'));
-
-  if (loading && jobs.length === 0) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <div className="text-center">
-          <Loader2 className="mx-auto h-8 w-8 animate-spin text-muted-foreground" />
-          <p className="mt-4 text-sm text-muted-foreground">{t('patchJobsList.loading')}</p>
-        </div>
-      </div>
-    );
-  }
-
-  if (error && jobs.length === 0) {
-    return (
-      <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-        <p className="text-sm text-destructive">{error}</p>
-        <button
-          type="button"
-          onClick={() => void fetchJobs(page)}
-          className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
-        >
-          {t('patchJobsList.actions.tryAgain')}
-        </button>
-      </div>
-    );
-  }
-
-  if (jobs.length === 0) {
-    return (
-      <div data-testid="patch-jobs-empty" className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
-        {t('patchJobsList.empty')}
-      </div>
-    );
-  }
-
+  if (reading === 0) return null;
   return (
-    <div className="space-y-4">
-      <ResponsiveTable
-        table={
-          <table className="w-full text-sm" data-testid="patch-jobs-table">
-            <thead className="border-b bg-muted/40 text-left text-xs font-medium uppercase tracking-wide text-muted-foreground">
-              <tr>
-                <th className="px-4 py-3">{t('patchJobsList.columns.name')}</th>
-                <th className="px-4 py-3">{t('patchJobsList.columns.status')}</th>
-                <th className="px-4 py-3">{t('patchJobsList.columns.devices')}</th>
-                <th className="px-4 py-3">{t('patchJobsList.columns.createdBy')}</th>
-                <th className="px-4 py-3">{t('patchJobsList.columns.scheduled')}</th>
-                <th className="px-4 py-3">{t('patchJobsList.columns.started')}</th>
-                <th className="px-4 py-3">{t('patchJobsList.columns.completed')}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y">
-              {jobs.map((job) => (
-                <tr
-                  key={job.id}
-                  data-testid={`patch-job-row-${job.id}`}
-                  onClick={() => onSelectJob(job.id)}
-                  className="cursor-pointer transition hover:bg-muted/40"
-                >
-                  <td className="max-w-xs truncate px-4 py-3 font-medium">{job.name}</td>
-                  <td className="px-4 py-3">
-                    <span className={cn('inline-flex w-fit items-center rounded-full border px-2.5 py-1 text-xs font-medium', STATUS_STYLES[job.status])}>
-                      {t(/* i18n-dynamic */ `patchJobsList.status.${job.status}`)}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3">{renderDevices(job)}</td>
-                  <td className="px-4 py-3">{job.createdByName ?? t('patchJobsList.createdBySystem')}</td>
-                  <td className="px-4 py-3">{renderDate(job.scheduledAt)}</td>
-                  <td className="px-4 py-3">{renderDate(job.startedAt)}</td>
-                  <td className="px-4 py-3">{renderDate(job.completedAt)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        }
-        cards={
-          <>
-            {jobs.map((job) => (
-              <DataCard key={job.id} onClick={() => onSelectJob(job.id)}>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="min-w-0 truncate font-medium">{job.name}</span>
-                  <span className={cn('inline-flex shrink-0 items-center rounded-full border px-2.5 py-1 text-xs font-medium', STATUS_STYLES[job.status])}>
-                    {t(/* i18n-dynamic */ `patchJobsList.status.${job.status}`)}
-                  </span>
-                </div>
-                <div className="mt-2 space-y-1">
-                  <CardField label={t('patchJobsList.columns.devices')}>{renderDevices(job)}</CardField>
-                  <CardField label={t('patchJobsList.columns.createdBy')}>{job.createdByName ?? t('patchJobsList.createdBySystem')}</CardField>
-                  <CardField label={t('patchJobsList.columns.scheduled')}>{renderDate(job.scheduledAt)}</CardField>
-                </div>
-              </DataCard>
-            ))}
-          </>
-        }
-      />
-
-      {totalPages > 1 && (
-        <div className="flex items-center justify-between text-sm text-muted-foreground">
-          <button
-            type="button"
-            data-testid="patch-jobs-prev-page"
-            onClick={() => setPage((p) => Math.max(1, p - 1))}
-            disabled={page <= 1 || loading}
-            className="inline-flex items-center gap-1 rounded-md border px-3 py-1.5 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <ChevronLeft className="h-4 w-4" />
-            {t('patchJobsList.actions.previousPage')}
-          </button>
-          <span>{t('patchJobsList.pagination', { page, totalPages })}</span>
-          <button
-            type="button"
-            data-testid="patch-jobs-next-page"
-            onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-            disabled={page >= totalPages || loading}
-            className="inline-flex items-center gap-1 rounded-md border px-3 py-1.5 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {t('patchJobsList.actions.nextPage')}
-            <ChevronRight className="h-4 w-4" />
-          </button>
-        </div>
+    <ObjectList<PatchJobRow, string>
+      key={reading}
+      listId="patch-jobs"
+      hashPrefix={JOBS_LIST_HASH_PREFIX}
+      label={t('patchesPage.tabs.jobs')}
+      object={t('patchJobsList.object')}
+      columns={columns}
+      defaultColumns={DEFAULT_COLUMNS}
+      source={{ kind: 'server', toServerQuery, load, supports }}
+      getRowId={getRowId}
+      getRowLabel={(job) => patchJobName(job.name)}
+      rowSelection={false}
+      states={{ empty: <EmptyState title={t('patchJobsList.empty')} testId="patch-jobs-empty" /> }}
+      toolbar={(api) => (
+        <FilterBar state={api} fields={fields} quickFilters={quickFilters} supports={supports} advanced={false} testId="patch-jobs-filter" />
       )}
-    </div>
+      testId="patch-jobs"
+    />
   );
 }

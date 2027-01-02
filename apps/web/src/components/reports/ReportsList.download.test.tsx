@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 const fetchWithAuth = vi.fn();
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
-  useAuthStore: (selector: (s: { user: null }) => unknown) => selector({ user: null }),
+  useAuthStore: (selector: (s: { user: unknown }) => unknown) => selector({ user: { permissions: [{ resource: '*', action: '*' }] } }),
 }));
 // ReportsList reads the focused org and the JWT scope for the all-organizations hint.
 vi.mock('../../stores/orgStore', () => ({ useOrgStore: () => ({ currentOrgId: null }) }));
@@ -90,6 +90,43 @@ describe('ReportsList download', () => {
     expect(exportReport).not.toHaveBeenCalled();
     // Never re-queries the live generate endpoint.
     expect(fetchWithAuth).not.toHaveBeenCalledWith('/reports/generate', expect.anything());
+  });
+
+  it('says in the page that a run too large for a PDF was saved as CSV, until the next download', async () => {
+    const response = (headers: Record<string, string>) => Promise.resolve({
+      ok: true, headers: new Headers({ 'content-type': 'text/csv', ...headers }), blob: () => Promise.resolve(new Blob(['a'])),
+    });
+    let note: Record<string, string> = { 'x-breeze-report-note': 'pdf_too_large' };
+    mountWith((url) => (url === '/reports/runs/run-1/download' ? response(note) : undefined));
+
+    render(<ReportsList />);
+    await userEvent.click(await screen.findByText('Recent Runs'));
+    expect(screen.queryByTestId('report-download-note')).not.toBeInTheDocument();
+    await userEvent.click(await screen.findByTestId('report-run-download-run-1'));
+
+    expect(await screen.findByTestId('report-download-note')).toHaveTextContent('saved as CSV: it is too large for a PDF');
+    expect(downloadBlob).toHaveBeenCalledTimes(1);
+
+    note = {};
+    await userEvent.click(screen.getByTestId('report-run-download-run-1'));
+    await waitFor(() => expect(downloadBlob).toHaveBeenCalledTimes(2));
+    expect(screen.queryByTestId('report-download-note')).not.toBeInTheDocument();
+  });
+
+  it('hands the device groups the run was limited to on to the PDF', async () => {
+    const deviceGroups = [{ name: 'Servers', evaluationState: 'current', evaluatedAt: null, static: true }];
+    mountWith((url) => (url === '/reports/runs/run-1/download'
+      ? Promise.resolve({
+        ok: true,
+        headers: new Headers({ 'content-type': 'application/json' }),
+        json: () => Promise.resolve({ type: 'device_inventory', format: 'pdf', data: { rows: [{ hostname: 'pc-1' }], deviceGroups } }),
+      })
+      : undefined));
+
+    render(<ReportsList />);
+    await userEvent.click(await screen.findByText('Recent Runs'));
+    await userEvent.click(await screen.findByText('Download'));
+    await waitFor(() => expect(exportReport).toHaveBeenCalledWith([{ hostname: 'pc-1' }], expect.objectContaining({ deviceGroups })));
   });
 
   it('renders PDF client-side from the JSON snapshot', async () => {

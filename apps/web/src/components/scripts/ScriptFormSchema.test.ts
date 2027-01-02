@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { i18n, loadLocale } from '@/lib/i18n';
 import {
   hasSecretParameters,
   secretsBlockedForRun,
@@ -235,5 +236,40 @@ describe('secretsBlockedForRun', () => {
     expect(secretsBlockedForRun({ runAs: 'system', targetSessionId: 3 })).toBe(true);
     expect(secretsBlockedForRun({ runAs: 'system', targetSessionId: 0 })).toBe(true);
     expect(secretsBlockedForRun({ targetSessionId: 1 })).toBe(true);
+  });
+});
+
+describe('the messages of the form', () => {
+  afterEach(async () => { await i18n.changeLanguage('en'); });
+
+  const messages = (over: object) => {
+    const result = scriptSchema.safeParse({
+      name: 'x', category: 'Custom', language: 'bash', osTypes: ['linux'], content: 'echo', timeoutSeconds: 300, runAs: 'system', ...over,
+    });
+    return result.success ? [] : result.error.issues.map((issue) => issue.message);
+  };
+
+  it('are in the language of the reader', async () => {
+    const cases: [object, string][] = [
+      [{ name: '' }, 'Script name is required'],
+      [{ category: '' }, 'Category is required'],
+      [{ osTypes: [] }, 'Select at least one OS'],
+      [{ content: '' }, 'Script content is required'],
+      [{ timeoutSeconds: 'abc' }, 'Enter a timeout value'],
+      [{ timeoutSeconds: 1.5 }, 'Timeout must be a whole number'],
+      [{ timeoutSeconds: 0 }, 'Timeout must be at least 1 second'],
+      [{ timeoutSeconds: 9999 }, 'Timeout cannot exceed 1 hour (3600 seconds)'],
+      [{ exitCodeSeverityMapping: [{ exitCode: 'x', severity: 'low' }] }, 'Exit code must be a non-negative integer'],
+      [{ exitCodeSeverityMapping: [{ exitCode: '3', severity: 'low' }, { exitCode: '3', severity: 'low' }] }, 'Duplicate exit code 3'],
+    ];
+    for (const [over, english] of cases) expect(messages(over)).toEqual([english]);
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+    for (const [over, english] of cases) {
+      const [german] = messages(over);
+      expect(german).toBeTruthy();
+      expect(german).not.toBe(english);
+      expect(german).not.toContain('scriptForm.');
+    }
   });
 });

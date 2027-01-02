@@ -4,7 +4,7 @@
   "empty": {
     "title": "Noch keine Abläufe",
     "body": "Ein Ablauf ist eine gespeicherte Liste von Schritten, die Breeze bei jeder Ausführung auf dieselbe Weise abarbeitet. Er kann nach Zeitplan, bei einem Ereignis, über einen Webhook oder von Ihnen gestartet werden. Nutzen Sie einen Ablauf, wenn die Arbeit mehrere Schritte hat, eine Genehmigung braucht oder andere Werkzeuge aufruft. Er nutzt keine KI, sofern kein Schritt sie anfordert. Um ein Skript nach Zeitplan auszuführen, ist ein Auftrag einfacher.",
-    "how": "Erstellen Sie einen mit Neue Automatisierung, bitten Sie Breeze AI, ihn zu entwerfen, oder verschieben Sie einen vorhandenen Auftrag von der Seite „Aufträge“.",
+    "how": "Erstellen Sie einen mit Neuer Ablauf, bitten Sie Breeze AI, ihn zu entwerfen, oder verschieben Sie einen vorhandenen Auftrag von der Seite „Aufträge“.",
     "jobsLink": "Zu den Aufträgen"
   },
   "list": {
@@ -16,6 +16,44 @@
     "trigger": "Auslöser",
     "updated": "Aktualisiert"
   },
+  "flowFilters": {
+    "refused": {
+      "oneStatus": "Die Flow-Liste akzeptiert nur einen Status auf einmal",
+      "notHere": "Die Flow-Liste kann hiernach nicht gefiltert werden"
+    }
+  },
+  "bulk": {
+    "tableLabel": "Flow-Liste",
+    "open": "Öffnen",
+    "viewRuns": "Ausführungen anzeigen",
+    "deleteDraft": "Entwurf löschen",
+    "deleteDraftMessage_one": "{{count}} Entwurf löschen? Das kann nicht rückgängig gemacht werden.",
+    "deleteDraftMessage_other": "{{count}} Entwürfe löschen? Das kann nicht rückgängig gemacht werden.",
+    "enableTitle": "Flows aktivieren",
+    "enableReadFailed": "Der Flow konnte nicht geladen werden und wurde daher nicht aktiviert.",
+    "runReadFailed": "Der Ablauf konnte nicht geladen werden und wurde daher nicht gestartet.",
+    "enableWaiting_one": "{{waiting}} von {{total}} ausgewählten Flows enthält einen Schritt, der eine Genehmigung benötigt. Er wartet dort bei jeder Ausführung auf eine Person. Um Schritte vorab zu genehmigen, aktivieren Sie den Flow einzeln.",
+    "enableWaiting_other": "{{waiting}} von {{total}} ausgewählten Flows enthalten einen Schritt, der eine Genehmigung benötigt. Sie warten dort bei jeder Ausführung auf eine Person. Um Schritte vorab zu genehmigen, aktivieren Sie jeden Flow einzeln.",
+    "enableNoneWaiting": "Keiner der {{total}} ausgewählten Flows enthält einen Schritt, der eine Genehmigung benötigt.",
+    "webhookSecretCleared": "Beim Aktivieren wurde das Webhook-Geheimnis der folgenden Flows gelöscht. Jede Anfrage an sie wird abgelehnt, bis Sie ein neues Geheimnis erstellen und dem Absender übergeben.",
+    "webhookSecretUnread": "Die folgenden Flows wurden aktiviert, aber es konnte nicht gelesen werden, ob dabei ihr Webhook-Geheimnis gelöscht wurde. Falls ja, werden Anfragen an sie abgelehnt, bis Sie ein neues Geheimnis erstellen.",
+    "alreadyEnabled": "Bereits aktiviert",
+    "notEnabled": "Nicht aktiviert",
+    "notDraft": "Nur ein Entwurf, der nie veröffentlicht wurde, kann gelöscht werden",
+    "failed": "Die Sammelaktion konnte nicht abgeschlossen werden.",
+    "codes": {
+      "NOT_FOUND": "Nicht gefunden",
+      "PARTNER_WIDE_FORBIDDEN": "Partnerweiter Flow, den Sie nicht ändern können",
+      "VERSION_CONFLICT": "Seit dem Laden der Liste geändert",
+      "ALREADY_ENABLED": "Bereits aktiviert",
+      "NOT_ENABLED": "Nicht aktiviert",
+      "FLOW_HAS_HISTORY": "Wurde veröffentlicht oder aus einem Job übernommen",
+      "VALIDATION_FAILED": "Braucht Änderungen, bevor er aktiviert werden kann",
+      "DELEGATION_SCOPE_RESTRICTED": "Ihr Zugriff ist auf einige Standorte beschränkt",
+      "SLUG_UNAVAILABLE": "Ein Flow mit diesem Namen wird bereits verwendet",
+      "CONVERSION_NOT_SWITCHED": "Der ursprüngliche Job ist nicht umgeschaltet"
+    }
+  },
   "status": {
     "draft": "Entwurf",
     "enabled": "Aktiviert",
@@ -26,21 +64,29 @@
       "binding_drift": "Pausiert, weil sich ein vorab freigegebenes Skript oder Ziel geändert hat.",
       "delegator_inactive": "Pausiert, weil die Person, in deren Namen er läuft, nicht mehr aktiv ist.",
       "org_merged": "Pausiert, weil die Organisation zusammengeführt wurde.",
-      "event_dispatch_not_durable": "Pausiert, weil die Ereigniszustellung auf diesem Server nicht dauerhaft ist."
+      "event_dispatch_not_durable": "Pausiert, weil dieser Server nicht dafür eingerichtet ist, jedes Ereignis zuverlässig zuzustellen."
     }
   },
   "trigger": {
     "schedule": "Zeitplan",
     "event": "Ereignis",
     "webhook": "Webhook",
-    "manual": "Manuell"
+    "manual": "Manuell",
+    "unknown": "Ein Start, den diese Version nicht kennt"
   },
   "detail": {
     "back": "Zurück zu den Abläufen",
     "trigger": "Auslöser",
     "inputs": "Eingaben",
+    "inputType": {
+      "string": "Freitext",
+      "number": "Nummer",
+      "boolean": "Ja oder Nein",
+      "uuid": "Kennung"
+    },
     "steps": "Schritte",
-    "version": "Version {{version}}",
+    "version": "Revision {{version}}",
+    "quietPeriod": "Ruhezeit: {{duration}}",
     "createdInChat": "In Breeze AI erstellt",
     "movedFromJob": "Aus Auftrag verschoben",
     "movedFromJobReverted": "(zurückverschoben)",
@@ -51,9 +97,15 @@
     "deleteConfirmTitle": "Diesen Entwurf löschen?",
     "deleteConfirmMessage": "Der Entwurf wird endgültig entfernt. Das lässt sich nicht rückgängig machen.",
     "deleteHasHistory": "Dieser Ablauf wurde aktiviert oder aus einem Auftrag verschoben und kann daher nicht mehr gelöscht werden. Deaktivieren Sie ihn stattdessen.",
-    "deleteHasHistoryLink": "Auftrag öffnen"
+    "deleteHasHistoryLink": "Auftrag öffnen",
+    "deleteVersionConflict": "Dieser Ablauf wurde in der Zwischenzeit geändert und deshalb nicht gelöscht. Er wurde neu geladen: Sehen Sie ihn sich an und löschen Sie ihn erneut, wenn Sie das weiterhin möchten."
+  },
+  "flowRecord": {
+    "object": "Ablauf",
+    "slug": "Kurzname"
   },
   "step": {
+    "numbered": "Schritt {{n}}: {{what}}",
     "tool": "Werkzeug",
     "tier": "Stufe {{tier}}",
     "approval": "Freigabe",
@@ -80,7 +132,8 @@
       "create_alert": "Warnung auslösen"
     },
     "notify": {
-      "channel": "Kanal: {{channel}}"
+      "channel": "Kanal: {{channel}}",
+      "chooseScope": "(zum Öffnen in der Kopfzeile {{scope}} wählen)"
     },
     "http": {
       "request": "{{method}} {{origin}}",
@@ -111,7 +164,8 @@
       },
       "offlineQueue": "Offline-Geräte: eingereiht",
       "offlineSkip": "Offline-Geräte: übersprungen",
-      "alert": "Schweregrad {{severity}}"
+      "alert": "Schweregrad {{severity}}",
+      "scriptUnknown": "Ein Skript, das gelöscht wurde oder das Sie nicht sehen können"
     }
   },
   "issues": {
@@ -169,8 +223,7 @@
     },
     "eventScope": "Ereignisabläufe reagieren auf Plattformereignisse, ganz gleich, was sie ausgelöst hat, auch Aktionen von Personen, anderen Abläufen oder Automatisierungen. Prüfen Sie den Auslöserfilter, bevor Sie aktivieren.",
     "missingPermissions": "Ihnen fehlen Berechtigungen, die die Schritte dieses Ablaufs brauchen:",
-    "eventNotDurable": "Die Ereigniszustellung ist auf diesem Server nicht dauerhaft, daher können Ereignisabläufe derzeit nicht aktiviert werden.",
-    "forEachConcurrency": "Schritte, die für jedes Element wiederholt werden, verarbeiten immer nur ein Element gleichzeitig.",
+    "eventNotDurable": "Dieser Server ist nicht dafür eingerichtet, jedes Ereignis zuverlässig zuzustellen. Ein Ablauf, der mit einem Ereignis startet, kann daher derzeit nicht aktiviert werden.",
     "confirm": "Ablauf aktivieren",
     "tier3Heading": "Schritte, die eine Genehmigung benötigen",
     "noTier3": "Kein Schritt dieses Flows benötigt eine Genehmigung.",
@@ -204,7 +257,7 @@
     "invalidUuid": "{{name}} muss eine gültige ID sein.",
     "inputsInvalid": "Einige Eingaben sind ungültig:",
     "notEnabled": "Dieser Flow ist nicht aktiviert und kann nicht ausgeführt werden.",
-    "delegationScopeRestricted": "Ihr Zugriff ist auf einzelne Standorte beschränkt. Deshalb können Sie keinen Flow starten, der für die gesamte Organisation läuft.",
+    "delegationScopeRestricted": "Ihr Zugriff ist auf einzelne Standorte beschränkt. Deshalb können Sie keinen Flow starten, stoppen oder deaktivieren, der für die gesamte Organisation läuft.",
     "interactiveUserRequired": "Nur angemeldete Personen können einen manuellen Lauf starten. Melden Sie sich in der Web-App an und versuchen Sie es erneut.",
     "orgForbidden": "Sie haben keinen Zugriff auf diese Organisation.",
     "notManual": "Dieser Flow wird nicht manuell gestartet. Er läuft über seinen Auslöser."
@@ -212,6 +265,9 @@
   "runs": {
     "empty": "Noch keine Ausführungen.",
     "emptyFiltered": "Keine Ausführungen entsprechen diesem Filter.",
+    "newer_one": "{{count}} neuere Ausführung wird nicht angezeigt.",
+    "newer_other": "{{count}} neuere Ausführungen werden nicht angezeigt.",
+    "showNewest": "Neueste Ausführungen anzeigen",
     "status": {
       "queued": "In der Warteschlange",
       "running": "Läuft",
@@ -248,15 +304,47 @@
     },
     "filter": {
       "label": "Nach Status filtern",
-      "all": "Alle Status"
+      "all": "Alle Status",
+      "unknown": "Unbekannter Status"
     },
-    "loadFailed": "Ausführungen konnten nicht geladen werden."
+    "scope": {
+      "limited": "Nur die Ausführungen von {{org}} werden angezeigt.",
+      "limitedUnnamed": "Nur die Ausführungen der ausgewählten Organisation werden angezeigt.",
+      "all": "Die Ausführungen aller Ihrer Organisationen werden angezeigt.",
+      "showAll": "Alle Organisationen anzeigen",
+      "showOne": "Nur {{org}} anzeigen",
+      "showOneUnnamed": "Nur die ausgewählte Organisation anzeigen"
+    },
+    "loadFailed": "Ausführungen konnten nicht geladen werden.",
+    "refreshFailed": "Die Liste konnte nicht aktualisiert werden. Sie zeigt den zuletzt gelesenen Stand."
   },
   "runDetail": {
     "title": "Ablaufausführung",
-    "back": "Zurück zu den Ausführungen",
+    "object": "Ablaufausführung",
     "awaitingApproval": "Diese Ausführung ist angehalten, bis jemand einen Schritt freigibt.",
     "openApprovals": "Freigaben öffnen",
+    "openRequest": "Anfrage öffnen",
+    "openRequestOfItem": "Anfrage von {{step}}, Element {{index}} öffnen",
+    "cancel": {
+      "title": "Diese Ausführung von {{flow}} abbrechen?",
+      "message": "Die Ausführung für {{org}} wird beendet und kann nicht fortgesetzt werden. Was ihre Schritte getan haben, wird nicht rückgängig gemacht.",
+      "done": "Bereits beendet",
+      "underWay": "Gerade in Arbeit",
+      "notStarted": "Noch nicht gestartet",
+      "none": "Keine",
+      "mayFinish": "Was dieser Schritt gerade tut, kann noch zu Ende laufen.",
+      "requestWithdrawn": "Ist die Freigabeanfrage noch offen, wird sie zurückgezogen. Eine bereits freigegebene Aktion kann noch zu Ende laufen.",
+      "keep": "Ausführung behalten",
+      "meanwhile": "Ein Schritt kann noch starten oder enden, bevor die Ausführung anhält.",
+      "requested": "Abbruch angefordert. Die Ausführung ist noch nicht abgebrochen."
+    },
+    "again": {
+      "button": "Erneut starten",
+      "hint": "Startet eine neue Ausführung des Ablaufs in seiner jetzigen Form. Diese Ausführung bleibt unverändert.",
+      "hintInputs": "Die Eingaben werden neu eingetragen.",
+      "readFailed": "Es konnte nicht geprüft werden, ob dieser Ablauf erneut gestartet werden kann.",
+      "orgUnavailable": "Die Organisation der früheren Ausführung ist nicht verfügbar. Wählen Sie die Organisation für die neue Ausführung."
+    },
     "error": {
       "step_failed": "Ein Schritt ist fehlgeschlagen.",
       "rejected": "Eine genehmigende Person hat einen Schritt abgelehnt.",
@@ -306,11 +394,26 @@
       },
       "input": "Eingabe",
       "output": "Ausgabe",
+      "records": {
+        "script": "Skript:",
+        "devices": {
+          "all": "Geräte:",
+          "sent": "Gesendet an:",
+          "failed": "Konnte nicht gesendet werden an:",
+          "skipped": "Übersprungen, offline:",
+          "leftOut": "Ausgelassen, Wartungsfenster:",
+          "sentOrLeftOut": "Gesendet an oder wegen eines Wartungsfensters ausgelassen:"
+        },
+        "more": "und {{number}} weitere, siehe die Daten unten",
+        "none": "Keine"
+      },
       "truncated": "Die Ausgabe wurde gekürzt, weil sie zu groß war.",
       "notReached": "Nicht erreicht",
       "pending": "Ausstehend",
       "item": "Element {{index}}",
-      "approver": "Genehmiger: {{id}}",
+      "approver": "Freigegeben von {{name}}",
+      "approverSelf": "Von Ihnen freigegeben",
+      "approverUnknown": "Von einer anderen Person freigegeben (Name nicht verfügbar)",
       "attempt": "Versuch {{n}}",
       "show": "Details anzeigen",
       "hide": "Details ausblenden",
@@ -319,14 +422,13 @@
       "pruned": "Die Details wurden durch die Aufbewahrungsrichtlinie entfernt.",
       "redacted": "Die Schrittdetails sind mit Ihrem Zugriff nicht verfügbar.",
       "aiUsage": "KI: {{input}} Eingabe-, {{output}} Ausgabe-Tokens, {{cost}}",
+      "costBelow": "weniger als {{amount}}",
       "httpStatus": "HTTP {{status}}"
     },
     "notFound": "Ausführung nicht gefunden.",
     "alreadyTerminal": "Diese Ausführung ist bereits beendet.",
     "loadFailed": "Diese Ausführung konnte nicht geladen werden.",
-    "retry": "Erneut versuchen",
-    "version": "Version {{version}} (Veröffentlichung {{seq}})",
-    "org": "Organisation: {{org}}",
+    "version": "Revision {{version}} (Veröffentlichung {{seq}})",
     "waitingUntil": "Wartet bis {{time}}",
     "queuedNote": "In der Warteschlange. Wartet auf einen freien Ausführungsplatz.",
     "paused": "Live-Aktualisierungen pausiert.",
@@ -343,11 +445,19 @@
     "runStarted": "Ausführung gestartet",
     "runCancelled": "Ausführung abgebrochen",
     "draftSaved": "Entwurf gespeichert",
-    "draftDeleted": "Entwurf gelöscht"
+    "draftDeleted": "Entwurf gelöscht",
+    "saved": "Ablauf gespeichert",
+    "cancelRequested": "Abbruch angefordert"
   },
   "disable": {
-    "title": "Flow deaktivieren",
-    "message": "Beim Deaktivieren starten keine neuen Läufe mehr und laufende Läufe werden abgebrochen. Sie können den Flow später wieder aktivieren."
+    "title_one": "Flow deaktivieren",
+    "title_other": "{{count}} Flows deaktivieren",
+    "titleNamed": "„{{name}}“ deaktivieren",
+    "message_one": "Beim Deaktivieren starten keine neuen Läufe mehr und laufende Läufe werden abgebrochen. Sie können den Flow später wieder aktivieren.",
+    "message_other": "Beim Deaktivieren starten keine neuen Läufe dieser Flows mehr und ihre laufenden Läufe werden abgebrochen. Sie können die Flows später wieder aktivieren.",
+    "leftOut_one": "{{count}} der ausgewählten Flows wird ausgelassen, weil er nicht aktiviert ist.",
+    "leftOut_other": "{{count}} der ausgewählten Flows werden ausgelassen, weil sie nicht aktiviert sind.",
+    "none": "Keiner der ausgewählten Flows ist aktiviert. Es gibt nichts zu deaktivieren."
   },
   "webhook": {
     "title": "Webhook",
@@ -407,7 +517,6 @@
     "title": "Letzte Zustellungen",
     "empty": "Noch keine Zustellungen.",
     "loadFailed": "Zustellungen konnten nicht geladen werden.",
-    "loadMore": "Mehr laden",
     "hidden": "Zustell-IDs und Organisationswerte sind mit Ihrem Zugriff ausgeblendet.",
     "columns": {
       "received": "Empfangen",
@@ -546,13 +655,17 @@
         "title": "Unbekannte Zielbedingung",
         "line": "Ein Bedingungstyp, den der Auftragsläufer ignoriert; ein Ablauf kann ihn nicht sicher übernehmen."
       },
+      "target_filter_refused": {
+        "title": "Filter auf Angaben des Geräts",
+        "line": "Der Filter nutzt den Hostnamen, Tags, Software oder eine andere Angabe, die ein Gerät über sich selbst meldet. Keine Ausführung verwendet ihn. Ändern Sie zuerst den Filter oder wählen Sie eine Gerätegruppe."
+      },
+      "event_target_not_carried": {
+        "title": "Ereignis-Auftrag nur für bestimmte Geräte",
+        "line": "Ein Ablauf, den ein Ereignis startet, läuft auf dem Gerät des Ereignisses. Beim Verschieben lässt er sich nicht auf die Geräte dieses Auftrags beschränken; der Auftrag bleibt daher unverändert, bis sein Ziel alle Geräte umfasst."
+      },
       "targets_over_cap": {
         "title": "Zu viele Geräte",
         "line": "Dieser Auftrag zielt auf mehr als 400 Geräte; ein Ablaufschritt führt höchstens 500 aus."
-      },
-      "partner_wide_group_target": {
-        "title": "Auftrag für alle Organisationen zielt auf Gruppen",
-        "line": "Organisationsübergreifende Abläufe können noch keine Gerätegruppen als Ziel haben, daher kann dieser Auftrag nicht zu einem Ablauf werden."
       },
       "run_as_elevated": {
         "title": "Läuft mit erhöhten Rechten",
@@ -790,22 +903,29 @@
       "convertAll": "Schattenlauf für alle umwandelbaren starten",
       "converting": "Wird gestartet …",
       "bulkSummary": "{{created}} gestartet, {{skipped}} übersprungen.",
+      "bulkFailedJobs_one": "{{count}} Auftrag ist fehlgeschlagen. Versuchen Sie es erneut.",
+      "bulkFailedJobs_other": "{{count}} Aufträge sind fehlgeschlagen. Versuchen Sie es erneut.",
+      "bulkNotAttempted_one": "{{count}} Auftrag wurde nicht versucht, weil die Daten gerade verwendet werden. Versuchen Sie es später erneut.",
+      "bulkNotAttempted_other": "{{count}} Aufträge wurden nicht versucht, weil die Daten gerade verwendet werden. Versuchen Sie es später erneut.",
       "newJobOpensFlows": "Neuer Ablauf"
     }
   },
   "flowEditor": {
-    "titleNew": "Neue Automatisierung",
+    "titleNew": "Neuer Ablauf",
     "titleEdit": "{{name}} bearbeiten",
     "subtitle": "Erstellen Sie den Ablauf mit dem Formular oder bearbeiten Sie direkt sein Dokument. Beide Tabs bearbeiten dasselbe Dokument.",
     "backToFlow": "Zurück zum Ablauf",
     "tabs": {
+      "label": "Ansichten des Ablaufs",
       "form": "Formular",
       "document": "Dokument"
     },
     "owner": {
       "title": "Eigentümer",
       "organization": "Nur diese Organisation",
-      "partner": "Alle Organisationen"
+      "oneOrganization": "Eine Organisation",
+      "partner": "Alle Organisationen",
+      "unset": "Wählen Sie vor dem Speichern, ob dieser Flow für eine Organisation oder für alle gilt."
     },
     "enabledReadOnly": "Dieser Ablauf ist aktiviert und kann daher nicht bearbeitet werden. Deaktivieren Sie ihn, um Änderungen vorzunehmen, und aktivieren Sie ihn danach wieder.",
     "disableAndEdit": "Deaktivieren und bearbeiten",
@@ -813,15 +933,23 @@
     "notFormShaped": "Das Formular kann nicht alles in diesem Dokument darstellen und ist hier daher schreibgeschützt. Bearbeiten Sie stattdessen das Dokument.",
     "openDocument": "Dokument öffnen",
     "validateFailed": "Das Dokument konnte nicht geprüft werden: {{message}}",
+    "validateNoReason": "Der Server hat keinen Grund genannt",
     "conflict": "Jemand anderes hat diesen Ablauf gespeichert, während Sie ihn bearbeitet haben. Ihre Änderungen sind noch vorhanden. Laden Sie neu, um die neueste Version zu erhalten; beim Neuladen gehen Ihre Änderungen verloren.",
     "reload": "Neu laden",
     "saveInvalid": "Der Ablauf wurde nicht gespeichert, weil das Dokument Fehler enthält. Beheben Sie die aufgeführten Probleme und speichern Sie erneut.",
+    "parameterNames": "Ein Parametername wird nicht angenommen, daher wurde nichts ausgeführt. Korrigieren Sie zuerst den markierten Namen.",
+    "parameterNamesDocument": "Ein Parametername auf der Registerkarte „Formular“ wird nicht angenommen. Korrigieren Sie ihn zuerst dort. Bis dahin kann dieses Dokument nicht geändert werden.",
     "notDraft": "Dieser Ablauf ist aktiviert und kann daher nicht gespeichert werden. Deaktivieren Sie ihn zuerst.",
     "webhookNext": "Gespeichert. Webhook-Abläufe werden auf der Ablaufseite aktiviert: Erstellen Sie dort das Webhook-Geheimnis, geben Sie es an den Absender weiter und aktivieren Sie dann den Ablauf.",
     "webhookTabLink": "Tab „Webhook“ öffnen",
     "limits": "Jede Ausführung erreicht höchstens {{devices}} Geräte und sendet höchstens {{notices}} Benachrichtigungen. Ein Ablauf hat höchstens {{steps}} Schritte.",
     "save": "Speichern",
     "saveAndEnable": "Speichern und aktivieren",
+    "firstSave": {
+      "eventLimit": "Beim Speichern wird dieser ältere Ablauf aktualisiert. Sobald er aktiviert ist, starten Ereignisse höchstens {{runs}} Ausführungen pro Minute für jede Organisation.",
+      "eventLimitAndRunNow": "Beim Speichern wird dieser ältere Ablauf aktualisiert. Sobald er aktiviert ist, starten Ereignisse höchstens {{runs}} Ausführungen pro Minute für jede Organisation, und „Jetzt ausführen“ wird verfügbar.",
+      "runNow": "Beim Speichern wird dieser ältere Ablauf aktualisiert. Sobald er aktiviert ist, wird „Jetzt ausführen“ verfügbar."
+    },
     "shadow": {
       "title": "Vergleich zurücksetzen?",
       "message": "Dieser Ablauf wurde aus einem Auftrag verschoben und wird noch mit diesem verglichen. Beim Speichern einer Änderung werden die Vergleichsdaten zurückgesetzt, und der Vergleich beginnt von neuem."
@@ -838,7 +966,6 @@
       "listsFailed": "Ihre Skripte und Benachrichtigungskanäle konnten nicht geladen werden. Laden Sie die Seite neu, um es erneut zu versuchen.",
       "trigger": {
         "title": "Wann er ausgeführt wird",
-        "timezone": "Zeitzone",
         "eventDeviceHelp": "Die Aktionen laufen auf dem Gerät, das das Ereignis ausgelöst hat.",
         "eventNoDeviceNoRun": "Trifft ein Alarm ohne Gerät ein, wird keine Ausführung gestartet.",
         "eventNoDeviceFails": "Trifft ein Ereignis ohne Gerät ein, schlägt die Ausführung fehl.",
@@ -850,8 +977,6 @@
         "resolverHelp": "Ein Ablauf für alle Organisationen ermittelt die Organisation aus dem Anfragetext: Nennen Sie das Feld im Text, das die Kennung der Organisation enthält, und das System, aus dem diese Kennung stammt.",
         "resolverPath": "Feld im Text",
         "resolverSystem": "Quellsystem",
-        "webhookHelp": "Speichern Sie den Ablauf und erstellen Sie dann auf seinem Tab „Webhook“ das Webhook-Geheimnis und aktivieren Sie den Ablauf.",
-        "manualHelp": "Der Ablauf wird nur ausgeführt, wenn jemand ihn startet.",
         "resolverKind": "Kennung stammt aus",
         "resolverKindSystem": "Einem externen System",
         "resolverKindBreezeOrg": "Einer Breeze-Organisations-ID"
@@ -859,9 +984,17 @@
       "target": {
         "title": "Geräte",
         "triggerDevice": "Das Gerät, das das Ereignis ausgelöst hat.",
+        "modeChoose": "Geräte, die Sie auswählen",
+        "unset": "Es sind keine Geräte ausgewählt. Wählen Sie vor dem Speichern aus, wo die Aktionen ausgeführt werden.",
         "choose": "Wählen Sie, auf welchen Geräten die Aktionen laufen. „Alle Geräte“ ist nur der Ausgangspunkt.",
         "keep": "Alle Geräte verwenden",
-        "partnerWide": "Ein Ablauf für alle Organisationen kann alle Geräte oder einen Filter ansprechen, aber keine bestimmten Geräte oder Gruppen."
+        "partnerWide": "Ein Ablauf für alle Organisationen kann alle Geräte, eine Gerätegruppe für alle Organisationen oder einen Filter ansprechen. Bestimmte Geräte oder Gruppen einer einzelnen Organisation kann er nicht ansprechen.",
+        "groupUnavailable": "Eine ausgewählte Gerätegruppe ist für diesen Ablauf nicht verfügbar. Entfernen Sie das Häkchen, um sie zu entfernen.",
+        "namesFailed": "Die Namen konnten nicht gelesen werden.",
+        "hiddenDevices_one": "{{count}} Gerät wurde entfernt oder ist für Sie nicht sichtbar.",
+        "hiddenDevices_other": "{{count}} Geräte wurden entfernt oder sind für Sie nicht sichtbar.",
+        "hiddenGroups_one": "{{count}} Gerätegruppe wurde entfernt oder ist für Sie nicht sichtbar.",
+        "hiddenGroups_other": "{{count}} Gerätegruppen wurden entfernt oder sind für Sie nicht sichtbar."
       },
       "actions": {
         "title": "Aktionen",
@@ -879,6 +1012,15 @@
         "parameterName": "Parametername",
         "parameterValue": "Parameterwert",
         "parameterAdd": "Parameter hinzufügen",
+        "parameterNameTaken": "Ein anderer Parameter hat bereits diesen Namen.",
+        "parameterNameSame": "Auf dem Gerät ist das derselbe Name wie {{name}}. Wählen Sie einen anderen.",
+        "parameterNameInvalid": "Beginnen Sie mit einem Buchstaben oder Unterstrich. Danach sind nur Buchstaben, Ziffern, Unterstriche und Bindestriche erlaubt.",
+        "parameterExtra": "Gehört nicht zu den eigenen Parametern des Skripts.",
+        "parameterUnused": "Dieser Ablauf enthält außerdem den Wert {{value}}. Er wird nicht verwendet.",
+        "parameterUnusedSecret": "Dieser Ablauf enthält außerdem einen eigenen Wert. Er wird hier nicht angezeigt und nicht verwendet.",
+        "parameterDefault": "Standard: {{value}}",
+        "parameterEmpty": "Anstelle des Standards wird ein leerer Wert gesendet.",
+        "parameterUnset": "Kein Wert",
         "severityInfo": "Information",
         "severityWarning": "Warnung",
         "severityCritical": "Kritisch",
@@ -898,11 +1040,61 @@
         "notify": "Benachrichtigen",
         "notifyHelp": "Für jedes Gerät, an das das Skript nicht gesendet werden konnte, eine Mitteilung an die folgenden Kanäle senden. Pro Ausführung werden höchstens 20 Mitteilungen gesendet.",
         "notifySummaryHelp": "Für jedes Skript, das nicht an alle Geräte gesendet werden konnte, eine Mitteilung an die folgenden Kanäle senden, mit der Anzahl erfolgreicher und fehlgeschlagener Geräte.",
-        "noChannels": "Fügen Sie einen Benachrichtigungskanal hinzu, um „Benachrichtigen“ zu verwenden."
+        "noChannels": "Fügen Sie einen Benachrichtigungskanal hinzu, um „Benachrichtigen“ zu verwenden.",
+        "channelsFailed": "Die Benachrichtigungskanäle konnten nicht geladen werden."
+      },
+      "triggers": {
+        "triggers": "Auslöser",
+        "triggersHelp": "Der Ablauf wird ausgeführt, sobald einer seiner Auslöser feuert. Ohne Auslöser läuft er nur, wenn ihn jemand startet.",
+        "addSchedule": "Zeitplan hinzufügen",
+        "addEvent": "Ereignis hinzufügen",
+        "addWebhook": "Webhook hinzufügen",
+        "noTriggers": "Keine Auslöser. Dieser Ablauf läuft nur, wenn ihn jemand startet.",
+        "schedule": "Zeitplan",
+        "event": "Ereignis",
+        "webhook": "Webhook",
+        "removeTrigger": "Auslöser {{number}} entfernen",
+        "cronExpression": "Cron-Ausdruck",
+        "timezone": "Zeitzone",
+        "eventType": "Ereignis",
+        "selectEvent": "Ereignis auswählen",
+        "webhookHelp": "Speichern Sie den Ablauf, erstellen Sie dann auf dem Tab Webhook das Webhook-Geheimnis und aktivieren Sie den Ablauf.",
+        "devicePath": "Geräte im Anfragetext (optional)",
+        "devicePathHelp": "Das Feld im Text, das Geräte benennt, zum Beispiel body.deviceIds. Eine Anfrage, die Geräte benennt, führt jede Aktion nur auf diesen Geräten aus, sofern sie zum Ziel gehören; sie fügt nie ein Gerät hinzu. Leer lassen, um auf dem gesamten Ziel auszuführen.",
+        "rateLimitNote": "Ereignis-Auslöser sind ratenbegrenzt. Ereignisse über dem Limit werden verworfen; ein Zeitplan-Auslöser kann die verpassten Geräte abdecken.",
+        "quietPeriod": "Ruhezeit (Minuten)",
+        "quietPeriodHelp": "Nachdem dieser Ablauf auf einem Gerät gelaufen ist, startet ihn für diese Anzahl Minuten kein Auslöser erneut auf diesem Gerät. 0 führt ihn jedes Mal aus.",
+        "errQuietPeriod": "Geben Sie eine ganze Zahl von {{min}} bis {{max}} Minuten ein.",
+        "removeLastTitle": "Letzten Auslöser entfernen?",
+        "removeLastMessage": "Dieser Ablauf hat dann keine Auslöser und läuft nur, wenn ihn jemand startet.",
+        "removeLastConfirm": "Auslöser entfernen",
+        "errTriggerLimit": "Ein Ablauf kann bis zu {{max}} Auslöser haben.",
+        "errScheduleLimit": "Ein Ablauf kann bis zu {{max}} Zeitplan-Auslöser haben.",
+        "errWebhookLimit": "Ein Ablauf kann einen Webhook-Auslöser haben.",
+        "errCron": "Geben Sie einen Cron-Ausdruck mit fünf Feldern ein, zum Beispiel 0 2 * * *.",
+        "errTimezone": "Wählen Sie eine Zeitzone.",
+        "errEventRequired": "Wählen Sie ein Ereignis.",
+        "errEventDuplicate": "Jedes Ereignis kann nur von einem Auslöser verwendet werden.",
+        "errEventUnsupported": "Dieses Ereignis kann keinen Ablauf starten. Wählen Sie ein anderes Ereignis.",
+        "errFilter": "Der Name eines Ereignisfilter-Felds ist ungültig. Verwenden Sie Buchstaben, Ziffern, Punkte und Unterstriche, beginnend mit einem Buchstaben.",
+        "errResolver": "Die Organisationssuche ist ungültig. Geben Sie das Feld im Text als body.name an und bei einem externen System dessen Namen.",
+        "errDevicePath": "Das Geräte-Feld ist ungültig. Geben Sie es als body.name an, zum Beispiel body.deviceIds.",
+        "errTriggerInvalid": "Dieser Auslöser ist ungültig.",
+        "every5Min": "Alle 5 Min",
+        "everyHour": "Jede Stunde",
+        "every6Hours": "Alle 6 Stunden",
+        "dailyAtMidnight": "Täglich um Mitternacht",
+        "weekdaysAt9am": "Wochentags um 9 Uhr",
+        "weeklySunday": "Wöchentlich (Sonntag)",
+        "quietPeriodSkipsRuns": "Zwischen zwei Läufen des Zeitplans können nur {{distance}} liegen. Ein Gerät überspringt jeden Lauf, der vor Ablauf der Ruhezeit kommt.",
+        "quietPeriodSetZero": "Ruhezeit auf 0 setzen"
       }
     },
     "disableWebhookNote": "Dieser Ablauf hat einen Webhook-Auslöser. Wenn Sie ihn nach der Bearbeitung wieder aktivieren, wird das Webhook-Geheimnis gelöscht, und der Absender braucht das neue Geheimnis.",
     "shadowLine": "Dieser Ablauf läuft im Schattenmodus für einen Auftrag. Live geht er über den Wechsel des Auftrags, nicht von hier aus.",
+    "triggersInvalid": "Korrigieren Sie vor dem Speichern die oben markierten Auslöser.",
+    "targetUnset": "Wählen Sie vor dem Speichern die Geräte im Abschnitt „Geräte“ aus.",
+    "orgUnset": "Wählen Sie vor dem Speichern die Organisation aus, zu der dieser Flow gehört.",
     "validation": {
       "name": "Geben Sie dem Ablauf einen Namen (bis zu 120 Zeichen).",
       "steps": "Ein Ablauf braucht mindestens eine Aktion, aber nicht mehr als das Limit.",
@@ -930,8 +1122,13 @@
       "message": "Schreiben Sie eine Nachricht für diese Aktion (bis zu 4000 Zeichen).",
       "parameters": "Ein Skriptparameter ist ungültig. Geben Sie jedem Parameter einen Namen.",
       "target": "Wählen Sie, auf welchen Geräten dieser Flow läuft.",
-      "inputInvalid": "Dieser Wert ist ungültig. Prüfen Sie das Feld am angezeigten Pfad."
+      "inputInvalid": "Dieser Wert ist ungültig. Prüfen Sie das Feld am angezeigten Pfad.",
+      "devicePath": "Das Geräte-Feld ist ungültig. Geben Sie es als body.name an, zum Beispiel body.deviceIds.",
+      "quietPeriod": "Geben Sie eine Ruhezeit von 0 bis 1440 Minuten ein.",
+      "triggers": "Ein Ablauf kann bis zu 5 Auslöser haben: höchstens 3 Zeitpläne, einen Webhook und einen Auslöser pro Ereignis."
     },
-    "enableOpenFailed": "Der Entwurf wurde gespeichert, aber der Aktivierungsdialog konnte nicht geöffnet werden. Öffnen Sie den Ablauf, um ihn zu aktivieren."
+    "enableOpenFailed": "Der Entwurf wurde gespeichert, aber der Aktivierungsdialog konnte nicht geöffnet werden. Öffnen Sie den Ablauf, um ihn zu aktivieren.",
+    "nothingChanged": "Es wurde nichts geändert, daher gab es nichts zu speichern.",
+    "enableNotOpened": "Der Dialog zum Aktivieren konnte nicht geöffnet werden. Versuchen Sie es erneut."
   }
 }

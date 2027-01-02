@@ -9,7 +9,11 @@ vi.mock('../../stores/auth', () => ({
   useAuthStore: (selector: (s: { user: { permissions: Array<{ resource: string; action: string }> } }) => unknown) =>
     selector({ user: { permissions: [{ resource: '*', action: '*' }] } }),
 }));
-vi.mock('@/hooks/useOrgScope', () => ({ getOrgScope: () => ({ scope: 'all' }) }));
+vi.mock('@/hooks/useOrgScope', () => ({
+  getOrgScope: () => ({ scope: 'all' }),
+  useOrgScope: () => ({ ready: true, status: 'resolved', scope: 'all', orgId: null, org: null, error: null }),
+  orgScopeKey: () => 'scope:all',
+}));
 vi.mock('@/stores/aiStore', () => ({ useAiStore: { getState: () => ({ setPageContext: vi.fn() }) } }));
 vi.mock('./FindingsFeed', () => ({ default: () => <div>Findings</div> }));
 vi.mock('./FixPickerModal', () => ({ default: () => null }));

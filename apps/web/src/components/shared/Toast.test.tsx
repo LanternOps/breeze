@@ -2,6 +2,8 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import ToastContainer, { showToast, _resetToastQueueForTests } from './Toast';
+import { Dialog } from './Dialog';
+import { Drawer } from './Drawer';
 
 describe('ToastContainer', () => {
   beforeEach(() => {
@@ -350,6 +352,41 @@ describe('ToastContainer action button (#9840 W3)', () => {
     expect(screen.queryByTestId('toast')).not.toBeInTheDocument();
   });
 
+  const showWithAction = (extra: Partial<Parameters<typeof showToast>[0]>) => {
+    render(<ToastContainer />);
+    const onClick = vi.fn();
+    act(() => { showToast({ type: 'warning', message: 'the message', duration: 0, action: { label: 'Show', onClick }, ...extra }); });
+    const buttons = within(screen.getByTestId('toast')).getAllByRole('button');
+    return { onClick, buttons, action: screen.getByTestId('toast-action'), text: screen.getByText('the message') };
+  };
+
+  it('with a detail the action stands under the text, before the dismiss button, and works as elsewhere', () => {
+    const { onClick, buttons, action, text } = showWithAction({ detail: 'the detail' });
+    expect(text).toContainElement(action);
+    expect(screen.getByText('the detail').compareDocumentPosition(action)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    // A row of its own that starts at the left edge.
+    expect(action.parentElement).toHaveClass('flex', 'justify-start');
+    // The order of the Tab key.
+    expect(buttons).toHaveLength(2);
+    expect(buttons[0]).toBe(action);
+    expect(buttons.map((button) => button.tabIndex)).toEqual([0, 0]);
+    act(() => { action.click(); });
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('toast')).not.toBeInTheDocument();
+  });
+
+  it('without a detail the action stays beside the text', () => {
+    const { buttons, action, text } = showWithAction({});
+    expect(text).not.toContainElement(action);
+    expect(action.parentElement).toBe(screen.getByTestId('toast'));
+    expect(buttons[0]).toBe(action);
+  });
+
+  it('the detail is shown whole: nothing clamps it', () => {
+    showWithAction({ detail: 'the detail' });
+    expect(screen.getByText('the detail').className).not.toMatch(/line-clamp|truncate/);
+  });
+
   it('a toast without an action renders no action button', () => {
     render(<ToastContainer />);
     act(() => { showToast({ type: 'warning', message: 'plain' }); });
@@ -375,9 +412,25 @@ describe('ToastContainer bottom anchor (#2151)', () => {
     // to this shared container: a baked-in class moved EVERY page's toasts.
     expect(container.className).not.toMatch(/bottom-24/);
     expect(container.style.bottom).toBe('var(--breeze-toast-bottom, 1.5rem)');
-    // Still bottom-right — only the offset became a variable.
+    // Still bottom-right by default — only the offsets became variables.
     expect(container.className).toContain('fixed');
-    expect(container.className).toContain('right-6');
+    expect(container.style.right).toBe('var(--breeze-toast-right, 1.5rem)');
+  });
+
+  it('reads every edge from a variable, so an open dock can move the stack clear of its composer (#14085)', () => {
+    render(<ToastContainer />);
+    act(() => {
+      showToast({ type: 'success', message: 'T-1 created' });
+    });
+    const container = screen.getByTestId('toast-container');
+    expect(container.style.right).toBe('var(--breeze-toast-right, 1.5rem)');
+    expect(container.style.top).toBe('var(--breeze-toast-top, auto)');
+    expect(container.style.left).toBe('var(--breeze-toast-left, auto)');
+    expect(container.className).not.toContain('right-6');
+    // 280px wide at least, unless the screen is narrower than that beside the
+    // stack's right edge. Not a percentage: the shrink-wrapped stack would
+    // resolve it against itself and let a short toast fall below 280px.
+    expect(screen.getByTestId('toast').style.minWidth).toBe('min(280px, calc(100vw - var(--breeze-toast-right, 1.5rem) - 1rem))');
   });
 
   it('duration 0 keeps the toast until dismissed and copyValue renders a copyable field (#9603)', () => {
@@ -395,4 +448,39 @@ describe('ToastContainer bottom anchor (#2151)', () => {
       vi.useRealTimers();
     }
   });
+});
+
+describe('ToastContainer over overlays (#11821)', () => {
+  beforeEach(() => _resetToastQueueForTests());
+  afterEach(() => _resetToastQueueForTests());
+
+  // jsdom does no stacking, so compare the Tailwind z-index each layer
+  // carries: the overlays portal after the toast, so a tie puts the toast under.
+  const z = (el: Element) => Number(/\bz-\[?(\d+)\]?/.exec(el.className)?.[1]);
+
+  it('stacks above an open Drawer and Dialog, so an error raised from one is visible', () => {
+    render(
+      <>
+        <ToastContainer />
+        <Drawer open onClose={() => {}} title="Drawer"><p>body</p></Drawer>
+        <Dialog open onClose={() => {}} title="Dialog"><p>body</p></Dialog>
+      </>,
+    );
+    act(() => {
+      showToast({ type: 'error', message: 'Unknown tool' });
+    });
+
+    const toastZ = z(screen.getByTestId('toast-container'));
+    const overlays = document.querySelectorAll('.dialog-backdrop');
+    expect(overlays).toHaveLength(2);
+    overlays.forEach((overlay) => expect(toastZ).toBeGreaterThan(z(overlay)));
+  });
+});
+
+it('announces info politely with a neutral message icon', () => {
+  render(<ToastContainer />);
+  act(() => showToast({ type: 'info', message: 'New reply' }));
+  const toast = screen.getByRole('status');
+  expect(toast).toHaveAttribute('aria-live', 'polite');
+  expect(toast.querySelector('.lucide-message-square')).toHaveClass('text-muted-foreground');
 });

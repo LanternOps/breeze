@@ -1,7 +1,13 @@
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useChannelTypeLabel } from '../../automations/channelTypeLabel';
+import { RunContextPermissionHint, useMayChooseRunContext } from '../../common/RunContext';
+import InlineEntityPicker from '../../configurationPolicies/featureTabs/InlineEntityPicker';
 import '@/lib/i18n';
 import { ALERT_SEVERITIES, deviceCountsSuffix, type FlowFormAction } from '@breeze/shared';
+import type { ScriptParameter } from '../../scripts/ScriptFormSchema';
+import { openNames, settleNames, type TypedNames } from './scriptParameterNames';
+import { ScriptParametersEditor } from './ScriptParametersEditor';
 
 /** The notify and create_alert built-ins' message ceiling (`packages/shared/src/flows/builtins.ts`). */
 export const NOTIFY_MESSAGE_MAX = 4000;
@@ -9,7 +15,7 @@ const TITLE_MAX = 200;
 /** The longest counts line the form appends after a script (two-digit action index). */
 const COUNTS_SUFFIX_RESERVE = deviceCountsSuffix('a49_run_script').length;
 
-export interface ScriptOption { id: string; name: string }
+export interface ScriptOption { id: string; name: string; parameters?: ScriptParameter[] | null }
 export interface ChannelOption { id: string; name: string; type: string }
 
 type ActionType = FlowFormAction['type'];
@@ -40,17 +46,60 @@ export function ActionsSection({
   onChange,
   scripts,
   channels,
+  scriptsLoaded = false,
   readOnly = false,
+  typedNames: namesAbove,
+  onTypedNamesChange: setNamesAbove,
+  onNamesHeldChange,
 }: {
   actions: FlowFormAction[];
   onChange: (actions: FlowFormAction[]) => void;
   scripts: ScriptOption[];
+  /** The list was read, so a script it lacks is not in it. */
+  scriptsLoaded?: boolean;
   channels: ChannelOption[];
   readOnly?: boolean;
+  /** Parameter names as typed that the document does not hold yet, by the place of the action. Kept above where the form comes and goes. */
+  typedNames?: readonly TypedNames[];
+  onTypedNamesChange?: (names: TypedNames[]) => void;
+  /** Whether a typed parameter name is refused, so that the document does not hold it. Must be stable. */
+  onNamesHeldChange?: (held: boolean) => void;
 }) {
   const { t } = useTranslation('flows');
   const { t: ts } = useTranslation('scripts');
+  const mayChooseRunAs = useMayChooseRunContext();
   const channelTypeLabel = useChannelTypeLabel();
+
+  // A key for each action that moves with it: what was typed in one stays there.
+  const nextKey = useRef(0);
+  const keys = useRef<number[]>([]);
+  while (keys.current.length < actions.length) keys.current.push(nextKey.current++);
+  keys.current.length = actions.length;
+  const [namesHere, setNamesHere] = useState<readonly TypedNames[]>([]);
+  const typedNames = namesAbove ?? namesHere;
+  const onTypedNamesChange = setNamesAbove ?? setNamesHere;
+  const typedAt = (names: readonly TypedNames[]) => actions.map((_, i) => names[i] ?? {});
+  /** Null while the list does not say what the script asks for. */
+  const ownParameters = (scriptId: string): readonly ScriptParameter[] | null => {
+    const script = scripts.find((s) => s.id === scriptId);
+    return scriptsLoaded && script ? script.parameters ?? [] : null;
+  };
+  const declaredIn = (scriptId: string) => ownParameters(scriptId)?.map((p) => p.name) ?? null;
+  const held = actions.some((action, i) => action.type === 'run_script'
+    && Object.keys(openNames(action.parameters ?? {}, typedNames[i] ?? {}, declaredIn(action.scriptId))).length > 0);
+  useEffect(() => onNamesHeldChange?.(held), [held, onNamesHeldChange]);
+
+  // Another script, or its list read again, may free a name that was refused: the document takes it over.
+  // It may also make the row a field of the script: its waiting name is forgotten, or it would come back later.
+  useEffect(() => {
+    if (readOnly || !typedNames.some((names) => Object.keys(names).length > 0)) return;
+    const settled = actions.map((action, i) =>
+      settleNames(action.type === 'run_script' ? action.parameters ?? {} : {}, typedNames[i] ?? {}, action.type === 'run_script' ? declaredIn(action.scriptId) : null));
+    if (settled.some(({ typed }, i) => typedNames[i] !== undefined && typed !== typedNames[i])) onTypedNamesChange(settled.map(({ typed }) => typed));
+    const next = actions.map((action, i) =>
+      action.type === 'run_script' && action.parameters && settled[i]!.parameters !== action.parameters ? { ...action, parameters: settled[i]!.parameters } : action);
+    if (next.some((action, i) => action !== actions[i])) onChange(next);
+  });
 
   const replace = (i: number, next: FlowFormAction) => onChange(actions.map((a, j) => (j === i ? next : a)));
   const move = (i: number, delta: -1 | 1) => {
@@ -58,7 +107,17 @@ export function ActionsSection({
     if (j < 0 || j >= actions.length) return;
     const next = [...actions];
     [next[i], next[j]] = [next[j], next[i]];
+    [keys.current[i], keys.current[j]] = [keys.current[j]!, keys.current[i]!];
+    const names = typedAt(typedNames);
+    [names[i], names[j]] = [names[j]!, names[i]!];
+    onTypedNamesChange(names);
     onChange(next);
+  };
+
+  const remove = (i: number) => {
+    keys.current.splice(i, 1);
+    onTypedNamesChange(typedAt(typedNames).filter((_, j) => j !== i));
+    onChange(actions.filter((_, j) => j !== i));
   };
 
   const typeLabel = (type: ActionType) => {
@@ -77,45 +136,52 @@ export function ActionsSection({
         {actions.map((action, i) => {
           const afterScript = actions.slice(0, i).some((a) => a.type === 'run_script');
           return (
-            <li key={i} className="space-y-3 rounded-md border p-3" data-testid={`flow-form-action-${i}`}>
+            <li key={keys.current[i]} className="space-y-3 rounded-md border p-3" data-testid={`flow-form-action-${i}`}>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-sm font-medium">{t('flowEditor.form.actions.position', { n: i + 1 })} · {typeLabel(action.type)}</span>
                 <div className="flex gap-1">
                   <button type="button" className="rounded border px-2 py-0.5 text-xs" disabled={readOnly || i === 0} aria-label={t('flowEditor.form.actions.moveUp')} data-testid={`flow-form-action-${i}-up`} onClick={() => move(i, -1)}>↑</button>
                   <button type="button" className="rounded border px-2 py-0.5 text-xs" disabled={readOnly || i === actions.length - 1} aria-label={t('flowEditor.form.actions.moveDown')} data-testid={`flow-form-action-${i}-down`} onClick={() => move(i, 1)}>↓</button>
-                  <button type="button" className="rounded border px-2 py-0.5 text-xs" disabled={readOnly} data-testid={`flow-form-action-${i}-remove`} onClick={() => onChange(actions.filter((_, j) => j !== i))}>{t('flowEditor.form.remove')}</button>
+                  <button type="button" className="rounded border px-2 py-0.5 text-xs" disabled={readOnly} data-testid={`flow-form-action-${i}-remove`} onClick={() => remove(i)}>{t('flowEditor.form.remove')}</button>
                 </div>
               </div>
 
               {action.type === 'run_script' && (
                 <div className="grid gap-3 md:grid-cols-3">
-                  <label className="space-y-1 text-sm md:col-span-3">
-                    <span className="font-medium">{ts('automationForm.fields.script')}</span>
-                    <select className={field} value={action.scriptId} disabled={readOnly} data-testid={`flow-form-action-${i}-script`} onChange={(e) => replace(i, { ...action, scriptId: e.target.value })}>
-                      <option value="">{ts('automationForm.placeholders.selectScript')}</option>
-                      {action.scriptId && !scripts.some((s) => s.id === action.scriptId) && <option value={action.scriptId}>{action.scriptId}</option>}
-                      {scripts.map((s) => (
-                        <option key={s.id} value={s.id}>{s.name}</option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="space-y-1 text-sm">
+                  <div className="text-sm md:col-span-3">
+                    <InlineEntityPicker
+                      testId={`flow-form-action-${i}-script`}
+                      label={ts('automationForm.fields.script')}
+                      labelClassName="font-medium"
+                      placeholder={ts('automationForm.placeholders.selectScript')}
+                      items={scripts}
+                      value={action.scriptId}
+                      unlistedLabel={scriptsLoaded ? ts('automationForm.notInList', { name: action.scriptId }) : action.scriptId}
+                      disabled={readOnly}
+                      onChange={(scriptId) => replace(i, { ...action, scriptId })}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                  <label className="block space-y-1 text-sm">
                     <span className="font-medium">{ts('automationForm.fields.runAs')}</span>
                     <select
                       className={field}
                       value={action.runAs ?? ''}
                       disabled={readOnly}
                       data-testid={`flow-form-action-${i}-runas`}
+                      aria-describedby={mayChooseRunAs ? undefined : `flow-form-action-${i}-runas-hint`}
                       onChange={(e) => {
                         const { runAs: _drop, ...rest } = action;
                         replace(i, e.target.value === 'system' || e.target.value === 'user' ? { ...rest, runAs: e.target.value } : rest);
                       }}
                     >
                       <option value="">{t('flowEditor.form.actions.runAsDefault')}</option>
-                      <option value="system">{t('flowEditor.form.actions.runAsSystem')}</option>
-                      <option value="user">{t('flowEditor.form.actions.runAsUser')}</option>
+                      <option value="system" disabled={!mayChooseRunAs && action.runAs !== 'system'}>{t('flowEditor.form.actions.runAsSystem')}</option>
+                      <option value="user" disabled={!mayChooseRunAs && action.runAs !== 'user'}>{t('flowEditor.form.actions.runAsUser')}</option>
                     </select>
                   </label>
+                  <RunContextPermissionHint id={`flow-form-action-${i}-runas-hint`} />
+                  </div>
                   <label className="space-y-1 text-sm">
                     <span className="font-medium">{ts('automationForm.fields.whenOffline')}</span>
                     <select className={field} value={action.whenOffline} disabled={readOnly} data-testid={`flow-form-action-${i}-offline`} onChange={(e) => replace(i, { ...action, whenOffline: e.target.value === 'skip' ? 'skip' : 'queue' })}>
@@ -123,11 +189,14 @@ export function ActionsSection({
                       <option value="skip">{ts('automationForm.options.whenOffline.skip')}</option>
                     </select>
                   </label>
-                  <ParametersEditor
-                    index={i}
+                  <ScriptParametersEditor
+                    testId={`flow-form-action-${i}-parameters`}
                     parameters={action.parameters ?? {}}
+                    own={ownParameters(action.scriptId)}
+                    typed={typedNames[i] ?? {}}
                     readOnly={readOnly}
-                    onChange={(parameters) => {
+                    onChange={({ parameters, typed }) => {
+                      onTypedNamesChange(typedAt(typedNames).map((names, j) => (j === i ? typed : names)));
                       const { parameters: _drop, ...rest } = action;
                       replace(i, Object.keys(parameters).length > 0 ? { ...rest, parameters } : rest);
                     }}
@@ -218,39 +287,5 @@ export function ActionsSection({
         <a className="text-primary hover:underline" href="/scripts">{t('flowEditor.form.actions.scriptsLink')}</a>
       </p>
     </section>
-  );
-}
-
-/** Script parameters as name/value rows; values are sent as typed text. */
-function ParametersEditor({
-  index,
-  parameters,
-  readOnly,
-  onChange,
-}: {
-  index: number;
-  parameters: Record<string, string | number | boolean>;
-  readOnly: boolean;
-  onChange: (parameters: Record<string, string | number | boolean>) => void;
-}) {
-  const { t } = useTranslation('flows');
-  const rows = Object.entries(parameters);
-  const set = (next: Array<[string, string | number | boolean]>) => onChange(Object.fromEntries(next));
-  return (
-    <div className="space-y-2 md:col-span-3" data-testid={`flow-form-action-${index}-parameters`}>
-      <p className="text-sm font-medium">{t('flowEditor.form.actions.parameters')}</p>
-      {rows.map(([name, value], j) => (
-        <div key={j} className="flex gap-2">
-          <input className={`${field} font-mono`} aria-label={t('flowEditor.form.actions.parameterName')} value={name} disabled={readOnly} onChange={(e) => set(rows.map((r, k) => (k === j ? [e.target.value, r[1]] : r)))} />
-          <input className={field} aria-label={t('flowEditor.form.actions.parameterValue')} value={String(value)} disabled={readOnly} onChange={(e) => set(rows.map((r, k) => (k === j ? [r[0], e.target.value] : r)))} />
-          <button type="button" className="rounded border px-2 text-xs" disabled={readOnly} onClick={() => set(rows.filter((_, k) => k !== j))}>{t('flowEditor.form.remove')}</button>
-        </div>
-      ))}
-      {!readOnly && (
-        <button type="button" className="rounded border px-2 py-1 text-xs" onClick={() => set([...rows, [`PARAM${rows.length + 1}`, '']])}>
-          {t('flowEditor.form.actions.parameterAdd')}
-        </button>
-      )}
-    </div>
   );
 }

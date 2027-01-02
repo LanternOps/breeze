@@ -1,9 +1,15 @@
 import { useMemo, useState, type MouseEvent } from 'react';
 import { Pencil, Trash2, Play, ToggleLeft, ToggleRight } from 'lucide-react';
+import { CHIP_TONE } from '../shared/chipTones';
 import { cn } from '@/lib/utils';
 import { FilterSelect } from '../shared/FilterSelect';
+import { SearchBox } from '../shared/filter/SearchBox';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { useTranslation } from 'react-i18next';
+import { ListPager } from '../shared/list/ListPager';
+import { SortableTh } from '../shared/SortableTh';
+import { useSortedPages } from '../settings/useSortedPages';
+import { webhookEventLabel } from './webhookEventLabel';
 
 // The API's status vocabulary (routes/webhooks.ts). PATCH takes the same
 // values, so the toggle and the edit form's switch write `status`, never an
@@ -66,8 +72,8 @@ type WebhookListProps = {
 };
 
 const statusStyles: Record<DisplayStatus, string> = {
-  active: 'bg-emerald-500/10 text-emerald-700',
-  disabled: 'bg-muted text-muted-foreground'
+  active: CHIP_TONE.success,
+  disabled: CHIP_TONE.neutral
 };
 
 const getStatus = (webhook: Webhook): DisplayStatus => (isWebhookActive(webhook) ? 'active' : 'disabled');
@@ -116,6 +122,19 @@ export default function WebhookList({
     });
   }, [webhooks, query, statusFilter, ownerFilter]);
 
+  const list = useSortedPages({
+    rows: filteredWebhooks,
+    testId: 'webhooks',
+    // The address holds the tab of the Integrations page and the owner filter.
+    inAddress: false,
+    valueOf: {
+      name: (webhook) => webhook.name,
+      url: (webhook) => webhook.url,
+      status: (webhook) => (getStatus(webhook) === 'active' ? t('common:states.active') : t('common:states.disabled')),
+      delivered: (webhook) => (webhook.lastDeliveryAt ? Date.parse(webhook.lastDeliveryAt) : null),
+    },
+  });
+
   // Write actions render only when their handler is supplied, so a read-only
   // caller gets the list without controls that would be refused.
   const hasRowActions = Boolean(onTest || onEdit || onDelete);
@@ -154,13 +173,16 @@ export default function WebhookList({
           </p>
         </div>
         <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-          <input
-            type="search"
-            placeholder={t('longTail.webhooks.WebhookList.searchPlaceholder')}
-            value={query}
-            onChange={event => setQuery(event.target.value)}
-            className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring sm:w-56"
-          />
+          <div className="flex h-10 w-full items-center rounded-md border bg-background px-3 focus-within:ring-2 focus-within:ring-ring [&>div]:w-full [&>div]:max-w-none sm:w-64">
+            {/* Every webhook is loaded: the list follows each key. */}
+            <SearchBox
+              value={query}
+              onChange={(value) => { setQuery(value); list.resetPage(); }}
+              scope={t('longTail.webhooks.WebhookList.searchPlaceholder')}
+              wait={false}
+              testId="webhooks-search"
+            />
+          </div>
           <FilterSelect
             label={t('longTail.webhooks.ownership.label')}
             value={ownerFilter}
@@ -168,6 +190,7 @@ export default function WebhookList({
               const value = event.target.value as WebhookOwnerFilter;
               setLocalOwnerScope(value);
               onOwnerScopeChange?.(value);
+              list.resetPage();
             }}
             className="w-full sm:w-44"
           >
@@ -178,7 +201,10 @@ export default function WebhookList({
           <FilterSelect
             label={t('longTail.webhooks.WebhookList.filters.statusFilterLabel')}
             value={statusFilter}
-            onChange={event => setStatusFilter(event.target.value as DisplayStatus | 'all')}
+            onChange={event => {
+              setStatusFilter(event.target.value as DisplayStatus | 'all');
+              list.resetPage();
+            }}
             className="w-full sm:w-36"
           >
             <option value="all">{t('longTail.webhooks.WebhookList.filters.allStatuses')}</option>
@@ -192,11 +218,11 @@ export default function WebhookList({
         <table className="min-w-full divide-y">
           <thead className="bg-muted/40">
             <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              <th className="px-4 py-3">{t('common:labels.name')}</th>
-              <th className="px-4 py-3">{t('longTail.webhooks.WebhookList.headers.url')}</th>
+              <SortableTh {...list.column('name', t('common:labels.name'))} className="px-4 py-3 font-semibold" />
+              <SortableTh {...list.column('url', t('longTail.webhooks.WebhookList.headers.url'))} className="px-4 py-3 font-semibold" />
               <th className="px-4 py-3">{t('longTail.webhooks.WebhookList.headers.events')}</th>
-              <th className="px-4 py-3">{t('common:labels.status')}</th>
-              <th className="px-4 py-3">{t('longTail.webhooks.WebhookList.headers.lastTriggered')}</th>
+              <SortableTh {...list.column('status', t('common:labels.status'))} className="px-4 py-3 font-semibold" />
+              <SortableTh {...list.column('delivered', t('longTail.webhooks.WebhookList.headers.lastTriggered'))} className="px-4 py-3 font-semibold" />
               {hasRowActions && <th className="px-4 py-3 text-right">{t('common:labels.actions')}</th>}
             </tr>
           </thead>
@@ -208,7 +234,7 @@ export default function WebhookList({
                 </td>
               </tr>
             ) : (
-              filteredWebhooks.map(webhook => {
+              list.pageRows.map(webhook => {
                 const isTesting = testingId === webhook.id;
                 const isToggling = togglingId === webhook.id;
                 const eventsToShow = webhook.events.slice(0, 2);
@@ -246,9 +272,10 @@ export default function WebhookList({
                           {eventsToShow.map(event => (
                             <span
                               key={event}
+                              title={event}
                               className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-xs font-medium"
                             >
-                              {event}
+                              {webhookEventLabel(event, t)}
                             </span>
                           ))}
                           {remainingEvents > 0 && (
@@ -294,10 +321,10 @@ export default function WebhookList({
                         <p className="text-sm text-muted-foreground">{formatTimestamp(lastTriggered, timezone, t)}</p>
                         {(webhook.successCount != null || webhook.failureCount != null) && (
                           <div className="flex items-center gap-2">
-                            <span className="inline-flex items-center rounded-full bg-emerald-500/10 px-2 py-0.5 text-xs font-medium text-emerald-700">
+                            <span className="inline-flex items-center rounded-full bg-success/15 px-2 py-0.5 text-xs font-medium text-success-ink">
                               {t('longTail.webhooks.WebhookList.successCount', { count: webhook.successCount ?? 0 })}
                             </span>
-                            <span className="inline-flex items-center rounded-full bg-destructive/10 px-2 py-0.5 text-xs font-medium text-destructive">
+                            <span className="inline-flex items-center rounded-full bg-destructive/15 px-2 py-0.5 text-xs font-medium text-destructive-ink">
                               {t('longTail.webhooks.WebhookList.failedCount', { count: webhook.failureCount ?? 0 })}
                             </span>
                           </div>
@@ -308,13 +335,14 @@ export default function WebhookList({
                     <td className="px-4 py-3 text-right">
                       <div className="flex justify-end gap-2">
                         {onTest && (
+                        <span title={status === 'active' ? undefined : t('longTail.webhooks.WebhooksPage.details.inactiveNote')}>
                         <button
                           type="button"
                           onClick={event => {
                             event.stopPropagation();
                             handleTest(webhook);
                           }}
-                          disabled={isTesting}
+                          disabled={isTesting || status !== 'active'}
                           className="inline-flex h-8 items-center gap-1 rounded-md border px-2 text-xs font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
                         >
                           {isTesting ? (
@@ -324,6 +352,7 @@ export default function WebhookList({
                           )}
                           {t('longTail.webhooks.WebhookList.actions.test')}
                         </button>
+                        </span>
                         )}
                         {onEdit && (
                         <button
@@ -361,6 +390,7 @@ export default function WebhookList({
           </tbody>
         </table>
       </div>
+      {list.pager && <ListPager {...list.pager} />}
     </div>
   );
 }

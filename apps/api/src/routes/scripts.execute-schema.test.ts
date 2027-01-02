@@ -81,3 +81,29 @@ describe('executeScriptSchema group target (#8598)', () => {
     expect(executeScriptSchema.safeParse({ deviceIds: [] }).success).toBe(false);
   });
 });
+
+describe('executeScriptSchema: the confirmed number of a group run', () => {
+  const target = { type: 'groups', groupIds: ['11111111-1111-4111-8111-111111111111'] };
+  const previewDigest = 'a'.repeat(64);
+
+  it('takes the confirmed number and the digest of the preview with a group target, together or alone', () => {
+    const parsed = executeScriptSchema.safeParse({ target, confirmedCount: 12, previewDigest });
+    expect(parsed.success).toBe(true);
+    if (parsed.success) expect(parsed.data).toMatchObject({ confirmedCount: 12, previewDigest });
+    expect(executeScriptSchema.safeParse({ target, confirmedCount: 0 }).success).toBe(true);
+    expect(executeScriptSchema.safeParse({ target, previewDigest }).success).toBe(true);
+    expect(executeScriptSchema.safeParse({ target }).success).toBe(true);
+  });
+
+  it('refuses either with deviceIds, which name the devices themselves', () => {
+    expect(executeScriptSchema.safeParse({ ...base, confirmedCount: 1 }).success).toBe(false);
+    expect(executeScriptSchema.safeParse({ ...base, previewDigest }).success).toBe(false);
+  });
+
+  it('refuses a number that is not a count and a digest that is not one', () => {
+    expect(executeScriptSchema.safeParse({ target, confirmedCount: -1 }).success).toBe(false);
+    expect(executeScriptSchema.safeParse({ target, confirmedCount: 1.5 }).success).toBe(false);
+    expect(executeScriptSchema.safeParse({ target, confirmedCount: '12' }).success).toBe(false);
+    expect(executeScriptSchema.safeParse({ target, previewDigest: 'abc' }).success).toBe(false);
+  });
+});

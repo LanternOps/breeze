@@ -27,6 +27,7 @@
  * device is the one being recovered; the executing device is the rebuild
  * host).
  */
+import { checkpointRestoreRefusal } from '@breeze/shared';
 import { and, eq, or } from 'drizzle-orm';
 import { db, hasDbAccessContext, withDbAccessContext, withSystemDbAccessContext } from '../db';
 import { backupSnapshots } from '../db/schema/backup';
@@ -68,16 +69,18 @@ export const RECOVERY_INTEGRITY_COMMAND_TYPES: readonly string[] = [
 const INTEGRITY_FIELD = 'integrity';
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+type RecoverySnapshot = { snapshotDbId: string; coverageKind: string | null };
+
 export interface RecoveryCommandIntegrityDeps {
   lookupDeviceOrg(deviceId: string): Promise<string | null>;
   /** Stored snapshot integrity protocol: a number, NULL = not reported yet, undefined = device not found. */
   lookupDeviceIntegrityProtocol(deviceId: string): Promise<number | null | undefined>;
   /** Run `fn` inside the delivery path's DB context, or an org-scoped one when none is held. */
   inOrgContext<T>(orgId: string, fn: () => Promise<T>): Promise<T>;
-  /** Internal ids of the org's snapshots whose internal id or provider snapshot id is `ref` (at most two). */
-  findSnapshotIds(orgId: string, ref: string): Promise<string[]>;
+  /** The org's snapshots whose internal id or provider snapshot id is `ref` (at most two). */
+  findSnapshots(orgId: string, ref: string): Promise<RecoverySnapshot[]>;
   /** The snapshot and the device being recovered by one of the org's recoveries. */
-  findRecovery(orgId: string, recoveryId: string): Promise<{ snapshotDbId: string | null; deviceId: string } | null>;
+  findRecovery(orgId: string, recoveryId: string): Promise<{ snapshotDbId: string | null; deviceId: string; coverageKind: string | null } | null>;
   /** Authorizations bound to this command, or to the recovery it runs. */
   findAuthorizations(binding: { commandId: string; recoveryId: string | null }): Promise<StoredRestoreAuthorization[]>;
   resolve(snapshotDbId: string): Promise<RestoreIntegrity | null>;
@@ -113,9 +116,9 @@ export const defaultRecoveryCommandIntegrityDeps: RecoveryCommandIntegrityDeps =
       fn,
     );
   },
-  findSnapshotIds: async (orgId, ref) => {
-    const rows = await db
-      .select({ id: backupSnapshots.id })
+  findSnapshots: async (orgId, ref) => {
+    return db
+      .select({ snapshotDbId: backupSnapshots.id, coverageKind: backupSnapshots.coverageKind })
       .from(backupSnapshots)
       .where(and(
         eq(backupSnapshots.orgId, orgId),
@@ -124,12 +127,15 @@ export const defaultRecoveryCommandIntegrityDeps: RecoveryCommandIntegrityDeps =
           : eq(backupSnapshots.snapshotId, ref),
       ))
       .limit(2);
-    return rows.map((r) => r.id);
   },
   findRecovery: async (orgId, recoveryId) => {
     const [row] = await db
-      .select({ snapshotDbId: bareMetalRecoveries.snapshotId, deviceId: bareMetalRecoveries.deviceId })
+      .select({ snapshotDbId: bareMetalRecoveries.snapshotId, deviceId: bareMetalRecoveries.deviceId, coverageKind: backupSnapshots.coverageKind })
       .from(bareMetalRecoveries)
+      .leftJoin(backupSnapshots, and(
+        eq(backupSnapshots.id, bareMetalRecoveries.snapshotId),
+        eq(backupSnapshots.orgId, bareMetalRecoveries.orgId),
+      ))
       .where(and(eq(bareMetalRecoveries.id, recoveryId), eq(bareMetalRecoveries.orgId, orgId)))
       .limit(1);
     return row ?? null;
@@ -145,7 +151,7 @@ export const defaultRecoveryCommandIntegrityDeps: RecoveryCommandIntegrityDeps =
   recordIntegrity: (commandType, status, reason) => recordRestoreIntegrity(commandType, status, reason),
 };
 
-type RecoveryTarget = { snapshotDbId: string; targetDeviceId: string; recoveryId: string | null };
+type RecoveryTarget = RecoverySnapshot & { targetDeviceId: string; recoveryId: string | null };
 
 async function resolveTarget(
   payload: Record<string, unknown>,
@@ -154,19 +160,21 @@ async function resolveTarget(
   deps: RecoveryCommandIntegrityDeps,
 ): Promise<RecoveryTarget | null> {
   const recoveryId = typeof payload.recoveryId === 'string' && UUID_PATTERN.test(payload.recoveryId) ? payload.recoveryId : null;
-  if (ctx.type === CommandTypes.BARE_METAL_REBUILD) {
-    if (!recoveryId) return null;
-    const recovery = await deps.findRecovery(orgId, recoveryId);
-    return recovery?.snapshotDbId ? { snapshotDbId: recovery.snapshotDbId, targetDeviceId: recovery.deviceId, recoveryId } : null;
-  }
+  const rebuild = ctx.type === CommandTypes.BARE_METAL_REBUILD;
   const ref = typeof payload.snapshotId === 'string' ? payload.snapshotId.trim() : '';
-  if (ref) {
-    const ids = await deps.findSnapshotIds(orgId, ref);
-    return ids.length === 1 ? { snapshotDbId: ids[0]!, targetDeviceId: ctx.deviceId, recoveryId } : null;
+  if (!rebuild && ref) {
+    const snapshots = await deps.findSnapshots(orgId, ref);
+    return snapshots.length === 1 ? { ...snapshots[0]!, targetDeviceId: ctx.deviceId, recoveryId } : null;
   }
   if (!recoveryId) return null;
   const recovery = await deps.findRecovery(orgId, recoveryId);
-  return recovery?.snapshotDbId ? { snapshotDbId: recovery.snapshotDbId, targetDeviceId: ctx.deviceId, recoveryId } : null;
+  if (!recovery?.snapshotDbId) return null;
+  return {
+    snapshotDbId: recovery.snapshotDbId,
+    coverageKind: recovery.coverageKind,
+    targetDeviceId: rebuild ? recovery.deviceId : ctx.deviceId,
+    recoveryId,
+  };
 }
 
 function refuse(ctx: DeliveryRefreshContext, deps: RecoveryCommandIntegrityDeps, reason: string, message: string): never {
@@ -196,6 +204,10 @@ export async function deliverRecoveryCommandIntegrity(
 
   return deps.inOrgContext(orgId, async () => {
     const target = await resolveTarget(payload, ctx, orgId, deps);
+    if (target?.coverageKind === 'seed_checkpoint') {
+      const refusal = checkpointRestoreRefusal(target, 'full');
+      refuse(ctx, deps, refusal.code, refusal.error);
+    }
     const integrity = target ? await deps.resolve(target.snapshotDbId) : null;
     const decision = decideRestoreGate({
       commandType: ctx.type,

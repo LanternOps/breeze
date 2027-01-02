@@ -105,4 +105,17 @@ describe('store version (release Step 0.45)', () => {
     expect(expo.version).toMatch(/^\d+\.\d+\.\d+$/);
     expect(pkg.version).toBe(expo.version);
   });
+
+  it('meets the minimum version for requester reply pushes', () => {
+    const source = readFileSync(
+      join(__dirname, '../../../../packages/shared/src/utils/mobilePushReasons.ts'),
+      'utf8'
+    );
+    const match = source.match(/REQUESTER_REPLY_PUSH_MIN_APP_VERSION = '(\d+\.\d+\.\d+)'/);
+    if (!match) throw new Error('Missing requester reply push minimum version');
+    const minimum = match[1].split('.').map(Number);
+    const current = expo.version.split('.').map(Number) as number[];
+    const index = current.findIndex((part, i) => part !== minimum[i]);
+    if (index !== -1) expect(current[index]).toBeGreaterThan(minimum[index]);
+  });
 });

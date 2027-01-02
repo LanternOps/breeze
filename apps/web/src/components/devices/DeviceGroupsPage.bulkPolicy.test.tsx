@@ -110,4 +110,22 @@ describe('DeviceGroupsPage bulk apply policy', () => {
     expect(within(dialog).getByRole('heading', { name: /apply policy to groups/i })).toBeInTheDocument();
     expect(policyWrites()).toHaveLength(1);
   });
+
+  it('says before Apply what the policy does not do through a chosen group', async () => {
+    const lists = mockFetch.getMockImplementation()!;
+    mockFetch.mockImplementation(async (url, init) => String(url) !== '/groups/execution-verdicts' ? lists(url, init) : json({ data: [
+      { groupId: G1, execution: { source: 'members', memberCount: 1 }, policyEffect: { applies: ['patch'], skips: [] } },
+      { groupId: G2, execution: { source: 'refused', reason: 'refused_fields', fields: ['hostname'], causeGroupId: G2, memberCount: 1 }, policyEffect: { applies: [], skips: ['patch'] } },
+    ] }));
+    render(<DeviceGroupsPage />);
+    await screen.findByText('Servers');
+    fireEvent.click(screen.getAllByRole('checkbox')[0]!);
+    fireEvent.click(await screen.findByRole('button', { name: /^apply policy$/i }));
+    const dialog = await screen.findByTestId('bulk-policy-dialog');
+    await within(dialog).findByRole('option', { name: 'Baseline' });
+    fireEvent.change(within(dialog).getByRole('combobox'), { target: { value: POLICY } });
+    expect(await within(dialog).findByTestId(`group-execution-notice-${G2}`)).toHaveTextContent('Workstations:');
+    expect(within(dialog).queryByTestId(`group-execution-notice-${G1}`)).toBeNull();
+    expect(policyWrites()).toHaveLength(0);
+  });
 });

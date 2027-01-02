@@ -28,7 +28,7 @@ export const timeWindowSchema = z.object({
   start: z.string().regex(/^\d{1,2}:\d{2}$/),
   end: z.string().regex(/^\d{1,2}:\d{2}$/),
   days: z.array(z.number().int().min(0).max(6)).max(7).optional(),
-  timezone: z.string().max(64).optional(),
+  timezone: z.string().trim().max(64).optional(),
 });
 
 // Criteria fields shared verbatim between ruleBaseSchema and previewRuleSchema.

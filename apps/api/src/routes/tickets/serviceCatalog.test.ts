@@ -26,7 +26,7 @@ vi.mock('../../services/serviceCatalogService', async () => {
   const actual = await vi.importActual<typeof import('../../services/serviceCatalogService')>('../../services/serviceCatalogService');
   return { ...actual, ...svc };
 });
-vi.mock('../../db', () => ({ db: {} }));
+vi.mock('../../db', () => ({ db: {}, withDbTransaction: (fn: () => unknown) => fn() }));
 vi.mock('../../middleware/auth', () => ({
   authMiddleware: vi.fn(async (c: any, next: any) => {
     if (!authRef.current) return c.json({ error: 'Not authenticated' }, 401);

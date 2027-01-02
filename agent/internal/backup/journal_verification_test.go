@@ -9,6 +9,7 @@ import (
 	"path"
 	pathpkg "path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -55,13 +56,8 @@ func rewriteKeepingStat(t *testing.T, p, content string) {
 // helper wrote.
 func seedVerifiedJournal(t *testing.T, staging, identity, snapshotID, job string, lines ...journalEntryLine) {
 	t.Helper()
-	journalDir, ok := resolveJournalDir(staging)
-	if !ok {
-		t.Fatal("no journal dir")
-	}
-	if err := os.MkdirAll(journalDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	journalDir := defaultTestJournal(t)
+
 	header := journalHeader{SnapshotID: snapshotID, CreatedAt: time.Now().UTC(), Identity: identity,
 		FormatVersion: journalFormatVersion, JobID: job}
 	raw, _ := json.Marshal(header)
@@ -569,10 +565,7 @@ func fastUploadRetries(t *testing.T) {
 // journalAfter opens the journal a run left behind.
 func journalAfter(t *testing.T, staging, identity string) *snapshotJournal {
 	t.Helper()
-	journalDir, ok := resolveJournalDir(staging)
-	if !ok {
-		t.Fatal("no journal dir")
-	}
+	journalDir := defaultTestJournal(t)
 	j, resumed, err := openSnapshotJournal(journalDir, identity, journalMaxAge)
 	if err != nil || !resumed {
 		t.Fatalf("journal after the run: resumed=%v err=%v", resumed, err)
@@ -588,11 +581,19 @@ type failingDigester struct {
 	failAfter int
 	err       error
 	calls     int
+	failKey   string // fail for this object only, whatever is read first
+	mu        sync.Mutex
 }
 
 func (d *failingDigester) StoredObjectDigest(ctx context.Context, key string) (providers.UploadDigest, error) {
+	d.mu.Lock()
 	d.calls++
-	if d.calls > d.failAfter {
+	fail := d.calls > d.failAfter
+	d.mu.Unlock()
+	if d.failKey != "" {
+		fail = key == d.failKey
+	}
+	if fail {
 		return providers.UploadDigest{}, d.err
 	}
 	return d.fakeIssuer.StoredObjectDigest(ctx, key)
@@ -613,7 +614,7 @@ func TestResumeVerify_AnInterruptedPassKeepsWhatItVerified(t *testing.T) {
 	seedVerifiedJournal(t, staging, identity, brokeredJournalID, brokeredOtherJob,
 		journalEntryLine{SnapshotFile: ea}, journalEntryLine{SnapshotFile: eb})
 
-	p := &failingDigester{fakeIssuer: backing, failAfter: 1, err: errors.New("session expired")}
+	p := &failingDigester{fakeIssuer: backing, failKey: eb.BackupPath, err: errors.New("session expired")}
 	// Everything after the failed read-back fails too: nothing gets published,
 	// and the journal is left behind as the resume state.
 	p.digestErr = errors.New("session expired")

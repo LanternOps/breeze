@@ -931,3 +931,167 @@ describe('TicketTimeBilling scope gating (#13578)', () => {
     });
   });
 });
+
+// #14905: totals and entries that could not be read are said to be unread.
+describe('TicketTimeBilling failed reads', () => {
+  type Answer = () => Response | Promise<Response>;
+  const ok = (data: unknown) => ({ ok: true, status: 200, json: async () => ({ data }) }) as Response;
+  const failed = (status: number) => ({ ok: false, status, json: async () => ({ error: 'x' }) }) as Response;
+  const reads = (summaryAnswer: Answer, entriesAnswer: Answer) => {
+    fetchWithAuth.mockImplementation(async (url: string) => {
+      if (url.includes('/billing-summary')) return summaryAnswer();
+      if (url.includes('/time-entries?')) return entriesAnswer();
+      return route(url);
+    });
+  };
+  const okSummary: Answer = () => ok(summary);
+  const okEntries: Answer = () => ok(entries);
+
+  it.each([
+    ['a 500', () => failed(500)],
+    ['a network failure', () => Promise.reject(new TypeError('Failed to fetch'))],
+    ['a body without data', () => ok(null)],
+  ])('shows an error with Retry after %s', async (_name, answer) => {
+    reads(answer as Answer, answer as Answer);
+    const onRead = vi.fn();
+    render(<TicketTimeBilling ticketId="tk-1" onBillingReadChange={onRead} />);
+    expect(await screen.findByTestId('ticket-billing-error')).toHaveTextContent('Time and billing could not be loaded.');
+    expect(screen.queryByTestId('ticket-billing-no-access')).toBeNull();
+    expect(screen.queryByTestId('ticket-billing-time-total')).toBeNull();
+    expect(onRead).not.toHaveBeenCalledWith('tk-1', 'read');
+    await waitFor(() => expect(onRead).toHaveBeenLastCalledWith('tk-1', 'failed'));
+
+    reads(okSummary, okEntries);
+    fireEvent.click(screen.getByTestId('ticket-billing-retry'));
+    expect(await screen.findByTestId('ticket-billing-time-total')).toHaveTextContent('1h 30m');
+    expect(screen.getByTestId('ticket-billing-entries')).toBeInTheDocument();
+    expect(screen.queryByTestId('ticket-billing-error')).toBeNull();
+    await waitFor(() => expect(onRead).toHaveBeenLastCalledWith('tk-1', 'read'));
+  });
+
+  it('a refusal keeps its note and is no error, also when the other read fails', async () => {
+    reads(() => failed(403), () => failed(500));
+    const onRead = vi.fn();
+    render(<TicketTimeBilling ticketId="tk-1" onBillingReadChange={onRead} />);
+    expect(await screen.findByTestId('ticket-billing-no-access')).toBeInTheDocument();
+    expect(screen.queryByTestId('ticket-billing-error')).toBeNull();
+    await waitFor(() => expect(onRead).toHaveBeenLastCalledWith('tk-1', 'refused'));
+  });
+
+  it.each([
+    ['entries', okSummary, () => failed(500), 'ticket-billing-time-total', 'read'],
+    ['totals', () => failed(500), okEntries, 'ticket-billing-entries', 'failed'],
+  ] as Array<[string, Answer, Answer, string, string]>)('says so when only the %s could not be read', async (_name, s, e, shown, read) => {
+    reads(s, e);
+    const onRead = vi.fn();
+    render(<TicketTimeBilling ticketId="tk-1" onBillingReadChange={onRead} />);
+    expect(await screen.findByTestId('ticket-billing-error')).toHaveTextContent('incomplete or out of date');
+    expect(screen.getByTestId(shown)).toBeInTheDocument();
+    await waitFor(() => expect(onRead).toHaveBeenLastCalledWith('tk-1', read));
+  });
+
+  it('switching to a ticket whose read fails leaves no totals, entries or logged time of the earlier one', async () => {
+    fetchWithAuth.mockImplementation(async (url: string) => (url.startsWith('/tickets/tk-2/') ? failed(500) : route(url)));
+    const onTotal = vi.fn();
+    const onRead = vi.fn();
+    const props = { onTotalMinutesChange: onTotal, onBillingReadChange: onRead };
+    const { rerender } = render(<TicketTimeBilling ticketId="tk-1" {...props} />);
+    await screen.findByTestId('ticket-billing-time-total');
+    await waitFor(() => expect(onTotal).toHaveBeenLastCalledWith(90));
+    rerender(<TicketTimeBilling ticketId="tk-2" {...props} />);
+    expect(screen.queryByTestId('ticket-billing-time-total')).toBeNull();
+    expect(screen.queryByTestId('ticket-billing-entries')).toBeNull();
+    expect(await screen.findByTestId('ticket-billing-error')).toBeInTheDocument();
+    await waitFor(() => expect(onTotal).toHaveBeenLastCalledWith(null));
+    await waitFor(() => expect(onRead).toHaveBeenLastCalledWith('tk-2', 'failed'));
+  });
+
+  it('a failed refresh keeps what was read, says so, and withdraws the go-ahead for the invoice', async () => {
+    const onRead = vi.fn();
+    render(<TicketTimeBilling ticketId="tk-1" onBillingReadChange={onRead} />);
+    await screen.findByTestId('ticket-billing-time-total');
+    reads(() => failed(500), () => failed(500));
+    await act(async () => { window.dispatchEvent(new CustomEvent(BILLING_CHANGED_EVENT)); });
+    expect(await screen.findByTestId('ticket-billing-error')).toHaveTextContent('incomplete or out of date');
+    expect(screen.getByTestId('ticket-billing-time-total')).toHaveTextContent('1h 30m');
+    await waitFor(() => expect(onRead).toHaveBeenLastCalledWith('tk-1', 'failed'));
+  });
+
+  it('an older failure that lands after a newer success changes nothing', async () => {
+    let failOld: (r: Response) => void = () => {};
+    const old = new Promise<Response>((r) => { failOld = r; });
+    reads(() => old, () => old);
+    render(<TicketTimeBilling ticketId="tk-1" />);
+    reads(okSummary, okEntries);
+    await act(async () => { window.dispatchEvent(new CustomEvent(BILLING_CHANGED_EVENT)); });
+    await screen.findByTestId('ticket-billing-time-total');
+    await act(async () => { failOld(failed(500)); });
+    expect(screen.queryByTestId('ticket-billing-error')).toBeNull();
+    expect(screen.getByTestId('ticket-billing-time-total')).toBeInTheDocument();
+  });
+});
+
+describe('how many entries there are (F10)', () => {
+  const many = Array.from({ length: 27 }, (_, i) => ({ ...entries[0], id: `m-${i}` }));
+  const serve = (rows: typeof many) => fetchWithAuth.mockImplementation(async (url: string) => {
+    if (!/^\/tickets\/tk-\d\/time-entries/.test(url)) return route(url.replace('tk-2', 'tk-1'));
+    const q = new URLSearchParams(url.split('?')[1]);
+    const from = Number(q.get('offset') ?? 0);
+    return { ok: true, status: 200, json: async () => ({ data: rows.slice(from, from + Number(q.get('limit'))), total: rows.length }) } as Response;
+  });
+
+  it('names the total and leads to the rest, step by step', async () => {
+    serve(many);
+    render(<TicketTimeBilling ticketId="tk-1" />);
+    expect(await screen.findByTestId('ticket-billing-entry-count')).toHaveTextContent('Newest 5 of 27 entries');
+    fireEvent.click(screen.getByTestId('ticket-billing-more-entries'));
+    await waitFor(() => expect(screen.getByTestId('ticket-billing-entry-count')).toHaveTextContent('Newest 25 of 27 entries'));
+    fireEvent.click(screen.getByTestId('ticket-billing-more-entries'));
+    await waitFor(() => expect(screen.getByTestId('ticket-billing-entry-count')).toHaveTextContent('27 entries'));
+    expect(screen.getByTestId('ticket-billing-entries').children).toHaveLength(27);
+    expect(screen.queryByTestId('ticket-billing-more-entries')).toBeNull();
+  });
+
+  it('reads past the most the server gives in one answer', async () => {
+    const lots = Array.from({ length: 230 }, (_, i) => ({ ...entries[0], id: `l-${i}` }));
+    serve(lots);
+    render(<TicketTimeBilling ticketId="tk-1" />);
+    await screen.findByTestId('ticket-billing-entry-count');
+    for (let shown = 5; shown < 230; shown += 20) {
+      fireEvent.click(screen.getByTestId('ticket-billing-more-entries'));
+      const next = Math.min(shown + 20, 230);
+      await waitFor(() => expect(screen.getByTestId('ticket-billing-entries').children).toHaveLength(next));
+    }
+    expect(screen.queryByTestId('ticket-billing-more-entries')).toBeNull();
+  });
+
+  it('Show more reads again after a failed read', async () => {
+    serve(many);
+    render(<TicketTimeBilling ticketId="tk-1" />);
+    await screen.findByTestId('ticket-billing-more-entries');
+    fetchWithAuth.mockImplementation(async (url: string) => (/time-entries/.test(url)
+      ? ({ ok: false, status: 500, json: async () => ({}) }) as Response
+      : route(url)));
+    fireEvent.click(screen.getByTestId('ticket-billing-more-entries'));
+    await screen.findByTestId('ticket-billing-error');
+    serve(many);
+    fireEvent.click(screen.getByTestId('ticket-billing-more-entries'));
+    await waitFor(() => expect(screen.getByTestId('ticket-billing-entries').children).toHaveLength(25));
+  });
+
+  it('one entry is one entry, with nothing more to show', async () => {
+    render(<TicketTimeBilling ticketId="tk-1" />);
+    expect(await screen.findByTestId('ticket-billing-entry-count')).toHaveTextContent('1 entry');
+    expect(screen.queryByTestId('ticket-billing-more-entries')).toBeNull();
+  });
+
+  it('another ticket starts with its newest entries again', async () => {
+    serve(many);
+    const { rerender } = render(<TicketTimeBilling ticketId="tk-1" />);
+    fireEvent.click(await screen.findByTestId('ticket-billing-more-entries'));
+    await waitFor(() => expect(screen.getByTestId('ticket-billing-entries').children).toHaveLength(25));
+    fetchWithAuth.mockClear();
+    rerender(<TicketTimeBilling ticketId="tk-2" />);
+    await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledWith('/tickets/tk-2/time-entries?limit=5'));
+  });
+});

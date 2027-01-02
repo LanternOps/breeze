@@ -6,8 +6,9 @@ package main
 
 import (
 	"flag"
-	"log"
+	"log/slog"
 	"net/http"
+	"os"
 	"strings"
 
 	"github.com/breeze-rmm/agent/internal/backup/bmr/fakeserver"
@@ -29,7 +30,8 @@ func main() {
 	flag.Parse()
 
 	if *code == "" || *snapshotID == "" || *storeDir == "" || *progressLog == "" {
-		log.Fatal("breeze-recovery-fakeserver: --code, --snapshot-id, --store-dir and --progress-log are required")
+		slog.Error("breeze-recovery-fakeserver: --code, --snapshot-id, --store-dir and --progress-log are required")
+		os.Exit(1)
 	}
 
 	var capabilities, referenced []string
@@ -54,8 +56,9 @@ func main() {
 		FaultTransportOnceKey: *faultTransportOnce,
 	})
 
-	log.Printf("breeze-recovery-fakeserver: listening on %s (snapshot=%s store=%s)", *addr, *snapshotID, *storeDir)
+	slog.Info("breeze-recovery-fakeserver: listening", "addr", *addr, "snapshot", *snapshotID, "store", *storeDir)
 	if err := http.ListenAndServe(*addr, srv.Handler()); err != nil {
-		log.Fatalf("breeze-recovery-fakeserver: %v", err)
+		slog.Error("breeze-recovery-fakeserver: serve failed", "error", err.Error())
+		os.Exit(1)
 	}
 }

@@ -50,16 +50,16 @@ The SLA tab shows:
 
 ### Compliance Metrics
 - **Overall compliance %** — percentage of SLA checks that passed
-- **Active breaches** — count of currently violated SLAs
+- **Active breaches** — count of currently violated SLAs; choose the number to list exactly these events
 - **Average RPO/RTO** — actual recovery metrics across your fleet
 
 ### SLA Configurations
 A table of your SLA policies showing:
 - Policy name
 - RPO and RTO targets (in minutes)
-- Number of devices affected
+- The devices and device groups it applies to: the names of the first three of each, then how many more; a device name opens the device
 - Active/inactive status
-- Edit and delete actions
+- An **Edit** action and the on/off switch, for people whose role allows them
 
 ### SLA Events
 A chronological list of SLA events:
@@ -67,6 +67,8 @@ A chronological list of SLA events:
 - **Event type** — RPO Breach (red), RTO Breach (yellow), or Missed Backup (gray)
 - **Detected time** — when the breach was identified
 - **Resolved time** — when the breach was cleared (if applicable)
+
+The filter above the list shows only active or only resolved events, and the address of the page keeps it.
 
 ---
 

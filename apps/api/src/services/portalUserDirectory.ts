@@ -16,6 +16,7 @@ import { organizations, portalUsers } from '../db/schema';
 import type { PortalAccountDisabledBy, PortalBrowserAccess } from '../db/schema/portal';
 import type { AuthContext } from '../middleware/auth';
 import { PG_UUID_REGEX } from '../utils/uuid';
+import { withInviteMail, type InviteMailState } from './mailLinks/inviteMailState';
 import { isPasswordEligible } from './portalAccountState';
 import { listIdentityStatesByUser, type PortalIdentityListState } from './portalUserIdentities';
 
@@ -80,7 +81,7 @@ function toListItem(row: PortalUserListRow, identities: PortalIdentityListState[
   };
 }
 
-export type PortalUserListItem = ReturnType<typeof toListItem>;
+export type PortalUserListItem = ReturnType<typeof toListItem> & { inviteMail: InviteMailState | null };
 
 /** Every portal login of one organization, newest first. Access is the caller's job. */
 export async function listPortalUsersForOrg(orgId: string): Promise<PortalUserListItem[]> {
@@ -101,7 +102,8 @@ export async function listPortalUsersForOrg(orgId: string): Promise<PortalUserLi
   // Sequential, never Promise.all: the caller may hold one request transaction.
   // One identity read for every listed account (never one per user).
   const identities = await listIdentityStatesByUser(db, rows.map((r) => r.id));
-  return rows.map((row) => toListItem(row, identities.get(row.id) ?? []));
+  // `inviteMail`: whether an open invitation's mail went out.
+  return withInviteMail('portal_invite', rows.map((row) => toListItem(row, identities.get(row.id) ?? [])));
 }
 
 /**

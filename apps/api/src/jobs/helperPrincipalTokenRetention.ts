@@ -15,7 +15,7 @@ let worker: Worker | null = null;
 export async function runHelperPrincipalTokenRetention() {
   const result = await pruneInCtidBatches({
     table: TABLE,
-    where: sql`coalesce(revoked_at, expires_at) < now() - interval '7 days'`,
+    where: sql`coalesce(revoked_at, expires_at) < now() - interval '31 days'`,
     batchSize: 1000,
     // Up to one million issuances per daily run, releasing the lock and
     // connection after each batch. Report any remaining backlog.

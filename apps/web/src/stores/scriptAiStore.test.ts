@@ -49,6 +49,18 @@ function findResult(state: AnyState, toolUseId = 't1') {
   return state.messages.find((m: any) => m.id === `result-${toolUseId}`);
 }
 
+describe('processScriptStreamEvent: approval_required', () => {
+  it.each([[{ code: 'runs_as_admin' }], [undefined]])('keeps why the card asks: %j (#11990)', (askReason) => {
+    const h = harness({ pendingApproval: null });
+    processScriptStreamEvent(
+      { type: 'approval_required', executionId: 'e1', toolName: 'execute_script_on_device', input: {}, description: 'Run', askReason } as any,
+      h.set as any, h.get as any, null, false,
+    );
+    expect(h.state.pendingApproval).toMatchObject({ executionId: 'e1' });
+    expect(h.state.pendingApproval.askReason).toEqual(askReason);
+  });
+});
+
 describe('processScriptStreamEvent — apply tool result', () => {
   it('applies code to the editor, marks hasApplied, and clears error on success', () => {
     const bridge = makeBridge();

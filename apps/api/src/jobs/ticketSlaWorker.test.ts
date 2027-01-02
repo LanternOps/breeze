@@ -4,7 +4,7 @@ const {
   executeMock,
   withSystemDbAccessContextMock,
   emitTicketEventMock,
-  publishMock,
+  stageEventsMock,
   queueAddMock,
   getRepeatableJobsMock,
   removeRepeatableByKeyMock,
@@ -16,7 +16,7 @@ const {
   executeMock: vi.fn(),
   withSystemDbAccessContextMock: vi.fn(),
   emitTicketEventMock: vi.fn(),
-  publishMock: vi.fn(),
+  stageEventsMock: vi.fn(),
   queueAddMock: vi.fn(),
   getRepeatableJobsMock: vi.fn(),
   removeRepeatableByKeyMock: vi.fn(),
@@ -59,15 +59,14 @@ vi.mock('../services/ticketEvents', () => ({
   TICKET_EVENTS_QUEUE: 'ticket-events',
 }));
 
-vi.mock('../services/eventBus', () => ({
-  getEventBus: vi.fn(() => ({ publish: publishMock })),
-}));
+vi.mock('../services/eventOutbox', () => ({ stageEvents: stageEventsMock }));
 
 vi.mock('../services/ticketApproval/decisions', () => ({
   expireDueApprovalRequests: expireMock,
 }));
 
 import { sweepTicketSlaBreaches, healMissingDeadlines, initializeTicketSlaWorker, shutdownTicketSlaWorker } from './ticketSlaWorker';
+import { stableEventId } from '../services/eventIds';
 import { captureException } from '../services/sentry';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -113,7 +112,7 @@ describe('ticketSlaWorker', () => {
     emitTicketEventMock.mockImplementation(async () => {
       callOrder.push('emit');
     });
-    publishMock.mockResolvedValue('event-id');
+    stageEventsMock.mockImplementation(async () => { callOrder.push('stage'); });
     getRepeatableJobsMock.mockResolvedValue([]);
     queueAddMock.mockResolvedValue({});
   });
@@ -302,19 +301,22 @@ describe('ticketSlaWorker', () => {
       expect(contextResolvedIdx).toBeGreaterThanOrEqual(0);
       expect(firstEmitIdx).toBeGreaterThan(contextResolvedIdx);
 
-      // Routing-rule hook: eventBus publish mirrors the breach.
-      expect(publishMock).toHaveBeenCalledWith(
-        'ticket.sla_breached',
-        'o-1',
-        expect.objectContaining({
+      // The bus event is stored with the stamp, inside that transaction.
+      expect(callOrder.indexOf('stage')).toBeGreaterThanOrEqual(0);
+      expect(callOrder.indexOf('stage')).toBeLessThan(callOrder.lastIndexOf('db-context-resolved'));
+      expect(stageEventsMock).toHaveBeenCalledWith([{
+        type: 'ticket.sla_breached',
+        orgId: 'o-1',
+        payload: {
           ticketId: 't-1',
           internalNumber: 'T-2026-0001',
           subject: 'Printer down',
           target: 'response',
           assigneeId: 'u-9',
-        }),
-        'ticket-sla-monitor'
-      );
+        },
+        source: 'ticket-sla-monitor',
+        options: { eventId: stableEventId('ticket.sla_breached', 't-1', 'response') },
+      }]);
     });
 
     it('emits nothing when the sweep stamps zero rows', async () => {
@@ -330,7 +332,7 @@ describe('ticketSlaWorker', () => {
 
       expect(result).toEqual({ breached: 0 });
       expect(emitTicketEventMock).not.toHaveBeenCalled();
-      expect(publishMock).not.toHaveBeenCalled();
+      expect(stageEventsMock).toHaveBeenCalledWith([]);
     });
   });
 

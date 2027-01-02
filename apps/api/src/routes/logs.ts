@@ -18,6 +18,7 @@ import {
   getSavedLogSearchQuery,
   listSavedLogSearchQueries,
   mergeSavedLogSearchFilters,
+  resolveSavedTimeRange,
   resolveSingleOrgId,
   runCorrelationRules,
   searchFleetLogs,
@@ -44,7 +45,7 @@ const timeRangeSchema = z.object({
   end: z.string().min(1),
 });
 
-const logSearchSchema = z.object({
+const logSearchFieldsSchema = z.object({
   query: z.string().min(1).max(500).optional(),
   timeRange: timeRangeSchema.optional(),
   level: z.array(levelSchema).max(4).optional(),
@@ -61,7 +62,25 @@ const logSearchSchema = z.object({
   savedQueryId: z.string().guid().optional(),
 });
 
+/** "The last N hours", up to a year. */
+const lastHoursSchema = z.number().int().min(1).max(8_760);
+const oneTimeChoice = (filters: { lastHours?: unknown; timeRange?: unknown }) =>
+  filters.lastHours === undefined || filters.timeRange === undefined;
+const ONE_TIME_CHOICE_ERROR = { message: 'Use either lastHours or timeRange', path: ['lastHours'] };
+
+const logSearchSchema = logSearchFieldsSchema.extend({
+  orgId: z.string().guid().optional(),
+  lastHours: lastHoursSchema.optional(),
+  // A saved search holds its fields under `filters`. Here they stand at the top
+  // level, and a range left in there must not be dropped in silence.
+  filters: z.unknown().refine(
+    (value) => typeof value !== 'object' || value === null || !('lastHours' in value),
+    { message: 'Send lastHours at the top level, not inside filters' },
+  ).optional(),
+}).refine(oneTimeChoice, ONE_TIME_CHOICE_ERROR);
+
 const aggregationQuerySchema = z.object({
+  orgId: z.string().guid().optional(),
   start: z.string().optional(),
   end: z.string().optional(),
   bucket: z.enum(['hour', 'day']).optional(),
@@ -75,6 +94,7 @@ const aggregationQuerySchema = z.object({
 });
 
 const trendsQuerySchema = z.object({
+  orgId: z.string().guid().optional(),
   start: z.string().optional(),
   end: z.string().optional(),
   minLevel: levelSchema.optional(),
@@ -106,7 +126,11 @@ const savedSearchCreateSchema = z.object({
   name: z.string().min(1).max(200),
   description: z.string().max(2000).optional(),
   isShared: z.boolean().optional(),
-  filters: logSearchSchema.omit({ savedQueryId: true, cursor: true }),
+  filters: logSearchFieldsSchema.omit({ savedQueryId: true, cursor: true }).extend({
+    // Without an end the search runs up to the moment it is used.
+    timeRange: timeRangeSchema.partial({ end: true }).optional(),
+    lastHours: lastHoursSchema.optional(),
+  }).refine(oneTimeChoice, ONE_TIME_CHOICE_ERROR),
 });
 
 const ALLOWED_LEVELS = new Set(levelSchema.options);
@@ -204,7 +228,13 @@ logsRoutes.post(
   async (c) => {
     const auth = c.get('auth');
     const payload = c.req.valid('json');
-    const { savedQueryId, ...inlineFilters } = payload;
+    const { orgId, savedQueryId, lastHours, filters: _savedShape, ...fields } = payload;
+    if (orgId && !auth.canAccessOrg(orgId)) {
+      return c.json({ error: 'Access denied for requested org' }, 403);
+    }
+    const inlineFilters: LogSearchInput = lastHours === undefined
+      ? fields
+      : { ...fields, timeRange: resolveSavedTimeRange({ lastHours }, new Date()) };
     let filters: LogSearchInput = inlineFilters;
 
     try {
@@ -218,7 +248,8 @@ logsRoutes.post(
 
       // Apply the live authorization ceiling last: neither an inline filter nor
       // saved JSON may widen it. [] deliberately reaches logSearch as deny-all.
-      filters.allowedDeviceIds = await resolveCurrentLogReadDeviceIds(auth);
+      filters.orgId = orgId;
+      filters.allowedDeviceIds = await resolveCurrentLogReadDeviceIds(auth, orgId);
       filters.allowedSiteIds = auth.allowedSiteIds === undefined
         ? null
         : Array.from(new Set(auth.allowedSiteIds)).sort();
@@ -230,7 +261,9 @@ logsRoutes.post(
         await updateSavedSearchRunStats(savedQueryId);
       }
 
-      return c.json(result);
+      // The caller sends the range back for the next page, so that the pages of a
+      // search that moves with the clock all cover the same time.
+      return c.json(savedQueryId || lastHours !== undefined ? { ...result, timeRange: filters.timeRange } : result);
     } catch (error) {
       if (error instanceof SensitiveEventLogAccessError) {
         return c.json({ error: error.message }, 403);
@@ -316,14 +349,18 @@ logsRoutes.get(
   async (c) => {
     const auth = c.get('auth');
     const query = c.req.valid('query');
+    if (query.orgId && !auth.canAccessOrg(query.orgId)) {
+      return c.json({ error: 'Access denied for requested org' }, 403);
+    }
 
     try {
-      const allowedDeviceIds = await resolveCurrentLogReadDeviceIds(auth);
+      const allowedDeviceIds = await resolveCurrentLogReadDeviceIds(auth, query.orgId);
       const allowedSiteIds = auth.allowedSiteIds === undefined
         ? null
         : Array.from(new Set(auth.allowedSiteIds)).sort();
       const canReadSensitiveCategory = await canReadSensitiveEventLogCategory(auth);
       const payload = await getLogAggregation(auth, {
+        orgId: query.orgId,
         start: query.start,
         end: query.end,
         bucket: query.bucket,
@@ -360,14 +397,18 @@ logsRoutes.get(
   async (c) => {
     const auth = c.get('auth');
     const query = c.req.valid('query');
+    if (query.orgId && !auth.canAccessOrg(query.orgId)) {
+      return c.json({ error: 'Access denied for requested org' }, 403);
+    }
 
     try {
-      const allowedDeviceIds = await resolveCurrentLogReadDeviceIds(auth);
+      const allowedDeviceIds = await resolveCurrentLogReadDeviceIds(auth, query.orgId);
       const allowedSiteIds = auth.allowedSiteIds === undefined
         ? null
         : Array.from(new Set(auth.allowedSiteIds)).sort();
       const canReadSensitiveCategory = await canReadSensitiveEventLogCategory(auth);
       const payload = await getLogTrends(auth, {
+        orgId: query.orgId,
         start: query.start,
         end: query.end,
         minLevel: query.minLevel,

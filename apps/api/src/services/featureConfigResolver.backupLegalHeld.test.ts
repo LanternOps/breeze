@@ -17,10 +17,16 @@ vi.mock('../db', () => ({
   getCurrentDbAccessContext: vi.fn(() => undefined),
 }));
 
+vi.mock('./executionGroupMembers', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./executionGroupMembers')>()),
+  storedGroupIdsForDevices: vi.fn(),
+}));
+
 import { PgDialect } from 'drizzle-orm/pg-core';
 import type { SQL } from 'drizzle-orm';
 import { db } from '../db';
-import { configPolicyAssignments, deviceGroupMemberships, devices, organizations } from '../db/schema';
+import { configPolicyAssignments, devices, organizations } from '../db/schema';
+import { storedGroupIdsForDevices } from './executionGroupMembers';
 import { resolveBackupLegalHeldDeviceIds } from './featureConfigResolver';
 
 const ORG_A = '11111111-1111-4111-8111-111111111111';
@@ -45,7 +51,6 @@ function tableRows(table: unknown): unknown[] {
     ];
   }
   if (table === organizations) return [{ id: ORG_A, partnerId: PARTNER, type: 'customer' }];
-  if (table === deviceGroupMemberships) return [{ deviceId: DEVICE_2, groupId: GROUP_1 }];
   if (table === configPolicyAssignments) return candidateRows;
   return [];
 }
@@ -53,6 +58,9 @@ function tableRows(table: unknown): unknown[] {
 beforeEach(() => {
   candidateWhere = undefined;
   candidateRows = [];
+  // The page's stored groups come from the shared member reader, unjudged.
+  vi.mocked(storedGroupIdsForDevices).mockReset();
+  vi.mocked(storedGroupIdsForDevices).mockResolvedValue(new Map([[DEVICE_1, []], [DEVICE_2, [GROUP_1]], [DEVICE_3, []]]));
   vi.mocked(db.select).mockImplementation((() => {
     let table: unknown;
     const chain: any = {};
@@ -84,6 +92,12 @@ describe('resolveBackupLegalHeldDeviceIds', () => {
     for (const id of [DEVICE_1, DEVICE_2, DEVICE_3, GROUP_1, SITE_1, SITE_2, ORG_A, PARTNER]) {
       expect(query.params).toContain(id);
     }
+  });
+
+  it('reads the page\'s stored groups through the shared member reader', async () => {
+    candidateRows = [candidate('device_group', GROUP_1)];
+    expect([...await resolveBackupLegalHeldDeviceIds([DEVICE_1, DEVICE_2, DEVICE_3])]).toEqual([DEVICE_2]);
+    expect(storedGroupIdsForDevices).toHaveBeenCalledWith([DEVICE_1, DEVICE_2, DEVICE_3]);
   });
 
   it('still applies each assignment to the devices it reaches, with its role and OS filters', async () => {

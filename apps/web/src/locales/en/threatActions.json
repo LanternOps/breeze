@@ -1,0 +1,52 @@
+{
+  "notForSource": "Breeze cannot do this for {{source}} findings",
+  "notForBreeze": "This cannot be done for findings of Breeze scans",
+  "openInVendor": "Open in {{source}}",
+  "noneLeft": "None of these threats can take this action any more",
+  "send": {
+    "failed": "The request failed",
+    "noAnswer": "No answer came",
+    "unclear": "{{reason}} – the request may have been sent",
+    "notStarted": "The request could not be sent. Try again in a moment.",
+    "unmatched": "Breeze did not find this threat in the connected SentinelOne account",
+    "changed": "It changed after you were asked. Look at it again."
+  },
+  "held": {
+    "sent": "Already sent. If nothing changes on the device, reload the page to send it again.",
+    "unclear": "No clear answer came to this request, so it may have been sent. Check the device, then reload the page to send it again."
+  },
+  "result": {
+    "sent_one": "{{action}}: request sent for {{count}} threat",
+    "sent_other": "{{action}}: request sent for {{count}} threats",
+    "some": "{{action}}: request accepted for {{sent}} of {{total}} threats",
+    "none_one": "{{action}}: request not confirmed for {{count}} threat",
+    "none_other": "{{action}}: request not confirmed for {{count}} threats",
+    "showAll": "Show all"
+  },
+  "question": {
+    "kill": {
+      "titleMany_one": "Kill {{count}} threat?",
+      "titleMany_other": "Kill {{count}} threats?",
+      "messageMany": "SentinelOne stops the running processes of these threats. Unsaved work in those processes is lost."
+    },
+    "rollback": {
+      "titleMany_one": "Roll back the changes of {{count}} threat?",
+      "titleMany_other": "Roll back the changes of {{count}} threats?",
+      "messageMany": "SentinelOne restores earlier copies of the files that these threats changed. Changes made to those files since then can be lost."
+    },
+    "restore": {
+      "titleMany_one": "Restore {{count}} file?",
+      "titleMany_other": "Restore {{count}} files?",
+      "messageMany": "Breeze asks each device to put its file back where it was found. A file that is put back can be opened and run there again, also when it is harmful. A file that cannot be put back stays in quarantine."
+    },
+    "quarantine": {
+      "byBreeze_one": "Breeze: {{count}} threat. The device moves the file into quarantine when it receives the request.",
+      "byBreeze_other": "Breeze: {{count}} threats. Each device moves its file into quarantine when it receives the request.",
+      "byS1_one": "SentinelOne: {{count}} threat. SentinelOne moves the file into quarantine.",
+      "byS1_other": "SentinelOne: {{count}} threats. SentinelOne moves the files into quarantine.",
+      "effect": "Nobody can open the files there, and programs that need them stop working."
+    },
+    "leftOut": "This is for {{count}} of the {{selected}} selected threats. The others are left out."
+  },
+  "openVendor": "Open in vendor"
+}

@@ -8,7 +8,7 @@ import { DangerSection } from './DangerSection';
 import { showToast } from '@/components/shared/Toast';
 import { fetchWithAuth } from '@/stores/auth';
 import { navigateTo } from '@/lib/navigation';
-import type { DiscoveredAsset } from '@/components/discovery/DiscoveredAssetList';
+import type { DiscoveredAsset } from '@/components/networkAssets/assetTypes';
 
 vi.mock('@/stores/auth', () => ({ fetchWithAuth: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
@@ -117,7 +117,7 @@ describe('DangerSection — delete', () => {
     expect(lastCall()[0]).toBe('/discovery/assets/asset-1');
     expect((lastCall()[1] as RequestInit).method).toBe('DELETE');
     await waitFor(() => expect(props.onClose).toHaveBeenCalled());
-    expect(navigateMock).toHaveBeenCalledWith('/devices#deviceClass=network');
+    expect(navigateMock).toHaveBeenCalledWith('/devices#class=network');
   });
 
   it('stays put when the delete fails — no close, no navigation', async () => {

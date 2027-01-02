@@ -19,7 +19,6 @@ import (
 const (
 	linuxBinaryPath  = "/usr/local/bin/breeze-agent"
 	linuxUnitDst     = "/etc/systemd/system/breeze-agent.service"
-	linuxUserUnitDst = "/usr/lib/systemd/user/breeze-agent-user.service"
 	linuxConfigDir   = "/etc/breeze"
 	linuxDataDir     = "/var/lib/breeze"
 	linuxLogDir      = "/var/log/breeze"
@@ -29,22 +28,6 @@ const (
 	linuxWatchdogUnitDst     = "/etc/systemd/system/breeze-watchdog.service"
 	linuxWatchdogServiceName = "breeze-watchdog"
 )
-
-// Embedded user-helper unit
-const linuxUserUnit = `[Unit]
-Description=Breeze RMM User Helper
-Documentation=https://github.com/breeze-rmm/breeze
-After=graphical-session.target
-
-[Service]
-Type=simple
-ExecStart=/usr/local/bin/breeze-agent user-helper
-Restart=on-failure
-RestartSec=5
-
-[Install]
-WantedBy=default.target
-`
 
 var serviceCmd = &cobra.Command{
 	Use:   "service",
@@ -67,6 +50,9 @@ func reconcileServiceUnitIfNeeded() {
 		// Only act as the installed systemd service running as root.
 		if os.Geteuid() != 0 || os.Getenv("INVOCATION_ID") == "" {
 			return
+		}
+		if _, err := ensureLinuxUserHelperUnit(""); err != nil {
+			fmt.Fprintf(os.Stderr, "Warning: could not install the user helper unit: %v\n", err)
 		}
 		data, err := os.ReadFile(linuxUnitDst)
 		if err != nil {
@@ -201,14 +187,11 @@ var serviceInstallCmd = &cobra.Command{
 		}
 		fmt.Printf("Systemd unit installed to %s\n", linuxUnitDst)
 
-		// Optionally install the per-user desktop helper unit
+		// Optionally install the per-user desktop helper unit now; the agent
+		// also installs it on every start.
 		if withUserHelper {
-			if err := os.MkdirAll(filepath.Dir(linuxUserUnitDst), 0755); err == nil {
-				if err := os.WriteFile(linuxUserUnitDst, []byte(linuxUserUnit), 0644); err != nil {
-					fmt.Fprintf(os.Stderr, "Warning: failed to write user-helper unit: %v\n", err)
-				} else {
-					fmt.Printf("User helper unit installed to %s\n", linuxUserUnitDst)
-				}
+			if _, err := ensureLinuxUserHelperUnit(""); err != nil {
+				fmt.Fprintf(os.Stderr, "Warning: failed to install user-helper unit: %v\n", err)
 			}
 		}
 
@@ -351,8 +334,10 @@ var serviceUninstallCmd = &cobra.Command{
 		if err := os.Remove(linuxUnitDst); err != nil && !os.IsNotExist(err) {
 			fmt.Fprintf(os.Stderr, "Warning: failed to remove %s: %v\n", linuxUnitDst, err)
 		}
-		if err := os.Remove(linuxUserUnitDst); err != nil && !os.IsNotExist(err) {
-			fmt.Fprintf(os.Stderr, "Warning: failed to remove %s: %v\n", linuxUserUnitDst, err)
+		for _, p := range linuxUserUnitPaths {
+			if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
+				fmt.Fprintf(os.Stderr, "Warning: failed to remove %s: %v\n", p, err)
+			}
 		}
 
 		// Reload systemd

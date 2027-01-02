@@ -13,6 +13,8 @@
  * usable and the reason out of the response.
  *
  * Real Postgres; the code under test connects as the unprivileged app role.
+ * Statements are counted with the postgres.js `debug` hook on that role's pool
+ * (the one named `breeze-api`), as agentHotPathQueryBudget does.
  */
 import './setup';
 
@@ -22,6 +24,24 @@ import { getTestDb } from './setup';
 import { db, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
 import { resolveRetentionBlockers, type RetentionBlockers } from '../../services/backupRetentionBlockers';
 import { findPolicyBackupLegalHoldInContext } from '../../services/erasureBackupLegalHold';
+
+const recorder = vi.hoisted(() => ({ recording: false, statements: [] as string[] }));
+
+vi.mock('postgres', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('postgres')>();
+  const original = (actual as unknown as { default: (...args: unknown[]) => unknown }).default;
+  const wrapped = (url: unknown, options?: { connection?: { application_name?: string } }) => {
+    if (options?.connection?.application_name !== 'breeze-api') return original(url, options);
+    return original(url, {
+      ...options,
+      debug: (_connection: number, query: string) => {
+        if (recorder.recording) recorder.statements.push(query);
+      },
+    });
+  };
+  Object.assign(wrapped, original);
+  return { ...actual, default: wrapped };
+});
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
 
@@ -319,23 +339,28 @@ describe('policy holds for many devices resolve in one pass', () => {
     // device and not skipped by the org-wide pre-check.
     await assign(await insertPolicyWithBackupSettings({ orgId: o.orgId }, { legalHold: true }), 'device', deviceIds[0]!);
 
-    // Tables each statement of the resolution reads once, through one key:
-    // per-device resolution reads both for every device. (A scan of `devices`
-    // by an IN list counts once per listed id on some Postgres versions, so
-    // it is not a statement count.)
-    const tables = ['organizations', 'config_policy_assignments'];
+    // Count the statements sent, not table scans: a scan counter counts plan
+    // loops, so it moves with the planner's join choice (#14003). Bind lists
+    // are collapsed so that only their length may differ between the two.
     const measure = (ids: string[]) => asOrgUser(o, async () => {
-      const before = await pendingScans(tables);
-      const blockers = await resolveRetentionBlockers(o.orgId, ids);
-      return { blockers, scans: (await pendingScans(tables)) - before };
+      recorder.statements.length = 0;
+      recorder.recording = true;
+      try {
+        const blockers = await resolveRetentionBlockers(o.orgId, ids);
+        const statements = recorder.statements.map((q) => q.replace(/\$\d+(::uuid)?(, \$\d+(::uuid)?)*/g, '$n'));
+        return { blockers, statements };
+      } finally {
+        recorder.recording = false;
+      }
     });
     const few = await measure(deviceIds.slice(0, 2));
     const many = await measure(deviceIds);
 
     expect([...(few.blockers?.policyHeldDeviceIds ?? [])]).toEqual([deviceIds[0]]);
     expect([...(many.blockers?.policyHeldDeviceIds ?? [])]).toEqual([deviceIds[0]]);
-    expect(few.scans).toBeGreaterThan(0);
-    expect(many.scans).toBe(few.scans);
+    // The per-device resolution ran, so its statements are among those compared.
+    expect(few.statements.some((q) => q.includes('"config_policy_assignments"'))).toBe(true);
+    expect(many.statements).toEqual(few.statements);
   });
 });
 

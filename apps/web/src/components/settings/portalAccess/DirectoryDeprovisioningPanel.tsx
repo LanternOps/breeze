@@ -1,3 +1,4 @@
+import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
@@ -110,7 +111,8 @@ type Decision = { kind: 'apply' | 'dismiss'; source: PortalDirectorySource; run:
 
 const scrollToTenant = () => {
   // The settings page selects its tab from the hash: scroll, never re-hash.
-  document.getElementById('entra-tenant')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  const tenant = document.getElementById('entra-tenant');
+  if (tenant) scrollWithinNearest(tenant, { block: 'start', behavior: 'smooth' });
 };
 
 function SourceLine({ status, t }: { status: PortalDirectorySourceStatus; t: TFunction }) {

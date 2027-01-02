@@ -28,12 +28,17 @@ describe('resolveInvoiceTermsDays (settings rule 5 — the one terms resolver)',
 });
 
 describe('computeDueDate', () => {
-  it('adds whole days in UTC and returns YYYY-MM-DD', () => {
-    expect(computeDueDate(new Date('2026-09-23T23:30:00Z'), 7)).toBe('2026-09-30');
+  it('0 days is the issue day', () => {
+    expect(computeDueDate('2026-09-23', 0)).toBe('2026-09-23');
   });
 
-  it('0 days is the issue date', () => {
-    expect(computeDueDate(new Date('2026-09-23T10:00:00Z'), 0)).toBe('2026-09-23');
+  it.each([
+    ['2026-03-01', 30, '2026-03-31'], // US summer time starts 8 March, EU 29 March
+    ['2026-10-10', 30, '2026-11-09'], // EU summer time ends 25 October, US 1 November
+    ['2026-12-31', 30, '2027-01-30'],
+    ['2028-02-28', 1, '2028-02-29'],
+  ])('%s + %i calendar days is %s', (issueDay, terms, due) => {
+    expect(computeDueDate(issueDay, terms)).toBe(due);
   });
 });
 

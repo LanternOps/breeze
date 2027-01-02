@@ -38,6 +38,9 @@ const { deleteSpy, reportScopeMocks, reportPreflightMock, patchHelperMocks, auto
     unrestrictedReportRunScopeSqlPredicate: vi.fn(),
   },
 }));
+// The stored evaluation is read by its own query; ringCompliance.integration.test.ts covers it.
+vi.mock('./patchCompliance/standings', () => ({ loadDeviceRingFacts: vi.fn(async () => []) }));
+
 vi.mock('../db', () => ({
   hasDbAccessContext: () => false,
   withDbTransaction: (fn: () => Promise<unknown>) => fn(),
@@ -48,8 +51,14 @@ vi.mock('../db', () => ({
   withDbTransactionIfHeld: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   db: { select: vi.fn(), insert: vi.fn(), update: vi.fn(), delete: deleteSpy, transaction: vi.fn() },
 }));
+const summarizeMock = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => new Map<string, unknown>()));
+vi.mock('./groupExecutionSummary', () => ({ summarizeGroupExecution: summarizeMock, UNAVAILABLE_EXECUTION: { source: 'refused', reason: 'unavailable', memberCount: 0 } }));
 const resolverMock = vi.hoisted(() => vi.fn());
-vi.mock('./monitors/monitorResolver', () => ({ resolveMonitorsForDevice: resolverMock }));
+vi.mock('./monitors/monitorBatchResolver', () => ({
+  resolveMonitorsForDevices: async (ids: string[]) => new Map(await Promise.all(
+    ids.map(async (id) => [id, await resolverMock(id)] as const),
+  )),
+}));
 // Tool Catalog W06 (#5221): list/get/history carry each automation's conversion summary;
 // covered in aiToolsFleet.test.ts. No conversions here.
 vi.mock('./flows/conversion/ledger', () => ({ conversionSummariesFor: vi.fn(async () => new Map()) }));
@@ -324,8 +333,8 @@ describe('manage_deployments — control actions carry the device axis', () => {
   });
 });
 
-// ── 2. manage_automations run/enable/disable ─────────────────────────────────
-describe('manage_automations — run/enable carry the device axis', () => {
+// ── 2. manage_automations enable/disable ─────────────────────────────────
+describe('manage_automations — enable/disable carry the device axis', () => {
   const AUTOMATION = {
     id: 'auto-1', name: 'A', orgId: 'org-1', partnerId: null, trigger: {}, conditions: {},
     managedByAgentId: null, managedByMonitorId: null, enabled: true,
@@ -335,22 +344,21 @@ describe('manage_automations — run/enable carry the device axis', () => {
     mockDb.select.mockReturnValue({
       from: () => ({ where: () => ({ limit: () => Object.assign(Promise.resolve([AUTOMATION]), { for: () => Promise.resolve([AUTOMATION]) }) }) }),
     });
-    mockDb.update.mockReturnValue({ set: () => ({ where: () => Promise.resolve() }) });
-    mockDb.insert.mockReturnValue({ values: () => ({ returning: () => Promise.resolve([{ id: 'run-1' }]) }) });
+    mockDb.update.mockReturnValue({ set: () => ({ where: () => ({ returning: () => Promise.resolve([{ id: 'auto-1' }]) }) }) });
   }
 
-  it('denies run when the automation targets a sibling device', async () => {
+  it('denies disable when the automation targets a sibling device', async () => {
     mockAutomation();
     automationTargetMock.mockResolvedValue(['dev-1', 'dev-2']);
-    const r = await handlerFor('manage_automations')({ action: 'run', automationId: 'auto-1' }, deviceBoundAuth());
+    const r = await handlerFor('manage_automations')({ action: 'disable', automationId: 'auto-1' }, deviceBoundAuth());
     expect(JSON.parse(r).error).toMatch(/cannot act on the fleet/i);
-    expect(mockDb.insert).not.toHaveBeenCalled();
+    expect(mockDb.update).not.toHaveBeenCalled();
   });
 
-  it('still runs an automation targeting only the run device', async () => {
+  it('still turns off an automation targeting only the run device', async () => {
     mockAutomation();
     automationTargetMock.mockResolvedValue(['dev-1']);
-    const r = await handlerFor('manage_automations')({ action: 'run', automationId: 'auto-1' }, deviceBoundAuth());
+    const r = await handlerFor('manage_automations')({ action: 'disable', automationId: 'auto-1' }, deviceBoundAuth());
     expect(JSON.parse(r).success).toBe(true);
   });
 
@@ -364,7 +372,7 @@ describe('manage_automations — run/enable carry the device axis', () => {
 
   it('leaves an unrestricted caller untouched (target resolution never runs)', async () => {
     mockAutomation();
-    const r = await handlerFor('manage_automations')({ action: 'run', automationId: 'auto-1' }, unrestrictedAuth());
+    const r = await handlerFor('manage_automations')({ action: 'disable', automationId: 'auto-1' }, unrestrictedAuth());
     expect(JSON.parse(r).success).toBe(true);
     expect(automationTargetMock).not.toHaveBeenCalled();
   });
@@ -405,6 +413,35 @@ describe('manage_groups — member lists are narrowed to the allowlist', () => {
     expect(body.showing).toBe(1);
   });
 
+  it('get labels a reviewed group\'s count: stored members, proposals included, and what runs', async () => {
+    mockGroupWith([{ deviceId: 'dev-1', hostname: 'own' }, { deviceId: 'dev-2', hostname: 'sibling' }]);
+    summarizeMock.mockResolvedValueOnce(new Map([['g1', {
+      source: 'admissions', fields: ['hostname'], causeGroupId: 'g1', memberCount: 12, admitted: 3, proposed: 8, removalProposed: 1,
+    }]]));
+    const body = JSON.parse(await handlerFor('manage_groups')({ action: 'get', groupId: 'g1' }, unrestrictedAuth()));
+    expect(body.memberCount).toBe(2);
+    expect(body.execution).toEqual({ source: 'admissions', memberCount: 12, admitted: 3, proposed: 8, removalProposed: 1 });
+    expect(body.countsNote).toBe(
+      'memberCount counts the members listed here; execution.memberCount counts every stored member, proposals included. '
+      + 'Jobs on this group run only on the devices a person admitted (execution.admitted).',
+    );
+  });
+
+  it('get answers an ordinary group\'s execution source with no note', async () => {
+    mockGroupWith([{ deviceId: 'dev-1', hostname: 'own' }]);
+    summarizeMock.mockResolvedValueOnce(new Map([['g1', { source: 'members', memberCount: 1 }]]));
+    const body = JSON.parse(await handlerFor('manage_groups')({ action: 'get', groupId: 'g1' }, unrestrictedAuth()));
+    expect(body.execution).toEqual({ source: 'members', memberCount: 1 });
+    expect(body.countsNote).toBeUndefined();
+  });
+
+  it('get gives a device-bound run the execution source only, no group-wide counts', async () => {
+    mockGroupWith([{ deviceId: 'dev-1', hostname: 'own' }, { deviceId: 'dev-2', hostname: 'sibling' }]);
+    summarizeMock.mockResolvedValueOnce(new Map([['g1', { source: 'admissions', memberCount: 12, admitted: 3, proposed: 8, removalProposed: 1 }]]));
+    const body = JSON.parse(await handlerFor('manage_groups')({ action: 'get', groupId: 'g1' }, deviceBoundAuth()));
+    expect(body.execution).toEqual({ source: 'admissions' });
+  });
+
   it('unrestricted caller sees every member (no regression)', async () => {
     mockGroupWith([
       { deviceId: 'dev-1', hostname: 'own' },
@@ -416,7 +453,7 @@ describe('manage_groups — member lists are narrowed to the allowlist', () => {
 
   it('preview passes the device allowlist to the filter engine', async () => {
     const body = JSON.parse(await handlerFor('manage_groups')(
-      { action: 'preview', filterConditions: { logic: 'and', conditions: [] } },
+      { action: 'preview', filterConditions: { operator: 'AND', conditions: [{ field: 'hostname', operator: 'contains', value: 'web' }] } },
       deviceBoundAuth(),
     ));
     expect(body.error).toBeUndefined();
@@ -427,10 +464,35 @@ describe('manage_groups — member lists are narrowed to the allowlist', () => {
   it('preview leaves out decommissioned devices, as group membership does (#9933)', async () => {
     previewMock.mockClear();
     await handlerFor('manage_groups')(
-      { action: 'preview', filterConditions: { logic: 'and', conditions: [] } },
+      { action: 'preview', filterConditions: { operator: 'AND', conditions: [{ field: 'hostname', operator: 'contains', value: 'web' }] } },
       deviceBoundAuth(),
     );
     expect((previewMock.mock.calls[0] as any[])[1]).toMatchObject({ excludeDecommissioned: true });
+  });
+
+  // #14387: the rule is checked as sent (the real column kinds) and the
+  // checked form is the one evaluated.
+  it('preview refuses an impossible date and evaluates nothing', async () => {
+    previewMock.mockClear();
+    const body = JSON.parse(await handlerFor('manage_groups')(
+      { action: 'preview', filterConditions: { operator: 'AND', conditions: [{ field: 'lastSeenAt', operator: 'between', value: { from: '2026-02-30', to: '2026-04-01' } }] } },
+      deviceBoundAuth(),
+    ));
+    expect(body.error).toBe('Invalid filter conditions');
+    expect(JSON.stringify(body.details)).toContain('2026-02-30');
+    expect(previewMock).not.toHaveBeenCalled();
+  });
+
+  it('preview evaluates a numeric range sent as text as numbers', async () => {
+    previewMock.mockClear();
+    const body = JSON.parse(await handlerFor('manage_groups')(
+      { action: 'preview', filterConditions: { operator: 'AND', conditions: [{ field: 'uptimeSeconds', operator: 'between', value: { from: '10', to: '90' } }] } },
+      deviceBoundAuth(),
+    ));
+    expect(body.error).toBeUndefined();
+    expect((previewMock.mock.calls[0] as any[])[0]).toEqual({
+      operator: 'AND', conditions: [{ field: 'uptimeSeconds', operator: 'between', value: { from: 10, to: 90 } }],
+    });
   });
 });
 
@@ -562,6 +624,8 @@ describe('manage_maintenance_windows get — device targets are narrowed', () =>
     mockWindow();
     const body = JSON.parse(await handlerFor('manage_maintenance_windows')({ action: 'get', windowId: 'w1' }, unrestrictedAuth()));
     expect(body.window.deviceIds).toEqual(['dev-1', 'dev-2']);
+    // The stored suppress options are on; the read says that they do nothing (#15483).
+    expect(body.note).toMatch(/standalone windows.*suppress nothing/i);
   });
 });
 
@@ -746,11 +810,11 @@ describe('manage_patches compliance — the org-wide snapshot is not for narrowe
         const where = () => Promise.resolve([{ pending: 2, installed: 1, failed: 0, missing: 1, devicesNeedingPatches: 1 }]);
         return { from: () => ({ innerJoin: () => ({ where }) }) };
       }
+      if (keys.includes('scanned')) {
+        return { from: () => ({ where: (cond: SQL) => { captured.count = cond; return Promise.resolve([{ total: deviceCount, scanned: 1 }]); } }) };
+      }
       if (keys.includes('total')) {
         return { from: () => ({ where: () => Promise.resolve([{ total: 3 }]) }) };
-      }
-      if (keys.includes('deviceCount')) {
-        return { from: () => ({ where: (cond: SQL) => { captured.count = cond; return Promise.resolve([{ deviceCount }]); } }) };
       }
       throw new Error(`unexpected select: ${keys.join(',')}`);
     });

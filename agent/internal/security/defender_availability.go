@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -38,7 +40,7 @@ const defenderAvailabilityTTL = 24 * time.Hour
 const defenderServiceDisabledTTL = time.Hour
 
 // defenderStatusPS is the per-tick Defender status query.
-const defenderStatusPS = "Get-MpComputerStatus | Select-Object AMServiceEnabled,AntispywareEnabled,AntivirusEnabled,RealTimeProtectionEnabled,AntivirusSignatureVersion,AntivirusSignatureLastUpdated,QuickScanEndTime,FullScanEndTime | ConvertTo-Json -Compress"
+const defenderStatusPS = "Get-MpComputerStatus | Select-Object AMRunningMode,AMServiceEnabled,AntispywareEnabled,AntivirusEnabled,RealTimeProtectionEnabled,AntivirusSignatureVersion,AntivirusSignatureLastUpdated,QuickScanEndTime,FullScanEndTime | ConvertTo-Json -Compress"
 
 // defenderGetCommandPS confirms the cmdlet is absent before the gate closes.
 // It runs only when the module directory is missing, at most once per TTL.
@@ -222,6 +224,7 @@ func collectDefenderStatus() (DefenderStatus, error) {
 }
 
 type defenderStatusRaw struct {
+	AMRunningMode                 string `json:"AMRunningMode"`
 	AMServiceEnabled              bool   `json:"AMServiceEnabled"`
 	AntispywareEnabled            bool   `json:"AntispywareEnabled"`
 	AntivirusEnabled              bool   `json:"AntivirusEnabled"`
@@ -249,6 +252,7 @@ func parseDefenderStatus(output string) (DefenderStatus, error) {
 	return DefenderStatus{
 		Enabled:              raw.AntivirusEnabled || raw.AntispywareEnabled || raw.AMServiceEnabled,
 		RealTimeProtection:   raw.RealTimeProtectionEnabled,
+		RunningMode:          strings.TrimSpace(raw.AMRunningMode),
 		DefinitionsVersion:   strings.TrimSpace(raw.AntivirusSignatureVersion),
 		DefinitionsUpdatedAt: normalizeTimeString(raw.AntivirusSignatureLastUpdated),
 		LastQuickScan:        normalizeTimeString(raw.QuickScanEndTime),
@@ -256,10 +260,20 @@ func parseDefenderStatus(output string) (DefenderStatus, error) {
 	}, nil
 }
 
+// psJSONDateRe matches the form Windows PowerShell 5.1 ConvertTo-Json uses for
+// a DateTime: "\/Date(1765000000000)\/" (milliseconds since the Unix epoch, UTC).
+var psJSONDateRe = regexp.MustCompile(`^\\?/Date\((-?\d+)(?:[+-]\d+)?\)\\?/$`)
+
 func normalizeTimeString(value string) string {
 	value = strings.TrimSpace(value)
 	if value == "" {
 		return ""
+	}
+
+	if m := psJSONDateRe.FindStringSubmatch(value); m != nil {
+		if ms, err := strconv.ParseInt(m[1], 10, 64); err == nil {
+			return time.UnixMilli(ms).UTC().Format(time.RFC3339)
+		}
 	}
 
 	layouts := []string{

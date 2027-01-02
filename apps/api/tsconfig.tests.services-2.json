@@ -1,0 +1,26 @@
+{
+  // Every service test that services-1 and services-3 do not take: `exclude`
+  // repeats their `include`.
+  "extends": "./tsconfig.tests.base.json",
+  "compilerOptions": { "tsBuildInfoFile": "./.tsbuild/tests-services-2.tsbuildinfo" },
+  "include": [
+    "src/services/**/*.test.ts"
+  ],
+  "exclude": [
+    "node_modules", "dist",
+    "src/services/a*.test.ts", "src/services/a*/**/*.test.ts",
+    "src/services/b*.test.ts", "src/services/b*/**/*.test.ts",
+    "src/services/p*.test.ts", "src/services/p*/**/*.test.ts",
+    "src/services/q*.test.ts", "src/services/q*/**/*.test.ts",
+    "src/services/r*.test.ts", "src/services/r*/**/*.test.ts",
+    "src/services/s*.test.ts", "src/services/s*/**/*.test.ts",
+    "src/services/t*.test.ts", "src/services/t*/**/*.test.ts",
+    "src/services/u*.test.ts", "src/services/u*/**/*.test.ts",
+    "src/services/v*.test.ts", "src/services/v*/**/*.test.ts",
+    "src/services/w*.test.ts", "src/services/w*/**/*.test.ts",
+    "src/services/x*.test.ts", "src/services/x*/**/*.test.ts",
+    "src/services/y*.test.ts", "src/services/y*/**/*.test.ts",
+    "src/services/z*.test.ts", "src/services/z*/**/*.test.ts"
+  ],
+  "references": [{ "path": "./tsconfig.src.json" }, { "path": "./tsconfig.tests.support.json" }]
+}

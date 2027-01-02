@@ -1055,6 +1055,20 @@ export interface AiAgentDto {
   /** What this API build will accept for `mode` on a write. */
   supportedModes: readonly AiAgentMode[];
   toolAllowlist: string[];
+  /**
+   * Agent tool grants W2 (#13236): capability ids the operator chose in full
+   * in the picker (`ai_agents.tool_capabilities_chosen`), sorted. A picker
+   * record with NO effect on authority: `toolAllowlist` is the grant.
+   */
+  toolCapabilitiesChosen: string[];
+  /**
+   * How many in-ceiling operations of the chosen capabilities this row does
+   * not hold (the agents-list "N ungranted operations to review" badge).
+   * Optional/nullable on the same terms as `lastRunAt` below: only the list
+   * route computes it. `null` = not computed (an organization row whose
+   * partner has no live baseline for this kind).
+   */
+  ungrantedOperationCount?: number | null;
   protectedResources: Partial<AiAgentProtectedResources>;
   limits: Partial<AiAgentLimits>;
   triggers: Partial<AiAgentTriggers>;
@@ -1171,6 +1185,8 @@ export interface AgentToolOperationDto {
 /** One agent-reachable tool's catalog entry — `capability` is an `AgentCapabilityId`. */
 export interface AgentToolCatalogToolDto {
   name: string;
+  /** The name to show. Only a flow has one (`flow__<slug>`): its own name, which is tenant data (#13749). */
+  label?: string;
   capability: string;
   tier: 1 | 2 | 3;
   /** True only when every operation on this tool is read-only. */
@@ -1248,6 +1264,8 @@ export interface AgentPreviewDto {
    */
   operations: Array<{
     key: string;
+    /** The catalog tool's `label`, when it has one: the name of a flow. */
+    label?: string;
     capability: string;
     /**
      * `mode === 'act' && op.actEligible` -> `'unattended'`; else tier 3 ->

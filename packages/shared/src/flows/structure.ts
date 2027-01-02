@@ -1,4 +1,4 @@
-import { FLOW_LIMITS, type FlowDocumentV1, type FlowIssue } from '../validators/flows';
+import { FLOW_LIMITS, type FlowDocument, type FlowIssue } from '../validators/flows';
 import { parseExpr, type FlowPath } from './expr';
 import { extractTemplates } from './templates';
 
@@ -29,7 +29,7 @@ const err = (code: FlowIssue['code'], message: string, stepId?: string, pointer?
   ...(pointer !== undefined ? { pointer } : {}),
 });
 
-export function checkFlowStructure(doc: FlowDocumentV1): FlowIssue[] {
+export function checkFlowStructure(doc: FlowDocument): FlowIssue[] {
   const steps = Array.isArray(doc.steps) ? doc.steps : [];
 
   // Whole-document bounds first; when one trips, nothing else is checked.

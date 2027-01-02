@@ -1,6 +1,7 @@
+import { readAs } from '@/__tests__/readerSettings';
 import '@/lib/i18n';
 import { act, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { freshForTicket } from '@/lib/api/callerVerification';
 import { TicketVerificationBadge } from './TicketVerificationBadge';
 import { ORG, TICKET, row } from './testFixtures';
@@ -68,4 +69,21 @@ it('shows an unavailable state on a failed read rather than a stale verified cla
   vi.mocked(freshForTicket).mockRejectedValue(new Error('offline'));
   render(<TicketVerificationBadge orgId={ORG} ticketId={TICKET} />);
   expect(await screen.findByTestId('cv-badge')).toHaveTextContent('Status unavailable');
+});
+
+describe('the time of a fresh verification', () => {
+  readAs({ clock: '24h', locale: 'en' });
+  const at = (decidedAt: string) => vi.mocked(freshForTicket).mockResolvedValue({ row: { ...verified, decidedAt }, isFresh: true, isConsumed: false });
+
+  it('follows the clock the person chose', async () => {
+    at('2026-09-19T21:05:00Z');
+    render(<TicketVerificationBadge orgId={ORG} ticketId={TICKET} />);
+    expect(await screen.findByTestId('cv-badge')).toHaveTextContent('· 14:05');
+  });
+
+  it('says Unknown when it cannot be read', async () => {
+    at('soon');
+    render(<TicketVerificationBadge orgId={ORG} ticketId={TICKET} />);
+    expect(await screen.findByTestId('cv-badge')).toHaveTextContent('· Unknown');
+  });
 });

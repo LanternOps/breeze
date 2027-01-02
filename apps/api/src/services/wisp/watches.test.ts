@@ -253,7 +253,13 @@ describe('claimDueWatches', () => {
     expect(text).toMatch(/next_due_at <= \$\d+::timestamptz/);
     expect(text).toMatch(/set last_ran_at = \$\d+::timestamptz, next_due_at = \$\d+::timestamptz \+ cadence_minutes \* interval '1 minute'/);
     expect(text).toContain('order by next_due_at');
-    expect(text).toContain('returning *');
+    // #13913: an explicit projection, never `returning *` (a prepared `*`
+    // statement fails on warm connections once a migration adds a column).
+    expect(text).not.toContain('returning *');
+    expect(text).toContain(
+      'returning id, partner_id, org_id, grant_id, kind, params, cadence_minutes, status, stopped_reason, '
+        + 'last_ran_at, next_due_at, created_at, hit_hash, hit_count',
+    );
     expect(params).toEqual(expect.arrayContaining([NOW.toISOString(), 25]));
 
     expect(claimed).toEqual([{

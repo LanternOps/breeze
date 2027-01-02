@@ -45,9 +45,14 @@ func statementFromResult(t *testing.T, stdout string, p providers.BackupProvider
 	t.Helper()
 	var out struct {
 		Attestation *backup.AttestationEnvelope `json:"attestation"`
+		BackupType  string                      `json:"backupType"`
 	}
 	if err := json.Unmarshal([]byte(stdout), &out); err != nil {
 		t.Fatalf("decode result: %v", err)
+	}
+	// noteAttestationDropped tells these results from a backup_run by this key.
+	if out.BackupType == "" {
+		t.Fatal("database and VM results must name their backupType")
 	}
 	if out.Attestation == nil {
 		t.Fatalf("no attestation in result: %s", stdout)

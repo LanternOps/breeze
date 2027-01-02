@@ -48,6 +48,12 @@ export const ghCli = (args) => execFileSync('gh', args, { encoding: 'utf8', stdi
 // git, for the one push the shepherd makes: the rolling ledger branch (W06c).
 export const gitCli = (args, { cwd } = {}) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 120_000 });
 
+const ENQUEUE = `mutation EnqueueReviewed($id: ID!, $sha: GitObjectID!) {
+  enqueuePullRequest(input:{pullRequestId:$id, expectedHeadOid:$sha}) {
+    mergeQueueEntry { enqueuedAt pullRequest { id } }
+  }
+}`;
+
 const DISABLE_AUTO_MERGE = `mutation($pullRequestId: ID!) {
   disablePullRequestAutoMerge(input: { pullRequestId: $pullRequestId }) { clientMutationId }
 }`;
@@ -93,6 +99,9 @@ export function createWriter({ gh, exec = ghCli, git = gitCli, repo }) {
     },
     async enqueue(pr) {
       exec(['pr', 'merge', String(pr), '--auto', '-R', repo]);
+    },
+    async enqueueReviewed(id, sha) {
+      return gh.graphql(ENQUEUE, { id, sha });
     },
     async dispatchMainCi() {
       exec(['workflow', 'run', 'CI', '--ref', 'main', '-R', repo]);

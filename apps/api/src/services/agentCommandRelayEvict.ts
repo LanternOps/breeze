@@ -15,6 +15,15 @@
  *      carries the lease's `connectionToken` (`disconnectAgentConnection`), so
  *      an eviction never closes a newer connection that replaced the one the
  *      producer saw.
+ *   4. Fan-out to every live API process (#13656 W2c): one pub/sub message on
+ *      {@link AGENT_DISCONNECT_CHANNEL}, for every request, whether or not
+ *      step 1 closed it. With more than one API process an agent can hold a
+ *      socket on a process the lease does not name (a superseded socket that
+ *      has not noticed yet), so a local close or the lease owner's close does
+ *      not prove the agent is gone everywhere. Each receiver closes the sockets
+ *      it accepted before the disconnect. At-most-once and never awaited: a
+ *      process that misses it closes the socket at its next batched re-check
+ *      (services/agentSocketRecheck.ts).
  *
  * Every entry gets its own typed {@link EvictOutcome}; callers audit it.
  * Nothing secret travels, so the job is not sealed. The job deliberately has
@@ -31,9 +40,11 @@
  * relay, it refuses to wait on Redis inside a held context (#1105).
  */
 import { randomUUID } from 'crypto';
-import { hasDbAccessContext } from '../db';
+import { hasDbAccessContext, runAfterDbContextCommit } from '../db';
 import { captureException } from './sentry';
-import { readAgentPresenceBatch, type AgentPresenceLease } from './agentPresence';
+import { getRedis } from './redis';
+import { INSTANCE_ID } from './instanceIdentity';
+import { readAgentPresenceBatch, takeAgentDisconnectFence, type AgentPresenceLease } from './agentPresence';
 import {
   agentCommandRelayQueueName,
   beforeTransportDeadline,
@@ -47,6 +58,12 @@ import {
   TRANSPORT_DEADLINE,
   writeRelayAckPayload,
 } from './agentCommandRelay';
+import type { LocalAgentSockets } from './localAgentSockets';
+import {
+  recordAgentRoutingDisconnectReceived,
+  recordAgentRoutingFanout,
+  type AgentRoutingFanoutResult,
+} from './agentRoutingMetrics';
 
 /**
  * Close codes an eviction may use: 4001 credential/tenant cutoff, 4040 org
@@ -266,6 +283,12 @@ async function evictUnguarded(
     else if (result === 'close-failed') outcomes.set(request.agentId, { status: 'close_failed', via: 'local' });
     else remote.push(request);
   }
+
+  // The fan-out (step 4 of the module header): every request, the ones closed
+  // here included. Published after a held context commits (never on a
+  // rollback), at once outside one. Never awaited, so it adds nothing to the
+  // caller, and it changes no outcome below.
+  runAfterDbContextCommit('agentCommandRelayEvict.fanout', () => broadcastAgentDisconnect(valid));
   if (remote.length === 0) return;
 
   // 2. The relay waits on Redis; inside a held DB context that would pin a
@@ -421,4 +444,137 @@ async function enqueueEvictJob(
   }
   const mapped = outcomesFromAck(ack, entries.map((e) => e.agentId));
   for (const [agentId, outcome] of mapped) outcomes.set(agentId, outcome);
+}
+
+// ---------------------------------------------------------------------------
+// Fan-out to every live API process (#13656 W2c)
+// ---------------------------------------------------------------------------
+
+/** Every socket-owning process subscribes (services/agentDisconnectSubscriber.ts). */
+export const AGENT_DISCONNECT_CHANNEL = 'breeze:agent-routing:disconnect';
+/** A publish that has not settled by then is counted `timeout`. No caller waits on it. */
+export const AGENT_DISCONNECT_PUBLISH_TIMEOUT_MS = 1_000;
+
+/**
+ * One close code and reason for up to {@link RELAY_EVICT_MAX_ENTRIES} agents.
+ * Ids only: nothing secret. `fence` is the disconnect's place in the order
+ * presence epochs give sockets (agentPresence.ts): a socket accepted after it
+ * has a higher epoch and was admitted against the committed change, so this
+ * message leaves it open. Null when Redis gave none: the message then closes
+ * whatever socket a receiver holds, as a local close does.
+ */
+interface AgentDisconnectBroadcast {
+  v: 1;
+  origin: string;
+  code: AgentEvictCloseCode;
+  reason: string;
+  fence: number | null;
+  agentIds: string[];
+}
+
+export type DisconnectBroadcastOutcome = AgentRoutingFanoutResult;
+
+function parseAgentDisconnectBroadcast(raw: string): AgentDisconnectBroadcast | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== 'object') return null;
+  const m = parsed as Partial<AgentDisconnectBroadcast>;
+  if (m.v !== 1 || typeof m.origin !== 'string' || m.origin.length === 0) return null;
+  if (m.fence !== null && !(Number.isSafeInteger(m.fence) && m.fence! > 0)) return null;
+  if (!Array.isArray(m.agentIds) || m.agentIds.length === 0 || m.agentIds.length > RELAY_EVICT_MAX_ENTRIES) return null;
+  // The code and reason are checked by the same rule as an eviction request.
+  if (!m.agentIds.every((agentId) => isValidEvictRequest({ agentId, code: m.code, reason: m.reason }))) return null;
+  return m as AgentDisconnectBroadcast;
+}
+
+/**
+ * Ask every other API process to close the sockets it accepted before now for
+ * these agents. Call it once the change that ends them is committed: the fence
+ * is taken here, first, so a socket admitted under the old state is always
+ * below it. Never rejects and is bounded (the fence by
+ * AGENT_PRESENCE_EPOCH_WAIT_MS, the publish by
+ * {@link AGENT_DISCONNECT_PUBLISH_TIMEOUT_MS}), but callers do not await it.
+ * One PUBLISH per distinct (code, reason) per {@link RELAY_EVICT_MAX_ENTRIES}
+ * agents. Invalid requests are dropped. This process ignores its own message:
+ * the caller has closed its sockets here.
+ */
+export async function broadcastAgentDisconnect(requests: readonly EvictRequest[]): Promise<DisconnectBroadcastOutcome> {
+  const groups = new Map<string, { code: AgentEvictCloseCode; reason: string; agentIds: Set<string> }>();
+  for (const request of requests) {
+    if (!isValidEvictRequest(request)) continue;
+    const key = `${request.code}\n${request.reason}`;
+    const group = groups.get(key) ?? { code: request.code, reason: request.reason, agentIds: new Set<string>() };
+    group.agentIds.add(request.agentId);
+    groups.set(key, group);
+  }
+  if (groups.size === 0) return 'published';
+
+  const finish = (result: DisconnectBroadcastOutcome, detail?: unknown): DisconnectBroadcastOutcome => {
+    recordAgentRoutingFanout('disconnect_broadcast', result);
+    if (result === 'failed' || result === 'timeout') {
+      logRelayDispatchIssue(`agent disconnect fan-out ${result}; sockets on other processes stay open until their re-check`, detail);
+    }
+    return result;
+  };
+
+  try {
+    const redis = getRedis();
+    if (!redis || typeof redis.publish !== 'function') return finish('unavailable');
+    const fence = await takeAgentDisconnectFence();
+    const messages: string[] = [];
+    for (const { code, reason, agentIds } of groups.values()) {
+      const ids = [...agentIds];
+      for (let i = 0; i < ids.length; i += RELAY_EVICT_MAX_ENTRIES) {
+        const message: AgentDisconnectBroadcast = {
+          v: 1, origin: INSTANCE_ID, code, reason, fence, agentIds: ids.slice(i, i + RELAY_EVICT_MAX_ENTRIES),
+        };
+        messages.push(JSON.stringify(message));
+      }
+    }
+    const sent = await beforeTransportDeadline(
+      Promise.all(messages.map((message) => redis.publish(AGENT_DISCONNECT_CHANNEL, message))),
+      Date.now() + AGENT_DISCONNECT_PUBLISH_TIMEOUT_MS,
+    );
+    return sent === TRANSPORT_DEADLINE ? finish('timeout', `${groups.size} group(s)`) : finish('published');
+  } catch (err) {
+    return finish('failed', err);
+  }
+}
+
+/** What a receiver needs of this process's socket map (services/localAgentSockets.ts). */
+export type DisconnectReceiverSockets = Pick<LocalAgentSockets, 'disconnectAgent' | 'getAgentPresenceEpoch'>;
+
+/**
+ * Apply one fan-out message on this process; answers how many local sockets it
+ * closed. A socket whose presence epoch is above the message's fence was
+ * accepted after the disconnect and stays open. Without an order on either
+ * side (a message with no fence, or a socket Redis gave no epoch yet) the
+ * socket is closed.
+ */
+export function handleAgentDisconnectBroadcast(raw: string, sockets: DisconnectReceiverSockets | null): number {
+  const message = parseAgentDisconnectBroadcast(raw);
+  if (!message) {
+    recordAgentRoutingDisconnectReceived('malformed');
+    return 0;
+  }
+  if (message.origin === INSTANCE_ID) {
+    recordAgentRoutingDisconnectReceived('self');
+    return 0;
+  }
+  recordAgentRoutingDisconnectReceived('applied');
+  if (!sockets) return 0;
+  let closed = 0;
+  for (const agentId of message.agentIds) {
+    const epoch = sockets.getAgentPresenceEpoch(agentId);
+    if (message.fence !== null && epoch !== null && epoch > message.fence) {
+      recordAgentRoutingDisconnectReceived('fenced');
+      continue;
+    }
+    if (sockets.disconnectAgent(agentId, message.code, message.reason) === 'closed') closed += 1;
+  }
+  return closed;
 }

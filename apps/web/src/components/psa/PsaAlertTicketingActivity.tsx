@@ -3,11 +3,16 @@ import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import { ActionError, handleActionError, runAction } from '../../lib/runAction';
 
-type FailureState = 'failed' | 'skipped_no_company' | 'needs_attention';
+// What the list shows: every state in which a ticket stopped short and a person
+// has to look. The server takes a human action only on the first three.
+const ACTIONABLE_STATES = ['failed', 'skipped_no_company', 'needs_attention'] as const;
+const LISTED_STATES = [...ACTIONABLE_STATES, 'rejected', 'skipped_ambiguous_company'] as const;
+type ListedState = (typeof LISTED_STATES)[number];
+const isActionable = (state: ListedState) => (ACTIONABLE_STATES as readonly string[]).includes(state);
 type Mapping = {
   id: string;
   alertId: string | null;
-  createState: FailureState;
+  createState: ListedState;
   lastError: string | null;
   createAnywayUsed?: boolean;
 };
@@ -35,7 +40,7 @@ export default function PsaAlertTicketingActivity({ connectionId, canManage }: {
     setLoading(true);
     setLoadFailed(false);
     try {
-      const query = new URLSearchParams({ connectionId, createState: 'failed,skipped_no_company,needs_attention', includeCounts: 'true', page: String(page), limit: '20' });
+      const query = new URLSearchParams({ connectionId, createState: LISTED_STATES.join(','), includeCounts: 'true', page: String(page), limit: '20' });
       const response = await fetchWithAuth(`/psa/tickets?${query}`);
       if (!response.ok) throw new Error('Activity unavailable');
       const result = await response.json() as Activity;
@@ -103,6 +108,7 @@ export default function PsaAlertTicketingActivity({ connectionId, canManage }: {
           </div>)}
         </dl>
         <p className="mt-4 text-sm text-muted-foreground">{t(/* i18n-dynamic */ `${PREFIX}.help`)}</p>
+        {activity.data.some(row => !isActionable(row.createState)) && <p className="mt-1 text-sm text-muted-foreground">{t(/* i18n-dynamic */ `${PREFIX}.helpListedOnly`)}</p>}
         {activity.data.length === 0 ? <p className="mt-3 text-sm" data-testid="psa-ticketing-empty">{t(/* i18n-dynamic */ `${PREFIX}.empty`)}</p> :
           <ul className="mt-3 divide-y">
             {activity.data.map(row => <li key={row.id} className="py-3">
@@ -112,7 +118,7 @@ export default function PsaAlertTicketingActivity({ connectionId, canManage }: {
                   {row.lastError && <p className="mt-1 break-words text-sm text-muted-foreground">{row.lastError}</p>}
                   {row.alertId && <a href={`/alerts/${row.alertId}`} className="mt-1 inline-block text-sm text-primary underline underline-offset-2 focus-visible:ring-2 focus-visible:ring-ring" data-testid={`psa-ticketing-alert-${row.id}`}>{t(/* i18n-dynamic */ `${PREFIX}.viewAlert`)}</a>}
                 </div>
-                {canManage && <div className="flex flex-wrap gap-2">
+                {canManage && isActionable(row.createState) && <div className="flex flex-wrap gap-2">
                   {row.createState === 'needs_attention' && !row.createAnywayUsed && <button type="button" className={buttonClass} disabled={busy || loading} onClick={() => setConfirmCreate(row.id)} data-testid={`psa-ticketing-create-anyway-${row.id}`}>{t(/* i18n-dynamic */ `${PREFIX}.createAnyway`)}</button>}
                   <button type="button" className={buttonClass} disabled={busy || loading} onClick={() => void act(`/psa/ticket-mappings/${row.id}/mark-handled`, { expectedState: row.createState })} data-testid={`psa-ticketing-mark-handled-${row.id}`}>{t(/* i18n-dynamic */ `${PREFIX}.markHandled`)}</button>
                 </div>}

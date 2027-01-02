@@ -29,6 +29,14 @@ vi.mock('../../db/schema', () => ({
     aiAgentRunId: 'aiAgentRunId',
     outputPurgedAt: 'outputPurgedAt'
   },
+  deviceCommands: {
+    id: 'deviceCommands.id',
+    deviceId: 'deviceCommands.deviceId',
+    type: 'deviceCommands.type',
+    status: 'deviceCommands.status',
+    payload: 'deviceCommands.payload',
+    deliverBy: 'deviceCommands.deliverBy'
+  },
   scripts: {
     id: 'id',
     name: 'name',
@@ -78,6 +86,7 @@ vi.mock('./helpers', async (importOriginal) => ({
   getDeviceWithOrgCheck: vi.fn()
 }));
 
+import { outputExcerpt } from '@breeze/shared';
 import { scriptsRoutes } from './scripts';
 import { db } from '../../db';
 import { getDeviceWithOrgCheck } from './helpers';
@@ -383,6 +392,75 @@ describe('device scripts routes', () => {
 
       expect(body.data[0].aiInitiatorKind).toBeNull();
       expect(body.data[0].hasAiOrigin).toBe(false);
+    });
+  });
+
+  it('selects the queued command delivery deadline in the same query as deliverBy (#13116)', async () => {
+    vi.mocked(getDeviceWithOrgCheck).mockResolvedValueOnce({
+      id: 'device-1',
+      orgId: 'org-123',
+      hostname: 'host-1'
+    } as never);
+
+    const limit = vi.fn().mockResolvedValue([
+      { id: 'exec-q', status: 'queued', deliverBy: '2026-12-18T00:00:00.000Z', createdAt: new Date('2026-12-11T00:00:00.000Z') }
+    ]);
+    const orderBy = vi.fn().mockReturnValue({ limit });
+    const where = vi.fn().mockReturnValue({ orderBy });
+    const leftJoin = vi.fn().mockReturnValue({ where });
+    const from = vi.fn().mockReturnValue({ leftJoin });
+    const select = vi.fn().mockReturnValue({ from });
+    vi.mocked(db.select).mockImplementationOnce(select as never);
+
+    const res = await app.request('/devices/device-1/scripts', {
+      method: 'GET',
+      headers: { Authorization: 'Bearer token' }
+    });
+
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.data[0].deliverBy).toBe('2026-12-18T00:00:00.000Z');
+    // One query for the whole page, not one per row: the projection carries it.
+    expect(db.select).toHaveBeenCalledTimes(1);
+    expect(select.mock.calls[0]![0]).toHaveProperty('deliverBy');
+  });
+
+  describe('?output=excerpt', () => {
+    const runs = [
+      { id: 'json', stdout: `a\n{"k":"${'x'.repeat(9000)}"}`, stderr: '', errorMessage: null },
+      { id: 'blanks', stdout: `a\nlast${'\n'.repeat(9000)}`, stderr: '', errorMessage: null },
+      { id: 'crlf', stdout: 'a\r\nlast\r\n\r\n', stderr: '', errorMessage: null },
+      { id: 'stderr', stdout: null, stderr: 'e1\ne2\n', errorMessage: null },
+      { id: 'message', stdout: '', stderr: 'e1', errorMessage: ' boom ' },
+      { id: 'empty', stdout: '', stderr: '', errorMessage: null },
+      { id: 'purged', stdout: null, stderr: null, errorMessage: null, outputPurgedAt: '2026-01-01T00:00:00.000Z' }
+    ];
+
+    async function list(query: string) {
+      vi.mocked(getDeviceWithOrgCheck).mockResolvedValueOnce({ id: 'device-1', orgId: 'org-123' } as never);
+      const limit = vi.fn().mockResolvedValue(runs);
+      const orderBy = vi.fn().mockReturnValue({ limit });
+      const where = vi.fn().mockReturnValue({ orderBy });
+      const leftJoin = vi.fn().mockReturnValue({ where });
+      vi.mocked(db.select).mockReturnValueOnce({ from: vi.fn().mockReturnValue({ leftJoin }) } as never);
+      const res = await app.request(`/devices/device-1/scripts${query}`, { headers: { Authorization: 'Bearer token' } });
+      expect(res.status).toBe(200);
+      return res.json();
+    }
+
+    it('sends the excerpt of each run in place of its stdout and stderr', async () => {
+      const { data } = await list('?output=excerpt');
+      expect(data).toEqual(runs.map(({ stdout, stderr, ...run }) => ({
+        ...run,
+        excerpt: outputExcerpt({ stdout, stderr, errorMessage: run.errorMessage })
+      })));
+      expect(data.map((run: { excerpt: string }) => run.excerpt)).toEqual([
+        `{"k":"${'x'.repeat(133)}…`, 'last', 'last', 'e2', 'boom', '', ''
+      ]);
+    });
+
+    it.each(['', '?output=full'])('leaves the response as it was for "%s"', async (query) => {
+      expect(await list(query)).toEqual({ data: runs });
     });
   });
 });

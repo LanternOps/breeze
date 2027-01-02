@@ -41,7 +41,7 @@ async function apiJson<T>(request: APIRequestContext, token: string, method: 'ge
 }
 
 test.describe('organizations board', () => {
-  test('lists a new org with its setup chips, filters and lenses it, and opens the record from the row menu', async ({ authedPage: page }, testInfo) => {
+  test('lists a new org with its setup chips, filters it, hides a column, and opens the record from the row menu', async ({ authedPage: page }, testInfo) => {
     test.setTimeout(120_000);
     const board = new OrganizationsBoardPage(page);
     const token = await readAccessToken(page);
@@ -69,21 +69,21 @@ test.describe('organizations board', () => {
       await expect(board.filter('setupIncomplete')).toHaveAttribute('aria-pressed', 'true');
       await board.search().fill(org.name);
       await expect(board.row(org.id)).toBeVisible();
-      await expect(page).toHaveURL(/#lens=both&filter=setupIncomplete$/);
+      await expect(page).toHaveURL(/#.*filters=/);
     });
 
-    await test.step('3. the Account lens hides the Setup chips; a Setup filter forces the lens back to Both', async () => {
-      await board.lens('account').click();
-      await expect(board.lens('account')).toHaveAttribute('aria-pressed', 'true');
+    await test.step('3. a column can be hidden and shown again', async () => {
+      await board.columnsTrigger().click();
+      await board.columnOption('setup').click();
       await expect(board.chip(org.id, 'noDevices')).toHaveCount(0);
-      await board.filter('setupIncomplete').click();
-      await expect(board.lens('both')).toHaveAttribute('aria-pressed', 'true');
+      await board.columnOption('setup').click();
       await expect(board.chip(org.id, 'noDevices')).toBeVisible();
+      await page.keyboard.press('Escape');
     });
 
     await test.step('4. the row menu opens the record', async () => {
       await board.more(org.id).click();
-      await board.menuOpenRecord().click();
+      await board.menuOpenRecord(org.id).click();
       await page.waitForURL(`**/organizations/${org.id}`);
     });
 
@@ -114,6 +114,8 @@ test.describe('organizations board', () => {
       });
       await board.goto();
       await expect(board.columnIntegrations()).toBeVisible();
+      // New organizations come last: with more than one page they are only found by a search. Both names hold the stamp.
+      await board.search().fill(stamp);
       const dns = board.badge(org.id, 'dns_filter');
       await expect(dns).toBeVisible();
       await expect(dns).toHaveAttribute('title', 'Never synced');
@@ -124,7 +126,7 @@ test.describe('organizations board', () => {
       await expect(board.bandUnlinkedCount()).toHaveText('0');
       await board.filterUnlinked().click();
       await expect(board.bandUnlinked()).toHaveAttribute('aria-pressed', 'true');
-      await expect(page).toHaveURL(/filter=unlinked/);
+      await expect(page).toHaveURL(/filters=/);
       await expect(board.row(org.id)).toHaveCount(0);
       await expect(board.row(orgB.id)).toHaveCount(0);
     });

@@ -42,9 +42,12 @@ import { createAuditLog } from './auditService';
 import { findUnresolvedIsolations } from './networkIsolation/lifecycle';
 import { revalidateTicketAssignee } from './ticketService';
 import { advanceUserEpochs, revokeAllRefreshFamilies, runPostCommitCleanup, type Tx } from './authLifecycle';
+import { followFoldedAlertRules, type FoldedAlertRule } from './foldedAlertRules';
+import { automationNamesFoldedRule, carryFoldedRuleCooldowns, switchedOffAlertRuleCount } from './orgMergeAlertRules';
 import {
   buildKeepSurvivor,
   buildKeepSurvivorDropCount,
+  buildLinkedPolicyRepoint,
   buildRepoint,
   buildRepointDedupe,
   buildRepointDedupeDropCount,
@@ -88,6 +91,11 @@ import { lockPortalEntraOrgMappings } from './portalEntraTenantProof';
 // pattern `tenantCascade.ts` uses for `topologicalCascadeOrder`.
 import * as self from './orgMerge';
 import { lockEnrollmentCredentialsForOrgIds } from './enrollmentCredentialExpiry';
+import { invalidateStatusGroupPresence } from './statusGroupPresence';
+import { lockFlowSlugsForPartner } from './flows/slugLock';
+import { takeDefaultListsLock } from './softwareInventoryDefaultLists';
+import { erasureHasBegun } from './orgJobRequests';
+import { schedulePatchComplianceMarks } from './patchCompliance/marks';
 
 // ---------------------------------------------------------------------------
 // Public types
@@ -146,6 +154,8 @@ export interface OrgMergeEventSummary {
   warnings: string[];
   /** Present on merges performed after topology foundation rollout. */
   topology?: { rekeyed: number; fenced: number };
+  /** Built-in alert rules folded into the survivor's (foldedAlertRules.ts reads them back). */
+  foldedAlertRules?: FoldedAlertRule[];
 }
 
 export interface OrgMergeResult extends OrgMergeEventSummary {
@@ -615,6 +625,12 @@ export async function assertNotBothHaveLiveHourBlock(loserOrgId: string, survivo
   if (rows.length >= 2) throw new MergeValidationError(DUAL_LIVE_HOUR_BLOCK_MESSAGE);
 }
 
+async function assertNoErasureHasBegun(loserOrgId: string, survivorOrgId: string): Promise<void> {
+  if (await erasureHasBegun([loserOrgId, survivorOrgId])) {
+    throw new MergeValidationError('One of the organizations is being erased');
+  }
+}
+
 /** Load both orgs under a system context and validate the pair. Throws `MergeValidationError`. */
 export async function loadAndValidate(
   input: Pick<ExecuteOrgMergeInput, 'loserOrgId' | 'survivorOrgId' | 'partnerId'>,
@@ -650,7 +666,11 @@ export async function loadAndValidate(
   const reason = validateMergePair(loser, survivor);
   if (reason) throw new MergeValidationError(reason);
   await dbModule.runOutsideDbContext(() =>
-    dbModule.withSystemDbAccessContext(() => assertNotBothHaveLiveHourBlock(loser.id, survivor.id)),
+    dbModule.withSystemDbAccessContext(async () => {
+      await assertNotBothHaveLiveHourBlock(loser.id, survivor.id);
+      // Before the fence, which cuts off the devices and users of the loser.
+      await assertNoErasureHasBegun(loser.id, survivor.id);
+    }),
   );
   return { loser, survivor };
 }
@@ -878,6 +898,35 @@ export async function lockMergePartnerGroupRows(partnerId: string): Promise<void
 }
 
 /**
+ * Step 1b of the Phase B lock order: the loser's Jobs, then its flows, the
+ * order a conversion, switch and revert lock them in. The walk moves both
+ * later. The survivor's Jobs that name an alert rule about to be combined are
+ * locked with them: the walk rewrites those (orgMergeAlertRules.ts). Jobs FOR NO KEY UPDATE, the strength of that move and of a
+ * conversion's lock, which lets a flow admission's KEY SHARE through; flows FOR
+ * UPDATE, as the walk's flows executor takes them.
+ */
+export async function lockMergeJobAndFlowRows(loserOrgId: string, survivorOrgId: string): Promise<void> {
+  await dbModule.db.execute(sql`
+    SELECT id FROM automations
+     WHERE org_id = ${uuid(loserOrgId)}
+        OR (org_id = ${uuid(survivorOrgId)} AND ${automationNamesFoldedRule(loserOrgId, survivorOrgId)})
+     ORDER BY created_at, id FOR NO KEY UPDATE`);
+  await dbModule.db.execute(sql`
+    SELECT id FROM flows WHERE org_id = ${uuid(loserOrgId)} ORDER BY created_at, id FOR UPDATE`);
+}
+
+/**
+ * Step 1d of the Phase B lock order: the loser's software policies, at the
+ * strength of the move that follows. A writer of the two default lists takes
+ * them by name, not by id. The fence lets no new one in, but the drain is a time
+ * and not a lock, so one that outlasts it is waited for at its own lock.
+ */
+export async function lockMergeSoftwarePolicies(loserOrgId: string): Promise<void> {
+  await takeDefaultListsLock(dbModule.db, loserOrgId);
+  await dbModule.db.execute(sql`SELECT id FROM software_policies WHERE org_id = ${uuid(loserOrgId)} ORDER BY id FOR NO KEY UPDATE`);
+}
+
+/**
  * Re-read both orgs inside the merge transaction, `FOR NO KEY UPDATE`, and re-assert
  * the pair is still mergeable (I2). Must run after the advisory locks and
  * before any row write.
@@ -950,6 +999,9 @@ export async function assertPairStillMergeable(
     throw new MergeValidationError(`${reason} (re-checked inside the merge transaction)`);
   }
   await assertNotBothHaveLiveHourBlock(loser.id, survivor.id);
+  // An erasure that has begun checked this organization under its row lock, so
+  // from here either it sees this merge or this merge sees it.
+  await assertNoErasureHasBegun(loser.id, survivor.id);
 }
 
 async function exec(statement: SQL): Promise<number> {
@@ -1158,6 +1210,9 @@ export async function runPostPassFixups(
        SET target_id = ${uuid(survivorOrgId)}
      WHERE level = 'organization'
        AND target_id = ${uuid(loserOrgId)}`);
+  // The survivor's own devices can get another patch policy from these. The ones that
+  // move are marked by a trigger when their organization changes.
+  if (assignmentsMoved > 0) schedulePatchComplianceMarks({ kind: 'policy-owner', owner: { orgId: survivorOrgId } });
 
   // accounting_entity_mappings (QuickBooks Phase B) is polymorphic the same way
   // config_policy_assignments is — (breeze_entity_type, breeze_entity_id), no
@@ -1414,6 +1469,7 @@ export async function executeOrgMerge(input: ExecuteOrgMergeInput): Promise<OrgM
 
   await self.fenceLoser(loser);
 
+  let foldedAlertRules: FoldedAlertRule[] = [];
   let result: OrgMergeResult;
   try {
     result = await dbModule.runOutsideDbContext(() =>
@@ -1442,6 +1498,25 @@ export async function executeOrgMerge(input: ExecuteOrgMergeInput): Promise<OrgM
         //    under the export locks, which come after. The cost is that a
         //    delete (or owner change) of any of the partner's groups queues
         //    behind the merge.
+        // 1b. The loser's Job rows and the survivor's that name a combined alert
+        //    rule, then the loser's flow rows (lockMergeJobAndFlowRows,
+        //    #12444). A Job edit, and a flow enable, disable, pause or draft
+        //    save, locks its row and then, through the export triggers, the
+        //    export locks; a conversion locks the Job, takes the export locks
+        //    with its draft, and a switch locks Job then flow. The walk needs
+        //    those rows after step 2.
+        // 1c. The partner's flow slug lock (lockFlowSlugsForPartner), after the
+        //    flow rows as in enable and switch. A draft create or conversion in
+        //    ANY of the partner's orgs, the survivor included, takes it, inserts
+        //    its slug and only then takes the export locks. Under step 2 the
+        //    merge could not see that slug and would wait for it in the walk.
+        //    With this lock no such slug is in flight, and none is added before
+        //    the merge ends.
+        // 1d. The lock of the loser's default software lists, then its software
+        //    policies (lockMergeSoftwarePolicies, #15435).
+        //    The software remediation job holds its policy FOR SHARE and then
+        //    locks the device; "keep removing" takes the two in that order too.
+        //    The walk moves both, the devices (step 4) first.
         // 2. Both orgs' exclusive partner-export locks, UUID-ascending:
         //    breeze_partner_export_lock_orgs_exclusive raises P0001 on
         //    out-of-order acquisition (migrations/2026-07-22-partner-export-lock-
@@ -1483,6 +1558,9 @@ export async function executeOrgMerge(input: ExecuteOrgMergeInput): Promise<OrgM
         await dbModule.db.execute(sql`SELECT set_config('breeze.org_merge', 'on', true)`);
         await lockPortalEntraOrgMappings([loser.id, survivor.id]);
         await self.lockMergePartnerGroupRows(input.partnerId);
+        await self.lockMergeJobAndFlowRows(loser.id, survivor.id);
+        await lockFlowSlugsForPartner(input.partnerId);
+        await self.lockMergeSoftwarePolicies(loser.id);
         const locked = [loser.id, survivor.id].sort();
         await dbModule.db.execute(
           sql`SELECT public.breeze_partner_export_lock_orgs_exclusive(ARRAY[${sql.join(
@@ -1565,6 +1643,14 @@ export async function executeOrgMerge(input: ExecuteOrgMergeInput): Promise<OrgM
         // Two passes, `resolve` before `move` — see MergePolicyPhase for why
         // one pass is not merely slower but wrong.
         for (const phase of ['resolve', 'move'] as const) {
+          if (phase === 'move') {
+            // Policies and what they name move together, ahead of the walk,
+            // which then finds none of these rows left (LINKED_POLICY_TABLES).
+            const linked = await dbModule.db.execute(buildLinkedPolicyRepoint(loser.id, survivor.id)) as unknown as Array<{ name: string; moved: number }>;
+            for (const { name, moved } of linked) {
+              if (moved > 0) summary[name] = { moved, dropped: summary[name]?.dropped ?? 0 };
+            }
+          }
           for (const table of order) {
             const policy = policies.get(table);
             if (!policy) {
@@ -1581,6 +1667,7 @@ export async function executeOrgMerge(input: ExecuteOrgMergeInput): Promise<OrgM
               };
             }
             notes.push(...outcome.notes);
+            if (outcome.foldedAlertRules) foldedAlertRules = outcome.foldedAlertRules;
             if (INTEGRATION_CONNECTION_TABLES.includes(table) && outcome.dropped > 0) {
               connectionDrops.push({ table, dropped: outcome.dropped });
             }
@@ -1605,7 +1692,9 @@ export async function executeOrgMerge(input: ExecuteOrgMergeInput): Promise<OrgM
           notes,
         });
 
-        const eventSummary: OrgMergeEventSummary = { tables: summary, warnings, topology };
+        const eventSummary: OrgMergeEventSummary = {
+          tables: summary, warnings, topology, ...(foldedAlertRules.length > 0 ? { foldedAlertRules } : {}),
+        };
         const [event] = await dbModule.db
           .insert(orgMergeEvents)
           .values({
@@ -1615,6 +1704,10 @@ export async function executeOrgMerge(input: ExecuteOrgMergeInput): Promise<OrgM
             survivorOrgId: survivor.id,
             actorUserId: input.performedBy,
             summary: eventSummary,
+            // The time of this insert, not of the start of the transaction: an
+            // erasure confirmed in between must see that the merge came after it
+            // (adminErasureRefusal in orgJobRequests.ts).
+            createdAt: sql`clock_timestamp()`,
           })
           .returning({ id: orgMergeEvents.id });
         if (!event) throw new Error('[orgMerge] org_merge_events insert returned no row');
@@ -1676,8 +1769,23 @@ export async function executeOrgMerge(input: ExecuteOrgMergeInput): Promise<OrgM
 
   // Phase B is committed and irreversible from here — never unfence past this
   // point, whatever the stamp does.
+  //
+  // The merge repointed groups and devices without a whole-group evaluation,
+  // so end what was recorded about either org's status groups (#13956): the
+  // survivor may now hold the loser's status groups, and a queued status job
+  // still carries the loser's org id. Never throws.
+  await Promise.all([
+    invalidateStatusGroupPresence(loser.id),
+    invalidateStatusGroupPresence(survivor.id),
+  ]);
   await self.stampTerminalShell(input, loser);
-
+  await carryFoldedRuleCooldowns(foldedAlertRules);
+  const left = await followFoldedAlertRules({ partnerId: input.partnerId, survivorOrgId: survivor.id, rules: foldedAlertRules });
+  if (left.length > 0) {
+    result.warnings.push(
+      `settings: these still name an alert rule that was combined: ${left.join(', ')} — Breeze keeps trying for a day`,
+    );
+  }
 
   return result;
 }
@@ -1959,6 +2067,12 @@ export async function previewOrgMerge(
       for (const survivorRevoke of Object.values(CUSTOM_WOULD_REVOKE_SURVIVOR_COUNTS)) {
         const revokedOnSurvivor = await scalarCount(survivorRevoke.count(survivorOrgId));
         if (revokedOnSurvivor > 0) notes.push(survivorRevoke.note(revokedOnSurvivor));
+      }
+      const switchedOff = await scalarCount(switchedOffAlertRuleCount(loserOrgId, survivorOrgId));
+      if (switchedOff > 0) {
+        notes.push(
+          `this merge will SWITCH OFF ${switchedOff} built-in alert rule(s) of the surviving organization — the merged-away organization has the same rule switched off, and the combined rule stays off; switch it on again after the merge if you want these alerts`,
+        );
       }
       const fencedTasks = await scalarCount(CUSTOM_WOULD_REVOKE_COUNTS.ai_operator_tasks!(loserOrgId));
       if (fencedTasks > 0) {

@@ -4,6 +4,9 @@ import userEvent from '@testing-library/user-event';
 import type { DeviceVolumeHistoryResponse } from '@breeze/shared';
 import { i18n, loadLocale } from '@/lib/i18n';
 
+const scrollWithinNearest = vi.hoisted(() => vi.fn<typeof import('@/lib/scrollWithin').scrollWithinNearest>(() => true));
+vi.mock('@/lib/scrollWithin', () => ({ scrollWithinNearest }));
+
 // recharts' ResponsiveContainer needs ResizeObserver, which jsdom does not provide.
 class ResizeObserverStub {
   observe() {}
@@ -46,6 +49,7 @@ describe('DeviceStorageCard', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-12-03T12:00:00Z'));
     fetchWithAuth.mockReset();
+    window.location.hash = '';
   });
 
   afterEach(() => {
@@ -60,6 +64,15 @@ describe('DeviceStorageCard', () => {
     expect(screen.getByTestId('device-storage-range-90d')).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByTestId('device-storage-range-30d')).toHaveAttribute('aria-pressed', 'false');
     expect(screen.getByTestId('device-storage-range-all')).toHaveTextContent('All');
+  });
+
+  it('opens with the range of the address, and writes another choice there', async () => {
+    window.location.hash = '#performance/storage&perfRange=7d&storageRange=1y';
+    await renderWith(WINDOWS_FIXTURE);
+    await waitFor(() => expect(fetchWithAuth).toHaveBeenLastCalledWith('/devices/dev-1/disks/history?range=1y', expect.anything()));
+    expect(screen.getByRole('button', { name: '1y' })).toHaveAttribute('aria-pressed', 'true');
+    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(screen.getByRole('button', { name: '30d' }));
+    expect(window.location.hash).toBe('#performance/storage&perfRange=7d&storageRange=30d');
   });
 
   it("shows the system drive's pace, date range, need and the estimated marks", async () => {
@@ -269,36 +282,26 @@ describe('DeviceStorageCard', () => {
   });
 
   describe('focus', () => {
-    const scrollIntoView = vi.fn();
-    const original = Element.prototype.scrollIntoView;
-    beforeEach(() => {
-      Element.prototype.scrollIntoView = scrollIntoView;
-      scrollIntoView.mockClear();
-    });
-    afterEach(() => {
-      Element.prototype.scrollIntoView = original;
-    });
-
     it('scrolls itself into view when focused', async () => {
       await renderWith(WINDOWS_FIXTURE, { focused: true });
-      await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(1));
-      expect(scrollIntoView.mock.contexts[0]).toBe(screen.getByTestId('device-storage-card'));
-      expect(scrollIntoView).toHaveBeenCalledWith(expect.objectContaining({ block: 'start' }));
+      await waitFor(() => expect(scrollWithinNearest).toHaveBeenCalledTimes(1));
+      expect(scrollWithinNearest.mock.calls[0][0]).toBe(screen.getByTestId('device-storage-card'));
+      expect(scrollWithinNearest).toHaveBeenCalledWith(screen.getByTestId('device-storage-card'), { block: 'start', behavior: 'smooth' });
     });
 
     it('does not scroll when not focused, and scrolls again only on a new focus', async () => {
       fetchWithAuth.mockResolvedValue(okJson(WINDOWS_FIXTURE));
       const { rerender } = render(<DeviceStorageCard deviceId="dev-1" />);
       await screen.findAllByTestId('device-storage-volume');
-      expect(scrollIntoView).not.toHaveBeenCalled();
+      expect(scrollWithinNearest).not.toHaveBeenCalled();
       rerender(<DeviceStorageCard deviceId="dev-1" focused />);
-      await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(scrollWithinNearest).toHaveBeenCalledTimes(1));
       await userEvent.click(screen.getByTestId('device-storage-range-30d'));
       await screen.findAllByTestId('device-storage-volume');
-      expect(scrollIntoView).toHaveBeenCalledTimes(1);
+      expect(scrollWithinNearest).toHaveBeenCalledTimes(1);
       rerender(<DeviceStorageCard deviceId="dev-1" focused={false} />);
       rerender(<DeviceStorageCard deviceId="dev-1" focused />);
-      await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(scrollWithinNearest).toHaveBeenCalledTimes(2));
     });
   });
 });

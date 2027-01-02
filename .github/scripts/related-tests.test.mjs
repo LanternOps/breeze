@@ -17,17 +17,42 @@ const edgesFixture = JSON.parse(read('.github/scripts/fixtures/related-tests/imp
 
 // ── C1: the always list ──────────────────────────────────────────────────────
 
-test('every always-candidate is listed (in unit-always-tests.txt or as a path-reader-map reader)', () => {
-  const listed = new Set([...related.loadAlwaysList(read(related.ALWAYS_PATH)), ...related.readerTests(read(related.READER_MAP_PATH))]);
+test('the per-job graph includes every file-reading test identified by the independent tree scan', () => {
   const candidates = related.scanAlwaysCandidates(REPO_ROOT);
   assert.ok(candidates.length > 100, `the scan found only ${candidates.length} candidates; is it walking the right trees?`);
-  const missing = candidates.filter(file => !listed.has(file));
-  assert.deepEqual(missing, [], `add these to ${related.ALWAYS_PATH} (they read files or import by a non-literal path, so the import graph cannot see what they depend on):\n${missing.join('\n')}`);
+  const readers = read(related.READER_MAP_PATH);
+  for (const job of Object.keys(related.RELATED_JOBS)) {
+    const graph = related.staticImportGraph(REPO_ROOT, job);
+    const tests = new Set(graph.tests);
+    assert.ok(tests.size > 0, job);
+    const always = related.alwaysTests(graph.candidates, read(related.ALWAYS_PATH), readers);
+    const covered = new Set([...always, ...related.readerTests(readers)]);
+    assert.deepEqual(candidates.filter(file => tests.has(file) && !covered.has(file)), [], job);
+  }
+});
+
+test('new file readers need no policy edit, mapped readers stay separate and explicit pins win', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'related-reader-'));
+  try {
+    const base = 'apps/web/src/';
+    const put = (file, text) => {
+      mkdirSync(dirname(join(dir, file)), { recursive: true });
+      writeFileSync(join(dir, file), text);
+    };
+    for (const name of ['auto', 'mapped', 'both']) put(base + name + '.test.ts', 'readFileSync(path)');
+    for (const name of ['pin', 'plain']) put(base + name + '.test.ts', 'it("works", fn)');
+    const graph = related.staticImportGraph(dir, 'test-web');
+    const always = related.alwaysTests(graph.candidates, base + 'pin.test.ts\n' + base + 'both.test.ts',
+      base + 'mapped.test.ts docs/*\n' + base + 'both.test.ts docs/*');
+    assert.deepEqual(related.relatedSet({ ...graph, changed: [], always }),
+      ['auto', 'both', 'pin'].map(name => base + name + '.test.ts'));
+    put(base + 'auto.test.ts', 'it("works", fn)');
+    assert.ok(!related.staticImportGraph(dir, 'test-web').candidates.includes(base + 'auto.test.ts'));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('no stale always entries: every listed file exists and is a test', () => {
   const list = related.loadAlwaysList(read(related.ALWAYS_PATH));
-  assert.ok(list.length > 0);
   for (const file of list) {
     assert.ok(existsSync(join(REPO_ROOT, file)), `${related.ALWAYS_PATH} lists ${file}, which does not exist`);
     assert.match(file, /\.test\.(?:ts|tsx|mjs)$/, `${file} is not a test file`);

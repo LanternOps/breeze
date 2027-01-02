@@ -18,6 +18,9 @@ import reducer, {
   applyStatusChange,
   setAssignee,
   setQueue,
+  setReplies,
+  markRepliesRead,
+  selectTicketListParams,
   clearError,
 } from './ticketsSlice';
 import type { TicketSummary } from '../services/tickets';
@@ -54,6 +57,20 @@ const seeded = (over: Partial<ReturnType<typeof reducer>> = {}) => ({
 });
 
 describe('ticketsSlice filters', () => {
+  it('selects stable list params and omits a cleared reply filter', () => {
+    const tickets = reducer(seeded(), setReplies('waiting'));
+    const params = selectTicketListParams({ tickets });
+    expect(params).toStrictEqual({ statusGroup: 'open', assignee: 'me', replies: 'waiting' });
+    expect(selectTicketListParams({ tickets: { ...tickets, isLoading: true } })).toBe(params);
+    expect(selectTicketListParams({ tickets: reducer(tickets, setReplies(null)) }))
+      .toStrictEqual({ statusGroup: 'open', assignee: 'me' });
+  });
+
+  it('clears only the requested unread mark', () => {
+    const state = seeded({ tickets: [ticket({ unreadReplies: 2 }), ticket({ id: 't2', unreadReplies: 1 })] });
+    expect(reducer(state, markRepliesRead('t1')).tickets.map(t => t.unreadReplies)).toEqual([0, 1]);
+  });
+
   it('sets queue and assignee independently', () => {
     let state = reducer(undefined, setQueue('closed'));
     expect(state.queue).toBe('closed');
@@ -128,6 +145,16 @@ describe('fetchTickets filter guard', () => {
     type: 'tickets/fetchTickets/fulfilled',
     payload: { page, params },
     meta: { requestId: 'R1' },
+  });
+
+  it.each([null, 'unread', 'waiting'] as const)('guards responses when replies is %s', (replies) => {
+    for (const fetched of [null, 'unread', 'waiting']) {
+      const state = reducer(
+        startedState({ replies }),
+        fulfilled({ tickets: [ticket()], total: 1 }, fetched ? { replies: fetched } : {})
+      );
+      expect(state.total).toBe(fetched === replies ? 1 : 0);
+    }
   });
 
   it('applies a response whose filters match the current selection', () => {

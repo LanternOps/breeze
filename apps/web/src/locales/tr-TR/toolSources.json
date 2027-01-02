@@ -14,6 +14,8 @@
     "lastDiscovered": "Son keşif",
     "never": "Hiçbir zaman",
     "toolCount": "{{total}} üzerinden {{enabled}} etkin",
+    "actionsFor": "{{name}} için diğer işlemler",
+    "deleteTitle": "“{{name}}” araç kaynağı silinsin mi?",
     "loadFailed": "Araç kaynakları yüklenemedi."
   },
   "form": {
@@ -57,14 +59,15 @@
       "scope": "Kapsam",
       "keepExisting": "Kayıtlı kimlik bilgisini korumak için boş bırakın.",
       "required": "Seçilen kimlik doğrulama yöntemi için kimlik bilgilerini girin."
-    }
+    },
+    "thisOrganizationOnlyNamed": "Yalnızca bu kuruluş ({{name}})"
   },
   "detail": {
     "back": "Araç kaynaklarına dön",
+    "object": "araç kaynağı",
     "rediscover": "Araçları yeniden keşfet",
     "edit": "Düzenle",
     "delete": "Sil",
-    "deleteTitle": "Bu araç kaynağı silinsin mi?",
     "deleteConfirm": "Keşfedilen araçları hemen Breeze AI'a sunulmaktan çıkar ve kayıtlı kimlik bilgisi yok edilir. Bu işlem geri alınamaz.",
     "endpoint": "Uç nokta",
     "specUrl": "OpenAPI belgesi",
@@ -90,7 +93,9 @@
       "active": "Etkin",
       "error": "Hata",
       "disabled": "Devre dışı"
-    }
+    },
+    "stillDiscovering": "Keşif bir dakikadan uzun sürüyor ve arka planda devam ediyor.",
+    "checkAgain": "Yeniden kontrol et"
   },
   "tools": {
     "heading": "Keşfedilen araçlar",
@@ -112,6 +117,31 @@
     "enableReadsConfirmMessage": "{{count}} araç, onay gerekmeden Breeze AI tarafından çağrılabilir hale gelecek:",
     "enableReadsConfirmEmpty": "Uygun araç yok — kalanlar zaten etkin, katman 1 değil veya hâlâ inceleme bekliyor.",
     "enableReadsConfirmSkipped": "{{count}} ek araç hâlâ inceleme bekliyor ve etkinleştirilmeyecek.",
+    "enableSelected": "Seçilenleri etkinleştir",
+    "enableSelectedTitle_one": "{{count}} araç etkinleştirilsin mi?",
+    "enableSelectedTitle_other": "{{count}} araç etkinleştirilsin mi?",
+    "enableSelectedMessage": "Breeze AI burada etkinleştirdiklerinizi çağırabilecek.",
+    "enableSelectedActs_one": "{{count}} tanesi bağlı sistemde bir şeyi değiştirebilir:",
+    "enableSelectedActs_other": "{{count}} tanesi bağlı sistemde bir şeyi değiştirebilir:",
+    "enableSelectedReads_one": "{{count}} tanesi Breeze'de salt okunur olarak ayarlı ve onay gerekmeden çağrılır:",
+    "enableSelectedReads_other": "{{count}} tanesi Breeze'de salt okunur olarak ayarlı ve onay gerekmeden çağrılır:",
+    "enableSelectedUnchecked": "Bu, Breeze'de ayarlanan risk seviyesidir. Breeze, bir çağrının sağlayıcıda ne yaptığını denetlemez.",
+    "enableSelectedChanged": "Hiçbir şey etkinleştirilmedi. Bu araçlar size sorulduktan sonra değişti, listeyi yeniden kontrol edin:",
+    "enableSelectedChange": {
+      "gone": "artık kullanılamıyor",
+      "definition": "tanımı değişti",
+      "review": "inceleme gerekiyor"
+    },
+    "enableSelectedNoneLeft": "Seçilen araçların hiçbiri şu anda etkinleştirilemez.",
+    "enableSelectedUnread": "Araçlar yeniden okunamadı, bu yüzden hiçbir şey etkinleştirilmedi. Tekrar deneyin.",
+    "enableSelectedUnsent": {
+      "left": "sayfadan ayrılındı",
+      "signedOut": "oturumunuz sona erdi"
+    },
+    "notSelectable": {
+      "enabled": "Zaten etkin",
+      "review": "Önce risk seviyesini belirleyin: tanımının incelenmesi gerekiyor"
+    },
     "disableAll": "Tümünü devre dışı bırak",
     "test": "Test et",
     "tier1": "Seviye 1 — Okuma",
@@ -132,7 +162,9 @@
     "created": "Araç kaynağı eklendi. Keşif kuyruğa alındı.",
     "saved": "Araç kaynağı kaydedildi.",
     "deleted": "Araç kaynağı silindi.",
+    "alreadyDeleted": "Bu araç kaynağı zaten silinmişti.",
     "discoveryQueued": "Keşif kuyruğa alındı.",
+    "rediscoveryNotQueued": "Keşif kuyruğa alınamadı. Yeniden deneyin.",
     "toolUpdated": "Araç güncellendi.",
     "bulkUpdated": "{{count}} araç güncellendi.",
     "testSucceeded": "Test çağrısı başarılı oldu.",

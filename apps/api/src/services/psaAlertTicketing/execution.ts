@@ -10,7 +10,7 @@ import {
 } from './stateMachine';
 import type { TicketingErrorId } from './reporting';
 import { TicketingLeaseLostError, TicketingRedisError } from './controlErrors';
-import { TICKETING_LEASE_MS } from './constants';
+import { TICKETING_LEASE_MS, WAITS_FOR_RESUME } from './constants';
 export type MappingChanges = Omit<
   Partial<TicketMapping>,
   'id' | 'connectionId' | 'alertId' | 'leaseToken' | 'leaseUntil' | 'createdAt'
@@ -57,6 +57,8 @@ function isTicketingControlError(error: unknown) {
 
 function deadline(ctx: TicketingContext, op: TicketOperation, now: Date) {
   const m = ctx.mapping;
+  // The first try after Resume may come before the sweep that re-arms the row.
+  if (op === 'create' && m.lastError === WAITS_FOR_RESUME) return new Date(now.getTime() + 24 * hour);
   if (op === 'create') return m.deadlineAt ?? new Date(m.createdAt.getTime() + 24 * hour);
   if (op === 'adopt_lookup')
     return new Date(
@@ -92,6 +94,8 @@ export async function executeTicketing(
     );
     return;
   }
+  // Somebody chose to pause: nothing failed, and the row is picked up after Resume.
+  if (op === 'create' && !ctx.canCreate && ctx.inactiveReason === 'connection_paused') return;
   if (op === 'create' && !ctx.canCreate) {
     const reason = `connection_inactive:${ctx.inactiveReason ?? 'create_disabled'}`;
     const token = randomUUID();
@@ -99,8 +103,11 @@ export async function executeTicketing(
       mappingId, alertId: m.alertId, connectionId: m.connectionId, reason,
     });
     const at = new Date(now.getTime() + 300000);
-    if (await deps.claim(m, token, { lastError: reason, lastErrorClass: 'transient' }, now)) {
-      await deps.save(mappingId, token, { lastError: reason, lastErrorClass: 'transient', nextAttemptAt: at }, now);
+    const deferral: MappingChanges = { lastError: reason, lastErrorClass: 'transient' };
+    // The mark is replaced before the sweep has seen it, so the row gets its new deadline here.
+    if (m.lastError === WAITS_FOR_RESUME) deferral.deadlineAt = deadline(ctx, op, now);
+    if (await deps.claim(m, token, deferral, now)) {
+      await deps.save(mappingId, token, { ...deferral, nextAttemptAt: at }, now);
       await deps.wake(mappingId, 'create', at);
     }
     return;
@@ -129,6 +136,7 @@ export async function executeTicketing(
   };
   if (op === 'create') {
     claimChanges.createState = 'create_in_flight';
+    if (m.lastError === WAITS_FOR_RESUME) claimChanges.lastError = null;
     snapshot.unknownDeadline = new Date(now.getTime() + 2 * hour).toISOString();
   } else if (op === 'adopt_lookup') claimChanges.createState = 'create_outcome_unknown';
   else if (op === 'close') claimChanges.closeState = 'in_flight';

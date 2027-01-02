@@ -63,6 +63,21 @@ const { executableRulesInForceMock } = vi.hoisted(() => ({ executableRulesInForc
 vi.mock('../../services/configPolicyExecutableRules', () => ({
   softwarePolicyExecutableRulesInForce: executableRulesInForceMock,
 }));
+// What a linked software policy does by itself (configPolicyAutomaticSoftwareChange.test.ts reads the rows).
+const { changes } = vi.hoisted(() => ({
+  changes: {
+    inForce: vi.fn(async (_id: string): Promise<'uninstall' | 'install' | null> => null),
+    policyLinks: vi.fn(async (_id: string): Promise<'uninstall' | 'install' | null> => null),
+    parentBrings: vi.fn(async (_id: string): Promise<'uninstall' | 'install' | null> => null),
+    listBrings: vi.fn(async (..._args: unknown[]): Promise<'uninstall' | 'install' | null> => null),
+  },
+}));
+vi.mock('../../services/configPolicyAutomaticSoftwareChange', () => ({
+  softwarePolicyChangeInForce: changes.inForce,
+  policyEffectiveSoftwareChange: changes.policyLinks,
+  parentPolicySoftwareChange: changes.parentBrings,
+  defaultListLinkSoftwareChange: changes.listBrings,
+}));
 
 import { featureLinkRoutes } from './featureLinks';
 
@@ -215,5 +230,107 @@ describe('software_policy link writes that bring executable rules into force', (
     app = buildApp();
     getConfigPolicyMock.mockResolvedValue(childOf({ id: PARENT_ID, featureLinks: [swLink('p', SW_ARMED)] }));
     expect((await del(app)).status).toBe(200);
+  });
+});
+
+describe('software_policy link writes that bring automatic uninstalls into force', () => {
+  const WRITE = [{ resource: 'devices', action: 'write' }];
+  let app: Hono;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    state.permissions = WRITE;
+    state.mfa = true;
+    state.auth = {};
+    app = buildApp();
+    executableRulesInForceMock.mockResolvedValue(false);
+    changes.inForce.mockImplementation(async (id: string) => (id === SW_ARMED ? 'uninstall' : null));
+    addFeatureLinkMock.mockResolvedValue(swLink(LINK_ID, SW_ARMED));
+    updateFeatureLinkMock.mockResolvedValue(swLink(LINK_ID, SW_ARMED));
+    removeFeatureLinkMock.mockResolvedValue({ id: LINK_ID, featureType: 'software_policy' });
+  });
+
+  async function needsExecute(
+    send: (app: Hono) => Response | Promise<Response>, ok: number, write: ReturnType<typeof vi.fn>, code = 'ARM_REMOVE_EXECUTE_DENIED',
+  ) {
+    const denied = await send(app);
+    expect(denied.status).toBe(403);
+    expect((await denied.json()).code).toBe(code);
+    state.permissions = EXECUTE;
+    state.mfa = false;
+    const noMfa = await send(buildApp());
+    expect(noMfa.status).toBe(403);
+    expect((await noMfa.json()).code).toBe('MFA_REQUIRED');
+    expect(write).not.toHaveBeenCalled();
+    state.mfa = true;
+    expect((await send(buildApp())).status).toBe(ok);
+    expect(write).toHaveBeenCalledTimes(1);
+  }
+
+  it('linking one needs devices.execute and MFA, for an organization and for a partner-wide policy', async () => {
+    getConfigPolicyMock.mockResolvedValue(POLICY);
+    await needsExecute((a) => post(a, SW_ARMED), 201, addFeatureLinkMock);
+
+    vi.clearAllMocks();
+    getConfigPolicyMock.mockResolvedValue({ ...POLICY, orgId: null, partnerId: PARTNER_ID });
+    state.permissions = WRITE;
+    state.auth = { scope: 'partner', orgId: null, partnerId: PARTNER_ID, partnerOrgAccess: 'all' };
+    app = buildApp();
+    await needsExecute((a) => post(a, SW_ARMED), 201, addFeatureLinkMock);
+  });
+
+  it('one that installs software by itself: linking, repointing and restoring it need the same, with the code for installs', async () => {
+    const doors = [
+      [POLICY, (a: Hono) => post(a, SW_ARMED), 201, addFeatureLinkMock],
+      [{ ...POLICY, featureLinks: [swLink(LINK_ID, SW_PLAIN)] }, (a: Hono) => patch(a, SW_ARMED), 200, updateFeatureLinkMock],
+      [{
+        ...POLICY, parentPolicyId: PARENT_ID, parentPolicy: { id: PARENT_ID, featureLinks: [swLink('p', SW_ARMED)] },
+        featureLinks: [swLink(LINK_ID, SW_PLAIN)],
+      }, del, 200, removeFeatureLinkMock],
+    ] as const;
+    changes.inForce.mockImplementation(async (id: string) => (id === SW_ARMED ? 'install' : null));
+    for (const [stored, send, ok, write] of doors) {
+      getConfigPolicyMock.mockResolvedValue(stored);
+      state.permissions = WRITE;
+      app = buildApp();
+      await needsExecute(send, ok, write, 'DEVICES_EXECUTE_REQUIRED');
+    }
+  });
+
+  it('repointing a link at one needs it; keeping the same reference, or one that uninstalls nothing, does not', async () => {
+    getConfigPolicyMock.mockResolvedValue({ ...POLICY, featureLinks: [swLink(LINK_ID, SW_PLAIN)] });
+    await needsExecute((a) => patch(a, SW_ARMED), 200, updateFeatureLinkMock);
+    state.permissions = WRITE;
+    app = buildApp();
+    getConfigPolicyMock.mockResolvedValue({ ...POLICY, featureLinks: [swLink(LINK_ID, SW_ARMED)] });
+    expect((await patch(app, SW_ARMED)).status).toBe(200);
+    expect((await patch(app, SW_PLAIN)).status).toBe(200);
+  });
+
+  it('keeping the same reference is judged again against the link as the write locks it', async () => {
+    getConfigPolicyMock.mockResolvedValue({ ...POLICY, featureLinks: [swLink(LINK_ID, SW_ARMED)] });
+    updateFeatureLinkMock.mockImplementation(async (_linkId: string, _data: unknown, _id: string, _actor: unknown, _executor: unknown, options: any) => {
+      options?.onLockedPrevious?.({ ...swLink(LINK_ID, SW_PLAIN), configPolicyId: POLICY_ID });
+      return swLink(LINK_ID, SW_ARMED);
+    });
+    for (const [change, code] of [['uninstall', 'ARM_REMOVE_EXECUTE_DENIED'], ['install', 'DEVICES_EXECUTE_REQUIRED']] as const) {
+      changes.inForce.mockImplementation(async (id: string) => (id === SW_ARMED ? change : null));
+      const res = await patch(app, SW_ARMED);
+      expect(res.status).toBe(403);
+      expect((await res.json()).code).toBe(code);
+    }
+    state.permissions = EXECUTE;
+    expect((await patch(buildApp(), SW_ARMED)).status).toBe(200);
+  });
+
+  it('deleting an override that restores the parent\'s link to one needs it', async () => {
+    const childOf = (parentPolicy: unknown) => ({
+      ...POLICY, parentPolicyId: PARENT_ID, parentPolicy, featureLinks: [swLink(LINK_ID, SW_PLAIN)],
+    });
+    getConfigPolicyMock.mockResolvedValue(childOf({ id: PARENT_ID, featureLinks: [swLink('p', SW_ARMED)] }));
+    await needsExecute(del, 200, removeFeatureLinkMock);
+    state.permissions = WRITE;
+    getConfigPolicyMock.mockResolvedValue(childOf({ id: PARENT_ID, featureLinks: [swLink('p', SW_PLAIN)] }));
+    expect((await del(buildApp())).status).toBe(200);
   });
 });

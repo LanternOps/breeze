@@ -2,8 +2,11 @@ import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import SiteList from '@/components/settings/SiteList';
 import SiteModals from '@/components/settings/SiteModals';
+import { siteDevicesHref, siteRemovedDevicesHref } from '@/components/contracts/deviceCoverageLinks';
 import { useSiteCrud } from '@/components/settings/useSiteCrud';
 import { navigateTo } from '@/lib/navigation';
+import { usePermissions } from '@/lib/permissions';
+import { siteRecordHref } from '@/lib/siteLinks';
 import { handleSessionExpired } from '@/stores/auth';
 
 export interface OrgSitesTabProps {
@@ -24,6 +27,9 @@ export interface OrgSitesTabProps {
  */
 export default function OrgSitesTab({ orgId, orgName, onSitesChanged }: OrgSitesTabProps) {
   const { t } = useTranslation('settings');
+  const { can } = usePermissions();
+  const canWrite = can('sites', 'write');
+  const canReadDevices = can('devices', 'read');
   const siteCrud = useSiteCrud(orgId, { onUnauthorized: handleSessionExpired, t, onChanged: onSitesChanged });
 
   useEffect(() => {
@@ -57,11 +63,15 @@ export default function OrgSitesTab({ orgId, orgName, onSitesChanged }: OrgSites
         </div>
       ) : (
         <SiteList
+          listId="organization.sites"
+          hashPrefix="sites"
           sites={siteCrud.sites}
-          onAddSite={siteCrud.openAdd}
-          onEdit={siteCrud.openEdit}
-          onDelete={siteCrud.openDelete}
-          onSiteClick={(site) => void navigateTo(`/settings/sites/${site.id}`)}
+          onAddSite={canWrite ? siteCrud.openAdd : undefined}
+          onEdit={canWrite ? (site) => void navigateTo(siteRecordHref(site.id, 'details') ?? `/sites/${site.id}#details`) : undefined}
+          onDelete={canWrite ? siteCrud.openDelete : undefined}
+          deviceCountHref={(site) => (canReadDevices ? siteDevicesHref(orgId, site.id) : null)}
+          removedDevicesHref={(site) => (canReadDevices ? siteRemovedDevicesHref(orgId, site.id) : null)}
+          onSiteClick={(site) => void navigateTo(`/sites/${site.id}`)}
         />
       )}
 

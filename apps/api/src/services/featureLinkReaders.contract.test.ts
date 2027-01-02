@@ -135,6 +135,12 @@ const DIRECT_READ_ALLOWLIST = new Set([
   'services/complianceAlertReconcile.ts',
   // Evidence naming for RCA output only — never decides what a device gets.
   'services/alertCorrelationRca.ts',
+  // Names only, for the backup page: the policies that themselves use a backup
+  // profile (the same rows that the number beside them counts), and the ONE
+  // policy that a job's stored feature link belongs to. Through the view a
+  // parent's link would also name every inheriting child. Never decides what a
+  // device gets.
+  'routes/backup/readablePolicies.ts',
   // AI tools operate on a policy's own links (create/update/remove/list).
   'services/aiToolsConfigPolicy.ts',
   'services/aiToolsBackup.ts',
@@ -180,11 +186,14 @@ const DIRECT_READ_ALLOWLIST = new Set([
   'routes/backup/profiles.ts',
   // W12 (#6782): moved verbatim from routes/softwareInventory.ts (shared with the manage_software_inventory AI tool).
   'services/softwareInventoryPolicy.ts',
+  // #15430: locks the AUTHORED link rows of the organization's policies, so that an edit of one waits for the Deny that
+  // judged it. The judgement itself reads configPolicyEffectiveFeatureLinks.
+  'services/softwareInventoryDenial.ts',
   // Arming gate for executable rules: reads a policy's OWN software_policy link
   // and, when it has none, its parent's OWN link, so an unreadable parent fails
   // closed (the view would read it as "no link"). Same reading as the arming
   // helpers in services/configurationPolicy.ts; it resolves nothing per device.
-  'services/configPolicyExecutableRules.ts',
+  'services/configPolicySoftwarePolicyLink.ts',
   // PAM link gate: the same reading as the file above, for the `pam` link (a
   // policy's OWN link, else its parent's OWN link, so an unreadable parent
   // fails closed). It decides who may write or assign; it resolves nothing per
@@ -192,6 +201,12 @@ const DIRECT_READ_ALLOWLIST = new Set([
   'services/configPolicyPamLink.ts',
   // Partner API exports the AUTHORED form; consumers derive the effective set.
   'routes/partnerApi/configuration.ts',
+  // Erasing and merging organizations change the AUTHORED rows themselves: an
+  // erasure deletes the links of the organization's own policies together with
+  // what they name, a merge points a link at the alert rule that is kept. They
+  // resolve nothing per device, and a view cannot be written to.
+  'services/tenantCascade.ts',
+  'services/orgMergeAlertRules.ts',
 ]);
 
 const SRC = join(__dirname, '..');

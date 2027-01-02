@@ -63,7 +63,7 @@ import {
   type CandidateRow,
   type ScheduledRunStatus,
 } from './candidates';
-import { stableOffsetMinutes } from './occurrence';
+import { OEM_MAX_ATTEMPTS_PER_OCCURRENCE, stableOffsetMinutes } from './occurrence';
 import { resolveOemUpdatesLinksForDevices, type ResolvedOemUpdatesLink } from './resolver';
 
 // Third Wednesday of January 2027, an hour into a 01:00 to 05:00 UTC window.
@@ -99,6 +99,15 @@ function device(over: Partial<CandidateRow> = {}): CandidateRow {
     commandStatus: null,
     ...over,
   } as CandidateRow;
+}
+
+/** The same link, with only the HP lane turned on. */
+function hpLink(over: Record<string, unknown> = {}): ResolvedOemUpdatesLink {
+  const resolved = link(over);
+  resolved.settings.vendors = {
+    hp: { enabled: true, categories: { bios: true, driver: true }, blockedUpdateIds: [] },
+  } as ResolvedOemUpdatesLink['settings']['vendors'];
+  return resolved;
 }
 
 function link(over: Record<string, unknown> = {}, vendor: Record<string, unknown> = {}): ResolvedOemUpdatesLink {
@@ -249,8 +258,8 @@ describe('selectDueDevices: what a due device carries', () => {
       requestedCategories: ['bios', 'driver'],
       blockedUpdateIds: [],
       rebootControlled: true,
-      // An hour before the 05:00 close.
-      notAfter: new Date('2027-01-20T04:00:00.000Z'),
+      // Two hours before the 05:00 close: a Dell run ends with a restart inside the window (#14713).
+      notAfter: new Date('2027-01-20T03:00:00.000Z'),
     });
   });
 
@@ -416,13 +425,41 @@ describe('selectDueDevices: one exclusion each', () => {
   });
 
   it('a scheduled run never starts after its notAfter, inside the last of the window', async () => {
-    await expect(selected(device(), link(), new Date('2027-01-20T04:00:00.000Z'))).resolves.toEqual([]);
+    await expect(selected(device(), link(), new Date('2027-01-20T02:59:00.000Z'))).resolves.toEqual([D1]);
+    await expect(selected(device(), link(), new Date('2027-01-20T03:00:00.000Z'))).resolves.toEqual([]);
+  });
+
+  // #14713: the same on every night a run can start. The catch-up nights and the retry
+  // after a failed night come through this selection too.
+  it('no catch-up night and no retry selects a Dell device after the cut-off', async () => {
+    const retry = {
+      occurrenceKey: OCCURRENCE,
+      attempts: 1,
+      lastOutcome: 'failed',
+      lastTrigger: 'scheduled',
+      lastAttemptAt: new Date('2027-01-20T01:20:00.000Z'),
+      lastScheduledAttemptAt: new Date('2027-01-20T01:20:00.000Z'),
+      commandStatus: 'completed',
+    } as const;
+    for (const day of ['21', '24', '27']) {
+      for (const row of [device(), device(retry)]) {
+        await expect(selected(row, link(), new Date(`2027-01-${day}T02:59:00.000Z`)), day).resolves.toEqual([D1]);
+        await expect(selected(row, link(), new Date(`2027-01-${day}T03:00:00.000Z`)), day).resolves.toEqual([]);
+      }
+    }
+  });
+
+  it('a window too short to hold a Dell run selects no Dell device', async () => {
+    const short = link({ schedule: { weekOfMonth: 'third', dayOfWeek: 'wed', windowStart: '01:00', windowHours: 2 } });
+    for (const minute of ['00', '01', '30', '59']) {
+      await expect(selected(device(), short, new Date(`2027-01-20T01:${minute}:00.000Z`)), minute).resolves.toEqual([]);
+    }
   });
 
   it('offset not reached', async () => {
     const id = Array.from({ length: 50 }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`)
-      .find((candidate) => stableOffsetMinutes(candidate, 240) >= 5)!;
-    const offset = stableOffsetMinutes(id, 240);
+      .find((candidate) => stableOffsetMinutes(candidate, 240, 'dell') >= 5)!;
+    const offset = stableOffsetMinutes(id, 240, 'dell');
     const start = new Date('2027-01-20T01:00:00.000Z').getTime();
     await expect(selected(device({ deviceId: id }), link(), new Date(start + (offset - 1) * 60_000))).resolves.toEqual([]);
     await expect(selected(device({ deviceId: id }), link(), new Date(start + offset * 60_000))).resolves.toEqual([id]);
@@ -492,11 +529,16 @@ describe('selectDueDevices: one exclusion each', () => {
     await expect(selected(device({ rebootPendingSince: new Date('2027-01-19T02:00:00.000Z') }))).resolves.toEqual([]);
   });
 
-  it('a pending reboot under never keeps asking the tool', async () => {
+  // #14673: every Dell category needs a reboot Breeze controls, so `never` sends no
+  // Dell run at all. The HP lane keeps asking the tool (decideScheduledRun below).
+  it('reboot never sends a Dell device nothing, drivers and applications included', async () => {
+    await expect(selected(device(), link({ reboot: 'never' }, {
+      categories: { bios: true, firmware: true, driver: true, application: true },
+    }))).resolves.toEqual([]);
     await expect(selected(
       device({ rebootPendingSince: new Date('2027-01-19T02:00:00.000Z') }),
-      link({ reboot: 'never' }),
-    )).resolves.toEqual([D1]);
+      link({ reboot: 'never' }, { categories: { driver: true } }),
+    )).resolves.toEqual([]);
   });
 
   it('a release still on its way to the agent', async () => {
@@ -589,8 +631,86 @@ describe('decideScheduledRun', () => {
     expect(decision).toMatchObject({ due: true, requestedCategories: ['bios', 'driver'] satisfies OemCategory[] });
   });
 
-  it('reboot never is not a reboot Breeze controls', () => {
-    expect(decideScheduledRun({ ...base, link: link({ reboot: 'never' }) })).toMatchObject({ due: true, rebootControlled: false });
+  it('reboot never is not a reboot Breeze controls (HP)', () => {
+    expect(decideScheduledRun({ ...base, lane: 'hp', link: hpLink({ reboot: 'never' }) }))
+      .toMatchObject({ due: true, rebootControlled: false, requestedCategories: ['bios', 'driver'] });
+  });
+
+  it('a pending reboot under never keeps asking the HP tool', () => {
+    expect(decideScheduledRun({
+      ...base,
+      lane: 'hp',
+      status: { rebootPendingSince: new Date('2027-01-19T02:00:00.000Z') },
+      link: hpLink({ reboot: 'never' }),
+    })).toMatchObject({ due: true, rebootControlled: false });
+  });
+
+  // #14713: a Dell run may take the 110 minutes the agent allows it, and the Dell tool then
+  // restarts the device, so its last start is 120 minutes before the window closes.
+  describe('the cut-off before the window closes', () => {
+    const SCHEDULE = { weekOfMonth: 'third', dayOfWeek: 'wed', windowStart: '01:00' } as const;
+    const at = (time: string) => new Date(`2027-01-20T${time}.000Z`);
+
+    it('Dell: due a second before 03:00 in a 01:00 to 05:00 window, refused at 03:00', () => {
+      expect(decideScheduledRun({ ...base, link: link(), now: at('02:59:59') })).toMatchObject({ due: true, notAfter: at('03:00:00') });
+      expect(decideScheduledRun({ ...base, link: link(), now: at('03:00:00') })).toEqual({ due: false, reason: 'past_not_after' });
+    });
+
+    it('HP: unchanged, due until 04:00', () => {
+      const hp = { ...base, lane: 'hp' as const, link: hpLink() };
+      expect(decideScheduledRun({ ...hp, now: at('03:59:59') })).toMatchObject({ due: true, notAfter: at('04:00:00') });
+      expect(decideScheduledRun({ ...hp, now: at('04:00:00') })).toEqual({ due: false, reason: 'past_not_after' });
+    });
+
+    it.each([1, 2])('a %i-hour window holds no Dell run, all window long, with a reason of its own', (windowHours) => {
+      const short = link({ schedule: { ...SCHEDULE, windowHours } });
+      for (let minute = 0; minute < windowHours * 60; minute += 10) {
+        const now = new Date(at('01:00:00').getTime() + minute * 60_000);
+        expect(decideScheduledRun({ ...base, link: short, now }), `minute ${minute}`).toEqual({ due: false, reason: 'window_too_short' });
+      }
+    });
+
+    it('3 hours is enough', () => {
+      const enough = link({ schedule: { ...SCHEDULE, windowHours: 3 } });
+      expect(decideScheduledRun({ ...base, link: enough, now: at('01:59:59') })).toMatchObject({ due: true, notAfter: at('02:00:00') });
+    });
+
+    it('the same short window still runs the HP lane of the policy', () => {
+      const short = hpLink({ schedule: { ...SCHEDULE, windowHours: 1 } });
+      expect(decideScheduledRun({ ...base, lane: 'hp', link: short, now: at('01:15:00') })).toMatchObject({ due: true });
+    });
+
+    it('a clock change that shortens tonight to 2 hours starts no Dell run', () => {
+      // New York springs forward at 02:00 on 14 March 2027, so 01:00 to 04:00 lasts 2 hours.
+      const shortened = link({ schedule: { weekOfMonth: 'second', dayOfWeek: 'sun', windowStart: '01:00', windowHours: 3 } });
+      const night = { ...base, link: shortened, timezone: 'America/New_York' };
+      expect(decideScheduledRun({ ...night, now: new Date('2027-03-14T06:00:00.000Z') })).toEqual({ due: false, reason: 'window_too_short' });
+      // The next night is 3 hours again.
+      expect(decideScheduledRun({ ...night, now: new Date('2027-03-15T05:50:00.000Z') })).toMatchObject({ due: true });
+    });
+
+    it('a clock change that lengthens a 2-hour window does not make it long enough: the policy page says no Dell run', () => {
+      // New York falls back at 02:00 on 7 November 2027, so 01:00 to 03:00 lasts 3 hours.
+      const lengthened = link({ schedule: { weekOfMonth: 'first', dayOfWeek: 'sun', windowStart: '01:00', windowHours: 2 } });
+      expect(decideScheduledRun({ ...base, link: lengthened, timezone: 'America/New_York', now: new Date('2027-11-07T05:50:00.000Z') }))
+        .toEqual({ due: false, reason: 'window_too_short' });
+    });
+  });
+
+  // #14673: the Dell tool restarts the device by itself when nobody is signed in.
+  it.each([
+    [{ driver: true }],
+    [{ application: true }],
+    [{ driver: true, application: true }],
+    [{ bios: true, firmware: true, driver: true, application: true }],
+  ])('reboot never sends no Dell run: %j', (categories) => {
+    expect(decideScheduledRun({ ...base, link: link({ reboot: 'never' }, { categories }) }))
+      .toEqual({ due: false, reason: 'no_open_categories' });
+  });
+
+  it('reboot overnight sends a Dell driver run, under reboot control', () => {
+    expect(decideScheduledRun({ ...base, link: link({}, { categories: { driver: true } }) }))
+      .toMatchObject({ due: true, rebootControlled: true, requestedCategories: ['driver'] });
   });
 
   it('names why a device is not due', () => {
@@ -784,5 +904,76 @@ describe.each(OEM_LANES)('decideScheduledRun: a stored blocklist against the oth
     const decision = decide({ lastTrigger: 'on_demand', lastAttemptAt: BEFORE_WINDOW, lastScheduledAttemptAt: null, commandStatus: 'completed' });
     if (unsupported) expect(decision).toEqual({ due: false, reason: 'blocked_ids_unsupported' });
     else expect(decision).toMatchObject({ due: true, blockedUpdateIds: ['BLOCKED-1'] });
+  });
+});
+
+// #14673: every Dell run is treated as one that restarts the device, and the Dell tool
+// restarts it by itself within minutes of an install when nobody is signed in. So no
+// scheduled Dell run may start outside the policy's nightly window: not on the regular
+// night, not on a catch-up night, not on a retry. This walks a whole occurrence in
+// five-minute steps, sends a run whenever one is due, fails it so the next night
+// retries, and checks each start against the window computed here from the device's
+// own wall clock, independently of the scheduler's occurrence code.
+describe('decideScheduledRun: a Dell run starts only inside the nightly window', () => {
+  const STEP_MS = 5 * 60_000;
+
+  function localHourMinute(at: Date, timezone: string): number {
+    const parts = new Intl.DateTimeFormat('en-US', { timeZone: timezone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+      .formatToParts(at);
+    const hour = Number(parts.find((p) => p.type === 'hour')!.value);
+    const minute = Number(parts.find((p) => p.type === 'minute')!.value);
+    return hour * 60 + minute;
+  }
+
+  it.each([
+    ['UTC', '01:00', 4],
+    ['America/New_York', '22:00', 3],
+    ['Australia/Sydney', '00:30', 8],
+  ] as const)('in %s, a %s window of %i hours', (timezone, windowStart, windowHours) => {
+    const resolved = link(
+      { schedule: { weekOfMonth: 'third', dayOfWeek: 'wed', windowStart, windowHours }, catchUpNights: 3 },
+      { categories: { driver: true, application: true } },
+    );
+    const [h, m] = windowStart.split(':').map(Number) as [number, number];
+    const openMinute = h * 60 + m;
+    const closeMinute = openMinute + windowHours * 60;
+    const inWindow = (at: Date) => {
+      let local = localHourMinute(at, timezone);
+      // A window that runs past midnight: the small hours belong to the night before.
+      if (local < openMinute && closeMinute > 24 * 60) local += 24 * 60;
+      return local >= openMinute && local < closeMinute;
+    };
+
+    let status: ScheduledRunStatus = {};
+    const starts: Date[] = [];
+    // The third Wednesday of January 2027 is the 20th: walk from the 19th to the 26th.
+    for (let at = Date.parse('2027-01-19T00:00:00.000Z'); at < Date.parse('2027-01-26T00:00:00.000Z'); at += STEP_MS) {
+      const now = new Date(at);
+      const decision = decideScheduledRun({ deviceId: D1, lane: 'dell', status, link: resolved, timezone, now });
+      if (!decision.due) continue;
+      expect(decision.rebootControlled, now.toISOString()).toBe(true);
+      expect(inWindow(now), `a Dell run due at ${now.toISOString()} (${timezone})`).toBe(true);
+      expect(now.getTime()).toBeGreaterThanOrEqual(decision.windowStart.getTime());
+      // The agent refuses to start at or after notAfter, and notAfter is inside the window.
+      expect(now.getTime()).toBeLessThan(decision.notAfter.getTime());
+      expect(decision.notAfter.getTime()).toBeLessThanOrEqual(decision.windowEnd.getTime());
+      expect(inWindow(new Date(decision.notAfter.getTime() - 1))).toBe(true);
+      // #14713: every night, retries included, 110 minutes for the run and 10 for Dell's own restart.
+      expect(decision.windowEnd.getTime() - now.getTime()).toBeGreaterThan(120 * 60_000);
+      starts.push(now);
+      // The run fails: the next night retries (spec 4.2).
+      status = {
+        occurrenceKey: decision.occurrenceKey,
+        attempts: (status.attempts ?? 0) + 1,
+        lastOutcome: 'failed',
+        lastTrigger: 'scheduled',
+        lastAttemptAt: now,
+        lastScheduledAttemptAt: now,
+        commandStatus: 'completed',
+      };
+    }
+    // The regular night and the retries on the catch-up nights all happened, each in a window.
+    expect(starts.length).toBe(OEM_MAX_ATTEMPTS_PER_OCCURRENCE);
+    expect(new Set(starts.map((s) => s.toISOString().slice(0, 10))).size).toBe(starts.length);
   });
 });

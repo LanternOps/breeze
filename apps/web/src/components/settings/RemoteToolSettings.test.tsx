@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { i18n, loadLocale } from '@/lib/i18n';
 import RemoteToolSettings from './RemoteToolSettings';
 
 const mocks = vi.hoisted(() => ({
@@ -59,6 +60,20 @@ describe('RemoteToolSettings (#3389)', () => {
     expect(options.join()).not.toContain('Retired Tool');
   });
 
+  it('is translated: a German page shows no English text', async () => {
+    respondWith(DIRECTORY);
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+    try {
+      render(<RemoteToolSettings preferences={{ remoteAccessProviderId: 'old' }} />);
+      const select = await screen.findByLabelText('Bevorzugtes Remote-Tool');
+      expect(select.querySelector('option')?.textContent).toBe('Standard der Organisation verwenden (MeshCentral)');
+      expect(screen.getByTestId('remote-tool-settings').textContent).not.toMatch(/Preferred|sessions|organization/);
+    } finally {
+      await i18n.changeLanguage('en');
+    }
+  });
+
   it('saves the chosen provider id', async () => {
     respondWith(DIRECTORY);
     render(<RemoteToolSettings preferences={{}} />);
@@ -70,7 +85,7 @@ describe('RemoteToolSettings (#3389)', () => {
     expect(mocks.saveUserPreferences.mock.calls[0]?.[0]).toEqual({ remoteAccessProviderId: 'rust' });
   });
 
-  it('clears the preference to undefined when the default is chosen', async () => {
+  it('sends an empty value when the default is chosen, so that the stored tool is cleared', async () => {
     respondWith(DIRECTORY);
     render(<RemoteToolSettings preferences={{ remoteAccessProviderId: 'rust' }} />);
 
@@ -78,8 +93,9 @@ describe('RemoteToolSettings (#3389)', () => {
     await userEvent.selectOptions(select, '');
 
     await waitFor(() => expect(mocks.saveUserPreferences).toHaveBeenCalledTimes(1));
-    // undefined, not '' — the server treats absent as "follow tenant default"
-    expect(mocks.saveUserPreferences.mock.calls[0]?.[0]).toEqual({ remoteAccessProviderId: undefined });
+    // An undefined value never reaches the server: JSON.stringify drops it.
+    const sent = JSON.parse(JSON.stringify(mocks.saveUserPreferences.mock.calls[0]?.[0]));
+    expect(sent).toEqual({ remoteAccessProviderId: '' });
   });
 
   it('explains a stale preference rather than silently dropping it', async () => {

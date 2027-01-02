@@ -19,7 +19,7 @@ import {
   partners
 } from '../db/schema';
 import { getNotificationChannelWithConfig, type NotificationChannelWithConfig } from './notificationChannelConfig';
-import { eq, and, ne, inArray, isNull, isNotNull, or, gt, type SQL } from 'drizzle-orm';
+import { eq, and, ne, inArray, isNull, isNotNull, or, gt, sql, type SQL } from 'drizzle-orm';
 import { getRedis, getBullMQConnection, isRedisAvailable } from './redis';
 import { rateLimiter } from './rate-limit';
 import { checkNotificationThrottle } from './notificationThrottle';
@@ -38,14 +38,14 @@ import {
   type PushoverConfig,
   type AlertSeverity
 } from './notificationSenders';
-import { sendSmsNotification, type SmsChannelConfig } from './notificationSenders/smsSender';
+import { sendSmsNotification, type SendResult, type SmsChannelConfig } from './notificationSenders/smsSender';
 import type { BreezeEvent } from './eventBus';
 import { decryptNotificationChannelConfig } from './notificationChannelSecrets';
 import { applyPartnerPushoverDefaults, readPartnerPushoverDefaults } from './partnerPushoverDefaults';
 import { attachWorkerObservability } from '../jobs/workerObservability';
 import { escalationStepSchema, type EscalationStep } from './delivery/escalationSteps';
 import {
-  escalationOccurrences, listEscalationUsers, processEscalationEvent, processUserEscalation,
+  escalationOccurrences, listEscalationUsers, processUserEscalation, runEscalationEvent,
   type EscalationEventJob, type UserEscalationJob,
 } from './delivery/escalationExecution';
 import { resolveDelivery } from './delivery/resolveDelivery';
@@ -54,6 +54,8 @@ import { enrichAlertSubjects } from './alertSubject';
 import type { AlertSubject } from '@breeze/shared';
 import { alertOwningSiteId } from './alertOwnership';
 import { partnerIdForOrg, railOwnershipCondition } from './delivery/railOwnership';
+import { inSeconds, isClosedByPass, isOlderThan, isSnoozedForATime, isTooLateFor, NOT_SENT_IN_TIME, notClosedByPass, notSentBecause, NOTICE_GRACE_SECONDS, NOTICE_MAX_AGE_MS, SEND_GRACE_SECONDS } from './alertNotices/marks';
+import { inSuppressingMaintenance } from './alertNotices/maintenance';
 
 const { db } = dbModule;
 
@@ -93,14 +95,37 @@ export interface SendNotificationJobData {
   alertId: string;
   channelId: string;
   escalationStep?: number;
+  /** SMS numbers an earlier attempt of this job already texted; retries skip them. */
+  deliveredPhoneNumbers?: string[];
+  /** When the escalation step was due. Absent on jobs of earlier versions; the worker then takes it from the job. */
+  dueAt?: string;
 }
 
-interface ProcessAlertJobData {
-  type: 'process-alert';
+export interface ProcessAlertJobData {
+  /**
+   * `recover-alert` is queued by the regular pass (services/alertNotices/recovery.ts),
+   * not by the alert's event: only what has not gone out yet, and only while the
+   * alert is still `active`. It is a type of its own so that a worker of an earlier
+   * version refuses it instead of sending everything.
+   */
+  type: 'process-alert' | 'recover-alert';
   alertId: string;
 }
 
+/** Which try of a job this is, so that the last one settles its row. */
+export interface SendAttempt {
+  attemptsMade: number;
+  attempts: number;
+}
+
 type NotificationJobData = SendNotificationJobData | ProcessAlertJobData | UserEscalationJob | EscalationEventJob;
+
+/** When the escalation step of this job was due. */
+function stepDueAt(job: Job<NotificationJobData>): string | undefined {
+  const dueAt = 'dueAt' in job.data ? job.data.dueAt : undefined;
+  if (dueAt !== undefined || job.timestamp === undefined) return dueAt;
+  return new Date(job.timestamp + (job.opts?.delay ?? 0)).toISOString();
+}
 
 /**
  * Create the notification worker
@@ -117,30 +142,28 @@ export function createNotificationWorker(): Worker<NotificationJobData> {
           // this call in runWithSystemDbAccess — that would re-introduce a
           // pooled connection held idle-in-transaction for the full send
           // duration, on every alert notification fleet-wide.
-          return await processSendNotification(job.data);
+          return await processSendNotification(job.data.escalationStep ? { ...job.data, dueAt: stepDueAt(job) } : job.data, {
+            attemptsMade: job.attemptsMade ?? 0, attempts: job.opts?.attempts ?? 1,
+          }, (data) => job.updateData(data));
 
         case 'escalation-user': {
           // Background entry point establishes the same context as process-alert.
-          const userJob = job.data;
+          const userJob = { ...job.data, dueAt: stepDueAt(job) };
           return runWithSystemDbAccess(() => processUserEscalation(userJob));
         }
 
         case 'escalation-event': {
-          // A read plus publishEvent, which leaves the DB context itself before
+          // Opens its own short contexts; publishEvent leaves them itself before
           // any Redis work. A publish failure throws and BullMQ retries.
-          const eventJob = job.data;
-          await runWithSystemDbAccess(() => processEscalationEvent(eventJob));
+          await runEscalationEvent({ ...job.data, dueAt: stepDueAt(job) }, runWithSystemDbAccess);
           return;
         }
 
-        case 'process-alert': {
-          // processAlertNotifications only does DB reads/writes plus fast
-          // Redis enqueues (queue.addBulk / queue.add), so it keeps the
-          // existing single-context shape. Bind the switch-narrowed job.data
-          // to a const so the discriminated-union narrowing survives into the
-          // runWithSystemDbAccess closure.
-          const alertJobData = job.data;
-          return await runWithSystemDbAccess(() => processAlertNotifications(alertJobData));
+        case 'process-alert':
+        case 'recover-alert': {
+          // Manages its own context: what is to be sent commits first, then
+          // the jobs are queued with no transaction held.
+          return await processAlertNotifications(job.data);
         }
 
         default:
@@ -187,11 +210,32 @@ async function retryIfFailedJob(job: Job<NotificationJobData>, context: string):
   }
 }
 
+interface NotificationJobSpec {
+  name: string;
+  data: NotificationJobData;
+  opts: { jobId: string } & Record<string, unknown>;
+  /** For the log line of a duplicate that had failed. */
+  context: string;
+  /** A failure to queue it is logged and does not stop the others. */
+  optional?: boolean;
+}
+
+interface AlertNoticePlan {
+  jobs: NotificationJobSpec[];
+  queued: number;
+  inAppSent: boolean;
+}
+
 /**
- * Process an alert and queue notifications to all configured channels.
+ * Prepare the notices of an alert and queue them for all configured channels.
  * Exported for the notificationRailsPartnerRls integration suite, which
  * proves the partner-wide rail fan-out (#2130) against real Postgres — every
  * unit test mocks the rail lookups away.
+ *
+ * What is to be sent is written first, in one transaction: the inbox notices,
+ * one `alert_notifications` row for each channel, and when to look again. Then
+ * the jobs are queued. A job that is lost after that is found by the regular
+ * pass over those rows (services/alertNotices/recovery.ts).
  */
 export async function processAlertNotifications(data: ProcessAlertJobData): Promise<{
   queued: number;
@@ -199,6 +243,36 @@ export async function processAlertNotifications(data: ProcessAlertJobData): Prom
   durationMs: number;
 }> {
   const startTime = Date.now();
+  const plan = await runWithSystemDbAccess(() => planAlertNotices(data));
+  if (plan.jobs.length > 0) {
+    const queue = getNotificationQueue();
+    // Channel sends in one call, as before; escalation steps one by one, so that
+    // one that cannot be queued does not take the others with it.
+    const sends = plan.jobs.slice(0, plan.queued);
+    if (sends.length > 0) {
+      const added = await queue.addBulk(sends.map(({ name, data: jobData, opts }) => ({ name, data: jobData, opts })));
+      await Promise.all(added.map((job, index) => retryIfFailedJob(job, sends[index]!.context)));
+    }
+    for (const spec of plan.jobs.slice(plan.queued)) {
+      try {
+        await retryIfFailedJob(await queue.add(spec.name, spec.data, spec.opts), spec.context);
+      } catch (err) {
+        if (!spec.optional) throw err;
+        console.error(`[NotificationDispatcher] Failed to schedule ${spec.context} — its sends are scheduled; the event will not be published:`, err);
+      }
+    }
+  }
+  return { queued: plan.queued, inAppSent: plan.inAppSent, durationMs: Date.now() - startTime };
+}
+
+/** Nothing is left to follow up for this alert. */
+async function clearNoticesDue(alertId: string): Promise<void> {
+  await db.update(alerts).set({ noticesDueAt: null }).where(and(eq(alerts.id, alertId), isNotNull(alerts.noticesDueAt)));
+}
+
+async function planAlertNotices(data: ProcessAlertJobData): Promise<AlertNoticePlan> {
+  const nothing: AlertNoticePlan = { jobs: [], queued: 0, inAppSent: false };
+  const recovery = data.type === 'recover-alert';
 
   // Get alert details
   const [alert] = await db
@@ -219,7 +293,7 @@ export async function processAlertNotifications(data: ProcessAlertJobData): Prom
       '[NotificationDispatcher] process-alert found no alert row; nothing was sent',
       JSON.stringify({ errorId: 'PROCESS_ALERT_ROW_NOT_FOUND', alertId: data.alertId }),
     );
-    return { queued: 0, inAppSent: false, durationMs: Date.now() - startTime };
+    return nothing;
   }
 
   // Durable status guard (#4085, widened #4123): `cancelAlertEscalations`
@@ -231,10 +305,31 @@ export async function processAlertNotifications(data: ProcessAlertJobData): Prom
   // job landing after a tech suppresses/dismisses an alert has the same
   // exposure — it must not send the full baseline into the snooze window.
   // Acknowledged still gets the baseline — only escalations are cancelled
-  // on ack (today's semantics, preserved; decision: issue #4123).
-  if (alert.status === 'resolved' || alert.status === 'suppressed' || alert.status === 'dismissed') {
-    return { queued: 0, inAppSent: false, durationMs: Date.now() - startTime };
+  // on ack (today's semantics, preserved; decision: issue #4123). First
+  // notices that come late, from this job or by the regular pass, are for
+  // alerts nobody has taken yet, and not for a device in maintenance.
+  const late = recovery || (alert.notifiedAt === null && isOlderThan(alert.createdAt, NOTICE_GRACE_SECONDS * 1000));
+  if (alert.status === 'resolved' || alert.status === 'suppressed' || alert.status === 'dismissed'
+    || (late && alert.status !== 'active')) {
+    // The pass keeps the mark of a snoozed alert until the snooze ends.
+    if (alert.status !== 'suppressed') await clearNoticesDue(alert.id);
+    return nothing;
   }
+
+  // After an outage the queue can hold jobs that are hours old. A burst of old
+  // notices helps nobody; people see the open alert in the console.
+  if (alert.notifiedAt === null && isOlderThan(alert.createdAt, NOTICE_MAX_AGE_MS)) {
+    console.warn('[NotificationDispatcher] notices not sent: more than an hour late', JSON.stringify({ errorId: 'ALERT_NOTICE_TOO_LATE', alertId: alert.id, orgId: alert.orgId }));
+    await clearNoticesDue(alert.id);
+    return nothing;
+  }
+
+  // The mark stays, so the pass looks again.
+  if (late && await inSuppressingMaintenance(alert)) return nothing;
+
+  // The first notices were prepared before; the pass follows their rows up one by
+  // one. What is left here is the escalation.
+  const escalationOnly = recovery && alert.notifiedAt !== null;
 
   // Get device info for in-app notification. Only a device in the ALERT's org
   // is attributable: a site-owned topology alert (M3-D6) stays in its site's
@@ -245,31 +340,36 @@ export async function processAlertNotifications(data: ProcessAlertJobData): Prom
     .where(eq(devices.id, alert.deviceId))
     .limit(1);
   const device = deviceRow && deviceRow.orgId === alert.orgId ? deviceRow : undefined;
-
-  const [subject] = await enrichAlertSubjects([{ ...alert, deviceName: device?.displayName || device?.hostname }]);
-  if (!subject) throw new Error('Alert subject missing');
+  // The alert's OWNING site: a topology policy alert's topology site (M3-D6),
+  // else its device's current site. The inbox notice and the routing use it.
+  const owningSiteId = alertOwningSiteId(alert, device?.siteId);
 
   // Always send in-app notifications first (baseline notification)
   let inAppSent = false;
-  try {
-    const inAppResult = await sendInAppNotification({
-      alertId: alert.id,
-      alertName: alert.title,
-      severity: alert.severity as AlertSeverity,
-      message: alert.message || alert.title,
-      orgId: alert.orgId,
-      deviceId: alert.deviceId,
-      deviceName: device?.displayName || device?.hostname,
-      subjectName: subject.subjectName,
-      ownerKind: subject.ownerKind,
-      link: `/alerts/${alert.id}`
-    });
-    inAppSent = inAppResult.success;
-    if (inAppResult.success) {
-      console.log(`[NotificationDispatcher] Sent ${inAppResult.notificationCount} in-app notifications for alert ${data.alertId}`);
+  if (!escalationOnly) {
+    const [subject] = await enrichAlertSubjects([{ ...alert, deviceName: device?.displayName || device?.hostname }]);
+    if (!subject) throw new Error('Alert subject missing');
+    try {
+      const inAppResult = await sendInAppNotification({
+        alertId: alert.id,
+        alertName: alert.title,
+        severity: alert.severity as AlertSeverity,
+        message: alert.message || alert.title,
+        orgId: alert.orgId,
+        deviceId: alert.deviceId,
+        deviceName: device?.displayName || device?.hostname,
+        subjectName: subject.subjectName,
+        ownerKind: subject.ownerKind,
+        siteId: owningSiteId,
+        link: `/alerts/${alert.id}`
+      });
+      inAppSent = inAppResult.success;
+      if (inAppResult.success) {
+        console.log(`[NotificationDispatcher] Sent ${inAppResult.notificationCount} in-app notifications for alert ${data.alertId}`);
+      }
+    } catch (error) {
+      console.error('[NotificationDispatcher] Failed to send in-app notifications:', error);
     }
-  } catch (error) {
-    console.error('[NotificationDispatcher] Failed to send in-app notifications:', error);
   }
 
   // ONE delivery decision (W05b, spec §Delivery resolution). resolveDelivery is
@@ -301,19 +401,8 @@ export async function processAlertNotifications(data: ProcessAlertJobData): Prom
     orgId: alert.orgId,
     severity: alert.severity as AlertSeverity,
     monitorId,
-    // Route by the alert's OWNING site: a topology policy alert's topology
-    // site (M3-D6), else its device's current site.
-    siteId: alertOwningSiteId(alert, device?.siteId)
+    siteId: owningSiteId
   });
-
-  // Escalation resolves independently of channels (spec): "inbox now, page
-  // on-call in 30 minutes" is a valid configuration, so schedule it whether or
-  // not a baseline send goes out.
-  const scheduleResolvedEscalation = async () => {
-    if (resolved.escalationPolicyId) {
-      await scheduleEscalation(data.alertId, resolved.escalationPolicyId, alert.orgId, orgPartnerId);
-    }
-  };
 
   if (resolved.skippedChannelIds.length > 0) {
     console.warn(`[NotificationDispatcher] Skipped delivery channels for alert ${data.alertId} ${JSON.stringify({
@@ -321,15 +410,42 @@ export async function processAlertNotifications(data: ProcessAlertJobData): Prom
       routingRuleName: resolved.routingRuleName, skippedChannelIds: resolved.skippedChannelIds,
     })}`);
   }
-  const inboxOnly = async () => {
+
+  const sends = escalationOnly ? [] : await planBaselineSends(data, resolved);
+  // Escalation resolves independently of channels (spec): "inbox now, page
+  // on-call in 30 minutes" is a valid configuration, so schedule it whether or
+  // not a baseline send goes out.
+  const escalation = resolved.escalationPolicyId
+    ? await planEscalation(data.alertId, resolved.escalationPolicyId, alert.orgId, orgPartnerId, alert.notifiedAt ?? new Date())
+    : { jobs: [], nextCheckSeconds: null };
+
+  // The inbox notice is the one everybody gets. If it could not be written, the
+  // alert is looked at again soon, as if nothing had been prepared.
+  const inboxOwed = !escalationOnly && !inAppSent;
+  await db.update(alerts).set({
+    ...(inboxOwed || alert.notifiedAt ? {} : { notifiedAt: sql`now()` }),
+    noticesDueAt: inboxOwed ? inSeconds(NOTICE_GRACE_SECONDS)
+      : escalation.nextCheckSeconds === null ? null : inSeconds(escalation.nextCheckSeconds),
+  }).where(and(
+    eq(alerts.id, alert.id),
+    // Alerts from before the marks, and silent ones, are not followed up.
+    or(isNotNull(alerts.noticesDueAt), isNotNull(alerts.notifiedAt)),
+  ));
+
+  return { jobs: [...sends, ...escalation.jobs], queued: sends.length, inAppSent };
+}
+
+/** One job, and one `alert_notifications` row, for each channel the alert is routed to. */
+async function planBaselineSends(
+  data: ProcessAlertJobData,
+  resolved: Awaited<ReturnType<typeof resolveDelivery>>,
+): Promise<NotificationJobSpec[]> {
+  const inboxOnly = () => {
     console.log(`[NotificationDispatcher] Delivery for alert ${data.alertId} resolved to inbox only (source=${resolved.source})`);
-    await scheduleResolvedEscalation();
-    return { queued: 0, inAppSent, durationMs: Date.now() - startTime };
+    return [];
   };
   const channelIds = resolved.channelIds;
-  if (channelIds.length === 0) {
-    return inboxOnly();
-  }
+  if (channelIds.length === 0) return inboxOnly();
 
   // Config lives in notification_channel_configs (#6379); this runs under
   // system scope, so inherited partner-wide channels get theirs too.
@@ -342,56 +458,70 @@ export async function processAlertNotifications(data: ProcessAlertJobData): Prom
   if (missingChannelIds.length > 0) {
     console.warn(`[NotificationDispatcher] Missing transport options for alert ${data.alertId} — dropped channel ids=${JSON.stringify(missingChannelIds)}`);
   }
-  const validChannels = channelIds.flatMap(id => {
+  let validChannels = channelIds.flatMap(id => {
     const channel = optionsById.get(id);
     return channel ? [channel] : [];
   });
   if (validChannels.length === 0) return inboxOnly();
 
+  // The row is what the send job later claims; written here, it also says that
+  // the send is owed if the job is lost.
+  const planned = await db.insert(alertNotifications)
+    .values(validChannels.map(channel => ({
+      alertId: data.alertId, channelId: channel.id, escalationStep: 0, status: 'pending', dueAt: inSeconds(SEND_GRACE_SECONDS),
+    })))
+    .onConflictDoNothing({
+      target: [alertNotifications.alertId, alertNotifications.channelId, alertNotifications.escalationStep]
+    })
+    .returning({ channelId: alertNotifications.channelId });
+  if (data.type === 'recover-alert') {
+    // A row that existed belongs to a send that was tried; it is followed up, or settled, on its own.
+    const isNew = new Set(planned.map(row => row.channelId));
+    validChannels = validChannels.filter(channel => isNew.has(channel.id));
+  }
+
   // Queue notification jobs for each channel with retry + exponential backoff (Phase 4a)
-  const queue = getNotificationQueue();
-  const jobs = validChannels.map(channel => ({
+  return validChannels.map(channel => ({
+    context: `alert ${data.alertId} baseline send`,
+    ...sendJobSpec({ type: 'send', alertId: data.alertId, channelId: channel.id }, channel),
+  }));
+}
+
+/** Backoff of a channel send: 30 s, 60 s, ... */
+const SEND_BACKOFF_MS = 30_000;
+
+/**
+ * The BullMQ job of one channel send.
+ *
+ * Stable per-(alert, channel, step) id (#4085): without it, a retried
+ * `process-alert` job (attempts:3 on the process-alert job itself) re-runs the
+ * whole fan-out — every channel gets a second email/SMS/Slack/webhook/
+ * PagerDuty/Pushover send. BullMQ returns the existing job for a duplicate id
+ * instead of enqueuing a second one, so the retry collapses onto the same job.
+ *
+ * This jobId collapse is only a FAST PATH, and only while the job hash still
+ * exists — see `retryIfFailedJob` for what happens once it reaches 'failed'. The
+ * durable (alertId, channelId, escalationStep) row identity in
+ * `alert_notifications` (unique index; see `buildAlertNotificationClaimCas`) is
+ * the actual double-send backstop.
+ */
+export function sendJobSpec(
+  data: SendNotificationJobData,
+  channel: { type: string; config: unknown },
+): { name: 'send'; data: SendNotificationJobData; opts: { jobId: string } & Record<string, unknown> } {
+  const step = data.escalationStep ?? 0;
+  return {
     name: 'send',
-    data: {
-      type: 'send' as const,
-      alertId: data.alertId,
-      channelId: channel.id
-    },
+    data,
     opts: {
       attempts: notificationJobAttempts(channel.type, channel.config),
-      backoff: { type: 'exponential' as const, delay: 30_000 }, // 30s, 60s (2 retries)
+      backoff: { type: 'exponential', delay: SEND_BACKOFF_MS },
       removeOnComplete: true,
-      removeOnFail: { count: 100 },
-      // Stable per-(alert, channel) id for the baseline (step 0) send (#4085):
-      // without this, a retried `process-alert` job (attempts:3 on the
-      // process-alert job itself) re-runs this whole addBulk and duplicates
-      // the entire baseline fan-out — every channel gets a second email/SMS/
-      // Slack/webhook/PagerDuty/Pushover send. BullMQ returns the existing
-      // job for a duplicate id instead of enqueuing a second one, so the
-      // retry collapses onto the same job. Escalation sends already have a
-      // stable jobId (`escalation-<alertId>-step<n>-<channelId>`) — this
-      // gives baseline sends the same property.
-      //
-      // This jobId collapse is only a FAST PATH, and only while the job hash
-      // still exists — see `retryIfFailedJob` below for what happens once it
-      // reaches 'failed'. Task 8's durable (alertId, channelId, escalationStep)
-      // row identity in `alert_notifications` (unique index; see
-      // `buildAlertNotificationClaimCas`) is the actual double-send backstop.
-      jobId: `alert-send-${data.alertId}-${channel.id}-0`
-    }
-  }));
-
-  const addedJobs = await queue.addBulk(jobs);
-  await Promise.all(
-    addedJobs.map((job) => retryIfFailedJob(job, `alert ${data.alertId} baseline send`))
-  );
-
-  await scheduleResolvedEscalation();
-
-  return {
-    queued: jobs.length,
-    inAppSent,
-    durationMs: Date.now() - startTime
+      removeOnFail: step === 0 ? { count: 100 } : { age: 3600 },
+      jobId: step === 0
+        ? `alert-send-${data.alertId}-${data.channelId}-0`
+        : `escalation-${data.alertId}-step${step}-${data.channelId}`,
+    },
   };
 }
 
@@ -419,9 +549,10 @@ type PrepareSendResult =
  * The claim / success CAS for a send-identity row (wave 3.5c, #4085): this
  * row, unless it has already reached 'sent'. Used both to reclaim an
  * orphaned 'pending' row for a retry (a prior attempt crashed between the
- * insert and the final update) and to CAS the eventual send outcome to
- * 'sent' — either way, a row that already recorded a successful send must
- * never be clobbered back to 'pending' by a stale/racing attempt.
+ * insert and the final update; see `buildAlertNotificationReclaimCas`) and to
+ * CAS the eventual send outcome to 'sent' — either way, a row that already
+ * recorded a successful send must never be clobbered back to 'pending' by a
+ * stale/racing attempt.
  *
  * Exported so tests can assert the COMPILED SQL rather than substring-match
  * column names against a mocked drizzle-orm (vacuous-Drizzle-assertion
@@ -430,6 +561,28 @@ type PrepareSendResult =
  */
 export function buildAlertNotificationClaimCas(id: string): SQL {
   return and(eq(alertNotifications.id, id), ne(alertNotifications.status, 'sent'))!;
+}
+
+/** The claim of a row that is there already: not one that the regular pass has closed either. */
+export function buildAlertNotificationReclaimCas(id: string): SQL {
+  return and(buildAlertNotificationClaimCas(id), notClosedByPass(alertNotifications))!;
+}
+
+/**
+ * A send that will not take place: nothing follows it up any more. With a
+ * reason, a row that still waits for its first try says so.
+ */
+async function settleSend(data: SendNotificationJobData, reason: string | null): Promise<void> {
+  await db.update(alertNotifications)
+    .set({
+      dueAt: null,
+      ...(reason === null ? {} : { status: 'failed', sentAt: null, errorMessage: reason }),
+    })
+    .where(and(
+      eq(alertNotifications.alertId, data.alertId), eq(alertNotifications.channelId, data.channelId),
+      eq(alertNotifications.escalationStep, data.escalationStep ?? 0), ne(alertNotifications.status, 'sent'),
+      isNotNull(alertNotifications.dueAt),
+    ));
 }
 
 /**
@@ -458,7 +611,12 @@ export function buildAlertNotificationClaimCas(id: string): SQL {
  * RECLAIMS that same row instead of inserting a fresh one, and a retry after
  * a row already reached 'sent' is a dedupe skip with no egress call at all.
  */
-export async function processSendNotification(data: SendNotificationJobData): Promise<{
+export async function processSendNotification(
+  data: SendNotificationJobData,
+  /** Unknown (called without a job): treated as the only try. */
+  attempt: SendAttempt = { attemptsMade: 0, attempts: 1 },
+  saveJobData?: (data: SendNotificationJobData) => Promise<void>,
+): Promise<{
   success: boolean;
   channelType: string;
   error?: string;
@@ -498,6 +656,20 @@ export async function processSendNotification(data: SendNotificationJobData): Pr
         `[NotificationDispatcher] Skipping escalation step ${escalationStep} for alert ${data.alertId} `
         + `— status is '${alert.status}', not 'active'`
       );
+      // Snoozed for a time: a row that is there stays due, and the pass sends it afterwards.
+      if (!isSnoozedForATime(alert)) await settleSend(data, null);
+      return {
+        send: false,
+        result: { success: true, channelType: 'unknown' }
+      } satisfies PrepareSendResult;
+    }
+
+    if (escalationStep >= 1 && attempt.attemptsMade === 0 && isTooLateFor(data.dueAt)) {
+      // The job waited for a worker for too long. Staff see it on the alert.
+      await db.insert(alertNotifications)
+        .values({ alertId: data.alertId, channelId: data.channelId, escalationStep, status: 'failed', errorMessage: NOT_SENT_IN_TIME })
+        .onConflictDoNothing({ target: [alertNotifications.alertId, alertNotifications.channelId, alertNotifications.escalationStep] });
+      await settleSend(data, NOT_SENT_IN_TIME);
       return {
         send: false,
         result: { success: true, channelType: 'unknown' }
@@ -525,6 +697,7 @@ export async function processSendNotification(data: SendNotificationJobData): Pr
         `[NotificationDispatcher] Channel ${data.channelId} not found (or disabled) for alert ${data.alertId}`
         + `${data.escalationStep ? ` escalation step ${data.escalationStep}` : ''} — send dropped`
       );
+      await settleSend(data, 'The channel was removed or switched off');
       return {
         send: false,
         result: { success: false, channelType: 'unknown', error: 'Channel not found for alert organization or its partner' }
@@ -538,6 +711,7 @@ export async function processSendNotification(data: SendNotificationJobData): Pr
       console.error(
         `[NotificationDispatcher] Channel ${channel.id} has no config row (notification_channel_configs) — send for alert ${data.alertId} dropped`
       );
+      await settleSend(data, 'Notification channel has no stored configuration');
       return {
         send: false,
         result: { success: false, channelType: channel.type, error: 'Notification channel has no stored configuration' }
@@ -555,7 +729,9 @@ export async function processSendNotification(data: SendNotificationJobData): Pr
         alertId: data.alertId,
         channelId: data.channelId,
         escalationStep,
-        status: 'pending'
+        status: 'pending',
+        // While this try runs, the regular pass leaves the row alone.
+        dueAt: inSeconds(SEND_GRACE_SECONDS)
       })
       .onConflictDoNothing({
         target: [alertNotifications.alertId, alertNotifications.channelId, alertNotifications.escalationStep]
@@ -563,6 +739,12 @@ export async function processSendNotification(data: SendNotificationJobData): Pr
       .returning();
 
     let notificationRecord = insertedRecord;
+
+    if (insertedRecord && escalationStep >= 1 && isTooLateFor(data.dueAt)) {
+      // An earlier try ended before it wrote the row, and this one waited too long.
+      await settleSend(data, NOT_SENT_IN_TIME);
+      return { send: false, result: { success: true, channelType: channel.type } } satisfies PrepareSendResult;
+    }
 
     if (!notificationRecord) {
       // Conflict: a row for this exact (alert, channel, step) identity
@@ -589,21 +771,46 @@ export async function processSendNotification(data: SendNotificationJobData): Pr
         } satisfies PrepareSendResult;
       }
 
+      // A later try has its own time (`due_at`), because a channel can wait long
+      // between its tries. One that comes an hour after that waited for a worker.
+      const retryTooLate = existing !== undefined && attempt.attemptsMade > 0
+        && (isClosedByPass(existing) || (existing.dueAt !== null && isOlderThan(existing.dueAt, NOTICE_MAX_AGE_MS)));
+      if (retryTooLate) {
+        await settleSend(data, NOT_SENT_IN_TIME);
+        console.warn('[NotificationDispatcher] late notice not sent', JSON.stringify({ alertId: alert.id, channelId: channel.id, escalationStep, reason: NOT_SENT_IN_TIME }));
+        return { send: false, result: { success: true, channelType: channel.type } } satisfies PrepareSendResult;
+      }
+
+      if (existing && attempt.attemptsMade === 0 && isOlderThan(existing.createdAt, SEND_GRACE_SECONDS * 1000)) {
+        // The first try comes late, after an outage of the worker for example:
+        // the rules of the regular pass (services/alertNotices/recovery.ts) hold
+        // for this job too. While the device is in maintenance, or the alert is
+        // snoozed for a time, the row stays open.
+        const reason = isOlderThan(existing.createdAt, NOTICE_MAX_AGE_MS) ? NOT_SENT_IN_TIME
+          : alert.status !== 'active' && !isSnoozedForATime(alert) ? notSentBecause(alert.status) : null;
+        if (reason !== null || isSnoozedForATime(alert) || await inSuppressingMaintenance(alert)) {
+          if (reason !== null) await settleSend(data, reason);
+          console.warn('[NotificationDispatcher] late notice not sent', JSON.stringify({ alertId: alert.id, channelId: channel.id, escalationStep, reason: reason ?? 'snoozed, or in a maintenance window' }));
+          return { send: false, result: { success: true, channelType: channel.type } } satisfies PrepareSendResult;
+        }
+      }
+
       if (existing) {
         // CLAIM: reuse the existing row for this attempt. Guarded by the
         // same CAS used for the eventual success write, so a concurrent
         // attempt that already reached 'sent' between the select above and
-        // this update can never be clobbered back to 'pending'.
+        // this update can never be clobbered back to 'pending'. The same
+        // holds for a row that the regular pass closed in that time.
         const [claimed] = await db
           .update(alertNotifications)
-          .set({ status: 'pending', errorMessage: null })
-          .where(buildAlertNotificationClaimCas(existing.id))
+          .set({ status: 'pending', errorMessage: null, dueAt: inSeconds(SEND_GRACE_SECONDS) })
+          .where(buildAlertNotificationReclaimCas(existing.id))
           .returning();
         notificationRecord = claimed;
 
         if (!claimed) {
-          // Lost the race: the row reached 'sent' between the select and the
-          // claim update. Same outcome as the sent-skip above.
+          // Lost the race: the row reached 'sent', or was closed, between the
+          // select and the claim update. Same outcome as the sent-skip above.
           return {
             send: false,
             result: { success: true, channelType: channel.type }
@@ -642,9 +849,12 @@ export async function processSendNotification(data: SendNotificationJobData): Pr
     }
     if (redis) {
       const rateKey = `notify:${alert.orgId}:${channel.type}`;
-      const rateLimitResult = await rateLimiter(redis, rateKey, 60, 300); // 60 per 5 min
+      const rateLimitResult = await rateLimiter(redis, rateKey, 60, 300, 1, { refundOnReject: true }); // 60 per 5 min; a send that waits does not count
       if (!rateLimitResult.allowed) {
         console.warn(`[NotificationDispatcher] Rate limited for ${channel.type} channel in org ${alert.orgId}. Remaining: ${rateLimitResult.remaining}`);
+        // The regular pass (services/alertNotices/recovery.ts) queues it again
+        // when the limit has room, under its own rules: not once the alert is
+        // taken, closed or more than an hour old (#16032).
         // Update pending record to reflect rate limiting — guarded by the
         // same claim CAS as every other terminal write on this row (#4085):
         // two concurrent attempts can share one row id after the
@@ -654,7 +864,7 @@ export async function processSendNotification(data: SendNotificationJobData): Pr
         // and re-send.
         if (notificationRecord?.id) {
           const [written] = await db.update(alertNotifications)
-            .set({ status: 'failed', sentAt: null, errorMessage: 'Rate limited' })
+            .set({ status: 'failed', sentAt: null, errorMessage: 'Rate limited', dueAt: rateLimitResult.resetAt })
             .where(buildAlertNotificationClaimCas(notificationRecord.id))
             .returning();
           if (!written) {
@@ -707,7 +917,8 @@ export async function processSendNotification(data: SendNotificationJobData): Pr
           .set({
             status: 'failed',
             sentAt: null,
-            errorMessage: throttleMessage
+            errorMessage: throttleMessage,
+            dueAt: null
           })
           .where(buildAlertNotificationClaimCas(notificationRecord.id))
           .returning();
@@ -822,10 +1033,21 @@ export async function processSendNotification(data: SendNotificationJobData): Pr
           channelConfig as SmsChannelConfig,
           alertForSend,
           device,
-          org
+          org,
+          data.deliveredPhoneNumbers
         );
         success = smsResult.success;
         error = smsResult.error;
+        retryable = smsResult.retryable;
+        if (!success && smsResult.delivered?.length) {
+          // A failed save only means the next attempt texts these numbers again.
+          await saveJobData?.({
+            ...data,
+            deliveredPhoneNumbers: [...(data.deliveredPhoneNumbers ?? []), ...smsResult.delivered]
+          }).catch((err) => console.error(
+            `[NotificationDispatcher] Could not save delivered SMS numbers for alert ${data.alertId} channel ${channel.id}:`, err
+          ));
+        }
         break;
 
       case 'slack':
@@ -899,7 +1121,7 @@ export async function processSendNotification(data: SendNotificationJobData): Pr
     await runWithSystemDbAccess(() =>
       db
         .update(alertNotifications)
-        .set({ status: 'sent', sentAt: new Date(), errorMessage: null })
+        .set({ status: 'sent', sentAt: new Date(), errorMessage: null, dueAt: null })
         .where(buildAlertNotificationClaimCas(notificationRecord.id))
     );
 
@@ -921,7 +1143,14 @@ export async function processSendNotification(data: SendNotificationJobData): Pr
   const [failedRow] = await runWithSystemDbAccess(() =>
     db
       .update(alertNotifications)
-      .set({ status: 'failed', sentAt: null, errorMessage: error || null })
+      .set({
+        status: 'failed', sentAt: null, errorMessage: error || null,
+        // BullMQ tries again after its backoff; if that job is lost, the pass does.
+        // After the last try the send is settled: this channel stays failed.
+        dueAt: retryable === false || attempt.attemptsMade + 1 >= attempt.attempts
+          ? null
+          : inSeconds((SEND_BACKOFF_MS * 2 ** attempt.attemptsMade) / 1000 + SEND_GRACE_SECONDS),
+      })
       .where(buildAlertNotificationClaimCas(notificationRecord.id))
       .returning()
   );
@@ -1085,8 +1314,9 @@ export async function sendSmsChannelNotification(
   config: SmsChannelConfig,
   alert: typeof alerts.$inferSelect & Partial<AlertSubject>,
   device: typeof devices.$inferSelect | undefined,
-  org: typeof organizations.$inferSelect | undefined
-): Promise<{ success: boolean; error?: string }> {
+  org: typeof organizations.$inferSelect | undefined,
+  alreadyDelivered?: string[]
+): Promise<Pick<SendResult, 'success' | 'error' | 'delivered' | 'retryable'>> {
   const dashboardUrl = process.env.DASHBOARD_URL
     ? `${process.env.DASHBOARD_URL}/alerts/${alert.id}`
     : undefined;
@@ -1101,11 +1331,13 @@ export async function sendSmsChannelNotification(
     occurredAt: alert.triggeredAt,
     dashboardUrl,
     orgName: org?.name
-  });
+  }, alreadyDelivered);
 
   return {
     success: smsResult.success,
-    error: smsResult.error
+    error: smsResult.error,
+    delivered: smsResult.delivered,
+    retryable: smsResult.retryable
   };
 }
 
@@ -1201,10 +1433,24 @@ export async function sendPushoverChannelNotification(
   };
 }
 
+interface EscalationPlan {
+  jobs: NotificationJobSpec[];
+  /** When to check that the next step has fired; null when no step is left. */
+  nextCheckSeconds: number | null;
+}
+
 /**
- * Schedule escalation steps based on policy
+ * The jobs of the escalation steps of an alert, from the policy.
+ *
+ * Steps count from `startedAt`, when the first notices were prepared. A repeat by
+ * the regular pass therefore keeps the times: steps that are still to come are
+ * queued for their own time (a job that is still there is kept), a step that
+ * should have fired within the last hour fires now, and an older one is left out.
  */
-async function scheduleEscalation(alertId: string, policyId: string, orgId: string, orgPartnerId: string | null): Promise<void> {
+async function planEscalation(
+  alertId: string, policyId: string, orgId: string, orgPartnerId: string | null, startedAt: Date,
+): Promise<EscalationPlan> {
+  const none: EscalationPlan = { jobs: [], nextCheckSeconds: null };
   const [policy] = await db
     .select()
     .from(escalationPolicies)
@@ -1224,7 +1470,7 @@ async function scheduleEscalation(alertId: string, policyId: string, orgId: stri
       `[NotificationDispatcher] Escalation policy ${policyId} not found for alert ${alertId} `
       + `(org ${orgId}, partner ${orgPartnerId ?? 'none'}) — escalation skipped`
     );
-    return;
+    return none;
   }
 
   const parsed = escalationStepSchema.array().min(1).max(10).safeParse(policy.steps);
@@ -1247,9 +1493,8 @@ async function scheduleEscalation(alertId: string, policyId: string, orgId: stri
     console.warn(`[NotificationDispatcher] Invalid escalation policy ${policyId} for alert ${alertId} `
       + `— dropped indexes=${JSON.stringify(droppedIndexes)}, first issue=${JSON.stringify(parsed.error.issues[0])}`);
   }
-  if (steps.length === 0) return;
+  if (steps.length === 0) return none;
 
-  const queue = getNotificationQueue();
   const requestedChannelIds = [...new Set(
     steps.flatMap((step) => Array.isArray(step.channelIds) ? step.channelIds : []).filter(Boolean)
   )];
@@ -1272,49 +1517,71 @@ async function scheduleEscalation(alertId: string, policyId: string, orgId: stri
   const requestedUsers = steps.some(step => step.userIds.length > 0);
   const eligibleUsers = new Set(requestedUsers
     ? (await listEscalationUsers({ orgId, partnerId: null })).map(user => user.id) : []);
-  for (const step of escalationOccurrences(steps, originalIndexes, alertId)) {
-    const channelIds = [...new Set(step.channelIds)].filter(id => validChannelIdSet.has(id));
-    const userIds = [...new Set(step.userIds)].filter(id => eligibleUsers.has(id));
-    for (const channelId of channelIds) {
-      const channel = validChannelById.get(channelId)!;
-      const job = await queue.add('send', { type: 'send', alertId, channelId, escalationStep: step.escalationStep }, {
-        delay: step.delayMs, jobId: `escalation-${alertId}-step${step.escalationStep}-${channelId}`,
-        attempts: notificationJobAttempts(channel.type, channel.config),
-        backoff: { type: 'exponential', delay: 30000 }, removeOnComplete: true, removeOnFail: { age: 3600 },
-      });
-      await retryIfFailedJob(job, `alert ${alertId} escalation step ${step.escalationStep}`);
+  const now = Date.now();
+  const all = escalationOccurrences(steps, originalIndexes, alertId)
+    .map((step) => ({
+      ...step,
+      channelIds: [...new Set(step.channelIds)].filter(id => validChannelIdSet.has(id)),
+      userIds: [...new Set(step.userIds)].filter(id => eligibleUsers.has(id)),
+      dueAt: startedAt.getTime() + step.delayMs,
+    }))
+    // An occurrence with no surviving target pages nobody and is no escalation.
+    .filter((step) => step.channelIds.length > 0 || step.userIds.length > 0)
+    .sort((a, b) => a.dueAt - b.dueAt);
+  const occurrences = all.filter((step) => now - step.dueAt <= NOTICE_MAX_AGE_MS);
+  if (occurrences.length < all.length) {
+    console.warn(`[NotificationDispatcher] Alert ${alertId}: ${all.length - occurrences.length} escalation step(s) not repeated, more than an hour late`);
+  }
+  // Sends of a step that has fired have their own row and are followed up there.
+  const tried = new Set(occurrences.some((step) => step.dueAt <= now)
+    ? (await db.select({ channelId: alertNotifications.channelId, step: alertNotifications.escalationStep })
+      .from(alertNotifications).where(and(eq(alertNotifications.alertId, alertId), gt(alertNotifications.escalationStep, 0))))
+      .map((row) => `${row.step}:${row.channelId}`)
+    : []);
+
+  const jobs: NotificationJobSpec[] = [];
+  let nextCheckSeconds: number | null = null;
+  for (const [index, step] of occurrences.entries()) {
+    const delay = Math.max(0, step.dueAt - now);
+    const { escalationStep } = step;
+    const dueAt = new Date(step.dueAt).toISOString();
+    nextCheckSeconds ??= Math.ceil(delay / 1000) + SEND_GRACE_SECONDS;
+    for (const channelId of step.channelIds) {
+      if (tried.has(`${escalationStep}:${channelId}`)) continue;
+      const spec = sendJobSpec({ type: 'send', alertId, channelId, escalationStep, dueAt }, validChannelById.get(channelId)!);
+      jobs.push({ context: `alert ${alertId} escalation step ${escalationStep}`, ...spec, opts: { ...spec.opts, delay } });
     }
-    for (const userId of userIds) {
-      const job = await queue.add('escalation-user', { type: 'escalation-user', alertId, userId, escalationStep: step.escalationStep }, {
-        delay: step.delayMs, jobId: `escalation-${alertId}-step${step.escalationStep}-user-${userId}`,
-        attempts: 3, backoff: { type: 'exponential', delay: 30000 }, removeOnComplete: true, removeOnFail: { age: 3600 },
-      });
-      await retryIfFailedJob(job, `alert ${alertId} user escalation ${step.escalationStep}`);
-    }
-    // #10565: the occurrence's single alert.escalated publisher. Only for an
-    // occurrence that pages someone; one with no surviving target is not an
-    // escalation anyone sees. The event is secondary to paging: a failed
-    // enqueue is logged and must not stop later occurrences from scheduling.
-    if (channelIds.length > 0 || userIds.length > 0) {
-      try {
-        const job = await queue.add('escalation-event', {
-          type: 'escalation-event', alertId, escalationStep: step.escalationStep, escalationPolicyId: policyId,
-        }, {
-          delay: step.delayMs, jobId: `escalation-${alertId}-step${step.escalationStep}-event`,
+    for (const userId of step.userIds) {
+      jobs.push({
+        name: 'escalation-user', context: `alert ${alertId} user escalation ${escalationStep}`,
+        data: { type: 'escalation-user', alertId, userId, escalationStep, dueAt },
+        opts: {
+          delay, jobId: `escalation-${alertId}-step${escalationStep}-user-${userId}`,
           attempts: 3, backoff: { type: 'exponential', delay: 30000 }, removeOnComplete: true, removeOnFail: { age: 3600 },
-        });
-        await retryIfFailedJob(job, `alert ${alertId} escalation event ${step.escalationStep}`);
-      } catch (err) {
-        console.error(
-          `[NotificationDispatcher] Failed to schedule alert.escalated for alert ${alertId} `
-          + `step ${step.escalationStep} (policy ${policyId}) — its sends are scheduled; the event will not be published:`,
-          err
-        );
-      }
+        },
+      });
     }
+    // #10565: the occurrence's single alert.escalated publisher. The event is
+    // secondary to paging: a failed enqueue is logged and must not stop later
+    // occurrences from scheduling. It also says that this step has fired: it
+    // moves the alert's next check on to the step after it.
+    const next = occurrences[index + 1];
+    jobs.push({
+      name: 'escalation-event', optional: true,
+      context: `alert.escalated for alert ${alertId} step ${escalationStep} (policy ${policyId})`,
+      data: {
+        type: 'escalation-event', alertId, escalationStep, escalationPolicyId: policyId, dueAt,
+        nextDueAt: next ? new Date(next.dueAt).toISOString() : null, channelIds: step.channelIds, userIds: step.userIds,
+      },
+      opts: {
+        delay, jobId: `escalation-${alertId}-step${escalationStep}-event`,
+        attempts: 3, backoff: { type: 'exponential', delay: 30000 }, removeOnComplete: true, removeOnFail: { age: 3600 },
+      },
+    });
   }
 
   console.log(`[NotificationDispatcher] Scheduled ${steps.length} escalation steps for alert ${alertId}`);
+  return { jobs, nextCheckSeconds };
 }
 
 /**
@@ -1341,23 +1608,15 @@ export async function cancelAlertEscalations(alertId: string): Promise<number> {
   return cancelled;
 }
 
-/**
- * Dispatch notifications for a new alert
- * Call this when an alert is created
- */
-export async function dispatchAlertNotifications(
+/** The `process-alert` job of an alert. */
+export function processAlertJobSpec(
   alertId: string,
-  dedupeToken: string = alertId
-): Promise<void> {
-  const queue = getNotificationQueue();
-
-  const job = await queue.add(
-    'process-alert',
-    {
-      type: 'process-alert',
-      alertId
-    },
-    {
+  dedupeToken: string,
+): { name: 'process-alert'; data: ProcessAlertJobData; opts: { jobId: string } & Record<string, unknown> } {
+  return {
+    name: 'process-alert',
+    data: { type: 'process-alert', alertId },
+    opts: {
       // A redelivered alert.triggered must not fan out a second notification
       // set — email, SMS, Slack, Teams, PagerDuty and Pushover all hang off
       // this one job. BullMQ does NOT reject a duplicate jobId: it returns the
@@ -1375,17 +1634,33 @@ export async function dispatchAlertNotifications(
       // an AGE-bounded removeOnFail (so a permanent failure self-clears rather
       // than suppressing that alert forever).
       //
-      // None of this is durable dedupe: `alert_notifications` carries no unique
-      // constraint, so there is no per-channel backstop for the six external
-      // channels. That belongs in wave 3.5c (#4085) alongside at-least-once
-      // delivery; the in-app row's dedupe key covers in-app only.
+      // The durable dedupe is in Postgres: one `alert_notifications` row per
+      // channel and step, and the in-app row's dedupe key.
       jobId: `process-alert-${alertId}-${dedupeToken}`,
       attempts: 3,
       backoff: { type: 'exponential', delay: 5_000 },
       removeOnComplete: true,
       removeOnFail: { age: 3600 }
-    }
-  );
+    },
+  };
+}
+
+/** The same work, asked for by the regular pass. One job per alert. */
+export function recoverAlertJobSpec(alertId: string): { name: 'recover-alert'; data: ProcessAlertJobData; opts: { jobId: string } & Record<string, unknown> } {
+  const { opts } = processAlertJobSpec(alertId, 'recovery');
+  return { name: 'recover-alert', data: { type: 'recover-alert', alertId }, opts: { ...opts, jobId: `recover-alert-${alertId}` } };
+}
+
+/**
+ * Dispatch notifications for a new alert
+ * Call this when an alert is created
+ */
+export async function dispatchAlertNotifications(
+  alertId: string,
+  dedupeToken: string = alertId
+): Promise<void> {
+  const { name, data, opts } = processAlertJobSpec(alertId, dedupeToken);
+  const job = await getNotificationQueue().add(name, data, opts);
 
   // Failed-job recovery (#4085): see `retryIfFailedJob` above. A redelivered
   // alert.triggered landing on a previously-FAILED process-alert hash (still

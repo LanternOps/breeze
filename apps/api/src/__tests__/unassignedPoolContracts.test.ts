@@ -63,6 +63,8 @@ const REACH_FILES = [
   // Staff-forward intake: whether the forwarding staff member could open the
   // org a forwarded ticket would be filed under.
   'services/inboundEmail/inboundEmailService.ts',
+  // A bulk invoice push released later: the organizations of its invoices, as a live session reaches them.
+  'services/actionIntents/actorContext.ts',
 ];
 /** file -> reason. Add only with a reason a reviewer can check. */
 const REACH_EXEMPT: Record<string, string> = {

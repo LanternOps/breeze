@@ -10,13 +10,15 @@ import '../../../lib/i18n';
 import { fromCents, isUnorderableProductLine, markupPct, priceFromMarkup, toCents, type QuoteLineForMath } from '@breeze/shared';
 import { quoteImageUrl } from '../../../lib/api/quotes';
 import { fetchWithAuth } from '../../../stores/auth';
-import { fetchAllSites } from '../../../lib/fetchAllSites';
+import { useDeviceSetOptions } from './useDeviceSetOptions';
+import ReadFailed from '../../shared/ReadFailed';
 import { type CatalogItem } from '../../../lib/api/catalog';
 import { type EcProduct, type Pax8Product, type Pax8PriceOption } from '../../../lib/api/distributors';
 import RichTextEditor from '../../common/RichTextEditor';
 import CatalogItemPicker from '../../catalog/CatalogItemPicker';
 import CatalogEnrichButton from '../../catalog/CatalogEnrichButton';
 import PolishButton from '../../catalog/PolishButton';
+import { markupApplies } from '../../settings/marginMath';
 import DistributorLookup from './DistributorLookup';
 import Pax8ProductLookup from './Pax8ProductLookup';
 import {
@@ -25,8 +27,10 @@ import {
   type QuoteLineRecurrence,
   formatMoney,
 } from './quoteTypes';
-import { type LineUpdate, SrSaved, fieldRing, pendingKey, seamless } from './quoteEditorShared';
-import { GhostRow, EditableLineRow, ReadonlyLineRow, type LineRevealRequest } from './QuoteLineRows';
+import { type LineUpdate, SrSaved, UnsavedOnBorder, fieldRing, pendingKey, seamless } from './quoteEditorShared';
+import { useHeldEdits } from '../shared/useHeldEdits';
+import { hasText, isTyped, useShownField, useUnsavedForm } from '../shared/draftWork';
+import { GhostRow, EditableLineRow, ReadonlyLineRow, moneyError, type LineRevealRequest } from './QuoteLineRows';
 import { ContractBlockEditor } from './QuoteContractBlockEditor';
 import { TableBlockEditor, CalloutBlockEditor } from './QuoteStructuredBlockEditor';
 import { BILLABLE_DEVICE_ROLES, getDeviceRoleLabel, type DeviceRole } from '@/lib/deviceRoles';
@@ -46,7 +50,7 @@ type DeviceSetForm = {
 
 // ── A single block, with an inline line builder when it is a pricing table ──
 export function BlockCard({
-  block, quoteId, orgId, lines, currency, taxRate, catalog, catalogLoadFailed, isPending, canWrite, showInternal, mixedCadence, depositSelectMode, ecActive, pax8Active, defaultMarkupPct, onAddCatalog, onImportAddDistributor, onImportAddPax8, onAddManual, onEditLine, onEditBlock, onMoveLine, onRemoveLine, onLineDraft,
+  block, quoteId, orgId, lines, currency, taxRate, catalog, catalogStatus, onRetryCatalog, isPending, canWrite, canCatalogWrite, showInternal, mixedCadence, depositSelectMode, ecActive, pax8Active, defaultMarkupPct, markupFailed, onAddCatalog, onImportAddDistributor, onImportAddPax8, onAddManual, onEditLine, onEditBlock, onMoveLine, onRemoveLine, onLineDraft,
   moveTargets, onMoveLineToBlock, revealRequest, hasDirtyLines, onDropLine,
   selectionActive, isLineSelected, onToggleLineSelected, onSetBlockSelection, contractAutoValues,
 }: {
@@ -57,9 +61,13 @@ export function BlockCard({
   currency: string;
   taxRate: string | null;
   catalog: CatalogItem[];
-  catalogLoadFailed: boolean;
+  /** The items offered before a search. Only `ready` makes an empty list an answer. */
+  catalogStatus: 'loading' | 'ready' | 'error';
+  onRetryCatalog: () => void;
   isPending: (key: string) => boolean;
   canWrite: boolean;
+  /** `catalog:write`: the AI lookup and "Save to catalog" ask for it, not for the quote's permission. */
+  canCatalogWrite: boolean;
   showInternal: boolean;
   /** Set (with a bumped nonce) when the rail's "missing cost" notice targets a
    *  line in this block — forwarded to whichever row matches `lineId`. See
@@ -75,6 +83,8 @@ export function BlockCard({
   pax8Active: boolean;
   /** Partner default markup % for pre-pricing AI auto-filled lines; null = unknown. */
   defaultMarkupPct: number | null;
+  /** The default markup could not be read, so the lookups start from the list price. */
+  markupFailed: boolean;
   onAddCatalog: (blockId: string, item: CatalogItem) => void;
   onImportAddDistributor: (blockId: string, product: EcProduct, sellPrice: number) => void;
   onImportAddPax8: (blockId: string, product: Pax8Product, term: Pax8PriceOption, sellPrice: number) => void;
@@ -135,8 +145,15 @@ export function BlockCard({
   const [includedQuantity, setIncludedQuantity] = useState('');
   const [overageMode, setOverageMode] = useState<'bill' | 'flag'>('bill');
   const [overageUnitPrice, setOverageUnitPrice] = useState('');
-  const [deviceGroups, setDeviceGroups] = useState<Array<{ id: string; name: string; type: string }>>([]);
-  const [sites, setSites] = useState<Array<{ id: string; name: string }>>([]);
+  // Sites and groups belong to a customer. Reset DURING RENDER, so that no commit
+  // shows "All sites" over a site of the former customer.
+  const [deviceSetOrgId, setDeviceSetOrgId] = useState(orgId);
+  if (deviceSetOrgId !== orgId) {
+    setDeviceSetOrgId(orgId);
+    setDeviceGroupId('');
+    setDeviceSiteId('');
+  }
+  const { groups: deviceGroups, sites } = useDeviceSetOptions(orgId);
   // What the last auto-fill touched, for the "Auto-filled: …" summary line.
   // Cleared when the form resets (successful add) or a new query starts.
   const [autoFilled, setAutoFilled] = useState<string[] | null>(null);
@@ -145,20 +162,12 @@ export function BlockCard({
     setDeviceSetOn(false); setDeviceSetType('per_device'); setDeviceRoles([]); setDeviceGroupId(''); setDeviceSiteId('');
     setAllowanceOn(false); setIncludedQuantity(''); setOverageMode('bill'); setOverageUnitPrice('');
   };
-  useEffect(() => {
-    let alive = true;
-    void Promise.all([
-      Promise.resolve(fetchWithAuth(`/device-groups?orgId=${orgId}&limit=200`)).then(async (r) => r?.ok ? (await r.json()).data ?? [] : []),
-      fetchAllSites(`/orgs/sites?organizationId=${orgId}`).catch(() => []),
-    ]).then(([groups, orgSites]) => {
-      if (!alive) return;
-      setDeviceGroups(groups); setSites(orgSites);
-    }).catch(() => { if (alive) { setDeviceGroups([]); setSites([]); } });
-    return () => { alive = false; };
-  }, [orgId]);
 
+  // Until the sites were read, "all sites" is not a choice the user made.
+  const usesSite = deviceSetType === 'per_device' || deviceSetType === 'per_device_role';
   const descriptorIncomplete = deviceSetOn && (
-    (deviceSetType === 'per_device_role' && deviceRoles.length === 0)
+    (usesSite && sites.status !== 'ready')
+    || (deviceSetType === 'per_device_role' && deviceRoles.length === 0)
     || (deviceSetType === 'per_device_group' && !deviceGroupId)
     || (allowanceOn && (!/^[1-9]\d*$/.test(includedQuantity)
       || (overageMode === 'bill' && !/^\d+(\.\d{1,2})?$/.test(overageUnitPrice))))
@@ -226,7 +235,13 @@ export function BlockCard({
   // image / contract) are NOT collapsible: their "header" is the content
   // itself, so there's no uniform header row to collapse to.
   const [blockOpen, setBlockOpen] = useState(true);
-  const blockExpanded = !isTable || blockOpen || hasDirtyLines;
+  // A name that is not saved keeps the block open too: folded, the strip shows the stored one.
+  const [labelDraft, setLabelDraft] = useState(tableLabel);
+  const blockExpanded = !isTable || blockOpen || hasDirtyLines || labelDraft.trim() !== tableLabel.trim();
+  const sectionRef = useRef<HTMLElement>(null);
+  useShownField((fieldId) => {
+    if (sectionRef.current?.contains(document.getElementById(fieldId))) setBlockOpen(true);
+  });
   useEffect(() => {
     if (!revealRequest) return;
     if (!lines.some((l) => l.id === revealRequest.lineId)) return;
@@ -268,7 +283,6 @@ export function BlockCard({
   // changes (e.g. after a refresh) so server normalization wins.
   const [headingDraft, setHeadingDraft] = useState(heading);
   const [richDraft, setRichDraft] = useState(html);
-  const [labelDraft, setLabelDraft] = useState(tableLabel);
   // Resync drafts from the server only when the user hasn't diverged from what we
   // last showed. A quiet reload (fired by an unrelated inline edit elsewhere) must
   // not clobber heading/rich text this user is mid-edit in: if the local draft no
@@ -304,14 +318,37 @@ export function BlockCard({
     savedTimer.current = setTimeout(() => setBlockSaved(false), 1500);
   }, []);
 
+  // A save that failed keeps the text in the field, marked as unsaved; leaving the
+  // field again sends it again.
+  const { hold, refuse, release, isHeld, isRefused } = useHeldEdits();
+  const headingUnsaved = isHeld('heading') && headingDraft.trim() !== heading;
+  const richUnsaved = isHeld('rich') && richDraft !== html;
+  const labelUnsaved = isHeld('label') && labelDraft.trim() !== tableLabel.trim();
+  // A block has one of the three.
+  useUnsavedForm(headingUnsaved || richUnsaved || labelUnsaved,
+    headingUnsaved ? isRefused('heading') && { name: t('quotes.editor.addSection.headingPlaceholder'), fieldId: `quote-block-heading-input-${block.id}` }
+      : richUnsaved ? isRefused('rich') && { name: t('quotes.editor.block.richTextContentAria'), fieldId: `quote-block-rich-input-${block.id}` }
+        : isRefused('label') && { name: t('quotes.editor.table.labelAria'), fieldId: `quote-block-table-label-input-${block.id}` });
+  // A new line counts from its first typed character, also while its form is folded.
+  // Choices alone (cadence, taxable, device sets) do not: they are one click again.
+  useUnsavedForm(!addLineBusy && (
+    hasText(name, desc, cost, markup, sku, partNumber) || isTyped(qty, 1) || isTyped(price, 0)
+    || (deviceSetOn && allowanceOn && hasText(includedQuantity, overageUnitPrice))
+  ));
+  const saveContent = async (field: 'heading' | 'rich' | 'label', content: Record<string, unknown>) => {
+    release(field);
+    const ok = await onEditBlock(block, content);
+    if (!ok) refuse(field);
+    return ok;
+  };
   const commitHeading = async () => {
     const text = headingDraft.trim();
     if (!text || text === heading) { setHeadingDraft(heading); return; }
-    if (await onEditBlock(block, { text, level: (block.content?.level as number | undefined) ?? 2 })) flashSaved();
+    if (await saveContent('heading', { text, level: (block.content?.level as number | undefined) ?? 2 })) flashSaved();
   };
   const commitRich = async () => {
     if (richDraft === html) return;
-    if (await onEditBlock(block, { html: richDraft })) {
+    if (await saveContent('rich', { html: richDraft })) {
       // The server sanitizes the body on write (rel/attribute normalization), so
       // the reloaded html prop is the source of truth. Force the next resync to
       // adopt it — otherwise a residual TipTap-vs-sanitizer string mismatch would
@@ -334,7 +371,7 @@ export function BlockCard({
   const commitLabel = async () => {
     const label = labelDraft.trim();
     if (label === tableLabel.trim()) { setLabelDraft(tableLabel); return; }
-    if (await onEditBlock(block, lineItemsContent(label, showSubtotal))) flashSaved();
+    if (await saveContent('label', lineItemsContent(label, showSubtotal))) flashSaved();
   };
   const toggleSubtotal = async (next: boolean) => {
     if (await onEditBlock(block, lineItemsContent(tableLabel, next))) flashSaved();
@@ -352,9 +389,11 @@ export function BlockCard({
     const errs: { qty?: string; price?: string; cost?: string } = {};
     const qtyNum = Number(qty);
     if (!deviceSetOn && (!Number.isFinite(qtyNum) || qtyNum <= 0 || !Number.isInteger(qtyNum))) errs.qty = t('quotes.editor.errors.quantityWholeGreaterThanZero');
-    const priceNum = Number(price);
-    if (!Number.isFinite(priceNum) || priceNum < 0) errs.price = t('quotes.editor.errors.unitPriceZeroOrMore');
-    if (cost.trim() !== '' && (!Number.isFinite(Number(cost)) || Number(cost) < 0)) errs.cost = t('quotes.editor.errors.costZeroOrMore');
+    const tooManyDecimals = t('quotes.editor.errors.atMostTwoDecimals');
+    const priceProblem = moneyError(price, t('quotes.editor.errors.unitPriceZeroOrMore'), tooManyDecimals);
+    if (priceProblem) errs.price = priceProblem;
+    const costProblem = moneyError(cost, t('quotes.editor.errors.costZeroOrMore'), tooManyDecimals);
+    if (costProblem) errs.cost = costProblem;
     setManualErrors(errs);
     if (Object.keys(errs).length > 0) return;
     if (descriptorIncomplete) return;
@@ -382,7 +421,7 @@ export function BlockCard({
   };
 
   return (
-    <section data-testid={`quote-block-${block.id}`}>
+    <section ref={sectionRef} data-testid={`quote-block-${block.id}`}>
       {/* No card chrome, no uppercase type-label bar: on the canvas a block IS
           its content (a heading looks like a heading, a table like a table).
           The type is self-evident; arrangement lives in the gutter controls. */}
@@ -390,15 +429,20 @@ export function BlockCard({
       <div>
         {block.blockType === 'heading' && (
           canWrite ? (
-            <input
-              value={headingDraft}
-              aria-label={t('quotes.editor.addSection.headingPlaceholder')}
-              onChange={(e) => setHeadingDraft(e.target.value)}
-              onBlur={() => void commitHeading()}
-              disabled={blockBusy}
-              data-testid={`quote-block-heading-input-${block.id}`}
-              className={`w-full rounded-md border bg-transparent px-2 py-1 text-lg font-bold transition-colors focus:outline-hidden disabled:opacity-60 ${seamless(fieldRing(headingDraft.trim() !== heading, blockSaved))}`}
-            />
+            <div className="relative">
+              <input
+                id={`quote-block-heading-input-${block.id}`}
+                value={headingDraft}
+                aria-label={t('quotes.editor.addSection.headingPlaceholder')}
+                onChange={(e) => { setHeadingDraft(e.target.value); hold('heading'); }}
+                onBlur={() => void commitHeading()}
+                disabled={blockBusy}
+                aria-describedby={headingUnsaved ? `quote-block-heading-unsaved-${block.id}` : undefined}
+                data-testid={`quote-block-heading-input-${block.id}`}
+                className={`w-full rounded-md border bg-transparent px-2 py-1 text-lg font-bold transition-colors focus:outline-hidden disabled:opacity-60 ${seamless(fieldRing(headingDraft.trim() !== heading, blockSaved))}`}
+              />
+              <UnsavedOnBorder id={`quote-block-heading-unsaved-${block.id}`} show={headingUnsaved} />
+            </div>
           ) : (
             <p className="text-lg font-bold" data-testid={`quote-block-heading-content-${block.id}`}>{heading}</p>
           )
@@ -411,18 +455,20 @@ export function BlockCard({
             // editor and never triggers a spurious commit.
             <div
               onBlur={() => void commitRich()}
+              id={`quote-block-rich-input-${block.id}`}
               data-testid={`quote-block-rich-input-${block.id}`}
               // `border` is required, not decorative: fieldRing emits border-COLOR
               // only, and Tailwind's preflight leaves width at 0 — without it the
               // dirty/saved cue on this block renders nothing.
-              className={`rounded-md border border-transparent transition-colors ${fieldRing(richDraft !== html, blockSaved)}`}
+              className={`relative rounded-md border border-transparent transition-colors ${fieldRing(richDraft !== html, blockSaved)}`}
             >
               <RichTextEditor
                 value={richDraft}
-                onChange={setRichDraft}
+                onChange={(next) => { setRichDraft(next); hold('rich'); }}
                 ariaLabel={t('quotes.editor.block.richTextContentAria')}
                 testId={`quote-block-rich-editor-${block.id}`}
               />
+              <UnsavedOnBorder id={`quote-block-rich-unsaved-${block.id}`} show={richUnsaved} />
             </div>
           ) : (
             // Read-only (no write permission): the API sanitizes every rich_text
@@ -516,18 +562,21 @@ export function BlockCard({
                 )}
               </button>
               {blockExpanded && canWrite && (
-                <div className="min-w-0 flex-1">
+                <div className="relative min-w-0 flex-1">
                   <input
+                    id={`quote-block-table-label-input-${block.id}`}
                     type="text"
                     value={labelDraft}
                     aria-label={t('quotes.editor.table.labelAria')}
-                    onChange={(e) => setLabelDraft(e.target.value)}
+                    onChange={(e) => { setLabelDraft(e.target.value); hold('label'); }}
                     onBlur={() => void commitLabel()}
                     disabled={blockBusy}
+                    aria-describedby={labelUnsaved ? `quote-block-table-label-unsaved-${block.id}` : undefined}
                     placeholder={t('quotes.editor.table.labelPlaceholder')}
                     data-testid={`quote-block-table-label-input-${block.id}`}
                     className={`h-9 w-full rounded-md border bg-transparent px-2 text-sm font-bold transition-colors focus:outline-hidden disabled:opacity-60 ${seamless(fieldRing(labelDraft.trim() !== tableLabel.trim(), blockSaved))}`}
                   />
+                  <UnsavedOnBorder id={`quote-block-table-label-unsaved-${block.id}`} show={labelUnsaved} />
                 </div>
               )}
             </div>
@@ -689,15 +738,17 @@ export function BlockCard({
                 >
                   <Package className="h-3.5 w-3.5" aria-hidden="true" /> {t('quotes.editor.addLine.addFromCatalog')}
                 </button>
-                <button
-                  type="button"
-                  onClick={() => { setMode('manual'); setPickerOpen(true); }}
-                  aria-expanded={pickerOpen && mode === 'manual'}
-                  data-testid={`quote-block-add-ai-lookup-${block.id}`}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-transparent px-2 py-1 text-xs font-medium text-muted-foreground hover:border-border hover:text-foreground"
-                >
-                  <Sparkles className="h-3.5 w-3.5" aria-hidden="true" /> {t('quotes.editor.addLine.aiLookupAction')}
-                </button>
+                {canCatalogWrite && (
+                  <button
+                    type="button"
+                    onClick={() => { setMode('manual'); setPickerOpen(true); }}
+                    aria-expanded={pickerOpen && mode === 'manual'}
+                    data-testid={`quote-block-add-ai-lookup-${block.id}`}
+                    className="inline-flex items-center gap-1.5 rounded-md border border-transparent px-2 py-1 text-xs font-medium text-muted-foreground hover:border-border hover:text-foreground"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" aria-hidden="true" /> {t('quotes.editor.addLine.aiLookupAction')}
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => {
@@ -737,11 +788,17 @@ export function BlockCard({
                 ))}
               </div>
 
+              {markupFailed && (mode === 'distributor' || mode === 'pax8') && (
+                <p className="mb-3 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs" data-testid={`quote-lookup-markup-error-${block.id}`}>
+                  {t('settings:catalogDistributorDrawer.markupNotRead')}
+                </p>
+              )}
               {mode === 'distributor' ? (
                 <DistributorLookup
                   blockId={block.id}
                   busy={addLineBusy}
                   currencyCode={currency}
+                  defaultMarkupPct={defaultMarkupPct}
                   onImportAdd={(product, sellPrice) => onImportAddDistributor(block.id, product, sellPrice)}
                 />
               ) : mode === 'pax8' ? (
@@ -749,14 +806,13 @@ export function BlockCard({
                   blockId={block.id}
                   busy={addLineBusy}
                   currencyCode={currency}
+                  defaultMarkupPct={defaultMarkupPct}
                   onImportAdd={(product, term, sellPrice) => onImportAddPax8(block.id, product, term, sellPrice)}
                 />
               ) : mode === 'catalog' ? (
-                catalog.length === 0 ? (
-                  catalogLoadFailed ? (
-                    <p className="text-xs text-muted-foreground" data-testid={`quote-catalog-error-${block.id}`}>
-                      {t('quotes.editor.catalog.loadError')}
-                    </p>
+                catalog.length === 0 && catalogStatus !== 'loading' ? (
+                  catalogStatus === 'error' ? (
+                    <ReadFailed testId={`quote-catalog-error-${block.id}`} message={t('quotes.editor.catalog.loadError')} onRetry={onRetryCatalog} />
                   ) : (
                     <p className="text-xs text-muted-foreground" data-testid={`quote-catalog-empty-${block.id}`}>
                       {t('quotes.editor.catalog.empty')}{' '}
@@ -764,66 +820,57 @@ export function BlockCard({
                     </p>
                   )
                 ) : (
-                  <>
-                    <CatalogItemPicker
-                      items={catalog}
-                      currencyCode={currency}
-                      includeBundles={false}
-                      onSelect={(it) => onAddCatalog(block.id, it)}
-                      testId={`quote-catalog-picker-${block.id}`}
-                      placeholder={t('quotes.editor.catalog.searchPlaceholder')}
-                      disabled={addLineBusy}
-                    />
-                    {/* The editor loads the catalog with limit=200; hitting the
-                        cap means a bigger catalog is silently truncated — say
-                        so instead of letting search-misses read as "not in the
-                        catalog". */}
-                    {catalog.length >= 200 && (
-                      <p className="mt-1 text-xs text-muted-foreground" data-testid={`quote-catalog-cap-note-${block.id}`}>
-                        {t('quotes.editor.catalog.capNote', { count: 200 })}
-                      </p>
-                    )}
-                  </>
+                  <CatalogItemPicker
+                    items={catalog}
+                    currencyCode={currency}
+                    includeBundles={false}
+                    onSelect={(it) => onAddCatalog(block.id, it)}
+                    testId={`quote-catalog-picker-${block.id}`}
+                    placeholder={t('quotes.editor.catalog.searchPlaceholder')}
+                    disabled={addLineBusy}
+                  />
                 )
               ) : (
                 <div className="space-y-3">
                   <div className="flex flex-wrap items-center gap-2">
-                    <CatalogEnrichButton
-                      idSuffix={`quote-${block.id}`}
-                      helpText={
-                        defaultMarkupPct != null
-                          ? t('quotes.editor.autoFill.helpWithDefaultMarkup', { markup: String(Number(defaultMarkupPct)) })
-                          : t('quotes.editor.autoFill.help')
-                      }
-                      guidanceSuffix={null}
-                      onApply={(result) => {
-                        const d = result.draft;
-                        setName(d.name);
-                        setDesc(d.description ?? '');
-                        setTaxable(d.taxable);
-                        const filled = [
-                          t('quotes.editor.autoFill.filledName'),
-                          t('quotes.editor.autoFill.filledDescription'),
-                          d.taxable ? t('quotes.editor.autoFill.filledTaxableOn') : t('quotes.editor.autoFill.filledTaxableOff'),
-                        ];
-                        // Pre-fill cost/price only into untouched fields — auto-fill
-                        // must never overwrite a number the user already typed (read
-                        // the refs: the lookup takes seconds and state may have moved).
-                        if (result.estimatedCost != null && costRef.current.trim() === '') {
-                          const c = result.estimatedCost.toFixed(2);
-                          setCost(c);
-                          filled.push(t('quotes.editor.autoFill.filledEstimatedCost', { amount: formatMoney(Number(c), currency) }));
-                          if (defaultMarkupPct != null && (priceRef.current.trim() === '' || Number(priceRef.current) === 0)) {
-                            const p = priceFromMarkup(c, defaultMarkupPct, currency);
-                            setPrice(p);
-                            setMarkup(String(Number(defaultMarkupPct)));
-                            priceAuthority.current = 'markup';
-                            filled.push(t('quotes.editor.autoFill.filledPriceWithDefaultMarkup', { amount: formatMoney(Number(p), currency), markup: String(Number(defaultMarkupPct)) }));
-                          }
+                    {canCatalogWrite && (
+                      <CatalogEnrichButton
+                        idSuffix={`quote-${block.id}`}
+                        helpText={
+                          defaultMarkupPct != null
+                            ? t('quotes.editor.autoFill.helpWithDefaultMarkup', { markup: String(Number(defaultMarkupPct)) })
+                            : t('quotes.editor.autoFill.help')
                         }
-                        setAutoFilled(filled);
-                      }}
-                    />
+                        guidanceSuffix={null}
+                        onApply={(result) => {
+                          const d = result.draft;
+                          setName(d.name);
+                          setDesc(d.description ?? '');
+                          setTaxable(d.taxable);
+                          const filled = [
+                            t('quotes.editor.autoFill.filledName'),
+                            t('quotes.editor.autoFill.filledDescription'),
+                            d.taxable ? t('quotes.editor.autoFill.filledTaxableOn') : t('quotes.editor.autoFill.filledTaxableOff'),
+                          ];
+                          // Pre-fill cost/price only into untouched fields — auto-fill
+                          // must never overwrite a number the user already typed (read
+                          // the refs: the lookup takes seconds and state may have moved).
+                          if (result.estimatedCost != null && costRef.current.trim() === '') {
+                            const c = result.estimatedCost.toFixed(2);
+                            setCost(c);
+                            filled.push(t('quotes.editor.autoFill.filledEstimatedCost', { amount: formatMoney(Number(c), currency) }));
+                            if (markupApplies(c, defaultMarkupPct) && (priceRef.current.trim() === '' || Number(priceRef.current) === 0)) {
+                              const p = priceFromMarkup(c, defaultMarkupPct, currency);
+                              setPrice(p);
+                              setMarkup(String(Number(defaultMarkupPct)));
+                              priceAuthority.current = 'markup';
+                              filled.push(t('quotes.editor.autoFill.filledPriceWithDefaultMarkup', { amount: formatMoney(Number(p), currency), markup: String(Number(defaultMarkupPct)) }));
+                            }
+                          }
+                          setAutoFilled(filled);
+                        }}
+                      />
+                    )}
                     {(name.trim() || desc.trim()) && (
                       <PolishButton
                         idSuffix={`quote-manual-${block.id}`}
@@ -931,14 +978,20 @@ export function BlockCard({
                             </fieldset>
                           )}
                           {deviceSetType === 'per_device_group' && (
+                            <>
                             <label className="block text-xs text-muted-foreground">{t('quotes.editor.deviceSet.groupLabel')}
-                              <select value={deviceGroupId} onChange={(e) => setDeviceGroupId(e.target.value)} data-testid={`quote-manual-device-set-group-${block.id}`} className="mt-1 h-9 w-full rounded-md border bg-background px-2 text-sm text-foreground"><option value="" />{deviceGroups.map((g) => <option key={g.id} value={g.id}>{g.name} · {g.type === 'dynamic' ? 'Dynamic' : 'Static'}</option>)}</select>
+                              <select disabled={deviceGroups.status !== 'ready'} value={deviceGroupId} onChange={(e) => setDeviceGroupId(e.target.value)} data-testid={`quote-manual-device-set-group-${block.id}`} className="mt-1 h-9 w-full rounded-md border bg-background px-2 text-sm text-foreground disabled:opacity-50"><option value="">{deviceGroups.status === 'loading' ? t('common:states.loading') : ''}</option>{deviceGroups.items.map((g) => <option key={g.id} value={g.id}>{g.name} · {g.type === 'dynamic' ? t('devices:deviceGroupsPage.dynamic') : t('devices:deviceGroupsPage.static')}</option>)}</select>
                             </label>
+                            {deviceGroups.status === 'error' && <ReadFailed testId={`quote-manual-device-set-group-error-${block.id}`} message={t('quotes.editor.deviceSet.groupsUnread')} onRetry={deviceGroups.retry} />}
+                            </>
                           )}
-                          {(deviceSetType === 'per_device' || deviceSetType === 'per_device_role') && (
+                          {usesSite && (
+                            <>
                             <label className="block text-xs text-muted-foreground">{t('quotes.editor.deviceSet.siteLabel')}
-                              <select value={deviceSiteId} onChange={(e) => setDeviceSiteId(e.target.value)} data-testid={`quote-manual-device-set-site-${block.id}`} className="mt-1 h-9 w-full rounded-md border bg-background px-2 text-sm text-foreground"><option value="">{t('quotes.editor.deviceSet.allSites')}</option>{sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
+                              <select disabled={sites.status !== 'ready'} value={deviceSiteId} onChange={(e) => setDeviceSiteId(e.target.value)} data-testid={`quote-manual-device-set-site-${block.id}`} className="mt-1 h-9 w-full rounded-md border bg-background px-2 text-sm text-foreground disabled:opacity-50"><option value="">{sites.status === 'ready' ? t('quotes.editor.deviceSet.allSites') : sites.status === 'loading' ? t('common:states.loading') : ''}</option>{sites.items.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
                             </label>
+                            {sites.status === 'error' && <ReadFailed testId={`quote-manual-device-set-site-error-${block.id}`} message={t('quotes.editor.deviceSet.sitesUnread')} onRetry={sites.retry} />}
+                            </>
                           )}
                           <p className="text-xs text-muted-foreground">{t('quotes.editor.deviceSet.quantityAuto')}</p>
                           <fieldset className="space-y-2" data-testid={`quote-manual-device-set-allowance-group-${block.id}`}>
@@ -1044,10 +1097,12 @@ export function BlockCard({
                         <input type="checkbox" checked={taxable} onChange={(e) => setTaxable(e.target.checked)} data-testid={`quote-manual-taxable-${block.id}`} />
                         {t('quotes.editor.table.taxable')}
                       </label>
-                      <label className="flex items-center gap-1">
-                        <input type="checkbox" checked={saveToCatalog} onChange={(e) => setSaveToCatalog(e.target.checked)} data-testid={`quote-manual-save-catalog-${block.id}`} />
-                        {t('quotes.editor.line.saveToCatalog')}
-                      </label>
+                      {canCatalogWrite && (
+                        <label className="flex items-center gap-1">
+                          <input type="checkbox" checked={saveToCatalog} onChange={(e) => setSaveToCatalog(e.target.checked)} data-testid={`quote-manual-save-catalog-${block.id}`} />
+                          {t('quotes.editor.line.saveToCatalog')}
+                        </label>
+                      )}
                     </div>
                     <button
                       type="button"

@@ -4,10 +4,12 @@ import type { FeatureTabProps } from "./types";
 import { FEATURE_META } from "./types";
 import { useFeatureLink } from "./useFeatureLink";
 import FeatureTabShell from "./FeatureTabShell";
+import { NumberInput } from "./DraftInputs";
 import { useChangeForPolicy } from "./useChangeForPolicy";
 import { featureEditProps } from "./featureEditAction";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
+import { useDefaultTimezone } from "@/hooks/useDefaultTimezone";
 const createDetectionClasses = () => [
   {
     value: "credential",
@@ -67,8 +69,11 @@ type SensitiveDataSettings = {
   scheduleType: "manual" | "interval" | "cron";
   intervalMinutes?: number;
   cron?: string;
+  /** Empty until one is chosen: a new schedule then takes the default zone. */
   timezone: string;
 };
+/** The zone of stored settings that name none. */
+const STORED_TIMEZONE_FALLBACK = "UTC";
 const defaults: SensitiveDataSettings = {
   detectionClasses: ["credential"],
   includePaths: [],
@@ -81,7 +86,7 @@ const defaults: SensitiveDataSettings = {
   scheduleType: "manual",
   intervalMinutes: undefined,
   cron: undefined,
-  timezone: "UTC",
+  timezone: "",
 };
 const arrayKeys = [
   "detectionClasses",
@@ -118,8 +123,14 @@ export default function SensitiveDataTab({
     const stored = effectiveLink?.inlineSettings as
       | Partial<SensitiveDataSettings>
       | undefined;
-    return normalizeSensitiveData({ ...defaults, ...stored });
+    return normalizeSensitiveData({
+      ...defaults,
+      ...(stored && { timezone: STORED_TIMEZONE_FALLBACK }),
+      ...stored,
+    });
   });
+  const defaultTimezone = useDefaultTimezone(!effectiveLink);
+  const timezone = settings.timezone || defaultTimezone;
   const [newIncludePath, setNewIncludePath] = useState("");
   const [newExcludePath, setNewExcludePath] = useState("");
   const [newFileType, setNewFileType] = useState("");
@@ -130,6 +141,7 @@ export default function SensitiveDataTab({
       setSettings((prev) =>
         normalizeSensitiveData({
           ...prev,
+          timezone: STORED_TIMEZONE_FALLBACK,
           ...(link.inlineSettings as Partial<SensitiveDataSettings>),
         }),
       );
@@ -140,10 +152,13 @@ export default function SensitiveDataTab({
     key: K,
     value: SensitiveDataSettings[K],
   ) => setSettings((prev) => ({ ...prev, [key]: value }));
+  const [lastClassKept, setLastClassKept] = useState(false);
   const toggleClass = (cls: string) => {
     const current = settings.detectionClasses;
+    const isLast = current.length === 1 && current.includes(cls);
+    setLastClassKept(isLast);
+    if (isLast) return;
     if (current.includes(cls)) {
-      if (current.length <= 1) return;
       update(
         "detectionClasses",
         current.filter((c) => c !== cls),
@@ -176,13 +191,13 @@ export default function SensitiveDataTab({
     const result = await save(existingLink?.id ?? null, {
       featureType: "sensitive_data",
       featurePolicyId: null, // #5080: inline settings — never stamp the parent CONFIG policy's own id here
-      inlineSettings: settings,
+      inlineSettings: { ...settings, timezone },
     });
     if (result) onLinkChanged(result, "sensitive_data");
   };
   const handleRemove = async () => {
     if (!existingLink) return;
-    const ok = await remove(existingLink.id);
+    const ok = await remove(existingLink.id, { toParent: !!parentLink });
     if (ok) onLinkChanged(null, "sensitive_data");
   };
   // Revert = delete the child's own override link, falling back to the
@@ -190,7 +205,7 @@ export default function SensitiveDataTab({
   // remove path, so the detail page's own featureLinks state doesn't go stale.
   const handleRevert = async () => {
     if (!existingLink) return;
-    const ok = await remove(existingLink.id);
+    const ok = await remove(existingLink.id, { toParent: !!parentLink });
     if (ok) onLinkChanged(null, "sensitive_data");
   };
   return (
@@ -223,6 +238,7 @@ export default function SensitiveDataTab({
             <button
               key={cls.value}
               type="button"
+              aria-pressed={settings.detectionClasses.includes(cls.value)}
               onClick={() => toggleClass(cls.value)}
               className={`flex flex-col items-start rounded-md border px-4 py-3 text-left transition ${
                 settings.detectionClasses.includes(cls.value)
@@ -237,6 +253,11 @@ export default function SensitiveDataTab({
             </button>
           ))}
         </div>
+        {lastClassKept && (
+          <p role="status" data-testid="sensitive-data-last-class" className="mt-2 text-sm text-muted-foreground">
+            {i18n.t("policies:configurationPolicies.featureTabs.sensitiveDataTab.lastClassKept")}
+          </p>
+        )}
       </div>
 
       {/* Scan Scope */}
@@ -307,14 +328,11 @@ export default function SensitiveDataTab({
               "policies:configurationPolicies.featureTabs.sensitiveDataTab.maximumFileSizeToScanMB",
             )}
           </p>
-          <input
-            type="number"
+          <NumberInput
             min={1}
             max={1024}
             value={Math.round(settings.maxFileSizeBytes / (1024 * 1024))}
-            onChange={(e) =>
-              update("maxFileSizeBytes", Number(e.target.value) * 1024 * 1024)
-            }
+            onValueChange={(n) => update("maxFileSizeBytes", n * 1024 * 1024)}
             className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring sm:w-32"
           />
         </div>
@@ -442,14 +460,11 @@ export default function SensitiveDataTab({
                   "policies:configurationPolicies.featureTabs.sensitiveDataTab.intervalMinutes",
                 )}
               </label>
-              <input
-                type="number"
+              <NumberInput
                 min={5}
                 max={10080}
                 value={settings.intervalMinutes ?? 60}
-                onChange={(e) =>
-                  update("intervalMinutes", Number(e.target.value))
-                }
+                onValueChange={(n) => update("intervalMinutes", n)}
                 className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm"
               />
             </div>
@@ -477,7 +492,7 @@ export default function SensitiveDataTab({
                 )}
               </label>
               <input
-                value={settings.timezone}
+                value={timezone}
                 onChange={(e) => update("timezone", e.target.value)}
                 placeholder={i18n.t(
                   "policies:configurationPolicies.featureTabs.sensitiveDataTab.uTC",

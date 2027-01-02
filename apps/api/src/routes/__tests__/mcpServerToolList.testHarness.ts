@@ -155,7 +155,7 @@ export type HarnessState = {
   executeTool: Mock<(name: string, input: unknown) => Promise<string>>;
   checkToolRateLimit: Mock<(...args: unknown[]) => Promise<string | null>>;
   checkToolPermission: Mock<(...args: unknown[]) => Promise<string | null>>;
-  tenantTools: Array<{ tier: number; definition: { name: string; description: string; input_schema: Record<string, unknown> } }>;
+  tenantTools: Array<{ tier: number; ownerRef?: { orgId: string | null; partnerId: string | null }; definition: { name: string; description: string; input_schema: Record<string, unknown> } }>;
   flowTools: Array<{ name: string; description: string; tier: number; inputSchema: Record<string, unknown> }>;
   sessions: Map<string, string>;
   ledgerBegin: Mock<(...args: unknown[]) => Promise<unknown>>;
@@ -178,7 +178,7 @@ export const harnessState: HarnessState = {
   executeTool: vi.fn(async (_name: string, _input: unknown) => JSON.stringify({ ok: true })),
   checkToolRateLimit: vi.fn(async (..._args: unknown[]) => null as string | null),
   checkToolPermission: vi.fn(async (..._args: unknown[]) => null as string | null),
-  tenantTools: [] as Array<{ tier: number; definition: { name: string; description: string; input_schema: Record<string, unknown> } }>,
+  tenantTools: [] as Array<{ tier: number; ownerRef?: { orgId: string | null; partnerId: string | null }; definition: { name: string; description: string; input_schema: Record<string, unknown> } }>,
   flowTools: [] as Array<{ name: string; description: string; tier: number; inputSchema: Record<string, unknown> }>,
   sessions: new Map<string, string>(),
   ledgerBegin: vi.fn(async (..._args: unknown[]) => ({ aiOrigin: { kind: 'ai_assistant', sessionId: 's' }, executionId: 'e', sessionId: 's', orgId: 'org-1' }) as unknown),

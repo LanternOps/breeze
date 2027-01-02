@@ -1,345 +1,249 @@
-import { useState, useEffect, useCallback } from "react";
-import { RefreshCw, ChevronLeft, ChevronRight } from "lucide-react";
-import { fetchWithAuth } from "../../stores/auth";
-import { formatDateTime as formatUserDateTime } from "@/lib/dateTimeFormat";
-import { FilterSelect } from "../shared/FilterSelect";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { RefreshCw } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { useStableT } from '@/lib/i18n/useStableT';
+import { formatDateTime } from "@/lib/dateTimeFormat";
+import { fetchWithAuth } from "../../stores/auth";
+import { useOrgStore } from "../../stores/orgStore";
+import { useCloseWhenSiteLimited } from "../../lib/siteLimit";
+import { useHashParams } from "../../lib/useHashParams";
+import { useDeviceFacts } from "../incidents/useDeviceNames";
+import { useDeviceConnect } from "../remote/useDeviceConnect";
+import { RowDevice } from "../security/RowDevice";
+import { rowsIn } from "../security/readListBody";
+import { UnsavedFormsContext, useUnsavedForms } from "../settings/unsavedForms";
+import AccessDenied from "../shared/AccessDenied";
+import { EmptyState } from "../shared/EmptyState";
+import { FilterBar, useListFilterHash } from "../shared/filter";
+import { ListPager, ObjectList, type ListQueryState, type ListSource, type ObjectAction, type Page } from "../shared/list";
+import { LoadErrorState, NoMatchState, loadErrorFromThrown, readBody, type LoadError } from "../shared/states";
+import AllowPeripheral, { type BlockedPeripheral } from "./AllowPeripheral";
+import { EVENT_COLUMNS, peripheralEventColumns } from "./peripheralEventColumns";
+import {
+  EVENT_LEGACY_KEYS, MOST_DAYS, MOST_VENDOR, peripheralEventFilterFields, eventFilterParams, eventFilterSupports, eventTypeLabel, mayBeAllowed, nameOf, periodOf,
+  type EventFilterParams, type PeripheralEvent,
+} from "./peripheralEvents";
+import { PERIPHERAL_TABS, useMayChangePolicy, viewOf } from "./peripheralView";
 
-type PeripheralEvent = {
-  id: string;
-  eventType: string;
-  peripheralType: string;
-  vendor?: string;
-  product?: string;
-  serialNumber?: string;
-  deviceId: string;
-  deviceName?: string | null;
-  policyId?: string;
-  policyName?: string | null;
-  occurredAt: string;
-  details?: Record<string, unknown>;
-};
-
-const eventTypeBadge: Record<string, string> = {
-  connected: "bg-success/15 text-success border-success/30",
-  disconnected: "bg-muted text-muted-foreground border-border",
-  blocked: "bg-destructive/15 text-destructive border-destructive/30",
-  mounted_read_only: "bg-warning/15 text-warning border-warning/30",
-  policy_override: "bg-blue-500/20 text-blue-700 border-blue-500/40",
-};
-
-type PeripheralActivityLogProps = {
-  deviceId?: string;
-  limit?: number;
-};
-
-function formatDateTime(value?: string) {
-  if (!value) return "—";
-  const d = new Date(value);
-  return Number.isNaN(d.getTime()) ? value : formatUserDateTime(d);
+interface EventQuery extends EventFilterParams {
+  vendor: string;
+  limit: number;
+  offset: number;
+  /** Not sent: another number asks the same question again, on the same page. */
+  attempt: number;
 }
 
-export default function PeripheralActivityLog({
-  deviceId,
-  limit: propLimit,
-}: PeripheralActivityLogProps) {
+/** A read that failed, and the question it was. `total`: what an earlier page said of the same events. */
+interface Failure { error: LoadError; query: EventQuery; total: number | null }
+
+const NO_EVENTS: PeripheralEvent[] = [];
+const PAGE_SIZES = [50] as const;
+
+export default function PeripheralActivityLog() {
   const { t } = useTranslation("peripherals");
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
-  const [events, setEvents] = useState<PeripheralEvent[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
-  const [offset, setOffset] = useState(0);
-  const [total, setTotal] = useState(0);
-  const limit = propLimit ?? 50;
+  const currentOrgId = useOrgStore((s) => s.currentOrgId);
+  const { open: openConnect, dialog: connectDialog } = useDeviceConnect();
+  // Allowing a blocked peripheral changes its policy, which asks for this permission.
+  const { refused, siteLimited } = useMayChangePolicy();
+  const [allowing, setAllowing] = useState<(BlockedPeripheral & { id: string }) | null>(null);
+  useCloseWhenSiteLimited(siteLimited, allowing !== null, () => setAllowing(null));
+  const { register, leaveViewDialog } = useUnsavedForms({ view: "activity/", viewOf });
 
-  // Filters
-  const [filterEventType, setFilterEventType] = useState("");
-  const [filterPeripheralType, setFilterPeripheralType] = useState("");
-  const [filterVendor, setFilterVendor] = useState("");
-  const [filterFrom, setFilterFrom] = useState("");
-  const [filterTo, setFilterTo] = useState("");
+  // The page holds the filter: the period it chooses may be one that is not asked for.
+  const supports = useMemo(() => eventFilterSupports(t("peripheralActivityLog.filterNotHere")), [t]);
+  const filterState = useListFilterHash({ knownTabs: PERIPHERAL_TABS, legacyKeys: EVENT_LEGACY_KEYS, supports });
+  const [, setParams] = useHashParams(PERIPHERAL_TABS);
+  const fields = useMemo(() => peripheralEventFilterFields(t, filterState.filter), [t, filterState.filter]);
+  const chosen = eventFilterParams(filterState.held ? null : filterState.filter);
+  const { problem } = periodOf(chosen);
 
-  const fetchEvents = useCallback(async () => {
-    setLoading(true);
-    setError(undefined);
-    try {
-      const params = new URLSearchParams();
-      if (deviceId) params.set("deviceId", deviceId);
-      if (filterEventType) params.set("eventType", filterEventType);
-      if (filterPeripheralType)
-        params.set("peripheralType", filterPeripheralType);
-      if (filterVendor) params.set("vendor", filterVendor);
-      if (filterFrom) params.set("start", new Date(filterFrom).toISOString());
-      if (filterTo)
-        params.set("end", new Date(filterTo + "T23:59:59").toISOString());
-      params.set("limit", String(limit));
-      params.set("offset", String(offset));
-      const response = await fetchWithAuth(
-        `/peripherals/activity?${params.toString()}`,
-      );
-      if (!response.ok)
-        throw new Error(stableT("peripheralActivityLog.errors.fetch"));
-      const json = await response.json();
-      const data = Array.isArray(json.data)
-        ? json.data
-        : Array.isArray(json)
-          ? json
-          : [];
-      setEvents(data);
-      setTotal(json.pagination?.total ?? json.total ?? data.length);
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : stableT("peripheralActivityLog.errors.generic"),
-      );
-    } finally {
-      setLoading(false);
+  // The rows that the list holds, also while a page that failed stands in their place.
+  const [answer, setAnswer] = useState<{ orgId: string | null; rows: PeripheralEvent[] } | null>(null);
+  const rows = answer?.orgId === currentOrgId ? answer.rows : NO_EVENTS;
+  const [failure, setFailure] = useState<Failure | null>(null);
+  // The question whose rows are on screen. The same one again is a refresh.
+  const answered = useRef<string | null>(null);
+  const counted = useRef<{ set: string; total: number } | null>(null);
+  const [refreshToken, setRefreshToken] = useState(0);
+  // A refused refresh takes the rows away: the list starts over without them.
+  const [refusals, setRefusals] = useState(0);
+  const [attempt, setAttempt] = useState(0);
+  const readPageAgain = () => {
+    answered.current = null;
+    setAttempt((n) => n + 1);
+  };
+  const toServerQuery = ({ filter, search, page, pageSize }: ListQueryState): EventQuery => ({
+    ...eventFilterParams(filter),
+    vendor: search.trim(),
+    limit: pageSize,
+    offset: (page - 1) * pageSize,
+    attempt,
+  });
+
+  const load = useCallback(async (query: EventQuery, signal: AbortSignal): Promise<Page<PeripheralEvent>> => {
+    const question = JSON.stringify([currentOrgId, { ...query, attempt: 0 }]);
+    const sameEvents = JSON.stringify([currentOrgId, { ...query, attempt: 0, offset: 0 }]);
+    const isRefresh = answered.current === question;
+    if (!isRefresh) {
+      answered.current = null;
+      setFailure(null);
     }
-  }, [
-    deviceId,
-    filterEventType,
-    filterPeripheralType,
-    filterVendor,
-    filterFrom,
-    filterTo,
-    limit,
-    offset,
-    stableT,
-  ]);
+    try {
+      const period = periodOf(query);
+      if (period.problem) throw { kind: "invalid", message: "", retryable: false };
+      const params = new URLSearchParams();
+      if (query.eventType) params.set("eventType", query.eventType);
+      if (query.peripheralType) params.set("peripheralType", query.peripheralType);
+      if (query.vendor) params.set("vendor", query.vendor);
+      if (period.start) params.set("start", period.start);
+      if (period.end) params.set("end", period.end);
+      params.set("limit", String(query.limit));
+      params.set("offset", String(query.offset));
+      const body = await readBody<PeripheralEvent[] | { data?: PeripheralEvent[]; total?: number; pagination?: { total?: number } }>(
+        await fetchWithAuth(`/peripherals/activity?${params.toString()}`, { signal }),
+      );
+      const events = Array.isArray(body) ? body : rowsIn(body.data);
+      const total = (Array.isArray(body) ? undefined : body.pagination?.total ?? body.total) ?? events.length;
+      if (!signal.aborted) {
+        answered.current = question;
+        counted.current = { set: sameEvents, total };
+        setAnswer({ orgId: currentOrgId, rows: events });
+      }
+      return { rows: events, total };
+    } catch (err) {
+      if (!signal.aborted) {
+        const error = loadErrorFromThrown(err);
+        const refusal = error?.kind === "forbidden";
+        // A failed refresh leaves the rows on screen; a refusal and any other failure take their place.
+        if (error && (!isRefresh || refusal)) {
+          answered.current = null;
+          setFailure({ error, query, total: counted.current?.set === sameEvents ? counted.current.total : null });
+        }
+        if (refusal) setAnswer(null);
+        if (isRefresh && refusal) setRefusals((n) => n + 1);
+      }
+      throw err;
+    }
+  }, [currentOrgId]);
 
-  useEffect(() => {
-    fetchEvents();
-  }, [fetchEvents]);
+  // "Nothing" cannot stay under a refresh that fails, so an empty list is read as a new one.
+  const refresh = () => (rows.length > 0 && !failure ? setRefreshToken((n) => n + 1) : readPageAgain());
 
-  const handlePrev = () => setOffset(Math.max(0, offset - limit));
-  const handleNext = () => setOffset(offset + limit);
-  const hasNext = offset + limit < total;
-  const hasPrev = offset > 0;
+  // A peripheral to allow is one of the organization it was chosen in.
+  useEffect(() => setAllowing(null), [currentOrgId]);
+
+  const ids = useMemo(() => rows.map(({ deviceId }) => deviceId), [rows]);
+  const factsOf = useDeviceFacts(ids, null, rows, true);
+  const columns = useMemo(() => peripheralEventColumns(t, (event) => (
+    <RowDevice
+      deviceId={event.deviceId}
+      name={event.deviceName}
+      facts={factsOf(event.deviceId)}
+      onConnect={openConnect}
+      linkTestId="peripheral-activity-device-link"
+    />
+  )), [t, factsOf, openConnect]);
+
+  const actions: ObjectAction<PeripheralEvent, EventQuery>[] = [{
+    id: "allow",
+    label: t("peripheralActivityLog.allow"),
+    accessibleName: (event) => t("peripheralActivityLog.allowNamed", { name: nameOf(event) }),
+    permission: "organizations:write",
+    primary: true,
+    surfaces: ["row"],
+    visibleFor: (event) => !siteLimited && mayBeAllowed(event),
+    appliesTo: () => true,
+    run: async (targets) => {
+      const event = targets.mode === "ids" ? rows.find(({ id }) => id === targets.ids[0]) : undefined;
+      if (event && mayBeAllowed(event)) setAllowing(event);
+    },
+  }];
+  const source: ListSource<PeripheralEvent, EventQuery> = { kind: "server", toServerQuery, load, supports };
+  const notRead = failure && (
+    <LoadErrorState error={failure.error} onRetry={readPageAgain} title={t("peripheralActivityLog.errors.fetch")} testId="peripheral-activity-error" />
+  );
 
   return (
     <div className="space-y-4">
-      {/* Filter bar */}
-      <div className="flex flex-wrap items-center gap-3">
-        <FilterSelect
-          label={t("peripheralActivityLog.eventFilterLabel")}
-          value={filterEventType}
-          onChange={(e) => {
-            setFilterEventType(e.target.value);
-            setOffset(0);
-          }}
-          className="h-9"
-        >
-          <option value="">{t("peripheralActivityLog.allEvents")}</option>
-          <option value="connected">
-            {t("peripheralActivityLog.events.connected")}
-          </option>
-          <option value="disconnected">
-            {t("peripheralActivityLog.events.disconnected")}
-          </option>
-          <option value="blocked">
-            {t("peripheralActivityLog.events.blocked")}
-          </option>
-          <option value="mounted_read_only">
-            {t("peripheralActivityLog.events.mounted_read_only")}
-          </option>
-          <option value="policy_override">
-            {t("peripheralActivityLog.events.policy_override")}
-          </option>
-        </FilterSelect>
-        <input
-          value={filterPeripheralType}
-          onChange={(e) => {
-            setFilterPeripheralType(e.target.value);
-            setOffset(0);
-          }}
-          placeholder={t("peripheralActivityLog.peripheralType")}
-          className="h-9 w-32 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-        />
-        <input
-          value={filterVendor}
-          onChange={(e) => {
-            setFilterVendor(e.target.value);
-            setOffset(0);
-          }}
-          placeholder={t("peripheralActivityLog.vendor")}
-          className="h-9 w-32 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-        />
-        <input
-          type="date"
-          value={filterFrom}
-          onChange={(e) => {
-            setFilterFrom(e.target.value);
-            setOffset(0);
-          }}
-          className="h-9 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-        />
-        <input
-          type="date"
-          value={filterTo}
-          onChange={(e) => {
-            setFilterTo(e.target.value);
-            setOffset(0);
-          }}
-          className="h-9 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-        />
+      {/* In sight wherever the event stands in the list: it can say that the policy cannot be opened or changed. */}
+      <UnsavedFormsContext.Provider value={register}>
+        <div className="sticky top-0 z-10 bg-background py-2 empty:hidden">
+          {allowing && !siteLimited && <AllowPeripheral key={allowing.id} event={allowing} onClose={() => setAllowing(null)} />}
+        </div>
+      </UnsavedFormsContext.Provider>
+
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="space-y-1 text-sm text-muted-foreground">
+          {filterState.ready && !filterState.held && !problem && !chosen.from && (
+            <p>{chosen.to ? t("peripheralActivityLog.period.oneDay") : t("peripheralActivityLog.period.lastDay")}</p>
+          )}
+          {refused && !failure && rows.some(mayBeAllowed) && <p>{t("peripheralActivityLog.mayNotAllow")}</p>}
+        </div>
         <button
           type="button"
-          onClick={() => fetchEvents()}
-          className="inline-flex h-9 items-center gap-2 rounded-md border px-3 text-sm font-medium hover:bg-muted ml-auto"
+          onClick={refresh}
+          aria-label={t("common:actions.refresh")}
+          className="ml-auto inline-flex h-9 items-center gap-2 rounded-md border px-3 text-sm font-medium hover:bg-muted"
         >
-          <RefreshCw className="h-4 w-4" />
+          <RefreshCw className="h-4 w-4" aria-hidden="true" />
         </button>
       </div>
 
-      {error && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-          {error}
-        </div>
-      )}
-
-      <div className="rounded-lg border bg-card shadow-xs">
-        {loading ? (
-          <div className="flex items-center justify-center py-12">
-            <div className="h-6 w-6 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-          </div>
-        ) : events.length === 0 ? (
-          <div className="py-12 text-center text-sm text-muted-foreground">
-            {t("peripheralActivityLog.empty")}
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="min-w-full divide-y">
-              <thead className="bg-muted/40">
-                <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  <th className="px-4 py-3">
-                    {t("peripheralActivityLog.columns.occurredAt")}
-                  </th>
-                  <th className="px-4 py-3">
-                    {t("peripheralActivityLog.columns.eventType")}
-                  </th>
-                  <th className="px-4 py-3">
-                    {t("peripheralActivityLog.peripheralType")}
-                  </th>
-                  <th className="px-4 py-3">
-                    {t("peripheralActivityLog.vendor")}
-                  </th>
-                  <th className="px-4 py-3">
-                    {t("peripheralActivityLog.columns.product")}
-                  </th>
-                  <th className="px-4 py-3">
-                    {t("peripheralActivityLog.columns.serialNumber")}
-                  </th>
-                  {!deviceId && (
-                    <th className="px-4 py-3">
-                      {t("peripheralActivityLog.columns.device")}
-                    </th>
-                  )}
-                  <th className="px-4 py-3">
-                    {t("peripheralActivityLog.columns.policy")}
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y">
-                {events.map((event) => (
-                  <tr key={event.id} className="text-sm">
-                    <td className="px-4 py-3 text-xs text-muted-foreground whitespace-nowrap">
-                      {formatDateTime(event.occurredAt)}
-                    </td>
-                    <td className="px-4 py-3">
-                      <span
-                        className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium ${eventTypeBadge[event.eventType] ?? "bg-muted text-muted-foreground"}`}
-                      >
-                        {t(/* i18n-dynamic */ `peripheralActivityLog.events.${event.eventType}`, {
-                          defaultValue: event.eventType.replace("_", " "),
-                        })}{" "}
-                        {/* i18n-dynamic */}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-muted-foreground">
-                      {t(/* i18n-dynamic */ `peripheralPoliciesList.classes.${event.peripheralType}`, {
-                        defaultValue: event.peripheralType,
-                      })}
-                    </td>
-                    <td className="px-4 py-3 text-muted-foreground">
-                      {event.vendor ?? "—"}
-                    </td>
-                    <td className="px-4 py-3 text-muted-foreground">
-                      {event.product ?? "—"}
-                    </td>
-                    <td className="px-4 py-3 font-mono text-xs text-muted-foreground">
-                      {event.serialNumber ?? "—"}
-                    </td>
-                    {!deviceId && (
-                      <td className="px-4 py-3 text-xs">
-                        {event.deviceName ? (
-                          <a
-                            href={`/devices/${event.deviceId}`}
-                            className="text-primary hover:underline"
-                            data-testid="peripheral-activity-device-link"
-                          >
-                            {event.deviceName}
-                          </a>
-                        ) : (
-                          <span className="font-mono text-muted-foreground">
-                            {event.deviceId.slice(0, 8)}...
-                          </span>
-                        )}
-                      </td>
-                    )}
-                    <td className="px-4 py-3 text-xs text-muted-foreground">
-                      {event.policyName ? (
-                        <span data-testid="peripheral-activity-policy-name">
-                          {event.policyName}
-                        </span>
-                      ) : event.policyId ? (
-                        <span className="font-mono">
-                          {event.policyId.slice(0, 8)}...
-                        </span>
-                      ) : (
-                        "—"
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+      <ObjectList<PeripheralEvent, EventQuery>
+        listId="peripheral-activity"
+        label={t("peripheralPage.tabs.activity")}
+        object={t("common:stateParts.objects.events")}
+        columns={columns}
+        defaultColumns={EVENT_COLUMNS}
+        source={source}
+        sourceKey={String(refusals)}
+        refreshToken={refreshToken}
+        pageSizes={PAGE_SIZES}
+        filterState={filterState}
+        getRowId={(event) => event.id}
+        getRowLabel={(event) => `${eventTypeLabel(t, event.eventType)}, ${formatDateTime(event.occurredAt)}`}
+        rowSelection={false}
+        actions={actions}
+        toolbar={(list) => (
+          <FilterBar
+            state={list}
+            fields={fields}
+            supports={supports}
+            advanced={false}
+            // The server compares the whole name, so the box says so.
+            search={{ scope: t("peripheralActivityLog.vendorExact"), maxLength: MOST_VENDOR }}
+            testId="peripheral-activity-filter"
+          />
         )}
-      </div>
-
-      {/* Pagination */}
-      {total > limit && (
-        <div className="flex items-center justify-between text-sm text-muted-foreground">
-          <span>
-            {t("peripheralActivityLog.pagination", {
-              from: offset + 1,
-              to: Math.min(offset + limit, total),
-              total,
-            })}
-          </span>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={handlePrev}
-              disabled={!hasPrev}
-              className="inline-flex h-8 items-center gap-1 rounded-md border px-3 text-xs font-medium hover:bg-muted disabled:opacity-50"
-            >
-              <ChevronLeft className="h-3 w-3" />{" "}
-              {t("peripheralActivityLog.prev")}
-            </button>
-            <button
-              type="button"
-              onClick={handleNext}
-              disabled={!hasNext}
-              className="inline-flex h-8 items-center gap-1 rounded-md border px-3 text-xs font-medium hover:bg-muted disabled:opacity-50"
-            >
-              {t("common:actions.next")} <ChevronRight className="h-3 w-3" />
-            </button>
-          </div>
-        </div>
+        states={{
+          empty: <EmptyState title={t("peripheralActivityLog.empty")} testId="peripheral-activity-none" />,
+          noMatch: (
+            <NoMatchState object={t("common:stateParts.objects.events")} onClearFilters={filterState.clearFilters} testId="peripheral-activity-no-match" />
+          ),
+          error: problem ? (
+            <p role="alert" className="text-sm text-destructive-ink">
+              {t(/* i18n-dynamic */ `peripheralActivityLog.period.${problem}`, { days: MOST_DAYS })}
+            </p>
+          ) : notRead,
+          timeout: notRead,
+          forbidden: <AccessDenied testId="peripheral-activity-denied" />,
+        }}
+        testId="peripheral-activity"
+      />
+      {/* The list keeps its pager when it has counted these events. A link to a later page that fails has no count yet. */}
+      {failure && !problem && failure.total === null && failure.error.kind !== "forbidden" && failure.query.offset > 0 && (
+        <ListPager
+          page={failure.query.offset / failure.query.limit + 1}
+          pageSize={PAGE_SIZES[0]}
+          pageSizes={PAGE_SIZES}
+          total={null}
+          pageRowCount={0}
+          onPageChange={(page) => setParams({ page: page > 1 ? String(page) : null })}
+          onPageSizeChange={() => {}}
+          testId="peripheral-activity-failed-pager"
+        />
       )}
+      {connectDialog}
+      {leaveViewDialog}
     </div>
   );
 }

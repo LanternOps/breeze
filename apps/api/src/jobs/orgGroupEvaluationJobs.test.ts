@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   add: vi.fn(), getJob: vi.fn(), close: vi.fn(), worker: vi.fn(),
-  evaluate: vi.fn(), referencing: vi.fn(), afterCommit: vi.fn(),
+  evaluate: vi.fn(), referencing: vi.fn(), afterCommit: vi.fn(), recordFailure: vi.fn(), clearFanOut: vi.fn(), readMark: vi.fn(),
   redisSet: vi.fn(), redisGet: vi.fn(), select: vi.fn(),
   context: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   outside: vi.fn((fn: () => unknown) => fn()),
@@ -16,6 +16,9 @@ vi.mock('../db', () => ({
 vi.mock('../services/orgGroupEvaluation', () => ({
   evaluateOrgGroupUnderRowLock: mocks.evaluate,
   orgGroupsReferencing: mocks.referencing,
+  recordOrgGroupEvaluationFailure: mocks.recordFailure,
+  clearOrgGroupFanOutMark: mocks.clearFanOut,
+  readOrgGroupFanOutMark: mocks.readMark,
 }));
 vi.mock('../services/redis', () => ({ getBullMQConnection: () => ({}), getRedis: () => ({ set: mocks.redisSet, get: mocks.redisGet }) }));
 vi.mock('./workerObservability', () => ({ attachWorkerObservability: vi.fn() }));
@@ -33,6 +36,7 @@ import {
 
 const GROUP = '11111111-1111-4111-8111-111111111111';
 const ORG = '22222222-2222-4222-8222-222222222222';
+const MARK = new Date('2026-12-06T10:00:01.000Z');
 
 function data(overrides: Partial<OrgGroupEvaluationJobData> = {}): OrgGroupEvaluationJobData {
   return { type: 'org-group-evaluation', groupId: GROUP, reason: 'refresh', queuedAt: '2026-12-06T10:00:00.000Z', ...overrides };
@@ -47,6 +51,9 @@ beforeEach(async () => {
   vi.clearAllMocks();
   mocks.getJob.mockResolvedValue(undefined);
   mocks.add.mockResolvedValue({ id: 'queued' });
+  mocks.recordFailure.mockResolvedValue(undefined);
+  mocks.clearFanOut.mockResolvedValue(undefined);
+  mocks.readMark.mockResolvedValue(null);
 });
 
 describe('org group evaluation queue (C3)', () => {
@@ -92,14 +99,14 @@ describe('org group evaluation queue (C3)', () => {
 
 describe('processOrgGroupEvaluation', () => {
   it('runs the whole-group evaluation under the row lock', async () => {
-    mocks.evaluate.mockResolvedValue({ status: 'evaluated', orgId: ORG, added: 0, removed: 0 });
+    mocks.evaluate.mockResolvedValue({ status: 'evaluated', orgId: ORG, added: 0, removed: 0, fanOutOwedAt: null });
     const result = await processOrgGroupEvaluation(data());
     expect(mocks.evaluate).toHaveBeenCalledWith(GROUP);
     expect(result).toMatchObject({ status: 'evaluated', referencingEnqueued: 0 });
   });
 
   it('enqueues the org groups whose rules reference the group when its members changed', async () => {
-    mocks.evaluate.mockResolvedValue({ status: 'evaluated', orgId: ORG, added: 1, removed: 0 });
+    mocks.evaluate.mockResolvedValue({ status: 'evaluated', orgId: ORG, added: 1, removed: 0, fanOutOwedAt: MARK });
     mocks.referencing.mockResolvedValue(['b-group', 'c-group']);
     const enqueue = vi.fn().mockResolvedValue(undefined);
     const result = await processOrgGroupEvaluation(data(), { enqueue });
@@ -109,7 +116,7 @@ describe('processOrgGroupEvaluation', () => {
   });
 
   it('enqueues nothing when the members did not change', async () => {
-    mocks.evaluate.mockResolvedValue({ status: 'evaluated', orgId: ORG, added: 0, removed: 0 });
+    mocks.evaluate.mockResolvedValue({ status: 'evaluated', orgId: ORG, added: 0, removed: 0, fanOutOwedAt: null });
     const enqueue = vi.fn();
     await processOrgGroupEvaluation(data(), { enqueue });
     expect(mocks.referencing).not.toHaveBeenCalled();
@@ -119,7 +126,7 @@ describe('processOrgGroupEvaluation', () => {
   it('a group that is gone or has no rule enqueues nothing', async () => {
     const enqueue = vi.fn();
     for (const status of ['gone', 'no_rule'] as const) {
-      mocks.evaluate.mockResolvedValueOnce({ status, orgId: null, added: 0, removed: 0 });
+      mocks.evaluate.mockResolvedValueOnce({ status, orgId: null, added: 0, removed: 0, fanOutOwedAt: null });
       expect((await processOrgGroupEvaluation(data(), { enqueue })).status).toBe(status);
     }
     expect(enqueue).not.toHaveBeenCalled();
@@ -131,20 +138,66 @@ describe('processOrgGroupEvaluation', () => {
   });
 });
 
-describe('the worker: fan-out to referencing groups survives a retry', () => {
+describe('a failed evaluation is recorded on the group (#13430 item 1)', () => {
+  beforeEach(() => {
+    mocks.evaluate.mockReset();
+    mocks.referencing.mockReset();
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  });
+
+  it('records the failure time and still fails the job, so BullMQ retries it', async () => {
+    mocks.evaluate.mockRejectedValue(new Error('deadlock detected'));
+    const before = Date.now();
+    await expect(processOrgGroupEvaluation(data())).rejects.toThrow('deadlock detected');
+    // With the attempt's start, so a success that landed since is not overwritten.
+    expect(mocks.recordFailure).toHaveBeenCalledWith(GROUP, expect.any(Date));
+    const startedAt = (mocks.recordFailure.mock.calls[0]![1] as Date).getTime();
+    expect(startedAt).toBeGreaterThanOrEqual(before);
+    expect(startedAt).toBeLessThanOrEqual(Date.now());
+  });
+
+  it('a failing evaluation still repays the fan-out an earlier evaluation left owed, then fails', async () => {
+    mocks.evaluate.mockRejectedValue(new Error('invalid filter'));
+    mocks.readMark.mockResolvedValue({ orgId: ORG, fanOutOwedAt: MARK });
+    mocks.referencing.mockResolvedValue(['b-group']);
+    const enqueue = vi.fn().mockResolvedValue(undefined);
+    await expect(processOrgGroupEvaluation(data(), { enqueue })).rejects.toThrow('invalid filter');
+    expect(enqueue.mock.calls).toEqual([['b-group', 'referenced_group_changed']]);
+    expect(mocks.clearFanOut).toHaveBeenCalledWith(GROUP, MARK);
+  });
+
+  it('a failed repayment keeps the mark and the evaluation error is what the caller sees', async () => {
+    mocks.evaluate.mockRejectedValue(new Error('invalid filter'));
+    mocks.readMark.mockResolvedValue({ orgId: ORG, fanOutOwedAt: MARK });
+    mocks.referencing.mockResolvedValue(['b-group']);
+    await expect(processOrgGroupEvaluation(data(), { enqueue: vi.fn().mockRejectedValue(new Error('redis unavailable')) }))
+      .rejects.toThrow('invalid filter');
+    expect(mocks.clearFanOut).not.toHaveBeenCalled();
+  });
+
+  it('a failure to record it does not hide the evaluation error', async () => {
+    mocks.evaluate.mockRejectedValue(new Error('deadlock detected'));
+    mocks.recordFailure.mockRejectedValueOnce(new Error('connection reset'));
+    await expect(processOrgGroupEvaluation(data())).rejects.toThrow('deadlock detected');
+  });
+
+  it('a failed fan-out is not an evaluation failure: the group\'s own members are current', async () => {
+    mocks.evaluate.mockResolvedValue({ status: 'evaluated', orgId: ORG, added: 1, removed: 0, fanOutOwedAt: MARK });
+    mocks.referencing.mockRejectedValue(new Error('connection reset'));
+    await expect(processOrgGroupEvaluation(data())).rejects.toThrow('connection reset');
+    expect(mocks.recordFailure).not.toHaveBeenCalled();
+  });
+});
+
+describe('fan-out to referencing groups is owed until done, on the group row (#13430 items 3, 4)', () => {
   beforeEach(() => {
     mocks.evaluate.mockReset();
     mocks.referencing.mockReset();
   });
 
-  /** A BullMQ job as the worker sees it: `updateData` replaces `data`, which a retry then reads. */
+  /** A BullMQ job as the worker sees it. */
   function mockJob(overrides: Partial<OrgGroupEvaluationJobData> = {}) {
-    const job = {
-      id: orgGroupEvaluationJobId(GROUP),
-      data: data(overrides) as OrgGroupEvaluationJobData,
-      updateData: vi.fn(async (next: OrgGroupEvaluationJobData) => { job.data = next; }),
-    };
-    return job;
+    return { id: orgGroupEvaluationJobId(GROUP), data: data(overrides) as OrgGroupEvaluationJobData, updateData: vi.fn() };
   }
 
   function workerProcessor(): (job: ReturnType<typeof mockJob>) => Promise<unknown> {
@@ -156,63 +209,81 @@ describe('the worker: fan-out to referencing groups survives a retry', () => {
     return mocks.add.mock.calls.map((call) => (call[1] as OrgGroupEvaluationJobData).groupId);
   }
 
-  it('a retry after a failed referencing read fans out even though its own evaluation changes nothing', async () => {
+  it('fans out from the stored mark even when its own evaluation changes nothing (a retry, the sweep or the backstop)', async () => {
     const process = workerProcessor();
-    const job = mockJob();
-    vi.spyOn(console, 'error').mockImplementation(() => undefined);
-
-    mocks.evaluate.mockResolvedValueOnce({ status: 'evaluated', orgId: ORG, added: 1, removed: 0 });
-    mocks.referencing.mockRejectedValueOnce(new Error('connection reset'));
-    await expect(process(job)).rejects.toThrow('connection reset');
-
-    mocks.evaluate.mockResolvedValueOnce({ status: 'evaluated', orgId: ORG, added: 0, removed: 0 });
+    mocks.evaluate.mockResolvedValueOnce({ status: 'evaluated', orgId: ORG, added: 0, removed: 0, fanOutOwedAt: MARK });
     mocks.referencing.mockResolvedValueOnce(['b-group']);
-    await process(job);
+    await process(mockJob());
     expect(enqueuedGroupIds()).toEqual(['b-group']);
     expect(mocks.add.mock.calls[0]![1]).toMatchObject({ groupId: 'b-group', reason: 'referenced_group_changed' });
-    expect(job.data.fanOutOwed).toBe(false);
+    expect(mocks.clearFanOut).toHaveBeenCalledWith(GROUP, MARK);
   });
 
-  it('marks the job as owing a fan-out before it evaluates', async () => {
-    const process = workerProcessor();
-    const job = mockJob();
-    mocks.evaluate.mockImplementationOnce(async () => {
-      expect(job.data.fanOutOwed).toBe(true);
-      return { status: 'evaluated', orgId: ORG, added: 0, removed: 0 };
-    });
-    await process(job);
-    expect(mocks.evaluate).toHaveBeenCalledTimes(1);
+  it('a direct caller with no job (the software sweep) fans out from the stored mark on its retry', async () => {
+    const enqueue = vi.fn().mockResolvedValue(undefined);
+    mocks.evaluate.mockResolvedValueOnce({ status: 'evaluated', orgId: ORG, added: 0, removed: 0, fanOutOwedAt: MARK });
+    mocks.referencing.mockResolvedValueOnce(['b-group']);
+    const result = await processOrgGroupEvaluation({ groupId: GROUP, reason: 'periodic_sweep' }, { enqueue });
+    expect(enqueue.mock.calls).toEqual([['b-group', 'referenced_group_changed']]);
+    expect(result.referencingEnqueued).toBe(1);
+    expect(mocks.clearFanOut).toHaveBeenCalledWith(GROUP, MARK);
   });
 
-  it('an attempt with no change and no prior mark enqueues nothing and clears the mark', async () => {
+  it('the worker keeps no fan-out state on the job: the row holds it', async () => {
     const process = workerProcessor();
     const job = mockJob();
-    mocks.evaluate.mockResolvedValueOnce({ status: 'evaluated', orgId: ORG, added: 0, removed: 0 });
+    mocks.evaluate.mockResolvedValueOnce({ status: 'evaluated', orgId: ORG, added: 1, removed: 0, fanOutOwedAt: MARK });
+    mocks.referencing.mockResolvedValueOnce([]);
     await process(job);
+    expect(job.updateData).not.toHaveBeenCalled();
+    expect(mocks.clearFanOut).toHaveBeenCalledWith(GROUP, MARK);
+  });
+
+  it('no stored mark and no change: nothing to fan out and nothing to clear', async () => {
+    const process = workerProcessor();
+    mocks.evaluate.mockResolvedValueOnce({ status: 'evaluated', orgId: ORG, added: 0, removed: 0, fanOutOwedAt: null });
+    await process(mockJob());
     expect(mocks.referencing).not.toHaveBeenCalled();
     expect(mocks.add).not.toHaveBeenCalled();
-    expect(job.data.fanOutOwed).toBe(false);
+    expect(mocks.clearFanOut).not.toHaveBeenCalled();
   });
 
-  it('a failed referencing enqueue fails the job after trying every group, and the mark stays set', async () => {
+  it('a failed referencing enqueue fails the job after trying every group, and the mark stays for the retry', async () => {
     const process = workerProcessor();
-    const job = mockJob();
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    mocks.evaluate.mockResolvedValueOnce({ status: 'evaluated', orgId: ORG, added: 0, removed: 2 });
+    mocks.evaluate.mockResolvedValueOnce({ status: 'evaluated', orgId: ORG, added: 0, removed: 2, fanOutOwedAt: MARK });
     mocks.referencing.mockResolvedValueOnce(['b-group', 'c-group']);
     const failure = new Error('redis unavailable');
     mocks.add.mockRejectedValueOnce(failure).mockResolvedValueOnce({ id: 'queued' });
-    await expect(process(job)).rejects.toMatchObject({ name: 'AggregateError', errors: [failure] });
+    await expect(process(mockJob())).rejects.toMatchObject({ name: 'AggregateError', errors: [failure] });
     expect(enqueuedGroupIds()).toEqual(['b-group', 'c-group']);
-    expect(job.data.fanOutOwed).toBe(true);
+    expect(mocks.clearFanOut).not.toHaveBeenCalled();
+  });
+
+  it('a failure to clear the mark does not fail the job: it only costs a redundant fan-out later', async () => {
+    const process = workerProcessor();
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    mocks.evaluate.mockResolvedValueOnce({ status: 'evaluated', orgId: ORG, added: 1, removed: 0, fanOutOwedAt: MARK });
+    mocks.referencing.mockResolvedValueOnce(['b-group']);
+    mocks.clearFanOut.mockRejectedValueOnce(new Error('connection reset'));
+    await expect(process(mockJob())).resolves.toMatchObject({ referencingEnqueued: 1 });
+    // An error, not a warning: a clear that keeps failing repeats the fan-out every sweep.
+    expect(error).toHaveBeenCalledWith(expect.stringContaining(`fan-out mark of ${GROUP}`), expect.any(Error));
+  });
+
+  it('a job queued before the mark moved to the row still fans out from its job data', async () => {
+    const process = workerProcessor();
+    mocks.evaluate.mockResolvedValueOnce({ status: 'evaluated', orgId: ORG, added: 0, removed: 0, fanOutOwedAt: null });
+    mocks.referencing.mockResolvedValueOnce(['b-group']);
+    await process(mockJob({ fanOutOwed: true }));
+    expect(enqueuedGroupIds()).toEqual(['b-group']);
   });
 
   it('never fans out to the group itself', async () => {
     const process = workerProcessor();
-    const job = mockJob();
-    mocks.evaluate.mockResolvedValueOnce({ status: 'evaluated', orgId: ORG, added: 1, removed: 0 });
+    mocks.evaluate.mockResolvedValueOnce({ status: 'evaluated', orgId: ORG, added: 1, removed: 0, fanOutOwedAt: MARK });
     mocks.referencing.mockResolvedValueOnce([GROUP, 'b-group']);
-    await process(job);
+    await process(mockJob());
     expect(enqueuedGroupIds()).toEqual(['b-group']);
   });
 });

@@ -18,14 +18,21 @@ import {
   recordSoftwareRemediationDecision,
 } from '../routes/metrics';
 import { getBullMQConnection } from '../services/redis';
+import { featureWorkerName } from '../services/serverFeatureNames';
 import {
   evaluateSoftwareInventoryDetailed,
+  isArmedDenial,
   evaluateSoftwarePolicyArming,
+  matchArmedUninstallViolations,
   getSoftwareInventoryByDeviceIds,
   normalizeSoftwarePolicyRules,
   recordSoftwarePolicyAudit,
+  markInactivePoliciesOutOfForce,
+  sameFindings,
+  settlePolicyForce,
   upsertSoftwareComplianceStatuses,
   SOFTWARE_POLICY_INSTALL_AUDIT_ACTIONS,
+  SOFTWARE_POLICY_UNINSTALL_AUDIT_ACTIONS,
   withStableViolationTimestamps,
   type SoftwarePolicyComplianceStatus,
   type SoftwarePolicyInstallRemediationStatus,
@@ -44,6 +51,7 @@ import {
   type ManagedRuleApplicability,
 } from '../services/securityAgents/managedRuleApplicability';
 import {
+  isSoftwareRemediationQueued,
   scheduleSoftwareInstallRemediation,
   scheduleSoftwareRemediation,
   type InstallRemediationTarget,
@@ -51,14 +59,20 @@ import {
 import {
   resolveInstallRemediationMaxAttempts,
   resolveInstallRemediationMaxPerPass,
+  resolveUninstallRemediationMaxAttempts,
 } from '../services/softwareInstallRemediationKnobs';
 import { captureException } from '../services/sentry';
 import { attachWorkerObservability } from './workerObservability';
 import { notParkedDeviceCondition } from '../services/unassignedPool/selectorPredicate';
 import { detectionRulesSchema } from '@breeze/shared';
+import { findLostUninstalls, lastUninstallSentBeforeStamp, LOST_UNINSTALL_MAX_AGE_HOURS, LOST_UNINSTALL_MESSAGE, lostUninstallIsRecent } from '../services/softwareUninstallRecovery';
+import { managedSoftwareOnDevices, type ManagedCheck } from '../services/softwareManagedTitles';
+import { policyUninstallsByItself, readRemovalGracePeriodHours } from '../services/softwarePolicyRemovalArming';
+import { cameDueSince, dueForRemoval, earliestWaitStart, forceAfterPass } from '../services/softwareRemovalWait';
 import { agentSupportsServiceRunningRule } from '../services/softwareInstallAgentSupport';
 import {
   applyServiceRules,
+  requiredRuleMatched,
   MAX_DERIVED_SERVICE_WATCHES,
   SERVICE_STATE_FRESHNESS_MS,
   serviceNamesForOs,
@@ -117,7 +131,17 @@ type ExistingComplianceState = {
   installRemediationStatus: SoftwarePolicyInstallRemediationStatus | null;
   lastInstallRemediationAttempt: Date | null;
   installRemediationAttempts: number;
+  // #14640 W1: the uninstall verb's consecutive counter.
+  uninstallRemediationAttempts: number;
+  /** It was given up because its uninstall was queued too long ago, not for its attempts. */
+  uninstallReportedLost: boolean;
+  // #15435: when the policy came into force on the device, and went out of it.
+  inForceSince: Date | null;
+  outOfForceAt: Date | null;
 };
+
+/** The row waits for an uninstall that was queued or sent. */
+const isUninstallWaiting = (status: string | null): boolean => status === 'pending' || status === 'in_progress';
 
 function parseComplianceStatus(value: unknown): SoftwarePolicyComplianceStatus {
   if (value === 'compliant' || value === 'violation' || value === 'unknown') {
@@ -133,15 +157,16 @@ function parseRemediationStatus(value: unknown): SoftwarePolicyRemediationStatus
     || value === 'in_progress'
     || value === 'completed'
     || value === 'failed'
+    || value === 'gave_up'
   ) {
     return value;
   }
   return null;
 }
 
-/** Superset of parseRemediationStatus: the install axis adds two terminal states. */
+/** Superset of parseRemediationStatus: the install axis adds 'skipped'. */
 function parseInstallRemediationStatus(value: unknown): SoftwarePolicyInstallRemediationStatus | null {
-  if (value === 'gave_up' || value === 'skipped') return value;
+  if (value === 'skipped') return value;
   return parseRemediationStatus(value);
 }
 
@@ -174,6 +199,10 @@ async function readComplianceStateByDevice(
         installRemediationStatus: softwareComplianceStatus.installRemediationStatus,
         lastInstallRemediationAttempt: softwareComplianceStatus.lastInstallRemediationAttempt,
         installRemediationAttempts: softwareComplianceStatus.installRemediationAttempts,
+        uninstallRemediationAttempts: softwareComplianceStatus.uninstallRemediationAttempts,
+        remediationErrors: softwareComplianceStatus.remediationErrors,
+        inForceSince: softwareComplianceStatus.inForceSince,
+        outOfForceAt: softwareComplianceStatus.outOfForceAt,
       })
       .from(softwareComplianceStatus)
       .where(and(
@@ -191,6 +220,11 @@ async function readComplianceStateByDevice(
         installRemediationStatus: parseInstallRemediationStatus(row.installRemediationStatus),
         lastInstallRemediationAttempt: row.lastInstallRemediationAttempt,
         installRemediationAttempts: parseAttemptCount(row.installRemediationAttempts),
+        uninstallRemediationAttempts: parseAttemptCount(row.uninstallRemediationAttempts),
+        uninstallReportedLost: row.remediationStatus === 'gave_up' && Array.isArray(row.remediationErrors)
+          && row.remediationErrors.some((entry) => entry?.message === LOST_UNINSTALL_MESSAGE),
+        inForceSince: row.inForceSince ?? null,
+        outOfForceAt: row.outOfForceAt ?? null,
       });
     }
   }
@@ -209,17 +243,9 @@ function readRemediationOptions(raw: unknown): {
   gracePeriodHours: number;
   cooldownMinutes: number;
 } {
-  if (!raw || typeof raw !== 'object') {
-    return {
-      gracePeriodHours: 0,
-      cooldownMinutes: REMEDIATION_COOLDOWN_DEFAULT_MINUTES,
-    };
-  }
-
-  const options = raw as Record<string, unknown>;
-  const gracePeriodHours = typeof options.gracePeriod === 'number'
-    ? Math.max(0, Math.min(24 * 90, Math.floor(options.gracePeriod)))
-    : 0;
+  // Shared with the write check, which judges a shorter grace period.
+  const gracePeriodHours = readRemovalGracePeriodHours(raw);
+  const options = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   const cooldownMinutes = typeof options.cooldownMinutes === 'number'
     ? Math.max(1, Math.min(24 * 90 * 60, Math.floor(options.cooldownMinutes)))
     : REMEDIATION_COOLDOWN_DEFAULT_MINUTES;
@@ -273,6 +299,12 @@ export function shouldQueueAutoRemediation(input: {
   violations: unknown;
   /** Which violation type's clock the grace window is measured against (D10). */
   violationType: SoftwarePolicyViolation['type'];
+  /**
+   * The uninstall verb, where each title waits for itself (#15435): whether the
+   * wait of at least one is over (dueForRemoval). Left out, the grace period
+   * runs from the earliest violation, as the install verb counts it.
+   */
+  anyDue?: boolean;
   previousRemediationStatus: string | null;
   lastRemediationAttempt: Date | null;
   now: Date;
@@ -283,8 +315,9 @@ export function shouldQueueAutoRemediation(input: {
     return { queue: false, reason: 'in_progress' };
   }
 
+  if (input.anyDue === false) return { queue: false, reason: 'grace_period' };
   const earliestDetectedAt = readEarliestViolationDetection(input.violations, input.violationType);
-  if (input.gracePeriodHours > 0 && earliestDetectedAt) {
+  if (input.anyDue === undefined && input.gracePeriodHours > 0 && earliestDetectedAt) {
     const graceMs = input.gracePeriodHours * 60 * 60 * 1000;
     if ((input.now.getTime() - earliestDetectedAt.getTime()) < graceMs) {
       return { queue: false, reason: 'grace_period' };
@@ -542,6 +575,16 @@ export async function processScanPolicies(): Promise<{ queued: number }> {
     captureException(error);
   }
 
+  // #15435: a policy that is off is in force nowhere. The saves mark that
+  // themselves; this covers the repair above and any other writer.
+  // Best effort as well: the next scan marks what this one could not.
+  try {
+    await dbModule.withDbTransactionIfHeld(() => markInactivePoliciesOutOfForce());
+  } catch (error) {
+    console.error('[SoftwareComplianceWorker] Marking the software policies that are off failed', error);
+    captureException(error);
+  }
+
   const activePolicies = await db
     .select({ id: softwarePolicies.id, approvalGeneration: softwarePolicies.approvalGeneration })
     .from(softwarePolicies)
@@ -772,6 +815,28 @@ async function loadServiceObservations(
   return byDevice;
 }
 
+/**
+ * What a Security agents setting installs on each device of the pass, asked
+ * once for all of them (#15438). Null when it cannot be read: the pass then
+ * removes nothing. A savepoint, so that the pass still stores its findings.
+ */
+async function readManagedSoftware(
+  policy: Parameters<typeof policyUninstallsByItself>[0] & { id: string },
+  installed: Parameters<typeof managedSoftwareOnDevices>[0],
+): Promise<Map<string, ManagedCheck> | null> {
+  if (!policyUninstallsByItself(policy)) return new Map();
+  try {
+    return await dbModule.withDbTransactionIfHeld(() => managedSoftwareOnDevices(installed));
+  } catch (error) {
+    console.error('[SoftwareComplianceWorker] Could not read which software Breeze manages; removing nothing in this pass (#15438)', {
+      policyId: policy.id,
+      error,
+    });
+    captureException(error);
+    return null;
+  }
+}
+
 export async function processCheckPolicy(data: CheckPolicyJobData): Promise<{
   policyId: string;
   devicesEvaluated: number;
@@ -835,6 +900,7 @@ export async function processCheckPolicy(data: CheckPolicyJobData): Promise<{
   }
 
   // Resolve devices via config policy hierarchy ("closest wins")
+  const decidedAt = new Date();
   const resolvedDeviceIds = await resolveDeviceIdsForSoftwarePolicy(policy.id);
   let deviceIds = resolvedDeviceIds;
   if (Array.isArray(data.deviceIds) && data.deviceIds.length > 0) {
@@ -872,6 +938,7 @@ export async function processCheckPolicy(data: CheckPolicyJobData): Promise<{
   const isFullPass = !(Array.isArray(data.deviceIds) && data.deviceIds.length > 0);
 
   if (deviceIds.length === 0) {
+    if (isFullPass) await settlePolicyForce({ policyId: policy.id, decidedDeviceIds: [], decidedAt, markOthers: true });
     // #6960 W03: a generated policy that reaches nobody any more owns no
     // coverage rows either.
     if (policy.managedByLinkId && isFullPass) {
@@ -914,8 +981,8 @@ export async function processCheckPolicy(data: CheckPolicyJobData): Promise<{
   // Contract D11: ONE arming truth, shared with softwareRemediationWorker.ts and
   // the AI compliance tool. Evaluated once per pass — the policy row cannot
   // change mid-loop, and the generation gate above already refused a job whose
-  // policy was edited after enqueue.
-  const uninstallArming = evaluateSoftwarePolicyArming(policy, 'uninstall');
+  // policy was edited after enqueue. The uninstall verb is armed per rule
+  // (matchArmedUninstallViolations, in the device loop, #8959 W4a).
   const installArming = evaluateSoftwarePolicyArming(policy, 'install');
   const existingByDevice = await readComplianceStateByDevice(policy.id, deviceIds);
 
@@ -936,7 +1003,22 @@ export async function processCheckPolicy(data: CheckPolicyJobData): Promise<{
     ? await readLatestPolicyOwnedInstallByDevice(policy.id, reconcileCandidateIds)
     : new Map<string, Date>();
   // ---- end reconcile sweep, part 1 ----------------------------------------
+  // The same question for the uninstall verb, decided per device below.
+  const lostUninstalls = await findLostUninstalls(
+    policy.id,
+    Array.from(existingByDevice.values()).filter((state) => isUninstallWaiting(state.remediationStatus)).map((state) => state.deviceId),
+    (deviceId) => isSoftwareRemediationQueued(policy.id, deviceId),
+  );
+  const reportedLostUninstalls: string[] = [];
+  // #15435: which rows carry the time of a result or a click, not of the
+  // attempt, for the devices whose attempt counter may start again below.
+  const countedDeviceIds = remediationOptions.gracePeriodHours === 0 ? [] : Array.from(existingByDevice.values())
+    .filter((state) => state.uninstallRemediationAttempts > 0 && state.lastRemediationAttempt
+      && (!isUninstallWaiting(state.remediationStatus) || lostUninstalls.has(state.deviceId)))
+    .map((state) => state.deviceId);
+  const sentBeforeStamp = await lastUninstallSentBeforeStamp(policy.id, countedDeviceIds);
   const inventoryByDevice = await getSoftwareInventoryByDeviceIds(deviceIds);
+  const managedByDevice = await readManagedSoftware(policy, deviceIds.map((deviceId) => ({ deviceId, rows: inventoryByDevice.get(deviceId) ?? [] })));
   const now = new Date();
 
   // ---- #6958 PR E: service_running bridge inputs --------------------------
@@ -1011,15 +1093,19 @@ export async function processCheckPolicy(data: CheckPolicyJobData): Promise<{
   // load (contract D5); the cap is per policy per pass by definition.
   const installMaxPerPass = resolveInstallRemediationMaxPerPass();
   const installMaxAttempts = resolveInstallRemediationMaxAttempts();
+  // #14640 W1: the uninstall attempt limit, read per pass like the knobs above
+  // (it is a per-device limit, not a per-pass cap).
+  const uninstallMaxAttempts = resolveUninstallRemediationMaxAttempts();
   const installTargets: InstallRemediationTarget[] = [];
   const complianceUpserts: Parameters<typeof upsertSoftwareComplianceStatuses>[0] = [];
 
+  const isArmed = isArmedDenial(policy);
   for (const deviceId of deviceIds) {
     const startedAt = Date.now();
     try {
       const existing = existingByDevice.get(deviceId);
       const inventory = inventoryByDevice.get(deviceId) ?? [];
-      const evaluated = evaluateSoftwareInventoryDetailed(policy.mode, normalizedRules, inventory);
+      const evaluated = evaluateSoftwareInventoryDetailed(policy.mode, normalizedRules, inventory, { isArmed });
       let evaluatedViolations = evaluated.violations;
       // #6958 PR E: the bridge sees only the names of rules applicable to this
       // device (#10126), so a not-applicable rule's `missing` passes through it
@@ -1031,7 +1117,7 @@ export async function processCheckPolicy(data: CheckPolicyJobData): Promise<{
           mode: policy.mode,
           violations: evaluatedViolations,
           rules: normalizedRules.software ?? [],
-          inventoryMatchedRuleNames: evaluated.matchedRuleNames,
+          inventoryMatchedRules: evaluated.matchedRules,
           serviceNamesByCatalogId: serviceNamesByDevice.get(deviceId) ?? new Map(),
           observations: observationsByDevice.get(deviceId) ?? new Map(),
           now,
@@ -1069,7 +1155,7 @@ export async function processCheckPolicy(data: CheckPolicyJobData): Promise<{
       );
       const status = violationsWithStableTimestamps.length > 0 ? 'violation' : 'compliant';
 
-      let remediationStatus: 'none' | 'pending' | 'in_progress' | 'completed' | 'failed' | undefined;
+      let remediationStatus: SoftwarePolicyRemediationStatus | undefined;
       if (status === 'compliant') {
         if (
           existing?.remediationStatus
@@ -1094,9 +1180,12 @@ export async function processCheckPolicy(data: CheckPolicyJobData): Promise<{
       // unverified reset the #5505 consecutive-attempt loop guard forever, so
       // the install axis is HELD (neither settled nor reset) until the
       // service is observed. An inventory-matched rule's unverified does not
-      // hold: inventory already proves the install.
+      // hold: inventory already proves the install. A permitted rule of the
+      // same name proves nothing about the required one, so an Approve never
+      // resets the counter.
       const installAxisHeld = bridgeUnavailable || violationsWithStableTimestamps.some((v) =>
-        v.type === 'service_unverified' && !evaluated.matchedRuleNames.has(v.rule?.name ?? ''));
+        v.type === 'service_unverified'
+        && !requiredRuleMatched(normalizedRules.software ?? [], evaluated.matchedRules, v.rule));
 
       let installRemediationStatus: SoftwarePolicyInstallRemediationStatus | undefined;
       let installRemediationAttempts: number | undefined;
@@ -1195,49 +1284,113 @@ export async function processCheckPolicy(data: CheckPolicyJobData): Promise<{
       }
       // ---- end install verb -------------------------------------------------
 
-      complianceUpserts.push({
-        deviceId,
-        policyId: policy.id,
-        status,
-        violations: violationsWithStableTimestamps,
-        checkedAt: now,
-        remediationStatus,
-        installRemediationStatus,
-        installRemediationAttempts,
-        // undefined when the bridge failed: leave the stored list alone.
-        serviceWatches: bridgeUnavailable ? undefined : serviceWatches,
-      });
-      recordSoftwarePolicyEvaluation(policy.mode, status, Date.now() - startedAt, 'evaluated');
-
-      if (status === 'violation') {
-        violations += 1;
-        recordSoftwarePolicyViolation(policy.mode, violationsWithStableTimestamps.length);
-
-        fireAudit({
-          orgId: policy.orgId ?? orgByDevice.get(deviceId) ?? null,
-          partnerId: policy.partnerId,
-          policyId: policy.id,
-          deviceId,
-          action: 'violation_detected',
-          actor: 'system',
-          details: {
-            mode: policy.mode,
-            violationCount: violationsWithStableTimestamps.length,
-          },
+      // ---- The uninstall verb -------------------------------------------------
+      // Two INDEPENDENT gates over the same violation set (spec §2). A policy
+      // may arm both, one, or neither, and a device may be queued for both
+      // verbs in one pass: removing an unauthorised app and installing a
+      // required one are not in conflict.
+      //
+      // #14640 W1 (spec OD-7: 5 attempts, then gave_up): a consecutive-attempt limit, as the install verb has.
+      // The counter is added to by the remediation worker on each automatic
+      // dispatch; this pass resets it and decides the give-up.
+      // #8959 W4a: armed per rule. With automatic uninstall off on the policy,
+      // only the titles of its armed `autoRemove` rules count (a finding names
+      // the armed one of the rules that match); a protected
+      // title (the Breeze agent, Breeze Assist) never does, so it is never
+      // queued and never uses up the attempt budget.
+      // #15438: nor does what a Security agents setting installs on the device.
+      // Its finding stays, and is nothing to remove here or below.
+      const armedFindings = matchArmedUninstallViolations(policy, normalizedRules, violationsWithStableTimestamps);
+      const managedHere = managedByDevice?.get(deviceId);
+      const armedUnauthorized = managedHere ? armedFindings.filter((violation) => !managedHere(violation.software)) : armedFindings;
+      const uninstallAxisArmed = armedUnauthorized.length > 0;
+      // #15435: each title waits for itself, and nothing is removed for a policy
+      // that went out of force on the device while this pass ran.
+      const force = forceAfterPass(existing, decidedAt);
+      const wait = { gracePeriodHours: remediationOptions.gracePeriodHours, inForceSince: force.since };
+      const due = force.inForce ? dueForRemoval(armedUnauthorized, wait, now) : [];
+      let uninstallRemediationAttempts: number | undefined;
+      if (uninstallAxisArmed && managedByDevice === null) {
+        // Which titles are managed is unknown, so this pass removes nothing and
+        // leaves the state of the uninstalls, the counter included, as it is.
+        recordSoftwareRemediationDecision('managed_software_unknown');
+      } else if (!uninstallAxisArmed) {
+        // Nothing armed to remove any more (removed, or the policy disarmed):
+        // a recurrence starts with a full budget, and a give-up is over. A
+        // compliant device already settled 'gave_up' to 'completed' above.
+        if ((existing?.uninstallRemediationAttempts ?? 0) > 0) {
+          uninstallRemediationAttempts = 0;
+        }
+        if (existing?.remediationStatus === 'gave_up' && remediationStatus === undefined) {
+          remediationStatus = 'none';
+        }
+        // Asked for by a person (the policy orders no removal), and not sent in time.
+        if (status === 'violation' && lostUninstalls.has(deviceId)) {
+          remediationStatus = 'failed';
+          reportedLostUninstalls.push(deviceId);
+          recordSoftwareRemediationDecision('uninstall_lost');
+        }
+      } else {
+        const lost = lostUninstalls.has(deviceId);
+        const lostTooLongAgo = lost && !lostUninstallIsRecent({
+          earliestDetectedAt: earliestWaitStart(armedUnauthorized, force.since, now),
+          lastAttemptAt: existing?.lastRemediationAttempt ?? null,
+          policySavedAt: policy.updatedAt,
+          now,
+          ...remediationOptions,
         });
-
-        // Two INDEPENDENT gates over the same violation set (spec §2). A policy
-        // may arm both, one, or neither, and a device may be queued for both
-        // verbs in one pass — removing an unauthorised app and installing a
-        // required one are not in conflict.
-        if (
-          uninstallArming.armed
-          && violationsWithStableTimestamps.some((violation) => violation.type === 'unauthorized')
-        ) {
+        if (lost) {
+          remediationStatus = 'none';
+          recordSoftwareRemediationDecision('uninstall_lost');
+        }
+        // A budget that is used up is what keeps a given-up row given up.
+        if (lostTooLongAgo) {
+          uninstallRemediationAttempts = uninstallMaxAttempts;
+          reportedLostUninstalls.push(deviceId);
+        }
+        let attempts = lostTooLongAgo ? uninstallMaxAttempts : existing?.uninstallRemediationAttempts ?? 0;
+        const previous = lost ? 'none' : existing?.remediationStatus ?? null;
+        // An attempt still in flight is waited for first, so the give-up
+        // carries the last attempt's result and a late result cannot undo it.
+        const inFlight = isUninstallWaiting(previous);
+        // #15435: the counter is one for the device, and its titles come due one
+        // after another. One that came due after the last attempt was sent starts
+        // it again, or it would never be tried once another title used the budget.
+        // A device reported as lost has no such moment, and what it lost stays
+        // unsent: there only a title that came due within that same limit counts.
+        const lastSentAt = existing?.uninstallReportedLost
+          ? new Date(Math.max(existing.lastRemediationAttempt?.getTime() ?? 0, now.getTime() - LOST_UNINSTALL_MAX_AGE_HOURS * 3_600_000))
+          : sentBeforeStamp.get(deviceId) ?? existing?.lastRemediationAttempt ?? null;
+        if (attempts > 0 && !inFlight && !lostTooLongAgo && cameDueSince(due, wait, lastSentAt, now)) {
+          attempts = 0;
+          uninstallRemediationAttempts = 0;
+          if (previous === 'gave_up') remediationStatus = 'none';
+        }
+        if (!inFlight && attempts >= uninstallMaxAttempts) {
+          remediationStatus = 'gave_up';
+          recordSoftwareRemediationDecision('attempts_exhausted');
+          // Audit the give-up ONCE, on the transition (as the install verb does).
+          if (previous !== 'gave_up') {
+            fireAudit({
+              orgId: policy.orgId ?? orgByDevice.get(deviceId) ?? null,
+              partnerId: policy.partnerId,
+              policyId: policy.id,
+              deviceId,
+              action: SOFTWARE_POLICY_UNINSTALL_AUDIT_ACTIONS.gaveUp,
+              actor: 'system',
+              details: {
+                policyName: policy.name,
+                ...(lostTooLongAgo ? { reason: 'not_sent_in_time' } : { attempts }),
+                maxAttempts: uninstallMaxAttempts,
+              },
+            });
+          }
+        } else {
           const remediationDecision = shouldQueueAutoRemediation({
-            violations: violationsWithStableTimestamps,
+            violations: armedUnauthorized,
             violationType: 'unauthorized',
-            previousRemediationStatus: existing?.remediationStatus ?? null,
+            anyDue: due.length > 0,
+            previousRemediationStatus: previous,
             lastRemediationAttempt: existing?.lastRemediationAttempt ?? null,
             now,
             gracePeriodHours: remediationOptions.gracePeriodHours,
@@ -1252,6 +1405,54 @@ export async function processCheckPolicy(data: CheckPolicyJobData): Promise<{
           }
         }
       }
+      // ---- end uninstall verb -----------------------------------------------
+
+      complianceUpserts.push({
+        deviceId,
+        policyId: policy.id,
+        status,
+        violations: violationsWithStableTimestamps,
+        checkedAt: now,
+        decidedAt,
+        remediationStatus,
+        installRemediationStatus,
+        installRemediationAttempts,
+        uninstallRemediationAttempts,
+        // undefined when the bridge failed: leave the stored list alone.
+        serviceWatches: bridgeUnavailable ? undefined : serviceWatches,
+      });
+      recordSoftwarePolicyEvaluation(policy.mode, status, Date.now() - startedAt, 'evaluated');
+
+      if (status === 'violation') {
+        violations += 1;
+        recordSoftwarePolicyViolation(policy.mode, violationsWithStableTimestamps.length);
+
+        // Changes only: the same findings on the next pass write nothing.
+        if (existing?.status !== 'violation' || existing.outOfForceAt || !sameFindings(existing.violations, violationsWithStableTimestamps)) {
+          fireAudit({
+            orgId: policy.orgId ?? orgByDevice.get(deviceId) ?? null,
+            partnerId: policy.partnerId,
+            policyId: policy.id,
+            deviceId,
+            action: 'violation_detected',
+            actor: 'system',
+            details: {
+              mode: policy.mode,
+              violationCount: violationsWithStableTimestamps.length,
+            },
+          });
+        }
+      } else if (existing?.status === 'violation') {
+        fireAudit({
+          orgId: policy.orgId ?? orgByDevice.get(deviceId) ?? null,
+          partnerId: policy.partnerId,
+          policyId: policy.id,
+          deviceId,
+          action: 'violation_cleared',
+          actor: 'system',
+          details: { mode: policy.mode },
+        });
+      }
     } catch (error) {
       console.error('[SoftwareComplianceWorker] Device compliance evaluation failed', {
         policyId: policy.id,
@@ -1265,6 +1466,7 @@ export async function processCheckPolicy(data: CheckPolicyJobData): Promise<{
         status: 'unknown',
         violations: [],
         checkedAt: now,
+        decidedAt,
       });
       recordSoftwarePolicyEvaluation(policy.mode, 'unknown', Date.now() - startedAt, 'error');
 
@@ -1284,7 +1486,14 @@ export async function processCheckPolicy(data: CheckPolicyJobData): Promise<{
   }
 
   if (complianceUpserts.length > 0) {
+    await settlePolicyForce({ policyId: policy.id, decidedDeviceIds: deviceIds, decidedAt, markOthers: isFullPass });
     await upsertSoftwareComplianceStatuses(complianceUpserts);
+  }
+  for (const chunk of chunkArray(reportedLostUninstalls)) {
+    await db
+      .update(softwareComplianceStatus)
+      .set({ remediationErrors: [{ message: LOST_UNINSTALL_MESSAGE }] })
+      .where(and(eq(softwareComplianceStatus.policyId, policy.id), inArray(softwareComplianceStatus.deviceId, chunk)));
   }
 
   let remediationQueued = 0;
@@ -1293,12 +1502,16 @@ export async function processCheckPolicy(data: CheckPolicyJobData): Promise<{
     remediationQueued = await scheduleSoftwareRemediation(policy.id, remediationTargetIds);
 
     if (remediationQueued > 0) {
+      // #14640 W1: `pending` only. The cooldown stamp (last_remediation_attempt)
+      // is written by the remediation worker when it dispatches a command. A
+      // stamp written here, at enqueue, could be read by the very job this pass
+      // enqueued, which then deferred itself for the whole cooldown and queued
+      // nothing (bug #14672).
       for (const chunk of chunkArray(remediationTargetIds)) {
         await db
           .update(softwareComplianceStatus)
           .set({
             remediationStatus: 'pending',
-            lastRemediationAttempt: new Date(),
           })
           .where(and(
             eq(softwareComplianceStatus.policyId, policy.id),
@@ -1332,6 +1545,7 @@ export async function processCheckPolicy(data: CheckPolicyJobData): Promise<{
       policy.id,
       installTargets,
       policy.approvalGeneration,
+      now,
     );
     installRemediationQueued = enqueuedDeviceIds.length;
 
@@ -1451,6 +1665,7 @@ export function createSoftwareComplianceWorker(): Worker<SoftwareComplianceJobDa
     },
     {
       connection: getBullMQConnection(),
+      name: featureWorkerName(),
       concurrency: 4,
       lockDuration: 300_000,
       stalledInterval: 60_000,
@@ -1523,10 +1738,24 @@ export async function shutdownSoftwareComplianceWorker(): Promise<void> {
   }
 }
 
+/**
+ * Queue a compliance check of one policy (or, without `policyId`, a scan of
+ * all of them). Returns the job id.
+ *
+ * Called inside a DB context, the check is queued once that context's
+ * transaction has committed, and not at all if it rolls back (#14839): the
+ * worker reads the policy on its own connection and skips a job whose
+ * generation is not the committed one, so a check queued by the write that
+ * bumped the generation was skipped whenever the worker was free. The caller
+ * then has its answer before the queue does, and a failure to queue is reported
+ * here; the next policy sweep makes the check. `waitForQueue` is for a caller
+ * that wrote nothing and must answer with that failure.
+ */
 export async function scheduleSoftwareComplianceCheck(
   policyId?: string,
   deviceIds?: string[],
-  generation?: number
+  generation?: number,
+  options: { waitForQueue?: boolean } = {},
 ): Promise<string> {
   const queue = getSoftwareComplianceQueue();
   const uniqueDeviceIds = Array.isArray(deviceIds)
@@ -1549,35 +1778,54 @@ export async function scheduleSoftwareComplianceCheck(
     resolvedGeneration = current?.approvalGeneration;
   }
 
-  const job = await queue.add(
-    policyId ? 'check-policy' : 'scan-policies',
-    policyId
-      ? {
-        type: 'check-policy',
-        policyId,
-        deviceIds: uniqueDeviceIds,
-        generation: resolvedGeneration,
-      }
-      : {
-        type: 'scan-policies',
-      },
-    {
-      // '-' separator (not ':') — BullMQ rejects custom jobIds whose colon-split
-      // length !== 3, and this 4-part id would throw. See #1101.
-      jobId: policyId
-        ? [
-          'software-compliance',
-          policyId,
-          stableShortHash(JSON.stringify(uniqueDeviceIds ?? [])),
-          Math.floor(Date.now() / ON_DEMAND_DEDUPE_WINDOW_MS).toString(36),
-        ].join('-')
-        : undefined,
-      removeOnComplete: { count: 100 },
-      removeOnFail: { count: 200 },
-      attempts: 3,
-      backoff: { type: 'exponential' as const, delay: 5000 },
-    }
-  );
+  // '-' separator (not ':') — BullMQ rejects custom jobIds whose colon-split
+  // length !== 3, and this 5-part id would throw. See #1101. The generation is
+  // part of it (#14839): a save within the window of an earlier check is
+  // another check, and the earlier job, still waiting, would be skipped as
+  // superseded.
+  const jobId = policyId
+    ? [
+      'software-compliance',
+      policyId,
+      stableShortHash(JSON.stringify(uniqueDeviceIds ?? [])),
+      resolvedGeneration ?? 'none',
+      Math.floor(Date.now() / ON_DEMAND_DEDUPE_WINDOW_MS).toString(36),
+    ].join('-')
+    : undefined;
 
-  return String(job.id);
+  const enqueue = async (): Promise<string> => {
+    const job = await queue.add(
+      policyId ? 'check-policy' : 'scan-policies',
+      policyId
+        ? {
+          type: 'check-policy',
+          policyId,
+          deviceIds: uniqueDeviceIds,
+          generation: resolvedGeneration,
+        }
+        : {
+          type: 'scan-policies',
+        },
+      {
+        jobId,
+        removeOnComplete: { count: 100 },
+        removeOnFail: { count: 200 },
+        attempts: 3,
+        backoff: { type: 'exponential' as const, delay: 5000 },
+      }
+    );
+    return String(job.id);
+  };
+
+  if (!jobId || options.waitForQueue || !dbModule.hasDbAccessContext()) return enqueue();
+
+  dbModule.runAfterDbContextCommit('softwareCompliance.check', async () => {
+    try {
+      await enqueue();
+    } catch (error) {
+      console.error(`[SoftwareComplianceWorker] Could not queue the compliance check of policy ${policyId}; the next policy sweep checks it:`, error);
+      captureException(error, undefined, { area: 'softwareCompliance.queueCheck' });
+    }
+  });
+  return jobId;
 }

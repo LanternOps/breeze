@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { MANAGED_EVIDENCE_REPORT_TYPES } from '@breeze/shared';
 import DeliverableForm from './DeliverableForm';
 import type { Deliverable } from '../../lib/api/serviceDeliverables';
 import type { ChecklistTemplate } from '../../lib/api/ticketChecklistTemplates';
@@ -97,6 +98,20 @@ describe('DeliverableForm contract picker', () => {
     expect(screen.getByTestId('deliverable-form-save')).toBeDisabled();
     fireEvent.submit(screen.getByTestId('deliverable-form'));
     expect(fetcher.mock.calls.some(([, init]) => (init as RequestInit | undefined)?.method === 'POST')).toBe(false);
+  });
+
+  it('says that the choice is cut, and where to file it under another contract', () => {
+    const form = (contractsTotal?: number) => (
+      <DeliverableForm fetcher={makeFetcher()} orgId="org-1" contractOptions={OPTIONS} contractsTotal={contractsTotal} onSaved={vi.fn()} onCancel={vi.fn()} />
+    );
+    const { rerender } = render(form(134));
+    const note = screen.getByTestId('deliverable-form-contracts-cut');
+    expect(note).toHaveTextContent("Showing 1 of 134 contracts. For another one, add the deliverable on that contract's page.");
+    expect(screen.getByTestId('deliverable-form-contract')).toHaveAccessibleDescription(note.textContent!);
+    rerender(form(1));
+    expect(screen.queryByTestId('deliverable-form-contracts-cut')).toBeNull();
+    rerender(form());
+    expect(screen.queryByTestId('deliverable-form-contracts-cut')).toBeNull();
   });
 
   it('POSTs the chosen contract id once the options are loaded', async () => {
@@ -215,34 +230,83 @@ describe('DeliverableForm auto-evidence report picker', () => {
     expect(picker.value).toBe('');
   });
 
-  it('shows the empty state while no managed evidence type has shipped', () => {
-    render(<DeliverableForm fetcher={makeFetcher()} orgId="org-1" contractOptions={[]} onSaved={vi.fn()} onCancel={vi.fn()} />);
-    expect(screen.getByTestId('deliverable-auto-evidence-empty')).toBeInTheDocument();
-  });
-});
+  const MANAGED = { id: 'r-sla', name: 'Service evidence — SLA performance', type: 'ticket_sla_performance', portalSelfService: true };
+  const OWN = { id: 'r-own', name: 'My SLA report', type: 'ticket_sla_performance', portalSelfService: false };
+  // The MSP-internal sibling must never be offered as customer evidence.
+  const STAFF = { id: 'r-staff', name: 'Ticket SLA attainment', type: 'ticket_sla_attainment', portalSelfService: false };
+  const TYPE_VALUES = MANAGED_EVIDENCE_REPORT_TYPES.map((type) => `type:${type}`);
 
-describe('DeliverableForm SLA performance evidence (#11018 W2)', () => {
-  it('deliverable form offers SLA performance as an evidence report', async () => {
-    const fetcher = vi.fn(async (path: string) => {
+  const withReports = (reports: unknown[] | 'failed') =>
+    vi.fn(async (path: string, init?: RequestInit) => {
       if (path.startsWith('/reports')) {
-        return new Response(JSON.stringify({
-          data: [
-            { id: 'r-sla', name: 'Service evidence — SLA performance', type: 'ticket_sla_performance', portalSelfService: true },
-            // A technician's own saved report of the type is not the managed definition.
-            { id: 'r-own', name: 'My SLA report', type: 'ticket_sla_performance', portalSelfService: false },
-            // The MSP-internal sibling must never be offered as customer evidence.
-            { id: 'r-staff', name: 'Ticket SLA attainment', type: 'ticket_sla_attainment', portalSelfService: true },
-          ],
-        }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        if (reports === 'failed') return jsonResp(500, {});
+        const page = Number(new URLSearchParams(path.split('?')[1]).get('page'));
+        return jsonResp(200, { data: reports.slice((page - 1) * 100, page * 100), pagination: { total: reports.length } });
       }
-      return new Response(JSON.stringify({ data: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      if ((init?.method ?? 'GET') === 'GET') return jsonResp(200, { data: [] });
+      return jsonResp(201, { data: saved });
     });
-    render(<DeliverableForm fetcher={fetcher as never} orgId="org-1" contractOptions={[]} onSaved={vi.fn()} onCancel={vi.fn()} />);
+  const renderForm = (fetcher: ReturnType<typeof withReports>, initial?: Deliverable) =>
+    render(<DeliverableForm fetcher={fetcher as never} orgId="org-1" contractOptions={OPTIONS} initial={initial} onSaved={vi.fn()} onCancel={vi.fn()} />);
+  const evidencePicker = () => screen.getByTestId('deliverable-auto-evidence-report') as HTMLSelectElement;
+  const save = async (fetcher: ReturnType<typeof withReports>) => {
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Monthly report' } });
+    fireEvent.submit(screen.getByTestId('deliverable-form'));
+    const write = () => fetcher.mock.calls.find(([, init]) => ['POST', 'PATCH'].includes(init?.method ?? ''));
+    await waitFor(() => expect(write()).toBeDefined());
+    return JSON.parse(String(write()![1]!.body)) as Record<string, unknown>;
+  };
 
-    await screen.findByRole('option', { name: 'Service evidence — SLA performance' });
-    const picker = screen.getByTestId('deliverable-auto-evidence-report') as HTMLSelectElement;
-    expect([...picker.options].map((o) => o.value)).toEqual(['', 'r-sla']);
-    expect(screen.queryByTestId('deliverable-auto-evidence-empty')).toBeNull();
+  it('offers every managed report type to an organization that has no report yet, and sends the type', async () => {
+    const fetcher = withReports([]);
+    renderForm(fetcher);
+    expect(evidencePicker()).toBeEnabled();
+    expect([...evidencePicker().options].map((o) => o.value)).toEqual(['', ...TYPE_VALUES]);
+    fireEvent.change(evidencePicker(), { target: { value: 'type:ticket_sla_performance' } });
+    expect(await screen.findByTestId('deliverable-auto-evidence-target')).toHaveTextContent('It is created when you save.');
+    const body = await save(fetcher);
+    expect(body.autoEvidenceReportType).toBe('ticket_sla_performance');
+    expect(body).not.toHaveProperty('autoEvidenceReportId');
+  });
+
+  it('names the definition a type resolves to, and offers the other reports the API accepts', async () => {
+    const fetcher = withReports([MANAGED, OWN, STAFF]);
+    renderForm(fetcher);
+    await screen.findByRole('option', { name: 'My SLA report' });
+    // The managed definition is its type, not a second entry.
+    expect([...evidencePicker().options].map((o) => o.value)).toEqual(['', ...TYPE_VALUES, 'r-own']);
+    fireEvent.change(evidencePicker(), { target: { value: 'type:ticket_sla_performance' } });
+    expect(screen.getByTestId('deliverable-auto-evidence-target')).toHaveTextContent('Service evidence — SLA performance');
+    fireEvent.change(evidencePicker(), { target: { value: 'r-own' } });
+    expect(screen.queryByTestId('deliverable-auto-evidence-target')).toBeNull();
+    const body = await save(fetcher);
+    expect(body.autoEvidenceReportId).toBe('r-own');
+    expect(body).not.toHaveProperty('autoEvidenceReportType');
+  });
+
+  it('shows a linked managed definition as its type and saves the same link', async () => {
+    const fetcher = withReports([MANAGED]);
+    renderForm(fetcher, { ...saved, autoEvidenceReportId: 'r-sla' });
+    await waitFor(() => expect(evidencePicker().value).toBe('type:ticket_sla_performance'));
+    const body = await save(fetcher);
+    expect(body.autoEvidenceReportId).toBe('r-sla');
+    expect(body).not.toHaveProperty('autoEvidenceReportType');
+  });
+
+  it('finds a report beyond the first page', async () => {
+    const many = Array.from({ length: 100 }, (_, i) => ({ ...OWN, id: `r-${i}`, name: `Report ${i}` }));
+    renderForm(withReports([...many, OWN]));
+    expect(await screen.findByRole('option', { name: 'My SLA report' })).toBeInTheDocument();
+  });
+
+  it('keeps the types and the linked report when the reports cannot be loaded, and says so', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    renderForm(withReports('failed'), { ...saved, autoEvidenceReportId: 'r-linked' });
+    expect(await screen.findByTestId('deliverable-auto-evidence-load-failed')).toBeInTheDocument();
+    expect(evidencePicker().value).toBe('r-linked');
+    fireEvent.change(evidencePicker(), { target: { value: 'type:ticket_sla_performance' } });
+    // Unknown is not "none": no claim about whether a definition exists.
+    expect(screen.queryByTestId('deliverable-auto-evidence-target')).toBeNull();
   });
 });
 

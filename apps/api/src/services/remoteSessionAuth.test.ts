@@ -425,6 +425,41 @@ describe('Wave 4 ticket version and assurance compatibility', () => {
     });
   });
 
+  it('with BREEZE_REMOTE_TICKET_V3 off, naming the agent changes nothing and reads nothing', async () => {
+    const redis = { ...makeRedisStore(), get: vi.fn() };
+    getRedisMock.mockReturnValue(redis);
+    const { createWsTicket } = await import('./remoteSessionAuth');
+    const issued = await createWsTicket({
+      sessionId: 's', sessionType: 'terminal', userId: 'u', mfaSatisfied: true, agentId: 'agent-1',
+    });
+    expect(issued).toEqual({ ticket: expect.any(String), expiresInSeconds: 60 });
+    expect(JSON.parse([...redis.values.values()][0]!).version).toBe(2);
+    expect(redis.get).not.toHaveBeenCalled();
+  });
+
+  it('names a slot URL only for a slot the proxy routes to: with BREEZE_API_SLOTS unset the answer is as on main', async () => {
+    vi.stubEnv('BREEZE_REMOTE_TICKET_V3', 'true');
+    const redis = makeRedisStore();
+    getRedisMock.mockReturnValue({
+      ...redis,
+      get: async (key: string) => (key === 'agent-presence:agent-1'
+        ? JSON.stringify({ instanceId: 'other', connectionToken: 't', epoch: 1 })
+        : JSON.stringify({ v: 1, token: 't', slot: 'api-2' })),
+    });
+    const { createWsTicket } = await import('./remoteSessionAuth');
+    const mint = () => createWsTicket({ sessionId: 's', sessionType: 'terminal', userId: 'u', mfaSatisfied: true, agentId: 'agent-1' });
+    const asOnMain = { ticket: expect.any(String), expiresInSeconds: 60 };
+    try {
+      expect(await mint()).toEqual(asOnMain);
+      vi.stubEnv('BREEZE_API_SLOTS', 'api-1');
+      expect(await mint()).toEqual(asOnMain);
+      vi.stubEnv('BREEZE_API_SLOTS', 'api-1,api-2');
+      expect(await mint()).toEqual({ ...asOnMain, slotUrl: '/i/api-2' });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('uses exported 60-second WebSocket and 300-second tunnel HTTP lifetimes', async () => {
     const redis = makeRedisStore();
     getRedisMock.mockReturnValue(redis);

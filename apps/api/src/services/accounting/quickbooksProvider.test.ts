@@ -13,7 +13,8 @@ import {
 } from './quickbooksProvider';
 import { AccountingProviderError, AccountingCompanyNotConfirmedError } from './accountingProviderError';
 import type { AccountingConnection } from './accountingConnectionService';
-import type { AccountingPaymentPayload } from './types';
+import type { AccountingInvoicePushHooks, AccountingPaymentPayload, RemoteInvoiceHint } from './types';
+import type { AccountingPushQuestionFacts } from '@breeze/shared';
 import { isQboPaymentLinkedRefusal } from './quickbooksFault';
 
 function conn(overrides: Partial<AccountingConnection> = {}): AccountingConnection {
@@ -636,48 +637,50 @@ describe('pushInvoice', () => {
   it('retries once WITHOUT DocNumber on a 400 Duplicate Document Number fault and returns QBO’s assigned DocNumber', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(new Response(JSON.stringify({ Fault: { Error: [{ Message: 'Duplicate Document Number Error' }] } }), { status: 400 }))
+      // Whose number it is: nobody's that our customer has, so another number is safe (#15344).
+      .mockResolvedValueOnce(jsonResponse({ QueryResponse: {} }))
       .mockResolvedValueOnce(jsonResponse({ Invoice: { Id: '311', SyncToken: '0', DocNumber: 'INV-9001' } }));
 
     const result = await quickbooksProvider.pushInvoice(taxConn, invoicePayload({ docNumber: 'INV-2026-0042' }), [
       { invoiceLineId: 'l1', remoteItemRef: { id: '77' } },
     ]);
 
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
     const firstBody = JSON.parse(String((fetchMock.mock.calls[0]![1] as RequestInit).body));
     expect(firstBody.DocNumber).toBe('INV-2026-0042');
-    const secondBody = JSON.parse(String((fetchMock.mock.calls[1]![1] as RequestInit).body));
+    const secondBody = JSON.parse(String((fetchMock.mock.calls[2]![1] as RequestInit).body));
     expect(secondBody).not.toHaveProperty('DocNumber');
     expect(result.docNumber).toBe('INV-9001');
   });
 
   describe('the caller rechecks its destination before each retried write', () => {
     const duplicate = () => new Response(JSON.stringify({ Fault: { Error: [{ Message: 'Duplicate Document Number Error' }] } }), { status: 400 });
+    const nobody = () => jsonResponse({ QueryResponse: {} });
     const stale = () => new Response(JSON.stringify({ Fault: { Error: [{ code: '5010', Message: 'Stale Object Error' }] } }), { status: 400 });
 
     it('runs the recheck before the DocNumber-less retry, not before the first write', async () => {
       const order: string[] = [];
       const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
         order.push('fetch');
-        return order.filter((e) => e === 'fetch').length === 1
-          ? duplicate()
-          : jsonResponse({ Invoice: { Id: '311', SyncToken: '0', DocNumber: 'INV-9001' } });
+        return [duplicate(), nobody(), jsonResponse({ Invoice: { Id: '311', SyncToken: '0', DocNumber: 'INV-9001' } })][order.filter((e) => e === 'fetch').length - 1]!;
       });
       const beforeRetry = vi.fn(async () => { order.push('recheck'); });
 
       await quickbooksProvider.pushInvoice(taxConn, invoicePayload({ docNumber: 'INV-2026-0042' }), [], { beforeRetry });
 
-      expect(fetchMock).toHaveBeenCalledTimes(2);
-      expect(order).toEqual(['fetch', 'recheck', 'fetch']);
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+      expect(order).toEqual(['fetch', 'fetch', 'recheck', 'fetch']); // the create, whose number it is, and the create again
     });
 
     it('sends no retry when the recheck refuses', async () => {
-      const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(duplicate());
+      const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(duplicate()).mockResolvedValueOnce(nobody());
       const beforeRetry = vi.fn(async () => { throw new Error('reconnected to a different company'); });
 
       await expect(quickbooksProvider.pushInvoice(taxConn, invoicePayload({ docNumber: 'INV-2026-0042' }), [], { beforeRetry }))
         .rejects.toThrow(/different company/);
       expect(beforeRetry).toHaveBeenCalledOnce();
-      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect((fetchMock.mock.calls[1]![1] as RequestInit | undefined)?.method ?? 'GET').toBe('GET');
     });
 
     it('runs the recheck before the fresh-SyncToken retry, and sends no retry when it refuses', async () => {
@@ -701,15 +704,17 @@ describe('pushInvoice', () => {
   it('stamps a CREATE request with a &requestid derived from the Breeze invoice id, stable across the DocNumber retry', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(new Response(JSON.stringify({ Fault: { Error: [{ Message: 'Duplicate Document Number Error' }] } }), { status: 400 }))
+      // Whose number it is: nobody's that our customer has, so another number is safe (#15344).
+      .mockResolvedValueOnce(jsonResponse({ QueryResponse: {} }))
       .mockResolvedValueOnce(jsonResponse({ Invoice: { Id: '311', SyncToken: '0', DocNumber: 'INV-9001' } }));
 
     await quickbooksProvider.pushInvoice(taxConn, invoicePayload({ invoiceId: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee', docNumber: 'INV-2026-0042' }), [
       { invoiceLineId: 'l1', remoteItemRef: { id: '77' } },
     ]);
 
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
     const firstUrl = String(fetchMock.mock.calls[0]![0]);
-    const secondUrl = String(fetchMock.mock.calls[1]![0]);
+    const secondUrl = String(fetchMock.mock.calls[2]![0]);
     expect(firstUrl).toContain('requestid=aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee');
     // Same key on the DocNumber-stripped retry — it's the same logical create.
     expect(secondUrl).toContain('requestid=aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee');
@@ -2180,4 +2185,204 @@ it.each(['receipt','refund'] as const)('refuses a fee %s submission without a fr
   expect(fetcher.mock.calls[0]![1]?.method ?? 'GET').toBe('GET');
 });
 
+});
+
+// #15344: a create whose outcome nobody recorded is looked up before it is repeated.
+describe('an invoice whose earlier create may have landed', () => {
+  const query = (rows: unknown[] | null) => new Response(JSON.stringify(rows ? { QueryResponse: { Invoice: rows } } : { time: 'now' }), { status: 200 });
+  const payload = () => invoicePayload();
+  const mine = (over: Record<string, unknown> = {}) => ({
+    Id: '310', SyncToken: '4', DocNumber: payload().docNumber, CustomerRef: { value: payload().customerRef.id }, TotalAmt: 107, Balance: 107,
+    TxnTaxDetail: { TotalTax: 7 }, ...over,
+  });
+  type Earlier = NonNullable<AccountingInvoicePushHooks['earlierCreate']>;
+  const push = (over: Partial<Earlier> = {}, hooks: AccountingInvoicePushHooks = {}) =>
+    quickbooksProvider.pushInvoice(conn(), payload(), [], { ...hooks, earlierCreate: { expired: false, automatic: false, asked: false, ...over } });
+  const hint = (over: Partial<RemoteInvoiceHint> = {}): RemoteInvoiceHint => ({
+    docNumber: payload().docNumber, customerId: payload().customerRef.id, currencyCode: 'USD', subtotal: payload().subtotal, txnDate: payload().txnDate,
+    linkedElsewhere: async () => new Set<string>(), ...over,
+  });
+  const created = () => new Response(JSON.stringify({ Invoice: { Id: '311', SyncToken: '0' } }), { status: 200 });
+  const fault = (code: string, Message: string, status = 400) => new Response(JSON.stringify({ Fault: { Error: [{ code, Message }] } }), { status });
+  const methods = (fetchMock: { mock: { calls: unknown[][] } }) => fetchMock.mock.calls.map(([, init]) => (init as RequestInit | undefined)?.method ?? 'GET');
+  beforeEach(() => { vi.spyOn(console, 'error').mockImplementation(() => {}); });
+
+  it('is adopted as it stands: one read, no write', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(query([mine()]));
+    await expect(push()).resolves.toMatchObject({ id: '310', remoteVersion: '4', remoteTotal: '107.00', remoteTaxTotal: '7.00' });
+    expect(methods(fetchMock)).toEqual(['GET']);
+  });
+  it.each<[string, Record<string, unknown>, Record<string, unknown>]>([
+    ['another tax', { TotalAmt: 107.01, TxnTaxDetail: { TotalTax: 7.01 } }, { remoteTotal: '107.01', remoteTaxTotal: '7.01' }],
+    ['no tax at all', { TotalAmt: 100, TxnTaxDetail: undefined }, { remoteTotal: '100.00' }],
+    ['prices with tax in them', { TotalAmt: 100, TxnTaxDetail: { TotalTax: 6.54 }, GlobalTaxCalculation: 'TaxInclusive' }, { remoteTotal: '100.00' }],
+  ])('is adopted when QuickBooks worked out %s, and the difference is reported', async (_name, over, expected) => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(query([mine(over)]));
+    await expect(push()).resolves.toMatchObject({ id: '310', ...expected });
+  });
+  it('is created when the books do not have it', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(query([])).mockResolvedValueOnce(created());
+    await expect(push()).resolves.toMatchObject({ id: '311' });
+    expect(methods(fetchMock)).toEqual(['GET', 'POST']);
+  });
+  it.each<[string, unknown[] | null, Record<string, unknown>]>([
+    ['another amount', [mine({ TotalAmt: 250 })], { kind: 'validation', providerCode: 'remote_unclear' }],
+    ['another currency', [mine({ CurrencyRef: { value: 'CAD' } })], { kind: 'validation', providerCode: 'remote_unclear' }],
+    ['two invoices with the number', [mine(), mine({ Id: '312' })], { kind: 'validation', providerCode: 'remote_unclear' }],
+    ['a voided one', [mine({ TotalAmt: 0, Balance: 0, PrivateNote: 'Voided' })], { kind: 'not_found', providerCode: 'remote_missing' }],
+    ['an answer that is not a query answer', null, { kind: 'transient' }],
+  ])('%s: refused, and nothing is created', async (_name, rows, error) => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(query(rows));
+    await expect(push()).rejects.toMatchObject(error);
+    expect(methods(fetchMock)).toEqual(['GET']);
+  });
+  const stranger = () => mine({ Id: '7', CustomerRef: { value: 'somebody-else' }, TotalAmt: 9, TxnTaxDetail: undefined });
+  const factsOf = async (result: Promise<unknown>) => (await result.then(() => null, (e: { facts?: AccountingPushQuestionFacts }) => e.facts)) ?? null;
+  const duplicate = () => fault('6140', 'Duplicate Document Number Error');
+  it('the number on another customer: our day is read as well, and a person decides', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(query([stranger()])).mockResolvedValueOnce(query([mine({ DocNumber: '1043' })]));
+    expect(await factsOf(push())).toMatchObject({ kind: 'taken', canCreate: true, found: [
+      { remoteId: '7', role: 'other_customer', canLink: false }, { remoteId: '310', number: '1043', role: 'candidate', canLink: true },
+    ] });
+    expect(methods(fetchMock)).toEqual(['GET', 'GET']);
+    expect(new URL(String(fetchMock.mock.calls[1]![0])).searchParams.get('query'))
+      .toBe(`select * from Invoice where CustomerRef = '${payload().customerRef.id}' and TxnDate = '${payload().txnDate}' maxresults 100`);
+  });
+  it('an invoice that belongs to another Breeze invoice is not ours, whatever else matches', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(query([mine()])).mockResolvedValueOnce(query([]));
+    expect(await factsOf(push({}, { linkedElsewhere: async (ids) => new Set(ids) }))).toMatchObject({ kind: 'taken', found: [{ role: 'other_invoice', canLink: false }] });
+  });
+  it('too old to repeat and not in the books: an automatic push asks, and a person who pushes gets a new one', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(query([])).mockResolvedValueOnce(query([]));
+    expect(await factsOf(push({ expired: true, automatic: true }))).toMatchObject({ kind: 'absent', found: [], canCreate: true });
+    expect(methods(fetchMock)).toEqual(['GET', 'GET']);
+    fetchMock.mockReset().mockResolvedValueOnce(query([])).mockResolvedValueOnce(query([])).mockResolvedValueOnce(created());
+    await expect(push({ expired: true })).resolves.toMatchObject({ id: '311' });
+  });
+  it('too old to repeat: an alike invoice under another number is for a person', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(query([])).mockResolvedValueOnce(query([mine({ DocNumber: '1043' })]));
+    expect(await factsOf(push({ expired: true }))).toMatchObject({ kind: 'other_number', found: [{ number: '1043', canLink: true }] });
+  });
+  it('a duplicate number that nobody shows is most likely our own create: no second one', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(query([])).mockResolvedValueOnce(duplicate()).mockResolvedValueOnce(query([])).mockResolvedValueOnce(query([]));
+    await expect(push()).rejects.toMatchObject({ providerCode: 'remote_not_visible' });
+    expect(methods(fetchMock).filter((m) => m === 'POST')).toHaveLength(1);
+  });
+  it('"create a new one": under another number when the number is another customer\'s, and never while our customer has it', async () => {
+    const taken = () => [query([stranger()]), query([])];
+    const fetchMock = vi.spyOn(globalThis, 'fetch');
+    for (const r of taken()) fetchMock.mockResolvedValueOnce(r);
+    const facts = (await factsOf(push()))!;
+    fetchMock.mockReset();
+    for (const r of [...taken(), duplicate(), ...taken(), created()]) fetchMock.mockResolvedValueOnce(r);
+    await expect(push({}, { createDespite: facts })).resolves.toMatchObject({ id: '311' });
+    expect(methods(fetchMock).filter((m) => m === 'POST')).toHaveLength(2);
+    expect(JSON.parse(String((fetchMock.mock.calls.at(-1)![1] as RequestInit).body))).not.toHaveProperty('DocNumber');
+    // The same answer, but now the number is our customer's.
+    fetchMock.mockReset().mockResolvedValueOnce(query([mine({ TotalAmt: 250 })]));
+    expect(await factsOf(push({}, { createDespite: facts }))).toMatchObject({ kind: 'differs', canCreate: false });
+    expect(methods(fetchMock)).toEqual(['GET']);
+  });
+  it('a first push whose number our own customer has already does not make a second invoice either', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(duplicate()).mockResolvedValueOnce(query([mine({ TotalAmt: 250 })]));
+    expect(await factsOf(quickbooksProvider.pushInvoice(conn(), payload(), []))).toMatchObject({ kind: 'differs', canCreate: false });
+    expect(methods(fetchMock)).toEqual(['POST', 'GET']);
+  });
+  it('reads one invoice for a person who links it: as it is now, or null when it is gone', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(JSON.stringify({ Invoice: mine() }), { status: 200 }));
+    await expect(quickbooksProvider.getRemoteInvoice(conn(), '310')).resolves.toMatchObject({ id: '310', customerId: payload().customerRef.id, beforeTax: [100], gone: false });
+    fetchMock.mockReset().mockResolvedValueOnce(fault('610', 'Object Not Found'));
+    await expect(quickbooksProvider.getRemoteInvoice(conn(), '310')).resolves.toBeNull();
+    fetchMock.mockReset().mockResolvedValueOnce(fault('10000', 'Service unavailable', 503));
+    await expect(quickbooksProvider.getRemoteInvoice(conn(), '310')).rejects.toMatchObject({ kind: 'transient' });
+  });
+  it('a first push does not pay for the lookup', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(created());
+    await quickbooksProvider.pushInvoice(conn(), payload(), []);
+    expect(methods(fetchMock)).toEqual(['POST']);
+  });
+  it.each<[string, () => Response | Error, number]>([
+    ['400', () => fault('6000', 'A business validation error has occurred'), 1],
+    ['401', () => fault('3200', 'Authentication failed', 401), 1],
+    ['429', () => fault('3001', 'Throttled', 429), 1],
+    ['503', () => fault('10000', 'Service unavailable', 503), 0],
+    ['no answer', () => new TypeError('fetch failed'), 0],
+  ])('says before each create that it leaves, and after a certain refusal that it made nothing (%s)', async (_name, answer, refusals) => {
+    const order: string[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementationOnce(async () => {
+      order.push('sent'); const a = answer(); if (a instanceof Error) throw a; return a;
+    });
+    const hooks = { beforeCreate: vi.fn(async () => { order.push('noted'); }), createRefused: vi.fn() };
+    await expect(quickbooksProvider.pushInvoice(conn(), payload(), [], hooks)).rejects.toBeTruthy();
+    expect(order).toEqual(['noted', 'sent']);
+    expect(hooks.createRefused).toHaveBeenCalledTimes(refusals);
+  });
+  it('an update never counts as a create', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(created());
+    const beforeCreate = vi.fn();
+    await quickbooksProvider.pushInvoice(conn(), { ...payload(), mapping: { remoteEntityId: '311', remoteSyncToken: '0' } }, [], { beforeCreate });
+    expect(beforeCreate).not.toHaveBeenCalled();
+  });
+  it('quotes the number for the query language', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(query([]));
+    await quickbooksProvider.findRemoteInvoice(conn(), 'inv-1', hint({ docNumber: "O'Neil\\7", txnDate: null }));
+    expect(new URL(String(fetchMock.mock.calls[0]![0])).searchParams.get('query')).toBe("select * from Invoice where DocNumber = 'O\\'Neil\\\\7' maxresults 100");
+  });
+  it.each<[string, Record<string, unknown>, unknown]>([
+    ['the same amount', {}, { id: '310', remoteVersion: '4' }],
+    ['already voided', { TotalAmt: 0, Balance: 0, PrivateNote: 'Voided' }, null],
+  ])('a void finds it: %s', async (_name, over, expected) => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(query([mine(over)]));
+    await expect(quickbooksProvider.findRemoteInvoice(conn(), 'inv-1', hint())).resolves.toEqual(expected);
+  });
+  it.each<[string, Record<string, unknown>, string | null]>([
+    ['another amount', { TotalAmt: 250 }, '55'],
+    ['another currency', { CurrencyRef: { value: 'CAD' } }, '55'],
+    ['no customer to compare', {}, null],
+  ])('a void is not guessed: %s', async (_name, over, customerId) => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(query([mine(over)]));
+    await expect(quickbooksProvider.findRemoteInvoice(conn(), 'inv-1', hint({ customerId })))
+      .rejects.toMatchObject({ kind: 'validation', providerCode: 'remote_unclear' });
+  });
+  it('a void never points at the invoice of another customer', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(query([stranger()])).mockResolvedValueOnce(query([]))
+      .mockResolvedValueOnce(query([stranger()])).mockResolvedValueOnce(query([mine({ DocNumber: '1043' })]));
+    await expect(quickbooksProvider.findRemoteInvoice(conn(), 'inv-1', hint())).resolves.toBeNull();
+    expect(await factsOf(quickbooksProvider.findRemoteInvoice(conn(), 'inv-1', hint()))).toMatchObject({ kind: 'taken' });
+  });
+  it('a void of an invoice that is gone from QuickBooks is done, and only a read can say so', async () => {
+    const gone = () => fault('610', 'Object Not Found');
+    const doVoid = () => quickbooksProvider.voidInvoice(conn(), { invoiceId: 'inv-1', docNumber: 'INV-1', currencyCode: 'USD' }, { remoteEntityId: '310', remoteSyncToken: '4' });
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(gone()).mockResolvedValueOnce(gone());
+    await expect(doVoid()).resolves.toEqual({ remoteVersion: null });
+    expect(methods(fetchMock)).toEqual(['POST', 'GET']);
+    // Still there: the 610 was about something else.
+    fetchMock.mockReset().mockResolvedValueOnce(gone()).mockResolvedValueOnce(new Response(JSON.stringify({ Invoice: mine() }), { status: 200 })).mockResolvedValueOnce(gone());
+    await expect(doVoid()).rejects.toMatchObject({ kind: 'not_found' });
+  });
+  it('every QuickBooks call has a time limit, and running out of it is a failure that can be tried again', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(new DOMException('The operation was aborted due to timeout', 'TimeoutError'));
+    await expect(quickbooksProvider.pushInvoice(conn(), payload(), [])).rejects.toMatchObject({ kind: 'transient' });
+    expect((fetchMock.mock.calls[0]![1] as RequestInit).signal).toBeInstanceOf(AbortSignal);
+    fetchMock.mockReset().mockResolvedValueOnce(new Response(JSON.stringify({ access_token: 'a', refresh_token: 'r', expires_in: 1, x_refresh_token_expires_in: 1 }), { status: 200 }));
+    await quickbooksProvider.refresh('old');
+    expect((fetchMock.mock.calls[0]![1] as RequestInit).signal).toBeInstanceOf(AbortSignal);
+  });
+  it.each([['void already', true], ['not void', false]] as const)('a void that is refused reads the invoice once: %s', async (_name, isVoid) => {
+    const refused = new Response(JSON.stringify({ Fault: { Error: [{ code: '6000', Message: 'A business validation error has occurred' }] } }), { status: 400 });
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(refused)
+      .mockResolvedValueOnce(new Response(JSON.stringify({ Invoice: mine(isVoid ? { TotalAmt: 0, Balance: 0, PrivateNote: 'Voided' } : {}) }), { status: 200 }));
+    const result = quickbooksProvider.voidInvoice(conn(), { invoiceId: 'inv-1', docNumber: 'INV-1', currencyCode: 'USD' }, { remoteEntityId: '310', remoteSyncToken: '4' });
+    if (isVoid) await expect(result).resolves.toEqual({ remoteVersion: '4' });
+    else await expect(result).rejects.toMatchObject({ httpStatus: 400 });
+    expect(methods(fetchMock)).toEqual(['POST', 'GET']);
+  });
+  it('a void whose answer was lost finds the invoice void and sends nothing more', async () => {
+    const stale = new Response(JSON.stringify({ Fault: { Error: [{ code: '5010', Message: 'Stale Object Error' }] } }), { status: 400 });
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(stale)
+      .mockResolvedValueOnce(new Response(JSON.stringify({ Invoice: mine({ SyncToken: '5', TotalAmt: 0, Balance: 0, PrivateNote: 'Voided' }) }), { status: 200 }));
+    await expect(quickbooksProvider.voidInvoice(conn(), { invoiceId: 'inv-1', docNumber: 'INV-1', currencyCode: 'USD' }, { remoteEntityId: '310', remoteSyncToken: '4' }))
+      .resolves.toEqual({ remoteVersion: '5' });
+    expect(methods(fetchMock)).toEqual(['POST', 'GET']);
+  });
 });

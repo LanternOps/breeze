@@ -96,7 +96,6 @@ export const SESSION_TTL_MS = 1000 * 60 * 60 * 24;
 export const SESSION_TTL_SECONDS = Math.floor(SESSION_TTL_MS / 1000);
 export const RESET_TTL_MS = 1000 * 60 * 60;
 export const PORTAL_SESSION_CAP = 20000;
-export const PORTAL_RESET_TOKEN_CAP = 20000;
 export const STATE_SWEEP_INTERVAL_MS = 60 * 1000;
 export const PORTAL_SESSION_COOKIE_NAME = 'breeze_portal_session';
 export const PORTAL_SESSION_COOKIE_PATH = '/';
@@ -106,11 +105,9 @@ export const PORTAL_CSRF_COOKIE_PATH = '/';
 export const RESET_TTL_SECONDS = Math.floor(RESET_TTL_MS / 1000);
 export const INVITE_TTL_MS = 1000 * 60 * 60 * 24 * 7; // 7 days
 export const INVITE_TTL_SECONDS = Math.floor(INVITE_TTL_MS / 1000);
-export const PORTAL_INVITE_TOKEN_CAP = 20000;
 /** Self-registration mailbox-proof link (portal registration W6, plan D8): 30 minutes. */
 export const SELF_REGISTER_TTL_MS = 1000 * 60 * 30;
 export const SELF_REGISTER_TTL_SECONDS = Math.floor(SELF_REGISTER_TTL_MS / 1000);
-export const PORTAL_SELF_REGISTER_TOKEN_CAP = 10_000;
 
 // The state-backend switch and the rate limiter live in the services layer
 // (services/portal/rateLimit.ts) so services can use them without importing
@@ -125,18 +122,14 @@ export {
 export const PORTAL_REDIS_KEYS = {
   session: (token: string) => `portal:session:${token}`,
   userSessions: (userId: string) => `portal:user-sessions:${userId}`,
+  /** The next two: tokens of an earlier version (./capabilityTokens.ts). New ones are in `mail_links`. */
   resetToken: (hash: string) => `portal:reset:${hash}`,
   inviteToken: (hash: string) => `portal:invite:${hash}`,
   /** Portal OIDC flow state (W4), keyed by sha256(state); TTL 600 s. */
   oidcState: (hash: string) => `portal:oidc:state:${hash}`,
   /** Entra tenant proof-run link (W4), keyed by sha256(run token); TTL 72 h. */
   entraProofRun: (hash: string) => `portal:entra:proof-run:${hash}`,
-  /**
-   * Self-registration link (W6), keyed by sha256(raw token); TTL 1800 s. The
-   * value is sealed by the API (serverSealedGrant `portal-self-register`), so
-   * it carries the `sealed:` segment a release before sealing never reads
-   * (that release used `portal:self-register:<hash>` for a plain value).
-   */
+  /** Self-registration link (W6) of an earlier version, sealed by the API (serverSealedGrant `portal-self-register`). */
   selfRegisterToken: (hash: string) => `portal:self-register:sealed:${hash}`,
   rlAttempts: PORTAL_RATE_LIMIT_REDIS_KEYS.attempts,
   rlBlock: PORTAL_RATE_LIMIT_REDIS_KEYS.block,
@@ -212,7 +205,8 @@ export const loginSchema = z.object({
 });
 
 export const forgotPasswordSchema = z.object({
-  email: z.string().email(),
+  // What `portal_users.email` holds. A longer address has no login, and a request for it is not stored.
+  email: z.string().email().max(255),
   orgId: z.string().guid().optional()
 });
 

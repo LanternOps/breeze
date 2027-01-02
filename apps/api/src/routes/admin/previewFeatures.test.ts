@@ -118,7 +118,7 @@ beforeEach(() => {
   h.enable.mockResolvedValue({ before: null });
   h.disable.mockResolvedValue({ before: null });
   savedEnv = process.env.BREEZE_PREVIEW_FEATURES;
-  process.env.BREEZE_PREVIEW_FEATURES = 'remote_multi_monitor';
+  process.env.BREEZE_PREVIEW_FEATURES = 'session_recording';
 });
 
 afterEach(() => {
@@ -148,11 +148,26 @@ describe('GET /admin/preview-features', () => {
       partners: [{ id: PARTNER_A, name: 'Alpha MSP' }, { id: PARTNER_B, name: 'Bravo IT' }]
     });
     expect(byKey.device_compare).toMatchObject({ partnerPreviewable: false, serverWide: false, partners: [{ id: PARTNER_B, name: 'Bravo IT' }] });
-    expect(byKey.remote_multi_monitor).toMatchObject({ partnerPreviewable: false, serverWide: true, partners: [] });
+    expect(byKey.session_recording).toMatchObject({ partnerPreviewable: false, serverWide: true, partners: [] });
     // One system-context read joined to partners.
     expect(h.selectCalls.map((call) => call.joins)).toEqual([['inner']]);
     expect(runOutsideDbContext).toHaveBeenCalled();
     expect(withSystemDbAccessContext).toHaveBeenCalled();
+  });
+
+  it('a stored grant and an env entry for a feature that became generally available (remote_multi_monitor) are left out (#15033)', async () => {
+    process.env.BREEZE_PREVIEW_FEATURES = 'remote_multi_monitor,session_recording';
+    h.selectQueue.push([
+      { featureKey: 'remote_multi_monitor', partnerId: PARTNER_A, partnerName: 'Alpha MSP' },
+      { featureKey: 'asset_circuits', partnerId: PARTNER_A, partnerName: 'Alpha MSP' }
+    ]);
+    const res = await buildApp().request('/admin/preview-features');
+    expect(res.status).toBe(200);
+    const { data } = await res.json();
+    expect(data.map((r: { key: string }) => r.key)).toEqual([...HIDDEN_FEATURE_KEYS]);
+    expect(data.map((r: { key: string }) => r.key)).not.toContain('remote_multi_monitor');
+    expect(data.filter((r: { serverWide: boolean }) => r.serverWide).map((r: { key: string }) => r.key)).toEqual(['session_recording']);
+    expect(data.find((r: { key: string }) => r.key === 'asset_circuits').partners).toEqual([{ id: PARTNER_A, name: 'Alpha MSP' }]);
   });
 });
 
@@ -187,9 +202,18 @@ describe('GET /admin/partners/:partnerId/preview-features', () => {
       key: 'device_compare', partnerPreviewable: false, serverWide: false, enabled: false,
       enabledAt: null, reason: null, enabledBy: null
     });
-    expect(byKey.remote_multi_monitor).toMatchObject({ serverWide: true, enabled: false });
+    expect(byKey.session_recording).toMatchObject({ serverWide: true, enabled: false });
     // The grants read joins users for who switched it on.
     expect(h.selectCalls[1]!.joins).toEqual(['left']);
+  });
+
+  it('GET per partner leaves out a stored grant for a feature that became generally available (#15033)', async () => {
+    h.selectQueue.push([{ id: PARTNER_B, name: 'Bravo IT' }], [grantRow('remote_multi_monitor'), grantRow('asset_circuits')]);
+    const res = await buildApp().request(`/admin/partners/${PARTNER_B}/preview-features`);
+    expect(res.status).toBe(200);
+    const { data } = await res.json();
+    expect(data.map((r: { key: string }) => r.key)).toEqual([...HIDDEN_FEATURE_KEYS]);
+    expect(data.filter((r: { enabled: boolean }) => r.enabled).map((r: { key: string }) => r.key)).toEqual(['asset_circuits']);
   });
 
   it('GET per partner answers enabledBy null when the user who switched it on was deleted', async () => {
@@ -200,7 +224,7 @@ describe('GET /admin/partners/:partnerId/preview-features', () => {
 });
 
 describe('PUT and DELETE /admin/partners/:partnerId/preview-features/:key', () => {
-  it.each(['linux_agent', 'devices', 'nope', 'toString'])(
+  it.each(['linux_agent', 'devices', 'remote_multi_monitor', 'nope', 'toString'])(
     'PUT refuses a beta, GA or unknown key with 400 unknown_preview_feature and writes nothing (%s)',
     async (key) => {
       const res = await buildApp().request(url(PARTNER_B, key), json('PUT', { reason: REASON }));

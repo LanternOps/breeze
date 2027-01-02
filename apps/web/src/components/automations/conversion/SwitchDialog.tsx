@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useState } from 'react';
+import { useEffect, useId, useReducer, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import {
@@ -6,11 +6,14 @@ import {
   type FlowConversionDto,
   type FlowConversionFinding,
   type FlowConversionPreviewDto,
+  type FlowDocumentV1,
 } from '@breeze/shared';
 import { ActionError } from '@/lib/runAction';
 import { showToast } from '../../shared/Toast';
 import { Dialog } from '../../shared/Dialog';
 import { FleetMaxTargetsField, parseFleetMaxTargets } from '../../flows/FleetMaxTargetsField';
+import { FlowStepTitle } from '../../flows/FlowStepTitle';
+import { namesOneScript, useFlowStepNames } from '../../flows/useFlowStepNames';
 import {
   conversionErrorMessage,
   conversionErrorToken,
@@ -28,6 +31,9 @@ interface SwitchErrorBody {
   stepId?: string;
   reason?: string | null;
 }
+
+/** The converter offers a pre-approval only for this kind of step. */
+const CANDIDATE_TOOL = 'run_script_on_targets';
 
 /** Gate refusals the dialog lets the user acknowledge (plan Decision 3). */
 const ACKNOWLEDGEABLE = new Set(['shadow_too_short', 'shadow_divergent']);
@@ -51,6 +57,7 @@ export function SwitchDialog({
   isWebhook,
   conversion,
   preview,
+  steps,
   flowVersion,
   onClose,
   onSwitched,
@@ -63,6 +70,8 @@ export function SwitchDialog({
   isWebhook: boolean;
   conversion: FlowConversionDto;
   preview: FlowConversionPreviewDto;
+  /** The draft flow's steps: the switch publishes the draft, which may have been edited since the conversion. */
+  steps: FlowDocumentV1['steps'];
   /** The draft flow's `definitionVersion` (the switch's optimistic-concurrency check). */
   flowVersion: number;
   onClose: () => void;
@@ -72,6 +81,7 @@ export function SwitchDialog({
   now?: () => number;
 }) {
   const { t } = useTranslation('flows');
+  const titleId = useId();
   const [approved, setApproved] = useState<Record<string, boolean>>({});
   const [maxTargets, setMaxTargets] = useState<Record<string, string>>({});
   const [acceptScope, setAcceptScope] = useState(false);
@@ -97,6 +107,16 @@ export function SwitchDialog({
   const widensScope = conversion.findings.some((f) => f.code === 'site_ceiling_removed');
   const scripts = preview.generatedScripts;
   const candidates = preview.preApprovalCandidates;
+  // A generated script is not in the library yet: the preview has its name, for as long as the draft's step still runs it.
+  const scriptOf = (list: FlowDocumentV1['steps'], stepId: string) => list.find((s) => s.id === stepId)?.input?.scriptId;
+  const generatedName = (stepId: string) => {
+    const scriptId = scriptOf(steps, stepId);
+    const unchanged = scriptId !== undefined && scriptId === scriptOf(preview.document?.steps ?? [], stepId);
+    return unchanged ? scripts.find((s) => s.stepId === stepId)?.name : undefined;
+  };
+  const names = useFlowStepNames(open
+    ? steps.filter((s) => namesOneScript(s) && candidates.some((c) => c.stepId === s.id) && generatedName(s.id) === undefined)
+    : []);
 
   const preApprovals = candidates
     .filter((c) => approved[c.stepId])
@@ -148,143 +168,160 @@ export function SwitchDialog({
     : conversionErrorMessage(errorCode) ?? error?.message;
 
   return (
-    <Dialog open={open} onClose={onClose} title={t('conversion.switch.title', { name: jobName })} maxWidth="2xl" className="p-6">
-      <div className="max-h-[80vh] space-y-4 overflow-y-auto" data-testid="conversion-switch-dialog">
-        <h2 className="text-lg font-semibold">{t('conversion.switch.title', { name: jobName })}</h2>
-        <p className="text-sm text-muted-foreground">{t('conversion.switch.body')}</p>
+    <Dialog open={open} onClose={onClose} title={t('conversion.switch.title', { name: jobName })} labelledBy={titleId} maxWidth="2xl" className="flex max-h-[90vh] flex-col p-6">
+      <div className="flex min-h-0 flex-1 flex-col" data-testid="conversion-switch-dialog">
+        <h2 id={titleId} className="shrink-0 break-words text-lg font-semibold">{t('conversion.switch.title', { name: jobName })}</h2>
+        {/* Focusable: a long list is scrolled with the keys too. */}
+        <div
+          className="-mx-6 mt-2 min-h-0 flex-1 space-y-4 overflow-y-auto px-6 pb-4 pt-2 focus-visible:-outline-offset-2"
+          role="region"
+          aria-labelledby={titleId}
+          tabIndex={0}
+          data-testid="conversion-switch-scroll"
+        >
+          <p className="text-sm text-muted-foreground">{t('conversion.switch.body')}</p>
 
-        {tooNew ? (
-          <p role="status" className="rounded border border-amber-500/40 bg-amber-500/10 p-2 text-sm" data-testid="conversion-switch-too-new">
-            {t('conversion.switch.blocked.shadow_too_new')}
-          </p>
-        ) : blockedBy && !needsAck ? (
-          <p role="status" className="rounded border border-destructive/40 bg-destructive/10 p-2 text-sm" data-testid={`conversion-switch-blocked-${blockedBy}`}>
-            {t(/* i18n-dynamic */ `conversion.switch.blocked.${blockedBy}`)}
-          </p>
-        ) : null}
-
-        {!tooNew && needsAck && blockedBy && (
-          <label className="flex items-start gap-2 rounded border border-amber-500/40 bg-amber-500/10 p-2 text-sm">
-            <input
-              type="checkbox"
-              data-testid="conversion-switch-acknowledge"
-              checked={acknowledge}
-              onChange={(e) => setAcknowledge(e.target.checked)}
-            />
-            <span>
-              {t(/* i18n-dynamic */ `conversion.switch.blocked.${blockedBy}`)}{' '}
-              <span className="font-medium">{t('conversion.switch.acknowledge')}</span>
-            </span>
-          </label>
-        )}
-
-        <section className="space-y-2">
-          <h3 className="text-sm font-semibold">{t('conversion.switch.preApprovalsHeading')}</h3>
-          {candidates.length === 0 ? (
-            <p className="text-sm text-muted-foreground" data-testid="conversion-switch-no-preapprovals">
-              {t('conversion.switch.noPreApprovals')}
+          {tooNew ? (
+            <p role="status" className="rounded border border-amber-500/40 bg-amber-500/10 p-2 text-sm" data-testid="conversion-switch-too-new">
+              {t('conversion.switch.blocked.shadow_too_new')}
             </p>
-          ) : (
-            <>
-              <p className="text-xs text-muted-foreground">{t('conversion.switch.preApprovalsHelp')}</p>
-              <ul className="space-y-2">
-                {candidates.map((c) => {
-                  const on = approved[c.stepId] === true;
-                  return (
-                    <li key={c.stepId} className="space-y-1 rounded border p-2 text-sm" data-testid={`conversion-switch-step-${c.stepId}`}>
-                      <label className="flex items-start gap-2">
-                        <input
-                          type="checkbox"
-                          data-testid={`conversion-switch-preapprove-${c.stepId}`}
-                          checked={on}
-                          onChange={(e) => setApproved((prev) => ({ ...prev, [c.stepId]: e.target.checked }))}
-                        />
-                        <span>
-                          {t('conversion.switch.preApprove')} <span className="font-mono">{c.stepId}</span>
-                          {c.currentTargetCount !== null && (
-                            <span className="block text-xs text-muted-foreground">
-                              {t('conversion.switch.currentTargets', { count: c.currentTargetCount })}
-                            </span>
-                          )}
-                        </span>
-                      </label>
-                      {on && (
-                        <FleetMaxTargetsField
-                          stepId={c.stepId}
-                          value={maxTargets[c.stepId] ?? ''}
-                          onChange={(v) => setMaxTargets((prev) => ({ ...prev, [c.stepId]: v }))}
-                          partnerWide={partnerWide}
-                          testIdPrefix="conversion-switch-maxtargets"
-                          perOrgTestId="conversion-switch-perorg"
-                        />
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
-            </>
-          )}
-          {isWebhook && (
-            <p className="text-xs text-muted-foreground" data-testid="conversion-switch-webhook-approval">
-              {t('conversion.switch.webhookApprovalEachRun')}
+          ) : blockedBy && !needsAck ? (
+            <p role="status" className="rounded border border-destructive/40 bg-destructive/10 p-2 text-sm" data-testid={`conversion-switch-blocked-${blockedBy}`}>
+              {t(/* i18n-dynamic */ `conversion.switch.blocked.${blockedBy}`)}
             </p>
-          )}
-        </section>
+          ) : null}
 
-        {scripts.length > 0 && (
-          <section className="space-y-2" data-testid="conversion-switch-scripts">
-            <h3 className="text-sm font-semibold">{t('conversion.switch.generatedScriptsHeading')}</h3>
-            <p className="text-xs text-muted-foreground">{t('conversion.switch.generatedScriptsHelp')}</p>
-            {scripts.map((s) => (
-              <div key={s.stepId} className="rounded border p-2 text-xs">
-                <div className="font-medium">
-                  {s.name} <span className="text-muted-foreground">({s.language})</span>
-                </div>
-                <pre className="mt-1 max-h-48 overflow-auto rounded bg-muted p-2 font-mono">{s.body}</pre>
-              </div>
-            ))}
-            <label className="flex items-start gap-2 text-sm">
+          {!tooNew && needsAck && blockedBy && (
+            <label className="flex items-start gap-2 rounded border border-amber-500/40 bg-amber-500/10 p-2 text-sm">
               <input
                 type="checkbox"
-                data-testid="conversion-switch-accept-scripts"
-                checked={acceptScripts}
-                onChange={(e) => setAcceptScripts(e.target.checked)}
+                data-testid="conversion-switch-acknowledge"
+                checked={acknowledge}
+                onChange={(e) => setAcknowledge(e.target.checked)}
               />
-              <span>{t('conversion.switch.acceptScripts')}</span>
+              <span>
+                {t(/* i18n-dynamic */ `conversion.switch.blocked.${blockedBy}`)}{' '}
+                <span className="font-medium">{t('conversion.switch.acknowledge')}</span>
+              </span>
             </label>
-          </section>
-        )}
+          )}
 
-        {widensScope && (
-          <label className="flex items-start gap-2 rounded border p-2 text-sm" data-testid="conversion-switch-scope">
+          <section className="space-y-2">
+            <h3 className="text-sm font-semibold">{t('conversion.switch.preApprovalsHeading')}</h3>
+            {candidates.length === 0 ? (
+              <p className="text-sm text-muted-foreground" data-testid="conversion-switch-no-preapprovals">
+                {t('conversion.switch.noPreApprovals')}
+              </p>
+            ) : (
+              <>
+                <p className="text-xs text-muted-foreground">{t('conversion.switch.preApprovalsHelp')}</p>
+                <ul className="space-y-2">
+                  {candidates.map((c) => {
+                    const on = approved[c.stepId] === true;
+                    return (
+                      <li key={c.stepId} className="space-y-1 break-words rounded border p-2 text-sm" data-testid={`conversion-switch-step-${c.stepId}`}>
+                        <label className="flex items-start gap-2">
+                          <input
+                            type="checkbox"
+                            data-testid={`conversion-switch-preapprove-${c.stepId}`}
+                            checked={on}
+                            onChange={(e) => setApproved((prev) => ({ ...prev, [c.stepId]: e.target.checked }))}
+                          />
+                          <span className="min-w-0">
+                            <FlowStepTitle
+                              steps={steps}
+                              stepId={c.stepId}
+                              tool={steps.find((s) => s.id === c.stepId)?.tool ?? CANDIDATE_TOOL}
+                              names={names}
+                              knownName={generatedName(c.stepId)}
+                            />
+                            <span className="block text-xs">{t('conversion.switch.preApprove')}</span>
+                            {c.currentTargetCount !== null && (
+                              <span className="block text-xs text-muted-foreground">
+                                {t('conversion.switch.currentTargets', { count: c.currentTargetCount })}
+                              </span>
+                            )}
+                          </span>
+                        </label>
+                        {on && (
+                          <FleetMaxTargetsField
+                            stepId={c.stepId}
+                            value={maxTargets[c.stepId] ?? ''}
+                            onChange={(v) => setMaxTargets((prev) => ({ ...prev, [c.stepId]: v }))}
+                            partnerWide={partnerWide}
+                            testIdPrefix="conversion-switch-maxtargets"
+                            perOrgTestId="conversion-switch-perorg"
+                          />
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </>
+            )}
+            {isWebhook && (
+              <p className="text-xs text-muted-foreground" data-testid="conversion-switch-webhook-approval">
+                {t('conversion.switch.webhookApprovalEachRun')}
+              </p>
+            )}
+          </section>
+
+          {scripts.length > 0 && (
+            <section className="space-y-2" data-testid="conversion-switch-scripts">
+              <h3 className="text-sm font-semibold">{t('conversion.switch.generatedScriptsHeading')}</h3>
+              <p className="text-xs text-muted-foreground">{t('conversion.switch.generatedScriptsHelp')}</p>
+              {scripts.map((s) => (
+                <div key={s.stepId} className="rounded border p-2 text-xs">
+                  <div className="font-medium">
+                    {s.name} <span className="text-muted-foreground">({s.language})</span>
+                  </div>
+                  <pre className="mt-1 max-h-48 overflow-auto rounded bg-muted p-2 font-mono">{s.body}</pre>
+                </div>
+              ))}
+              <label className="flex items-start gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  data-testid="conversion-switch-accept-scripts"
+                  checked={acceptScripts}
+                  onChange={(e) => setAcceptScripts(e.target.checked)}
+                />
+                <span>{t('conversion.switch.acceptScripts')}</span>
+              </label>
+            </section>
+          )}
+
+          {widensScope && (
+            <label className="flex items-start gap-2 rounded border p-2 text-sm" data-testid="conversion-switch-scope">
+              <input
+                type="checkbox"
+                data-testid="conversion-switch-accept-scope"
+                checked={acceptScope}
+                onChange={(e) => setAcceptScope(e.target.checked)}
+              />
+              <span>{t('conversion.switch.acceptScopeWidening')}</span>
+            </label>
+          )}
+
+          {isWebhook && (
+            <p className="rounded border p-2 text-sm" data-testid="conversion-switch-webhook">
+              {t('conversion.switch.webhookChange')}
+            </p>
+          )}
+
+          <label className="flex items-start gap-2 rounded border p-2 text-sm" data-testid="conversion-switch-delegator">
             <input
               type="checkbox"
-              data-testid="conversion-switch-accept-scope"
-              checked={acceptScope}
-              onChange={(e) => setAcceptScope(e.target.checked)}
+              data-testid="conversion-switch-accept-delegator"
+              checked={acceptDelegator}
+              onChange={(e) => setAcceptDelegator(e.target.checked)}
             />
-            <span>{t('conversion.switch.acceptScopeWidening')}</span>
+            <span>{t('conversion.switch.acceptDelegatorLifecycle')}</span>
           </label>
-        )}
+        </div>
 
-        {isWebhook && (
-          <p className="rounded border p-2 text-sm" data-testid="conversion-switch-webhook">
-            {t('conversion.switch.webhookChange')}
-          </p>
-        )}
-
-        <label className="flex items-start gap-2 rounded border p-2 text-sm" data-testid="conversion-switch-delegator">
-          <input
-            type="checkbox"
-            data-testid="conversion-switch-accept-delegator"
-            checked={acceptDelegator}
-            onChange={(e) => setAcceptDelegator(e.target.checked)}
-          />
-          <span>{t('conversion.switch.acceptDelegatorLifecycle')}</span>
-        </label>
-
+        {/* Outside the scroll region, so that a refusal is seen wherever the list stands. */}
         {error && (
-          <div role="alert" className="space-y-2 rounded border border-destructive/40 bg-destructive/10 p-3 text-sm" data-testid="conversion-switch-error">
+          <div role="alert" tabIndex={0} className="my-4 max-h-[25vh] shrink-0 space-y-2 overflow-y-auto rounded border border-destructive/40 bg-destructive/10 p-3 text-sm" data-testid="conversion-switch-error">
             <p data-testid={`conversion-switch-error-${errorCode ?? 'generic'}`}>{errorText ?? t('conversion.errors.switchFailed')}</p>
             {errorCode === 'unconvertible' && (error.findings ?? []).length > 0 && (
               <ul className="list-disc pl-5">
@@ -312,7 +349,7 @@ export function SwitchDialog({
           </div>
         )}
 
-        <div className="flex justify-end gap-2">
+        <div className="-mx-6 flex shrink-0 justify-end gap-2 border-t px-6 pt-4" data-testid="conversion-switch-footer">
           <button type="button" className="rounded border px-3 py-1.5 text-sm" data-testid="conversion-switch-cancel" onClick={onClose}>
             {t('actions.cancel')}
           </button>

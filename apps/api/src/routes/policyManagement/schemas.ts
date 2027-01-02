@@ -130,6 +130,8 @@ export const updatePolicySchema = z.object({
 export const listComplianceSchema = z.object({
   page: z.string().optional(),
   limit: z.string().optional(),
+  /** Narrows a partner-wide configuration policy; no other policy reads it. */
+  orgId: z.string().guid().optional(),
   status: z.enum(['compliant', 'non_compliant', 'pending', 'error']).optional(),
 });
 

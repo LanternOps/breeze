@@ -58,6 +58,8 @@ import {
 } from '../services/reportGenerationService';
 import { reportScopeFromAuthority } from '../services/reportScope';
 import { reportTypeDef } from '../services/reportRegistry';
+import { reportGroupIds, resolveReportDeviceGroups } from '../services/reportDeviceGroups';
+import { ReportDeviceGroupUnavailableError, ReportTooManyRowsError } from '../services/reportErrors';
 import {
   emailReportFailure,
   emailReportRun,
@@ -82,6 +84,7 @@ import {
   resolveTimezoneFromRows,
 } from '../services/portal/timezone';
 import { captureException } from '../services/sentry';
+import { reportUnevaluableSchedule } from '../services/unevaluableScheduleReport';
 import { isEmailSendHeldError, logHeldSendDropped } from '../services/emailDomains/heldSend';
 import { reconcileAllSeries, seriesChildGate } from '../services/reportSeries/reconcile';
 import { isValidRecipientEmail, resolveSeriesChildRecipients } from '../services/reportSeries/recipients';
@@ -294,17 +297,22 @@ export async function findDueReports(
 
   const due: Array<{ id: string; occurrenceKey: number; lastGeneratedAt: Date | null }> = [];
   for (const row of rows) {
-    const candidate: DueCandidate = {
-      id: row.id,
-      schedule: row.schedule as ScheduleCadence,
-      lastGeneratedAt: row.lastGeneratedAt,
-      createdAt: row.createdAt,
-      config: (row.config ?? {}) as Record<string, unknown>,
-      timeZone: resolveTimezoneFromRows(row.orgSettings, row.partnerTimezone, row.partnerSettings),
-    };
-    const key = lastOccurrenceKey(now, candidate.schedule, scheduleConfigOf(candidate.config), candidate.timeZone);
-    if (isReportOccurrenceDue(candidate.lastGeneratedAt, key, candidate.timeZone, candidate.createdAt)) {
-      due.push({ id: candidate.id, occurrenceKey: key, lastGeneratedAt: candidate.lastGeneratedAt });
+    try {
+      const candidate: DueCandidate = {
+        id: row.id,
+        schedule: row.schedule as ScheduleCadence,
+        lastGeneratedAt: row.lastGeneratedAt,
+        createdAt: row.createdAt,
+        config: (row.config ?? {}) as Record<string, unknown>,
+        timeZone: resolveTimezoneFromRows(row.orgSettings, row.partnerTimezone, row.partnerSettings),
+      };
+      const key = lastOccurrenceKey(now, candidate.schedule, scheduleConfigOf(candidate.config), candidate.timeZone);
+      if (isReportOccurrenceDue(candidate.lastGeneratedAt, key, candidate.timeZone, candidate.createdAt)) {
+        due.push({ id: candidate.id, occurrenceKey: key, lastGeneratedAt: candidate.lastGeneratedAt });
+      }
+    } catch {
+      // Pure date arithmetic on this row's own values (no query to roll back).
+      reportUnevaluableSchedule({ kind: 'report', id: row.id }, 'malformed_schedule');
     }
   }
   return due;
@@ -992,6 +1000,35 @@ export async function processRunScheduledReport(
     return;
   }
 
+  // #13138 (plan decision 5): this worker reads in system scope, so the
+  // report's device groups are checked explicitly against the organization and
+  // the effective scope of the stamped user's LIVE authority, at every run. A
+  // deleted, foreign or out-of-scope group is a failed run with its own
+  // reason and nothing is generated or sent, never a report on other devices.
+  // The read runs in its own savepoint so a failed statement cannot poison the
+  // transaction the deny row is written in.
+  const groupIds = reportGroupIds(config);
+  if (groupIds.length > 0 && owner.orgId !== undefined) {
+    const ownerOrgId = owner.orgId;
+    try {
+      await dbModule.withDbTransaction(() => resolveReportDeviceGroups(ownerOrgId, groupIds, effectiveScope));
+    } catch (err) {
+      if (err instanceof ReportDeviceGroupUnavailableError) {
+        console.warn('[ReportScheduleWorker] A device group of the report is unavailable', {
+          reportId: report.id,
+          ownerOrgId,
+          groupIds,
+          scopeKind: effectiveScope.kind,
+        });
+        await deny('scope_group_unavailable');
+        return;
+      }
+      reportScopeFailure('device_groups', err);
+      await deny('scope_unverifiable');
+      return;
+    }
+  }
+
   const [run] = await db
     .insert(reportRuns)
     .values({
@@ -1071,6 +1108,7 @@ export async function processRunScheduledReport(
           summary: result.summary,
           previous: result.previous,
           trendLine: trendLineOf(result),
+          deviceGroups: result.deviceGroups,
           timezone: delivery.timeZone,
           branding: delivery.branding,
           partnerId: delivery.partnerId,
@@ -1128,9 +1166,15 @@ export async function processRunScheduledReport(
       return;
     }
 
+    // #14914: deterministic too, so it also resolves: a retry would count the
+    // same rows again. Unlike the refusal above the recipients are told, with
+    // the reason, because narrowing the report is theirs to do. The occurrence
+    // is stamped already, so the schedule goes on.
+    const tooManyRows = err instanceof ReportTooManyRowsError;
+
     // Only once the job is out of retries: an earlier attempt may still succeed,
     // and this occurrence will not be re-enqueued after the last one fails.
-    if (opts.finalAttempt) {
+    if (opts.finalAttempt || tooManyRows) {
       const recipients = (await resolveRunRecipientSets({
         reportId: report.id,
         seriesId: report.seriesId,
@@ -1139,11 +1183,19 @@ export async function processRunScheduledReport(
       })).recipients;
       if (recipients.length > 0) {
         try {
-          await emailReportFailure({ reportName: report.name, recipients });
+          await emailReportFailure({
+            reportName: report.name,
+            recipients,
+            ...(tooManyRows ? { reason: err.message } : {}),
+          });
         } catch (notifyErr) {
           console.error(`[ReportScheduleWorker] Failure notice undeliverable for report ${report.id}:`, notifyErr);
         }
       }
+    }
+    if (tooManyRows) {
+      console.warn('[ReportScheduleWorker] Report has too many rows', { reportId: report.id, type: report.type, maxRows: err.maxRows });
+      return;
     }
     throw err;
   }

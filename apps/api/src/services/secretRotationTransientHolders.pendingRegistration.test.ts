@@ -6,23 +6,12 @@ vi.mock('../db', () => ({
   withSystemDbAccessContextIsolated: vi.fn(async (fn: () => Promise<unknown>) => fn()),
 }));
 
-// In-memory Redis stand-in: the index read and the one Lua script pending sign-ups write with,
-// and the cursor scan the completion check reads with. SCAN hands back one key
-// per page whatever COUNT asks for, so the cursor loop is exercised. There is
-// no KEYS command: a holder that tried a blocking KEYS would throw here.
+// In-memory Redis stand-in with the cursor scan the completion check reads with.
+// SCAN hands back one key per page whatever COUNT asks for, so the cursor loop is
+// exercised. There is no KEYS command: a holder that tried a blocking KEYS would
+// throw here.
 const store = new Map<string, string>();
 const fakeRedis = {
-  get: vi.fn(async (key: string) => store.get(key) ?? null),
-  // Compare-and-set, as SUPERSEDE_AND_STORE_SCRIPT: KEYS[3] is the old token's key.
-  eval: vi.fn(async (_script: string, numKeys: number, ...rest: string[]) => {
-    const [emailIndexKey, newPendingKey, prevPendingKey] = rest.slice(0, numKeys) as [string, string, string?];
-    const [, sealed, tokenHash, expectedPrev] = rest.slice(numKeys) as [string, string, string, string];
-    if ((store.get(emailIndexKey) ?? '') !== expectedPrev) return 0;
-    if (prevPendingKey) store.delete(prevPendingKey);
-    store.set(newPendingKey, sealed);
-    store.set(emailIndexKey, tokenHash);
-    return 1;
-  }),
   scan: vi.fn(async (cursor: string, _match: 'MATCH', pattern: string, _count: 'COUNT', _n: number) => {
     const prefix = pattern.endsWith('*') ? pattern.slice(0, -1) : pattern;
     const keys = [...store.keys()].filter((k) => k.startsWith(prefix)).sort();
@@ -37,7 +26,7 @@ vi.mock('./redis', () => ({
   getRedis: () => fakeRedis,
 }));
 
-import { createPendingRegistration } from './pendingRegistration';
+import { previousSignup } from '../testUtils/previousVersionLinks';
 import { sealServerSealedGrant } from './serverSealedGrant';
 import {
   TRANSIENT_SECRET_HOLDERS,
@@ -80,12 +69,14 @@ const cleanVerify = {
   unopenable: [],
   plaintext: [],
   skippedMissingTables: [],
+  skippedMissingColumns: [],
   errors: [],
   ok: true,
 };
 
-function signup(email: string) {
-  return createPendingRegistration({
+/** A sign-up as the previous version left it in Redis. */
+async function signup(email: string) {
+  const [record, index] = previousSignup(`token-${email}`, {
     email,
     companyName: 'Acme',
     name: 'Admin',
@@ -94,6 +85,9 @@ function signup(email: string) {
     termsVersion: 'v1',
     hostedExpectation: true,
   });
+  store.set(record!.key, record!.value);
+  store.set(index!.key, index!.value);
+  return { tokenHash: record!.key.slice('pending-reg:'.length) };
 }
 
 async function report(): Promise<{ all: TransientHolderReport[]; pending: TransientHolderReport }> {

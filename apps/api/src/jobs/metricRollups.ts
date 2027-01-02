@@ -4,7 +4,7 @@ import { and, sql } from 'drizzle-orm';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { devices } from '../db/schema';
 import { isReusableState } from '../services/bullmqUtils';
-import { rollupDeviceMetricsRange, type MetricRollupResult } from '../services/metricRollups';
+import { writeRollups, type MetricRollupResult } from '../services/metricsStore';
 import { getBullMQConnection } from '../services/redis';
 import { attachWorkerObservability } from './workerObservability';
 import { notParkedDeviceCondition } from '../services/unassignedPool/selectorPredicate';
@@ -171,10 +171,7 @@ async function processRollupOrgRange(data: RollupOrgRangeJobData): Promise<Metri
       skippedReason: 'tenant_inactive',
     };
   }
-  return rollupDeviceMetricsRange({
-    orgId: data.orgId,
-    from: new Date(data.from),
-    to: new Date(data.to),
+  return writeRollups(data.orgId, { from: new Date(data.from), to: new Date(data.to) }, {
     ...(data.dayRollups === undefined
       ? {}
       : { dayRollups: data.dayRollups === 'skip' ? 'skip' : { from: new Date(data.dayRollups.from) } }),
@@ -189,7 +186,7 @@ export function createMetricRollupsWorker(): Worker<MetricRollupJobData> {
         return processScanOrgs(job.data);
       }
       const data = job.data;
-      // No worker-level system context here (#4276): rollupDeviceMetricsRange
+      // No worker-level system context here (#4276): the rollup pass
       // owns one short-lived labeled context PER statement, each preceded by
       // its own runOutsideDbContext escape. A wrap here would not be joined —
       // the escape defeats it — it would just pin an idle-in-transaction

@@ -5,6 +5,8 @@ vi.mock('../services/unassignedPool/protectedOrg', () => ({ managedOrgRefusal: v
 // #9635 placement guard: its resolver-backed reads are covered on real
 // Postgres by softwarePolicyTie.integration.test.ts.
 vi.mock('../services/softwarePolicyCoverage', () => ({ checkDefaultListPlacement: vi.fn(async () => ({ ok: true, overrides: [] })) }));
+// The reads behind the extra fields of an Approve: softwareApproveHarmless.integration.test.ts.
+vi.mock('../services/softwareApproveFacts', () => ({ readApproveFacts: vi.fn(async () => ({})), readReachBeforeApprove: vi.fn(async () => ({ activeListIds: [], reach: undefined })) }));
 import { Hono } from 'hono';
 
 const { authRef } = vi.hoisted(() => ({ authRef: { current: {} as any } }));
@@ -36,7 +38,9 @@ vi.mock('../db/schema', () => ({
   softwarePolicies: {
     id: 'softwarePolicies.id', orgId: 'softwarePolicies.orgId', name: 'softwarePolicies.name',
     mode: 'softwarePolicies.mode', isActive: 'softwarePolicies.isActive', rules: 'softwarePolicies.rules',
+    partnerId: 'softwarePolicies.partnerId', createdAt: 'softwarePolicies.createdAt', managedByLinkId: 'softwarePolicies.managedByLinkId',
   },
+  organizations: { id: 'organizations.id', partnerId: 'organizations.partnerId' },
   configurationPolicies: {
     id: 'configurationPolicies.id', orgId: 'configurationPolicies.orgId',
     name: 'configurationPolicies.name', status: 'configurationPolicies.status',
@@ -63,6 +67,7 @@ vi.mock('../middleware/auth', () => ({
 }));
 
 vi.mock('../services/auditEvents', () => ({ writeRouteAudit: vi.fn() }));
+vi.mock('../services/softwarePolicyUninstallCancel', () => ({ cancelAutomaticUninstallsOfPolicies: vi.fn(async (_scope: unknown, cancels: readonly unknown[]) => cancels.map(() => 0)) }));
 vi.mock('../services/softwarePolicyService', () => ({ recordSoftwarePolicyAudit: vi.fn().mockResolvedValue(undefined) }));
 
 import { softwareInventoryRoutes } from './softwareInventory';
@@ -115,17 +120,23 @@ describe('software inventory approve/deny/clear site-ceiling gate', () => {
   it('unrestricted caller (allowedSiteIds undefined) is unaffected: POST /approve proceeds', async () => {
     authRef.current = orgAuth(undefined);
     (db.select as any).mockReturnValue({
-      from: () => ({ where: () => ({ limit: () => Object.assign(Promise.resolve([]), { for: () => Promise.resolve([]) }) }) }),
+      from: () => ({
+        where: () => Object.assign(Promise.resolve([]), {
+          limit: () => Object.assign(Promise.resolve([]), { for: () => Promise.resolve([]) }),
+          // The default-list write locks both default rows in one ordered read.
+          orderBy: () => ({ for: () => Promise.resolve([
+            { id: 'policy-1', name: 'Default Allowlist', mode: 'allowlist', isActive: true, rules: { software: [] } },
+          ]) }),
+        }),
+      }),
     });
-    (db.insert as any).mockReturnValue({
-      values: () => ({ returning: () => Promise.resolve([{ id: 'policy-1', name: 'Default Allowlist' }]) }),
-    });
+    (db.update as any).mockReturnValue({ set: () => ({ where: () => Promise.resolve() }) });
     const res = await app().request('/software-inventory/approve', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ softwareName: 'Acme Tool', vendor: 'Acme' }),
     });
-    expect(res.status).toBe(201);
-    expect(db.select).toHaveBeenCalled();
+    expect(res.status).toBe(200);
+    expect(db.update).toHaveBeenCalled();
   });
 });

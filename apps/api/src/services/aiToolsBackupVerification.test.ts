@@ -73,7 +73,8 @@ const ROW = {
 };
 const READINESS = (deviceId: string, readinessScore: number) => ({
   id: `r-${deviceId}`, orgId: ORG, deviceId, readinessScore, estimatedRtoMinutes: 30, estimatedRpoMinutes: 60,
-  riskFactors: [{ code: 'stale', severity: 'high', message: 'No recent verification' }],
+  // `days`: for the page only; the answer of the tool has no such field.
+  riskFactors: [{ code: 'stale', severity: 'high', message: 'No recent verification', days: 45 }],
   calculatedAt: '2026-11-04T00:00:00.000Z',
 });
 
@@ -153,7 +154,7 @@ describe('manage_backup_verification (W17)', () => {
     await run(verification, { action: 'health' }, restricted);
     expect(service.getBackupHealthSummary).toHaveBeenCalledWith(ORG, [SITE]);
     await run(verification, { action: 'readiness' }, restricted);
-    expect(service.listRecoveryReadiness).toHaveBeenCalledWith(ORG, [SITE]);
+    expect(service.listRecoveryReadiness).toHaveBeenCalledWith(ORG, [SITE], expect.any(Function));
     await run(verification, { action: 'list' }, restricted);
     expect(service.listBackupVerifications).toHaveBeenCalledWith(ORG, expect.objectContaining({ allowedSiteIds: [SITE] }));
 
@@ -178,11 +179,38 @@ describe('manage_backup_verification (W17)', () => {
     expect((await run(verification, { action: 'health' })).status).toBe('healthy');
   });
 
+  it.each([
+    ['list', 'listBackupVerifications', 1],
+    ['readiness', 'listRecoveryReadiness', 2],
+  ] as const)('%s says that the read failed instead of an empty history', async (action, method, at) => {
+    service[method].mockImplementationOnce(async (...args: any[]) => {
+      (action === 'list' ? args[at].onDbReadFailure : args[at])();
+      return [];
+    });
+    const out = await run(verification, { action });
+    expect(out).toMatchObject({ readFailed: true, note: expect.stringContaining('could not be read') });
+    expect(await run(verification, { action })).not.toHaveProperty('readFailed');
+  });
+
   it('no input reaches recalculateReadinessScores', async () => {
     for (const action of ['health', 'readiness', 'list'] as const) {
       await run(verification, { action, refresh: true });
     }
     expect(service.recalculateReadinessScores).not.toHaveBeenCalled();
+  });
+
+  it('shows checkpoint verification scope without copying other details', async () => {
+    const scope = { coverageKind: 'seed_checkpoint', scope: 'listed files only' };
+    service.listBackupVerifications.mockResolvedValueOnce([{ ...ROW, details: { ...scope, restorePath: '/secret' } }]);
+    const out = await run(verification, { action: 'list' });
+    expect(out.verifications[0]).toMatchObject(scope);
+    expect(JSON.stringify(out)).not.toContain('secret');
+  });
+
+  it('reports checks separately while running', async () => {
+    service.listBackupVerifications.mockResolvedValueOnce([{ ...ROW, status: 'running', filesVerified: 0, filesChecked: 42 }]);
+    const out = await run(verification, { action: 'list' });
+    expect(out.verifications[0]).toMatchObject({ filesChecked: 42, filesVerified: 0 });
   });
 
   it('list output has exactly the allow-listed keys', async () => {
@@ -210,6 +238,7 @@ describe('manage_backup_verification (W17)', () => {
     service.listRecoveryReadiness.mockResolvedValue([READINESS(DEVICE, 90), READINESS(SIBLING, 10)]);
     const out = await run(verification, { action: 'readiness', limit: 1 });
     expect(out.devices.map((d: { deviceId: string }) => d.deviceId)).toEqual([SIBLING]);
+    expect(out.devices[0].riskFactors).toEqual([{ code: 'stale', severity: 'high', message: 'No recent verification' }]);
     expect(out.summary).toMatchObject({ devices: 2 });
     expect(out.truncated).toBe(true);
     expect(Object.keys(out.devices[0]).sort()).toEqual([

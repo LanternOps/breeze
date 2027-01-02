@@ -5,13 +5,25 @@ import { i18n } from '@/lib/i18n';
 
 const fetchWithAuth = vi.fn();
 const showToast = vi.fn();
-vi.mock('../../../stores/auth', () => ({ fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args) }));
+vi.mock('../../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(), fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args) }));
 vi.mock('../../shared/Toast', () => ({ showToast: (...args: unknown[]) => showToast(...args) }));
 
+const useAssignmentPreview = vi.fn((..._args: unknown[]): Record<string, unknown> => ({}));
+// The counts have their own tests (useAssignmentPreview.test.ts); here the panel only passes them on.
+vi.mock('./useAssignmentPreview', () => ({
+  DRY_RUN_DEBOUNCE_MS: 400,
+  useAssignmentPreview: (...args: unknown[]) => useAssignmentPreview(...args),
+}));
+
 import AppliesToPanel from './AppliesToPanel';
+import { useOrgStore } from '../../../stores/orgStore';
+import { groupReference } from '../../devices/deviceGroupMenuData';
+import { devicesListHref } from '../../devices/list/devicesHref';
 import { Drawer } from '../../shared/Drawer';
 import type { ConfigPolicyAppliesToSummary } from '../appliesToSummary';
 import type { ConfigPolicyReach } from './appliesToApi';
+// Creating a group from the picker has its own suites (CreateGroupTarget.test.tsx, TargetPicker.test.tsx).
+vi.mock('./CreateGroupTarget', () => ({ default: () => null }));
 
 const jsonResponse = (payload: unknown, status = 200): Response =>
   ({ ok: status >= 200 && status < 300, status, json: vi.fn().mockResolvedValue(payload) }) as unknown as Response;
@@ -40,6 +52,8 @@ beforeEach(async () => {
   await i18n.changeLanguage('en');
   fetchWithAuth.mockReset();
   showToast.mockReset();
+  useAssignmentPreview.mockReset();
+  useAssignmentPreview.mockImplementation(() => ({}));
   assignments = [ORG_ROW];
   dryRun = () => jsonResponse({ dryRun: true, delta: { added: 5, removed: 0 } });
   apply = () => jsonResponse({ added: [], updated: [], removed: [] }, 201);
@@ -206,6 +220,20 @@ describe('AppliesToPanel', () => {
     expect(box).toHaveTextContent('Remote Access');
   });
 
+  it('asks what the policy does through a picked device group, naming the policy', async () => {
+    renderPanel();
+    await screen.findByTestId(`applies-to-row-${A1}`);
+    const base = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) =>
+      url.startsWith('/device-groups') ? jsonResponse({ data: [{ id: 'g-picked', name: 'Kiosks' }] }) : base(url, init));
+    fireEvent.click(screen.getByTestId('target-picker-level-device_group'));
+    fireEvent.click(await screen.findByTestId('target-picker-option-g-picked'));
+    await waitFor(() => {
+      const call = fetchWithAuth.mock.calls.find((c) => c[0] === '/groups/execution-verdicts');
+      expect(JSON.parse(String((call![1] as RequestInit).body))).toEqual({ groupIds: ['g-picked'], policyId: POLICY });
+    });
+  });
+
   it('shows no group warning box when the dry run has none', async () => {
     renderPanel();
     await screen.findByTestId(`applies-to-row-${A1}`);
@@ -286,11 +314,49 @@ describe('AppliesToPanel', () => {
     }), { timeout: 3000 });
   });
 
+  it('the group of an MSP-managed policy opens its devices in the organization that has the group', async () => {
+    useOrgStore.setState({ organizations: [{ id: ORG, name: 'Acme' }, { id: 'org-b', name: 'Contoso' }] as never });
+    assignments = [{ ...ORG_ROW, level: 'device_group', targetId: 'g-1' }];
+    const summary: ConfigPolicyAppliesToSummary = {
+      ...ONE_ROW, targets: [{ assignmentId: A1, level: 'device_group', targetId: 'g-1', name: 'Laptops', roleFilter: null, osFilter: null }],
+    };
+    useAssignmentPreview.mockImplementation(() => ({ [A1]: { state: 'unavailable', targetOrgId: 'org-b' } }));
+    renderPanel({ owner: { kind: 'msp' }, summary });
+    expect(await screen.findByRole('link', { name: 'Laptops' }))
+      .toHaveAttribute('href', devicesListHref({ orgId: 'org-b', cls: 'agent', filter: groupReference('g-1') }));
+  });
+
   it('an MSP-managed policy with a partner row starts on All organizations', async () => {
     assignments = [{ ...ORG_ROW, id: PARTNER_ROW, level: 'partner', targetId: 'p' }];
     renderPanel({ owner: { kind: 'msp' } });
     expect(await screen.findByTestId(`applies-to-row-${PARTNER_ROW}`)).toHaveTextContent('All organizations');
     expect(screen.getByTestId('applies-to-all-orgs')).toBeChecked();
+  });
+
+  it('each live row receives its preview', async () => {
+    assignments = [ORG_ROW, { ...ORG_ROW, id: PARTNER_ROW, level: 'site', targetId: SITE }];
+    useAssignmentPreview.mockImplementation(() => ({
+      [A1]: { state: 'ready', count: 12, href: '/devices#a', inOrganization: null, evaluating: false },
+      [PARTNER_ROW]: { state: 'ready', count: 3, href: '/devices#b', inOrganization: null, evaluating: false },
+    }));
+    renderPanel();
+    await screen.findByTestId(`applies-to-row-${A1}`);
+    expect(screen.getByTestId(`applies-to-row-count-${A1}`)).toHaveTextContent('12 devices you can see');
+    expect(screen.getByTestId(`applies-to-row-count-${PARTNER_ROW}`)).toHaveTextContent('3 devices you can see');
+    const last = useAssignmentPreview.mock.calls.at(-1)!;
+    expect((last[0] as { key: string }[]).map((r) => r.key)).toEqual([A1, PARTNER_ROW]);
+    expect(last[1]).toEqual(ORG_OWNER);
+    expect(last[2]).toBe(POLICY);
+  });
+
+  it('a removed row shows no count', async () => {
+    useAssignmentPreview.mockImplementation(() => ({
+      [A1]: { state: 'ready', count: 12, href: '/devices#a', inOrganization: null, evaluating: false },
+    }));
+    renderPanel();
+    expect(await screen.findByTestId(`applies-to-row-count-${A1}`)).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId(`applies-to-row-remove-${A1}`));
+    expect(screen.queryByTestId(`applies-to-row-count-${A1}`)).toBeNull();
   });
 
   it('a failed load says so and can retry', async () => {
@@ -504,5 +570,22 @@ describe('activation mode never sticks (review round)', () => {
     fireEvent.click(screen.getByTestId('config-policy-activation-activate'));
     expect(await screen.findByTestId('config-policy-activation-error')).toBeInTheDocument();
     await waitFor(() => expect(screen.getByTestId('config-policy-activation-activate')).toBeEnabled());
+  });
+});
+
+describe('AppliesToPanel: beforeApply (#3381)', () => {
+  const writes = () => applyCalls().filter((c) => !JSON.parse(String((c[1] as RequestInit).body)).dryRun);
+
+  it.each([
+    [false, 0],
+    [true, 1],
+  ])('answering %s leaves %i writes', async (go, count) => {
+    const beforeApply = vi.fn(async () => go);
+    renderPanel({ beforeApply });
+    await addSite();
+    await waitFor(() => expect(screen.getByTestId('applies-to-apply')).toHaveTextContent('5'));
+    fireEvent.click(screen.getByTestId('applies-to-apply'));
+    await waitFor(() => expect(beforeApply).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(writes()).toHaveLength(count));
   });
 });

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Hono } from 'hono';
 
 // Security agents: two more doors that bring an enabled vendor into force on
@@ -36,6 +36,7 @@ vi.mock('../../services/configurationPolicy', async (importOriginal) => {
     createConfigPolicy: createConfigPolicyMock,
     parentPolicyEnablesHpCmslCollection: vi.fn(async () => false),
     parentPolicyArmsOemUpdates: vi.fn(async () => false),
+    parentPolicyArmsPatchBitLocker: vi.fn(async () => false),
     parentPolicyArmsSecurityAgents: parentPolicyArmsSecurityAgentsMock,
     parentPolicyCarriesPamLink: parentPolicyCarriesPamLinkMock,
     parentPolicyBringsExecutableRules: parentPolicyBringsExecutableRulesMock,
@@ -69,6 +70,21 @@ vi.mock('../../middleware/auth', () => ({
 const { executableRulesInForceMock } = vi.hoisted(() => ({ executableRulesInForceMock: vi.fn(async () => false) }));
 vi.mock('../../services/configPolicyExecutableRules', () => ({
   softwarePolicyExecutableRulesInForce: executableRulesInForceMock,
+}));
+// What a linked software policy does by itself (configPolicyAutomaticSoftwareChange.test.ts reads the rows).
+const { changes } = vi.hoisted(() => ({
+  changes: {
+    inForce: vi.fn(async (_id: string): Promise<'uninstall' | 'install' | null> => null),
+    policyLinks: vi.fn(async (_id: string): Promise<'uninstall' | 'install' | null> => null),
+    parentBrings: vi.fn(async (_id: string): Promise<'uninstall' | 'install' | null> => null),
+    listBrings: vi.fn(async (..._args: unknown[]): Promise<'uninstall' | 'install' | null> => null),
+  },
+}));
+vi.mock('../../services/configPolicyAutomaticSoftwareChange', () => ({
+  softwarePolicyChangeInForce: changes.inForce,
+  policyEffectiveSoftwareChange: changes.policyLinks,
+  parentPolicySoftwareChange: changes.parentBrings,
+  defaultListLinkSoftwareChange: changes.listBrings,
 }));
 
 import { crudRoutes } from './crud';
@@ -322,6 +338,36 @@ describe('POST / — executable rules create-with-parent gate', () => {
     permState.permissions = WRITE_ONLY;
     parentPolicyBringsExecutableRulesMock.mockResolvedValue(false);
     expect((await createChild()).status).toBe(201);
+  });
+});
+
+describe('a parent whose linked software policy uninstalls software by itself', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mfaState.satisfied = true;
+    authState.override = null;
+    parentPolicyArmsSecurityAgentsMock.mockResolvedValue(false);
+    parentPolicyCarriesPamLinkMock.mockResolvedValue(false);
+    parentPolicyBringsExecutableRulesMock.mockResolvedValue(false);
+    createConfigPolicyMock.mockResolvedValue({ id: POLICY_ID, name: 'Child', orgId: ORG_ID, parentPolicyId: PARENT_ID });
+    changes.parentBrings.mockResolvedValue('uninstall');
+  });
+  afterEach(() => { changes.parentBrings.mockReset().mockResolvedValue(null); });
+
+  it('creating a child needs devices.execute and MFA', async () => {
+    permState.permissions = WRITE_ONLY;
+    let res = await createChild();
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ code: 'ARM_REMOVE_EXECUTE_DENIED' });
+    permState.permissions = EXECUTE;
+    mfaState.satisfied = false;
+    res = await createChild();
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ code: 'MFA_REQUIRED' });
+    expect(createConfigPolicyMock).not.toHaveBeenCalled();
+    mfaState.satisfied = true;
+    expect((await createChild()).status).toBe(201);
+    expect(changes.parentBrings).toHaveBeenCalledWith(PARENT_ID);
   });
 });
 

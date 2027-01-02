@@ -6,6 +6,7 @@ import { groupedGraphFixture } from './groupedGraphFixture';
 import { fetchWithAuth } from '../../stores/auth';
 import { packTopologyLayout } from './layoutAdapter';
 import type { LayoutPosition, LayoutRequest } from './layoutTypes';
+import { expectSamePageClick } from '@/__tests__/expectSamePageClick';
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 const canvas = vi.hoisted(() => ({ props: undefined as undefined | { positions: LayoutPosition[]; onMove: (positions: LayoutPosition[]) => void } }));
 vi.mock('./TopologyCanvas', () => ({ default: (props: { positions: LayoutPosition[]; onMove: (positions: LayoutPosition[]) => void }) => { canvas.props = props; return <div data-testid="topology-canvas" data-positions={props.positions.length} />; } }));
@@ -63,7 +64,7 @@ it('provides keyboard-equivalent list inspection and preserves conflict drafts',
   fireEvent.click(screen.getByTestId('topology-list-toggle'));
   fireEvent.click(screen.getByTestId(`topology-node-${NODE}`));
   expect(await screen.findByTestId('topology-inspector')).toBeVisible();
-  expect(screen.getByRole('heading', { name: 'Reported gateway' })).toHaveFocus();
+  await waitFor(() => expect(screen.getByRole('heading', { name: 'Reported gateway' })).toHaveFocus());
   await layoutApplied();
   fireEvent.click(screen.getByTestId('topology-arrange'));
   await screen.findByTestId('topology-unsaved-layout');
@@ -72,7 +73,7 @@ it('provides keyboard-equivalent list inspection and preserves conflict drafts',
   expect(screen.getByTestId('topology-unsaved-layout')).toBeVisible();
   fireEvent.keyDown(screen.getByTestId('topology-inspector'), { key: 'Escape' });
   await waitFor(() => expect(screen.queryByTestId('topology-inspector')).not.toBeInTheDocument());
-  expect(screen.getByTestId('topology-list-toggle')).toHaveFocus();
+  await waitFor(() => expect(screen.getByTestId('topology-list-toggle')).toHaveFocus());
 });
 it('read-only users can arrange but cannot save shared coordinates', async () => {
   vi.mocked(fetchWithAuth).mockResolvedValue(new Response(JSON.stringify({ ...topologyGraphFixture(), permissions: { canEdit: false, canDiagnose: false, canConfigureMonitoring: false, canMoveDevices: false } })));
@@ -322,6 +323,9 @@ it('hints at declaring networks, and offers no toggle, when the site declares no
   const hint = await screen.findByTestId('topology-declare-hint');
   expect(hint).toHaveTextContent('No networks are declared for Main Office.');
   expect(hint.querySelector('a')).toHaveAttribute('href', '/discovery#profiles');
+  const at = window.location.href;
+  await expectSamePageClick(hint.querySelector('a')!);
+  window.history.replaceState(null, '', at);
   // One status row: the hint opens from the notes button in it and closes with Escape, focus back on the button.
   const notes = screen.getByTestId('topology-site-notes');
   const panel = screen.getByTestId('topology-site-notes-panel');

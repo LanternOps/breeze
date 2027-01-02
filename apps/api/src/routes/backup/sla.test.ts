@@ -33,7 +33,7 @@ const writeRouteAuditMock = vi.fn();
 
 function chainMock(resolvedValue: unknown = []) {
   const chain: Record<string, any> = {};
-  for (const method of ['from', 'where', 'orderBy', 'limit', 'returning', 'values', 'set']) {
+  for (const method of ['from', 'where', 'orderBy', 'limit', 'returning', 'values', 'set', 'offset']) {
     chain[method] = vi.fn(() => Object.assign(Promise.resolve(resolvedValue), chain));
   }
   return Object.assign(Promise.resolve(resolvedValue), chain);
@@ -49,6 +49,7 @@ let authState: {
   partnerId: string | null;
   orgId: string | null;
   token: { sub: string };
+  accessibleOrgIds?: string[];
   allowedSiteIds?: string[];
   allowedDeviceIds?: string[];
 } = {
@@ -67,6 +68,7 @@ vi.mock('drizzle-orm', () => ({
   gte: (column: unknown, value: unknown) => ({ op: 'gte', column, value }),
   lte: (column: unknown, value: unknown) => ({ op: 'lte', column, value }),
   isNull: (column: unknown) => ({ op: 'isNull', column }),
+  isNotNull: (column: unknown) => ({ op: 'isNotNull', column }),
   inArray: (column: unknown, values: unknown[]) => ({ op: 'inArray', column, values }),
   desc: (value: unknown) => ({ op: 'desc', value }),
   sql: (strings: TemplateStringsArray, ...values: unknown[]) => ({ op: 'sql', strings, values }),
@@ -93,6 +95,7 @@ vi.mock('../../db/schema', () => ({
     isActive: 'backup_sla_configs.is_active',
   },
   backupSlaEvents: {
+    id: 'backup_sla_events.id',
     orgId: 'backup_sla_events.org_id',
     slaConfigId: 'backup_sla_events.sla_config_id',
     deviceId: 'backup_sla_events.device_id',
@@ -247,6 +250,16 @@ describe('sla routes', () => {
     });
   });
 
+  it('says whether the caller may change SLA rules', async () => {
+    const read = async () => {
+      selectMock.mockReturnValueOnce(chainMock([]));
+      return (await app.request('/backup/sla/configs', { headers: { Authorization: 'Bearer token' } })).json();
+    };
+    expect((await read()).canWrite).toBe(true);
+    authState = { ...authState, allowedSiteIds: [SITE_A] };
+    expect((await read()).canWrite).toBe(false);
+  });
+
   it('skips the group lookup for a site-restricted reader when no config targets a group', async () => {
     permissionsState = { allowedSiteIds: [SITE_A] };
     selectMock
@@ -290,6 +303,54 @@ describe('sla routes', () => {
     expect(row.targetDevices).toEqual([DEVICE_ID, OTHER_DEVICE_ID]);
     expect(row.targetGroups).toEqual([GROUP_ID, OTHER_SITE_GROUP_ID, ORG_WIDE_GROUP_ID]);
     expect(selectMock).toHaveBeenCalledTimes(1);
+  });
+
+  describe('seed overdue grace', () => {
+    const send = (method: 'POST' | 'PATCH', body: Record<string, unknown>) =>
+      app.request(method === 'POST' ? '/backup/sla/configs' : `/backup/sla/configs/${CONFIG_ID}`, {
+        method, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify(method === 'POST'
+          ? { name: 'SLA', rpoTargetMinutes: 60, rtoTargetMinutes: 120, targetDevices: [DEVICE_ID], ...body }
+          : body),
+      });
+
+    it.each([0, 366, 1.5, '7', null])('rejects %j on create and update', async (seedOverdueGraceDays) => {
+      expect((await send('POST', { seedOverdueGraceDays })).status).toBe(400);
+      expect((await send('PATCH', { seedOverdueGraceDays })).status).toBe(400);
+      expect(insertMock).not.toHaveBeenCalled();
+      expect(updateMock).not.toHaveBeenCalled();
+    });
+
+    it.each([1, 365])('writes and audits %i days on create and update', async (seedOverdueGraceDays) => {
+      const row = { id: CONFIG_ID, targetDevices: [DEVICE_ID], targetGroups: [], seedOverdueGraceDays };
+      const insert = chainMock([row]);
+      const update = chainMock([row]);
+      insertMock.mockReturnValueOnce(insert);
+      selectMock.mockReturnValueOnce(chainMock([row]));
+      updateMock.mockReturnValueOnce(update);
+      const grace = { seedOverdueGraceDays };
+      expect((await send('POST', grace)).status).toBe(201);
+      expect(insert.values).toHaveBeenCalledWith(expect.objectContaining(grace));
+      expect(writeRouteAuditMock).toHaveBeenLastCalledWith(expect.anything(),
+        expect.objectContaining({ details: expect.objectContaining(grace) }));
+      expect((await send('PATCH', grace)).status).toBe(200);
+      expect(update.set).toHaveBeenCalledWith(expect.objectContaining(grace));
+      expect(writeRouteAuditMock).toHaveBeenLastCalledWith(expect.anything(),
+        expect.objectContaining({ details: grace }));
+    });
+
+    it('leaves the database default and existing value alone when omitted', async () => {
+      const row = { id: CONFIG_ID, targetDevices: [DEVICE_ID], targetGroups: [], seedOverdueGraceDays: 14 };
+      const insert = chainMock([row]);
+      const update = chainMock([row]);
+      insertMock.mockReturnValueOnce(insert);
+      selectMock.mockReturnValueOnce(chainMock([row]));
+      updateMock.mockReturnValueOnce(update);
+      expect((await send('POST', {})).status).toBe(201);
+      expect(insert.values.mock.calls[0][0]).not.toHaveProperty('seedOverdueGraceDays');
+      expect((await send('PATCH', { name: 'renamed' })).status).toBe(200);
+      expect(update.set.mock.calls[0][0]).not.toHaveProperty('seedOverdueGraceDays');
+    });
   });
 
   it('creates an SLA config', async () => {
@@ -397,7 +458,186 @@ describe('sla routes', () => {
 
     expect(res.status).toBe(200);
     expect((await res.json()).data).toHaveLength(2);
-    expect(selectMock).toHaveBeenCalledTimes(1);
+    // The page and the count, and no read of the sites.
+    expect(selectMock).toHaveBeenCalledTimes(2);
+  });
+
+  describe('SLA event pages', () => {
+    const events = (query = '') => app.request(`/backup/sla/events${query}`, { headers: { Authorization: 'Bearer token' } });
+
+    it('returns the newest 100 without a page asked for, and says how many there are', async () => {
+      const rows = chainMock([makeSlaEvent({ deviceId: DEVICE_ID })]);
+      selectMock.mockReturnValueOnce(rows).mockReturnValueOnce(chainMock([{ total: 230 }]));
+
+      const res = await events();
+
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({
+        data: [{ deviceId: DEVICE_ID }],
+        pagination: { limit: 100, offset: 0, count: 1, total: 230 },
+      });
+      expect(rows.limit).toHaveBeenCalledWith(100);
+      expect(rows.offset).toHaveBeenCalledWith(0);
+    });
+
+    it('reads the page asked for, in an order that is the same for every page', async () => {
+      const rows = chainMock([]);
+      selectMock.mockReturnValueOnce(rows).mockReturnValueOnce(chainMock([{ total: 230 }]));
+
+      const res = await events('?limit=25&offset=50');
+
+      expect((await res.json()).pagination).toEqual({ limit: 25, offset: 50, count: 0, total: 230 });
+      expect(rows.limit).toHaveBeenCalledWith(25);
+      expect(rows.offset).toHaveBeenCalledWith(50);
+      expect(rows.orderBy).toHaveBeenCalledWith(
+        { op: 'desc', value: 'backup_sla_events.detected_at' },
+        { op: 'desc', value: 'backup_sla_events.id' },
+      );
+    });
+
+    it('counts with the conditions of the page: filters and the sites of the reader', async () => {
+      permissionsState = { allowedSiteIds: [SITE_A] };
+      const rows = chainMock([]);
+      const counted = chainMock([{ total: 7 }]);
+      selectMock
+        .mockReturnValueOnce(chainMock([{ id: DEVICE_ID, siteId: SITE_A }, { id: OTHER_DEVICE_ID, siteId: SITE_B }]))
+        .mockReturnValueOnce(rows)
+        .mockReturnValueOnce(counted);
+
+      const res = await events('?eventType=rpo_breach&from=2026-01-01T00:00:00Z&to=2026-02-01T00:00:00Z');
+
+      expect((await res.json()).pagination.total).toBe(7);
+      const where = counted.where.mock.calls[0]?.[0];
+      expect(where).toEqual(rows.where.mock.calls[0]?.[0]);
+      expect(where.conditions).toEqual([
+        { op: 'eq', column: 'backup_sla_events.org_id', value: ORG_ID },
+        {
+          op: 'or',
+          conditions: [
+            { op: 'isNull', column: 'backup_sla_events.device_id' },
+            { op: 'inArray', column: 'backup_sla_events.device_id', values: [DEVICE_ID] },
+          ],
+        },
+        { op: 'eq', column: 'backup_sla_events.event_type', value: 'rpo_breach' },
+        { op: 'gte', column: 'backup_sla_events.detected_at', value: new Date('2026-01-01T00:00:00Z') },
+        { op: 'lte', column: 'backup_sla_events.detected_at', value: new Date('2026-02-01T00:00:00Z') },
+      ]);
+    });
+
+    it.each([
+      ['?limit=500', 200],
+      ['?limit=501', 400],
+      ['?limit=0', 400],
+      ['?offset=-1', 400],
+      ['?offset=x', 400],
+    ])('answers %s with %i', async (query, status) => {
+      expect((await events(query)).status).toBe(status);
+      if (status === 400) expect(selectMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('the events that the tile "Active breaches" counts (state)', () => {
+    const OTHER_ORG_ID = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+    const read = (path: string) => app.request(`/backup/sla${path}`, { headers: { Authorization: 'Bearer token' } });
+    const whereOf = (chain: any) => chain.where.mock.calls[0][0] as { conditions: unknown[] };
+    const defined = (where: { conditions: unknown[] }) => where.conditions.filter(Boolean);
+
+    it.each([
+      ['open', { op: 'isNull', column: 'backup_sla_events.resolved_at' }],
+      ['resolved', { op: 'isNotNull', column: 'backup_sla_events.resolved_at' }],
+    ])('lists and counts only the %s events', async (state, condition) => {
+      const rows = chainMock([]);
+      const total = chainMock([{ total: 0 }]);
+      selectMock.mockReturnValueOnce(rows).mockReturnValueOnce(total);
+
+      const res = await read(`/events?state=${state}`);
+      expect(res.status).toBe(200);
+      // The sign for the page that this server knows the filter.
+      expect((await res.json()).state).toBe(state);
+
+      expect(whereOf(rows).conditions).toContainEqual(condition);
+      expect(whereOf(total)).toEqual(whereOf(rows));
+    });
+
+    it('lists both without a state', async () => {
+      const rows = chainMock([]);
+      selectMock.mockReturnValueOnce(rows).mockReturnValueOnce(chainMock([{ total: 0 }]));
+      const answer = await (await read('/events')).json();
+      // An answer to a question without a state stays as it was.
+      expect(Object.keys(answer)).toEqual(['data', 'pagination']);
+      expect(JSON.stringify(whereOf(rows))).not.toContain('resolved_at');
+    });
+
+    it.each(['closed', '', 'open,resolved'])('refuses the state "%s"', async (state) => {
+      expect((await read(`/events?state=${state}`)).status).toBe(400);
+      expect(selectMock).not.toHaveBeenCalled();
+    });
+
+    // The tile and its list, asked by the same person, must ask the database the same question.
+    it.each([
+      ['a person who sees every site', undefined],
+      ['a person limited to one site', [SITE_A]],
+    ])('asks with the conditions of the tile for %s', async (_who, sites) => {
+      if (sites) {
+        authState.allowedSiteIds = sites;
+        permissionsState = { allowedSiteIds: sites };
+      }
+      const siteRows = () => chainMock([{ id: DEVICE_ID, siteId: SITE_A }, { id: OTHER_DEVICE_ID, siteId: SITE_B }]);
+      const tile = chainMock([{ count: 3 }]);
+      if (sites) selectMock.mockReturnValueOnce(siteRows());
+      selectMock.mockReturnValueOnce(chainMock([])).mockReturnValueOnce(tile);
+      expect((await (await read('/dashboard')).json()).data.activeBreaches).toBe(3);
+
+      selectMock.mockReset();
+      selectMock.mockImplementation(() => chainMock([]));
+      const rows = chainMock([]);
+      if (sites) selectMock.mockReturnValueOnce(siteRows());
+      selectMock.mockReturnValueOnce(rows).mockReturnValueOnce(chainMock([{ total: 3 }]));
+      expect((await (await read('/events?state=open')).json()).pagination.total).toBe(3);
+
+      const asked = defined(whereOf(rows));
+      const counted = defined(whereOf(tile));
+      expect(asked).toHaveLength(counted.length);
+      expect(asked).toEqual(expect.arrayContaining(counted));
+    });
+
+    it.each([
+      ['no site', [], []],
+      ['a site without a device', [SITE_A], [{ id: OTHER_DEVICE_ID, siteId: SITE_B }]],
+    ])('lists nothing open for a person with %s, where the tile says 0', async (_what, sites, orgDevices) => {
+      authState.allowedSiteIds = sites;
+      permissionsState = { allowedSiteIds: sites };
+      selectMock.mockImplementation(() => chainMock(orgDevices));
+      expect((await (await read('/dashboard')).json()).data.activeBreaches).toBe(0);
+
+      const res = await read('/events?state=open&limit=10');
+      expect(await res.json()).toEqual({ data: [], pagination: { limit: 10, offset: 0, count: 0, total: 0 }, state: 'open' });
+    });
+
+    it('takes the sites of the sign-in before those of the role', async () => {
+      authState.allowedSiteIds = [SITE_A];
+      permissionsState = { allowedSiteIds: [SITE_A, SITE_B] };
+      const rows = chainMock([]);
+      selectMock
+        .mockReturnValueOnce(chainMock([{ id: DEVICE_ID, siteId: SITE_A }, { id: OTHER_DEVICE_ID, siteId: SITE_B }]))
+        .mockReturnValueOnce(rows).mockReturnValueOnce(chainMock([{ total: 0 }]));
+      await read('/events?state=open');
+      const asked = JSON.stringify(whereOf(rows));
+      expect(asked).toContain(DEVICE_ID);
+      expect(asked).not.toContain(OTHER_DEVICE_ID);
+    });
+
+    it('reads the organization of the person, and refuses a foreign one', async () => {
+      authState.accessibleOrgIds = [ORG_ID];
+      const rows = chainMock([]);
+      selectMock.mockReturnValueOnce(rows).mockReturnValueOnce(chainMock([{ total: 0 }]));
+      await read('/events?state=open');
+      expect(whereOf(rows).conditions).toContainEqual({ op: 'eq', column: 'backup_sla_events.org_id', value: ORG_ID });
+
+      selectMock.mockClear();
+      expect((await read(`/events?state=open&orgId=${OTHER_ORG_ID}`)).status).toBe(400);
+      expect(selectMock).not.toHaveBeenCalled();
+    });
   });
 
   it('names the device on each SLA event (#13447)', async () => {

@@ -7,6 +7,7 @@ import {
   clearApproverCredential,
   readApproverCredential,
   readSessionOwner,
+  writeApproverCredential,
 } from './approverCredentialStore';
 import { advanceSessionGeneration, commitIfCurrent, currentSessionGeneration } from './sessionGeneration';
 
@@ -188,5 +189,21 @@ describe('readSessionOwner', () => {
     });
 
     await expect(readSessionOwner()).resolves.toEqual({ sessionGeneration: before, userId: 'user-1' });
+  });
+});
+
+describe('writeApproverCredential', () => {
+  it('never pairs the previous credential with the new marker when a write is cut short', async () => {
+    seed({ credentialId: 'cred-old', owner: 'user-1' }, 'user-1');
+    secureStore.setItemAsync.mockImplementationOnce(async (k: string, v: string) => {
+      store.set(k, v);
+      throw new Error('killed');
+    });
+
+    await expect(
+      writeApproverCredential({ credentialId: 'cred-new', attested: true, ownerUserId: 'user-1' }),
+    ).rejects.toThrow('killed');
+    expect(store.get(APPROVER_ATTESTED_KEY)).toBe('1');
+    expect(store.has(APPROVER_CREDENTIAL_ID_KEY)).toBe(false);
   });
 });

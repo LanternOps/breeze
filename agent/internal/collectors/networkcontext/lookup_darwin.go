@@ -24,6 +24,18 @@ const routeReplyDeadline = 2 * time.Second
 // it to feed captured replies to the lookup loop.
 var readRouteSocket = syscall.Read
 
+// openRouteSocket opens a routing socket that the programs the agent starts do not
+// get. macOS has no flag for that at the creation, so a fork waits meanwhile.
+func openRouteSocket() (int, error) {
+	syscall.ForkLock.RLock()
+	defer syscall.ForkLock.RUnlock()
+	fd, err := syscall.Socket(syscall.AF_ROUTE, syscall.SOCK_RAW, syscall.AF_UNSPEC)
+	if err == nil {
+		syscall.CloseOnExec(fd)
+	}
+	return fd, err
+}
+
 // LookupRoute asks the routing socket for this destination; it sends no packet
 // to the destination. Source-policy requests that Darwin cannot enforce fail.
 func (r *DarwinReader) LookupRoute(ctx context.Context, request RouteLookupRequest) (RouteSelection, error) {
@@ -37,7 +49,7 @@ func lookupDarwinRoute(ctx context.Context, request RouteLookupRequest, keys map
 	if !request.Destination.IsValid() || request.ContextKey != "darwin:default" {
 		return RouteSelection{}, ErrUnsupported
 	}
-	fd, e := syscall.Socket(syscall.AF_ROUTE, syscall.SOCK_RAW, syscall.AF_UNSPEC)
+	fd, e := openRouteSocket()
 	if e != nil {
 		return RouteSelection{}, e
 	}

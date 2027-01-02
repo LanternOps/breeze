@@ -86,6 +86,28 @@ vi.mock('../../db', () => ({
   db: dbMock,
 }));
 
+// The stored/admitted group reads and the execution judgement are the shared
+// services' own (integration-covered).
+// Here the group read still consumes the queued membership result in its old
+// position and every group row is kept, so these tests keep pinning closest-wins
+// ranking, caching and fallbacks.
+vi.mock('../../services/executionGatedAssignments', async () => {
+  const actual = await vi.importActual<typeof import('../../services/devicePolicySet')>('../../services/devicePolicySet');
+  return {
+    candidateGroupIdsForDevice: vi.fn(async (_id: string, passed?: { groupIds: string[]; admittedGroupIds?: string[] }) => {
+      if (passed) return [...passed.groupIds, ...(passed.admittedGroupIds ?? [])];
+      return (await (dbMock.select() as any).from({}).where({}) as Array<{ groupId: string }>).map((r) => r.groupId);
+    }),
+    keepExecutionGroupAssignments: vi.fn(async (_id: string, rows: unknown[]) => [...rows]),
+    executionCandidatesWithLink: vi.fn(async (set: never, featureType: never, rule: never) => actual.candidatesWithLink(set, featureType, rule)),
+    withAdmittedGroups: vi.fn((set: unknown) => set),
+  };
+});
+vi.mock('../../services/executionGroupMembers', () => ({
+  storedGroupIdsForDevice: vi.fn(async () =>
+    (await (dbMock.select() as any).from({}).where({}) as Array<{ groupId: string }>).map((r) => r.groupId)),
+}));
+
 vi.mock('../../db/schema', () => ({
   devices: { id: 'devices.id', orgId: 'devices.orgId', siteId: 'devices.siteId' },
   organizations: { id: 'orgs.id', partnerId: 'orgs.partnerId' },

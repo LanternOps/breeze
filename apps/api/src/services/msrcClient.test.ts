@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fetchCvrf, listUpdateMonths, parseCvrf, severityFromCvss } from './msrcClient';
+import { cvrfRevision, fetchCvrf, listUpdateMonths, parseCvrf, severityFromCvss } from './msrcClient';
 import sample from './__fixtures__/msrc-sample.json';
 
 describe('parseCvrf', () => {
@@ -164,5 +164,19 @@ describe('MSRC fetches are bounded in time and size', () => {
   it('stops reading a CVRF response once it passes the cap', async () => {
     stubFetch(() => new Response(paddedBody(CAP + 1, '{}'), { status: 200 }));
     await expect(fetchCvrf('2024-Jan')).rejects.toThrow(/too large/i);
+  });
+});
+
+describe('cvrfRevision', () => {
+  it('uses the document release date when present', () => {
+    expect(cvrfRevision({ DocumentTracking: { CurrentReleaseDate: '2025-09-09T07:00:00' } }))
+      .toBe('2025-09-09T07:00:00');
+  });
+
+  it('falls back to a content hash that follows the content', () => {
+    const first = cvrfRevision({ Vulnerability: [{ CVE: 'CVE-2025-10001' }] });
+    expect(first).toMatch(/^sha256:[0-9a-f]{64}$/);
+    expect(cvrfRevision({ Vulnerability: [{ CVE: 'CVE-2025-10001' }] })).toBe(first);
+    expect(cvrfRevision({ Vulnerability: [{ CVE: 'CVE-2025-10002' }] })).not.toBe(first);
   });
 });

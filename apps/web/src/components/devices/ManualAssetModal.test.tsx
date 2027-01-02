@@ -1,8 +1,8 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import ManualAssetModal from './ManualAssetModal';
-import type { Device } from './DeviceList';
+import type { Device } from './deviceTypes';
 import { fetchWithAuth, handleSessionExpired } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 
@@ -68,6 +68,7 @@ function renderModal(overrides?: Partial<Parameters<typeof ManualAssetModal>[0]>
       sites={overrides?.sites ?? ONE_SITE}
       existing={overrides?.existing ?? null}
       linkableDevices={overrides?.linkableDevices ?? []}
+      readOnly={overrides?.readOnly}
     />,
   );
   return { onClose, onSaved };
@@ -148,6 +149,45 @@ describe('ManualAssetModal — edit + link control', () => {
     expect(screen.getByTestId('manual-asset-link-device-select')).toBeInTheDocument();
   });
 
+  it('links to a device the list behind it never loaded: the server searches in the organization', async () => {
+    fetchMock.mockImplementation(async (input: string | URL | Request, init?: RequestInit) => {
+      if (String(input) !== '/devices/query') return jsonResponse({ data: [], success: true });
+      const query = JSON.parse(String(init?.body));
+      const found = query.class === 'agent' && query.search === 'far';
+      return jsonResponse({
+        data: found ? [{ rowId: 'agent:far-1', id: 'far-1', class: 'agent', hostname: 'far-away' }] : [{ rowId: 'x:1', id: '1', class: query.class, hostname: 'near' }],
+        pagination: { page: 1, pageSize: 25, total: found ? 1 : 140 },
+      });
+    });
+    renderModal({ existing: EXISTING, sites: ONE_SITE });
+    // Says what it leaves out.
+    await waitFor(() => expect(screen.getByTestId('manual-asset-link-device-note')).toHaveTextContent('Shows 1 of 140'));
+    fireEvent.change(screen.getByTestId('manual-asset-link-device-search'), { target: { value: 'far' } });
+    await screen.findByRole('option', { name: 'far-away' });
+    const scopes = fetchMock.mock.calls.filter(([u]) => String(u) === '/devices/query').map(([, init]) => JSON.parse(String(init?.body)).scope);
+    expect(scopes.every((scope) => scope.orgIds.length === 1 && scope.orgIds[0] === ORG_ID)).toBe(true);
+    fireEvent.change(screen.getByTestId('manual-asset-link-device-select'), { target: { value: 'far-1' } });
+    fireEvent.click(screen.getByTestId('manual-asset-link-device-button'));
+    await waitFor(() => {
+      const call = fetchMock.mock.calls.find(([u, init]) => String(u).includes('/link') && init?.method === 'POST');
+      expect(JSON.parse(String(call?.[1]?.body))).toEqual({ deviceId: 'far-1' });
+    });
+  });
+
+  it('says that the list could not be read, and reads it again', async () => {
+    let refuse = true;
+    fetchMock.mockImplementation(async (input: string | URL | Request) =>
+      String(input) === '/devices/query' && refuse
+        ? jsonResponse({}, false, 500)
+        : jsonResponse({ data: [], pagination: { page: 1, pageSize: 25, total: 0 } }));
+    renderModal({ existing: EXISTING, sites: ONE_SITE });
+    const note = screen.getByTestId('manual-asset-link-asset-note');
+    await waitFor(() => expect(note).toHaveTextContent('could not be read'));
+    refuse = false;
+    fireEvent.click(within(note).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(note).toHaveTextContent('No match in this organization.'));
+  });
+
   it('shows "Linked to" and an Unlink button when already linked', () => {
     const linkedTarget: Device = { ...EXISTING, id: 'agent-1', deviceClass: 'agent', hostname: 'win-box', displayName: undefined };
     renderModal({
@@ -171,6 +211,28 @@ describe('ManualAssetModal — edit + link control', () => {
 // #13578: DevicesPage keeps this modal mounted while closed. The contacts read
 // must wait for the modal to open, or every Devices page load asks for the
 // org's contacts (a 403 for a caller without organizations:read).
+describe('ManualAssetModal — read-only (#14340)', () => {
+  it('shows the record with no field to change and nothing to save or link', async () => {
+    fetchMock.mockImplementation(async () => jsonResponse({ data: [{ id: 'c-1', name: 'Dana', email: null }] }));
+    renderModal({ existing: { ...EXISTING, assignedContactId: 'c-1' }, readOnly: true });
+    expect(screen.getByRole('heading', { name: 'Manual asset' })).toBeInTheDocument();
+    for (const field of ['name', 'site', 'type', 'serial', 'notes', 'contact-search']) {
+      expect(screen.getByTestId(`manual-asset-${field}`)).toBeDisabled();
+    }
+    expect(screen.getByTestId('manual-asset-notes')).toHaveValue('Some notes');
+    await waitFor(() => expect(screen.getByTestId('manual-asset-contact-search')).toHaveValue('Dana'));
+    expect(screen.queryByTestId('manual-asset-submit')).toBeNull();
+    expect(screen.queryByTestId('manual-asset-link-section')).toBeNull();
+  });
+
+  it('names the linked device without an Unlink button', () => {
+    const linkedTarget: Device = { ...EXISTING, id: 'agent-1', deviceClass: 'agent', hostname: 'win-box', displayName: undefined };
+    renderModal({ existing: { ...EXISTING, linkedDeviceId: 'agent-1' }, linkableDevices: [linkedTarget], readOnly: true });
+    expect(screen.getByTestId('manual-asset-link-section')).toHaveTextContent('win-box');
+    expect(screen.queryByTestId('manual-asset-unlink-button')).toBeNull();
+  });
+});
+
 describe('ManualAssetModal — contacts load only when open', () => {
   function element(isOpen: boolean) {
     return (

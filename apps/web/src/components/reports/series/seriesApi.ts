@@ -1,6 +1,7 @@
 import { fetchWithAuth } from '../../../stores/auth';
 import { runAction } from '@/lib/runAction';
 import { i18n } from '@/lib/i18n';
+import { readOrgContacts } from '../readOrgContacts';
 import type {
   ChildRecipientOverride,
   OrgContact,
@@ -44,6 +45,9 @@ const FRIENDLY_ERROR_KEYS: Readonly<Record<string, string>> = {
   recipients_need_export_and_mfa: 'reports:reports.series.errors.recipientsNeedExportAndMfa',
   // W02 final: transient owner-authority lookup failure (503).
   series_authority_unverifiable: 'reports:reports.series.errors.seriesAuthorityUnverifiable',
+  // What the report routes answer (403) in place of a code.
+  'Access to report scope denied': 'reports:reports.reportActions.scopeDenied',
+  'Report scope is not authorized': 'reports:reports.reportActions.scopeDenied',
 };
 
 /**
@@ -127,12 +131,11 @@ export async function fetchSeriesOwnerCandidates(): Promise<PartnerUserOption[] 
     .map((u) => ({ id: String(u.id), name: String(u.name ?? ''), email: String(u.email ?? '') }));
 }
 
-/** A child's own org contacts (max page — getPagination caps limit at 100). */
+/** A child's own org contacts, up to the limit of `readOrgContacts`. */
 export async function fetchOrgContacts(orgId: string): Promise<OrgContact[]> {
-  const res = await fetchWithAuth(`/orgs/organizations/${encodeURIComponent(orgId)}/contacts?limit=100`, { orgIdOverride: orgId });
-  if (!res.ok) throw new Error(`contacts answered ${res.status}`);
-  const body = (await readJson(res)) as { data?: OrgContact[] } | null;
-  return (body?.data ?? []).filter((c) => Boolean(c.email));
+  const { contacts, end } = await readOrgContacts<OrgContact & { email: string }>(orgId);
+  if (end === 'failed') throw new Error('the contacts could not be read');
+  return contacts;
 }
 
 /** `ruleContactIds` is the server's raw rule match for the child's org (before
@@ -158,6 +161,8 @@ export function createSeries(body: SeriesCreateBody, msgs: ActionMessages): Prom
   return runAction<SeriesDetail>({
     request: () => fetchWithAuth(SERIES_ROOT, { ...CROSS_ORG, method: 'POST', body: JSON.stringify(body) }),
     errorFallback: msgs.errorFallback,
+    // No answer: the caller says that the report may exist (`ReportCreateLost`).
+    suppressErrorToast: (status) => status === 0,
     successMessage: msgs.successMessage,
     friendly,
   });

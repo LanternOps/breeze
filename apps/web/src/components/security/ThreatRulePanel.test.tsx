@@ -62,7 +62,12 @@ describe('ThreatRulePanel (W04-5)', () => {
 
   it('flags a failed auto-quarantine', () => {
     render(<ThreatRulePanel rule={view({ quarantineFailed: true, quarantinedTo: null })} />);
-    expect(screen.getByTestId('threat-rule-quarantine-failed').textContent).toMatch(/Auto-quarantine failed/);
+    expect(screen.getByTestId('threat-rule-quarantine-failed').textContent).toMatch(/^Auto-quarantine failed$/);
+  });
+
+  it('gives the reason of the device for a failed auto-quarantine', () => {
+    render(<ThreatRulePanel rule={view({ quarantineFailed: true, quarantinedTo: null, quarantineError: 'the file is on a mounted volume' })} />);
+    expect(screen.getByTestId('threat-rule-quarantine-failed')).toHaveTextContent(/Auto-quarantine failed.*the file is on a mounted volume/);
   });
 
   it('ruleSet null says the set is no longer available and shows the id', () => {
@@ -96,5 +101,15 @@ describe('ThreatRulePanel (W04-5)', () => {
       expect(screen.getByTestId('threat-rule-panel').textContent).not.toMatch(/version/i);
       again();
     }
+  });
+});
+
+describe('ThreatRulePanel inside another panel', () => {
+  it('leaves its own frame out, and has it otherwise', () => {
+    const { rerender } = render(<ThreatRulePanel rule={view()} />);
+    expect(screen.getByTestId('threat-rule-panel')).toHaveClass('border', 'bg-card', 'p-6');
+    rerender(<ThreatRulePanel rule={view()} framed={false} />);
+    expect(screen.getByTestId('threat-rule-panel')).not.toHaveClass('bg-card');
+    expect(screen.getByTestId('threat-rule-name')).toBeInTheDocument();
   });
 });

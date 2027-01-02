@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react';
 import type { ExtensionPageContextV1 } from '@breeze/extension-web-sdk';
 import { useOrgScope } from '@/hooks/useOrgScope';
 import { OrgRequiredGate } from '@/components/shared/OrgRequiredGate';
+import { ErrorState, StateRegion, loadErrorFromThrown, type LoadError } from '@/components/shared/states';
 import MaturityBadge from '@/components/shared/MaturityBadge';
 import { findExtensionPage, type ResolvedExtensionPage } from '@/lib/extensions/registry';
 import ExtensionElementHost from './ExtensionElementHost';
@@ -48,6 +49,7 @@ function ExtensionPageNotFound() {
 type ResolutionState =
   | { status: 'loading' }
   | { status: 'not-found' }
+  | { status: 'error'; error: LoadError }
   | { status: 'ready'; resolved: ResolvedExtensionPage };
 
 function ExtensionPageHostContent({
@@ -60,6 +62,7 @@ function ExtensionPageHostContent({
   organizationId: string;
 }) {
   const [state, setState] = useState<ResolutionState>({ status: 'loading' });
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -70,20 +73,32 @@ function ExtensionPageHostContent({
         if (cancelled) return;
         setState(resolved ? { status: 'ready', resolved } : { status: 'not-found' });
       })
-      .catch(() => {
-        // A registry fetch failure (401, shape mismatch, network error) is
-        // not distinguishable from "doesn't exist" to this page — same
-        // no-oracle posture as the rest of the extension surface.
-        if (!cancelled) setState({ status: 'not-found' });
+      .catch((err: unknown) => {
+        // The registry could not be read, which says nothing about this page.
+        // After a 401 the skeleton stays: the auth redirect handles it.
+        const error = loadErrorFromThrown(err);
+        if (!cancelled && error) setState({ status: 'error', error });
       });
 
     return () => {
       cancelled = true;
     };
-  }, [extensionName, path]);
+  }, [extensionName, path, attempt]);
 
   if (state.status === 'loading') return <ExtensionPageSkeleton />;
   if (state.status === 'not-found') return <ExtensionPageNotFound />;
+  if (state.status === 'error') {
+    return (
+      <StateRegion label={extensionName}>
+        <ErrorState
+          testId="extension-page-error"
+          kind={state.error.kind === 'timeout' ? 'timeout' : 'error'}
+          message={state.error.message}
+          onRetry={state.error.retryable ? () => setAttempt((n) => n + 1) : undefined}
+        />
+      </StateRegion>
+    );
+  }
 
   const context: ExtensionPageContextV1 = {
     contractVersion: 1,

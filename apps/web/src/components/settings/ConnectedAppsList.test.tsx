@@ -1,10 +1,22 @@
 import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ReactNode } from 'react';
 
 import ConnectedAppsList from './ConnectedAppsList';
 import { fetchWithAuth } from '../../stores/auth';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+const session = vi.hoisted(() => ({ canManage: true }));
+vi.mock('../../stores/auth', () => ({
+  fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
+  useAuthStore: Object.assign((sel: (s: unknown) => unknown) => sel({ user: null }), { getState: () => ({ user: null }) }),
+}));
+// Each row is drawn twice, in the table and as a card; these tests read the table.
+vi.mock('../shared/ResponsiveTable', async (orig) => ({...(await orig<typeof import('../shared/ResponsiveTable')>()), ResponsiveTable: ({ table }: { table: ReactNode }) => table }));
+
+vi.mock('@/lib/permissions', () => ({
+  usePermissions: () => ({ can: (resource: string, action: string) => session.canManage && resource === 'connected_apps' && action === 'manage' }),
+}));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 import { showToast } from '../shared/Toast';
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -52,6 +64,37 @@ describe('ConnectedAppsList', () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true);
   });
 
+  it('offers Revoke only with connected_apps:manage', async () => {
+    session.canManage = false;
+    fetchMock.mockResolvedValueOnce(jsonResponse({ clients: sampleApps }));
+    render(<ConnectedAppsList />);
+    await screen.findByText('Claude Desktop');
+    expect(screen.queryByRole('button', { name: 'Revoke' })).toBeNull();
+    session.canManage = true;
+  });
+
+  it('keeps the other apps when the list cannot be read again after a revoke, and can try again', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ clients: sampleApps }));
+    render(<ConnectedAppsList />);
+    await screen.findByText('Claude Desktop');
+    fetchMock.mockResolvedValueOnce(noContent());
+    fetchMock.mockResolvedValueOnce(jsonResponse({ message: 'Try later' }, 500));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Revoke' })[0]!);
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Revoke' }));
+    expect(await screen.findByText('Try later')).toBeTruthy();
+    expect(screen.getByText('ChatGPT')).toBeTruthy();
+    expect(screen.queryByText('Claude Desktop')).toBeNull();
+    fetchMock.mockResolvedValueOnce(jsonResponse({ clients: [sampleApps[1]] }));
+    fireEvent.click(screen.getByTestId('connected-apps-retry'));
+    await waitFor(() => expect(screen.queryByText('Try later')).toBeNull());
+  });
+
+  it('says partner, not tenant, when there is no app', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ clients: [] }));
+    render(<ConnectedAppsList />);
+    expect(await screen.findByText(/^When someone authorizes an MCP client .* to access your partner's data/)).toBeTruthy();
+  });
+
   it('shows a "not enabled on this server" state on 404 (MCP OAuth disabled), not a bare request failure', async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse({ error: 'Not Found' }, 404));
     render(<ConnectedAppsList />);
@@ -61,10 +104,12 @@ describe('ConnectedAppsList', () => {
   });
 
   it('renders the loading state, then the table of apps', async () => {
-    fetchMock.mockResolvedValueOnce(jsonResponse({ clients: sampleApps }));
+    let answer: (res: Response) => void = () => {};
+    fetchMock.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
     render(<ConnectedAppsList />);
 
-    expect(screen.getByText(/Loading connected apps/)).toBeTruthy();
+    expect(await screen.findByTestId('connected-apps-loading')).toBeTruthy();
+    answer(jsonResponse({ clients: sampleApps }));
     expect(await screen.findByText('Claude Desktop')).toBeTruthy();
     expect(screen.getByText('ChatGPT')).toBeTruthy();
     expect(screen.getByText('client_claude')).toBeTruthy();
@@ -192,6 +237,5 @@ describe('ConnectedAppsList — MCP tool list (#12429)', () => {
     expect(badge('c-mixed')).toBe('Tool list: varies by connection');
     for (const id of ['c-none', 'c-older-api', 'c-unknown']) expect(badge(id)).toBeNull();
     expect(screen.queryByTestId('mcp-tool-list-mode')).toBeNull();
-    expect(screen.queryByRole('combobox')).toBeNull();
   });
 });

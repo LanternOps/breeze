@@ -5,13 +5,13 @@
  * (The add-version form's script fields and zip support: #10037,
  *  SoftwareVersionManager.scriptFields.test.tsx.)
  */
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import SoftwareVersionManager from './SoftwareVersionManager';
 import { fetchWithAuth } from '../../stores/auth';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock('../../lib/softwarePackageUpload', () => ({ uploadPackageVersion: vi.fn() }));
 vi.mock('./DetectionRulesEditor', () => ({ default: () => null }));
 
@@ -35,7 +35,9 @@ function serve(versions: unknown[]) {
 
 async function renderLoaded(props: { builtinReadOnly?: boolean } = {}) {
   render(<SoftwareVersionManager catalogId="cat-1" embedded {...props} />);
-  await waitFor(() => expect(screen.queryByText(/loading software versions/i)).not.toBeInTheDocument());
+  // A built-in package has no "Add version": its notice stands there.
+  if (props.builtinReadOnly) await screen.findByTestId('builtin-versions-readonly');
+  else await screen.findByRole('button', { name: /add version/i });
 }
 
 describe('SoftwareVersionManager install scripts (#6958)', () => {
@@ -58,13 +60,14 @@ describe('SoftwareVersionManager install scripts (#6958)', () => {
     expect(await screen.findByTestId('builtin-versions-readonly')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /add version/i })).toBeNull();
     expect(screen.queryByTestId('version-edit-v-active')).toBeNull();
-    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(screen.queryByRole('button', { name: /set as latest/i })).toBeNull();
   });
 
   it('an ordinary package keeps its add, edit and promote controls', async () => {
     await renderLoaded();
     expect(screen.getByRole('button', { name: /add version/i })).toBeInTheDocument();
     expect(screen.getByTestId('version-edit-v-active')).toBeInTheDocument();
-    expect(screen.getAllByRole('checkbox').length).toBe(3);
+    // Offered on every version but the latest one.
+    expect(screen.getAllByRole('button', { name: /set as latest/i })).toHaveLength(2);
   });
 });

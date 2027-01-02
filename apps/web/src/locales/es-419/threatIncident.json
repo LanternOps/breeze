@@ -1,0 +1,7 @@
+{
+  "create": "Crear incidente",
+  "creating": "Se está creando el incidente",
+  "foundBy": "Detectado por {{source}}",
+  "foundByTitle": "Detectado por {{source}}: {{title}}",
+  "edrProduct": "un producto EDR"
+}

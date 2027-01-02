@@ -308,9 +308,6 @@ const SITE_TABLE_EXCEPTIONS: readonly string[] = [
   // resolved by the loader immediately above, which denies on
   // `auth.canAccessSite(device.siteId)`. Authorised-parent cascade.
   'aiToolsPam.ts:pamRules#0',
-  // `queryMetricRollupsForAnalysis(orgId, deviceId, …)`: takes an explicit
-  // deviceId the caller resolved through a guarded lookup.
-  'aiToolsPerformance.ts:metricRollups#0',
   // `readFindingDevices`: deliberately NOT narrowed, so a finding on an
   // out-of-reach device comes BACK and `remediate_vulnerability` refuses the
   // whole batch rather than silently thinning it. The site denial itself is

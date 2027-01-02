@@ -31,7 +31,7 @@
 import './setup';
 import { describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import { inArray, sql } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
 import { getTestDb } from './setup';
 import { db, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
 import {
@@ -42,6 +42,7 @@ import {
   patchPolicies,
 } from '../../db/schema';
 import { resolveRingDeviceCounts, resolveRingDeviceIds } from '../../routes/updateRingsHelpers';
+import { getRingIdsUsedByPolicies } from '../../routes/updateRingLinkedPolicies';
 import { createPartner, createOrganization, createSite } from './db-utils';
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
@@ -297,5 +298,23 @@ describe('update-ring device count — partner-level assignment fan-out (#3954)'
         .where(inArray(devices.id, [f.deviceA1, f.deviceA2, f.deviceB1]))
     );
     expect(rows).toHaveLength(3);
+  });
+});
+
+describe('rings that no policy uses (#15182)', () => {
+  runDb('a policy of the partner or of one organization uses a ring; an archived one does not', async () => {
+    const f = await seedFixture();
+    const read = () => withDbAccessContext(partnerCtx(f.partnerA.id, [f.orgA1.id, f.orgA2.id]), () => getRingIdsUsedByPolicies([f.ringA.id]));
+    expect([...await read()]).toEqual([]);
+
+    const link = { ringId: f.ringA.id, partnerId: f.partnerA.id };
+    const policyId = await linkPolicyToRing({ ...link, ownerOrgId: f.orgA1.id, level: 'organization', targetId: f.orgA1.id });
+    expect([...await read()]).toEqual([f.ringA.id]);
+
+    await withSystemDbAccessContext(() => db.update(configurationPolicies).set({ status: 'archived' }).where(eq(configurationPolicies.id, policyId)));
+    expect([...await read()]).toEqual([]);
+
+    await linkPolicyToRing({ ...link, level: 'partner', targetId: f.partnerA.id });
+    expect([...await read()]).toEqual([f.ringA.id]);
   });
 });

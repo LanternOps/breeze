@@ -29,10 +29,9 @@ function ssoStateCookieHeader(state: string): string {
   return `breeze_sso_state=${encodeURIComponent(value)}`;
 }
 
-const { permissionGate, mfaGate, recordedPermissionGuards, pendingLinkRedis, issueUserSessionMock, resolveOrgSessionPartnerMock } = vi.hoisted(() => ({
-  permissionGate: { deny: false },
+const { permissionGate, mfaGate, pendingLinkRedis, issueUserSessionMock, resolveOrgSessionPartnerMock } = vi.hoisted(() => ({
+  permissionGate: { deny: false, allowed: null as string[] | null, calls: [] as Array<[string, string]> },
   mfaGate: { deny: false },
-  recordedPermissionGuards: [] as Array<[string, string]>,
   // Backs services/ssoPendingLink.ts (which imports ../services/redis
   // directly, not the barrel). Default: a working Redis so the #4067 link
   // ceremony can park pending records; individual tests override.
@@ -150,6 +149,9 @@ vi.mock('../services/sso', async () => ({
   // The REAL implementation (not a hand-copied mirror) so the IdP-MFA tests
   // exercise the actual amr check and cannot drift from it (#6137).
   idpAssertedMfa: (await vi.importActual<typeof import('../services/sso')>('../services/sso')).idpAssertedMfa,
+  assertFreshIdpAuthentication: (await vi.importActual<typeof import('../services/sso')>('../services/sso')).assertFreshIdpAuthentication,
+  REAUTH_ID_TOKEN_CLOCK_TOLERANCE_SECONDS:
+    (await vi.importActual<typeof import('../services/sso')>('../services/sso')).REAUTH_ID_TOKEN_CLOCK_TOLERANCE_SECONDS,
   mapUserAttributes: vi.fn(),
   discoverOIDCConfig: vi.fn(),
   // SR2-14: getOIDCConfig (defined in the route file, NOT mocked) now calls this
@@ -504,9 +506,9 @@ vi.mock('../middleware/auth', () => ({
     return next();
   }),
   requirePermission: vi.fn((resource: string, action: string) => {
-    recordedPermissionGuards.push([resource, action]);
     return async (c: any, next: any) => {
-      if (permissionGate.deny) {
+      permissionGate.calls.push([resource, action]);
+      if (permissionGate.deny || (permissionGate.allowed && !permissionGate.allowed.includes(`${resource}:${action}`))) {
         return c.json({ error: 'Forbidden' }, 403);
       }
       return next();
@@ -717,6 +719,8 @@ describe('sso routes', () => {
     delete process.env.SSO_EXCHANGE_RETURN_REFRESH_TOKEN;
     process.env.APP_ENCRYPTION_KEY = SSO_STATE_COOKIE_SECRET;
     permissionGate.deny = false;
+    permissionGate.allowed = null;
+    permissionGate.calls.length = 0;
     mfaGate.deny = false;
     for (const key of Object.keys(permissionsByUser)) delete permissionsByUser[key];
     // security review #2: the callback now requires a signature-verified id_token
@@ -732,12 +736,50 @@ describe('sso routes', () => {
     app.route('/sso', ssoRoutes);
   });
 
-  it('gates provider mutations on sso:admin, not organizations:write', () => {
-    // recordedPermissionGuards is populated at module load when sso.ts registers
-    // its routes — before any beforeEach/clearAllMocks runs, so it survives resets.
-    expect(recordedPermissionGuards).toContainEqual(['sso', 'admin']);
-    expect(recordedPermissionGuards).not.toContainEqual(['organizations', 'write']);
+  it.each([
+    ['POST', '/providers'], ['PATCH', '/providers/provider-id'], ['DELETE', '/providers/provider-id'],
+    ['POST', '/providers/provider-id/status'], ['POST', '/providers/enforcement-preflight'],
+    ['POST', '/providers/provider-id/test'], ['POST', '/providers/provider-id/callback-test'],
+    ['POST', '/providers/provider-id/redirect-uri-mode'], ['POST', '/domains'],
+    ['POST', '/domains/domain-id/verify'], ['DELETE', '/domains/domain-id'],
+  ])('requires sso:admin, not device-move write permissions, for %s %s', async (method, path) => {
+    permissionGate.allowed = ['devices:write', 'organizations:write'];
+    const response = await app.request(`/sso${path}`, {
+      method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}),
+    });
+    expect(response.status).toBe(403);
+    expect(permissionGate.calls).toEqual([['sso', 'admin']]);
+    expect(db.select).not.toHaveBeenCalled();
+    expect(db.insert).not.toHaveBeenCalled();
+    expect(db.update).not.toHaveBeenCalled();
+    expect(db.delete).not.toHaveBeenCalled();
+    permissionGate.allowed = ['sso:admin'];
+    permissionGate.calls.length = 0;
+    const allowed = await app.request(`/sso${path}`, {
+      method, headers: { 'Content-Type': 'application/json' }, body: '{',
+    });
+    expect(allowed.status).toBe(400);
+    expect(permissionGate.calls).toEqual([['sso', 'admin']]);
   });
+
+  it.each(['/callback', '/callback/00000000-0000-4000-8000-000000000030'])(
+    'dispatches device-move state through the real %s route and separates its cookie HMAC',
+    async path => {
+      const state = `device-move:${'a'.repeat(64)}`;
+      const cookieName = `breeze_sso_device_move_${'a'.repeat(64)}`;
+      const signedCookie = (label: string) => `${cookieName}=${createHmac('sha256', SSO_STATE_COOKIE_SECRET)
+        .update(`${label}:${state}`).digest('hex')}`;
+      const request = (label: string) => app.request(`/sso${path}?state=${state}&code=code`, {
+        headers: { Cookie: signedCookie(label) },
+      });
+      expect((await request('sso-login-state')).status).toBe(403);
+      expect(pendingLinkRedis.get).not.toHaveBeenCalled();
+      pendingLinkRedis.get.mockResolvedValueOnce(null);
+      expect((await request('sso-device-move-state')).status).toBe(410);
+      expect(pendingLinkRedis.get).toHaveBeenCalledWith(`sso:device-move:state:${state}`);
+      expect(exchangeCodeForTokens).not.toHaveBeenCalled();
+    },
+  );
 
   it('returns providers for the organization', async () => {
     vi.mocked(db.select).mockReturnValue({
@@ -2974,6 +3016,28 @@ describe('sso routes', () => {
       expect(exchangeCodeForTokens).not.toHaveBeenCalled();
     });
 
+    it("answers the provider's own error with a fixed code and keeps its text in the server log, on one bounded line", async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        const query = new URLSearchParams({
+          error: 'access_denied',
+          error_description: `first line\r\nsecond line ${'x'.repeat(1000)}`,
+          state: 'state',
+        });
+        const res = await app.request(`/sso/callback?${query}`, { headers: { cookie: ssoStateCookieHeader('state') } });
+
+        expect(res.status).toBe(302);
+        expect(res.headers.get('location')).toBe('/login?error=sso_error');
+        expect(warn).toHaveBeenCalledTimes(1);
+        const line = String(warn.mock.calls[0]![0]);
+        expect(line).toContain('access_denied (first line second line x');
+        expect(line).not.toMatch(/[\r\n]/);
+        expect(line.length).toBeLessThan(400);
+      } finally {
+        warn.mockRestore();
+      }
+    });
+
     it('rejects an id_token whose signature fails verification', async () => {
       wireHappyPathDb();
       // Provider has jwksUrl, so the callback verifies the id_token signature.
@@ -2993,7 +3057,7 @@ describe('sso routes', () => {
       });
 
       expect(res.status).toBe(302);
-      expect(res.headers.get('location') ?? '').toContain('/login?error=sso_error');
+      expect(res.headers.get('location')).toBe('/login?error=sso_error');
       expect(verifyIdTokenSignature).toHaveBeenCalled();
     });
 
@@ -3009,7 +3073,7 @@ describe('sso routes', () => {
         headers: { cookie: ssoStateCookieHeader('state') }
       });
 
-      expect(res.headers.get('location') ?? '').toContain('/login?error=sso_error');
+      expect(res.headers.get('location')).toBe('/login?error=sso_error');
       expect(verifyIdTokenSignature).toHaveBeenCalledTimes(1);
       const options = vi.mocked(verifyIdTokenSignature).mock.calls[0]![3];
       expect(options).toEqual({ mode: 'login' });
@@ -3149,7 +3213,7 @@ describe('sso routes', () => {
 
       const res = await doCallback();
       expect(res.status).toBe(302);
-      expect(res.headers.get('location') ?? '').toContain('/login?error=sso_error');
+      expect(res.headers.get('location')).toBe('/login?error=sso_error');
       expect(exchangeCodeForTokens).not.toHaveBeenCalled();
     });
 
@@ -3161,7 +3225,7 @@ describe('sso routes', () => {
 
       const res = await doCallback();
       expect(res.status).toBe(302);
-      expect(res.headers.get('location') ?? '').toContain('/login?error=sso_error');
+      expect(res.headers.get('location')).toBe('/login?error=sso_error');
       expect(exchangeCodeForTokens).not.toHaveBeenCalled();
     });
 
@@ -3571,7 +3635,7 @@ describe('sso routes', () => {
         const base = `http://idp.internal.test:${port}`;
         return { ...config, tokenUrl: `${base}/token`, userInfoUrl: `${base}/userinfo`, allowPrivateNetwork: true };
       };
-      const FAILED_SIGN_IN = `/login?error=sso_error&message=${encodeURIComponent('request did not complete within 30000ms')}`;
+      const FAILED_SIGN_IN = '/login?error=sso_error';
 
       let consoleError: ReturnType<typeof vi.spyOn> | undefined;
 
@@ -6248,9 +6312,11 @@ describe('sso routes', () => {
       );
 
       const usersInsertValues = vi.fn(() => ({
-        returning: vi.fn().mockResolvedValue([{
-          id: NEW_USER_UUID, email: 'new@example.com', name: 'New User', orgId: ORG_UUID, partnerId: PARTNER_UUID
-        }])
+        onConflictDoNothing: vi.fn(() => ({
+          returning: vi.fn().mockResolvedValue([{
+            id: NEW_USER_UUID, email: 'new@example.com', name: 'New User', orgId: ORG_UUID, partnerId: PARTNER_UUID
+          }]),
+        })),
       }));
       const orgUsersInsertValues = vi.fn(() => ({
         returning: vi.fn().mockResolvedValue([]),
@@ -6291,6 +6357,40 @@ describe('sso routes', () => {
       });
     });
 
+    // An email that is already in use inserts no row; any other failed statement
+    // stays an unexpected error, logged on the server and not in the location.
+    it.each([
+      ['an email already in use', async () => [], '/login?error=user_creation_failed'],
+      ['another failed statement', async () => { throw new Error('Failed query: insert into "users"'); }, '/login?error=sso_error'],
+    ])('answers %s on the JIT insert with a fixed code and issues nothing', async (_case, returning, location) => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+      permissionsByUser[CONFIGURER_UUID] = { permissions: [{ resource: 'users', action: 'write' }] };
+      primeJitCallback(
+        jitProvider(),
+        selLimit([ORG_ROLE_ROW]),
+        selLimit([{ id: CONFIGURER_UUID, status: 'active' }]),
+        selLimit([{ partnerId: PARTNER_UUID }]),
+        selLimit([{ parentRoleId: null }]),
+        selJoin([{ resource: 'users', action: 'write' }]),
+      );
+      const onConflictDoNothing = vi.fn(() => ({ returning }));
+      vi.mocked(db.insert).mockImplementation(() => ({ values: vi.fn(() => ({ onConflictDoNothing })) }) as any);
+      try {
+        const res = await doJitCallback();
+
+        expect(res.status).toBe(302);
+        expect(res.headers.get('location')).toBe(location);
+        expect(onConflictDoNothing).toHaveBeenCalledWith({ target: usersTable.email });
+        expect(db.insert).toHaveBeenCalledTimes(1);
+        expect(issueUserSessionMock).not.toHaveBeenCalled();
+        expect(errorLog).toHaveBeenCalledTimes(location.endsWith('sso_error') ? 1 : 0);
+      } finally {
+        vi.mocked(console.warn).mockRestore();
+        errorLog.mockRestore();
+      }
+    });
+
     it('refuses JIT onto a Breeze-managed org through a provider that already exists there', async () => {
       const { managedOrgRefusal } = await import('../services/unassignedPool/protectedOrg');
       vi.mocked(managedOrgRefusal).mockImplementation(async (orgId: string) => (
@@ -6312,9 +6412,11 @@ describe('sso routes', () => {
           selLimit([])
         );
         const usersInsertValues = vi.fn(() => ({
-          returning: vi.fn().mockResolvedValue([{
-            id: NEW_USER_UUID, email: 'new@example.com', name: 'New User', orgId: ORG_UUID, partnerId: PARTNER_UUID
-          }])
+          onConflictDoNothing: vi.fn(() => ({
+            returning: vi.fn().mockResolvedValue([{
+              id: NEW_USER_UUID, email: 'new@example.com', name: 'New User', orgId: ORG_UUID, partnerId: PARTNER_UUID
+            }]),
+          })),
         }));
         const orgUsersInsertValues = vi.fn(() => ({
           returning: vi.fn().mockResolvedValue([]),
@@ -6423,9 +6525,11 @@ describe('sso routes', () => {
         selLimit([])                                            // existing identity → none
       );
       const usersInsertValues = vi.fn(() => ({
-        returning: vi.fn().mockResolvedValue([{
-          id: NEW_USER_UUID, email: 'new@example.com', name: 'New User', orgId: ORG_UUID, partnerId: PARTNER_UUID
-        }])
+        onConflictDoNothing: vi.fn(() => ({
+          returning: vi.fn().mockResolvedValue([{
+            id: NEW_USER_UUID, email: 'new@example.com', name: 'New User', orgId: ORG_UUID, partnerId: PARTNER_UUID
+          }]),
+        })),
       }));
       const orgUsersInsertValues = vi.fn(() => ({ returning: vi.fn().mockResolvedValue([]) }));
       vi.mocked(db.insert)
@@ -6438,7 +6542,7 @@ describe('sso routes', () => {
       // unexpected error) and redirected — NOT silently provisioned, even
       // though every downstream mock was primed to let provisioning succeed.
       expect(res.status).toBe(302);
-      expect(res.headers.get('location')).toContain('/login?error=sso_error');
+      expect(res.headers.get('location')).toBe('/login?error=sso_error');
       expect(db.insert).not.toHaveBeenCalled();
     });
   });
@@ -6641,7 +6745,7 @@ describe('sso routes', () => {
 
       // The preflight discloses active-user emails axis-wide — its auth chain
       // must be exactly as hard as the writes it fronts. The global
-      // recordedPermissionGuards assertion can't tell which route carries
+      // Registration alone cannot tell which route carries
       // which guard, so pin authMiddleware and requireMfa here directly.
       it('401s without authentication (no population read)', async () => {
         vi.mocked(authMiddleware).mockImplementation((c: any) => c.json({ error: 'Unauthorized' }, 401));

@@ -220,6 +220,8 @@ func writeAdjacencyStateFile(path string, b []byte) error {
 type adjacencyPostBody struct {
 	ParentJobID string      `json:"parentJobId"`
 	Report      AdjacencyV2 `json:"report"`
+	// VerifiedNetwork is on guarded scans only (index C4).
+	VerifiedNetwork map[string]any `json:"verifiedNetwork,omitempty"`
 }
 
 // AdjacencyReceipt is one section's ingest verdict.
@@ -281,6 +283,8 @@ type AdjacencyTransport struct {
 	Poster          AdjacencyPoster
 	State           *AdjacencyStateStore
 	Now             func() time.Time
+	// VerifiedNetwork is what a guarded scan proved; nil on any other.
+	VerifiedNetwork map[string]any
 }
 
 // AdjacencyPostOutcome summarizes one target (logging/tests only).
@@ -478,7 +482,7 @@ func (t *AdjacencyTransport) sendOne(ctx context.Context, target TargetPhysical)
 		s.Sequence, s.Pending = seq, pending
 	}, now)
 
-	body, err := json.Marshal(adjacencyPostBody{ParentJobID: t.ParentJobID, Report: report})
+	body, err := json.Marshal(adjacencyPostBody{ParentJobID: t.ParentJobID, Report: report, VerifiedNetwork: t.VerifiedNetwork})
 	if err != nil {
 		result.Reason = "encode_failed"
 		return result
@@ -525,7 +529,11 @@ func (t *AdjacencyTransport) sendOne(ctx context.Context, target TargetPhysical)
 	}, finished)
 	result.Accepted = accepted
 	if !accepted {
-		slog.Warn("adjacency report not accepted", "target", target.Target, "kind", report.ReportKind, "reason", result.Reason)
+		attrs := []any{"kind", report.ReportKind, "reason", result.Reason}
+		if t.VerifiedNetwork == nil { // a guarded run logs no list of hosts
+			attrs = append([]any{"target", target.Target}, attrs...)
+		}
+		slog.Warn("adjacency report not accepted", attrs...)
 	}
 	return result
 }

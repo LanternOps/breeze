@@ -89,15 +89,24 @@ vi.mock('../services/automationRuntime', async (importOriginal) => ({
 }));
 
 // The execute stage claims the recorded run before it runs it.
-vi.mock('../services/automationRunExecutionClaim', () => ({
+vi.mock('../services/configPolicyAutomationTriggerReads', async () =>
+  (await import('../services/__testutils__/automationWorkerModules')).legacyTriggerReadsModule());
+vi.mock('../services/automationQuietPeriod', async () =>
+  (await import('../services/__testutils__/automationWorkerModules')).quietPeriodOffModule());
+vi.mock('../services/automationRunExecutionClaim', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/automationRunExecutionClaim')>()),
   claimConfigPolicyRunExecution: vi.fn(async () => true),
   closeUnexecutedConfigPolicyRun: vi.fn(async () => true),
+  leaveOutRunDevicesInMaintenance: vi.fn(async () => new Set()),
 }));
+vi.mock('../services/maintenanceWindowBatch', () => ({ checkDeviceMaintenanceWindows: vi.fn(async () => new Map()) }));
 
 vi.mock('../services/featureConfigResolver', () => ({
   scanScheduledAutomations: vi.fn(async () => []),
   resolveAutomationsForDevice: vi.fn(async () => []),
   resolveAutomationsForDeviceWithPolicy: vi.fn(async () => null),
+  resolveAutomationsForDevicesWithPolicy: async (ids: string[]) =>
+    (await import('../__tests__/helpers/automationWinnersMock')).resolveAutomationsForDevicesWithPolicy(ids),
   resolveMaintenanceConfigForDevice: vi.fn(async () => null),
   isInMaintenanceWindow: vi.fn(() => ({ active: false, suppressAutomations: false })),
 }));
@@ -142,6 +151,7 @@ import {
   resolveMaintenanceConfigForDevice,
 } from '../services/featureConfigResolver';
 import { AutomationTenantInactiveError } from '../services/tenantWorkEligibility';
+import { claimAutomationDevices } from '../services/automationQuietPeriod';
 import { __testOnly, queueEventTriggers, shutdownAutomationWorker } from './automationWorker';
 import { automationQueueJobDataSchema } from './queueSchemas';
 
@@ -666,7 +676,7 @@ describe('a configuration-policy automation of a tenant that is not active', () 
   /** The run row the trigger stage recorded, as the execute stage reads it. */
   const RECORDED_RUN = {
     id: CP_RUN_ID, automationId: null, configPolicyId: 'cp-1',
-    occurrenceKey: 'cpa-1:schedule:202612080200', triggeredBy: 'schedule:202612080200', targetDeviceIds: ['dev-1'],
+    occurrenceKey: 'cpa-1:schedule:202612080200', triggeredBy: 'schedule:202612080200', targetDeviceIds: ['dev-1'], itemRowId: 'cpa-1',
   };
 
   it.each(NOT_ACTIVE)('its scheduled occurrence is skipped before any device is read when $label', async ({ row }) => {
@@ -783,6 +793,9 @@ describe('a configuration-policy automation of a tenant that is not active', () 
     expect(recordConfigPolicyAutomationRun).toHaveBeenCalledTimes(1);
     expect(result).toEqual({ skipped: 'tenant_inactive' });
     expect(addMock).not.toHaveBeenCalled();
+    // #13838: no run was recorded, so the quiet-period claim is given back.
+    const [claim] = await Promise.all(vi.mocked(claimAutomationDevices).mock.results.map((r) => r.value));
+    expect(claim.release).toHaveBeenCalledTimes(1);
   });
 
   it('an event fan-out whose policy owner stops being active while the run is being recorded skips that automation only', async () => {
@@ -809,6 +822,9 @@ describe('a configuration-policy automation of a tenant that is not active', () 
     expect(recordConfigPolicyAutomationRun).toHaveBeenCalledTimes(2);
     const runs = addMock.mock.calls.filter((call) => call[0] === 'execute-config-policy-run');
     expect(runs.map((call) => call[1].configPolicyAutomationId)).toEqual(['cpa-2']);
+    // #13838: the refused automation's quiet-period claim is given back; the other keeps its own.
+    const claims = await Promise.all(vi.mocked(claimAutomationDevices).mock.results.map((r) => r.value));
+    expect(claims.map((claim) => vi.mocked(claim.release).mock.calls.length)).toEqual([1, 0]);
   });
 
   const EXECUTE_JOB = {

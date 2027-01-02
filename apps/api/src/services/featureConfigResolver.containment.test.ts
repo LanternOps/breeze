@@ -100,10 +100,15 @@ vi.mock('drizzle-orm', () => {
 
 vi.mock('./executionTargetGating', () => ({
   createExecutionTargetScan: () => ({ rows: new Map(), notFound: new Set(), pending: new Map() }),
-  resolveExecutionSafeGroupIds: vi.fn(async (ids: string[]) => ({ allowedGroupIds: ids, refusedGroups: [] })),
+  resolveExecutionSafeGroupIds: vi.fn(async (ids: string[]) => ({ allowedGroupIds: ids, refusedGroups: [], notAdmittedGroupIds: [] })),
 }));
 
-import { resolveExecutionSafeGroupIds } from './executionTargetGating';
+vi.mock('./executionGroupMembers', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./executionGroupMembers')>()),
+  executionGroupsForDevice: vi.fn(async () => ({ storedGroupIds: [], executionGroupIds: [], refusedGroups: [], notAdmittedGroupIds: [] })),
+}));
+
+import { executionGroupsForDevice } from './executionGroupMembers';
 import { runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { createHash } from 'node:crypto';
 import { resolveContainmentPolicy } from './featureConfigResolver';
@@ -196,16 +201,32 @@ describe('resolveContainmentPolicy', () => {
     expect(withSystemDbAccessContext).not.toHaveBeenCalled();
   });
 
-  it('removes execution-unsafe groups from the assignment targets', async () => {
+  it('removes execution-unsafe groups from the assignment targets; a stored group that is no execution group may only restrict', async () => {
     selectMock.mockReturnValueOnce(makeChain([DEVICE]))
       .mockReturnValueOnce(makeChain([{ partnerId: 'partner-1', type: 'customer' }]))
       .mockReturnValueOnce(makeChain([{ groupId: 'self-selected-group' }]))
+      .mockReturnValueOnce(makeChain([]))
       .mockReturnValueOnce(makeChain([]));
-    vi.mocked(resolveExecutionSafeGroupIds).mockResolvedValueOnce({ allowedGroupIds: [], refusedGroups: [] });
+    // A reviewed group the device waits to be admitted to: no execution group, no refusal.
+    vi.mocked(executionGroupsForDevice).mockResolvedValueOnce({ storedGroupIds: ['self-selected-group'], executionGroupIds: [], refusedGroups: [], notAdmittedGroupIds: ['self-selected-group'] });
     await resolveContainmentPolicy('device-1');
-    expect(resolveExecutionSafeGroupIds).toHaveBeenCalledWith(['self-selected-group'], { members: { scope: 'device', deviceId: 'device-1' } });
+    expect(executionGroupsForDevice).toHaveBeenCalledWith('device-1', { scope: 'device' });
     const query = selectMock.mock.results[3]!.value;
     expect(JSON.stringify(query.where.mock.calls)).not.toContain('self-selected-group');
+    const restrictOnly = selectMock.mock.results[4]!.value;
+    expect(JSON.stringify(restrictOnly.where.mock.calls)).toContain('self-selected-group');
+  });
+
+  it('containment: permits come from execution groups (capability-granting); a stored group that is not one only restricts', async () => {
+    // With reviewed groups on, a device a person admitted to a group whose rule no longer matches it
+    // has that group as an execution group with no stored row: its assignment still applies.
+    selectMock.mockReturnValueOnce(makeChain([DEVICE]))
+      .mockReturnValueOnce(makeChain([{ partnerId: 'partner-1', type: 'customer' }]))
+      .mockReturnValueOnce(makeChain([]))
+      .mockReturnValueOnce(makeChain([]));
+    vi.mocked(executionGroupsForDevice).mockResolvedValueOnce({ storedGroupIds: [], executionGroupIds: ['admitted-group'], refusedGroups: [], notAdmittedGroupIds: [] });
+    await resolveContainmentPolicy('device-1');
+    expect(JSON.stringify(selectMock.mock.results[3]!.value.where.mock.calls)).toContain('admitted-group');
   });
 
   describe('refused groups (#10100)', () => {
@@ -222,7 +243,7 @@ describe('resolveContainmentPolicy', () => {
         // restriction it narrows nothing.
         .mockReturnValueOnce(makeChain([{ targetId: 'carries-policy', featureLinkId: 'refused-link', sourcePolicyId: 'policy-refused',
           inlineSettings: { version: 1 }, assignmentLevel: 'device_group', assignmentPriority: 0, assignmentCreatedAt: new Date(0) }]));
-      vi.mocked(resolveExecutionSafeGroupIds).mockResolvedValueOnce({ allowedGroupIds: [], refusedGroups: refused });
+      vi.mocked(executionGroupsForDevice).mockResolvedValueOnce({ storedGroupIds: ['carries-policy', 'no-policy-here'], executionGroupIds: [], refusedGroups: refused, notAdmittedGroupIds: [] });
     };
     it('names only the refused groups that carry a containment policy', async () => {
       reads([]);
@@ -274,7 +295,7 @@ describe('resolveContainmentPolicy', () => {
         .mockReturnValueOnce(makeChain([{ groupId: 'grp-self' }]))
         .mockReturnValueOnce(makeChain(trusted))
         .mockReturnValueOnce(makeChain(refusedRows));
-      vi.mocked(resolveExecutionSafeGroupIds).mockResolvedValueOnce({ allowedGroupIds: [], refusedGroups: [refusedGroup] });
+      vi.mocked(executionGroupsForDevice).mockResolvedValueOnce({ storedGroupIds: ['grp-self'], executionGroupIds: [], refusedGroups: [refusedGroup], notAdmittedGroupIds: [] });
       return resolveContainmentPolicy('device-1');
     }
 

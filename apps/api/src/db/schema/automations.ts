@@ -1,4 +1,4 @@
-import type { RemediationTriggerKind } from '@breeze/shared';
+import type { AutomationTriggerType, RemediationTriggerKind } from '@breeze/shared';
 import { sql } from 'drizzle-orm';
 import { pgTable, uuid, varchar, text, timestamp, boolean, jsonb, pgEnum, integer, index, uniqueIndex, check, foreignKey } from 'drizzle-orm/pg-core';
 import { organizations, partners } from './orgs';
@@ -14,8 +14,9 @@ export const automationOnFailureEnum = pgEnum('automation_on_failure', ['stop', 
 // report phantom drift. A run reaches `cancelled` the moment a stop is
 // REQUESTED (that write is the dispatch fence); its children keep closing
 // honestly underneath and `completed_at` is stamped only once they are all
-// terminal.
-export const automationRunStatusEnum = pgEnum('automation_run_status', ['running', 'completed', 'failed', 'partial', 'cancelled']);
+// terminal. `skipped` (#9900 A1a) is appended last for the same reason: a
+// slot that deliberately did not run, with its reason in `skip_reason`.
+export const automationRunStatusEnum = pgEnum('automation_run_status', ['running', 'completed', 'failed', 'partial', 'cancelled', 'skipped']);
 export const automationResourceKindEnum = pgEnum('automation_resource_kind', ['script', 'software_catalog', 'notification_channel']);
 export const automationResourceBindingStateEnum = pgEnum('automation_resource_binding_state', ['active', 'quarantined']);
 // Per-device outcome within a single automation run (#2023). `pending` = row
@@ -159,11 +160,34 @@ export const automationRuns = pgTable('automation_runs', {
   completedAt: timestamp('completed_at'),
   logs: jsonb('logs').default([]),
   /**
+   * #9900 A1a — why a `skipped` run did not run (an AUTOMATION_RUN_SKIP_REASONS
+   * value from @breeze/shared). NULL on every other status.
+   */
+  skipReason: varchar('skip_reason', { length: 64 }),
+  /** Targeted devices left out because they were not admitted to a reviewed group; NULL where not counted. */
+  devicesNotAdmitted: integer('devices_not_admitted'),
+  /**
+   * The stable key of the configuration-policy automation item this run
+   * belongs to (`config_policy_automations.item_key`). NULL on standalone runs
+   * and on runs recorded before the key existed; `configItemName` keeps the
+   * item's name at run time.
+   */
+  configItemKey: uuid('config_item_key'),
+  /**
+   * #13838 (C10) — the kind and stable key of the configuration-policy
+   * trigger that created this run (`config_policy_automation_triggers
+   * .trigger_key`, or the item's own key for an item read as its legacy
+   * single trigger). NULL on standalone runs and on runs recorded before the
+   * columns existed.
+   */
+  triggerKind: varchar('trigger_kind', { length: 16 }).$type<AutomationTriggerType>(),
+  triggerKey: uuid('trigger_key'),
+  /**
    * #3189 — the trigger occurrence this run was minted for (`schedule:<slot>`,
    * `event:<eventId>`, or `<configPolicyAutomationId>:schedule:<slot>`). A
    * replayed trigger job conflicts on the partial unique indexes below and
    * reuses the existing run. NULL for manual, webhook and subject-response
-   * runs, which are never deduplicated this way.
+   * runs, which are never deduplicated this way (webhook runs: the digests below).
    */
   occurrenceKey: varchar('occurrence_key', { length: 255 }),
   /**
@@ -197,6 +221,13 @@ export const automationRuns = pgTable('automation_runs', {
    */
   executionClaimedBy: text('execution_claimed_by'),
   executionClaimedAt: timestamp('execution_claimed_at', { withTimezone: true }),
+  /**
+   * The signed webhook delivery that started this run: the digest of its
+   * verified signature (unique per automation) and of the sender's event id
+   * (compared inside the signature window). NULL on every other run.
+   */
+  webhookSignatureDigest: varchar('webhook_signature_digest', { length: 64 }),
+  webhookEventDigest: varchar('webhook_event_digest', { length: 64 }),
   createdAt: timestamp('created_at').defaultNow().notNull()
 }, (table) => ({
   automationOccurrenceUnique: uniqueIndex('automation_runs_automation_occurrence_uq')
@@ -205,11 +236,30 @@ export const automationRuns = pgTable('automation_runs', {
   configPolicyOccurrenceUnique: uniqueIndex('automation_runs_config_policy_occurrence_uq')
     .on(table.configPolicyId, table.occurrenceKey)
     .where(sql`${table.automationId} IS NULL AND ${table.occurrenceKey} IS NOT NULL`),
-  // #4342 W5 retention (2027-01-23-130000, built CONCURRENTLY): terminal-run
-  // age scan (jobs/historyRetention/runHistory.ts).
-  terminalCompletedIdx: index('automation_runs_terminal_completed_idx')
+  // #4342 W5 retention: terminal-run age scan (jobs/historyRetention/runHistory.ts).
+  // Rebuilt CONCURRENTLY under this name with `skipped` (2027-02-17-100150,
+  // #9900 A1a); its predicate is the retention job's status list verbatim.
+  terminalCompletedIdx: index('automation_runs_terminal_completed_at_idx')
     .on(table.completedAt)
-    .where(sql`${table.status} IN ('completed', 'failed', 'partial', 'cancelled')`),
+    .where(sql`${table.status} IN ('completed', 'failed', 'partial', 'cancelled', 'skipped')`),
+  // #13827: the configuration-policy run list (newest first, keyset on
+  // (started_at, id)) per automation item and per policy (2027-02-17-100150).
+  configItemKeyStartedIdx: index('automation_runs_config_item_key_started_idx')
+    .on(table.configItemKey, table.startedAt.desc(), table.id.desc())
+    .where(sql`${table.configItemKey} IS NOT NULL`),
+  configPolicyStartedIdx: index('automation_runs_config_policy_started_idx')
+    .on(table.configPolicyId, table.startedAt.desc(), table.id.desc())
+    .where(sql`${table.automationId} IS NULL`),
+  webhookSignatureUnique: uniqueIndex('automation_runs_webhook_signature_uq')
+    .on(table.automationId, table.webhookSignatureDigest)
+    .where(sql`${table.automationId} IS NOT NULL AND ${table.webhookSignatureDigest} IS NOT NULL`),
+  webhookEventIdx: index('automation_runs_webhook_event_idx')
+    .on(table.automationId, table.webhookEventDigest, table.createdAt)
+    .where(sql`${table.webhookEventDigest} IS NOT NULL`),
+  // jobs/automationRunSweep.ts and jobs/policyRemediationRunSweep.ts: the runs that have not ended.
+  runningCreatedIdx: index('automation_runs_running_created_idx')
+    .on(table.createdAt, table.id)
+    .where(sql`${table.status} = 'running'`),
   executionClaimCheck: check(
     'automation_runs_execution_claim_chk',
     sql`(${table.executionClaimedBy} IS NULL) = (${table.executionClaimedAt} IS NULL)`,

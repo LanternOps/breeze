@@ -40,16 +40,21 @@ async function loadWorkTypes(): Promise<WorkTypeOption[] | null> {
           return null;
         }
         const body = await response.json();
+        // A caller with billing_profiles:read gets full rows. One that only logs
+        // time (time_entries:write) gets { id, name } of ACTIVE work types and no
+        // isActive field (#13584), so an absent isActive means active.
         if (!Array.isArray(body?.workTypes) || !body.workTypes.every((item: unknown) => {
           if (!item || typeof item !== 'object') return false;
           const option = item as Partial<WorkTypeOption>;
           return typeof option.id === 'string' && typeof option.name === 'string'
-            && typeof option.isActive === 'boolean';
+            && (option.isActive === undefined || typeof option.isActive === 'boolean');
         })) {
           console.error(LOG_TAG, 'work type list response was malformed; expected { workTypes: WorkTypeOption[] }');
           return null;
         }
-        const options = (body.workTypes as WorkTypeOption[]).filter((option) => option.isActive);
+        const options = (body.workTypes as Array<Omit<WorkTypeOption, 'isActive'> & { isActive?: boolean }>)
+          .filter((option) => option.isActive !== false)
+          .map((option) => ({ ...option, isActive: true }));
         if (cache.generation === generation) cache.value = options;
         return options;
       } catch (err) {

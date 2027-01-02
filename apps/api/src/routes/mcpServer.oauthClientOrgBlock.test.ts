@@ -228,7 +228,7 @@ describe('MCP partner-scope OAuth context honours the organization client block'
     expect(lastDispatchedAuth().accessibleOrgIds).toEqual([ORG_A, ORG_B]);
   });
 
-  it('the request audit row is attributed to an organization the client can reach, never one that blocks it', async () => {
+  it('the request audit row of a partner-wide client names no organization, blocked or not', async () => {
     const requestAuditOrgId = () => {
       const row = vi.mocked(writeAuditEvent).mock.calls
         .map((call) => call[1] as { resourceType?: string; orgId?: string | null })
@@ -240,15 +240,15 @@ describe('MCP partner-scope OAuth context honours the organization client block'
     // ORG_A is the partner's oldest organization and blocks the client.
     state.blocks.add(`${CLIENT}:${ORG_A}`);
     await callTool(...TOOL_CALLS[1]!);
-    expect(requestAuditOrgId()).toBe(ORG_B);
+    expect(requestAuditOrgId()).toBeNull();
 
     vi.mocked(writeAuditEvent).mockClear();
     state.blocks.clear();
     await callTool(...TOOL_CALLS[1]!);
-    expect(requestAuditOrgId()).toBe(ORG_A);
+    expect(requestAuditOrgId()).toBeNull();
   });
 
-  it('the legacy stream-open audit row never names an organization that blocks the client', async () => {
+  it('the legacy stream-open audit row of a partner-wide client belongs to the partner', async () => {
     const openAudit = async () => {
       vi.mocked(writeAuditEvent).mockClear();
       const res = await mcpServerRoutes.request('/sse', { method: 'GET', headers: { Authorization: 'Bearer token' } });
@@ -260,13 +260,11 @@ describe('MCP partner-scope OAuth context honours the organization client block'
       return row;
     };
 
-    // ORG_A is the partner's oldest organization and blocks the client; the
-    // row keeps its partner attribution.
     state.blocks.add(`${CLIENT}:${ORG_A}`);
     expect(await openAudit()).toMatchObject({ orgId: null, partnerId: 'partner-1' });
 
     state.blocks.clear();
-    expect(await openAudit()).toMatchObject({ orgId: ORG_A, partnerId: 'partner-1' });
+    expect(await openAudit()).toMatchObject({ orgId: null, partnerId: 'partner-1' });
   });
 
   it('a failed block read refuses the call instead of dispatching with every organization', async () => {

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { assertSomeValidCveIds, isValidCveId, warnMalformedCveIds } from './cveId';
 
 const BASE_URL = 'https://api.msrc.microsoft.com/cvrf/v3.0';
@@ -42,6 +43,9 @@ type CvrfVulnerability = {
 };
 
 type CvrfDocument = {
+  DocumentTracking?: {
+    CurrentReleaseDate?: unknown;
+  };
   ProductTree?: {
     FullProductName?: unknown;
   };
@@ -122,6 +126,15 @@ export async function fetchCvrf(month: string): Promise<unknown> {
   }
 
   return res.body;
+}
+
+/**
+ * Changes when the document does: MSRC's own release date for this revision,
+ * or a hash of the whole document if it carries none.
+ */
+export function cvrfRevision(doc: unknown): string {
+  const released = stringValue((doc as CvrfDocument | null)?.DocumentTracking?.CurrentReleaseDate);
+  return released ?? `sha256:${createHash('sha256').update(JSON.stringify(doc) ?? '').digest('hex')}`;
 }
 
 export interface MsrcParseResult {

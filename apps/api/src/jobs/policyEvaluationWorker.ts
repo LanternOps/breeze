@@ -5,12 +5,15 @@
  */
 
 import { Job, Queue, Worker } from 'bullmq';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import * as dbModule from '../db';
 import { automationPolicies } from '../db/schema';
+import { enqueueOrReplaceStale } from '../services/bullmqUtils';
 import { getBullMQConnection } from '../services/redis';
+import { captureException } from '../services/sentry';
+import { sweepPolicyRemediationRuns } from './policyRemediationRunSweep';
 import { attachWorkerObservability } from './workerObservability';
-import { evaluatePolicy, scanAndEvaluateConfigPolicyCompliance } from '../services/policyEvaluationService';
+import { evaluatePolicy, scanAndEvaluateConfigPolicyComplianceInBatches } from '../services/policyEvaluationService';
 import type { ComplianceAlertReconcileResult } from '../services/complianceAlertReconcile';
 import type { ComplianceAlertReconcileScope } from '../services/complianceAlertReconcileTrigger';
 
@@ -82,6 +85,11 @@ function isPolicyDue(policy: typeof automationPolicies.$inferSelect, nowMs: numb
   return nowMs - policy.lastEvaluatedAt.getTime() >= intervalMs;
 }
 
+/** How long a due policy waits after an evaluation that failed: its own interval, 15 minutes at most. */
+function retryAfterMs(policy: typeof automationPolicies.$inferSelect): number {
+  return Math.min(15, Math.max(1, policy.checkIntervalMinutes)) * 60 * 1000;
+}
+
 export function getPolicyEvaluationQueue(): Queue<PolicyEvaluationJobData> {
   if (!policyEvaluationQueue) {
     policyEvaluationQueue = new Queue<PolicyEvaluationJobData>(POLICY_EVALUATION_QUEUE, {
@@ -91,37 +99,58 @@ export function getPolicyEvaluationQueue(): Queue<PolicyEvaluationJobData> {
   return policyEvaluationQueue;
 }
 
+/** The due set is read in its own transaction; the jobs are added after it. */
 async function processScanDuePolicies(): Promise<{ queued: number }> {
+  try {
+    return { queued: await queueDuePolicies() };
+  } finally {
+    // Also when the due policies could not be read: nothing else looks at these runs.
+    try {
+      // Loaded on first use, like the reconcile below: it pulls in the automation worker.
+      const { getAutomationQueue } = await import('./automationWorker');
+      await sweepPolicyRemediationRuns(getAutomationQueue() as Queue);
+    } catch (error) {
+      // The runs are unchanged: the next scan looks at them again.
+      console.error('[PolicyEvaluationWorker] Could not look for remediation runs that were not started:', error);
+      captureException(error, undefined, undefined, { fingerprint: ['policy-evaluation', 'remediation-run-sweep'] });
+    }
+  }
+}
+
+async function queueDuePolicies(): Promise<number> {
   const nowMs = Date.now();
-  const policies = await db
+  const policies = await runWithSystemDbAccess(() => db
     .select()
     .from(automationPolicies)
-    .where(eq(automationPolicies.enabled, true));
-
-  const duePolicies = policies.filter((policy) => isPolicyDue(policy, nowMs));
-
-  if (duePolicies.length === 0) {
-    return { queued: 0 };
-  }
+    .where(eq(automationPolicies.enabled, true)));
 
   const queue = getPolicyEvaluationQueue();
-
-  await queue.addBulk(
-    duePolicies.map((policy) => ({
-      name: 'evaluate-policy',
-      data: {
-        type: 'evaluate-policy',
-        policyId: policy.id,
-      },
-      opts: {
-        jobId: `policy-evaluate-${policy.id}`,
-        removeOnComplete: true,
-        removeOnFail: { count: 100 },
-      },
-    }))
-  );
-
-  return { queued: duePolicies.length };
+  let queued = 0;
+  for (const policy of policies) {
+    if (!isPolicyDue(policy, nowMs)) continue;
+    const jobId = `policy-evaluate-${policy.id}`;
+    try {
+      // An evaluation that fails leaves its policy due. Not again every minute.
+      const last = await queue.getJob(jobId);
+      if (last?.finishedOn && await last.isFailed() && nowMs - last.finishedOn < retryAfterMs(policy)) continue;
+      // The policy row says that its check is due. A job that has ended under
+      // this id, failed ones included, must not stand in for a new one.
+      await enqueueOrReplaceStale(
+        queue as Queue,
+        'evaluate-policy',
+        jobId,
+        { type: 'evaluate-policy', policyId: policy.id },
+        { removeOnComplete: true, removeOnFail: { count: 100 } },
+        '[PolicyEvaluationWorker]',
+      );
+      queued += 1;
+    } catch (error) {
+      // Still due: the next scan asks again.
+      console.error(`[PolicyEvaluationWorker] Could not queue the evaluation of policy ${policy.id}:`, error);
+      captureException(error, undefined, policy.orgId ? { org_id: policy.orgId } : undefined, { fingerprint: ['policy-evaluation', 'enqueue'] });
+    }
+  }
+  return queued;
 }
 
 /**
@@ -135,10 +164,8 @@ async function processScanDuePolicies(): Promise<{ queued: number }> {
  * anything is enqueued. The worker calls these with no ambient context, so
  * this transaction is the outermost one and really commits when it returns.
  *
- * The config-compliance scan also publishes its policy.* events from
- * `afterCommit`. The policy-alert-bridge reads the committed compliance row on
- * its own connection, so an event published inside the transaction made the
- * first failing check raise nothing.
+ * The config-compliance scan does not use this: it commits per batch and hands
+ * each batch on itself (`scanAndEvaluateConfigPolicyComplianceInBatches`).
  */
 async function commitThenEnqueue<R extends object>(
   evaluate: () => Promise<R & { afterCommit?: () => Promise<void> }>,
@@ -164,7 +191,14 @@ async function admitEvaluatePolicy(policyId: string): Promise<{
   nonCompliant: number;
   afterCommit?: () => Promise<void>;
 }> {
-  const [policy] = await db
+  // One evaluation per due check, however often its job is delivered: the lock
+  // is held until this transaction ends, and `last_evaluated_at` commits with
+  // the remediation runs. (`claimDueComplianceDevices` does the same.) An
+  // advisory lock, not a row lock, so that saving the policy does not wait.
+  const [lock] = Array.from(await db.execute<{ locked: boolean }>(sql`
+    SELECT pg_try_advisory_xact_lock(hashtextextended(${`policy-evaluate:${policyId}`}, 0)) AS locked
+  `));
+  const [policy] = !lock?.locked ? [] : await db
     .select()
     .from(automationPolicies)
     .where(
@@ -175,7 +209,7 @@ async function admitEvaluatePolicy(policyId: string): Promise<{
     )
     .limit(1);
 
-  if (!policy) {
+  if (!policy || !isPolicyDue(policy, Date.now())) {
     return {
       policyId,
       devicesEvaluated: 0,
@@ -199,30 +233,36 @@ async function admitEvaluatePolicy(policyId: string): Promise<{
   };
 }
 
+/**
+ * #13957 — the scan owns its transactions: one short read of the due set, then
+ * one per batch of devices, each handing on its remediation runs and policy.*
+ * events once it has committed (#7347). It used to run inside one
+ * `commitThenEnqueue` transaction that held a pooled connection for the whole
+ * due fleet. Called with no ambient context (see the processor below).
+ */
 async function processConfigPolicyComplianceScan(): Promise<{
   rulesScanned: number;
   devicesEvaluated: number;
   devicesFailed: number;
   ruleSetsFailed: number;
+  devicesSkipped: number;
 }> {
   try {
-    return await commitThenEnqueue(async () => {
-      const result = await scanAndEvaluateConfigPolicyCompliance({ deferEnqueue: true });
-      return {
-        rulesScanned: result.rulesScanned,
-        devicesEvaluated: result.devicesEvaluated,
-        devicesFailed: result.devicesFailed,
-        ruleSetsFailed: result.ruleSetsFailed,
-        ...(result.afterCommit ? { afterCommit: result.afterCommit } : {}),
-      };
-    });
+    const result = await scanAndEvaluateConfigPolicyComplianceInBatches();
+    return {
+      rulesScanned: result.rulesScanned,
+      devicesEvaluated: result.devicesEvaluated,
+      devicesFailed: result.devicesFailed,
+      ruleSetsFailed: result.ruleSetsFailed,
+      devicesSkipped: result.devicesSkipped,
+    };
   } catch (error: unknown) {
     if (isRelationNotFoundError(error)) {
       if (!_configPolicyTableWarningLogged) {
         _configPolicyTableWarningLogged = true;
         console.warn('[PolicyEvaluationWorker] Config policy tables not found — run "pnpm db:migrate" to create them. Skipping compliance scan.');
       }
-      return { rulesScanned: 0, devicesEvaluated: 0, devicesFailed: 0, ruleSetsFailed: 0 };
+      return { rulesScanned: 0, devicesEvaluated: 0, devicesFailed: 0, ruleSetsFailed: 0, devicesSkipped: 0 };
     }
     throw error;
   }
@@ -284,6 +324,8 @@ export const __processReconcileComplianceAlerts = processReconcileComplianceAler
 export const __processConfigPolicyComplianceScan = processConfigPolicyComplianceScan;
 /** Test-only: the `evaluate-policy` job body, driven against real Postgres. */
 export const __processEvaluatePolicy = processEvaluatePolicy;
+/** Test-only: the `scan-due-policies` job body, driven against real Postgres and Redis. */
+export const __processScanDuePolicies = processScanDuePolicies;
 
 export function createPolicyEvaluationWorker(): Worker<PolicyEvaluationJobData> {
   return new Worker<PolicyEvaluationJobData>(
@@ -291,11 +333,12 @@ export function createPolicyEvaluationWorker(): Worker<PolicyEvaluationJobData> 
     async (job: Job<PolicyEvaluationJobData>) => {
       const { data } = job;
       if (data.type === 'scan-due-policies') {
-        return runWithSystemDbAccess(() => processScanDuePolicies());
+        return processScanDuePolicies();
       }
 
-      // #7347 — both evaluations own their transaction (commitThenEnqueue) and
-      // enqueue remediation runs only after it commits, so they run with NO
+      // #7347 — both evaluations own their transactions (evaluate-policy via
+      // commitThenEnqueue, the compliance scan one per batch, #13957) and
+      // enqueue remediation runs only after they commit, so they run with NO
       // ambient context here: wrapped in a worker transaction, theirs would
       // join it and the enqueue would again precede the commit.
       if (data.type === 'scan-config-policy-compliance') {

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/breeze-rmm/agent/internal/backup/literalpath"
 	"github.com/breeze-rmm/agent/internal/backup/providers"
 )
 
@@ -29,7 +30,7 @@ import (
 //
 // Errors follow uploadSnapshotFile: a cancelled or expired ctx is
 // errBackupStopped, anything else is returned as is.
-func uploadWithDigest(ctx context.Context, provider providers.BackupProvider, stagingDir, localPath, remotePath string) (providers.UploadDigest, error) {
+func uploadWithDigest(ctx context.Context, provider providers.BackupProvider, stagingDir, localPath, remotePath string, prepared ...*manifestUpload) (providers.UploadDigest, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -39,6 +40,11 @@ func uploadWithDigest(ctx context.Context, provider providers.BackupProvider, st
 	_, brokered := snapshotIDIssuerOf(provider)
 	du, ok := provider.(providers.DigestUploader)
 	if ok {
+		if len(prepared) > 0 {
+			if err := prepared[0].check(localPath); err != nil {
+				return providers.UploadDigest{}, err
+			}
+		}
 		d, err := du.UploadWithDigest(ctx, localPath, remotePath)
 		if err == nil {
 			return d, nil
@@ -56,6 +62,16 @@ func uploadWithDigest(ctx context.Context, provider providers.BackupProvider, st
 		// A brokered writer always reports the digest of what it sent; a
 		// second, staged upload through it would only hide a fault.
 		return providers.UploadDigest{}, fmt.Errorf("%w: the storage session writer reported no digest for %s", providers.ErrDigestUnavailable, remotePath)
+	}
+	if len(prepared) > 0 {
+		// Already a verified private copy. Never stage it again under a shared parent.
+		if err := prepared[0].check(localPath); err != nil {
+			return providers.UploadDigest{}, err
+		}
+		return prepared[0].digest, uploadSnapshotFile(ctx, provider, localPath, remotePath)
+	}
+	if configured, ok := ctx.Value(uploadCopyDirKey{}).(string); ok {
+		stagingDir = configured
 	}
 	return uploadStagedCopy(ctx, provider, stagingDir, localPath, remotePath)
 }
@@ -179,7 +195,7 @@ func uploadStagedCopy(ctx context.Context, provider providers.BackupProvider, st
 // it writes. The source's open/read errors are returned wrapped (%w), so the
 // caller's upload-failure classification still sees the underlying error.
 func stageCopy(ctx context.Context, dir, src string) (string, providers.UploadDigest, error) {
-	in, err := os.Open(src)
+	in, err := literalpath.Open(src)
 	if err != nil {
 		return "", providers.UploadDigest{}, fmt.Errorf("failed to open source file: %w", err)
 	}
@@ -244,6 +260,7 @@ func digestLocalFile(path string) (providers.UploadDigest, error) {
 type controlRecorder struct {
 	journal *snapshotJournal
 	objects map[string]PublishedObject
+	limits  manifestLimits // zero in production
 }
 
 func newControlRecorder(journal *snapshotJournal) *controlRecorder {
@@ -253,22 +270,30 @@ func newControlRecorder(journal *snapshotJournal) *controlRecorder {
 // publishControlObject uploads the control object at localPath (a temp file
 // the caller just wrote and nothing else touches) as role's key, and records
 // it. The recorded digest is the upload's; it must equal the file's own.
-func publishControlObject(ctx context.Context, provider providers.BackupProvider, stagingDir string, rec *controlRecorder, role, snapshotID, localPath string) (PublishedObject, error) {
+func publishControlObject(ctx context.Context, provider providers.BackupProvider, stagingDir string, rec *controlRecorder, role, snapshotID, localPath string, prepared ...*manifestUpload) (PublishedObject, error) {
 	key, err := ControlObjectKey(snapshotID, role)
 	if err != nil {
 		return PublishedObject{}, err
+	}
+	if len(prepared) > 0 {
+		if err := prepared[0].check(localPath); err != nil {
+			return PublishedObject{}, err
+		}
 	}
 	local, err := digestLocalFile(localPath)
 	if err != nil {
 		return PublishedObject{}, fmt.Errorf("digest %s before upload: %w", key, err)
 	}
+	if len(prepared) > 0 && local != prepared[0].digest {
+		return PublishedObject{}, errors.New("manifest staging file contents changed")
+	}
 	intended := PublishedObject{Role: role, Key: key, SHA256: local.SHA256, Size: local.Size}
 	if rec != nil && rec.journal != nil {
-		// Best effort, like every journal write: a failed checkpoint only
-		// costs the attestation of a later resumed run.
+		// Best effort: a lost record can cost a later attestation or
+		// require a brokered retry to rebuild the manifest.
 		_ = rec.journal.RecordPublishedObject(intended)
 	}
-	d, err := uploadWithDeadline(ctx, provider, stagingDir, localPath, key, local.Size)
+	d, err := uploadWithDeadline(ctx, provider, stagingDir, localPath, key, local.Size, prepared...)
 	if err != nil {
 		return PublishedObject{}, err
 	}

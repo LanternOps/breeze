@@ -56,6 +56,7 @@ import {
   type AssignmentToExpand,
 } from './configPolicyAssignmentDevices';
 import { policyReadCondition } from './configurationPolicy';
+import { reviewedGroupsExecute } from './executionGroupMembers';
 
 export interface ConfigPolicyReach {
   direct: number;
@@ -108,13 +109,16 @@ export interface ReachBudget {
 }
 
 /**
- * The most one resolver expansion costs. Reach counts a refused group's
- * members and audits nothing, so the device-group branch does not judge the
- * group and reads only its members; it is still charged two, a bound rather
- * than an exact count.
+ * What one resolver expansion must be able to afford before it runs: the
+ * statements of a target that references no other group. Every level but a
+ * device group is one device read. A device group reads its members and its
+ * devices; while reviewed groups run it is also judged (to find whether it is
+ * reviewed) and a reviewed group's admitted devices are read, four in all.
+ * The expansion is then charged what it actually ran (`onRead`).
  */
 function expansionStatementCost(level: string): number {
-  return level === 'device_group' ? 2 : 1;
+  if (level !== 'device_group') return 1;
+  return reviewedGroupsExecute() ? 4 : 2;
 }
 
 const REACH_EXPANSION_OPTIONS: AssignmentExpansionOptions = { refusedGroups: 'resolve', auditAction: null };
@@ -163,8 +167,13 @@ export async function expandAssignmentsToDevices(
         complete = false;
         continue;
       }
-      budget.remaining -= cost;
-      expanded = (await resolveAssignmentDevices(row, scope, REACH_EXPANSION_OPTIONS)).deviceIds;
+      // Charged what it ran. A group that references others is judged one read
+      // per reference level, so it can run past `cost`; then nothing more is
+      // expanded in this request (the overrun is at most that group's extra
+      // reference levels, once).
+      let ran = 0;
+      expanded = (await resolveAssignmentDevices(row, scope, { ...REACH_EXPANSION_OPTIONS, onRead: () => { ran += 1; } })).deviceIds;
+      budget.remaining = Math.max(0, budget.remaining - ran);
       memo.set(key, expanded);
     }
     for (const id of expanded) deviceIds.add(id);

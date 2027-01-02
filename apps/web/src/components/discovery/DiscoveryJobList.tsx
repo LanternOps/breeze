@@ -1,33 +1,55 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CheckCircle, Clock, AlertTriangle, PlayCircle, X, ArrowRight, CalendarClock, Filter } from 'lucide-react';
-import { useTranslation } from 'react-i18next';
+import '@/lib/i18n';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { AlertTriangle, ArrowRight, CalendarClock, CheckCircle, CircleSlash, Clock, PlayCircle } from 'lucide-react';
 import type { TFunction } from 'i18next';
-import { fetchWithAuth } from '../../stores/auth';
-import { widthPercentClass } from '@/lib/utils';
-import { extractApiError } from '@/lib/apiError';
-import { formatDateTime } from '@/lib/dateTimeFormat';
-import { ResponsiveTable, DataCard, CardField, CardActions } from '../shared/ResponsiveTable';
+import { useTranslation } from 'react-i18next';
+import { useLive } from '@/hooks/useLive';
 import { asList } from '@/lib/asList';
+import { formatDateTime } from '@/lib/dateTimeFormat';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { usePermissions } from '@/lib/permissions';
+import { handleActionError, runAction } from '@/lib/runAction';
+import { widthPercentClass } from '@/lib/utils';
+import { fetchWithAuth } from '../../stores/auth';
+import { valueOfField } from '../patches/oneValueFilter';
+import AccessDenied from '../shared/AccessDenied';
+import { CHIP_TONE } from '../shared/chipTones';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { FilterBar, type QuickFilter } from '../shared/filter';
+import { useListFilterHash } from '../shared/filter/useListFilterHash';
+import HashLink from '../shared/HashLink';
+import { ObjectList, type ListColumn, type ListQueryState, type ObjectAction } from '../shared/list';
+import { encodeListFilter } from '../shared/list/listFilterCodec';
+import { RowActions } from '../shared/list/RowActions';
+import { EmptyState, MissingValue } from '../shared/states';
+import { JOB_STATUSES, discoveryJobFilterFields, jobStatusLabels } from './discoveryFilterFields';
+import { formatDiscoveryHash } from './discoveryHash';
+import { anyOne, flatFilterSupports, oldKeyOf, oneOf, withHeldValue } from './discoveryListFilter';
+import { missingProfileName, type ProfileNamesState } from './profileNames';
+
+/** The Assets tab on what one profile found, as a filter of its list. */
+const assetsOfProfileHash = (profileId: string): string =>
+  formatDiscoveryHash({
+    tab: 'assets',
+    filters: { filters: encodeListFilter({ operator: 'AND', conditions: [{ field: 'profile', operator: 'equals', value: profileId }] }) },
+  });
 
 export type DiscoveryJobStatus = 'scheduled' | 'running' | 'completed' | 'failed' | 'cancelled' | 'pending';
-
-type ApiJobStatus = 'scheduled' | 'running' | 'completed' | 'failed' | 'cancelled' | 'pending';
 
 type ApiDiscoveryJob = {
   id: string;
   profileId?: string;
   profileName?: string;
-  status: ApiJobStatus;
+  status: DiscoveryJobStatus;
   createdAt?: string;
   scheduledAt?: string | null;
   startedAt?: string | null;
   completedAt?: string | null;
   results?: Array<{ assetId: string; status: string; assetType: string }>;
   progress?: number;
-  hostsDiscovered?: number;
-  hostsScanned?: number;
-  hostsTargeted?: number;
+  hostsDiscovered?: number | null;
+  hostsScanned?: number | null;
+  hostsTargeted?: number | null;
   newAssets?: number | null;
   errors?: { message?: string; error?: string } | string | null;
 };
@@ -37,51 +59,49 @@ export type DiscoveryJob = {
   profileId: string | null;
   profileName: string;
   status: DiscoveryJobStatus;
-  progress: number;
+  /** null: the scan ended without finishing, and the server does not say how far it came. */
+  progress: number | null;
   isIndeterminate: boolean;
-  hostsDiscovered: number;
-  hostsTargeted: number;
+  /** Null while the server has not counted: never shown as 0. */
+  hostsDiscovered: number | null;
+  hostsTargeted: number | null;
   newAssets: number | null;
   errors: string | null;
-  duration: string | null;
+  /** Milliseconds from start to end; null while one of them is missing. */
+  durationMs: number | null;
   scheduledAt: string;
   startedAt?: string;
   finishedAt?: string;
 };
 
-const statusConfig: Record<DiscoveryJobStatus, { color: string; icon: typeof Clock }> = {
-  pending: { color: 'bg-purple-500/20 text-purple-700 border-purple-500/40', icon: CalendarClock },
-  scheduled: { color: 'bg-blue-500/20 text-blue-700 border-blue-500/40', icon: Clock },
-  running: { color: 'bg-warning/15 text-warning border-warning/30', icon: PlayCircle },
-  completed: { color: 'bg-success/15 text-success border-success/30', icon: CheckCircle },
-  failed: { color: 'bg-destructive/15 text-destructive border-destructive/30', icon: AlertTriangle },
-  cancelled: { color: 'bg-muted text-muted-foreground border-border', icon: AlertTriangle }
+const STATUS_TONE: Record<DiscoveryJobStatus, string> = {
+  pending: CHIP_TONE.neutral,
+  scheduled: CHIP_TONE.info,
+  running: CHIP_TONE.warning,
+  completed: CHIP_TONE.success,
+  failed: CHIP_TONE.danger,
+  cancelled: CHIP_TONE.neutral,
+};
+const STATUS_ICON: Record<DiscoveryJobStatus, typeof Clock> = {
+  pending: CalendarClock, scheduled: Clock, running: PlayCircle, completed: CheckCircle, failed: AlertTriangle, cancelled: CircleSlash,
+};
+const BAR_TONE: Record<DiscoveryJobStatus, string> = {
+  pending: 'bg-muted-foreground',
+  scheduled: 'bg-warning',
+  running: 'bg-warning',
+  completed: 'bg-success',
+  failed: 'bg-destructive',
+  cancelled: 'bg-muted-foreground',
 };
 
-const progressBarColor: Record<DiscoveryJobStatus, string> = {
-  pending: 'bg-purple-300',
-  failed: 'bg-red-500',
-  cancelled: 'bg-gray-400',
-  completed: 'bg-green-500',
-  running: 'bg-yellow-500',
-  scheduled: 'bg-yellow-500'
-};
-
-function formatTimestamp(value?: string, timezone?: string) {
-  if (!value) return '—';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  return formatDateTime(date, { timeZone: timezone });
+function durationOf(startedAt?: string | null, completedAt?: string | null): number | null {
+  if (!startedAt || !completedAt) return null;
+  const ms = new Date(completedAt).getTime() - new Date(startedAt).getTime();
+  return Number.isNaN(ms) || ms < 0 ? null : ms;
 }
 
-function formatDuration(startedAt?: string | null, completedAt?: string | null): string | null {
-  if (!startedAt || !completedAt) return null;
-  const start = new Date(startedAt).getTime();
-  const end = new Date(completedAt).getTime();
-  if (Number.isNaN(start) || Number.isNaN(end)) return null;
-  const diffMs = end - start;
-  if (diffMs < 0) return null;
-  const totalSeconds = Math.round(diffMs / 1000);
+function formatDuration(ms: number): string {
+  const totalSeconds = Math.round(ms / 1000);
   if (totalSeconds < 60) return `${totalSeconds}s`;
   const minutes = Math.floor(totalSeconds / 60);
   const seconds = totalSeconds % 60;
@@ -92,26 +112,21 @@ function formatDuration(startedAt?: string | null, completedAt?: string | null):
 }
 
 function mapJob(job: ApiDiscoveryJob, t: TFunction): DiscoveryJob {
-  const rawStatus = job.status ?? 'scheduled';
-  const status: DiscoveryJobStatus = rawStatus === 'pending' ? 'pending' : rawStatus;
-  const discovered = job.hostsDiscovered ?? job.results?.length ?? 0;
-  const targeted = job.hostsTargeted ?? job.hostsScanned ?? Math.max(discovered, job.results?.length ?? 0);
+  const status = job.status ?? 'scheduled';
+  const discovered = job.hostsDiscovered ?? job.results?.length ?? null;
+  const targeted = job.hostsTargeted ?? job.hostsScanned ?? null;
 
-  let progress: number;
+  let progress: number | null;
   let isIndeterminate = false;
 
-  if (status === 'completed' || status === 'failed') {
+  if (status === 'completed') {
     progress = 100;
-  } else if (status === 'cancelled') {
-    progress = typeof job.progress === 'number'
-      ? job.progress
-      : targeted > 0
-        ? Math.round((discovered / targeted) * 100)
-        : 0;
+  } else if (status === 'failed' || status === 'cancelled') {
+    progress = typeof job.progress === 'number' ? job.progress : null;
   } else if (status === 'running') {
     if (typeof job.progress === 'number') {
       progress = Math.min(95, job.progress);
-    } else if (targeted > 0) {
+    } else if (targeted && discovered !== null) {
       progress = Math.min(95, Math.round((discovered / targeted) * 100));
     } else {
       progress = 0;
@@ -125,7 +140,7 @@ function mapJob(job: ApiDiscoveryJob, t: TFunction): DiscoveryJob {
   return {
     id: job.id,
     profileId: job.profileId ?? null,
-    profileName: job.profileName ?? job.profileId ?? t('discoveryJobList.unknownProfile'),
+    profileName: job.profileName ?? job.profileId ?? t('discovery:discoveryJobList.unknownProfile'),
     status,
     progress,
     isIndeterminate,
@@ -135,7 +150,7 @@ function mapJob(job: ApiDiscoveryJob, t: TFunction): DiscoveryJob {
     errors: typeof job.errors === 'string'
       ? job.errors
       : job.errors?.message ?? job.errors?.error ?? null,
-    duration: formatDuration(job.startedAt, job.completedAt),
+    durationMs: durationOf(job.startedAt, job.completedAt),
     scheduledAt: job.scheduledAt ?? job.createdAt ?? '',
     startedAt: job.startedAt ?? undefined,
     finishedAt: job.completedAt ?? undefined
@@ -146,63 +161,196 @@ type ProfileSubnetMap = Record<string, string[]>;
 
 interface DiscoveryJobListProps {
   timezone?: string;
-  profileFilter?: string | null;
+  /** Undefined while the profiles are not known: which jobs a subnet has cannot be said then. */
   profileSubnets?: ProfileSubnetMap;
-  onClearFilter?: () => void;
-  onViewProfile?: () => void;
-  onViewAssets?: () => void;
+  profilesLoading?: boolean;
+  /** Names of the organization's profiles, for a filter on a profile without a job. */
+  profileNames?: Record<string, string>;
+  profileNamesState?: ProfileNamesState;
 }
 
-const STATUS_FILTERS: DiscoveryJobStatus[] = ['running', 'scheduled', 'completed', 'failed', 'cancelled', 'pending'];
 
-export default function DiscoveryJobList({ timezone, profileFilter, profileSubnets, onClearFilter, onViewProfile, onViewAssets }: DiscoveryJobListProps) {
-  const { t } = useTranslation('discovery');
+const HASH_PREFIX = 'jobs';
+const RULES = { profile: anyOne, status: oneOf(JOB_STATUSES), subnet: anyOne };
+/** A profile opens this list on its own jobs (`#jobs&jobs.profile=<id>`), and older addresses hold the other two. */
+const LEGACY_KEYS = {
+  'jobs.profile': oldKeyOf('profile', RULES.profile),
+  'jobs.status': oldKeyOf('status', RULES.status),
+  'jobs.subnet': oldKeyOf('subnet', RULES.subnet),
+};
+const DEFAULT_COLUMNS = ['profile', 'status', 'progress', 'hostsDiscovered', 'newAssets', 'duration', 'scheduled', 'started', 'finished'];
+
+/** Whether the job is one of those asked for. `but` leaves the status out, for the count of each status. */
+function matchesJob(job: DiscoveryJob, { filter, search }: Pick<ListQueryState, 'filter' | 'search'>, profileSubnets: ProfileSubnetMap | undefined, but?: 'status'): boolean {
+  const profile = valueOfField(filter, 'profile');
+  const status = but === 'status' ? null : valueOfField(filter, 'status');
+  const subnet = valueOfField(filter, 'subnet');
+  const needle = search.trim().toLowerCase();
+  return (profile === null || job.profileId === profile)
+    && (status === null || job.status === status)
+    && (subnet === null || (job.profileId !== null && (profileSubnets?.[job.profileId] ?? []).includes(subnet)))
+    && (needle === '' || job.profileName.toLowerCase().includes(needle));
+}
+
+/** A column of a job that did run: one that still waits for its agent has nothing to say there. */
+const ofARun = (cell: (job: DiscoveryJob) => ReactNode) => (job: DiscoveryJob) =>
+  job.status === 'pending' ? <MissingValue reason="notApplicable" /> : cell(job);
+
+function columnsOf(t: TFunction, timezone: string | undefined): ListColumn<DiscoveryJob>[] {
+  const labels = jobStatusLabels(t);
+  const time = (value: string | undefined) => {
+    if (!value) return <MissingValue reason="notApplicable" />;
+    const readable = !Number.isNaN(new Date(value).getTime());
+    return <span className="text-xs text-muted-foreground">{readable ? formatDateTime(value, { timeZone: timezone }) : value}</span>;
+  };
+  const count = (value: number | null) => value ?? <MissingValue reason="notReported" />;
+  return [
+    {
+      id: 'profile', sortKey: 'profile', label: t('discovery:discoveryJobList.columns.profile'), locked: true, card: 'title',
+      exportValue: (job) => job.profileName,
+      cell: (job) => (job.profileId ? (
+        <HashLink
+          hash={formatDiscoveryHash({ tab: 'profiles', filters: { profile: job.profileId } })}
+          className="break-words font-medium text-primary-ink underline-offset-2 hover:underline"
+        >
+          {job.profileName}
+        </HashLink>
+      ) : <span className="font-medium">{job.profileName}</span>),
+    },
+    {
+      id: 'status', sortKey: 'status', label: t('common:labels.status'),
+      exportValue: (job) => labels[job.status],
+      cell: (job) => {
+        const Icon = STATUS_ICON[job.status];
+        return (
+          <>
+            <span className={`inline-flex items-center gap-2 whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium ${STATUS_TONE[job.status]}`}>
+              <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+              {labels[job.status]}
+            </span>
+            {job.errors && <span className="mt-1 block max-w-xs break-words text-xs text-destructive-ink">{job.errors}</span>}
+          </>
+        );
+      },
+    },
+    {
+      id: 'progress', sortKey: 'progress', label: t('discovery:discoveryJobList.columns.progress'),
+      exportValue: (job) => (job.status === 'pending' || job.isIndeterminate ? null : job.progress),
+      cell: ofARun((job) => (job.progress === null ? <MissingValue reason="notReported" /> : (
+        <div className="flex items-center gap-3">
+          <div className="h-2 w-16 overflow-hidden rounded-full bg-muted">
+            <div className={`h-full rounded-full ${BAR_TONE[job.status]} ${job.isIndeterminate ? 'w-full animate-pulse' : widthPercentClass(job.progress)}`} />
+          </div>
+          <span className="w-10 text-right text-xs">{job.isIndeterminate ? '...' : `${job.progress}%`}</span>
+        </div>
+      ))),
+    },
+    {
+      id: 'hostsDiscovered', sortKey: 'hostsDiscovered', label: t('discovery:discoveryJobList.columns.hostsDiscovered'),
+      exportValue: (job) => job.hostsDiscovered,
+      cell: ofARun((job) => (job.hostsDiscovered === null && job.hostsTargeted === null
+        ? count(null)
+        : <>{count(job.hostsDiscovered)} / {count(job.hostsTargeted)}</>)),
+    },
+    {
+      id: 'newAssets', sortKey: 'newAssets', label: t('discovery:discoveryJobList.columns.newAssets'),
+      exportValue: (job) => job.newAssets,
+      cell: ofARun((job) => count(job.newAssets)),
+    },
+    {
+      id: 'duration', sortKey: 'duration', label: t('discovery:discoveryJobList.columns.duration'),
+      exportValue: (job) => job.durationMs,
+      cell: ofARun((job) => (job.durationMs === null
+        ? <MissingValue reason="notApplicable" />
+        : <span className="whitespace-nowrap text-muted-foreground">{formatDuration(job.durationMs)}</span>)),
+    },
+    {
+      id: 'scheduled', sortKey: 'scheduled', label: t('discovery:discoveryJobList.columns.scheduled'),
+      exportValue: (job) => job.scheduledAt || null, cell: (job) => time(job.scheduledAt),
+    },
+    {
+      id: 'started', sortKey: 'started', label: t('discovery:discoveryJobList.columns.started'),
+      exportValue: (job) => job.startedAt ?? null, cell: ofARun((job) => time(job.startedAt)),
+    },
+    {
+      id: 'finished', sortKey: 'finished', label: t('discovery:discoveryJobList.columns.finished'),
+      exportValue: (job) => job.finishedAt ?? null, cell: ofARun((job) => time(job.finishedAt)),
+    },
+  ];
+}
+
+export default function DiscoveryJobList({ timezone, profileSubnets, profilesLoading, profileNames, profileNamesState = 'known' }: DiscoveryJobListProps) {
+  const { t } = useTranslation(['discovery', 'common']);
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [jobs, setJobs] = useState<DiscoveryJob[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
-  const [cancellingId, setCancellingId] = useState<string | null>(null);
-  const [statusFilter, setStatusFilter] = useState<DiscoveryJobStatus | null>(null);
-  const [subnetFilter, setSubnetFilter] = useState<string | null>(null);
+  const [denied, setDenied] = useState(false);
+  const [pendingCancel, setPendingCancel] = useState<DiscoveryJob | null>(null);
+  const { can } = usePermissions();
+  const canCancel = can('devices', 'execute');
+  const [cancelling, setCancelling] = useState(false);
+  const supports = useMemo(() => flatFilterSupports(RULES, t('discovery:discoveryJobList.filterNotHere')), [t]);
+  const filterState = useListFilterHash({ hashPrefix: HASH_PREFIX, legacyKeys: LEGACY_KEYS, supports });
+  const { filter, search, held } = filterState;
 
+  // A poll can answer after the read that a cancel started: an older answer never replaces a newer one.
+  const started = useRef(0);
+  const answered = useRef(0);
+  const live = useLive();
   const fetchJobs = useCallback(async (showLoading = true) => {
+    if (!live.current) return;
+    const seq = ++started.current;
+    const isOld = () => seq < answered.current;
     try {
       if (showLoading) {
         setLoading(true);
       }
-      setError(undefined);
       const response = await fetchWithAuth('/discovery/jobs');
+      if (isOld()) return;
+      setDenied(response.status === 403);
+      if (response.status === 403) {
+        answered.current = seq;
+        return;
+      }
       if (!response.ok) {
-        throw new Error(stableT('discoveryJobList.errors.fetch'));
+        throw new Error(stableT('discovery:discoveryJobList.errors.fetch'));
       }
       const data = await response.json();
+      if (isOld()) return;
+      answered.current = seq;
+      setError(undefined);
       const items = asList(data, 'jobs');
       setJobs(items.map((job: ApiDiscoveryJob) => mapJob(job, stableT)));
     } catch (err) {
-      setError(err instanceof Error ? err.message : stableT('discoveryJobList.errors.generic'));
+      if (isOld()) return;
+      answered.current = seq;
+      setError(err instanceof Error ? err.message : stableT('discovery:discoveryJobList.errors.generic'));
     } finally {
       if (showLoading) {
         setLoading(false);
       }
     }
-  }, [stableT]);
+  }, [stableT, live]);
 
-  const cancelJob = useCallback(async (jobId: string) => {
-    setCancellingId(jobId);
-    setError(undefined);
+  const cancelJob = async (job: DiscoveryJob) => {
+    const errorFallback = t('discovery:discoveryJobList.errors.cancelNamed', { name: job.profileName });
+    setCancelling(true);
     try {
-      const response = await fetchWithAuth(`/discovery/jobs/${jobId}/cancel`, { method: 'POST' });
-      if (!response.ok) {
-        const data = await response.json().catch(() => ({}));
-        throw new Error(extractApiError(data, t('discoveryJobList.errors.cancel')));
-      }
-      await fetchJobs(false);
+      await runAction({
+        request: () => fetchWithAuth(`/discovery/jobs/${job.id}/cancel`, { method: 'POST' }),
+        errorFallback,
+        successMessage: t('discovery:discoveryJobList.toasts.cancelled', { name: job.profileName })
+      });
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('discoveryJobList.errors.cancel'));
+      handleActionError(err, errorFallback);
     } finally {
-      setCancellingId(null);
+      setCancelling(false);
+      setPendingCancel(null);
     }
-  }, [fetchJobs, t]);
+    // Also after a refusal: the scan can have ended while the question was open.
+    await fetchJobs(false);
+  };
 
   useEffect(() => {
     fetchJobs();
@@ -219,372 +367,126 @@ export default function DiscoveryJobList({ timezone, profileFilter, profileSubne
     return () => clearInterval(interval);
   }, [fetchJobs, jobs]);
 
-  // Collect unique subnets from profile data for filter chips
-  const availableSubnets = useMemo(() => {
-    if (!profileSubnets) return [];
-    const allSubnets = new Set<string>();
-    // Only include subnets for profiles that have jobs
-    const profileIdsWithJobs = new Set(jobs.map(j => j.profileId).filter(Boolean));
-    for (const [profileId, subnets] of Object.entries(profileSubnets)) {
-      if (profileIdsWithJobs.has(profileId)) {
-        for (const s of subnets) allSubnets.add(s);
-      }
-    }
-    return Array.from(allSubnets).sort();
-  }, [profileSubnets, jobs]);
+  const columns = useMemo(() => columnsOf(t, timezone), [t, timezone]);
+  const askedProfile = held ? null : valueOfField(filter, 'profile');
+  const askedStatus = held ? null : valueOfField(filter, 'status');
+  const askedSubnet = held ? null : valueOfField(filter, 'subnet');
 
-  // Collect status counts for filter chips
-  const statusCounts = useMemo(() => {
-    const counts: Partial<Record<DiscoveryJobStatus, number>> = {};
-    const base = profileFilter ? jobs.filter(j => j.profileId === profileFilter) : jobs;
-    for (const job of base) {
-      counts[job.status] = (counts[job.status] ?? 0) + 1;
-    }
-    return counts;
-  }, [jobs, profileFilter]);
+  // Only the subnets of profiles that have jobs: any other one finds nothing.
+  const subnets = useMemo(
+    () => withHeldValue([...new Set(jobs.flatMap(({ profileId }) => (profileId && profileSubnets?.[profileId]) || []))].sort(), askedSubnet),
+    [jobs, profileSubnets, askedSubnet],
+  );
+  const fields = useMemo(() => discoveryJobFilterFields(t, {
+    profileNames: { ...Object.fromEntries(jobs.flatMap(({ profileId, profileName }) => (profileId ? [[profileId, profileName]] : []))), ...profileNames },
+    profileNamesState, askedProfile, subnets,
+  }), [t, jobs, profileNames, profileNamesState, askedProfile, subnets]);
 
-  const filteredJobs = useMemo(() => {
-    let result = jobs;
-    if (profileFilter) {
-      result = result.filter(job => job.profileId === profileFilter);
-    }
-    if (statusFilter) {
-      result = result.filter(job => job.status === statusFilter);
-    }
-    if (subnetFilter && profileSubnets) {
-      const matchingProfileIds = new Set(
-        Object.entries(profileSubnets)
-          .filter(([, subnets]) => subnets.includes(subnetFilter))
-          .map(([id]) => id)
-      );
-      result = result.filter(job => job.profileId && matchingProfileIds.has(job.profileId));
-    }
-    return result;
-  }, [jobs, profileFilter, statusFilter, subnetFilter, profileSubnets]);
+  const quickFilters = useMemo<QuickFilter[]>(() => {
+    const labels = jobStatusLabels(t);
+    const others = held ? [] : jobs.filter((job) => matchesJob(job, { filter, search }, profileSubnets, 'status'));
+    return JOB_STATUSES.flatMap((status) => {
+      const count = others.filter((job) => job.status === status).length;
+      return count === 0 && askedStatus !== status ? [] : [{ id: status, label: labels[status], count, condition: { field: 'status', operator: 'equals', value: status } }];
+    });
+  }, [t, jobs, filter, search, held, profileSubnets, askedStatus]);
 
-  const filterProfileName = profileFilter
-    ? filteredJobs[0]?.profileName ?? jobs.find(j => j.profileId === profileFilter)?.profileName
-    : null;
-
-  const hasActiveQuickFilters = statusFilter !== null || subnetFilter !== null;
-
-  if (loading && jobs.length === 0) {
-    return (
-      <div className="flex items-center justify-center rounded-lg border bg-card p-10 shadow-xs">
-        <div className="text-center">
-          <div className="mx-auto h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-          <p className="mt-4 text-sm text-muted-foreground">{t('discoveryJobList.loading')}</p>
-        </div>
-      </div>
-    );
-  }
-
-  if (error && jobs.length === 0) {
-    return (
-      <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-        <p className="text-sm text-destructive">{error}</p>
-        <button
-          type="button"
-          onClick={() => fetchJobs()}
-          className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
+  const cancelAction: ObjectAction<DiscoveryJob, never> = {
+    id: 'cancel',
+    label: t('discovery:discoveryJobList.actions.cancelJob'),
+    accessibleName: (job) => t('discovery:discoveryJobList.actions.cancelScanOf', { name: job.profileName }),
+    // The server stops only a scan that waits for its turn or runs.
+    visibleFor: (job) => job.status === 'scheduled' || job.status === 'running',
+    appliesTo: () => true,
+    primary: true,
+    surfaces: ['row'],
+    run: async (targets) => { if (targets.mode === 'ids') setPendingCancel(jobs.find(({ id }) => id === targets.ids[0]) ?? null); },
+  };
+  // A job offers one thing at most: to stop it, or to see what it found.
+  const renderRowActions = (job: DiscoveryJob) => {
+    if (job.status === 'completed' && (job.hostsDiscovered ?? 0) > 0 && job.profileId) {
+      return (
+        <HashLink
+          hash={assetsOfProfileHash(job.profileId)}
+          title={t('discovery:discoveryJobList.actions.viewDiscoveredAssets')}
+          className="inline-flex h-8 items-center gap-1 whitespace-nowrap rounded-md border bg-background px-2.5 text-sm font-medium hover:bg-muted"
         >
-          {t('discoveryJobList.tryAgain')}
-        </button>
-      </div>
-    );
-  }
-
-  // Row pieces shared by the desktop table and the mobile cards.
-  const renderProfile = (job: DiscoveryJob) =>
-    onViewProfile ? (
-      <button
-        type="button"
-        onClick={onViewProfile}
-        className="text-primary underline-offset-2 hover:underline"
-      >
-        {job.profileName}
-      </button>
-    ) : (
-      <span>{job.profileName}</span>
-    );
-
-  const renderStatus = (job: DiscoveryJob) => {
-    const status = statusConfig[job.status];
-    const StatusIcon = status.icon;
-    return (
-      <>
-        <span className={`inline-flex items-center gap-2 rounded-full border px-2.5 py-1 text-xs font-medium ${status.color}`}>
-          <StatusIcon className="h-3.5 w-3.5" />
-          {t(/* i18n-dynamic */ `discoveryJobList.status.${job.status}`)}
-        </span>
-        {job.errors && (
-          <span className="mt-1 block text-xs text-destructive">{job.errors}</span>
-        )}
-      </>
-    );
+          {t('discovery:discoveryJobList.actions.assets')}
+          <ArrowRight className="h-3 w-3" aria-hidden="true" />
+        </HashLink>
+      );
+    }
+    if (!canCancel || !cancelAction.visibleFor?.(job)) return null;
+    return <RowActions row={job} rowId={job.id} rowLabel={job.profileName} actions={[cancelAction]} permits={() => true} testId="discovery-jobs" />;
   };
 
-  const renderProgress = (job: DiscoveryJob) => (
-    <div className="flex items-center gap-3">
-      <div className="h-2 w-24 overflow-hidden rounded-full bg-muted">
-        {job.isIndeterminate ? (
-          <div className="h-full w-full animate-pulse rounded-full bg-yellow-500" />
-        ) : (
-          <div
-            className={`h-full rounded-full ${progressBarColor[job.status]} ${widthPercentClass(job.progress)}`}
-          />
-        )}
-      </div>
-      <span className="w-10 text-right text-xs">
-        {job.isIndeterminate ? '...' : `${job.progress}%`}
-      </span>
-    </div>
-  );
+  if (denied) return <AccessDenied testId="discovery-jobs-denied" />;
 
-  const renderActions = (job: DiscoveryJob) => (
-    <div className="flex items-center gap-1">
-      {(job.status === 'scheduled' || job.status === 'running') && (
-        <button
-          type="button"
-          onClick={() => cancelJob(job.id)}
-          disabled={cancellingId === job.id}
-          title={t('discoveryJobList.actions.cancelJob')}
-          className="inline-flex items-center justify-center rounded-md p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive disabled:opacity-50"
-        >
-          <X className="h-4 w-4" />
-        </button>
-      )}
-      {job.status === 'completed' && job.hostsDiscovered > 0 && onViewAssets && (
-        <button
-          type="button"
-          onClick={onViewAssets}
-          title={t('discoveryJobList.actions.viewDiscoveredAssets')}
-          className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs text-primary hover:bg-primary/10"
-        >
-          {t('discoveryJobList.actions.assets')}
-          <ArrowRight className="h-3 w-3" />
-        </button>
-      )}
-    </div>
-  );
-
-  const emptyMessage = profileFilter ? t('discoveryJobList.emptyForProfile') : t('discoveryJobList.empty');
+  const nothingRead = Boolean(error) && jobs.length === 0;
+  const onlyProfileAsked = askedProfile !== null && askedStatus === null && askedSubnet === null && search.trim() === '';
+  const noMatchTitle = askedSubnet !== null && !profileSubnets
+    ? profilesLoading ? t('common:states.loading') : t('discovery:discoveryJobList.subnetUnknown')
+    : onlyProfileAsked ? t('discovery:discoveryJobList.emptyForProfile') : null;
 
   return (
     <div className="rounded-lg border bg-card p-6 shadow-xs">
-      <div>
-        <h2 className="text-lg font-semibold">{t('discoveryJobList.title')}</h2>
-        <p className="text-sm text-muted-foreground">{t('discoveryJobList.description')}</p>
+      <h2 className="text-lg font-semibold">{t('discovery:discoveryJobList.title')}</h2>
+      <p className="text-sm text-muted-foreground">{t('discovery:discoveryJobList.description')}</p>
+
+      <div className="mt-4">
+        <ObjectList<DiscoveryJob, never>
+          listId="discovery-jobs"
+          hashPrefix={HASH_PREFIX}
+          label={t('discovery:discoveryJobList.title')}
+          object={t('discovery:discoveryJobList.object')}
+          columns={columns}
+          defaultColumns={DEFAULT_COLUMNS}
+          source={{
+            kind: 'static', rows: jobs, whole: true, supports, loading,
+            matches: (job, state) => matchesJob(job, state, profileSubnets),
+            error: nothingRead && !loading ? { kind: 'network', message: error ?? '' } : null,
+            staleError: error && !nothingRead ? { kind: 'network', message: error } : null,
+            onRetry: () => fetchJobs(),
+          }}
+          filterState={filterState}
+          getRowId={(job) => job.id}
+          getRowLabel={(job) => job.profileName}
+          rowSelection={false}
+          renderRowActions={renderRowActions}
+          toolbar={(api) => (
+            <FilterBar
+              state={api}
+              fields={fields}
+              quickFilters={quickFilters}
+              supports={supports}
+              advanced={false}
+              search={{ scope: t('discovery:discoveryJobList.search'), wait: false }}
+              testId="discovery-jobs-filter"
+            />
+          )}
+          states={{
+            empty: (
+              <EmptyState
+                title={onlyProfileAsked ? t('discovery:discoveryJobList.emptyForProfile') : t('discovery:discoveryJobList.empty')}
+                testId="discovery-jobs-empty"
+              />
+            ),
+            noMatch: noMatchTitle === null ? undefined : <EmptyState title={noMatchTitle} testId="discovery-jobs-no-jobs" />,
+          }}
+          testId="discovery-jobs"
+        />
       </div>
 
-      {profileFilter && filterProfileName && (
-        <div className="mt-4 flex items-center gap-2 rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-sm">
-          <span className="text-muted-foreground">{t('discoveryJobList.filteredByProfile')}</span>
-          <span className="font-medium">{filterProfileName}</span>
-          <button
-            type="button"
-            onClick={onClearFilter}
-            className="ml-auto rounded-md px-2 py-0.5 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
-          >
-            {t('discoveryJobList.actions.clearFilter')}
-          </button>
-        </div>
-      )}
-
-      {/* Quick filters */}
-      <div className="mt-4 flex flex-wrap items-center gap-3">
-        <div className="flex items-center gap-2">
-          <Filter className="h-3.5 w-3.5 text-muted-foreground" />
-          <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('common:labels.status')}</span>
-          <div className="flex flex-wrap gap-1">
-            {STATUS_FILTERS.map(s => {
-              const count = statusCounts[s] ?? 0;
-              if (count === 0) return null;
-              const cfg = statusConfig[s];
-              const isActive = statusFilter === s;
-              return (
-                <button
-                  key={s}
-                  type="button"
-                  onClick={() => setStatusFilter(isActive ? null : s)}
-                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition ${
-                    isActive ? cfg.color : 'border-transparent text-muted-foreground hover:bg-muted'
-                  }`}
-                >
-                  {t(/* i18n-dynamic */ `discoveryJobList.status.${s}`)}
-                  <span className="opacity-60">{count}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {availableSubnets.length > 0 && (
-          <>
-            <div className="h-4 w-px bg-border" />
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('discoveryJobList.filters.subnet')}</span>
-              <div className="flex flex-wrap gap-1">
-                {availableSubnets.map(subnet => {
-                  const isActive = subnetFilter === subnet;
-                  return (
-                    <button
-                      key={subnet}
-                      type="button"
-                      onClick={() => setSubnetFilter(isActive ? null : subnet)}
-                      className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium transition ${
-                        isActive
-                          ? 'border-primary/40 bg-primary/10 text-primary'
-                          : 'border-transparent text-muted-foreground hover:bg-muted'
-                      }`}
-                    >
-                      {subnet}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </>
-        )}
-
-        {hasActiveQuickFilters && (
-          <>
-            <div className="h-4 w-px bg-border" />
-            <button
-              type="button"
-              onClick={() => { setStatusFilter(null); setSubnetFilter(null); }}
-              className="text-xs text-muted-foreground hover:text-foreground"
-            >
-              {t('discoveryJobList.actions.clearAll')}
-            </button>
-          </>
-        )}
-      </div>
-
-      {error && jobs.length > 0 && (
-        <div className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-          {error}
-        </div>
-      )}
-
-      <ResponsiveTable
-        className="mt-6"
-        table={
-          <table className="min-w-full divide-y">
-            <thead className="bg-muted/40">
-              <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                <th className="px-4 py-3">{t('discoveryJobList.columns.profile')}</th>
-                <th className="px-4 py-3">{t('common:labels.status')}</th>
-                <th className="px-4 py-3">{t('discoveryJobList.columns.progress')}</th>
-                <th className="px-4 py-3">{t('discoveryJobList.columns.hostsDiscovered')}</th>
-                <th className="px-4 py-3">{t('discoveryJobList.columns.newAssets')}</th>
-                <th className="px-4 py-3">{t('discoveryJobList.columns.duration')}</th>
-                <th className="px-4 py-3">{t('discoveryJobList.columns.scheduled')}</th>
-                <th className="px-4 py-3">{t('discoveryJobList.columns.started')}</th>
-                <th className="px-4 py-3">{t('discoveryJobList.columns.finished')}</th>
-                <th className="px-4 py-3">{t('common:labels.actions')}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y">
-              {filteredJobs.length === 0 ? (
-                <tr>
-                  <td colSpan={10} className="px-4 py-6 text-center text-sm text-muted-foreground">
-                    {emptyMessage}
-                  </td>
-                </tr>
-              ) : (
-                filteredJobs.map(job => (
-                  <tr key={job.id} className="transition hover:bg-muted/40">
-                    <td className="px-4 py-3 text-sm font-medium">{renderProfile(job)}</td>
-                    <td className="px-4 py-3">{renderStatus(job)}</td>
-                    {job.status === 'pending' ? (
-                      <>
-                        <td className="px-4 py-3 text-sm text-muted-foreground">—</td>
-                        <td className="px-4 py-3 text-sm text-muted-foreground">—</td>
-                        <td className="px-4 py-3 text-sm text-muted-foreground">—</td>
-                        <td className="px-4 py-3 text-sm text-muted-foreground">—</td>
-                        <td className="px-4 py-3 text-xs text-muted-foreground">{formatTimestamp(job.scheduledAt, timezone)}</td>
-                        <td className="px-4 py-3 text-xs text-muted-foreground">—</td>
-                        <td className="px-4 py-3 text-xs text-muted-foreground">—</td>
-                        <td className="px-4 py-3" />
-                      </>
-                    ) : (
-                      <>
-                        <td className="px-4 py-3 text-sm">{renderProgress(job)}</td>
-                        <td className="px-4 py-3 text-sm">
-                          {job.hostsDiscovered} / {job.hostsTargeted}
-                        </td>
-                        <td className="px-4 py-3 text-sm">
-                          {job.newAssets != null ? job.newAssets : '—'}
-                        </td>
-                        <td className="px-4 py-3 text-sm text-muted-foreground">
-                          {job.duration ?? '—'}
-                        </td>
-                        <td className="px-4 py-3 text-xs text-muted-foreground">{formatTimestamp(job.scheduledAt, timezone)}</td>
-                        <td className="px-4 py-3 text-xs text-muted-foreground">{formatTimestamp(job.startedAt, timezone)}</td>
-                        <td className="px-4 py-3 text-xs text-muted-foreground">{formatTimestamp(job.finishedAt, timezone)}</td>
-                        <td className="px-4 py-3">{renderActions(job)}</td>
-                      </>
-                    )}
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        }
-        cards={
-          filteredJobs.length === 0 ? (
-            <DataCard>
-              <p className="py-2 text-center text-sm text-muted-foreground">{emptyMessage}</p>
-            </DataCard>
-          ) : (
-            filteredJobs.map(job => (
-              <DataCard key={job.id}>
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0 text-sm font-medium">{renderProfile(job)}</div>
-                  <div className="shrink-0 text-right">{renderStatus(job)}</div>
-                </div>
-                <div className="mt-3 space-y-2 border-t pt-3">
-                  {job.status === 'pending' ? (
-                    <CardField label={t('discoveryJobList.columns.scheduled')}>
-                      <span className="text-xs text-muted-foreground">{formatTimestamp(job.scheduledAt, timezone)}</span>
-                    </CardField>
-                  ) : (
-                    <>
-                      <div>
-                        <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('discoveryJobList.columns.progress')}</span>
-                        <div className="mt-1">{renderProgress(job)}</div>
-                      </div>
-                      <CardField label={t('discoveryJobList.columns.hostsDiscovered')}>
-                        {job.hostsDiscovered} / {job.hostsTargeted}
-                      </CardField>
-                      <CardField label={t('discoveryJobList.columns.newAssets')}>
-                        {job.newAssets != null ? job.newAssets : '—'}
-                      </CardField>
-                      <CardField label={t('discoveryJobList.columns.duration')}>
-                        <span className="text-muted-foreground">{job.duration ?? '—'}</span>
-                      </CardField>
-                      <CardField label={t('discoveryJobList.columns.scheduled')}>
-                        <span className="text-xs text-muted-foreground">{formatTimestamp(job.scheduledAt, timezone)}</span>
-                      </CardField>
-                      <CardField label={t('discoveryJobList.columns.started')}>
-                        <span className="text-xs text-muted-foreground">{formatTimestamp(job.startedAt, timezone)}</span>
-                      </CardField>
-                      <CardField label={t('discoveryJobList.columns.finished')}>
-                        <span className="text-xs text-muted-foreground">{formatTimestamp(job.finishedAt, timezone)}</span>
-                      </CardField>
-                    </>
-                  )}
-                </div>
-                {job.status !== 'pending' &&
-                  ((job.status === 'scheduled' || job.status === 'running') ||
-                    (job.status === 'completed' && job.hostsDiscovered > 0 && onViewAssets)) && (
-                    <CardActions>{renderActions(job)}</CardActions>
-                  )}
-              </DataCard>
-            ))
-          )
-        }
+      <ConfirmDialog
+        open={pendingCancel !== null}
+        onClose={() => { if (!cancelling) setPendingCancel(null); }}
+        onConfirm={() => { if (pendingCancel) void cancelJob(pendingCancel); }}
+        title={t('discovery:discoveryJobList.confirmCancel.title')}
+        message={pendingCancel ? t('discovery:discoveryJobList.confirmCancel.message', { name: pendingCancel.profileName }) : ''}
+        confirmLabel={t('discovery:discoveryJobList.confirmCancel.confirm')}
+        cancelLabel={t('discovery:discoveryJobList.confirmCancel.keep')}
+        isLoading={cancelling}
+        confirmTestId="discovery-job-cancel-confirm"
       />
     </div>
   );

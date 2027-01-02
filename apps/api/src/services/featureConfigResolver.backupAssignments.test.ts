@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { selectMock, systemDepth, selectDepths, systemStats } = vi.hoisted(() => ({
+const { selectMock, systemDepth, selectDepths, systemStats, storedMembersMock } = vi.hoisted(() => ({
   selectMock: vi.fn(),
+  // A device_group assignment's stored members, from the shared member reader.
+  storedMembersMock: vi.fn(),
   // Depth of the simulated system DB access context, and the depth each
   // db.select() ran at — lets a test prove a query executed INSIDE
   // withSystemDbAccessContext (the only way RLS shows partner-wide rows).
@@ -210,6 +212,11 @@ vi.mock('drizzle-orm', () => {
   };
 });
 
+vi.mock('./executionGroupMembers', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./executionGroupMembers')>()),
+  storedDeviceIdsForGroups: storedMembersMock,
+}));
+
 import * as dbModule from '../db';
 import {
   resolveAllBackupAssignedDevices,
@@ -275,11 +282,11 @@ describe('resolveAllBackupAssignedDevices tenancy scoping', () => {
             .map((row) => ({ id: row.id }));
         })
       )
-      // Timezone resolution now issues a shared org->partner lookup plus one
-      // device read each; a persistent implementation keeps this
-      // order-independent.
+      // Timezone resolution: a shared org->partner lookup plus one bulk device
+      // read; a persistent implementation keeps this order-independent.
       .mockImplementation(() =>
         makeSelectChain([{
+          deviceId: 'device-org-a',
           siteTimezone: null,
           orgSettings: { timezone: 'UTC' },
           partnerId: 'partner-1',
@@ -332,9 +339,10 @@ describe('resolveAllBackupAssignedDevices tenancy scoping', () => {
       // organization-level device expansion
       .mockReturnValueOnce(makeSelectChain([{ id: 'device-org-a' }]))
       // Timezone resolution: ONE shared org->partner lookup for the batch
-      // (2 selects), then one device/org/site read per device.
+      // (2 selects), then one bulk device/org/site read.
       .mockImplementation(() =>
         makeSelectChain([{
+          deviceId: 'device-org-a',
           siteTimezone: null,
           orgSettings: { timezone: 'UTC' },
           partnerId,
@@ -360,7 +368,7 @@ describe('resolveAllBackupAssignedDevices tenancy scoping', () => {
     // which would silently retire this guard.
     // #0 org→partner lookup | #1 config-policy join (CALLER — W03) | #2 org
     // default destination | #3 device expansion | #4 the batch org lookup |
-    // #5 the ONE shared partners read (SYSTEM) | #6 the per-device site/org
+    // #5 the ONE shared partners read (SYSTEM) | #6 the ONE bulk site/org
     // read. Everything except the partner-AXIS read is caller-scoped — device
     // EXPANSION (#3) especially, since that is the read RLS must keep guarding,
     // and now the config-policy join (#1) too.
@@ -412,24 +420,23 @@ describe('resolveAllBackupAssignedDevices tenancy scoping', () => {
       .mockReturnValueOnce(
         makeSelectChain([{ id: 'device-org-a' }, { id: 'device-org-b' }])
       )
-      // resolveDeviceTimezone runs under `Promise.all`, so the two devices'
-      // selects INTERLEAVE and a `mockReturnValueOnce` queue would hand device
-      // B the row meant for device A's partner read. Use a persistent
-      // implementation returning a row that satisfies both the device/org/site
-      // read and the partner read, so the mock is order-independent.
-      .mockImplementation(() =>
-        makeSelectChain([{
-          siteTimezone: null,
-          orgSettings: { timezone: 'UTC' },
-          partnerId,
-          timezone: 'UTC',
-          settings: {},
-        }])
+      // The batch org lookup, the one partners read, then ONE device/org/site
+      // read for both devices, returned out of order.
+      .mockReturnValueOnce(makeSelectChain([{ partnerId }]))
+      .mockReturnValueOnce(makeSelectChain([{ timezone: 'Europe/London', settings: {} }]))
+      .mockReturnValueOnce(
+        makeSelectChain([
+          { deviceId: 'device-org-b', siteTimezone: null, orgSettings: {} },
+          { deviceId: 'device-org-a', siteTimezone: 'America/Toronto', orgSettings: {} },
+        ])
       );
 
     const result = await resolveAllBackupAssignedDevices(orgId);
 
-    expect(result).toHaveLength(2);
+    expect(result.map((entry) => [entry.deviceId, entry.resolvedTimezone])).toEqual([
+      ['device-org-a', 'America/Toronto'],
+      ['device-org-b', 'Europe/London'],
+    ]);
     // Still 1 with two devices — the count does not scale with N. It was 3
     // (1 policy join + 1 per device) before the timezone batching, 2 after it,
     // and 1 since #4673 W03 dropped the policy join's escape. The partner
@@ -443,12 +450,11 @@ describe('resolveAllBackupAssignedDevices tenancy scoping', () => {
     // #0 org→partner | #1 policy join (CALLER — W03) | #2 org default
     // destination | #3 device expansion (CALLER — the read RLS must keep
     // guarding) | #4 the batch org lookup | #5 the ONE shared partners read
-    // (SYSTEM) | #6,#7 the per-device site/org reads (CALLER).
+    // (SYSTEM) | #6 the ONE bulk site/org read (CALLER).
     //
-    // The key property: exactly ONE depth-1 select in the timezone tail no
-    // matter how many devices there are. Pre-fix this was one per device.
-    expect(selectDepths.slice(0, 4)).toEqual([0, 0, 0, 0]);
-    expect(selectDepths.slice(4).filter((d) => d === 1)).toHaveLength(1);
+    // The key property: the same seven selects as for one device, with exactly
+    // ONE at depth 1.
+    expect(selectDepths).toEqual([0, 0, 0, 0, 0, 1, 0]);
     expect(systemDepth.value).toBe(0);
   });
 });
@@ -646,6 +652,8 @@ describe('resolveAllBackupAssignedDevices excludes decommissioned and ephemeral 
   beforeEach(() => {
     vi.clearAllMocks();
     selectMock.mockReset();
+    storedMembersMock.mockReset();
+    storedMembersMock.mockImplementation(async (ids: string[]) => new Map(ids.map((id) => [id, ['device-live']])));
     systemDepth.value = 0;
     selectDepths.length = 0;
     systemStats.maxDepth = 0;
@@ -719,8 +727,7 @@ describe('resolveAllBackupAssignedDevices excludes decommissioned and ephemeral 
       .mockReturnValueOnce(
         makeSelectChain((condition: unknown) => {
           captured = condition;
-          // `device_group` selects `deviceId`, every other branch selects `id`.
-          return [{ id: 'device-live', deviceId: 'device-live' }];
+          return [{ id: 'device-live' }];
         })
       )
       .mockImplementation(() =>
@@ -785,4 +792,37 @@ describe('resolveAllBackupAssignedDevices excludes decommissioned and ephemeral 
       expect(predicate).toContain('devices.orgId = "org-a"');
     }
   );
+
+  it('reads a device_group assignment\'s stored members through the shared reader, then re-tenants them', async () => {
+    const predicate = await captureDeviceExpansionPredicate('device_group', 'group-1');
+
+    expect(storedMembersMock).toHaveBeenCalledWith(['group-1']);
+    expect(predicate).toMatch(/devices\.id = ANY\(\{"op":"param","value":\["device-live"\]\}::uuid\[\]\)/);
+  });
+
+  it('a device_group with no stored members reads no devices and assigns none', async () => {
+    storedMembersMock.mockImplementation(async (ids: string[]) => new Map(ids.map((id) => [id, []])));
+    selectMock
+      .mockReturnValueOnce(makeSelectChain([{ partnerId: 'partner-1' }]))
+      .mockReturnValueOnce(
+        makeSelectChain([
+          {
+            backupSettings: { schedule: { frequency: 'daily', time: '01:00' } },
+            featureLinkId: 'feature-1',
+            featurePolicyId: 'config-1',
+            profileSelections: null,
+            assignmentLevel: 'device_group',
+            assignmentTargetId: 'group-empty',
+            assignmentPriority: 1,
+            assignmentCreatedAt: new Date('2026-04-01T00:00:00Z'),
+          },
+        ])
+      )
+      .mockReturnValueOnce(makeSelectChain([]))
+      .mockImplementation(() => makeSelectChain([{ id: 'device-should-not-appear' }]));
+
+    expect(await resolveAllBackupAssignedDevices('org-a')).toEqual([]);
+    expect(storedMembersMock).toHaveBeenCalledWith(['group-empty']);
+    expect(selectMock).toHaveBeenCalledTimes(3);
+  });
 });

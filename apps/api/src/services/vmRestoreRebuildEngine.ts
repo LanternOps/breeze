@@ -15,6 +15,7 @@
 // Callers authorize first (route: authorizeRouteResilienceResources; AI tool:
 // loadSnapshotWithSiteAccess + the deviceArgs gate). Everything here is scoped
 // by the already-authorized orgId.
+import { checkpointRestoreRefusal } from '@breeze/shared';
 import { and, eq, sql } from 'drizzle-orm';
 import { db } from '../db';
 import { backupSnapshots, devices, restoreJobs } from '../db/schema';
@@ -27,6 +28,7 @@ import {
 } from './bareMetalRecoveryService';
 import { queueBareMetalRebuild } from './bareMetalRebuildCommand';
 import { rebuildPathMatchesHostOs, resolveSnapshotPlatform, type HypervOptions } from './bareMetalRebuildSchemas';
+import { snapshotVmRestoreRefusal } from './vmRestoreEligibility';
 import { resolveServerUrl } from './recoveryBootstrap';
 import { isTenantInactiveRefusal } from './tenantWorkEligibility';
 
@@ -104,13 +106,25 @@ export async function startRebuildEngineVmRestore(input: RebuildEngineVmRestoreI
       id: backupSnapshots.id,
       deviceId: backupSnapshots.deviceId,
       layoutManifest: backupSnapshots.layoutManifest,
+      coverageKind: backupSnapshots.coverageKind,
       bareMetalRestorable: backupSnapshots.bareMetalRestorable,
+      backupType: backupSnapshots.backupType,
+      jobId: backupSnapshots.jobId,
+      metadata: backupSnapshots.metadata,
     })
     .from(backupSnapshots)
     .where(and(eq(backupSnapshots.id, input.snapshotId), eq(backupSnapshots.orgId, orgId)))
     .limit(1);
   if (!snapshot) {
     return { ok: false, status: 404, error: 'snapshot_not_found' };
+  }
+  const unsuitable = await snapshotVmRestoreRefusal(snapshot, 'rebuild');
+  if (unsuitable) {
+    return { ok: false, status: 400, error: unsuitable.code, body: unsuitable };
+  }
+  if (snapshot.coverageKind === 'seed_checkpoint') {
+    const refusal = checkpointRestoreRefusal(snapshot, 'full');
+    return { ok: false, status: 409, error: refusal.code, message: refusal.error };
   }
   // The engine needs the disk layout to provision the image; the guard
   // verdict says the snapshot's contents are whole-machine restorable. Both

@@ -217,6 +217,8 @@ vi.mock('drizzle-orm', () => ({
   inArray: (col: unknown, vals: unknown[]) => ({ op: 'inArray', col, vals }),
   isNull: (col: unknown) => ({ op: 'isNull', col }),
   lte: (col: unknown, val: unknown) => ({ op: 'lte', col, val }),
+  // metricsStore bounds every read with an exclusive `lt` end (#14216).
+  lt: (col: unknown, val: unknown) => ({ op: 'lt', col, val }),
   not: (arg: unknown) => ({ op: 'not', args: [arg] }),
   or: (...args: unknown[]) => ({ op: 'or', args }),
 }));
@@ -392,7 +394,7 @@ describe('alert correlation RCA evidence builder', () => {
   it('excludes device-less alerts and never renders a null device in RCA text', async () => {
     const log = vi.spyOn(console, 'info').mockImplementation(() => {});
     const result = await buildAlertCorrelationRca({ orgId: ORG_ID, groupId: 'group-1', alerts: [
-      { id: ALERT_1, orgId: ORG_ID, deviceId: null, ruleId: 'rule-1', configPolicyId: null, configItemName: null, status: 'active', severity: 'critical', title: 'CPU high', message: 'CPU over 90%', context: { threshold: 90, observed: 96 }, triggeredAt: new Date('2026-06-18T12:00:00Z'), acknowledgedAt: null, acknowledgedBy: null, acknowledgedByPrincipalId: null, resolvedAt: null, resolvedBy: null, resolvedByPrincipalId: null, resolutionNote: null, resolutionReason: null, suppressedUntil: null, dismissedAt: null, dismissedBy: null, monitorId: null, episodeId: null, requiresHuman: false, subjectKey: null, topologySiteId: null, topologySourceKey: null, createdAt: new Date('2026-06-18T12:00:00Z'), ownerKind: 'backup_workload', ownerRef: 'workload-1', partnerFeedXid: '1' }
+      { id: ALERT_1, orgId: ORG_ID, deviceId: null, ruleId: 'rule-1', configPolicyId: null, configItemName: null, status: 'active', severity: 'critical', title: 'CPU high', message: 'CPU over 90%', context: { threshold: 90, observed: 96 }, triggeredAt: new Date('2026-06-18T12:00:00Z'), acknowledgedAt: null, acknowledgedBy: null, acknowledgedByPrincipalId: null, resolvedAt: null, resolvedBy: null, resolvedByPrincipalId: null, resolutionNote: null, resolutionReason: null, suppressedUntil: null, dismissedAt: null, dismissedBy: null, monitorId: null, episodeId: null, requiresHuman: false, subjectKey: null, topologySiteId: null, topologySourceKey: null, createdAt: new Date('2026-06-18T12:00:00Z'), ownerKind: 'backup_workload', ownerRef: 'workload-1', partnerFeedXid: '1', notifiedAt: null, noticesDueAt: null }
     ] });
     expect(result.scope.deviceIds).toEqual([]);
     expect(result.timeline).toEqual([]);
@@ -408,8 +410,8 @@ describe('alert correlation RCA evidence builder', () => {
       windowHours: 4,
       maxEvidenceItems: 20,
       alerts: [
-        { id: ALERT_1, orgId: ORG_ID, deviceId: DEVICE_ID, ruleId: 'rule-1', configPolicyId: null, configItemName: null, status: 'active', severity: 'critical', title: 'CPU high', message: 'CPU over 90%', context: { threshold: 90, observed: 96 }, triggeredAt: new Date('2026-06-18T12:00:00Z'), acknowledgedAt: null, acknowledgedBy: null, acknowledgedByPrincipalId: null, resolvedAt: null, resolvedBy: null, resolvedByPrincipalId: null, resolutionNote: null, resolutionReason: null, suppressedUntil: null, dismissedAt: null, dismissedBy: null, monitorId: null, episodeId: null, requiresHuman: false, subjectKey: null, topologySiteId: null, topologySourceKey: null, createdAt: new Date('2026-06-18T12:00:00Z'), ownerKind: 'device', ownerRef: null, partnerFeedXid: '1' },
-        { id: ALERT_2, orgId: ORG_ID, deviceId: DEVICE_ID, ruleId: null, configPolicyId: 'cpar-1', configItemName: 'ram_percent', status: 'active', severity: 'high', title: 'Memory high', message: 'RAM over 90%', context: { threshold: 90, observed: 94 }, triggeredAt: new Date('2026-06-18T12:02:00Z'), acknowledgedAt: null, acknowledgedBy: null, acknowledgedByPrincipalId: null, resolvedAt: null, resolvedBy: null, resolvedByPrincipalId: null, resolutionNote: null, resolutionReason: null, suppressedUntil: null, dismissedAt: null, dismissedBy: null, monitorId: null, episodeId: null, requiresHuman: false, subjectKey: null, topologySiteId: null, topologySourceKey: null, createdAt: new Date('2026-06-18T12:02:00Z'), ownerKind: 'device', ownerRef: null, partnerFeedXid: '1' },
+        { id: ALERT_1, orgId: ORG_ID, deviceId: DEVICE_ID, ruleId: 'rule-1', configPolicyId: null, configItemName: null, status: 'active', severity: 'critical', title: 'CPU high', message: 'CPU over 90%', context: { threshold: 90, observed: 96 }, triggeredAt: new Date('2026-06-18T12:00:00Z'), acknowledgedAt: null, acknowledgedBy: null, acknowledgedByPrincipalId: null, resolvedAt: null, resolvedBy: null, resolvedByPrincipalId: null, resolutionNote: null, resolutionReason: null, suppressedUntil: null, dismissedAt: null, dismissedBy: null, monitorId: null, episodeId: null, requiresHuman: false, subjectKey: null, topologySiteId: null, topologySourceKey: null, createdAt: new Date('2026-06-18T12:00:00Z'), ownerKind: 'device', ownerRef: null, partnerFeedXid: '1', notifiedAt: null, noticesDueAt: null },
+        { id: ALERT_2, orgId: ORG_ID, deviceId: DEVICE_ID, ruleId: null, configPolicyId: 'cpar-1', configItemName: 'ram_percent', status: 'active', severity: 'high', title: 'Memory high', message: 'RAM over 90%', context: { threshold: 90, observed: 94 }, triggeredAt: new Date('2026-06-18T12:02:00Z'), acknowledgedAt: null, acknowledgedBy: null, acknowledgedByPrincipalId: null, resolvedAt: null, resolvedBy: null, resolvedByPrincipalId: null, resolutionNote: null, resolutionReason: null, suppressedUntil: null, dismissedAt: null, dismissedBy: null, monitorId: null, episodeId: null, requiresHuman: false, subjectKey: null, topologySiteId: null, topologySourceKey: null, createdAt: new Date('2026-06-18T12:02:00Z'), ownerKind: 'device', ownerRef: null, partnerFeedXid: '1', notifiedAt: null, noticesDueAt: null },
       ],
     });
 
@@ -542,6 +544,35 @@ describe('alert correlation RCA evidence builder', () => {
     expect(result.gaps).toEqual([]);
   });
 
+  it('names a scheduled job in a change by its program', async () => {
+    state.changes = [{
+      id: 'change-job',
+      orgId: ORG_ID,
+      deviceId: DEVICE_ID,
+      timestamp: new Date('2026-06-18T11:59:00Z'),
+      changeType: 'scheduled_task',
+      changeAction: 'added',
+      subject: 'example',
+      beforeValue: null,
+      afterValue: { path: '/etc/crontab:3', status: 'active', schedule: '@daily', command: 'MODE=a/example /opt/job.sh' },
+      details: null,
+    }];
+
+    const result = await buildAlertCorrelationRca({
+      orgId: ORG_ID,
+      groupId: 'group-1',
+      groupScore: 0.5,
+      windowHours: 4,
+      maxEvidenceItems: 5,
+      alerts: [
+        { id: ALERT_1, orgId: ORG_ID, deviceId: DEVICE_ID, ruleId: 'rule-1', configPolicyId: null, configItemName: null, status: 'active', severity: 'critical', title: 'CPU high', message: 'CPU over 90%', context: {}, triggeredAt: new Date('2026-06-18T12:00:00Z'), acknowledgedAt: null, acknowledgedBy: null, acknowledgedByPrincipalId: null, resolvedAt: null, resolvedBy: null, resolvedByPrincipalId: null, resolutionNote: null, resolutionReason: null, suppressedUntil: null, dismissedAt: null, dismissedBy: null, monitorId: null, episodeId: null, requiresHuman: false, subjectKey: null, topologySiteId: null, topologySourceKey: null, createdAt: new Date('2026-06-18T12:00:00Z'), ownerKind: 'device', ownerRef: null, partnerFeedXid: '1', notifiedAt: null, noticesDueAt: null },
+      ],
+    });
+
+    expect(result.timeline.find((item) => item.id === 'device_change:change-job')).toMatchObject({ title: 'job.sh', summary: 'added scheduled_task: job.sh' });
+    expect(JSON.stringify(result)).not.toContain('example');
+  });
+
   it('keeps high-importance evidence over earlier low-weight noise when truncating', async () => {
     // Flood the window with many low-weight device_context items that are EARLIER in time than
     // the single high-weight device_change. An earliest-N truncation would keep the noise and
@@ -582,7 +613,7 @@ describe('alert correlation RCA evidence builder', () => {
       // change must survive even though 5 of the 8 context items are earlier in time.
       maxEvidenceItems: 5,
       alerts: [
-        { id: ALERT_1, orgId: ORG_ID, deviceId: DEVICE_ID, ruleId: 'rule-1', configPolicyId: null, configItemName: null, status: 'active', severity: 'critical', title: 'CPU high', message: 'CPU over 90%', context: {}, triggeredAt: new Date('2026-06-18T12:00:00Z'), acknowledgedAt: null, acknowledgedBy: null, acknowledgedByPrincipalId: null, resolvedAt: null, resolvedBy: null, resolvedByPrincipalId: null, resolutionNote: null, resolutionReason: null, suppressedUntil: null, dismissedAt: null, dismissedBy: null, monitorId: null, episodeId: null, requiresHuman: false, subjectKey: null, topologySiteId: null, topologySourceKey: null, createdAt: new Date('2026-06-18T12:00:00Z'), ownerKind: 'device', ownerRef: null, partnerFeedXid: '1' },
+        { id: ALERT_1, orgId: ORG_ID, deviceId: DEVICE_ID, ruleId: 'rule-1', configPolicyId: null, configItemName: null, status: 'active', severity: 'critical', title: 'CPU high', message: 'CPU over 90%', context: {}, triggeredAt: new Date('2026-06-18T12:00:00Z'), acknowledgedAt: null, acknowledgedBy: null, acknowledgedByPrincipalId: null, resolvedAt: null, resolvedBy: null, resolvedByPrincipalId: null, resolutionNote: null, resolutionReason: null, suppressedUntil: null, dismissedAt: null, dismissedBy: null, monitorId: null, episodeId: null, requiresHuman: false, subjectKey: null, topologySiteId: null, topologySourceKey: null, createdAt: new Date('2026-06-18T12:00:00Z'), ownerKind: 'device', ownerRef: null, partnerFeedXid: '1', notifiedAt: null, noticesDueAt: null },
       ],
     });
 
@@ -628,7 +659,7 @@ describe('alert correlation RCA evidence builder', () => {
       windowHours: 4,
       maxEvidenceItems: 20,
       alerts: [
-        { id: ALERT_1, orgId: ORG_ID, deviceId: DEVICE_ID, ruleId: 'rule-1', configPolicyId: null, configItemName: null, status: 'active', severity: 'critical', title: 'CPU high', message: 'CPU over 90%', context: {}, triggeredAt: new Date('2026-06-18T12:00:00Z'), acknowledgedAt: null, acknowledgedBy: null, acknowledgedByPrincipalId: null, resolvedAt: null, resolvedBy: null, resolvedByPrincipalId: null, resolutionNote: null, resolutionReason: null, suppressedUntil: null, dismissedAt: null, dismissedBy: null, monitorId: null, episodeId: null, requiresHuman: false, subjectKey: null, topologySiteId: null, topologySourceKey: null, createdAt: new Date('2026-06-18T12:00:00Z'), ownerKind: 'device', ownerRef: null, partnerFeedXid: '1' },
+        { id: ALERT_1, orgId: ORG_ID, deviceId: DEVICE_ID, ruleId: 'rule-1', configPolicyId: null, configItemName: null, status: 'active', severity: 'critical', title: 'CPU high', message: 'CPU over 90%', context: {}, triggeredAt: new Date('2026-06-18T12:00:00Z'), acknowledgedAt: null, acknowledgedBy: null, acknowledgedByPrincipalId: null, resolvedAt: null, resolvedBy: null, resolvedByPrincipalId: null, resolutionNote: null, resolutionReason: null, suppressedUntil: null, dismissedAt: null, dismissedBy: null, monitorId: null, episodeId: null, requiresHuman: false, subjectKey: null, topologySiteId: null, topologySourceKey: null, createdAt: new Date('2026-06-18T12:00:00Z'), ownerKind: 'device', ownerRef: null, partnerFeedXid: '1', notifiedAt: null, noticesDueAt: null },
       ],
     });
 
@@ -688,7 +719,7 @@ describe('alert correlation RCA evidence builder', () => {
       windowHours: 4,
       maxEvidenceItems: 20,
       alerts: [
-        { id: ALERT_1, orgId: ORG_ID, deviceId: DEVICE_ID, ruleId: 'rule-1', configPolicyId: null, configItemName: null, status: 'active', severity: 'critical', title: 'CPU high', message: 'CPU over 90%', context: {}, triggeredAt: new Date('2026-01-15T12:00:00Z'), acknowledgedAt: null, acknowledgedBy: null, acknowledgedByPrincipalId: null, resolvedAt: null, resolvedBy: null, resolvedByPrincipalId: null, resolutionNote: null, resolutionReason: null, suppressedUntil: null, dismissedAt: null, dismissedBy: null, monitorId: null, episodeId: null, requiresHuman: false, subjectKey: null, topologySiteId: null, topologySourceKey: null, createdAt: new Date('2026-01-15T12:00:00Z'), ownerKind: 'device', ownerRef: null, partnerFeedXid: '1' },
+        { id: ALERT_1, orgId: ORG_ID, deviceId: DEVICE_ID, ruleId: 'rule-1', configPolicyId: null, configItemName: null, status: 'active', severity: 'critical', title: 'CPU high', message: 'CPU over 90%', context: {}, triggeredAt: new Date('2026-01-15T12:00:00Z'), acknowledgedAt: null, acknowledgedBy: null, acknowledgedByPrincipalId: null, resolvedAt: null, resolvedBy: null, resolvedByPrincipalId: null, resolutionNote: null, resolutionReason: null, suppressedUntil: null, dismissedAt: null, dismissedBy: null, monitorId: null, episodeId: null, requiresHuman: false, subjectKey: null, topologySiteId: null, topologySourceKey: null, createdAt: new Date('2026-01-15T12:00:00Z'), ownerKind: 'device', ownerRef: null, partnerFeedXid: '1', notifiedAt: null, noticesDueAt: null },
       ],
     });
 
@@ -752,8 +783,8 @@ describe('alert correlation RCA evidence builder', () => {
       windowHours: 4,
       maxEvidenceItems: 30,
       alerts: [
-        { id: ALERT_1, orgId: ORG_ID, deviceId: QUIET_DEVICE, ruleId: null, configPolicyId: null, configItemName: null, status: 'active', severity: 'critical', title: 'CPU high', message: 'CPU over 90%', context: {}, triggeredAt: new Date('2026-06-18T12:00:00Z'), acknowledgedAt: null, acknowledgedBy: null, acknowledgedByPrincipalId: null, resolvedAt: null, resolvedBy: null, resolvedByPrincipalId: null, resolutionNote: null, resolutionReason: null, suppressedUntil: null, dismissedAt: null, dismissedBy: null, monitorId: null, episodeId: null, requiresHuman: false, subjectKey: null, topologySiteId: null, topologySourceKey: null, createdAt: new Date('2026-06-18T12:00:00Z'), ownerKind: 'device', ownerRef: null, partnerFeedXid: '1' },
-        { id: ALERT_2, orgId: ORG_ID, deviceId: NOISY_DEVICE, ruleId: null, configPolicyId: null, configItemName: null, status: 'active', severity: 'critical', title: 'CPU high', message: 'CPU over 90%', context: {}, triggeredAt: new Date('2026-06-18T12:01:00Z'), acknowledgedAt: null, acknowledgedBy: null, acknowledgedByPrincipalId: null, resolvedAt: null, resolvedBy: null, resolvedByPrincipalId: null, resolutionNote: null, resolutionReason: null, suppressedUntil: null, dismissedAt: null, dismissedBy: null, monitorId: null, episodeId: null, requiresHuman: false, subjectKey: null, topologySiteId: null, topologySourceKey: null, createdAt: new Date('2026-06-18T12:01:00Z'), ownerKind: 'device', ownerRef: null, partnerFeedXid: '1' },
+        { id: ALERT_1, orgId: ORG_ID, deviceId: QUIET_DEVICE, ruleId: null, configPolicyId: null, configItemName: null, status: 'active', severity: 'critical', title: 'CPU high', message: 'CPU over 90%', context: {}, triggeredAt: new Date('2026-06-18T12:00:00Z'), acknowledgedAt: null, acknowledgedBy: null, acknowledgedByPrincipalId: null, resolvedAt: null, resolvedBy: null, resolvedByPrincipalId: null, resolutionNote: null, resolutionReason: null, suppressedUntil: null, dismissedAt: null, dismissedBy: null, monitorId: null, episodeId: null, requiresHuman: false, subjectKey: null, topologySiteId: null, topologySourceKey: null, createdAt: new Date('2026-06-18T12:00:00Z'), ownerKind: 'device', ownerRef: null, partnerFeedXid: '1', notifiedAt: null, noticesDueAt: null },
+        { id: ALERT_2, orgId: ORG_ID, deviceId: NOISY_DEVICE, ruleId: null, configPolicyId: null, configItemName: null, status: 'active', severity: 'critical', title: 'CPU high', message: 'CPU over 90%', context: {}, triggeredAt: new Date('2026-06-18T12:01:00Z'), acknowledgedAt: null, acknowledgedBy: null, acknowledgedByPrincipalId: null, resolvedAt: null, resolvedBy: null, resolvedByPrincipalId: null, resolutionNote: null, resolutionReason: null, suppressedUntil: null, dismissedAt: null, dismissedBy: null, monitorId: null, episodeId: null, requiresHuman: false, subjectKey: null, topologySiteId: null, topologySourceKey: null, createdAt: new Date('2026-06-18T12:01:00Z'), ownerKind: 'device', ownerRef: null, partnerFeedXid: '1', notifiedAt: null, noticesDueAt: null },
       ],
     });
 
@@ -792,7 +823,7 @@ describe('alert correlation RCA evidence builder', () => {
       windowHours: 4,
       maxEvidenceItems: 20,
       alerts: [
-        { id: ALERT_1, orgId: ORG_ID, deviceId: DEVICE_ID, ruleId: 'rule-1', configPolicyId: null, configItemName: null, status: 'active', severity: 'critical', title: 'CPU high', message: 'CPU over 90%', context: {}, triggeredAt: new Date('2026-06-18T12:00:00Z'), acknowledgedAt: null, acknowledgedBy: null, acknowledgedByPrincipalId: null, resolvedAt: null, resolvedBy: null, resolvedByPrincipalId: null, resolutionNote: null, resolutionReason: null, suppressedUntil: null, dismissedAt: null, dismissedBy: null, monitorId: null, episodeId: null, requiresHuman: false, subjectKey: null, topologySiteId: null, topologySourceKey: null, createdAt: new Date('2026-06-18T12:00:00Z'), ownerKind: 'device', ownerRef: null, partnerFeedXid: '1' },
+        { id: ALERT_1, orgId: ORG_ID, deviceId: DEVICE_ID, ruleId: 'rule-1', configPolicyId: null, configItemName: null, status: 'active', severity: 'critical', title: 'CPU high', message: 'CPU over 90%', context: {}, triggeredAt: new Date('2026-06-18T12:00:00Z'), acknowledgedAt: null, acknowledgedBy: null, acknowledgedByPrincipalId: null, resolvedAt: null, resolvedBy: null, resolvedByPrincipalId: null, resolutionNote: null, resolutionReason: null, suppressedUntil: null, dismissedAt: null, dismissedBy: null, monitorId: null, episodeId: null, requiresHuman: false, subjectKey: null, topologySiteId: null, topologySourceKey: null, createdAt: new Date('2026-06-18T12:00:00Z'), ownerKind: 'device', ownerRef: null, partnerFeedXid: '1', notifiedAt: null, noticesDueAt: null },
       ],
       canReadSensitiveCategory: false,
     });
@@ -809,7 +840,7 @@ describe('alert correlation RCA evidence builder', () => {
       windowHours: 4,
       maxEvidenceItems: 20,
       alerts: [
-        { id: ALERT_1, orgId: ORG_ID, deviceId: DEVICE_ID, ruleId: 'rule-1', configPolicyId: null, configItemName: null, status: 'active', severity: 'critical', title: 'CPU high', message: 'CPU over 90%', context: {}, triggeredAt: new Date('2026-06-18T12:00:00Z'), acknowledgedAt: null, acknowledgedBy: null, acknowledgedByPrincipalId: null, resolvedAt: null, resolvedBy: null, resolvedByPrincipalId: null, resolutionNote: null, resolutionReason: null, suppressedUntil: null, dismissedAt: null, dismissedBy: null, monitorId: null, episodeId: null, requiresHuman: false, subjectKey: null, topologySiteId: null, topologySourceKey: null, createdAt: new Date('2026-06-18T12:00:00Z'), ownerKind: 'device', ownerRef: null, partnerFeedXid: '1' },
+        { id: ALERT_1, orgId: ORG_ID, deviceId: DEVICE_ID, ruleId: 'rule-1', configPolicyId: null, configItemName: null, status: 'active', severity: 'critical', title: 'CPU high', message: 'CPU over 90%', context: {}, triggeredAt: new Date('2026-06-18T12:00:00Z'), acknowledgedAt: null, acknowledgedBy: null, acknowledgedByPrincipalId: null, resolvedAt: null, resolvedBy: null, resolvedByPrincipalId: null, resolutionNote: null, resolutionReason: null, suppressedUntil: null, dismissedAt: null, dismissedBy: null, monitorId: null, episodeId: null, requiresHuman: false, subjectKey: null, topologySiteId: null, topologySourceKey: null, createdAt: new Date('2026-06-18T12:00:00Z'), ownerKind: 'device', ownerRef: null, partnerFeedXid: '1', notifiedAt: null, noticesDueAt: null },
       ],
       canReadSensitiveCategory: true,
     });
@@ -837,7 +868,7 @@ describe('alert correlation RCA evidence builder', () => {
       windowHours: 4,
       maxEvidenceItems: 20,
       alerts: [
-        { id: ALERT_1, orgId: ORG_ID, deviceId: DEVICE_ID, ruleId: 'rule-1', configPolicyId: null, configItemName: null, status: 'active', severity: 'critical', title: 'CPU high', message: 'CPU over 90%', context: {}, triggeredAt: new Date('2026-06-18T12:00:00Z'), acknowledgedAt: null, acknowledgedBy: null, acknowledgedByPrincipalId: null, resolvedAt: null, resolvedBy: null, resolvedByPrincipalId: null, resolutionNote: null, resolutionReason: null, suppressedUntil: null, dismissedAt: null, dismissedBy: null, monitorId: null, episodeId: null, requiresHuman: false, subjectKey: null, topologySiteId: null, topologySourceKey: null, createdAt: new Date('2026-06-18T12:00:00Z'), ownerKind: 'device', ownerRef: null, partnerFeedXid: '1' },
+        { id: ALERT_1, orgId: ORG_ID, deviceId: DEVICE_ID, ruleId: 'rule-1', configPolicyId: null, configItemName: null, status: 'active', severity: 'critical', title: 'CPU high', message: 'CPU over 90%', context: {}, triggeredAt: new Date('2026-06-18T12:00:00Z'), acknowledgedAt: null, acknowledgedBy: null, acknowledgedByPrincipalId: null, resolvedAt: null, resolvedBy: null, resolvedByPrincipalId: null, resolutionNote: null, resolutionReason: null, suppressedUntil: null, dismissedAt: null, dismissedBy: null, monitorId: null, episodeId: null, requiresHuman: false, subjectKey: null, topologySiteId: null, topologySourceKey: null, createdAt: new Date('2026-06-18T12:00:00Z'), ownerKind: 'device', ownerRef: null, partnerFeedXid: '1', notifiedAt: null, noticesDueAt: null },
       ],
     });
 
@@ -883,7 +914,7 @@ describe('alert correlation RCA evidence builder', () => {
       resolutionNote: null, resolutionReason: null, suppressedUntil: null, dismissedAt: null, dismissedBy: null,
       monitorId: null, episodeId: null, requiresHuman: false, subjectKey: null, topologySiteId: null,
       topologySourceKey: null, createdAt: new Date('2026-06-18T12:00:00Z'), ownerKind: 'device' as const,
-      ownerRef: null, partnerFeedXid: '1',
+      ownerRef: null, partnerFeedXid: '1', notifiedAt: null, noticesDueAt: null,
     });
 
     const result = await buildAlertCorrelationRca({
@@ -940,7 +971,7 @@ describe('alert correlation RCA evidence builder', () => {
       resolutionNote: null, resolutionReason: null, suppressedUntil: null, dismissedAt: null, dismissedBy: null,
       monitorId: null, episodeId: null, requiresHuman: false, subjectKey: null, topologySiteId: null,
       topologySourceKey: null, createdAt: new Date(firstAlertAt), ownerKind: 'device' as const,
-      ownerRef: null, partnerFeedXid: '1',
+      ownerRef: null, partnerFeedXid: '1', notifiedAt: null, noticesDueAt: null,
     });
     // Listed out of order: the device order comes from when each alert fired.
     const alerts = devices.map((id, index) => alert(`${'b'.repeat(8)}-0000-4000-8000-${String(index).padStart(12, '0')}`, id, index)).reverse();

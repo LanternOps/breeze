@@ -19,6 +19,7 @@ import {
   type PsaRecordId
 } from './types';
 import { psaFetch } from './http';
+import { psaErrorDetail } from './httpError';
 import { PSA_COMPANY_PAGE_SIZE, collectPaginated, companyPage, toCompanyList, type RawCompanyRecord } from './pagination';
 import { SsrfBlockedError } from '../urlSafety';
 
@@ -186,32 +187,17 @@ export class ConnectWiseProvider implements PSAProvider, PSAAlertTicketing {
     return `Basic ${auth}`;
   }
 
-  /** Strip anything credential-shaped from PSA-supplied text before it is kept. */
-  private scrub(text: string): string {
-    let out = text;
-    const literals = [
-      this.getAuthHeader(),
-      this.getAuthHeader().slice('Basic '.length),
-      this.credentials.privateKey,
-      this.credentials.publicKey,
-      this.credentials.clientId
-    ];
-    for (const literal of literals) {
-      if (literal && literal.length >= 4) out = out.split(literal).join('[redacted]');
-    }
-    return out
-      .replace(/\b(Basic|Bearer)\s+[A-Za-z0-9._~+/=-]+/gi, '$1 [redacted]')
-      .slice(0, 500);
-  }
-
   private async request<T>(method: string, path: string, body: unknown, options: RequestOptions): Promise<T> {
+    const authHeaders = {
+      'Authorization': this.getAuthHeader(),
+      ...(this.credentials.clientId ? { 'clientId': this.credentials.clientId } : {})
+    };
     let response: Response;
     try {
       response = await psaFetch(`${this.baseUrl}${path}`, {
         method,
         headers: {
-          'Authorization': this.getAuthHeader(),
-          ...(this.credentials.clientId ? { 'clientId': this.credentials.clientId } : {}),
+          ...authHeaders,
           'Accept': 'application/json',
           'Content-Type': options.contentType ?? 'application/json'
         },
@@ -232,7 +218,7 @@ export class ConnectWiseProvider implements PSAProvider, PSAAlertTicketing {
 
     if (!response.ok) {
       const status = response.status;
-      const bodySnippet = this.scrub(await response.text().catch(() => ''));
+      const bodySnippet = await psaErrorDetail(response, { credentials: this.credentials, authHeaders });
       let errorClass: PsaAdapterErrorClass;
       if (status === 401 || status === 403) errorClass = 'auth';
       else if (status === 429) errorClass = 'rate_limited';
@@ -297,7 +283,7 @@ export class ConnectWiseProvider implements PSAProvider, PSAAlertTicketing {
       return { success: true, message: 'Connected to ConnectWise' };
     } catch (error) {
       if (error instanceof PsaAdapterError) {
-        // Shown to the admin who ran the test; the snippet is scrubbed.
+        // Shown to the admin who ran the test; see psaErrorDetail for the snippet.
         const detail = error.bodySnippet ? `: ${error.bodySnippet}` : '';
         return { success: false, message: `${error.message}${detail}` };
       }

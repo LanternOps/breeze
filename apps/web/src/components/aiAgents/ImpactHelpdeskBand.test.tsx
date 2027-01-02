@@ -4,6 +4,10 @@ import type { AiAgentApprovalMeasureRow, AiAgentDraftOutcomeRow, AiAgentImpactHe
 
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
 
+vi.mock('../../stores/orgStore', () => ({
+  useOrgStore: (selector: (s: unknown) => unknown) => selector({ organizationsLoaded: true, organizations: [{ id: 'org-1', name: 'Northwind' }, { id: 'org-2', name: 'Contoso' }] }),
+}));
+
 const { fetchWithAuth } = await import('../../stores/auth');
 const { default: ImpactHelpdeskBand } = await import('./ImpactHelpdeskBand');
 
@@ -71,6 +75,15 @@ describe('ImpactHelpdeskBand', () => {
     expect(row.textContent).toContain('30');
   });
 
+  it('names the kind of work of an approval row in words', async () => {
+    mockHelpdesk(dto({ approvals: [approvalRow(), approvalRow({ profile: 'ticket_work' })] }));
+    render(<ImpactHelpdeskBand window={30} />);
+    const rows = await screen.findAllByTestId('ai-impact-helpdesk-approval-row');
+    expect(rows[0]).toHaveTextContent('Ticket triage');
+    expect(rows[1]).toHaveTextContent('Ticket work');
+    expect(rows[1]).not.toHaveTextContent('ticket_work');
+  });
+
   it('shows the site-restricted state, not an empty table', async () => {
     mockHelpdesk(dto({ omitted: 'site_restricted', draftOutcomes: [], approvals: [] }));
     render(<ImpactHelpdeskBand window={30} />);
@@ -97,12 +110,23 @@ describe('ImpactHelpdeskBand', () => {
     expect(await screen.findByTestId('ai-impact-helpdesk-draft-row')).toHaveTextContent('Helpdesk agent');
   });
 
-  it('shows a dash, not 0%, when no draft was decided', async () => {
+  it('says a rate does not apply, not 0%, when no draft was decided', async () => {
     mockHelpdesk(dto({ draftOutcomes: [draftRow({ acceptanceRate: null, sentUnedited: 0, sentEdited: 0, discarded: 0 })] }));
     render(<ImpactHelpdeskBand window={30} />);
     const row = await screen.findByTestId('ai-impact-helpdesk-draft-row');
     expect(row.textContent).not.toContain('0%');
-    expect(row.textContent).toContain('—');
+    expect(row.textContent).toContain('—Not applicable');
+  });
+
+  it('says cards per ticket and time to decide do not apply without a ticket or a decision, and keeps a zero', async () => {
+    mockHelpdesk(dto({ approvals: [
+      approvalRow({ cardsPerTicket: null, medianMinutesToDecision: null, expiredUndecided: 7 }),
+      approvalRow({ agentId: 'agent-2', cardsPerTicket: 0, medianMinutesToDecision: 0, expiredUndecided: 7 }),
+    ] }));
+    render(<ImpactHelpdeskBand window={30} />);
+    const cells = (await screen.findAllByTestId('ai-impact-helpdesk-approval-row'))
+      .map((r) => [...r.querySelectorAll('td')].slice(2).map((cell) => cell.textContent));
+    expect(cells).toEqual([['—Not applicable', '—Not applicable', '7'], ['0', '0', '7']]);
   });
 
   it('shows an error, not an empty band, when the read fails', async () => {
@@ -110,5 +134,25 @@ describe('ImpactHelpdeskBand', () => {
     render(<ImpactHelpdeskBand window={30} />);
     expect(await screen.findByTestId('ai-impact-helpdesk-error')).toBeInTheDocument();
     expect(screen.queryByTestId('ai-impact-helpdesk-empty')).toBeNull();
+  });
+
+  it('names and links the organization of each row, in both tables', async () => {
+    mockHelpdesk(dto({
+      draftOutcomes: [draftRow(), draftRow({ orgId: 'org-2' })],
+      approvals: [approvalRow(), approvalRow({ orgId: 'org-2' })],
+    }));
+    render(<ImpactHelpdeskBand window={30} />);
+    for (const id of ['ai-impact-helpdesk-draft-row', 'ai-impact-helpdesk-approval-row']) {
+      const rows = await screen.findAllByTestId(id);
+      expect(rows.map((row) => row.querySelector('a')?.textContent)).toEqual(['Northwind', 'Contoso']);
+      expect(rows[1]!.querySelector('a')).toHaveAttribute('href', '/organizations/org-2');
+    }
+  });
+
+  it('says so when the organization of a row is not in the list', async () => {
+    mockHelpdesk(dto({ draftOutcomes: [draftRow({ orgId: 'org-9' })], approvals: [] }));
+    render(<ImpactHelpdeskBand window={30} />);
+    const row = await screen.findByTestId('ai-impact-helpdesk-draft-row');
+    expect(row.querySelector('td')!.textContent).toBe('Unknown organization');
   });
 });

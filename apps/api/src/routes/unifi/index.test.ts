@@ -219,6 +219,12 @@ describe('unifi routes', () => {
     ['POST', '/sync'],
     ['GET', '/sync-runs'],
     ['GET', '/controller-sites'],
+    // #11808 W3: the key routes are mounted behind the same guard.
+    ['GET', '/keys'],
+    ['POST', '/keys'],
+    ['PATCH', '/keys/77777777-7777-4777-8777-777777777777'],
+    ['DELETE', '/keys/77777777-7777-4777-8777-777777777777'],
+    ['POST', '/keys/77777777-7777-4777-8777-777777777777/test'],
   ])('rejects selected-org partner access before shared integration work: %s %s', async (method, path) => {
     authState.partnerOrgAccess = 'selected';
 
@@ -357,7 +363,59 @@ describe('unifi routes', () => {
       await clients(hostsClient([], [], new Error('first down')), hostsClient([], [], new Error('second down')));
       const res = await unifiRoutes.request('/hosts', { method: 'GET' });
       expect(res.status).toBe(502);
-      await expect(res.json()).resolves.toEqual({ success: false, message: 'first down' });
+      await expect(res.json()).resolves.toEqual({
+        success: false,
+        message: 'first down',
+        reason: 'unavailable',
+        keys: [
+          { id: 'key-a', label: 'Independent', authFailure: false },
+          { id: 'key-b', label: 'Fabric', authFailure: false },
+        ],
+      });
+    });
+
+    it('GET /hosts 502 names each key and flags auth failures when every key is rejected', async () => {
+      vi.mocked(svc.getConnection).mockResolvedValue(cloudConn());
+      vi.mocked(keySvc.getSyncKeys).mockResolvedValue(twoKeys());
+      const { UnifiApiError } = await import('../../services/unifi/unifiClient');
+      await clients(
+        hostsClient([], [], new UnifiApiError('Unauthorized', 401)),
+        hostsClient([], [], new UnifiApiError('Forbidden', 403)),
+      );
+      const res = await unifiRoutes.request('/hosts', { method: 'GET' });
+      expect(res.status).toBe(502);
+      const body = await res.json();
+      expect(body).toEqual({
+        success: false,
+        message: 'Unauthorized',
+        reason: 'auth_failed',
+        keys: [
+          { id: 'key-a', label: 'Independent', authFailure: true },
+          { id: 'key-b', label: 'Fabric', authFailure: true },
+        ],
+      });
+      expect(JSON.stringify(body)).not.toContain('secret-');
+    });
+
+    it('GET /hosts 502 reports unavailable when the failures are not all auth failures', async () => {
+      vi.mocked(svc.getConnection).mockResolvedValue(cloudConn());
+      vi.mocked(keySvc.getSyncKeys).mockResolvedValue(twoKeys());
+      const { UnifiApiError } = await import('../../services/unifi/unifiClient');
+      await clients(
+        hostsClient([], [], new UnifiApiError('Unauthorized', 401)),
+        hostsClient([], [], new UnifiApiError('Bad gateway', 502)),
+      );
+      const res = await unifiRoutes.request('/hosts', { method: 'GET' });
+      expect(res.status).toBe(502);
+      await expect(res.json()).resolves.toEqual({
+        success: false,
+        message: 'Unauthorized',
+        reason: 'unavailable',
+        keys: [
+          { id: 'key-a', label: 'Independent', authFailure: true },
+          { id: 'key-b', label: 'Fabric', authFailure: false },
+        ],
+      });
     });
 
     it('GET /hosts reads keys inside the request context and calls UniFi outside it', async () => {

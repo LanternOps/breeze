@@ -28,6 +28,7 @@ const NOW = new Date();
 
 /** Tables whose rows grow with orgs or users: never sequentially scanned. */
 const PER_ORG_TABLES = new Set([
+  'organizations',
   'oauth_grants', 'dns_filter_integrations', 'm365_connections', 'm365_sync_state',
   // PSA connections are dual-axis; the alert ledger grows per alert/org.
   'psa_connections', 'psa_ticket_mappings',
@@ -42,6 +43,8 @@ const PARTNER_AXIS_TABLES = new Set([
   's1_integrations',
   'pax8_integrations',
   'unifi_integrations',
+  // #11808 W3: at most 25 Site Manager keys per UniFi connection, one connection per partner.
+  'unifi_integration_keys',
   'backup_provider_connections',
   'edr_connections',
   'accounting_connections',
@@ -176,11 +179,10 @@ describe('connection health source index contract (spec §1.3)', () => {
     }
   });
 
-  // Known gap, tracked in #11792: the planner seq-scans backup_configs for
-  // this query. What is guaranteed today is only that an index path exists.
-  it('backup_destination: an index path exists for backup_configs (not that the planner picks it; #11792)', () => {
-    const plan = plans.forced.get('backup_destination')!;
-    for (const table of KNOWN_NATURAL_SEQ_SCANS.backup_destination!) {
+  // Known natural seq scans (backup_configs: #11792): what is guaranteed is only that an index path exists.
+  it.each(Object.entries(KNOWN_NATURAL_SEQ_SCANS))('%s: an index path exists for %j (not that the planner picks it)', (kind, tables) => {
+    const plan = plans.forced.get(kind)!;
+    for (const table of tables) {
       expect(plan, plan).not.toContain(`Seq Scan on ${table}`);
     }
   });

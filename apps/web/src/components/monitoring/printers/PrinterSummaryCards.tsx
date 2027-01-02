@@ -1,45 +1,67 @@
 import { useTranslation } from 'react-i18next';
-import type { PrinterFleetSummary } from '@breeze/shared';
+import type { FilterCondition, FilterConditionGroup, PrinterFleetSummary } from '@breeze/shared';
+import { MissingValue } from '../../shared/states';
 import { StatCard } from '../../billing/shared/StatCard';
+import { sameFilter } from '../../devices/deviceGroupMenuData';
+import type { ListFilterHashState } from '../../shared/filter/useListFilterHash';
+import { PRINTER_LEGACY_KEYS } from '../../networkAssets/legacyPrinterKeys';
 import { formatNumber } from '@/lib/i18n/format';
 import type { PrinterStateFilter } from './printerFilters';
 
 type CardId = 'monitored' | 'low' | 'runsOutSoon' | 'notReporting' | 'notMonitored';
 
-const CARDS: ReadonlyArray<{ id: CardId; filter: PrinterStateFilter; labelKey: string; value: (s: PrinterFleetSummary) => number }> = [
-  { id: 'monitored', filter: 'monitored', labelKey: 'printers.cards.monitored', value: (s) => s.monitored },
-  { id: 'low', filter: 'attention', labelKey: 'printers.cards.low', value: (s) => s.low + s.critical },
-  { id: 'runsOutSoon', filter: 'runs_out_soon', labelKey: 'printers.cards.runsOutSoon', value: (s) => s.runsOutSoon },
-  { id: 'notReporting', filter: 'not_reporting', labelKey: 'printers.cards.notReporting', value: (s) => s.notReporting },
-  { id: 'notMonitored', filter: 'not_monitored', labelKey: 'printers.cards.notMonitored', value: (s) => s.notMonitored },
+/** What a card counts, from the one place that says what its word means: an old link and the card are the same filter. */
+const only = (state: Exclude<PrinterStateFilter, 'all'>): FilterConditionGroup => ({
+  operator: 'AND',
+  conditions: [PRINTER_LEGACY_KEYS.state!([state]) as FilterCondition],
+});
+
+/** The printers with a supply that runs out within the days of its card. */
+export const RUNS_OUT_SOON = only('runs_out_soon');
+
+const CARDS: ReadonlyArray<{ id: CardId; filter: FilterConditionGroup; labelKey: string; value: (s: PrinterFleetSummary) => number }> = [
+  { id: 'monitored', filter: only('monitored'), labelKey: 'printers.cards.monitored', value: (s) => s.monitored },
+  { id: 'low', filter: only('attention'), labelKey: 'printers.cards.low', value: (s) => s.low + s.critical },
+  { id: 'runsOutSoon', filter: RUNS_OUT_SOON, labelKey: 'printers.cards.runsOutSoon', value: (s) => s.runsOutSoon },
+  { id: 'notReporting', filter: only('not_reporting'), labelKey: 'printers.cards.notReporting', value: (s) => s.notReporting },
+  { id: 'notMonitored', filter: only('not_monitored'), labelKey: 'printers.cards.notMonitored', value: (s) => s.notMonitored },
 ];
 
-/** The card filters, in card order, for the state select. */
-export const CARD_FILTER_OPTIONS = CARDS.map(({ filter, labelKey }) => ({ filter, labelKey }));
-
-/** Each card is a filter; clicking the active card clears it. */
+/**
+ * Each card is a filter; clicking the active card clears it. A press replaces
+ * filter and search, so that the list holds as many printers as the card
+ * counts. Without estimates nobody knows which printers run out, so that card
+ * is neither a count nor a filter.
+ */
 export function PrinterSummaryCards({
   summary,
-  active,
-  onSelect,
+  estimatesMissing,
+  filterState,
 }: {
   summary: PrinterFleetSummary;
-  active: PrinterStateFilter;
-  onSelect: (filter: PrinterStateFilter) => void;
+  estimatesMissing: boolean;
+  filterState: ListFilterHashState;
 }) {
   const { t } = useTranslation('monitoring');
+  const { filter: shown, search, unreadable } = filterState;
   return (
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5" data-testid="printers-cards">
-      {CARDS.map((card) => (
-        <StatCard
-          key={card.id}
-          label={t(/* i18n-dynamic */ card.labelKey)}
-          value={formatNumber(card.value(summary))}
-          onClick={() => onSelect(active === card.filter ? 'all' : card.filter)}
-          active={active === card.filter}
-          testId={`printers-card-${card.id}`}
-        />
-      ))}
+      {CARDS.map((card) => {
+        const missing = estimatesMissing && card.filter === RUNS_OUT_SOON;
+        const active = !unreadable && search === '' && sameFilter(shown, card.filter);
+        return (
+          <StatCard
+            key={card.id}
+            label={t(/* i18n-dynamic */ card.labelKey)}
+            value={missing
+              ? <MissingValue reason="unknown" hint={t('printers.runsOut.historyTooLong')} />
+              : formatNumber(card.value(summary))}
+            onClick={missing ? undefined : () => (active ? filterState.clearFilters() : filterState.replace({ filter: card.filter, search: '' }))}
+            active={active}
+            testId={`printers-card-${card.id}`}
+          />
+        );
+      })}
     </div>
   );
 }

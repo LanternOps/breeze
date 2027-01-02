@@ -66,11 +66,15 @@ describe('wake attempts', () => {
     expect(warn).toHaveBeenCalled();
     warn.mockRestore();
   });
-  it.each([true, false])('relay result %s compares and sets pending only', async sent => {
+  // The joined-command rules (#14332 item 2) are proven on real Postgres (wakeAttempts.integration.test.ts).
+  it.each([true, false])('relay result %s compares and sets on this attempt from pending', async sent => {
     await applyWakeRelayResult(id, sent);
-    expect(mocks.set).toHaveBeenCalledWith(sent ? { outcome: 'sent' } : { outcome: 'send_failed', resolvedAt: expect.any(Date) });
+    expect(mocks.set).toHaveBeenCalledWith(sent ? { outcome: 'sent', resolvedAt: null } : { outcome: 'send_failed', resolvedAt: expect.any(Date) });
     const query = new PgDialect().sqlToQuery(mocks.where.mock.calls[0]![0]);
-    expect(query.params).toEqual([id, 'pending']);
+    expect(query.params.slice(0, 2)).toEqual([id, 'pending']);
+    // A success may also reopen `send_failed` inside the window; a failure waits for the attempt's other commands.
+    if (sent) expect(query.params).toContain('send_failed');
+    else expect(query.sql).toContain('NOT EXISTS');
   });
 });
 

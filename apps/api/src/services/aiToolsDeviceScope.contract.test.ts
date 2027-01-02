@@ -363,9 +363,6 @@ const DEVICE_TABLE_BASELINE: readonly string[] = [
   // `query_psa_status`: counts ticket mappings for an already-authorised PSA
   // connection id; the count is org-level, but it is not device-narrowed.
   'aiToolsIntegrations.ts:psaTicketMappings#0',
-  // `queryMetricRollupsForAnalysis(orgId, deviceId, …)`: takes an explicit
-  // deviceId the caller resolved through a guarded lookup.
-  'aiToolsPerformance.ts:metricRollups#0',
 ];
 
 /**

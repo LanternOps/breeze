@@ -52,6 +52,13 @@ describe('HelperTab', () => {
     expect(screen.getByRole('switch', { name: 'Deploy Breeze Assist to devices' }).getAttribute('aria-checked')).toBe('false');
   });
 
+  it('names the endpoint messaging switch, the portal URL and the lifecycle select (#12858)', () => {
+    render(<HelperTab {...baseProps} existingLink={helperLink(true)} />);
+    expect(screen.getByRole('switch', { name: 'Endpoint messaging' })).toBe(screen.getByTestId('helper-endpoint-messaging'));
+    expect(screen.getByLabelText('Custom Portal URL').tagName).toBe('INPUT');
+    expect(screen.getByTestId('helper-lifecycle-mode')).toHaveAccessibleName();
+  });
+
   it('shows deploy off when a link without settings arrives after the first render', () => {
     const { rerender } = render(<HelperTab {...baseProps} />);
     rerender(<HelperTab {...baseProps} existingLink={{ ...helperLink(false), inlineSettings: null }} />);
@@ -89,6 +96,30 @@ describe('HelperTab', () => {
     expect(screen.queryByText('Saved (not deployed)')).toBeNull();
     const checkboxes = screen.getAllByRole('checkbox') as HTMLInputElement[];
     expect(checkboxes.every((c) => !c.disabled)).toBe(true);
+  });
+
+  // #13137: a stored off wins over a broader policy, and branding is the only part that inherits.
+  it('says what Deploy off does, and only while it is off', () => {
+    const { unmount } = render(<HelperTab {...baseProps} existingLink={helperLink(false)} />);
+    expect(screen.getByTestId('helper-deploy-off-note').textContent).toMatch(/even where a parent or broader policy deploys it/);
+    fireEvent.click(screen.getByTestId('helper-deploy'));
+    expect(screen.queryByTestId('helper-deploy-off-note')).toBeNull();
+    unmount();
+    render(<HelperTab {...baseProps} parentLink={helperLink(false)} />);
+    expect(screen.getByTestId('helper-deploy-off-note')).toBeTruthy();
+  });
+
+  it('warns about Endpoint messaging while Deploy is off, and still lets it be turned off', () => {
+    render(<HelperTab {...baseProps} existingLink={{ ...helperLink(false), inlineSettings: { enabled: false, endpointMessaging: { enabled: true } } }} />);
+    expect(screen.getByTestId('helper-messaging-note').textContent).toMatch(/Start chat does not work/);
+    fireEvent.click(screen.getByTestId('helper-endpoint-messaging'));
+    expect(screen.queryByTestId('helper-messaging-note')).toBeNull();
+  });
+
+  it('has no messaging warning while Deploy is on, and says that only branding inherits', () => {
+    render(<HelperTab {...baseProps} existingLink={{ ...helperLink(true), inlineSettings: { enabled: true, endpointMessaging: { enabled: true } } }} />);
+    expect(screen.queryByTestId('helper-messaging-note')).toBeNull();
+    expect(screen.getByTestId('helper-branding').textContent).toMatch(/Only branding inherits field by field/);
   });
 
   it('has no tray-icon toggle — the tray icon is always shown (#8138)', () => {
@@ -164,7 +195,7 @@ describe('HelperTab', () => {
     fireEvent.click(screen.getByText('Save'));
     await vi.waitFor(() => expect(saveMock).toHaveBeenCalled());
     const call = saveMock.mock.calls[0] as unknown as [unknown, { inlineSettings: Record<string, unknown> }];
-    expect(call[1].inlineSettings.endpointMessaging).toEqual({ enabled: true, allowUserReply: true });
+    expect(call[1].inlineSettings.endpointMessaging).toStrictEqual({ enabled: true });
   });
 
   it('saves endpointMessaging.enabled false by default and reads a stored true', async () => {
@@ -173,7 +204,7 @@ describe('HelperTab', () => {
     fireEvent.click(screen.getByText('Save'));
     await vi.waitFor(() => expect(saveMock).toHaveBeenCalled());
     const call = saveMock.mock.calls[0] as unknown as [unknown, { inlineSettings: Record<string, unknown> }];
-    expect(call[1].inlineSettings.endpointMessaging).toEqual({ enabled: false, allowUserReply: true });
+    expect(call[1].inlineSettings.endpointMessaging).toStrictEqual({ enabled: false });
     unmount();
 
     render(
@@ -185,38 +216,33 @@ describe('HelperTab', () => {
     expect(screen.getByTestId('helper-endpoint-messaging').getAttribute('aria-checked')).toBe('true');
   });
 
-  it('has an "Allow replies from the user" switch that defaults on and saves with enabled (#8743)', async () => {
+  it('omits the reply switch and saves only enabled for new policies', async () => {
     saveMock.mockClear();
-    render(<HelperTab {...baseProps} existingLink={helperLink(true)} />);
-    const toggle = screen.getByTestId('helper-allow-user-reply');
-    expect(screen.getByText('Allow replies from the user')).toBeTruthy();
-    expect(toggle.getAttribute('aria-checked')).toBe('true');
-
-    fireEvent.click(toggle);
-    expect(toggle.getAttribute('aria-checked')).toBe('false');
-    fireEvent.click(screen.getByTestId('helper-endpoint-messaging'));
+    render(<HelperTab {...baseProps} />);
+    expect(screen.queryByTestId('helper-allow-user-reply')).toBeNull();
     fireEvent.click(screen.getByText('Save'));
     await vi.waitFor(() => expect(saveMock).toHaveBeenCalled());
     const call = saveMock.mock.calls[0] as unknown as [unknown, { inlineSettings: Record<string, unknown> }];
-    expect(call[1].inlineSettings.endpointMessaging).toEqual({ enabled: true, allowUserReply: false });
+    expect(call[1].inlineSettings.endpointMessaging).toStrictEqual({ enabled: false });
   });
 
-  it('reads a stored allowUserReply:false and treats an absent value as on (#8743)', () => {
-    const { unmount } = render(
-      <HelperTab
-        {...baseProps}
-        existingLink={{ ...helperLink(true), inlineSettings: { enabled: true, endpointMessaging: { enabled: true, allowUserReply: false } } }}
-      />,
-    );
-    expect(screen.getByTestId('helper-allow-user-reply').getAttribute('aria-checked')).toBe('false');
-    unmount();
+  it.each([false, true])('preserves stored allowUserReply=%s when deploy changes', async (allowUserReply) => {
+    saveMock.mockClear();
+    const endpointMessaging = { enabled: true, allowUserReply };
+    const stored = JSON.stringify(endpointMessaging);
     render(
       <HelperTab
         {...baseProps}
-        existingLink={{ ...helperLink(true), inlineSettings: { enabled: true, endpointMessaging: { enabled: true } } }}
+        existingLink={{ ...helperLink(true), inlineSettings: { enabled: true, endpointMessaging } }}
       />,
     );
-    expect(screen.getByTestId('helper-allow-user-reply').getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(screen.getByTestId('helper-deploy'));
+    fireEvent.click(screen.getByText('Save'));
+    await vi.waitFor(() => expect(saveMock).toHaveBeenCalled());
+    const call = saveMock.mock.calls[0] as unknown as [unknown, { inlineSettings: Record<string, unknown> }];
+    expect(call[1].inlineSettings.enabled).toBe(false);
+    expect(JSON.stringify(call[1].inlineSettings.endpointMessaging)).toBe(stored);
+    expect(screen.queryByTestId('helper-allow-user-reply')).toBeNull();
   });
 
   // #5080: `featurePolicyId` means a standalone entity id — Breeze Assist is

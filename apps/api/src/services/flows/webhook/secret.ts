@@ -17,7 +17,7 @@
  */
 import { randomBytes } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
-import { flowDocumentV1Schema } from '@breeze/shared';
+import { flowDocumentSchema } from '@breeze/shared';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../../db';
 import { flows } from '../../../db/schema/flows';
 import { flowVersions } from '../../../db/schema/flowRuns';
@@ -30,6 +30,7 @@ import { getUserPermissions } from '../../permissions';
 import { decryptSecret, encryptSecret, hmacFingerprint, isEncryptedSecret } from '../../secretCrypto';
 import { hasSiteCeiling } from '../../siteCeilingAccess';
 import { ownerForFlowRow } from '../repository';
+import { storedWebhookTrigger } from '../triggerIds';
 import { ceilingAllowsDelegation, missingPermissionsFor, permissionContextFor } from '../versions';
 
 export const FLOW_WEBHOOK_SECRET_SPEC: EncryptedColumnSpec = (() => {
@@ -59,10 +60,6 @@ export function decryptFlowWebhookSecret(row: { id: string; webhookSecretEncrypt
   return plaintext || null;
 }
 
-function draftTriggerType(definition: unknown): unknown {
-  return (definition as { trigger?: { type?: unknown } } | null)?.trigger?.type;
-}
-
 export type RotateWebhookSecretResult =
   | { ok: true; secret: string; fingerprint: string; rotatedAt: string }
   | { ok: false; error: 'permission_missing'; missing: Array<{ stepId: string; permission: string }> }
@@ -83,7 +80,7 @@ async function livePublication(flowId: string, seq: number) {
     'flows.webhookSecret.livePublication',
   ));
   if (!pub) return null;
-  const doc = flowDocumentV1Schema.safeParse(pub.definition);
+  const doc = flowDocumentSchema.safeParse(pub.definition);
   const pins = flowStepPinSchema.array().safeParse(pub.stepPins);
   return doc.success && pins.success ? { doc: doc.data, pins: pins.data, definitionVersion: pub.definitionVersion } : null;
 }
@@ -91,8 +88,8 @@ async function livePublication(flowId: string, seq: number) {
 /**
  * Create or rotate the flow's webhook secret, in the CALLER's DB context:
  * `FOR UPDATE` under RLS only matches a row the caller may write, and
- * serializes against a concurrent enable or rotation. The draft trigger must
- * be a webhook (auth mode and org resolver live in the document; changing them
+ * serializes against a concurrent enable or rotation. The draft must have a
+ * webhook trigger (auth mode and org resolver live in the document; changing them
  * needs a re-enable, rotating the secret does not).
  */
 export async function createOrRotateWebhookSecret(auth: AuthContext, flowId: string): Promise<RotateWebhookSecretResult> {
@@ -114,7 +111,7 @@ export async function createOrRotateWebhookSecret(auth: AuthContext, flowId: str
     if (auth.scope !== 'partner' && auth.scope !== 'system') return { ok: false, error: 'flow_not_found' };
     if (!canManagePartnerWidePolicies(auth)) return { ok: false, error: 'partner_wide_forbidden' };
   }
-  if (draftTriggerType(row.definition) !== 'webhook') return { ok: false, error: 'not_webhook' };
+  if (!storedWebhookTrigger(row.definition)) return { ok: false, error: 'not_webhook' };
 
   // Gate parity with enable and manual start: whoever holds the secret starts
   // runs under the delegator's org-wide (or all-orgs) authority, so the person
@@ -144,7 +141,7 @@ export async function createOrRotateWebhookSecret(auth: AuthContext, flowId: str
   // (same definition_version) was checked above. Otherwise refuse, so that no
   // mint skips the check.
   let draftChecked = live !== null && live.definitionVersion === row.definitionVersion;
-  const draft = flowDocumentV1Schema.safeParse(row.definition);
+  const draft = flowDocumentSchema.safeParse(row.definition);
   if (draft.success) {
     try {
       const pins = await stepPinsFor(draft.data, { owner });

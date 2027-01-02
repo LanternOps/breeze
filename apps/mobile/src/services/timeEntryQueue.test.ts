@@ -798,6 +798,27 @@ describe('timeEntryQueue', () => {
 });
 
 
+// ── A stop the server refuses for good ──────────────────────────────────────
+describe('a refused stop', () => {
+  it.each([
+    [400, 'TIME_ENTRY_ONLY_SHORTER'],
+    [403, 'APPROVED_IMMUTABLE'],
+    [403, 'NOT_OWN_ENTRY'],
+  ])('%s %s is sent once, kept with its reason, and does not hold up the writes behind it', async (status, code) => {
+    const stop = await enqueue({ kind: 'closeEntry', payload: { id: 'E', endedAt: SPAN.endedAt } });
+    await enqueue({ kind: 'create', payload: { ...SPAN, ticketId: 'k1' } });
+    const send = vi.fn(async (write: { id: string }) => {
+      if (write.id === stop.id) throw Object.assign(new Error('the reason'), { status, code });
+    });
+    expect(await drain(send)).toMatchObject({ sent: 1, remaining: 0, needsAttentionTotal: 1 });
+    expect(await readNeedsAttention()).toEqual([
+      expect.objectContaining({ status, code, message: 'the reason', write: expect.objectContaining({ id: stop.id }) }),
+    ]);
+    await drain(send);
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+});
+
 // ── #8211: an offline site visit whose org/site access was lost ────────────
 describe('create with a revoked org or site', () => {
   const visit = {

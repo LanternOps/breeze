@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { memo, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import ReactMarkdown from 'react-markdown';
@@ -6,11 +6,14 @@ import remarkGfm from 'remark-gfm';
 import { Bot, User, Wrench, Check, X, Loader2 } from 'lucide-react';
 import { useScriptAiStore, type ScriptAiMessage } from '@/stores/scriptAiStore';
 import { SafeMarkdownImage } from '@/lib/safeMarkdownImage';
+import { useFrameCoalescedMessages } from '@/lib/useFrameCoalescedMessages';
 import { approvalsPageHref } from '@/lib/chatToolApproval';
+import ApprovalAskReason from '../ai/ApprovalAskReason';
 
 type ScriptsT = TFunction<'scripts'>;
 
-function MessageBubble({ message, t }: { message: ScriptAiMessage; t: ScriptsT }) {
+/** Memoized: the store keeps a finished message's object across streamed deltas, so its markdown is parsed once. */
+const MessageBubble = memo(function MessageBubble({ message, t }: { message: ScriptAiMessage; t: ScriptsT }) {
   const isUser = message.role === 'user';
   const isTool = message.role === 'tool_use' || message.role === 'tool_result';
 
@@ -78,7 +81,7 @@ function MessageBubble({ message, t }: { message: ScriptAiMessage; t: ScriptsT }
       </div>
     </div>
   );
-}
+});
 
 function ApprovalCard({ t }: { t: ScriptsT }) {
   const { pendingApproval, approveExecution } = useScriptAiStore();
@@ -92,6 +95,7 @@ function ApprovalCard({ t }: { t: ScriptsT }) {
       <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">
         {pendingApproval.description}
       </p>
+      <ApprovalAskReason reason={pendingApproval.askReason} testId="script-ai-approval-ask-reason" />
       {pendingApproval.policyRefusal && (
         <div role="alert" data-testid="script-ai-approval-policy-refused" className="mt-2 text-xs text-amber-800 dark:text-amber-200">
           <p>{t('scriptAiMessages.approval.policyRefused')}</p>
@@ -129,7 +133,8 @@ function ApprovalCard({ t }: { t: ScriptsT }) {
 
 export default function ScriptAiMessages() {
   const { t } = useTranslation('scripts');
-  const { messages, isStreaming, isLoading } = useScriptAiStore();
+  const { messages: liveMessages, isLoading } = useScriptAiStore();
+  const messages = useFrameCoalescedMessages(liveMessages);
   const containerRef = useRef<HTMLDivElement>(null);
 
   // Auto-scroll the chat container (not the page) as messages stream in

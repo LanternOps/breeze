@@ -3,11 +3,13 @@ import { PgDialect } from 'drizzle-orm/pg-core';
 import type { SQL } from 'drizzle-orm';
 import type { AiAgentTriggers } from '@breeze/shared';
 
-const state = vi.hoisted(() => ({ rows: [] as unknown[][], conditions: [] as SQL[] }));
+const state = vi.hoisted(() => ({ rows: [] as unknown[][], conditions: [] as SQL[], groups: [] as string[] }));
 const runOutsideDbContext = vi.hoisted(() => vi.fn((fn: () => unknown) => fn()));
 const withSystemDbAccessContext = vi.hoisted(() => vi.fn((fn: () => unknown) => fn()));
 const getCurrentDbAccessContext = vi.hoisted(() =>
   vi.fn<() => { scope: string } | undefined>(() => undefined));
+const executionGroupsAmong = vi.hoisted(() => vi.fn<(deviceId: string, groupIds: readonly string[]) => Promise<string[]>>());
+vi.mock('../executionGroupMembers', () => ({ executionGroupsAmong }));
 vi.mock('../../db', () => ({
   runOutsideDbContext,
   withSystemDbAccessContext,
@@ -25,7 +27,9 @@ const triggers = (over: Partial<AiAgentTriggers> = {}): AiAgentTriggers => ({
 beforeEach(() => {
   state.rows = [];
   state.conditions = [];
+  state.groups = [];
   vi.clearAllMocks();
+  executionGroupsAmong.mockImplementation(async (_id, groupIds) => groupIds.filter((g) => state.groups.includes(g)));
   getCurrentDbAccessContext.mockReturnValue(undefined);
 });
 
@@ -42,14 +46,16 @@ describe('agent run resource scope', () => {
     expect(await agentRunMatchesResourceScope(triggers({ [key]: [] }), 'org-a', 'device-a')).toBe(false);
     expect(state.conditions).toEqual([]);
   });
-  it('requires all configured restrictions and pins both reads to the org/device', async () => {
-    state.rows = [[{ siteId: 'site-a', tags: ['prod'] }], [{ groupId: 'group-a' }]];
+  it('requires all configured restrictions, pins the device read to the org/device and judges groups on the device', async () => {
+    state.rows = [[{ siteId: 'site-a', tags: ['prod'] }]];
+    state.groups = ['group-a'];
     expect(await agentRunMatchesResourceScope(triggers({ siteIds: ['site-a'], deviceTags: ['prod'], deviceGroupIds: ['group-a'] }), 'org-a', 'device-a')).toBe(true);
     for (const condition of state.conditions) {
       const sql = new PgDialect().sqlToQuery(condition);
       expect(sql.params).toEqual(['device-a', 'org-a']);
     }
-    expect(state.conditions).toHaveLength(2);
+    expect(state.conditions).toHaveLength(1);
+    expect(executionGroupsAmong).toHaveBeenCalledWith('device-a', ['group-a']);
   });
   it('reads straight through when the caller is already system-scoped (no second pooled connection)', async () => {
     // #1105 shape: re-entering from inside a system context double-holds a
@@ -81,7 +87,7 @@ describe('agent run resource scope', () => {
     ['removed tag', [{ siteId: 'site-a', tags: [] }], { deviceTags: ['prod'] }],
     ['removed group', [{ siteId: 'site-a', tags: ['prod'] }], { deviceGroupIds: ['group-a'] }],
   ])('denies %s', async (_name, rows, filter) => {
-    state.rows = [[...rows], []];
+    state.rows = [[...rows]];
     expect(await agentRunMatchesResourceScope(triggers(filter), 'org-a', 'device-a')).toBe(false);
   });
 });

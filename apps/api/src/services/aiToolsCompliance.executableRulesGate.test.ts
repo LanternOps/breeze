@@ -31,6 +31,7 @@ vi.mock('./softwarePolicyService', async (orig) => {
       allowUnknown: r?.allowUnknown === true,
     })),
     recordSoftwarePolicyAudit: vi.fn(async () => {}),
+    markPolicyOutOfForce: vi.fn(async () => {}),
   };
 });
 vi.mock('./aiToolsSoftwarePolicyAudit', () => ({
@@ -229,6 +230,33 @@ describe('manage_software_policy update — PAM executable-rules gate', () => {
   });
 });
 
+describe('manage_software_policy update: the list a mode change would turn around', () => {
+  const run = async (row: Record<string, unknown>, input: Record<string, unknown>) => {
+    const existing = governedPolicyRow({ rules: { software: [{ name: 'Foo' }] }, ...row });
+    mockDb.select.mockImplementation(() => chain([existing]));
+    mockDb.update.mockImplementation(() => chain([existing]));
+    return JSON.parse(await handlerFor('manage_software_policy')({ action: 'update', policyId: POLICY_ID, ...input }, makeAuth()));
+  };
+
+  it.each([
+    ['blocklist', { mode: 'allowlist' }],
+    ['blocklist', { mode: 'allowlist', allowUnknown: true }],
+    ['allowlist', { mode: 'blocklist' }],
+    ['audit', { mode: 'allowlist' }],
+  ])('a %s policy needs the list with %j', async (mode, input) => {
+    expect((await run({ mode }, input)).code).toBe('SOFTWARE_LIST_REQUIRED_FOR_MODE');
+    expect(mockDb.update).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['blocklist', { mode: 'allowlist', software: [{ name: 'Bar' }] }],
+    ['blocklist', { mode: 'audit' }],
+    ['allowlist', { mode: 'allowlist', allowUnknown: true }],
+  ])('a %s policy takes %j', async (mode, input) => {
+    expect((await run({ mode }, input)).success).toBe(true);
+  });
+});
+
 describe('manage_software_policy update — ai_agent principal', () => {
   it('refuses an autonomous ai_agent caller even when the permissions lookup would otherwise allow it', async () => {
     // Simulate the coincidental case where getUserPermissions does NOT miss
@@ -328,6 +356,6 @@ describe('manage_software_policy update — the gate and the write judge one loc
     }, makeAuth()));
 
     expect(result.success).toBe(true);
-    expect(locks).toEqual(['update']);
+    expect(locks).toEqual(['no key update']);
   });
 });

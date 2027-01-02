@@ -8,7 +8,6 @@ import {
   fetchM365ConnectionStatus,
   fetchOneDriveLibraries,
   fetchDeviceOneDriveState,
-  fetchOneDriveFleetState,
 } from './onedrive';
 
 beforeEach(() => {
@@ -56,9 +55,9 @@ describe('onedrive api client', () => {
       await expect(fetchM365ConnectionStatus()).resolves.toBe(false);
     });
 
-    it('resolves false (does not throw) on any other non-ok response', async () => {
-      fetchWithAuth.mockResolvedValue(new Response(JSON.stringify({ error: 'boom' }), { status: 500 }));
-      await expect(fetchM365ConnectionStatus()).resolves.toBe(false);
+    it.each([403, 500])('throws a %s with its status: it says nothing about the connection', async (status) => {
+      fetchWithAuth.mockResolvedValue(new Response(JSON.stringify({ error: 'boom' }), { status }));
+      await expect(fetchM365ConnectionStatus()).rejects.toMatchObject({ status, body: { error: 'boom' } });
     });
   });
 
@@ -100,6 +99,16 @@ describe('onedrive api client', () => {
     });
   });
 
+  it.each([
+    ['fetchOneDriveLibraries', () => fetchOneDriveLibraries('org-1')],
+    ['fetchDeviceOneDriveState', () => fetchDeviceOneDriveState('dev-1')],
+  ])('%s: a refusal keeps its status and body, and an answer without its content is a failed read', async (_name, read) => {
+    fetchWithAuth.mockResolvedValue(new Response(JSON.stringify({ error: 'Forbidden' }), { status: 403 }));
+    await expect(read()).rejects.toMatchObject({ status: 403, body: { error: 'Forbidden' } });
+    fetchWithAuth.mockResolvedValue(new Response(JSON.stringify({ message: 'ok' })));
+    await expect(read()).rejects.toThrow();
+  });
+
   describe('fetchDeviceOneDriveState', () => {
     it('hits /onedrive/devices/:id/state', async () => {
       fetchWithAuth.mockResolvedValue(new Response(JSON.stringify({ state: null })));
@@ -125,43 +134,6 @@ describe('onedrive api client', () => {
     it('throws on a non-ok response', async () => {
       fetchWithAuth.mockResolvedValue(new Response(JSON.stringify({ error: 'Device not found' }), { status: 404 }));
       await expect(fetchDeviceOneDriveState('dev-1')).rejects.toThrow('Device not found');
-    });
-  });
-
-  describe('fetchOneDriveFleetState', () => {
-    it('hits /onedrive/state with no query when orgId omitted', async () => {
-      fetchWithAuth.mockResolvedValue(
-        new Response(JSON.stringify({ devices: [], stats: { total: 0, signedIn: 0, kfmProtected: 0, withDrift: 0 } })),
-      );
-      await fetchOneDriveFleetState();
-      expect(fetchWithAuth).toHaveBeenCalledWith('/onedrive/state');
-    });
-
-    it('appends orgId when provided', async () => {
-      fetchWithAuth.mockResolvedValue(
-        new Response(JSON.stringify({ devices: [], stats: { total: 0, signedIn: 0, kfmProtected: 0, withDrift: 0 } })),
-      );
-      await fetchOneDriveFleetState('org-1');
-      expect(fetchWithAuth).toHaveBeenCalledWith('/onedrive/state?orgId=org-1');
-    });
-
-    it('returns devices and stats on success', async () => {
-      const devices = [
-        {
-          deviceId: 'dev-1', hostname: 'host-1', signedIn: true, oneDriveVersion: '1.0', filesOnDemandOn: true,
-          kfmFolderStates: {}, mountedLibraries: [], entitledLibraries: [], driftEntries: [],
-          lastReportedAt: '2026-07-01T00:00:00Z',
-        },
-      ];
-      const stats = { total: 1, signedIn: 1, kfmProtected: 0, withDrift: 0 };
-      fetchWithAuth.mockResolvedValue(new Response(JSON.stringify({ devices, stats })));
-      const result = await fetchOneDriveFleetState('org-1');
-      expect(result).toEqual({ devices, stats });
-    });
-
-    it('throws on a non-ok response', async () => {
-      fetchWithAuth.mockResolvedValue(new Response(JSON.stringify({ error: 'orgId is required for this scope' }), { status: 400 }));
-      await expect(fetchOneDriveFleetState()).rejects.toThrow('orgId is required for this scope');
     });
   });
 });

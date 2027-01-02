@@ -32,6 +32,7 @@ import {
 } from '../../services/portalAccessPolicy';
 import { isPasswordEligible } from '../../services/portalAccountState';
 import { getRedis } from '../../services/redis';
+import { warnRedisStoreError } from '../../services/redisStoreWarning';
 import { capMapByOldest, portalSessions, setPortalSessionCookies } from './helpers';
 import {
   PORTAL_REDIS_KEYS,
@@ -192,8 +193,7 @@ export interface MintPortalBrowserSessionInput {
  * when Redis is off, then sets the session + CSRF cookies.
  *
  * Throws {@link PortalSessionStoreUnavailableError} when Redis is required but
- * missing, or (in production) when a session write failed; nothing is set on
- * the response then. Holds no DB context.
+ * missing or a session write failed; nothing is set on the response then. Holds no DB context.
  */
 export async function mintPortalBrowserSession(
   c: Context,
@@ -239,7 +239,11 @@ export async function mintPortalBrowserSession(
       .setex(PORTAL_REDIS_KEYS.session(token), SESSION_TTL_SECONDS, JSON.stringify(stored))
       .sadd(PORTAL_REDIS_KEYS.userSessions(portalUserId), token)
       .expire(PORTAL_REDIS_KEYS.userSessions(portalUserId), SESSION_TTL_SECONDS * 2)
-      .exec();
+      .exec()
+      .catch((error: unknown) => {
+        warnRedisStoreError('[portal] Session write failed', error);
+        throw new PortalSessionStoreUnavailableError();
+      });
     // A null result is an aborted transaction: nothing was written.
     if (!results) {
       console.error('[portal] Redis session pipeline returned no result');
@@ -250,7 +254,7 @@ export async function mintPortalBrowserSession(
       for (const [err] of pipelineErrors) {
         console.error('[portal] Redis session pipeline error:', err!.message);
       }
-      if (process.env.NODE_ENV === 'production') throw new PortalSessionStoreUnavailableError();
+      throw new PortalSessionStoreUnavailableError();
     }
   } else {
     portalSessions.set(token, {

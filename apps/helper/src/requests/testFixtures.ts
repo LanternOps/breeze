@@ -30,3 +30,14 @@ export function thread(over: Partial<RequestSummary & { activitySeq: string }> =
   };
 }
 
+
+export function technicianThread(name = 'Sam'): RequestThreadView {
+  const base = thread();
+  return {
+    ...base,
+    request: { ...base.request, startedBy: { name } },
+    messages: [
+      { id: 'c1', from: 'staff', authorName: name, body: 'Can you check the printer?', createdAt: base.request.createdAt, attachments: [] },
+    ],
+  };
+}

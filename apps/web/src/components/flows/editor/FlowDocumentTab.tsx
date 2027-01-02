@@ -17,6 +17,8 @@ export interface FlowDocumentTabProps {
   /** The parent's JSON parse error for `text`, or null. When set, render it inline under data-testid="flow-editor-parse-error". */
   parseError: string | null;
   readOnly?: boolean;
+  /** Another message on the page refuses the flow: the issues panel leaves out "No validation issues." (#14387). */
+  hideNoIssues?: boolean;
 }
 
 export type FlowDocumentParseResult = ParsedText;
@@ -72,7 +74,7 @@ function buildMarkers(monaco: Monaco, text: string, issues: FlowIssue[]): Marker
  * markers. Controlled — the parent owns the text and saving; this component
  * never reformats or recompiles what the user typed.
  */
-export function FlowDocumentTab({ text, onChange, issues, parseError, readOnly = false }: FlowDocumentTabProps) {
+export function FlowDocumentTab({ text, onChange, issues, parseError, readOnly = false, hideNoIssues = false }: FlowDocumentTabProps) {
   const { t } = useTranslation('flows');
 
   // Dynamic import (not React.lazy/Suspense) to dodge hydration issues during
@@ -204,7 +206,7 @@ export function FlowDocumentTab({ text, onChange, issues, parseError, readOnly =
         </div>
       )}
 
-      <FlowIssuesPanel issues={issues} />
+      <FlowIssuesPanel issues={issues} hideNone={hideNoIssues} />
     </div>
   );
 }

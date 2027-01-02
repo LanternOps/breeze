@@ -18,6 +18,14 @@ vi.mock('@/lib/runAction', async (importOriginal) => {
   return { ...actual, handleActionError: handleActionErrorMock };
 });
 
+// The members list is the shared device list (FindingDrawer.members.test.tsx);
+// here it is a marker of the finding and organization it lists.
+vi.mock('./FindingMembersList', () => ({
+  FindingMembersList: ({ findingId, orgId }: { findingId: string; orgId: string }) => (
+    <div data-testid="finding-members-stub" data-finding={findingId} data-org={orgId} />
+  ),
+}));
+
 import FindingDrawer from './FindingDrawer';
 import type { FleetFindingDetail } from '@/services/fleetFindings';
 
@@ -98,13 +106,44 @@ describe('FindingDrawer content', () => {
 
     expect(screen.getByTestId('finding-evidence').textContent).toContain('crashThreshold');
 
-    const member = screen.getByTestId(`finding-member-${DEVICE_ID}`);
-    expect(member.textContent).toContain('WS-ACME-01');
-    expect(member.querySelector('a')?.getAttribute('href')).toBe(`/devices/${DEVICE_ID}`);
+    const members = screen.getByTestId('finding-members-stub');
+    expect(members.getAttribute('data-finding')).toBe(FINDING_ID);
+    expect(members.getAttribute('data-org')).toBe('11111111-1111-4111-8111-111111111111');
 
     const run = screen.getByTestId(`finding-run-${RUN_ID}`);
     expect(run.textContent).toContain('2');
     expect(run.textContent).toContain('1');
+  });
+
+  it.each([['an empty object', {}], ['an empty array', []]])(
+    'shows no Evidence section for %s (never raw braces)',
+    async (_label, evidence) => {
+      getFindingMock.mockResolvedValue(detail({ evidence: evidence as Record<string, unknown> }));
+      render(<FindingDrawer findingId={FINDING_ID} onClose={vi.fn()} />);
+
+      await waitFor(() => expect(screen.getByTestId('finding-drawer')).toBeTruthy());
+      expect(screen.queryByTestId('finding-evidence')).toBeNull();
+      expect(screen.queryByText('Evidence')).toBeNull();
+    }
+  );
+
+  it("never shows the previous finding's details or members while another finding loads", async () => {
+    const OTHER_ID = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+    let release: (d: FleetFindingDetail) => void = () => undefined;
+    const view = render(<FindingDrawer findingId={FINDING_ID} onClose={vi.fn()} />);
+    await waitFor(() => expect(screen.getByTestId('finding-members-stub')).toBeTruthy());
+
+    getFindingMock.mockImplementation(() => new Promise<FleetFindingDetail>((resolve) => { release = resolve; }));
+    view.rerender(<FindingDrawer findingId={OTHER_ID} onClose={vi.fn()} />);
+    expect(screen.getByTestId('finding-drawer-loading')).toBeTruthy();
+    expect(screen.queryByText('Repeat crashers in the fleet')).toBeNull();
+    expect(screen.queryByTestId('finding-members-stub')).toBeNull();
+    // The lifecycle buttons act on the open id, so none is offered for the old details.
+    expect(screen.queryByTestId('finding-ack')).toBeNull();
+
+    release(detail({ id: OTHER_ID, title: 'Another finding' }));
+    await waitFor(() => expect(screen.getByTestId('finding-members-stub').getAttribute('data-finding')).toBe(OTHER_ID));
+    expect(screen.getByText('Another finding')).toBeTruthy();
   });
 
   it('surfaces a load failure instead of rendering an empty drawer', async () => {
@@ -226,6 +265,27 @@ describe('FindingDrawer lifecycle', () => {
     expect(button.disabled).toBe(true);
     expect(button.getAttribute('aria-describedby')).toBe('finding-remediate-disabled-reason');
     expect(screen.getByTestId('finding-remediate-disabled-reason')).toBeTruthy();
+  });
+
+  it("a lifecycle answer for a finding left meanwhile does not replace the open finding's details", async () => {
+    const OTHER_ID = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+    let answer: (d: FleetFindingDetail) => void = () => undefined;
+    patchFindingMock.mockImplementation(() => new Promise<FleetFindingDetail>((resolve) => { answer = resolve; }));
+    const onStatusChange = vi.fn();
+    const view = render(<FindingDrawer findingId={FINDING_ID} onClose={vi.fn()} onStatusChange={onStatusChange} />);
+    await waitFor(() => expect(screen.getByTestId('finding-ack')).toBeTruthy());
+    fireEvent.click(screen.getByTestId('finding-ack'));
+
+    getFindingMock.mockResolvedValue(detail({ id: OTHER_ID, title: 'Another finding' }));
+    view.rerender(<FindingDrawer findingId={OTHER_ID} onClose={vi.fn()} onStatusChange={onStatusChange} />);
+    await waitFor(() => expect(screen.getByText('Another finding')).toBeTruthy());
+
+    answer(detail({ id: FINDING_ID, status: 'acknowledged' }));
+    // The feed still hears about the finding that changed.
+    await waitFor(() => expect(onStatusChange).toHaveBeenCalledWith(expect.objectContaining({ id: FINDING_ID })));
+    expect(screen.getByText('Another finding')).toBeTruthy();
+    expect(screen.getByTestId('finding-members-stub').getAttribute('data-finding')).toBe(OTHER_ID);
+    expect(screen.getByTestId('finding-ack')).toBeTruthy();
   });
 
   it('routes a lifecycle failure through handleActionError rather than swallowing it', async () => {

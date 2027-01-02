@@ -136,19 +136,24 @@ describe('helper_principal_tokens contract', () => {
     expect((await tokensOf(target.id)).map(row => row.revoke_reason)).toEqual(['rotated', 'rotated']);
   });
 
-  runDb('prunes old revoked and expired issuances while retaining live and recently revoked rows', async () => {
+  runDb('prunes issuances ended over 31 days ago while retaining live and recently ended rows', async () => {
+    // 31 days, not 7: the technician start lists accounts that used Breeze
+    // Assist in the last 30 days (#13964), so an ended row must outlive that window.
     const { deviceA, deviceB } = await seed();
     const oldRevoked = await mint(deviceA);
     const live = await mint(deviceA);
+    const endedEightDaysAgo = await mint(deviceA, 'win:S-1-5-21-1-2-3-1010');
     const recent = await mint(deviceB);
     const expired = await mint(deviceB);
-    await admin(sql`UPDATE helper_principal_tokens SET issued_at = now() - interval '8 days',
-      revoked_at = now() - interval '7 days 1 second' WHERE id = ${oldRevoked.id}::uuid`);
-    await admin(sql`UPDATE helper_principal_tokens SET issued_at = now() - interval '8 days',
-      expires_at = now() - interval '7 days 1 second' WHERE id IN (${expired.id}::uuid, ${recent.id}::uuid)`);
+    await admin(sql`UPDATE helper_principal_tokens SET issued_at = now() - interval '33 days',
+      revoked_at = now() - interval '32 days' WHERE id = ${oldRevoked.id}::uuid`);
+    await admin(sql`UPDATE helper_principal_tokens SET issued_at = now() - interval '33 days',
+      expires_at = now() - interval '32 days' WHERE id IN (${expired.id}::uuid, ${recent.id}::uuid)`);
+    await admin(sql`UPDATE helper_principal_tokens SET issued_at = now() - interval '9 days',
+      expires_at = now() - interval '8 days' WHERE id = ${endedEightDaysAgo.id}::uuid`);
     const { runHelperPrincipalTokenRetention } = await import('../../jobs/helperPrincipalTokenRetention');
     await runHelperPrincipalTokenRetention();
-    expect((await tokensOf(deviceA)).map(row => row.id)).toEqual([live.id]);
+    expect((await tokensOf(deviceA)).map(row => row.id).sort()).toEqual([live.id, endedEightDaysAgo.id].sort());
     expect((await tokensOf(deviceB)).map(row => row.id)).toEqual([recent.id]);
   });
 

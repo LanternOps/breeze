@@ -10,8 +10,7 @@
  * services/commandDeliveryBaseline.test.ts. This test fails if any API source
  * file other than the files below names one of the primitives.
  *
- * Plain unit test: reads the source tree (listed in
- * .github/scripts/unit-always-tests.txt).
+ * The related-test scanner detects this unit test's source tree reads.
  */
 import { describe, expect, it } from 'vitest';
 import { existsSync, readdirSync, readFileSync, statSync } from 'fs';

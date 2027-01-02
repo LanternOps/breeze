@@ -12,7 +12,7 @@ import { useOrgStore } from '../../stores/orgStore';
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   useAuthStore: (sel?: (s: unknown) => unknown) => {
-    const state = { user: { id: 'u-1', canManagePartnerWide: true }, tokens: null };
+    const state = { user: { id: 'u-1', canManagePartnerWide: true, permissions: [{ resource: '*', action: '*' }] }, tokens: null };
     return sel ? sel(state) : state;
   },
 }));
@@ -25,6 +25,7 @@ vi.mock('../../stores/orgStore', () => ({ useOrgStore: vi.fn() }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('../../lib/authScope', () => ({
   getJwtClaims: vi.fn(() => ({ scope: 'partner', orgId: null, partnerId: 'partner-1' })),
+  useJwtClaims: () => ({ status: 'resolved', claims: { scope: 'partner', orgId: null, partnerId: 'partner-1' } }),
   loginPathWithNext: () => '/login',
 }));
 vi.mock('../auth/MfaPolicyOffBanner', () => ({ PARTNER_SETTINGS_SAVED_EVENT: 'breeze:partner-settings-saved', default: () => null }));

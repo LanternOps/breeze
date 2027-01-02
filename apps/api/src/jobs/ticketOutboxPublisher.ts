@@ -1,5 +1,5 @@
 import { Job, Queue, Worker } from 'bullmq';
-import { inArray, sql } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import * as dbModule from '../db';
 import { db } from '../db';
 import { ticketOutbox, type TicketOutboxEvent } from '../db/schema/ticketOutbox';
@@ -8,6 +8,9 @@ import { publishEvent, type EventType } from '../services/eventBus';
 import { captureException } from '../services/sentry';
 import { attachWorkerObservability } from './workerObservability';
 import { emitTicketEvent, enqueueTicketEvent, type TicketEventInput } from '../services/ticketEvents';
+import { stableEventId } from '../services/eventIds';
+import { isRedisUnavailable } from '../services/redisWait';
+import { finishOwedDeliveriesPass, startOwedDeliveriesPass } from '../services/eventOutbox';
 
 /**
  * Drains the `ticket_outbox` transactional outbox (#3828 wave-6-3 task 2 —
@@ -17,23 +20,16 @@ import { emitTicketEvent, enqueueTicketEvent, type TicketEventInput } from '../s
  * shape (same #1105 DB-context discipline — see that file's doc comment for
  * the full rationale) with two differences:
  *
- *  1. The target is `publishEvent` (Redis Streams + local handler dispatch),
+ *  1. The target is `publishEvent` (live broadcast + local handler dispatch),
  *     not a dedicated BullMQ queue — `ticket_outbox` rows fan out to whichever
  *     eventBus subscribers exist (Task 3's durable ticket-helpdesk subscriber,
  *     webhookDelivery, automationWorker's wildcard handler, etc.), unlike
  *     intent_outbox's single named consumer.
- *  2. FIVE of the six `ticket_outbox` event types are bridged onto the bus —
- *     `ticket.created`, `ticket.commented`, `ticket.status_changed`
- *     (#3828), and since the Partner API tickets work `ticket.updated` and
- *     `ticket.assigned` (an external PSA/ITSM mirrors edits and assignment
- *     through webhooks instead of polling). `ticket.restored` rows are
- *     claimed and marked published exactly the same (the outbox always
- *     drains — a type with no bus mapping is not an error condition), but
- *     no `publishEvent` call is made: nothing subscribes to a restore yet,
- *     and every additional type published widens what every wildcard
- *     eventBus subscriber (automationWorker, webhookDelivery) sees for
- *     free. Extending the mapping is additive — a new EventType literal +
- *     an entry in TICKET_OUTBOX_EVENT_BUS_TYPES, no outbox/schema change.
+ *  2. Six types reach bus subscribers (including wildcard webhooks and
+ *     automations): ticket.created, ticket.commented, ticket.status_changed,
+ *     ticket.updated, ticket.assigned and ticket.merged. Neither ticket.restored
+ *     nor ticket.requester_replied reaches the bus. Restores simply drain,
+ *     and requester replies only queue an internal notification job.
  *     A committed `ticket.assigned` or `ticket.created` row is ALSO what
  *     queues the assignee notification on the `ticket-events` queue (#7963 —
  *     see queueAssigneeNotification), before the row is published onto the
@@ -44,21 +40,46 @@ import { emitTicketEvent, enqueueTicketEvent, type TicketEventInput } from '../s
  * labels only — commentId, assigneeId, from/to status — never
  * subject/description/resolutionNote/comment content), so this publisher
  * never needs to (and must never) fetch or forward ticket free-text itself.
+ *
+ * REPEATS. A row is published under an event id made from the row, so a repeat
+ * is the same event to automations, flows, webhooks and notices. While a worker
+ * publishes a row it holds it (`next_attempt_at`), and each row is marked right
+ * after its publish. A publish that failed waits 10 s, 1, 5, 15 and 30 minutes;
+ * after the sixth try the row is left alone and reported once. While Redis is
+ * away the bus stores the event; a row that also queues a notice goes back, and no
+ * try is counted. A HANDLER that
+ * fails does not keep the row: the bus stores that one delivery
+ * (services/eventOutbox.ts), and this file's tick also runs those.
+ *
+ * ORDER. Rows are published in the order they were written. A row whose publish
+ * failed steps aside, so later events of the same ticket can overtake it.
+ *
+ * AGE. A row older than a day is not published any more: its automations would
+ * act on a ticket that has long moved on. It is reported and kept for the
+ * retention time, like a row that ran out of tries.
  */
 
 const REAPER_QUEUE_NAME = 'ticket-outbox-publisher';
 const PUBLISH_INTERVAL_MS = 5 * 1000; // every 5s
 const MAX_PUBLISH_PER_RUN = 200;
+/** Rows one claim takes; small, so that the last one is published well within CLAIM_SECONDS. */
+const CLAIM_BATCH = 25;
+/** After this another worker may take a claimed row over. */
+const CLAIM_SECONDS = 5 * 60;
+const HOLD_RENEW_MS = 60 * 1000;
+const MAX_AGE_HOURS = 24;
 // Rows with publish_attempts > this are considered stuck: logged as an alarm
 // and left alone rather than retried forever. Exported so
 // ticketOutboxRetention.ts's prune cutoff stays in sync with this threshold
 // instead of duplicating the magic number (#4210).
 export const MAX_PUBLISH_ATTEMPTS = 5;
+/** Wait after the first, second, ... failed publish. */
+const PUBLISH_RETRY_WAIT_SECONDS = [10, 60, 300, 900, 1800] as const;
 
 // The bounded subset of TicketOutboxEvent that currently has a corresponding
 // eventBus EventType literal. See the file doc comment above for why
 // ticket.restored is intentionally NOT mapped here.
-const TICKET_OUTBOX_EVENT_BUS_TYPES: Partial<Record<TicketOutboxEvent, EventType>> = {
+export const TICKET_OUTBOX_EVENT_BUS_TYPES: Partial<Record<TicketOutboxEvent, EventType>> = {
   'ticket.created': 'ticket.created',
   'ticket.commented': 'ticket.commented',
   'ticket.status_changed': 'ticket.status_changed',
@@ -120,6 +141,8 @@ type ClaimedOutboxRow = {
   event_type: string;
   payload: Record<string, unknown> | null;
   publish_attempts: number;
+  created_at: string;
+  too_old: boolean;
 };
 
 function extractRows<T>(result: unknown): T[] {
@@ -132,17 +155,15 @@ export interface PublishOutboxResult {
   skipped: number;
 }
 
-interface ClaimResult {
-  stuckRows: StuckOutboxRow[];
-  claimedRows: ClaimedOutboxRow[];
-}
+/** Rows this process has already reported as stuck; the tick sees them every 5 s. */
+const reportedStuckRows = new Set<number>();
 
 /**
- * Phase 1 (CLAIM) — DB-only work. Runs inside its own short
+ * Phase 1 — DB-only work, each statement in its own short
  * `withSystemDbAccessContext` transaction (opened by the caller) so the held
- * connection covers only these two statements, never the enqueue loop.
+ * connection never covers the enqueue loop.
  */
-async function scanAndClaimOutboxRows(): Promise<ClaimResult> {
+async function scanStuckOutboxRows(): Promise<StuckOutboxRow[]> {
   // Read-only alarm scan — never locked, never mutated.
   const stuck = await db.execute<StuckOutboxRow>(sql`
     SELECT id, ticket_id, event_type, publish_attempts
@@ -154,33 +175,52 @@ async function scanAndClaimOutboxRows(): Promise<ClaimResult> {
   `);
   const stuckRows = extractRows<StuckOutboxRow>(stuck);
   for (const row of stuckRows) {
+    if (reportedStuckRows.has(row.id)) continue;
+    // Bounded: the retention job deletes these rows, and the list is per process.
+    if (reportedStuckRows.size >= 10_000) reportedStuckRows.clear();
+    reportedStuckRows.add(row.id);
     const message =
       `[TicketOutboxPublisher] ticket_outbox row ${row.id} (ticket ${row.ticket_id}, `
       + `event ${row.event_type}) stuck at ${row.publish_attempts} publish attempts — skipping`;
     console.error(message);
     captureException(new Error(message));
   }
+  return stuckRows;
+}
 
-  // Atomically claim live rows and bump publish_attempts.
+/** Atomically claim due rows, hold them for CLAIM_SECONDS and bump publish_attempts. */
+async function claimOutboxRows(): Promise<ClaimedOutboxRow[]> {
   const claimed = await db.execute<ClaimedOutboxRow>(sql`
     WITH due AS (
       SELECT id
       FROM ${ticketOutbox}
       WHERE ${ticketOutbox.publishedAt} IS NULL
         AND ${ticketOutbox.publishAttempts} <= ${MAX_PUBLISH_ATTEMPTS}
+        AND (${ticketOutbox.nextAttemptAt} IS NULL OR ${ticketOutbox.nextAttemptAt} <= now())
       ORDER BY ${ticketOutbox.id} ASC
-      LIMIT ${MAX_PUBLISH_PER_RUN}
+      LIMIT ${CLAIM_BATCH}
       FOR UPDATE SKIP LOCKED
     )
     UPDATE ${ticketOutbox} AS o
-    SET publish_attempts = o.publish_attempts + 1
+    SET publish_attempts = o.publish_attempts + 1,
+        next_attempt_at = now() + ${CLAIM_SECONDS} * interval '1 second'
     FROM due
     WHERE o.id = due.id
-    RETURNING o.id, o.org_id, o.ticket_id, o.event_type, o.payload, o.publish_attempts;
+    RETURNING o.id, o.org_id, o.ticket_id, o.event_type, o.payload, o.publish_attempts,
+      o.created_at, o.created_at < now() - ${MAX_AGE_HOURS} * interval '1 hour' AS too_old;
   `);
-  const claimedRows = extractRows<ClaimedOutboxRow>(claimed);
+  // UPDATE ... RETURNING gives no order; publish in the order they were written.
+  return extractRows<ClaimedOutboxRow>(claimed).sort((a, b) => Number(a.id) - Number(b.id));
+}
 
-  return { stuckRows, claimedRows };
+/** The bus event of a row: the same id and time however often it is published. */
+export function ticketOutboxEventIdentity(
+  row: Pick<ClaimedOutboxRow, 'id' | 'ticket_id' | 'event_type' | 'created_at'>,
+): { eventId: string; occurredAt: string } {
+  const occurredAt = new Date(row.created_at).toISOString();
+  // Every row is one event, so the row is the identity. Ticket, type and time
+  // are in it because a restored database can hand out the same row id again.
+  return { eventId: stableEventId('ticket-outbox', Number(row.id), row.ticket_id, row.event_type, occurredAt), occurredAt };
 }
 
 const optionalString = (value: unknown): string | null => (typeof value === 'string' ? value : null);
@@ -243,6 +283,28 @@ export function assigneeNotificationFromOutboxRow(
   return { type: 'ticket.assigned', ...common, payload: { assigneeId } };
 }
 
+export function requesterReplyNotificationFromOutboxRow(
+  row: Pick<ClaimedOutboxRow, 'id' | 'org_id' | 'ticket_id' | 'event_type' | 'payload'>,
+): TicketEventInput | null {
+  if (row.event_type !== 'ticket.requester_replied') return null;
+  const { channel, commentId, previousTicketId, liveUserId } = row.payload ?? {};
+  if (channel !== 'assist' && channel !== 'email' && channel !== 'portal') return null;
+  return {
+    type: row.event_type,
+    ticketId: row.ticket_id,
+    orgId: row.org_id,
+    partnerId: null,
+    actorUserId: null,
+    eventId: `ticket-outbox-${row.id}`,
+    payload: {
+      channel,
+      commentId: optionalString(commentId),
+      previousTicketId: optionalString(previousTicketId),
+      liveUserId: optionalString(liveUserId),
+    },
+  };
+}
+
 /** Throws when the job cannot be queued, so the caller leaves the row for the next pass. */
 async function queueAssigneeNotification(row: ClaimedOutboxRow): Promise<void> {
   const job = assigneeNotificationFromOutboxRow(row);
@@ -252,68 +314,108 @@ async function queueAssigneeNotification(row: ClaimedOutboxRow): Promise<void> {
 /**
  * Phase 2 (PUBLISH) — no DB context. Caller must invoke this via
  * `runOutsideDbContext` so the Redis round-trip never runs while a pooled
- * connection is pinned idle-in-transaction (#1105).
+ * connection is pinned idle-in-transaction (#1105). Throws when the event or a
+ * notice could not be handed over; the whole row is then repeated under the same
+ * ids. Only the note of a caller verification, at the end, is best effort.
  */
-async function publishClaimedRows(rows: ClaimedOutboxRow[]): Promise<number[]> {
-  const publishedIds: number[] = [];
-  for (const row of rows) {
-    const busType = TICKET_OUTBOX_EVENT_BUS_TYPES[row.event_type as TicketOutboxEvent];
-    try {
-      // #7963: queue the assignee notification (assigned, created) before the
-      // bus publish. Its eventId is deterministic, so when a later step of
-      // this row fails and the next pass queues it again, the worker's dedupe
-      // key suppresses the second notification.
-      await queueAssigneeNotification(row);
-      if (!busType) {
-        // No eventBus mapping for this outbox event type (ticket.restored) —
-        // the row still drains cleanly; there is simply nothing to publish.
-        // See the file doc comment.
-        publishedIds.push(row.id);
-        continue;
-      }
-      // id-only by construction: ticketId + whatever id-only fields
-      // ticketService.ts's writeTicketOutbox stored in row.payload (commentId,
-      // assigneeId, actor and partner ids, from/to status labels — never
-      // subject/description/content).
-      await publishEvent(
-        busType,
-        row.org_id,
-        { ticketId: row.ticket_id, ...(row.payload ?? {}) },
-        'ticket-outbox-publisher',
-      );
-      // Caller verification (#6354): the outbox row is the durable record;
-      // this post-commit emit is best-effort and never the transaction boundary.
-      if (row.event_type === 'ticket.commented' && typeof row.payload?.verificationId === 'string' && typeof row.payload?.commentId === 'string') {
-        await emitTicketEvent({
-          type: 'ticket.commented',
-          ticketId: row.ticket_id,
-          orgId: row.org_id,
-          partnerId: typeof row.payload.partnerId === 'string' ? row.payload.partnerId : null,
-          eventId: `caller-${row.payload.verificationId}-${String(row.payload.event)}`,
-          payload: { commentId: row.payload.commentId, isPublic: false, verificationId: row.payload.verificationId },
-        });
-      }
-      publishedIds.push(row.id);
-    } catch (err) {
-      console.error(`[TicketOutboxPublisher] Failed to publish outbox row ${row.id}:`, err);
-      captureException(err instanceof Error ? err : new Error(String(err)));
-      // Leave published_at NULL — next pass retries; attempt already counted above.
-    }
+async function publishRow(row: ClaimedOutboxRow): Promise<void> {
+  const busType = TICKET_OUTBOX_EVENT_BUS_TYPES[row.event_type as TicketOutboxEvent];
+  // #7963: queue the assignee notification (assigned, created) before the
+  // bus publish. Its eventId is deterministic, so when a later step of
+  // this row fails and the next pass queues it again, the worker's dedupe
+  // key suppresses the second notification.
+  await queueAssigneeNotification(row);
+  const reply = requesterReplyNotificationFromOutboxRow(row);
+  if (reply) {
+    await enqueueTicketEvent(reply);
+  } else if (row.event_type === 'ticket.requester_replied') {
+    const message = `[TicketOutboxPublisher] Invalid outbox row ${row.id} (${row.event_type})`;
+    console.error(message);
+    captureException(new Error(message));
   }
-  return publishedIds;
+  // No eventBus mapping for this outbox event type (ticket.restored) —
+  // the row still drains cleanly; there is simply nothing to publish.
+  // See the file doc comment.
+  if (!busType) return;
+  // id-only by construction: ticketId + whatever id-only fields
+  // ticketService.ts's writeTicketOutbox stored in row.payload (commentId,
+  // assigneeId, actor and partner ids, from/to status labels — never
+  // subject/description/content).
+  await publishEvent(
+    busType,
+    row.org_id,
+    { ticketId: row.ticket_id, ...(row.payload ?? {}) },
+    'ticket-outbox-publisher',
+    ticketOutboxEventIdentity(row),
+  );
+  // Caller verification (#6354): the outbox row is the durable record;
+  // this post-commit emit is best-effort and never the transaction boundary.
+  if (row.event_type === 'ticket.commented' && typeof row.payload?.verificationId === 'string' && typeof row.payload?.commentId === 'string') {
+    await emitTicketEvent({
+      type: 'ticket.commented',
+      ticketId: row.ticket_id,
+      orgId: row.org_id,
+      partnerId: typeof row.payload.partnerId === 'string' ? row.payload.partnerId : null,
+      eventId: `caller-${row.payload.verificationId}-${String(row.payload.event)}`,
+      payload: { commentId: row.payload.commentId, isPublic: false, verificationId: row.payload.verificationId },
+    });
+  }
 }
 
 /**
- * Phase 3 (MARK PUBLISHED) — DB-only work, its own short
- * `withSystemDbAccessContext` transaction opened by the caller, entirely
- * separate from the claim transaction so it never overlaps the publish loop.
+ * Phase 3 — DB-only work, in its own short `withSystemDbAccessContext`
+ * transaction opened by the caller. Only while this claim still holds the row
+ * (`publish_attempts` is the claim's number): a worker that was overtaken
+ * writes nothing.
  */
-async function markOutboxRowsPublished(ids: number[]): Promise<void> {
-  if (ids.length === 0) return;
+const claimedBy = (row: ClaimedOutboxRow) =>
+  and(eq(ticketOutbox.id, row.id), eq(ticketOutbox.publishAttempts, row.publish_attempts), isNull(ticketOutbox.publishedAt));
+
+/** A row whose publish takes long stays held, so that no other worker publishes it at the same time. */
+async function whileHeld(row: ClaimedOutboxRow, publish: () => Promise<void>): Promise<void> {
+  const renew = setInterval(() => {
+    runWithSystemDbAccess(() => db.update(ticketOutbox)
+      .set({ nextAttemptAt: sql`now() + ${CLAIM_SECONDS} * interval '1 second'` })
+      .where(claimedBy(row))).catch((error: unknown) => {
+      console.warn(`[TicketOutboxPublisher] could not hold row ${row.id} any longer:`, error);
+    });
+  }, HOLD_RENEW_MS);
+  try {
+    await publish();
+  } finally {
+    clearInterval(renew);
+  }
+}
+
+async function markOutboxRowPublished(row: ClaimedOutboxRow): Promise<void> {
   await db
     .update(ticketOutbox)
-    .set({ publishedAt: sql`now()` })
-    .where(inArray(ticketOutbox.id, ids));
+    .set({ publishedAt: sql`now()`, nextAttemptAt: null })
+    .where(claimedBy(row));
+}
+
+async function releaseFailedRow(row: ClaimedOutboxRow): Promise<void> {
+  const wait = PUBLISH_RETRY_WAIT_SECONDS[row.publish_attempts - 1];
+  await db
+    .update(ticketOutbox)
+    .set({ nextAttemptAt: wait === undefined ? null : sql`now() + ${wait} * interval '1 second'` })
+    .where(claimedBy(row));
+}
+
+/** Give a row back as if it had not been claimed: Redis is away or the pass is slow, the row is not at fault. */
+async function returnRow(row: ClaimedOutboxRow): Promise<void> {
+  await db
+    .update(ticketOutbox)
+    .set({ publishAttempts: row.publish_attempts - 1, nextAttemptAt: sql`now() + interval '10 seconds'` })
+    .where(claimedBy(row));
+}
+
+/** Out of tries on purpose: the stuck scan reports the row, retention removes it. */
+async function retireOldRow(row: ClaimedOutboxRow): Promise<void> {
+  await db
+    .update(ticketOutbox)
+    .set({ publishAttempts: MAX_PUBLISH_ATTEMPTS + 1, nextAttemptAt: null })
+    .where(claimedBy(row));
 }
 
 /**
@@ -327,31 +429,58 @@ async function markOutboxRowsPublished(ids: number[]): Promise<void> {
  * in an outer `withSystemDbAccessContext`.
  */
 export async function publishOutboxRows(): Promise<PublishOutboxResult> {
-  // Phase 1: claim, inside a short DB context that closes before we return.
-  const { stuckRows, claimedRows } = await runWithSystemDbAccess(scanAndClaimOutboxRows);
+  // Phase 1: short DB contexts that close before we return.
+  const stuckRows = await runWithSystemDbAccess(scanStuckOutboxRows);
+  let published = 0;
+  let claimedTotal = 0;
 
-  if (claimedRows.length === 0) {
-    return { published: 0, skipped: stuckRows.length };
+  while (claimedTotal < MAX_PUBLISH_PER_RUN) {
+    const rows = await runWithSystemDbAccess(claimOutboxRows);
+    const claimedAt = Date.now();
+    claimedTotal += rows.length;
+    for (const [index, row] of rows.entries()) {
+      if (Date.now() - claimedAt > (CLAIM_SECONDS * 1000) / 2) {
+        // Slow handlers: give the rest back before another worker takes it over.
+        console.warn(`[TicketOutboxPublisher] slow pass; ${rows.length - index} row(s) wait for the next one`);
+        for (const waiting of rows.slice(index)) await runWithSystemDbAccess(() => returnRow(waiting));
+        return { published, skipped: stuckRows.length };
+      }
+      if (row.too_old) {
+        console.warn(`[TicketOutboxPublisher] ticket_outbox row ${row.id} (ticket ${row.ticket_id}, event ${row.event_type}) is older than ${MAX_AGE_HOURS} h; not published`);
+        await runWithSystemDbAccess(() => retireOldRow(row));
+        continue;
+      }
+      try {
+        // Phase 2: explicitly outside any DB context — the claiming transaction
+        // has already committed, but we exit defensively in case a future
+        // caller nests `publishOutboxRows` inside its own context.
+        await runOutsideDbContext(() => whileHeld(row, () => publishRow(row)));
+      } catch (err) {
+        if (isRedisUnavailable(err)) {
+          console.warn(`[TicketOutboxPublisher] ${err.message}; ${rows.length - index} row(s) wait for the next pass`);
+          for (const waiting of rows.slice(index)) await runWithSystemDbAccess(() => returnRow(waiting));
+          return { published, skipped: stuckRows.length };
+        }
+        console.error(`[TicketOutboxPublisher] Failed to publish outbox row ${row.id}:`, err);
+        captureException(err instanceof Error ? err : new Error(String(err)));
+        // Leave published_at NULL; the attempt was counted by the claim.
+        await runWithSystemDbAccess(() => releaseFailedRow(row));
+        continue;
+      }
+      // Phase 3, row by row: a worker that ends here repeats one row at most.
+      await runWithSystemDbAccess(() => markOutboxRowPublished(row));
+      published += 1;
+    }
+    if (rows.length < CLAIM_BATCH) break;
   }
 
-  // Phase 2: publish, explicitly outside any DB context — the claiming
-  // transaction from phase 1 has already committed, but we exit defensively
-  // in case a future caller nests `publishOutboxRows` inside its own context.
-  const publishedIds = await runOutsideDbContext(() => publishClaimedRows(claimedRows));
-
-  // Phase 3: mark successfully-published rows published, in a second short
-  // DB context that never overlaps the publish loop above.
-  if (publishedIds.length > 0) {
-    await runWithSystemDbAccess(() => markOutboxRowsPublished(publishedIds));
-  }
-
-  if (claimedRows.length === MAX_PUBLISH_PER_RUN) {
+  if (claimedTotal >= MAX_PUBLISH_PER_RUN) {
     console.warn(
       `[TicketOutboxPublisher] Hit ${MAX_PUBLISH_PER_RUN}-item cap — backlog may be growing`,
     );
   }
 
-  return { published: publishedIds.length, skipped: stuckRows.length };
+  return { published, skipped: stuckRows.length };
 }
 
 function createWorker(): Worker<PublisherJobData> {
@@ -359,6 +488,10 @@ function createWorker(): Worker<PublisherJobData> {
     REAPER_QUEUE_NAME,
     async (_job: Job<PublisherJobData>) => {
       try {
+        // Handlers that failed and events stored with their rows, for every
+        // durable publisher. On its own: neither waits for the other, and an
+        // error in the ticket outbox does not stop it.
+        startOwedDeliveriesPass();
         // publishOutboxRows manages its own DB-context boundaries internally
         // (claim → publish → mark-published) — it must NOT be wrapped in an
         // outer withSystemDbAccessContext here, or the publish loop would run
@@ -443,6 +576,7 @@ export async function shutdownTicketOutboxPublisher(): Promise<void> {
       console.error('[TicketOutboxPublisher] Error closing worker:', err);
     }
   }
+  await finishOwedDeliveriesPass();
   if (queue) {
     try {
       await queue.close();

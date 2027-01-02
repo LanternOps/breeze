@@ -37,6 +37,12 @@ func decodeSnapshotManifestFile(path string, keep func(*SnapshotFile) bool) (*Sn
 // whole object would not help: it buffers a complete top-level value before
 // decoding it.
 func decodeSnapshotManifest(r io.Reader, keep func(*SnapshotFile) bool) (*Snapshot, error) {
+	return decodeManifestWithReset(r, keep, nil)
+}
+
+// Streaming consumers must discard earlier output when a later files
+// member replaces the list, just as decodeManifestFiles resets Files.
+func decodeManifestWithReset(r io.Reader, keep func(*SnapshotFile) bool, reset func()) (*Snapshot, error) {
 	dec := json.NewDecoder(r)
 	var snapshot Snapshot
 
@@ -48,7 +54,7 @@ func decodeSnapshotManifest(r io.Reader, keep func(*SnapshotFile) bool) (*Snapsh
 	case nil:
 		// A top-level null leaves the Snapshot zero, as json.Unmarshal does.
 	case json.Delim('{'):
-		if err := decodeManifestObject(dec, &snapshot, keep); err != nil {
+		if err := decodeManifestObject(dec, &snapshot, keep, reset); err != nil {
 			return nil, err
 		}
 	default:
@@ -67,7 +73,8 @@ func decodeSnapshotManifest(r io.Reader, keep func(*SnapshotFile) bool) (*Snapsh
 
 // decodeManifestObject decodes the members of the top-level object, whose
 // opening brace has been read, through its closing brace.
-func decodeManifestObject(dec *json.Decoder, snapshot *Snapshot, keep func(*SnapshotFile) bool) error {
+func decodeManifestObject(dec *json.Decoder, snapshot *Snapshot, keep func(*SnapshotFile) bool, reset func()) error {
+	seen := false
 	for dec.More() {
 		tok, err := dec.Token()
 		if err != nil {
@@ -80,6 +87,10 @@ func decodeManifestObject(dec *json.Decoder, snapshot *Snapshot, keep func(*Snap
 		// json.Unmarshal matches object keys to fields case-insensitively;
 		// strings.EqualFold applies the same simple Unicode folding.
 		if strings.EqualFold(key, "files") {
+			if seen && reset != nil {
+				reset()
+			}
+			seen = true
 			if err := decodeManifestFiles(dec, snapshot, keep); err != nil {
 				return err
 			}

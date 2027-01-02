@@ -6,12 +6,14 @@ vi.mock('../../db', () => ({
   db: { select: () => ({ from: () => ({ innerJoin: () => ({ where }) }) }) },
 }));
 vi.mock('../../db/schema', () => ({
+  fleetDesignAppliedItems: { reportRunId: 'item.reportRunId', orgId: 'item.orgId', status: 'item.status' },
   reports: { type: 'type', orgId: 'reports.orgId', id: 'reports.id' },
   reportRuns: { status: 'status', id: 'run.id', reportId: 'run.reportId', result: 'result', completedAt: 'completedAt' },
 }));
 vi.mock('drizzle-orm', () => ({
   and: (...a: unknown[]) => ({ and: a }),
   desc: (x: unknown) => x,
+  sql: (parts: TemplateStringsArray, ...values: unknown[]) => ({ sql: parts.join('?'), values }),
   eq: (a: unknown, b: unknown) => ({ eq: [a, b] }),
 }));
 vi.mock('../aiAgents/fleetDesignReport', () => ({ FLEET_DESIGN_REPORT_TYPE: 'ai_fleet_design' }));

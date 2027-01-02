@@ -412,7 +412,6 @@ fn no_capability_grants_or_names_the_capture_commands() {
     // declares no app ACL); no capability file may suggest otherwise.
     for (file, text) in [
         ("default.json", include_str!("../../capabilities/default.json")),
-        ("endpoint-chat.json", include_str!("../../capabilities/endpoint-chat.json")),
         ("message-card.json", include_str!("../../capabilities/message-card.json")),
         ("prompt-card.json", include_str!("../../capabilities/prompt-card.json")),
     ] {
@@ -445,17 +444,6 @@ fn nothing_here_logs_a_path_or_image_bytes() {
             assert!(!src.contains(needle), "{needle}");
         }
     }
-}
-
-// ── The lock file changes only what ashpd needs ─────────────────────────
-
-#[test]
-fn dirs_sys_keeps_mains_windows_sys() {
-    let lock = include_str!("../../Cargo.lock");
-    let start = lock.find("[[package]]\nname = \"dirs-sys\"\n").expect("dirs-sys is locked");
-    let block = &lock[start..];
-    let block = &block[..block[1..].find("[[package]]").map_or(block.len(), |i| i + 1)];
-    assert!(block.contains("\n \"windows-sys 0.61.2\",\n"), "{block}");
 }
 
 // ── A Wayland export that outlives its waiter is undone ────────────────

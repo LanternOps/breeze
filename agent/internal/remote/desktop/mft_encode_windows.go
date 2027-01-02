@@ -262,6 +262,14 @@ func (m *mftEncoder) CatchUpIdle() ([]byte, error) {
 	return out, err
 }
 
+// RefreshesQuality implements optionalQualityRefresh: only the synchronous
+// software MFT refines its last picture (see CatchUpIdle).
+func (m *mftEncoder) RefreshesQuality() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return !m.isHW && !m.asyncMode
+}
+
 // resubmitRetainedLocked feeds the retained frame to the synchronous MFT
 // again and returns what it produced. Caller holds m.mu.
 func (m *mftEncoder) resubmitRetainedLocked() ([]byte, error) {
@@ -723,6 +731,18 @@ func (m *mftEncoder) Flush() error {
 	defer m.mu.Unlock()
 	m.flushLocked()
 	return nil
+}
+
+// DropOldPictures implements optionalOldPictures: the retained frame, encoded
+// frames waiting to be returned and frames still inside the MFT all show the
+// monitor or desktop captured before. SetD3D11Device does not do it: every
+// capturer creates a D3D11 device of its own, but on the GDI fallback the device
+// is 0, and a new device can get the address of a released one.
+func (m *mftEncoder) DropOldPictures() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.flushLocked()
+	m.dropRetainedNV12()
 }
 
 // trackNilOutput tracks consecutive nil outputs from drainOutput and auto-flushes

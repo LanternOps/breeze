@@ -13,7 +13,8 @@
     "expired": "Expirée"
   },
   "operatorTaskDetail": {
-    "loading": "Chargement de la tâche...",
+    "object": "tâche IA",
+    "back": "Retour aux tâches IA",
     "agent": "Prise en charge par {{name}}",
     "requestedBy": "Demandé par",
     "wispFor": "Wisp pour {{name}}",
@@ -35,6 +36,7 @@
       "label": "État"
     },
     "phase": {
+      "label": "Phase",
       "investigate": "Investiguer",
       "plan": "Planifier",
       "execute": "Exécuter",
@@ -103,15 +105,16 @@
     },
     "runs": {
       "heading": "Exécutions liées",
-      "empty": "Aucune exécution liée pour le moment."
+      "empty": "Aucune exécution liée pour le moment.",
+      "numbered": "Exécution {{number}}"
     },
     "notFound": {
-      "title": "Tâche introuvable",
       "description": "Cette tâche n'existe pas, ou vous n'y avez pas accès."
     },
     "errors": {
       "load": "Le chargement de la tâche a échoué."
-    }
+    },
+    "refreshFailed": "La tâche n’a pas pu être mise à jour. Cette page la montre telle qu’elle était le {{time}}."
   },
   "operatorTaskFeed": {
     "loading": "Chargement des tâches IA…",
@@ -170,8 +173,13 @@
     "loadFailed": "Échec du chargement des tâches.",
     "empty": "Aucune tâche IA pour l'instant.",
     "emptyHint": "Les tâches que vous lancez depuis la Bibliothèque, un billet, un contact ou une alerte apparaissent ici.",
+    "allStates": "Tous les états",
+    "waitingAny": "En attente ou non",
+    "waitingPerson": "En attente d’une personne",
+    "search": "Rechercher des tâches par objectif ou cible",
     "loadMore": "Charger plus",
-    "loadMoreFailed": "Échec du chargement de tâches supplémentaires."
+    "loadMoreFailed": "Échec du chargement de tâches supplémentaires.",
+    "refreshFailed": "Les tâches n’ont pas pu être mises à jour. La liste les montre telles qu’elles étaient le {{time}}."
   },
   "recipeLibrary": {
     "loading": "Chargement des recettes...",
@@ -218,6 +226,8 @@
       "offboard": "Gérer le départ d'une personne",
       "notEnabled": "Cette recette n'est pas activée pour ce déploiement.",
       "fromDeviceOrAlert": "Lancez cette recette depuis un appareil ou une alerte.",
+      "openDevices": "Ouvrir les appareils",
+      "openAlerts": "Ouvrir les alertes",
       "onboard": "Intégrer une personne"
     },
     "recipe": {
@@ -233,6 +243,8 @@
   "startRecipe": {
     "title": "Gérer le départ d'une personne",
     "close": "Fermer",
+    "unnamedContact": "Contact sans nom",
+    "unnamedSite": "Site sans nom",
     "person": {
       "label": "Personne qui part",
       "hintLabel": "Nom ou adresse courriel",
@@ -399,7 +411,6 @@
     }
   },
   "taskPanels": {
-    "tabsLabel": "Vues de la tâche",
     "tabs": {
       "steps": "Étapes",
       "plan": "Plan d'exécution",
@@ -425,6 +436,7 @@
         "effects": "Approuver et effectuer les changements",
         "manualWork": "Travail de la liste de vérification",
         "verifyOutcome": "Vérifier le résultat",
+        "observe": "Observer",
         "document": "Rédiger le compte rendu",
         "confirmDetails": "Confirmer les informations de la nouvelle personne",
         "createAccounts": "Approuver et créer les comptes",

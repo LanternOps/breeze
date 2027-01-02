@@ -60,6 +60,7 @@ const FIXTURES = {
     [{ deviceId: up(LOWER.device), targetOrgId: up(LOWER.org), targetSiteId: up(LOWER.site) }],
   ],
   preAssignmentEnableResourceDigest: [{ partnerId: LOWER.partner }, { partnerId: up(LOWER.partner) }],
+  holdingAreaTechnicianAccessEnableResourceDigest: [{ partnerId: LOWER.partner }, { partnerId: up(LOWER.partner) }],
   // #8318 wave D-1: the image label is free text, hashed as given.
   deployKeyMintResourceDigest: [
     { partnerId: LOWER.partner, imageLabel: 'Win11 Q4', expiresInDays: 30, maxUsage: 100, maxParked: 10, sourceCidrs: null },
@@ -136,6 +137,10 @@ const FIXTURES = {
   deviceTpmBaselineAcceptResourceDigest: [
     { deviceId: LOWER.device, baselineVersion: 'Version-AbC_0123456789012345678901234567890' },
     { deviceId: up(LOWER.device), baselineVersion: 'Version-AbC_0123456789012345678901234567890' },
+  ],
+  userMoveOrgResourceDigest: [
+    { userId: LOWER.user, orgId: LOWER.org, roleId: LOWER.partner, siteIds: [LOWER.site, LOWER.device] },
+    { userId: up(LOWER.user), orgId: up(LOWER.org), roleId: up(LOWER.partner), siteIds: [up(LOWER.device), up(LOWER.site)] },
   ],
 } as Record<string, Fixture>;
 

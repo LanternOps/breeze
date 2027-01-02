@@ -28,10 +28,14 @@ import {
   backupProfileSelectionsSchema,
 } from '@breeze/shared/validators';
 import { canManagePartnerWidePolicies } from './partnerWideAccess';
+import { ringEditMovesDevices, schedulePatchComplianceMarks } from './patchCompliance/marks';
 import {
   auditSoftwarePolicyToolEvent,
+  auditToolDisarmCancel,
   summarizeEnforcementChange,
   AI_AUTO_INSTALL_REFUSAL_MESSAGE,
+  AI_INSTALL_ARMED_POLICY_REFUSAL_MESSAGE,
+  isPureDeactivation,
   remediationOptionsArmsAutoInstall,
 } from './aiToolsSoftwarePolicyAudit';
 import { managedSoftwarePolicyRefusal } from './securityAgents/managedSoftwarePolicyGuard';
@@ -49,11 +53,71 @@ import { findCiphertextShapedValue } from './backupProviderConfigSealing';
 import { localDestinationTargetError } from './localStoreTargets';
 import {
   resolvePeripheralPolicyDeviceIds,
-  schedulePeripheralPolicyDevices,
 } from '../jobs/peripheralJobs';
+import { schedulePeripheralPolicyDevicesAfterCommit } from './peripheralPolicyDelivery';
 import { resolveWritableToolOrgId } from './aiToolWriteOrg';
 import { managedOrgRefusal } from './unassignedPool/protectedOrg';
+import { SOFTWARE_RULE_LISTS, type SoftwarePolicyRuleMode, type SoftwareRuleList } from '@breeze/shared';
+import { ruleListChanges, ruleListSaveRefusal, rulesToStore, type StoredRules } from './softwarePolicyRuleLists';
+import { carriedRuleListsRefusal, carriedSoftwareListRefusal, disarmsRemoval, emptyAllowlistRefusal, protectedAutoRemoveRefusal, SOFTWARE_POLICY_CHANGED_CODE, SOFTWARE_POLICY_CHANGED_MESSAGE, willBeArmedForRemoval, type SoftwarePolicyRemovalArmingPatch, type SoftwarePolicyRemovalState } from './softwarePolicyRemovalArming';
 import type { ToolExecutionContext } from './toolExecutionContext';
+
+/**
+ * What a save refuses about its rule lists (#7947, ruleListSaveRefusal), over
+ * the resulting mode and rules, as routes/softwarePolicies.ts and
+ * manage_software_policy refuse it. `stored` is null on create.
+ */
+function softwareRuleKeyModeRefusal(
+  mode: unknown,
+  rules: unknown,
+  stored: { mode: string; rules: unknown } | null = null,
+  given?: Record<string, unknown>,
+): string | null {
+  if (mode !== 'allowlist' && mode !== 'blocklist' && mode !== 'audit') return null;
+  const carried = stored && carriedRuleListsRefusal(stored, mode, given);
+  if (carried) return JSON.stringify(carried);
+  const refusal = ruleListSaveRefusal(stored, rules as StoredRules, mode);
+  return refusal ? JSON.stringify(refusal.body) : null;
+}
+
+type StoredSoftwareRules = { executable?: unknown[] };
+
+/**
+ * The rules a save stores (`stored` is null on create): a list or allowUnknown
+ * that the call leaves out keeps its stored value, an empty list clears it.
+ * The executable rules, which this tool cannot express, always stay. Same rule
+ * as manage_software_policy.
+ */
+function mergeSoftwareRulesUpdate(
+  stored: { mode: string; rules: unknown } | null,
+  given: Record<string, unknown>,
+  mode: unknown,
+): StoredRules {
+  return rulesToStore(stored, { ...given, executable: undefined }, mode as SoftwarePolicyRuleMode);
+}
+
+/**
+ * #8959: the protected-title, empty-allowlist and removal-arming gates of
+ * routes/softwarePolicies.ts, for this tool's direct writes. Returns the JSON
+ * refusal, or null. The person-behind-the-session lookup is loaded only when
+ * the write arms a rule (it pulls the schema barrel).
+ */
+async function softwareAutoRemoveRefusal(
+  auth: AuthContext,
+  stored: SoftwarePolicyRemovalState | null,
+  patch: SoftwarePolicyRemovalArmingPatch,
+  listsGiven: readonly SoftwareRuleList[],
+): Promise<string | null> {
+  // Only the lists this call gives, so a stored rule never blocks another change.
+  const protectedRefusal = protectedAutoRemoveRefusal(patch.rules, listsGiven);
+  if (protectedRefusal) return JSON.stringify(protectedRefusal);
+  const emptyRefusal = emptyAllowlistRefusal(stored, patch);
+  if (emptyRefusal) return JSON.stringify(emptyRefusal);
+  if (!willBeArmedForRemoval(stored, patch)) return null;
+  const { aiCallerArmRemovalRefusal } = await import('./softwarePolicyAuthorization');
+  const refusal = await aiCallerArmRemovalRefusal(auth, stored, patch);
+  return refusal ? JSON.stringify(refusal) : null;
+}
 
 /**
  * #6911: `manage_update_rings:create`, `manage_software_policies:create` and
@@ -271,6 +335,8 @@ export function registerPolicyPrereqTools(aiTools: Map<string, AiTool>): void {
           appRules: { type: 'array', items: { type: 'object' }, description: '[{source:"third_party"|"custom"|"linux",packageId,action:"block"|"pin",pinnedVersion (pin),displayName?}]. Linux: apt/dnf name. 200 unique max; update replaces.' },
           featureUpdates: { type: 'object', description: '{mode:"block"|"allow"|"pin", product:"windows-11"|"windows-10", targetVersion:"25H2"} (pin needs both). Default block. Pin sets WUfB target release.' },
           autoApprove: { type: 'object', description: "enabled, severities, deferralDays, thirdPartyApps, thirdPartyDeferralDays. Enabled needs severities or thirdPartyApps; omitted third-party fields persist." },
+          holdFailingVersions: { type: 'boolean', description: 'Hold an app version that fails on devices (default true)' },
+          restorePreviousOnMissing: { type: 'boolean', description: 'Reinstall the previous version if an update removes the app (default true)' },
           enabled: { type: 'boolean', description: 'Whether ring is active (for update)' },
           limit: { type: 'number', description: 'Max results for list (default 25, max 100)' },
         },
@@ -378,6 +444,9 @@ export function registerPolicyPrereqTools(aiTools: Map<string, AiTool>): void {
           autoApprove,
           appRules,
           featureUpdates,
+          // Outcome switches (#14133); omitted = on (the column default).
+          holdFailingVersions: typeof input.holdFailingVersions === 'boolean' ? input.holdFailingVersions : true,
+          restorePreviousOnMissing: typeof input.restorePreviousOnMissing === 'boolean' ? input.restorePreviousOnMissing : true,
           createdBy: auth.user.id,
         }).returning();
         const ring = rows[0];
@@ -428,12 +497,15 @@ export function registerPolicyPrereqTools(aiTools: Map<string, AiTool>): void {
           if ('error' in validated) return JSON.stringify({ error: validated.error });
           updates.featureUpdates = validated.value;
         }
+        if (typeof input.holdFailingVersions === 'boolean') updates.holdFailingVersions = input.holdFailingVersions;
+        if (typeof input.restorePreviousOnMissing === 'boolean') updates.restorePreviousOnMissing = input.restorePreviousOnMissing;
         if (typeof input.enabled === 'boolean') updates.enabled = input.enabled;
 
         await db
           .update(patchPolicies)
           .set(updates)
           .where(and(eq(patchPolicies.id, existing.id), eq(patchPolicies.kind, 'ring')));
+        if (ringEditMovesDevices(existing, updates)) schedulePatchComplianceMarks({ kind: 'ring', ringId: existing.id });
         return JSON.stringify({ success: true, message: `Update ring "${existing.name}" updated` });
       }
 
@@ -455,15 +527,21 @@ export function registerPolicyPrereqTools(aiTools: Map<string, AiTool>): void {
       input_schema: {
         type: 'object' as const,
         properties: {
-          action: { type: 'string', enum: ['list', 'get', 'create', 'update'], description: 'Action to perform' },
+          action: { type: 'string', enum: ['list', 'get', 'create', 'update'], description: 'Action to perform. update: a part of rules left out keeps its stored value; each list given replaces the whole list.' },
           policyId: { type: 'string', description: 'Software policy UUID (required for get/update)' },
           ownerScope: { type: 'string', enum: ['organization', 'partner'], description: "Create ownership: organization (default; needs orgId unless one org accessible) or partner (all-org template; requires full partner org access)." },
           name: { type: 'string', description: 'Policy name (required for create)' },
           description: { type: 'string', description: 'Policy description' },
-          mode: { type: 'string', enum: ['allowlist', 'blocklist', 'audit'], description: 'Policy mode (required for create)' },
-          rules: { type: 'object', description: 'Rules definition: { software: [{ name, vendor?, minVersion?, maxVersion?, catalogId?, reason? }], allowUnknown?: false }' },
+          mode: { type: 'string', enum: ['allowlist', 'blocklist', 'audit'], description: 'Policy mode (required for create). An update to or from allowlist needs rules.software in the same call; every change needs approved and denied too, if set.' },
+          rules: { type: 'object', description: '{ software: [{ name, vendor?, minVersion?, maxVersion?, catalogId?, reason?, permittedOnly?, autoRemove? }], allowUnknown?, approved?, denied? }',
+            properties: {
+              software: { type: 'array', items: { type: 'object' }, description: 'autoRemove: blocklist only.' },
+              approved: { type: 'array', items: { type: 'object' }, description: 'Blocklist only: approved titles, rules as in software. Rules can be taken out; new ones are refused.' },
+              denied: { type: 'array', items: { type: 'object' }, description: 'Allowlist only: denied titles, rules as in software. Rules can be taken out; new ones are refused.' },
+              allowUnknown: { type: 'boolean' },
+            } },
           enforceMode: { type: 'boolean', description: 'Whether to enforce (block/uninstall) or just alert (default: false)' },
-          remediationOptions: { type: 'object', description: "Options: autoUninstall, notifyUser, gracePeriod, cooldownMinutes, maintenanceWindowOnly. autoInstall is forbidden here; arming installs needs a human with MFA." },
+          remediationOptions: { type: 'object', description: "Options: autoUninstall, notifyUser, gracePeriod, cooldownMinutes. autoInstall is forbidden here; arming installs needs a human with MFA." },
           isActive: { type: 'boolean', description: 'Active state (for update)' },
           limit: { type: 'number', description: 'Max results for list (default 25, max 100)' },
           orgId: {
@@ -541,6 +619,17 @@ export function registerPolicyPrereqTools(aiTools: Map<string, AiTool>): void {
         }
         if (!input.name) return JSON.stringify({ error: 'name is required' });
         if (!input.mode) return JSON.stringify({ error: 'mode is required (allowlist, blocklist, or audit)' });
+        const createRules = mergeSoftwareRulesUpdate(null, (input.rules ?? {}) as Record<string, unknown>, input.mode);
+        const createKeyModeRefusal = softwareRuleKeyModeRefusal(input.mode, createRules);
+        if (createKeyModeRefusal) return createKeyModeRefusal;
+        const createAutoRemoveRefusal = await softwareAutoRemoveRefusal(auth, null, {
+          mode: input.mode as string,
+          enforceMode: input.enforceMode === true,
+          isActive: input.isActive !== false,
+          rules: input.rules ?? { software: [] },
+          remediationOptions: input.remediationOptions,
+        }, SOFTWARE_RULE_LISTS);
+        if (createAutoRemoveRefusal) return createAutoRemoveRefusal;
 
         // Contract-A D4: AI callers may never arm software installation.
         if (remediationOptionsArmsAutoInstall(input.remediationOptions)) {
@@ -553,7 +642,7 @@ export function registerPolicyPrereqTools(aiTools: Map<string, AiTool>): void {
           name: input.name as string,
           description: (input.description as string) ?? null,
           mode: input.mode as any,
-          rules: (input.rules as any) ?? { software: [], allowUnknown: false },
+          rules: createRules as any,
           enforceMode: input.enforceMode === true,
           remediationOptions: (input.remediationOptions as any) ?? null,
           isActive: input.isActive !== false,
@@ -594,7 +683,8 @@ export function registerPolicyPrereqTools(aiTools: Map<string, AiTool>): void {
         // and the executable[] carried into the write all judge this exact
         // row, so a concurrent executable-rule change waits instead of being
         // overwritten.
-        const [existing] = await db.select().from(softwarePolicies).where(and(...conditions)).limit(1).for('update');
+        // As the REST PATCH locks it.
+        const [existing] = await db.select().from(softwarePolicies).where(and(...conditions)).limit(1).for('no key update');
         if (!existing) return JSON.stringify({ error: 'Software policy not found or access denied' });
 
         // Partner-wide templates are readable partner-wide but administrable
@@ -607,6 +697,47 @@ export function registerPolicyPrereqTools(aiTools: Map<string, AiTool>): void {
         const managed = await managedSoftwarePolicyRefusal(existing);
         if (managed) return JSON.stringify(managed);
 
+        // Merged up front, so every check below judges the rules that are stored.
+        const existingRules = (existing.rules ?? {}) as StoredSoftwareRules;
+        const givenRules = input.rules ? input.rules as Record<string, unknown> : undefined;
+        const nextMode = typeof input.mode === 'string' ? input.mode : existing.mode;
+        // A change of mode alone writes the kept rules too: their `since` starts again or goes.
+        const nextRules = givenRules || nextMode !== existing.mode
+          ? mergeSoftwareRulesUpdate(existing, givenRules ?? {}, nextMode)
+          : undefined;
+
+        // #7947: judged only when the mode or the rules change, over the
+        // resulting pair, so a rename is never refused for what is stored.
+        if (typeof input.mode === 'string' || nextRules) {
+          const updateKeyModeRefusal = softwareRuleKeyModeRefusal(
+            nextMode,
+            nextRules ?? existing.rules,
+            existing,
+            givenRules,
+          );
+          if (updateKeyModeRefusal) return updateKeyModeRefusal;
+        }
+        const updateAutoRemoveRefusal = await softwareAutoRemoveRefusal(
+          auth,
+          {
+            mode: existing.mode,
+            enforceMode: existing.enforceMode,
+            isActive: existing.isActive,
+            rules: existing.rules,
+            remediationOptions: existing.remediationOptions,
+          },
+          {
+            mode: typeof input.mode === 'string' ? input.mode : undefined,
+            enforceMode: typeof input.enforceMode === 'boolean' ? input.enforceMode : undefined,
+            isActive: typeof input.isActive === 'boolean' ? input.isActive : undefined,
+            rules: nextRules,
+            // As the write below: an absent or empty value keeps the stored options.
+            remediationOptions: input.remediationOptions ? input.remediationOptions : undefined,
+          },
+          SOFTWARE_RULE_LISTS.filter((list) => Array.isArray(givenRules?.[list])),
+        );
+        if (updateAutoRemoveRefusal) return updateAutoRemoveRefusal;
+
         // Contract-A D4: AI callers may never arm software installation.
         if (remediationOptionsArmsAutoInstall(input.remediationOptions)) {
           return JSON.stringify({ error: AI_AUTO_INSTALL_REFUSAL_MESSAGE });
@@ -618,7 +749,6 @@ export function registerPolicyPrereqTools(aiTools: Map<string, AiTool>): void {
         // pam.manage_policy + MFA from the person behind the session. This
         // tool cannot express executable[] rules; a rules replacement keeps
         // the stored ones (below), so they are untouched here.
-        const existingRules = (existing.rules ?? {}) as { executable?: unknown[] };
         const execStored = { mode: existing.mode, executable: existingRules.executable, isActive: existing.isActive };
         const execPatch = {
           mode: typeof input.mode === 'string' ? input.mode : undefined,
@@ -632,6 +762,14 @@ export function registerPolicyPrereqTools(aiTools: Map<string, AiTool>): void {
           if (execRulesRefusal) return JSON.stringify({ error: execRulesRefusal });
         }
 
+        const carriedListRefusal = carriedSoftwareListRefusal(existing, input.mode, givenRules);
+        if (carriedListRefusal) return JSON.stringify(carriedListRefusal);
+        // As manage_software_policy: a policy that installs by itself after this write is not the
+        // assistant's to change. Options in the call that turn it on are refused above.
+        const installs = !input.remediationOptions && remediationOptionsArmsAutoInstall(existing.remediationOptions)
+          && (input.mode ?? existing.mode) !== 'audit' && (input.enforceMode ?? existing.enforceMode) === true;
+        if (installs && !isPureDeactivation(existing, input)) return JSON.stringify({ error: AI_INSTALL_ARMED_POLICY_REFUSAL_MESSAGE });
+
         const updates: Record<string, unknown> = {
           updatedAt: new Date(),
           // Site-ceiling gate contract §3: this AI-tool write bypasses
@@ -641,17 +779,50 @@ export function registerPolicyPrereqTools(aiTools: Map<string, AiTool>): void {
         if (typeof input.name === 'string') updates.name = input.name;
         if (typeof input.description === 'string') updates.description = input.description;
         if (typeof input.mode === 'string') updates.mode = input.mode;
-        if (input.rules) {
-          updates.rules = Array.isArray(existingRules.executable) && existingRules.executable.length > 0
-            ? { ...(input.rules as Record<string, unknown>), executable: existingRules.executable }
-            : input.rules;
-        }
+        if (nextRules) updates.rules = nextRules;
         if (typeof input.enforceMode === 'boolean') updates.enforceMode = input.enforceMode;
         if (input.remediationOptions) updates.remediationOptions = input.remediationOptions;
         if (typeof input.isActive === 'boolean') updates.isActive = input.isActive;
 
-        await db.update(softwarePolicies).set(updates).where(eq(softwarePolicies.id, existing.id));
+        // Compare-and-set on the generation of the row the gates above judged
+        // (#8959 W4a), as the REST PATCH does.
+        const written = await db.update(softwarePolicies).set(updates)
+          .where(and(
+            eq(softwarePolicies.id, existing.id),
+            eq(softwarePolicies.approvalGeneration, existing.approvalGeneration),
+          ))
+          .returning({
+            mode: softwarePolicies.mode,
+            enforceMode: softwarePolicies.enforceMode,
+            isActive: softwarePolicies.isActive,
+            rules: softwarePolicies.rules,
+            remediationOptions: softwarePolicies.remediationOptions,
+          });
+        if (written.length === 0) {
+          return JSON.stringify({ error: SOFTWARE_POLICY_CHANGED_MESSAGE, code: SOFTWARE_POLICY_CHANGED_CODE });
+        }
+        // As the REST PATCH: a policy that is turned off ends the elevations it approved.
+        if (existing.isActive && input.isActive === false) {
+          const { cleanupSoftwarePolicyElevations } = await import('./softwarePolicyService');
+          await db.transaction((tx) => cleanupSoftwarePolicyElevations(tx, existing.id));
+        }
+        // #14736: as the REST PATCH, the titles this save stopped removing lose
+        // their queued automatic uninstalls, in the tool call's transaction
+        // (safeHandler's savepoint). Loaded on use: it pulls the schema barrel.
+        let disarmCancel = { names: [] as string[], cancelled: 0 };
+        if (disarmsRemoval(existing, written[0]!)) {
+          const { cancelDisarmedPolicyUninstalls } = await import('./softwarePolicyUninstallCancel');
+          disarmCancel = await cancelDisarmedPolicyUninstalls({
+            policy: existing, before: existing, after: written[0]!, reason: 'policy_update',
+          });
+        }
+        // #15435: as the REST PATCH, off or on again, its wait starts anew.
+        if (typeof input.isActive === 'boolean' && input.isActive !== existing.isActive) {
+          const { markPolicyOutOfForce } = await import('./softwarePolicyService');
+          await db.transaction((tx) => markPolicyOutOfForce(tx, existing.id));
+        }
 
+        const ruleLists = ruleListChanges(existing.rules, givenRules, nextRules);
         auditSoftwarePolicyToolEvent(auth, 'manage_software_policies', {
           orgId: existing.orgId,
           partnerId: existing.partnerId,
@@ -665,9 +836,17 @@ export function registerPolicyPrereqTools(aiTools: Map<string, AiTool>): void {
             updatedFields: Object.keys(updates).filter(
               (field) => field !== 'updatedAt' && field !== 'approvalGeneration'
             ),
+            ...(Object.keys(ruleLists).length > 0 ? { ruleLists } : {}),
             ...summarizeEnforcementChange(input),
           },
         });
+        if (disarmCancel.cancelled > 0) auditToolDisarmCancel(
+          auth,
+          'manage_software_policies',
+          { ...existing, name: (updates.name as string | undefined) ?? existing.name },
+          'policy_update',
+          disarmCancel,
+        );
 
         return JSON.stringify({ success: true, message: `Software policy "${existing.name}" updated` });
       }
@@ -777,7 +956,7 @@ export function registerPolicyPrereqTools(aiTools: Map<string, AiTool>): void {
         if (!policy) return JSON.stringify({ error: 'Failed to create peripheral policy' });
 
         const affectedDeviceIds = await resolvePeripheralPolicyDeviceIds(policy);
-        await schedulePeripheralPolicyDevices(affectedDeviceIds, 'ai-prereq-create');
+        schedulePeripheralPolicyDevicesAfterCommit(affectedDeviceIds, 'ai-prereq-create');
 
         return JSON.stringify({
           success: true,
@@ -814,7 +993,7 @@ export function registerPolicyPrereqTools(aiTools: Map<string, AiTool>): void {
         await db.update(peripheralPolicies).set(updates).where(eq(peripheralPolicies.id, existing.id));
         const updatedSnapshot = { ...existing, ...updates };
         const newDeviceIds = await resolvePeripheralPolicyDeviceIds(updatedSnapshot);
-        await schedulePeripheralPolicyDevices(
+        schedulePeripheralPolicyDevicesAfterCommit(
           [...new Set([...oldDeviceIds, ...newDeviceIds])],
           'ai-prereq-update',
         );

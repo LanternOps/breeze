@@ -34,6 +34,17 @@ describe('DeviceBackupActivityBadge', () => {
     vi.useRealTimers();
   });
 
+  it('pins the check to the device organization when one is given (#13852)', async () => {
+    fetchMock.mockResolvedValue(makeJsonResponse({ data: [] }));
+
+    render(<DeviceBackupActivityBadge deviceId="device-1" orgId="org-b" />);
+    await act(async () => {
+      await flush();
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith(URL, { orgIdOverride: 'org-b' });
+  });
+
   it('renders badge when a running job exists', async () => {
     fetchMock.mockResolvedValue(makeJsonResponse({ data: [{ id: 'job-1', status: 'running' }] }));
 

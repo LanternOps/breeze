@@ -24,6 +24,7 @@ const { authRef, mockDb, hoisted } = vi.hoisted(() => ({
     findLinkByMessageId: vi.fn(),
     resolveConfirmedContact: vi.fn(),
     findPortalUserByEmail: vi.fn(),
+    matchContactByEmail: vi.fn(),
     insertEmailAuthoredComment: vi.fn(),
     ticketThreadAnchor: vi.fn(),
     writeAuditEvent: vi.fn(),
@@ -143,7 +144,12 @@ vi.mock('../../services/ticketService', async (importOriginal) => ({
   },
 }));
 
-vi.mock('../../services/inboundEmail/emailComments', () => ({
+vi.mock('../../services/contacts/crud', () => ({
+  matchContactByEmail: hoisted.matchContactByEmail,
+}));
+
+vi.mock('../../services/inboundEmail/emailComments', async (importOriginal) => ({
+  emailAuthorRole: (await importOriginal<typeof import('../../services/inboundEmail/emailComments')>()).emailAuthorRole,
   insertEmailAuthoredComment: hoisted.insertEmailAuthoredComment,
 }));
 
@@ -191,6 +197,7 @@ vi.mock('../../services/aiAgent', () => ({
 }));
 
 import { officeAddinTicketRoutes } from './tickets';
+import { TicketServiceError } from '../../services/ticketService';
 import { EmailDraftFailedError } from '../../services/officeAddin/aiEmailDraft';
 import { LlmUnavailableError } from '../../services/llm/llmUnavailableError';
 import { turnBindingFrom } from '../../services/aiModels/turnBinding';
@@ -301,6 +308,8 @@ function ticketRow(overrides: Record<string, unknown> = {}) {
     priority: 'normal',
     updatedAt: new Date('2026-08-15T00:00:00Z'),
     submitterEmail: 'customer@acme.com',
+    submittedBy: null,
+    requesterContactId: null,
     ticketType: 'incident',
     ...overrides,
   };
@@ -334,6 +343,7 @@ beforeEach(() => {
   hoisted.createTicket.mockResolvedValue(ticketRow());
   hoisted.claimMessageLink.mockResolvedValue({ created: true, link: { id: 'link-1' } });
   hoisted.findPortalUserByEmail.mockResolvedValue(null);
+  hoisted.matchContactByEmail.mockResolvedValue({ kind: 'no-match' });
   hoisted.insertEmailAuthoredComment.mockResolvedValue({ commentId: 'comment-1' });
   hoisted.addTicketComment.mockResolvedValue({ comment: { id: 'comment-1' }, firstResponseStamped: false });
   process.env.ANTHROPIC_API_KEY = 'test-key';
@@ -352,6 +362,13 @@ beforeEach(() => {
 });
 
 describe('POST /tickets/from-email', () => {
+  it('answers 409 with the code when the service desk is off', async () => {
+    hoisted.createTicket.mockRejectedValue(Object.assign(new TicketServiceError('turned off', 409), { code: 'service_management_off' }));
+    const res = await post(baseBody);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: 'turned off', code: 'service_management_off' });
+  });
+
   it('creates an email-source ticket, stamps threading, and claims the message id', async () => {
     const res = await post(baseBody);
     expect(res.status).toBe(201);
@@ -729,7 +746,7 @@ describe('POST /tickets/:id/link-email', () => {
   };
 
   it('links a public email: insertEmailAuthoredComment, no firstResponseAt stamp, ledger row', async () => {
-    ticketSelectQueue.push([ticketRow()]); // loadTicket(NEW_TICKET_ID)
+    ticketSelectQueue.push([ticketRow({ submittedBy: PORTAL_USER_ID })]); // loadTicket(NEW_TICKET_ID)
     hoisted.findPortalUserByEmail.mockResolvedValue({ id: PORTAL_USER_ID, name: 'Stored Name' });
     hoisted.insertEmailAuthoredComment.mockResolvedValue({ commentId: 'comment-42' });
 
@@ -741,6 +758,7 @@ describe('POST /tickets/:id/link-email', () => {
     expect(hoisted.findPortalUserByEmail).toHaveBeenCalledWith(ORG_A, 'customer@acme.com');
     expect(hoisted.insertEmailAuthoredComment).toHaveBeenCalledWith({
       ticketId: NEW_TICKET_ID,
+      authorRole: 'requester',
       senderPortalUserId: PORTAL_USER_ID,
       authorName: 'Stored Name', // stored portal-user name preferred over the spoofable display name
       content: `From: Customer Person <customer@acme.com>\nSubject: Printer is on fire\n\nSmoke everywhere.`,
@@ -765,6 +783,27 @@ describe('POST /tickets/:id/link-email', () => {
       expect.anything(),
       expect.objectContaining({ action: 'office_addin.ticket.email_linked', resourceId: NEW_TICKET_ID })
     );
+  });
+
+  it.each([
+    ['tech@partner.example', 'technician'],
+    ['unknown@acme.com', 'participant'],
+  ])('links mail from %s as %s', async (email, authorRole) => {
+    ticketSelectQueue.push([ticketRow()]);
+    const res = await postLink(NEW_TICKET_ID, { ...linkBody, from: { email } });
+    expect(res.status).toBe(201);
+    expect(hoisted.insertEmailAuthoredComment).toHaveBeenCalledWith(expect.objectContaining({ authorRole }));
+  });
+
+  it('uses a matching requester contact only for the role', async () => {
+    ticketSelectQueue.push([ticketRow({ requesterContactId: CONTACT_ID })]);
+    hoisted.matchContactByEmail.mockResolvedValue({ kind: 'contact', contactId: CONTACT_ID });
+    const res = await postLink(NEW_TICKET_ID, linkBody);
+    expect(res.status).toBe(201);
+    expect(hoisted.matchContactByEmail).toHaveBeenCalledWith(mockDb, ORG_A, linkBody.from.email);
+    const [comment] = hoisted.insertEmailAuthoredComment.mock.calls[0]!;
+    expect(comment.authorRole).toBe('requester');
+    expect(comment).not.toHaveProperty('senderContactId');
   });
 
   it('links an internal note via addTicketComment as a technician-authored comment', async () => {
@@ -834,6 +873,8 @@ describe('POST /tickets/:id/link-email', () => {
     const body = await res.json();
     expect(body.error).toBe('message_linked_elsewhere');
     expect(body.ticket.id).toBe(OTHER_TICKET_ID);
+    expect(body.ticket).not.toHaveProperty('submittedBy');
+    expect(body.ticket).not.toHaveProperty('requesterContactId');
     expect(hoisted.insertEmailAuthoredComment).not.toHaveBeenCalled();
     expect(hoisted.addTicketComment).not.toHaveBeenCalled();
   });

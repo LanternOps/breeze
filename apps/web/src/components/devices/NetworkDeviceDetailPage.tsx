@@ -3,6 +3,8 @@
 // modules in `./networkDevice/` — kept thin so each concern stays reviewable
 // on its own.
 
+import { scrollWithinNearest } from '@/lib/scrollWithin';
+import { usePageHistory } from '@/lib/usePageHistory';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import TopologyEntry from '../topology/TopologyEntry';
 import { ActionError } from '@/lib/runAction';
@@ -11,53 +13,64 @@ import { ApprovalBanner } from './networkDevice/ApprovalBanner';
 import { resolveAssetTimezone } from './networkDevice/reachabilityCopy';
 import { useNetworkAssetMutations } from './networkDevice/settings/useNetworkAssetMutations';
 import { useHashState } from '@/lib/useHashState';
+import { URL_CHANGE_EVENT } from '@/lib/replaceUrl';
 import { Activity, LayoutGrid, Network } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { navigateTo } from '@/lib/navigation';
-import Breadcrumbs from '../layout/Breadcrumbs';
-import { OverflowTabs, overflowPanelId, overflowTabId, type OverflowTab } from '../shared/OverflowTabs';
-import { assetTypeIcons } from '../discovery/assetTypeIcon';
-import { isWebPort, sortPorts } from '../discovery/portCatalog';
-import { typeConfig, approvalStatusConfig } from '../discovery/DiscoveredAssetList';
+import { findWebPages } from '@breeze/shared';
+import { sortPorts } from '../discovery/portCatalog';
 import type { NetworkDeviceDetailPageProps, Tab } from './networkDevice/types';
+import { latestSighting } from './networkDevice/lastSeen';
 import { useNetworkAsset } from './networkDevice/useNetworkAsset';
 import { IdentityCard } from './networkDevice/IdentityCard';
 import PhysicalPlacementCard from './PhysicalPlacementCard';
 import AssetCircuitCard from './AssetCircuitCard';
-import { NetworkDeviceHeader } from './networkDevice/NetworkDeviceHeader';
+import type { DiscoveredAsset } from '../networkAssets/assetTypes';
+import { RecordPage, type RecordTab } from '../shared/record';
+import { networkAssetHeader, networkAssetName } from './networkDevice/networkAssetHeader';
 import { ReachabilityCard } from './networkDevice/ReachabilityCard';
 import { resolveHealthCard } from './networkDevice/health';
+import { Section } from './networkDevice/primitives';
+import { LoadErrorState, LoadingState, StateRegion } from '../shared/states';
 import { MonitoringTab } from './networkDevice/MonitoringTab';
 import { useAssetMonitoring } from './networkDevice/useAssetMonitoring';
 import { useAssetProbe } from './networkDevice/useAssetProbe';
 import { NetworkDeviceStats } from './networkDevice/NetworkDeviceStats';
-import { NetworkDeviceSkeleton } from './networkDevice/NetworkDeviceSkeleton';
 import { OpenPortsSection } from './networkDevice/OpenPortsSection';
 import { SnmpSection } from './networkDevice/SnmpSection';
 
 import { NetworkAssetSettingsModal } from './networkDevice/settings/NetworkAssetSettingsModal';
-import { buildDetailHash, parseDetailHash, type SettingsSection } from './networkDevice/settings/settingsHash';
-import { usePageItemName } from '../layout/usePageItemName';
+import { buildDetailHash, detailHashParams, parseDetailHash, type SettingsSection } from './networkDevice/settings/settingsHash';
 
+const NOT_CHECKED = findWebPages(null);
+
+/** Another id is another page: nothing typed, open or still under way passes to it. */
 export default function NetworkDeviceDetailPage({ assetId }: NetworkDeviceDetailPageProps) {
+  return <NetworkAssetPage key={assetId} assetId={assetId} />;
+}
+
+function NetworkAssetPage({ assetId }: NetworkDeviceDetailPageProps) {
+  usePageHistory();
   const { t } = useTranslation('devices');
   const mutations = useNetworkAssetMutations();
   const [approvalBusy, setApprovalBusy] = useState(false);
   const {
     asset,
     extras,
-    loading,
-    error,
+    status,
+    refreshFailed,
     liveMessage,
     announce,
     fetchAsset,
     devices,
     devicesError,
+    moreAgents,
     fetchDevices,
   } = useNetworkAsset(assetId);
 
-  const { collection, snmpDevice } = useAssetMonitoring(assetId);
-  usePageItemName(asset ? asset.label || asset.hostname || asset.ip : undefined);
+  const monitoring = useAssetMonitoring(assetId);
+  const {
+    collection, snmpDevice, loaded: monitoringLoaded, loadError: monitoringError, reload: reloadMonitoring,
+  } = monitoring;
   const probeState = useAssetProbe({
     assetId,
     probe: extras.probe,
@@ -75,26 +88,42 @@ export default function NetworkDeviceDetailPage({ assetId }: NetworkDeviceDetail
     (h) => parseDetailHash(h).settings,
   );
 
+  // What the history charts keep behind `&` goes along to every address of this
+  // page. The map's tab has an address form of its own, so there it waits here.
+  const hashParams = useRef('');
+  useEffect(() => {
+    const keep = () => {
+      const { hash } = window.location;
+      if (parseDetailHash(hash).tab !== 'topology') hashParams.current = detailHashParams(hash);
+    };
+    keep();
+    // The charts write in place, which is no `hashchange`; Back and Forward are one.
+    window.addEventListener(URL_CHANGE_EVENT, keep);
+    window.addEventListener('hashchange', keep);
+    return () => {
+      window.removeEventListener(URL_CHANGE_EVENT, keep);
+      window.removeEventListener('hashchange', keep);
+    };
+  }, []);
   const goTo = useCallback((tab: Tab, section: SettingsSection | null) => {
-    window.location.hash = buildDetailHash(tab, section);
+    window.location.hash = buildDetailHash(tab, section) + (tab === 'topology' ? '' : hashParams.current);
     setActiveTab(tab);
     setSettingsSection(section);
   }, [setActiveTab, setSettingsSection]);
 
-  const switchTab = useCallback((tab: Tab) => goTo(tab, null), [goTo]);
+  const switchTab = useCallback((tab: Tab) => {
+    // The tab opens on what is collected now, not on what was when the page opened.
+    if (tab === 'monitoring' && activeTab !== 'monitoring') void reloadMonitoring();
+    goTo(tab, null);
+  }, [goTo, activeTab, reloadMonitoring]);
   const openSettings = useCallback((section: SettingsSection) => goTo(activeTab, section), [goTo, activeTab]);
   const closeSettings = useCallback(() => goTo(activeTab, null), [goTo, activeTab]);
-
-  const handleBack = () => {
-    void navigateTo('/devices');
-  };
 
   // The "Open ports" stat is a shortcut to the ports section, not just a
   // second place that repeats its count — this flag survives the tab-switch
   // render so the scroll only fires once the overview panel (and the ports
   // section inside it) is actually back in the DOM, and never on an
   // unrelated tab change (URL back/forward, clicking a tab directly).
-  const overviewPanelRef = useRef<HTMLDivElement>(null);
   const monitoringPanelRef = useRef<HTMLDivElement>(null);
   const portsSectionRef = useRef<HTMLDivElement>(null);
   const [pendingPortsScroll, setPendingPortsScroll] = useState(false);
@@ -104,7 +133,7 @@ export default function NetworkDeviceDetailPage({ assetId }: NetworkDeviceDetail
   }, [switchTab]);
   useEffect(() => {
     if (!pendingPortsScroll || activeTab !== 'overview') return;
-    portsSectionRef.current?.scrollIntoView?.({ block: 'start' });
+    if (portsSectionRef.current) scrollWithinNearest(portsSectionRef.current, { block: 'start' });
     portsSectionRef.current?.focus();
     setPendingPortsScroll(false);
   }, [pendingPortsScroll, activeTab]);
@@ -117,7 +146,7 @@ export default function NetworkDeviceDetailPage({ assetId }: NetworkDeviceDetail
   }, [switchTab]);
   useEffect(() => {
     if (!pendingMonitoringFocus || activeTab !== 'monitoring') return;
-    monitoringPanelRef.current?.focus();
+    (monitoringPanelRef.current?.closest('[role="tabpanel"]') as HTMLElement | null)?.focus();
     setPendingMonitoringFocus(false);
   }, [pendingMonitoringFocus, activeTab]);
 
@@ -125,182 +154,72 @@ export default function NetworkDeviceDetailPage({ assetId }: NetworkDeviceDetail
   // unmounts whenever the Monitoring tab is active — local state would reset
   // "Show all" on every tab round-trip.
   const [portsExpanded, setPortsExpanded] = useState(false);
-  if (loading) {
-    return <NetworkDeviceSkeleton label={t('networkDeviceDetailPage.loading')} />;
-  }
 
-  if (error || !asset) {
-    return (
-      <div className="space-y-6" data-testid="network-device-detail-error">
-        {/* Same breadcrumb the loaded page renders (below) — an error must
-            not drop the operator into a different navigational frame. */}
-        <Breadcrumbs items={[
-          { label: t('devicesPage.title'), href: '/devices#deviceClass=network' },
-          { label: t('networkDeviceDetailPage.networkDevice') },
-        ]} />
-        <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-          <p className="text-sm text-destructive">{error || t('networkDeviceDetailPage.errors.notFound')}</p>
-          <div className="mt-4 flex items-center justify-center gap-2">
-            <button
-              type="button"
-              data-testid="network-detail-retry"
-              onClick={() => void fetchAsset()}
-              className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              {t('networkDeviceDetailPage.tryAgain')}
-            </button>
-            <button
-              type="button"
-              onClick={handleBack}
-              className="rounded-md border px-4 py-2 text-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              {t('networkDeviceDetailPage.goBack')}
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  }
+  /** Approve and dismiss: the request, the page read again, and what became of it in words. */
+  const decide = async (send: () => Promise<unknown>, done: string) => {
+    setApprovalBusy(true);
+    try {
+      await send();
+      if (!await fetchAsset({ background: true })) {
+        showToast({ type: 'error', message: t('networkDeviceDetailPage.settings.refreshFailed') });
+      }
+      announce(done);
+    } catch (err) {
+      if (err instanceof ActionError && err.status === 401) return;
+      if (!(err instanceof ActionError)) {
+        showToast({ type: 'error', message: t('networkDeviceDetailPage.errors.unexpected') });
+      }
+    } finally {
+      setApprovalBusy(false);
+    }
+  };
 
-  const displayName = asset.label || asset.hostname || asset.ip;
-  const openPorts = sortPorts(asset.openPorts ?? []);
-  // Page-level proxy entry point: default to the first scanned web-ish port,
-  // else 443 — so the action exists even when the scan recorded no ports.
-  const defaultWebPort = openPorts.find((p) => isWebPort(p.port, p.service));
-  const snmpData = asset.snmpData ?? {};
   const timezone = resolveAssetTimezone(extras.siteTimezone);
-  const HealthCard = resolveHealthCard({ assetType: asset.type, collection, snmpEnabled: !!extras.snmpMonitoringEnabled });
-  const bridgeDeviceId = extras.suggestedBridgeDeviceId ?? null;
-  const bridgeDeviceName = devices.find((device) => device.id === bridgeDeviceId)?.name ?? null;
-  // `mapAsset` normalizes `type` to a valid key, but `approvalStatus` is passed
-  // through raw — guard both lookups so an out-of-enum value from the API can't
-  // throw during render (which, with no error boundary, would blank the page).
-  const typeMeta = typeConfig[asset.type];
-  const approvalMeta = approvalStatusConfig[asset.approvalStatus];
-  const typeLabel = typeMeta ? t(/* i18n-dynamic */ typeMeta.labelKey) : asset.type;
-  const approvalLabel = approvalMeta ? t(/* i18n-dynamic */ approvalMeta.labelKey) : asset.approvalStatus;
-  const TypeIcon = assetTypeIcons[asset.type] ?? assetTypeIcons.unknown;
-  const tabDefs: OverflowTab[] = [
-    { id: 'overview', label: t('networkDeviceDetailPage.tabs.overview'), icon: <LayoutGrid aria-hidden="true" className="h-4 w-4" /> },
-    { id: 'monitoring', label: t('networkDeviceDetailPage.tabs.monitoring'), icon: <Activity aria-hidden="true" className="h-4 w-4" /> },
-    // The map is site-scoped; an asset without a site has nothing to anchor it.
-    ...(extras.siteId ? [{ id: 'topology', label: t('topology:title'), icon: <Network aria-hidden="true" className="h-4 w-4" /> }] : []),
-  ];
-  // Must match the `testIdPrefix` passed to OverflowTabs below — it's the
-  // same string OverflowTabs uses internally (via `overflowPanelId`) to build
-  // each tab button's `aria-controls` target, which each `role="tabpanel"`
-  // below supplies as its own `id`.
-  const TAB_ID_PREFIX = 'network-detail-tab-';
 
-  return (
-    <div className="space-y-6" data-testid="network-device-detail">
-      {/* Screen-reader-only outcome announcements — see the `announce`
-          callback in useNetworkAsset for what posts here and why. */}
-      <div aria-live="polite" aria-atomic="true" className="sr-only" data-testid="network-detail-live">
-        {liveMessage}
-      </div>
-      <Breadcrumbs items={[
-        { label: t('devicesPage.title'), href: '/devices#deviceClass=network' },
-        { label: displayName || t('networkDeviceDetailPage.networkDevice') },
-      ]} />
-
-      <ApprovalBanner
-        approvalStatus={asset.approvalStatus}
-        busy={approvalBusy}
-        onApprove={async () => {
-          setApprovalBusy(true);
-          try {
-            await mutations.approve(asset.id);
-            if (!await fetchAsset({ background: true })) {
-              showToast({ type: 'error', message: t('networkDeviceDetailPage.settings.refreshFailed') });
-            }
-            announce(t('networkDeviceDetailPage.approval.approvedAnnouncement'));
-          } catch (err) {
-            if (err instanceof ActionError && err.status === 401) return;
-            if (!(err instanceof ActionError)) {
-              showToast({ type: 'error', message: t('networkDeviceDetailPage.errors.unexpected') });
-            }
-          } finally {
-            setApprovalBusy(false);
-          }
-        }}
-        onDismiss={async () => {
-          setApprovalBusy(true);
-          try {
-            await mutations.dismiss(asset.id);
-            if (!await fetchAsset({ background: true })) {
-              showToast({ type: 'error', message: t('networkDeviceDetailPage.settings.refreshFailed') });
-            }
-            announce(t('networkDeviceDetailPage.approval.dismissedAnnouncement'));
-          } catch (err) {
-            if (err instanceof ActionError && err.status === 401) return;
-            if (!(err instanceof ActionError)) {
-              showToast({ type: 'error', message: t('networkDeviceDetailPage.errors.unexpected') });
-            }
-          } finally {
-            setApprovalBusy(false);
-          }
-        }}
-      />
-
-      <NetworkDeviceHeader
-        asset={asset}
-        lastError={snmpDevice?.lastError ?? null}
-        reachability={extras.reachability ?? null}
-        timezone={resolveAssetTimezone(extras.siteTimezone)}
-        nicVendor={extras.nicVendor ?? null}
-        displayName={displayName}
-        siteName={extras.siteName ?? null}
-        typeMeta={typeMeta}
-        typeLabel={typeLabel}
-        approvalMeta={approvalMeta}
-        approvalLabel={approvalLabel}
-        TypeIcon={TypeIcon}
-        defaultWebPort={defaultWebPort}
-        suggestedBridgeDeviceId={extras.suggestedBridgeDeviceId ?? null}
-        devices={devices}
-        devicesError={devicesError}
-        onRetryDevices={fetchDevices}
-        onAnnounce={announce}
-        onOpenSettings={() => openSettings('identity')}
-      />
-
-      <NetworkDeviceStats
-        asset={asset}
-        reachability={extras.reachability ?? null}
-        collection={collection}
-        onViewPorts={handleViewPorts}
-      />
-
-      <OverflowTabs
-        tabs={tabDefs}
-        activeTab={activeTab}
-        onTabChange={(id) => switchTab(id as Tab)}
-        testIdPrefix={TAB_ID_PREFIX}
-      />
-
-      {activeTab === 'overview' && (
-        <div
-          className="space-y-5"
-          data-testid="network-detail-overview"
-          role="tabpanel"
-          id={overflowPanelId('overview', TAB_ID_PREFIX)}
-          aria-labelledby={overflowTabId('overview', TAB_ID_PREFIX)}
-          tabIndex={-1}
-          ref={overviewPanelRef}
-        >
+  const overview = (asset: DiscoveredAsset) => {
+    const openPorts = sortPorts(asset.openPorts ?? []);
+    const webPages = asset.webPages ?? NOT_CHECKED;
+    const lastSeenAt = latestSighting(asset.lastSeen, extras.reachability ?? null);
+    const snmpData = asset.snmpData ?? {};
+    const HealthCard = resolveHealthCard({ assetType: asset.type, collection, snmpEnabled: !!extras.snmpMonitoringEnabled });
+    const bridgeDeviceId = extras.suggestedBridgeDeviceId ?? null;
+    const bridgeDeviceName = devices.find((device) => device.id === bridgeDeviceId)?.name ?? null;
+    return (
+        <div className="space-y-5" data-testid="network-detail-overview">
           <div className="grid gap-5 lg:grid-cols-3">
             <div className="min-w-0 lg:col-span-2">
-              <HealthCard
-                assetId={asset.id}
-                assetType={asset.type}
-                collection={collection}
-                snmpEnabled={!!extras.snmpMonitoringEnabled}
-                hasNetworkCheck={!!extras.reachability?.detail.networkCheck}
-                timezone={timezone}
-                onSetUpMonitoring={() => openSettings('monitoring')}
-                onViewMonitoring={handleViewMonitoring}
-              />
+              <StateRegion label={t('networkDeviceDetailPage.sections.deviceHealth')}>
+                {monitoringLoaded ? (
+                  <HealthCard
+                    assetId={asset.id}
+                    assetType={asset.type}
+                    collection={collection}
+                    snmpEnabled={!!extras.snmpMonitoringEnabled}
+                    hasNetworkCheck={!!extras.reachability?.detail.networkCheck}
+                    timezone={timezone}
+                    onSetUpMonitoring={() => openSettings('monitoring')}
+                    onViewMonitoring={handleViewMonitoring}
+                  />
+                ) : (
+                  <Section title={t('networkDeviceDetailPage.sections.deviceHealth')} testId="network-detail-health">
+                    {monitoringError ? (
+                      <LoadErrorState
+                        error={monitoringError}
+                        onRetry={() => void reloadMonitoring()}
+                        title={t('networkDeviceDetailPage.health.loadFailed')}
+                        size="sm"
+                        testId="network-detail-health-error"
+                      />
+                    ) : (
+                      <LoadingState
+                        layout="block"
+                        label={t('networkDeviceDetailPage.loadingMonitoring')}
+                        testId="network-detail-health-loading"
+                      />
+                    )}
+                  </Section>
+                )}
+              </StateRegion>
             </div>
             <div className="min-w-0">
               <ReachabilityCard
@@ -318,7 +237,7 @@ export default function NetworkDeviceDetailPage({ assetId }: NetworkDeviceDetail
             <IdentityCard
               asset={asset}
               extras={extras}
-              timezone={resolveAssetTimezone(extras.siteTimezone)}
+              timezone={timezone}
               onAnnounce={announce}
               onEditIdentity={() => openSettings('identity')}
             />
@@ -351,49 +270,120 @@ export default function NetworkDeviceDetailPage({ assetId }: NetworkDeviceDetail
             <OpenPortsSection
               sectionRef={portsSectionRef}
               openPorts={openPorts}
+              webPages={webPages.pages}
+              lastSeenAt={lastSeenAt}
+              timezone={timezone}
               assetId={asset.id}
               assetIp={asset.ip}
               suggestedBridgeDeviceId={extras.suggestedBridgeDeviceId ?? null}
               devices={devices}
               devicesError={devicesError}
               onRetryDevices={fetchDevices}
+              moreAgents={moreAgents}
               onAnnounce={announce}
               expanded={portsExpanded}
               onToggle={() => setPortsExpanded((expanded) => !expanded)}
             />
           </div>
         </div>
-      )}
+    );
+  };
 
-      {activeTab === 'monitoring' && (
-        <div
-          className="space-y-5"
-          data-testid="network-detail-monitoring"
-          role="tabpanel"
-          id={overflowPanelId('monitoring', TAB_ID_PREFIX)}
-          aria-labelledby={overflowTabId('monitoring', TAB_ID_PREFIX)}
-          tabIndex={-1}
-          ref={monitoringPanelRef}
-        >
+  const tabs = (asset: DiscoveredAsset): RecordTab<DiscoveredAsset>[] => [
+    {
+      id: 'overview',
+      label: t('networkDeviceDetailPage.tabs.overview'),
+      icon: <LayoutGrid aria-hidden="true" className="h-4 w-4" />,
+      render: () => overview(asset),
+    },
+    {
+      id: 'monitoring',
+      label: t('networkDeviceDetailPage.tabs.monitoring'),
+      icon: <Activity aria-hidden="true" className="h-4 w-4" />,
+      render: () => (
+        <div className="space-y-5" data-testid="network-detail-monitoring" ref={monitoringPanelRef}>
           <MonitoringTab
             assetId={asset.id}
+            monitoring={monitoring}
             timezone={timezone}
             onOpenMonitoringSettings={() => openSettings('monitoring')}
           />
         </div>
-      )}
+      ),
+    },
+    // The map is site-scoped; an asset without a site has nothing to anchor it.
+    ...(extras.siteId
+      ? [{
+          id: 'topology',
+          label: t('topology:title'),
+          icon: <Network aria-hidden="true" className="h-4 w-4" />,
+          render: () => (
+            <div data-testid="network-detail-topology">
+              <TopologyEntry siteId={extras.siteId!} assetId={asset.id} />
+            </div>
+          ),
+        }]
+      : []),
+  ];
 
-      {activeTab === 'topology' && extras.siteId && (
-        <div
-          data-testid="network-detail-topology"
-          role="tabpanel"
-          id={overflowPanelId('topology', TAB_ID_PREFIX)}
-          aria-labelledby={overflowTabId('topology', TAB_ID_PREFIX)}
-        >
-          <TopologyEntry siteId={extras.siteId} assetId={asset.id} />
-        </div>
-      )}
+  return (
+    <div data-testid={status === 'ready' ? 'network-device-detail' : undefined}>
+      {/* Screen-reader-only outcome announcements — see the `announce`
+          callback in useNetworkAsset for what posts here and why. */}
+      <div aria-live="polite" aria-atomic="true" className="sr-only" data-testid="network-detail-live">
+        {liveMessage}
+      </div>
+      <RecordPage<DiscoveredAsset>
+        kind="networkDevice"
+        id={assetId}
+        object={t('networkDeviceDetailPage.object')}
+        home={{ href: '/devices#class=network', label: t('networkDeviceDetailPage.backToAssets') }}
+        copy={{ errorTitle: t('networkDeviceDetailPage.errors.load') }}
+        testId="network-device-detail"
+        record={asset}
+        status={status}
+        refreshFailed={refreshFailed}
+        reload={async (opts) => void (await fetchAsset({ background: opts?.silent }))}
+        breadcrumbs={(asset) => [
+          { label: t('devicesPage.title'), href: '/devices#class=network' },
+          { label: networkAssetName(asset) || t('networkDeviceDetailPage.networkDevice') },
+        ]}
+        header={(asset) =>
+          networkAssetHeader({
+            t,
+            asset,
+            extras,
+            timezone,
+            lastError: snmpDevice?.lastError ?? null,
+            webPages: asset.webPages ?? NOT_CHECKED,
+            agents: { devices, devicesError, onRetryDevices: fetchDevices, moreAgents },
+            onAnnounce: announce,
+            onOpenSettings: () => openSettings('identity'),
+            banners: [
+              <ApprovalBanner
+                approvalStatus={asset.approvalStatus}
+                busy={approvalBusy}
+                onApprove={() => decide(() => mutations.approve(asset.id), t('networkDeviceDetailPage.approval.approvedAnnouncement'))}
+                onDismiss={() => decide(() => mutations.dismiss(asset.id), t('networkDeviceDetailPage.approval.dismissedAnnouncement'))}
+              />,
+              // The key figures, above every tab.
+              <NetworkDeviceStats
+                asset={asset}
+                reachability={extras.reachability ?? null}
+                collection={collection}
+                timezone={timezone}
+                onViewPorts={handleViewPorts}
+              />,
+            ],
+          })
+        }
+        activeTab={activeTab}
+        onTabChange={(id) => switchTab(id as Tab)}
+        tabIdPrefix="network-detail-tab-"
+        tabs={tabs}
+      />
 
+      {asset && status === 'ready' && (
       <NetworkAssetSettingsModal
         open={settingsSection !== null}
         section={settingsSection}
@@ -404,9 +394,14 @@ export default function NetworkDeviceDetailPage({ assetId }: NetworkDeviceDetail
         onClose={closeSettings}
         // `background: true`: a save must not flip `loading` and swap the whole
         // page for the skeleton under an open modal.
-        onSaved={() => fetchAsset({ background: true })}
+        onSaved={(change) => {
+          // The health card, the top figures and the Monitoring tab show what was just saved.
+          if (change?.monitoring) void reloadMonitoring();
+          return fetchAsset({ background: true });
+        }}
         onAnnounce={announce}
       />
+      )}
     </div>
   );
 }

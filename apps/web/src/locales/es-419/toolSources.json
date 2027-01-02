@@ -14,6 +14,8 @@
     "lastDiscovered": "Último descubrimiento",
     "never": "Nunca",
     "toolCount": "{{enabled}} de {{total}} habilitadas",
+    "actionsFor": "Más acciones para {{name}}",
+    "deleteTitle": "¿Eliminar la fuente de herramientas “{{name}}”?",
     "loadFailed": "No se pudieron cargar las fuentes de herramientas."
   },
   "form": {
@@ -57,14 +59,15 @@
       "scope": "Ámbito",
       "keepExisting": "Déjelo en blanco para conservar la credencial almacenada.",
       "required": "Ingresa las credenciales del método de autenticación seleccionado."
-    }
+    },
+    "thisOrganizationOnlyNamed": "Solo esta organización ({{name}})"
   },
   "detail": {
     "back": "Volver a las fuentes de herramientas",
+    "object": "fuente de herramientas",
     "rediscover": "Volver a descubrir herramientas",
     "edit": "Editar",
     "delete": "Eliminar",
-    "deleteTitle": "¿Eliminar esta fuente de herramientas?",
     "deleteConfirm": "Sus herramientas descubiertas dejan de ofrecerse a Breeze AI de inmediato y su credencial almacenada se destruye. Esta acción no se puede deshacer.",
     "endpoint": "Punto final",
     "specUrl": "Documento OpenAPI",
@@ -90,7 +93,9 @@
       "active": "Activa",
       "error": "Error",
       "disabled": "Deshabilitada"
-    }
+    },
+    "stillDiscovering": "El descubrimiento está tardando más de un minuto y continúa en segundo plano.",
+    "checkAgain": "Comprobar de nuevo"
   },
   "tools": {
     "heading": "Herramientas descubiertas",
@@ -112,6 +117,31 @@
     "enableReadsConfirmMessage": "{{count}} herramienta(s) podrán ser invocadas por Breeze AI sin necesidad de aprobación:",
     "enableReadsConfirmEmpty": "Ninguna herramienta es elegible — las demás ya están habilitadas, no son de nivel 1 o aún necesitan revisión.",
     "enableReadsConfirmSkipped": "{{count}} herramienta(s) adicional(es) aún necesitan revisión y no se habilitarán.",
+    "enableSelected": "Habilitar seleccionadas",
+    "enableSelectedTitle_one": "¿Habilitar {{count}} herramienta?",
+    "enableSelectedTitle_other": "¿Habilitar {{count}} herramientas?",
+    "enableSelectedMessage": "Breeze AI podrá llamar a lo que habilites aquí.",
+    "enableSelectedActs_one": "{{count}} de ellas puede cambiar algo en el sistema conectado:",
+    "enableSelectedActs_other": "{{count}} de ellas pueden cambiar algo en el sistema conectado:",
+    "enableSelectedReads_one": "{{count}} está definida como de solo lectura en Breeze y se llama sin aprobación:",
+    "enableSelectedReads_other": "{{count}} están definidas como de solo lectura en Breeze y se llaman sin aprobación:",
+    "enableSelectedUnchecked": "Este es el nivel de riesgo definido en Breeze. Breeze no comprueba qué hace una llamada en el proveedor.",
+    "enableSelectedChanged": "No se habilitó nada. Estas herramientas cambiaron desde que se te preguntó, así que revisa la lista de nuevo:",
+    "enableSelectedChange": {
+      "gone": "ya no está disponible",
+      "definition": "cambió la definición",
+      "review": "necesita revisión"
+    },
+    "enableSelectedNoneLeft": "Ninguna de las herramientas seleccionadas se puede habilitar ahora.",
+    "enableSelectedUnread": "No se pudieron volver a leer las herramientas, así que no se habilitó nada. Inténtalo de nuevo.",
+    "enableSelectedUnsent": {
+      "left": "se salió de la página",
+      "signedOut": "tu sesión terminó"
+    },
+    "notSelectable": {
+      "enabled": "Ya está habilitada",
+      "review": "Primero define su nivel de riesgo: su definición necesita revisión"
+    },
     "disableAll": "Deshabilitar todas",
     "test": "Probar",
     "tier1": "Nivel 1 — Lecturas",
@@ -132,7 +162,9 @@
     "created": "Fuente de herramientas agregada. El descubrimiento se puso en cola.",
     "saved": "Fuente de herramientas guardada.",
     "deleted": "Fuente de herramientas eliminada.",
+    "alreadyDeleted": "Esta fuente de herramientas ya se había eliminado.",
     "discoveryQueued": "Descubrimiento puesto en cola.",
+    "rediscoveryNotQueued": "No se pudo poner en cola el descubrimiento. Inténtalo de nuevo.",
     "toolUpdated": "Herramienta actualizada.",
     "bulkUpdated": "{{count}} herramientas actualizadas.",
     "testSucceeded": "La llamada de prueba se realizó correctamente.",

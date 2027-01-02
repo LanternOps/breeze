@@ -141,6 +141,12 @@ Check that your proxy:
 
 The API also logs a rate-limited `[force-https]` warning on this path with the values it saw.
 
+### Troubleshooting: occasional 502 on saves behind your own proxy
+
+The API keeps an idle HTTP connection open for 130 seconds (v0.132.1; earlier versions closed it after 5 seconds). A proxy that keeps idle upstream connections longer than the API can send a request on a connection the API has just closed. A `POST` or other request with a body sent at that moment is answered `502`, because a proxy cannot replay a request body on a connection that closed under it.
+
+If you reuse upstream connections in your own proxy or load balancer, keep its idle upstream timeout below 130 seconds. The bundled Caddy keeps idle upstream connections for 2 minutes, which is within it.
+
 ### Customer portal pages fail with `FORCE_HTTPS_NON_CANONICAL_HOST`
 
 The portal (and the web app) render pages on the server by calling the API over the private Docker network at `INTERNAL_API_URL` (`http://api:3001` by default). That hop is plain HTTP by design. The API lets it through `FORCE_HTTPS` only when all of these hold:
@@ -281,7 +287,7 @@ The final request does the server-side work (assembling and hashing the file and
 
 If a limit is hit, the proxy answers with its own error page (typically `413`, `502`, `504` or a proxy-specific timeout status) rather than a Breeze error. The dashboard reports the failing step and the HTTP status, for example "Uploading the file failed (HTTP 413)", which points at the proxy rather than at Breeze. Check your proxy's body-size and timeout settings for those routes first.
 
-Every piece of one upload must reach the same API process. Breeze supports one `api` container today (see [Container name and scaling](/deploy/worker-split/#container-name-and-scaling)); a proxy that spreads one upload across several API processes produces the `upload_instance_mismatch` message in the dashboard.
+With one `api` container, which is the default, nothing more is needed. If you run [several API containers](/deploy/scaling/#several-api-containers), your proxy must send everything to the bundled Caddy and not to the API containers themselves. The shipped files give the API containers a shared folder for uploads. Without it, an upload that is spread over several API containers fails with the `upload_instance_mismatch` message in the dashboard.
 
 ## Security Headers
 

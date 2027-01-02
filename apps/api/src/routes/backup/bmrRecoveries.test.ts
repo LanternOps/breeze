@@ -424,6 +424,40 @@ describe('bare-metal recoveries routes', () => {
     });
   });
 
+  // The recovered device lets a caller in; the host that runs the recovery is another device.
+  describe('the host of a recovery in a summary', () => {
+    const HOST_ID = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+    const row = {
+      id: RECOVERY_ID, orgId: ORG_ID, deviceId: DEVICE_ID, snapshotId: SNAPSHOT_ID, identity: 'new', status: 'restoring',
+      executingDeviceId: HOST_ID, codeExpiresAt: new Date(), createdAt: new Date(), updatedAt: new Date(),
+    };
+    const hostsShown = async (host: { siteId: string; orgId?: string } | null) => {
+      const found = () => chainMock(host ? [{ id: HOST_ID, orgId: ORG_ID, ...host }] : []);
+      selectMock
+        .mockReturnValueOnce(chainMock([{ row, fileIndexStatus: null }])).mockReturnValueOnce(found())
+        .mockReturnValueOnce(chainMock([row])).mockReturnValueOnce(found());
+      const list = await (await app.request('/backup/bmr/recoveries')).json();
+      const detail = await (await app.request(`/backup/bmr/recoveries/${RECOVERY_ID}`)).json();
+      expect([list.data[0].id, detail.id]).toEqual([RECOVERY_ID, RECOVERY_ID]);
+      return [list.data[0].executingDeviceId, detail.executingDeviceId];
+    };
+
+    it('is there for a caller who may open it', async () => {
+      expect(await hostsShown({ siteId: 'site-b' })).toEqual([HOST_ID, HOST_ID]);
+      authState = { ...authState, allowedSiteIds: ['site-a'] };
+      expect(await hostsShown({ siteId: 'site-a' })).toEqual([HOST_ID, HOST_ID]);
+    });
+
+    it.each([
+      ['is at another site', { siteId: 'site-b' }],
+      ['is a device of another organization', { siteId: 'site-a', orgId: 'org-2' }],
+      ['is not found', null],
+    ])('is left out when it %s', async (_case, host) => {
+      authState = { ...authState, allowedSiteIds: ['site-a'] };
+      expect(await hostsShown(host)).toEqual([null, null]);
+    });
+  });
+
   describe('POST /backup/bmr/recoveries', () => {
     it('creates a recovery for a bare-metal-restorable snapshot and returns a formatted one-time code', async () => {
       selectMock
@@ -882,6 +916,15 @@ describe('bare-metal recoveries routes', () => {
       body: JSON.stringify({ code: 'abc-def-ghj' }),
     });
 
+    it('refuses a checkpoint before spending the exchange code or minting a token', async () => {
+      exchangeRows({ coverageKind: 'seed_checkpoint' });
+      const res = await exchange();
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ error: 'checkpoint_selective_only' });
+      expect(insertMock).not.toHaveBeenCalled();
+      expect(updateMock).not.toHaveBeenCalled();
+    });
+
     it('exchange (#7081): a prefixed snapshot gets a token-mode download with the logical path and no raw destination config', async () => {
       exchangeRows({ keyLayout: 'prefixed_flat', keyPrefix: 'msp/acme' });
       const res = await exchange();
@@ -1148,6 +1191,41 @@ describe('bare-metal recoveries routes', () => {
       expect((await res.json()).error).toBe('client_capability_required');
       expect(insertMock).not.toHaveBeenCalled();
       expect(updateMock.mock.calls.some((c: any[]) => c[0]?.codeUsedAt)).toBe(false);
+    });
+
+    it('exchange refuses v4 before index hydration or code consumption', async () => {
+      const code = 'ABCDEFGHJ';
+      selectMock
+        .mockReturnValueOnce(chainMock([{
+          id: RECOVERY_ID, orgId: ORG_ID, deviceId: DEVICE_ID, snapshotId: SNAPSHOT_ID, identity: 'original',
+          status: 'created', codeHash: hashRecoveryCode(code), codeExpiresAt: new Date(Date.now() + 60_000),
+          codeUsedAt: null, nonceHash: 'x'.repeat(64), createdBy: 'user-123',
+        }]))
+        .mockReturnValueOnce(chainMock([{
+          status: 'none', manifestSha256: null, externalCount: null, error: null,
+          jobId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', storageIdentity: 's3::::my-bucket',
+        }]))
+        .mockReturnValueOnce(chainMock([{ referencedFiles: 8 }]))
+        .mockReturnValueOnce(chainMock([{
+          id: SNAPSHOT_ID, orgId: ORG_ID, deviceId: DEVICE_ID, jobId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+          configId: null, snapshotId: 'snap-ext-1', label: null, location: null, timestamp: new Date(),
+          size: 1, fileCount: 1, metadata: { manifestFormatVersion: 4, providerType: 's3', providerConfig: { bucket: 'my-bucket' } },
+          hardwareProfile: null, systemStateManifest: null, backupType: 'full', isIncremental: true,
+          storageIdentity: 's3::::my-bucket',
+        }]));
+
+      const res = await publicApp.request('/backup/bmr/recover/exchange', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: 'abc-def-ghj', capabilities: ['snapshot-file-membership-v1'] }),
+      });
+
+      expect(res.status).toBe(409);
+      const body = await res.json();
+      expect(body.error).toBe('client_manifest_segments_required');
+      expect(updateMock).not.toHaveBeenCalled();
+      expect(enqueueSnapshotFileIndexHydrationMock).not.toHaveBeenCalled();
+      expect(insertMock).not.toHaveBeenCalled();
     });
 
     it('exchange R3: referenced snapshot, index pending — 409 snapshot_index_pending, enqueues hydration, code not consumed', async () => {

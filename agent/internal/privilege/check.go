@@ -22,6 +22,8 @@ var elevatedCommandTypes = map[string]bool{
 	tools.CmdStopService:              true,
 	tools.CmdRestartService:           true,
 	tools.CmdInstallPatches:           true,
+	tools.CmdVerifyPackages:           true,
+	tools.CmdRepairPackage:            true,
 	tools.CmdRollbackPatches:          true,
 	tools.CmdRegistrySet:              true,
 	tools.CmdRegistryDelete:           true,

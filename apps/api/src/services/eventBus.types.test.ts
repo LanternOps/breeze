@@ -79,3 +79,12 @@ describe('network isolation event catalog', () => {
     expect(Object.values(EVENT_TYPES)).toContain(event);
   });
 });
+
+describe('progressive seed events', () => {
+  it.each(['backup.seed_stalled', 'backup.seed_overdue'])('registers and documents %s', (event) => {
+    expect(unionMembers).toContain(event);
+    expect(Object.values(EVENT_TYPES)).toContain(event);
+    const docs = readFileSync(fileURLToPath(new URL('../../../docs/src/content/docs/features/webhooks.mdx', import.meta.url)), 'utf8');
+    expect(docs).toContain('`' + event + '`');
+  });
+});

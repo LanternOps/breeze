@@ -4,6 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import RemoteTerminal from './RemoteTerminal';
 import { fetchWithAuth } from '@/stores/auth';
+import { showToast } from '../shared/Toast';
+
+vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
 // --- xterm.js dynamic-import mocks -----------------------------------------
 // RemoteTerminal lazy-imports xterm and its addons inside initTerminal(); the
@@ -25,7 +28,11 @@ const terminalHandlers = {
   disposeCalls: 0,
 };
 
+// Every line the terminal stub was asked to print, in order.
+const terminalLines: string[] = [];
+
 const resetTerminalHandlers = () => {
+  terminalLines.length = 0;
   terminalHandlers.data = [];
   terminalHandlers.resize = [];
   terminalHandlers.disposeCalls = 0;
@@ -45,11 +52,19 @@ const resetTerminalLifecycle = () => {
   terminalLifecycle.disposeCallCount = 0;
 };
 
+/** What is selected in the terminal. */
+let terminalSelection = '';
+
 const makeTerminalStub = () => ({
+  getSelection() {
+    return terminalSelection;
+  },
   loadAddon() {},
   open() {},
   write() {},
-  writeln() {},
+  writeln(line?: string) {
+    terminalLines.push(line ?? '');
+  },
   onData(cb: DataHandler) {
     terminalHandlers.data.push(cb);
     return {
@@ -421,6 +436,34 @@ describe('RemoteTerminal rejected handshake (error/close before open)', () => {
     expect(terminalHandlers.data).toHaveLength(0);
   });
 
+  it('prints Connected! only when the server says it is ready, never after an agent-offline error', async () => {
+    const ws = await renderAndAwaitFirstSocket();
+    const connectedLines = () => terminalLines.filter((l) => l.includes('Connected!'));
+
+    act(() => ws.fireOpen());
+    expect(connectedLines()).toHaveLength(0);
+
+    act(() => ws.fireMessage({ type: 'error', code: 'AGENT_OFFLINE', message: 'Agent is not connected via WebSocket' }));
+    expect(terminalLines.some((l) => l.includes('Agent is not connected via WebSocket'))).toBe(true);
+    expect(connectedLines()).toHaveLength(0);
+  });
+
+  it('waits for the device after the server is ready, and prints Connected! once when it answers', async () => {
+    const ws = await renderAndAwaitFirstSocket();
+
+    act(() => ws.fireOpen());
+    act(() => ws.fireMessage({ type: 'connected' }));
+    // The server starts the shell only now: nothing is known of the device yet.
+    expect(terminalLines.filter((l) => l.includes('Connected!'))).toHaveLength(0);
+    expect(screen.getByText('Waiting for the device...')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^disconnect$/i })).toBeInTheDocument();
+
+    act(() => ws.fireMessage({ type: 'output', data: 'PS> ' }));
+    act(() => ws.fireMessage({ type: 'output', data: 'more' }));
+    expect(screen.queryByText('Waiting for the device...')).toBeNull();
+    expect(terminalLines.filter((l) => l.includes('Connected!'))).toHaveLength(1);
+  });
+
   it('keeps a rejected attempt inert when it later reports open/connected', async () => {
     const ws = await renderAndAwaitFirstSocket();
 
@@ -592,6 +635,15 @@ describe('RemoteTerminal keepalive & silent-death watchdog (#2871)', () => {
 // never re-run terminal initialization or disturb an in-flight/established
 // connection (issue #4152, half of #4090).
 describe('RemoteTerminal hostname prop lifecycle (#4152)', () => {
+  it('names the device once it is known, never a placeholder', async () => {
+    const { rerender } = render(<RemoteTerminal deviceId="device-1" />);
+    await waitFor(() => expect(MockWebSocket.instances).toHaveLength(1), { timeout: 3000 });
+    expect(terminalLines.filter((l) => l.includes('Connecting to'))).toEqual([]);
+    rerender(<RemoteTerminal deviceId="device-1" deviceHostname="workstation-42" />);
+    expect(terminalLines.filter((l) => l.includes('Connecting to'))).toHaveLength(1);
+    expect(terminalLines.some((l) => l.includes('Connecting to workstation-42...'))).toBe(true);
+  });
+
   it('does not construct a second terminal or dispose the existing one when deviceHostname changes after mount', async () => {
     const { rerender } = render(
       <RemoteTerminal deviceId="device-1" deviceHostname="Loading device..." />,
@@ -611,6 +663,18 @@ describe('RemoteTerminal hostname prop lifecycle (#4152)', () => {
 
     expect(terminalLifecycle.constructCount).toBe(1);
     expect(terminalLifecycle.disposeCallCount).toBe(0);
+  });
+
+  it('names the device only once its name is known', async () => {
+    const from = terminalLines.length;
+    const { rerender } = render(<RemoteTerminal deviceId="device-1" deviceHostname="" />);
+    await waitFor(() => expect(MockWebSocket.instances).toHaveLength(1), { timeout: 2000 });
+    const written = () => terminalLines.slice(from).join('|');
+    expect(written()).toContain('Connecting...');
+    expect(written()).not.toContain('Connecting to');
+
+    rerender(<RemoteTerminal deviceId="device-1" deviceHostname="workstation-42" />);
+    await waitFor(() => expect(written()).toContain('Connecting to workstation-42...'));
   });
 
   it('does not drop an active connection when deviceHostname flips after connect', async () => {
@@ -674,5 +738,83 @@ describe('RemoteTerminal attaches the inlined xterm stylesheet (#4152)', () => {
     await waitFor(() => expect(MockWebSocket.instances).toHaveLength(2), { timeout: 2000 });
 
     expect(document.querySelectorAll('style#xterm-css')).toHaveLength(1);
+  });
+});
+
+describe('RemoteTerminal ticket slot URL', () => {
+  const withTicket = (extra: Record<string, unknown>) => {
+    fetchMock.mockImplementation(async (url: string, opts?: RequestInit) => {
+      if (url === '/remote/sessions' && opts?.method === 'POST') return makeResponse({ id: 'session-1' });
+      if (/\/ws-ticket$/.test(url)) return makeResponse({ ticket: 'TKT-1', expiresInSeconds: 60, ...extra });
+      return makeResponse({});
+    });
+  };
+
+  it('with a slot URL, opens the socket under that prefix', async () => {
+    withTicket({ slotUrl: '/i/api-2' });
+    renderTerminal();
+    await waitFor(() => expect(MockWebSocket.instances).toHaveLength(1), { timeout: 2000 });
+    const url = new URL(MockWebSocket.instances[0]!.url);
+    expect(url.pathname).toBe('/i/api-2/api/v1/remote/sessions/session-1/ws');
+    expect(url.search).toBe('?ticket=TKT-1');
+  });
+
+  it('ignores a slot URL that is not exactly /i/<slot>', async () => {
+    withTicket({ slotUrl: '//evil.example' });
+    renderTerminal();
+    await waitFor(() => expect(MockWebSocket.instances).toHaveLength(1), { timeout: 2000 });
+    expect(new URL(MockWebSocket.instances[0]!.url).pathname).toBe('/api/v1/remote/sessions/session-1/ws');
+  });
+
+  it('without one, issues the same requests as before', async () => {
+    withTicket({});
+    renderTerminal();
+    await waitFor(() => expect(MockWebSocket.instances).toHaveLength(1), { timeout: 2000 });
+    expect(MockWebSocket.instances[0]!.url).toBe(
+      `${window.location.origin.replace(/^http/, 'ws')}/api/v1/remote/sessions/session-1/ws?ticket=TKT-1`,
+    );
+    expect(fetchMock.mock.calls.map(([u]) => u)).toEqual([
+      '/remote/sessions',
+      '/remote/sessions/session-1/ws-ticket',
+    ]);
+  });
+});
+
+describe('RemoteTerminal copy', () => {
+  const writeText = vi.fn();
+
+  const copy = async (selection: string) => {
+    terminalSelection = selection;
+    vi.mocked(showToast).mockClear();
+    writeText.mockClear();
+    const before = terminalLifecycle.constructCount;
+    renderTerminal();
+    await waitFor(() => expect(terminalLifecycle.constructCount).toBeGreaterThan(before));
+    const user = userEvent.setup();
+    // After setup(), which installs a clipboard of its own.
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    await user.click(screen.getByTitle('Copy selection'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledTimes(1));
+    return vi.mocked(showToast).mock.calls[0]![0];
+  };
+
+  afterEach(() => {
+    terminalSelection = '';
+  });
+
+  it('copies what is selected in the terminal and says so', async () => {
+    writeText.mockResolvedValue(undefined);
+    expect(await copy('dir C:')).toMatchObject({ type: 'success' });
+    expect(writeText).toHaveBeenCalledWith('dir C:');
+  });
+
+  it('says that nothing is selected', async () => {
+    expect(await copy('')).toMatchObject({ type: 'warning' });
+    expect(writeText).not.toHaveBeenCalled();
+  });
+
+  it('says that the browser refused', async () => {
+    writeText.mockRejectedValue(new Error('denied'));
+    expect(await copy('dir C:')).toMatchObject({ type: 'error' });
   });
 });

@@ -2,7 +2,7 @@ import { drExecutions, drPlanGroups } from '../db/schema';
 import { drPlanDefinitionDigest } from './drPlanDefinition';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DR_STEP_TYPES } from '@breeze/shared/constants';
+import { DR_STEP_TYPES, type DrStepType } from '@breeze/shared/constants';
 
 vi.mock('../db', () => ({
   db: {
@@ -44,8 +44,7 @@ vi.mock('./commandQueue', () => ({
     MSSQL_RESTORE: 'mssql_restore',
     BMR_RECOVER: 'bmr_recover',
   },
-  queueCommandForExecution: vi.fn(),
-  queueCommandForExecutionWithSystemPrecheck: vi.fn(),
+  queueCommandForExecution: vi.fn(async () => ({ command: { id: 'cmd-1', status: 'pending' }, deliver: vi.fn() })),
 }));
 
 vi.mock('../jobs/drExecutionWorker', () => ({
@@ -58,7 +57,6 @@ const bmrMocks = vi.hoisted(() => ({
   mintRecoveryTokenForRecovery: vi.fn(),
   cancelBareMetalRecovery: vi.fn(),
   queueBareMetalRebuild: vi.fn(),
-  queueBareMetalRebuildWithSystemPrecheck: vi.fn(),
   resolveLatestRestorableSnapshotId: vi.fn(),
   resolveLatestRestorableSnapshot: vi.fn(),
   createAuditLogAsync: vi.fn(async () => undefined),
@@ -88,8 +86,9 @@ vi.mock('./bareMetalRecoveryService', () => ({
 }));
 vi.mock('./bareMetalRebuildCommand', () => ({
   queueBareMetalRebuild: bmrMocks.queueBareMetalRebuild,
-  queueBareMetalRebuildWithSystemPrecheck: bmrMocks.queueBareMetalRebuildWithSystemPrecheck,
 }));
+const cancelWaitingDrRecoveries = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock('./drRunStop', () => ({ cancelWaitingDrRecoveries }));
 vi.mock('./drBareMetalRebuildStep', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./drBareMetalRebuildStep')>()),
   resolveLatestRestorableSnapshotId: bmrMocks.resolveLatestRestorableSnapshotId,
@@ -100,14 +99,13 @@ vi.mock('./auditService', () => ({
 }));
 
 import { db } from '../db';
-import { queueCommandForExecution, queueCommandForExecutionWithSystemPrecheck } from './commandQueue';
+import { queueCommandForExecution } from './commandQueue';
 import { enqueueDrExecutionReconcile } from '../jobs/drExecutionWorker';
 import { BareMetalRecoveryError, RecoveryIntegrityRefusedError } from './bareMetalRecoveryService';
 import {
   classifyDrExecutionAuthorizationError,
   computeGroupResults,
   createDrExecutionAndEnqueue,
-  dispatchDrPendingWork,
   dispatchGroup,
   DrPlanDefinitionError,
   DrRecoveryAuthorizationDeniedError,
@@ -115,6 +113,7 @@ import {
   resolveDrGroupAuthorizationRefs,
   type DrExecutionResults,
 } from './drExecutionService';
+import { drCommandId, writeDrCommands } from './drRunDispatch';
 import {
   RecoveryAuthorizationDeniedError,
   RecoveryAuthorizationTransientError,
@@ -213,7 +212,7 @@ describe('drExecutionService', () => {
           recoveryTokenId: '88888888-8888-8888-8888-888888888888',
         },
       },
-    }, ORG_ID, { resolveProviderSnapshotId: vi.fn() });
+    }, ORG_ID, 'rehearsal', { resolveProviderSnapshotId: vi.fn() });
 
     expect(refs).toEqual([
       { kind: 'device', id: DEVICE_ID, role: 'target' },
@@ -241,7 +240,7 @@ describe('drExecutionService', () => {
         rebuildHostDeviceId: HOST_ID,
         waitTimeoutMinutes: 60,
       },
-    }, ORG_ID, { resolveProviderSnapshotId: vi.fn(), resolveLatestRestorableSnapshotId });
+    }, ORG_ID, 'rehearsal', { resolveProviderSnapshotId: vi.fn(), resolveLatestRestorableSnapshotId });
 
     expect(refs).toEqual([
       { kind: 'device', id: DEVICE_ID, role: 'target' },
@@ -254,13 +253,27 @@ describe('drExecutionService', () => {
     expect(resolveLatestRestorableSnapshotId).toHaveBeenCalledWith(ORG_ID, DEVICE_2);
   });
 
+  // Only a rehearsal uses the host: a failover must start whatever became of it.
+  it.each(['failover', 'failback'] as const)('BARE_METAL_REBUILD: a %s does not name the rebuild host', async (executionType) => {
+    const refs = await resolveDrGroupAuthorizationRefs({
+      ...groupRow(),
+      restoreConfig: { commandType: 'BARE_METAL_REBUILD', rebuildHostDeviceId: HOST_ID },
+    }, ORG_ID, executionType, {
+      resolveProviderSnapshotId: vi.fn(), resolveLatestRestorableSnapshotId: vi.fn().mockResolvedValue(SNAP_1),
+    });
+    expect(refs).toEqual([
+      { kind: 'device', id: DEVICE_ID, role: 'target' },
+      { kind: 'snapshot', id: SNAP_1, role: 'source' },
+    ]);
+  });
+
   it('BARE_METAL_REBUILD: a device with no restorable snapshot denies the group (no_restorable_snapshot)', async () => {
     const resolveLatestRestorableSnapshotId = vi.fn(async (_o: string, d: string) => (d === DEVICE_ID ? SNAP_1 : null));
     const err = await resolveDrGroupAuthorizationRefs({
       ...groupRow(),
       devices: [DEVICE_ID, DEVICE_2],
       restoreConfig: { commandType: 'BARE_METAL_REBUILD' },
-    }, ORG_ID, {
+    }, ORG_ID, 'rehearsal', {
       resolveProviderSnapshotId: vi.fn(),
       resolveLatestRestorableSnapshotId,
     }).then(() => null, (e: unknown) => e);
@@ -274,7 +287,7 @@ describe('drExecutionService', () => {
     await expect(resolveDrGroupAuthorizationRefs({
       ...groupRow(),
       restoreConfig: { commandType: 'BARE_METAL_REBUILD', waitTimeoutMinutes: 2 },
-    }, ORG_ID, { resolveProviderSnapshotId: vi.fn(), resolveLatestRestorableSnapshotId }))
+    }, ORG_ID, 'rehearsal', { resolveProviderSnapshotId: vi.fn(), resolveLatestRestorableSnapshotId }))
       .rejects.toThrow('invalid_step_config');
     expect(resolveLatestRestorableSnapshotId).not.toHaveBeenCalled();
   });
@@ -283,7 +296,7 @@ describe('drExecutionService', () => {
     await expect(resolveDrGroupAuthorizationRefs({
       ...groupRow(),
       restoreConfig: { commandType: 'vm_restore_from_backup', payload: {} },
-    }, ORG_ID, {
+    }, ORG_ID, 'rehearsal', {
       resolveProviderSnapshotId: vi.fn(),
       resolveLatestRestorableSnapshotId: vi.fn().mockResolvedValue(SNAP_1),
     })).rejects.toThrow('no_recovery_source');
@@ -296,7 +309,7 @@ describe('drExecutionService', () => {
     await expect(resolveDrGroupAuthorizationRefs({
       ...groupRow(),
       restoreConfig: { commandType: 'vm_restore_from_backup', sourceSnapshotId: 'not-a-uuid' },
-    }, ORG_ID, {
+    }, ORG_ID, 'rehearsal', {
       resolveProviderSnapshotId: vi.fn(),
     })).rejects.toThrow('invalid_recovery_source_reference');
   });
@@ -306,13 +319,13 @@ describe('drExecutionService', () => {
     await expect(resolveDrGroupAuthorizationRefs({
       ...groupRow(),
       restoreConfig: { commandType: 'vm_restore_from_backup', payload: { snapshotId: '  ' } },
-    }, ORG_ID, { resolveProviderSnapshotId }))
+    }, ORG_ID, 'rehearsal', { resolveProviderSnapshotId }))
       .rejects.toThrow('invalid_recovery_source_reference');
     expect(resolveProviderSnapshotId).not.toHaveBeenCalled();
   });
 
   it('fails closed when a provider snapshot id is ambiguous', async () => {
-    await expect(resolveDrGroupAuthorizationRefs(groupRow(), ORG_ID, {
+    await expect(resolveDrGroupAuthorizationRefs(groupRow(), ORG_ID, 'rehearsal', {
       resolveProviderSnapshotId: vi.fn().mockRejectedValue(new Error('ambiguous_snapshot_reference')),
     })).rejects.toThrow('ambiguous_snapshot_reference');
   });
@@ -321,7 +334,7 @@ describe('drExecutionService', () => {
     await expect(resolveDrGroupAuthorizationRefs({
       ...groupRow(),
       devices: [DEVICE_ID, 'malformed-device'],
-    }, ORG_ID, {
+    }, ORG_ID, 'rehearsal', {
       resolveProviderSnapshotId: vi.fn().mockResolvedValue('77777777-7777-7777-7777-777777777777'),
     })).rejects.toThrow('group_has_no_valid_devices');
   });
@@ -330,7 +343,7 @@ describe('drExecutionService', () => {
     const refs = await resolveDrGroupAuthorizationRefs({
       ...groupRow(),
       devices: [DEVICE_ID, DEVICE_ID],
-    }, ORG_ID, {
+    }, ORG_ID, 'rehearsal', {
       resolveProviderSnapshotId: vi.fn().mockResolvedValue('77777777-7777-7777-7777-777777777777'),
     });
 
@@ -348,12 +361,30 @@ describe('drExecutionService', () => {
   });
   const snapshotRef = () => createQueryChain([{ id: '77777777-7777-7777-7777-777777777777', snapshotId: 'snap-1' }]);
 
+  it.each(['vm_restore_from_backup', 'vm_instant_boot', 'bmr_recover'])(
+    'rejects a checkpoint for %s only after authorizing the resolved snapshot', async (commandType) => {
+      const group = { ...groupRow(), restoreConfig: { commandType, payload: { snapshotId: 'snap-1' } } };
+      vi.mocked(db.select)
+        .mockImplementationOnce(() => createQueryChain([planHeader()]) as any)
+        .mockImplementationOnce(() => createQueryChain([group]) as any)
+        .mockImplementationOnce(() => createQueryChain([]) as any)
+        .mockImplementationOnce(() => createQueryChain([{
+          id: '77777777-7777-7777-7777-777777777777', snapshotId: 'snap-1', coverageKind: 'seed_checkpoint',
+        }]) as any);
+      await expect(createDrExecutionAndEnqueue({
+        planId: PLAN_ID, orgId: ORG_ID, executionType: 'failover', auth: {} as any,
+      })).rejects.toThrow('checkpoint_selective_only');
+      expect(authorizationMocks.authorize).toHaveBeenCalledTimes(1);
+      expect(db.insert).not.toHaveBeenCalled();
+    },
+  );
+
   it('creates a DR execution with initial manifest and enqueues reconciliation', async () => {
     const insertChain = createInsertChain([{
       id: EXECUTION_ID,
       planId: PLAN_ID,
       orgId: ORG_ID,
-      executionType: 'rehearsal',
+      executionType: 'failover',
       status: 'pending',
     }]);
     const planQuery = createQueryChain([planHeader()]);
@@ -369,7 +400,7 @@ describe('drExecutionService', () => {
     const execution = await createDrExecutionAndEnqueue({
       planId: PLAN_ID,
       orgId: ORG_ID,
-      executionType: 'rehearsal',
+      executionType: 'failover',
       initiatedBy: 'user-1',
       auth: { principal: { kind: 'user_session' } } as any,
       validateDefinition,
@@ -394,6 +425,44 @@ describe('drExecutionService', () => {
     expect(enqueueDrExecutionReconcile).toHaveBeenCalledWith(EXECUTION_ID);
   });
 
+  it('keeps a run that was committed when the queue cannot be reached, and leaves it to the sweep', async () => {
+    vi.mocked(db.select)
+      .mockImplementationOnce(() => createQueryChain([planHeader()]) as any)
+      .mockImplementationOnce(() => createQueryChain([groupRow()]) as any)
+      .mockImplementationOnce(() => createQueryChain([]) as any)
+      .mockImplementationOnce(() => snapshotRef() as any);
+    vi.mocked(db.insert).mockImplementationOnce(() => createInsertChain([{ id: EXECUTION_ID, status: 'pending' }]) as any);
+    vi.mocked(enqueueDrExecutionReconcile).mockRejectedValueOnce(new Error('Redis is not reachable'));
+
+    await expect(createDrExecutionAndEnqueue({
+      planId: PLAN_ID, orgId: ORG_ID, executionType: 'failover', initiatedBy: 'user-1', auth: { principal: { kind: 'user_session' } } as any,
+    })).resolves.toMatchObject({ id: EXECUTION_ID, status: 'pending' });
+  });
+
+  it('runs each device of a stored group once, whatever its spelling', async () => {
+    const device = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const stored = { ...groupRow(), devices: [device.toUpperCase(), device] };
+    const approved = liveDefinition([stored]);
+    const insert = createInsertChain([{ id: EXECUTION_ID }]);
+    vi.mocked(db.select)
+      .mockImplementationOnce(() => createQueryChain([planHeader()]) as any)
+      .mockImplementationOnce(() => createQueryChain([stored]) as any)
+      .mockImplementationOnce(() => createQueryChain([]) as any) // no pending or running execution
+      .mockImplementationOnce(() => snapshotRef() as any);
+    vi.mocked(db.insert).mockReturnValue(insert as any);
+    await createDrExecutionAndEnqueue({ planId: PLAN_ID, orgId: ORG_ID, executionType: 'failover', auth: {} as any,
+      verifiedDefinition: { digest: drPlanDefinitionDigest(approved), definition: approved } });
+    const created = insert.values.mock.calls[0]![0];
+    expect(created.results.deviceCount).toBe(1);
+
+    vi.mocked(db.select)
+      .mockImplementationOnce(() => createQueryChain([{ ...created, id: EXECUTION_ID }]) as any)
+      .mockImplementationOnce(() => snapshotRef() as any);
+    vi.mocked(db.update).mockImplementationOnce(() => createUpdateChain([{ id: EXECUTION_ID, status: 'running' }]) as any);
+    await reconcileDrExecution(EXECUTION_ID);
+    expect(vi.mocked(queueCommandForExecution).mock.calls.map(([deviceId]) => deviceId)).toEqual([device]);
+  });
+
   it('validates the captured definition before creating execution authority', async () => {
     const captured = groupRow();
     const validator = vi.fn(() => { throw new DrPlanDefinitionError('backup_write_required'); });
@@ -401,7 +470,7 @@ describe('drExecutionService', () => {
       .mockImplementationOnce(() => createQueryChain([planHeader()]) as any)
       .mockImplementationOnce(() => createQueryChain([captured]) as any)
       .mockImplementationOnce(() => createQueryChain([]) as any); // no pending or running execution
-    await expect(createDrExecutionAndEnqueue({ planId: PLAN_ID, orgId: ORG_ID, executionType: 'rehearsal', auth: {} as any,
+    await expect(createDrExecutionAndEnqueue({ planId: PLAN_ID, orgId: ORG_ID, executionType: 'failover', auth: {} as any,
       validateDefinition: validator })).rejects.toThrow('backup_write_required');
     expect(validator).toHaveBeenCalledWith([captured]);
     expect(db.insert).not.toHaveBeenCalled();
@@ -418,7 +487,7 @@ describe('drExecutionService', () => {
       .mockImplementationOnce(() => createQueryChain([]) as any) // no pending or running execution
       .mockImplementation(() => snapshotRef() as any);
     vi.mocked(db.insert).mockReturnValue(insert as any);
-    await createDrExecutionAndEnqueue({ planId: PLAN_ID, orgId: ORG_ID, executionType: 'rehearsal', auth: {} as any,
+    await createDrExecutionAndEnqueue({ planId: PLAN_ID, orgId: ORG_ID, executionType: 'failover', auth: {} as any,
       verifiedDefinition: { digest: drPlanDefinitionDigest(approved), definition: approved } });
     approvedGroup.devices.push('later-device');
     const saved = insert.values.mock.calls[0]![0];
@@ -445,6 +514,26 @@ describe('drExecutionService', () => {
     expect(enqueueDrExecutionReconcile).not.toHaveBeenCalled();
   });
 
+  // The console and scripts send the revision of the plan they showed (#14917).
+  it.each([
+    ['refuses a plan revised since', '2026-07-31T23:59:59.999Z', 'dr_plan_changed'],
+    ['starts a plan still at it', '2026-08-01T00:00:00.000Z', null],
+    ['reads another spelling of the same time', '2026-08-01T02:00:00+02:00', null],
+  ])('with the revision the caller read, %s', async (_case, expectedUpdatedAt, code) => {
+    vi.mocked(db.select)
+      .mockImplementationOnce(() => createQueryChain([planHeader()]) as any)
+      .mockImplementationOnce(() => createQueryChain([groupRow()]) as any)
+      .mockImplementationOnce(() => createQueryChain([]) as any) // no pending or running execution
+      .mockImplementation(() => snapshotRef() as any);
+    vi.mocked(db.insert).mockReturnValue(createInsertChain([{ id: EXECUTION_ID }]) as any);
+    const error = await createDrExecutionAndEnqueue({
+      planId: PLAN_ID, orgId: ORG_ID, executionType: 'failover', auth: {} as any, expectedUpdatedAt,
+    }).then(() => null, (e: unknown) => e);
+    expect(error && classifyDrExecutionAuthorizationError(error)).toEqual(code && { status: 409, code });
+    expect(db.insert).toHaveBeenCalledTimes(code ? 0 : 1);
+    expect(enqueueDrExecutionReconcile).toHaveBeenCalledTimes(code ? 0 : 1);
+  });
+
   it('refuses an approved definition for a different plan', async () => {
     const approved = liveDefinition([groupRow()], { planId: '99999999-9999-9999-9999-999999999999' });
     const error = await createDrExecutionAndEnqueue({ planId: PLAN_ID, orgId: ORG_ID, executionType: 'failover', auth: {} as any,
@@ -462,7 +551,7 @@ describe('drExecutionService', () => {
       .mockImplementationOnce(() => createQueryChain([groupRow()]) as any)
       .mockImplementationOnce(() => createQueryChain([]) as any) // no pending or running execution
       .mockImplementation(() => snapshotRef() as any);
-    const error = await createDrExecutionAndEnqueue({ planId: PLAN_ID, orgId: ORG_ID, executionType: 'rehearsal', auth: {} as any })
+    const error = await createDrExecutionAndEnqueue({ planId: PLAN_ID, orgId: ORG_ID, executionType: 'failover', auth: {} as any })
       .then(() => null, (e: unknown) => e);
     expect(classifyDrExecutionAuthorizationError(error)).toEqual({ status, code });
     expect(db.insert).not.toHaveBeenCalled();
@@ -508,7 +597,7 @@ describe('drExecutionService', () => {
       .mockImplementationOnce(() => createQueryChain([{ ...groupRow(), orgId: '99999999-9999-9999-9999-999999999999' }]) as any)
       .mockImplementationOnce(() => createQueryChain([]) as any) // no pending or running execution
       .mockImplementation(() => snapshotRef() as any);
-    await expect(createDrExecutionAndEnqueue({ planId: PLAN_ID, orgId: ORG_ID, executionType: 'rehearsal', auth: {} as any }))
+    await expect(createDrExecutionAndEnqueue({ planId: PLAN_ID, orgId: ORG_ID, executionType: 'failover', auth: {} as any }))
       .rejects.toThrow();
     expect(db.insert).not.toHaveBeenCalled();
   });
@@ -518,7 +607,7 @@ describe('drExecutionService', () => {
     const update = createUpdateChain([{ id: EXECUTION_ID, status: 'failed' }]);
     vi.mocked(db.update).mockReturnValue(update as any);
     const result = await reconcileDrExecution(EXECUTION_ID);
-    expect(result.pending).toEqual([]);
+    expect(result.deliveries).toEqual([]);
     expect(update.set).toHaveBeenCalledWith(expect.objectContaining({ authorizationDenialCode: 'execution_definition_unavailable' }));
     expect(db.select).toHaveBeenCalledTimes(1);
   });
@@ -528,7 +617,7 @@ describe('drExecutionService', () => {
     const second = { ...groupRow(), id: '88888888-8888-8888-8888-888888888888', sequence: 2,
       restoreConfig: { commandType: 'vm_restore_from_backup', payload: { snapshotId: 'snap-1', vmName: 'approved-next' } } };
     const definition = { version: 1, planId: PLAN_ID, orgId: ORG_ID, groups: [first, second] };
-    const row = { id: EXECUTION_ID, planId: PLAN_ID, orgId: ORG_ID, executionType: 'rehearsal', status: 'running',
+    const row = { id: EXECUTION_ID, planId: PLAN_ID, orgId: ORG_ID, executionType: 'failover', status: 'running',
       startedAt: new Date(), createdAt: new Date(), initiatedBy: 'user-1', results: { definition, queuedCommands: [
         { groupId: GROUP_ID, groupName: first.name, deviceId: DEVICE_ID, commandId: 'cmd-first', commandType: 'vm_restore_from_backup', status: 'completed' },
       ] } };
@@ -539,124 +628,94 @@ describe('drExecutionService', () => {
     const update = createUpdateChain([{ id: EXECUTION_ID, status: 'running' }]);
     vi.mocked(db.update).mockReturnValue(update as any);
     const result = await reconcileDrExecution(EXECUTION_ID);
-    expect(result.pending).toEqual([expect.objectContaining({ payload: expect.objectContaining({ vmName: 'approved-next' }) })]);
+    expect(result.deliveries).toHaveLength(1);
+    expect(queueCommandForExecution).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(queueCommandForExecution).mock.calls[0]![2]).toMatchObject({ vmName: 'approved-next' });
     expect(update.set.mock.calls[0]![0].results.definition).toEqual(definition);
     expect(vi.mocked(db.select).mock.results.flatMap((call) => call.type === 'return' ? vi.mocked(call.value.from).mock.calls.map((args: unknown[]) => args[0]) : [])).not.toContain(drPlanGroups);
   });
 
-  // #242 hardening: reconcileDrExecution runs inside ONE ambient
-  // withSystemDbAccessContext (drExecutionWorker.ts). It must only RECORD
-  // which devices need a command this tick — the actual agent-socket
-  // dispatch must never run from inside that transaction (that shape held
-  // two pooled connections at once and produced #2417/#6671). This test is
-  // the direct proof of the fix: it asserts dispatch does NOT happen during
-  // the tick, only after it — see 'dispatches nothing before commit' below
-  // and dispatchDrPendingWork's own suite for the post-commit half.
-  it('records the intended dispatch without calling any dispatch function during the tick', async () => {
+  // The tick runs inside ONE ambient withSystemDbAccessContext
+  // (drExecutionWorker.ts). It writes the command row on that transaction,
+  // stores its id with the step, and hands the send back to the caller: a send
+  // from in here would hold two pooled connections at once (#2417/#6671).
+  it('writes the command with the tick, stores its id and sends nothing itself', async () => {
+    const deliver = vi.fn();
+    vi.mocked(queueCommandForExecution).mockResolvedValueOnce({ command: { id: 'cmd-1', status: 'pending' }, deliver } as any);
+    const now = new Date();
+    const runQuery = createQueryChain([{
+      id: EXECUTION_ID, planId: PLAN_ID, orgId: ORG_ID, executionType: 'failover', status: 'pending', startedAt: now, completedAt: null,
+      initiatedBy: 'user-1', results: { definition: { version: 1, planId: PLAN_ID, orgId: ORG_ID, groups: [groupRow()] } }, createdAt: now,
+    }]);
     vi.mocked(db.select)
-      .mockImplementationOnce(() => createQueryChain([{
-        id: EXECUTION_ID,
-        planId: PLAN_ID,
-        orgId: ORG_ID,
-        executionType: 'rehearsal',
-        status: 'pending',
-        startedAt: new Date('2026-03-30T00:00:00.000Z'),
-        completedAt: null,
-        initiatedBy: 'user-1',
-        results: { definition: { version: 1, planId: PLAN_ID, orgId: ORG_ID, groups: [groupRow()] } },
-        createdAt: new Date('2026-03-30T00:00:00.000Z'),
-      }]) as any)
-      .mockImplementationOnce(() => createQueryChain([{
-        id: '77777777-7777-7777-7777-777777777777',
-        snapshotId: 'snap-1',
-      }]) as any);
-    vi.mocked(db.update).mockImplementationOnce(() => createUpdateChain([{
-      id: EXECUTION_ID,
-      status: 'running',
-    }]) as any);
+      .mockImplementationOnce(() => runQuery as any)
+      .mockImplementationOnce(() => createQueryChain([{ id: '77777777-7777-7777-7777-777777777777', snapshotId: 'snap-1' }]) as any);
+    const update = createUpdateChain([{ id: EXECUTION_ID, status: 'running' }]);
+    vi.mocked(db.update).mockImplementationOnce(() => update as any);
 
     const outcome = await reconcileDrExecution(EXECUTION_ID);
 
-    // The load-bearing assertion: no dispatch call happens inside the tick.
-    expect(queueCommandForExecutionWithSystemPrecheck).not.toHaveBeenCalled();
-    expect(outcome.pending).toEqual([
-      expect.objectContaining({
-        kind: 'command',
-        deviceId: DEVICE_ID,
-        commandType: 'vm_restore_from_backup',
-        groupId: GROUP_ID,
-        userId: 'user-1',
-        expectedOrgId: ORG_ID,
-        payload: expect.objectContaining({
-          drExecutionId: EXECUTION_ID,
-          drPlanId: PLAN_ID,
-          drGroupId: GROUP_ID,
-        }),
-      }),
+    // A second tick waits for this one; a recovery row that references the run does not.
+    expect(runQuery.for).toHaveBeenCalledWith('no key update');
+    expect(queueCommandForExecution).toHaveBeenCalledExactlyOnceWith(
+      DEVICE_ID, 'vm_restore_from_backup',
+      expect.objectContaining({ drExecutionId: EXECUTION_ID, drPlanId: PLAN_ID, drGroupId: GROUP_ID }),
+      {
+        userId: 'user-1', expectedOrgId: ORG_ID, commandId: drCommandId(EXECUTION_ID, GROUP_ID, DEVICE_ID),
+        deferDelivery: true, deliverWithinMs: 15 * 60_000,
+      },
+    );
+    expect(update.set.mock.calls[0]![0].results.queuedCommands).toEqual([
+      expect.objectContaining({ groupId: GROUP_ID, deviceId: DEVICE_ID, commandId: 'cmd-1' }),
     ]);
+    expect(deliver).not.toHaveBeenCalled();
+    expect(outcome.deliveries).toEqual([deliver]);
     expect(outcome.execution?.status).toBe('running');
     expect(outcome?.nextDelayMs).toBe(2000);
     expect(enqueueDrExecutionReconcile).not.toHaveBeenCalled();
   });
 
-  it('dispatches nothing when the tick\'s plan never committed (lost CAS race)', async () => {
-    const pendingExecution = {
-      id: EXECUTION_ID, planId: PLAN_ID, orgId: ORG_ID, executionType: 'rehearsal',
-      status: 'pending', startedAt: new Date('2026-03-30T00:00:00.000Z'), completedAt: null,
-      initiatedBy: 'user-1', results: { definition: { version: 1, planId: PLAN_ID, orgId: ORG_ID, groups: [groupRow()] } }, createdAt: new Date('2026-03-30T00:00:00.000Z'),
-    };
-    vi.mocked(db.select)
-      .mockImplementationOnce(() => createQueryChain([pendingExecution]) as any)
-      .mockImplementationOnce(() => createQueryChain([{
-        id: '77777777-7777-7777-7777-777777777777', snapshotId: 'snap-1',
-      }]) as any)
-      .mockImplementationOnce(() => createQueryChain([{ ...pendingExecution, status: 'aborted', completedAt: new Date() }]) as any);
-    // Zero rows updated: another writer terminalised the row first.
-    vi.mocked(db.update).mockImplementationOnce(() => createUpdateChain([]) as any);
-
-    const outcome = await reconcileDrExecution(EXECUTION_ID);
-
-    expect(outcome.pending).toEqual([]);
-    expect(queueCommandForExecutionWithSystemPrecheck).not.toHaveBeenCalled();
-  });
-
-  // #6322: the opening `SELECT ... FOR UPDATE` sat outside db.transaction(),
-  // so it auto-committed and released the lock immediately — mutual exclusion
-  // in appearance only. It is gone; the write-back is a compare-and-swap
-  // instead, and these two tests pin both halves.
-  it('takes no row lock outside a transaction while reconciling', async () => {
-    vi.mocked(db.select).mockImplementationOnce(() => createQueryChain([{
-      id: EXECUTION_ID, planId: PLAN_ID, orgId: ORG_ID, executionType: 'rehearsal',
-      status: 'completed', startedAt: new Date(), completedAt: new Date(),
-      initiatedBy: 'user-1', results: { definition: { version: 1, planId: PLAN_ID, orgId: ORG_ID, groups: [groupRow()] } }, createdAt: new Date(),
-    }]) as any);
-
-    await reconcileDrExecution(EXECUTION_ID);
-
-    expect(db.execute).not.toHaveBeenCalled();
-  });
-
-  it('does not resurrect an execution another writer terminalised mid-tick', async () => {
+  // The row lock keeps other writers out of a tick. Should the write-back still
+  // match nothing, the command rows of this tick must not commit without it.
+  it('rolls its command rows back when the run ended while they were written', async () => {
+    const now = new Date();
     const pending = {
-      id: EXECUTION_ID, planId: PLAN_ID, orgId: ORG_ID, executionType: 'rehearsal',
-      status: 'pending', startedAt: new Date('2026-03-30T00:00:00.000Z'), completedAt: null,
-      initiatedBy: 'user-1', results: { definition: { version: 1, planId: PLAN_ID, orgId: ORG_ID, groups: [groupRow()] } }, createdAt: new Date('2026-03-30T00:00:00.000Z'),
+      id: EXECUTION_ID, planId: PLAN_ID, orgId: ORG_ID, executionType: 'failover', status: 'pending', startedAt: now, completedAt: null,
+      initiatedBy: 'user-1', results: { definition: { version: 1, planId: PLAN_ID, orgId: ORG_ID, groups: [groupRow()] } }, createdAt: now,
     };
     vi.mocked(db.select)
       .mockImplementationOnce(() => createQueryChain([pending]) as any)
-      .mockImplementationOnce(() => createQueryChain([{
-        id: '77777777-7777-7777-7777-777777777777', snapshotId: 'snap-1',
-      }]) as any)
-      // The compare-and-swap matched nothing, so reconcile re-reads the row.
+      .mockImplementationOnce(() => createQueryChain([{ id: '77777777-7777-7777-7777-777777777777', snapshotId: 'snap-1' }]) as any)
       .mockImplementationOnce(() => createQueryChain([{ ...pending, status: 'aborted', completedAt: new Date() }]) as any);
-    vi.mocked(queueCommandForExecutionWithSystemPrecheck).mockResolvedValueOnce({ command: { id: 'cmd-1', status: 'sent' } } as any);
-    // Zero rows updated: the guarded UPDATE found the row already terminal.
+    vi.mocked(db.update).mockImplementationOnce(() => createUpdateChain([]) as any);
+
+    await expect(reconcileDrExecution(EXECUTION_ID)).rejects.toThrow('ended while its commands were written');
+  });
+
+  // #6322: the write-back is a compare-and-swap on the status.
+  it('does not resurrect an execution another writer terminalised mid-tick', async () => {
+    const now = new Date();
+    const running = {
+      id: EXECUTION_ID, planId: PLAN_ID, orgId: ORG_ID, executionType: 'failover', status: 'running', startedAt: now, completedAt: null,
+      initiatedBy: 'user-1', createdAt: now, results: {
+        definition: { version: 1, planId: PLAN_ID, orgId: ORG_ID, groups: [groupRow()] },
+        queuedCommands: [{ groupId: GROUP_ID, groupName: 'Tier 1', deviceId: DEVICE_ID, commandId: 'cmd-1', commandType: 'vm_restore_from_backup', status: 'sent' }],
+      },
+    };
+    vi.mocked(db.select)
+      .mockImplementationOnce(() => createQueryChain([running]) as any)
+      .mockImplementationOnce(() => createQueryChain([{ id: 'cmd-1', status: 'sent' }]) as any)
+      .mockImplementationOnce(() => createQueryChain([{ id: '77777777-7777-7777-7777-777777777777', snapshotId: 'snap-1' }]) as any)
+      // The compare-and-swap matched nothing, so reconcile re-reads the row.
+      .mockImplementationOnce(() => createQueryChain([{ ...running, status: 'aborted', completedAt: new Date() }]) as any);
     vi.mocked(db.update).mockImplementationOnce(() => createUpdateChain([]) as any);
 
     const outcome = await reconcileDrExecution(EXECUTION_ID);
 
     expect(outcome.execution?.status).toBe('aborted');
     expect(outcome.nextDelayMs).toBeNull();
+    // The stop could not see a recovery that this tick was creating.
+    expect(cancelWaitingDrRecoveries).toHaveBeenCalledWith(expect.objectContaining({ id: EXECUTION_ID, orgId: ORG_ID }), null);
   });
 
   it('durably denies revoked authority before any command or running transition', async () => {
@@ -664,13 +723,13 @@ describe('drExecutionService', () => {
       id: EXECUTION_ID,
       planId: PLAN_ID,
       orgId: ORG_ID,
-      executionType: 'rehearsal',
+      executionType: 'failover',
       status: 'pending',
-      startedAt: new Date('2026-03-30T00:00:00.000Z'),
+      startedAt: new Date(),
       completedAt: null,
       initiatedBy: 'user-1',
       results: { definition: { version: 1, planId: PLAN_ID, orgId: ORG_ID, groups: [groupRow()] }, authorizedDeviceIds: [DEVICE_ID] },
-      createdAt: new Date('2026-03-30T00:00:00.000Z'),
+      createdAt: new Date(),
       authorizationPrincipalKind: 'user_session',
       authorizationPrincipalId: 'user-1',
       authorizationGrantRevision: 'grant-1',
@@ -697,7 +756,7 @@ describe('drExecutionService', () => {
 
     const outcome = await reconcileDrExecution(EXECUTION_ID);
 
-    expect(queueCommandForExecutionWithSystemPrecheck).not.toHaveBeenCalled();
+    expect(queueCommandForExecution).not.toHaveBeenCalled();
     expect(outcome.execution?.status).toBe('failed');
     expect(outcome.execution?.authorizationState).toBe('denied');
     expect(outcome.nextDelayMs).toBeNull();
@@ -796,7 +855,6 @@ describe('BARE_METAL_REBUILD dispatch and reconcile', () => {
 
     expect(queueCommandForExecution).not.toHaveBeenCalled();
     expect(bmrMocks.queueBareMetalRebuild).not.toHaveBeenCalled();
-    expect(bmrMocks.queueBareMetalRebuildWithSystemPrecheck).not.toHaveBeenCalled();
     expect(bmrMocks.mintRecoveryTokenForRecovery).not.toHaveBeenCalled();
     expect(bmrMocks.createBareMetalRecovery).toHaveBeenCalledTimes(2);
     expect(bmrMocks.createBareMetalRecovery).toHaveBeenCalledWith(expect.objectContaining({
@@ -828,13 +886,10 @@ describe('BARE_METAL_REBUILD dispatch and reconcile', () => {
     expect(bmrMocks.createBareMetalRecovery).toHaveBeenCalledWith(expect.objectContaining({ identity: 'original' }));
   });
 
-  // #242 hardening: the recovery row and its one-time token are plain DB
-  // writes, so they stay inside the tick (createBareMetalRecovery/
-  // mintRecoveryTokenForRecovery ARE called). The actual `bare_metal_rebuild`
-  // socket send must NOT happen here — it is deferred to dispatchDrPendingWork,
-  // run after the tick commits. queuedRecoveries is therefore empty; the two
-  // devices show up in `pending` instead.
-  it('rehearsal: creates the recovery + mints the token, but defers the device dispatch past commit', async () => {
+  // The recovery row and its one-time token are created here. The command of
+  // the host is written by the tick (writeDrCommands), so the two devices show
+  // up in `pending` and not in queuedRecoveries yet.
+  it('rehearsal: creates the recovery + mints the token, and leaves the command to the tick', async () => {
     const { results, pending } = await dispatchGroup(execution('rehearsal'), bmrGroup() as any, initialResults());
 
     expect(bmrMocks.createBareMetalRecovery).toHaveBeenCalledTimes(2);
@@ -843,7 +898,6 @@ describe('BARE_METAL_REBUILD dispatch and reconcile', () => {
     }
     expect(bmrMocks.mintRecoveryTokenForRecovery).toHaveBeenCalledTimes(2);
     expect(bmrMocks.queueBareMetalRebuild).not.toHaveBeenCalled();
-    expect(bmrMocks.queueBareMetalRebuildWithSystemPrecheck).not.toHaveBeenCalled();
     expect(queueCommandForExecution).not.toHaveBeenCalled();
 
     expect(results.queuedRecoveries).toEqual([]);
@@ -882,53 +936,27 @@ describe('BARE_METAL_REBUILD dispatch and reconcile', () => {
     expect(results.dispatchStatus).toBe('failed');
   });
 
-  // Post-commit half of the rehearsal flow: dispatchDrPendingWork actually
-  // sends the command and records the outcome. A dispatch failure must still
-  // free the per-device recovery slot, exactly as the pre-#242 in-transaction
-  // code did — just running after the tick has committed instead of inside it.
-  describe('dispatchDrPendingWork (post-commit half)', () => {
-    function mockDrResultsUpdate(setSpy?: (payload: any) => void) {
-      vi.mocked(db.update).mockImplementation(() => ({
-        set: (payload: any) => {
-          setSpy?.(payload);
-          return { where: vi.fn().mockResolvedValue(undefined) };
-        },
-      }) as any);
-    }
+  // A command that could not be written frees the per-device recovery slot.
+  it('rehearsal: stores the command of each recovery, and cancels a recovery whose host refused it', async () => {
+    const deliver = vi.fn();
+    const { results, pending } = await dispatchGroup(execution('rehearsal'), bmrGroup() as any, initialResults());
+    bmrMocks.queueBareMetalRebuild
+      .mockResolvedValueOnce({ command: { id: `cmd-${REC_1}`, status: 'pending' }, error: null, deliver })
+      .mockResolvedValueOnce({ command: null, error: 'Device is offline, cannot execute command' });
 
-    it('rehearsal: a queue failure cancels the recovery (frees the per-device slot) and records the dispatch failure', async () => {
-      const { pending } = await dispatchGroup(execution('rehearsal'), bmrGroup() as any, initialResults());
-      bmrMocks.queueBareMetalRebuildWithSystemPrecheck
-        .mockResolvedValueOnce({ command: { id: `cmd-${REC_1}`, status: 'sent' }, error: null })
-        .mockResolvedValueOnce({ command: null, error: 'Device is offline, cannot execute command' });
-      vi.mocked(db.select).mockImplementation(() => createQueryChain([{ id: EXECUTION_ID, results: { queuedRecoveries: [], failedDispatches: [], queuedCommands: [] } }]) as any);
-      const setCalls: any[] = [];
-      mockDrResultsUpdate((payload) => setCalls.push(payload));
+    const deliveries = await writeDrCommands(EXECUTION_ID, pending, results);
 
-      await dispatchDrPendingWork(EXECUTION_ID, pending);
-
-      expect(bmrMocks.queueBareMetalRebuildWithSystemPrecheck).toHaveBeenCalledTimes(2);
-      expect(bmrMocks.cancelBareMetalRecovery).toHaveBeenCalledWith(expect.objectContaining({ recoveryId: REC_2, orgId: ORG_ID }));
-      // First call (success) writes a queuedRecoveries entry; second (failure) writes failedDispatches.
-      expect(setCalls.length).toBeGreaterThanOrEqual(2);
-      expect(setCalls.some((c) => c.results.queuedRecoveries?.some((r: any) => r.recoveryId === REC_1))).toBe(true);
-      expect(setCalls.some((c) => c.results.failedDispatches?.some((f: any) => f.deviceId === DEVICE_2))).toBe(true);
-    });
-
-    it('a successful rehearsal dispatch records commandId on the recovery, not a failedDispatches entry', async () => {
-      const { pending } = await dispatchGroup(execution('rehearsal'), bmrGroup() as any, initialResults());
-      bmrMocks.queueBareMetalRebuildWithSystemPrecheck.mockResolvedValue({ command: { id: 'cmd-x', status: 'sent' }, error: null });
-      vi.mocked(db.select).mockImplementation(() => createQueryChain([{ id: EXECUTION_ID, results: { queuedRecoveries: [], failedDispatches: [], queuedCommands: [] } }]) as any);
-      const setCalls: any[] = [];
-      mockDrResultsUpdate((payload) => setCalls.push(payload));
-
-      await dispatchDrPendingWork(EXECUTION_ID, pending);
-
-      expect(bmrMocks.cancelBareMetalRecovery).not.toHaveBeenCalled();
-      const anyQueuedRecovery = setCalls.some((c) => Array.isArray(c.results.queuedRecoveries) && c.results.queuedRecoveries.some((q: any) => q.commandId === 'cmd-x'));
-      expect(anyQueuedRecovery).toBe(true);
-      expect(setCalls.some((c) => c.results.failedDispatches?.length > 0)).toBe(false);
-    });
+    expect(deliveries).toEqual([deliver]);
+    expect(bmrMocks.queueBareMetalRebuild.mock.calls.map((call) => call[1])).toEqual([DEVICE_ID, DEVICE_2].map((deviceId) => ({
+      commandId: drCommandId(EXECUTION_ID, GROUP_ID, deviceId), deferDelivery: true, deliverWithinMs: 15 * 60_000,
+    })));
+    expect(results.queuedRecoveries).toEqual([
+      { groupId: GROUP_ID, groupName: 'Tier 1', deviceId: DEVICE_ID, recoveryId: REC_1, executingDeviceId: HOST_ID, commandId: `cmd-${REC_1}`, createdAt: T0.toISOString() },
+    ]);
+    expect(bmrMocks.cancelBareMetalRecovery).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ recoveryId: REC_2, orgId: ORG_ID }));
+    expect(results.failedDispatches).toEqual([
+      expect.objectContaining({ deviceId: DEVICE_2, error: 'Device is offline, cannot execute command' }),
+    ]);
   });
 
   it('dispatching again with the same results creates nothing (dedupe on queuedRecoveries by group+device)', async () => {
@@ -1464,6 +1492,17 @@ describe('DR command steps and stored credentials', () => {
     expect((pending[0] as { commandType: string }).commandType).toBe('hyperv_restore');
   });
 
+  it.each(['hyperv_restore', 'mssql_restore'])('refuses a checkpoint before dispatching %s', async (type) => {
+    vi.mocked(db.select).mockImplementationOnce(() => createQueryChain([{
+      id: SNAPSHOT_ROW_ID, snapshotId: 'provider-snap-1', configId: CONFIG_ID, provider: 's3', coverageKind: 'seed_checkpoint',
+    }]) as any);
+    const { results, pending } = await dispatchGroup(
+      execution(), group(type, { snapshotId: 'provider-snap-1' }), initialResults(),
+    );
+    expect(pending).toEqual([]);
+    expect(results.failedDispatches[0]?.error).toContain('checkpoint_selective_only');
+  });
+
   it('dispatches a provider-backed restore step with a destination reference resolved from its snapshot', async () => {
     vi.mocked(db.select).mockImplementationOnce(() => createQueryChain([{
       id: SNAPSHOT_ROW_ID,
@@ -1486,9 +1525,8 @@ describe('DR command steps and stored credentials', () => {
     );
 
     expect(results.failedDispatches).toEqual([]);
-    // dispatchGroup only records pending work; the agent dispatch happens
-    // post-commit (dispatchDrPendingWork) with this exact payload.
-    expect(queueCommandForExecutionWithSystemPrecheck).not.toHaveBeenCalled();
+    // dispatchGroup only decides; the tick writes the command with this exact payload.
+    expect(queueCommandForExecution).not.toHaveBeenCalled();
     expect(pending).toHaveLength(1);
     const payload = (pending[0] as { payload: Record<string, unknown> }).payload;
     expect(payload).toMatchObject({
@@ -1501,6 +1539,24 @@ describe('DR command steps and stored credentials', () => {
     expect(payload).not.toHaveProperty('providerConfig');
     expect(payload).not.toHaveProperty('password');
     expect(JSON.stringify(payload)).not.toContain('synthetic');
+  });
+
+  it('a queued command carries the ids of its run', async () => {
+    vi.mocked(db.select).mockImplementationOnce(() => createQueryChain([{
+      id: SNAPSHOT_ROW_ID, snapshotId: 'provider-snap-1', configId: CONFIG_ID, provider: 's3',
+    }]) as any);
+    const { pending } = await dispatchGroup(
+      execution(),
+      group('hyperv_restore', {
+        snapshotId: 'provider-snap-1', vmName: 'Recovered VM',
+        drExecutionId: 'x', drPlanId: 'x', drGroupId: 'x', executionType: 'x', groupName: 'x',
+      }),
+      initialResults(),
+    );
+    expect((pending[0] as { payload: Record<string, unknown> }).payload).toMatchObject({
+      drExecutionId: EXECUTION_ID, drPlanId: PLAN_ID, drGroupId: GROUP_ID, executionType: 'failover', groupName: 'Tier 1',
+      snapshotId: 'provider-snap-1', vmName: 'Recovered VM',
+    });
   });
 
   it('refuses a restore step whose snapshot has no usable attestation, before anything is queued', async () => {
@@ -1535,7 +1591,7 @@ describe('DR command steps and stored credentials', () => {
     );
 
     expect(pending).toEqual([]);
-    expect(queueCommandForExecutionWithSystemPrecheck).not.toHaveBeenCalled();
+    expect(queueCommandForExecution).not.toHaveBeenCalled();
     expect(results.dispatchStatus).toBe('failed');
     expect(results.failedDispatches).toEqual([
       expect.objectContaining({ groupId: GROUP_ID, deviceId: DEVICE_ID, commandType: 'mssql_restore' }),
@@ -1560,5 +1616,194 @@ describe('DR command steps and stored credentials', () => {
     expect(payload).toMatchObject({ snapshotId: 'snap-1', vmName: 'VM' });
     expect(payload).not.toHaveProperty('providerConfig');
     expect(payload).not.toHaveProperty('apiKey');
+  });
+});
+
+// A rehearsal sends work to a rebuild host only. Every step type is decided here
+// by hand, also a new one.
+describe('step types in a rehearsal', () => {
+  const REHEARSES: Record<DrStepType, boolean> = {
+    vm_restore_from_backup: false,
+    vm_instant_boot: false,
+    hyperv_restore: false,
+    mssql_restore: false,
+    bmr_recover: false,
+    BARE_METAL_REBUILD: true,
+  };
+  const REFUSED = DR_STEP_TYPES.filter((type) => !REHEARSES[type]);
+  const HOST_ID = '99999999-9999-9999-9999-999999999999';
+  const SNAPSHOT_ROW_ID = '77777777-7777-4777-8777-777777777777';
+  const planRow = { id: PLAN_ID, orgId: ORG_ID, updatedAt: new Date('2026-08-01T00:00:00.000Z'), status: 'active' };
+  /** Reads every group device: no site or device restriction. */
+  const AUTH = { principal: { kind: 'user_session' } } as any;
+
+  const step = (commandType: string, over: Record<string, unknown> = {}) => ({
+    ...groupRow(),
+    restoreConfig: commandType === 'BARE_METAL_REBUILD'
+      ? { commandType, rebuildHostDeviceId: HOST_ID }
+      : { commandType, payload: { snapshotId: 'snap-1' } },
+    ...over,
+  }) as any;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(db.select).mockReset();
+    vi.mocked(db.insert).mockReset();
+    authorizationMocks.capture.mockResolvedValue({ authorizationPrincipalKind: 'user_session' });
+    authorizationMocks.authorize.mockResolvedValue({ subject: {}, resources: { resources: [] } });
+  });
+
+  it('decides every step type', () => {
+    expect(Object.keys(REHEARSES).sort()).toEqual([...DR_STEP_TYPES].sort());
+  });
+
+  describe('at start', () => {
+    function queueStart(groups: unknown[], plan: Record<string, unknown> = planRow) {
+      vi.mocked(db.select)
+        .mockImplementationOnce(() => createQueryChain([plan]) as any)
+        .mockImplementationOnce(() => createQueryChain(groups as any[]) as any)
+        .mockImplementationOnce(() => createQueryChain([]) as any) // no pending or running execution
+        .mockImplementation(() => createQueryChain([{ id: SNAPSHOT_ROW_ID, snapshotId: 'snap-1' }]) as any);
+      bmrMocks.resolveLatestRestorableSnapshotId.mockResolvedValue(SNAPSHOT_ROW_ID);
+      const insert = createInsertChain([{ id: EXECUTION_ID }]);
+      vi.mocked(db.insert).mockReturnValue(insert as any);
+    }
+    const start = (executionType: 'rehearsal' | 'failover' | 'failback', auth: any = AUTH) =>
+      createDrExecutionAndEnqueue({ planId: PLAN_ID, orgId: ORG_ID, executionType, auth });
+    const refusalOf = async (auth?: any) =>
+      classifyDrExecutionAuthorizationError(await start('rehearsal', auth).then(() => null, (error: unknown) => error));
+
+    it.each([...REFUSED, ...REFUSED.map((type) => type.toUpperCase()), 'file_delete', undefined])(
+      'refuses %s, names the group and creates no execution', async (type) => {
+        queueStart([step(type as string, { name: 'DB tier' })]);
+        const refusal = await refusalOf();
+        expect(refusal).toMatchObject({ status: 400, code: 'rehearsal_not_supported', groups: ['DB tier'] });
+        expect(refusal?.message).toContain('Groups that cannot be rehearsed: DB tier.');
+        expect(refusal?.message).toContain('Test those restores separately, or move those groups to a plan of their own.');
+        expect(db.insert).not.toHaveBeenCalled();
+        expect(enqueueDrExecutionReconcile).not.toHaveBeenCalled();
+      },
+    );
+
+    it('names only the groups that cannot be rehearsed', async () => {
+      queueStart([
+        step('BARE_METAL_REBUILD', { name: 'Rebuild tier' }),
+        step('hyperv_restore', { id: 'g-2', name: 'VM tier', sequence: 2 }),
+        step('mssql_restore', { id: 'g-3', name: 'SQL tier', sequence: 3 }),
+      ]);
+      expect((await refusalOf())?.groups).toEqual(['VM tier', 'SQL tier']);
+      expect(db.insert).not.toHaveBeenCalled();
+    });
+
+    it('names the group also when its step type belongs to a hidden feature', async () => {
+      vi.stubEnv('BREEZE_PREVIEW_FEATURES', '');
+      queueStart([step('vm_instant_boot', { name: 'VM tier' })]);
+      expect(await refusalOf()).toMatchObject({ code: 'rehearsal_not_supported', groups: ['VM tier'] });
+    });
+
+    it('leaves the names out for a caller who cannot read every device of the plan', async () => {
+      queueStart([step('hyperv_restore', { name: 'VM tier' })]);
+      const refusal = await refusalOf({ principal: { kind: 'user_session' }, allowedSiteIds: [] });
+      expect(refusal).toMatchObject({ status: 400, code: 'rehearsal_not_supported', groups: [] });
+      expect(refusal?.message).not.toContain('VM tier');
+      expect(refusal?.message).toContain('move those groups to a plan of their own');
+      expect(db.insert).not.toHaveBeenCalled();
+    });
+
+    it.each(DR_STEP_TYPES.filter((type) => REHEARSES[type]))('starts a plan whose groups are all %s', async (type) => {
+      queueStart([step(type)]);
+      expect((await start('rehearsal'))?.id).toBe(EXECUTION_ID);
+      expect(enqueueDrExecutionReconcile).toHaveBeenCalledWith(EXECUTION_ID);
+    });
+
+    it.each(DR_STEP_TYPES.flatMap((type) => [['failover', type], ['failback', type]] as const))(
+      'a %s still starts with %s', async (executionType, type) => {
+        queueStart([step(type)]);
+        expect((await start(executionType))?.id).toBe(EXECUTION_ID);
+      },
+    );
+
+    it.each([['rehearsal', true], ['failover', false], ['failback', false]] as const)(
+      'a %s of a rebuild plan authorizes the rebuild host: %s', async (executionType, named) => {
+        queueStart([step('BARE_METAL_REBUILD')]);
+        await start(executionType);
+        const refs = authorizationMocks.authorize.mock.calls[0]![2] as Array<{ id: string }>;
+        expect(refs.some(({ id }) => id === HOST_ID)).toBe(named);
+      },
+    );
+  });
+
+  // The check at delivery (drRehearsalDelivery.ts) cancels the command.
+  describe('in the results, for a command refused at delivery', () => {
+    const COMMAND_ID = 'cccccccc-cccc-4ccc-8ccc-ccccccccccc1';
+    const deviceOf = (command: Record<string, unknown>) => {
+      const queued = { groupId: GROUP_ID, groupName: 'Tier 1', deviceId: DEVICE_ID, commandId: COMMAND_ID, commandType: 'hyperv_restore', status: 'pending' };
+      const [group] = computeGroupResults([step('hyperv_restore')], [queued], [], [],
+        new Map([[COMMAND_ID, { id: COMMAND_ID, completedAt: new Date(), ...command } as any]]), new Map());
+      return { group: group!.status, ...group!.devices[0]! };
+    };
+
+    it('the device and its group fail with the reason', () => {
+      expect(deviceOf({ status: 'cancelled', result: { status: 'cancelled', reason: 'rehearsal_not_supported' } }))
+        .toMatchObject({ group: 'failed', status: 'failed', error: 'This step type has no rehearsal form' });
+    });
+
+    it('a command cancelled for any other reason ends the device too, with that reason', () => {
+      expect(deviceOf({ status: 'cancelled', result: { status: 'cancelled', reason: 'requester_inactive' } }))
+        .toMatchObject({ group: 'failed', status: 'failed', error: 'Command cancelled before delivery (requester_inactive)' });
+    });
+  });
+
+  describe('at dispatch', () => {
+    const execution = (executionType: string) => ({
+      id: EXECUTION_ID, planId: PLAN_ID, orgId: ORG_ID, executionType, status: 'running', initiatedBy: 'user-1',
+      startedAt: new Date(), completedAt: null, results: null, createdAt: new Date(),
+    }) as any;
+    const results = (): DrExecutionResults => ({
+      dispatchStatus: 'queued', queuedAt: new Date().toISOString(), groupCount: 1, deviceCount: 1,
+      plannedGroups: [], queuedCommands: [], queuedRecoveries: [], failedDispatches: [], groupResults: [],
+      activeGroupId: null, haltReason: null,
+    });
+
+    beforeEach(() => {
+      vi.mocked(db.select).mockImplementation(() => createQueryChain([{
+        id: SNAPSHOT_ROW_ID, snapshotId: 'snap-1', configId: '88888888-8888-4888-8888-888888888888', provider: 's3',
+        osType: 'linux',
+      }]) as any);
+    });
+
+    // An execution type nobody knows is held to the same list.
+    it.each(['rehearsal', 'drill'].flatMap((type) => REFUSED.map((stepType) => [type, stepType] as const)))(
+      '%s: %s queues nothing and fails the group', async (executionType, type) => {
+        const dispatched = await dispatchGroup(execution(executionType), step(type), results());
+        expect(dispatched.pending).toEqual([]);
+        expect(bmrMocks.createBareMetalRecovery).not.toHaveBeenCalled();
+        expect(dispatched.results.dispatchStatus).toBe('failed');
+        expect(dispatched.results.haltReason).toBe('Group Tier 1 cannot run in a rehearsal');
+        expect(dispatched.results.failedDispatches).toEqual([
+          { groupId: GROUP_ID, groupName: 'Tier 1', commandType: type, error: 'This step type has no rehearsal form' },
+        ]);
+      },
+    );
+
+    it.each(DR_STEP_TYPES.filter((type) => REHEARSES[type]))(
+      'rehearsal: %s sends work to the rebuild host only', async (type) => {
+        vi.stubEnv('PUBLIC_API_URL', 'https://breeze.example.test');
+        bmrMocks.resolveLatestRestorableSnapshot.mockResolvedValue({ id: SNAPSHOT_ROW_ID, platform: 'linux' });
+        bmrMocks.createBareMetalRecovery.mockResolvedValue({ row: { id: 'recovery-1', createdAt: new Date() } });
+        bmrMocks.mintRecoveryTokenForRecovery.mockResolvedValue({ token: 'one-time' });
+        const { pending } = await dispatchGroup(execution('rehearsal'), step(type), results());
+        expect(pending).toHaveLength(1);
+        expect(pending[0]).toMatchObject({ hostDeviceId: HOST_ID, payload: { identity: 'new' } });
+        expect(pending.some((item) => item.kind === 'command')).toBe(false);
+      },
+    );
+
+    it.each(REFUSED.flatMap((type) => [['failover', type], ['failback', type]] as const))(
+      '%s: %s still queues its command', async (executionType, type) => {
+        const { pending } = await dispatchGroup(execution(executionType), step(type), results());
+        expect(pending).toEqual([expect.objectContaining({ kind: 'command', deviceId: DEVICE_ID, commandType: type })]);
+      },
+    );
   });
 });

@@ -225,12 +225,13 @@ it('switches tabs without unmounting the shell header', () => {
 });
 
 describe('tray events', () => {
-  const handlers = new Map<string, () => void>();
+  type Handler = (event?: { payload: unknown }) => void;
+  const handlers = new Map<string, Handler>();
   beforeEach(() => {
     handlers.clear();
     (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
     vi.mocked(listen).mockImplementation(async (event: string, cb: unknown) => {
-      handlers.set(event, cb as () => void);
+      handlers.set(event, cb as Handler);
       return () => handlers.delete(event);
     });
   });
@@ -277,6 +278,19 @@ describe('tray events', () => {
     resetCapabilitiesForTests();
   });
 
+  it('show-requests bypasses unseen Welcome and opens the Requests tab', async () => {
+    localStorage.removeItem('breeze-assist-welcome-seen');
+    localStorage.setItem('breeze-assist-capabilities', JSON.stringify({ assistant: 'on', requests: 'on', firstTab: 'home' }));
+    resetCapabilitiesForTests({ keepStorage: true });
+    render(<AppShell />);
+    await act(async () => {});
+    act(() => handlers.get('show-requests')!());
+    expect(screen.queryByTestId('welcome')).toBeNull();
+    expect(tab(/^Requests/)).toHaveAttribute('aria-selected', 'true');
+    localStorage.removeItem('breeze-assist-capabilities');
+    resetCapabilitiesForTests();
+  });
+
   it('show-requests (tray "My requests", a click on a reply notice) opens the Requests tab', async () => {
     localStorage.setItem('breeze-assist-capabilities', JSON.stringify({ assistant: 'on', requests: 'on', firstTab: 'home' }));
     resetCapabilitiesForTests({ keepStorage: true });
@@ -287,6 +301,40 @@ describe('tray events', () => {
     expect(tab(/^Requests/)).toHaveAttribute('aria-selected', 'true');
     localStorage.removeItem('breeze-assist-capabilities');
     resetCapabilitiesForTests();
+  });
+
+  describe('open-request', () => {
+    const originalOpen = useRequestsStore.getState().open;
+    const open = vi.fn(originalOpen);
+    beforeEach(async () => {
+      localStorage.setItem('breeze-assist-capabilities', JSON.stringify({ assistant: 'on', requests: 'on', firstTab: 'home' }));
+      resetCapabilitiesForTests({ keepStorage: true });
+      useRequestsStore.setState({ open });
+      render(<AppShell />);
+      await act(async () => {});
+    });
+
+    afterEach(() => {
+      useRequestsStore.setState({ open: originalOpen });
+      resetRequestsForTests();
+      resetCapabilitiesForTests();
+    });
+
+    it("open-request opens that request's thread", async () => {
+      const id = 'abcdef01-2345-4678-9abc-def012345678';
+      await act(async () => handlers.get('open-request')!({ payload: { requestId: id.toUpperCase() } }));
+      expect(tab(/^Requests/)).toHaveAttribute('aria-selected', 'true');
+      expect(open).toHaveBeenCalledWith(id);
+      expect(useRequestsStore.getState().view).toEqual({ kind: 'thread', id });
+    });
+
+    it('ignores malformed payloads without navigating or opening a thread', () => {
+      for (const payload of [{ requestId: '../x' }, { requestId: '' }, { requestId: 42 }, {}, null]) {
+        act(() => handlers.get('open-request')!({ payload }));
+      }
+      expect(tab('Home')).toHaveAttribute('aria-selected', 'true');
+      expect(open).not.toHaveBeenCalled();
+    });
   });
 
   it('does not follow the unread count while requests are off', async () => {

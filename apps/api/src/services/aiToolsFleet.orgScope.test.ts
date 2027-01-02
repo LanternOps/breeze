@@ -17,6 +17,9 @@ const { patchHelperMocks } = vi.hoisted(() => ({
     declineAllRingApprovals: vi.fn(async () => ({ ringIds: [], failedRingIds: [] })),
   },
 }));
+// The stored evaluation is read by its own query; ringCompliance.integration.test.ts covers it.
+vi.mock('./patchCompliance/standings', () => ({ loadDeviceRingFacts: vi.fn(async () => []) }));
+
 vi.mock('../db', () => ({
   hasDbAccessContext: () => false,
   withDbTransaction: (fn: () => Promise<unknown>) => fn(),
@@ -142,11 +145,11 @@ describe('manage_patches compliance — org scope (#10396)', () => {
       const keys = cols ? Object.keys(cols) : [];
       const kind = keys.includes('approved') ? 'approvals'
         : keys.includes('devicesNeedingPatches') ? 'stats'
-          : keys.includes('deviceCount') ? 'count'
+          : keys.includes('scanned') ? 'count'
             : 'devices';
       const rows = kind === 'approvals' ? [{ total: 4, pending: 1, approved: 3, rejected: 0, deferred: 0 }]
         : kind === 'stats' ? [{ pending: 5, installed: 7, failed: 1, missing: 0, devicesNeedingPatches: 2 }]
-          : kind === 'count' ? [{ deviceCount: opts.deviceCount ?? 6 }]
+          : kind === 'count' ? [{ total: opts.deviceCount ?? 6, scanned: 5 }]
             : opts.orgDevices ?? [];
       const where = (cond: SQL) => { wheres[kind] = cond; return Promise.resolve(rows); };
       // The patch stats join `devices` for the tech-facing population (#9611).
@@ -162,7 +165,9 @@ describe('manage_patches compliance — org scope (#10396)', () => {
     expect(body.scope).toEqual({ allAccessibleOrgs: true, orgCount: 2 });
     expect(body.snapshot).toEqual({
       totalDevices: 6,
-      compliantDevices: 4,
+      scannedDevices: 5,
+      notScannedDevices: 1,
+      compliantDevices: 3,
       nonCompliantDevices: 2,
       pendingPatches: 5,
       installedPatches: 7,

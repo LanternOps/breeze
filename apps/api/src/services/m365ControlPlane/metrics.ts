@@ -1,3 +1,4 @@
+import { IDENTITY_FAILURE_REASONS } from '@breeze/shared/m365';
 import {
   writeAuditEvent,
   type RequestLike,
@@ -61,6 +62,7 @@ export const M365_CUSTOMER_GRAPH_READ_OUTCOMES = [
   // #9322: Microsoft refused the sign-in because the tenant disallows user
   // consent and the signer is not an administrator (appended last).
   'user_consent_blocked',
+  'admin_roles_claim_missing',
 ] as const;
 
 export type M365CustomerGraphReadOutcome = typeof M365_CUSTOMER_GRAPH_READ_OUTCOMES[number];
@@ -105,6 +107,9 @@ export const M365_CONSENT_FAILURE_CAUSES = [
   'internal_error',
   /** The user who started consent lost the authority to finish it (appended). */
   'initiator_not_authorized',
+  /** The executor refused the administrator's identity; its reason, where it gave one (#15047). */
+  'identity_rejected',
+  ...IDENTITY_FAILURE_REASONS.map((reason) => `identity_${reason}` as const),
 ] as const;
 
 export type M365ConsentFailureCause = typeof M365_CONSENT_FAILURE_CAUSES[number];

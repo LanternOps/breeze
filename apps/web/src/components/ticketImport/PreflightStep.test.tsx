@@ -56,4 +56,29 @@ describe('PreflightStep (#8313 W6)', () => {
     await waitFor(() => expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'The help desk could not be reached.' })));
     expect(onPreflight).not.toHaveBeenCalled();
   });
+
+  it('sends one preflight per source at a time: a second click takes the answer that is on its way', async () => {
+    const answers: Array<(r: Response) => void> = [];
+    fetchMock.mockImplementation(() => new Promise<Response>((resolve) => { answers.push(resolve); }));
+    const onPreflight = vi.fn();
+    const view = (id = SOURCE_ID) => render(<PreflightStep source={sourceDetail({ id })} preflight={null} onPreflight={onPreflight} onContinue={vi.fn()} />);
+    const run = () => fireEvent.click(screen.getByTestId('ticket-import-preflight-run'));
+    const first = view();
+    run();
+    first.unmount();
+    const again = view();
+    run();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    again.unmount();
+    // Another source does not wait.
+    view('another-source');
+    run();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    answers.forEach((answer) => answer(json(200, { data: preflight() })));
+    await waitFor(() => expect(onPreflight).toHaveBeenCalledTimes(3));
+    // Once it answered, the next click asks again.
+    await waitFor(() => expect(screen.getByTestId('ticket-import-preflight-run')).toBeEnabled());
+    run();
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
 });

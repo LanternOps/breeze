@@ -6,7 +6,7 @@ const authUser = vi.hoisted(() => ({ canManagePartnerWide: undefined as boolean 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
   useAuthStore: (selector: (s: { user: { canManagePartnerWide?: boolean } }) => unknown) =>
-    selector({ user: { canManagePartnerWide: authUser.canManagePartnerWide } }),
+    selector({ user: { canManagePartnerWide: authUser.canManagePartnerWide, permissions: [{ resource: '*', action: '*' }] } as never }),
 }));
 
 vi.mock('./reportExport', () => ({

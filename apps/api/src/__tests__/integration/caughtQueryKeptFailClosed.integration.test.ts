@@ -229,8 +229,7 @@ describe('backupResultPersistence protection block: not a savepoint, the result 
   });
 });
 
-describe('c2cSecrets.backfillC2cConnectionSecrets: a failed write rolls the backfill back', () => {
-  // Under a savepoint the failed row would be re-selected forever, so a short timeout turns a hang into a failure.
+describe('c2cSecrets.backfillC2cConnectionSecrets: a failed write rolls its batch back', () => {
   runDb('rejects with the forced failure and the row is still plaintext', async () => {
     const t = await tenant();
     const [row] = await getTestDb().insert(c2cConnections).values({
@@ -238,10 +237,9 @@ describe('c2cSecrets.backfillC2cConnectionSecrets: a failed write rolls the back
     } as never).returning({ id: c2cConnections.id });
     await failWritesOn('c2c_connections', { ops: 'UPDATE' });
 
-    // The batch loop's next read runs on the aborted transaction, so it is the 25P02 that rejects
-    // (the forced failure itself is then the transaction's recorded error). Under a savepoint the
-    // row would be re-selected forever and this test would time out.
-    await expect(withSystemDbAccessContext(() => backfillC2cConnectionSecrets())).rejects.toSatisfy((err: unknown) => {
+    // The batch is its own transaction, and one with a failed statement cannot commit: the forced
+    // failure is rethrown at its end. Under a savepoint the batch would commit and the backfill resolve.
+    await expect(backfillC2cConnectionSecrets()).rejects.toSatisfy((err: unknown) => {
       const e = err as { message?: unknown; cause?: { message?: unknown } };
       return /forced statement failure on c2c_connections|current transaction is aborted/.test(String(e.cause?.message ?? e.message));
     });

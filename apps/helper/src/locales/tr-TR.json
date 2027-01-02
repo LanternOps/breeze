@@ -177,8 +177,12 @@
   "requests.form.sendGeneric": "BT ekibinize gönder",
   "requests.form.sending": "Gönderiliyor…",
   "requests.form.cancel": "İptal",
+  "requests.form.nowBlocking": "Bu, çalışmamı engelliyor.",
+  "requests.form.nowNotBlocking": "Bu, çalışmamı engellemiyor.",
+  "requests.form.nowContact": "Bana ulaşmanın en iyi yolu: {contact}",
   "requests.thread.back": "Tüm talepler",
   "requests.thread.sent": "Bu talebi gönderdiniz · {time} · {number}",
+  "requests.thread.startedBy": "{name} bu talebi başlattı · {time} · {number}",
   "requests.thread.staff": "{name} · {partnerName} · {time}",
   "requests.thread.staffGeneric": "{name} · {time}",
   "requests.thread.staffUnnamed": "BT ekibiniz",
@@ -201,6 +205,7 @@
   "requests.badgeOne": "Yeni yanıtı olan {count} talep",
   "requests.badgeOther": "Yeni yanıtları olan {count} talep",
   "requests.error.maybe_sent": "Bu zaten gönderilmiş olabilir. Tekrar göndermeden önce yazışmayı kontrol edin.",
+  "requests.thread.earlierSent": "Bu talebin önceki hâli zaten gönderildi. Değiştirdikleriniz aşağıda ve henüz gönderilmedi.",
   "requests.thread.gone": "Bu talep artık mevcut değil.",
   "requests.thread.backToList": "Taleplerinize dön",
   "requests.thread.newMessage": "Yeni mesaj",
@@ -267,5 +272,6 @@
   "requests.shot.error.reconnecting": "Hesabınıza yeniden bağlanılıyor. Birazdan tekrar deneyin.",
   "requests.shot.error.network": "Bağlanılamadı. Bağlantınızı kontrol edip tekrar deneyin.",
   "requests.shot.error.failed": "Ekran görüntüsü gönderilmedi.",
-  "requests.shot.error.capture_failed": "Ekran görüntüsü alınamadı. Bunun yerine bir görüntü yapıştırabilir veya dosya ekleyebilirsiniz."
+  "requests.shot.error.capture_failed": "Ekran görüntüsü alınamadı. Bunun yerine bir görüntü yapıştırabilir veya dosya ekleyebilirsiniz.",
+  "welcome.row.messagesHintNamed": "{partnerName} size bir şey bildirmek istediğinde, örneğin yeniden başlatma, bu mesaj burada o adla görünür."
 }

@@ -95,4 +95,21 @@ describe('useArchivedOrganizations', () => {
     act(() => result.current.remove(GAMMA.id));
     expect(result.current.archivedOrgs.map((o) => o.id)).toEqual([DELTA.id]);
   });
+
+  it('remove() makes a read that is running void, and reads again', async () => {
+    const answers: Array<(r: Response) => void> = [];
+    mockApi();
+    const { result } = renderHook(() => useArchivedOrganizations({ enabled: true, search: '' }));
+    await flush();
+    fetchMock.mockImplementation(() => new Promise<Response>((resolve) => { answers.push(resolve); }));
+    act(() => result.current.retry());
+    await act(async () => { result.current.remove(GAMMA.id); });
+    expect(answers).toHaveLength(2);
+    await act(async () => { answers[0]!(jsonResponse({ data: [GAMMA, DELTA] })); });
+    expect(result.current.archivedOrgs.map((o) => o.id)).toEqual([DELTA.id]);
+    expect(result.current.loading).toBe(true);
+    await act(async () => { answers[1]!(jsonResponse({ data: [DELTA] })); });
+    expect(result.current.archivedOrgs.map((o) => o.id)).toEqual([DELTA.id]);
+    expect(result.current.loading).toBe(false);
+  });
 });

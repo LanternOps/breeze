@@ -1,5 +1,7 @@
 import { create } from 'zustand';
 
+import { translate } from '../i18n';
+import { getUiContext } from '../i18n/uiContext';
 import { getTauriInvoke, helperRequest } from '../lib/helperFetch';
 import { useChatStore } from '../stores/chatStore';
 import { forgetFailedThumbnails, uploadScreenshot, type ShotErrorKind } from './attachments';
@@ -56,7 +58,7 @@ export interface RequestMessage {
 
 /** Mirrors `AssistRequestThread`. */
 export interface RequestThreadView {
-  request: RequestSummary & { activitySeq: string };
+  request: RequestSummary & { activitySeq: string; startedBy?: { name: string } | null };
   messages: RequestMessage[];
   truncated: boolean;
   live: { name: string } | null;
@@ -71,7 +73,15 @@ export interface RequestDraft {
   clientNonce: string;
   /** The person asked for a person (a draft started from an assistant proposal). */
   wantsPerson?: boolean;
+  /**
+   * What already went out under this nonce and may have been accepted: no
+   * answer came, or an unclear one. The server files the first it accepts, so
+   * an edit made since then may not be in the request (#13460).
+   */
+  attempts?: SentVersion[];
 }
+
+type SentVersion = Pick<RequestDraft, 'text' | 'blocking' | 'contactHint'>;
 
 export interface ReplyDraft {
   body: string;
@@ -82,6 +92,8 @@ export interface ReplyDraft {
    * (a replayed nonce returns the accepted reply with its own attachments).
    */
   sentWith?: string[];
+  /** The edited text of a request whose earlier version was filed; the reply box says so. */
+  earlierSent?: true;
 }
 
 /**
@@ -145,7 +157,8 @@ export interface ChatRequestInput {
   clientNonce: string;
 }
 
-export type CreateOutcome = { ok: true; request: RequestSummary } | { ok: false; error: RequestErrorKind };
+/** `replayed`: the server had already accepted this nonce and returned that request. */
+export type CreateOutcome = { ok: true; request: RequestSummary; replayed: boolean } | { ok: false; error: RequestErrorKind };
 
 /**
  * One poll of the thread on screen (#13240 W08, `threadPoll.ts`): `ok` also
@@ -290,7 +303,13 @@ function readDraft(): RequestDraft {
     contactHint: typeof raw.contactHint === 'string' ? raw.contactHint.slice(0, CONTACT_HINT_MAX) : '',
     clientNonce: raw.clientNonce,
     ...(raw.wantsPerson === true ? { wantsPerson: true } : {}),
+    ...(Array.isArray(raw.attempts) && raw.attempts.length && raw.attempts.every(isSentVersion) ? { attempts: raw.attempts } : {}),
   };
+}
+
+function isSentVersion(v: unknown): v is SentVersion {
+  const s = v as SentVersion | null;
+  return !!s && typeof s === 'object' && typeof s.text === 'string' && typeof s.blocking === 'boolean' && typeof s.contactHint === 'string';
 }
 
 function readReplyDrafts(): Record<string, ReplyDraft> {
@@ -303,6 +322,7 @@ function readReplyDrafts(): Record<string, ReplyDraft> {
       if (Array.isArray(d.sentWith) && d.sentWith.every((v) => typeof v === 'string' && NONCE.test(v))) {
         out[id]!.sentWith = d.sentWith;
       }
+      if (d.earlierSent === true) out[id]!.earlierSent = true;
     }
   }
   return out;
@@ -313,6 +333,26 @@ export function canSend(draft: RequestDraft): boolean {
   return draft.text.trim().length > 0 && draft.blocking !== null;
 }
 
+
+/** Errors that mean the server refused the request, or that it was never sent. */
+const NOT_FILED = new Set<RequestErrorKind>(['rate_limited', 'unavailable', 'service_off', 'reconnecting', 'gone']);
+
+/**
+ * What the person changed since one of the versions sent before, as the text
+ * of a reply: the edited text, then a line for a changed answer or contact.
+ * Empty when nothing changed.
+ */
+function changesSince(attempts: SentVersion[], now: SentVersion, withText: boolean): string {
+  const changed = (key: keyof SentVersion) => attempts.some((a) => a[key] !== now[key]);
+  const { locale } = getUiContext();
+  return [
+    withText && changed('text') ? now.text : '',
+    changed('blocking') ? translate(now.blocking ? 'requests.form.nowBlocking' : 'requests.form.nowNotBlocking', locale) : '',
+    changed('contactHint') && now.contactHint ? translate('requests.form.nowContact', locale, { contact: now.contactHint }) : '',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+}
 
 function sameDraft(a: RequestDraft, b: RequestDraft): boolean {
   return (
@@ -443,13 +483,16 @@ function sameFields(a: object, b: object): boolean {
 
 /** A poll answer that adds no message and changes nothing shown. */
 function unchanged(shown: RequestThreadView, next: RequestThreadView): boolean {
+  const { startedBy: shownStarter, ...shownRequest } = shown.request;
+  const { startedBy: nextStarter, ...nextRequest } = next.request;
   return (
     next.messages.length === 0 &&
     next.cursor === shown.cursor &&
     next.truncated === shown.truncated &&
     isLive(next.live) === isLive(shown.live) &&
     liveName(next.live) === liveName(shown.live) &&
-    sameFields(next.request, shown.request)
+    nextStarter?.name === shownStarter?.name &&
+    sameFields(nextRequest, shownRequest)
   );
 }
 
@@ -511,7 +554,7 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
     if (!res.ok) return { ok: false, error: codeOf(res.body) === 'nonce_conflict' ? 'maybe_sent' : res.error };
     if (!isSummary(res.body)) return { ok: false, error: 'failed' };
     upsert(res.body);
-    return { ok: true, request: res.body };
+    return { ok: true, request: res.body, replayed: res.status === 200 };
   };
 
   const setReplyState = (id: string, state: ReplyState) =>
@@ -538,7 +581,7 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
 
   /** Keep the list's line for this request in step without reordering it. */
   const syncListLine = (thread: RequestThreadView) => {
-    const { activitySeq: _seq, ...summary } = thread.request;
+    const { activitySeq: _seq, startedBy: _startedBy, ...summary } = thread.request;
     const list = get().requests;
     const line = list?.find((r) => r.id === summary.id);
     if (list && line && !sameFields(line, summary)) {
@@ -732,6 +775,7 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
         now.body === sent.body
           ? { body: now.body, clientNonce: sent.clientNonce, ...(sent.sentWith ? { sentWith: sent.sentWith } : {}) }
           : { body: now.body, clientNonce: newNonce() };
+      if (now.earlierSent) left.earlierSent = true;
     }
     if (sourceId === destId) {
       if (left) drafts[sourceId] = left;
@@ -823,6 +867,16 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
       if (sending || !canSend(sent)) return;
       set({ sending: true, sendError: null });
       const hint = sent.contactHint.trim();
+      const version: SentVersion = { text: sent.text.trim(), blocking: sent.blocking, contactHint: hint };
+      const earlier = sent.attempts ?? [];
+      const setAttempts = (attempts: SentVersion[]) => {
+        const { attempts: _, ...rest } = get().draft;
+        const draft: RequestDraft = attempts.length ? { ...rest, attempts } : rest;
+        set({ draft });
+        writeJson(REQUEST_DRAFT_KEY, draft);
+      };
+      // Noted before it goes, so a window reload during the send keeps it.
+      setAttempts([...earlier, version]);
       const res = await create({
         entryPoint: 'form',
         text: sent.text.trim(),
@@ -837,17 +891,17 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
         // The draft and its nonce stay, so sending again cannot make a second
         // request. Text changed meanwhile is new text and gets its own nonce.
         if (edited) {
-          const kept = { ...current, clientNonce: newNonce() };
+          const kept = { ...current, clientNonce: newNonce(), attempts: undefined };
           set({ draft: kept });
           writeJson(REQUEST_DRAFT_KEY, kept);
-        }
+        } else if (NOT_FILED.has(res.error)) setAttempts(earlier);
         set({ sending: false, sendError: res.error });
         return;
       }
       const request = res.request;
       if (edited) {
         // What was sent is done; what the person added meanwhile stays.
-        const kept = { ...current, clientNonce: newNonce() };
+        const kept = { ...current, clientNonce: newNonce(), attempts: undefined };
         set({ draft: kept });
         writeJson(REQUEST_DRAFT_KEY, kept);
       } else {
@@ -855,6 +909,17 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
         set({ draft: emptyDraft() });
       }
       let shown = request.id;
+      // The server returned the request it had accepted before. What was edited
+      // since is not in it: keep that as a reply, for the person to send.
+      const unsent = res.replayed ? changesSince(earlier, version, true) : '';
+      if (unsent) {
+        const own = get().replyDrafts[shown];
+        const body = own?.body.trim() ? `${own.body}\n\n${unsent}` : unsent;
+        putReplyDrafts({
+          ...get().replyDrafts,
+          [shown]: { ...own, body: body.slice(0, REQUEST_TEXT_MAX), clientNonce: own?.clientNonce ?? newNonce(), earlierSent: true },
+        });
+      }
       if (image) {
         // The screenshot goes as the request's first reply. A failure keeps
         // it on the request, where the thread offers Try again.
@@ -871,6 +936,16 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
       set({ sending: false });
       // Land in the new thread when the person is still on the form.
       if (get().view.kind === 'form') await get().open(shown);
+      // After several edits the filed version can be the last one: then its
+      // text is not missing, and is taken out of the reply again.
+      const thread = get().thread;
+      const opening = thread?.request.id === shown && !thread.truncated ? thread.messages[0] : undefined;
+      const put = get().replyDrafts[shown];
+      if (unsent && put?.body === unsent && opening?.from === 'you' && opening.body.trim() === version.text) {
+        const { [shown]: _, ...others } = get().replyDrafts;
+        const rest = changesSince(earlier, version, false);
+        putReplyDrafts(rest ? { ...others, [shown]: { ...put, body: rest } } : others);
+      }
     },
 
     sendFromChat: (input) =>
@@ -895,6 +970,7 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
           body: body.slice(0, REQUEST_TEXT_MAX),
           clientNonce: current?.clientNonce ?? newNonce(),
           ...(current?.sentWith ? { sentWith: current.sentWith } : {}),
+          ...(body && current?.earlierSent ? { earlierSent: true as const } : {}),
         };
       }
       putReplyDrafts(next);

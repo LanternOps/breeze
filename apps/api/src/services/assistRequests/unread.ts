@@ -12,6 +12,8 @@ export async function getAssistRequestsUnread(device: RequestDevice, principal: 
   // All owned rows contribute to the digest. A visible ticket supplies the state for counts and list membership.
   const owned = db.select({
     id: assistRequests.id,
+    entryPoint: assistRequests.entryPoint,
+    readSeq: assistRequests.readSeq,
     ownerKey: assistRequests.ownerKey,
     staffActivitySeq: assistRequests.staffActivitySeq,
     foldedIntoRequestId: assistRequests.foldedIntoRequestId,
@@ -29,7 +31,9 @@ export async function getAssistRequestsUnread(device: RequestDevice, principal: 
     count: sql<number>`count(*) filter (where ${owned.isUnread})::int`,
     open: sql<number>`count(*) filter (where ${owned.status} in ('new', 'open', 'on_hold', 'pending'))::int`,
     unread: sql<AssistRequestsUnread['unread']>`coalesce(jsonb_agg(
-      jsonb_build_object('id', ${owned.id}, 'activitySeq', ${owned.staffActivitySeq}::text)
+      jsonb_strip_nulls(jsonb_build_object(
+        'id', ${owned.id}, 'activitySeq', ${owned.staffActivitySeq}::text,
+        'started', CASE WHEN ${owned.entryPoint} = 'technician' AND ${owned.readSeq} = 0 THEN true END))
       order by ${owned.activityRank}
     ) filter (where ${owned.isUnread} and ${owned.activityRank} <= ${UNREAD_LIST_LIMIT}), '[]'::jsonb)`,
   }).from(owned).groupBy(owned.ownerKey);

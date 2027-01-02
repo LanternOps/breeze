@@ -1,15 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BOARD_FILTERS,
   connectorRepairs,
   deriveIntegrationBadges,
   deriveReadinessChips,
   hasUnlinked,
-  matchesFilter,
   repairHref,
-  visibleColumns,
-  visibleFilters,
-  type BoardRow,
   type ReadinessCapabilities,
   type ReadinessConnector,
   type ReadinessOrg,
@@ -95,31 +90,12 @@ describe('deriveIntegrationBadges', () => {
   });
 });
 
-describe('the Unlinked filter and the Integrations column', () => {
-  const row = (badges: BoardRow['badges']): BoardRow => ({ org: org(), readiness: readiness(), state: 'ready', chips: null, badges });
-
-  it('BOARD_FILTERS carries unlinked between accountMissing and openTickets', () => {
-    expect([...BOARD_FILTERS]).toEqual(['all', 'setupIncomplete', 'accountMissing', 'unlinked', 'openTickets', 'trial', 'archived']);
-  });
-
-  it('hasUnlinked is true only with at least one not_linked badge; matchesFilter uses it', () => {
+describe('hasUnlinked', () => {
+  it('is true only with at least one not_linked badge', () => {
     expect(hasUnlinked(null)).toBe(false);
     expect(hasUnlinked([])).toBe(false);
     expect(hasUnlinked([{ system: 'pax8', state: 'linked', muted: false }])).toBe(false);
     expect(hasUnlinked([{ system: 'pax8', state: 'not_linked', muted: false }])).toBe(true);
-    expect(matchesFilter('unlinked', row([{ system: 'pax8', state: 'not_linked', muted: false }]))).toBe(true);
-    expect(matchesFilter('unlinked', row([]))).toBe(false);
-    expect(matchesFilter('unlinked', row(null))).toBe(false);
-  });
-
-  it('the filter and the column follow capabilities.integrations', () => {
-    expect(visibleFilters(CAPS)).toContain('unlinked');
-    expect(visibleFilters({ ...CAPS, integrations: false })).not.toContain('unlinked');
-    expect(visibleFilters(null)).not.toContain('unlinked');
-    expect(visibleColumns('both', CAPS)).toEqual(['setup', 'account', 'integrations', 'tickets']);
-    expect(visibleColumns('setup', CAPS)).toEqual(['setup', 'integrations', 'tickets']);
-    expect(visibleColumns('account', CAPS)).toEqual(['account', 'integrations', 'tickets']);
-    expect(visibleColumns('both', { ...CAPS, integrations: false })).toEqual(['setup', 'account', 'tickets']);
   });
 });
 

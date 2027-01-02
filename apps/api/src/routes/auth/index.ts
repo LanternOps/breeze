@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { registerRoutes } from './register';
 import { loginRoutes } from './login';
+import { nativeLogoutRoutes } from './nativeLogout';
 import { mfaRoutes } from './mfa';
 import { phoneRoutes } from './phone';
 import { passwordRoutes } from './password';
@@ -23,6 +24,7 @@ export const authRoutes = new Hono();
 
 authRoutes.route('/', registerRoutes);
 authRoutes.route('/', loginRoutes);
+authRoutes.route('/', nativeLogoutRoutes);
 authRoutes.route('/', mfaRoutes);
 authRoutes.route('/', totpFactorRoutes);
 authRoutes.route('/', passkeyRoutes);

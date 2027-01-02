@@ -9,6 +9,7 @@ import { isPhysicalTopologySection, outcomeHasPositives, type NormalizedTopology
 import { topologyPositiveKeys } from './collectionFactKeys';
 import { emptyProjection, type CollectionPublication, type CollectionEvent, type SupportPublication } from './reconciliationTypes';
 import { applyFdbSelection, isPhysicalProtocol, isPhysicalRelationship, loadPhysicalPublicationContext, physicalResolver, replacePresentRows, reresolvePhysicalRelationships, physicalChassisClaimsOf, pruneRowRelationships, unifiEndpointDevicesOf, type PhysicalPassState } from './physicalPublication';
+import { withoutPerHostRows } from './perHostRows';
 import { unboundPhysicalNode } from './physicalProjector';
 import { physicalTargetSourceKey } from './physicalIdentity';
 import { TOPOLOGY_TELEMETRY_PROTOCOL } from './interfaceMetricTypes';
@@ -95,7 +96,8 @@ export async function prepareCollectionPublication(tx:Tx,scope:TopologyScope,thr
       checkpoint.set(source.id,{sourceId:source.id,epoch:source.producerEpoch,sequence:event.miss.qualifyingSequence!,digest:previous?.digest??source.publishedDigest??event.miss.digest,baseline});
       continue;
     }
-    const snapshot=event.run.snapshot as unknown as NormalizedTopologySnapshot;
+    const accepted=event.run.snapshot as unknown as NormalizedTopologySnapshot;
+    const snapshot={...accepted,section:withoutPerHostRows(accepted.section)} as NormalizedTopologySnapshot;
     // OS context is about the reporting device; physical families name their
     // subject per row (D3), so a physical collector need not be a graph node.
     const origin=originByDevice.get(source.producerId);

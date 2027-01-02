@@ -135,4 +135,67 @@ describe('AI admin analytics topology site isolation (M4-D2, real DB)', () => {
     const body = await get<{ executions: Array<{ sessionId: string }> }>(`/ai/admin/tool-executions?orgId=${env.organization.id}`);
     expect(body.executions).toHaveLength(3);
   });
+
+  // The approvals and denials lists are filtered in SQL, so an older row is
+  // found however many newer rows of other kinds there are.
+  async function insertExecution(sessionId: string, row: Partial<typeof aiToolExecutions.$inferInsert> & { toolName: string }) {
+    const [created] = await getTestDb().insert(aiToolExecutions)
+      .values({ sessionId, toolInput: {}, status: 'completed', ...row }).returning({ id: aiToolExecutions.id });
+    return created!.id;
+  }
+  type Executions = { summary: { total: number }; truncated: boolean; executions: Array<{ id: string; toolName: string }> };
+  const hoursAgo = (n: number) => new Date(Date.now() - n * 3_600_000);
+
+  it('needsApproval=true: finds an old action behind newer reads, by the guardrail table', async () => {
+    const wanted = [
+      await insertExecution(ids.general, { toolName: 'manage_software_deployments', toolInput: { action: 'create' }, createdAt: hoursAgo(30) }),
+      await insertExecution(ids.general, { toolName: 'execute_command', toolInput: { commandType: 'kill_process' }, status: 'rejected', createdAt: hoursAgo(31) }),
+      await insertExecution(ids.b, { toolName: 'run_script', toolInput: { scriptId: 'x' }, createdAt: hoursAgo(32) }),
+      // A read by the table, that was put to a person all the same.
+      await insertExecution(ids.general, { toolName: 'query_devices', approvedAt: hoursAgo(33), createdAt: hoursAgo(33) }),
+      // A released MCP call: its own input is under `target`, so its recorded tier decides.
+      await insertExecution(ids.general, { toolName: 'manage_services', toolInput: { source: 'mcp', toolName: 'manage_services', tier: 3, target: {} }, createdAt: hoursAgo(34) }),
+    ];
+    // Not listed: a read action of a Tier 3 tool, a chat's own event log read,
+    // a released read, and an action in a session on a site the caller cannot read.
+    await insertExecution(ids.general, { toolName: 'manage_services', toolInput: { action: 'list' } });
+    await insertExecution(ids.general, { toolName: 'execute_command', toolInput: { commandType: 'event_logs_query' } });
+    await insertExecution(ids.general, { toolName: 'manage_services', toolInput: { source: 'mcp', toolName: 'manage_services', tier: 1, target: {} } });
+    await insertExecution(ids.a, { toolName: 'run_script' });
+    for (let i = 0; i < 6; i += 1) await insertExecution(ids.general, { toolName: 'query_devices' });
+
+    const body = await get<Executions>(`/ai/admin/tool-executions?orgId=${env.organization.id}&needsApproval=true&limit=5`);
+    expect(body.executions.map((e) => e.id)).toEqual(wanted);
+    expect(body).toMatchObject({ summary: { total: 5 }, truncated: false });
+
+    const cut = await get<Executions>(`/ai/admin/tool-executions?orgId=${env.organization.id}&needsApproval=true&limit=2`);
+    expect(cut.executions.map((e) => e.id)).toEqual(wanted.slice(0, 2));
+    expect(cut.truncated).toBe(true);
+  });
+
+  it('status takes several values, and refuses one it does not know', async () => {
+    const failed = await insertExecution(ids.general, { toolName: 'query_devices', status: 'failed', createdAt: hoursAgo(2) });
+    const refused = await insertExecution(ids.general, { toolName: 'query_devices', status: 'refused', createdAt: hoursAgo(1) });
+    await insertExecution(ids.a, { toolName: 'get_topology', status: 'failed' });
+    const body = await get<Executions>(`/ai/admin/tool-executions?orgId=${env.organization.id}&status=failed,refused`);
+    expect(body.executions.map((e) => e.id)).toEqual([refused, failed]);
+    const res = await app().request(`/ai/admin/tool-executions?orgId=${env.organization.id}&status=nope`, { headers: { Authorization: `Bearer ${token}` } });
+    expect(res.status).toBe(400);
+  });
+
+  it('security-events denied=true: finds an old denial behind newer events, within the caller\'s sites', async () => {
+    const audit = (sessionId: string, action: string, result: 'success' | 'denied', timestamp: Date) => getTestDb().insert(auditLogs).values({
+      orgId: env.organization.id, actorType: 'user', actorId: env.user.id, action, resourceType: 'ai_session', resourceId: sessionId, result, timestamp,
+    }).returning({ id: auditLogs.id }).then((rows) => rows[0]!.id);
+    const older = await audit(ids.general, 'ai.tool.run_script', 'denied', hoursAgo(20));
+    const newer = await audit(ids.b, 'ai.security.tool_blocked', 'success', hoursAgo(10));
+    await audit(ids.a, 'ai.tool.get_topology', 'denied', hoursAgo(5));
+    type Body = { data: Array<{ id: string }>; truncated: boolean };
+    const body = await get<Body>(`/ai/admin/security-events?orgId=${env.organization.id}&denied=true&limit=2`);
+    expect(body.data.map((e) => e.id)).toEqual([newer, older]);
+    expect(body.truncated).toBe(false);
+    const cut = await get<Body>(`/ai/admin/security-events?orgId=${env.organization.id}&denied=true&limit=1`);
+    expect(cut.data.map((e) => e.id)).toEqual([newer]);
+    expect(cut.truncated).toBe(true);
+  });
 });

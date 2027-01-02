@@ -61,6 +61,18 @@ export type BackupProviderAlertCondition =
   | 'completed_with_errors'
   | 'stale';
 
+/** A later backup that is being saved in parts, as the verdict needs it. */
+export interface LargeBackupState {
+  /** Same meaning as on a first backup (`BackupHealthRow['seed']`). */
+  stalled: boolean;
+  overdue: boolean;
+  stalledSince: Date | string | null;
+  openedAt: Date | string;
+  /** Newest complete backup of this backup's own selection. A system image or
+   *  another selection of the device does not count. Null = none is recorded. */
+  lastCompleteAt: Date | string | null;
+}
+
 /**
  * One row of the unified backup read model (W03,
  * `apps/api/src/services/backupHealthReadModel.ts`). Declared here in W01 so
@@ -76,6 +88,29 @@ export type BackupProviderAlertCondition =
  *   are NOT on this row: a provider success proves none of them.
  */
 export interface BackupHealthRow {
+  /** Absent on older saved reports. A live row without an open series carries null. */
+  seed?: {
+    phase: 'inventorying' | 'seeding' | 'reconciling';
+    hold: 'paused' | 'waiting_for_window' | 'stalled' | 'helper_downgraded' | 'unsupported_destination' | null;
+    holdReason: string | null;
+    filesInventoried: number | null;
+    bytesInventoried: number | null;
+    inventoryComplete: boolean;
+    filesCovered: number | null;
+    bytesCovered: number | null;
+    outstandingFiles: number | null;
+    unknownSubtrees: number | null;
+    liveRoots: number | null;
+    lastCheckpointAt: string | null;
+    stalled: boolean;
+    overdue: boolean;
+  } | null;
+  /** A later backup is being saved in parts. The dates still follow the last
+   *  complete backup; the verdict also looks at the age of this backup's own
+   *  last complete run (see {@link LargeBackupState}). Absent otherwise. */
+  largeBackupInParts?: boolean;
+  /** That backup no longer makes progress. Absent otherwise. */
+  largeBackupStalled?: boolean;
   /** `'breeze:<device id>'` | `'provider:<row id>'` — stable across pages. */
   key: string;
   source: 'breeze' | 'provider';
@@ -160,4 +195,54 @@ export interface BackupHealthSummary {
   byStatusBucket: Record<BackupStatusBucketId, number>;
   byHealth: Record<BackupHealth, number>;
   byRecency: Record<BackupRecency, number>;
+  /** Sent only then: there were more rows than are counted at once, so each number is a lower limit. */
+  incomplete?: true;
+}
+
+/**
+ * What `GET /backup/health/devices` can order its rows by: each column that the
+ * table on /backup sorts. The order of the values is stated in
+ * `apps/api/src/services/backupHealthOrder.ts`.
+ */
+export const BACKUP_HEALTH_SORTS = [
+  'device',
+  'status',
+  'lastSuccess',
+  'organization',
+  'source',
+  'type',
+  'dataSources',
+  'selected',
+  'used',
+  'errors',
+  'verifiedBootable',
+  'lastTestRestore',
+  'agent',
+] as const;
+
+export type BackupHealthSort = (typeof BACKUP_HEALTH_SORTS)[number];
+
+export interface BackupHealthOrder {
+  sort: BackupHealthSort;
+  /** A row without a value stands last in both directions. */
+  order: 'asc' | 'desc';
+}
+
+/** The `code` of the 400 for a cursor that belongs to another order than the one asked for: start again at the first page. */
+export const BACKUP_HEALTH_CURSOR_MISMATCH = 'cursor_order_mismatch';
+
+/** `data` of `GET /backup/health/devices`. */
+export interface BackupHealthDevicesPage {
+  rows: BackupHealthRow[];
+  summary: BackupHealthSummary;
+  nextCursor: string | null;
+  stale: boolean;
+  unmappedDevices: number;
+  /**
+   * The order the server put the rows in. Only there when the request named a
+   * `sort`; an answer without it to such a request is from a server that does
+   * not know the parameter, or of a list that is too long to be ordered: its
+   * rows and its cursor are those of the list without a `sort`.
+   */
+  orderedBy?: BackupHealthOrder;
 }

@@ -50,6 +50,11 @@ vi.mock('../../middleware/auth', () => ({
 vi.mock('../../services/configPolicyExecutableRules', () => ({
   softwarePolicyExecutableRulesInForce: vi.fn(async () => false),
 }));
+vi.mock('../../services/configPolicyAutomaticSoftwareChange', () => ({
+  softwarePolicyChangeInForce: vi.fn(async () => null),
+  parentPolicySoftwareChange: vi.fn(async () => null),
+  defaultListLinkSoftwareChange: vi.fn(async () => null),
+}));
 
 import { featureLinkRoutes } from './featureLinks';
 

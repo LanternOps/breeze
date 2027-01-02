@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
-import { authMiddleware, requireMfa, requirePermission, requireScope } from '../../middleware/auth';
+import { withDbAccessContext } from '../../db';
+import { authMiddleware, dbAccessContextFromAuth, requireMfa, requirePermission, requireScope } from '../../middleware/auth';
 import { canAccessSite, PERMISSIONS, type UserPermissions } from '../../services/permissions';
 import { checkRemoteAccess } from '../../services/remoteAccessPolicy';
 import { processesRoutes } from './processes';
@@ -30,6 +31,11 @@ systemToolsRoutes.use(
   requirePermission(PERMISSIONS.DEVICES_EXECUTE.resource, PERMISSIONS.DEVICES_EXECUTE.action)
 );
 
+// The two middlewares below also serve the routes without a request transaction
+// (process list and files, middleware/selfManagedDbContextRoutes.ts). So each
+// read runs in the context of the caller: `withDbAccessContext` joins the
+// request transaction where there is one and opens a short one where not.
+
 // Device chokepoint: every system tool executes against a live device, so org
 // and site restrictions must be checked before any policy lookup or command.
 systemToolsRoutes.use(
@@ -42,7 +48,7 @@ systemToolsRoutes.use(
     }
 
     const auth = c.get('auth');
-    const device = await getDeviceWithOrgCheck(deviceId, auth);
+    const device = await withDbAccessContext(dbAccessContextFromAuth(auth), () => getDeviceWithOrgCheck(deviceId, auth));
     if (!device) {
       throw new HTTPException(404, { message: 'Device not found or access denied' });
     }
@@ -62,7 +68,10 @@ systemToolsRoutes.use(
   async (c, next) => {
     const deviceId = c.req.param('deviceId');
     if (deviceId) {
-      const policyCheck = await checkRemoteAccess(deviceId, 'remoteTools');
+      const policyCheck = await withDbAccessContext(
+        dbAccessContextFromAuth(c.get('auth')),
+        () => checkRemoteAccess(deviceId, 'remoteTools'),
+      );
       if (!policyCheck.allowed) {
         // A parked device carries its own code (DEVICE_PENDING_ASSIGNMENT).
         if (policyCheck.code) {

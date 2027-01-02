@@ -58,6 +58,14 @@ function isTerminalDeviceStatus(status: string | null): boolean {
   return status === 'completed' || status === 'failed' || status === 'timeout';
 }
 
+/**
+ * Record a device's result on the execution its command belongs to: the one
+ * whose `queuedCommands` holds this command for this device and group.
+ *
+ * A result that arrives before the dispatch outcome is recorded there changes
+ * nothing here. The next reconcile tick reads the command row itself
+ * (drExecutionService.ts), so the outcome is not lost.
+ */
 export async function handleDrCommandResult(params: HandleDrCommandResultParams): Promise<void> {
   const drExecutionId = typeof params.payload.drExecutionId === 'string' ? params.payload.drExecutionId : null;
   const drGroupId = typeof params.payload.drGroupId === 'string' ? params.payload.drGroupId : null;
@@ -156,7 +164,14 @@ export async function handleDrCommandResult(params: HandleDrCommandResultParams)
         )
       `,
     })
-    .where(eq(drExecutions.id, drExecutionId))
+    .where(and(
+      eq(drExecutions.id, drExecutionId),
+      sql`${drExecutions.results} -> 'queuedCommands' @> jsonb_build_array(jsonb_build_object(
+        'commandId', ${params.commandId}::text,
+        'deviceId', ${params.deviceId}::text,
+        'groupId', ${drGroupId}::text
+      ))`,
+    ))
     .returning({
       id: drExecutions.id,
       results: drExecutions.results,

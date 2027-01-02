@@ -110,6 +110,8 @@ func winRestoreTree(ctx context.Context, r *run) error {
 		// it can be the original location by any measure: restoring onto
 		// it is the point of a rebuild, never an overwrite (#12638).
 		AllowOverwriteOriginals: true,
+		// A machine that misses a link may not boot: stop and name it.
+		EveryLinkRequired: true,
 	}, func(_ string, cur, total int64, msg string) {
 		r.progress(PhaseRestore, msg, cur, total)
 	})

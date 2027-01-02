@@ -419,6 +419,20 @@ describe('DeviceWarrantyCard — date-only warranty dates', () => {
     expect((await screen.findAllByText(new RegExp(fmt(2027, 12, 8)))).length).toBeGreaterThan(0);
     expect(screen.getAllByText(fmt(2024, 12, 8)).length).toBeGreaterThan(0);
   });
+
+  it('writes the same calendar dates the German way when the console is German', async () => {
+    localStorage.setItem('breeze.locale', 'de-DE');
+    try {
+      fetchWithAuthMock.mockImplementation(async () =>
+        jsonResponse(warrantyPayload({ status: 'active', warrantyStartDate: '2024-12-08', warrantyEndDate: '2027-12-08' })),
+      );
+      render(<DeviceWarrantyCard deviceId={deviceId} />);
+      expect((await screen.findAllByText(/8\. Dez\. 2027/)).length).toBeGreaterThan(0);
+      expect(screen.getByText('8. Dez. 2024')).toBeInTheDocument();
+    } finally {
+      localStorage.clear();
+    }
+  });
 });
 
 // Warranty is administrative, so it lives on the Details tab as one
@@ -433,11 +447,11 @@ describe('DeviceWarrantyCard — Warranty & purchase section on Details', () => 
         entitlements: [{ provider: 'dell', serviceLevelDescription: 'ProSupport Plus', entitlementType: 'INITIAL', startDate: '2024-12-08', endDate: '2027-12-08' }] })),
     );
     render(<DeviceWarrantyCard deviceId={deviceId} purchaseDate="2024-12-08" purchase={purchaseRow} />);
-    const section = await screen.findByTestId('device-warranty');
+    expect(await screen.findByText('Coverage ends')).toBeInTheDocument();
+    const section = screen.getByTestId('device-warranty');
     expect(section.querySelector('dl')!.firstElementChild).toBe(screen.getByTestId('purchase-slot'));
     expect(screen.getByText('Warranty & purchase')).toBeInTheDocument();
     expect(screen.queryByText('Coverage starts')).toBeNull();
-    expect(screen.getByText('Coverage ends')).toBeInTheDocument();
     expect(screen.getByText('ProSupport Plus')).toBeInTheDocument();
     // Manufacturer and serial already sit in the System section above.
     expect(screen.queryByText('ABC123')).toBeNull();
@@ -451,7 +465,7 @@ describe('DeviceWarrantyCard — Warranty & purchase section on Details', () => 
     );
     render(<DeviceWarrantyCard deviceId={deviceId} purchaseDate="2024-12-08" purchase={purchaseRow} />);
     await screen.findByTestId('device-warranty');
-    expect(screen.getByText('Coverage starts')).toBeInTheDocument();
+    expect(await screen.findByText('Coverage starts')).toBeInTheDocument();
   });
 
   it('with no warranty on file still shows the purchase date and offers a lookup', async () => {
@@ -461,7 +475,7 @@ describe('DeviceWarrantyCard — Warranty & purchase section on Details', () => 
     render(<DeviceWarrantyCard deviceId={deviceId} purchaseDate={null} purchase={purchaseRow} />);
     const section = await screen.findByTestId('device-warranty');
     expect(screen.getByTestId('purchase-slot')).toBeInTheDocument();
-    expect(section).toHaveTextContent('No warranty on file');
+    await waitFor(() => expect(section).toHaveTextContent('No warranty on file'));
     fireEvent.click(screen.getByRole('button', { name: 'Look up' }));
     await waitFor(() =>
       expect(fetchWithAuthMock).toHaveBeenCalledWith(`/devices/${deviceId}/warranty/refresh`, expect.objectContaining({ method: 'POST' })),
@@ -473,6 +487,6 @@ describe('DeviceWarrantyCard — Warranty & purchase section on Details', () => 
     render(<DeviceWarrantyCard deviceId={deviceId} purchaseDate={null} purchase={purchaseRow} />);
     await screen.findByTestId('device-warranty');
     expect(screen.getByTestId('purchase-slot')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /retry/i })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /retry/i })).toBeInTheDocument();
   });
 });

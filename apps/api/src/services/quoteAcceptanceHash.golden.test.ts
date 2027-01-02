@@ -80,7 +80,7 @@ function fixtureQuote(overrides: Partial<QuoteRow> = {}): QuoteRow {
     sentAt: null,
     sendScheduledAt: null,
     sendJobId: null,
-    sendEmailReason: null,
+    sendEmailReason: null, sendEmailPendingSince: null,
     firstViewedAt: null,
     viewedAt: null,
     createdBy: 'user-1',

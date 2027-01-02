@@ -163,7 +163,7 @@ const importSchema = z.object({
     sellCurrency: currencyCodeSchema.optional(),
     costBasis: money.nullable().optional(),
     markupPercent: z.number().min(0).max(9999.99).multipleOf(0.01).nullable().optional(),
-    taxable: z.boolean().default(true),
+    taxable: z.boolean().optional(),
   }),
   aiCleanup: z.boolean().optional(),
 });

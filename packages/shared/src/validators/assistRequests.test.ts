@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import { assistReplySchema, assistRequestCreateSchema } from '../index';
+import { agentSupportsAssistStart, assistReplySchema, assistRequestCreateSchema, assistRequestStartSchema } from '../index';
 
 const clientNonce = '9da20723-60bc-4b02-a6e2-c2c7aaaa23d3';
 const form = { entryPoint: 'form', text: '  Printer offline  ', clientNonce };
@@ -28,6 +28,44 @@ describe('assistRequestCreateSchema', () => {
     { clientNonce: undefined }, { clientNonce: 'x' }, { subject: 'chat only' }, { sessionId: clientNonce },
   ])('rejects invalid form or chat fields (case %#)', (fields) => {
     expect(assistRequestCreateSchema.safeParse({ ...form, ...fields }).success).toBe(false);
+  });
+});
+
+describe('technician request starts', () => {
+  const input = { recipientRef: 'r', message: 'Help', clientNonce };
+
+  it('cleans technician subjects into a single line', () => {
+    expect(assistRequestStartSchema.parse({ ...input, subject: '  Print\n\tjob\u202e\tstuck  ' }).subject)
+      .toBe('Print job stuck');
+  });
+
+  it('limits the cleaned technician subject to 120 characters', () => {
+    const visible = 's'.repeat(120);
+    const subject = '\u202e\n' + visible + '\n\u202e';
+    expect(assistRequestStartSchema.parse({ ...input, subject }).subject).toBe(visible);
+    expect(assistRequestStartSchema.safeParse({ ...input, subject: visible + 'x' + '\u202e' }).success).toBe(false);
+    expect(assistRequestStartSchema.safeParse({ ...input, subject: '\u202e'.repeat(481) }).success).toBe(false);
+  });
+
+  it('start schema keeps the request limits', () => {
+    const start = { recipientRef: 'r'.repeat(512), subject: 's'.repeat(120), message: 'm'.repeat(10_000), clientNonce };
+    expect(assistRequestStartSchema.parse(start)).toEqual(start);
+    expect(assistRequestStartSchema.safeParse({ ...start, recipientRef: 'r', subject: '', message: 'm' }).success).toBe(true);
+    for (const fields of [
+      { message: 'm'.repeat(10_001) }, { message: '' }, { message: ' \x01 ' }, { subject: 's'.repeat(121) },
+      { recipientRef: '' }, { recipientRef: 'r'.repeat(513) }, { clientNonce: 'invalid' },
+    ]) {
+      expect(assistRequestStartSchema.safeParse({ ...start, ...fields }).success).toBe(false);
+    }
+    expect(assistRequestCreateSchema.safeParse({ ...form, entryPoint: 'technician' }).success).toBe(false);
+  });
+
+  it('requires an agent version that supports Requests', () => {
+    for (const version of [null, undefined, 'dev', '0.131.9']) {
+      expect(agentSupportsAssistStart(version)).toBe(false);
+    }
+    expect(agentSupportsAssistStart('0.132.0')).toBe(true);
+    expect(agentSupportsAssistStart('0.133.0')).toBe(true);
   });
 });
 

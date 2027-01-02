@@ -16,7 +16,6 @@ import {
   claimCriticalSlot,
   releaseCriticalSlot,
   checkChatMessageLimit,
-  checkChatOpenLimit,
   checkChatReplyLimit,
 } from './rateLimits';
 import { claimMessageIdempotency, completeMessageIdempotency, releaseMessageIdempotency } from './idempotency';
@@ -138,12 +137,10 @@ describe('endpoint chat rate limits (#8743)', () => {
     h.rateLimiter.mockResolvedValue({ allowed: true, remaining: 5, resetAt: new Date(Date.now() + 60_000) });
   });
 
-  it('keys opens per actor and messages/replies per conversation, hourly, refunding rejections', async () => {
-    await checkChatOpenLimit('user-1', 30);
+  it('keys messages/replies per conversation, hourly, refunding rejections', async () => {
     await checkChatMessageLimit('conv-1', 60);
     await checkChatReplyLimit('conv-1', 120);
     expect(h.rateLimiter.mock.calls.map((c) => c.slice(1))).toEqual([
-      ['endpoint-chat:open:user-1', 30, 3600, 1, { refundOnReject: true }],
       ['endpoint-chat:msg:conv-1', 60, 3600, 1, { refundOnReject: true }],
       ['endpoint-chat:reply:conv-1', 120, 3600, 1, { refundOnReject: true }],
     ]);

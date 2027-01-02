@@ -1,3 +1,4 @@
+import { intentionalSeedStop } from '../../backupSeedOutcome';
 import { eq, inArray, sql, type SQL } from 'drizzle-orm';
 import { db } from '../../../db';
 import { backupConfigs, organizations } from '../../../db/schema';
@@ -63,20 +64,21 @@ const CAUSE_ADVICE: Readonly<Record<string, string>> = {
   storage_clock_skew: 'The destination rejected the time on the requests: check the date and time on the failing devices.',
   storage_operation_failed: "The destination did not complete storage operations: check the storage provider's status, then run Test connection.",
 };
+const REFUSING_ADVICE = 'The destination refuses requests or says the bucket or its backup data is missing: check the access key, that the bucket still exists, its policy and lifecycle rules, then run Test connection.';
 const DEFAULT_ADVICE = 'Backups to this destination are failing on the storage side: check the destination settings, then run Test connection.';
 
 export function destinationHealthDetail(e: BackupDestinationEvaluation): string | null {
   if (e.state !== 'broken' || !e.since) return null;
   const since = `${e.since.toISOString().slice(0, 16).replace('T', ' ')} UTC`;
   const devices = e.totalDevices === 1 ? 'device' : 'devices';
-  return `${e.failingDevices} of ${e.totalDevices} ${devices} failing since ${since}. ${(e.cause && CAUSE_ADVICE[e.cause]) ?? DEFAULT_ADVICE}`;
+  return `${e.failingDevices} of ${e.totalDevices} ${devices} failing since ${since}. ${e.refusing ? REFUSING_ADVICE : (e.cause && CAUSE_ADVICE[e.cause]) ?? DEFAULT_ADVICE}`;
 }
 
 export function backupDestinationObservation(row: BackupDestinationRow, now: Date): HealthObservation {
   const evaluation = evaluateBackupDestination({ currentStorageIdentity: row.currentStorageIdentity, jobs: row.jobs, now });
   return toHealthObservation({
     kind: 'backup_destination',
-    verdict: backupDestinationHealth({ isActive: row.isActive, state: evaluation.state, cause: evaluation.cause }),
+    verdict: backupDestinationHealth({ isActive: row.isActive, state: evaluation.state, cause: evaluation.cause, refusing: evaluation.refusing }),
     now,
     createdAt: row.createdAt,
     sourceId: row.id,
@@ -104,6 +106,7 @@ function brokenDestinationsQuery(now: Date): SQL {
     FROM backup_jobs j
     JOIN backup_configs c ON c.id = j.config_id AND c.is_active
     WHERE j.status IN ${UNSUCCESSFUL}
+      AND NOT ${intentionalSeedStop('j')}
       AND j.completed_at >= ${lookbackStart(now)}::timestamptz`;
 }
 
@@ -137,6 +140,7 @@ export function destinationJobsQuery(ids: string[], now: Date): SQL {
     SELECT j.config_id, j.device_id, j.status::text AS status, j.error_log, j.created_at, j.completed_at, j.storage_identity
     FROM backup_jobs j
     WHERE j.config_id IN (${idList(ids)})
+      AND NOT ${intentionalSeedStop('j')}
       AND j.completed_at >= ${lookbackStart(now)}::timestamptz
       AND j.status IN ${TERMINAL}`;
 }

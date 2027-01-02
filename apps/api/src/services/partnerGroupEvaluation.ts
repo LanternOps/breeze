@@ -1,15 +1,49 @@
 /**
  * Partner membership lock order, shared by both evaluators:
  * 1. ALL partner group rows, ordered by id, FOR KEY SHARE.
- * 2. ALL distinct (group, org) advisory keys in signed bigint order.
+ * 2. ALL distinct (group, org) advisory keys in signed bigint order (for the
+ *    per-device writer, its org-owned candidates' keys too; see below).
  * 3. Read/evaluate the diff. Only for a nonempty diff, acquire the org export
  *    lock BEFORE any membership/log/device row write, then recheck insert orgs.
+ *    (The per-device job first tries the shared keys of the org groups that
+ *    reference a changing group; see below, #13918.)
  * 4. Write memberships/logs. No group/advisory lock follows a membership write.
  *
- * Per-device writers hold shared advisory keys; whole-org writers hold ONE
- * exclusive key. Sorted keys, shared-only multi-lock holders and single-lock
- * exclusive holders prevent advisory cycles. KEY SHARE protects deletion/key
- * changes without conflicting with non-key filter revision updates.
+ * The per-device writer (evaluateDeviceGroupMemberships) first takes its
+ * device's re-evaluation key (deviceMembershipDiff.ts), holding nothing, then
+ * steps 1-2. Its step 3 evaluates every candidate group before the export
+ * lock; under it, it rechecks the device and the planned groups and evaluates
+ * a changed group again over the already-locked set only (#13870).
+ *
+ * Org group lock order (#13917). The per-device writer takes the shared
+ * (group, device org) key of EVERY candidate, org-owned and partner-wide, in
+ * one statement after the partner rows are locked (step 2), then reads the
+ * candidates again. An org group save that may change members takes the
+ * exclusive keys of the saved group and of every group whose rule references
+ * it, in one statement, as its FIRST lock, holding nothing:
+ *   save:  (group, org) keys X, sorted -> group rows FOR NO KEY UPDATE, id order
+ *          -> org export lock -> membership rows -> stamp of its own group rows
+ *   job:   device key (1000401) -> partner group rows KEY SHARE -> (group, org)
+ *          keys S, sorted -> read phase -> keys S of the org groups that
+ *          reference a changing group, TRIED (a miss rolls the job back for a
+ *          retry; #13918) -> org export lock
+ *          -> membership rows -> device row (touch trigger)
+ *   sweep: group row FOR NO KEY UPDATE -> org export lock -> membership rows
+ *          (no key: it evaluates the stored rule, which only a save changes,
+ *          and the group row already orders it against saves)
+ * A save waiting for a key holds no lock, so nothing waits on it. A job holds
+ * its keys while it waits for the export lock; the export lock holder (a save
+ * past its keys, a sweep, a lifecycle writer) never requests a (group, org) key.
+ * The saved-filter conversion holds its organization's row when it reaches
+ * this point, so it only tries the keys and retries the row later on a miss.
+ *
+ * Per-device writers hold shared advisory keys; a whole-group writer holds the
+ * keys of its groups exclusively (ONE for a partner-wide group's evaluation).
+ * Every multi-key holder takes its keys in one statement in ascending signed
+ * bigint order and never WAITS for another key after them (the job's later
+ * keys are only tried), so advisory waits are acyclic.
+ * KEY SHARE protects deletion/key changes without conflicting with
+ * non-key filter revision updates.
  *
  * Export locks precede membership row locks, matching executeOrgMerge's Phase B (orgMerge.ts) and
  * moveDeviceOrgInTransaction's breeze_rehome_device_custom_field_values call.
@@ -26,6 +60,7 @@ import { deviceGroupMemberships, deviceGroups, devices, groupMembershipLog, orga
 import { acquireGroupOrgMembershipLocks, acquireMembershipExportOrgLock, acquirePartnerGroupRowLocks } from './deviceGroupOwnership';
 import { GroupEvaluationError, resolveEffectiveGroupMembers, schedulePeripheralMembershipChanges } from './groupMembership';
 import { excludeQuickSupportOrgs } from './quickSupportOrg';
+import { beginStatusGroupEvaluation } from './statusGroupPresence';
 import { notHoldingOrgCondition } from './unassignedPool/selectorPredicate';
 
 export const PARTNER_GROUP_ORG_PAGE_SIZE = 50;
@@ -98,6 +133,8 @@ export async function evaluatePartnerGroupForOrg(
       if (opts.expectedRevision !== undefined && freshGroup.filterRevision !== opts.expectedRevision) {
         return { ...empty, ok: true, status: 'superseded' };
       }
+      // Before any device is read (see evaluateGroupMembership, #13956).
+      await beginStatusGroupEvaluation(orgId);
       const started = performance.now();
       let effective;
       try {

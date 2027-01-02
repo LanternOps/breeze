@@ -81,7 +81,7 @@ const CACHES: Record<string, Classification> = {
   'apps/api/src/services/aiKillState.ts#cachedAt': { kind: 'cluster', name: 'ai-kill-state' },
 
   // ── redis-coherent ─────────────────────────────────────────────────────────
-  'apps/api/src/services/permissions.ts#permissionCache': { kind: 'redis-coherent', via: 'Redis permission-cache version keys compared on every read (clearPermissionCache bumps them); TTL-only while Redis is down, like the bus' },
+  'apps/api/src/services/permissions.ts#permissionCache': { kind: 'redis-coherent', via: 'Redis permission-cache version keys compared on every read (clearPermissionCache bumps them), and users.permissions_epoch in Postgres: on every request of the user, else at most 30 s after the last look, so a lost bump or Redis being down does not leave old rights' },
 
   // ── process-local: TTL-bounded, and no writer invalidates it on any replica ─
   'apps/api/src/middleware/agentAuthNegativeCache.ts#agentAuthNegativeCache': { kind: 'process-local', reason: 'negative auth cache keyed by agentId + token hash, 60 s, no writer invalidates it; a replica without the entry just does the DB lookup, a stale entry only delays reinstatement (fail-closed)' },
@@ -93,6 +93,8 @@ const CACHES: Record<string, Classification> = {
   'apps/api/src/services/latestVersion.ts#cache': { kind: 'process-local', reason: 'latest GitHub release, 1 h; not tenant data, no writer' },
   'apps/api/src/services/backupStorageCredentialHistory.ts#cachedEnforcementMoment': { kind: 'process-local', reason: 'migration-ledger timestamp; immutable once the migration ran' },
   'apps/api/src/services/aiModels/gateway/openai/contextWindow.ts#memo': { kind: 'process-local', reason: 'context window learned from endpoint responses, keyed by connectionId + configVersion + model; each replica learns its own' },
+  'apps/api/src/services/aiModels/gateway/openai/adapter.ts#reasoningNoneMemo': { kind: 'process-local', reason: 'connection version + model found to need reasoning_effort none for function tools (#14453), max 1000 entries, not persisted; a fresh process pays one refused request and retries once' },
+  'apps/api/src/services/aiModels/gateway/openai/adapter.ts#limitFieldMemo': { kind: 'process-local', reason: 'token-limit field (max_tokens vs max_completion_tokens), first-level cache over partner_ai_models.token_limit_field, keyed by connection version + model, max 1000 entries; a stale entry is refused by the endpoint, corrected and re-persisted for one extra round trip' },
   'apps/api/src/services/windowsAgentSigning.ts#cache': { kind: 'process-local', reason: 'whether the released Windows agent binary is signed, 5 min; release-bound, no writer' },
   'apps/api/src/services/installerBuilder.ts#verifiedMacosPkgCache': { kind: 'process-local', reason: 'verified release installer bytes, 5 min; release-bound, no writer' },
   'apps/api/src/services/installerBuilder.ts#verifiedHelperInstallerCache': { kind: 'process-local', reason: 'verified release installer bytes, 5 min; release-bound, no writer' },
@@ -126,7 +128,7 @@ const CACHES: Record<string, Classification> = {
   'apps/api/src/services/requestTransport.ts#cachedPortalRelaySources': { kind: 'process-local', reason: ENV },
   'apps/api/src/services/corsPolicy.ts#cachedResolver': { kind: 'process-local', reason: ENV },
   'apps/api/src/services/promptHostConfig.ts#cache': { kind: 'process-local', reason: ENV },
-  'apps/api/src/services/oemUpdates/policySideStore.ts#fingerprintMemo': { kind: 'process-local', reason: 'hash of env + in-code manifest, recomputed when its input changes' },
+  'apps/api/src/services/oemUpdates/policySideGates.ts#fingerprintMemo': { kind: 'process-local', reason: 'hash of env + in-code manifest, recomputed when its input changes' },
   'apps/api/src/services/aiModels/transport.ts#carriageCache': { kind: 'process-local', reason: ENV },
   'apps/api/src/services/jwt.ts#cachedKeyring': { kind: 'process-local', reason: ENV },
   'apps/api/src/services/jwt.ts#cachedKeyringRaw': { kind: 'process-local', reason: ENV },

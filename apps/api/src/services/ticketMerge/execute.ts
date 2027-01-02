@@ -285,6 +285,8 @@ async function mergeInTx(
     closedBy: detail!.closedAt ? detail!.closedBy : actorUserFk(actor),
     resolvedAt: detail!.resolvedAt ?? now,
     resolutionNote: `Merged into ${dstNumber}`,
+    // Not a note written for the requester; it replaces one that may have been.
+    resolutionNotePortalVisible: false,
     pendingReason: null,
     deviceId: null,
     mergedIntoTicketId: dstId,
@@ -334,6 +336,7 @@ async function mergeInTx(
     {
       ticketId: dstId,
       ...actorAuthorFields(actor),
+      channel: 'console', authorRole: 'system',
       commentType: 'system' as const,
       content,
       isPublic: false,
@@ -343,6 +346,7 @@ async function mergeInTx(
     {
       ticketId: srcId,
       ...actorAuthorFields(actor),
+      channel: 'console', authorRole: 'system',
       commentType: 'system' as const,
       content: `Merged into ${dstNumber}`,
       isPublic: false,

@@ -7,7 +7,11 @@ import DeviceDetailPage from './DeviceDetailPage';
 import { fetchWithAuth } from '../../stores/auth';
 import { decommissionDevice } from '../../services/deviceActions';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
+vi.mock('../../stores/auth', () => ({
+  fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
+  useAuthStore: (select: (state: { user: null }) => unknown) => select({ user: null }),
+}));
 vi.mock('../../hooks/useEventStream', () => ({ useEventStream: () => ({ subscribe: vi.fn() }) }));
 vi.mock('@/stores/aiStore', () => ({ useAiStore: () => vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
@@ -119,7 +123,7 @@ describe('DeviceDetailPage — a Remove with no choice goes through RemoveDevice
     }
 
     await waitFor(() =>
-      expect(vi.mocked(decommissionDevice)).toHaveBeenCalledWith(DEVICE_ID, { uninstallAgent: false }),
+      expect(vi.mocked(decommissionDevice)).toHaveBeenCalledWith(DEVICE_ID, { uninstallAgent: false, keepalive: false }),
     );
   });
 
@@ -154,7 +158,7 @@ describe('DeviceDetailPage — a Remove with no choice goes through RemoveDevice
     }
 
     await waitFor(() =>
-      expect(vi.mocked(decommissionDevice)).toHaveBeenCalledWith(DEVICE_ID, { uninstallAgent: false }),
+      expect(vi.mocked(decommissionDevice)).toHaveBeenCalledWith(DEVICE_ID, { uninstallAgent: false, keepalive: false }),
     );
   });
 });

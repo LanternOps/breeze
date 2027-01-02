@@ -16,6 +16,7 @@ import {
   TOOL_ACTION_INPUT_KEYS,
   checkGuardrails, resolveApprovalScope, isInputAwareTier3, AGENT_HUMAN_ONLY_TOOLS,
 } from './aiGuardrails';
+import { refusedToolAction } from './aiToolRefusedActions';
 import { toolActionEnum } from './aiToolActions';
 import { isMfaGatedToolAction } from './aiToolMfaGate';
 import { AGENT_DENIED_READ_TOOLS, AGENT_HUMAN_ONLY_ACTIONS } from './aiToolExposure';
@@ -116,6 +117,11 @@ describe('tier-3 approval scope classification', () => {
     for (const { tool, action, scope } of scopeTablePairs()) {
       const actionKey = TOOL_ACTION_INPUT_KEYS[tool] ?? 'action';
       const check = checkGuardrails(tool, { [actionKey]: action });
+      // Refused for every caller: its entries only count again when that ends.
+      if (refusedToolAction(tool, action)) {
+        expect(check, `${tool}:${action}`).toMatchObject({ tier: 4, allowed: false, requiresApproval: false });
+        continue;
+      }
       expect(check.tier, `${tool}:${action}`).toBe(3);
       expect(check.approvalScope, `${tool}:${action}`).toBe(scope);
     }
@@ -164,7 +170,7 @@ describe('tier-3 approval scope classification', () => {
       'edr_endpoint_action', 'manage_ai_agents',
       // W03 (#6757): whole-tool supervised backstop; all six power actions classified.
       // W04 (#6758): whole-tool supervised backstops; every action classified.
-      'manage_browser_policy', 'manage_device_software', 'manage_hyperv_vm', 'manage_peripheral_policy',
+      'manage_device_software', 'manage_hyperv_vm', 'manage_peripheral_policy',
       'manage_services', 'manage_software_policy', 'manage_startup_items',
       // #8883 W5: whole-tool supervised backstop; create/update/reorder/delete classified.
       'manage_ticket_routing_rules',
@@ -568,10 +574,6 @@ describe('W04 static classes (#6758)', () => {
     ['manage_software_policy', 'create', 3, 'supervised'],
     ['manage_software_policy', 'update', 3, 'supervised'],
     ['manage_software_policy', 'delete', 3, 'supervised'],
-    ['manage_browser_policy', 'list', 1, undefined],
-    ['manage_browser_policy', 'create', 3, 'supervised'],
-    ['manage_browser_policy', 'update', 3, 'supervised'],
-    ['manage_browser_policy', 'apply', 3, 'supervised'],
     ['manage_peripheral_policy', 'create', 3, 'supervised'],
     ['manage_peripheral_policy', 'update', 3, 'supervised'],
     ['manage_peripheral_policy', 'disable', 3, 'supervised'],
@@ -591,13 +593,11 @@ describe('W04 static classes (#6758)', () => {
 
   it('the backstop tools classify every write per action (enumeration, not the whole-tool default)', () => {
     expect(TIER3_SUPERVISED_ACTIONS.manage_software_policy?.sort()).toEqual(['create', 'delete', 'update']);
-    expect(TIER3_SUPERVISED_ACTIONS.manage_browser_policy?.sort()).toEqual(['apply', 'create', 'update']);
     expect(TIER3_SUPERVISED_ACTIONS.manage_peripheral_policy?.sort()).toEqual(['add_exception', 'create', 'disable', 'remove_exception', 'update']);
     expect(TIER3_SUPERVISED_ACTIONS.remediate_sensitive_data?.sort()).toEqual(
       ['accept_risk', 'encrypt', 'false_positive', 'mark_remediated', 'quarantine', 'secure_delete'],
     );
     expect(TIER1_ACTIONS.manage_software_policy?.sort()).toEqual(['get', 'list']);
-    expect(TIER1_ACTIONS.manage_browser_policy).toEqual(['list']);
   });
 
   it('configure_network_baseline moved registry tier 2 → 3 with the whole-tool supervised class (D1)', () => {
@@ -839,7 +839,6 @@ const W04_EXPECTED: Record<string, Record<string, W02Class>> = {
     read_key: 't2', get_value: 't2', set_value: 'supervised', create_key: 'supervised', delete_key: 'supervised',
   },
   manage_software_policy: { list: 't1', get: 't1', create: 'supervised', update: 'supervised', delete: 'supervised' },
-  manage_browser_policy: { list: 't1', create: 'supervised', update: 'supervised', apply: 'supervised' },
   manage_peripheral_policy: {
     create: 'supervised', update: 'supervised', disable: 'supervised', add_exception: 'supervised', remove_exception: 'supervised',
   },
@@ -862,10 +861,10 @@ const W04_COLLECT_EVIDENCE: ReadonlyArray<readonly [readonly string[], W02Class]
 ];
 
 describe('W04 class rows (#6758)', () => {
-  it('covers all 19 W04 tools exactly once', () => {
+  it('covers all 18 W04 tools exactly once', () => {
     const tools = [...Object.keys(W04_EXPECTED), ...Object.keys(W04_WHOLE_TOOL), 'collect_evidence'];
-    expect(new Set(tools).size).toBe(19);
-    expect(tools).toHaveLength(19);
+    expect(new Set(tools).size).toBe(18);
+    expect(tools).toHaveLength(18);
   });
 
   it.each(Object.keys(W04_EXPECTED))('%s: W04_EXPECTED covers exactly the action enum', (tool) => {
@@ -1192,7 +1191,19 @@ describe('W03 approval descriptions say what changes, where (#6757)', () => {
   });
 
   it('execute_dr_plan names the plan and the execution type', () => {
-    expect(desc('execute_dr_plan', { planId: SNAP, executionType: 'failover' })).toMatch(/failover.*DR plan 11111111/i);
+    for (const executionType of ['failover', 'failback']) {
+      const d = desc('execute_dr_plan', { planId: SNAP, executionType });
+      expect(d).toMatch(new RegExp(`${executionType}.*DR plan 11111111`, 'i'));
+      expect(d).toContain("every group's restore runs on its devices");
+    }
+  });
+
+  it('execute_dr_plan says what a rehearsal does', () => {
+    const d = desc('execute_dr_plan', { planId: SNAP, executionType: 'rehearsal' });
+    expect(d).toMatch(/rehearsal.*DR plan 11111111/i);
+    expect(d).toContain('disk image on the rebuild host');
+    expect(d).toContain("nothing is restored onto the plan's devices");
+    expect(d).not.toContain('runs on its devices');
   });
 
   it('Hyper-V actions name the action and the VM', () => {
@@ -1593,7 +1604,7 @@ const W11_EXPECTED: Record<string, Record<string, W02Class>> = {
   manage_security_recommendations: { list: 't1', complete: 't2', dismiss: 't2' },
   // create has no delete or cancel (QW6); decide_item only records, completion (human-only) revokes.
   manage_access_reviews: { list: 't1', get: 't1', create: 'supervised', decide_item: 't2' },
-  // create arms the daily collect_audit_policy sweep (QW3); request_apply writes one pending row a second person approves.
+  // create arms the daily collect_audit_policy sweep (QW3); request_apply writes one pending row a person approves.
   manage_audit_baselines: { list: 't1', compliance: 't1', device_results: 't1', create: 'supervised', request_apply: 't2' },
   manage_compliance_policies: { deactivate: 'supervised' },
   manage_security_policies: { list: 't1', create: 'supervised', update: 'supervised' },

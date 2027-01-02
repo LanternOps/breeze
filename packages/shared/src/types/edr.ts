@@ -169,6 +169,8 @@ export interface EdrDetectionDto {
   endpointId: string | null;
   breezeDeviceId: string | null;
   deviceName: string | null;
+  /** `devices.display_name`; null when unset or the device is not readable. */
+  deviceDisplayName: string | null;
   /** The device link was cleared by an org move / device delete (D14). */
   detached: boolean;
   promotedIncidentId: string | null;

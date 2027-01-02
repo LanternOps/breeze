@@ -6,7 +6,7 @@ vi.mock('@/stores/auth', () => ({
 }));
 
 import { fetchWithAuth } from '@/stores/auth';
-import { moveDeviceOrg, MOVE_DEVICE_ORG_TIMEOUT_MS, sendDeviceCommand } from './deviceActions';
+import { executeScript, fetchLiveSessions, moveDeviceOrg, MOVE_DEVICE_ORG_TIMEOUT_MS, sendDeviceCommand } from './deviceActions';
 
 const fetchMock = vi.mocked(fetchWithAuth);
 
@@ -76,6 +76,20 @@ describe('sendDeviceCommand error extraction', () => {
     }
 
     expect(thrownMessage).toBe('Failed to send device command');
+  });
+});
+
+describe('executeScript without an answer', () => {
+  it('is an unknown outcome when the request may have arrived', async () => {
+    fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
+    await expect(executeScript('s-1', ['d-1'])).rejects.toMatchObject({ name: 'UnknownOutcomeError' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('is the error itself when the session could not be renewed: nothing was sent', async () => {
+    const err = Object.assign(new Error('x'), { name: 'AuthRefreshUnavailableError' });
+    fetchMock.mockRejectedValue(err);
+    await expect(executeScript('s-1', ['d-1'])).rejects.toBe(err);
   });
 });
 
@@ -317,5 +331,28 @@ describe('moveDeviceOrg timeout (#7988)', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('fetchLiveSessions slot handling', () => {
+  const sessions = [{ id: 's1' }];
+  const live = (status: number, body: unknown) =>
+    new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+
+  it('with a slot URL, repeats the probe once under that prefix', async () => {
+    fetchMock
+      .mockResolvedValueOnce(live(409, { error: 'x', code: 'AGENT_ON_OTHER_SLOT', retryable: true, slotUrl: '/i/api-2' }))
+      .mockResolvedValueOnce(live(200, { data: { sessions } }));
+    await expect(fetchLiveSessions('dev-1')).resolves.toEqual(sessions);
+    expect(fetchMock.mock.calls).toEqual([
+      ['/devices/dev-1/sessions/live'],
+      ['/i/api-2/api/v1/devices/dev-1/sessions/live', undefined],
+    ]);
+  });
+
+  it('without one, issues the same request as before', async () => {
+    fetchMock.mockResolvedValueOnce(live(200, { data: { sessions } }));
+    await expect(fetchLiveSessions('dev-1')).resolves.toEqual(sessions);
+    expect(fetchMock.mock.calls).toEqual([['/devices/dev-1/sessions/live']]);
   });
 });

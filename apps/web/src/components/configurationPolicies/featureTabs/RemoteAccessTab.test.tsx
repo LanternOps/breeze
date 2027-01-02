@@ -86,6 +86,23 @@ describe('RemoteAccessTab — clipboard policy toggles', () => {
   });
 });
 
+describe('RemoteAccessTab — wallpaper toggle (#15936)', () => {
+  beforeEach(() => {
+    saveMock.mockClear();
+  });
+
+  it('is on by default and saves off when switched off', () => {
+    render(<RemoteAccessTab {...baseProps} />);
+    const row = screen.getByText('Black out wallpaper').closest('div')?.parentElement as HTMLElement;
+    fireEvent.click(row.querySelector('button') as HTMLButtonElement);
+    const saveButton = screen
+      .getAllByRole('button')
+      .find((b) => /save/i.test(b.textContent ?? '')) as HTMLButtonElement;
+    fireEvent.click(saveButton);
+    expect(inlineSettingsFromCall(saveMock.mock.calls[0])).toMatchObject({ blankWallpaper: false });
+  });
+});
+
 // #10422: a new policy's idle timeout starts at the same 30 min as the
 // no-policy baseline, so linking the feature (e.g. to turn VNC on) does not
 // silently cut the idle timeout back to 5 min.
@@ -175,7 +192,7 @@ describe('RemoteAccessTab inheritance (#5080)', () => {
     // #5314: Revert to Parent now asks for confirmation first.
     fireEvent.click(screen.getByTestId('feature-tab-revert-confirm'));
 
-    expect(removeMock).toHaveBeenCalledWith('link-own');
+    expect(removeMock).toHaveBeenCalledWith('link-own', { toParent: true });
     // The detail page's own featureLinks state must be told the override is
     // gone (#5080) — otherwise it stays stale after a successful revert.
     await waitFor(() => expect(onLinkChanged).toHaveBeenCalledWith(null, 'remote_access'));

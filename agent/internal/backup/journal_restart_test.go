@@ -201,12 +201,9 @@ func TestRunBackupContext_FailedJournalRestartDisablesCheckpointing(t *testing.T
 		mgr := serverOwnedManager(t, provider, []string{src}, "")
 		mgr.config.StagingDir = staging
 		identity := backupIdentity(provider, []string{src})
-		seedBrokeredJournal(t, staging, identity, brokeredJournalID, brokeredOtherJob, "",
+		seedBrokeredJournal(t, defaultTestJournal(t), identity, brokeredJournalID, brokeredOtherJob, "",
 			journaledEntry(t, pathpkg.Join(src, "a.txt"), brokeredJournalID, "alpha"))
-		journalDir, ok := resolveJournalDir(staging)
-		if !ok {
-			t.Fatal("no journal dir")
-		}
+		journalDir := defaultTestJournal(t)
 		return provider, mgr, pathpkg.Join(journalDir, journalFileName(identity))
 	}
 
@@ -310,7 +307,7 @@ func TestRunBackupContext_FailedJournalRestartDisablesCheckpointing(t *testing.T
 		provider.mu.Lock()
 		provider.files[entry.BackupPath] = []byte("alpha")
 		provider.mu.Unlock()
-		seedBrokeredJournal(t, staging, backupIdentity(provider, []string{src}), brokeredJournalID, testJobID, "", entry)
+		seedBrokeredJournal(t, defaultTestJournal(t), backupIdentity(provider, []string{src}), brokeredJournalID, testJobID, "", entry)
 		failJournalRestarts(t) // never reached: same job, same base
 
 		job, err := mgr.RunBackupContext(context.Background(), nil)
@@ -367,14 +364,11 @@ func TestBrokeredRun_FailedJournalRestartDisablesCheckpointing(t *testing.T) {
 			p := newFakeIssuer(brokeredIssuedID)
 			p.resume = tc.resume
 			entry := journaledEntry(t, pathpkg.Join(src, "a.txt"), tc.seedID, "alpha")
-			seedBrokeredJournal(t, staging, backupIdentity(p, []string{src}), tc.seedID, tc.seedJob, tc.seedBase, entry)
+			seedBrokeredJournal(t, defaultTestJournal(t), backupIdentity(p, []string{src}), tc.seedID, tc.seedJob, tc.seedBase, entry)
 			// The entry's object exists, so a run that kept the entry would
 			// reuse it instead of uploading.
 			p.backing.files[entry.BackupPath] = []byte("alpha")
-			journalDir, ok := resolveJournalDir(staging)
-			if !ok {
-				t.Fatal("no journal dir")
-			}
+			journalDir := defaultTestJournal(t)
 			journalPath := pathpkg.Join(journalDir, journalFileName(backupIdentity(p, []string{src})))
 			before, err := os.ReadFile(journalPath)
 			if err != nil {
@@ -446,14 +440,14 @@ func TestBrokeredRun_FailedBindRunRestartIsNotRetried(t *testing.T) {
 	createTempFile(t, src, "a.txt", "alpha")
 	staging := t.TempDir()
 	p := newFakeIssuer(brokeredIssuedID)
-	seedBrokeredJournal(t, staging, backupIdentity(p, []string{src}), brokeredIssuedID, brokeredOtherJob, "")
+	seedBrokeredJournal(t, defaultTestJournal(t), backupIdentity(p, []string{src}), brokeredIssuedID, brokeredOtherJob, "")
 	creates := 0
 	defer setJournalRestartCreateFnForTest(func(journalPath, identity, snapshotID string) (*snapshotJournal, bool, error) {
 		creates++
 		if creates == 1 {
 			return nil, false, errInjectedJournalCreate
 		}
-		return createFreshJournalWithID(journalPath, identity, snapshotID)
+		return createFreshJournalWithID(testJournalPath(t, journalPath), identity, snapshotID)
 	})()
 
 	job, err := brokeredManager(p, src, staging, testJobID).RunBackupContext(context.Background(), nil)

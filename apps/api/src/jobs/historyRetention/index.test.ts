@@ -31,6 +31,8 @@ const EXPECTED = [
   ['patch_job_results', 'patch_job_result_retention'],
   ['security_posture_snapshots', 'security_posture_snapshot_retention'],
   ['cis_baseline_results', 'cis_baseline_result_retention'],
+  ['patch_install_outcomes', 'patch_install_outcome_retention'],
+  ['device_broken_installs', 'device_broken_install_retention'],
   ['automation_runs', 'automation_run_retention'],
   ['report_runs', 'report_run_retention'],
   ['user_notifications', 'user_notification_read_retention'],
@@ -66,16 +68,19 @@ describe('history retention worker (#4342 W5)', () => {
       entries.map((e) => ({ mode: 'report', table: e.target.table, retentionDays: 1, eligible: 0, eligibleCapped: false, durationMs: 1 })));
   });
 
-  it('runs all twelve targets in a fixed order, each with a distinct metric and its own flag', async () => {
+  it('runs all fourteen targets in a fixed order, each with a distinct metric and a flag', async () => {
     const { HISTORY_RETENTION_TARGETS, runHistoryRetention } = await load();
     expect(HISTORY_RETENTION_TARGETS.map((e) => [e.target.table, e.target.metricName])).toEqual(EXPECTED);
-    expect(new Set(HISTORY_RETENTION_TARGETS.map((e) => e.target.metricName)).size).toBe(12);
-    expect(new Set(HISTORY_RETENTION_TARGETS.map((e) => e.enforceVar)).size).toBe(12);
+    expect(new Set(HISTORY_RETENTION_TARGETS.map((e) => e.target.metricName)).size).toBe(14);
+    // #14129: the two install-outcome targets share PATCH_INSTALL_OUTCOME_RETENTION_ENFORCE; every other flag is its own.
+    expect(new Set(HISTORY_RETENTION_TARGETS.map((e) => e.enforceVar)).size).toBe(13);
+    expect(HISTORY_RETENTION_TARGETS.filter((e) => e.enforceVar === 'PATCH_INSTALL_OUTCOME_RETENTION_ENFORCE')
+      .map((e) => e.target.table)).toEqual(['patch_install_outcomes', 'device_broken_installs']);
 
     await runHistoryRetention();
     expect(runTargetsMock).toHaveBeenCalledTimes(1);
     const [entries, opts] = runTargetsMock.mock.calls[0]!;
-    // The twelve enforceable targets first, then the report-only ones, in one run
+    // The fourteen enforceable targets first, then the report-only ones, in one run
     // (runRetentionTargets rejects a metric name shared across the two lists).
     expect(entries.map((e: { target: { metricName: string } }) => e.target.metricName))
       .toEqual([...EXPECTED, ...EXPECTED_REPORT_ONLY].map(([, m]) => m));
@@ -90,7 +95,7 @@ describe('history retention worker (#4342 W5)', () => {
     }
   });
 
-  it('runs the ten second-pass targets report-only: no flag, no delete path, after the twelve', async () => {
+  it('runs the ten second-pass targets report-only: no flag, no delete path, after the fourteen', async () => {
     const { HISTORY_REPORT_ONLY_TARGETS } = await load();
     expect(HISTORY_REPORT_ONLY_TARGETS.map((e) => [e.target.table, e.target.metricName])).toEqual(EXPECTED_REPORT_ONLY);
     for (const e of HISTORY_REPORT_ONLY_TARGETS) {

@@ -45,7 +45,6 @@ import {
   updateTimeEntry,
   TimeEntryServiceError,
 } from '../../services/timeEntryService';
-import { getTimeEntryEventsQueue } from '../../services/timeEntryEvents';
 import { createOrganization, createPartner, createSite, createUser, setupTestEnvironment } from './db-utils';
 import { getTestDb } from './setup';
 import { createAccessToken } from '../../services/jwt';
@@ -170,10 +169,6 @@ async function seedFixture(): Promise<Fixture> {
 }
 
 afterAll(async () => {
-  // Close the BullMQ queue connection opened by emitTimeEntryEvent
-  // (fire-and-forget; would dangle past the run otherwise).
-  await getTimeEntryEventsQueue().close().catch(() => {});
-
   if (seededPartnerIds.length === 0) return;
   const adminDb = getTestDb() as any;
   const partnerList = sql.join(seededPartnerIds.map((id) => sql`${id}`), sql`, `);

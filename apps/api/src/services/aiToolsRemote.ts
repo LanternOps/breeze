@@ -22,6 +22,7 @@ import type { AiTool } from './aiTools';
 import { deviceScopeCondition, resolveSiteAllowedDeviceIds, SITE_SCOPE_EMPTY_NOTE } from './aiToolsSiteScope';
 import { getToolTimeout } from './toolTimeouts';
 import { createRemoteSession, RemoteSessionDeniedError } from './remoteSessionCreate';
+import { signInSnapshotOfToken } from './remoteSessionSignIn';
 import { aiExecuteCommand } from './aiDispatch';
 import type { ToolExecutionContext } from './toolExecutionContext';
 import { checkScreenAccessConsentGate, type ScreenAccessSurface } from '../routes/remote/screenAccessConsentGate';
@@ -514,6 +515,7 @@ export function registerRemoteTools(aiTools: Map<string, AiTool>): void {
           orgId: access.device.orgId,
           userId: auth.user.id,
           type: sessionType as 'terminal' | 'file_transfer',
+          ...signInSnapshotOfToken(auth.token),
         });
       } catch (e) {
         if (e instanceof RemoteSessionDeniedError) {

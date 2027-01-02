@@ -3,11 +3,10 @@
 //! Every timestamp the helper writes or reads goes through here, so the wire
 //! formats stay in one place:
 //!
-//! - [`parse_rfc3339_millis`]: `expiresAt` (user messages), `deadlineAt`
-//!   (caller verification) and `sentAt` (chat). Security-relevant: caller
+//! - [`parse_rfc3339_millis`]: `expiresAt` (user messages) and `deadlineAt`
+//!   (caller verification). Security-relevant: caller
 //!   verification fails closed on `None`.
 //! - [`now_rfc3339`]: `last_activity` in the helper status file.
-//! - [`now_rfc3339_secs`]: `sentAt` of a reply the user types in chat.
 //! - [`local_log_timestamp`]: the `helper.log` line prefix.
 
 use time::{Date, Month, OffsetDateTime};
@@ -109,11 +108,6 @@ pub fn now_rfc3339() -> String {
 /// None when it is out of range.
 pub fn rfc3339_secs_z_from_unix(unix_secs: i64) -> Option<String> {
     OffsetDateTime::from_unix_timestamp(unix_secs).ok().map(format_secs_z)
-}
-
-/// The current UTC time as `YYYY-MM-DDTHH:MM:SSZ` (sub-seconds truncated).
-pub fn now_rfc3339_secs() -> String {
-    format_secs_z(OffsetDateTime::now_utc())
 }
 
 /// The current local time as `YYYY-MM-DD HH:MM:SS`, or UTC if the local
@@ -399,7 +393,7 @@ mod tests {
             (parse_rfc3339_millis(&full).unwrap() - wall).abs() < 5_000,
             "{full}"
         );
-        let secs = now_rfc3339_secs();
+        let secs = rfc3339_secs_z_from_unix(wall / 1000).unwrap();
         assert_eq!(secs.len(), 20, "{secs}");
         assert!(secs.ends_with('Z'), "{secs}");
         assert!(

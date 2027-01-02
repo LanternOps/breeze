@@ -58,7 +58,7 @@ describe('ReportEditPage — template-born reports render their own form (#8796)
       if (url === '/reports/rep-1' && !init?.method) {
         return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(loaded) });
       }
-      if (url === '/orgs/organizations/org-7/contacts') {
+      if (url === '/orgs/organizations/org-7/contacts?limit=100') {
         return Promise.resolve({
           ok: true,
           status: 200,

@@ -260,7 +260,7 @@ vi.mock('../permissions', () => ({
   getUserPermissions: getUserPermissionsMock,
   hasPermission: (perms: { permissions: Array<{ resource: string; action: string }> }, resource: string, action: string) =>
     perms.permissions.some((p) => (p.resource === resource || p.resource === '*') && (p.action === action || p.action === '*')),
-  PERMISSIONS: { SCRIPTS_EXECUTE: { resource: 'scripts', action: 'execute' } },
+  PERMISSIONS: { SCRIPTS_EXECUTE: { resource: 'scripts', action: 'execute' }, SCRIPTS_WRITE: { resource: 'scripts', action: 'write' } },
 }));
 const DEVICES_EXECUTE_ONLY = { permissions: [{ resource: 'devices', action: 'execute' }] };
 const DEVICES_AND_SCRIPTS_EXECUTE = {
@@ -530,7 +530,11 @@ describe('createRemediationRun — script validation', () => {
 describe('createRemediationRun / dispatchRunChunk — run-context override (#4888)', () => {
   it('persists the operator-chosen runAs on the run row', async () => {
     getFleetFindingMock.mockResolvedValue(findingDetail({ orgId: ORG_1 }));
-    h.selectQueue.push([{ id: SCRIPT_1, orgId: ORG_1 }]); // script lookup
+    // Saved as somebody else, so the choice needs scripts:write.
+    getUserPermissionsMock.mockResolvedValueOnce({
+      permissions: [...DEVICES_AND_SCRIPTS_EXECUTE.permissions, { resource: 'scripts', action: 'write' }],
+    });
+    h.selectQueue.push([{ id: SCRIPT_1, orgId: ORG_1, runAs: 'system' }]); // script lookup
     h.selectQueue.push([]); // membership: no members
     h.insertReturningQueue.push([{ id: RUN_1 }]);
 

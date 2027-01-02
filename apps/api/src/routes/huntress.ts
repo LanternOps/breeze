@@ -1108,7 +1108,7 @@ huntressRoutes.get(
     // must not read incident detail/hostnames for devices in sites outside
     // their allowlist. `deviceId` is NULLABLE (provider-level incidents are not
     // device-bound), so we keep null-device rows visible and only exclude rows
-    // attributed to foreign-site devices. Mirrors browserSecurity.ts (PR #864/#868).
+    // attributed to foreign-site devices. Mirrors sentinelOne.ts (PR #864/#868).
     const perms = c.get('permissions') as UserPermissions | undefined;
     if (perms?.allowedSiteIds && scopedOrgId) {
       const orgDevices = await db
@@ -1147,6 +1147,7 @@ huntressRoutes.get(
             // org: a link stored before the device left that org reads as none.
             deviceId: devices.id,
             deviceHostname: devices.hostname,
+            deviceDisplayName: devices.displayName,
             huntressIncidentId: huntressIncidents.huntressIncidentId,
             severity: huntressIncidents.severity,
             category: huntressIncidents.category,

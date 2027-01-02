@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/breeze-rmm/agent/internal/hostpolicy"
-	"github.com/breeze-rmm/agent/internal/logging"
 )
 
 // TestPromoteBackup_StrictRefusesNonAllowlisted is the defense-in-depth check
@@ -71,9 +70,7 @@ func TestPromoteBackup_EmptyProbedURLDiagnosticRunsFirst(t *testing.T) {
 	restoreStrict := hostpolicy.SetStrictModeForTest(true)
 	defer restoreStrict()
 
-	buf := &syncBuffer{}
-	logging.Init("text", "debug", buf)
-	t.Cleanup(func() { logging.Init("text", "info", nil) })
+	buf := captureLog(t, "debug")
 
 	const primaryURL = "https://hosted-a.example"
 	cfg := swapTestConfig(t, primaryURL, "")

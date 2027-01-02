@@ -2,8 +2,8 @@ import { DelayedError, Job, Queue, Worker } from 'bullmq';
 import { getBullMQConnection } from '../services/redis';
 import { createInstrumentedQueue } from '../services/bullmqQueue';
 import { withSystemDbAccessContext } from '../db';
-import { dispatchDrPendingWork, reconcileDrExecution } from '../services/drExecutionService';
-import { isReusableState } from '../services/bullmqUtils';
+import { reconcileDrExecution } from '../services/drExecutionService';
+import { enqueueOrReplaceStale, isReusableState } from '../services/bullmqUtils';
 import { attachWorkerObservability } from './workerObservability';
 import { assertQueueJobName, parseQueueJobData } from '../services/bullmqValidation';
 import {
@@ -13,12 +13,14 @@ import {
 } from './queueSchemas';
 
 const DR_EXECUTION_QUEUE = 'dr-execution';
-const PRIVILEGED_JOB_OPTIONS = {
+const RECONCILE_JOB_OPTIONS = {
   attempts: 3,
   backoff: {
     type: 'exponential' as const,
     delay: 1_000,
   },
+  removeOnComplete: { count: 100 },
+  removeOnFail: { count: 100 },
 };
 
 let drExecutionQueue: Queue<DrExecutionQueueJobData> | null = null;
@@ -26,6 +28,18 @@ let drExecutionWorkerInstance: Worker<DrExecutionQueueJobData> | null = null;
 
 function getDrExecutionReconcileJobId(executionId: string): string {
   return `dr-execution-${executionId}`;
+}
+
+function reconcilePayload(executionId: string): DrExecutionQueueJobData {
+  return drExecutionQueueJobDataSchema.parse(withQueueMeta(
+    { type: 'reconcile-execution', executionId, limits: 1 },
+    { actorType: 'system', actorId: null, source: 'service:dr:reconcile' },
+  ));
+}
+
+/** Marks an entry that an earlier version queued, so that only a worker that keeps to the time limits takes its next turn. */
+async function markLimits(job: Pick<Job<DrExecutionQueueJobData>, 'data' | 'updateData'>): Promise<void> {
+  if (job.data.limits !== 1) await job.updateData({ ...job.data, limits: 1 });
 }
 
 function getDrExecutionQueue(): Queue<DrExecutionQueueJobData> {
@@ -50,18 +64,15 @@ export async function processDrExecutionReconcileJob(
     };
   });
 
-  // #242 hardening: dispatch strictly AFTER withSystemDbAccessContext above
-  // has returned — its transaction is committed and its pooled connection
-  // released by this point. Dispatching from inside that block (even via a
-  // "with system precheck" helper that opens its own connection) held two
-  // pooled connections at once, which is the shape behind #2417 and #6671.
-  const pending = outcome.outcome.pending ?? [];
-  if (pending.length > 0) {
-    await dispatchDrPendingWork(outcome.data.executionId, pending);
-  }
+  // The commands of this tick are committed with the run. They are sent only
+  // now: sending from inside the block above would hold two pooled connections
+  // at once (#2417, #6671). A worker that dies here loses nothing. Each row
+  // waits for the next contact of its device, and no later tick writes another.
+  for (const deliver of outcome.outcome.deliveries) await deliver();
 
   if (outcome.outcome.nextDelayMs !== null) {
     if (!job.token) throw new Error('Active DR reconcile job is missing its worker token');
+    await markLimits(job);
     await job.moveToDelayed(Date.now() + outcome.outcome.nextDelayMs, job.token);
     throw new DelayedError();
   }
@@ -106,23 +117,27 @@ export async function enqueueDrExecutionReconcile(executionId: string, delayMs =
   }
   const job = await queue.add(
     'reconcile-execution',
-    drExecutionQueueJobDataSchema.parse(withQueueMeta({
-      type: 'reconcile-execution',
-      executionId,
-    }, {
-      actorType: 'system',
-      actorId: null,
-      source: 'service:dr:reconcile',
-    })),
-    {
-      jobId: stableJobId,
-      delay: Math.max(0, delayMs),
-      ...PRIVILEGED_JOB_OPTIONS,
-      removeOnComplete: { count: 100 },
-      removeOnFail: { count: 100 },
-    }
+    reconcilePayload(executionId),
+    { jobId: stableJobId, delay: Math.max(0, delayMs), ...RECONCILE_JOB_OPTIONS },
   );
   return job.id!;
+}
+
+/**
+ * Offers a run to the queue again, for the sweep. A job that is waiting, delayed
+ * or active stays as it is; a finished or failed one is replaced.
+ */
+export async function offerDrExecutionReconcile(executionId: string): Promise<void> {
+  const existing = await getDrExecutionQueue().getJob(getDrExecutionReconcileJobId(executionId));
+  if (existing && isReusableState(await existing.getState())) return markLimits(existing);
+  await enqueueOrReplaceStale(
+    getDrExecutionQueue(),
+    'reconcile-execution',
+    getDrExecutionReconcileJobId(executionId),
+    reconcilePayload(executionId),
+    RECONCILE_JOB_OPTIONS,
+    '[DrExecutionWorker]',
+  );
 }
 
 export async function initializeDrExecutionWorker(): Promise<void> {

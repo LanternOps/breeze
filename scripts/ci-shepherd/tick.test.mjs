@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
@@ -14,6 +13,7 @@ import { METRICS_TITLE, marker } from './metrics.mjs';
 import { probe } from './probe.mjs';
 import { REPO_ROOT } from './shepherd.mjs';
 import { readJsonl } from './state.mjs';
+import { tempDir } from './test-temp.mjs';
 import { tick } from './tick.mjs';
 import { ShadowWriteBlocked, createWriter, readOnlyGitHub } from './writer.mjs';
 
@@ -28,12 +28,12 @@ const iso = (t) => new Date(t).toISOString().replace(/\.\d{3}Z$/, 'Z');
 const RUNNER_LOST = { name: 'Integration Tests (shard 11/16)', step: 'Run integration tests', annotations: ['The hosted runner lost communication with the server.'] };
 const UNKNOWN = { name: 'Security Audit', step: 'Run audit', annotations: [] };
 
-const tmpState = () => mkdtempSync(join(tmpdir(), 'ci-shepherd-state-'));
+const tmpState = () => tempDir('state');
 
 function setup({ mode = null } = {}) {
   const world = createWorld({ mode, now: T0 });
   const gh = createGitHub({ token: 'test', fetchImpl: world.fetchImpl, budget: 100_000 });
-  const stateDir = mkdtempSync(join(tmpdir(), 'ci-shepherd-tick-'));
+  const stateDir = tempDir('tick');
   const run = (over = {}) => tick({ gh, repo: REPO, stateDir, now: world.clock, clock: () => world.clock, exec: world.exec, repoRoot: REPO_ROOT, log: () => {}, weekly: async () => ({ status: 'stubbed' }), ...over });
   const decisions = () => readJsonl(join(stateDir, 'decisions.jsonl'));
   const state = () => JSON.parse(readFileSync(join(stateDir, 'state.json'), 'utf8'));
@@ -680,7 +680,7 @@ function webRun(env, { id, event = 'pull_request', pr = 500, head, base = '34'.r
     created_at: iso(T0 - 25 * MIN),
     updated_at: iso(T0 - 20 * MIN),
     pull_requests: event === 'pull_request' && pr ? [{ number: pr, head: { sha: head }, base: { sha: base, ref: 'main' } }] : [],
-    jobs: [{ id: id * 10, name: 'Test Web (shard 3/4)', run_attempt: 1, conclusion: 'failure', started_at: iso(T0 - 24 * MIN), completed_at: iso(T0 - 20 * MIN), steps: [{ name: 'Run tests', conclusion: 'failure' }], annotations: [], log }],
+    jobs: [{ id: id * 10, name: 'Test Web (shard 3/6)', run_attempt: 1, conclusion: 'failure', started_at: iso(T0 - 24 * MIN), completed_at: iso(T0 - 20 * MIN), steps: [{ name: 'Run tests', conclusion: 'failure' }], annotations: [], log }],
   });
 }
 
@@ -767,7 +767,7 @@ test('merge queue: a test the first entry broke is touched for every entry stack
   const { issueWorthy } = await import('./flake-issues.mjs');
   const { proposeLedger } = await import('./ledger-proposals.mjs');
   assert.equal(issueWorthy(kept), false);
-  const other = { runner: 'vitest-web', id: WEB_TEST, file: 'apps/web/src/x/widget.test.tsx', kind: 'fail_pass', run: 9200, attempt: 1, job: 'Test Web (shard 3/4)', pr: 700, event: 'pull_request', sha: 'd4'.repeat(20), at: iso(T0 - 10 * MIN), untouched: true };
+  const other = { runner: 'vitest-web', id: WEB_TEST, file: 'apps/web/src/x/widget.test.tsx', kind: 'fail_pass', run: 9200, attempt: 1, job: 'Test Web (shard 3/6)', pr: 700, event: 'pull_request', sha: 'd4'.repeat(20), at: iso(T0 - 10 * MIN), untouched: true };
   const p = proposeLedger({ ledger: [], records: [{ runner: 'vitest-web', id: WEB_TEST, file: other.file, issue: 900, quarantine_days: 0, sightings: [...kept, other] }], today: '2026-11-08', fileExists: () => true });
   assert.deepEqual(p.add, []);
 });
@@ -892,4 +892,27 @@ test('weekly metrics: posted once through the real tick wiring, in act mode only
   assert.equal((await env.run({ weekly: undefined })).sweeps.metrics, 'noop');
   assert.equal(env.writesOf('issue_create').length, 1);
   assert.equal(posts().length, 1);
+});
+
+test('the reviewed queue pilot uses the tick’s shared call budget and read-only mode', async () => {
+  const env = setup({ mode: 'shadow' });
+  writeFileSync(join(env.stateDir, 'reviewed-mode'), 'apply\n');
+  const graphql = env.gh.graphql;
+  env.gh.graphql = async (query, variables) => {
+    if (!query.startsWith('query ReviewedCandidates')) return graphql(query, variables);
+    assert.equal(env.gh.budget - env.gh.calls, 40);
+    env.gh.calls++;
+    return {
+      viewer: { id: 'operator' }, repository: {
+        nameWithOwner: REPO, viewerPermission: 'ADMIN',
+        pullRequests: { nodes: [], pageInfo: { hasNextPage: false } },
+      },
+    };
+  };
+  const summary = await env.run();
+  assert.equal(summary.status, 'ok', JSON.stringify(summary.errors));
+  assert.equal(readJsonl(join(env.stateDir, 'reviewed.log'))[0].mode, 'pilot');
+  assert.equal(env.state().calls.at(-1).n, env.gh.calls);
+  assert.equal(env.gh.budget, summary.budget);
+  assert.deepEqual(env.world.writeCalls(), []);
 });

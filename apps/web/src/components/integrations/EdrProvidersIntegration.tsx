@@ -2,9 +2,9 @@ import { useCallback, useEffect, useState } from "react";
 import { Loader2, Plus, ShieldCheck } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import { getJwtClaims } from "../../lib/authScope";
-import { useAuthStore } from "../../stores/auth";
+import { useJwtClaims } from "../../lib/authScope";
 import { useOrgStore } from "../../stores/orgStore";
+import { Dialog } from "../shared/Dialog";
 import { showToast } from "../shared/Toast";
 import {
   createEdrConnection,
@@ -21,6 +21,7 @@ import EdrTenantMapping from "./EdrTenantMapping";
 import EdrUnlinkedEndpoints from "./EdrUnlinkedEndpoints";
 import MaturityBadge from "../shared/MaturityBadge";
 import "@/lib/i18n";
+import { useMayChange } from "../settings/PermissionFieldset";
 
 /**
  * Blank = provider default (null); otherwise an integer 5-1440, else undefined (invalid).
@@ -50,9 +51,10 @@ export default function EdrProvidersIntegration() {
   const { t } = useTranslation("integrations");
   // The EDR routes are partner-scoped. Gate on the JWT scope — never on
   // useOrgStore().partners.length, which is empty for real partner users.
-  const isOrgScoped = getJwtClaims().scope === "organization";
+  const jwt = useJwtClaims();
+  const isOrgScoped = jwt.status === "resolved" && jwt.claims.scope === "organization";
   // The API 403s connection writes for selected-org-access partner users.
-  const canManage = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
+  const canManage = useMayChange("organizations", "write", { partnerWide: true });
   const organizations = useOrgStore((s) => s.organizations);
 
   const [connections, setConnections] = useState<EdrConnection[]>([]);
@@ -143,6 +145,8 @@ export default function EdrProvidersIntegration() {
       </p>
     );
   }
+
+  const testTitle = testResult?.success ? t("edrProviders.testSuccess") : t("edrProviders.testFailed");
 
   return (
     <div className="space-y-6">
@@ -320,17 +324,15 @@ export default function EdrProvidersIntegration() {
               canManage={canManage}
               onChanged={() => void load()}
             />
-            <EdrUnlinkedEndpoints connectionId={connection.id} canManage={canManage} />
+            <EdrUnlinkedEndpoints connectionId={connection.id} />
           </div>
         ))
       )}
 
       {testResult && (
-        <div data-testid="edr-test-modal" className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 px-4 py-8">
-          <div className="w-full max-w-lg rounded-lg border bg-card p-6 shadow-xs">
-            <h3 className="text-lg font-semibold">
-              {testResult.success ? t("edrProviders.testSuccess") : t("edrProviders.testFailed")}
-            </h3>
+        <Dialog open onClose={() => setTestResult(null)} title={testTitle} labelledBy="edr-test-modal-title" className="p-6">
+          <div data-testid="edr-test-modal">
+            <h3 id="edr-test-modal-title" className="text-lg font-semibold">{testTitle}</h3>
             {testResult.success ? (
               <div className="mt-4 rounded-md border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">
                 <p>{t("edrProviders.testSignedIn", { name: testResult.rootName ?? "" })}</p>
@@ -338,7 +340,7 @@ export default function EdrProvidersIntegration() {
               </div>
             ) : (
               <div className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive">
-                <p>{testResult.error ?? testResult.message}</p>
+                <p className="break-words">{testResult.error ?? testResult.message}</p>
                 {testResult.reauth && <p data-testid="edr-test-reauth-hint" className="mt-2 text-muted-foreground">{t("edrProviders.reauthRequired")}</p>}
               </div>
             )}
@@ -348,7 +350,7 @@ export default function EdrProvidersIntegration() {
               </button>
             </div>
           </div>
-        </div>
+        </Dialog>
       )}
     </div>
   );

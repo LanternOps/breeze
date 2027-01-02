@@ -22,6 +22,7 @@ import { rowsToCsv, rowsToTsv } from '@/lib/csvExport';
 import { downloadBlob } from '@/lib/downloadBlob';
 import { usePermissions } from '../../../lib/permissions';
 import { showToast } from '../../shared/Toast';
+import { MissingValue } from '../../shared/states/MissingValue';
 import {
   type QuoteDetail,
   type QuoteLine,
@@ -261,7 +262,8 @@ export default function QuoteOrderBreakdown({ lines, excludedLines = [], currenc
     return map;
   }, [orders]);
 
-  const na = '—';
+  // Nobody entered the value on the line.
+  const notEntered = <MissingValue reason="notReported" />;
   const groups = useMemo(() => groupByVendor(lines), [lines]);
   // A single group is just "the table" — a lone header row would be noise.
   const showGroupHeaders = groups.length > 1;
@@ -287,7 +289,7 @@ export default function QuoteOrderBreakdown({ lines, excludedLines = [], currenc
         .filter((l) => selected.has(l.id))
         .map((l) => ({
           lineId: l.id,
-          title: lineTitle(l),
+          title: lineTitle(l) || t('quotes.detail.orderBreakdown.untitledLine'),
           remainder: unorderedRemainder(
             l.quantity,
             (allocationsByLine.get(l.id) ?? []).map((x) => x.allocation),
@@ -295,8 +297,9 @@ export default function QuoteOrderBreakdown({ lines, excludedLines = [], currenc
           procurementSource: l.procurementSource ?? null,
         }))
         .filter((c) => Number(c.remainder) > 0),
-    [lines, selected, allocationsByLine],
+    [lines, selected, allocationsByLine, t],
   );
+  const leftOut = lines.filter((l) => selected.has(l.id)).length - candidates.length;
 
   const closeDialog = useCallback(() => setDialogOpen(false), []);
   const handleOrdered = useCallback(() => {
@@ -464,24 +467,29 @@ export default function QuoteOrderBreakdown({ lines, excludedLines = [], currenc
                     )}
                   </td>
                   <td className="px-3 py-2 text-muted-foreground">
-                    {l.procurementSource ? sourceLabel(l.procurementSource) : na}
+                    {l.procurementSource ? sourceLabel(l.procurementSource) : notEntered}
                     {l.manufacturer && <div className="text-xs">{l.manufacturer}</div>}
                   </td>
                   {/* Vendor SKU is what the distributor's cart wants; the internal
                       SKU is the fallback when the line wasn't sourced from one. */}
-                  <td className="px-3 py-2 tabular-nums text-muted-foreground">{l.vendorSku || l.sku || na}</td>
-                  <td className="px-3 py-2 tabular-nums text-muted-foreground">{l.partNumber || na}</td>
+                  <td className="px-3 py-2 tabular-nums text-muted-foreground">{l.vendorSku || l.sku || notEntered}</td>
+                  <td className="px-3 py-2 tabular-nums text-muted-foreground">{l.partNumber || notEntered}</td>
                   <td className="px-3 py-2 text-right tabular-nums">{formatQuantity(l.quantity)}</td>
                   {showCost && (
                     <>
                       <td className="px-3 py-2 text-right tabular-nums">
-                        {l.unitCost === null ? na : formatMoney(l.unitCost, currency)}
+                        {l.unitCost === null ? notEntered : formatMoney(l.unitCost, currency)}
                       </td>
                       <td className="px-3 py-2 text-right tabular-nums">
-                        {l.unitCost === null ? na : formatMoney(computeLineTotal(l.quantity, l.unitCost, currency), currency)}
+                        {l.unitCost === null ? notEntered : formatMoney(computeLineTotal(l.quantity, l.unitCost, currency), currency)}
                       </td>
                       <td className="px-3 py-2 text-right tabular-nums text-muted-foreground">
-                        {mk === null ? na : formatPercent(mk / 100, { maximumFractionDigits: 2 })}
+                        {mk !== null
+                          ? formatPercent(mk / 100, { maximumFractionDigits: 2 })
+                          : l.unitCost === null
+                            ? notEntered
+                            // A cost of zero has no markup.
+                            : <MissingValue reason="notApplicable" />}
                       </td>
                     </>
                   )}
@@ -491,6 +499,7 @@ export default function QuoteOrderBreakdown({ lines, excludedLines = [], currenc
                     key={allocation.id}
                     quoteId={quoteId}
                     allocation={allocation}
+                    lineTitle={lineTitle(l) || t('quotes.detail.orderBreakdown.untitledLine')}
                     vendorLabel={order.vendorName ?? (order.procurementSource ? sourceLabel(order.procurementSource) : null)}
                     orderRef={order.orderRef}
                     colSpan={columnCount}
@@ -540,6 +549,7 @@ export default function QuoteOrderBreakdown({ lines, excludedLines = [], currenc
           open
           quoteId={quoteId}
           candidates={candidates}
+          leftOut={leftOut}
           onClose={closeDialog}
           onChanged={handleOrdered}
         />

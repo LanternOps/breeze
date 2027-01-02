@@ -35,6 +35,8 @@ type logRecordSender interface {
 type LogForwarder struct {
 	queue   chan ipc.HelperLogRecord
 	dropped atomic.Uint64
+	pending atomic.Int64 // accepted by Offer, not yet handed to a connection
+	pumps   atomic.Int32 // running Pumps
 
 	now     func() time.Time // a field so tests can freeze it
 	capOnce sync.Once
@@ -83,28 +85,54 @@ func (f *LogForwarder) Offer(e logging.LogEntry) {
 	if !ok {
 		return
 	}
+	f.pending.Add(1) // before queueing: the Pump may be done with it at once
 	select {
 	case f.queue <- rec:
 	default:
+		f.pending.Add(-1)
 		f.dropped.Add(1)
 	}
 }
 
 // Pump sends queued records on conn until done closes or a send fails.
 func (f *LogForwarder) Pump(conn logRecordSender, done <-chan struct{}) {
+	f.pumps.Add(1)
+	defer f.pumps.Add(-1)
 	for {
 		select {
 		case <-done:
 			return
 		case rec := <-f.queue:
 			rec.Dropped = f.dropped.Swap(0)
-			if err := conn.SendTyped("", ipc.TypeHelperLog, rec); err != nil {
+			err := conn.SendTyped("", ipc.TypeHelperLog, rec)
+			f.pending.Add(-1)
+			if err != nil {
 				// This record is lost too. No log line: anything at warn
 				// here would be offered straight back to this forwarder.
 				f.dropped.Add(rec.Dropped + 1)
 				return
 			}
 		}
+	}
+}
+
+// Flush waits until every record offered so far has been handed to the
+// connection. It gives up after timeout, and at once when no Pump is running:
+// nothing would drain the queue then.
+func (f *LogForwarder) Flush(timeout time.Duration) {
+	deadline := time.Now().Add(timeout)
+	for f.pending.Load() > 0 && f.pumps.Load() > 0 && time.Now().Before(deadline) {
+		time.Sleep(logFlushPoll)
+	}
+}
+
+const logFlushPoll = 5 * time.Millisecond
+
+// FlushLogForwarding is Flush for the process-wide forwarder; a no-op when
+// there is none. For a helper that is about to exit.
+func FlushLogForwarding(timeout time.Duration) {
+	if f := activeLogForwarder.Load(); f != nil {
+		f.Flush(timeout)
 	}
 }
 

@@ -11,7 +11,7 @@ import { parseTicketData, parseWispNudgeData } from '../services/notifications';
  * routed twice.
  */
 export type PushRoute =
-  | { kind: 'ticket'; ticketId: string }
+  | { kind: 'ticket'; ticketId: string; commentId?: string; composeMode?: 'reply' }
   | {
       kind: 'wisp_thread';
       threadId: string;
@@ -26,6 +26,14 @@ export const LAST_HANDLED_RESPONSE_KEY = 'notif:lastHandledResponseId';
 
 export function resolvePushRoute(data: Record<string, unknown> | null | undefined): PushRoute {
   const ticket = parseTicketData(data);
+  if (ticket?.reason === 'requester_reply') {
+    return {
+      kind: 'ticket',
+      ticketId: ticket.ticketId,
+      composeMode: 'reply',
+      ...(ticket.commentId ? { commentId: ticket.commentId } : {}),
+    };
+  }
   if (ticket) return { kind: 'ticket', ticketId: ticket.ticketId };
   const wisp = parseWispNudgeData(data);
   if (wisp) return { kind: 'wisp_thread', ...wisp };

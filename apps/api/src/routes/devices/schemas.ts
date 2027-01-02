@@ -1,10 +1,11 @@
 import { z } from 'zod';
-import { isKnownWindowsZone } from '@breeze/shared';
+import { isKnownWindowsZone, isOperatorRestartType, RESTART_BITLOCKER_CHOICES } from '@breeze/shared';
 import { DEVICES_SORT_KEYS } from './cursor';
 import { discoveredAssetTypeEnum } from '../../db/schema/discovery';
 import { MAINTENANCE_MAX_BULK_DEVICES, MAINTENANCE_MAX_DURATION_HOURS } from '../../services/maintenanceStepUpLimits';
 import { DISK_HISTORY_RANGES, HISTORY_MAX_SPAN_DAYS } from '../../services/deviceVolumeHistoryRead';
 import { daysBetween } from '../../services/volumeForecast';
+import { confirmReviewChangeSchema } from '../../services/deviceGroupReviewChangeSchema';
 
 const DEVICE_ROLES = [
   'workstation', 'server', 'printer', 'router', 'switch',
@@ -364,6 +365,27 @@ const timeTimezonePayloadSchema = z
   })
   .strict();
 const emptyTimePayloadSchema = z.object({}).strict();
+/**
+ * #13203 — a per-restart BitLocker choice is meaningful on a restart only.
+ * Sent with any other command type it is a 400 here, not silently ignored.
+ */
+const bitLockerChoiceField = z.enum(RESTART_BITLOCKER_CHOICES).optional();
+const BITLOCKER_CHOICE_RESTART_ONLY_MESSAGE =
+  'bitLockerChoice applies only to a restart (reboot or reboot_safe_mode).';
+function refuseChoiceOnNonRestart(
+  value: { type: string; bitLockerChoice?: string },
+  ctx: z.RefinementCtx,
+): void {
+  if (value.bitLockerChoice !== undefined && !isOperatorRestartType(value.type)) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['bitLockerChoice'],
+      message: BITLOCKER_CHOICE_RESTART_ONLY_MESSAGE,
+      params: { code: 'BITLOCKER_CHOICE_NOT_APPLICABLE' },
+    });
+  }
+}
+
 export const createCommandSchema = z
   .object({
     // 'wake' is the user-facing wake action. Internally it dispatches via the
@@ -374,6 +396,9 @@ export const createCommandSchema = z
       'reboot',
       'reboot_safe_mode',
       'shutdown',
+      // #14375: locks the signed-in session(s); refused for devices whose
+      // agent cannot (services/deviceLock.ts).
+      'lock',
       'update',
       'collect_evidence',
       'execute_containment',
@@ -384,8 +409,10 @@ export const createCommandSchema = z
       'time_apply_policy',
     ]),
     payload: z.any().optional(),
+    bitLockerChoice: bitLockerChoiceField,
   })
   .superRefine((value, ctx) => {
+    refuseChoiceOnNonRestart(value, ctx);
     // Time management commands (#7452 W03a, index §F.4) carry a fixed payload
     // contract; every other type keeps its existing free-form payload.
     const schema =
@@ -419,9 +446,10 @@ export const BULK_COMMAND_MAX_DEVICES = 500;
 
 export const bulkCommandSchema = z.object({
   deviceIds: z.array(z.string().guid()).min(1).max(BULK_COMMAND_MAX_DEVICES),
-  type: z.enum(['script', 'reboot', 'reboot_safe_mode', 'shutdown', 'update', 'collect_evidence', 'execute_containment', 'wake', 'refresh_inventory']),
-  payload: z.any().optional()
-});
+  type: z.enum(['script', 'reboot', 'reboot_safe_mode', 'shutdown', 'lock', 'update', 'collect_evidence', 'execute_containment', 'wake', 'refresh_inventory']),
+  payload: z.any().optional(),
+  bitLockerChoice: bitLockerChoiceField,
+}).superRefine(refuseChoiceOnNonRestart);
 
 /**
  * RMM-QA-176 D4. `reason` and `durationHours` are REQUIRED on entry: the exit
@@ -465,7 +493,8 @@ export const createGroupSchema = z.object({
   parentId: z.string().guid().optional()
 });
 
-export const updateGroupSchema = createGroupSchema.partial().omit({ orgId: true });
+// `confirmReviewChange`: the review changes the save causes, confirmed per group (#13824 C7).
+export const updateGroupSchema = createGroupSchema.partial().omit({ orgId: true }).merge(confirmReviewChangeSchema);
 
 // Device link groups (#2138 multiboot, #2308 vm_host). A link group ties 2+
 // device records together — as peer boot profiles of one physical machine

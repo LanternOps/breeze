@@ -5,8 +5,9 @@ import {
   updateTicketSchema, changeTicketStatusSchema,
   assignTicketSchema, addTicketCommentSchema, listTicketsQuerySchema,
   ticketCategoryInputSchema, bulkTicketActionSchema, editCommentSchema, moveTicketOrgSchema,
-  createTicketFromChatSchema
+  createTicketFromChatSchema, TICKET_STATUS_TRANSITIONS
 } from './tickets';
+import { TIME_ENTRY_MAX_MINUTES } from '../constants/timeEntryLimits';
 
 describe('ticket validators', () => {
   it('accepts a minimal valid create payload', () => {
@@ -139,6 +140,19 @@ describe('ticket validators', () => {
     expect(ok.success).toBe(true);
     if (ok.success) expect(ok.data.deviceId).toBe('3f2f1d8e-1111-4222-8333-444455556666');
     expect(listTicketsQuerySchema.safeParse({ deviceId: 'not-a-uuid' }).success).toBe(false);
+  });
+
+  // #14528: "Tickets on this site's devices" filters the queue by device site.
+  it('list query accepts a uuid siteId', () => {
+    const ok = listTicketsQuerySchema.safeParse({ siteId: '7a6b5c4d-3333-4444-8555-666677778888' });
+    expect(ok.success).toBe(true);
+    if (ok.success) expect(ok.data.siteId).toBe('7a6b5c4d-3333-4444-8555-666677778888');
+    expect(listTicketsQuerySchema.parse({}).siteId).toBeUndefined();
+  });
+
+  it('list query rejects a non-uuid siteId', () => {
+    expect(listTicketsQuerySchema.safeParse({ siteId: 'not-a-uuid' }).success).toBe(false);
+    expect(listTicketsQuerySchema.safeParse({ siteId: '' }).success).toBe(false);
   });
 
   it('listTicketsQuerySchema accepts slaState values', () => {
@@ -289,6 +303,49 @@ describe('ticket validators', () => {
     it('rejects an unknown action', () => {
       expect(bulkTicketActionSchema.safeParse({ ticketIds: [ID], action: 'purge' }).success).toBe(false);
     });
+
+    it.each([
+      ['priority', { priority: 'urgent' }],
+      ['category', { categoryId: ASSIGNEE }],
+      ['category', { categoryId: null }],
+      ['type', { ticketType: 'problem' }],
+    ])('accepts %s with its own field %j', (action, field) => {
+      const r = bulkTicketActionSchema.safeParse({ ticketIds: [ID], action, ...field });
+      expect(r.success).toBe(true);
+      if (r.success) expect(r.data).toEqual({ ticketIds: [ID], action, ...field });
+    });
+
+    it.each([
+      ['priority', 'priority', {}],
+      ['priority', 'priority', { priority: null }],
+      ['priority', 'priority', { priority: 'critical' }],
+      ['category', 'categoryId', {}],
+      ['category', 'categoryId', { categoryId: 'not-a-uuid' }],
+      ['type', 'ticketType', {}],
+      ['type', 'ticketType', { ticketType: 'outage' }],
+    ])('rejects %s when %s is missing or not one of its values: %j', (action, path, field) => {
+      const r = bulkTicketActionSchema.safeParse({ ticketIds: [ID], action, ...field });
+      expect(r.success).toBe(false);
+      if (!r.success) expect(r.error.issues[0]?.path).toEqual([path]);
+    });
+
+    it('keeps only the field of the action chosen', () => {
+      const r = bulkTicketActionSchema.parse({ ticketIds: [ID], action: 'type', ticketType: 'change', priority: 'low', status: 'closed' });
+      expect(r).toEqual({ ticketIds: [ID], action: 'type', ticketType: 'change' });
+    });
+
+    it('keeps the limit of 100 tickets for the field actions', () => {
+      const tooMany = Array.from({ length: 101 }, () => ID);
+      expect(bulkTicketActionSchema.safeParse({ ticketIds: tooMany, action: 'priority', priority: 'low' }).success).toBe(false);
+      expect(bulkTicketActionSchema.safeParse({ ticketIds: [], action: 'priority', priority: 'low' }).success).toBe(false);
+    });
+
+    it('the earlier actions still ignore a key that is not theirs, whatever it holds', () => {
+      const extra = { priority: 'critical', categoryId: 'x', ticketType: 7 };
+      expect(bulkTicketActionSchema.parse({ ticketIds: [ID], action: 'assign', assigneeId: null, ...extra })).toEqual({ ticketIds: [ID], action: 'assign', assigneeId: null });
+      expect(bulkTicketActionSchema.parse({ ticketIds: [ID], action: 'status', status: 'closed', ...extra })).toEqual({ ticketIds: [ID], action: 'status', status: 'closed' });
+      expect(bulkTicketActionSchema.parse({ ticketIds: [ID], action: 'delete', ...extra })).toEqual({ ticketIds: [ID], action: 'delete' });
+    });
   });
 
   describe('editCommentSchema', () => {
@@ -364,6 +421,12 @@ describe('createTicketFromChatSchema', () => {
   it('rejects negative timeMinutes and empty subject', () => {
     expect(createTicketFromChatSchema.safeParse({ ...base, timeMinutes: -1 }).success).toBe(false);
     expect(createTicketFromChatSchema.safeParse({ ...base, subject: '' }).success).toBe(false);
+  });
+
+  it('holds the time to the same 24 hours as every other time entry', () => {
+    expect(createTicketFromChatSchema.safeParse({ ...base, timeMinutes: TIME_ENTRY_MAX_MINUTES }).success).toBe(true);
+    const r = createTicketFromChatSchema.safeParse({ ...base, timeMinutes: TIME_ENTRY_MAX_MINUTES + 1 });
+    expect(r.error?.issues.map((i) => i.message)).toEqual(['A time entry can be at most 24 hours long']);
   });
 });
 
@@ -476,5 +539,18 @@ describe('W03 provenance keys are not on the staff HTTP schemas (#4176)', () => 
     expect(updated).not.toHaveProperty('deviceLinkSource');
     expect(updated).not.toHaveProperty('requesterVerification');
     expect(updated).not.toHaveProperty('deviceLinkConfirmedBy');
+  });
+});
+
+describe('TICKET_STATUS_TRANSITIONS', () => {
+  it('equals the server lifecycle table', () => {
+    expect(TICKET_STATUS_TRANSITIONS).toEqual({
+      new: ['open', 'pending', 'on_hold', 'resolved', 'closed'],
+      open: ['pending', 'on_hold', 'resolved', 'closed'],
+      pending: ['open', 'on_hold', 'resolved', 'closed'],
+      on_hold: ['open', 'pending', 'resolved', 'closed'],
+      resolved: ['open', 'closed'],
+      closed: ['open'],
+    });
   });
 });

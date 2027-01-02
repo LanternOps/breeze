@@ -114,6 +114,84 @@ async function seedPolicy(owner: { orgId: string } | { partnerId: string }) {
 }
 
 describe('partner-owned device group REST API (#10521 W3)', () => {
+  runDb('a partner group rule is stored as checked: number ranges keep numbers, 30 February is refused on create and update (#14387)', async () => {
+    const env = await setupTestEnvironment({ scope: 'partner' });
+    const app = makeApp();
+    const all = await tokenFor(env.partner.id);
+    const range = (field: string, from: unknown, to: unknown) => ({
+      operator: 'AND', conditions: [{ field, operator: 'between', value: { from, to } }],
+    });
+    const impossible = range('lastSeenAt', '2026-02-30', '2026-04-01T00:00:00.000Z');
+    const stored = async (id: string) => (await withSystemDbAccessContext(() => db.select().from(deviceGroups)
+      .where(eq(deviceGroups.id, id))))[0];
+    const refused = async (res: Response) => {
+      const text = await res.text();
+      expect(res.status, text).toBe(400);
+      expect(text).toContain('2026-02-30');
+    };
+
+    const base = { ownerScope: 'partner', name: 'Partner range', type: 'dynamic' };
+    await refused(await request(app, all, `/groups?orgId=${env.organization.id}`, 'POST', { ...base, filterConditions: impossible }));
+    const created = await assertStatus(await request(app, all, `/groups?orgId=${env.organization.id}`, 'POST', {
+      ...base, filterConditions: range('uptimeSeconds', '10', '90'),
+    }), 201);
+    expect((await stored(created.data.id))?.filterConditions).toEqual(range('uptimeSeconds', 10, 90));
+
+    await refused(await request(app, all, `/groups/${created.data.id}`, 'PATCH', { filterConditions: impossible }));
+    expect(await stored(created.data.id)).toMatchObject({ filterConditions: range('uptimeSeconds', 10, 90), filterRevision: 1 });
+
+    const dates = range('lastSeenAt', '2026-03-02', '2026-04-01T00:00:00.000Z');
+    const first = await request(app, all, `/groups/${created.data.id}`, 'PATCH', { filterConditions: dates });
+    if (first.status === 409) {
+      const unconfirmed = await first.json() as { changes: Array<{ groupId: string; direction: string; revision: number }> };
+      const confirmReviewChange = unconfirmed.changes.map(({ groupId, direction, revision }) => ({ groupId, direction, revision }));
+      await assertStatus(await request(app, all, `/groups/${created.data.id}`, 'PATCH', { filterConditions: dates, confirmReviewChange }), 200);
+    } else {
+      expect(first.status, await first.text()).toBe(200);
+    }
+    expect((await stored(created.data.id))?.filterConditions).toEqual(dates);
+  });
+
+  runDb('a rule edited to 30 February is refused and the stored rule kept; a too-deep stored rule takes a valid replacement (#14387)', async () => {
+    const env = await setupTestEnvironment({ scope: 'partner' });
+    const app = makeApp();
+    const all = await tokenFor(env.partner.id);
+    // Range texts as a request body sends them and the store keeps them.
+    const between = (from: string) => ({
+      operator: 'AND', conditions: [{ field: 'lastSeenAt', operator: 'between', value: { from, to: '2026-04-01' } }],
+    }) as unknown as FilterConditionGroup;
+    const group = await seedGroup(env.partner.id, between('2026-03-02'));
+    const stored = async () => (await withSystemDbAccessContext(() => db.select().from(deviceGroups)
+      .where(eq(deviceGroups.id, group.id))))[0];
+
+    // 30 February is a different text, which a date parser rolls to 2 March.
+    const refused = await request(app, all, `/groups/${group.id}`, 'PATCH', { filterConditions: between('2026-02-30') });
+    const refusedText = await refused.text();
+    expect(refused.status, refusedText).toBe(400);
+    expect(refusedText).toContain('2026-02-30');
+    expect(await stored()).toMatchObject({ filterConditions: between('2026-03-02'), filterRevision: group.filterRevision });
+
+    // The valid rule sent back with a rename still saves.
+    await assertStatus(await request(app, all, `/groups/${group.id}`, 'PATCH', {
+      name: 'Renamed range', filterConditions: between('2026-03-02'),
+    }), 200);
+
+    // A stored rule nested past the bound (and past the depth at which a
+    // recursive parse overflows) reads as changed: a valid replacement saves.
+    let deep: unknown = { field: 'hostname', operator: 'equals', value: 'x' };
+    for (let i = 0; i < 1_000; i++) deep = { operator: 'AND', conditions: [deep] };
+    await withSystemDbAccessContext(() => db.update(deviceGroups).set({ filterConditions: deep as FilterConditionGroup })
+      .where(eq(deviceGroups.id, group.id)));
+    // The replacement passes the rule checks; it moves the group out of
+    // review, which the save asks to confirm before it writes.
+    const unconfirmed = await assertStatus(await request(app, all, `/groups/${group.id}`, 'PATCH', { filterConditions: FILTER }), 409);
+    expect(unconfirmed.code).toBe('GROUP_REVIEW_CHANGE_CONFIRMATION_REQUIRED');
+    const confirmReviewChange = (unconfirmed.changes as Array<{ groupId: string; direction: string; revision: number }>)
+      .map(({ groupId, direction, revision }) => ({ groupId, direction, revision }));
+    await assertStatus(await request(app, all, `/groups/${group.id}`, 'PATCH', { filterConditions: FILTER, confirmReviewChange }), 200);
+    expect((await stored())?.filterConditions).toEqual(FILTER);
+  });
+
   runDb('P-all creates with token ownership; P-sel and org admins are denied; filter PATCH increments exactly once', async () => {
     const env = await setupTestEnvironment({ scope: 'partner' });
     const app = makeApp();
@@ -193,6 +271,22 @@ describe('partner-owned device group REST API (#10521 W3)', () => {
     expect(await foreignKnown.text()).toBe(await foreignUnknown.text());
     const foreignList = await assertStatus(await request(app, foreignReader, '/groups?ownerScope=all'), 200);
     expect(foreignList.data).not.toEqual(expect.arrayContaining([expect.objectContaining({ id: group.id })]));
+  });
+
+  runDb('the list counts a partner-wide group over every accessible org whatever ?orgId the header sends (#14316)', async () => {
+    const { env, group, otherOrg } = await populatedFixture();
+    const app = makeApp();
+    const countFor = async (token: string, orgId: string) => {
+      const list = await assertStatus(await request(app, token, `/groups?ownerScope=all&orgId=${orgId}`), 200);
+      return list.data.find((row: { id: string }) => row.id === group.id)?.deviceCount;
+    };
+    const all = await tokenFor(env.partner.id);
+    expect(await countFor(all, env.organization.id)).toBe(2);
+    expect(await countFor(all, otherOrg.id)).toBe(2);
+    const selected = await tokenFor(env.partner.id, { orgAccess: 'selected', orgIds: [env.organization.id] });
+    expect(await countFor(selected, env.organization.id)).toBe(1);
+    const orgReader = await tokenFor(env.partner.id, { orgId: env.organization.id, readOnly: true });
+    expect(await countFor(orgReader, env.organization.id)).toBe(1);
   });
 
   runDb('P-sel reads definitions but counts, device rows and membership logs stay within selected orgs', async () => {

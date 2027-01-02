@@ -1,6 +1,6 @@
 import { db, hasDbAccessContext, withSystemDbAccessContext } from '../db';
 import { deviceWarranty, deviceHardware, devices, manualAssets } from '../db/schema';
-import { eq, and, lt, lte, isNull, or, sql, notInArray } from 'drizzle-orm';
+import { eq, and, ilike, lt, lte, isNull, notIlike, or, sql, notInArray } from 'drizzle-orm';
 import { getProviderForManufacturer, normalizeManufacturer } from './warrantyProviders';
 import type { WarrantyEntitlement, WarrantyLookupResult } from './warrantyProviders';
 import {
@@ -79,6 +79,12 @@ async function storedDeviceWarrantyStatus(deviceId: string): Promise<string | nu
 }
 
 const SYNC_CADENCE_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+const FAILED_SYNC_RETRY_MS = 24 * 60 * 60 * 1000; // 1 day
+
+function nextVendorSync(now: Date, error: string | null | undefined): Date {
+  // An outage tells us nothing about coverage. Retry sooner than a vendor miss.
+  return new Date(now.getTime() + (error == null ? SYNC_CADENCE_MS : FAILED_SYNC_RETRY_MS));
+}
 
 export interface SyncWarrantyOptions {
   /**
@@ -401,7 +407,7 @@ async function keepNonVendorRow(
     .set({
       ...(opts.checked ? { lastSyncAt: now } : {}),
       lastSyncError: opts.error,
-      nextSyncAt: new Date(now.getTime() + SYNC_CADENCE_MS),
+      nextSyncAt: nextVendorSync(now, opts.error),
       updatedAt: now,
     })
     .where(eq(deviceWarranty.deviceId, subject.deviceId));
@@ -420,7 +426,9 @@ async function upsertWarranty(
     : 'unknown';
 
   const now = new Date();
-  const nextSyncAt = new Date(now.getTime() + SYNC_CADENCE_MS);
+  // Even a thrown Error with an empty message is a failed lookup.
+  const failed = result.error != null;
+  const nextSyncAt = nextVendorSync(now, result.error);
 
   // Exactly one subject column is non-null — device_warranty_one_subject_chk
   // rejects any other combination with 23514, and the two partial unique
@@ -430,7 +438,7 @@ async function upsertWarranty(
   const conflictTarget = subject.kind === 'device'
     ? deviceWarranty.deviceId
     : deviceWarranty.manualAssetId;
-  const previousStatus = deviceId ? await storedDeviceWarrantyStatus(deviceId) : null;
+  const previousStatus = deviceId && !failed ? await storedDeviceWarrantyStatus(deviceId) : null;
   // Both unique indexes are PARTIAL now. Postgres can only infer a partial
   // unique index as the ON CONFLICT arbiter when the statement repeats its
   // predicate verbatim — without `targetWhere` this raises 42P10 ("no unique
@@ -440,40 +448,26 @@ async function upsertWarranty(
     ? sql`${deviceWarranty.deviceId} IS NOT NULL`
     : sql`${deviceWarranty.manualAssetId} IS NOT NULL`;
 
+  const coverage = {
+    orgId,
+    manufacturer: normalizeManufacturer(manufacturer),
+    serialNumber,
+    status,
+    warrantyStartDate: result.warrantyStartDate,
+    warrantyEndDate: result.warrantyEndDate,
+    entitlements: result.entitlements,
+    dataSource: 'provider',
+  };
+  const sync = { lastSyncAt: now, lastSyncError: result.error ?? null, nextSyncAt };
   await db
     .insert(deviceWarranty)
-    .values({
-      deviceId,
-      manualAssetId,
-      orgId,
-      manufacturer: normalizeManufacturer(manufacturer),
-      serialNumber,
-      status,
-      warrantyStartDate: result.warrantyStartDate,
-      warrantyEndDate: result.warrantyEndDate,
-      entitlements: result.entitlements,
-      dataSource: 'provider',
-      lastSyncAt: now,
-      lastSyncError: result.error ?? null,
-      nextSyncAt,
-    })
+    .values({ deviceId, manualAssetId, ...coverage, ...sync })
     .onConflictDoUpdate({
       target: conflictTarget,
       targetWhere: conflictWhere,
-      set: {
-        orgId,
-        manufacturer: normalizeManufacturer(manufacturer),
-        serialNumber,
-        status,
-        warrantyStartDate: result.warrantyStartDate,
-        warrantyEndDate: result.warrantyEndDate,
-        entitlements: result.entitlements,
-        dataSource: 'provider',
-        lastSyncAt: now,
-        lastSyncError: result.error ?? null,
-        nextSyncAt,
-        updatedAt: now,
-      },
+      // A first failure inserts unknown. On a conflict, keep the stored
+      // coverage and source until a vendor actually answers.
+      set: { ...(failed ? {} : coverage), ...sync, updatedAt: now },
       // The reads in syncWarrantyForSubject are advisory; this is the
       // authority. NULL-safe on both arms: a row with no data_source stays
       // writable. Manual assets can never carry a non-vendor source (only this
@@ -507,6 +501,9 @@ async function upsertWarranty(
           }
         : {}),
     });
+
+  // No status change or purchase date to report on a failed lookup.
+  if (failed) return;
 
   // A `setWhere` refusal (a race the advisory reads lost) also lands here and
   // enqueues a no-op re-evaluation: it reads current state, so that is harmless.
@@ -773,8 +770,16 @@ export async function syncWarrantyBatch(
  * A NULL `nextSyncAt` means "no warranty row yet", which is the most overdue
  * state there is, so it sorts first.
  */
-export async function getDevicesNeedingWarrantySync(limit = 50): Promise<WarrantySubject[]> {
+export async function getDevicesNeedingWarrantySync(
+  limit = 50,
+  vendors: { only?: string; except?: readonly string[] } = {},
+): Promise<WarrantySubject[]> {
   const now = new Date();
+  // Vendors by provider name, matched as the providers' supports() does.
+  const vendorCondition = (manufacturer: typeof deviceHardware.manufacturer | typeof manualAssets.manufacturer) => and(
+    vendors.only ? ilike(manufacturer, `%${vendors.only}%`) : undefined,
+    ...(vendors.except ?? []).map((vendor) => notIlike(manufacturer, `%${vendor}%`)),
+  );
 
   const deviceRows = await db
     .select({ deviceId: devices.id, nextSyncAt: deviceWarranty.nextSyncAt })
@@ -791,6 +796,7 @@ export async function getDevicesNeedingWarrantySync(limit = 50): Promise<Warrant
         // Has hardware with serial number
         sql`${deviceHardware.serialNumber} IS NOT NULL`,
         sql`${deviceHardware.manufacturer} IS NOT NULL`,
+        vendorCondition(deviceHardware.manufacturer),
         // Either no warranty row at all, or one that is due AND not agent-owned.
         //
         // An agent-owned row must never be re-selected (#5511 W01, D9): no
@@ -830,6 +836,7 @@ export async function getDevicesNeedingWarrantySync(limit = 50): Promise<Warrant
       and(
         // A vendor lookup needs both, and a retired asset is not worth quota.
         sql`${manualAssets.manufacturer} IS NOT NULL`,
+        vendorCondition(manualAssets.manufacturer),
         sql`${manualAssets.serialNumber} IS NOT NULL`,
         isNull(manualAssets.retiredAt),
         or(

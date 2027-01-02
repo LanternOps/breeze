@@ -1,10 +1,11 @@
 import { and, desc, eq, inArray } from 'drizzle-orm';
 import { db } from '../db';
 import { automationRunDeviceResults, automationRuns, devices } from '../db/schema';
+import { withoutWebhookDelivery } from './automationRunResponse';
 
 type AutomationRun = typeof automationRuns.$inferSelect;
-/** A run as a site-restricted reader sees it: timing is recomputed from visible children, so it can be unknown. */
-export type ProjectedAutomationRun = Omit<AutomationRun, 'startedAt'> & { startedAt: Date | null };
+/** A run as a restricted reader sees it: timing is recomputed from visible children, so it can be unknown. */
+export type ProjectedAutomationRun = Omit<ReturnType<typeof withoutWebhookDelivery<AutomationRun>>, 'startedAt'> & { startedAt: Date | null };
 type DeviceResultStatus = typeof automationRunDeviceResults.$inferSelect.status;
 
 type VisibleRunDevice = {
@@ -60,16 +61,18 @@ function visibleTargets(
 }
 
 /**
- * Project run history onto the caller's current site grant. Run counters and
- * JSON logs are org-wide snapshots, so restricted readers may only receive
- * values recomputed from currently visible per-device rows. A run with no
- * visible child is omitted rather than becoming an existence oracle.
+ * Project run history onto the caller's current site and device limits: a device
+ * must be inside both. Undefined is no limit, an empty list admits nothing. Run
+ * counters and JSON logs are org-wide snapshots, so restricted readers may only
+ * receive values recomputed from currently visible per-device rows. A run with
+ * no visible child is omitted rather than becoming an existence oracle.
  */
 export async function projectAutomationRunsToSites(
   runs: readonly AutomationRun[],
   allowedSiteIds: readonly string[] | undefined,
+  allowedDeviceIds?: readonly string[],
 ): Promise<ProjectedAutomationRun[]> {
-  if (allowedSiteIds === undefined || runs.length === 0) return [...runs];
+  if ((allowedSiteIds === undefined && allowedDeviceIds === undefined) || runs.length === 0) return runs.map(withoutWebhookDelivery);
 
   const rows: VisibleRunDevice[] = [];
   for (let start = 0; start < runs.length; start += RUN_PROJECTION_BATCH_SIZE) {
@@ -86,7 +89,8 @@ export async function projectAutomationRunsToSites(
       .innerJoin(devices, eq(devices.id, automationRunDeviceResults.deviceId))
       .where(and(
         inArray(automationRunDeviceResults.runId, runIds),
-        inArray(devices.siteId, [...allowedSiteIds]),
+        allowedSiteIds && inArray(devices.siteId, [...allowedSiteIds]),
+        allowedDeviceIds && inArray(automationRunDeviceResults.deviceId, [...allowedDeviceIds]),
       )));
   }
 
@@ -113,6 +117,16 @@ export async function projectAutomationRunsToSites(
       automationId: run.automationId,
       configPolicyId: run.configPolicyId,
       configItemName: run.configItemName,
+      configItemKey: run.configItemKey,
+      skipReason: run.skipReason,
+      // Run-level: which trigger of a configuration-policy item made the run.
+      triggerKind: run.triggerKind,
+      triggerKey: run.triggerKey,
+      // An org-wide count that the visible children cannot recompute, so this
+      // per-device projection of standalone runs withholds it. (Config-policy
+      // runs show their recorded counts to every reader of the policy:
+      // services/configPolicyAutomationRuns.ts.)
+      devicesNotAdmitted: null,
       triggeredBy: run.triggeredBy,
       occurrenceKey: run.occurrenceKey,
       createdAt: run.createdAt,
@@ -153,7 +167,8 @@ export type ProjectedRunScan = {
  */
 export async function scanProjectedAutomationRuns(input: {
   automationId: string;
-  allowedSiteIds: readonly string[];
+  allowedSiteIds?: readonly string[];
+  allowedDeviceIds?: readonly string[];
   offset?: number;
   limit: number;
   status?: AutomationRun['status'];
@@ -174,7 +189,7 @@ export async function scanProjectedAutomationRuns(input: {
       .offset(databaseOffset);
     if (batch.length === 0) break;
 
-    const projected = await projectAutomationRunsToSites(batch, input.allowedSiteIds);
+    const projected = await projectAutomationRunsToSites(batch, input.allowedSiteIds, input.allowedDeviceIds);
     for (const run of projected) {
       if (run.status === 'completed' || run.status === 'failed' || run.status === 'partial') {
         statusCounts[run.status] += 1;

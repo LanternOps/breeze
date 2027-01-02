@@ -51,6 +51,14 @@ export type WispGrantSettingsControls = {
   unattendedReadsOn: boolean;
   unattendedReadsSaving: boolean;
   toggleUnattendedReads: () => Promise<void>;
+  /**
+   * The switch was turned on before the named event logs were part of it, so
+   * Wisp still asks for them. `confirmEventLogs` opens the step-up that adds them.
+   */
+  eventLogsUnconfirmed: boolean;
+  /** The event logs belong on the list of what the switch does: covered now, or part of turning it on. */
+  eventLogsListed: boolean;
+  confirmEventLogs: () => void;
   summaryRefineOn: boolean;
   summaryRefineSaving: boolean;
   toggleSummaryRefine: () => Promise<void>;
@@ -71,13 +79,20 @@ export type WispGrantSettingsControls = {
   setAssessmentAutonomy: (level: AssessmentAutonomyLevel) => Promise<void>;
 };
 
+/** What a refresh turns on beyond renewing the grant. A plain refresh adds nothing: the server keeps what the grant has. */
+export type RefreshAdds = {
+  unattendedReads?: true;
+  unattendedEventLogs?: true;
+  assessmentAutonomy?: 'act_within_policy';
+};
+
 export type WispGrantControls = {
   updateWisp: (patch: Partial<Wisp>) => void;
   focusOptions: Array<{ id: string; name: string }>;
   focusPending: boolean;
   changeFocus: (id: string | null) => Promise<void>;
   /** `enableUnattendedReads`: the same refresh, also turning the switch on (#10973). */
-  openRefresh: (enableUnattendedReads: boolean, raiseLevel?: 'act_within_policy') => void;
+  openRefresh: (adds?: RefreshAdds) => void;
   askRevoke: () => void;
   /** Toggles the settings panel, or opens it whatever its state with `force`. */
   openSettings: (force?: boolean) => void;
@@ -124,8 +139,7 @@ export function useWispGrantControls({ wisp, orgName, onWispChange, onRevoked }:
   const [confirmRevoke, setConfirmRevoke] = useState(false);
   const [revoking, setRevoking] = useState(false);
   const [refreshOpen, setRefreshOpen] = useState(false);
-  const [refreshEnables, setRefreshEnables] = useState(false);
-  const [refreshRaises, setRefreshRaises] = useState<'act_within_policy' | null>(null);
+  const [refreshAdds, setRefreshAdds] = useState<RefreshAdds>({});
   const [unattendedReadsSaving, setUnattendedReadsSaving] = useState(false);
   const [summaryRefineSaving, setSummaryRefineSaving] = useState(false);
   const [assessmentAutonomySaving, setAssessmentAutonomySaving] = useState(false);
@@ -199,9 +213,8 @@ export function useWispGrantControls({ wisp, orgName, onWispChange, onRevoked }:
     }
   };
 
-  const openRefresh = (enableUnattendedReads: boolean, raiseLevel?: 'act_within_policy') => {
-    setRefreshEnables(enableUnattendedReads);
-    setRefreshRaises(raiseLevel ?? null);
+  const openRefresh = (adds: RefreshAdds = {}) => {
+    setRefreshAdds(adds);
     setRefreshOpen(true);
   };
 
@@ -210,7 +223,7 @@ export function useWispGrantControls({ wisp, orgName, onWispChange, onRevoked }:
   const unattendedReadsOn = wisp.unattendedReads === true;
   const toggleUnattendedReads = async () => {
     if (!unattendedReadsOn) {
-      openRefresh(true);
+      openRefresh({ unattendedReads: true, unattendedEventLogs: true });
       return;
     }
     setUnattendedReadsSaving(true);
@@ -221,7 +234,7 @@ export function useWispGrantControls({ wisp, orgName, onWispChange, onRevoked }:
         errorFallback,
         successMessage: t('wisp.toast.unattendedReadsOff'),
       });
-      updateWisp({ unattendedReads: false });
+      updateWisp({ unattendedReads: false, unattendedEventLogs: false });
     } catch (err) {
       handleMutationError(err, errorFallback);
     } finally {
@@ -265,7 +278,7 @@ export function useWispGrantControls({ wisp, orgName, onWispChange, onRevoked }:
     if (level === 'full_auto' || !assessmentAutonomySelectable.includes(level)) return;
     if (level === assessmentAutonomy || assessmentAutonomySaving) return;
     if (level === 'act_within_policy') {
-      openRefresh(false, 'act_within_policy');
+      openRefresh({ assessmentAutonomy: 'act_within_policy' });
       return;
     }
     if (!isSelectableAssessmentAutonomyLevel(level)) return;
@@ -350,12 +363,16 @@ export function useWispGrantControls({ wisp, orgName, onWispChange, onRevoked }:
         refresh={{
           grantId: wisp.grantId,
           orgId: wisp.scopeOrgId,
-          ...(refreshEnables ? { unattendedReads: true as const } : {}),
-          ...(refreshRaises ? { assessmentAutonomy: refreshRaises } : {}),
+          ...refreshAdds,
         }}
         onClose={() => setRefreshOpen(false)}
         onRefreshed={(grant) => {
-          if (typeof grant?.unattendedReads === 'boolean') updateWisp({ unattendedReads: grant.unattendedReads });
+          if (typeof grant?.unattendedReads === 'boolean') {
+            updateWisp({
+              unattendedReads: grant.unattendedReads,
+              ...(typeof grant.unattendedEventLogs === 'boolean' ? { unattendedEventLogs: grant.unattendedEventLogs } : {}),
+            });
+          }
           // W03b: the level the server committed. Only a level this build knows, never a guess.
           if (grant?.assessmentAutonomy === 'act_within_policy') updateWisp({ assessmentAutonomy: 'act_within_policy' });
         }}
@@ -390,6 +407,10 @@ export function useWispGrantControls({ wisp, orgName, onWispChange, onRevoked }:
       unattendedReadsOn,
       unattendedReadsSaving,
       toggleUnattendedReads,
+      // Only a server that says "no": an older one says nothing, and has nothing to confirm.
+      eventLogsUnconfirmed: unattendedReadsOn && wisp.unattendedEventLogs === false,
+      eventLogsListed: !unattendedReadsOn || wisp.unattendedEventLogs === true,
+      confirmEventLogs: () => openRefresh({ unattendedEventLogs: true }),
       summaryRefineOn,
       summaryRefineSaving,
       toggleSummaryRefine,

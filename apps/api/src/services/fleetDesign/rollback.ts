@@ -27,6 +27,7 @@ import type { AuthContext } from '../../middleware/auth';
 import { schedulePeripheralPolicyDevice } from '../../jobs/peripheralJobs';
 import { requestDeviceGroupReevaluationAfterCommit } from '../../jobs/deviceGroupJobs';
 import { requestLikeFromSnapshot, writeAuditEvent, type RequestLike } from '../auditEvents';
+import { codeAuthorityForToolCaller } from '../configPolicyCodeAuthoring';
 import { listFeatureLinks, policyAccessCondition, updateConfigPolicy } from '../configurationPolicy';
 import { deleteDeviceGroup, DeviceGroupDeleteError } from '../deviceGroupDelete';
 import { restoreDeviceFunction } from '../deviceFunction';
@@ -373,12 +374,17 @@ async function rollbackFunction(ctx: RollbackCtx, row: FleetDesignLedgerRow): Pr
 
   if (refs.groupCreated && sameAsSnapshot) {
     // Guards (children / billing / quotes) throw DeviceGroupDeleteError → refused.
+    // The assignments it may take along are of policies this rollback archived,
+    // which no device follows, so they normally ask nothing of the authority.
     // The early assignment read above is only a fast path: the delete itself
     // refuses (and rolls back) when it finds an assignment of a policy this
     // rollback did not archive, including one committed after that read.
     let result: Awaited<ReturnType<typeof deleteDeviceGroup>>;
     try {
-      result = await deleteDeviceGroup(groupId, { orgId: ctx.orgId }, { allowAssignmentsOf: ctx.ownPolicyIds });
+      result = await deleteDeviceGroup(groupId, { orgId: ctx.orgId }, {
+        allowAssignmentsOf: ctx.ownPolicyIds,
+        codeAuthority: await codeAuthorityForToolCaller(ctx.auth),
+      });
     } catch (error) {
       if (error instanceof DeviceGroupDeleteError && error.code === 'HAS_OTHER_ASSIGNMENTS') {
         throw new RollbackRefused('modified_since_apply');

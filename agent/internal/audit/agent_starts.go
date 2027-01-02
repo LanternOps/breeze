@@ -46,7 +46,15 @@ func (l *Logger) AgentStartsAfter(token string) ([]string, bool, error) {
 	return versions, true, nil
 }
 
-var agentStartMarker = []byte(`"` + EventAgentStart + `"`)
+var (
+	agentStartMarker = []byte(`"` + EventAgentStart + `"`)
+	agentStartPrefix = []byte(`"eventType":"` + EventAgentStart + `"`)
+)
+
+// maxScanLine bounds the bytes the scan holds for one line (#12833). An
+// agent_start entry is far smaller; a longer line is skipped, or listed as
+// an unknown version when its prefix shows an agent_start.
+const maxScanLine = 64 << 10
 
 func scanAgentStarts(path, token string, found *bool, versions *[]string) error {
 	f, err := os.Open(path)
@@ -55,10 +63,17 @@ func scanAgentStarts(path, token string, found *bool, versions *[]string) error 
 	}
 	defer func() { _ = f.Close() }()
 	tokenBytes := []byte(token)
-	r := bufio.NewReader(f)
+	r := bufio.NewReaderSize(f, maxScanLine)
 	for {
-		line, err := r.ReadBytes('\n')
-		if len(line) > 0 {
+		line, err := r.ReadSlice('\n')
+		if errors.Is(err, bufio.ErrBufferFull) {
+			if *found && bytes.Contains(line, agentStartPrefix) {
+				*versions = append(*versions, "")
+			}
+			for errors.Is(err, bufio.ErrBufferFull) {
+				_, err = r.ReadSlice('\n')
+			}
+		} else if len(line) > 0 {
 			if !*found {
 				if bytes.Contains(line, tokenBytes) {
 					var e Entry

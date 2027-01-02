@@ -1,0 +1,57 @@
+# promtool test rules for the #8840 tenant-isolation alerts (pool lanes, and
+# later the agent-lane tenant ceiling) in the `breeze-api-alerts` group.
+#
+#   promtool test rules monitoring/rules/tests/breeze-tenant-isolation-alerts.test.yml
+#   (CI: .github/workflows/perf-rules.yml runs it with the pinned prom/prometheus image)
+#
+# Every alert has a case that fires and cases that stay silent. One sample per
+# minute.
+rule_files:
+  - ../breeze-rules.yml
+
+evaluation_interval: 30s
+
+tests:
+  # ---------------------------------------------------- interactive lane waiting
+  # a: 1 interactive waiter for 10m (fires once 2m have passed);
+  # b: none waiting (silent); c: agent waiters only (silent: the agent lane is
+  # expected to queue when saturated); w: a breeze-worker job, excluded by the
+# job matcher (it runs with no reserve and serves no console traffic).
+  - interval: 1m
+    input_series:
+      - series: 'breeze_db_pool_lane_waiting{job="breeze-api-us",instance="a",lane="interactive"}'
+        values: '1x10'
+      - series: 'breeze_db_pool_lane_waiting{job="breeze-api-us",instance="b",lane="interactive"}'
+        values: '0x10'
+      - series: 'breeze_db_pool_lane_waiting{job="breeze-api-eu",instance="c",lane="interactive"}'
+        values: '0x10'
+      - series: 'breeze_db_pool_lane_waiting{job="breeze-api-eu",instance="c",lane="agent"}'
+        values: '40x10'
+      - series: 'breeze_db_pool_lane_waiting{job="breeze-worker-us",instance="w",lane="interactive"}'
+        values: '-1x10'
+    alert_rule_test:
+      # 1 waiting for only 1m: still pending, silent.
+      - alertname: ApiDbPoolInteractiveWaiting
+        eval_time: 1m
+        exp_alerts: []
+      - alertname: ApiDbPoolInteractiveWaiting
+        eval_time: 3m
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: breeze-api-us
+              instance: a
+            exp_annotations:
+              summary: "Console requests are queueing for DB permits on a"
+              description: "1 interactive (console/API) request(s) have waited for a transaction permit for 2m on breeze-api-us. Either the pool is full and console load exceeds the interactive reserve (breeze_db_pool_interactive_reserve; 0 means the reserve is disabled), or pre-auth sign-in requests are held by their sub-cap. Split breeze_db_pool_lane_in_use by lane: interactive well above the reserve means console/API load itself fills the pool; interactive at or below the reserve points at a sign-in flood."
+
+  # ------------------------------------------------ a blip shorter than `for`
+  # d: interactive waiters for 1m only, then none: never fires.
+  - interval: 1m
+    input_series:
+      - series: 'breeze_db_pool_lane_waiting{job="breeze-api-us",instance="d",lane="interactive"}'
+        values: '2 0x9'
+    alert_rule_test:
+      - alertname: ApiDbPoolInteractiveWaiting
+        eval_time: 5m
+        exp_alerts: []

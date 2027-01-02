@@ -88,7 +88,7 @@ describe('every slice is wiped on sign-out', () => {
     const initial = reducer(undefined, { type: '@@init' });
     const populated = reducer(
       initial,
-      loadTicketPushPrefs.fulfilled({ assignedEnabled: false, slaScope: 'any' }, 'r', undefined)
+      loadTicketPushPrefs.fulfilled({ assignedEnabled: false, repliesEnabled: false, slaScope: 'any' }, 'r', undefined)
     );
     expect(populated.prefs.slaScope).toBe('any');
 
@@ -97,6 +97,7 @@ describe('every slice is wiped on sign-out', () => {
     const root = withLogoutReset(combineReducers({ notificationPrefs: reducer }));
     const after = root({ notificationPrefs: populated }, { type: logout.type });
     expect(after.notificationPrefs).toEqual(initial);
+    expect(after.notificationPrefs.prefs.repliesEnabled).toBe(true);
   });
 });
 

@@ -2,25 +2,29 @@
 // exactly the entities the number counts. "Parity" is same predicate + same
 // scope, not same instant (RF3), so this harness never compares live counts.
 // For every devices-destination `count` entry in DASHBOARD_METRICS it mounts the
-// real DevicesPage with the link's hash and asserts:
+// real DevicesPage (and the real new list, DeviceListView + ObjectList) at the
+// link's hash and asserts:
 //   (a) the filter control shows the filter the link encoded;
-//   (b) POST /filters/preview carries that predicate, under the same org param
-//       the tile's own source endpoint (/devices/stats) is called with;
-//   (c) the rows the list would render equal the tile's number computed from
-//       the same fixture (parked and removed devices absent, spec §4.5).
+//   (b) every POST /devices/query carries that filter, class 'agent' and the
+//       tile's org scope (scope.orgIds = the org /devices/stats is called with;
+//       fleet view = not narrowed), and never a siteId narrowing;
+//   (c) the rows the list renders equal the tile's number computed from the
+//       same fixture (parked and removed devices absent, spec §4.5).
+// The fake server answers /devices/query with the fixture predicate, so the
+// request body is the only thing that decides which rows appear.
 // Each case repeats under a site-allowlisted session (RF1) and with no org
-// selected (RF2). Pattern: components/devices/DevicesPage.deepLink.test.tsx.
+// selected (RF2). The old list (#list=classic) is out of scope here.
 import '@/lib/i18n';
 
 import { render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { FilterCondition } from '@breeze/shared';
+import type { DeviceListQuery, FilterCondition, FilterConditionGroup } from '@breeze/shared';
 
 import DevicesPage from '../../devices/DevicesPage';
-import { fetchWithAuth } from '../../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../../stores/auth';
 import { fetchAllDevices } from '../../../lib/devicesFetch';
-import { decodeFilterFromHash } from '../../devices/filterUrl';
-import { readDeviceClassFromHash } from '../../devices/deviceClassFilter';
+import { parseListHash } from '../../shared/list/useListHashState';
+import { json, summary } from '../../devices/list/deviceListTestKit';
 import { siteDevicesHref } from '../../contracts/deviceCoverageLinks';
 import { DASHBOARD_METRICS, metricHref, type MetricKey } from '../dashboardLinks';
 import { ALERTS_PARITY, THREATS_PARITY, VULNS_PARITY } from './parityFixtures.alertsVulns';
@@ -36,7 +40,6 @@ import {
   hashOf,
   listFor,
   previewIds,
-  rawDevice,
   siteCountFor,
   statsFor,
   type Session,
@@ -45,8 +48,12 @@ import {
 vi.mock('@/lib/featureFlags', () => ({
   ENABLE_NETWORK_DEVICES_IN_LIST: false,
   ENABLE_ENDPOINT_AV_FEATURES: false,
+  ENABLE_ENDPOINT_MESSAGING: true,
 }));
-vi.mock('../../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../stores/auth')>()),
+  fetchWithAuth: vi.fn(),
+}));
 vi.mock('@/lib/permissions', () => ({
   usePermissions: () => ({ permissions: [], can: () => true }),
 }));
@@ -92,87 +99,81 @@ vi.mock('../../../stores/orgStore', () => ({
   ),
 }));
 
-// Everything except the filter control and the list is out of scope. The list
-// stub applies the REAL shared predicate (matchesMergedListFilters) to what the
-// page hands it, so "rows shown" is the product's own verdict.
-vi.mock('../../devices/DeviceList', async () => {
-  const { matchesMergedListFilters } = await import('../../devices/mergedListFilter');
-  return {
-    default: (props: {
-      devices: Array<{ id: string; status?: string }>;
-      serverFilterIds?: Set<string> | null;
-      advancedFilter?: unknown;
-      includeDecommissioned?: boolean;
-      serverFilterLoading?: boolean;
-    }) => {
-      const visible = props.devices
-        .filter((d) =>
-          matchesMergedListFilters(d as never, {
-            serverFilterIds: props.serverFilterIds ?? null,
-            advancedFilter: props.advancedFilter as never,
-            includeDecommissioned: props.includeDecommissioned === true,
-            query: '',
-          }),
-        )
-        .map((d) => d.id);
-      return (
-        <div
-          data-testid="device-list"
-          data-loading={props.serverFilterLoading ? 'true' : 'false'}
-          data-visible={visible.join(',')}
-          data-received={props.devices.map((d) => d.id).join(',')}
-        />
-      );
-    },
-  };
-});
+// Everything except the filter control and the list is out of scope. The new
+// list (DeviceListView / ObjectList) is NOT mocked: its request is the real one.
+vi.mock('../../../lib/listPreferences', () => ({
+  saveListPreferences: vi.fn((_listId: string, prefs: unknown) => Promise.resolve(prefs)),
+}));
+vi.mock('../../devices/deviceAttentionCounts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../devices/deviceAttentionCounts')>()),
+  useDeviceAttentionCounts: vi.fn(() => () => ({ state: 'loading' })),
+}));
 vi.mock('../../devices/DeviceCard', () => ({ default: () => null }));
 vi.mock('../../devices/ScriptPickerModal', () => ({ default: () => null }));
 vi.mock('../../devices/AddDeviceModal', () => ({ default: () => null }));
 vi.mock('../../devices/AddNetworkAssetModal', () => ({ default: () => null }));
 vi.mock('../../devices/LinkVmHostModal', () => ({ default: () => null }));
 vi.mock('../../shared/ProgressBar', () => ({ default: () => null }));
-vi.mock('../../filters/DeviceFilterBar', () => ({
-  DeviceFilterBar: ({ value }: { value: unknown }) => (
-    <div data-testid="filter-control" data-filter={JSON.stringify(value ?? null)} />
-  ),
-}));
 vi.mock('../../devices/DeviceFilterToolbar', () => ({
   DeviceFilterToolbar: ({ value }: { value: unknown }) => (
-    <div data-testid="filter-control" data-filter={JSON.stringify(value ?? null)} />
+    <div data-testid="toolbar-stub" data-filter={JSON.stringify(value ?? null)} />
   ),
 }));
 
 // ---------------------------------------------------------------------------
 // Fake server + fetch layer. `allowed` is the session's server-side site
-// allowlist; `fetchWithAuth` injects the ambient org exactly as the real one
-// does (?orgId=<currentOrgId>, absent in fleet view).
+// allowlist. The new list scopes by `scope.orgIds` in the request body (it
+// skips the ambient org injection), so the fake derives the org from the body;
+// the tile's own source (/devices/stats) is called through the same
+// org-injecting fetch the real one uses (?orgId=<currentOrgId>, absent in
+// fleet view).
 // ---------------------------------------------------------------------------
 let allowed: string[] | null = null;
-const calls: Array<{ url: string; body?: { conditions?: { operator: 'AND'; conditions: FilterCondition[] }; idsOnly?: boolean } }> = [];
+const calls: Array<{ url: string; body?: unknown }> = [];
+const queries: DeviceListQuery[] = [];
 
 const session = (): Session => ({ orgId: orgStoreState.currentOrgId, allowedSiteIds: allowed });
 const inject = (url: string): string =>
   orgStoreState.currentOrgId && !url.includes('orgId=')
     ? `${url}${url.includes('?') ? '&' : '?'}orgId=${orgStoreState.currentOrgId}`
     : url;
-const json = (payload: unknown) => ({ ok: true, status: 200, json: async () => payload }) as unknown as Response;
 const orgParam = (url: string): string | null => new URL(url, 'http://x').searchParams.get('orgId');
+
+/** What POST /devices/query returns: the fixture predicate under the body's own scope. */
+function answerQuery(q: DeviceListQuery): Response {
+  queries.push(q);
+  const s: Session = { orgId: q.scope?.orgIds?.[0] ?? null, allowedSiteIds: allowed };
+  const hit = new Set(
+    q.filter ? previewIds(q.filter as FilterConditionGroup, s) : listFor(s).map((d) => d.id),
+  );
+  const rows = listFor(s)
+    .filter((d) => hit.has(d.id))
+    .filter((d) => q.includeDecommissioned === true || d.status !== 'decommissioned')
+    .filter((d) => q.class === 'agent')
+    .map((d, i) =>
+      summary(i + 1, {
+        id: d.id, rowId: `agent:${d.id}`, hostname: d.hostname, status: d.status as never,
+        orgId: d.orgId, siteId: d.siteId,
+      }),
+    );
+  return json({
+    data: rows,
+    pagination: { page: q.page, pageSize: q.pageSize, total: rows.length },
+    appliedSort: null,
+    evaluatedAt: new Date(0).toISOString(),
+  });
+}
 
 function installFakeServer() {
   calls.length = 0;
-  vi.mocked(fetchAllDevices).mockImplementation((async () => ({
-    data: listFor(session()).map(rawDevice),
-  })) as never);
+  queries.length = 0;
+  vi.mocked(fetchAllDevices).mockImplementation((async () => ({ data: [] })) as never);
   vi.mocked(fetchWithAuth).mockImplementation((async (url: string, init?: RequestInit) => {
-    const injected = inject(url);
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+    if (url === '/devices/query') return answerQuery(body as DeviceListQuery);
+    const injected = inject(url);
     calls.push({ url: injected, body });
     const s = session();
-    if (url.startsWith('/filters/preview')) {
-      const ids = previewIds(body.conditions, s);
-      return json({ data: { totalCount: ids.length, deviceIds: ids, evaluatedAt: new Date().toISOString() } });
-    }
     if (url.startsWith('/devices/stats')) return json({ data: statsFor(s) });
     const site = url.match(/^\/orgs\/sites\/([^/?]+)/);
     if (site) return json({ id: site[1], orgId: ORG_A, deviceCount: siteCountFor(site[1]!, s) });
@@ -196,23 +197,20 @@ function applyScenario(sc: (typeof SCENARIOS)[number]) {
   });
 }
 
-/** Mount the destination at `href` and wait until its population has settled. */
-async function arrive(href: string, expectPreview: boolean) {
+const ROW = /^devices-list-v2-table-row-/;
+
+/** Mount the destination at `href` and wait until the list has rendered its page. */
+async function arrive(href: string) {
   history.replaceState(null, '', `/devices${hashOf(href)}`);
   render(<DevicesPage />);
-  await screen.findByTestId('device-list');
-  if (expectPreview) {
-    await waitFor(() => expect(calls.some((c) => c.url.startsWith('/filters/preview'))).toBe(true));
-  }
-  await waitFor(() => {
-    const list = screen.getByTestId('device-list');
-    expect(list.getAttribute('data-loading')).toBe('false');
-    expect(list.getAttribute('data-received')).not.toBe('');
-  });
+  await screen.findByTestId('devices-list-v2-table');
+  await waitFor(() => expect(queries.length).toBeGreaterThan(0));
+  await waitFor(() => expect(screen.getByTestId('devices-list-v2-table')).toBeInTheDocument());
 }
 
+/** Fixture ids of the rows the list renders (row ids are `agent:<id>`). */
 const visibleIds = (): string[] =>
-  (screen.getByTestId('device-list').getAttribute('data-visible') ?? '').split(',').filter(Boolean);
+  screen.queryAllByTestId(ROW).map((el) => el.getAttribute('data-testid')!.replace(/^.*-row-agent:/, ''));
 
 /** The tile's own source call, through the same org-injecting fetch. */
 async function tileSource(path: string): Promise<{ url: string; payload: any }> {
@@ -259,42 +257,37 @@ describe('devices destinations: link ⇒ filter ⇒ rows equal the tile', () => 
           // R3: a dashboard link never carries an org.
           expect(href).not.toMatch(/orgId/i);
           // Every devices link names the agent class.
-          expect(readDeviceClassFromHash(hashOf(href))).toBe('agent');
+          expect(parseListHash(hashOf(href)).cls).toBe('agent');
 
           const conditions =
             typeof expectation.conditions === 'function' ? expectation.conditions(stats) : expectation.conditions;
-          await arrive(href, conditions !== null);
+          await arrive(href);
 
           // (a) the filter control shows the filter.
-          const shown = JSON.parse(screen.getByTestId('filter-control').getAttribute('data-filter')!);
-          const wanted = conditions && { operator: 'AND', conditions };
+          const shown = JSON.parse(screen.getByTestId('toolbar-stub').getAttribute('data-filter')!);
+          const wanted = conditions ? { operator: 'AND', conditions } : null;
           expect(shown).toEqual(wanted);
-          expect(decodeFilterFromHash(hashOf(href))).toEqual(wanted);
+          expect(parseListHash(hashOf(href)).filter).toEqual(wanted);
 
-          // (b) the predicate on the wire, under the tile's org param.
-          const previews = calls.filter((c) => c.url.startsWith('/filters/preview'));
+          // (b) the predicate on the wire, under the tile's org scope.
           const tile = await tileSource('/devices/stats');
-          if (wanted) {
-            expect(previews.length).toBeGreaterThan(0);
-            for (const p of previews) {
-              expect(p.body?.conditions).toEqual(wanted);
-              expect(p.body?.idsOnly).toBe(true);
-              expect(orgParam(p.url)).toBe(orgParam(tile.url));
-              expect(orgParam(p.url)).toBe(sc.orgId);
-              expect(p.url).not.toMatch(/siteId/);
-            }
-          } else {
-            expect(previews).toEqual([]);
+          expect(queries.length).toBeGreaterThan(0);
+          for (const q of queries) {
+            if (wanted) expect(q.filter).toEqual(wanted);
+            else expect(q.filter).toBeUndefined();
+            expect(q.class).toBe('agent');
+            // Same org as the tile's own source (/devices/stats); fleet view is not narrowed.
+            expect(q.scope?.orgIds).toEqual(orgParam(tile.url) ? [orgParam(tile.url)] : undefined);
+            expect(q.scope?.orgIds).toEqual(sc.orgId ? [sc.orgId] : undefined);
+            expect(q.scope?.siteIds).toBeUndefined();
+            expect(q.includeDecommissioned).toBeFalsy();
           }
-          expect(vi.mocked(fetchAllDevices)).toHaveBeenCalledWith(
-            expect.objectContaining({ includeDecommissioned: true }),
-          );
-          expect(window.location.hash).toContain('deviceClass=agent');
 
           // (c) rows shown == the tile's number; parked and removed absent,
           // other orgs' devices absent unless in fleet view (the tile has the
           // same scope).
           const ids = visibleIds();
+          expect(ids.length).toBeGreaterThan(0);
           expect(ids.length).toBe(expectation.tileCount(tile.payload.data));
           expect(ids).not.toContain(PARKED_ID);
           const byId = new Map(FIXTURE_DEVICES.map((d) => [d.id, d]));
@@ -322,22 +315,23 @@ describe('site detail: "View all" ⇒ rows equal the site count', () => {
       applyScenario(sc);
       const href = siteDevicesHref(ORG_A, SITE_A)!;
       expect(href).toBeTruthy();
-      expect(readDeviceClassFromHash(hashOf(href))).toBe('agent');
+      expect(parseListHash(hashOf(href)).cls).toBe('agent');
 
-      await arrive(href, true);
+      await arrive(href);
 
       // The site link is the one documented exception to R3: it pins the org.
       const wanted = {
         operator: 'AND',
         conditions: [{ field: 'siteId', operator: 'equals', value: SITE_A }],
       };
-      expect(JSON.parse(screen.getByTestId('filter-control').getAttribute('data-filter')!)).toEqual(wanted);
-      const previews = calls.filter((c) => c.url.startsWith('/filters/preview'));
-      expect(previews.length).toBeGreaterThan(0);
-      for (const p of previews) {
-        expect(p.body?.conditions).toEqual(wanted);
+      expect(JSON.parse(screen.getByTestId('toolbar-stub').getAttribute('data-filter')!)).toEqual(wanted);
+      expect(parseListHash(hashOf(href)).filter).toEqual(wanted);
+      expect(queries.length).toBeGreaterThan(0);
+      for (const q of queries) {
+        expect(q.filter).toEqual(wanted);
+        expect(q.class).toBe('agent');
         // Same org as the site page's own source: GET /orgs/sites/:id for the site's org.
-        expect(orgParam(p.url)).toBe(ORG_A);
+        expect(q.scope?.orgIds).toEqual([ORG_A]);
       }
 
       const tile = await tileSource(`/orgs/sites/${SITE_A}`);

@@ -14,14 +14,25 @@ import { loginPathWithNext } from '@/lib/authScope';
 import { navigateTo } from '@/lib/navigation';
 import { badgeClass, modeTone, runStatusTone } from '../aiAgents/statusBadge';
 import { Drawer } from '../shared/Drawer';
+import { showToast } from '../shared/Toast';
 import { EmptyState } from '../shared/EmptyState';
 import { PageHeader } from '../shared/PageHeader';
-import AiAgentForm, { type AiAgentDto } from './AiAgentForm';
+import { LoadErrorState } from '../shared/states/LoadErrorState';
+import { StateRegion } from '../shared/states/StateRegion';
+import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
+import AiAgentForm, { type AiAgentDto, type UnsavedWork } from './AiAgentForm';
 import AgentCreateFlow from './aiAgents/AgentCreateFlow';
 import AgentCircuitNotice from './aiAgents/AgentCircuitNotice';
 import AgentSpendToday from './aiAgents/AgentSpendToday';
 import WispPartnerSettingsCard from './WispPartnerSettingsCard';
 import { replaceUrl } from '../../lib/replaceUrl';
+import { useCloseWhenSiteLimited, useSiteLimit } from '@/lib/siteLimit';
+import SiteLimitNotice from '../shared/SiteLimitNotice';
+import { ReadOnlyNote, useMayChange } from './PermissionFieldset';
+import { OwnerOrgName } from './OrgName';
+import { useSortedPages } from './useSortedPages';
+import { ListPager } from '../shared/list/ListPager';
+import { ListSortSelect } from '../shared/list/ListSortSelect';
 
 // Task 13 (#5051): create no longer opens this drawer at all — it opens the
 // full-width `AgentCreateFlow` in place of the list instead (see `creating`
@@ -50,6 +61,12 @@ export default function AiAgentsPage() {
   const { isPartnerScope, defaultOwnerScope } = useDefaultOwnerScope();
   // AI patch agent W01 (#5747): which org a "Run now" would belong to.
   const orgScope = useOrgScope();
+  const mayWrite = useMayChange('ai_agents', 'write');
+  const mayChangeForAll = useMayChange('ai_agents', 'write', { partnerWide: true });
+  // An agent works in the whole organization, so a limit to some sites refuses every change of one.
+  const siteLimited = useSiteLimit() === 'limited';
+  const mayChange = mayWrite && !siteLimited;
+  const mayChangeAgent = (agent: AiAgentDto) => !siteLimited && (agent.allOrgs ? mayChangeForAll : mayWrite);
 
   const [agents, setAgents] = useState<AiAgentDto[]>([]);
   // #4170: which kinds already have an active partner-wide baseline for this
@@ -69,12 +86,12 @@ export default function AiAgentsPage() {
   // header's create button back for one frame — a visible flicker on the
   // quietest screen in the product.
   const [loaded, setLoaded] = useState(false);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<LoadError | null>(null);
   const [editing, setEditing] = useState<Editing>(null);
   /** The open editor holds unsaved work of its own (AiAgentForm reports it).
    *  Held here because the Drawer — which owns Escape, the X and the backdrop —
    *  is rendered here, not in the form. */
-  const [editorDirty, setEditorDirty] = useState(false);
+  const [editorDirty, setEditorDirty] = useState<UnsavedWork>(false);
   const [enablingId, setEnablingId] = useState<string | null>(null);
   /** AI patch agent W01 (#5747) — the patch agent whose "Run now" is in
    *  flight; every Run now is disabled while one is, the same single-fire
@@ -91,6 +108,7 @@ export default function AiAgentsPage() {
    *  in place of the list, rather than the drawer. Mutually exclusive with
    *  `editing` (Edit still opens the drawer) — nothing opens both. */
   const [creating, setCreating] = useState(false);
+  useCloseWhenSiteLimited(siteLimited, creating, () => setCreating(false));
   /** The agent `AgentCreateFlow` just created, so its row can be called out
    *  once the list reloads and the flow closes — same "cleared by any
    *  further state change" rule as `justReenabledId` above. */
@@ -153,14 +171,14 @@ export default function AiAgentsPage() {
 
   const load = useCallback(async () => {
     setLoading(true);
-    setError(false);
+    setError(null);
     try {
       // fetchWithAuth appends the selected orgId; the route ignores it and
       // scopes the read through RLS plus the caller's accessible orgs.
       // `includeDisabled=1`: a soft-deleted agent still owns its runs and its
       // schedules, so the page must be able to say it exists.
       const response = await fetchWithAuth('/ai/agents?includeDisabled=1');
-      if (!response.ok) throw new Error(`GET /ai/agents ${response.status}`);
+      if (!response.ok) throw loadErrorFromStatus(response.status, await response.json().catch(() => null));
       // response.json() throws on a non-JSON 200 — a gateway error page, a
       // truncated body. Unguarded, that rejection escaped `void load()` with
       // no unhandledrejection handler anywhere, leaving the page in a
@@ -181,12 +199,20 @@ export default function AiAgentsPage() {
       setSystem(reported && typeof reported.enabled === 'boolean' ? reported : null);
     } catch (err) {
       console.error('[AiAgentsPage] could not load agents', err);
-      setError(true);
-    } finally {
-      setLoading(false);
-      setLoaded(true);
+      const failure = loadErrorFromThrown(err);
+      // An ended session: the auth redirect takes over, and "no agents" would be untrue.
+      if (failure === null) return;
+      setError(failure);
     }
+    setLoading(false);
+    setLoaded(true);
   }, []);
+
+  const retryLoad = () => {
+    // Not loaded again until the answer: the first-run panel must not show in between.
+    setLoaded(false);
+    void load();
+  };
 
   useEffect(() => {
     void load();
@@ -202,13 +228,17 @@ export default function AiAgentsPage() {
   const appliedHashRef = useRef<string | null>(null);
   useEffect(() => {
     // The guided create flow (Task 13, #5051) is mutually exclusive with the
-    // edit drawer — nothing opens both. Bail rather than force-close it: its
-    // own Cancel already discards the in-progress draft with no confirmation
-    // (`onCancel={() => setCreating(false)}` below), so a stray hash must not
-    // silently do the same to a draft the operator never asked to abandon.
+    // edit drawer — nothing opens both. Bail rather than force-close it: a
+    // stray hash must not silently discard a draft the operator never asked
+    // to abandon. The same goes for an edited agent in the drawer.
     // `creating` is a dependency so the link is honoured once the flow
     // closes (Cancel or Create) and the hash is still unlatched.
     if (creating || !hashAgentId || appliedHashRef.current === hashAgentId) return;
+    if (editorDirty) {
+      // Spent, not postponed: it must not jump in once the edits are taken back.
+      appliedHashRef.current = hashAgentId;
+      return;
+    }
     // Live rows only. The list deliberately carries soft-deleted agents
     // (`includeDisabled=1`), so a stale link would otherwise open the full
     // editor on one — every field live, and a Save aimed at a PATCH the server
@@ -221,7 +251,7 @@ export default function AiAgentsPage() {
     if (!target) return;
     appliedHashRef.current = hashAgentId;
     setEditing({ agent: target });
-  }, [agents, creating, hashAgentId]);
+  }, [agents, creating, editorDirty, hashAgentId]);
 
   /**
    * Closing the editor, from any affordance.
@@ -276,6 +306,33 @@ export default function AiAgentsPage() {
   useEffect(() => {
     if (live.length === 0 && disabled.length > 0) setDisabledOpen(true);
   }, [live.length, disabled.length]);
+
+  // A link to an agent that cannot be opened says why, instead of just
+  // showing the list. A disabled one is in the section below, so open it.
+  const linkedDisabled = disabled.find((row) => row.id === hashAgentId) ?? null;
+  const linkedGone = loaded && !error && !!hashAgentId && !agents.some((row) => row.id === hashAgentId);
+  const linkedDisabledId = linkedDisabled?.id ?? null;
+  // The address of this page names the agent that is open, and nothing beside it.
+  const liveList = useSortedPages({
+    rows: live, testId: 'ai-agents', inAddress: false,
+    valueOf: { name: (row) => row.name, lastRun: (row) => row.lastRunAt, nextRun: (row) => row.nextOccurrenceAt },
+  });
+  const disabledList = useSortedPages({
+    rows: disabled, testId: 'ai-agents-disabled', inAddress: false,
+    valueOf: { name: (row) => row.name, disabled: (row) => row.disabledAt },
+  });
+  const { showRow: showDisabledRow } = disabledList;
+  useEffect(() => {
+    if (!linkedDisabledId) return;
+    setDisabledOpen(true);
+    showDisabledRow((row) => row.id === linkedDisabledId);
+  }, [linkedDisabledId]);
+  // A new agent is marked in the list, on whichever page it stands.
+  const { showRow: showLiveRow } = liveList;
+  const highlightedIsLive = live.some((row) => row.id === highlightedAgentId);
+  useEffect(() => {
+    if (highlightedIsLive) showLiveRow((row) => row.id === highlightedAgentId);
+  }, [highlightedAgentId, highlightedIsLive]);
 
   // Single-fire latch, the same one ConfirmDialog carries (#3705). `enablingId`
   // and `disabled={enablingId !== null}` are both read from the render that
@@ -474,13 +531,12 @@ export default function AiAgentsPage() {
     runningRef.current = true;
     setRunningNowId(agent.id);
     try {
-      await runAction({
+      const queued = await runAction<{ runId?: string }>({
         request: () => fetchWithAuth('/ai/patch-plan/runs', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ orgId }),
         }),
-        successMessage: t('aiAgentsPage.toasts.runNowQueued'),
         errorFallback: t('aiAgentsPage.toasts.runNowFailed'),
         friendly: (code) => {
           if (code === 'no_patch_agent') return t('aiAgentsPage.errors.noPatchAgent');
@@ -490,6 +546,16 @@ export default function AiAgentsPage() {
           return undefined;
         },
         onUnauthorized: UNAUTHORIZED,
+      });
+      // Not runAction's own success toast: that one cannot carry the way to the run.
+      const runId = queued?.runId;
+      showToast({
+        type: 'success',
+        message: t('aiAgentsPage.toasts.runNowQueued'),
+        ...(runId ? {
+          duration: 10_000,
+          action: { label: t('aiAgentsPage.actions.openRun'), onClick: () => void navigateTo(`/ai-agents/runs/${runId}`) },
+        } : {}),
       });
     } catch (err) {
       handleActionError(err, t('aiAgentsPage.toasts.runNowFailed'));
@@ -504,9 +570,10 @@ export default function AiAgentsPage() {
 
   /** The Run now control, for an enabled patch agent only. Disabled — with the
    *  reason in its tooltip — while the page is on "All organizations": a patch
-   *  run belongs to exactly one org, and guessing one is worse than asking. */
+   *  run belongs to exactly one org, and guessing one is worse than asking.
+   *  A limit to some sites changes no agent, but it may start a run. */
   const runNowButton = (agent: AiAgentDto) => {
-    if (agent.kind !== 'patch' || !agent.enabled) return null;
+    if (agent.kind !== 'patch' || !agent.enabled || !mayWrite) return null;
     const orgId = orgScope.scope === 'org' ? orgScope.orgId : null;
     return (
       <button
@@ -528,7 +595,7 @@ export default function AiAgentsPage() {
   // Disabled until the list has loaded: the create flow's first-render
   // defaults (free kind, partner-wide vs org-only) read `agents` and
   // `partnerBaselineKinds`, which are empty until then (#5064 review).
-  const createButton = (testId: string) => (
+  const createButton = (testId: string) => mayChange && (
     <button
       type="button"
       onClick={startCreate}
@@ -555,10 +622,25 @@ export default function AiAgentsPage() {
         actions={!showFirstRun && !showAllDisabled && !creating ? createButton('ai-agent-create-button') : undefined}
       />
 
-      {error && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-          {t('aiAgentsPage.errors.load')}
-        </div>
+      <StateRegion label={t('aiAgentsPage.title')} className="empty:hidden">
+        {error ? (
+          <LoadErrorState error={error} onRetry={retryLoad} title={t('aiAgentsPage.errors.load')} testId="ai-agents-error" />
+        ) : loading && !loaded ? (
+          <p role="status" className="text-sm text-muted-foreground" data-state-loading="" data-testid="ai-agents-loading">
+            {t('aiAgentsPage.loading')}
+          </p>
+        ) : null}
+      </StateRegion>
+
+      <ReadOnlyNote allowed={mayWrite} className="" />
+      {siteLimited && mayWrite && !editing && <SiteLimitNotice about="aiAgents" />}
+
+      {(linkedDisabled || linkedGone) && (
+        <p role="status" className="rounded-md border border-warning/40 bg-warning/10 px-4 py-3 text-sm" data-testid="ai-agents-linked-agent">
+          {linkedDisabled
+            ? t('aiAgentsPage.linkedAgent.disabled', { name: linkedDisabled.name })
+            : t('aiAgentsPage.linkedAgent.gone')}
+        </p>
       )}
 
       {/* Above everything the page says about individual agents: no per-row
@@ -595,7 +677,7 @@ export default function AiAgentsPage() {
       <Drawer
         open={editing !== null}
         onClose={closeEditor}
-        title={editing?.agent ? t('aiAgentsPage.editor.editTitle') : t('aiAgentsPage.editor.newTitle')}
+        title={editing && !mayChangeAgent(editing.agent) ? t('aiAgentsPage.editor.viewTitle') : t('aiAgentsPage.editor.editTitle')}
         width="max-w-3xl"
         dataTestId="ai-agent-editor-drawer"
         // The unsaved-work guard belongs HERE, not inside the form: the drawer
@@ -603,17 +685,25 @@ export default function AiAgentsPage() {
         // ever defend its own Cancel button. Cancel itself stays live and
         // prompts (see AiAgentForm's discard dialog) — it is the deliberate
         // exit, and disabling it is what taught operators to reach for the X.
-        closeDisabled={editorDirty}
-        closeDisabledReason={t('aiAgentsPage.unsavedSchedule.closeBlocked')}
+        closeDisabled={editorDirty !== false}
+        closeDisabledReason={
+          editorDirty === 'agent'
+            ? t('aiAgentsPage.unsavedAgent.closeBlocked')
+            : t('aiAgentsPage.unsavedSchedule.closeBlocked')
+        }
       >
         {editing && (
+          <>
+          {siteLimited && mayWrite && <div className="px-5 pt-4"><SiteLimitNotice about="aiAgents" /></div>}
           <AiAgentForm
             // The draft lives in the form's own state, seeded once at mount. With
             // the list still on screen, switching edit targets kept the previous
             // draft and PATCHed the newly-selected agent with the old agent's
             // policy. Keying on the target remounts it instead.
-            key={editing.agent?.id ?? 'new'}
+            // So does a limit that becomes known late: what was typed can no longer be saved.
+            key={`${editing.agent.id}-${siteLimited}`}
             agent={editing.agent}
+            readOnly={siteLimited}
             onClose={closeEditor}
             onDirtyChange={setEditorDirty}
             onSaved={() => {
@@ -621,6 +711,7 @@ export default function AiAgentsPage() {
               void load();
             }}
           />
+          </>
         )}
       </Drawer>
 
@@ -629,12 +720,6 @@ export default function AiAgentsPage() {
           "hidden AND rendered underneath", it never mounts while creating. */}
       {!creating && (
       <>
-      {loading && !loaded && (
-        <p className="text-sm text-muted-foreground" data-testid="ai-agents-loading">
-          {t('aiAgentsPage.loading')}
-        </p>
-      )}
-
       {/* First run, not a blank line of muted text: this is the only place the
           product explains what an agent IS before you are asked to configure
           one, and the safe starting mode is named here rather than discovered
@@ -679,7 +764,7 @@ export default function AiAgentsPage() {
             </dl>
           }
           action={
-            <button
+            mayChange ? <button
               type="button"
               onClick={startCreate}
               className="inline-flex h-10 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90"
@@ -687,7 +772,7 @@ export default function AiAgentsPage() {
             >
               <Plus className="h-4 w-4" />
               {t('aiAgentsPage.emptyState.action')}
-            </button>
+            </button> : undefined
           }
         />
       )}
@@ -707,7 +792,7 @@ export default function AiAgentsPage() {
           title={t('aiAgentsPage.allDisabled.title')}
           description={t('aiAgentsPage.allDisabled.description')}
           action={
-            <button
+            disabled.some(mayChangeAgent) ? <button
               type="button"
               onClick={() => {
                 setDisabledOpen(true);
@@ -720,10 +805,10 @@ export default function AiAgentsPage() {
               data-testid="ai-agents-all-disabled-reenable"
             >
               {t('aiAgentsPage.allDisabled.reenableCta')}
-            </button>
+            </button> : undefined
           }
           secondary={
-            <button
+            mayChange ? <button
               type="button"
               onClick={startCreate}
               className="inline-flex h-9 items-center gap-1.5 rounded-md border px-3 text-sm font-medium hover:bg-muted"
@@ -731,7 +816,7 @@ export default function AiAgentsPage() {
             >
               <Plus className="h-4 w-4" />
               {t('aiAgentsPage.actions.add')}
-            </button>
+            </button> : undefined
           }
         />
       )}
@@ -751,8 +836,19 @@ export default function AiAgentsPage() {
         {live.some((agent) => !agent.allOrgs && agent.hasPartnerBaseline === false) && (
           <span id={inertHintId} className="sr-only">{t('aiAgentsPage.inertBadge.hint')}</span>
         )}
+        {live.length > 1 && (
+          <ListSortSelect
+            {...liveList.sortSelect}
+            options={[
+              { key: 'name', label: t('common:labels.name') },
+              { key: 'lastRun', label: t('aiAgentsPage.sortByLastRun') },
+              { key: 'nextRun', label: t('aiAgentsPage.sortByNextRun') },
+            ]}
+            className="max-w-sm"
+          />
+        )}
         <ul className="divide-y rounded-lg border" data-testid="ai-agents-list">
-          {live.map((agent) => (
+          {liveList.pageRows.map((agent) => (
             <li
               key={agent.id}
               className={`flex flex-wrap items-center gap-3 p-3 ${
@@ -777,6 +873,7 @@ export default function AiAgentsPage() {
                   {kindReportLink(agent.kind) && (
                     <span className="text-xs">{kindReportLink(agent.kind)}</span>
                   )}
+                  <OwnerOrgName orgId={agent.orgId} testId={`ai-agent-org-${agent.id}`} />
                   {agent.allOrgs && (
                     // `title=` alone is invisible to touch and to keyboard
                     // users, so the explanation is a real described-by node.
@@ -844,6 +941,17 @@ export default function AiAgentsPage() {
                       {t('aiAgentsPage.inertBadge.label')}
                     </span>
                   )}
+                  {/* #13236 W2: a capability chosen in full has operations
+                      this agent does not hold (counted by the API; null = not
+                      computed). Amber: waiting on a person to review it. */}
+                  {typeof agent.ungrantedOperationCount === 'number' && agent.ungrantedOperationCount > 0 && (
+                    <span
+                      className={badgeClass('warning', { size: 'sm' })}
+                      data-testid={`ai-agent-ungranted-ops-badge-${agent.id}`}
+                    >
+                      {t('aiAgentsPage.ungrantedOperationsBadge', { count: agent.ungrantedOperationCount })}
+                    </span>
+                  )}
                   {lastRunCell(agent)}
                   {nextOccurrenceCell(agent)}
                 </p>
@@ -888,11 +996,12 @@ export default function AiAgentsPage() {
                 className="rounded-md border px-3 py-1.5 text-sm font-medium"
                 data-testid={`ai-agent-edit-${agent.id}`}
               >
-                {t('aiAgentsPage.actions.edit')}
+                {mayChangeAgent(agent) ? t('aiAgentsPage.actions.edit') : t('common:actions.view')}
               </button>
             </li>
           ))}
         </ul>
+        {liveList.pager && <ListPager {...liveList.pager} />}
         </>
       )}
 
@@ -916,8 +1025,18 @@ export default function AiAgentsPage() {
           <p className="px-3 pb-2 text-xs text-muted-foreground">
             {t('aiAgentsPage.disabledSection.hint')}
           </p>
+          {disabled.length > 1 && (
+            <ListSortSelect
+              {...disabledList.sortSelect}
+              options={[
+                { key: 'name', label: t('common:labels.name') },
+                { key: 'disabled', label: t('aiAgentsPage.disabledSection.title') },
+              ]}
+              className="max-w-sm px-3"
+            />
+          )}
           <ul className="divide-y border-t">
-            {disabled.map((agent, index) => (
+            {disabledList.pageRows.map((agent) => (
               <li
                 key={agent.id}
                 className="flex flex-wrap items-center gap-3 p-3"
@@ -932,6 +1051,7 @@ export default function AiAgentsPage() {
                     >
                       {t(/* i18n-dynamic */ `aiAgentsPage.kinds.${agent.kind}`)}
                     </span>
+                    <OwnerOrgName orgId={agent.orgId} testId={`ai-agent-org-${agent.id}`} />
                     {agent.allOrgs && (
                       <span
                         className={badgeClass('info', { size: 'sm' })}
@@ -962,23 +1082,24 @@ export default function AiAgentsPage() {
                 >
                   {t('aiAgentsPage.actions.runs')}
                 </a>
-                <button
+                {mayChangeAgent(agent) && <button
                   type="button"
                   // The all-disabled empty state's primary CTA focuses THIS
                   // button on the first row (Finding 4) — only ever the first,
                   // so re-enabling agents one at a time never leaves the ref
                   // pointing at a row that has since left the list.
-                  ref={index === 0 ? firstDisabledReenableRef : undefined}
+                  ref={agent === disabledList.pageRows.find(mayChangeAgent) ? firstDisabledReenableRef : undefined}
                   onClick={() => void reenable(agent)}
                   disabled={enablingId !== null}
                   className="rounded-md border px-3 py-1.5 text-sm font-medium disabled:opacity-60"
                   data-testid={`ai-agent-reenable-${agent.id}`}
                 >
                   {t('aiAgentsPage.actions.reenable')}
-                </button>
+                </button>}
               </li>
             ))}
           </ul>
+          {disabledList.pager && <ListPager {...disabledList.pager} />}
         </details>
       )}
       </>

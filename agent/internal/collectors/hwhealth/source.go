@@ -6,6 +6,11 @@ type Availability struct {
 	Path      string
 	Version   string
 	Available bool
+	// Refused says why an installed tool is not used. Empty when the tool is
+	// available, and when none was found.
+	Refused string
+	// retry asks for a new detection in the next cycle instead of in an hour.
+	retry bool
 }
 
 type Result struct {

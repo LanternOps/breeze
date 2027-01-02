@@ -3,9 +3,6 @@ import {
   FileText,
   Calendar,
   Download,
-  Play,
-  Pencil,
-  Trash2,
   Plus,
   Clock,
   CheckCircle,
@@ -16,14 +13,27 @@ import {
   Layers
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { runAction, ActionError } from '@/lib/runAction';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
+import { ActionMenu, type ActionMenuItem } from '../shared/ActionMenu';
+import { OverflowTabs } from '../shared/OverflowTabs';
 import { PageHeader } from '../shared/PageHeader';
+import { SortableTh } from '../shared/SortableTh';
+import { FilterSelect } from '../shared/FilterSelect';
+import { SearchBox } from '../shared/filter/SearchBox';
+import { NoMatchState } from '../shared/states/NoMatchState';
+import { useReportActions } from './reportActions';
 import { useJwtClaims } from '@/lib/authScope';
 import { CoversCell } from './CoversCell';
+import { ListCutNote } from './ListCutNote';
+import { isCut, mergePage, NO_ROWS, type PagedRows } from './pagedRows';
+import { loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
+import { LoadErrorState } from '../shared/states/LoadErrorState';
+import { LoadingState } from '../shared/states/LoadingState';
+import { readBody } from '../shared/states/useRead';
 import { DeliveryStatusChip, type ReportDeliveryStatus } from './DeliveryStatusChip';
 import { useHashState } from '@/lib/useHashState';
+import { usePageHistory } from '@/lib/usePageHistory';
 import { fetchSeriesList } from './series/seriesApi';
 import { ReportsFilterChips } from './series/ReportsFilterChips';
 import { SeriesListRow } from './series/SeriesListRow';
@@ -33,11 +43,18 @@ import {
   DEFAULT_REPORTS_LIST_VIEW,
   filterListEntries,
   formatReportsListHash,
+  nextSort,
+  REPORT_SCHEDULES,
+  searchListEntries,
+  sortListEntries,
+  parseReportRunHash,
   parseReportsListHash,
+  type ReportRunLink,
+  type ReportsListSort,
   type ReportsListView,
 } from './series/listModel';
 import type { SeriesDetail } from './series/types';
-import { exportReport, downloadBlob, getBrowserTimezone, type PostureSummary } from './reportExport';
+import { exportReport, downloadBlob, getBrowserTimezone, type PostureSummary, type ReportDeviceGroups } from './reportExport';
 import { serverBrandingFrom } from './serverBranding';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import {
@@ -59,11 +76,16 @@ import {
   type MrrRenewalsSummary,
   type QuoteWinRateSummary,
   type ClientProfitabilitySummary,
+  REPORT_TYPES,
+  REPORT_NOTE_HEADER,
+  REPORT_NOTE_PDF_TOO_LARGE,
   type ReportType as SharedReportType
 } from '@breeze/shared';
 import { useTranslation } from 'react-i18next';
-import { useStableT } from '@/lib/i18n/useStableT';
-import { replaceUrl } from '../../lib/replaceUrl';
+import { isSystemManagedReportType } from './systemManagedReports';
+import { pushUrl, replaceUrl } from '../../lib/replaceUrl';
+
+const UNREAD: LoadError = { kind: 'error', retryable: true };
 
 // Derived from the canonical tuple in `@breeze/shared`
 // (`packages/shared/src/reportTypes.ts`) rather than hand-listed. The
@@ -73,20 +95,7 @@ import { replaceUrl } from '../../lib/replaceUrl';
 // files.
 export type ReportType = SharedReportType;
 
-/**
- * Report types the API owns end to end: the AI schedule creates the definition,
- * fires the run, and stores the snapshot, so every mutating route
- * (create/update/delete/generate/reauthorize) answers
- * `409 { error: 'system_managed_report' }`. Offering Generate/Edit/Delete on
- * such a row could only ever produce that 409, so the list shows a single read
- * action instead. Mirrors `isSystemManagedReportDefinition` in
- * `apps/api/src/routes/reports/helpers.ts` — keep the two in sync.
- */
-const SYSTEM_MANAGED_REPORT_TYPES = new Set<ReportType>(['ai_org_narrative', 'ai_fleet_design']);
-
-export function isSystemManagedReportType(type: ReportType): boolean {
-  return SYSTEM_MANAGED_REPORT_TYPES.has(type);
-}
+export { isSystemManagedReportType };
 
 export type ReportSchedule = 'one_time' | 'daily' | 'weekly' | 'monthly';
 
@@ -112,6 +121,8 @@ export type Report = {
   orgName?: string | null;
   /** Multi-org series W01: the latest SCHEDULED run's delivery outcome (manual runs excluded). */
   lastDeliveryStatus?: ReportDeliveryStatus | null;
+  /** The zone the schedule runs in; null when this user cannot read it. */
+  scheduleTimezone?: string | null;
   portalSelfService: boolean;
   lastGeneratedAt: string | null;
   createdAt: string;
@@ -140,11 +151,13 @@ export type ReportRun = {
 };
 
 type ReportsListProps = {
-  onEdit?: (report: Report) => void;
-  onGenerate?: (report: Report) => void;
-  onDelete?: (report: Report) => void;
   timezone?: string;
 };
+
+/** The column of the row menu stays in sight while the table scrolls sideways. */
+const ACTIONS_CELL = 'sticky right-0 bg-card';
+/** The colour of the row of heads (`bg-muted/40`) over the card, opaque: nothing shines through while the table scrolls. */
+const ACTIONS_HEAD = 'sticky right-0 bg-card bg-linear-to-r from-muted/40 to-muted/40 px-4 py-3 text-right font-medium';
 
 /** Extract the filename from a Content-Disposition header, if present. */
 function parseContentDispositionFilename(header: string | null): string | null {
@@ -171,17 +184,27 @@ function recipientCountOf(config: Record<string, unknown> | undefined): number {
   return Array.isArray(raw) ? raw.filter((r) => typeof r === 'string' && r.trim() !== '').length : 0;
 }
 
-export default function ReportsList({ onEdit, onGenerate, onDelete, timezone }: ReportsListProps) {
+export default function ReportsList({ timezone }: ReportsListProps) {
   const { t } = useTranslation('reports');
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const effectiveTimezone = timezone || getBrowserTimezone();
-  const [reports, setReports] = useState<Report[]>([]);
-  const [recentRuns, setRecentRuns] = useState<ReportRun[]>([]);
-  const [loading, setLoading] = useState(true);
+  // The rows of `GET /reports`, page by page, and the partner-wide rows merged
+  // into them (which carry no part of the server's total for the first).
+  const [own, setOwn] = useState<PagedRows<Report>>(NO_ROWS);
+  const [partnerWide, setPartnerWide] = useState<Report[]>([]);
+  const [runs, setRuns] = useState<PagedRows<ReportRun>>(NO_ROWS);
+  const [runsState, setRunsState] = useState<'loading' | 'ready' | 'failed'>('loading');
+  const [runsError, setRunsError] = useState<LoadError>(UNREAD);
+  const [loadingMore, setLoadingMore] = useState<'reports' | 'runs' | null>(null);
+  const ownPages = useRef(1);
+  /** The type and schedule that `own` was read with: rows of another filter are never added to it. */
+  const ownFilter = useRef<string | null>(null);
+  const runPages = useRef(1);
+  /** Which list is on screen (`listKey`): another organization's rows are never shown as this one's. */
+  const [shownKey, setShownKey] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  /** Why the reports could not be read; `error` is of an action on one of them. */
+  const [loadError, setLoadError] = useState<LoadError | null>(null);
   const [error, setError] = useState<string>();
-  const [generatingIds, setGeneratingIds] = useState<Set<string>>(new Set());
-  const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<'reports' | 'runs'>('reports');
   const { currentOrgId } = useOrgStore();
   const jwtClaims = useJwtClaims();
   // Absent = a session persisted before the field existed; treated as capable
@@ -223,12 +246,28 @@ export default function ReportsList({ onEdit, onGenerate, onDelete, timezone }: 
   const [seriesDetails, setSeriesDetails] = useState<SeriesDetail[]>([]);
   const [seriesLoadFailed, setSeriesLoadFailed] = useState(false);
   const [view, setView] = useHashState<ReportsListView>(DEFAULT_REPORTS_LIST_VIEW, parseReportsListHash);
-  const updateView = useCallback((next: ReportsListView) => {
+  // A link to one run (from an agent run's record): Recent runs, narrowed to that report.
+  const [openedRun, setOpenedRun] = useHashState<ReportRunLink | null>(null, parseReportRunHash);
+  const openedReportId = openedRun?.reportId;
+  const activeTab = openedRun || view.tab === 'runs' ? 'runs' : 'saved';
+  usePageHistory();
+  const showAllRuns = useCallback(() => {
+    setOpenedRun(null);
+    setView({ ...DEFAULT_REPORTS_LIST_VIEW, tab: 'runs' });
+    replaceUrl(`${window.location.pathname}${window.location.search}#runs`);
+  }, [setOpenedRun, setView]);
+  /** `step`: Back leads to the view before. A search or a sort only rewrites the address. */
+  const updateView = useCallback((next: ReportsListView, step = true) => {
+    setOpenedRun(null);
     setView(next);
     const hash = formatReportsListHash(next);
-    if (hash) window.location.hash = hash;
-    else replaceUrl(`${window.location.pathname}${window.location.search}`);
-  }, [setView]);
+    const url = `${window.location.pathname}${window.location.search}${hash ? `#${hash}` : ''}`;
+    if (!step) replaceUrl(url);
+    else if (hash) window.location.hash = hash;
+    // An empty hash would leave a lone "#"; only a step away from another view adds an entry.
+    else if (window.location.hash) pushUrl(url);
+  }, [setOpenedRun, setView]);
+  const narrow = (part: Partial<ReportsListView>) => updateView({ ...view, ...part }, false);
   const [partnerWideIncomplete, setPartnerWideIncomplete] = useState(false);
 
   const fetchPartnerWideReports = useCallback(async (): Promise<PartnerWideFetch> => {
@@ -274,16 +313,37 @@ export default function ReportsList({ onEdit, onGenerate, onDelete, timezone }: 
   // Each list fetch takes a sequence number; only the newest may write state,
   // so an older (e.g. pre-merge) response landing late cannot clobber it.
   const fetchSeq = useRef(0);
+  // Grouped: children are represented by their series row, so they must
+  // not consume the (50-row) first page.
+  const readOwnPage = useCallback(async (page: number, before: Report[]): Promise<PagedRows<Report>> => {
+    const query = [
+      grouped && 'series=exclude',
+      view.type && `type=${view.type}`,
+      view.schedule && `schedule=${view.schedule}`,
+      page > 1 && `page=${page}`,
+    ].filter(Boolean).join('&');
+    const response = await fetchWithAuth(query ? `/reports?${query}` : '/reports');
+    return mergePage(before, await readBody<unknown>(response));
+  }, [grouped, view.type, view.schedule]);
+
+  // As many pages as were on screen, so a refresh never takes rows away.
+  const readOwnPages = useCallback(async (pages: number) => {
+    let list = await readOwnPage(1, []);
+    for (let page = 2; page <= pages && isCut(list); page++) list = await readOwnPage(page, list.rows);
+    return list;
+  }, [readOwnPage]);
+
+  const listKey = `${currentOrgId ?? 'all'}/${grouped}/${mergePartnerWide}`;
   const fetchReports = useCallback(async () => {
     const seq = ++fetchSeq.current;
     const isCurrent = () => seq === fetchSeq.current;
+    const filter = `${view.type ?? ''}/${view.schedule ?? ''}`;
     try {
-      setLoading(true);
+      setRefreshing(true);
+      setLoadError(null);
       setError(undefined);
-      const [response, partnerWide, seriesResult] = await Promise.all([
-        // Grouped: children are represented by their series row, so they must
-        // not consume the (50-row) first page.
-        fetchWithAuth(grouped ? '/reports?series=exclude' : '/reports'),
+      const [ownRows, partnerWideResult, seriesResult] = await Promise.all([
+        readOwnPages(ownPages.current),
         mergePartnerWide
           ? fetchPartnerWideReports()
           : Promise.resolve<PartnerWideFetch>({ rows: [], complete: true }),
@@ -298,109 +358,122 @@ export default function ReportsList({ onEdit, onGenerate, onDelete, timezone }: 
             )
           : Promise.resolve({ rows: [] as SeriesDetail[], failed: false, forbidden: false }),
       ]);
-      if (!response.ok) {
-        throw new Error(stableT('reports.reportsList.errors.fetchReports'));
-      }
-      const data = await response.json();
       if (!isCurrent()) return;
-      const own: Report[] = data.data ?? [];
-      const seen = new Set(own.map((r) => r.id));
-      setReports([...own, ...partnerWide.rows.filter((r) => !seen.has(r.id))]);
-      setPartnerWideIncomplete(!partnerWide.complete);
+      setShownKey(listKey);
+      setOwn(ownRows);
+      ownFilter.current = filter;
+      setPartnerWide(partnerWideResult.rows);
+      setPartnerWideIncomplete(!partnerWideResult.complete);
       setSeriesDetails(seriesResult.rows);
       setSeriesLoadFailed(seriesResult.failed);
       // Refetches ungrouped: `grouped` flips, so fetchReports (and its effect) re-run.
       if (seriesResult.forbidden) setSeriesForbidden(true);
     } catch (err) {
       if (!isCurrent()) return;
-      setError(err instanceof Error ? err.message : stableT('reports.reportsList.errors.generic'));
+      if (ownFilter.current !== filter) setOwn(NO_ROWS);
+      setLoadError(loadErrorFromThrown(err) ?? UNREAD);
     } finally {
-      if (isCurrent()) setLoading(false);
+      if (isCurrent()) setRefreshing(false);
     }
-  }, [stableT, mergePartnerWide, fetchPartnerWideReports, grouped]);
+  }, [mergePartnerWide, fetchPartnerWideReports, readOwnPages, grouped, listKey, view.type, view.schedule]);
 
-  const fetchRecentRuns = useCallback(async () => {
+  const loadMoreReports = async () => {
+    // A refresh that starts meanwhile wins; this page is then dropped.
+    const seq = fetchSeq.current;
+    setLoadingMore('reports');
     try {
-      // Cross-org on purpose: GET /reports/runs honors ?orgId= since #6771, and
-      // ambient injection would narrow this panel to the switcher's org (and
-      // drop partner-owned runs). Kept as the all-accessible-orgs listing.
-      const response = await fetchWithAuth('/reports/runs?limit=20', { skipOrgIdInjection: true });
-      if (!response.ok) {
-        console.error('Failed to fetch recent runs:', response.status);
-        return;
-      }
-      const data = await response.json();
-      setRecentRuns(data.data ?? []);
+      const pages = ownPages.current + 1;
+      let next = await readOwnPage(pages, own.rows);
+      // Rows moved between pages: nothing new came, though there is more.
+      if (isCut(next) && next.rows.length === own.rows.length) next = await readOwnPages(pages);
+      if (seq !== fetchSeq.current) return;
+      ownPages.current = pages;
+      setOwn(next);
+      setLoadError(null);
+    } catch (err) {
+      if (seq === fetchSeq.current) setLoadError(loadErrorFromThrown(err) ?? UNREAD);
+    } finally {
+      setLoadingMore(null);
+    }
+  };
+
+  // Cross-org on purpose: GET /reports/runs honors ?orgId= since #6771, and
+  // ambient injection would narrow this panel to the switcher's org (and
+  // drop partner-owned runs). Kept as the all-accessible-orgs listing; the
+  // panel says so while an organization is selected.
+  const readRunPages = useCallback(async (pages: number): Promise<PagedRows<ReportRun>> => {
+    let list: PagedRows<ReportRun> = NO_ROWS;
+    for (let page = 1; page <= pages && (page === 1 || isCut(list)); page++) {
+      const response = await fetchWithAuth(`/reports/runs?limit=20${openedReportId ? `&reportId=${openedReportId}` : ''}${page > 1 ? `&page=${page}` : ''}`, { skipOrgIdInjection: true });
+      list = mergePage(list.rows, await readBody<unknown>(response));
+    }
+    return list;
+  }, [openedReportId]);
+
+  const runsSeq = useRef(0);
+  const shownRunPages = useRef(1);
+  // Always from the first page: new runs come in at the top.
+  const fetchRecentRuns = useCallback(async (pages = runPages.current) => {
+    const seq = ++runsSeq.current;
+    // Set before the read, so that a refresh taking its place asks for as many pages.
+    runPages.current = pages;
+    try {
+      const next = await readRunPages(pages);
+      if (seq !== runsSeq.current) return;
+      shownRunPages.current = pages;
+      setRuns(next);
+      setRunsState('ready');
     } catch (err) {
       console.error('Failed to fetch recent runs:', err);
+      if (seq !== runsSeq.current) return;
+      runPages.current = shownRunPages.current;
+      setRunsError(loadErrorFromThrown(err) ?? UNREAD);
+      setRunsState('failed');
     }
-  }, []);
+  }, [readRunPages]);
+
+  const loadMoreRuns = async () => {
+    setLoadingMore('runs');
+    await fetchRecentRuns(runPages.current + 1);
+    setLoadingMore(null);
+  };
 
   useEffect(() => {
+    // Another organization, or another set of rows: from the first page again.
+    ownPages.current = 1;
     fetchReports();
   }, [fetchReports]);
 
   // Separate effect: the runs list does not depend on the partner-wide merge
   // flag, so resolving the token must not refetch it.
   useEffect(() => {
-    fetchRecentRuns();
+    // Another set of runs: from the first page again.
+    fetchRecentRuns(1);
   }, [fetchRecentRuns]);
 
-  const handleGenerate = async (report: Report) => {
-    setGeneratingIds(prev => new Set([...prev, report.id]));
-    try {
-      await runAction({
-        request: () => fetchWithAuth(`/reports/${report.id}/generate`, {
-          method: 'POST'
-        }),
-        errorFallback: t('reports.reportsList.errors.generateReport'),
-        successMessage: t('reports.reportsList.success.generated', { name: report.name })
-      });
+  // What a dialog or a menu calls when it is done, maybe after the filter was changed.
+  const latestReads = useRef({ reports: fetchReports, runs: fetchRecentRuns });
+  latestReads.current = { reports: fetchReports, runs: fetchRecentRuns };
+  const rereadReports = useCallback(() => void latestReads.current.reports(), []);
 
-      onGenerate?.(report);
+  const actions = useReportActions<Report>({
+    onGenerated: () => {
       // The run completes synchronously server-side (lastGeneratedAt is
       // already updated), so the row must be refetched now, not just the
       // recent-runs list — otherwise it keeps reading "Never" until reload.
-      fetchReports();
+      void fetchReports();
       // Refresh runs after a short delay
-      setTimeout(fetchRecentRuns, 1500);
-    } catch (err) {
-      if (err instanceof ActionError && err.status === 401) return;
-      if (!(err instanceof ActionError)) {
-        setError(err instanceof Error ? err.message : t('reports.reportsList.errors.generateReport'));
-      }
-    } finally {
-      setGeneratingIds(prev => {
-        const next = new Set(prev);
-        next.delete(report.id);
-        return next;
-      });
-    }
-  };
-
-  const handleDelete = async (report: Report) => {
-    if (!confirm(t('reports.reportsList.confirmDelete', { name: report.name }))) {
-      return;
-    }
-
-    setDeletingId(report.id);
-    try {
-      const response = await fetchWithAuth(`/reports/${report.id}`, {
-        method: 'DELETE'
-      });
-
-      if (!response.ok) {
-        throw new Error(t('reports.reportsList.errors.deleteReport'));
-      }
-
-      onDelete?.(report);
-      fetchReports();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t('reports.reportsList.errors.deleteReport'));
-    } finally {
-      setDeletingId(null);
-    }
-  };
+      setTimeout(() => void latestReads.current.runs(), 1500);
+    },
+    onGenerateFailed: () => void fetchRecentRuns(),
+    onDeleted: ({ id }) => {
+      const without = (rows: Report[]) => rows.filter((row) => row.id !== id);
+      setOwn((shown) => ({ ...shown, rows: without(shown.rows) }));
+      setPartnerWide(without);
+      void fetchReports();
+      void fetchRecentRuns();
+    },
+  });
 
   const getStatusIcon = (status: ReportRun['status']) => {
     switch (status) {
@@ -416,6 +489,8 @@ export default function ReportsList({ onEdit, onGenerate, onDelete, timezone }: 
   };
 
   const [downloadingRunId, setDownloadingRunId] = useState<string | null>(null);
+  // The last download was saved as CSV because the run is too large for a PDF.
+  const [pdfTooLarge, setPdfTooLarge] = useState(false);
   const [openingReportId, setOpeningReportId] = useState<string | null>(null);
 
   const getReportTypeLabel = (type: ReportType) => t(/* i18n-dynamic */ `reports.reportsList.reportTypes.${type}`);
@@ -425,6 +500,7 @@ export default function ReportsList({ onEdit, onGenerate, onDelete, timezone }: 
 
   const handleDownload = async (run: ReportRun) => {
     setDownloadingRunId(run.id);
+    setPdfTooLarge(false);
     try {
       const res = await fetchWithAuth(`/reports/runs/${run.id}/download`);
       if (!res.ok) {
@@ -445,15 +521,17 @@ export default function ReportsList({ onEdit, onGenerate, onDelete, timezone }: 
           rows?: unknown[];
           summary?: unknown;
           previous?: { generatedAt?: string | null; summary?: unknown };
+          deviceGroups?: ReportDeviceGroups;
         } | undefined;
         const rows = data?.rows ?? [];
-        await exportReport(rows, {
+        const saved = await exportReport(rows, {
           format: 'pdf',
           reportType: payload.type ?? run.reportType ?? 'report',
           timezone: effectiveTimezone,
           // #12048: branding the API resolved for the run's org; used only when
           // the partner branding is unreadable here (org-scoped staff).
           serverBranding: serverBrandingFrom(payload.branding),
+          deviceGroups: data?.deviceGroups,
           // The posture / executive-summary covers and the AI org narrative
           // body consume this snapshot; ignored by other report types.
           summary: data?.summary as
@@ -492,6 +570,7 @@ export default function ReportsList({ onEdit, onGenerate, onDelete, timezone }: 
           // when the stored run snapshot captured a prior baseline.
           previous: data?.previous,
         });
+        setPdfTooLarge(saved === 'csv');
         return;
       }
 
@@ -501,6 +580,7 @@ export default function ReportsList({ onEdit, onGenerate, onDelete, timezone }: 
         parseContentDispositionFilename(res.headers.get('content-disposition')) ??
         `${run.reportType ?? 'report'}-report.csv`;
       downloadBlob(blob, filename);
+      setPdfTooLarge(res.headers.get(REPORT_NOTE_HEADER) === REPORT_NOTE_PDF_TOO_LARGE);
     } catch (err) {
       setError(err instanceof Error ? err.message : t('reports.reportsList.errors.downloadFailed'));
     } finally {
@@ -517,6 +597,7 @@ export default function ReportsList({ onEdit, onGenerate, onDelete, timezone }: 
    */
   const handleOpenLatest = async (report: Report) => {
     setOpeningReportId(report.id);
+    setPdfTooLarge(false);
     try {
       const res = await fetchWithAuth(
         `/reports/runs?reportId=${encodeURIComponent(report.id)}&status=completed&limit=1`,
@@ -541,19 +622,60 @@ export default function ReportsList({ onEdit, onGenerate, onDelete, timezone }: 
     }
   };
 
+  const deliveryHint = (status: ReportDeliveryStatus | null | undefined): string | undefined => {
+    switch (status) {
+      case 'no_recipients': return t('reports.reportsList.delivery.noRecipientsHint');
+      case 'partial': return t('reports.reportsList.delivery.partialHint');
+      case 'failed': return t('reports.reportsList.delivery.failedHint');
+      default: return undefined;
+    }
+  };
+
   const formatDate = (dateStr: string | null) => {
     if (!dateStr) return t('reports.reportsList.never');
     return formatDateTime(dateStr, { timeZone: effectiveTimezone });
   };
 
+  const loaded = shownKey === listKey;
+  const ownIds = new Set(own.rows.map((report) => report.id));
+  const addedPartnerWide = partnerWide.filter((report) => !ownIds.has(report.id));
+  const reports = loaded ? [...own.rows, ...addedPartnerWide] : [];
   const entries = buildListEntries(reports, seriesDetails, grouped);
-  const visibleEntries = filterListEntries(entries, view.filter);
+  const visibleEntries = sortListEntries(searchListEntries(filterListEntries(entries, view.filter), view), view, getReportTypeLabel);
+  // The type and the schedule are asked of the server, so an empty answer is then no empty list.
+  const narrowed = view.filter !== 'all' || Boolean(view.q || view.type || view.schedule);
+  const sortHead = (sort: ReportsListSort, label: string) => (
+    <SortableTh
+      namespace="common"
+      label={label}
+      sortKey={sort}
+      activeSort={view.sort}
+      direction={view.dir ?? 'asc'}
+      onSort={(key) => updateView(nextSort(view, key), false)}
+      testId={`reports-sort-${sort}`}
+      className="px-4 [&>button]:text-left"
+    />
+  );
+  /** Generate, Edit and Delete, after the last result, which can be opened whoever manages the report. */
+  const menuItems = (report: Report): ActionMenuItem[] => [
+    ...(report.lastGeneratedAt || actions.lockReason(report)
+      ? [{
+          id: 'open-latest',
+          label: t('reports.reportsList.aiNarrative.openLatest'),
+          description: report.lastGeneratedAt ? undefined : t('reports.reportsList.notGeneratedYet'),
+          disabled: !report.lastGeneratedAt || openingReportId === report.id,
+          onSelect: () => void handleOpenLatest(report),
+          testId: `report-open-latest-${report.id}`,
+        }]
+      : []),
+    ...actions.items(report),
+  ];
   // A hash naming a series that isn't listed (deleted, other partner) expands nothing.
   const expandedSeriesId = seriesDetails.some((d) => d.series.id === view.seriesId) ? view.seriesId : null;
 
   const renderReportRow = (report: Report) => (
                     <tr key={report.id} data-testid={`report-row-${report.id}`} className="hover:bg-muted/30">
-                      <td className="px-4 py-3">
+                      <td className="min-w-48 px-4 py-3">
                         <div className="flex items-center gap-2">
                           <FileText className="h-4 w-4 text-muted-foreground" />
                           <span className="font-medium">{report.name}</span>
@@ -585,6 +707,11 @@ export default function ReportsList({ onEdit, onGenerate, onDelete, timezone }: 
                               )
                             )}
                           </div>
+                          {report.portalSelfService && (
+                            <p data-testid={`report-locked-${report.id}`} className="mt-1 max-w-sm text-xs text-muted-foreground">
+                              {actions.lockReason(report)}
+                            </p>
+                          )}
                       </td>
                       <td className="px-4 py-3">
                         {/* Multi-org series W01 (spec §3.7): replaces the lone
@@ -611,26 +738,26 @@ export default function ReportsList({ onEdit, onGenerate, onDelete, timezone }: 
                           {getScheduleLabel(report.schedule)}
                         </span>
                         {report.schedule !== 'one_time' && (
-                          /* Computed in the viewer's timezone; the worker fires in the
-                             org's timezone, so this is a close approximation shown to
-                             the user, not a contract for when the run actually fires.
-                             System-managed rows are fired by the AI schedule, not by
+                          /* In the zone the worker fires in, by its name. System-managed rows are fired by the AI schedule, not by
                              this definition's cadence, so no occurrence is computed. */
                           <p className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
                             <span>
                               {isSystemManagedReportType(report.type)
                                 ? t('reports.reportsList.aiNarrative.managedBySchedule')
-                                : t('reports.reportsList.nextOccurrence', {
-                                    next: formatNextOccurrence(
-                                      nextOccurrence(
-                                        new Date(),
-                                        report.schedule as ScheduleCadence,
-                                        scheduleConfigOf(report.config),
-                                        effectiveTimezone
+                                : report.scheduleTimezone
+                                  ? t('reports.reportsList.nextOccurrence', {
+                                      next: formatNextOccurrence(
+                                        nextOccurrence(
+                                          new Date(),
+                                          report.schedule as ScheduleCadence,
+                                          scheduleConfigOf(report.config),
+                                          report.scheduleTimezone
+                                        ),
+                                        { weekday: report.schedule === 'weekly' }
                                       ),
-                                      { weekday: report.schedule === 'weekly' }
-                                    )
-                                  })}
+                                      zone: report.scheduleTimezone
+                                    })
+                                  : t('reports.reportsList.nextZoneUnknown')}
                             </span>
                             {recipientCountOf(report.config) > 0 && (
                               <span className="inline-flex items-center gap-1" title={t('reports.reportsList.emailRecipients')}>
@@ -640,15 +767,12 @@ export default function ReportsList({ onEdit, onGenerate, onDelete, timezone }: 
                             )}
                           </p>
                         )}
-                        {report.lastDeliveryStatus === 'no_recipients' && (
-                          <div className="mt-1">
-                            <DeliveryStatusChip
-                              testId={`report-no-recipients-${report.id}`}
-                              status="no_recipients"
-                              title={t('reports.reportsList.delivery.noRecipientsHint')}
-                            />
-                          </div>
-                        )}
+                        <DeliveryStatusChip
+                          testId={`report-delivery-${report.id}`}
+                          status={report.lastDeliveryStatus}
+                          title={deliveryHint(report.lastDeliveryStatus)}
+                          className="mt-1"
+                        />
                       </td>
                       <td className="px-4 py-3 text-sm">
                         {getFormatLabel(report.format)}
@@ -656,88 +780,21 @@ export default function ReportsList({ onEdit, onGenerate, onDelete, timezone }: 
                       <td className="px-4 py-3 text-sm text-muted-foreground">
                         {formatDate(report.lastGeneratedAt)}
                       </td>
-                      <td className="px-4 py-3">
-                        <div className="flex items-center justify-end gap-1">
-                          {isSystemManagedReportType(report.type) || report.portalSelfService ? (
-                            /* Generate/Edit/Delete all return 409 for these —
-                               system-managed always, portal self-service
-                               (#4562) while the customer portal exposes
-                               reports — so the row offers reading the newest
-                               run only. Read-only, not invisible: the MSP can
-                               still open what the customer sees. A row that
-                               was never generated has nothing to open. */
-                            !report.lastGeneratedAt ? (
-                              <span
-                                data-testid={`report-open-latest-empty-${report.id}`}
-                                className="px-3 text-xs text-muted-foreground"
-                              >
-                                {t('reports.reportsList.notGeneratedYet')}
-                              </span>
-                            ) : (
-                            <button
-                              type="button"
-                              data-testid={`report-open-latest-${report.id}`}
-                              onClick={() => handleOpenLatest(report)}
-                              disabled={openingReportId === report.id}
-                              className="flex h-8 items-center gap-1 rounded-md border px-3 text-sm hover:bg-muted disabled:opacity-50"
-                            >
-                              {openingReportId === report.id ? (
-                                <Loader2 className="h-4 w-4 animate-spin" />
-                              ) : (
-                                <Download className="h-4 w-4" />
-                              )}
-                              {t('reports.reportsList.aiNarrative.openLatest')}
-                            </button>
-                            )
-                          ) : (
-                            <>
-                              <button
-                                type="button"
-                                data-testid={`report-generate-${report.id}`}
-                                onClick={() => handleGenerate(report)}
-                                disabled={generatingIds.has(report.id)}
-                                className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted disabled:opacity-50"
-                                title={t('reports.reportsList.actions.generateNow')}
-                              >
-                                {generatingIds.has(report.id) ? (
-                                  <Loader2 className="h-4 w-4 animate-spin" />
-                                ) : (
-                                  <Play className="h-4 w-4" />
-                                )}
-                              </button>
-                              <button
-                                type="button"
-                                data-testid={`report-edit-${report.id}`}
-                                onClick={() => onEdit?.(report)}
-                                className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted"
-                                title={t('reports.reportsList.actions.edit')}
-                              >
-                                <Pencil className="h-4 w-4" />
-                              </button>
-                              {!report.seriesId && (
-                              <button
-                                type="button"
-                                data-testid={`report-delete-${report.id}`}
-                                onClick={() => handleDelete(report)}
-                                disabled={deletingId === report.id}
-                                className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted text-destructive disabled:opacity-50"
-                                title={t('reports.reportsList.actions.delete')}
-                              >
-                                {deletingId === report.id ? (
-                                  <Loader2 className="h-4 w-4 animate-spin" />
-                                ) : (
-                                  <Trash2 className="h-4 w-4" />
-                                )}
-                              </button>
-                              )}
-                            </>
-                          )}
+                      <td className={cn(ACTIONS_CELL, 'px-4 py-3')}>
+                        <div className="flex items-center justify-end gap-2">
+                          {(actions.isBusy(report) || openingReportId === report.id) && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" aria-hidden="true" />}
+                          <ActionMenu
+                            label={t('reports.reportActions.menu', { name: report.name })}
+                            items={menuItems(report)}
+                            testId={`report-actions-${report.id}`}
+                            triggerClassName="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted"
+                          />
                         </div>
                       </td>
                     </tr>
   );
 
-  if (loading) {
+  if (!loaded && !loadError) {
     return (
       <div className="flex items-center justify-center py-12">
         <div className="text-center">
@@ -748,20 +805,16 @@ export default function ReportsList({ onEdit, onGenerate, onDelete, timezone }: 
     );
   }
 
-  if (error && reports.length === 0) {
-    return (
-      <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-        <p className="text-sm text-destructive">{error}</p>
-        <button
-          type="button"
-          onClick={fetchReports}
-          className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
-        >
-          {t('reports.reportsList.tryAgain')}
-        </button>
-      </div>
-    );
-  }
+  const loadFailure = loadError && (
+    <LoadErrorState
+      error={loadError}
+      title={t('reports.reportsList.errors.fetchReports')}
+      onRetry={() => void fetchReports()}
+      testId="reports-error"
+    />
+  );
+  // With a filter set the page stays, so that the filter can be taken back.
+  if (loadFailure && ((reports.length === 0 && !(loaded && narrowed)) || loadError?.kind === 'forbidden')) return loadFailure;
 
   return (
     <div className="space-y-6">
@@ -795,45 +848,36 @@ export default function ReportsList({ onEdit, onGenerate, onDelete, timezone }: 
         }
       />
 
+      {loadFailure}
+
       {error && (
         <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
           {error}
         </div>
       )}
 
-      {/* Tabs */}
-      <div className="border-b">
-        <div className="flex gap-4">
-          <button
-            type="button"
-            data-testid="reports-tab-saved"
-            onClick={() => setActiveTab('reports')}
-            className={cn(
-              'pb-3 text-sm font-medium transition-colors',
-              activeTab === 'reports'
-                ? 'border-b-2 border-primary text-foreground'
-                : 'text-muted-foreground hover:text-foreground'
-            )}
-          >
-            {t('reports.reportsList.tabs.savedReports')}
-          </button>
-          <button
-            type="button"
-            data-testid="reports-tab-runs"
-            onClick={() => setActiveTab('runs')}
-            className={cn(
-              'pb-3 text-sm font-medium transition-colors',
-              activeTab === 'runs'
-                ? 'border-b-2 border-primary text-foreground'
-                : 'text-muted-foreground hover:text-foreground'
-            )}
-          >
-            {t('reports.reportsList.tabs.recentRuns')}
-          </button>
+      {pdfTooLarge && (
+        <div
+          role="status"
+          data-testid="report-download-note"
+          className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm"
+        >
+          {t('reports.reportsList.notes.pdfTooLarge')}
         </div>
-      </div>
+      )}
 
-      {activeTab === 'reports' && (
+      <OverflowTabs
+        tabs={[
+          { id: 'saved', label: t('reports.reportsList.tabs.savedReports'), icon: <FileText className="h-4 w-4" /> },
+          { id: 'runs', label: t('reports.reportsList.tabs.recentRuns'), icon: <Clock className="h-4 w-4" /> },
+        ]}
+        activeTab={activeTab}
+        onTabChange={(id) => updateView({ ...view, tab: id === 'runs' ? 'runs' : undefined, seriesId: null })}
+        testIdPrefix="reports-tab-"
+        alwaysScroll
+      />
+
+      {activeTab === 'saved' && (
         <>
           {partnerWideIncomplete && (
             <p
@@ -844,16 +888,43 @@ export default function ReportsList({ onEdit, onGenerate, onDelete, timezone }: 
               {t('reports.reportsList.partnerWideIncomplete')}
             </p>
           )}
-          {showCombineBanner && <CombineBanner timezone={effectiveTimezone} onCombined={fetchReports} />}
+          {showCombineBanner && <CombineBanner timezone={effectiveTimezone} onCombined={rereadReports} />}
             {seriesLoadFailed && (
               <p data-testid="reports-series-load-failed" role="status" className="rounded-md border border-warning/40 bg-warning/10 px-4 py-2 text-sm">
                 {t('reports.series.list.loadFailed')}
               </p>
             )}
-            {entries.length > 0 && (
-              <ReportsFilterChips value={view.filter} onChange={(filter) => updateView({ ...view, filter })} />
+            {(entries.length > 0 || narrowed) && (
+              <div className="flex flex-wrap items-center gap-3">
+                <SearchBox framed value={view.q ?? ''} onChange={(q) => narrow({ q: q || undefined })} scope={t('reports.reportsList.search')} testId="reports-search" />
+                <FilterSelect
+                  label={t('reports.reportsList.table.type')}
+                  value={view.type ?? ''}
+                  onChange={(event) => narrow({ type: REPORT_TYPES.find((type) => type === event.target.value) })}
+                  data-testid="reports-filter-type"
+                  className="max-w-full sm:w-52"
+                >
+                  <option value="">{t('reports.reportsList.allTypes')}</option>
+                  {REPORT_TYPES.map((type) => ({ type, label: getReportTypeLabel(type) }))
+                    .sort((a, b) => a.label.localeCompare(b.label))
+                    .map(({ type, label }) => <option key={type} value={type}>{label}</option>)}
+                </FilterSelect>
+                <FilterSelect
+                  label={t('reports.reportsList.table.schedule')}
+                  value={view.schedule ?? ''}
+                  onChange={(event) => narrow({ schedule: REPORT_SCHEDULES.find((schedule) => schedule === event.target.value) })}
+                  data-testid="reports-filter-schedule"
+                  className="max-w-full sm:w-44"
+                >
+                  <option value="">{t('reports.reportsList.allSchedules')}</option>
+                  {REPORT_SCHEDULES.map((schedule) => <option key={schedule} value={schedule}>{getScheduleLabel(schedule)}</option>)}
+                </FilterSelect>
+                <ReportsFilterChips value={view.filter} onChange={(filter) => updateView({ ...view, filter })} />
+              </div>
             )}
-            {entries.length === 0 ? (
+            {entries.length === 0 && loadError ? null : entries.length === 0 && refreshing ? (
+              <LoadingState layout="rows" columns={7} testId="reports-refreshing" />
+            ) : entries.length === 0 && !narrowed ? (
             <div className="rounded-lg border border-dashed p-12 text-center">
               <FileText className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
               <h3 className="text-lg font-medium">{t('reports.reportsList.emptyReportsTitle')}</h3>
@@ -869,29 +940,22 @@ export default function ReportsList({ onEdit, onGenerate, onDelete, timezone }: 
               </a>
             </div>
           ) : (
-            <div className="rounded-lg border bg-card shadow-xs overflow-hidden">
+            <div aria-busy={refreshing} className="rounded-lg border bg-card shadow-xs">
+              <div className="overflow-x-auto">
               <table className="w-full">
                 <thead className="bg-muted/40">
-                  <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                    <th className="px-4 py-3">
-                      {t('reports.reportsList.table.name')}
-                    </th>
-                    <th className="px-4 py-3">
+                  <tr className="text-left text-xs font-medium text-muted-foreground">
+                    {sortHead('name', t('reports.reportsList.table.name'))}
+                    <th className="px-4 py-3 font-medium">
                       {t('reports.reportsList.table.covers')}
                     </th>
-                    <th className="px-4 py-3">
-                      {t('reports.reportsList.table.type')}
-                    </th>
-                    <th className="px-4 py-3">
-                      {t('reports.reportsList.table.schedule')}
-                    </th>
-                    <th className="px-4 py-3">
+                    {sortHead('type', t('reports.reportsList.table.type'))}
+                    {sortHead('schedule', t('reports.reportsList.table.schedule'))}
+                    <th className="px-4 py-3 font-medium">
                       {t('reports.reportsList.table.format')}
                     </th>
-                    <th className="px-4 py-3">
-                      {t('reports.reportsList.table.lastGenerated')}
-                    </th>
-                    <th className="px-4 py-3 text-right">
+                    {sortHead('lastGenerated', t('reports.reportsList.table.lastGenerated'))}
+                    <th className={ACTIONS_HEAD}>
                       {t('reports.reportsList.table.actions')}
                     </th>
                   </tr>
@@ -906,7 +970,7 @@ export default function ReportsList({ onEdit, onGenerate, onDelete, timezone }: 
                         onToggle={() =>
                           updateView({ ...view, seriesId: expandedSeriesId === entry.detail.series.id ? null : entry.detail.series.id })
                         }
-                        onChanged={fetchReports}
+                        onChanged={rereadReports}
                         timezone={effectiveTimezone}
                       />
                     ) : (
@@ -915,12 +979,24 @@ export default function ReportsList({ onEdit, onGenerate, onDelete, timezone }: 
                   )}
                   </tbody>
               </table>
+              </div>
               {visibleEntries.length === 0 && (
-                <p data-testid="reports-filter-no-matches" className="p-6 text-center text-sm text-muted-foreground">
-                  {t('reports.series.list.noMatches')}
-                </p>
+                <NoMatchState
+                  testId="reports-no-match"
+                  object={t('reports.reportsList.objects')}
+                  onClearFilters={() => narrow({ filter: 'all', q: undefined, type: undefined, schedule: undefined })}
+                />
               )}
-  
+              {isCut(own) && (
+                <ListCutNote
+                  testId="reports-list-cut"
+                  shown={own.rows.length}
+                  total={own.total!}
+                  loading={loadingMore === 'reports' || refreshing}
+                  onLoadMore={() => void loadMoreReports()}
+                  note={view.filter !== 'all' || view.q || view.sort ? t('reports.reportsList.filterOnShown') : undefined}
+                />
+              )}
             </div>
           )}
         </>
@@ -928,7 +1004,39 @@ export default function ReportsList({ onEdit, onGenerate, onDelete, timezone }: 
 
       {activeTab === 'runs' && (
         <>
-          {recentRuns.length === 0 ? (
+          {currentOrgId && jwtClaims.status === 'resolved' && jwtClaims.claims.scope !== 'organization' && (
+            <p className="text-sm text-muted-foreground" data-testid="reports-runs-all-orgs">
+              {t('reports.reportsList.runsAllOrganizations')}
+            </p>
+          )}
+          {openedRun && (
+            <p className="text-sm text-muted-foreground" data-testid="reports-runs-one-report">
+              {t('reports.reportsList.oneReport.note')}{' '}
+              {runsState === 'ready' && !runs.rows.some((run) => run.id === openedRun.runId) && `${t('reports.reportsList.oneReport.notShown')} `}
+              <button
+                type="button"
+                data-testid="reports-runs-show-all"
+                onClick={showAllRuns}
+                className="font-medium text-foreground underline"
+              >
+                {t('reports.reportsList.oneReport.showAll')}
+              </button>
+            </p>
+          )}
+          {runsState === 'failed' && (
+            <LoadErrorState
+              testId="reports-runs-error"
+              error={runsError}
+              title={t('reports.reportsList.errors.fetchRuns')}
+              onRetry={() => {
+                if (runs.rows.length === 0) setRunsState('loading');
+                void fetchRecentRuns();
+              }}
+            />
+          )}
+          {runsState === 'loading' ? (
+            <LoadingState layout="rows" columns={7} testId="reports-runs-loading" />
+          ) : runs.rows.length === 0 ? runsState === 'ready' && (
             <div className="rounded-lg border border-dashed p-12 text-center">
               <Clock className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
               <h3 className="text-lg font-medium">{t('reports.reportsList.emptyRunsTitle')}</h3>
@@ -937,34 +1045,40 @@ export default function ReportsList({ onEdit, onGenerate, onDelete, timezone }: 
               </p>
             </div>
           ) : (
-            <div className="rounded-lg border bg-card shadow-xs overflow-hidden">
+            <div className="rounded-lg border bg-card shadow-xs">
+              <div className="overflow-x-auto">
               <table className="w-full">
                 <thead className="bg-muted/40">
-                  <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                    <th className="px-4 py-3">
+                  <tr className="text-left text-xs font-medium text-muted-foreground">
+                    <th className="px-4 py-3 font-medium">
                       {t('reports.reportsList.runsTable.report')}
                     </th>
-                    <th className="px-4 py-3">
+                    <th className="px-4 py-3 font-medium">
                       {t('reports.reportsList.runsTable.organization')}
                     </th>
-                    <th className="px-4 py-3">{t('reports.series.list.runsSeriesColumn')}</th>
-                    <th className="px-4 py-3">
+                    <th className="px-4 py-3 font-medium">{t('reports.series.list.runsSeriesColumn')}</th>
+                    <th className="px-4 py-3 font-medium">
                       {t('reports.reportsList.runsTable.status')}
                     </th>
-                    <th className="px-4 py-3">
+                    <th className="px-4 py-3 font-medium">
                       {t('reports.reportsList.runsTable.started')}
                     </th>
-                    <th className="px-4 py-3">
+                    <th className="px-4 py-3 font-medium">
                       {t('reports.reportsList.runsTable.completed')}
                     </th>
-                    <th className="px-4 py-3 text-right">
+                    <th className={ACTIONS_HEAD}>
                       {t('reports.reportsList.runsTable.actions')}
                     </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y">
-                  {recentRuns.map(run => (
-                    <tr key={run.id} data-testid={`report-run-row-${run.id}`} className="hover:bg-muted/30">
+                  {runs.rows.map(run => (
+                    <tr
+                      key={run.id}
+                      data-testid={`report-run-row-${run.id}`}
+                      aria-current={run.id === openedRun?.runId || undefined}
+                      className={cn('hover:bg-muted/30', run.id === openedRun?.runId && 'bg-primary/5')}
+                    >
                       <td className="px-4 py-3">
                         <div>
                           <span className="font-medium">{run.reportName || t('reports.reportsList.unknownReport')}</span>
@@ -1016,7 +1130,7 @@ export default function ReportsList({ onEdit, onGenerate, onDelete, timezone }: 
                       <td className="px-4 py-3 text-sm text-muted-foreground">
                         {formatDate(run.completedAt)}
                       </td>
-                      <td className="px-4 py-3">
+                      <td className={cn(ACTIONS_CELL, 'px-4 py-3')}>
                         <div className="flex items-center justify-end">
                           {run.status === 'completed' && (
                             <button
@@ -1040,10 +1154,21 @@ export default function ReportsList({ onEdit, onGenerate, onDelete, timezone }: 
                   ))}
                 </tbody>
               </table>
+              </div>
+              {isCut(runs) && (
+                <ListCutNote
+                  testId="reports-runs-cut"
+                  shown={runs.rows.length}
+                  total={runs.total!}
+                  loading={loadingMore === 'runs'}
+                  onLoadMore={() => void loadMoreRuns()}
+                />
+              )}
             </div>
           )}
         </>
       )}
+      {actions.dialog}
     </div>
   );
 }

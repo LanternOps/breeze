@@ -4,7 +4,7 @@ vi.mock('../../db', () => ({ db: { select: (columns: Record<string, unknown>) =>
   const keys = Object.keys(columns); mocks.selects.push(keys);
   const kind = keys.includes('total') ? 'total' : keys.includes('name') ? 'software' : 'device';
   const chain: Record<string, unknown> = {};
-  for (const method of ['from', 'innerJoin', 'where', 'groupBy', 'orderBy', 'limit', 'offset']) chain[method] = () => chain;
+  for (const method of ['from', 'innerJoin', 'leftJoin', 'where', 'groupBy', 'orderBy', 'limit', 'offset']) chain[method] = () => chain;
   chain.then = (resolve: (value: unknown) => unknown, reject: (error: unknown) => unknown) => Promise.resolve(mocks.rows[kind] ?? []).then(resolve, reject);
   return chain;
 } } }));

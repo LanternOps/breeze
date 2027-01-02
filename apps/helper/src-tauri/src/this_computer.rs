@@ -230,6 +230,23 @@ fn windows_bios_product_name() -> Option<String> {
     Some(s.trim_end_matches('\0').to_string())
 }
 
+/// The system as shown: name, then version. Windows Server reports the version
+/// numbers of the desktop Windows of its time (Server 2022 is 10.0, Server 2025
+/// counts as 11), so a server goes by its product name (#13772). Other systems
+/// keep `name` and `version`.
+fn shown_os(name: Option<String>, version: Option<String>, product: Option<String>) -> (String, String) {
+    let name = name.and_then(|n| plain_fact(&n)).unwrap_or_default();
+    let version = version.and_then(|v| plain_fact(&v)).unwrap_or_default();
+    match product.and_then(|p| plain_fact(&p)) {
+        Some(product) if name == "Windows" && product.starts_with("Windows Server") => {
+            // `10 (20348)`: only the build says something here.
+            let build = version.find('(').map(|at| version[at..].to_string()).unwrap_or_default();
+            (product, build)
+        }
+        _ => (name, version),
+    }
+}
+
 fn read_this_computer() -> ThisComputer {
     use sysinfo::{Disks, Networks, System};
 
@@ -262,13 +279,14 @@ fn read_this_computer() -> ThisComputer {
         if boot > 0 { i64::try_from(boot).ok().and_then(crate::timestamp::rfc3339_secs_z_from_unix) } else { None };
 
     let (model, serial) = model_and_serial();
+    let (os_name, os_version) = shown_os(System::name(), System::os_version(), System::long_os_version());
 
     ThisComputer {
         name: System::host_name().and_then(|n| plain_fact(&n)).unwrap_or_default(),
         account: crate::current_os_account(),
         ip_addresses,
-        os_name: System::name().and_then(|n| plain_fact(&n)).unwrap_or_default(),
-        os_version: System::os_version().and_then(|v| plain_fact(&v)).unwrap_or_default(),
+        os_name,
+        os_version,
         model,
         serial,
         last_restart,
@@ -291,6 +309,28 @@ pub async fn get_this_computer(window: tauri::WebviewWindow) -> Result<ThisCompu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_windows_server_is_shown_by_its_product_name() {
+        let shown = |name: &str, version: &str, product: Option<&str>| {
+            let (name, version) = shown_os(Some(name.into()), Some(version.into()), product.map(Into::into));
+            format!("{name} {version}").trim().to_string()
+        };
+        // Windows Server 2022, then 2025, whose build counts as Windows 11.
+        assert_eq!(
+            shown("Windows", "10 (20348)", Some("Windows Server 2022 Standard")),
+            "Windows Server 2022 Standard (20348)"
+        );
+        assert_eq!(
+            shown("Windows", "11 (26100)", Some("Windows Server 2025 Datacenter")),
+            "Windows Server 2025 Datacenter (26100)"
+        );
+        // Desktop Windows and the other systems as before.
+        assert_eq!(shown("Windows", "11 (26200)", Some("Windows 11 Pro")), "Windows 11 (26200)");
+        assert_eq!(shown("Windows", "10 (19045)", None), "Windows 10 (19045)");
+        assert_eq!(shown("Ubuntu", "24.04", Some("Linux (Ubuntu 24.04)")), "Ubuntu 24.04");
+        assert_eq!(shown_os(None, None, Some("Windows Server 2022 Standard".into())), (String::new(), String::new()));
+    }
 
     #[test]
     fn ip_addresses_skip_loopback_and_link_local() {
@@ -418,7 +458,6 @@ mod tests {
             ".show()",
             "set_focus",
             "unminimize",
-            "show_chat_window",
             "show_message_window",
             "WebviewWindowBuilder",
             "reqwest",

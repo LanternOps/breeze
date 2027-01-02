@@ -42,10 +42,8 @@ const config = vi.hoisted(() => ({ byDevice: new Map<string, string>() }));
 
 // The helper: records what it was sent and acks queue admission, which is
 // what the route waits for.
-vi.mock('../../routes/agentWs', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../routes/agentWs')>()),
-  isAgentConnected: vi.fn(() => true),
-  sendCommandToAgent: vi.fn((_agentId: string, frame: Frame) => {
+vi.mock('../../routes/agentWs', async (importOriginal) => {
+  const send = vi.fn((_agentId: string, frame: Frame) => {
     ws.frames.push(frame);
     setTimeout(() => {
       // The query builder is lazy: it only runs once something subscribes.
@@ -57,8 +55,15 @@ vi.mock('../../routes/agentWs', async (importOriginal) => ({
       `).then(undefined, (err: unknown) => console.error('[test helper] could not ack the command', err));
     }, 10);
     return true;
-  }),
-}));
+  });
+  return {
+    ...(await importOriginal<typeof import('../../routes/agentWs')>()),
+    isAgentConnected: vi.fn(() => true),
+    sendCommandToAgent: send,
+    // The relay facade's local write (#13656 W2b), the same helper.
+    writeCommandToLocalSocket: (agentId: string, frame: Frame) => (send(agentId, frame) ? 'written' : 'not_connected'),
+  };
+});
 
 // Configuration-policy resolution is not what this suite is about; the device's
 // backup configuration is named directly.

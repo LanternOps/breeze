@@ -18,7 +18,7 @@ vi.mock('../db', () => ({
   withSystemDbAccessContext: vi.fn((fn: () => unknown) => fn()),
 }));
 
-it('deletes in fresh system transactions until a short batch, using the seven-day cutoff', async () => {
+it('deletes in fresh system transactions until a short batch, using the 31-day cutoff', async () => {
   const execute = vi.mocked(db.execute);
   execute.mockResolvedValueOnce({ count: 1000 } as never).mockResolvedValueOnce({ count: 1 } as never);
   expect(await runHelperPrincipalTokenRetention()).toMatchObject({ deleted: 1001, batches: 2, hasMore: false });
@@ -27,7 +27,7 @@ it('deletes in fresh system transactions until a short batch, using the seven-da
   for (const [query] of execute.mock.calls) {
     const statement = new PgDialect().sqlToQuery(typeof query === 'string' ? sql.raw(query) : query.getSQL());
     expect(statement.sql).toMatch(/DELETE FROM helper_principal_tokens/i);
-    expect(statement.sql).toMatch(/coalesce\(revoked_at, expires_at\) < now\(\) - interval '7 days'/i);
+    expect(statement.sql).toMatch(/coalesce\(revoked_at, expires_at\) < now\(\) - interval '31 days'/i);
     expect(statement.params).toEqual([1000]);
   }
 });

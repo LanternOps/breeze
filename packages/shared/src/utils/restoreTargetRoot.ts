@@ -23,6 +23,30 @@ export const RESTORE_WOULD_OVERWRITE_ORIGINALS = 'restore_would_overwrite_origin
  */
 export const RESTORE_TARGET_PATH_MAX_LENGTH = 32_767;
 
+// Test-only work meter (#14422): while set, the loops below count what they
+// visit. Never set on the request path; classification results are unchanged.
+let meter: { units: number } | null = null;
+
+/**
+ * Work the classifier does on `targetPath`: path segments resolved or scanned for colons, plus
+ * characters scanned by the trailing dot/space trim. For tests that assert
+ * linear cost without timing anything; not used by the API or web.
+ * Counts only the hand-written loops; a regex or built-in that went
+ * quadratic would not move it, so a loop must not be swapped for one.
+ * @internal
+ */
+export function measureRestoreTargetWork(targetPath: string, host?: RestoreTargetHost): number {
+  const previous = meter;
+  const own = { units: 0 };
+  meter = own;
+  try {
+    classifyRestoreTarget(targetPath, host);
+  } finally {
+    meter = previous;
+  }
+  return own.units;
+}
+
 const SEPARATOR = /[\\/]/;
 // Go's Windows filepath reads any first character before a colon as a
 // drive (`1:\`, ` :\` and `\:\` are absolute there), so this does too;
@@ -54,10 +78,18 @@ function stricter(a: RestoreTargetClass, b: RestoreTargetClass): RestoreTargetCl
 
 /**
  * Whether `targetPath` needs `allowOverwriteOriginals`: anything but an
- * ordinary folder by `classifyRestoreTarget`, read for any kind of device
- * (the route, the wizard and the AI tool check before the device is known).
+ * ordinary folder by `classifyRestoreTarget`, read for any kind of device.
+ *
+ * On a device known to run Linux (`osType` 'linux') the macOS reading is left
+ * out: `/Volumes/<name>` is an ordinary folder there (#12747). The Windows
+ * reading stays, so a `C:\` meant for another device is still asked about.
+ * Without `osType`, or for any other value, the strictest reading applies.
  */
-export function isVolumeRootRestoreTarget(targetPath: string): boolean {
+export function isVolumeRootRestoreTarget(targetPath: string, osType?: string | null): boolean {
+  if (osType === 'linux') {
+    return classifyRestoreTarget(targetPath, 'windows') !== 'not-root'
+      || classifyRestoreTarget(targetPath, 'posix') !== 'not-root';
+  }
   return classifyRestoreTarget(targetPath) !== 'not-root';
 }
 
@@ -139,6 +171,7 @@ function windowsClass(path: string): RestoreTargetClass {
  * check does not model.
  */
 function foldersClass(raw: string[]): RestoreTargetClass {
+  if (meter) meter.units += raw.length;
   if (raw.some((part) => part.includes(':'))) return 'needs-confirmation';
   return countClass(resolveParts(raw, true));
 }
@@ -162,6 +195,7 @@ function deviceClass(path: string): RestoreTargetClass {
 }
 
 function deviceVolumeClass(volume: string, rest: string[]): RestoreTargetClass {
+  if (meter) meter.units += rest.length;
   if (rest.some((part) => part.includes(':'))) return 'needs-confirmation'; // stream syntax, as in foldersClass
   if (DRIVE_ONLY.test(volume)) return countClass(rest);
   if (/^Volume\{[0-9a-f-]+\}$/i.test(volume)) return countClass(rest);
@@ -201,6 +235,7 @@ function darwinClass(parts: string[]): RestoreTargetClass {
   let i = 0;
   let throughMount = false;
   for (;;) {
+    if (meter) meter.units++;
     if (parts.length - i >= 3 && isDataVolumeAt(parts, i)) i += 3;
     const left = parts.length - i;
     let cls: RestoreTargetClass = 'not-root';
@@ -242,6 +277,7 @@ function countClass(parts: string[]): RestoreTargetClass {
 function trimTrailingDotsAndSpaces(segment: string): string {
   let end = segment.length;
   while (end > 0) {
+    if (meter) meter.units++;
     const c = segment.charCodeAt(end - 1);
     if (c !== 0x2e && c !== 0x20) break;
     end--;
@@ -253,6 +289,7 @@ function trimTrailingDotsAndSpaces(segment: string): string {
 function resolveParts(raw: string[], win32: boolean): string[] {
   const parts: string[] = [];
   for (const segment of raw) {
+    if (meter) meter.units++;
     const part = win32 && segment !== '.' && segment !== '..' ? trimTrailingDotsAndSpaces(segment) : segment;
     if (part === '' || part === '.') continue;
     if (part === '..') {

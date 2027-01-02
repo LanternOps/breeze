@@ -7,6 +7,8 @@ import {
   type ContractBillingPeriod,
   type PeriodOutcome,
 } from '../../lib/api/contracts';
+import ReadFailed from '../shared/ReadFailed';
+import { StateRegion } from '../shared/states/StateRegion';
 import DeviceCoverageNotice from './DeviceCoverageNotice';
 import { OverageNotice } from './AllowanceCell';
 
@@ -61,7 +63,6 @@ export default function PeriodOutcomeRow({
   const [state, setState] = useState<LoadState>({ status: 'idle', outcome: null });
 
   const load = useCallback(async () => {
-    if (state.status !== 'idle') return;
     setState({ status: 'loading', outcome: null });
     try {
       const result = await fetchPeriodOutcome(contractId, period.id);
@@ -69,7 +70,7 @@ export default function PeriodOutcomeRow({
     } catch {
       setState({ status: 'error', outcome: null });
     }
-  }, [contractId, period.id, state.status]);
+  }, [contractId, period.id]);
 
   useEffect(() => {
     if (open && state.status === 'idle') void load();
@@ -94,7 +95,11 @@ export default function PeriodOutcomeRow({
   const toggle = () => {
     const next = new Set(openIds);
     if (next.has(period.id)) next.delete(period.id);
-    else next.add(period.id);
+    else {
+      next.add(period.id);
+      // Opening the period again after a failure reads it again.
+      if (state.status === 'error') void load();
+    }
     writeOpenIds(next);
     setOpenIds(next);
   };
@@ -118,11 +123,14 @@ export default function PeriodOutcomeRow({
       </div>
       {open && (
         <div className="mt-2 min-w-64 rounded-md border bg-background p-2" data-testid={`period-outcome-${period.id}`}>
-          {state.status === 'loading' && <p className="text-xs text-muted-foreground">…</p>}
+          <StateRegion label={t('contracts.contractDetail.billingHistory.outcomeToggle')}>
+          {state.status === 'loading' && <p data-state-loading="" className="text-xs text-muted-foreground">{t('common:states.loading')}</p>}
           {state.status === 'error' && (
-            <p className="text-xs text-destructive" data-testid={`period-outcome-error-${period.id}`}>
-              {t('invoiceDetail.devices.loadError')}
-            </p>
+            <ReadFailed
+              testId={`period-outcome-error-${period.id}`}
+              message={t('contracts.contractDetail.billingHistory.outcomeLoadError')}
+              onRetry={() => load()}
+            />
           )}
           {state.status === 'ready' && state.outcome && (
             <>
@@ -148,6 +156,7 @@ export default function PeriodOutcomeRow({
               {t('contracts.contractDetail.billingHistory.outcomeNotRecorded')}
             </p>
           )}
+          </StateRegion>
         </div>
       )}
     </td>

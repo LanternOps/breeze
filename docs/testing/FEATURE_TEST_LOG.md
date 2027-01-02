@@ -2,6 +2,138 @@
 
 Tracking file for post-implementation feature verification results. Entries are logged most-recent-first.
 
+## Device-move IdP MFA: non-UTC callback mock repair (#14206) — 2026-12-16
+
+**Branch:** `feat/11880-oidc-device-move-step-up`
+**Commit:** See the commit containing this entry.
+**Tested by:** Copilot
+**Result:** PASS for the complete non-UTC auth suite; hosted CI remains a separate gate.
+
+- Exact-head CI on `823131557e` passed all four web shards, but the additional API shard 3 non-UTC pass exposed a stale SSO service mock: the newly shared `REAUTH_ID_TOKEN_CLOCK_TOLERANCE_SECONDS` export was absent. Reproduced all 37 failing callback cases locally, then added the existing 300-second value to the mock without changing production behavior or assertions.
+- The complete `TZ=America/Denver` suite passes: 53 files, 1,881 tests. Changed-file ESLint passes.
+- The regular UTC callback suite also passes: all 56 tests. This fixes the same missing-export failure in ordinary API shard 5 as well as the non-UTC follow-up in shard 3.
+- Required `pnpm pre-pr` passes again after the mock repair: 57 passed, 0 failed, 0 skipped, including all four package typechecks.
+- Independently, hosted Docker image pulls failed with authentication errors and HTTP 429 before migration/integration tests could run. The lint job could not pull Caddy; the security-audit job could not pull its Node image. No workflow bypass or unrelated infrastructure change was made.
+- The shared development system and Keycloak remain unchanged. No task-created services remain running.
+
+## Device-move IdP MFA: maintainer review revisions (#14206) — 2026-12-15
+
+**Branch:** `feat/11880-oidc-device-move-step-up`
+**Commit:** See the commit containing this entry.
+**Tested by:** Copilot
+**Result:** PASS for the targeted checks and all 57 required pre-PR gates; exact-head hosted CI remains a separate gate.
+
+### Changes covered
+- Require `max_age=0`, fresh signed `auth_time` through `assertFreshIdpAuthentication`, and exact signed ACR/accepted MFA method together. Share the existing bounded Entra re-auth tolerance; do not substitute `iat` for authentication freshness.
+- Add the default-disabled partner-only `security.allowIdpStepUp` policy in the existing Partner Settings security home and resolve it through `getEffectiveMfaPolicy`. Re-read policy at discovery, start, callback and polling, including after token verification.
+- Record the existing step-up granted/failed actions with provider, method and partner attribution, including callbacks without request auth context.
+- Refuse ambiguous user/provider links at discovery/start and when rechecking pinned authority; replace shared guard-list assertions with per-route SSO mutation permission tests.
+- Cover the real callback dispatch and domain-separated HMAC, token-exchange unavailability, five-minute popup expiry, retryable polls and cancellation without an error toast.
+
+### What was tested
+- [x] Core API: 999 tests passed across device ceremony, SSO routes, partner settings and MFA policy (two opt-in Redis skips in that run).
+- [x] API contracts: 819 tests passed across permission/MCP/database-context contracts, existing SSO helpers, MFA controls and partner settings inheritance.
+- [x] Existing-auth regressions: 614 tests passed across login, passkeys, SMS, auth middleware and device ceremony (runs overlap; two Redis skips).
+- [x] Audit writer: all 107 tests passed, including partner attribution without callback auth context.
+- [x] Private real Redis: all 70 device ceremony tests passed, including concurrent callback claims and one-time poll delivery.
+- [x] Web: 208 focused policy, popup, move-dialog and localization tests passed. The added inheritance badge required updating its exact badge-list assertion; that regression now passes.
+- [x] Shared catalog: all 14 tests passed, including classification and complete field coverage.
+- [x] API CI project-reference typecheck, changed-web production typecheck and changed-file ESLint passed. Typed policy fixtures explicitly default the new proof method off.
+- [x] Required `pnpm pre-pr`: 57 passed, 0 failed, 0 skipped, including API, docs, web and shared typechecks. The final run used command-local `safe.bareRepository=all` for the suites' generated bare Git fixtures; no global Git configuration was changed.
+- [x] The pre-push guard detected newer upstream migrations. Renamed only this PR's unmerged migration to `2027-02-20-090000-sso-device-move-step-up-acr.sql`, preserving SQL byte-for-byte; ordering against current `origin/main`, fresh private migration application and `pnpm db:check-drift` passed (all 1,545 ledger files match).
+
+### Notes
+- Hosted CI on the preceding repair head `007348116b` was fully green (run `49696910629`). This revision still needs its own hosted run and maintainer approval.
+- The first pre-PR run caught an async audit-test mock returning `void`; it now returns a resolved promise. Two unrelated fixture suites also hit this host's `safe.bareRepository=explicit`; both passed with the command-local fixture setting above, without changes to those suites.
+- The previous live development build remains unchanged. Its contributor-reported OTP-only behavior does not verify this stricter revision, which may require Keycloak credentials again. No manual Keycloak pass is claimed for the review revision.
+- The private Redis helper and migration-verification PostgreSQL/Redis stack were removed. No development upgrade, shared-database migration, Keycloak change or production action was performed.
+- The new policy and provider ACR have distinct, single settings homes; all eight locale catalogs include the policy copy. Non-English text is machine-drafted pending native review.
+
+## Device-move IdP MFA: hosted CI contract repair (#14206) — 2026-12-15
+
+**Branch:** `feat/11880-oidc-device-move-step-up`
+**Commit:** See the commit containing this entry.
+**Tested by:** Copilot
+**Result:** PASS for local checks below; a new hosted CI run remains required.
+
+### Root cause and repair
+- Web shard 1: add the ten new keys to all seven non-English catalogs. The earlier scoped checks omitted locale parity.
+- Web shard 4: mark the dynamic device-move translation namespace with the existing `i18n-dynamic` convention.
+- API shard 5: classify the new browser MFA route module as identity-only MCP coverage and register its existing start/result permission middleware directly. The conditional wrappers already enforced permissions, but hid the contract marker. No permission-contract exemption or weaker guard was added.
+
+### What was tested
+- [x] Reproduced 15 localization/key-usage failures and both API contract failures on the exact published head `26ca24b89`.
+- [x] Web: 217 tests passed, including locale parity, key usage, translation coverage, the popup client, move dialog, provider list and CSV export.
+- [x] API: 580 tests passed (two opt-in Redis skips), including mounted-route permissions, MCP coverage, device-move authorization and self-managed database-context guards.
+- [x] Changed-file ESLint, changed popup-client typecheck and migration ordering passed.
+- [x] The unrelated CSV test passed all 14 cases on both the original published head and unchanged upstream base `88ed3d381`, and passed again after repair. Its first hosted attempt passed before the retry failed. No CSV source or assertions were changed.
+
+### Notes
+- Localized strings are machine-drafted pending native review; the PR description records the required language-review notices.
+- No migration, IdP configuration change, new service or change to the shared development system was made.
+- The previous read-only contribution review and hosted security review reported no significant/open findings. This follow-up repairs the concrete CI omissions rather than repeating that review.
+
+## Device-move IdP MFA: publication verification (#11880) — 2026-12-15
+
+**Branch:** `feat/11880-oidc-device-move-step-up`
+**Commit:** See the commit containing this entry; verified code rebased onto `88ed3d381`.
+**Tested by:** Copilot (automated); contributor (live Keycloak on the development-compatible backport).
+**Result:** PASS for the checks below. Upstream CI and maintainer approval remain separate gates.
+
+### What was tested
+- [x] API: 1,140 affected SSO, device-move, middleware and migration-scope tests passed (two opt-in real-Redis tests skipped in this run).
+- [x] Redis: all 58 device-move SSO tests passed with the real-Redis atomic handoff tests enabled against a private instance.
+- [x] Web: 515 provider-form, provider-list, move-dialog, popup-client, mutation-guard and settings-registry tests passed.
+- [x] Database: 28 cascade/merge/export-policy contracts and 117 RLS coverage checks passed on a fresh isolated database. All 1,545 migration files matched the ledger; replaying the new migration twice was idempotent.
+- [x] Static checks: API CI project-reference typecheck, changed web production-source typecheck, affected-file ESLint, migration naming, supply-chain and relay-edge hardening guards.
+- [x] Read-only independent code review: no significant issues reported in the contribution diff.
+- [x] Contributor reports the deployed warm-session Keycloak MFA feature is working well, after previously confirming successful moves and eliminating duplicate OTP prompts.
+
+### Notes
+- Live verification was contributor-reported on the older development-compatible backport, not an independently automated browser run against the refreshed contribution baseline. Expired-session and successive-move behavior are not separately claimed as observed.
+- Refreshed only the isolated contribution branch. The existing shared development application, database, Keycloak configuration and unrelated ticket work were not upgraded or changed for publication.
+- Renamed only the unpublished contribution migration to sort after current main. The development overlay retains its already-applied compatible migration.
+- The private verification PostgreSQL/Redis stack was removed. The existing shared development system remains running.
+- Scope remains device moves only. Provider ACR opt-in must enforce a fresh second factor on every ceremony; other sensitive actions and enrollment policy are unchanged.
+
+## Reuse the IdP session for device-move MFA (#11880) — 2026-12-15
+
+**Branch:** `feat/11880-oidc-device-move-step-up`
+**Commit:** See the commit containing this entry.
+**Tested by:** Copilot; contributor reported live verification of the preceding full-login implementation.
+**Result:** PARTIAL — automated checks pass; OTP-only warm-session browser verification remains required.
+
+### What was tested
+- [x] API: 537 tests across device-move SSO, SSO routes, SSO services and final device moves (two opt-in real-Redis tests skipped). The compatible development backport passed 477 tests across those suites.
+- [x] Session reuse: no forced full-login parameters; old or absent `auth_time` accepted only with the existing signed, exact ACR/MFA/nonce checks and newly issued token. Malformed, stale, future and inconsistent token times are rejected; replayed callbacks and one-time results remain denied.
+- [x] Static checks: API project-reference typecheck and affected-file ESLint. Enrollment/account-factor reauthentication and final move authorization are unchanged.
+- [ ] Live Keycloak: two successive moves must each ask for a new OTP without username/password while LoA 1 and the IdP session are reusable. A cold/expired session must still require login.
+
+### Notes
+- Fresh factor enforcement relies on the explicitly configured non-reusable ACR policy (Keycloak LoA Max Age 0), not `iat` or the original session's `auth_time`. Providers unable to guarantee that policy must remain opted out.
+- The contributor confirmed the preceding implementation successfully moved a device and confirmed the client-minimum-ACR flow avoids duplicate OTP prompts; that result does not verify this session-reuse update.
+- No new services, database migration, or IdP configuration changes are required by this update.
+
+## OIDC fresh MFA for device moves (#11880) — 2026-12-11
+
+**Branch:** `feat/11880-oidc-device-move-step-up`
+**Commit:** Local implementation based on `9ddee03cf`; see the commit containing this entry.
+**Tested by:** Copilot
+**Result:** PARTIAL — automated checks pass; live Keycloak verification remains required.
+
+### What was tested
+- [x] API: 1,026 tests across the affected SSO, device-move and middleware suites, including authorization, tenant/session binding, assurance claims, replay and revocation.
+- [x] Redis: all 48 device-move SSO tests passed with the two opt-in real-Redis concurrency/one-time-handoff tests enabled.
+- [x] Web: 422 tests across move-dialog, provider-settings, popup-client and mutation-guard suites, including cancellation, stale results, local-factor fallback and COOP-separated IdP windows.
+- [x] Database: 28 organization cascade/merge/export integration checks, 117 tenant RLS checks, migration replay and schema drift checks.
+- [x] Static checks: CI API project-reference typecheck, scoped changed web production-source typecheck and affected-file ESLint.
+- [ ] Browser + live Keycloak: verify the configured ACR actually forces a fresh second factor on two consecutive device moves from an already authenticated session.
+
+### Notes
+- No live IdP/browser result is implied by the automated checks. The provider must map the configured ACR to mandatory MFA with LoA Max Age 0 and emit accurate signed assurance claims; see the SSO reference.
+- Device moves only; other sensitive actions and existing MFA-enrollment requirements remain unchanged.
+- The isolated PostgreSQL/Redis test stack was removed after verification. No shared stack was changed.
+
 ## Wisp orchestrator (#9906, W01–W08) — 2026-10-25
 
 **Branch:** `qa/wisp-full-2026-10-25` (main `8d1871dfe1` + #10109)

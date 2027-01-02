@@ -27,6 +27,8 @@ vi.mock('../tenantStatus', () => ({ getActiveOrgTenant: vi.fn(async () => ({ sta
 vi.mock('./scriptReviewerAutonomy', () => ({
   revalidateScriptReviewerEvidence: vi.fn(async () => ({ ok: true })),
 }));
+const { refuseForeignTargetReleaseMock } = vi.hoisted(() => ({ refuseForeignTargetReleaseMock: vi.fn<(intent: unknown) => Promise<unknown>>(async () => null) }));
+vi.mock('./intentTargetRelease', () => ({ refuseForeignTargetRelease: (intent: unknown) => refuseForeignTargetReleaseMock(intent) }));
 vi.mock('./actorContext', () => ({
   buildAuthContextForIntent: vi.fn(async () => ({
     scope: 'organization', orgId: 'org-1', accessibleOrgIds: ['org-1'],
@@ -100,8 +102,8 @@ vi.mock('../wisp/releaseCeiling', () => ({
 }));
 // The predicate and membership reads have their own suite (partnerAxisApprover.test.ts).
 vi.mock('./partnerAxisApprover', () => ({
-  intentRequiresPartnerAxisApprover: vi.fn(async () => true),
-  isPartnerAxisApprover: vi.fn(async () => true),
+  resolveApproverAudience: vi.fn(async (): Promise<'full_partner' | 'partner_staff' | null> => 'full_partner'),
+  isApproverInAudience: vi.fn(async () => true),
 }));
 
 // Records whether a call runs inside runWithUncachedPermissionsFor, so a mocked
@@ -124,7 +126,7 @@ vi.mock('../permissions', async (orig) => {
 });
 
 import { revalidateApprovedIntentForRelease } from './revalidateRelease';
-import { intentRequiresPartnerAxisApprover, isPartnerAxisApprover } from './partnerAxisApprover';
+import { isApproverInAudience, resolveApproverAudience } from './partnerAxisApprover';
 import { checkWispCeilingForRelease } from '../wisp/releaseCeiling';
 import { checkToolPermission, checkPermissionRequirements } from '../aiGuardrails';
 import { loadTenantToolBindingState, loadTenantToolForExecution } from '../toolSources/resolver';
@@ -755,6 +757,30 @@ describe('revalidateApprovedIntentForRelease external tool branch (tool catalog 
   });
 });
 
+describe('revalidateApprovedIntentForRelease target org', () => {
+  const args = { deviceId: 'd1' };
+  const digest = computeArgumentDigest(canonicalizeArguments(args));
+  const refusal = { ok: false, errorCode: 'target_org_changed', details: { reason: 'elsewhere' } };
+  const release = (overrides: Record<string, unknown> = {}) => revalidateApprovedIntentForRelease(
+    intentFixture({ actionName: 'execute_command', arguments: args, argumentDigest: digest, ...overrides }),
+    { boundArgumentDigest: digest },
+  );
+
+  it('returns the refusal as-is, before RBAC, for a person and for an agent', async () => {
+    refuseForeignTargetReleaseMock.mockResolvedValueOnce(refusal);
+    expect(await release()).toEqual(refusal);
+    expect(checkToolPermission).not.toHaveBeenCalled();
+    refuseForeignTargetReleaseMock.mockResolvedValueOnce(refusal);
+    expect(await release({ requestingAgentRunId: 'run-1' })).toEqual(refusal);
+    expect(checkAgentReleaseAuthority).not.toHaveBeenCalled();
+  });
+
+  it('goes on when the target is where it was approved', async () => {
+    expect((await release()).ok).toBe(true);
+    expect(refuseForeignTargetReleaseMock).toHaveBeenCalledWith(expect.objectContaining({ actionName: 'execute_command', orgId: 'org-1' }));
+  });
+});
+
 describe('revalidateApprovedIntentForRelease invoked-flow branch (W5 PR C, #5220)', () => {
   const FLOW_ID = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
   const PUB_ID = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
@@ -769,6 +795,7 @@ describe('revalidateApprovedIntentForRelease invoked-flow branch (W5 PR C, #5220
     const result = await revalidateApprovedIntentForRelease(flowIntent(), { boundArgumentDigest: digest });
     expect(result.ok).toBe(true);
     expect(getToolTier).not.toHaveBeenCalled();
+    expect(refuseForeignTargetReleaseMock).not.toHaveBeenCalled();
     expect(checkToolPermission).not.toHaveBeenCalled();
     expect(checkPermissionRequirements).toHaveBeenCalledWith(
       expect.objectContaining({ user: { id: 'user-1' } }),
@@ -807,28 +834,28 @@ describe('revalidateApprovedIntentForRelease partner-axis approver', () => {
   });
 
   beforeEach(() => {
-    vi.mocked(intentRequiresPartnerAxisApprover).mockResolvedValue(true);
-    vi.mocked(isPartnerAxisApprover).mockResolvedValue(true);
+    vi.mocked(resolveApproverAudience).mockResolvedValue('full_partner');
+    vi.mocked(isApproverInAudience).mockResolvedValue(true);
   });
 
   it('refuses when the approver no longer holds the partner axis', async () => {
-    vi.mocked(isPartnerAxisApprover).mockResolvedValue(false);
+    vi.mocked(isApproverInAudience).mockResolvedValue(false);
     const result = await revalidateApprovedIntentForRelease(scheduleDelete(), { boundArgumentDigest: digest });
     expect(result).toMatchObject({ ok: false, errorCode: 'approver_scope_required' });
     // No session at a release: the live membership decides.
-    expect(isPartnerAxisApprover).toHaveBeenCalledWith('approver-1', 'org-1');
+    expect(isApproverInAudience).toHaveBeenCalledWith('full_partner', 'approver-1', expect.objectContaining({ orgId: 'org-1' }));
     expect(checkToolPermission).not.toHaveBeenCalled();
   });
 
   it('refuses an intent with no recorded approver', async () => {
     const result = await revalidateApprovedIntentForRelease(scheduleDelete({ decidedByUserId: null }), { boundArgumentDigest: digest });
     expect(result).toMatchObject({ ok: false, errorCode: 'approver_scope_required' });
-    expect(isPartnerAxisApprover).not.toHaveBeenCalled();
+    expect(isApproverInAudience).not.toHaveBeenCalled();
   });
 
   it('refuses under its own code, and does not throw, when the membership read fails', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    vi.mocked(isPartnerAxisApprover).mockRejectedValue(new Error('db down'));
+    vi.mocked(isApproverInAudience).mockRejectedValue(new Error('db down'));
     const result = await revalidateApprovedIntentForRelease(scheduleDelete(), { boundArgumentDigest: digest });
     expect(result).toMatchObject({ ok: false, errorCode: 'approver_scope_check_failed' });
     // The raw error goes to the log and Sentry, never into the intent's stored details.
@@ -838,14 +865,29 @@ describe('revalidateApprovedIntentForRelease partner-axis approver', () => {
   it('releases for a partner-axis approver', async () => {
     const result = await revalidateApprovedIntentForRelease(scheduleDelete(), { boundArgumentDigest: digest });
     expect(result.ok).toBe(true);
-    expect(isPartnerAxisApprover).toHaveBeenCalledWith('approver-1', 'org-1');
+    expect(isApproverInAudience).toHaveBeenCalledWith('full_partner', 'approver-1', expect.objectContaining({ orgId: 'org-1' }));
   });
 
   it("an override delete keeps today's rule: no membership read", async () => {
-    vi.mocked(intentRequiresPartnerAxisApprover).mockResolvedValue(false);
+    vi.mocked(resolveApproverAudience).mockResolvedValue(null);
     const result = await revalidateApprovedIntentForRelease(scheduleDelete(), { boundArgumentDigest: digest });
     expect(result.ok).toBe(true);
-    expect(isPartnerAxisApprover).not.toHaveBeenCalled();
+    expect(isApproverInAudience).not.toHaveBeenCalled();
+  });
+
+  it('refuses the partner\'s own action when the organization approved it', async () => {
+    vi.mocked(resolveApproverAudience).mockResolvedValue('partner_staff');
+    vi.mocked(isApproverInAudience).mockResolvedValue(false);
+    const voidArgs = { action: 'void', invoiceId: '00000000-0000-4000-8000-0000000000b2' };
+    const voidDigest = computeArgumentDigest(canonicalizeArguments(voidArgs));
+    const invoiceVoid = intentFixture({
+      actionName: 'manage_invoices', arguments: voidArgs, argumentDigest: voidDigest, decidedByUserId: 'approver-1', approvalScope: 'four_eyes',
+    });
+    expect(await revalidateApprovedIntentForRelease(invoiceVoid, { boundArgumentDigest: voidDigest }))
+      .toMatchObject({ ok: false, errorCode: 'partner_approver_required' });
+    expect(isApproverInAudience).toHaveBeenCalledWith('partner_staff', 'approver-1', expect.objectContaining({ orgId: 'org-1', actionName: 'manage_invoices' }));
+    vi.mocked(isApproverInAudience).mockResolvedValue(true);
+    expect((await revalidateApprovedIntentForRelease(invoiceVoid, { boundArgumentDigest: voidDigest })).ok).toBe(true);
   });
 
   it('never consults the predicate for an action outside the registry', async () => {
@@ -857,7 +899,7 @@ describe('revalidateApprovedIntentForRelease partner-axis approver', () => {
       argumentDigest: updateDigest,
     }), { boundArgumentDigest: updateDigest });
     expect(result.ok).toBe(true);
-    expect(intentRequiresPartnerAxisApprover).not.toHaveBeenCalled();
+    expect(resolveApproverAudience).not.toHaveBeenCalled();
   });
 });
 

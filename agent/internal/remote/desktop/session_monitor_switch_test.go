@@ -38,8 +38,8 @@ func switchWithin(t *testing.T, s *Session, index int) {
 func TestSwitchMonitor_ExclusiveCapturerSwitchesRepeatedly(t *testing.T) {
 	slot := &sync.Mutex{}
 	failDisplay := -1
-	orig := openMonitorSource
-	openMonitorSource = func(cfg CaptureConfig) (ScreenCapturer, error) {
+	orig := openDisplayCapturer
+	openDisplayCapturer = func(cfg CaptureConfig) (ScreenCapturer, error) {
 		slot.Lock()
 		if cfg.DisplayIndex == failDisplay {
 			slot.Unlock()
@@ -47,7 +47,7 @@ func TestSwitchMonitor_ExclusiveCapturerSwitchesRepeatedly(t *testing.T) {
 		}
 		return &slotCapturer{slot: slot, display: cfg.DisplayIndex}, nil
 	}
-	t.Cleanup(func() { openMonitorSource = orig })
+	t.Cleanup(func() { openDisplayCapturer = orig })
 
 	slot.Lock()
 	first := &slotCapturer{slot: slot}

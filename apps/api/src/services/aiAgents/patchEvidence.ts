@@ -103,6 +103,7 @@ import {
 // Late-bound namespace import — see sweepEvidence.ts on why (vi.mock).
 import * as dbModule from '../../db';
 import { OUTSTANDING_DEVICE_PATCH_STATUSES } from '../../db/schema';
+import { approvalStandsSql } from '../patchManualDecisions';
 import { isCategoryAllowed, parseRingAutoApprove } from '../patchApprovalEvaluator';
 import { effectivePatchCategoryFor, effectivePatchSeverityFor } from '../patchSeverityOverlay';
 import { isInMaintenanceWindow, resolveMaintenanceConfigForDevice, resolvePatchConfigForDevice } from '../featureConfigResolver';
@@ -527,7 +528,7 @@ async function loadRingPosture(orgId: string, partnerId: string): Promise<{ rows
   `)];
 
   // Distinct outstanding org patches with no APPROVED approval row for this
-  // ring (or partner-wide blanket). Ring auto-approve may still approve some
+  // ring (or partner-wide blanket), a patch declined or deferred since counted as waiting. Ring auto-approve may still approve some
   // of them at job time — the summary string sits beside this count.
   const ringValues = sql.join(rings.map((r) => sql`(${r.id}::uuid)`), sql`, `);
   const withoutApproval = [...await dbModule.db.execute<{ ring_id: string; n: unknown }>(sql`
@@ -545,6 +546,7 @@ async function loadRingPosture(orgId: string, partnerId: string): Promise<{ rows
         AND pa.patch_id = o.patch_id
         AND pa.status = 'approved'
         AND (pa.ring_id = r.ring_id OR pa.ring_id IS NULL)
+        AND ${approvalStandsSql({ partnerId: sql`pa.partner_id`, patchId: sql`pa.patch_id`, updatedAt: sql`pa.updated_at` }, sql`r.ring_id`)}
     )
     GROUP BY r.ring_id
   `)];
@@ -818,7 +820,7 @@ async function loadFailedWork(orgId: string): Promise<{ rows: PatchEvidenceRow[]
   };
 }
 
-/** Installs waiting for an OFFLINE device — `queued` is the delivery clock, not a failure. */
+/** Installs waiting for an OFFLINE device — `queued` is the delivery clock, not a failure. One the device has is at work. */
 async function loadQueuedOffline(orgId: string): Promise<number> {
   const rows = [...await dbModule.db.execute<{ n: unknown }>(sql`
     SELECT COUNT(*)::int AS n
@@ -826,6 +828,10 @@ async function loadQueuedOffline(orgId: string): Promise<number> {
     ${orgPinnedJobResults(orgId)}
     WHERE r.status = 'queued'
       AND r.created_at >= ${failedWorkCutoffIso()}::timestamp
+      AND NOT EXISTS (
+        SELECT 1 FROM device_commands c
+        WHERE c.device_id = r.device_id AND c.type = 'install_patches' AND c.status = 'sent'
+          AND c.payload->>'patchJobId' = r.job_id::text)
   `)];
   return int(rows[0]?.n);
 }

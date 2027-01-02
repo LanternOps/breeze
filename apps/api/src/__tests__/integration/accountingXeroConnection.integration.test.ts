@@ -318,7 +318,7 @@ describe('Xero W02 connection races (real DB)', () => {
     expect(await discardPendingTenantSelection({
       partnerId: a.id, provider: 'xero', connectionId: pendingA.id, reason: 'cancel',
       runInDbContext: (fn) => asPartner(a.id, fn),
-    })).toEqual({ discarded: true, connectionId: pendingA.id, owedPaymentDeletes: { count: 0, remoteEntityIds: [] } });
+    })).toEqual({ discarded: true, connectionId: pendingA.id, owedPaymentDeletes: { count: 0, remoteEntityIds: [] }, owedInvoiceVoids: { count: 0, remoteEntityIds: [], invoiceIds: [] } });
     expect(await readRow(pendingA.id)).toBeNull();
     expect((await readRow(pendingB.id))?.status).toBe('pending_tenant');
   });

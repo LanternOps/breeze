@@ -28,9 +28,15 @@ import {
 import { captureException } from '../../services/sentry';
 import { ingestRestorePointOutcome } from '../../services/restorePointIngest';
 import { markCommandResultProcessingFailed } from '../../services/commandResultProcessingFailure';
-import { processCollectedAuditPolicyCommandResult } from '../../services/auditBaselineService';
-import { CommandTypes, queueCommandForExecution } from '../../services/commandQueue';
-import { isTenantInactiveRefusal } from '../../services/tenantWorkEligibility';
+import { CommandTypes } from '../../services/commandQueue';
+import {
+  DEVICE_UNINSTALL_HANDOFF_RETRIES,
+  lockDeviceForUninstallResult,
+  redeliverFailedDeviceRemoveUninstall,
+} from '../../services/deviceUninstallDrain';
+import { lockDeviceForAuditApplyResult } from '../../services/auditApplyResultLock';
+import { AGENT_SESSION_HEADER } from '@breeze/shared';
+import { parseAgentSessionHeader } from '../../services/commandDeliveryRecord';
 import { claimPendingCommandsForDevice } from '../../services/commandDispatch';
 import { prepareClaimedCommandsForDelivery } from '../../services/commandDelivery';
 import { redactResultAgainstCommandSecrets } from '../../services/commandSecretRedaction';
@@ -42,6 +48,7 @@ import { updateRestoreJobByCommandId } from '../../services/restoreResultPersist
 import { detectResultValidationFamily, validateCriticalCommandResult, DR_COMMAND_TYPES } from '../../services/agentCommandResultValidation';
 import { redactAgentResultErrorFields } from '../../services/secretRedaction';
 import { buildStoredCommandResult } from '../../services/storedCommandResult';
+import { withStructuredAgentResult } from '../../services/agentStructuredResult';
 import {
   reconcileSoftwareInstallResult,
 } from '../../services/softwareDeploymentResult';
@@ -54,7 +61,7 @@ import {
 } from '../../services/commandResultAcceptance';
 import { commandIncarnationIsCurrentCondition, commandStampMatchesCaller } from '../../services/commandIncarnation';
 import { QUEUED_BACKUP_WORKLOAD_COMMAND_TYPES } from '../../services/commandTypes';
-import { tryParseBackupResultPayload, isBackupQueuedAck, isBackupStartedAck } from '../../services/backupProgress';
+import { applyBackupCommandAck, tryParseBackupResultPayload, isBackupQueuedAck, isBackupStartedAck } from '../../services/backupProgress';
 import {
   pamAgentResultV2Schema,
   toV1PamResultClassification,
@@ -109,6 +116,9 @@ const REGISTRY_DISPATCHED_COMMAND_TYPES = new Set([
   'network_discovery_guarded',
   'hyperv_backup',
   'mssql_backup',
+  // #6974: closes the restore job. Not in the inline restore branch below.
+  'hyperv_restore',
+  'mssql_restore',
   'snmp_poll',
   'script',
   // #3525: the agent's script_cancel ack is the ONLY evidence that lets an
@@ -140,6 +150,16 @@ const REGISTRY_DISPATCHED_COMMAND_TYPES = new Set([
   // Registry-only, so both transports apply the same leaf handler.
   'execute_containment',
   'release_containment',
+  // #14401: the collected policy, and the collection that verifies an applied
+  // baseline, whichever transport settles the command.
+  'collect_audit_policy',
+  'apply_audit_policy_baseline',
+  // #14129 (plan P6): patch installs and their outcomes. This route has no
+  // inline block for any of the three, so HTTP-polling agents never finalized
+  // a patch job device or reported an outcome.
+  'install_patches',
+  'verify_packages',
+  'repair_package',
 ]);
 
 const PAM_COMMAND_TYPES = new Set(['pam_apply_v2', 'pam_cleanup_v2']);
@@ -232,10 +252,11 @@ commandsRoutes.get('/:id/commands', async (c) => {
   // outside the closure those would be contextless bare-pool queries (#1375).
   // Unlike the heartbeat there is no capability report on this path, so the
   // gate reads the stored column.
+  const agentSessionId = parseAgentSessionHeader(c.req.header(AGENT_SESSION_HEADER));
   const deliverableCommands = await runOutsideDbContext(() =>
     withSystemDbAccessContext(async () => {
       const commands = await claimPendingCommandsForDevice(
-        { deviceId: agent.deviceId, agentId: agent.agentId, installIncarnation: agent.installIncarnation },
+        { deviceId: agent.deviceId, agentId: agent.agentId, installIncarnation: agent.installIncarnation, agentSessionId },
         10,
         agent.role,
         // #2774 / #3986 — drain narrowing (tenant offboarding OR device
@@ -475,11 +496,15 @@ commandsRoutes.post(
     // exactly the case it exists for. Live since PR4c-2: scriptDispatch sets
     // `secretEnv` for `tenantSecret` parameters, so a script command can carry
     // a sealed envelope whose values this pass strips from both bindings.
-    const { result: normalizedData, stdout } = redactResultAgainstCommandSecrets(
+    const { result: redactedData, stdout } = redactResultAgainstCommandSecrets(
       { id: commandId, type: command.type, deviceId, payload: command.payload },
       heuristicallyRedacted,
       rawStdout,
     );
+    // The agent parses its output into `result` only for the websocket. Done
+    // here for the commands that need it, so both transports hand the per-type
+    // handlers the same result.
+    const normalizedData = withStructuredAgentResult(command.type, redactedData, stdout);
 
     // Cleanup evidence can arrive after cancellation or a terminal result.
     // Authorize using the stored command above and redact before persisting;
@@ -550,12 +575,19 @@ commandsRoutes.post(
         ? commandPayload.drExecutionId
         : null;
     let pamAcknowledgement: PamResultAcknowledgement | undefined;
-    // #12502: queue work a handler owes once the request transaction commits.
+    // #12502, #14401: work a handler owes once the request transaction commits.
     let afterCommit: CommandResultAfterCommit | undefined;
 
     let finalized: 'stale' | 'queue_ack' | 'rejected' | 'recorded';
     try {
       finalized = await withDbTransaction(async () => {
+        // #12714: a failed self_uninstall may be re-delivered below, which
+        // reads the devices row under lock. Take that lock BEFORE the CAS,
+        // in the order restore uses (devices, then the command row).
+        if (command.type === CommandTypes.SELF_UNINSTALL && normalizedData.status !== 'completed') {
+          await lockDeviceForUninstallResult(db, command.deviceId);
+        }
+        await lockDeviceForAuditApplyResult(command, normalizedData.status);
         let updated: unknown;
         const updatedRows = await dbWriteExpectingRows(
           'device_commands.rest_result_terminal_cas',
@@ -615,8 +647,8 @@ commandsRoutes.post(
 
         // Per-type persistence. Every failure PROPAGATES (#3530) — the
         // catch below turns it into a rollback + park + 500. Genuinely
-        // best-effort follow-ups (the post-apply audit-policy re-collect, DR
-        // reconcile enqueue, topology telemetry) run after the savepoint.
+        // best-effort follow-ups (DR reconcile enqueue, topology telemetry)
+        // run after the savepoint.
         if (
           command.type === securityCommandTypes.collectStatus ||
           command.type === securityCommandTypes.scan ||
@@ -628,7 +660,8 @@ commandsRoutes.post(
         }
 
         if (command.type === filesystemAnalysisCommandType) {
-          await handleFilesystemAnalysisCommandResult(command, normalizedData, agent.orgId);
+          const owed = await handleFilesystemAnalysisCommandResult(command, normalizedData, agent.orgId, agent.agentId ?? agentId);
+          if (owed) afterCommit = owed;
         }
 
         if (
@@ -652,10 +685,6 @@ commandsRoutes.post(
 
         if (command.type === 'software_uninstall') {
           await handleSoftwareRemediationCommandResult(command, normalizedData);
-        }
-
-        if (command.type === 'collect_audit_policy' && normalizedData.status === 'completed') {
-          await processCollectedAuditPolicyCommandResult(command.deviceId, stdout);
         }
 
         if (command.type === 'cis_benchmark' || command.type === 'apply_cis_remediation') {
@@ -694,6 +723,22 @@ commandsRoutes.post(
             stderr: normalizedData.stderr,
             error: normalizedData.error,
           });
+        }
+
+        // #12714: a failed device-remove uninstall hand-off is re-delivered
+        // under a small budget until its deadline, instead of ending the
+        // drain on the first failure.
+        if (command.type === CommandTypes.SELF_UNINSTALL && normalizedData.status !== 'completed') {
+          const redelivery = await redeliverFailedDeviceRemoveUninstall(db, {
+            id: commandId,
+            deviceId: command.deviceId,
+            createdBy: command.createdBy,
+          });
+          if (redelivery.requeued) {
+            console.warn(
+              `[agents] self_uninstall ${commandId} failed on device ${command.deviceId}; re-delivering as ${redelivery.commandId} (retry ${redelivery.retry} of ${DEVICE_UNINSTALL_HANDOFF_RETRIES})`,
+            );
+          }
         }
 
         if (drExecutionId) {
@@ -791,7 +836,20 @@ commandsRoutes.post(
       await recordSupplementalCleanup();
       return c.json({ success: true });
     }
-    if (finalized === 'queue_ack') return c.json({ success: true });
+    if (finalized === 'queue_ack') {
+      // REST twin of agentWs.ts: the job records that the device took the
+      // backup. A savepoint of its own, so a failure cannot undo the ack.
+      try {
+        await withDbTransaction(() => applyBackupCommandAck({
+          command: { deviceId: command.deviceId, payload: command.payload },
+          queued: isBackupQueuedAck(tryParseBackupResultPayload(normalizedData.result, stdout)),
+        }));
+      } catch (err) {
+        console.error(`[agents] Failed to record the backup acknowledgement of command ${commandId}:`, err);
+        captureException(err instanceof Error ? err : new Error(String(err)));
+      }
+      return c.json({ success: true });
+    }
 
     // #12502: registered only now that the savepoint returned 'recorded' (a work item registered inside a
     // savepoint that rolls back would still run when the request commits). It starts after the request
@@ -833,36 +891,6 @@ commandsRoutes.post(
     if (finalized === 'rejected') {
       console.warn(`[agents] ${validationError}`);
       return c.json({ success: true });
-    }
-
-    if (command.type === CommandTypes.APPLY_AUDIT_POLICY_BASELINE && normalizedData.status === 'completed') {
-      // Best-effort follow-up (#3530 classification): this enqueues a NEW
-      // verification command; it persists nothing about this result.
-      try {
-        // Break out of the request-scoped transaction so the follow-up command
-        // row is committed before the agent can submit its result.
-        const collectResult = await runOutsideDbContext(() =>
-          withSystemDbAccessContext(() =>
-            queueCommandForExecution(
-              command.deviceId,
-              CommandTypes.COLLECT_AUDIT_POLICY,
-              {},
-              { preferHeartbeat: false }
-            )
-          )
-        );
-        if (!collectResult.command && isTenantInactiveRefusal(collectResult)) {
-          // Expected while the device's organization or partner is not active.
-          console.debug(`[agents] post-apply audit policy collection not queued for ${commandId}: tenant not active`);
-        } else if (!collectResult.command) {
-          const errMsg = `failed to enqueue post-apply audit policy collection for ${commandId}: ${collectResult.error ?? 'unknown error'}`;
-          console.error(`[agents] ${errMsg}`);
-          captureException(new Error(errMsg));
-        }
-      } catch (err) {
-        console.error(`[agents] post-apply verification enqueue failed for ${commandId}:`, err);
-        captureException(err);
-      }
     }
 
     // Topology ingestion stays best-effort and outside the savepoint (#3530

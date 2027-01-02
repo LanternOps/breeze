@@ -191,7 +191,7 @@ describe('M2 physical read gating, exclusions, coverage and evidence (real DB)',
         ${JSON.stringify({ deviceId: otherDevice, dispatchedAt: new Date(Date.now() - 3_600_000).toISOString() })}::jsonb, now() - interval '30 minutes', ${hex('a')})`);
     // A UniFi controller site mapped here with no local collector, and one a collector here could not place.
     const integrationId = randomUUID(), collectorId = randomUUID();
-    await db.execute(sql`INSERT INTO unifi_integrations (id, partner_id, api_key_encrypted) VALUES (${integrationId}::uuid, ${env.partner.id}::uuid, 'k')`);
+    await db.execute(sql`INSERT INTO unifi_integrations (id, partner_id) VALUES (${integrationId}::uuid, ${env.partner.id}::uuid)`);
     await db.execute(sql`INSERT INTO unifi_site_mappings (integration_id, org_id, site_id, unifi_host_id, unifi_site_id) VALUES (${integrationId}::uuid, ${scope.orgId}::uuid, ${scope.siteId}::uuid, 'host:cloud', 'default')`);
     await db.execute(sql`INSERT INTO unifi_collectors (id, integration_id, org_id, site_id, unifi_host_id, collector_device_id, controller_url, local_api_key_encrypted)
       VALUES (${collectorId}::uuid, ${integrationId}::uuid, ${scope.orgId}::uuid, ${scope.siteId}::uuid, 'host:local', ${ids.device}::uuid, 'https://unifi.local', 'k')`);

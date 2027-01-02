@@ -4,7 +4,9 @@ import '@/lib/i18n';
 import {
   MANAGED_EVIDENCE_REPORT_TYPES,
   defaultPortalVisibleForCadence,
+  isDeliverableEvidenceReportType,
   type CreateDeliverableInput,
+  type ManagedEvidenceReportType,
   type UpdateDeliverableInput,
 } from '@breeze/shared';
 import {
@@ -18,6 +20,8 @@ import {
 import { listChecklistTemplates, type ChecklistTemplate } from '../../lib/api/ticketChecklistTemplates';
 import { ActionError, handleActionError } from '../../lib/runAction';
 import { runClientAction } from '../../lib/runClientAction';
+import { fetchAllPages, ListFetchError } from '../../lib/fetchAllPages';
+import { formatNumber } from '../../lib/i18n/format';
 import { localDateInputValue } from '../../lib/localDate';
 
 const CADENCES: readonly DeliverableCadence[] = ['monthly', 'quarterly', 'semiannual', 'annual', 'one_time'];
@@ -28,6 +32,17 @@ const COMPLETION_MODES: readonly DeliverableCompletionMode[] = ['explicit', 'on_
 interface EvidenceReportOption {
   id: string;
   name: string;
+  /** Set for the organization's managed definition of a report type. */
+  managedType: ManagedEvidenceReportType | null;
+}
+
+/** #11566: a picked report TYPE in the evidence `<select>`; any other
+ *  non-empty value is a report id. */
+const TYPE_PREFIX = 'type:';
+
+function managedTypeOf(row: Record<string, unknown>): ManagedEvidenceReportType | null {
+  if (row.portalSelfService !== true) return null;
+  return MANAGED_EVIDENCE_REPORT_TYPES.find((type) => type === row.type) ?? null;
 }
 
 export interface DeliverableFormProps {
@@ -38,6 +53,8 @@ export interface DeliverableFormProps {
   contractId?: string | null;
   /** Contracts to choose from when `contractId` is not fixed. */
   contractOptions?: Array<{ id: string; name: string; startDate?: string | null }>;
+  /** How many contracts there are; more than `contractOptions` = the choice is cut and says so. */
+  contractsTotal?: number;
   /** Start date of the pinned `contractId`; the default for `effectiveFrom` (spec §4.1). */
   contractStartDate?: string | null;
   /** Lifecycle of the `contractOptions` load when `contractId` is not fixed:
@@ -63,7 +80,8 @@ interface FormState {
   graceDays: string;
   artifactRequired: boolean;
   completionMode: DeliverableCompletionMode;
-  autoEvidenceReportId: string;
+  /** '' = none, `type:<report type>` or a report id. */
+  autoEvidence: string;
   portalVisible: boolean;
   sortOrder: string;
   /** #5808 W03 — internal runbook prose. Never shown to the customer. */
@@ -95,7 +113,7 @@ function initialState(initial: Deliverable | undefined, fixedContractId: string 
       graceDays: String(initial.graceDays),
       artifactRequired: initial.artifactRequired,
       completionMode: initial.completionMode,
-      autoEvidenceReportId: initial.autoEvidenceReportId ?? '',
+      autoEvidence: initial.autoEvidenceReportId ?? '',
       portalVisible: initial.portalVisible,
       sortOrder: String(initial.sortOrder),
       instructions: initial.instructions ?? '',
@@ -115,7 +133,7 @@ function initialState(initial: Deliverable | undefined, fixedContractId: string 
     graceDays: '14',
     artifactRequired: true,
     completionMode: 'on_ticket_resolve',
-    autoEvidenceReportId: '',
+    autoEvidence: '',
     portalVisible: defaultPortalVisibleForCadence('monthly'),
     sortOrder: '0',
     instructions: '',
@@ -137,6 +155,7 @@ export default function DeliverableForm({
   orgId,
   contractId: fixedContractId,
   contractOptions,
+  contractsTotal,
   contractStartDate,
   contractsState,
   initial,
@@ -144,6 +163,7 @@ export default function DeliverableForm({
   onCancel,
 }: DeliverableFormProps) {
   const { t } = useTranslation('deliverables');
+  const { t: tReports } = useTranslation('reports');
   const uid = useId();
   const id = (field: string) => `${uid}-${field}`;
   const isEdit = Boolean(initial);
@@ -156,7 +176,9 @@ export default function DeliverableForm({
   const [portalTouched, setPortalTouched] = useState(isEdit);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [evidenceReports, setEvidenceReports] = useState<EvidenceReportOption[]>([]);
+  // null = not known (still loading, or the load failed): never shown as "none".
+  const [evidenceReports, setEvidenceReports] = useState<EvidenceReportOption[] | null>(null);
+  const [evidenceReportsFailed, setEvidenceReportsFailed] = useState(false);
   // #5808 W03 — the checklist-template picker. A failed load must not block
   // the form: it just falls back to offering only "None" (no toast — this is
   // a picker convenience, not a mutation).
@@ -195,6 +217,8 @@ export default function DeliverableForm({
     pickerOptions.push({ id: initial.contractId, name: initial.contractName ?? initial.contractId });
   }
   const contractsFailed = showContractPicker && contractsState === 'failed';
+  const contractsShown = contractOptions?.length ?? 0;
+  const contractsCut = !contractsFailed && contractsShown > 0 && contractsTotal !== undefined && contractsTotal > contractsShown;
   const contractsLoading = showContractPicker && contractsState === 'loading';
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => setForm((f) => ({ ...f, [key]: value }));
   const pickContract = (contractId: string) => {
@@ -207,45 +231,46 @@ export default function DeliverableForm({
     }));
   };
 
-  // Managed evidence definitions this org could link a deliverable to. The
-  // tuple was empty in W01 and each later wave (W02 threat_detection_review,
-  // W03 endpoint_management_review, ...) appends one type; once it is
-  // non-empty this fetches /reports for real. Auto-evidence is optional, so a
-  // failed fetch falls back to the empty-list state rather than blocking the
-  // form (it can still be saved with no linked report).
-  //
-  // The widening cast is load-bearing: `MANAGED_EVIDENCE_REPORT_TYPES` is a
-  // literal tuple, so once it has members TypeScript narrows `.length` to its
-  // literal count and `=== 0` becomes a ts(2367) "no overlap" error. The guard
-  // itself must stay — the tuple can legitimately be empty again if every type
-  // is retired.
+  // The organization's reports, for two things (#11566): to name the managed
+  // definition a picked report type resolves to, and to offer the other reports
+  // the API accepts as evidence (`isDeliverableEvidenceReportType` is the rule
+  // on both sides). The report types themselves need no load, so a failed one
+  // never blocks the form.
   useEffect(() => {
-    // Widened: the tuple is non-empty from #5784 W04 on, so a literal-typed
-    // comparison would be a tsc error rather than the runtime guard it is.
-    if ((MANAGED_EVIDENCE_REPORT_TYPES as readonly string[]).length === 0) return;
     let cancelled = false;
+    setEvidenceReports(null);
+    setEvidenceReportsFailed(false);
     void (async () => {
       try {
-        const res = await fetcher(`/reports?orgId=${encodeURIComponent(orgId)}`, { orgIdOverride: orgId });
-        if (!res.ok) throw new Error('failed to load reports');
-        const body = (await res.json()) as { data?: unknown };
-        const rows = Array.isArray(body.data) ? (body.data as Array<Record<string, unknown>>) : [];
-        const managed = (MANAGED_EVIDENCE_REPORT_TYPES as readonly string[]);
-        const filtered = rows.filter(
-          (r) => r.portalSelfService === true && typeof r.type === 'string' && managed.includes(r.type),
-        );
+        const rows = await fetchAllPages<Record<string, unknown>>(async (page, limit) => {
+          const res = await fetcher(
+            `/reports?orgId=${encodeURIComponent(orgId)}&ownerScope=organization&page=${page}&limit=${limit}`,
+            { orgIdOverride: orgId },
+          );
+          if (!res.ok) throw new ListFetchError(res.status, 'failed to load reports');
+          return res.json();
+        });
+        const usable = (rows ?? []).filter((r) => typeof r.type === 'string' && isDeliverableEvidenceReportType(r.type));
         if (!cancelled) {
-          setEvidenceReports(filtered.map((r) => ({ id: String(r.id), name: String(r.name) })));
+          setEvidenceReports(usable.map((r) => ({ id: String(r.id), name: String(r.name), managedType: managedTypeOf(r) })));
         }
       } catch (err) {
-        console.error('[DeliverableForm] failed to load managed evidence reports', err);
-        if (!cancelled) setEvidenceReports([]);
+        console.error('[DeliverableForm] failed to load evidence reports', err);
+        if (!cancelled) setEvidenceReportsFailed(true);
       }
     })();
     return () => {
       cancelled = true;
     };
   }, [fetcher, orgId]);
+
+  // A linked managed definition is shown as its type. The stored id stays in
+  // the form until the user picks something else, so a save does not relink it.
+  const linkedType = evidenceReports?.find((r) => r.id === form.autoEvidence)?.managedType;
+  const evidenceValue = linkedType ? `${TYPE_PREFIX}${linkedType}` : form.autoEvidence;
+  const pickedType = evidenceValue.startsWith(TYPE_PREFIX) ? evidenceValue.slice(TYPE_PREFIX.length) : null;
+  const pickedDefinition = pickedType ? evidenceReports?.find((r) => r.managedType === pickedType) : undefined;
+  const otherReports = evidenceReports?.filter((r) => r.managedType === null) ?? [];
 
   const resolvedContractId = (): string | null | undefined => {
     if (showContractPicker) return form.contractId || null;
@@ -270,7 +295,9 @@ export default function DeliverableForm({
         graceDays: intOr(form.graceDays, 14),
         artifactRequired: form.artifactRequired,
         completionMode: form.completionMode,
-        autoEvidenceReportId: form.autoEvidenceReportId ? form.autoEvidenceReportId : null,
+        ...(form.autoEvidence.startsWith(TYPE_PREFIX)
+          ? { autoEvidenceReportType: form.autoEvidence.slice(TYPE_PREFIX.length) as ManagedEvidenceReportType }
+          : { autoEvidenceReportId: form.autoEvidence || null }),
         portalVisible: form.portalVisible,
         sortOrder: intOr(form.sortOrder, 0),
         instructions: form.instructions.trim() || null,
@@ -344,6 +371,7 @@ export default function DeliverableForm({
             onChange={(e) => pickContract(e.target.value)}
             disabled={contractsLoading || contractsFailed}
             aria-invalid={contractsFailed || undefined}
+            aria-describedby={contractsCut ? id('contracts-cut') : undefined}
             data-testid="deliverable-form-contract"
           >
             <option value="">{t('form.noContract')}</option>
@@ -354,6 +382,11 @@ export default function DeliverableForm({
           {contractsFailed && (
             <p className="mt-1 text-xs text-destructive" role="alert" data-testid="deliverable-form-contracts-error">
               {t('form.contractsUnavailable')}
+            </p>
+          )}
+          {contractsCut && (
+            <p id={id('contracts-cut')} className="mt-1 text-xs text-muted-foreground" data-testid="deliverable-form-contracts-cut">
+              {t('form.contractsCut', { shown: formatNumber(contractsShown), total: formatNumber(contractsTotal) })}
             </p>
           )}
         </div>
@@ -469,28 +502,46 @@ export default function DeliverableForm({
         <select
           id={id('autoEvidenceReport')}
           className={inputClass}
-          value={form.autoEvidenceReportId}
-          onChange={(e) => set('autoEvidenceReportId', e.target.value)}
-          disabled={evidenceReports.length === 0 && !form.autoEvidenceReportId}
+          value={evidenceValue}
+          onChange={(e) => set('autoEvidence', e.target.value)}
+          aria-describedby={id('autoEvidenceHelp')}
           data-testid="deliverable-auto-evidence-report"
         >
           <option value="">{t('form.autoEvidenceNone')}</option>
-          {evidenceReports.map((r) => (
-            <option key={r.id} value={r.id}>{r.name}</option>
-          ))}
-          {/* A link set elsewhere (backfill script, AI tool) whose definition is
-              not in the managed list must stay selectable, or a save would show
-              "None" while silently keeping the id. */}
-          {form.autoEvidenceReportId && !evidenceReports.some((r) => r.id === form.autoEvidenceReportId) && (
-            <option value={form.autoEvidenceReportId}>{form.autoEvidenceReportId}</option>
+          <optgroup label={t('form.autoEvidenceTypes')}>
+            {MANAGED_EVIDENCE_REPORT_TYPES.map((type) => (
+              <option key={type} value={`${TYPE_PREFIX}${type}`}>
+                {tReports(/* i18n-dynamic */ `reports.reportsList.reportTypes.${type}`)}
+              </option>
+            ))}
+          </optgroup>
+          {otherReports.length > 0 && (
+            <optgroup label={t('form.autoEvidenceOwnReports')}>
+              {otherReports.map((r) => (
+                <option key={r.id} value={r.id}>{r.name}</option>
+              ))}
+            </optgroup>
+          )}
+          {/* A linked report that is not in the list (not loaded, archived, no
+              access) must stay selectable, or a save would show "None" while
+              silently keeping the id. */}
+          {evidenceValue && !pickedType && !otherReports.some((r) => r.id === evidenceValue) && (
+            <option value={evidenceValue}>{evidenceValue}</option>
           )}
         </select>
-        <p className="mt-1 text-xs text-muted-foreground">{t('form.autoEvidenceHelp')}</p>
-        {evidenceReports.length === 0 && (
-          <p className="mt-1 text-xs text-muted-foreground" data-testid="deliverable-auto-evidence-empty">
-            {t('form.autoEvidenceEmpty')}
-          </p>
-        )}
+        <div id={id('autoEvidenceHelp')} className="mt-1 space-y-1 text-xs text-muted-foreground">
+          <p>{t('form.autoEvidenceHelp')}</p>
+          {pickedType && evidenceReports && (
+            <p data-testid="deliverable-auto-evidence-target">
+              {pickedDefinition
+                ? t('form.autoEvidenceTarget', { name: pickedDefinition.name })
+                : t('form.autoEvidenceTargetNew')}
+            </p>
+          )}
+          {evidenceReportsFailed && (
+            <p data-testid="deliverable-auto-evidence-load-failed">{t('form.autoEvidenceLoadFailed')}</p>
+          )}
+        </div>
       </div>
       <div className="space-y-1.5">
         <label className="flex items-center gap-2 text-sm">

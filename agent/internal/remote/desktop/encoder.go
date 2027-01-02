@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -41,6 +42,15 @@ var (
 	ErrInvalidQuality = errors.New("invalid quality preset")
 	ErrInvalidBitrate = errors.New("invalid bitrate")
 	ErrInvalidFPS     = errors.New("invalid fps")
+
+	// ErrEncoderClosed is returned by every VideoEncoder operation that needs
+	// the backend once Close has run. It is the normal outcome when something
+	// still in flight (a viewer message, an adaptive adjustment) meets an
+	// encoder its session has just torn down or replaced, so callers that log
+	// encoder errors must not report it as a failure (see logEncoderError).
+	ErrEncoderClosed = errors.New("encoder closed")
+
+	errEncoderNotInitialized = errors.New("encoder not initialized")
 )
 
 type EncoderConfig struct {
@@ -66,6 +76,9 @@ type VideoEncoder struct {
 	mu      sync.Mutex
 	cfg     EncoderConfig
 	backend encoderBackend
+	// closed is set by Close and never cleared. A nil backend alone does not
+	// mean closed: ReplacePlaceholderBackend fills one in.
+	closed bool
 	// width/height are the even-aligned dimensions of the last successful
 	// SetDimensions (0x0 until one succeeds). The capture loop compares
 	// captured frames against them to detect a resolution change (#11754).
@@ -95,6 +108,20 @@ type optionalStallDetector interface {
 // the output that pushes out, or nil when there is nothing to do.
 type optionalIdleCatchUp interface {
 	CatchUpIdle() ([]byte, error)
+}
+
+// optionalQualityRefresh is implemented by encoder backends that may encode
+// their last picture again on a static screen to refine it (qualityRefresh).
+type optionalQualityRefresh interface {
+	RefreshesQuality() bool
+}
+
+// optionalOldPictures is implemented by encoder backends that can give out a
+// picture older than the one they are given: they keep their last frame to
+// encode it again, or return each frame with a later one. DropOldPictures
+// forgets all of them, and the next output is a keyframe.
+type optionalOldPictures interface {
+	DropOldPictures()
 }
 
 // optionalGPUOnlyMarker is implemented by hardware encoders that cannot
@@ -185,11 +212,36 @@ func NewVideoEncoder(cfg EncoderConfig) (*VideoEncoder, error) {
 	}, nil
 }
 
+// usableLocked reports why the backend cannot be used, or nil when it can.
+// Close may run at any time on another goroutine, so every method that needs
+// the backend checks this under v.mu first.
+func (v *VideoEncoder) usableLocked() error {
+	switch {
+	case v.closed:
+		return ErrEncoderClosed
+	case v.backend == nil:
+		return errEncoderNotInitialized
+	default:
+		return nil
+	}
+}
+
+// logEncoderError logs a failed encoder call as a warning, or at debug level
+// when the encoder was closed under the caller: that is how a session ends or
+// swaps its encoder, not a failure.
+func logEncoderError(msg string, err error, attrs ...any) {
+	level := slog.LevelWarn
+	if errors.Is(err, ErrEncoderClosed) {
+		level = slog.LevelDebug
+	}
+	slog.Log(context.Background(), level, msg, append(attrs, "error", err.Error())...)
+}
+
 func (v *VideoEncoder) Encode(frame []byte) ([]byte, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	if v.backend == nil {
-		return nil, errors.New("encoder not initialized")
+	if err := v.usableLocked(); err != nil {
+		return nil, err
 	}
 	return v.backend.Encode(frame)
 }
@@ -211,6 +263,9 @@ func (v *VideoEncoder) SetCodec(codec Codec) error {
 	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
+	if err := v.usableLocked(); err != nil {
+		return err
+	}
 	if err := v.backend.SetCodec(codec); err != nil {
 		return err
 	}
@@ -224,6 +279,9 @@ func (v *VideoEncoder) SetQuality(quality QualityPreset) error {
 	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
+	if err := v.usableLocked(); err != nil {
+		return err
+	}
 	if err := v.backend.SetQuality(quality); err != nil {
 		return err
 	}
@@ -237,6 +295,9 @@ func (v *VideoEncoder) SetBitrate(bitrate int) error {
 	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
+	if err := v.usableLocked(); err != nil {
+		return err
+	}
 	if err := v.backend.SetBitrate(bitrate); err != nil {
 		return err
 	}
@@ -250,6 +311,9 @@ func (v *VideoEncoder) SetFPS(fps int) error {
 	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
+	if err := v.usableLocked(); err != nil {
+		return err
+	}
 	if err := v.backend.SetFPS(fps); err != nil {
 		return err
 	}
@@ -260,6 +324,9 @@ func (v *VideoEncoder) SetFPS(fps int) error {
 func (v *VideoEncoder) SetDimensions(width, height int) error {
 	v.mu.Lock()
 	defer v.mu.Unlock()
+	if err := v.usableLocked(); err != nil {
+		return err
+	}
 	if err := v.backend.SetDimensions(width, height); err != nil {
 		return err
 	}
@@ -283,8 +350,11 @@ func (v *VideoEncoder) SetPixelFormat(pf PixelFormat) {
 	}
 }
 
+// Close releases the backend. Calls after it return ErrEncoderClosed (or a
+// zero value where there is no error to return); a second Close does nothing.
 func (v *VideoEncoder) Close() error {
 	v.mu.Lock()
+	v.closed = true
 	backend := v.backend
 	v.backend = nil
 	v.mu.Unlock()
@@ -317,8 +387,8 @@ func (v *VideoEncoder) Flush() {
 func (v *VideoEncoder) ForceKeyframe() error {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	if v.backend == nil {
-		return errors.New("encoder not initialized")
+	if err := v.usableLocked(); err != nil {
+		return err
 	}
 	if kf, ok := v.backend.(optionalKeyframeForcer); ok {
 		return kf.ForceKeyframe()
@@ -332,10 +402,39 @@ func (v *VideoEncoder) ForceKeyframe() error {
 func (v *VideoEncoder) CatchUpIdle() ([]byte, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
+	if v.closed {
+		return nil, ErrEncoderClosed
+	}
 	if cu, ok := v.backend.(optionalIdleCatchUp); ok {
 		return cu.CatchUpIdle()
 	}
 	return nil, nil
+}
+
+// RefreshesQuality reports whether the backend itself refines the last picture
+// on a static screen, through CatchUpIdle.
+func (v *VideoEncoder) RefreshesQuality() bool {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	r, ok := v.backend.(optionalQualityRefresh)
+	return ok && r.RefreshesQuality()
+}
+
+// DropOldPictures makes sure that no picture given to the encoder so far comes
+// out of it any more, for when another monitor or desktop is captured.
+func (v *VideoEncoder) DropOldPictures() {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if d, ok := v.backend.(optionalOldPictures); ok {
+		d.DropOldPictures()
+	}
+}
+
+// Bitrate returns the target bitrate in bits per second.
+func (v *VideoEncoder) Bitrate() int {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.cfg.Bitrate
 }
 
 // IsPermanentlyStalled returns true if the encoder backend has detected an
@@ -422,8 +521,8 @@ func (v *VideoEncoder) SupportsGPUInput() bool {
 func (v *VideoEncoder) EncodeTexture(bgraTexture uintptr) ([]byte, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	if v.backend == nil {
-		return nil, errors.New("encoder not initialized")
+	if err := v.usableLocked(); err != nil {
+		return nil, err
 	}
 	return v.backend.EncodeTexture(bgraTexture)
 }

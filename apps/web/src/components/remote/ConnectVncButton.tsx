@@ -2,6 +2,7 @@ import { useState, useCallback, useRef, useEffect } from 'react';
 import { Monitor, MonitorOff, ExternalLink, X, Globe } from 'lucide-react';
 import type { RemoteAccessPolicy } from '@breeze/shared';
 import { fetchWithAuth } from '@/stores/auth';
+import { fetchFromAgentOwner } from '@/lib/agentOwnerFetch';
 import { buildRemoteVncPageUrl } from '@/lib/remoteTunnelUrls';
 import { extractApiError } from '@/lib/apiError';
 import { useTranslation } from 'react-i18next';
@@ -56,7 +57,7 @@ export default function ConnectVncButton({
 
     try {
       // Create VNC tunnel
-      const tunnelRes = await fetchWithAuth('/tunnels', {
+      const tunnelRes = await fetchFromAgentOwner('/tunnels', {
         method: 'POST',
         body: JSON.stringify({ deviceId, type: 'vnc' }),
       });

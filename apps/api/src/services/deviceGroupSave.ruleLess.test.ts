@@ -11,7 +11,7 @@ vi.mock('../db', () => {
     update: () => ({ set: () => ({ where: () => ({ returning: async () => [h.updatedRow] }) }) }),
   };
   return {
-    db: { transaction: async (fn: (t: typeof tx) => unknown) => fn(tx) },
+    db: { transaction: async (fn: (t: typeof tx) => unknown) => fn(tx), execute: vi.fn(async () => []) },
     withDbTransactionIfHeld: async (fn: () => unknown) => fn(),
   };
 });
@@ -28,6 +28,14 @@ vi.mock('./groupMembership', () => ({
 }));
 vi.mock('../jobs/partnerGroupEvaluationJobs', () => ({ requestPartnerGroupEvaluationAfterCommit: vi.fn() }));
 vi.mock('../jobs/peripheralJobs', () => ({ schedulePeripheralPolicyDevice: vi.fn() }));
+// A rule-less save may change who is in the group, so it locks the row and
+// compares review state; both read the database, which this unit test does not have.
+vi.mock('./deviceGroupRowLocks', () => ({ lockGroupRows: vi.fn(async () => []) }));
+vi.mock('./deviceGroupReviewChange', async (importOriginal) => ({
+  ...await importOriginal<typeof import('./deviceGroupReviewChange')>(),
+  readReviewSnapshot: vi.fn(async () => ({ kinds: new Map(), revisions: new Map(), members: new Map(), admitted: new Map() })),
+  auditAppliedReviewChanges: vi.fn(),
+}));
 
 import { applyOrgGroupUpdate, isRuleLessDynamicGroup, planOrgGroupUpdate, type OrgDeviceGroupRow } from './deviceGroupSave';
 
@@ -81,5 +89,44 @@ describe('a dynamic group with no rule', () => {
     expect((await applyOrgGroupUpdate(stored, planned.plan)).ok).toBe(true);
     expect(h.removeRuleDerived).toHaveBeenCalledWith({ id: stored.id, orgId: stored.orgId });
     expect(h.evaluate).not.toHaveBeenCalled();
+  });
+});
+
+describe('a stored rule sent back unchanged (#14387)', () => {
+  const STORED = { operator: 'AND', conditions: [
+    { field: 'osType', operator: 'equals', value: 'windows' },
+    { field: 'siteId', operator: 'equals', value: '' },
+  ] };
+
+  // The save evaluates the rule here, which would fail on the value: the
+  // refusal names the field instead.
+  it('refuses a save that sends the stored rule back, naming the field', async () => {
+    const planned = await planOrgGroupUpdate(group(STORED), {
+      name: 'Renamed', filterConditions: structuredClone(STORED) as never,
+    });
+    expect(planned.ok).toBe(false);
+    expect(!planned.ok && planned.refusal.status).toBe(400);
+    expect(!planned.ok && JSON.stringify(planned.refusal.body)).toContain('siteId');
+  });
+
+  it('saves a rename that does not send the rule', async () => {
+    expect((await planOrgGroupUpdate(group(STORED), { name: 'Renamed' })).ok).toBe(true);
+  });
+
+  it('checks a changed rule in full', async () => {
+    const changed = { ...STORED, conditions: [...STORED.conditions, { field: 'hostname', operator: 'contains', value: 'a' }] };
+    const planned = await planOrgGroupUpdate(group(STORED), { filterConditions: changed as never });
+    expect(planned.ok).toBe(false);
+    expect(!planned.ok && JSON.stringify(planned.refusal.body)).toContain('siteId');
+  });
+});
+
+describe('a static group made dynamic puts its stored rule into effect (#14387)', () => {
+  it('checks the stored rule in full: a value its column cannot read is refused, naming the field', async () => {
+    const stored = { operator: 'AND', conditions: [{ field: 'siteId', operator: 'equals', value: '' }] };
+    const planned = await planOrgGroupUpdate(group(stored, 'static'), { type: 'dynamic' });
+    expect(planned.ok).toBe(false);
+    expect(!planned.ok && planned.refusal.status).toBe(400);
+    expect(!planned.ok && JSON.stringify(planned.refusal.body)).toContain('siteId');
   });
 });

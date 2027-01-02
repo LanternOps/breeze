@@ -2684,6 +2684,46 @@ describe('createSoftwareDeployment — policy origin (#5505 W03)', () => {
   });
 });
 
+describe('createSoftwareDeployment — fleet request id (#13183)', () => {
+  it('stores input.requestId on the inserted row, and null when not supplied', async () => {
+    const insertedValues: Array<Record<string, unknown>> = [];
+    const primeCreate = () => {
+      const selectResults = [
+        [{ id: 'im-1', catalogId: 'cat-1', platform: 'windows', kind: 'winget', packageId: 'Vendor.App', enabled: true }],
+        [{ id: 'cat-1', orgId: null, name: 'App', integrationProvider: null }],
+      ];
+      let call = 0;
+      selectMock.mockImplementation(() =>
+        policyOriginChain(selectResults[Math.min(call++, selectResults.length - 1)]),
+      );
+      insertMock.mockImplementation(() => ({
+        values: (v: Record<string, unknown> | Array<Record<string, unknown>>) => {
+          if (!Array.isArray(v)) insertedValues.push(v);
+          return policyOriginChain(Array.isArray(v) ? [] : [{ id: 'dep-1', ...v }]);
+        },
+      }));
+      updateMock.mockImplementation(() => ({ set: () => policyOriginChain([]) }));
+    };
+    const base = {
+      orgId: 'org-1',
+      installMethodId: 'im-1',
+      deploymentType: 'install' as const,
+      deviceIds: [],
+      scheduleType: 'scheduled' as const,
+      createdBy: null,
+    };
+
+    primeCreate();
+    await createSoftwareDeployment({ ...base, requestId: 'req-1' });
+    primeCreate();
+    await createSoftwareDeployment(base);
+
+    expect(insertedValues).toHaveLength(2);
+    expect(insertedValues[0]!.requestId).toBe('req-1');
+    expect(insertedValues[1]!.requestId).toBeNull();
+  });
+});
+
 describe('buildAndDispatchSoftwareInstalls — install scripts, zip and agent gates (#6958)', () => {
   const catalogItem = { name: 'DNS Client', integrationProvider: null };
   const OLD = '0.124.0';
@@ -2782,7 +2822,7 @@ describe('buildAndDispatchSoftwareInstalls — install scripts, zip and agent ga
     mockDeviceReads([winDevice('dev-old', OLD), winDevice('dev-dev', 'dev-1729000000')]);
     const result = await run({ ...baseVersion, installScriptsEnabled: true, preInstallScript: 'x' }, ['dev-old', 'dev-dev']);
     expect(result.status).toBe('failed');
-    expect(result.message).toMatch(/agent_update_required/);
+    expect(result.message).toMatch(/^No target device runs a new enough agent\. Update the agent to /);
     expect(dispatchDeviceCommandMock).not.toHaveBeenCalled();
   });
 
@@ -2991,7 +3031,7 @@ describe('buildAndDispatchSoftwareInstalls — install scripts, zip and agent ga
   it('every device too old → the batch message is the agent-update reason', async () => {
     mockDeviceReads([winDevice('dev-old', OLD)]);
     const result = await run({ ...baseVersion, installScriptsEnabled: true, postInstallScript: 'x' }, ['dev-old']);
-    expect(result.message).toBe(`No target device runs a new enough agent: agent_update_required (minimum agent ${NEW})`);
+    expect(result.message).toBe(`No target device runs a new enough agent. Update the agent to ${NEW} or newer.`);
   });
 
   it('a failed gate write for one device does not abort the fan-out for the rest', async () => {

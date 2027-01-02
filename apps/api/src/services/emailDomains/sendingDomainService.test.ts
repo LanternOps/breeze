@@ -11,7 +11,7 @@ const { rows, inserts, updates, insertReturns, contextCalls } = vi.hoisted(() =>
 vi.mock('../../db', () => {
   const chain = () => {
     const c: Record<string, unknown> = {};
-    for (const m of ['select', 'from', 'where', 'limit', 'orderBy', 'innerJoin', 'leftJoin']) c[m] = vi.fn(() => c);
+    for (const m of ['select', 'from', 'where', 'limit', 'offset', 'orderBy', 'innerJoin', 'leftJoin']) c[m] = vi.fn(() => c);
     (c as { then: unknown }).then = (r: (v: unknown) => unknown) => Promise.resolve(rows.shift() ?? []).then(r);
     return c;
   };
@@ -97,7 +97,7 @@ vi.mock('../../jobs/sendingDomainsWorker', () => ({ enqueueSyncDomain: enqueueSy
 import {
   DOMAIN_UNAVAILABLE_MESSAGE, SendingDomainServiceError, createSendingDomain, deleteSenderIdentity,
   forceReleaseSendingDomain, getSendingDomainsCapability, listAllSendingDomains, listAllSendingDomainsWithMetrics,
-  listSendingDomains, requestDomainCheck,
+  listSendingDomains, pageAllSendingDomains, pageAllSendingDomainsWithMetrics, requestDomainCheck,
   requestDomainRemoval, suspendSendingDomain, unsuspendSendingDomain, upsertSenderIdentity,
 } from './sendingDomainService';
 
@@ -487,13 +487,13 @@ describe('platform admin actions (spec §9.1 kill switch)', () => {
   it('unsuspend returns the row to provisioning when it has no provider object, else pending', async () => {
     rows.push([{ id: DOMAIN_ID, providerDomainId: null }]);
     rows.push([{ id: DOMAIN_ID, status: 'provisioning' }]);
-    await unsuspendSendingDomain(DOMAIN_ID);
+    expect(await unsuspendSendingDomain(DOMAIN_ID)).toBe('provisioning');
     expect(updates.at(-1)).toMatchObject({ status: 'provisioning' });
 
     updates.length = 0; rows.length = 0;
     rows.push([{ id: DOMAIN_ID, providerDomainId: 'pd-1' }]);
     rows.push([{ id: DOMAIN_ID, status: 'pending' }]);
-    await unsuspendSendingDomain(DOMAIN_ID);
+    expect(await unsuspendSendingDomain(DOMAIN_ID)).toBe('pending');
     expect(updates.at(-1)).toMatchObject({ status: 'pending' });
   });
 
@@ -523,6 +523,7 @@ describe('platform admin actions (spec §9.1 kill switch)', () => {
   // must close the ambient context first, as routes/admin/trust.ts:154 does.
   it.each([
     ['listAllSendingDomains', async () => { rows.push([]); await listAllSendingDomains({ limit: 10 }); }],
+    ['pageAllSendingDomains', async () => { rows.push([{ total: 0 }], []); await pageAllSendingDomains({ limit: 10, offset: 0, search: 'a' }); }],
     ['suspendSendingDomain', async () => { rows.push([{ id: DOMAIN_ID, status: 'suspended' }]); await suspendSendingDomain(DOMAIN_ID); }],
     ['unsuspendSendingDomain', async () => {
       rows.push([{ id: DOMAIN_ID, providerDomainId: 'pd-1' }]);
@@ -600,5 +601,16 @@ describe('listAllSendingDomainsWithMetrics', () => {
     const result = await listAllSendingDomainsWithMetrics({ limit: 50 });
     expect(loadAllStatsMock).toHaveBeenCalledTimes(1);
     expect(result.map((r) => r.metrics.messages)).toEqual([10, 10]);
+  });
+
+  it('a page carries the same metrics, and the number of all that match', async () => {
+    rows.push([{ total: 73 }], [domainRow(D1, P1, 'Acme MSP'), domainRow(D2, P2, 'Beta IT')]);
+    loadAllStatsMock.mockResolvedValue([
+      { partnerId: P2, sent: 10, delivered: 10, bounced: 0, complained: 1, failed: 0, suppressed: 0, messages: 10, bounceRate: 0 },
+    ]);
+    const { data, total } = await pageAllSendingDomainsWithMetrics({ limit: 2, offset: 0 });
+    expect(total).toBe(73);
+    expect(loadAllStatsMock).toHaveBeenCalledTimes(1);
+    expect(data.map((r) => [r.partnerName, r.metrics.messages])).toEqual([['Acme MSP', 0], ['Beta IT', 10]]);
   });
 });

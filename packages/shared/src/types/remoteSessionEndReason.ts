@@ -58,8 +58,9 @@ export const REMOTE_SESSION_END_REASONS = [
   /** The person at the device declined the consent prompt. */
   'consent_denied',
   /**
-   * The technician's access ended: a live revocation-lease recheck failed, or
-   * their account changed (password/MFA reset, deactivation, role or membership).
+   * The technician's access ended: a live revocation-lease recheck failed,
+   * their account changed (password/MFA reset, deactivation, role or
+   * membership), or they signed out.
    */
   'access_revoked',
   /** The session reached its maximum allowed duration. */

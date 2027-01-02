@@ -16,7 +16,7 @@ const { id } = Astro.params;
 // of this fix. Redirect the bare path to what the URL actually meant: the
 // network segment of the unified devices list.
 if (id === 'network') {
-  return Astro.redirect('/devices#deviceClass=network');
+  return Astro.redirect('/devices#class=network');
 }
 ---
 

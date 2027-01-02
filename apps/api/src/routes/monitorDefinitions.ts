@@ -2,8 +2,9 @@ import { keepReadablePolicies } from '../services/configPolicyReadable';
 import { Hono } from 'hono';
 import { policyAwareMonitorEventLogWarnings } from '../services/monitorEventLogWarnings';
 import { monitorConversionRoutes } from './monitorDefinitions.conversion';
+import { registerMonitorDefinitionBulkRoutes } from './monitorDefinitionsBulk';
 import { z } from 'zod';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { zValidator } from '../lib/validation';
 import { db } from '../db';
 import {
@@ -12,7 +13,9 @@ import {
   configurationPolicies,
   devices,
   deviceGroupMemberships,
+  deviceGroups,
   configPolicyMonitors,
+  sites,
 } from '../db/schema';
 import { authMiddleware, requireMfa, requirePermission, requireScope } from '../middleware/auth';
 import { PERMISSIONS } from '../services/permissions';
@@ -32,7 +35,7 @@ import {
 } from '../services/monitors/monitorService';
 import { buildCompiledCondition } from '../services/monitors/monitorCompiler';
 import { MONITOR_KIND_SPECS } from '../services/monitors/kinds';
-import { resolveMonitorsForDevice } from '../services/monitors/monitorResolver';
+import { resolveMonitorsForDevices } from '../services/monitors/monitorBatchResolver';
 import {
   monitorsLinkSettings,
   readMonitorsLink,
@@ -43,6 +46,7 @@ import { canManagePartnerWidePolicies, PARTNER_WIDE_WRITE_DENIED_MESSAGE } from 
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from '../services/siteCeilingAccess';
 import { convertRuleToMonitor } from '../services/monitors/ruleConversionService';
 import { conversionErrorResponse } from './monitorConversionErrors';
+import { ConfigPolicyCodeAuthoringError } from '../services/configPolicyCodeAuthoring';
 import {
   listMonitorDeviceActivity,
   listMonitorEpisodes,
@@ -85,7 +89,12 @@ const requireAlertRead = requirePermission(PERMISSIONS.ALERTS_READ.resource, PER
 const requireAlertWrite = requirePermission(PERMISSIONS.ALERTS_WRITE.resource, PERMISSIONS.ALERTS_WRITE.action);
 
 function errorResponse(error: unknown): { body: Record<string, unknown>; status: 400 | 403 | 404 | 409 } | null {
-  if (error instanceof MonitorOwnershipError) return { body: { error: error.message }, status: 403 };
+  if (error instanceof MonitorOwnershipError) {
+    return { body: { error: error.message, ...(error.code ? { code: error.code } : {}) }, status: 403 };
+  }
+  // Responses that run a script, a command or an install: the automation rule
+  // (services/configPolicyCodeAuthoring.ts), answered as the automation routes answer it.
+  if (error instanceof ConfigPolicyCodeAuthoringError) return { body: error.body, status: error.status };
   if (error instanceof MonitorNotFoundError) return { body: { error: 'Monitor not found' }, status: 404 };
   if (error instanceof MonitorValidationError) {
     return { body: { error: 'INVALID_MONITOR', details: error.message }, status: 400 };
@@ -112,7 +121,13 @@ function errorResponse(error: unknown): { body: Record<string, unknown>; status:
 const listQuerySchema = z.object({
   kind: monitorKindSchema.optional(),
   enabled: z.enum(['true', 'false']).optional(),
+  // One organization: its own monitors plus the partner's monitors for all of them.
+  orgId: z.string().guid().optional(),
 });
+
+// Ids in the path (and a deviceId query) reach uuid columns, so a value of another shape is a 400 here.
+const pathId = z.string().guid();
+const idParam = z.object({ id: pathId });
 
 // GET /monitors
 monitorDefinitionRoutes.get(
@@ -122,9 +137,13 @@ monitorDefinitionRoutes.get(
   zValidator('query', listQuerySchema),
   async (c) => {
     const auth = c.get('auth');
-    const { kind, enabled } = c.req.valid('query');
+    const { kind, enabled, orgId } = c.req.valid('query');
+    if (orgId && !auth.canAccessOrg(orgId)) {
+      return c.json({ error: 'Access to this organization denied' }, 403);
+    }
     const rows = await listMonitorDefinitions(auth, {
       kind,
+      orgId,
       enabled: enabled === undefined ? undefined : enabled === 'true',
     });
     if (rows.length === 0) return c.json({ data: [] });
@@ -219,8 +238,12 @@ monitorDefinitionRoutes.post(
 // Literal conversion resource must be registered before parameterized ids.
 monitorDefinitionRoutes.route('/conversion', monitorConversionRoutes);
 
+// POST /monitor-definitions/bulk (#7947): enable, disable or delete many.
+// Literal path, registered before the parameterized ids.
+registerMonitorDefinitionBulkRoutes(monitorDefinitionRoutes);
+
 // GET /monitors/:id
-monitorDefinitionRoutes.get('/:id', requireScope('organization', 'partner', 'system'), requireAlertRead, async (c) => {
+monitorDefinitionRoutes.get('/:id', requireScope('organization', 'partner', 'system'), requireAlertRead, zValidator('param', idParam), async (c) => {
   const auth = c.get('auth');
   const monitor = await getMonitorDefinition(c.req.param('id')!, auth);
   if (!monitor) return c.json({ error: 'Monitor not found' }, 404);
@@ -278,6 +301,7 @@ monitorDefinitionRoutes.patch(
   requireScope('organization', 'partner', 'system'),
   requireAlertWrite,
   requireMfa(),
+  zValidator('param', idParam),
   zValidator('json', updateMonitorDefinitionSchema),
   async (c) => {
     const auth = c.get('auth');
@@ -308,6 +332,7 @@ monitorDefinitionRoutes.delete(
   requireScope('organization', 'partner', 'system'),
   requireAlertWrite,
   requireMfa(),
+  zValidator('param', idParam),
   async (c) => {
     const auth = c.get('auth');
     if (!canMutateOrgWideGovernance(auth)) {
@@ -350,12 +375,24 @@ const attachSchema = z.union([
   }),
 ]);
 
+/** The organization of an assignment target; null for a device group of the partner. */
+async function organizationOfTarget(
+  level: 'organization' | 'site' | 'device_group',
+  targetId: string,
+): Promise<string | null> {
+  if (level === 'organization') return targetId;
+  const table = level === 'site' ? sites : deviceGroups;
+  const [target] = await db.select({ orgId: table.orgId }).from(table).where(eq(table.id, targetId)).limit(1);
+  return target?.orgId ?? null;
+}
+
 // POST /monitors/:id/attachments
 monitorDefinitionRoutes.post(
   '/:id/attachments',
   requireScope('organization', 'partner', 'system'),
   requireAlertWrite,
   requireMfa(),
+  zValidator('param', idParam),
   zValidator('json', attachSchema),
   async (c) => {
     const auth = c.get('auth');
@@ -439,6 +476,32 @@ monitorDefinitionRoutes.post(
         return policy;
       });
       configPolicyId = created.id;
+
+      // The entries POST /configuration-policies and its assignments route
+      // write (#15859). The assignment's entry names the organization that the
+      // policy now reaches, also when the policy itself belongs to the partner.
+      const { level, targetId } = body.createPolicyFor;
+      const policyEntry = {
+        resourceType: 'configuration_policy',
+        resourceId: created.id,
+        resourceName: created.name,
+      };
+      writeRouteAudit(c, {
+        ...policyEntry,
+        orgId: created.orgId,
+        action: 'config_policy.create',
+        details: {
+          ...(created.orgId ? {} : { ownerScope: 'partner', partnerId: created.partnerId }),
+          parentPolicyId: created.parentPolicyId ?? null,
+          monitorId: monitor.id,
+        },
+      });
+      writeRouteAudit(c, {
+        ...policyEntry,
+        orgId: created.orgId ?? await organizationOfTarget(level, targetId),
+        action: 'config_policy.assign',
+        details: { level, targetId, priority: 0 },
+      });
     }
 
     const { linkId, items, inheritance } = await readMonitorsLink(configPolicyId);
@@ -506,6 +569,7 @@ monitorDefinitionRoutes.delete(
   requireScope('organization', 'partner', 'system'),
   requireAlertWrite,
   requireMfa(),
+  zValidator('param', idParam.extend({ attachmentId: pathId })),
   async (c) => {
     const auth = c.get('auth');
     if (!canMutateOrgWideGovernance(auth)) {
@@ -567,11 +631,17 @@ monitorDefinitionRoutes.delete(
   },
 );
 
+/** How many devices one answer of `GET /:id/devices` looks at. */
+const MAX_DEVICE_CANDIDATES = 1000;
+
 // GET /monitors/:id/devices — which devices this monitor actually resolves to.
+// `hasMore`: there are more devices than were looked at. Not the same as a full
+// answer, because a device that was looked at and is not covered is left out.
 monitorDefinitionRoutes.get(
   '/:id/devices',
   requireScope('organization', 'partner', 'system'),
   requireAlertRead,
+  zValidator('param', idParam),
   async (c) => {
     const auth = c.get('auth');
     const monitor = await getMonitorDefinition(c.req.param('id')!, auth);
@@ -589,7 +659,7 @@ monitorDefinitionRoutes.get(
         eq(configPolicyFeatureLinks.id, configPolicyMonitors.featureLinkId),
       )
       .where(eq(configPolicyMonitors.monitorId, monitor.id));
-    if (attachingPolicies.length === 0) return c.json({ data: [] });
+    if (attachingPolicies.length === 0) return c.json({ data: [], hasMore: false });
 
     const policyIds = [...new Set(attachingPolicies.map((p) => p.configPolicyId))];
     const children = await db
@@ -602,7 +672,7 @@ monitorDefinitionRoutes.get(
       .select({ level: configPolicyAssignments.level, targetId: configPolicyAssignments.targetId })
       .from(configPolicyAssignments)
       .where(inArray(configPolicyAssignments.configPolicyId, allPolicyIds));
-    if (assignments.length === 0) return c.json({ data: [] });
+    if (assignments.length === 0) return c.json({ data: [], hasMore: false });
 
     const byLevel = (level: string) =>
       assignments.filter((a) => a.level === level).map((a) => a.targetId);
@@ -630,16 +700,19 @@ monitorDefinitionRoutes.get(
         )}))`,
       );
     }
-    if (deviceConditions.length === 0) return c.json({ data: [] });
+    if (deviceConditions.length === 0) return c.json({ data: [], hasMore: false });
 
     // Site axis: RLS does not defend it, so a site-restricted caller is narrowed
     // here, inside the query — filtering after the LIMIT would silently drop
     // in-scope devices. `undefined` = unrestricted; `[]` = no site at all.
     const allowedSiteIds = auth.allowedSiteIds;
-    if (allowedSiteIds?.length === 0) return c.json({ data: [] });
+    if (allowedSiteIds?.length === 0) return c.json({ data: [], hasMore: false });
 
-    const candidates = await db
-      .select({ id: devices.id, hostname: devices.hostname, displayName: devices.displayName })
+    const found = await db
+      .select({
+        id: devices.id, hostname: devices.hostname, displayName: devices.displayName,
+        orgId: devices.orgId,
+      })
       .from(devices)
       .where(
         and(
@@ -648,7 +721,11 @@ monitorDefinitionRoutes.get(
           sql`(${sql.join(deviceConditions, sql` OR `)})`,
         ),
       )
-      .limit(1000);
+      // By the name that `deviceName` gives, so that two reads look at the same devices.
+      .orderBy(sql`lower(coalesce(nullif(${devices.displayName}, ''), ${devices.hostname}))`, asc(devices.id))
+      .limit(MAX_DEVICE_CANDIDATES + 1);
+    const hasMore = found.length > MAX_DEVICE_CANDIDATES;
+    const candidates = hasMore ? found.slice(0, MAX_DEVICE_CANDIDATES) : found;
 
     // #5290 — one indexed read of the operational state for the whole monitor,
     // merged onto the resolved devices below. A pair with no state row has
@@ -656,15 +733,16 @@ monitorDefinitionRoutes.get(
     const activity = await listMonitorDeviceActivity(monitor.id, auth);
     const activityByDevice = new Map(activity.map((row) => [row.deviceId, row]));
 
+    const resolutions = await resolveMonitorsForDevices(candidates.map((device) => device.id));
     const data: Array<Record<string, unknown>> = [];
     for (const device of candidates) {
       // A device that vanished between the candidate query above and here
       // (raced a delete) resolves as `device_missing`, not a fabricated
       // "zero monitors apply" — either way it drops out of this listing,
       // but the two must stay distinguishable at the resolver (#5677).
-      const resolution = await resolveMonitorsForDevice(device.id);
+      const resolution = resolutions.get(device.id);
       const match =
-        resolution.kind === 'resolved'
+        resolution?.kind === 'resolved'
           ? resolution.monitors.find((m) => m.monitorId === monitor.id)
           : undefined;
       if (!match) continue;
@@ -672,6 +750,7 @@ monitorDefinitionRoutes.get(
       data.push({
         deviceId: device.id,
         deviceName: device.displayName || device.hostname,
+        orgId: device.orgId,
         enabled: match.enabled,
         overrides: match.overrides,
         sourcePolicyId: match.sourcePolicyId,
@@ -690,7 +769,7 @@ monitorDefinitionRoutes.get(
       });
     }
 
-    return c.json({ data });
+    return c.json({ data, hasMore });
   },
 );
 
@@ -699,14 +778,16 @@ monitorDefinitionRoutes.get(
   '/:id/episodes',
   requireScope('organization', 'partner', 'system'),
   requireAlertRead,
+  zValidator('param', idParam),
   async (c) => {
     const auth = c.get('auth');
+    const deviceId = c.req.query('deviceId');
+    if (deviceId && !pathId.safeParse(deviceId).success) return c.json({ error: 'deviceId must be a UUID' }, 400);
     const monitor = await getMonitorDefinition(c.req.param('id')!, auth);
     if (!monitor) return c.json({ error: 'Monitor not found' }, 404);
 
     const rawLimit = Number.parseInt(c.req.query('limit') ?? '', 10);
     const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(rawLimit, 1), 200) : 50;
-    const deviceId = c.req.query('deviceId');
     const cursor = c.req.query('cursor');
 
     const { episodes, nextCursor } = await listMonitorEpisodes(monitor.id, auth, {
@@ -726,6 +807,7 @@ monitorDefinitionRoutes.post(
   requireScope('organization', 'partner', 'system'),
   requireAlertWrite,
   requireMfa(),
+  zValidator('param', idParam.extend({ deviceId: pathId })),
   async (c) => {
     const auth = c.get('auth');
     const id = c.req.param('id')!;
@@ -760,6 +842,7 @@ monitorDefinitionRoutes.post(
   '/:id/test',
   requireScope('organization', 'partner', 'system'),
   requireAlertRead,
+  zValidator('param', idParam),
   zValidator('json', z.object({ deviceId: z.string().uuid() })),
   async (c) => {
     const auth = c.get('auth');
@@ -802,6 +885,7 @@ monitorDefinitionRoutes.post(
   requireScope('organization', 'partner', 'system'),
   requireAlertWrite,
   requireMfa(),
+  zValidator('param', z.object({ ruleId: pathId })),
   async (c) => {
     const auth = c.get('auth');
     const ruleId = c.req.param('ruleId')!;

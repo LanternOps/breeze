@@ -1,12 +1,8 @@
 import type { ComponentProps } from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import ExecutionDetails from './ExecutionDetails';
-import type { ScriptExecution } from './ExecutionHistory';
-import type { Permission } from '@/stores/auth';
-
-const withScriptsExecute: Permission[] = [{ resource: 'scripts', action: 'execute' }];
+import type { ScriptExecution } from './scriptRun';
 
 function baseExecution(overrides: Partial<ScriptExecution> = {}): ScriptExecution {
   return {
@@ -31,7 +27,6 @@ function renderExecution(
   return render(
     <ExecutionDetails
       execution={baseExecution(overrides)}
-      isOpen={true}
       onClose={() => {}}
       {...extraProps}
     />
@@ -178,52 +173,28 @@ describe('ExecutionDetails duration (no `duration` field on the wire)', () => {
   });
 });
 
-// #4767 — this mirrors ExecutionHistory's own Stop wiring (same
-// CANCELLABLE_STATUSES/DEFAULT_GRACE_SECONDS constants, deliberately kept
-// local rather than shared — see the file header comment), so it needs its
-// own regression coverage rather than relying on ExecutionHistory's tests to
-// stand in for it.
+// #4767 — the page asks the question; the window only offers it.
 describe('ExecutionDetails Stop affordance', () => {
   it.each(['pending', 'queued', 'running'] as const)('offers Stop on %s', (status) => {
-    renderExecution({ status }, { onCancel: vi.fn(), permissions: withScriptsExecute });
-    expect(screen.getByTestId('cancel-execution')).toBeInTheDocument();
+    const onStop = vi.fn();
+    renderExecution({ status }, { onStop });
+    fireEvent.click(screen.getByTestId('cancel-execution'));
+    expect(onStop).toHaveBeenCalledWith(expect.objectContaining({ id: 'exec-1' }));
   });
 
   it.each(['completed', 'failed', 'timeout', 'cancelled'] as const)('has no Stop button on %s', (status) => {
-    renderExecution({ status }, { onCancel: vi.fn(), permissions: withScriptsExecute });
+    renderExecution({ status }, { onStop: vi.fn() });
     expect(screen.queryByTestId('cancel-execution')).toBeNull();
   });
 
-  it('hides Stop without scripts:execute', () => {
-    renderExecution({ status: 'running' }, { onCancel: vi.fn(), permissions: [] });
+  it('has none where the viewer may not stop it', () => {
+    renderExecution({ status: 'running' });
     expect(screen.queryByTestId('cancel-execution')).toBeNull();
   });
 
   it('shows a disabled Stopping… button while cancelling', () => {
-    renderExecution({ status: 'cancelling' }, { onCancel: vi.fn(), permissions: withScriptsExecute });
+    renderExecution({ status: 'cancelling' }, { onStop: vi.fn() });
     expect(screen.getByTestId('cancel-execution')).toBeDisabled();
-  });
-
-  it('Force stop sends graceSeconds 0', async () => {
-    const user = userEvent.setup();
-    const onCancel = vi.fn().mockResolvedValue(undefined);
-    renderExecution({ status: 'running' }, { onCancel, permissions: withScriptsExecute });
-
-    await user.click(screen.getByTestId('cancel-execution'));
-    await user.click(screen.getByTestId('confirm-force-stop'));
-
-    expect(onCancel).toHaveBeenCalledWith(expect.objectContaining({ id: 'exec-1' }), 0);
-  });
-
-  it('the primary Stop confirm sends the default 5s grace', async () => {
-    const user = userEvent.setup();
-    const onCancel = vi.fn().mockResolvedValue(undefined);
-    renderExecution({ status: 'running' }, { onCancel, permissions: withScriptsExecute });
-
-    await user.click(screen.getByTestId('cancel-execution'));
-    await user.click(screen.getByTestId('confirm-stop'));
-
-    expect(onCancel).toHaveBeenCalledWith(expect.objectContaining({ id: 'exec-1' }), 5);
   });
 });
 
@@ -383,5 +354,47 @@ describe('ExecutionDetails cancelled runs (#13159)', () => {
     expect(screen.queryByText('Did not run')).not.toBeInTheDocument();
     expect(screen.getByText('2m 5s')).toBeInTheDocument();
     expect(screen.getByText('137')).toBeInTheDocument();
+  });
+});
+
+describe('ExecutionDetails output states', () => {
+  it('without output, "No output" is for a finished run only', () => {
+    const { unmount } = renderExecution({ status: 'completed', stdout: undefined });
+    expect(screen.getByText('No output')).toBeInTheDocument();
+    unmount();
+
+    renderExecution({ status: 'running', stdout: undefined });
+    expect(screen.queryByText('No output')).toBeNull();
+    expect(screen.getByTestId('execution-output-waiting')).toBeInTheDocument();
+  });
+
+  it('shows output that is already there while the run goes on', () => {
+    renderExecution({ status: 'running', stdout: 'half way' });
+    expect(screen.getByText('half way')).toBeInTheDocument();
+    expect(screen.getByTestId('execution-output-waiting')).toBeInTheDocument();
+    expect(screen.queryByText('(empty)')).toBeNull();
+  });
+
+  it('says that a read failed also when some output is already there', () => {
+    renderExecution({ stdout: 'half way' }, { record: 'error' });
+    expect(screen.getByText('half way')).toBeInTheDocument();
+    expect(screen.getByTestId('execution-output-error')).toBeInTheDocument();
+  });
+
+  it('a purged run still says its output was removed', () => {
+    renderExecution({ stdout: undefined, outputPurgedAt: '2026-10-01T00:00:00.000Z' });
+    expect(screen.getByText(/Output removed after the retention window/)).toBeInTheDocument();
+  });
+
+  it('offers Retry on a failed read only where the host can read again', () => {
+    const { unmount } = renderExecution({ stdout: undefined }, { record: 'error' });
+    expect(screen.getByTestId('execution-output-error')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    unmount();
+
+    const onReadAgain = vi.fn();
+    renderExecution({ stdout: undefined }, { record: 'error', onReadAgain });
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(onReadAgain).toHaveBeenCalledTimes(1);
   });
 });

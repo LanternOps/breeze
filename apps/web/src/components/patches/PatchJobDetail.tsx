@@ -1,46 +1,17 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Loader2 } from 'lucide-react';
+import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { cn } from '@/lib/utils';
-import { formatDateTime } from '@/lib/dateTimeFormat';
 import { Drawer } from '../shared/Drawer';
+import ReadFailed from '../shared/ReadFailed';
 import { fetchWithAuth } from '../../stores/auth';
-import { navigateTo } from '@/lib/navigation';
 import '../../lib/i18n';
-import { useStableT } from '@/lib/i18n/useStableT';
-import type { PatchJobStatus } from './PatchJobsList';
+import { LoadErrorState, LoadingState, NotFoundState, StateRegion, readBody, useRead } from '../shared/states';
+import { jobEnded, jobTime, type PatchJobStatus } from './PatchJobsList';
+import { patchJobName } from './patchJobName';
+import { PatchJobResultsList } from './PatchJobResultsList';
+import { listedResults, normalizeResult, type PatchJobResultRow } from './patchJobResults';
+import { useQuietPoll } from './useQuietPoll';
 
-/**
- * Skip reasons that get a sentence on the device row: an update ring deleted or
- * disabled under a queued job (#8909), nothing approved, everything left to a
- * vendor lane, the two a job that names its updates (an AI-initiated install)
- * records at dispatch, and the one it records when its queued install is
- * cancelled at delivery (#12493). Other skip codes are internal and stay unshown.
- */
-const RING_SKIP_REASONS: ReadonlySet<string> = new Set([
-  'ring_deleted',
-  'ring_disabled',
-  'ring_unavailable',
-  'all_managed_by_vendor_updates',
-  'no_approved_patches',
-  'requested_patches_not_eligible',
-  'invalid_patch_ids',
-  'requested_patches_no_longer_eligible',
-]);
-
-type PatchJobResultRow = {
-  id: string;
-  deviceId: string;
-  deviceHostname: string | null;
-  patchId: string | null;
-  patchTitle: string | null;
-  status: string;
-  startedAt: string | null;
-  completedAt: string | null;
-  rebootRequired: boolean;
-  rebootedAt: string | null;
-  errorMessage: string | null;
-};
+const POLL_INTERVAL_MS = 30000;
 
 type PatchJobDetailPayload = {
   id: string;
@@ -53,24 +24,10 @@ type PatchJobDetailPayload = {
   results: PatchJobResultRow[];
 };
 
-function normalizeResult(row: Record<string, unknown>): PatchJobResultRow {
-  return {
-    id: String(row.id ?? ''),
-    deviceId: String(row.deviceId ?? ''),
-    deviceHostname: typeof row.deviceHostname === 'string' ? row.deviceHostname : null,
-    patchId: typeof row.patchId === 'string' ? row.patchId : null,
-    patchTitle: typeof row.patchTitle === 'string' ? row.patchTitle : null,
-    status: typeof row.status === 'string' ? row.status : 'pending',
-    startedAt: typeof row.startedAt === 'string' ? row.startedAt : null,
-    completedAt: typeof row.completedAt === 'string' ? row.completedAt : null,
-    rebootRequired: Boolean(row.rebootRequired),
-    rebootedAt: typeof row.rebootedAt === 'string' ? row.rebootedAt : null,
-    errorMessage: typeof row.errorMessage === 'string' ? row.errorMessage : null,
-  };
-}
-
 function normalizeJob(row: Record<string, unknown>): PatchJobDetailPayload {
-  const rawResults = Array.isArray(row.results) ? row.results : [];
+  // Without its list the job would read as "no results yet".
+  if (!Array.isArray(row.results)) throw new Error('patch job: the answer has no results');
+  const rawResults: unknown[] = row.results;
   return {
     id: String(row.id ?? ''),
     name: typeof row.name === 'string' ? row.name : '',
@@ -83,6 +40,12 @@ function normalizeJob(row: Record<string, unknown>): PatchJobDetailPayload {
   };
 }
 
+async function loadJob(url: string): Promise<PatchJobDetailPayload> {
+  const row = (await readBody<{ data?: unknown } | null>(await fetchWithAuth(url)))?.data;
+  if (!row || typeof row !== 'object') throw new Error('patch job: the answer has no job');
+  return normalizeJob(row as Record<string, unknown>);
+}
+
 type PatchJobDetailProps = {
   jobId: string;
   onClose: () => void;
@@ -90,136 +53,76 @@ type PatchJobDetailProps = {
 
 export default function PatchJobDetail({ jobId, onClose }: PatchJobDetailProps) {
   const { t } = useTranslation('patches');
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
-  const [job, setJob] = useState<PatchJobDetailPayload | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
-  const [notFound, setNotFound] = useState(false);
+  const read = useRead(`/patches/jobs/${jobId}`, loadJob, { keepOnFailure: () => true });
+  const job = read.data;
+  useQuietPoll({ active: job !== null && !jobEnded(job), busy: read.loading, everyMs: POLL_INTERVAL_MS, read: read.reload });
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(undefined);
-    setNotFound(false);
-    try {
-      const response = await fetchWithAuth(`/patches/jobs/${jobId}`);
-      if (!response.ok) {
-        if (response.status === 401) { void navigateTo('/login', { replace: true }); return; }
-        if (response.status === 404) { setNotFound(true); return; }
-        throw new Error(stableT('patchJobDetail.errors.load'));
-      }
-      const data = await response.json();
-      const row = data && typeof data === 'object' ? (data as { data?: unknown }).data : null;
-      setJob(row && typeof row === 'object' ? normalizeJob(row as Record<string, unknown>) : null);
-    } catch (err) {
-      setJob(null);
-      setError(err instanceof Error ? err.message : stableT('patchJobDetail.errors.load'));
-    } finally {
-      setLoading(false);
-    }
-  }, [jobId, stableT]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
+  const results = useMemo(() => listedResults(job?.results ?? []), [job]);
 
   return (
-    <Drawer open onClose={onClose} title={job?.name ?? t('patchJobDetail.title')} width="max-w-xl" dataTestId="patch-job-detail-drawer">
+    <Drawer open onClose={onClose} title={(job && patchJobName(job.name)) ?? t('patchJobDetail.title')} width="max-w-4xl" dataTestId="patch-job-detail-drawer">
       <div className="flex-1 space-y-5 overflow-y-auto px-5 py-4">
-        {loading && (
-          <div className="flex items-center justify-center py-12">
-            <div className="text-center">
-              <Loader2 className="mx-auto h-8 w-8 animate-spin text-muted-foreground" />
-              <p className="mt-4 text-sm text-muted-foreground">{t('patchJobDetail.loading')}</p>
-            </div>
-          </div>
-        )}
-
-        {!loading && notFound && (
-          <div data-testid="patch-job-detail-not-found" className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
-            {t('patchJobDetail.notFound')}
-          </div>
-        )}
-
-        {!loading && error && !notFound && (
-          <div
-            data-testid="patch-job-detail-error"
-            className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900/40 dark:bg-red-900/20 dark:text-red-300"
-          >
-            <p>{error}</p>
-            <button type="button" data-testid="patch-job-detail-retry" className="mt-2 text-sm font-medium underline" onClick={() => void load()}>
-              {t('common:actions.retry')}
-            </button>
-          </div>
-        )}
-
-        {!loading && job && (
+        <StateRegion label={t('patchJobDetail.title')} className="space-y-5">
+        {read.error?.kind === 'notFound' ? (
+          <NotFoundState
+            object={t('patchJobDetail.object')}
+            detail={<p>{t('patchJobDetail.notFound')}</p>}
+            homeHref="/patches#jobs"
+            testId="patch-job-detail-not-found"
+          />
+        ) : read.error && !job ? (
+          <LoadErrorState
+            error={read.error}
+            onRetry={read.reload}
+            title={t('patchJobDetail.errors.load')}
+            size="sm"
+            testId="patch-job-detail-error"
+          />
+        ) : !job ? (
+          <LoadingState layout="rows" label={t('patchJobDetail.loading')} testId="patch-job-detail-loading" />
+        ) : (
           <>
+            {read.error && (
+              <ReadFailed
+                variant="warning"
+                message={t('common:stateParts.error.refreshFailed')}
+                onRetry={read.reload}
+                retrying={read.loading}
+                testId="patch-job-detail-stale"
+                retryTestId="patch-job-detail-stale-retry"
+              />
+            )}
             <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
               <dt className="text-muted-foreground">{t('patchJobDetail.summary.status')}</dt>
               <dd className="text-right font-medium">{t(/* i18n-dynamic */ `patchJobsList.status.${job.status}`)}</dd>
               <dt className="text-muted-foreground">{t('patchJobDetail.summary.createdBy')}</dt>
               <dd className="text-right">{job.createdByName ?? t('patchJobsList.createdBySystem')}</dd>
               <dt className="text-muted-foreground">{t('patchJobDetail.summary.scheduled')}</dt>
-              <dd className="text-right">{job.scheduledAt ? formatDateTime(job.scheduledAt) : t('patchJobsList.notScheduled')}</dd>
+              <dd className="text-right">{jobTime(job.scheduledAt, false)}</dd>
               <dt className="text-muted-foreground">{t('patchJobDetail.summary.started')}</dt>
-              <dd className="text-right">{job.startedAt ? formatDateTime(job.startedAt) : t('patchJobsList.notScheduled')}</dd>
+              <dd className="text-right">{jobTime(job.startedAt, job.status === 'running')}</dd>
               <dt className="text-muted-foreground">{t('patchJobDetail.summary.completed')}</dt>
-              <dd className="text-right">{job.completedAt ? formatDateTime(job.completedAt) : t('patchJobsList.notScheduled')}</dd>
+              <dd className="text-right">{jobTime(job.completedAt, jobEnded(job))}</dd>
             </dl>
 
-            <section>
-              <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                {t('patchJobDetail.resultsTitle', { count: job.results.length })}
-              </h3>
-              {job.results.length === 0 ? (
-                <p data-testid="patch-job-detail-results-empty" className="mt-2 rounded-md border border-dashed px-3 py-4 text-center text-xs text-muted-foreground">
+            <section className="space-y-2">
+              <h3 className="text-sm font-semibold">{t('patchJobDetail.resultsTitle', { count: results.length })}</h3>
+              {results.length === 0 ? (
+                <p data-testid="patch-job-detail-results-empty" className="rounded-md border border-dashed px-3 py-4 text-center text-xs text-muted-foreground">
                   {t('patchJobDetail.resultsEmpty')}
                 </p>
               ) : (
-                <ul className="mt-2 divide-y rounded-md border" data-testid="patch-job-detail-results">
-                  {job.results.map((result) => (
-                    <li key={result.id} className="flex flex-col gap-1 px-3 py-2 text-sm">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="min-w-0 truncate font-medium">{result.deviceHostname ?? result.deviceId}</span>
-                        <span
-                          className={cn(
-                            'shrink-0 rounded-full border px-2 py-0.5 text-xs font-medium',
-                            result.status === 'completed' && 'border-green-500/40 bg-green-500/20 text-green-700',
-                            result.status === 'failed' && 'border-red-500/40 bg-red-500/20 text-red-700',
-                            (result.status === 'running' || result.status === 'queued') && 'border-amber-500/40 bg-amber-500/20 text-amber-700',
-                            (result.status === 'pending' || result.status === 'skipped') && 'border-border bg-muted text-muted-foreground',
-                          )}
-                        >
-                          {result.status}
-                        </span>
-                      </div>
-                      <span className="truncate text-xs text-muted-foreground">{result.patchTitle ?? '—'}</span>
-                      {result.status === 'failed' && result.errorMessage && (
-                        <span data-testid={`patch-job-result-error-${result.id}`} className="break-words text-xs text-red-600 dark:text-red-400">
-                          {result.errorMessage}
-                        </span>
-                      )}
-                      {result.status === 'skipped' && result.errorMessage && RING_SKIP_REASONS.has(result.errorMessage) && (
-                        <span data-testid={`patch-job-result-skip-reason-${result.id}`} className="break-words text-xs text-muted-foreground">
-                          {t(/* i18n-dynamic */ `patchJobDetail.skipReasons.${result.errorMessage}`)}
-                        </span>
-                      )}
-                      <div className="flex flex-wrap gap-x-4 text-xs text-muted-foreground">
-                        <span>{t('patchJobDetail.columns.started')}: {result.startedAt ? formatDateTime(result.startedAt) : t('patchJobsList.notScheduled')}</span>
-                        <span>{t('patchJobDetail.columns.completed')}: {result.completedAt ? formatDateTime(result.completedAt) : t('patchJobsList.notScheduled')}</span>
-                        {result.rebootRequired && (
-                          <span>
-                            {t('patchJobDetail.columns.reboot')}: {result.rebootedAt ? t('patchJobDetail.rebootDone') : t('patchJobDetail.rebootRequired')}
-                          </span>
-                        )}
-                      </div>
-                    </li>
-                  ))}
-                </ul>
+                <>
+                  {results.some((row) => row.state === 'restartNeeded') && (
+                    <p data-testid="patch-job-detail-restart-note" className="text-xs text-muted-foreground">{t('patchJobDetail.restartNote')}</p>
+                  )}
+                  <PatchJobResultsList key={jobId} jobId={jobId} rows={results} />
+                </>
               )}
             </section>
           </>
         )}
+        </StateRegion>
       </div>
     </Drawer>
   );

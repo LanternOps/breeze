@@ -4,9 +4,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import OrgTicketSettingsEditor from './OrgTicketSettingsEditor';
 import { fetchWithAuth } from '../../stores/auth';
 import { __resetTicketConfigCacheForTests } from '@/lib/ticketConfigApi';
+import { applyLocale } from '@/lib/i18n';
 
 vi.mock('../../stores/auth', () => ({
-  fetchWithAuth: vi.fn()
+  useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }),
+  fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
 }));
 
 const showToast = vi.fn();
@@ -80,6 +83,22 @@ describe('OrgTicketSettingsEditor', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     __resetTicketConfigCacheForTests();
+  });
+
+  it('names the priorities in the language of the page, and by the name the partner gave one', async () => {
+    mockApi();
+    PARTNER_CONFIG.data.priorities.low.label = 'eventually' as never;
+    await applyLocale('de-DE');
+    try {
+      render(<OrgTicketSettingsEditor orgId={ORG_ID} onDirty={onDirty} onSave={onSave} />);
+      expect(await screen.findByRole('cell', { name: 'Dringend' })).toBeInTheDocument();
+      expect(screen.queryByRole('cell', { name: 'Urgent' })).toBeNull();
+      const own = screen.getByRole('cell', { name: 'eventually' });
+      expect(own).not.toHaveClass('capitalize');
+    } finally {
+      PARTNER_CONFIG.data.priorities.low.label = null;
+      await applyLocale('en');
+    }
   });
 
   it('loads and renders the fetched settings including existing overrides', async () => {
@@ -225,8 +244,11 @@ describe('OrgTicketSettingsEditor', () => {
     mockApi();
     render(<OrgTicketSettingsEditor orgId={ORG_ID} onDirty={onDirty} onSave={onSave} />);
     await waitFor(() => expect(screen.getByTestId('org-ticket-sla-normal-response')).toBeInTheDocument());
+    expect(onDirty).not.toHaveBeenCalled();
     fireEvent.change(screen.getByTestId('org-ticket-sla-normal-response'), { target: { value: '240' } });
-    expect(onDirty).toHaveBeenCalled();
+    expect(onDirty).toHaveBeenLastCalledWith(true);
+    fireEvent.change(screen.getByTestId('org-ticket-sla-normal-response'), { target: { value: '' } });
+    expect(onDirty).toHaveBeenLastCalledWith(false);
   });
 
   it('save button is disabled while saving', async () => {
@@ -267,6 +289,19 @@ describe('OrgTicketSettingsEditor', () => {
       // enforcement is inherited from the partner: blank override, source shown
       expect((screen.getByTestId('org-approval-enforcement') as HTMLSelectElement).value).toBe('');
       expect(screen.getByTestId('org-approval-enforcement-source')).toHaveTextContent(/partner/i);
+    });
+
+    it('keeps an approval field edited while the save runs', async () => {
+      mockApi();
+      const onSaving = vi.fn();
+      render(<OrgTicketSettingsEditor orgId={ORG_ID} onDirty={onDirty} onSaving={onSaving} onSave={onSave} />);
+      const ttl = (await screen.findByTestId('org-approval-ttl')) as HTMLInputElement;
+      fireEvent.change(ttl, { target: { value: '72' } });
+      fireEvent.click(screen.getByTestId('org-ticket-save'));
+      expect(onSaving).toHaveBeenCalledTimes(1);
+      fireEvent.change(ttl, { target: { value: '96' } });
+      await waitFor(() => expect(onSave).toHaveBeenCalled());
+      expect(ttl.value).toBe('96');
     });
 
     it('clearing an override sends null for that field only', async () => {

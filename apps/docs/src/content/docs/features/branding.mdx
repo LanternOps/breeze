@@ -5,7 +5,7 @@ description: Customize the Breeze dashboard with your organization's logo, color
 
 import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
 
-Breeze's data model supports white-label branding -- logo, colors, custom CSS, and a custom domain -- at both the **partner (MSP)** and **organization (customer)** levels, read by the end-user portal, quotes, and invoices at render time. Settings > Organization and Settings > Partner each have a **Branding** tab for entering an appearance preference, and Settings > Organization > Portal controls the portal's feature toggles and support-contact fields.
+Breeze's data model supports white-label branding -- logo, colors, custom CSS, and a custom domain -- at both the **partner (MSP)** and **organization (customer)** levels, read by the end-user portal, quotes, and invoices at render time. The organization's settings (**Organizations > (organization) > Settings**) and **Settings > Partner** each have a **Branding** tab for entering an appearance preference, and **Organizations > (organization) > Settings > Customer Portal** controls the portal's feature toggles and support-contact fields.
 
 <Aside type="note">
   This page covers branding for **post-login** surfaces: the dashboard and the end-user portal. Customizing the MSP **login screen** itself (logo, accent color, headline) is a separate partner-level feature — see [Login Page Branding](/reference/sso/#login-page-branding). Outbound customer mail (tickets, quotes, invoices, and portal invites) is edited under **Settings → Partner → Email templates**, not here.
@@ -14,10 +14,10 @@ Breeze's data model supports white-label branding -- logo, colors, custom CSS, a
 <Aside type="caution">
   What reaches customers depends on the level:
 
-  - **Logo and colors resolve the same way everywhere.** The logo and colors saved under **Settings > Partner > Branding** are the default for every organization. A value saved on **Settings > Organization > Branding** overrides it for that one customer, field by field (see [Organization logo and colors](#organization-logo-and-colors)).
+  - **Logo and colors resolve the same way everywhere.** The logo and colors saved under **Settings > Partner > Branding** are the default for every organization. A value saved on **Organizations > (organization) > Settings > Branding** overrides it for that one customer, field by field (see [Organization logo and colors](#organization-logo-and-colors)).
   - **Where they appear.** The logo appears in the end-user portal, on quotes and invoices (the web views and the PDFs), on agreement signing pages, and on report PDFs (an uploaded image only). The primary color is the accent on documents and report PDFs, and on documents shown in the portal. The secondary color sets headings on quote PDFs when it is dark enough to read, and is the accent on report PDFs. The portal's navigation colors come from its own chrome accent setting.
   - **Custom domains and favicons are not configurable yet.** There is no dashboard control or API for writing them.
-  - **Custom CSS reaches the portal.** The **Custom CSS** field on **Settings > Organization > Branding** is saved with the organization's portal settings and injected into portal pages, after the partner's Custom CSS.
+  - **Custom CSS reaches the portal.** The **Custom CSS** field on **Organizations > (organization) > Settings > Branding** is saved with the organization's portal settings and injected into portal pages, after the partner's Custom CSS.
 
   Outbound email templates (**Settings → Partner → Email templates**) edit the inner HTML of customer ticket, quote, invoice, and portal-invite mail; they do not change the email card's accent bar and do not pull colors from the Branding tab.
 </Aside>
@@ -41,7 +41,7 @@ Breeze currently supports a single logo per organization and per partner (MSP) -
 
 <Steps>
 
-1. Navigate to **Settings > Organization > Branding** (or **Settings > Partner > Branding** to set the MSP-wide default).
+1. Navigate to **Organizations > (organization) > Settings > Branding** (or **Settings > Partner > Branding** to set the MSP-wide default).
 
 2. In the **Logo** section, upload an image file. The partner tab also accepts a pasted hosted image URL.
 
@@ -76,7 +76,7 @@ Colors are entered as hex values (3 or 6 digit). The editor provides both a colo
 
 <Steps>
 
-1. Open **Settings > Organization > Branding** (or **Settings > Partner > Branding**).
+1. Open **Organizations > (organization) > Settings > Branding** (or **Settings > Partner > Branding**).
 2. Use the color pickers or enter hex codes in the **Primary color** and **Secondary color** fields.
 3. Click **Save**.
 
@@ -101,7 +101,7 @@ This ensures buttons and headers remain readable regardless of the chosen brand 
 
 ## Organization Branding
 
-Each organization has its own branding record in the `portal_branding` table, keyed by `orgId` (unique constraint). The logo and colors override your partner Branding when set, and are written from **Settings > Organization > Branding**. There is currently no admin-facing way to write the favicon, accent color or custom domain. The portal feature toggles and support-contact fields (`enableTickets`, `enableAssetCheckout`, `enableSelfService`, `enablePasswordReset`, `supportEmail`, `supportPhone`, `welcomeMessage`, `footerText`) are set from **Settings > Organization > Portal**, and `customCss` from the **Custom CSS** field on **Settings > Organization > Branding**.
+Each organization has its own branding record in the `portal_branding` table, keyed by `orgId` (unique constraint). The logo and colors override your partner Branding when set, and are written from **Organizations > (organization) > Settings > Branding**. There is currently no admin-facing way to write the favicon, accent color or custom domain. The portal feature toggles and support-contact fields (`enableTickets`, `enableAssetCheckout`, `enableSelfService`, `enablePasswordReset`, `supportEmail`, `supportPhone`, `welcomeMessage`, `footerText`) are set from **Organizations > (organization) > Settings > Customer Portal**, and `customCss` from the **Custom CSS** field on **Organizations > (organization) > Settings > Branding**.
 
 ### Branding Schema
 
@@ -126,7 +126,7 @@ Each organization has its own branding record in the `portal_branding` table, ke
 
 ### Organization logo and colors
 
-The fields on **Settings > Organization > Branding** override your partner Branding for that one customer:
+The fields on **Organizations > (organization) > Settings > Branding** override your partner Branding for that one customer:
 
 - **Logo** -- shown in that organization's portal and on its quotes, invoices, agreements and report PDFs.
 - **Primary color** -- the accent color on its quotes, invoices, other customer documents and report PDFs.
@@ -134,7 +134,7 @@ The fields on **Settings > Organization > Branding** override your partner Brand
 
 <Steps>
 
-1. Open **Settings > Organization > Branding** for the customer.
+1. Open **Organizations > (organization) > Settings > Branding** for the customer.
 2. Upload a logo, and enter a hex color (such as `#2563eb`) or use the color picker. Leave a field empty to use the partner's value, which the tab shows as the inherited value. **Remove** clears an organization logo.
 3. Click **Save**. An invalid hex value blocks the save and nothing is written.
 
@@ -144,7 +144,7 @@ A logo uploaded on this tab in an earlier release was saved but never shown to c
 
 ### Org Branding Editor
 
-**Settings > Organization > Branding** provides a simplified appearance editor compared to the partner-level one. It includes:
+**Organizations > (organization) > Settings > Branding** provides a simplified appearance editor compared to the partner-level one. It includes:
 
 - **Logo upload** -- single logo
 - **Primary and secondary color** pickers
@@ -153,7 +153,7 @@ A logo uploaded on this tab in an earlier release was saved but never shown to c
 To see the result, open the organization's portal, or use the staff **Customer view**.
 
 <Aside>
-  The org branding editor is available under **Settings > Organization** and requires the `organization:write` permission.
+  The org branding editor is available under **Organizations > (organization) > Settings** and requires the `organization:write` permission.
 </Aside>
 
 ---

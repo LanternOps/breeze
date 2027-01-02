@@ -189,48 +189,39 @@ func emitVaultAutoSyncResult(conn *ipc.Conn, snapshotID string, syncResult *back
 	_ = sendBackupResult(conn, result.CommandID, "vault_sync", result)
 }
 
-// autoSyncToVault parses the backup_run result to extract the snapshot ID and
+// autoSyncToVault takes the snapshot ID directly from the job and
 // syncs to vault in the background. source is the provider the backup wrote
 // the snapshot through: on a policy-managed device that is a payload-built
 // provider, not the vault's startup primary, which would never find it (#8385).
-func autoSyncToVault(backupResult string, vaultState *vaultManagerRef, conn *ipc.Conn, source providers.BackupProvider) {
+func autoSyncToVault(snapshotID string, vaultState *vaultManagerRef, conn *ipc.Conn, source providers.BackupProvider) {
 	if vaultState == nil {
 		return
 	}
-	var result struct {
-		Snapshot struct {
-			ID string `json:"id"`
-		} `json:"snapshot"`
-	}
-	if err := json.Unmarshal([]byte(backupResult), &result); err != nil {
-		slog.Warn("vault auto-sync: failed to parse backup result", "error", err.Error())
-		return
-	}
-	if result.Snapshot.ID == "" {
+	if snapshotID == "" {
 		slog.Debug("vault auto-sync: no snapshot ID in backup result")
 		return
 	}
 	vaultMgr := vaultState.Get()
 	if vaultMgr == nil {
 		if err := vaultState.StartupError(); err != nil {
-			slog.Warn("vault auto-sync skipped: vault could not start", "snapshotId", result.Snapshot.ID, "error", err.Error())
-			emitVaultAutoSyncResult(conn, result.Snapshot.ID, nil, fmt.Errorf("vault could not start: %w", err))
+			slog.Warn("vault auto-sync skipped: vault could not start", "snapshotId", snapshotID, "error", err.Error())
+			emitVaultAutoSyncResult(conn, snapshotID, nil, fmt.Errorf("vault could not start: %w", err))
 		}
 		return
 	}
-	slog.Info("vault auto-sync starting", "snapshotId", result.Snapshot.ID)
+	slog.Info("vault auto-sync starting", "snapshotId", snapshotID)
 	var syncResult *backup.VaultSyncResult
 	var err error
 	if source != nil {
-		syncResult, err = vaultMgr.SyncAfterBackupFrom(source, result.Snapshot.ID)
+		syncResult, err = vaultMgr.SyncAfterBackupFrom(source, snapshotID)
 	} else {
-		syncResult, err = vaultMgr.SyncAfterBackup(result.Snapshot.ID)
+		syncResult, err = vaultMgr.SyncAfterBackup(snapshotID)
 	}
 	if err != nil {
-		slog.Warn("vault auto-sync failed", "snapshotId", result.Snapshot.ID, "error", err.Error())
-		emitVaultAutoSyncResult(conn, result.Snapshot.ID, syncResult, err)
+		slog.Warn("vault auto-sync failed", "snapshotId", snapshotID, "error", err.Error())
+		emitVaultAutoSyncResult(conn, snapshotID, syncResult, err)
 	} else {
-		slog.Info("vault auto-sync completed", "snapshotId", result.Snapshot.ID)
-		emitVaultAutoSyncResult(conn, result.Snapshot.ID, syncResult, nil)
+		slog.Info("vault auto-sync completed", "snapshotId", snapshotID)
+		emitVaultAutoSyncResult(conn, snapshotID, syncResult, nil)
 	}
 }

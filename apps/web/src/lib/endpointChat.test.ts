@@ -13,12 +13,10 @@ import {
   closeConversation,
   latestMessageStamp,
   createConversationPoller,
-  deviceChatCapability,
   getConversation,
   isLiveStatus,
   listConversations,
   mergeMessages,
-  openConversation,
   sendChatMessage,
   type ChatConversation,
   type ChatMessage,
@@ -37,19 +35,6 @@ const conv = (over: Partial<ChatConversation> = {}): ChatConversation => ({
 const msg = (id: string, createdAt: string, over: Partial<ChatMessage> = {}): ChatMessage => ({
   id, conversationId: 'c1', direction: 'to_user', body: id, senderName: 'Tech', senderUsername: null,
   createdAt, deliveredAt: null, errorCode: null, ...over,
-});
-
-describe('deviceChatCapability', () => {
-  it('is unsupported off Windows (platform)', () => {
-    expect(deviceChatCapability({ osType: 'macos', agentVersion: '999.0.0' })).toEqual({ supported: false, reason: 'platform' });
-  });
-  it('is unsupported for old agents (agent_version)', () => {
-    expect(deviceChatCapability({ osType: 'windows', agentVersion: '0.100.0' })).toEqual({ supported: false, reason: 'agent_version' });
-    expect(deviceChatCapability({ osType: 'windows', agentVersion: null })).toEqual({ supported: false, reason: 'agent_version' });
-  });
-  it('is supported on Windows with a new enough agent', () => {
-    expect(deviceChatCapability({ osType: 'windows', agentVersion: '999.0.0' })).toEqual({ supported: true });
-  });
 });
 
 describe('mergeMessages / isLiveStatus', () => {
@@ -82,20 +67,17 @@ describe('API client', () => {
     expect(authMock.mock.calls[1]![0]).toBe('/endpoint-messages/conversations/c1?since=2026-10-17T10%3A00%3A00.000Z');
   });
 
-  it('open / message / close go through runAction with the right request', async () => {
+  it('message / close go through runAction with the right request', async () => {
     runActionMock.mockImplementation(async (o: { request: () => Promise<Response> }) => { await o.request(); return {}; });
     authMock.mockResolvedValue(res(200, {}));
-    await openConversation({ conversationId: 'c1', deviceId: 'd1', body: 'hi' }, { errorFallback: 'x' });
     await sendChatMessage('c1', { messageId: 'm1', body: 'yo' }, { errorFallback: 'x' });
     await closeConversation('c1', { errorFallback: 'x' });
-    expect(runActionMock).toHaveBeenCalledTimes(3);
+    expect(runActionMock).toHaveBeenCalledTimes(2);
     expect(authMock.mock.calls.map((c) => [c[0], (c[1] as RequestInit).method])).toEqual([
-      ['/endpoint-messages/conversations', 'POST'],
       ['/endpoint-messages/conversations/c1/messages', 'POST'],
       ['/endpoint-messages/conversations/c1/close', 'POST'],
     ]);
-    expect(JSON.parse(String((authMock.mock.calls[0]![1] as RequestInit).body))).toEqual({ conversationId: 'c1', deviceId: 'd1', body: 'hi' });
-    expect(JSON.parse(String((authMock.mock.calls[1]![1] as RequestInit).body))).toEqual({ messageId: 'm1', body: 'yo' });
+    expect(JSON.parse(String((authMock.mock.calls[0]![1] as RequestInit).body))).toEqual({ messageId: 'm1', body: 'yo' });
   });
 });
 

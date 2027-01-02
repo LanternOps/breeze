@@ -1,9 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 
 // Mock fetchWithAuth — called directly for loadOrgs and bulk action POSTs.
 const fetchWithAuth = vi.fn();
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
+vi.mock('../../stores/auth', async (original) => ({ ...await original<object>(), fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
 
 // Mock showToast to suppress UI side-effects.
 const showToast = vi.fn();
@@ -22,6 +22,7 @@ vi.mock('../../lib/api/contracts', async (importOriginal) => {
   return { ...orig, listContracts: (...a: unknown[]) => listContracts(...a) };
 });
 
+import { i18n, loadLocale } from '@/lib/i18n';
 import { ContractsList } from './ContractsList';
 
 const json = (payload: unknown, status = 200) =>
@@ -112,10 +113,10 @@ describe('ContractsList bulk actions', () => {
 
   it('selects rows and posts ids to /contracts/bulk-delete', async () => {
     render(<ContractsList />);
-    await screen.findByTestId(`contract-row-${C1}`);
+    await screen.findByTestId(`contracts-table-row-${C1}`);
 
-    fireEvent.click(screen.getByTestId(`contract-select-${C1}`));
-    fireEvent.click(screen.getByTestId(`contract-select-${C2}`));
+    fireEvent.click(screen.getByTestId(`contracts-table-select-${C1}`));
+    fireEvent.click(screen.getByTestId(`contracts-table-select-${C2}`));
 
     // Wire bulk-delete response and subsequent refetch.
     fetchWithAuth.mockResolvedValueOnce(
@@ -136,14 +137,21 @@ describe('ContractsList bulk actions', () => {
     });
   });
 
+  it('names the cancel action, so that it cannot be taken for leaving the selection', async () => {
+    render(<ContractsList />);
+    await screen.findByTestId(`contracts-table-row-${C1}`);
+    fireEvent.click(screen.getByTestId(`contracts-table-select-${C1}`));
+    expect(screen.getByTestId('contracts-bulk-action-cancel')).toHaveTextContent(/^Cancel contracts$/);
+  });
+
   it('hides "Delete drafts" when the selection contains no drafts', async () => {
     render(<ContractsList />);
-    await screen.findByTestId(`contract-row-${C3}`);
+    await screen.findByTestId(`contracts-table-row-${C3}`);
 
     // Select only the active contract — there are no drafts in the selection,
     // so the draft-only delete action must not be offered (it would be a no-op),
     // while bulk Cancel (which the server applies to active/paused) stays.
-    fireEvent.click(screen.getByTestId(`contract-select-${C3}`));
+    fireEvent.click(screen.getByTestId(`contracts-table-select-${C3}`));
 
     expect(screen.getByTestId('contracts-bulk-action-cancel')).toBeInTheDocument();
     expect(screen.queryByTestId('contracts-bulk-action-delete')).not.toBeInTheDocument();
@@ -151,9 +159,9 @@ describe('ContractsList bulk actions', () => {
 
   it('opens cancel confirm dialog and posts ids to /contracts/bulk-cancel', async () => {
     render(<ContractsList />);
-    await screen.findByTestId(`contract-row-${C1}`);
+    await screen.findByTestId(`contracts-table-row-${C1}`);
 
-    fireEvent.click(screen.getByTestId(`contract-select-${C1}`));
+    fireEvent.click(screen.getByTestId(`contracts-table-select-${C1}`));
 
     // Click the Cancel bulk action to open the ConfirmDialog.
     fireEvent.click(screen.getByTestId('contracts-bulk-action-cancel'));
@@ -175,5 +183,28 @@ describe('ContractsList bulk actions', () => {
       expect(call).toBeTruthy();
       expect(JSON.parse((call![1] as RequestInit).body as string).ids).toEqual([C1]);
     });
+  });
+
+  it.each([['cancel', C1, 'gekündigt'], ['delete', C1, 'gelöscht']])('names the outcome of a bulk %s in the language of the page', async (action, id, verb) => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+    try {
+      render(<ContractsList />);
+      fireEvent.click(await screen.findByTestId(`contracts-table-select-${id}`));
+      fetchWithAuth.mockResolvedValueOnce(json({ data: { total: 1, succeeded: 1, skipped: 0, failed: 0, skippedReasons: {} } }));
+      fireEvent.click(screen.getByTestId(`contracts-bulk-action-${action}`));
+      fireEvent.click(await screen.findByTestId(`contracts-bulk-${action}-confirm`));
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ message: `1 ${verb}` })));
+    } finally {
+      await i18n.changeLanguage('en');
+    }
+  });
+
+  it('links the organization of a row and heads the page once', async () => {
+    fetchWithAuth.mockResolvedValue(json({ data: [{ id: 'o1', name: 'Acme Corp' }] }));
+    render(<ContractsList />);
+    const row = await screen.findByTestId(`contracts-table-row-${C1}`);
+    expect(await within(row).findByRole('link', { name: 'Acme Corp' })).toHaveAttribute('href', '/organizations/o1');
+    expect(screen.getByTestId('contracts-heading')).toHaveTextContent('Contracts');
   });
 });

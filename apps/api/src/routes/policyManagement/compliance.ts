@@ -1,11 +1,10 @@
 import { Hono } from 'hono';
 import { zValidator } from '../../lib/validation';
-import { and, desc, eq, inArray, isNotNull, isNull, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import { db } from '../../db';
 import {
   automationPolicies,
   automationPolicyCompliance,
-  configPolicyEffectiveFeatureLinks,
   configurationPolicies,
   devices,
 } from '../../db/schema';
@@ -31,7 +30,9 @@ import {
   getConfigPolicyComplianceStats,
   getConfigPolicyNonCompliantDevices,
   getConfigPolicyComplianceForDevice,
+  countResultsByStatus,
 } from './helpers';
+import { configPolicyCompliance } from './configPolicyCompliance';
 
 export const complianceRoutes = new Hono();
 
@@ -338,7 +339,9 @@ complianceRoutes.get(
     const policyIdSet = new Set(policyIds);
     let nonCompliantDevices: Array<{
       deviceId: string;
+      /** The hostname; consumers may match on it. `displayName` is the name to show. */
       deviceName: string;
+      displayName: string | null;
       siteName?: string;
       status: 'non_compliant';
       violationCount: number;
@@ -360,6 +363,7 @@ complianceRoutes.get(
           lastCheckedAt: automationPolicyCompliance.lastCheckedAt,
           deviceId: devices.id,
           hostname: devices.hostname,
+          displayName: devices.displayName,
         })
         .from(automationPolicyCompliance)
         .innerJoin(devices, eq(automationPolicyCompliance.deviceId, devices.id))
@@ -375,6 +379,7 @@ complianceRoutes.get(
       const deviceMap = new Map<string, {
         deviceId: string;
         deviceName: string;
+        displayName: string | null;
         status: 'non_compliant';
         violations: Array<{
           policyId: string;
@@ -393,6 +398,7 @@ complianceRoutes.get(
         const existing = deviceMap.get(row.deviceId) ?? {
           deviceId: row.deviceId,
           deviceName: row.hostname,
+          displayName: row.displayName,
           status: 'non_compliant' as const,
           violations: [],
           lastCheckedAt: row.lastCheckedAt?.toISOString() ?? new Date().toISOString(),
@@ -666,18 +672,10 @@ complianceRoutes.get(
 
       const whereCondition = and(...conditions);
 
-      const countResult = perms?.allowedSiteIds
-        ? await db
-          .select({ count: sql<number>`count(*)` })
-          .from(automationPolicyCompliance)
-          .innerJoin(devices, eq(automationPolicyCompliance.deviceId, devices.id))
-          .where(whereCondition)
-        : await db
-          .select({ count: sql<number>`count(*)` })
-          .from(automationPolicyCompliance)
-          .where(whereCondition);
-
-      const total = Number(countResult[0]?.count ?? 0);
+      const compliance = buildComplianceSummary(
+        await countResultsByStatus(whereCondition, Boolean(perms?.allowedSiteIds))
+      );
+      const total = compliance.total;
 
       const rows = await db
         .select({
@@ -692,6 +690,7 @@ complianceRoutes.get(
           remediationAttempts: automationPolicyCompliance.remediationAttempts,
           updatedAt: automationPolicyCompliance.updatedAt,
           deviceHostname: devices.hostname,
+          deviceDisplayName: devices.displayName,
           deviceStatus: devices.status,
           deviceOsType: devices.osType,
         })
@@ -701,13 +700,6 @@ complianceRoutes.get(
         .orderBy(desc(automationPolicyCompliance.updatedAt), desc(automationPolicyCompliance.id))
         .limit(limit)
         .offset(offset);
-
-      const compliance = buildComplianceSummary([
-        { status: 'compliant', count: rows.filter((row) => row.status === 'compliant').length },
-        { status: 'non_compliant', count: rows.filter((row) => row.status === 'non_compliant').length },
-        { status: 'pending', count: rows.filter((row) => row.status === 'pending').length },
-        { status: 'error', count: rows.filter((row) => row.status === 'error').length },
-      ]);
 
       const overall = {
         total: compliance.total,
@@ -728,6 +720,7 @@ complianceRoutes.get(
           return {
             deviceId: row.deviceId,
             deviceName: row.deviceHostname,
+            displayName: row.deviceDisplayName,
             status: 'non_compliant' as const,
             violationCount: violations.length,
             violations,
@@ -760,228 +753,16 @@ complianceRoutes.get(
     }
 
     // --- Try as a configuration policy ---
-    const [configPolicy] = await db
-      .select({
-        id: configurationPolicies.id,
-        orgId: configurationPolicies.orgId,
-        name: configurationPolicies.name,
-        status: configurationPolicies.status,
-      })
-      .from(configurationPolicies)
-      .where(eq(configurationPolicies.id, id))
-      .limit(1);
-
-    // Partner-owned policies (org_id NULL, #1724) have no owning org to
-    // tenant-check against on this org-scoped compliance path; treat as not found.
-    if (!configPolicy || configPolicy.orgId === null || !ensureOrgAccess(configPolicy.orgId, auth)) {
-      return c.json({ error: 'Policy not found' }, 404);
-    }
-
-    // EFFECTIVE links (#5080), not authored ones. `automationPolicyCompliance`
-    // keys its config-policy rows on the FEATURE LINK id
-    // (policyEvaluationService: `configPolicyId: complianceRule.featureLinkId`),
-    // and since W02 the compliance scanner evaluates a child policy against the
-    // rules it INHERITS — which hang off the parent's link id. Reading the
-    // authored table here would report "no compliance rules configured" for a
-    // child whose devices are actively being evaluated, and for a partner-wide
-    // parent the org tech cannot open the parent to see them either (this route
-    // 404s on `orgId === null`). Read-only report; nothing mutates these ids.
-    const featureLinks = await db
-      .select({ id: configPolicyEffectiveFeatureLinks.id })
-      .from(configPolicyEffectiveFeatureLinks)
-      .where(eq(configPolicyEffectiveFeatureLinks.configPolicyId, id));
-
-    const featureLinkIds = featureLinks.map((link) => link.id);
-
-    // Build conditions for config policy compliance rows
-    const configConditions: SQL[] = [
-      isNull(automationPolicyCompliance.policyId),
-      isNotNull(automationPolicyCompliance.configPolicyId),
-    ];
-
-    if (featureLinkIds.length > 0) {
-      configConditions.push(
-        inArray(automationPolicyCompliance.configPolicyId, featureLinkIds)
-      );
-    } else {
-      // No feature links, so no compliance rows possible
-      const emptyCompliance = buildComplianceSummary([]);
-      return c.json({
-        data: [],
-        pagination: { page, limit, total: 0 },
-        overall: {
-          total: 0,
-          compliant: 0,
-          nonCompliant: 0,
-          unknown: 0,
-        },
-        trend: [],
-        policies: [
-          {
-            policyId: id,
-            policyName: configPolicy.name,
-            enforcementLevel: 'monitor',
-            source: 'config_policy' as const,
-            compliance: {
-              total: 0,
-              compliant: 0,
-              nonCompliant: 0,
-              unknown: 0,
-            },
-          },
-        ],
-        nonCompliantDevices: [],
-        policyName: configPolicy.name,
-      });
-    }
-
-    if (query.status) {
-      configConditions.push(eq(automationPolicyCompliance.status, query.status));
-    }
-    if (perms?.allowedSiteIds) {
-      if (perms.allowedSiteIds.length === 0) {
-        const emptyCompliance = buildComplianceSummary([]);
-        return c.json({
-          data: [],
-          pagination: { page, limit, total: 0 },
-          overall: {
-            total: 0,
-            compliant: 0,
-            nonCompliant: 0,
-            unknown: 0,
-          },
-          trend: [],
-          policies: [
-            {
-              policyId: id,
-              policyName: configPolicy.name,
-              enforcementLevel: 'monitor',
-              source: 'config_policy' as const,
-              compliance: {
-                total: emptyCompliance.total,
-                compliant: emptyCompliance.compliant,
-                nonCompliant: emptyCompliance.nonCompliant,
-                unknown: emptyCompliance.unknown,
-              },
-            },
-          ],
-          nonCompliantDevices: [],
-          policyName: configPolicy.name,
-        });
-      }
-      configConditions.push(inArray(devices.siteId, perms.allowedSiteIds));
-    }
-
-    const configWhereCondition = and(...configConditions);
-
-    const configCountResult = perms?.allowedSiteIds
-      ? await db
-        .select({ count: sql<number>`count(*)` })
-        .from(automationPolicyCompliance)
-        .innerJoin(devices, eq(automationPolicyCompliance.deviceId, devices.id))
-        .where(configWhereCondition)
-      : await db
-        .select({ count: sql<number>`count(*)` })
-        .from(automationPolicyCompliance)
-        .where(configWhereCondition);
-
-    const configTotal = Number(configCountResult[0]?.count ?? 0);
-
-    const configRows = await db
-      .select({
-        id: automationPolicyCompliance.id,
-        policyId: automationPolicyCompliance.policyId,
-        configPolicyId: automationPolicyCompliance.configPolicyId,
-        configItemName: automationPolicyCompliance.configItemName,
-        deviceId: automationPolicyCompliance.deviceId,
-        status: automationPolicyCompliance.status,
-        details: automationPolicyCompliance.details,
-        lastCheckedAt: automationPolicyCompliance.lastCheckedAt,
-        remediationAttempts: automationPolicyCompliance.remediationAttempts,
-        updatedAt: automationPolicyCompliance.updatedAt,
-        deviceHostname: devices.hostname,
-        deviceStatus: devices.status,
-        deviceOsType: devices.osType,
-      })
-      .from(automationPolicyCompliance)
-      .leftJoin(devices, eq(automationPolicyCompliance.deviceId, devices.id))
-      .where(configWhereCondition)
-      .orderBy(desc(automationPolicyCompliance.updatedAt), desc(automationPolicyCompliance.id))
-      .limit(limit)
-      .offset(offset);
-
-    const configCompliance = buildComplianceSummary([
-      { status: 'compliant', count: configRows.filter((row) => row.status === 'compliant').length },
-      { status: 'non_compliant', count: configRows.filter((row) => row.status === 'non_compliant').length },
-      { status: 'pending', count: configRows.filter((row) => row.status === 'pending').length },
-      { status: 'error', count: configRows.filter((row) => row.status === 'error').length },
-    ]);
-
-    const configOverall = {
-      total: configCompliance.total,
-      compliant: configCompliance.compliant,
-      nonCompliant: configCompliance.nonCompliant,
-      unknown: configCompliance.unknown,
-    };
-
-    // Get rule info for violation display
-    const ruleInfoMap = await getConfigPolicyComplianceRuleInfo([configPolicy.orgId]);
-
-    // Determine enforcement level from compliance rules
-    let enforcementLevel = 'monitor';
-    for (const [, ruleInfos] of ruleInfoMap.entries()) {
-      for (const info of ruleInfos) {
-        if (info.configPolicyId === id) {
-          if (info.enforcementLevel === 'enforce') {
-            enforcementLevel = 'enforce';
-          } else if (info.enforcementLevel === 'warn' && enforcementLevel !== 'enforce') {
-            enforcementLevel = 'warn';
-          }
-        }
-      }
-    }
-
-    const configNonCompliantDevices = configRows
-      .filter((row) => row.status === 'non_compliant')
-      .map((row) => {
-        const ruleName = row.configItemName ?? 'Compliance rule';
-        const violations = extractViolationsFromComplianceDetails(
-          row.details,
-          id,
-          `${configPolicy.name}: ${ruleName}`
-        );
-
-        return {
-          deviceId: row.deviceId,
-          deviceName: row.deviceHostname,
-          status: 'non_compliant' as const,
-          violationCount: violations.length,
-          violations,
-          lastCheckedAt: row.lastCheckedAt?.toISOString() ?? new Date().toISOString(),
-        };
-      });
-
-    return c.json({
-      data: configRows.map((row) => ({ ...row, details: withoutObservedStateValues(row.details) })),
-      pagination: { page, limit, total: configTotal },
-      overall: configOverall,
-      trend: [],
-      policies: [
-        {
-          policyId: id,
-          policyName: configPolicy.name,
-          enforcementLevel,
-          source: 'config_policy' as const,
-          compliance: {
-            total: configCompliance.total,
-            compliant: configCompliance.compliant,
-            nonCompliant: configCompliance.nonCompliant,
-            unknown: configCompliance.unknown,
-          },
-        },
-      ],
-      nonCompliantDevices: configNonCompliantDevices,
-      policyName: configPolicy.name,
+    const answer = await configPolicyCompliance({
+      id,
+      auth: c.get('auth'),
+      allowedSiteIds: perms?.allowedSiteIds,
+      orgId: query.orgId,
+      status: query.status,
+      page,
+      limit,
+      offset,
     });
+    return c.json(answer.body, answer.status);
   }
 );

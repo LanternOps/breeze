@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { formatRelativeTime } from '@/lib/utils';
+import { MentionText } from '../ai/ChatMentions';
 import { briefAge } from './wispHome';
 import type { BriefSection } from '@breeze/shared';
 
@@ -49,7 +50,7 @@ export default function WispBriefPost({
           <h3 className="text-sm font-semibold break-words">{section.heading}</h3>
           <ul className="space-y-1 text-xs">
             {section.lines.map((line, j) => (
-              <li key={j} className="break-words">{line}</li>
+              <li key={j} className="break-words"><MentionText text={line} /></li>
             ))}
           </ul>
         </div>

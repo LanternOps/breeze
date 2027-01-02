@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { fetchWithAuth } from '../../stores/auth';
+import { i18n } from '@/lib/i18n';
 import { handleActionError, runAction } from '@/lib/runAction';
 
 /**
@@ -131,10 +132,11 @@ export function useSnapshotIndexState({ snapshotId, onReady }: { snapshotId: str
     try {
       await runAction({
         request: () => fetchWithAuth(`/backup/snapshots/${id}/file-index/rebuild`, { method: 'POST' }),
-        errorFallback: "Couldn't start rebuilding the file list",
+        errorFallback: i18n.t('backup:snapshotBrowser.fileIndexRetryFailed'),
         // The cooldown 429 says why and for how long; the generic localized
         // RATE_LIMITED headline would replace that (#11280).
         friendly: (code, _message, body) => {
+          if (code === 'private_checkpoint') return i18n.t('backup:parts.private');
           if (code !== 'RATE_LIMITED' || !body || typeof body !== 'object') return undefined;
           const reason = (body as Record<string, unknown>).error;
           return typeof reason === 'string' && reason.trim() ? reason : undefined;
@@ -142,7 +144,7 @@ export function useSnapshotIndexState({ snapshotId, onReady }: { snapshotId: str
       });
       if (latest.current.snapshotId === id) setCurrent({ snapshotId: id, view: { state: 'building' } });
     } catch (err) {
-      handleActionError(err, "Couldn't start rebuilding the file list");
+      handleActionError(err, i18n.t('backup:snapshotBrowser.fileIndexRetryFailed'));
     } finally {
       setRetrying(false);
     }

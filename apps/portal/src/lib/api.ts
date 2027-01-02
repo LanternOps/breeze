@@ -391,6 +391,7 @@ export interface TicketCommentAttachment {
 export interface TicketComment {
   id: string;
   authorName: string;
+  authorRole?: 'requester' | 'participant' | 'technician' | 'ai_assistant' | 'system' | null;
   /** 'portal' is the customer's own reply; 'email' is any email-authored comment. */
   authorType: string | null;
   /**
@@ -426,6 +427,9 @@ export function portalAttachmentContentPath(ticketId: string, attachmentId: stri
 
 export interface TicketDetails extends TicketSummary {
   description: string;
+  startedBy?: { name: string } | null;
+  /** Plain text. Set only on a resolved or closed ticket whose note is for the requester. */
+  resolutionNote?: string | null;
   comments: TicketComment[];
 }
 

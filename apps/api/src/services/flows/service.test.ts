@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AuthContext } from '../../middleware/auth';
+import type { SQL } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
 import type { FlowValidationResult } from '@breeze/shared';
 
 // ── programmable drizzle fake: one queue per builder kind ───────────────────
@@ -299,7 +301,7 @@ describe('saveDraftFlow — update', () => {
     expect(r.saved).toBe(true);
     expect(resolveFlowOwnerForCaller).not.toHaveBeenCalled();
     expect(ownerForFlowRow).toHaveBeenCalled();
-    expect(validateFlowDocument).toHaveBeenCalledWith(DOC, { owner: { orgId: ORG, partnerId: PARTNER } });
+    expect(validateFlowDocument).toHaveBeenCalledWith(DOC, { owner: { orgId: ORG, partnerId: PARTNER }, storedDefinition: row({}).definition });
     const set = callsOf('update')[0]!.ops.find((o) => o.op === 'set')!.args[0] as Record<string, unknown>;
     expect(set).toHaveProperty('definitionVersion');
     expect(set).not.toHaveProperty('slug');
@@ -313,7 +315,7 @@ describe('saveDraftFlow — update', () => {
     const r = await saveDraftFlow(auth(), { document: DOC, flowId: FLOW_ID, expectedVersion: 4, scriptReadExecutor });
     expect(r.saved).toBe(true);
     const ctx = vi.mocked(validateFlowDocument).mock.calls[0]![1] as unknown as Record<string, unknown>;
-    expect(Object.keys(ctx).sort()).toEqual(['owner', 'scriptReadExecutor']);
+    expect(Object.keys(ctx).sort()).toEqual(['owner', 'scriptReadExecutor', 'storedDefinition']);
     expect(ctx.owner).toEqual({ orgId: ORG, partnerId: PARTNER });
     expect(ctx.scriptReadExecutor).toBe(scriptReadExecutor);
   });
@@ -326,7 +328,7 @@ describe('saveDraftFlow — update', () => {
     const r = await saveDraftFlow(auth({ allowedSiteIds: [SITE] }), { document: DOC, flowId: FLOW_ID, expectedVersion: 4, scriptReadExecutor });
     expect(r.saved).toBe(true);
     const ctx = vi.mocked(validateFlowDocument).mock.calls[0]![1] as unknown as Record<string, unknown>;
-    expect(Object.keys(ctx).sort()).toEqual(['callerReach', 'owner', 'scriptReadExecutor']);
+    expect(Object.keys(ctx).sort()).toEqual(['callerReach', 'owner', 'scriptReadExecutor', 'storedDefinition']);
     expect(ctx.owner).toEqual({ orgId: ORG, partnerId: PARTNER });
     expect(ctx.scriptReadExecutor).toBe(scriptReadExecutor);
     expect(ctx.callerReach).toStrictEqual({ allowedSiteIds: [SITE], allowedDeviceIds: undefined });
@@ -497,6 +499,53 @@ describe('getFlow — W5 webhook block and usage (#5220 A5)', () => {
   });
 });
 
+describe('listFlows search', () => {
+  const dialect = new PgDialect();
+  const args = (rec: (typeof calls)[number], op: string) => rec.ops.find((o) => o.op === op)?.args ?? [];
+  const render = (value: unknown) => dialect.sqlToQuery(value as SQL);
+
+  it('does not count when the page shows how many there are, and counts under the same conditions when it is full', async () => {
+    calls.length = 0;
+    queues.select.push([{ ...row(), triggerTypes: ['manual'] }]);
+    expect(await listFlows(auth(), { search: 'x', limit: 2 })).toMatchObject({ total: 1 });
+    expect(calls).toHaveLength(1);
+    // A page past the end says nothing about the total.
+    queues.select.push([], [{ n: 7 }]);
+    expect(await listFlows(auth(), { search: 'x', limit: 2, offset: 20 })).toMatchObject({ flows: [], total: 7 });
+  });
+
+  it('counts and lists the flows whose name holds the text, wildcards taken as text', async () => {
+    calls.length = 0;
+    queues.select.push([{ ...row(), triggerTypes: ['manual'] }], [{ n: 3 }]);
+    expect((await listFlows(auth(), { search: ' 50%_a\\b ', limit: 1 })).total).toBe(3);
+    const [rows, count] = calls;
+    const where = render(args(count!, 'where')[0]);
+    expect(where.sql).toBe('"flows"."name" ilike $1');
+    expect(where.params).toEqual(['%50\\%\\_a\\\\b%']);
+    expect(render(args(rows!, 'where')[0])).toEqual(where);
+  });
+
+  it('puts the preferred organization first, then the match, name and id', async () => {
+    calls.length = 0;
+    queues.select.push([]);
+    await listFlows(auth(), { search: 'nightly', preferOrgId: ORG });
+    const order = args(calls[0]!, 'orderBy').map((term) => render(term).sql);
+    expect(order).toHaveLength(4);
+    expect(order[0]).toContain('"flows"."org_id" = ');
+    expect(order[1]).toContain('THEN 1 ELSE 2');
+    expect(order[2]).toBe('lower("flows"."name") asc');
+    expect(order[3]).toBe('"flows"."id" asc');
+  });
+
+  it.each([{}, { search: '  ' }, { preferOrgId: ORG }])('stays the newest first and unfiltered without a text (%j)', async (filter) => {
+    calls.length = 0;
+    queues.select.push([{ n: 0 }], []);
+    await listFlows(auth(), filter);
+    expect(args(calls[0]!, 'where')[0]).toBeUndefined();
+    expect(args(calls[1]!, 'orderBy').map((term) => render(term).sql)).toEqual(['"flows"."updated_at" desc', '"flows"."id" desc']);
+  });
+});
+
 describe('getFlow', () => {
   it('returns null for an invisible row', async () => {
     queues.select.push([]);
@@ -577,5 +626,53 @@ describe('assertFlowSlugAvailable', () => {
   it('a taken slug is unavailable', async () => {
     vi.mocked(takenFlowSlugs).mockResolvedValue(new Set(['disk_cleanup']));
     expect(await assertFlowSlugAvailable({ orgId: ORG, partnerId: PARTNER }, 'disk_cleanup')).toBe(false);
+  });
+});
+
+describe('document v2 (#13824)', () => {
+  const T1 = '11111111-1111-4111-8111-000000000001';
+  const { trigger: _v1, ...BODY } = DOC;
+  const online = { kind: 'event', eventType: 'device.online', filter: {} };
+  const v2 = (...triggers: unknown[]) => ({ ...BODY, version: 2, quietPeriodMinutes: 60, triggers });
+  const sentTriggers = () => (vi.mocked(validateFlowDocument).mock.calls[0]![0] as { triggers: Array<{ id?: string }> }).triggers;
+
+  it('an update keeps the id of a trigger the draft already has, sent with or without it', async () => {
+    for (const sent of [online, { ...online, id: T1 }]) {
+      vi.mocked(validateFlowDocument).mockClear();
+      queues.select.push([row({ definition: v2({ ...online, id: T1 }) })]);
+      queues.update.push([row({ definitionVersion: 2 })]);
+      expect((await saveDraftFlow(auth(), { document: v2(sent), flowId: FLOW_ID })).saved).toBe(true);
+      expect(sentTriggers()[0]!.id).toBe(T1);
+    }
+  });
+
+  it('a new flow never keeps a sent id: it would name another flow\'s trigger', async () => {
+    queues.insert.push([row()]);
+    await saveDraftFlow(auth(), { document: v2({ ...online, id: T1 }) });
+    expect(sentTriggers()[0]!.id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(sentTriggers()[0]!.id).not.toBe(T1);
+  });
+
+  it('a v1 document is validated as it was sent', async () => {
+    queues.insert.push([row()]);
+    await saveDraftFlow(auth(), { document: DOC });
+    expect(vi.mocked(validateFlowDocument).mock.calls[0]![0]).toBe(DOC);
+  });
+
+  it.each([
+    ['v1', DOC, 'manual', ['manual']],
+    ['v2 on demand', v2(), 'manual', ['manual']],
+    ['v2', v2({ ...online, id: T1 }, { id: '11111111-1111-4111-8111-000000000002', kind: 'webhook', auth: 'token' }), 'event', ['event', 'webhook']],
+  ])('the detail lists every trigger kind (%s)', async (_name, definition, triggerType, triggerTypes) => {
+    queues.select.push([row({ definition })]);
+    const found = await getFlow(auth(), FLOW_ID);
+    expect(found!.flow).toMatchObject({ triggerType, triggerTypes });
+    expect(found!.flow.webhook?.authMode ?? null).toBe(triggerTypes.includes('webhook') ? 'token' : null);
+  });
+
+  it('the list reads the trigger kinds of either version', async () => {
+    queues.select.push([{ n: 2 }], [{ ...row(), triggerTypes: ['schedule', 'event'] }, { ...row(), triggerTypes: null }]);
+    const r = await listFlows(auth(), {});
+    expect(r.flows.map((f) => [f.triggerType, f.triggerTypes])).toEqual([['schedule', ['schedule', 'event']], ['unknown', ['unknown']]]);
   });
 });

@@ -1,16 +1,16 @@
 import { BasePage } from './BasePage';
 import { waitForAppReady } from './hydration';
 
-/** Settings → Sites (fleet and org-scoped views). */
+/** Fleet → Sites (fleet and org-scoped views). */
 export class SitesPage extends BasePage {
-  url = '/settings/sites';
+  url = '/sites';
 
   navSites = () => this.page.getByTestId('nav-sites');
   root = () => this.page.getByTestId('sites-page');
   loadError = () => this.page.getByTestId('sites-load-error');
   addButton = () => this.page.getByTestId('sites-add-button');
   orgPicker = () => this.page.getByTestId('sites-org-picker');
-  row = (siteId: string) => this.page.getByTestId(`sites-row-${siteId}`);
+  row = (siteId: string) => this.page.getByTestId(`sites-list-table-row-${siteId}`);
   // Rendered twice (desktop table + mobile cards); only one is visible per viewport.
   deviceCountLink = (siteId: string) =>
     this.page.getByTestId(`sites-device-count-link-${siteId}`).filter({ visible: true });

@@ -1,4 +1,5 @@
 import { useHashState } from '@/lib/useHashState';
+import { usePageHistory } from '@/lib/usePageHistory';
 import { useOrgStore } from '../../stores/orgStore';
 import ConversionLedger from './conversion/ConversionLedger';
 import ConversionPendingBanner from './conversion/ConversionPendingBanner';
@@ -6,20 +7,33 @@ import PendingPoliciesList from './conversion/PendingPoliciesList';
 import LegacyRulesTable from './LegacyRulesTable';
 import BuiltInAlertRules from './BuiltInAlertRules';
 import LifecycleDefaultsCard from './LifecycleDefaultsCard';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Plus, Trash2 } from 'lucide-react';
-import { fetchWithAuth } from '../../stores/auth';
+import { Plus } from 'lucide-react';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
-import { runAction, handleActionError, ActionError } from '../../lib/runAction';
-import { ResponsiveTable, DataCard, CardField, CardActions } from '../shared/ResponsiveTable';
+import { runAction, handleActionError } from '../../lib/runAction';
+import { usePermissions } from '../../lib/permissions';
+import { keepHashAcrossOrgSwitch } from '../../lib/orgSwitch';
+import { EmptyState } from '../shared/EmptyState';
+import { ENTITY_LINK_CLASS } from '../shared/EntityLink';
+import { ObjectList, parseListHash, type ListColumn, type ListSource } from '../shared/list';
+import type { ListLoadError, ListQueryState } from '../shared/list/types';
+import { OverflowTabs, overflowPanelId, overflowTabId } from '../shared/OverflowTabs';
+import { showToast } from '../shared/Toast';
 import { ScopeBadge } from '../shared/ScopeBadge';
 import { BuiltInBadge } from './BuiltInBadge';
-import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Switch } from '../pam/ui';
 import AlertsTabStrip from '../alerts/AlertsTabStrip';
+import { TabIntro } from '../shared/TabIntro';
 import RecommendedMonitors from './RecommendedMonitors';
-import type { MonitorKind } from '@breeze/shared';
+import MonitorFilterBar from './MonitorFilterBar';
+import MonitorPoliciesDialog from './MonitorPoliciesDialog';
+import { useMonitorListActions, type MonitorRow } from './monitorListActions';
+import { hashAcrossOrgSwitch, hashForView, matchesMonitor, monitorFilterSupports, viewFromHash, type MonitorsView } from './monitorFilterQuery';
+import { useMonitorQuery } from './useMonitorQuery';
+import { useRowWrites } from './useRowWrites';
+import { useSwitchFocus } from './useSwitchFocus';
 // Initializes the shared i18next singleton. Islands hydrate independently, so
 // an island that hydrates before whichever other island happens to pull i18n in
 // would otherwise render raw keys (and mismatch the SSR markup).
@@ -28,54 +42,144 @@ import { useStableT } from '@/lib/i18n/useStableT';
 
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
 
-type MonitorRow = {
-  id: string;
-  name: string;
-  kind: MonitorKind;
-  severity: string;
-  enabled: boolean;
-  orgId: string | null;
-  partnerId: string | null;
-  builtinKey?: string | null;
-  attachmentCount?: number;
-};
+// Ascending is least severe first.
+const SEVERITY_RANK = ['info', 'low', 'medium', 'high', 'critical'];
+const DEFAULT_COLUMNS = ['name', 'kind', 'severity', 'deployedTo', 'owner', 'enabled'];
+const rowId = (row: MonitorRow) => row.id;
+const rowName = (row: MonitorRow) => row.name;
+const NO_ROWS: MonitorRow[] = [];
 
-type ListView = 'all' | 'needs-conversion';
+const VIEW_TAB = 'monitors-list-view-';
+/** The bar's button: Filters on a phone, Add filter elsewhere. A refused read takes the bar away too: then the open view. */
+const FOCUS_FALLBACKS = ['monitors-filter-filters', 'monitors-filter-add', `${VIEW_TAB}all`];
 
 export default function MonitorsListPage() {
-  const { t } = useTranslation(['monitoring', 'common']);
+  usePageHistory();
+  const { t, i18n } = useTranslation(['monitoring', 'common']);
+  const { can } = usePermissions();
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
-  const [view] = useHashState<ListView>('all', (hash) => (hash === 'needs-conversion' ? 'needs-conversion' : undefined));
+  // The list writes its own `&key=value` pairs after the view name.
+  const [view] = useHashState<MonitorsView>('all', viewFromHash);
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
-  const showView = (next: ListView) => { window.location.hash = next === 'all' ? '' : next; };
+  const organizations = useOrgStore((s) => s.organizations);
+  const namesLoaded = useOrgStore((s) => s.organizationsLoaded);
+  const namesFailed = useOrgStore((s) => s.organizationsFailure) !== null;
+  const canWrite = can('alerts', 'write');
+  // A monitor for all organizations takes partner-wide access on top.
+  const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide ?? true);
+  const showView = (next: MonitorsView) => { window.location.hash = hashForView(window.location.hash, next); };
+  useEffect(() => keepHashAcrossOrgSwitch(() => hashAcrossOrgSwitch(window.location.hash)), []);
   const [ledgerRevision, setLedgerRevision] = useState(0);
   const [rows, setRows] = useState<MonitorRow[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
-  const [pendingDelete, setPendingDelete] = useState<MonitorRow | null>(null);
-  const [deleting, setDeleting] = useState(false);
+  const [error, setError] = useState<ListLoadError | null>(null);
 
+  // Only the newest read may fill the list: an answer for the organization chosen before is dropped.
+  const readSeq = useRef(0);
+  const listedOrg = useRef(currentOrgId);
+  // For what was asked under one organization and ends under another.
+  const orgNow = useRef(currentOrgId);
+  orgNow.current = currentOrgId;
+  const { busy, begin, written, end, settle } = useRowWrites();
   const fetchMonitors = useCallback(async () => {
+    // Asked for by a write of the organization chosen before: its rows are not of this list.
+    if (orgNow.current !== currentOrgId) return;
+    const seq = ++readSeq.current;
+    if (listedOrg.current !== currentOrgId) {
+      // The rows of the organization chosen before are gone at once, and their ticks with them.
+      listedOrg.current = currentOrgId;
+      setRows([]);
+      setError(null);
+    }
     try {
+      // An error stays until an answer comes: the rows under it are old.
       setLoading(true);
-      setError(undefined);
-      const response = await fetchWithAuth('/monitor-definitions');
-      if (!response.ok) throw new Error(stableT('monitoring:list.errors.fetch'));
+      // The organization at the top goes with the request; with all of them chosen, none does.
+      const response = await fetchWithAuth(
+        currentOrgId ? `/monitor-definitions?orgId=${encodeURIComponent(currentOrgId)}` : '/monitor-definitions',
+      );
+      if (seq !== readSeq.current) return;
+      if (!response.ok) {
+        setError({
+          kind: response.status === 403 ? 'forbidden' : 'network',
+          message: stableT('monitoring:list.errors.fetch'),
+        });
+        return;
+      }
       const data = await response.json();
-      setRows(Array.isArray(data?.data) ? data.data : []);
+      if (seq !== readSeq.current) return;
+      if (!Array.isArray(data?.data)) {
+        setError({ kind: 'network', message: stableT('monitoring:list.errors.fetch') });
+        return;
+      }
+      setRows(data.data);
+      setError(null);
       setLedgerRevision((n) => n + 1);
     } catch (err) {
-      setError(err instanceof Error ? err.message : stableT('monitoring:list.errors.fetch'));
+      if (seq !== readSeq.current) return;
+      setError({ kind: 'network', message: err instanceof Error ? err.message : stableT('monitoring:list.errors.fetch') });
     } finally {
-      setLoading(false);
+      if (seq === readSeq.current) {
+        setLoading(false);
+        settle();
+      }
     }
-  }, [stableT]);
+  }, [stableT, currentOrgId, settle]);
 
   useEffect(() => {
     void fetchMonitors();
   }, [fetchMonitors]);
 
+  const deployedToLabel = (row: MonitorRow) => {
+    const count = row.attachmentCount ?? 0;
+    if (count === 0) return t('monitoring:list.notDeployed');
+    return t('monitoring:list.policiesCount', { count });
+  };
+  const kindLabel = (row: MonitorRow) => t(/* i18n-dynamic */ `monitoring:kinds.${row.kind}`);
+  const severityLabel = (row: MonitorRow) => t(/* i18n-dynamic */ `monitoring:severities.${row.severity}`);
+  const orgNames = useMemo(() => new Map((organizations ?? []).map((org) => [org.id, org.name])), [organizations]);
+
+  const supports = useMemo(() => monitorFilterSupports(t), [t]);
+  const matches = useCallback(
+    (row: MonitorRow, state: Pick<ListQueryState, 'filter' | 'search'>) =>
+      matchesMonitor(row, state, [
+        row.name,
+        kindLabel(row),
+        severityLabel(row),
+        deployedToLabel(row),
+        // The owner as its badge reads.
+        row.orgId === null ? t('common:shared.scope.partnerWide') : orgNames.get(row.orgId) ?? t('common:labels.organization'),
+        ...(row.builtinKey ? [t('monitoring:list.builtIn')] : []),
+      ]),
+    // The labels follow the translator.
+    [t, i18n.language, orgNames],
+  );
+  const owners = useMemo(
+    () => [...new Set(rows.map((row) => row.orgId))]
+      .filter((id): id is string => id !== null && orgNames.has(id))
+      .sort((a, b) => orgNames.get(a)!.localeCompare(orgNames.get(b)!)),
+    [rows, orgNames],
+  );
+
+  const query = useMonitorQuery();
+  // Which of the rows the list shows, or undefined when nothing narrows it.
+  const isShown = useMemo(() => {
+    const { filter, search, unreadableFilter } = query;
+    if (unreadableFilter !== undefined || (filter && !supports(filter).ok)) return () => false;
+    return filter || search ? (row: MonitorRow) => matches(row, { filter, search }) : undefined;
+  }, [query, supports, matches]);
+  // A search looks in the owner too, so it waits for the names: without them it would say that nothing matches.
+  const lacksNames = useMemo(
+    () => query.search !== '' && rows.some((row) => row.orgId !== null && !orgNames.has(row.orgId)),
+    [query.search, rows, orgNames],
+  );
+  const awaitsNames = lacksNames && !namesLoaded && !namesFailed;
+
+  const pageRef = useRef<HTMLDivElement>(null);
+  const holdSwitchFocus = useSwitchFocus(pageRef, 'monitors-list', [rows, error, busy], FOCUS_FALLBACKS);
   const handleToggleEnabled = async (row: MonitorRow) => {
+    if (!begin(row.id)) return;
+    holdSwitchFocus(row.id);
     try {
       await runAction({
         request: () =>
@@ -86,57 +190,39 @@ export default function MonitorsListPage() {
         errorFallback: t('monitoring:list.errors.toggle'),
         onUnauthorized: UNAUTHORIZED,
       });
+      if (orgNow.current !== currentOrgId) return end(row.id);
+      written(row.id);
+      // The row goes with the next read: say which one, and why.
+      const state = parseListHash(window.location.hash);
+      const leaves = matches(row, state) && !matches({ ...row, enabled: !row.enabled }, state);
+      showToast({
+        type: 'success',
+        message: leaves
+          ? row.enabled ? t('monitoring:monitorFilters.leftDisabled', { name: row.name }) : t('monitoring:monitorFilters.leftEnabled', { name: row.name })
+          : row.enabled ? t('monitoring:list.switchedOff', { name: row.name }) : t('monitoring:list.switchedOn', { name: row.name }),
+      });
       void fetchMonitors();
     } catch (err) {
-      if (err instanceof ActionError && err.status === 401) return;
+      end(row.id);
       handleActionError(err, t('monitoring:list.errors.toggle'));
     }
   };
 
-  const confirmDelete = async () => {
-    if (!pendingDelete) return;
-    setDeleting(true);
-    try {
-      await runAction({
-        request: () => fetchWithAuth(`/monitor-definitions/${pendingDelete.id}`, { method: 'DELETE' }),
-        errorFallback: t('monitoring:list.errors.delete'),
-        onUnauthorized: UNAUTHORIZED,
-      });
-      setPendingDelete(null);
-      void fetchMonitors();
-    } catch (err) {
-      if (err instanceof ActionError && err.status === 401) return;
-      handleActionError(err, t('monitoring:list.errors.delete'));
-    } finally {
-      setDeleting(false);
-    }
-  };
-
-  const deployedToLabel = (row: MonitorRow) => {
-    const count = row.attachmentCount ?? 0;
-    if (count === 0) return t('monitoring:list.notDeployed');
-    return t('monitoring:list.policiesCount', { count });
-  };
-
   const renderName = (row: MonitorRow) => (
-    <button
-      type="button"
-      onClick={() => void navigateTo(`/alerts/monitors/${row.id}`)}
-      className="text-left text-primary hover:underline"
-    >
-      {row.name}
-    </button>
+    <a href={`/alerts/monitors/${encodeURIComponent(row.id)}`} className={ENTITY_LINK_CLASS}>{row.name}</a>
   );
 
-  const renderActions = (row: MonitorRow) => (
+  const [policiesOf, setPoliciesOf] = useState<MonitorRow | null>(null);
+  const renderDeployedTo = (row: MonitorRow) => (row.attachmentCount ?? 0) === 0 ? deployedToLabel(row) : (
     <button
       type="button"
-      data-testid={`monitors-list-delete-${row.id}`}
-      onClick={() => setPendingDelete(row)}
-      className="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-destructive"
-      aria-label={t('monitoring:editor.actions.delete')}
+      onClick={() => setPoliciesOf(row)}
+      aria-haspopup="dialog"
+      aria-label={`${deployedToLabel(row)}: ${row.name}`}
+      data-testid={`monitors-list-policies-${row.id}`}
+      className={`${ENTITY_LINK_CLASS} text-left`}
     >
-      <Trash2 className="h-4 w-4" />
+      {deployedToLabel(row)}
     </button>
   );
 
@@ -146,50 +232,108 @@ export default function MonitorsListPage() {
       onToggle={() => void handleToggleEnabled(row)}
       testId={`monitors-list-enabled-${row.id}`}
       ariaLabel={t('monitoring:list.toggleEnabled', { name: row.name })}
+      disabled={busy.has(row.id) || !canWrite || (row.partnerId !== null && !canManagePartnerWide)}
+      title={!canWrite
+        ? t('monitoring:list.readOnly')
+        : row.partnerId !== null && !canManagePartnerWide ? t('monitoring:lifecycleDefaults.readOnly') : undefined}
     />
   );
 
+  const refresh = useCallback(() => void fetchMonitors(), [fetchMonitors]);
+  const { actions, element } = useMonitorListActions({ rows, refresh, listKey: `${currentOrgId ?? ''}|${view}` });
+
+  const columns = useMemo<ListColumn<MonitorRow>[]>(
+    () => [
+      {
+        id: 'name',
+        label: t('monitoring:list.columns.name'),
+        cell: renderName,
+        sortKey: 'name',
+        exportValue: rowName,
+        locked: true,
+        card: 'title',
+      },
+      {
+        id: 'kind',
+        label: t('monitoring:list.columns.kind'),
+        cell: kindLabel,
+        sortKey: 'kind',
+        exportValue: kindLabel,
+      },
+      {
+        id: 'severity',
+        label: t('monitoring:list.columns.severity'),
+        cell: severityLabel,
+        sortKey: 'severity',
+        exportValue: (row) => SEVERITY_RANK.indexOf(row.severity),
+      },
+      {
+        id: 'deployedTo',
+        label: t('monitoring:list.columns.deployedTo'),
+        cell: renderDeployedTo,
+        sortKey: 'deployedTo',
+        exportValue: (row) => row.attachmentCount ?? 0,
+      },
+      {
+        id: 'owner',
+        label: t('monitoring:list.columns.owner'),
+        cell: (row) => (
+          <span className="inline-flex max-w-40 flex-wrap items-center gap-1.5 xl:max-w-72">
+            <ScopeBadge
+              orgId={row.orgId}
+              partnerId={row.partnerId}
+              isSystem={false}
+              orgName={row.orgId ? orgNames.get(row.orgId) : undefined}
+            />
+            {row.builtinKey && <BuiltInBadge label={t('monitoring:list.builtIn')} hint={t('monitoring:list.builtInHint')} />}
+          </span>
+        ),
+        card: 'subtitle',
+      },
+      { id: 'enabled', label: t('monitoring:list.columns.enabled'), cell: renderEnabledToggle },
+    ],
+    // The cells close over `fetchMonitors`, which follows the organization, the translator and the busy rows.
+    [t, i18n.language, fetchMonitors, orgNames, matches, canWrite, canManagePartnerWide, busy],
+  );
+  const source = useMemo<ListSource<MonitorRow, never>>(
+    () => ({ kind: 'static', rows: awaitsNames ? NO_ROWS : rows, loading: loading || awaitsNames, error, onRetry: refresh, supports, matches }),
+    [rows, loading, awaitsNames, error, refresh, supports, matches],
+  );
+
+  const newMonitor = (testId: string) => (
+    <a
+      href="/alerts/monitors/new"
+      data-testid={testId}
+      className="inline-flex shrink-0 items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:bg-primary/90"
+    >
+      <Plus className="h-4 w-4" />
+      {t('monitoring:list.new')}
+    </a>
+  );
+  const panel = { role: 'tabpanel', id: overflowPanelId(view, VIEW_TAB), 'aria-labelledby': overflowTabId(view, VIEW_TAB) };
+
   return (
-    <div className="space-y-6" data-testid="monitors-list-page">
+    <div ref={pageRef} className="space-y-6" data-testid="monitors-list-page">
       <AlertsTabStrip currentPath="/alerts/monitors" />
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight">{t('monitoring:list.title')}</h1>
-          <p className="text-muted-foreground">{t('monitoring:list.description')}</p>
-        </div>
-        <button
-          type="button"
-          data-testid="monitors-list-new"
-          onClick={() => void navigateTo('/alerts/monitors/new')}
-          className="flex shrink-0 items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-90"
-        >
-          <Plus className="h-4 w-4" />
-          {t('monitoring:list.new')}
-        </button>
-      </div>
+      <TabIntro actions={canWrite && newMonitor('monitors-list-new')}>{t('monitoring:list.description')}</TabIntro>
 
       <div id="lifecycle">
         <LifecycleDefaultsCard />
       </div>
 
       <ConversionPendingBanner orgId={currentOrgId} onReview={() => showView('needs-conversion')} onConverted={() => void fetchMonitors()} revision={ledgerRevision} />
-      <div className="flex gap-2" role="tablist" aria-label={t('monitoring:list.views.ariaLabel')}>
-        {(['all', 'needs-conversion'] as const).map((v) => (
-          <button
-            key={v}
-            type="button"
-            role="tab"
-            aria-selected={view === v}
-            data-testid={`monitors-list-view-${v}`}
-            onClick={() => showView(v)}
-            className={`rounded-md border px-3 py-1.5 text-sm ${view === v ? 'bg-muted font-medium' : 'hover:bg-muted/50'}`}
-          >
-            {v === 'all' ? t('monitoring:list.views.all') : t('monitoring:list.views.needsConversion')}
-          </button>
-        ))}
-      </div>
+      <OverflowTabs
+        tabs={[
+          { id: 'all', label: t('monitoring:list.views.all'), icon: null },
+          { id: 'needs-conversion', label: t('monitoring:list.views.needsConversion'), icon: null },
+        ]}
+        activeTab={view}
+        onTabChange={(id) => showView(id as MonitorsView)}
+        ariaLabel={t('monitoring:list.views.ariaLabel')}
+        testIdPrefix={VIEW_TAB}
+      />
       {view === 'needs-conversion' ? (
-        <div className="space-y-6" data-testid="monitors-list-needs-conversion">
+        <div {...panel} className="space-y-6" data-testid="monitors-list-needs-conversion">
           <PendingPoliciesList orgId={currentOrgId} revision={ledgerRevision} />
           <div>
             <h2 className="text-sm font-semibold">{t('monitoring:legacy.title')}</h2>
@@ -200,105 +344,68 @@ export default function MonitorsListPage() {
           </div>
         </div>
       ) : (
-        <>
+        <div {...panel} className="space-y-6">
           {/* Only after a successful load: a failed read must never read as "nothing deployed". */}
-          {!loading && !error && <RecommendedMonitors rows={rows} onAttached={() => void fetchMonitors()} />}
-
-          {error && (
-            <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-              {error}
-            </div>
-          )}
-
-          {!loading && rows.length === 0 && !error && (
-            <div className="rounded-md border border-dashed p-6 text-center">
-              <p className="text-sm text-muted-foreground">{t('monitoring:list.empty')}</p>
-            </div>
-          )}
-
-          {rows.length > 0 && (
-            <ResponsiveTable
-              table={
-                <table className="w-full text-sm">
-                  <thead className="border-b bg-muted/40 text-left text-xs font-medium uppercase text-muted-foreground">
-                    <tr>
-                      <th className="px-4 py-3">{t('monitoring:list.columns.name')}</th>
-                      <th className="px-4 py-3">{t('monitoring:list.columns.kind')}</th>
-                      <th className="px-4 py-3">{t('monitoring:list.columns.severity')}</th>
-                      <th className="px-4 py-3">{t('monitoring:list.columns.deployedTo')}</th>
-                      <th className="px-4 py-3">{t('monitoring:list.columns.owner')}</th>
-                      <th className="px-4 py-3">{t('monitoring:list.columns.enabled')}</th>
-                      <th className="px-4 py-3" />
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y">
-                    {rows.map((row) => (
-                      <tr key={row.id} data-testid={`monitors-list-row-${row.id}`}>
-                        <td className="px-4 py-3">{renderName(row)}</td>
-                        <td className="px-4 py-3">{t(/* i18n-dynamic */ `monitoring:kinds.${row.kind}`)}</td>
-                        <td className="px-4 py-3">{t(/* i18n-dynamic */ `monitoring:severities.${row.severity}`)}</td>
-                        <td className="px-4 py-3">{deployedToLabel(row)}</td>
-                        <td className="px-4 py-3">
-                          <span className="inline-flex items-center gap-1.5">
-                            <ScopeBadge orgId={row.orgId} partnerId={row.partnerId} isSystem={false} />
-                            {row.builtinKey && <BuiltInBadge label={t('monitoring:list.builtIn')} hint={t('monitoring:list.builtInHint')} />}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3">{renderEnabledToggle(row)}</td>
-                        <td className="px-4 py-3 text-right">{renderActions(row)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              }
-              cards={
-                <>
-                  {rows.map((row) => (
-                    <DataCard key={row.id}>
-                      <div className="space-y-2">
-                        <div className="flex items-center justify-between gap-2">
-                          {renderName(row)}
-                          <span className="inline-flex items-center gap-1.5">
-                            <ScopeBadge orgId={row.orgId} partnerId={row.partnerId} isSystem={false} />
-                            {row.builtinKey && <BuiltInBadge label={t('monitoring:list.builtIn')} hint={t('monitoring:list.builtInHint')} />}
-                          </span>
-                        </div>
-                        <CardField label={t('monitoring:list.columns.kind')}>
-                          {t(/* i18n-dynamic */ `monitoring:kinds.${row.kind}`)}
-                        </CardField>
-                        <CardField label={t('monitoring:list.columns.severity')}>
-                          {t(/* i18n-dynamic */ `monitoring:severities.${row.severity}`)}
-                        </CardField>
-                        <CardField label={t('monitoring:list.columns.deployedTo')}>{deployedToLabel(row)}</CardField>
-                        <CardActions>
-                          {renderEnabledToggle(row)}
-                          {renderActions(row)}
-                        </CardActions>
-                      </div>
-                    </DataCard>
-                  ))}
-                </>
-              }
+          {can('devices', 'write') && (
+            <RecommendedMonitors
+              // What was chosen for one organization is not for the next.
+              key={currentOrgId ?? 'all'}
+              ready={!loading && !error}
+              canAttach={canWrite}
+              rows={rows}
+              isShown={isShown}
+              onAttached={() => void fetchMonitors()}
             />
           )}
 
+          <ObjectList<MonitorRow, never>
+            listId="monitors"
+            // Four actions, and Delete belongs beside the others.
+            bulkInlineCount={4}
+            label={t('monitoring:list.title')}
+            object={t('common:stateParts.objects.monitors')}
+            columns={columns}
+            defaultColumns={DEFAULT_COLUMNS}
+            source={source}
+            getRowId={rowId}
+            getRowLabel={rowName}
+            actions={actions}
+            rowSelection={canWrite}
+            toolbar={(list) => (
+              // The row's item is this box, so it sizes as the bar does by itself.
+              <div className="min-w-0 flex-1 basis-3xl space-y-2">
+                <MonitorFilterBar state={{ ...list, listKey: currentOrgId ?? '' }} supports={supports} owners={owners} orgNames={orgNames} />
+                {lacksNames && namesFailed && (
+                  <p role="status" className="text-xs text-muted-foreground" data-testid="monitors-list-no-org-names">
+                    {t('monitoring:monitorFilters.noOrgNames')}
+                  </p>
+                )}
+              </div>
+            )}
+            states={{
+              empty: (
+                <EmptyState
+                  title={t('monitoring:list.empty')}
+                  description={t('monitoring:list.emptyDescription')}
+                  testId="monitors-list-empty"
+                  action={canWrite && (
+                    newMonitor('monitors-list-empty-new')
+                  )}
+                />
+              ),
+            }}
+            testId="monitors-list"
+          />
+
           {/* #7626: Breeze-raised alerts (patch failures, reboot pending, policy violations) — on/off only. */}
           <BuiltInAlertRules orgId={currentOrgId} />
-        </>
+        </div>
       )}
 
       <ConversionLedger orgId={currentOrgId ?? undefined} revision={ledgerRevision} onChanged={() => void fetchMonitors()} />
 
-      <ConfirmDialog
-        open={!!pendingDelete}
-        onClose={() => setPendingDelete(null)}
-        onConfirm={() => void confirmDelete()}
-        title={t('monitoring:list.columns.name')}
-        message={t('monitoring:list.deleteConfirm', { name: pendingDelete?.name ?? '' })}
-        confirmLabel={t('monitoring:editor.actions.delete')}
-        isLoading={deleting}
-        confirmTestId="monitors-list-delete-confirm"
-      />
+      {policiesOf && <MonitorPoliciesDialog monitor={policiesOf} onClose={() => setPoliciesOf(null)} />}
+      {element}
     </div>
   );
 }

@@ -83,6 +83,7 @@
  * `assembleNarrativeContext` is the pure core (fixture-testable, no DB) that
  * `loadNarrativeContext` wraps with the actual reads.
  */
+import { intentionalSeedStop } from '../backupSeedOutcome';
 import { sql, type SQL } from 'drizzle-orm';
 
 import {
@@ -1149,7 +1150,7 @@ async function loadBackups(orgId: string, window: Window): Promise<RawBackupInpu
       COUNT(DISTINCT bj.device_id) FILTER (WHERE bj.status = 'failed')::int AS devices_failed
     FROM backup_jobs bj
     JOIN devices d ON d.id = bj.device_id
-    WHERE bj.org_id = ${orgId}
+    WHERE bj.org_id = ${orgId} AND NOT ${intentionalSeedStop('bj')}
       AND d.org_id = ${orgId}
       AND d.is_ephemeral = false
       AND bj.status IN ('completed', 'completed_with_errors', 'failed', 'partial')

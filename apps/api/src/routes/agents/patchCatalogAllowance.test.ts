@@ -29,18 +29,15 @@ describe('NewCatalogRowAllowance', () => {
     const allowance = new NewCatalogRowAllowance('device-first-scan', null);
     const keys = Array.from({ length: 2500 }, (_, i) => `key-${i}`);
     expect((await allowance.admit(keys)).size).toBe(2500);
-    expect(allowance.deferred).toBe(0);
   });
 
-  it('admits keys in the order given, up to the per-request ceiling, and counts the rest as deferred', async () => {
+  it('admits keys in the order given, up to the per-request ceiling', async () => {
     process.env.PATCH_CATALOG_NEW_ROWS_PER_REQUEST = '2';
     const allowance = new NewCatalogRowAllowance('device-1', null);
     const admitted = await allowance.admit(['a', 'b', 'a', 'c']);
     expect([...admitted]).toEqual(['a', 'b']);
-    expect(allowance.deferred).toBe(1);
     // The per-request ceiling covers later batches of the same request.
     expect([...(await allowance.admit(['d']))]).toEqual([]);
-    expect(allowance.deferred).toBe(2);
   });
 
   it('takes the per-day window from Redis across requests', async () => {
@@ -51,7 +48,6 @@ describe('NewCatalogRowAllowance', () => {
     expect((await first.admit(['a', 'b', 'c', 'd', 'e', 'f'])).size).toBe(5);
     const second = new NewCatalogRowAllowance('device-1', redis as never);
     expect((await second.admit(['f', 'g', 'h'])).size).toBe(2);
-    expect(second.deferred).toBe(1);
     expect(redis.eval.mock.calls[0]![2]).toBe('patch_catalog_new_rows:device-1');
   });
 
@@ -61,7 +57,6 @@ describe('NewCatalogRowAllowance', () => {
     const redis = { eval: vi.fn().mockRejectedValue(new Error('down')) };
     const allowance = new NewCatalogRowAllowance('device-1', redis as never);
     expect((await allowance.admit(['a', 'b', 'c', 'd'])).size).toBe(3);
-    expect(allowance.deferred).toBe(1);
     errorSpy.mockRestore();
   });
 

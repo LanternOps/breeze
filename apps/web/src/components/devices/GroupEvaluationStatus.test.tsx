@@ -44,6 +44,25 @@ describe('GroupEvaluationStatus', () => {
     expect(screen.getByTestId('group-refresh-g')).toBeEnabled();
   });
 
+  it('says when the last evaluation of an organization group failed, beside its older evaluated time (#13430)', () => {
+    render(<GroupEvaluationStatus groupId="g" ownerScope="organization" onRefresh={vi.fn()}
+      evaluation={{ state: 'current', evaluatedAt: EVALUATED_AT, failedOrgs: 0, failedAt: LATER }} />);
+    const status = screen.getByTestId('group-evaluation-g');
+    expect(status).toHaveTextContent(i18n.t('devices:groupEvaluation.evaluated', { time: formatDateTime(EVALUATED_AT) }));
+    expect(screen.getByTestId('group-evaluation-failed-g')).toHaveTextContent(
+      i18n.t('devices:groupEvaluation.failed', { time: formatDateTime(LATER) }),
+    );
+  });
+
+  it('shows no failure while refreshing, or when none is reported', () => {
+    const { rerender } = render(<GroupEvaluationStatus groupId="g" ownerScope="organization" refreshing
+      evaluation={{ state: 'current', evaluatedAt: EVALUATED_AT, failedOrgs: 0, failedAt: LATER }} />);
+    expect(screen.queryByTestId('group-evaluation-failed-g')).not.toBeInTheDocument();
+    rerender(<GroupEvaluationStatus groupId="g" ownerScope="organization"
+      evaluation={{ state: 'current', evaluatedAt: EVALUATED_AT, failedOrgs: 0, failedAt: null }} />);
+    expect(screen.queryByTestId('group-evaluation-failed-g')).not.toBeInTheDocument();
+  });
+
   it('keeps the partner copy, per organization', () => {
     render(<GroupEvaluationStatus groupId="g" ownerScope="partner" evaluation={{ state: 'partial', evaluatedAt: EVALUATED_AT, failedOrgs: 2 }} />);
     const status = screen.getByTestId('group-evaluation-g');
@@ -196,6 +215,33 @@ describe('useGroupRefresh', () => {
     expect(result.current.retryAfterSeconds.g).toBe(37);
     expect(result.current.refreshingIds.has('g')).toBe(false);
     expect(showToast).not.toHaveBeenCalled();
+  });
+
+  // #13450 item 5.
+  it('counts the retry time down each second and clears it when it runs out', async () => {
+    vi.useFakeTimers();
+    mockFetch.mockResolvedValue(response({ error: 'Rate limited', code: 'GROUP_REFRESH_RATE_LIMITED', retryAfterSeconds: 3 }, 429));
+    const { result } = renderHook(() => useGroupRefresh(vi.fn()));
+    await act(async () => { await result.current.refresh(group); });
+    expect(result.current.retryAfterSeconds.g).toBe(3);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(result.current.retryAfterSeconds.g).toBe(2);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(result.current.retryAfterSeconds.g).toBe(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(result.current.retryAfterSeconds).not.toHaveProperty('g');
+  });
+
+  it('a new Refresh ends the countdown of an earlier rate-limited one', async () => {
+    vi.useFakeTimers();
+    mockFetch.mockResolvedValueOnce(response({ error: 'Rate limited', code: 'GROUP_REFRESH_RATE_LIMITED', retryAfterSeconds: 5 }, 429));
+    const { result } = renderHook(() => useGroupRefresh(vi.fn()));
+    await act(async () => { await result.current.refresh(group); });
+    expect(result.current.retryAfterSeconds.g).toBe(5);
+    mockFetch.mockResolvedValue(response({ data: { evaluation: { state: 'pending', evaluatedAt: EVALUATED_AT, failedOrgs: 0 } } }, 202));
+    await act(async () => { await result.current.refresh(group); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    expect(result.current.retryAfterSeconds).not.toHaveProperty('g');
   });
 
   it('tells the user to finish MFA when Refresh is answered 403 MFA_REQUIRED', async () => {

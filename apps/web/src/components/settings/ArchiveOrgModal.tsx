@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import type { Organization } from './organizationTypes';
 import { fetchWithAuth, handleSessionExpired } from '../../stores/auth';
+import { formatDate } from '@/lib/dateTimeFormat';
 import { runAction, handleActionError } from '@/lib/runAction';
 import { Dialog } from '../shared/Dialog';
 
@@ -79,17 +80,20 @@ export default function ArchiveOrgModal({ org, onClose, onArchived, onDoneClose 
 
   const customDays = option === 'custom' ? parseCustomRetentionDays(customValue) : null;
   const customInvalid = option === 'custom' && customValue.trim() !== '' && customDays === null;
-  const canSubmit = !submitting && (option !== 'custom' || customDays !== null);
+  const canSubmit = option !== 'custom' || customDays !== null;
+
+  // The form goes with the button that had focus. The result's title takes it and
+  // not Close, which a second or a held Enter would press.
+  const doneTitleRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (phase === 'done') doneTitleRef.current?.focus();
+  }, [phase]);
 
   const mfaFriendly = (code: string) =>
     code === 'MFA_REQUIRED' ? t('organizationsPage.archive.errors.mfaRequired') : undefined;
 
-  const formatPurgeDate = (iso: string) => {
-    const date = new Date(iso);
-    return Number.isNaN(date.getTime()) ? iso : date.toLocaleDateString();
-  };
-
   const handleSubmit = async () => {
+    if (submitting) return;
     const retentionDays = resolveRetentionDays(option, customValue);
     if (option === 'custom' && retentionDays === null) return; // canSubmit already guards this
 
@@ -244,7 +248,9 @@ export default function ArchiveOrgModal({ org, onClose, onArchived, onDoneClose 
                 data-testid="org-archive-submit"
                 onClick={() => void handleSubmit()}
                 disabled={!canSubmit}
-                className="inline-flex h-10 items-center justify-center rounded-md bg-destructive px-4 text-sm font-medium text-destructive-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+                // Not `disabled` while it runs, which would drop focus.
+                aria-disabled={submitting || undefined}
+                className="inline-flex h-10 items-center justify-center rounded-md bg-destructive px-4 text-sm font-medium text-destructive-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
               >
                 {submitting ? t('organizationsPage.archive.archiving') : t('organizationsPage.archive.confirmButton')}
               </button>
@@ -254,7 +260,7 @@ export default function ArchiveOrgModal({ org, onClose, onArchived, onDoneClose 
 
         {phase === 'done' && result && (
           <div data-testid="org-archive-done" className="space-y-3">
-            <p id={DONE_TITLE_ID} className="font-medium">
+            <p id={DONE_TITLE_ID} ref={doneTitleRef} tabIndex={-1} className="font-medium focus:outline-hidden">
               {result.status === 'offboarding'
                 ? t('organizationsPage.archive.doneOffboardingTitle')
                 : t('organizationsPage.archive.doneArchivedTitle')}
@@ -266,7 +272,7 @@ export default function ArchiveOrgModal({ org, onClose, onArchived, onDoneClose 
             </p>
             <p data-testid="org-archive-purge-summary" className="text-sm text-muted-foreground">
               {result.purgeAt
-                ? t('organizationsPage.archive.donePurgeScheduled', { date: formatPurgeDate(result.purgeAt) })
+                ? t('organizationsPage.archive.donePurgeScheduled', { date: formatDate(result.purgeAt, { fallback: t('common:stateParts.missing.unknown') }) })
                 : t('organizationsPage.archive.donePurgeNever')}
             </p>
             <div className="flex justify-end">

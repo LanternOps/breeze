@@ -111,6 +111,8 @@ describe('patch job device execution: a failed resolution records the device', (
       partnerId: client.env.partner.id, patchId, status: 'approved', approvedAt: new Date(),
     });
     const jobId = await runningJob(orgId, deviceId);
+    // An online device asks for its maintenance window first, from the same table.
+    await getTestDb().update(devices).set({ status: 'offline' }).where(eq(devices.id, deviceId));
     await failStatementsOn('config_policy_assignments');
 
     // Control, not a fix: this read runs on its own connection, so it passes on

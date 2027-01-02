@@ -1,11 +1,11 @@
 import { findPartnerOwnedGroupIds, partnerGroupTargetRefusal } from '../../services/deviceGroupOwnership';
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { zValidator } from '../../lib/validation';
 import { z } from 'zod';
-import { eq, and, sql, gte, lte, isNull, desc, inArray, or } from 'drizzle-orm';
+import { eq, and, sql, gte, lte, isNull, isNotNull, desc, inArray, or } from 'drizzle-orm';
 import { db } from '../../db';
 import { backupSlaConfigs, backupSlaEvents, backupJobs, recoveryReadiness, devices, deviceGroups } from '../../db/schema';
-import { requireMfa, requirePermission, requireScope } from '../../middleware/auth';
+import { requireMfa, requirePermission, requireScope, type AuthContext } from '../../middleware/auth';
 import { writeRouteAudit } from '../../services/auditEvents';
 import { canAccessSite, PERMISSIONS, type UserPermissions } from '../../services/permissions';
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from '../../services/siteCeilingAccess';
@@ -31,6 +31,25 @@ async function resolveSiteAllowedDeviceIds(orgId: string, perms: UserPermissions
   const orgDevices = await db.select({ id: devices.id, siteId: devices.siteId }).from(devices).where(eq(devices.orgId, orgId));
   return orgDevices.filter((d) => typeof d.siteId === 'string' && canAccessSite(perms, d.siteId)).map((d) => d.id);
 }
+
+/**
+ * The devices whose SLA events the reader may see; null for every device of the
+ * organization. `auth.allowedSiteIds` comes first because the auth middleware
+ * always fills it. The "Active breaches" tile and the event list both ask here,
+ * so that the number and the rows behind it cannot drift apart.
+ */
+async function slaReader(c: Context, orgId: string) {
+  const perms = c.get('permissions') as UserPermissions | undefined;
+  const siteCeiling = (c.get('auth') as AuthContext | undefined)?.allowedSiteIds ?? perms?.allowedSiteIds;
+  const sitePerms = siteCeiling ? { ...(perms ?? {}), allowedSiteIds: siteCeiling } as UserPermissions : perms;
+  const allowedDeviceIds = siteCeiling?.length === 0 ? [] : await resolveSiteAllowedDeviceIds(orgId, sitePerms);
+  return { sitePerms, allowedDeviceIds };
+}
+
+/** Events may be unattributed (device_id NULL); those stay visible. */
+const eventsOfDevices = (allowedDeviceIds: string[] | null) => allowedDeviceIds
+  ? or(isNull(backupSlaEvents.deviceId), inArray(backupSlaEvents.deviceId, allowedDeviceIds))
+  : undefined;
 
 /**
  * What a site-restricted reader sees of each config's targets: only devices
@@ -98,6 +117,7 @@ slaRoutes.post(
         name: payload.name,
         rpoTargetMinutes: payload.rpoTargetMinutes,
         rtoTargetMinutes: payload.rtoTargetMinutes,
+        ...(payload.seedOverdueGraceDays !== undefined ? { seedOverdueGraceDays: payload.seedOverdueGraceDays } : {}),
         targetDevices: payload.targetDevices ?? [],
         targetGroups: payload.targetGroups ?? [],
         alertOnBreach: payload.alertOnBreach ?? true,
@@ -117,7 +137,11 @@ slaRoutes.post(
       resourceType: 'backup_sla_config',
       resourceId: row.id,
       resourceName: row.name,
-      details: { rpoMinutes: row.rpoTargetMinutes, rtoMinutes: row.rtoTargetMinutes },
+      details: {
+        rpoMinutes: row.rpoTargetMinutes,
+        rtoMinutes: row.rtoTargetMinutes,
+        seedOverdueGraceDays: row.seedOverdueGraceDays,
+      },
     });
 
     return c.json({ data: row }, 201);
@@ -148,10 +172,10 @@ slaRoutes.get('/configs', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ), async
   const perms = c.get('permissions') as UserPermissions | undefined;
   const allowedDeviceIds = await resolveSiteAllowedDeviceIds(orgId, perms);
   if (allowedDeviceIds) {
-    return c.json({ data: await narrowSlaTargets(rows, allowedDeviceIds, perms) });
+    return c.json({ data: await narrowSlaTargets(rows, allowedDeviceIds, perms), canWrite: canMutateOrgWideGovernance(auth) });
   }
 
-  return c.json({ data: rows });
+  return c.json({ data: rows, canWrite: canMutateOrgWideGovernance(auth) });
 });
 
 // ── PATCH /configs/:id — update SLA config ───────────────────────────────────
@@ -211,6 +235,7 @@ slaRoutes.patch(
     if (payload.name !== undefined) updateData.name = payload.name;
     if (payload.rpoTargetMinutes !== undefined) updateData.rpoTargetMinutes = payload.rpoTargetMinutes;
     if (payload.rtoTargetMinutes !== undefined) updateData.rtoTargetMinutes = payload.rtoTargetMinutes;
+    if (payload.seedOverdueGraceDays !== undefined) updateData.seedOverdueGraceDays = payload.seedOverdueGraceDays;
     if (payload.targetDevices !== undefined) updateData.targetDevices = payload.targetDevices;
     if (payload.targetGroups !== undefined) updateData.targetGroups = payload.targetGroups;
     // A changed scope has not been evaluated yet: read as not measured until the worker re-checks it.
@@ -306,7 +331,17 @@ slaRoutes.get(
     }
 
     const query = c.req.valid('query');
-    const perms = c.get('permissions') as UserPermissions | undefined;
+    const { limit, offset } = query;
+    const { allowedDeviceIds } = await slaReader(c, orgId);
+    if (query.deviceId && allowedDeviceIds && !allowedDeviceIds.includes(query.deviceId)) {
+      return c.json({ error: 'Device not found or access denied' }, 403);
+    }
+    // The sign for the page that this server knows the filter: one that does not gives every event.
+    const applied = query.state && { state: query.state };
+    // "Active breaches" is 0 for a reader without any device, so its list is empty.
+    if (query.state === 'open' && allowedDeviceIds?.length === 0) {
+      return c.json({ data: [], pagination: { limit, offset, count: 0, total: 0 }, ...applied });
+    }
     const conditions = [eq(backupSlaEvents.orgId, orgId)];
 
     if (query.configId) {
@@ -315,15 +350,13 @@ slaRoutes.get(
     if (query.deviceId) {
       conditions.push(eq(backupSlaEvents.deviceId, query.deviceId));
     }
-    if (perms?.allowedSiteIds) {
-      const allowedDeviceIds = await resolveSiteAllowedDeviceIds(orgId, perms);
-      if (query.deviceId && !allowedDeviceIds!.includes(query.deviceId)) {
-        return c.json({ error: 'Device not found or access denied' }, 403);
-      }
-      conditions.push(or(isNull(backupSlaEvents.deviceId), inArray(backupSlaEvents.deviceId, allowedDeviceIds ?? []))!);
-    }
+    const ofReader = eventsOfDevices(allowedDeviceIds);
+    if (ofReader) conditions.push(ofReader);
     if (query.eventType) {
       conditions.push(eq(backupSlaEvents.eventType, query.eventType));
+    }
+    if (query.state) {
+      conditions.push((query.state === 'open' ? isNull : isNotNull)(backupSlaEvents.resolvedAt));
     }
     if (query.from) {
       const fromDate = new Date(query.from);
@@ -338,16 +371,26 @@ slaRoutes.get(
       }
     }
 
-    const limit = query.limit ?? 100;
+    const listed = and(...conditions);
 
     const rows = await db
       .select()
       .from(backupSlaEvents)
-      .where(and(...conditions))
-      .orderBy(desc(backupSlaEvents.detectedAt))
-      .limit(limit);
+      .where(listed)
+      // One check writes many events with the same time: the id keeps the pages apart.
+      .orderBy(desc(backupSlaEvents.detectedAt), desc(backupSlaEvents.id))
+      .limit(limit)
+      .offset(offset);
+    const [counted] = await db
+      .select({ total: sql<number>`count(*)::int` })
+      .from(backupSlaEvents)
+      .where(listed);
 
-    return c.json({ data: await attachDeviceNames(orgId, rows) });
+    return c.json({
+      data: await attachDeviceNames(orgId, rows),
+      pagination: { limit, offset, count: rows.length, total: counted?.total ?? rows.length },
+      ...applied,
+    });
   }
 );
 
@@ -384,25 +427,13 @@ slaRoutes.get('/dashboard', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ), asy
   // Site axis. Without this the device-scoped aggregates below (breach count,
   // 30-day event count, RPO/RTO averages) report org-wide figures to a
   // site-restricted tech — the same gap already closed on /backup/health.
-  // `auth.allowedSiteIds` is the primary source because the auth middleware
-  // always populates it; `permissions` is only set by requirePermission.
-  const perms = c.get('permissions') as UserPermissions | undefined;
-  const siteCeiling = auth?.allowedSiteIds ?? perms?.allowedSiteIds;
-  if (siteCeiling?.length === 0) {
-    return c.json({ data: emptySlaDashboard() });
-  }
-  const sitePerms = siteCeiling ? { ...(perms ?? {}), allowedSiteIds: siteCeiling } as UserPermissions : perms;
-  const allowedDeviceIds = siteCeiling ? await resolveSiteAllowedDeviceIds(orgId, sitePerms) : null;
-  if (allowedDeviceIds && allowedDeviceIds.length === 0) {
+  const { sitePerms, allowedDeviceIds } = await slaReader(c, orgId);
+  if (allowedDeviceIds?.length === 0) {
     return c.json({ data: emptySlaDashboard() });
   }
 
-  // Events may be unattributed (device_id NULL); those stay visible, matching
-  // GET /events above. recovery_readiness is always per-device, so it takes a
-  // plain membership test.
-  const eventSiteCondition = allowedDeviceIds
-    ? or(isNull(backupSlaEvents.deviceId), inArray(backupSlaEvents.deviceId, allowedDeviceIds))
-    : undefined;
+  // recovery_readiness is always per-device, so it takes a plain membership test.
+  const eventSiteCondition = eventsOfDevices(allowedDeviceIds);
   const readinessSiteCondition = allowedDeviceIds
     ? inArray(recoveryReadiness.deviceId, allowedDeviceIds)
     : undefined;

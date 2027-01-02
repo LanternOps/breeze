@@ -30,7 +30,9 @@ describe('AlertDetails footer layout', () => {
     render(<AlertDetails alert={alert} isOpen onClose={() => {}} serviceManagementMode="native" />);
     const footer = screen.getByTestId('alert-details-footer');
     expect(footer.className.split(' ')).toContain('flex-wrap');
-    const buttons = Array.from(footer.querySelectorAll('button'));
+    const buttons = Array.from(footer.querySelectorAll('button'))
+      // The icon-only options button beside Resolve has no label to keep on one line.
+      .filter((button) => button.textContent !== '');
     expect(buttons.length).toBeGreaterThanOrEqual(6);
     for (const button of buttons) {
       expect(button.className.split(' '), button.textContent ?? '').toContain('whitespace-nowrap');

@@ -2,11 +2,10 @@
  * EDR provider framework — Phase 4 notifier (#8166 W02, spec §4.4, D10).
  *
  * Runs AFTER a sync's Phase 3 transaction commits, over PERSISTED rows, never
- * inside the sync transaction. `publishEvent` publishes immediately;
- * `createSourcedAlert` stages `alert.triggered` and its alert outbox publishes
- * it once the short context around the create commits (#10926), so the
- * `edr.detection_*` event can reach subscribers first. The sync job wraps
- * every entry point here in its own try/catch —
+ * inside the sync transaction. Events are stored in the transaction that records
+ * what they announce (a stamp, an alert) and published once it has committed;
+ * `createSourcedAlert` does the same for `alert.triggered` (#10926). The sync job
+ * wraps every entry point here in its own try/catch —
  * an alert-path outage must never fail the sync or mark the connection errored.
  *
  * Detections (`evaluateEdrAlerts`): a row publishes when `notified_severity`
@@ -19,8 +18,8 @@
  * while the vendor calls it open or in progress, and one whose status is
  * unknown is HELD, not consumed: it alerts once the vendor calls it active
  * (see `decideDetection`, `isHeldAsUnknown`).
- * `notified_severity` is stamped only after the publish succeeded, row by row,
- * so a failed row retries on the next run and never blocks the others.
+ * `notified_severity` is stamped together with the event, row by row, so a
+ * failed row is evaluated again on the next run and never blocks the others.
  *
  * Alerts require a device: an unlinked detection raises the event only. A
  * detection alert resolves once its detection is closed, tombstoned or gone.
@@ -29,8 +28,10 @@ import { and, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import type { EdrDetectionStatus, EdrSeverity } from '@breeze/shared';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import { alerts, devices, edrConnections, edrDetections, edrEndpoints, edrTenants } from '../../db/schema';
-import { createSourcedAlert, resolveAlert } from '../alertService';
-import { EVENT_TYPES, publishEvent } from '../eventBus';
+import { buildResolveAlertCas, createSourcedAlert, resolveAlert } from '../alertService';
+import { EVENT_TYPES, type EventType } from '../eventBus';
+import { stableEventId } from '../eventIds';
+import { stageEvents } from '../eventOutbox';
 import { captureException } from '../sentry';
 import { getRedis } from '../redis';
 import { edrProviderLabel } from './providerKeys';
@@ -77,6 +78,9 @@ export interface DetectionCandidate {
   status: EdrDetectionStatus;
   detectedAt: Date | null;
   createdAt: Date;
+  lastVendorUpdateAt: Date | null;
+  /** Version of our row: it changes with every sync that writes it. */
+  updatedAt: Date;
   /** Vendor text: alert rows only, never event payloads. */
   title: string | null;
   threatName: string | null;
@@ -108,13 +112,24 @@ export function decideDetection(row: DetectionCandidate, now: Date, horizonMs: n
   return row.createdAt.getTime() < cutoff ? 'suppress' : 'detected';
 }
 
+/** Ids, provider key and severities only, never vendor text. */
+export interface EdrEvent { type: string; orgId: string; payload: Record<string, unknown> }
+
+/** Must run in the transaction that records the change; published after it commits. */
+async function stageEdrEvent({ type, orgId, payload, eventId }: EdrEvent & { eventId: string }): Promise<void> {
+  await stageEvents([{ type: type as EventType, orgId, payload, source: EDR_ALERT_PUBLISHER, options: { eventId } }]);
+}
+
 export interface EdrAlertDeps {
   loadCandidates(connectionId: string): Promise<DetectionCandidate[]>;
   hasOpenDetectionAlert(detectionId: string, severity: EdrSeverity): Promise<boolean>;
   createAlert(params: Parameters<typeof createSourcedAlert>[0]): Promise<string | null>;
-  publish(type: string, orgId: string, payload: Record<string, unknown>): Promise<void>;
-  /** Compare-and-set stamp; false when the row moved on (severity changed / tombstoned). */
-  stamp(detectionId: string, severity: EdrSeverity): Promise<boolean>;
+  /**
+   * Stamp the row as notified at this severity and store its event, in one
+   * transaction. False when the row moved on (severity changed / tombstoned):
+   * nothing is announced then, and the next run looks at the new severity.
+   */
+  announce(event: EdrEvent & { eventId: string }, detectionId: string, severity: EdrSeverity): Promise<boolean>;
   /**
    * Compare-and-set stamp of many rows at the severity they were evaluated at:
    * a row whose severity moved since the load is left for the next run (so an
@@ -144,6 +159,8 @@ export const defaultEdrAlertDeps: EdrAlertDeps = {
         status: edrDetections.status,
         detectedAt: edrDetections.detectedAt,
         createdAt: edrDetections.createdAt,
+        lastVendorUpdateAt: edrDetections.lastVendorUpdateAt,
+        updatedAt: edrDetections.updatedAt,
         title: edrDetections.title,
         threatName: edrDetections.threatName,
         deviceName: sql<string | null>`coalesce(${devices.displayName}, ${devices.hostname})`,
@@ -178,11 +195,7 @@ export const defaultEdrAlertDeps: EdrAlertDeps = {
 
   createAlert: (params) => system(() => createSourcedAlert(params), 'edrProviderAlerts.createAlert'),
 
-  publish: async (type, orgId, payload) => {
-    await publishEvent(type as Parameters<typeof publishEvent>[0], orgId, payload, EDR_ALERT_PUBLISHER);
-  },
-
-  stamp: (detectionId, severity) => system(async () => {
+  announce: (event, detectionId, severity) => system(async () => {
     const updated = await db
       .update(edrDetections)
       .set({ notifiedSeverity: severity })
@@ -192,8 +205,10 @@ export const defaultEdrAlertDeps: EdrAlertDeps = {
         isNull(edrDetections.detachedAt),
       ))
       .returning({ id: edrDetections.id });
-    return updated.length > 0;
-  }, 'edrProviderAlerts.stamp'),
+    if (updated.length === 0) return false;
+    await stageEdrEvent(event);
+    return true;
+  }, 'edrProviderAlerts.announce'),
 
   stampMany: (rows) => system(async () => {
     if (rows.length === 0) return 0;
@@ -278,8 +293,8 @@ export async function evaluateEdrAlerts(
     if (decision === 'silent') { silent.push({ id: row.id, severity: row.severity }); continue; }
     if (decision === 'suppress') { suppressedIds.push({ id: row.id, severity: row.severity }); continue; }
     try {
-      // 1. Alert (linked rows only), deduped so a retry after a failed
-      //    publish/stamp does not raise a second alert.
+      // 1. Alert (linked rows only), deduped so a retry after a failed step 3
+      //    does not raise a second alert.
       if (row.breezeDeviceId && !(await deps.hasOpenDetectionAlert(row.id, row.severity))) {
         const label = edrProviderLabel(row.provider);
         const what = row.title ?? row.threatName ?? 'EDR detection';
@@ -313,10 +328,14 @@ export async function evaluateEdrAlerts(
       // reportable published, so its first report is a detection: subscribers that
       // listen for detections must not miss it as an escalation of something unseen.
       const asEscalation = decision === 'escalated' && row.notifiedSeverity !== 'unknown';
-      await deps.publish(
-        asEscalation ? EVENT_TYPES.EDR_DETECTION_ESCALATED : EVENT_TYPES.EDR_DETECTION_DETECTED,
-        row.orgId,
-        {
+      const type = asEscalation ? EVENT_TYPES.EDR_DETECTION_ESCALATED : EVENT_TYPES.EDR_DETECTION_DETECTED;
+      // 3. The stamp and the event commit together, so a detection is announced
+      // once. A detection can fall and rise again, and not every vendor sends a
+      // time: the version of our row tells one escalation from the next.
+      const announced = await deps.announce({
+        type,
+        orgId: row.orgId,
+        payload: {
           connectionId,
           tenantId: row.tenantId,
           orgId: row.orgId,
@@ -327,9 +346,9 @@ export async function evaluateEdrAlerts(
           severity: row.severity,
           ...(asEscalation ? { previousSeverity: row.notifiedSeverity } : {}),
         },
-      );
-      // 3. Stamp only after the publish succeeded.
-      await deps.stamp(row.id, row.severity);
+        eventId: stableEventId(type, row.id, row.notifiedSeverity, row.severity, row.updatedAt),
+      }, row.id, row.severity);
+      if (!announced) continue;
       published += 1;
     } catch (error) {
       logFailure('publishDetection', error, { connectionId, detectionId: row.id });
@@ -418,7 +437,6 @@ export async function evaluateEdrEndpointHealth(
     let raised = 0;
     let resolved = 0;
     let deferred = 0;
-    const events: Array<{ type: string; orgId: string; payload: Record<string, unknown> }> = [];
 
     for (const e of endpoints) {
       if (e.health !== 'unhealthy' || openByEndpoint.has(e.id)) continue;
@@ -428,17 +446,29 @@ export async function evaluateEdrEndpointHealth(
       const label = edrProviderLabel(e.provider);
       let alertId: string | null;
       try {
-        alertId = await system(() => createSourcedAlert({
-        deviceId: e.breezeDeviceId!,
-        orgId: e.orgId,
-        severity: 'high',
-        title: `${label}: protection unhealthy on ${e.deviceName ?? 'device'}`.slice(0, 500),
-        message: `${label} reports the endpoint protection agent on this device as unhealthy.`,
-        context: { source: EDR_ALERT_SOURCE, kind: 'endpoint_health', connectionId, provider: e.provider, endpointId: e.id },
-        configItemName: EDR_ALERT_CONFIG_ITEM,
-        publisher: EDR_ALERT_PUBLISHER,
-        eventPayload: { connectionId, provider: e.provider, endpointId: e.id },
-        }), 'edrProviderAlerts.endpointHealth.raise');
+        alertId = await system(async () => {
+          const id = await createSourcedAlert({
+            deviceId: e.breezeDeviceId!,
+            orgId: e.orgId,
+            severity: 'high',
+            title: `${label}: protection unhealthy on ${e.deviceName ?? 'device'}`.slice(0, 500),
+            message: `${label} reports the endpoint protection agent on this device as unhealthy.`,
+            context: { source: EDR_ALERT_SOURCE, kind: 'endpoint_health', connectionId, provider: e.provider, endpointId: e.id },
+            configItemName: EDR_ALERT_CONFIG_ITEM,
+            publisher: EDR_ALERT_PUBLISHER,
+            eventPayload: { connectionId, provider: e.provider, endpointId: e.id },
+          });
+          // One alert is one unhealthy period, so the alert is the event's identity.
+          if (id) {
+            await stageEdrEvent({
+              type: EVENT_TYPES.EDR_ENDPOINT_UNHEALTHY,
+              orgId: e.orgId,
+              payload: { connectionId, orgId: e.orgId, endpointId: e.id, deviceId: e.breezeDeviceId, provider: e.provider },
+              eventId: stableEventId(EVENT_TYPES.EDR_ENDPOINT_UNHEALTHY, id),
+            });
+          }
+          return id;
+        }, 'edrProviderAlerts.endpointHealth.raise');
       } catch (error) {
         logFailure('raiseEndpointHealthAlert', error, { connectionId, endpointId: e.id });
         continue;
@@ -448,11 +478,6 @@ export async function evaluateEdrEndpointHealth(
         continue;
       }
       raised += 1;
-      events.push({
-        type: EVENT_TYPES.EDR_ENDPOINT_UNHEALTHY,
-        orgId: e.orgId,
-        payload: { connectionId, orgId: e.orgId, endpointId: e.id, deviceId: e.breezeDeviceId, provider: e.provider },
-      });
     }
 
     for (const a of open) {
@@ -463,32 +488,30 @@ export async function evaluateEdrEndpointHealth(
       if (a.status === 'suppressed' && a.suppressedUntil === null) continue;
       let ok = false;
       try {
-        ok = await system(
-          () => resolveAlert(a.id, RESOLUTION_NOTE, undefined, false, 'condition_cleared'),
-          'edrProviderAlerts.endpointHealth.resolve',
-        );
+        ok = await system(async () => {
+          // `resolveAlert` publishes, so it comes last: what can still fail before it
+          // undoes a resolution that nobody has heard of. The lock keeps the alert open
+          // until then. It is the one that the resolution takes itself: a subscriber in
+          // this process, which the publication waits for, can still store a row that
+          // names the alert.
+          const [open] = await db.select({ id: alerts.id }).from(alerts).where(buildResolveAlertCas(a.id)).for('no key update');
+          if (!open) return false;
+          if (e) {
+            await stageEdrEvent({
+              type: EVENT_TYPES.EDR_ENDPOINT_RECOVERED,
+              orgId: e.orgId,
+              payload: { connectionId, orgId: e.orgId, endpointId: e.id, deviceId: e.breezeDeviceId, provider: e.provider },
+              eventId: stableEventId(EVENT_TYPES.EDR_ENDPOINT_RECOVERED, a.id),
+            });
+          }
+          return resolveAlert(a.id, RESOLUTION_NOTE, undefined, false, 'condition_cleared');
+        }, 'edrProviderAlerts.endpointHealth.resolve');
       } catch (error) {
         logFailure('resolveEndpointHealthAlert', error, { connectionId, alertId: a.id });
       }
-      if (ok) {
-        resolved += 1;
-        if (e) {
-          events.push({
-            type: EVENT_TYPES.EDR_ENDPOINT_RECOVERED,
-            orgId: e.orgId,
-            payload: { connectionId, orgId: e.orgId, endpointId: e.id, deviceId: e.breezeDeviceId, provider: e.provider },
-          });
-        }
-      }
+      if (ok) resolved += 1;
     }
 
-    for (const ev of events) {
-      try {
-        await publishEvent(ev.type as Parameters<typeof publishEvent>[0], ev.orgId, ev.payload, EDR_ALERT_PUBLISHER);
-      } catch (error) {
-        logFailure('publishEndpointEvent', error, { connectionId });
-      }
-    }
     if (deferred > 0) {
       console.warn(
         `[EdrProviderAlerts] connection ${connectionId}: ${deferred} unhealthy endpoint alert(s) deferred to the next sync `
@@ -523,13 +546,14 @@ export function isTenantStale(t: Pick<StaleTenantRow, 'lastDetectionSyncAt' | 'l
 
 export interface StaleTenantDeps {
   loadMappedTenants(): Promise<StaleTenantRow[]>;
-  /** Set-if-absent; true when this call created the mark (= first stale tick). */
-  markStale(tenantId: string): Promise<boolean>;
+  /** True when this stale period has been announced already. */
+  isMarkedStale(tenantId: string): Promise<boolean>;
+  markStale(tenantId: string): Promise<void>;
   clearStale(tenantId: string): Promise<void>;
-  publish(type: string, orgId: string, payload: Record<string, unknown>): Promise<void>;
+  /** Store the event; an id that is already stored is not announced again. */
+  announce(event: EdrEvent & { eventId: string }): Promise<void>;
 }
 
-let warnedNoRedis = false;
 const STALE_KEY = (tenantId: string) => `edr:tenant-stale:${tenantId}`;
 const STALE_MARK_TTL_SECONDS = 30 * 24 * 60 * 60;
 
@@ -554,25 +578,18 @@ export const defaultStaleTenantDeps: StaleTenantDeps = {
       ));
     return rows as StaleTenantRow[];
   }, 'edrProviderAlerts.staleTenants'),
+  // The mark saves work: the event id names the stale period, and an id is stored
+  // once while its delivery is on record (7 days). Without Redis every tick asks
+  // to store it again, and a period that goes on is announced again after that.
+  isMarkedStale: async (tenantId) => (await getRedis()?.exists(STALE_KEY(tenantId))) === 1,
   markStale: async (tenantId) => {
-    const redis = getRedis();
-    // No Redis: no event rather than one on every tick — but say so, once.
-    if (!redis) {
-      if (!warnedNoRedis) {
-        warnedNoRedis = true;
-        console.warn('[EdrProviderAlerts] Redis unavailable: edr.tenant_stale events are disabled until it returns');
-      }
-      return false;
-    }
-    return (await redis.set(STALE_KEY(tenantId), '1', 'EX', STALE_MARK_TTL_SECONDS, 'NX')) === 'OK';
+    await getRedis()?.set(STALE_KEY(tenantId), '1', 'EX', STALE_MARK_TTL_SECONDS);
   },
   clearStale: async (tenantId) => {
     const redis = getRedis();
     if (redis) await redis.del(STALE_KEY(tenantId));
   },
-  publish: async (type, orgId, payload) => {
-    await publishEvent(type as Parameters<typeof publishEvent>[0], orgId, payload, EDR_ALERT_PUBLISHER);
-  },
+  announce: (event) => system(() => stageEdrEvent(event), 'edrProviderAlerts.staleTenants.announce'),
 };
 
 /**
@@ -599,27 +616,28 @@ export async function evaluateEdrStaleTenants(
         await deps.clearStale(t.id);
         continue;
       }
-      if (!(await deps.markStale(t.id))) continue;
-      try {
-        await deps.publish(EVENT_TYPES.EDR_TENANT_STALE, t.orgId, {
+      if (await deps.isMarkedStale(t.id)) continue;
+      // The older of the two syncs stands still while the tenant is stale.
+      const staleSince = Math.min(
+        (t.lastDetectionSyncAt ?? t.createdAt).getTime(), (t.lastInventorySyncAt ?? t.createdAt).getTime(),
+      );
+      await deps.announce({
+        type: EVENT_TYPES.EDR_TENANT_STALE,
+        orgId: t.orgId,
+        payload: {
           connectionId: t.connectionId,
           tenantId: t.id,
           orgId: t.orgId,
           provider: t.provider,
           lastDetectionSyncAt: t.lastDetectionSyncAt?.toISOString() ?? null,
           lastInventorySyncAt: t.lastInventorySyncAt?.toISOString() ?? null,
-        });
-        published += 1;
-      } catch (error) {
-        // Release the mark so the next tick retries the announcement.
-        logFailure('publishTenantStale', error, { tenantId: t.id });
-        try {
-          await deps.clearStale(t.id);
-        } catch (clearError) {
-          logFailure('clearStaleAfterPublishFailure', clearError, { tenantId: t.id });
-        }
-        continue;
-      }
+        },
+        eventId: stableEventId(EVENT_TYPES.EDR_TENANT_STALE, t.id, staleSince,
+          // The mark ends after 30 days, and the tenant is announced again: a new event.
+          Math.floor((now.getTime() - staleSince - EDR_TENANT_STALE_MS) / (STALE_MARK_TTL_SECONDS * 1000))),
+      });
+      published += 1;
+      await deps.markStale(t.id);
     } catch (error) {
       logFailure('staleTenant', error, { tenantId: t.id });
     }

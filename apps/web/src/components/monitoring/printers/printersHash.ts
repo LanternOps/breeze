@@ -1,13 +1,15 @@
 // Printers page hash grammar:
 //
-//   #supplies&state=attention&site=<uuid>&q=hp
+//   #supplies&site=<uuid>&sort=pages.desc&page=2&filters=<filter>&q=hp
 //   #usage&period=custom&from=2026-11-01&to=2026-11-30
 //
+// `filters` and `q`, and the old `state`, are the filter bar's (`useListFilterHash`);
+// `sort`, `page` and `size` are the supplies list's (`ObjectList`).
 // Built on the shared parser/writer in lib/hashParams.ts. The parser ignores
 // unknown keys and invalid values and falls back to the defaults; the writer
 // drops default values and keeps keys it does not own.
 import { parseHashGrammar, writeHashKeys } from '../../../lib/hashParams';
-import { DEFAULT_PRINTER_FILTERS, PRINTER_STATE_FILTERS, type PrinterFilters, type PrinterStateFilter } from './printerFilters';
+import type { PrinterFilters } from './printerFilters';
 
 export type PrintersTab = 'supplies' | 'usage';
 export type UsagePeriod = 'last30' | 'thisMonth' | 'lastMonth' | 'last90' | 'custom';
@@ -48,16 +50,26 @@ export function parsePrintersHash(hash: string): PrintersHashState {
   const { tab, params } = parseHashGrammar(hash, PRINTERS_TABS);
   return {
     tab: pickOne([tab ?? ''], PRINTERS_TABS) ?? 'supplies',
-    filters: {
-      state: pickOne<PrinterStateFilter>(params.state, PRINTER_STATE_FILTERS) ?? DEFAULT_PRINTER_FILTERS.state,
-      siteId: pickUuid(params.site),
-      // A search may contain commas, which the grammar splits as multi-value.
-      query: params.q?.join(',') ?? '',
-    },
+    filters: { siteId: pickUuid(params.site) },
     period: pickOne(params.period, USAGE_PERIODS) ?? 'last30',
     from: pickDate(params.from),
     to: pickDate(params.to),
   };
+}
+
+/**
+ * The site key exactly as the hash spells it, or null when it names none. Not
+ * shape-checked: a malformed key must reach the site resolver and show "not
+ * found", never fall back to the unfiltered list (`parsePrintersHash` drops it).
+ */
+export function parsePrintersSite(hash: string): string | null {
+  const { params } = parseHashGrammar(hash, PRINTERS_TABS);
+  return params.site?.[0] ?? null;
+}
+
+/** The hash (no leading `#`) with the site removed, and the page, a place in that site's printers; everything else kept. */
+export function printersWithoutSite(hash: string): string {
+  return writeHashKeys(hash, { site: null, page: null }, PRINTERS_TABS).replace(/^#/, '');
 }
 
 function withTab(hash: string, tab: PrintersTab): string {
@@ -71,15 +83,14 @@ function withTab(hash: string, tab: PrintersTab): string {
 
 /**
  * Rewrite only the printer-owned keys named in `next` (default values are
- * removed) and keep everything else in `current` untouched.
+ * removed) and keep everything else in `current` untouched. Another site is
+ * another list, so it starts at page 1.
  */
 export function writePrintersHash(current: string, next: Partial<PrintersHashState>): string {
   const owned: Record<string, string[] | null> = {};
   if (next.filters !== undefined) {
-    const { state, siteId, query } = next.filters;
-    owned.state = state === 'all' ? null : [state];
-    owned.site = siteId ? [siteId] : null;
-    owned.q = query !== '' ? [query] : null;
+    owned.site = next.filters.siteId ? [next.filters.siteId] : null;
+    owned.page = null;
   }
   if (next.period !== undefined) owned.period = next.period === 'last30' ? null : [next.period];
   if (next.from !== undefined) owned.from = next.from ? [next.from] : null;

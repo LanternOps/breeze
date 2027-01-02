@@ -51,12 +51,18 @@ export const REVIEWED_AI_AGENT_SITES: Record<string, Classification> = {
   // own-org path; it gets the strict organizations:read gate, which refuses it.
   "middleware/orgReadOrOwnOrgRead.ts:if (auth.scope !== 'organization' || !auth.orgId || isAutomationPrincipal(auth)) {": 'automation',
 
+  // Global search returns flows only to a caller the flow routes accept, and
+  // their requireScope refuses a machine principal.
+  'routes/search.ts:const machinePrincipal = isAutomationPrincipal(auth);': 'automation',
+
   // --- RBAC / human-only / MFA gates ---------------------------------------
   // No role: the token-less fallbacks would grant everything.
   'services/aiGuardrails.ts:if (isAutomationPrincipal(auth)) {': 'automation',
   // MFA gate: like an agent, a flow has no session MFA claim; its Tier-3
   // authorization is the upstream approval (released intent / pre-approval).
   'services/aiToolMfaGate.ts:if (isAutomationPrincipal(auth)) return false;': 'automation',
+  // Choosing the identity a script runs as needs a person's live role; an agent or a flow has none.
+  'services/scriptRunAsAuthority.ts:if (isAutomationPrincipal(auth)) return false;': 'automation',
   // Ticket W06 writes (#10160): a machine principal's user id is not a users
   // row, so uploaded_by_user_id / author FKs have no human to attribute.
   'services/aiToolsTicketAttachments.ts:if (isAutomationPrincipal(auth)) return agentRefusal(action);': 'automation',
@@ -67,6 +73,8 @@ export const REVIEWED_AI_AGENT_SITES: Record<string, Classification> = {
   // Pax8 submit needs a human requester and approval surface; agents and flows
   // are both refused before preparing a submit intent.
   "services/aiToolsPax8Orders.ts:if (isAutomationPrincipal(auth)) return jsonError('A person must request Pax8 order submission', 'AGENT_HUMAN_ONLY');": 'automation',
+  // The code of a Deny's question counts only from an approval that a person decided (#15430).
+  'services/aiToolsSoftwareInventory.ts:if (isAutomationPrincipal(auth) || !decidedVia || !PERSON_DECISIONS.has(decidedVia)) {': 'automation',
   'services/aiToolsTicketOpsShared.ts:return isAutomationPrincipal(auth);': 'automation',
   // Same upstream-approval-instead-of-MFA rule for delivery-rail writes.
   "services/aiToolsDelivery.ts:if (!isAutomationPrincipal(auth) && !hasSatisfiedMfa(auth)) fail(403, 'MFA required');": 'automation',
@@ -82,7 +90,10 @@ export const REVIEWED_AI_AGENT_SITES: Record<string, Classification> = {
   // organizations:read is for people; a machine principal gets the strict gate.
   "routes/orgs.ts:if (auth.scope !== 'partner' || isAutomationPrincipal(auth)) return requireOrgRead(c, next);": 'automation',
   'services/configPolicyCodeAuthoring.ts:if (isAutomationPrincipal(auth)) {': 'automation',
+  'services/configPolicyCodeAuthoring.ts:if (isAutomationPrincipal(auth)) return undefined;': 'automation',
   'services/softwarePolicyExecutableRulesAuthorization.ts:if (isAutomationPrincipal(auth)) return denied;': 'automation',
+  // #8959 W4a: arming automatic removal needs a person's devices.execute; a machine principal has no role.
+  'services/softwarePolicyAuthorization.ts:if (isAutomationPrincipal(auth)) return denied;': 'automation',
   // A device-acting policy automation needs a person's devices:execute; a machine principal has no role.
   'services/aiToolsConfigPolicy.ts:if (isAutomationPrincipal(auth)) {': 'automation',
   'services/aiToolsRestoreAuthorization.ts:if (isAutomationPrincipal(auth)) return fallback;': 'automation',
@@ -266,6 +277,9 @@ const OUT_OF_SCOPE_SITES: Record<string, string> = {
   "services/ticketService.ts:case 'ai_agent': return actor.runId ? { agentRunId: actor.runId } : {};": 'TicketActor discriminant',
   "services/ticketService.ts:case 'ai_agent':": 'TicketActor discriminant',
   "services/ticketService.ts:case 'ai_agent': return 'ai_agent';": 'TicketActor discriminant',
+  // #13964: the comment author role of an ai_agent TicketActor. A flow principal is never
+  // mapped to that actor (aiToolsTicketing actorFrom) and its manage_tickets comment is refused.
+  "services/ticketService.ts:case 'ai_agent': return 'ai_assistant';": 'TicketActor discriminant',
   // AI-run helpdesk loop W06 (#4176): addTicketComment's reply-intent gate.
   "services/ticketService.ts:const aiAuthor = actor.kind === 'ai_agent' ? actor : null;": 'TicketActor discriminant',
 };

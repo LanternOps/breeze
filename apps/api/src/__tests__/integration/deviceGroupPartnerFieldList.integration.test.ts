@@ -20,6 +20,7 @@ import * as evaluation from '../../services/partnerGroupEvaluation';
 import { updatePartnerDeviceGroup } from '../../services/deviceGroupSave';
 import { processPartnerGroupEvaluation } from '../../jobs/partnerGroupEvaluationJobs';
 import { closeRedis } from '../../services/redis';
+import type { ReviewChangeOptions } from '../../services/deviceGroupReviewChange';
 import type { FilterConditionGroup } from '../../services/filterEngine';
 import { fixture } from './partnerDeviceGroupEvaluation.helpers';
 
@@ -45,10 +46,21 @@ async function row(groupId: string) {
   return found!;
 }
 
+/** A save; a refusal asking to confirm a review change is answered once with that confirmation. */
+async function saveConfirmingReview<T extends { ok: boolean }>(run: (review?: ReviewChangeOptions) => Promise<T>): Promise<T> {
+  const first = await run();
+  const refusal = (first as { refusal?: { status: number; body: { code?: string; changes?: Array<{ groupId: string; direction: 'enter' | 'exit'; revision: number }> } } }).refusal;
+  if (first.ok || refusal?.body.code !== 'GROUP_REVIEW_CHANGE_CONFIRMATION_REQUIRED') return first;
+  const changes = refusal.body.changes ?? [];
+  expect(changes.length).toBeGreaterThan(0);
+  return run({ interactive: true, confirm: changes.map(({ groupId, direction, revision }) => ({ groupId, direction, revision })) });
+}
+
 async function changeRule(f: Fixture, filterConditions: FilterConditionGroup) {
   const auth = partnerAuth(f);
   const ctx = buildDbAccessContext({ scope: 'partner', orgId: null, accessibleOrgIds: auth.accessibleOrgIds, partnerId: f.partnerId, userId: null });
-  const saved = await withDbAccessContext(ctx, async () => updatePartnerDeviceGroup(auth, await row(f.group.id), { filterConditions }));
+  const run = (review?: ReviewChangeOptions) => withDbAccessContext(ctx, async () => updatePartnerDeviceGroup(auth, await row(f.group.id), { filterConditions }, {}, undefined, review));
+  const saved = await saveConfirmingReview(run);
   expect(saved.ok).toBe(true);
 }
 

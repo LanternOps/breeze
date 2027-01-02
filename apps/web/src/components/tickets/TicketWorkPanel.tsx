@@ -4,7 +4,8 @@ import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import { loginPathWithNext } from '@/lib/authScope';
 import { navigateTo } from '@/lib/navigation';
-import { ActionError, runAction } from '@/lib/runAction';
+import { ActionError } from '@/lib/runAction';
+import { useTicketAction } from './ticketActionContext';
 import { showToast } from '../shared/Toast';
 import AiRunCard from '../ai/AiRunCard';
 
@@ -55,6 +56,7 @@ interface Props {
 
 export default function TicketWorkPanel({ ticketId, canEdit, canDiagnose }: Props) {
   const { t } = useTranslation('tickets');
+  const runAction = useTicketAction();
   const [runs, setRuns] = useState<TicketWorkRun[] | null>(null);
   const [starting, setStarting] = useState(false);
   const loadSeq = useRef(0);

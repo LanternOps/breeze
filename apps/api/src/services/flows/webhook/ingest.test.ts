@@ -63,11 +63,14 @@ vi.mock('../../tenantStatus', () => ({
   getActivePartner: vi.fn(async (id: string) => ({ id })),
   getActiveOrgTenant: vi.fn(async (orgId: string) => ({ orgId, partnerId: PARTNER })),
 }));
-vi.mock('./orgResolver', () => ({ resolveWebhookOrg: vi.fn() }));
+vi.mock('./orgResolver', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./orgResolver')>()),
+  resolveWebhookOrg: vi.fn(),
+}));
 vi.mock('../../sentry', () => ({ captureException: vi.fn() }));
 vi.mock('../triggerScope', () => ({
   buildTriggerScope: vi.fn(async (i: { kind: string; orgId: string; webhook?: { body: unknown } }) => ({
-    kind: i.kind, orgId: i.orgId, firedAt: '2027-03-01T10:00:00.000Z', ...(i.webhook ? { body: i.webhook.body } : {}),
+    kind: i.kind, orgId: i.orgId, firedAt: '2027-03-01T10:00:00.000Z', ...(i.webhook ? { body: i.webhook.body, webhook: { deliveryId: null, receivedAt: 'r' } } : {}),
   })),
 }));
 vi.mock('../runService', () => ({
@@ -536,5 +539,64 @@ describe('ingestFlowWebhook — occurrence claims for a converted flow (#5221 B6
     queueFlow();
     h.nextCreate = async () => ({ created: false, reason: 'occurrence_claimed', claimedBy: { engine: 'flow', legacyRunId: null, flowRunId: null } });
     await expect(ingest(signed())).rejects.toThrow(/names no run/);
+  });
+});
+
+describe('ingestFlowWebhook — document v2 (#13824)', () => {
+  const T = '11111111-1111-4111-8111-000000000001';
+  const D1 = 'DDDDDDDD-0000-4000-8000-000000000001';
+  const D2 = 'dddddddd-0000-4000-8000-000000000002';
+  const { trigger: _v1, ...REST } = doc();
+  const v2 = (webhook: Record<string, unknown> = {}) => ({
+    ...REST, version: 2, quietPeriodMinutes: 60,
+    triggers: [
+      { id: '11111111-1111-4111-8111-000000000002', kind: 'schedule', cron: '0 6 * * *', timezone: 'UTC' },
+      { id: T, kind: 'webhook', auth: 'hmac', ...webhook },
+    ],
+  });
+  const scopeFor = async (body: unknown, webhook: Record<string, unknown> = { devicePath: 'body.devices' }) => {
+    h.createInputs.length = 0;
+    const raw = JSON.stringify(body);
+    queueFlow(flowRow(), v2(webhook));
+    expect(await ingest(signed(raw), raw)).toMatchObject({ http: 202 });
+    return h.createInputs[0]!.scope;
+  };
+
+  it('a flow with a webhook among its triggers accepts a delivery and names the trigger', async () => {
+    const scope = await scopeFor({ note: 'x' }, {});
+    expect(scope.id).toBe(T);
+    expect(scope.webhook).not.toHaveProperty('onlyDeviceIds');
+  });
+
+  it('a v2 flow without a webhook trigger answers as an unknown flow', async () => {
+    queueFlow(flowRow(), { ...v2(), triggers: [v2().triggers[0]] });
+    expect(await ingest(signed())).toMatchObject({ http: 401 });
+  });
+
+  it('the v1 scope names no trigger and no device list', async () => {
+    queueFlow();
+    expect(await ingest(signed())).toMatchObject({ http: 202 });
+    expect(h.createInputs[0]!.scope).not.toHaveProperty('id');
+    expect(h.createInputs[0]!.scope.webhook).not.toHaveProperty('onlyDeviceIds');
+  });
+
+  it.each([
+    ['one id', D1, [D1.toLowerCase()]],
+    ['a list', [D1, D2, D2], [D1.toLowerCase(), D2]],
+    ['a list with values that are not ids', [D2, 'nope', 7, null], [D2]],
+    ['an empty list', [], []],
+    ['a value that is not an id', 'all', []],
+    ['null', null, []],
+    ['an object', { id: D1 }, []],
+  ])('devicePath reads %s', async (_name, devices, expected) => {
+    expect((await scopeFor({ devices })).webhook.onlyDeviceIds).toEqual(expected);
+  });
+
+  it('a delivery with nothing at devicePath is not narrowed', async () => {
+    expect((await scopeFor({ note: 'x' })).webhook).not.toHaveProperty('onlyDeviceIds');
+  });
+
+  it('devicePath reads own properties only', async () => {
+    expect((await scopeFor({ note: 'x' }, { devicePath: 'body.constructor' })).webhook).not.toHaveProperty('onlyDeviceIds');
   });
 });

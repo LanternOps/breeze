@@ -73,6 +73,12 @@ describe('deviceReadModel', () => {
     state.orderBys.length = 0;
   });
 
+  it('labels an open seed independently of lastBackupAt', async () => {
+    state.rows.push([{ count: 1 }], [{ id: 'd-1', hostname: 'Laptop', seeding: true, lastBackupAt: null }]);
+    const result = await enrichedDevicesForOrg(ORG_ID, { page: 1, limit: 50, timezone: 'America/Denver' });
+    expect(result.data[0]).toMatchObject({ seeding: true, lastBackupAt: null });
+  });
+
   it('formats raw-SQL timestamps that postgres-js returns as strings', async () => {
     // `lastPatchAt` / `lastBackupAt` are raw `sql` subqueries, and Drizzle only
     // maps typed columns to Date — the driver hands these back as strings.

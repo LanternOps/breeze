@@ -488,6 +488,10 @@ func TestRunPamFlow(t *testing.T) {
 				if gotDialog.CommandLine != ev.CommandLine {
 					t.Errorf("dialog CommandLine = %q, want %q", gotDialog.CommandLine, ev.CommandLine)
 				}
+				// #12647: the helper must know an IT rule already approved it.
+				if want := tc.status == "auto_approved"; gotDialog.AutoApproved != want {
+					t.Errorf("dialog AutoApproved = %v, want %v", gotDialog.AutoApproved, want)
+				}
 				if gotDialog.TimeoutSeconds != 90 {
 					t.Errorf("dialog TimeoutSeconds = %d, want 90", gotDialog.TimeoutSeconds)
 				}

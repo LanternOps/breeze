@@ -38,6 +38,7 @@ import { DetailsCollapse } from './components/DetailsCollapse';
 import { UacInterceptDetails } from './components/UacInterceptDetails';
 import { ScriptProposalDetails } from './components/ScriptProposalDetails';
 import { OperatorPlanDetails } from './components/OperatorPlanDetails';
+import { ApprovalDeviceList } from './components/ApprovalDeviceList';
 import { isOperatorPlanReadable } from './operatorPlanCopy';
 import { isOperatorPlanApproval, isTicketReplyApproval } from '../../services/approvals';
 import { TicketReplyDetails } from './components/TicketReplyDetails';
@@ -493,6 +494,9 @@ export function ApprovalScreen() {
             <CustomerTenantBadge tenant={focused.customerTenant} />
           ) : null}
           <RiskBand tier={focused.riskTier} summary={focused.riskSummary} />
+          {/* #14843: the summary only counts a removal's devices. Keyed so
+              "Show all" does not carry over to the next request. */}
+          <ApprovalDeviceList key={focused.id} list={focused.targetDeviceList} />
           {needsReauth ? (
             <CriticalReauthField
               mode={effectiveReauthMode}

@@ -5,6 +5,11 @@ import { PageHeader } from './PageHeader';
 import MaturityBadge from './MaturityBadge';
 
 describe('PageHeader', () => {
+  it('takes a description with links in it', () => {
+    render(<PageHeader title="Alerts" description={<>See <a href="/alerts/monitors">Monitors</a>.</>} />);
+    expect(screen.getByRole('link', { name: 'Monitors' })).toHaveAttribute('href', '/alerts/monitors');
+  });
+
   it('renders the title as an h1', () => {
     render(<PageHeader title="AI impact" />);
     const heading = screen.getByRole('heading', { name: 'AI impact', level: 1 });

@@ -94,6 +94,7 @@ import {
   resolveGrantCeiling,
   type GrantCeiling,
 } from '../wisp/grantAuthority';
+import { concernNudgeTitle, concernSubjectNames } from '../wisp/concernLine';
 import { mobileDeepLink } from '../wisp/nudgeLinks';
 import { notifyUser } from '../wisp/notifyUser';
 import { resolveProposalDeviceTarget } from '../wisp/proposalTarget';
@@ -284,6 +285,7 @@ async function applyNudges(ap: Applier, nudges: NudgeInput[]): Promise<void> {
         && (nudge.approvalIntentId === c.approvalIntentId || ap.result.intentIds.includes(nudge.approvalIntentId))
         ? nudge.approvalIntentId
         : c.approvalIntentId;
+      const names = await concernSubjectNames(ap.ceiling, [c], 'wisp_nudge');
       // W06 Task 4: one delivery primitive. notifyUser re-checks the backoff
       // under its own read, writes the in-app row (dedupe key per backoff
       // window), pushes, and counts the nudge (recordNudge) itself.
@@ -291,7 +293,7 @@ async function applyNudges(ap: Applier, nudges: NudgeInput[]): Promise<void> {
         userId: ap.a.grantorUserId,
         category: 'wisp_nudge',
         kind: 'concern',
-        title: 'Wisp: ' + c.summary.slice(0, 80),
+        title: concernNudgeTitle(c, names.get(c.id)),
         body: (approvalIntentId && ap.candidateNudges.get(approvalIntentId)) || nudge.nextStep,
         deepLink: mobileDeepLink(ap.a.threadId, c.id),
         concernId: c.id,

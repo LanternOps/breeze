@@ -18,6 +18,7 @@ import {
 } from '@breeze/extension-sdk';
 import * as coreSchema from '../db/schema';
 import { db } from '../db';
+import { PLANNED_METRIC_STATE_TABLES, PLANNED_METRIC_TABLES } from '../services/metricsStore/tables';
 
 interface RlsCatalogRow {
   table_name: string;
@@ -82,6 +83,21 @@ const CORE_NON_DRIZZLE_TABLES: ReadonlySet<string> = new Set([
   'td_synnex_sftp_integrations',
 ]);
 
+/**
+ * Core tables a LATER release creates (#14216). They have no Drizzle model and
+ * do not exist yet.
+ *
+ * `assertNoUnaccountedPublicTables` refuses to boot beside a `public` table it
+ * does not know. An install that takes the creating release and then rolls back
+ * runs this binary beside the new tables, so their names must ship one release
+ * before the tables do. Naming a table here skips no check on a table that
+ * exists: rls-coverage reads the live catalog.
+ */
+export const CORE_RESERVED_TABLE_NAMES: ReadonlySet<string> = new Set([
+  ...PLANNED_METRIC_TABLES,
+  ...PLANNED_METRIC_STATE_TABLES,
+]);
+
 /** Exported for the contract test that keeps CORE_NON_DRIZZLE_TABLES honest. */
 export function coreTableNames(): ReadonlySet<string> {
   if (coreTableNamesCache === null) {
@@ -91,7 +107,7 @@ export function coreTableNames(): ReadonlySet<string> {
     const fromBarrel = (Object.values(coreSchema) as unknown[])
       .filter((v): v is PgTable => is(v, PgTable))
       .map((t) => getTableName(t));
-    coreTableNamesCache = new Set([...fromBarrel, ...CORE_NON_DRIZZLE_TABLES]);
+    coreTableNamesCache = new Set([...fromBarrel, ...CORE_NON_DRIZZLE_TABLES, ...CORE_RESERVED_TABLE_NAMES]);
   }
   return coreTableNamesCache;
 }

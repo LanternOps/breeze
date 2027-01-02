@@ -24,6 +24,7 @@ import {
   PERMISSIONS,
   type UserPermissions,
 } from '../services/permissions';
+import { withPoolLane } from './poolLane';
 
 /**
  * Auth middleware for the Outlook technician add-in (spec §3/§9, Task 12).
@@ -78,6 +79,13 @@ const UNAUTHORIZED = { error: 'unauthorized' } as const;
 const FORBIDDEN = { error: 'forbidden' } as const;
 
 export async function officeAddinTechAuthMiddleware(
+  c: Context,
+  next: Next
+): Promise<void | Response> {
+  return withPoolLane(c, 'interactive', () => officeAddinTechAuthMiddlewareOnPoolLane(c, next));
+}
+
+async function officeAddinTechAuthMiddlewareOnPoolLane(
   c: Context,
   next: Next
 ): Promise<void | Response> {

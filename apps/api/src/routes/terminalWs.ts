@@ -1,19 +1,26 @@
 import { Hono } from 'hono';
 import type { WSContext } from 'hono/ws';
 import { z } from 'zod';
-import { eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { db, withSystemDbAccessContext } from '../db';
 import { remoteSessions, devices, users } from '../db/schema';
 import { consumeWsTicket } from '../services/remoteSessionAuth';
 import { commitDesktopTerminalIntent } from '../services/remoteDesktopTerminalIntent';
-import { sendCommandToAgent, isAgentConnected } from './agentWs';
+import { sendCommandToAgent } from './agentWs';
+import { holdsLiveAgentSocket } from './liveAgentSocket';
+import { holdsTicketSocket } from './remoteTicketSocket';
+import { recordTicketRefusal, type RemoteTicketOwner } from '../services/remoteTicketOwner';
 import { checkRemoteAccess } from '../services/remoteAccessPolicy';
+import { apiSlotsConfigured } from '../services/apiSlots';
+import { deliverAgentStopUntilTaken, markRemoteSessionStarted, type AgentStopCommand } from '../services/agentStopDelivery';
+import { AGENT_MOVED_CLOSE_CODE, AGENT_MOVED_REASON, closeViewerForMove } from '../services/remoteSessionMove';
 import { getRedis } from '../services/redis';
 import { rateLimiter } from '../services/rate-limit';
 import { logSessionAudit } from './remote/helpers';
 import { getTrustedClientIp } from '../services/clientIp';
 import { createAuditLogAsync } from '../services/auditService';
-import { isViewerSessionRevoked } from '../services/viewerTokenRevocation';
+import { lookupViewerSessionRevocation } from '../services/viewerTokenRevocation';
+import { UNVERIFIED_CLOSE_REASON, judgeLiveCheck, warnUnanswered } from '../services/remoteLiveCheck';
 import {
   authorizeConsumedRemoteWsTicket,
   revalidateRemoteWsAuthorityBounded,
@@ -33,7 +40,10 @@ import {
 import {
   bindRemoteConnection,
   installLocalRemoteConnection,
+  holdsRemoteConnection,
   ownsSafeRemoteConnection,
+  pongOverdue,
+  remoteCheckTick,
   removeExactLocalRemoteConnection,
   renewExactRemoteConnectionLease,
   type RemoteConnectionIdentity,
@@ -67,6 +77,8 @@ interface TerminalSession extends RemoteConnectionLease {
   pingInterval?: ReturnType<typeof setInterval>;
   leaseRenewalInterval?: ReturnType<typeof setInterval>;
   lastPongAt: number;
+  /** When the last ping went out; absent until the first one. */
+  lastPingAt?: number;
   // Per-session input rate limiting (sliding window)
   // E2: abuse ceiling (see TERMINAL_MSG_LIMIT below). Excess input is
   // dropped, never fatal to the session.
@@ -79,6 +91,8 @@ interface TerminalSession extends RemoteConnectionLease {
   bytesOut: number;
   continuationAuthorized: boolean;
   liveAuthorizationInFlight: boolean;
+  /** When a periodic check last got a positive answer; the start until then. */
+  authorityConfirmedAt?: number;
   sharedOwner: RemoteWsSharedLeaseClaim;
   sharedLeases: RemoteWsSharedLeaseManager;
   // Exact command id of the `terminal_start` this generation dispatched. A
@@ -168,7 +182,7 @@ async function validateTerminalAccess(
   sessionId: string,
   ticket: string | undefined,
   caller: { ip: string; userAgent: string }
-): Promise<{ valid: boolean; error?: string; session?: typeof remoteSessions.$inferSelect; device?: typeof devices.$inferSelect; userId?: string }> {
+): Promise<{ valid: boolean; error?: string; session?: typeof remoteSessions.$inferSelect; device?: typeof devices.$inferSelect; userId?: string; owner?: RemoteTicketOwner }> {
   if (!ticket) {
     return { valid: false, error: 'Missing connection ticket' };
   }
@@ -256,7 +270,7 @@ async function validateTerminalAccess(
       return { valid: false, error: policyCheck.reason ?? 'Remote tools disabled by policy' };
     }
 
-    return { valid: true, session, device, userId: user.id };
+    return { valid: true, session, device, userId: user.id, owner: ticketRecord.version === 3 ? ticketRecord.owner : undefined };
   });
 }
 
@@ -323,7 +337,7 @@ interface CloseExactTerminalOptions {
   terminalStatus: 'disconnected' | 'failed';
   /** #11839: why this close ended the session (remote_sessions.end_reason). */
   endReason: RemoteSessionEndReason;
-  /** Write the E2 session-summary audit row (normal disconnects only). */
+  /** Write the E2 session-summary audit row (normal disconnects, and an agent that moved). */
   writeSummary: boolean;
 }
 
@@ -383,12 +397,26 @@ async function closeExactTerminalConnection(
     const mayMutate = provenOwner || proof.reason === 'unavailable';
 
     if (mayMutate) {
+      const stop: AgentStopCommand = { id: `term-stop-${sessionId}`, type: 'terminal_stop', payload: { sessionId } };
       try {
-        sendCommandToAgent(session.agentId, {
-          id: `term-stop-${sessionId}`,
-          type: 'terminal_stop',
-          payload: { sessionId },
-        });
+        // Relayed and repeated only when this process is proven to own the
+        // session: with the store down, another one may have taken it over, and
+        // a stop that follows the agent would end its shell. The price: when the
+        // agent has left as well, this one's shell stays until the agent restarts.
+        //
+        // The stop names this generation, as the start does, and its repeats
+        // end once a newer generation holds the session id: the row's end below
+        // can fail after ownership is given up, and a viewer then start a new
+        // shell under the same id (#14399 item 2). The agent runs an id once,
+        // so a newer generation's stop needs its own id too. A stop the full
+        // caps do not take is offered again (#14399 item 3).
+        if (apiSlotsConfigured() && provenOwner) {
+          deliverAgentStopUntilTaken(
+            session.agentId,
+            { ...stop, id: `term-stop-${sessionId}-${session.generation}` },
+            { kind: 'terminal', sessionId, generation: session.generation },
+          );
+        } else sendCommandToAgent(session.agentId, stop);
       } catch (err) {
         console.error(`[TerminalWs] Failed to send terminal_stop for session ${sessionId}:`, err);
       }
@@ -493,6 +521,44 @@ export async function closeTerminalSession(sessionId: string): Promise<boolean> 
   });
 }
 
+/** Whether a terminal of the agent runs on this process. */
+export function holdsTerminals(agentId: string): boolean {
+  for (const session of activeTerminalSessions.values()) if (session.agentId === agentId) return true;
+  return false;
+}
+
+/**
+ * The agent has left this process (#13656 W3b): end its terminals, or the one
+ * given, and tell their viewers, who start new ones. Called through
+ * routes/agentMoveTeardown.ts.
+ */
+export function endTerminalsOnAgentMove(agentId: string, only?: string): void {
+  for (const [sessionId, session] of activeTerminalSessions) {
+    const ws = session.userWs;
+    if (session.agentId !== agentId || !ws || session.state === 'closing') continue;
+    if (only !== undefined && sessionId !== only) continue;
+    closeExactTerminalConnection(sessionId, identityOf(session), {
+      expectedWs: ws,
+      closeSocket: false,
+      closeCode: AGENT_MOVED_CLOSE_CODE,
+      closeReason: AGENT_MOVED_REASON,
+      terminalStatus: 'disconnected',
+      endReason: 'connection_lost',
+      writeSummary: true,
+    }).catch((err: unknown) => {
+      console.error(`[TerminalWs] Ending session ${sessionId} after its agent moved failed:`, err);
+    });
+    closeViewerForMove(ws);
+  }
+}
+
+/** The start could not be sent: with slots, whether that is because the agent's socket here is gone; then this terminal ends now. */
+function endedByMove(agentId: string, sessionId: string): boolean {
+  if (!apiSlotsConfigured() || holdsLiveAgentSocket(agentId)) return false;
+  endTerminalsOnAgentMove(agentId, sessionId);
+  return true;
+}
+
 export type TerminalStartFailureOutcome = 'delivered' | 'foreign_agent' | 'unknown_command';
 
 /**
@@ -559,6 +625,7 @@ async function validateTerminalUpgradeContext(
   return {
     valid: true,
     userId: authorization.userId,
+    owner: authorization.owner,
     session: {
       id: authorization.sessionId,
       type: 'terminal',
@@ -633,7 +700,7 @@ function createTerminalWsHandlers(
           return;
         }
 
-        const { session, device, userId } = validationResult;
+        const { session, device, userId, owner } = validationResult;
         if (!session || !device || !userId) {
           await releaseOpeningReservation();
           ws.close(4001, 'Invalid session data');
@@ -657,9 +724,23 @@ function createTerminalWsHandlers(
           }
         }
 
+        // The agent may have reconnected since the ticket was redeemed. Answered
+        // like any refused ticket: the viewer mints another (#13656 W3a1).
+        if (owner && !holdsTicketSocket(owner, device.agentId)) {
+          recordTicketRefusal('generation_mismatch');
+          await releaseOpeningReservation();
+          ws.send(JSON.stringify({
+            type: 'error',
+            code: 'AUTH_FAILED',
+            message: 'Invalid or expired connection ticket'
+          }));
+          ws.close(4001, 'Authentication failed');
+          return;
+        }
+
         // Check if agent is connected
         console.log(`Checking if agent ${device.agentId} is connected...`);
-        if (!isAgentConnected(device.agentId)) {
+        if (!holdsLiveAgentSocket(device.agentId, owner?.connectionToken)) {
           await releaseOpeningReservation();
           console.warn(`Agent ${device.agentId} is not connected via WebSocket`);
           ws.send(JSON.stringify({
@@ -830,10 +911,22 @@ function createTerminalWsHandlers(
               status: 'active',
               startedAt: new Date()
             })
-            .where(eq(remoteSessions.id, sessionId));
+            // With slots, the agent's move may have ended the row meanwhile.
+            .where(and(
+              eq(remoteSessions.id, sessionId),
+              apiSlotsConfigured() ? inArray(remoteSessions.status, ['pending', 'connecting', 'active']) : undefined,
+            ));
         });
 
-        if (!ownsSafeRemoteConnection(activeTerminalSessions, sessionId, boundIdentity, ws)) {
+        // With slots: record that this generation starts a shell under the id
+        // before it does, past every check that could still refuse it. A stop
+        // of an older generation is then not sent to this shell, and one whose
+        // newer reservation never got here still is (#14399 item 2). Not
+        // recorded, not started: that stop could end this shell.
+        const startRecorded = !apiSlotsConfigured()
+          || await markRemoteSessionStarted('terminal', sessionId, boundIdentity.generation);
+
+        if (!startRecorded || !ownsSafeRemoteConnection(activeTerminalSessions, sessionId, boundIdentity, ws)) {
           await closeExactTerminalConnection(sessionId, boundIdentity, {
             expectedWs: ws,
             closeSocket: true,
@@ -873,6 +966,7 @@ function createTerminalWsHandlers(
         };
 
         const sent = sendCommandToAgent(device.agentId, startCommand);
+        if (!sent && endedByMove(device.agentId, sessionId)) return;
         if (!sent) {
           ws.send(JSON.stringify({
             type: 'error',
@@ -899,16 +993,27 @@ function createTerminalWsHandlers(
         // exact owner and does nothing at all.
         const pingInterval = setInterval(() => {
           const termSess = activeTerminalSessions.get(sessionId);
-          if (
-            !termSess
-            || !ownsSafeRemoteConnection(activeTerminalSessions, sessionId, boundIdentity, ws)
-          ) {
+          const tick = remoteCheckTick(activeTerminalSessions, sessionId, boundIdentity, ws);
+          if (!termSess || tick === 'gone') {
             clearInterval(pingInterval);
             return;
           }
-          const elapsed = Date.now() - termSess.lastPongAt;
-          if (elapsed > PING_INTERVAL_MS + PONG_TIMEOUT_MS) {
-            console.warn(`Terminal session ${sessionId} pong timeout (${elapsed}ms), closing`);
+          if (tick === 'skip') return;
+          if (tick === 'lost') {
+            // As after a renewal that failed.
+            void closeExactTerminalConnection(sessionId, boundIdentity, {
+              expectedWs: ws,
+              closeSocket: true,
+              closeCode: 4003,
+              closeReason: 'Lease lost',
+              terminalStatus: 'failed',
+              endReason: 'connection_lost',
+              writeSummary: false,
+            }).catch(() => undefined);
+            return;
+          }
+          if (pongOverdue(termSess, Date.now(), PING_INTERVAL_MS, PONG_TIMEOUT_MS)) {
+            console.warn(`Terminal session ${sessionId} pong timeout (${Date.now() - termSess.lastPongAt}ms), closing`);
             clearInterval(pingInterval);
             ws.close(4008, 'Pong timeout');
             return;
@@ -921,44 +1026,65 @@ function createTerminalWsHandlers(
           // shell relaying input until pong timeout, or indefinitely while the
           // client answers pings. This is the cross-instance backstop to the
           // direct socket close done by `closeTerminalSession`. A revoked socket
-          // closes within at most one ping interval (PING_INTERVAL_MS). Fails CLOSED.
+          // closes within at most one ping interval (PING_INTERVAL_MS). A check
+          // that got no answer ends the session only after the grace
+          // (services/remoteLiveCheck.ts).
           if (termSess.liveAuthorizationInFlight || !termSess.continuationAuthorized) return;
           termSess.liveAuthorizationInFlight = true;
           void Promise.all([
-            isViewerSessionRevoked(sessionId),
+            lookupViewerSessionRevocation(sessionId),
             revalidateRemoteWsAuthorityBounded({ sessionId, sessionType: 'terminal', userId: termSess.userId }),
           ])
-            .then(([revoked, authority]) => {
+            .then(([teardownFlag, authority]) => {
               const current = activeTerminalSessions.get(sessionId);
+              const now = Date.now();
+              const verdict = judgeLiveCheck({
+                teardownFlag,
+                authority,
+                lastConfirmedAt: termSess.authorityConfirmedAt ?? termSess.startedAt.getTime(),
+                now,
+              });
+              if (verdict === 'confirmed') {
+                termSess.authorityConfirmedAt = now;
+                return;
+              }
+              if (verdict === 'unverified') {
+                warnUnanswered('terminal', `terminal session ${sessionId}: access could not be verified, kept for now`);
+                return;
+              }
+              const unverified = verdict === 'end_unverified';
+              // Also while no forwarding deadline is in force: the close proves the
+              // ownership itself.
               if (
-                (revoked || !authority.ok)
-                && current
-                && ownsSafeRemoteConnection(activeTerminalSessions, sessionId, boundIdentity, ws)
+                current
+                && holdsRemoteConnection(activeTerminalSessions, sessionId, boundIdentity, ws)
               ) {
                 current.continuationAuthorized = false;
-                console.warn(`[TerminalWs] Session ${sessionId} revoked mid-session, closing socket`);
+                console.warn(unverified
+                  ? `[TerminalWs] Session ${sessionId}: no access check got an answer for too long, closing socket`
+                  : `[TerminalWs] Session ${sessionId} revoked mid-session, closing socket`);
                 clearInterval(pingInterval);
                 void closeExactTerminalConnection(sessionId, boundIdentity, {
                   expectedWs: ws,
                   closeSocket: true,
                   closeCode: 4003,
-                  closeReason: 'Session revoked',
+                  closeReason: unverified ? UNVERIFIED_CLOSE_REASON : 'Session revoked',
                   terminalStatus: 'disconnected',
-                  endReason: 'access_revoked',
+                  endReason: unverified ? 'connection_lost' : 'access_revoked',
                   writeSummary: false,
                 }).catch(() => undefined);
               }
             })
             .catch((revErr) => {
-              // A thrown rejection (not just Redis-down, which resolves `true`)
-              // must also fail CLOSED — tear the socket down rather than leave
+              // A thrown rejection (an outage resolves, see judgeLiveCheck)
+              // must fail CLOSED — tear the socket down rather than leave
               // it relaying on an unhandled rejection.
               console.error(
                 `[TerminalWs] Revocation check failed for session ${sessionId}, closing socket (fail-closed):`,
                 revErr
               );
               clearInterval(pingInterval);
-              if (ownsSafeRemoteConnection(activeTerminalSessions, sessionId, boundIdentity, ws)) {
+              if (holdsRemoteConnection(activeTerminalSessions, sessionId, boundIdentity, ws)) {
                 const current = activeTerminalSessions.get(sessionId);
                 if (current) current.continuationAuthorized = false;
                 void closeExactTerminalConnection(sessionId, boundIdentity, {
@@ -973,14 +1099,25 @@ function createTerminalWsHandlers(
               }
             })
             .finally(() => {
-              const current = activeTerminalSessions.get(sessionId);
-              if (!current || !ownsSafeRemoteConnection(activeTerminalSessions, sessionId, boundIdentity, ws)) return;
-              current.liveAuthorizationInFlight = false;
-              if (!current.continuationAuthorized) return;
-              try { ws.send(JSON.stringify({ type: 'ping', timestamp: Date.now() })); }
+              // Whatever happened to the connection meanwhile: the next tick may run.
+              termSess.liveAuthorizationInFlight = false;
+              if (!termSess.continuationAuthorized) return;
+              if (!ownsSafeRemoteConnection(activeTerminalSessions, sessionId, boundIdentity, ws)) return;
+              try {
+                ws.send(JSON.stringify({ type: 'ping', timestamp: Date.now() }));
+                termSess.lastPingAt = Date.now();
+              }
               catch (err) {
-                console.warn(`[TerminalWs] Ping send failed for session ${sessionId}, cleaning up`, err);
-                clearInterval(pingInterval);
+                console.warn(`[TerminalWs] Ping send failed for session ${sessionId}, closing`, err);
+                void closeExactTerminalConnection(sessionId, boundIdentity, {
+                  expectedWs: ws,
+                  closeSocket: true,
+                  closeCode: 1011,
+                  closeReason: 'Connection lost',
+                  terminalStatus: 'failed',
+                  endReason: 'connection_lost',
+                  writeSummary: false,
+                }).catch(() => undefined);
               }
             });
         }, PING_INTERVAL_MS);
@@ -1052,14 +1189,16 @@ function createTerminalWsHandlers(
         }));
         return;
       }
-      // Ownership before anything else: a foreign socket, a socket from a
-      // replaced generation, or an expired forwarding deadline gets no reply,
-      // no agent command, no pong-time update, and no rate-limit accounting.
+      // Ownership before anything else: a foreign socket or a socket from a
+      // replaced generation gets no reply, no agent command, no pong-time
+      // update, and no rate-limit accounting. Without a forwarding deadline in
+      // force only a pong is noted: it says that the client is alive, and
+      // nothing is forwarded for it.
       if (
         !termSession.continuationAuthorized
         ||
         !connectionIdentity
-        || !ownsSafeRemoteConnection(activeTerminalSessions, sessionId, connectionIdentity, ws)
+        || !holdsRemoteConnection(activeTerminalSessions, sessionId, connectionIdentity, ws)
       ) {
         return;
       }
@@ -1073,6 +1212,7 @@ function createTerminalWsHandlers(
           termSession.lastPongAt = Date.now();
           return;
         }
+        if (!ownsSafeRemoteConnection(activeTerminalSessions, sessionId, connectionIdentity, ws)) return;
 
         const parsed = terminalMessageSchema.safeParse(raw);
         if (!parsed.success) {

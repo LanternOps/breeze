@@ -33,6 +33,7 @@ import {
   discoverOIDCConfig,
   assertSafeOidcEndpoint,
   assertFreshIdpAuthentication,
+  REAUTH_ID_TOKEN_CLOCK_TOLERANCE_SECONDS,
   PROVIDER_PRESETS,
   type OIDCConfig,
   type EmailVerifiedClaim,
@@ -62,6 +63,7 @@ import { writeRouteAudit } from '../services/auditEvents';
 import { canManagePartnerWidePolicies, PARTNER_WIDE_WRITE_DENIED_MESSAGE } from '../services/partnerWideAccess';
 import { getTrustedClientIp, rateLimitIpKey } from '../services/clientIp';
 import { captureException } from '../services/sentry';
+import { singleLine } from '../services/opsAlerts';
 import { enforceIpAllowlist, IP_NOT_ALLOWED_BODY, isBlocked } from '../services/ipAllowlist';
 import { decryptForColumn, encryptSecret } from '../services/secretCrypto';
 import { PERMISSIONS, getUserPermissions } from '../services/permissions';
@@ -130,7 +132,15 @@ import {
 } from '../services/ssoCallbackAddress';
 
 import { managedOrgRefusal } from '../services/unassignedPool/protectedOrg';
+import { createDeviceMoveSsoStepUp } from './ssoDeviceMoveStepUp';
 export const ssoRoutes = new Hono();
+const deviceMoveStepUp = createDeviceMoveSsoStepUp({
+  getOIDCConfig,
+  validateSessionBinding,
+  signState: state => buildSsoStateCookieValue(state, 'sso-device-move-state'),
+  callbackUri: buildSsoStartCallbackUri,
+});
+ssoRoutes.route('/step-up/device-move', deviceMoveStepUp.routes);
 
 // ============================================
 // SSO login-CSRF browser-binding cookie
@@ -168,7 +178,7 @@ function buildSsoCookieSecuritySuffix(): string {
  * separation (same rationale as the M365 consent cookie). The label prefix
  * `sso-login-state:` further separates this key usage from any other HMAC.
  */
-function buildSsoStateCookieValue(state: string): string | null {
+function buildSsoStateCookieValue(state: string, label = 'sso-login-state'): string | null {
   const secret =
     process.env.APP_ENCRYPTION_KEY?.trim()
     || process.env.SECRET_ENCRYPTION_KEY?.trim();
@@ -177,7 +187,7 @@ function buildSsoStateCookieValue(state: string): string | null {
     return null;
   }
 
-  return createHmac('sha256', secret).update(`sso-login-state:${state}`).digest('hex');
+  return createHmac('sha256', secret).update(`${label}:${state}`).digest('hex');
 }
 
 function buildSsoStateCookie(state: string): string | null {
@@ -301,7 +311,8 @@ const createProviderSchema = z.object({
   defaultRoleId: nullableOptional(z.string().guid()),
   allowedDomains: z.string().optional(),
   enforceSSO: z.boolean().optional(),
-  trustsIdpMfa: z.boolean().optional()
+  trustsIdpMfa: z.boolean().optional(),
+  stepUpAcr: z.string().trim().min(1).max(255).nullable().optional()
 });
 
 // `preset` is NOT a column on sso_providers — it is a create-time convenience
@@ -706,14 +717,6 @@ async function revalidateSsoDefaultRole(params: {
 
 type SsoCallbackMode = 'login' | 'link' | 'reauth' | 'test';
 
-/**
- * #8862: clock leeway (seconds) on the RE-AUTH id_token only. Microsoft Entra
- * answers `max_age=0` with a token whose `exp` is already past on arrival.
- * 300s matches Microsoft's own token validator default. Login and link
- * verification take none.
- */
-const REAUTH_ID_TOKEN_CLOCK_TOLERANCE_SECONDS = 300;
-
 /** Values of IdTokenVerificationError.failureKind allowed onto the audit row. */
 const ID_TOKEN_FAILURE_KINDS: ReadonlySet<string> = new Set<IdTokenVerifyFailureKind>([
   'config', 'jwks', 'signature', 'timing', 'claims', 'nonce',
@@ -767,7 +770,7 @@ type LinkRejectReason =
  * what the suite pins.
  */
 export async function validateSessionBinding(
-  session: typeof ssoSessions.$inferSelect,
+  session: Pick<typeof ssoSessions.$inferSelect, 'initiatingAuthEpoch' | 'initiatingMfaEpoch' | 'initiatingSessionId'>,
   provider: typeof ssoProviders.$inferSelect,
   boundUserId: string,
 ): Promise<
@@ -1222,6 +1225,7 @@ ssoRoutes.post(
       allowedDomains: body.allowedDomains,
       enforceSSO: body.enforceSSO ?? false,
       trustsIdpMfa: body.trustsIdpMfa ?? false,
+      stepUpAcr: body.stepUpAcr ?? null,
       // A new provider completes sign-ins only on its own callback address;
       // never client-settable (not in createProviderSchema).
       redirectUriMode: 'per_provider',
@@ -2972,6 +2976,9 @@ const callbackProviderIdSchema = z.string().guid();
 ssoRoutes.get('/callback', (c) => handleSsoCallback(c, null));
 
 ssoRoutes.get('/callback/:providerId', (c) => {
+  if (deviceMoveStepUp.isState(c.req.query('state'))) {
+    return deviceMoveStepUp.handleCallback(c, c.req.param('providerId'));
+  }
   const parsed = callbackProviderIdSchema.safeParse(c.req.param('providerId'));
   if (!parsed.success) {
     c.header('Set-Cookie', buildClearSsoStateCookie(), { append: true });
@@ -3041,6 +3048,9 @@ async function completeSsoCallbackTest(
 }
 
 async function handleSsoCallback(c: Context, routeProviderId: string | null): Promise<Response> {
+  if (deviceMoveStepUp.isState(c.req.query('state'))) {
+    return deviceMoveStepUp.handleCallback(c, routeProviderId);
+  }
   const code = c.req.query('code');
   const state = c.req.query('state');
   const error = c.req.query('error');
@@ -3052,8 +3062,14 @@ async function handleSsoCallback(c: Context, routeProviderId: string | null): Pr
   };
 
   if (error) {
+    // The provider's own text goes to the server log only: it is request input,
+    // so it is flattened to one line and capped.
+    console.warn(
+      `[sso/callback] identity provider returned an error: ${singleLine(error)}`
+      + (errorDescription ? ` (${singleLine(errorDescription, 300)})` : ''),
+    );
     clearStateCookie();
-    return c.redirect(`/login?error=sso_error&message=${encodeURIComponent(errorDescription || error)}`);
+    return c.redirect('/login?error=sso_error');
   }
 
   if (!code || !state) {
@@ -3564,7 +3580,6 @@ async function handleSsoCallback(c: Context, routeProviderId: string | null): Pr
         //
         // userIsMfaProtected THROWS rather than guess when it cannot read the
         // row. Contained here: left to the callback's generic catch it would
-        // put its internal message (with the user id) into a /login URL and
         // drop an already-signed-in user off the profile page. Fail closed
         // like a mint failure — no grant, profile-page error, audited.
         let accountIsProtected: boolean;
@@ -4133,9 +4148,13 @@ async function handleSsoCallback(c: Context, routeProviderId: string | null): Pr
             status: 'active',
             passwordHash: null // SSO users don't have passwords
           })
+          // An email that is already in use inserts no row and ends at
+          // user_creation_failed below. Any other failed statement throws.
+          .onConflictDoNothing({ target: users.email })
           .returning();
 
         if (!created) {
+          console.warn(`[sso/callback] no user created for provider ${provider.id}: the email is already in use`);
           return null;
         }
 
@@ -4523,7 +4542,7 @@ async function handleSsoCallback(c: Context, routeProviderId: string | null): Pr
     clearStateCookie();
     return c.redirect(`${redirectPath}#ssoCode=${encodeURIComponent(finalized.tokenExchangeCode)}`);
 
-  } catch (error: any) {
+  } catch (error) {
     if (error instanceof SsoLoginFinalizationError) {
       clearStateCookie();
       return c.redirect(error.location);
@@ -4535,7 +4554,8 @@ async function handleSsoCallback(c: Context, routeProviderId: string | null): Pr
     console.error('SSO callback error:', error);
     captureException(error, c);
     clearStateCookie();
-    return c.redirect(`/login?error=sso_error&message=${encodeURIComponent(error.message || 'Authentication failed')}`);
+    // A fixed code only: the error text stays in the server log.
+    return c.redirect('/login?error=sso_error');
   } finally {
     // Every claimed-but-uncommitted login path releases its short issuance
     // lease, including early redirects before and after the IdP exchange.

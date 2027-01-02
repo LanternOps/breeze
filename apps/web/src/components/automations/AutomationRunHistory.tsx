@@ -1,4 +1,5 @@
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useId } from 'react';
+import { AUTOMATION_RUN_SKIP_REASONS } from '@breeze/shared';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import {
@@ -25,7 +26,24 @@ import type { Permission } from '@/stores/auth';
 import { fetchWithAuth } from '@/stores/auth';
 import { runAction, handleActionError } from '@/lib/runAction';
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
+import { Dialog } from '@/components/shared/Dialog';
+import { EmptyState } from '@/components/shared/EmptyState';
 import { navigateTo } from '@/lib/navigation';
+import { reviewListHref } from '@/components/devices/admissions/admissionHash';
+import { fetchRunDetail } from './automationRunData';
+import { useRunHistory, type RunHistorySource, type RunHistoryTrigger } from './useRunHistory';
+import {
+  EventRateLimitNote,
+  EventRateLimitWarning,
+  hasRecentDrops,
+  runTriggerLabel,
+  sumTriggerCounters,
+  triggerOptionLabel,
+} from './runTriggers';
+import { FilterSelect } from '@/components/shared/FilterSelect';
+
+export type { RunHistorySource, RunHistoryTrigger };
+export { EventRateLimitNote };
 
 type ScriptsT = TFunction<'scripts'>;
 
@@ -116,7 +134,16 @@ export type AutomationRun = {
   triggeredBy: 'schedule' | 'event' | 'webhook' | 'manual' | 'api';
   startedAt: string;
   completedAt?: string;
-  status: 'running' | 'success' | 'failed' | 'partial' | 'cancelled';
+  status: 'running' | 'success' | 'failed' | 'partial' | 'cancelled' | 'skipped';
+  /** Why a `skipped` run did not run: an AUTOMATION_RUN_SKIP_REASONS value. */
+  skipReason?: string;
+  /** What fired a config-policy run; null on runs recorded before triggers existed. */
+  triggerKind?: 'schedule' | 'event' | 'webhook' | 'manual' | null;
+  /** The id of the item trigger that fired the run. */
+  triggerKey?: string | null;
+  devicesNotAdmitted?: number;
+  /** The automation item's name at run time (config-policy runs). */
+  itemName?: string;
   devicesTotal: number;
   devicesSuccess: number;
   devicesFailed: number;
@@ -133,7 +160,10 @@ export type AutomationRun = {
 };
 
 type AutomationRunHistoryProps = {
-  runs: AutomationRun[];
+  /** Runs supplied by the host. Leave out when `source` is set. */
+  runs?: AutomationRun[];
+  /** When set, the history loads, pages and refreshes its own runs. */
+  source?: RunHistorySource;
   isOpen: boolean;
   onClose: () => void;
   automationName?: string;
@@ -153,6 +183,14 @@ type AutomationRunHistoryProps = {
   canManagePartnerWide?: boolean;
   /** Called after a successful cancel so the host page can refresh the run list. */
   onRunCancelled?: (runId: string) => void;
+  /**
+   * The reviewed group a run targeted, when the host knows it (the run record
+   * does not say). With an id, "N proposals not admitted" links to that
+   * group's review list; without one it stays plain text.
+   */
+  reviewGroupIdForRun?: (run: AutomationRun) => string | null;
+  /** The run that is open when the history opens. */
+  openRunId?: string | null;
 };
 
 export type AutomationRunHistoryStatusKey =
@@ -211,6 +249,12 @@ const triggerLabels: Record<string, string> = {
   api: 'triggeredBy.api'
 };
 
+function skipReasonKey(reason: string | undefined): string | null {
+  return reason && (AUTOMATION_RUN_SKIP_REASONS as readonly string[]).includes(reason)
+    ? `automationRunHistory.skipReason.${reason}`
+    : null;
+}
+
 function formatDate(dateString: string, timezone: string): string {
   const date = new Date(dateString);
   if (Number.isNaN(date.getTime())) return dateString;
@@ -262,6 +306,12 @@ function DeviceResultRow({ result, t }: { result: DeviceRunResult; t: ScriptsT }
             <p className="text-sm font-medium">{result.deviceName}</p>
             {result.error && (
               <p className="text-xs text-red-600">{result.error}</p>
+            )}
+            {/* #15407: a skipped device has no error; its reason is in the output. */}
+            {result.status === 'skipped' && result.output && (
+              <p className="whitespace-pre-line text-xs text-muted-foreground" data-testid="device-skip-reason">
+                {result.output}
+              </p>
             )}
           </div>
         </div>
@@ -422,6 +472,9 @@ function RunItem({
   permissions,
   canManagePartnerWide,
   onRunCancelled,
+  reviewGroupId,
+  triggerLabel,
+  opened,
 }: {
   run: AutomationRun;
   timezone: string;
@@ -430,8 +483,13 @@ function RunItem({
   permissions?: Permission[];
   canManagePartnerWide?: boolean;
   onRunCancelled?: (runId: string) => void;
+  reviewGroupId?: string | null;
+  /** Set on config-policy runs: what fired the run. */
+  triggerLabel?: string;
+  /** The run the history was opened for: its device results show at once. */
+  opened: boolean;
 }) {
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(opened);
   const [showLogs, setShowLogs] = useState(false);
   const [detail, setDetail] = useState<{ deviceResults: DeviceRunResult[]; logs?: string[] } | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -536,9 +594,13 @@ function RunItem({
   }, [expanded, onLoadRunDetail, hasPendingScripts]);
 
   const StatusIcon = statusConfig[run.status].icon;
-  const duration = run.completedAt
+  const reasonKey = run.status === 'skipped' ? skipReasonKey(run.skipReason) : null;
+  // A skipped run did no work, and server clocks can disagree by a few ms or
+  // more, so only a positive span of a run that ran is worth a line (#14316).
+  const elapsed = run.completedAt
     ? new Date(run.completedAt).getTime() - new Date(run.startedAt).getTime()
     : null;
+  const duration = run.status !== 'skipped' && elapsed !== null && elapsed > 0 ? elapsed : null;
 
   const finishedCount = run.devicesSuccess + run.devicesFailed + run.devicesSkipped;
   const progressPct = run.devicesTotal > 0
@@ -562,6 +624,7 @@ function RunItem({
             <div className="flex items-center gap-2">
               <span className="text-sm font-medium">{formatRelativeTime(run.startedAt, timezone, t)}</span>
               <span
+                data-testid="run-status"
                 className={cn(
                   'inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium',
                   statusConfig[run.status].bgColor,
@@ -575,12 +638,41 @@ function RunItem({
               {t(/* i18n-dynamic */ `automationRunHistory.${triggerLabels[run.triggeredBy]}`)} -{' '}
               {t('automationRunHistory.deviceCount', { count: run.devicesTotal })}
             </p>
+            {triggerLabel !== undefined && (
+              <p className="text-xs text-muted-foreground" data-testid="run-trigger">
+                {t('automationRunHistory.trigger.label')}: {triggerLabel}
+              </p>
+            )}
+            {run.itemName && (
+              <p className="text-xs text-muted-foreground" data-testid="run-item-name">{run.itemName}</p>
+            )}
+            {reasonKey && (
+              <p className="text-xs text-muted-foreground" data-testid="run-skip-reason">
+                {t(/* i18n-dynamic */ reasonKey)}
+              </p>
+            )}
+            {(run.devicesNotAdmitted ?? 0) > 0 && (
+              <p className="text-xs text-muted-foreground" data-testid="run-not-admitted">
+                {reviewGroupId ? (
+                  <a
+                    href={reviewListHref(reviewGroupId, 'proposed')}
+                    className="text-primary-ink underline underline-offset-2"
+                  >
+                    {t('automationRunHistory.notAdmitted', { count: run.devicesNotAdmitted })}
+                  </a>
+                ) : (
+                  t('automationRunHistory.notAdmitted', { count: run.devicesNotAdmitted })
+                )}
+              </p>
+            )}
           </div>
         </button>
         <div className="flex items-center gap-4">
           <div className="text-right text-xs">
             <div className="flex items-center gap-2 text-muted-foreground">
-              <span className="text-green-600">{t('automationRunHistory.resultCount.passed', { count: run.devicesSuccess })}</span>
+              {run.status !== 'skipped' && (
+                <span className="text-green-600">{t('automationRunHistory.resultCount.passed', { count: run.devicesSuccess })}</span>
+              )}
               {run.devicesFailed > 0 && (
                 <span className="text-red-600">{t('automationRunHistory.resultCount.failed', { count: run.devicesFailed })}</span>
               )}
@@ -596,7 +688,7 @@ function RunItem({
                 </span>
               )}
             </div>
-            {duration && (
+            {duration !== null && (
               <p className="text-muted-foreground">{t('automationRunHistory.duration', { duration: formatDuration(duration) })}</p>
             )}
           </div>
@@ -724,7 +816,8 @@ function RunItem({
       {confirmingCancel && (
         <ConfirmDialog
           open={true}
-          onClose={() => setConfirmingCancel(false)}
+          // What could not be stopped is told in this window only: it stays until the answer is there.
+          onClose={() => { if (!cancelling) setConfirmingCancel(false); }}
           onConfirm={() => void handleConfirmCancelRun()}
           title={t('automationRunHistory.actions.confirmCancelRunTitle')}
           message={t('automationRunHistory.actions.confirmCancelRunMessage')}
@@ -739,7 +832,8 @@ function RunItem({
 }
 
 export default function AutomationRunHistory({
-  runs,
+  runs: hostRuns,
+  source,
   isOpen,
   onClose,
   automationName,
@@ -747,80 +841,188 @@ export default function AutomationRunHistory({
   onLoadRunDetail,
   permissions,
   canManagePartnerWide,
-  onRunCancelled
+  onRunCancelled,
+  reviewGroupIdForRun,
+  openRunId
 }: AutomationRunHistoryProps) {
   const { t } = useTranslation('scripts');
+  const titleId = useId();
   const [statusFilter, setStatusFilter] = useState<string>('all');
+  const [triggerFilter, setTriggerFilter] = useState<string>('all');
+  const history = useRunHistory(isOpen ? source : undefined, automationName ?? '');
+  const runs = source ? history.runs : (hostRuns ?? []);
+  // A config-policy run has no stop route, so "Cancel run" is not offered on one.
+  const isPolicySource = source !== undefined && source.kind !== 'automation';
+  const subtitle = automationName
+    ?? (source?.kind === 'config_policy_item' ? source.itemName : undefined);
+
+  const triggers: RunHistoryTrigger[] | undefined =
+    source && source.kind !== 'automation' ? source.triggers : undefined;
+  const counterTotals = useMemo(
+    () => (isPolicySource ? sumTriggerCounters(history.triggerCounters) : []),
+    [isPolicySource, history.triggerCounters],
+  );
+  const showDropWarning = isPolicySource && hasRecentDrops(history.triggerCounters);
 
   const filteredRuns = useMemo(() => {
-    if (statusFilter === 'all') return runs;
-    return runs.filter(run => run.status === statusFilter);
-  }, [runs, statusFilter]);
+    return runs.filter(run =>
+      (statusFilter === 'all' || run.status === statusFilter)
+      && (triggerFilter === 'all' || run.triggerKey === triggerFilter));
+  }, [runs, statusFilter, triggerFilter]);
 
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-background/80 px-4 py-8 overflow-y-auto">
-      <div className="w-full max-w-3xl rounded-lg border bg-card shadow-lg">
-        <div className="flex items-center justify-between border-b px-6 py-4">
-          <div>
-            <h2 className="text-lg font-semibold">{t('automationRunHistory.title')}</h2>
-            {automationName && (
-              <p className="text-sm text-muted-foreground">{automationName}</p>
-            )}
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted"
-          >
-            <X className="h-5 w-5" />
-          </button>
-        </div>
-
-        <div className="p-6">
-          <div className="mb-4 flex items-center justify-between">
-            <p className="text-sm text-muted-foreground">
-              {t('automationRunHistory.summary', { shown: filteredRuns.length, total: runs.length })}
-            </p>
-            <select
-              value={statusFilter}
-              onChange={e => setStatusFilter(e.target.value)}
-              className="h-9 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-            >
-              <option value="all">{t('automationRunHistory.filters.allStatus')}</option>
-              <option value="success">{t('automationRunHistory.status.success')}</option>
-              <option value="failed">{t('automationRunHistory.status.failed')}</option>
-              <option value="partial">{t('automationRunHistory.status.partial')}</option>
-              <option value="running">{t('automationRunHistory.status.running')}</option>
-            </select>
-          </div>
-
-          {filteredRuns.length === 0 ? (
-            <div className="rounded-md border border-dashed p-8 text-center">
-              <Clock className="mx-auto h-8 w-8 text-muted-foreground" />
-              <p className="mt-2 text-sm text-muted-foreground">
-                {t('automationRunHistory.empty')}
-              </p>
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {filteredRuns.map(run => (
-                <RunItem
-                  key={run.id}
-                  run={run}
-                  timezone={timezone}
-                  onLoadRunDetail={onLoadRunDetail}
-                  t={t}
-                  permissions={permissions}
-                  canManagePartnerWide={canManagePartnerWide}
-                  onRunCancelled={onRunCancelled}
-                />
-              ))}
-            </div>
+    <Dialog open onClose={onClose} title={t('automationRunHistory.title')} labelledBy={titleId} maxWidth="3xl" alignTop>
+      <div className="flex items-center justify-between border-b px-6 py-4">
+        <div>
+          <h2 id={titleId} className="text-lg font-semibold">{t('automationRunHistory.title')}</h2>
+          {subtitle && (
+            <p className="text-sm text-muted-foreground">{subtitle}</p>
           )}
         </div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label={t('common:actions.close')}
+          className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted"
+        >
+          <X className="h-5 w-5" />
+        </button>
       </div>
-    </div>
+
+      <div className="p-6">
+        <div className="mb-4 flex items-center justify-between">
+          <p className="text-sm text-muted-foreground">
+            {history.hasMore
+              ? t('automationRunHistory.summaryMore', { shown: filteredRuns.length })
+              : t('automationRunHistory.summary', { shown: filteredRuns.length, total: runs.length })}
+          </p>
+          <div className="flex items-center gap-2">
+          {isPolicySource && triggers && triggers.length > 0 && (
+            <FilterSelect
+              label={t('automationRunHistory.filters.trigger')}
+              data-testid="run-trigger-filter"
+              value={triggerFilter}
+              onChange={e => setTriggerFilter(e.target.value)}
+              className="h-9"
+            >
+              <option value="all">{t('automationRunHistory.filters.allTriggers')}</option>
+              {triggers.map(trigger => (
+                <option key={trigger.id} value={trigger.id}>{triggerOptionLabel(trigger, t)}</option>
+              ))}
+            </FilterSelect>
+          )}
+          <select
+            value={statusFilter}
+            onChange={e => setStatusFilter(e.target.value)}
+            className="h-9 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+          >
+            <option value="all">{t('automationRunHistory.filters.allStatus')}</option>
+            <option value="success">{t('automationRunHistory.status.success')}</option>
+            <option value="failed">{t('automationRunHistory.status.failed')}</option>
+            <option value="partial">{t('automationRunHistory.status.partial')}</option>
+            <option value="running">{t('automationRunHistory.status.running')}</option>
+            <option value="skipped">{t('automationRunHistory.status.skipped')}</option>
+          </select>
+          </div>
+        </div>
+
+        {isPolicySource && triggers && triggers.length > 0 && history.hasMore && (
+          <p data-testid="run-trigger-filter-note" className="mb-3 text-xs text-muted-foreground">
+            {t('automationRunHistory.filters.triggerLoadedOnly')}
+          </p>
+        )}
+
+        {isPolicySource && !history.loading && history.triggerCounters === null && !history.error && (
+          <p data-testid="trigger-counters-unavailable" className="mb-3 text-xs text-muted-foreground">
+            {t('automationRunHistory.countersUnavailable')}
+          </p>
+        )}
+
+        {showDropWarning && <EventRateLimitWarning />}
+
+        {counterTotals.length > 0 && (
+          <ul className="mb-3 space-y-1" data-testid="trigger-counters-list">
+            {counterTotals.map(total => {
+              const trigger = triggers?.find(candidate => candidate.id === total.triggerKey);
+              return (
+                <li key={total.triggerKey} data-testid="trigger-counters" className="text-xs text-muted-foreground">
+                  {trigger && <span className="font-medium">{triggerOptionLabel(trigger, t)}: </span>}
+                  {t('automationRunHistory.counters', { covered: total.covered, dropped: total.dropped })}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+
+        {history.error && (
+          <div
+            role="alert"
+            data-testid="run-history-error"
+            className="mb-3 flex items-center justify-between gap-3 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive"
+          >
+            <span>
+              {history.error === 'forbidden'
+                ? t('automationRunHistory.errors.forbidden')
+                : t('automationRunHistory.errors.load')}
+            </span>
+            {runs.length === 0 && history.error !== 'forbidden' && (
+              <button type="button" onClick={history.reload} className="font-medium underline">
+                {t('common:actions.retry')}
+              </button>
+            )}
+          </div>
+        )}
+
+        {filteredRuns.length === 0 ? (
+          history.loading ? (
+            <p className="text-sm text-muted-foreground">{t('automationRunHistory.loading')}</p>
+          ) : history.error && runs.length === 0 ? null : (
+            <EmptyState
+              testId="run-history-empty"
+              size="sm"
+              icon={<Clock className="h-8 w-8" />}
+              title={runs.length > 0 ? t('automationRunHistory.noMatch') : t('automationRunHistory.empty')}
+            />
+          )
+        ) : (
+          <div className="space-y-3">
+            {filteredRuns.map(run => (
+              <RunItem
+                key={run.id}
+                run={run}
+                opened={run.id === openRunId}
+                timezone={timezone}
+                onLoadRunDetail={onLoadRunDetail ?? (source ? fetchRunDetail : undefined)}
+                t={t}
+                permissions={isPolicySource ? undefined : permissions}
+                canManagePartnerWide={canManagePartnerWide}
+                reviewGroupId={reviewGroupIdForRun?.(run) ?? null}
+                triggerLabel={isPolicySource ? runTriggerLabel(run, triggers, t) : undefined}
+                onRunCancelled={(runId) => {
+                  if (source) history.refresh();
+                  onRunCancelled?.(runId);
+                }}
+              />
+            ))}
+          </div>
+        )}
+
+        {history.hasMore && (
+          <div className="mt-4 flex justify-center">
+            <button
+              type="button"
+              data-testid="run-history-load-more"
+              onClick={history.loadMore}
+              disabled={history.loadingMore}
+              className="inline-flex h-9 items-center rounded-md border px-4 text-sm font-medium hover:bg-muted disabled:opacity-60"
+            >
+              {history.loadingMore ? t('automationRunHistory.loading') : t('automationRunHistory.actions.loadMore')}
+            </button>
+          </div>
+        )}
+      </div>
+    </Dialog>
   );
 }

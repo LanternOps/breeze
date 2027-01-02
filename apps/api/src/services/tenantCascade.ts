@@ -51,12 +51,13 @@ import { assertNoUnresolvedIsolation, findUnresolvedIsolations, NetworkIsolation
 // internal calls interceptable by `vi.spyOn(mod, ...)` (an ESM live-binding
 // reference, which bare in-module calls bypass).
 import * as self from './tenantCascade';
-import { pgErrorCode } from '../utils/pgErrors';
+import { pgErrorCode, retryOnTransientLockError } from '../utils/pgErrors';
 import { deleteObjectKeys } from './ticketAttachmentStorage';
 import { getBlobStorage } from './artifacts/blobStorage';
 import { deleteObjects } from './s3Storage';
 import { releaseSendingDomainsForPartner } from './emailDomains/domainRelease';
 import { deleteOriginDeviceTopologyAlerts } from './siteOwnedAlerts';
+import { ErasureClaimLostError } from './orgJobRequests';
 import { captureMessage } from './sentry';
 import {
   EVIDENCE_HOLD_LINEAGE_DEPTH_CAP,
@@ -72,6 +73,7 @@ import {
 import { removeScreenshotFiles } from './screenshotFiles';
 import { ORG_LIFECYCLE_INTERNAL_SETTINGS_KEYS } from './orgSettingsInternalKeys';
 import { removePatchReportFiles } from './patchReportFiles';
+import { deleteTicketMail, isTicketMailStep, type TicketMailStep } from './ticketMailErasure';
 import { countOrgSandboxesPendingDestroy, destroyOrgLiveSandboxes } from './workspace/orgSandboxTeardown';
 import { advanceUserEpochs, revokeAllRefreshFamilies, runPostCommitCleanup } from './authLifecycle';
 import {
@@ -94,10 +96,15 @@ function rowsFromExecute<T>(result: unknown): T[] {
   return Array.isArray(rows) ? rows as T[] : [];
 }
 
+/** Opens the transaction of one erasure step. */
+type StepTransaction = <T>(fn: () => Promise<T>, label?: string) => Promise<T>;
+const plainStep: StepTransaction = (fn, label) => dbModule.withSystemDbAccessContext(fn, label);
+
 async function deleteSoftwareCatalogsAndObjects(
   owner: { orgId: string } | { partnerId: string },
+  inStep: StepTransaction = plainStep,
 ): Promise<{ catalogs: number; versions: number }> {
-  return dbModule.withSystemDbAccessContext(async () => {
+  return inStep(async () => {
     // Hold every parent until its catalog row is deleted. Upload paths take
     // KEY SHARE on this row before writing bytes, so an upload already in
     // flight either commits before the inventory below or fails after this
@@ -274,6 +281,7 @@ const CORE_ORG_CASCADE_DELETE_ORDER: ReadonlyArray<string> = Object.freeze([
   'agreement_request_recipients',
   'agreement_requests',
   'ai_action_plans',
+  'ai_action_reviews',
   // ai_agent_circuit_state / ai_agent_fix_watches (Wave 6 PR 2, #3828): sort
   // here alphabetically (before ai_agent_runs) even though
   // ai_agent_fix_watches FK-references ai_agent_runs/ai_agents, which sort
@@ -479,6 +487,7 @@ const CORE_ORG_CASCADE_DELETE_ORDER: ReadonlyArray<string> = Object.freeze([
   // recovery: CASCADE; user: SET NULL), so position is determinism, not
   // correctness.
   'backup_restore_authorizations',
+  'backup_seed_series',
   'backup_sla_configs',
   'backup_sla_events',
   // Snapshot attestations: org_id denormalised from the device; every FK
@@ -594,6 +603,10 @@ const CORE_ORG_CASCADE_DELETE_ORDER: ReadonlyArray<string> = Object.freeze([
   'deployments',
   'device_agent_health_latest',
   'device_boot_metrics',
+  // Third-party patch outcomes (#14129): current broken-install records. Their
+  // (opened_outcome_id, org_id) key names patch_install_outcomes with NO ACTION on
+  // delete, so this entry must stay before patch_install_outcomes.
+  'device_broken_installs',
   'device_change_log',
   'device_config_state',
   'device_connections',
@@ -609,6 +622,9 @@ const CORE_ORG_CASCADE_DELETE_ORDER: ReadonlyArray<string> = Object.freeze([
   // Leaf table (Fleet Designer W02, #5652): composite FK to devices ON DELETE
   // CASCADE, run FK ON DELETE SET NULL (run_id); no children of its own.
   'device_function_assessments',
+  // #13824: group FK ON DELETE CASCADE; composite device FK (NO ACTION), so
+  // deleted before devices, as memberships are.
+  'device_group_admissions',
   'device_group_memberships',
   'device_groups',
   'device_hardware',
@@ -647,6 +663,8 @@ const CORE_ORG_CASCADE_DELETE_ORDER: ReadonlyArray<string> = Object.freeze([
   // delete) first. Epochs carry no FK to devices (spec §4.4).
   'device_ownership_epoch_closures',
   'device_ownership_epochs',
+  // Patch compliance against the ring (#15191): composite FK onto devices, leaf table.
+  'device_patch_compliance',
   'device_patches',
   'device_process_samples',
   'device_recovery_keys',
@@ -798,6 +816,8 @@ const CORE_ORG_CASCADE_DELETE_ORDER: ReadonlyArray<string> = Object.freeze([
   'local_vaults',
   'log_correlation_rules',
   'log_correlations',
+  // One row per organization that forwards its event logs (2027-03-03-100600).
+  'log_forwarding_cursors',
   'log_search_queries',
   // M365 tenant sync snapshots (spec §3). Alphabetical placement is the whole
   // contract for this array: tenantCascade.integration.test.ts asserts
@@ -920,6 +940,9 @@ const CORE_ORG_CASCADE_DELETE_ORDER: ReadonlyArray<string> = Object.freeze([
   // every org_id-columned public table be enumerated for auditability).
   'partner_enrollment_key_idempotency',
   'patch_compliance_reports',
+  // Third-party patch outcomes (#14129): append-only install-outcome history. Parent of
+  // device_broken_installs (deleted earlier); no device key.
+  'patch_install_outcomes',
   'patch_jobs',
   'pax8_company_mappings',
   'pax8_contract_line_links',
@@ -990,6 +1013,8 @@ const CORE_ORG_CASCADE_DELETE_ORDER: ReadonlyArray<string> = Object.freeze([
   // partner sweep (partner_id column).
   'report_series_org_targets',
   'reports',
+  // BitLocker restart event receipts (#12321): device FK ON DELETE CASCADE.
+  'restart_bitlocker_event_receipts',
   'restore_jobs',
   'roles',
   's1_actions',
@@ -1046,6 +1071,11 @@ const CORE_ORG_CASCADE_DELETE_ORDER: ReadonlyArray<string> = Object.freeze([
   'software_policies',
   'software_policy_audit',
   'software_remediation_requests',
+  // #8959 W3a removal runs. The target's composite (run_id, org_id) FK to the
+  // run is ON DELETE CASCADE and the target sorts first anyway (children
+  // before parents), the fleet remediation tables' situation.
+  'software_removal_run_targets',
+  'software_removal_runs',
   'software_upload_sessions',
   'sql_instances',
   'sso_providers',
@@ -1613,6 +1643,9 @@ interface FkEdge {
  *   that staying true).
  */
 export const CASCADE_ORDER_SET_NULL_EDGE_BREAKS: ReadonlySet<string> = new Set([
+  // Delete snapshots first. Only the series' snapshot pointers are cleared.
+  'backup_seed_series_base_snapshot_org_fk',
+  'backup_seed_series_pending_snapshot_org_fk',
   'report_runs_artifact_id_ai_run_artifacts_id_fk',
   // Wisp W02: wisp_grants.current_revision_id -> wisp_grant_revisions is ON
   // DELETE SET NULL (current_revision_id); the reverse edge (revisions ->
@@ -1834,8 +1867,8 @@ export interface CascadeStats {
  * erasure is re-run. Both statements are idempotent, so a re-run is a no-op
  * here.
  */
-async function detachSharedIdentitiesFromOrg(orgId: string): Promise<string[]> {
-  const detachedIds = await dbModule.withSystemDbAccessContext(() =>
+async function detachSharedIdentitiesFromOrg(orgId: string, inStep: StepTransaction): Promise<string[]> {
+  const detachedIds = await inStep(() =>
     dbModule.db.transaction(async (tx) => {
       const detached = rowsFromExecute<{ id: string }>(await tx.execute(sql`
         UPDATE users u
@@ -1979,8 +2012,8 @@ export async function assertIsolationErasureSafe(orgId: string): Promise<void> {
  * commits or rolls back — so a hold cannot be inserted into the exact set of
  * rows we are about to check and delete while we hold the lock.
  */
-export async function deleteBackupSnapshotsCascadeStep(orgId: string): Promise<number> {
-  return dbModule.withSystemDbAccessContext(async () => {
+export async function deleteBackupSnapshotsCascadeStep(orgId: string, inStep: StepTransaction = plainStep): Promise<number> {
+  return inStep(async () => {
     const locked = await dbModule.db.execute(sql`
       SELECT id, legal_hold FROM backup_snapshots
        WHERE org_id = ${orgId}::uuid
@@ -2020,8 +2053,8 @@ export async function deleteBackupSnapshotsCascadeStep(orgId: string): Promise<n
  * never fails or rolls back the erasure: `removeScreenshotFiles` logs it with
  * counts and reports it to Sentry, and the orphan sweep retries the leftovers.
  */
-async function deleteAiScreenshotsCascadeStep(orgId: string): Promise<number> {
-  const { count, storageKeys } = await dbModule.withSystemDbAccessContext(async () => {
+async function deleteAiScreenshotsCascadeStep(orgId: string, inStep: StepTransaction): Promise<number> {
+  const { count, storageKeys } = await inStep(async () => {
     await setBackupErasureContext(orgId);
     const result = await dbModule.db.execute(
       sql`DELETE FROM ai_screenshots WHERE org_id = ${orgId} RETURNING storage_key`,
@@ -2046,8 +2079,8 @@ async function deleteAiScreenshotsCascadeStep(orgId: string): Promise<number> {
  * erasure: `removePatchReportFiles` logs it and reports it to Sentry, and the
  * report retention job's orphan sweep retries the leftovers.
  */
-async function deletePatchComplianceReportsCascadeStep(orgId: string): Promise<number> {
-  const { count, reportFiles } = await dbModule.withSystemDbAccessContext(async () => {
+async function deletePatchComplianceReportsCascadeStep(orgId: string, inStep: StepTransaction): Promise<number> {
+  const { count, reportFiles } = await inStep(async () => {
     await setBackupErasureContext(orgId);
     const result = await dbModule.db.execute(
       sql`DELETE FROM patch_compliance_reports WHERE org_id = ${orgId} RETURNING id, output_path`,
@@ -2066,6 +2099,24 @@ async function deletePatchComplianceReportsCascadeStep(orgId: string): Promise<n
 }
 
 /**
+ * Walk step for the tables whose rows link a stored message to the org
+ * (ticketMailErasure.ts). The messages have no org_id and lose that link with
+ * these rows, so both go in one transaction. Tried again when it loses a
+ * deadlock: the mail worker writes the same rows.
+ */
+async function deleteTicketMailCascadeStep(
+  table: TicketMailStep,
+  orgId: string,
+  inStep: StepTransaction,
+): Promise<{ count: number; mail: Record<string, number> }> {
+  return retryOnTransientLockError('tenantCascade.ticketMail', () => inStep(async () => {
+    await setBackupErasureContext(orgId);
+    const mail = await deleteTicketMail(dbModule.db, table, orgId);
+    return { count: extractRowCount(await deleteOrgRows(table, orgId)), mail };
+  }));
+}
+
+/**
  * Test seams for the erasure scenarios in backupErasureFence.integration.test.ts.
  * Never set in production code.
  */
@@ -2081,6 +2132,23 @@ export const __tenantCascadeTestHooks: {
  */
 export async function hasActiveBackupLegalHold(orgId: string): Promise<boolean> {
   return (await findActiveBackupLegalHold(orgId)) !== null;
+}
+
+export interface CascadeRunOptions {
+  erasureJobId?: string | null;
+  /**
+   * Called before each step that deletes something, and never inside a
+   * transaction. What it throws ends the erasure there, unchanged: the sign of
+   * life of the run, and the proof that it may still delete (erasurePulse.ts).
+   */
+  beforeStep?: () => Promise<void>;
+  /**
+   * Called first in every transaction that deletes, or that lists what a step
+   * then removes elsewhere. The run may have been paused since `beforeStep`:
+   * this proves again that it may delete, and holds that until the transaction
+   * ends (orgJobRequests.ts, holdErasureClaim).
+   */
+  holdClaim?: (tx: Pick<typeof dbModule.db, 'execute'>) => Promise<void>;
 }
 
 /**
@@ -2110,7 +2178,7 @@ export async function cascadeDeleteOrg(
   orgId: string,
   performedBy: string,
   performedByEmail?: string,
-  opts: { erasureJobId?: string | null } = {},
+  opts: CascadeRunOptions = {},
 ): Promise<CascadeStats> {
   return cascadeDeleteOrgInternal(orgId, performedBy, performedByEmail, opts, { releasingEvidenceHold: false, depth: 0 });
 }
@@ -2126,9 +2194,14 @@ async function cascadeDeleteOrgInternal(
   orgId: string,
   performedBy: string,
   performedByEmail: string | undefined,
-  opts: { erasureJobId?: string | null },
+  opts: CascadeRunOptions,
   evidence: { releasingEvidenceHold: boolean; depth: number },
 ): Promise<CascadeStats> {
+  const inStep: StepTransaction = (fn, label) => dbModule.withSystemDbAccessContext(async () => {
+    await opts.holdClaim?.(dbModule.db);
+    return fn();
+  }, label);
+
   // PAM ownership epochs (W5 #8207, spec §7.1; scoped by W6-pre #8746): a
   // merged-away shell under an evidence hold keeps its PAM evidence and its
   // organizations row, and ONLY those — every other row it owns (audit logs,
@@ -2263,7 +2336,7 @@ async function cascadeDeleteOrgInternal(
       );
     }
     try {
-      await cascadeDeleteOrgInternal(held.loserOrgId, performedBy, performedByEmail, {}, {
+      await cascadeDeleteOrgInternal(held.loserOrgId, performedBy, performedByEmail, { beforeStep: opts.beforeStep, holdClaim: opts.holdClaim }, {
         releasingEvidenceHold: true,
         depth: evidence.depth + 1,
       });
@@ -2297,9 +2370,10 @@ async function cascadeDeleteOrgInternal(
       },
       result: 'success',
     });
-    await dbModule.withSystemDbAccessContext(() => deleteEvidenceHold(held.loserOrgId));
+    await inStep(() => deleteEvidenceHold(held.loserOrgId));
   }
 
+  await opts.beforeStep?.();
   // Write the tenant.erasure audit row FIRST so it survives the cascade.
   // org_id=NULL → system-scope event, not subject to the org-axis delete
   // we're about to perform on audit_logs.
@@ -2318,7 +2392,7 @@ async function cascadeDeleteOrgInternal(
   // Compute the FK-safe order from the actual catalog. If a cycle is
   // detected we throw and abort BEFORE deleting anything.
   const order = await topologicalCascadeOrder();
-  assertAssignmentClearsFollowSnapshots(order);
+  assertHoldInputsFollowSnapshots(order);
 
   // 0. Fence the org's backup storage BEFORE the first destructive step.
   //    Erasure deletes backup rows but never backup OBJECTS — deleting backup
@@ -2333,11 +2407,12 @@ async function cascadeDeleteOrgInternal(
   //    anything is deleted; it is re-runnable.
   let fenceCounts: BackupErasureFenceCounts;
   try {
-    fenceCounts = await captureBackupErasureFence(orgId, { erasureJobId: opts.erasureJobId ?? null });
+    fenceCounts = await inStep(() => captureBackupErasureFence(orgId, { erasureJobId: opts.erasureJobId ?? null }));
   } catch (err) {
+    if (err instanceof ErasureClaimLostError) throw err;
     await writeErasureFailedAudit(orgId, performedBy, performedByEmail, 'backup_storage_fence', stats, err);
     throw new Error(
-      `[tenantCascade] backup storage fence capture failed for org=${orgId}; erasure aborted before any row was deleted and is rerunnable: ${
+      `[tenantCascade] backup storage fence capture failed for org=${orgId}; this run was aborted before it deleted any row and is rerunnable: ${
         err instanceof Error ? err.message : String(err)
       }`,
     );
@@ -2369,7 +2444,8 @@ async function cascadeDeleteOrgInternal(
   //     any object or any row, so nothing is half-erased; a later request runs
   //     the whole erasure once the sandbox is gone. The walk keeps a second
   //     check at the ai_run_workspaces step for a sandbox created after this.
-  const sandboxes = await destroyOrgLiveSandboxes(orgId);
+  await opts.beforeStep?.();
+  const sandboxes = await destroyOrgLiveSandboxes(orgId, opts.holdClaim);
   if (sandboxes.destroyed > 0 || sandboxes.failed > 0) {
     console.log(
       `[tenantCascade] org=${orgId}: destroyed ${sandboxes.destroyed} live AI sandbox(es), ${sandboxes.failed} failed`,
@@ -2463,12 +2539,13 @@ async function cascadeDeleteOrgInternal(
         orgId, performedBy, performedByEmail, 'tenant_object_preclear', stats, err,
       );
       throw new Error(
-        `[tenantCascade] object pre-clear failed for org=${orgId} table=${table}; erasure aborted before any row was deleted and is rerunnable: ${
+        `[tenantCascade] object pre-clear failed for org=${orgId} table=${table}; this run was aborted before it deleted any row and is rerunnable: ${
           err instanceof Error ? err.message : String(err)
         }`,
       );
     }
   }
+  await opts.beforeStep?.();
   if (objectKeys.length > 0) {
     try {
       await deleteObjectKeys(objectKeys);
@@ -2477,7 +2554,7 @@ async function cascadeDeleteOrgInternal(
         orgId, performedBy, performedByEmail, 'tenant_object_preclear', stats, err,
       );
       throw new Error(
-        `[tenantCascade] object pre-clear failed for org=${orgId}; erasure aborted before any row was deleted and is rerunnable: ${
+        `[tenantCascade] object pre-clear failed for org=${orgId}; this run was aborted before it deleted any row and is rerunnable: ${
           err instanceof Error ? err.message : String(err)
         }`,
       );
@@ -2495,8 +2572,9 @@ async function cascadeDeleteOrgInternal(
   //     A separate block from 1a because the keys live in a different store
   //     (region-keyed artifact buckets, not the platform attachment bucket) and
   //     the helper deletes one key per request.
+  await opts.beforeStep?.();
   try {
-    const artifactKeys = await dbModule.withSystemDbAccessContext(async () => {
+    const artifactKeys = await inStep(async () => {
       const result = await dbModule.db.execute(sql`
         SELECT blob_key
         FROM ai_run_artifacts
@@ -2508,17 +2586,19 @@ async function cascadeDeleteOrgInternal(
     });
     if (artifactKeys.length > 0) {
       const blobs = getBlobStorage();
-      for (const key of artifactKeys) {
+      for (const [i, key] of artifactKeys.entries()) {
+        if (i % 200 === 199) await opts.beforeStep?.();
         await blobs.delete(key);
       }
     }
   } catch (err) {
+    if (err instanceof ErasureClaimLostError) throw err;
     if (!isUndefinedTable(err)) {
       await writeErasureFailedAudit(
         orgId, performedBy, performedByEmail, 'ai_run_artifacts_blobs', stats, err,
       );
       throw new Error(
-        `[tenantCascade] artifact blob pre-clear failed for org=${orgId}; erasure aborted before any row was deleted and is rerunnable: ${
+        `[tenantCascade] artifact blob pre-clear failed for org=${orgId}; this run was aborted before it deleted any row and is rerunnable: ${
           err instanceof Error ? err.message : String(err)
         }`,
       );
@@ -2532,8 +2612,9 @@ async function cascadeDeleteOrgInternal(
   //    partner membership) BEFORE step 1b, whose user_sso_identities clear
   //    keys off `users.org_id` and would otherwise strip a detached user's
   //    partner-level SSO links. See detachSharedIdentitiesFromOrg.
+  await opts.beforeStep?.();
   try {
-    stats.usersDetached = (await detachSharedIdentitiesFromOrg(orgId)).length;
+    stats.usersDetached = (await detachSharedIdentitiesFromOrg(orgId, inStep)).length;
     if (stats.usersDetached > 0) {
       console.warn(
         `[tenantCascade] org=${orgId}: detached ${stats.usersDetached} user(s) holding a partner `
@@ -2541,6 +2622,7 @@ async function cascadeDeleteOrgInternal(
       );
     }
   } catch (err) {
+    if (err instanceof ErasureClaimLostError) throw err;
     await writeErasureFailedAudit(orgId, performedBy, performedByEmail, 'users (detach shared identities)', stats, err);
     throw new Error(
       `[tenantCascade] detaching shared identities failed for org=${orgId}: ${
@@ -2554,12 +2636,16 @@ async function cascadeDeleteOrgInternal(
   //    context per table so the audit write in the catch below never runs
   //    inside an open DB context (nesting poisons the pool).
   for (const assoc of ASSOCIATED_SYSTEM_SCOPED_TABLES) {
+    await opts.beforeStep?.();
     try {
-      const count = await dbModule.withSystemDbAccessContext(async () => {
+      // Retried when it loses a deadlock: each clear is a transaction of its own.
+      // Deleting a command also locks the caller verification that refers to it,
+      // which others lock first.
+      const count = await retryOnTransientLockError('tenantCascade.preClear', () => inStep(async () => {
         await setBackupErasureContext(orgId);
         const result = await dbModule.db.execute(assoc.clearSql(orgId));
         return extractRowCount(result);
-      });
+      }));
       stats.tablesDeleted[assoc.table] = (stats.tablesDeleted[assoc.table] ?? 0) + count;
       stats.totalRowsDeleted += count;
       // Rows this entry deliberately left behind. Counted AFTER the delete (so
@@ -2573,6 +2659,7 @@ async function cascadeDeleteOrgInternal(
         if (retained > 0) console.warn(assoc.retainedWarning(retained, orgId));
       }
     } catch (err) {
+      if (err instanceof ErasureClaimLostError) throw err;
       // Tolerate missing tables (e.g. a deployment that doesn't have
       // every optional table). Anything else aborts the erasure — record
       // it forensically first (#2195), same as the main loop below.
@@ -2597,10 +2684,11 @@ async function cascadeDeleteOrgInternal(
   //     cannot see. Same rule as a permanent device delete: the alert goes
   //     with its origin device, with its NO ACTION children, in one
   //     transaction. This org's OWN site-owned alerts are left to the walk.
+  await opts.beforeStep?.();
   try {
-    // withSystemDbAccessContext runs its callback in ONE transaction, so the
+    // inStep runs its callback in ONE transaction, so the
     // children-then-alerts sequence is atomic.
-    const removed = await dbModule.withSystemDbAccessContext(() =>
+    const removed = await inStep(() =>
       deleteOriginDeviceTopologyAlerts(
         dbModule.db,
         sql`SELECT id FROM devices WHERE org_id = ${orgId}::uuid`,
@@ -2617,6 +2705,7 @@ async function cascadeDeleteOrgInternal(
       );
     }
   } catch (err) {
+    if (err instanceof ErasureClaimLostError) throw err;
     if (!isUndefinedTable(err)) {
       await writeErasureFailedAudit(orgId, performedBy, performedByEmail, 'alerts (foreign topology origin)', stats, err);
       throw new Error(
@@ -2634,7 +2723,10 @@ async function cascadeDeleteOrgInternal(
     // Held shell: the evidence the hold retains, and the shell's own row.
     if (retainedTables.has(table)) continue;
     const assignmentClear = CONFIG_POLICY_ASSIGNMENT_TARGET_CLEARS[table];
+    const linkClear = FEATURE_LINK_CLEARS[table];
     let assignmentsCleared = 0;
+    let linksCleared = 0;
+    await opts.beforeStep?.();
     try {
       if (table === 'ai_run_workspaces') {
         const pending = await countOrgSandboxesPendingDestroy(orgId);
@@ -2644,28 +2736,38 @@ async function cascadeDeleteOrgInternal(
         }
       }
       const count = table === 'software_catalog'
-        ? await deleteSoftwareCatalogsAndObjects({ orgId }).then((deleted) => {
+        ? await deleteSoftwareCatalogsAndObjects({ orgId }, inStep).then((deleted) => {
             stats.tablesDeleted.software_versions =
               (stats.tablesDeleted.software_versions ?? 0) + deleted.versions;
             stats.totalRowsDeleted += deleted.versions;
             return deleted.catalogs;
           })
         : table === 'backup_snapshots'
-        ? await deleteBackupSnapshotsCascadeStep(orgId)
+        ? await deleteBackupSnapshotsCascadeStep(orgId, inStep)
         : table === 'ai_screenshots'
-        ? await deleteAiScreenshotsCascadeStep(orgId)
+        ? await deleteAiScreenshotsCascadeStep(orgId, inStep)
         : table === 'patch_compliance_reports'
-        ? await deletePatchComplianceReportsCascadeStep(orgId)
+        ? await deletePatchComplianceReportsCascadeStep(orgId, inStep)
+        : isTicketMailStep(table)
+        ? await deleteTicketMailCascadeStep(table, orgId, inStep).then((deleted) => {
+            for (const [mailTable, rows] of Object.entries(deleted.mail)) {
+              if (rows === 0) continue;
+              stats.tablesDeleted[mailTable] = (stats.tablesDeleted[mailTable] ?? 0) + rows;
+              stats.totalRowsDeleted += rows;
+            }
+            return deleted.count;
+          })
         : AUDIT_ADMIN_REQUIRED_TABLES.has(table) && hasDedicatedAuditAdminPool()
         // AUDIT_ADMIN_DATABASE_URL set: run this table's step on the dedicated
         // breeze_audit_admin login, which keeps working after breeze_app's
         // membership is revoked (#915, #11929). Same one-transaction-per-table
         // shape and the same erasure marker as the branch below.
         ? await withAuditAdminTransaction(async (adminTx) => {
+            await opts.holdClaim?.(adminTx);
             await adminTx.execute(sql`SELECT set_config('breeze.backup_erasure_org', ${orgId}, true)`);
             return extractRowCount(await adminTx.execute(orgRowsDeleteSql(table, orgId)));
           })
-        : await dbModule.withSystemDbAccessContext(async () => {
+        : await inStep(async () => {
             // Every walk transaction is marked as this org's erasure, so the
             // on-delete fence trigger records any backup source row deleted in
             // it — including through an ON DELETE CASCADE from this table.
@@ -2687,6 +2789,8 @@ async function cascadeDeleteOrgInternal(
             if (assignmentClear) {
               assignmentsCleared = extractRowCount(await dbModule.db.execute(assignmentClear(orgId)));
             }
+            // Same rule: the links that name these rows go with them (FEATURE_LINK_CLEARS).
+            if (linkClear) linksCleared = extractRowCount(await dbModule.db.execute(linkClear(orgId)));
             if (table === 'device_network_isolations' || table === 'devices' || table === 'organizations') {
               await assertIsolationErasureSafe(orgId);
             }
@@ -2700,8 +2804,14 @@ async function cascadeDeleteOrgInternal(
           (stats.tablesDeleted.config_policy_assignments ?? 0) + assignmentsCleared;
         stats.totalRowsDeleted += assignmentsCleared;
       }
+      if (linksCleared > 0) {
+        stats.tablesDeleted.config_policy_feature_links =
+          (stats.tablesDeleted.config_policy_feature_links ?? 0) + linksCleared;
+        stats.totalRowsDeleted += linksCleared;
+      }
       await __tenantCascadeTestHooks.afterTableStep?.(table, orgId);
     } catch (err) {
+      if (err instanceof ErasureClaimLostError) throw err;
       // A precondition refusal found mid-walk (the `backup_snapshots`
       // re-check above found a hold that appeared after the entry check).
       // Unlike the entry-point refusal, the tables walked so far are already
@@ -2791,7 +2901,7 @@ async function cascadeDeleteOrgInternal(
   if (scopedHold) {
     try {
       const engineKeys = sql`ARRAY[${sql.join(ORG_LIFECYCLE_INTERNAL_SETTINGS_KEYS.map((k) => sql`${k}`), sql`, `)}]::text[]`;
-      await dbModule.withSystemDbAccessContext(() => dbModule.db.execute(sql`
+      await inStep(() => dbModule.db.execute(sql`
         UPDATE organizations
            SET settings = COALESCE(
                  CASE WHEN jsonb_typeof(settings) = 'object' THEN
@@ -2804,6 +2914,7 @@ async function cascadeDeleteOrgInternal(
                ${sql.join(EVIDENCE_HOLD_SCRUBBED_ORG_COLUMNS.map((c) => sql`${sql.identifier(c)} = NULL`), sql`, `)}
          WHERE id = ${orgId}::uuid`));
     } catch (err) {
+      if (err instanceof ErasureClaimLostError) throw err;
       await writeErasureFailedAudit(orgId, performedBy, performedByEmail, 'organizations (evidence-hold stamp)', stats, err);
       throw new Error(
         `[tenantCascade] stamping the scoped evidence-hold erasure failed for org=${orgId}; the erasure is rerunnable: ${
@@ -2930,18 +3041,63 @@ const CONFIG_POLICY_ASSIGNMENT_TARGET_CLEARS: Readonly<Record<string, (orgId: st
   });
 
 /**
- * Fail closed if the computed walk order would delete an assignment target
- * (and so its assignments) before `backup_snapshots`, where the legal-hold
- * re-check runs. Checked before anything is deleted.
+ * config_policy_feature_links rows that name what a walk step deletes, keyed
+ * by that step's table.
+ *
+ * A link has no org_id: it goes with its policy at the `configuration_policies`
+ * step (config_policy_id is ON DELETE CASCADE). Its `feature_policy_id` names a
+ * library policy, a backup profile or (older links) a backup destination, with
+ * no FK the walk order could follow, and triggers check that reference whenever
+ * the named row goes (23503/23514). A table that the walk reaches before
+ * `configuration_policies` therefore stopped the erasure, every time. Clearing
+ * the links in the SAME transaction as the DELETE keeps every trigger as it is
+ * and makes the walk independent of where such a table lands in the order.
+ *
+ * `config_policy_backup_settings` repeats what its backup link names, and the
+ * two must agree at every commit, so that step takes every backup link of the
+ * org's policies; the settings rows go with them (ON DELETE CASCADE).
+ * `backup_profiles` and `backup_configs` come after it (FK order), so their
+ * links are gone by then. The backup legal-hold check reads backup links: that
+ * step runs after `backup_snapshots`, and cascadeDeleteOrg refuses to walk an
+ * order where it does not. The library tables may run before
+ * it; no backup link names them.
+ *
+ * Only links of this org's own policies are cleared. A link of anyone else's
+ * policy that named one of these rows would be a cross-tenant reference: the
+ * trigger still refuses that delete.
  */
-function assertAssignmentClearsFollowSnapshots(order: ReadonlyArray<string>): void {
+/** Exported for the test that compares it with the live triggers. */
+export const FEATURE_LINK_LIBRARY_TABLES = [
+  'alert_rules', 'automation_policies', 'maintenance_windows', 'peripheral_policies',
+  'security_policies', 'sensitive_data_policies', 'software_policies',
+] as const;
+const FEATURE_LINK_CLEARS: Readonly<Record<string, (orgId: string) => ReturnType<typeof sql>>> = Object.freeze({
+  config_policy_backup_settings: (orgId: string) => sql`
+    DELETE FROM config_policy_feature_links
+     WHERE feature_type = 'backup'
+       AND config_policy_id IN (SELECT id FROM configuration_policies WHERE org_id = ${orgId}::uuid)
+  `,
+  ...Object.fromEntries(FEATURE_LINK_LIBRARY_TABLES.map((table) => [table, (orgId: string) => sql`
+    DELETE FROM config_policy_feature_links
+     WHERE feature_policy_id IN (SELECT id FROM ${sql.identifier(table)} WHERE org_id = ${orgId}::uuid)
+       AND config_policy_id IN (SELECT id FROM configuration_policies WHERE org_id = ${orgId}::uuid)
+  `])),
+});
+
+/**
+ * Fail closed if the computed walk order would delete an assignment target
+ * (and so its assignments) or the backup settings (and so their links) before
+ * `backup_snapshots`, where the legal-hold re-check runs. Checked before
+ * anything is deleted.
+ */
+function assertHoldInputsFollowSnapshots(order: ReadonlyArray<string>): void {
   const snapshotsAt = order.indexOf('backup_snapshots');
-  const early = Object.keys(CONFIG_POLICY_ASSIGNMENT_TARGET_CLEARS)
+  const early = [...Object.keys(CONFIG_POLICY_ASSIGNMENT_TARGET_CLEARS), 'config_policy_backup_settings']
     .filter((table) => order.includes(table) && (snapshotsAt < 0 || order.indexOf(table) < snapshotsAt));
   if (early.length > 0) {
     throw new Error(
       `[tenantCascade] cascade order deletes ${early.join(', ')} before backup_snapshots; `
-      + 'their config_policy_assignments feed the legal-hold re-check, refusing to erase',
+      + 'their configuration policy rows feed the legal-hold re-check, refusing to erase',
     );
   }
 }
@@ -3219,6 +3375,16 @@ export async function cascadeDeletePartner(
         DELETE FROM config_policy_assignments
         WHERE level = 'device_group'
           AND target_id IN (SELECT id FROM device_groups WHERE partner_id = ${partnerId})
+      `,
+    },
+    // The partner's own policies: their links name rows the sweep deletes table
+    // by table, and triggers refuse that while the link is there (the org-axis
+    // twin is FEATURE_LINK_CLEARS). Partner-owned policies go below anyway.
+    {
+      table: 'config_policy_feature_links',
+      clearSql: sql`
+        DELETE FROM config_policy_feature_links
+        WHERE config_policy_id IN (SELECT id FROM configuration_policies WHERE partner_id = ${partnerId})
       `,
     },
     {

@@ -6,11 +6,14 @@ import (
 	"log/slog"
 	"os"
 	"path"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/breeze-rmm/agent/internal/backup/extsort"
+	"github.com/breeze-rmm/agent/internal/backup/manifestsource"
 	"github.com/breeze-rmm/agent/internal/backup/objectkey"
 	"github.com/breeze-rmm/agent/internal/backup/providers"
 )
@@ -33,9 +36,11 @@ type VaultConfig struct {
 // references, wherever it lives (#11857). Sync copies by the manifest and
 // retention keeps by the manifests of the snapshots it keeps.
 type VaultManager struct {
+	scratch string // Set on the per-run copy for automatic sync and retention.
 	config  VaultConfig
 	primary providers.BackupProvider
 	vault   providers.BackupProvider // LocalProvider pointed at VaultPath
+	free    extsort.FreeSpace        // A test seam: nil measures the drive.
 }
 
 // vaultMu serializes the vault's mutations (sync and retention) within the
@@ -100,7 +105,7 @@ func NewVaultManager(cfg VaultConfig, primary providers.BackupProvider) (*VaultM
 func (v *VaultManager) SyncSnapshot(snapshotID string) (*VaultSyncResult, error) {
 	vaultMu.Lock()
 	defer vaultMu.Unlock()
-	return v.syncSnapshotFrom(v.primary, snapshotID)
+	return v.syncSnapshotFrom(v.primary, snapshotID, nil)
 }
 
 // syncSnapshotFrom copies snapshotID from primary into the vault:
@@ -112,6 +117,10 @@ func (v *VaultManager) SyncSnapshot(snapshotID string) (*VaultSyncResult, error)
 //     or in the vault (checkSnapshotDirectories).
 //  3. Copy each object the vault lacks, at the same key.
 //  4. Only when every object is in the vault, upload the manifest.
+//  5. Run retain, which may be nil. Its error is returned with the result.
+//  6. Replace the copies the vault already held that an earlier version cut
+//     (replaceCutCopies). Last, because each needs room for a second, larger
+//     copy: retention has made some, and this snapshot no longer needs any.
 //
 // Any object that cannot be copied fails the sync and the manifest is not
 // uploaded, so the vault never presents a snapshot it cannot restore. The
@@ -121,7 +130,7 @@ func (v *VaultManager) SyncSnapshot(snapshotID string) (*VaultSyncResult, error)
 // every spelling (vaultKeyFold), so no complete vault snapshot references
 // them. Anything not proven absent is left: an orphan costs space, a wrong
 // delete costs a backup.
-func (v *VaultManager) syncSnapshotFrom(primary providers.BackupProvider, snapshotID string) (*VaultSyncResult, error) {
+func (v *VaultManager) syncSnapshotFrom(primary providers.BackupProvider, snapshotID string, retain func() error) (*VaultSyncResult, error) {
 	if primary == nil {
 		return nil, errors.New("primary provider is required")
 	}
@@ -132,20 +141,22 @@ func (v *VaultManager) syncSnapshotFrom(primary providers.BackupProvider, snapsh
 	manifestKey := path.Join(prefix, snapshotManifestKey)
 
 	// 1. Download the manifest from primary and read the keys it references.
-	manifestTmp, err := os.CreateTemp("", "vault-manifest-*.json")
+	source, err := manifestsource.OpenManifest(primary, snapshotID, manifestsource.Options{Key: manifestKey, KeepParts: true, RootDir: v.scratch, StagingDir: v.scratch})
 	if err != nil {
-		return nil, fmt.Errorf("failed to create temp manifest: %w", err)
-	}
-	manifestTmpPath := manifestTmp.Name()
-	_ = manifestTmp.Close()
-	defer os.Remove(manifestTmpPath)
-
-	if err := primary.Download(manifestKey, manifestTmpPath); err != nil {
 		return nil, fmt.Errorf("failed to download manifest from primary: %w", err)
 	}
-	manifest, err := readManifestReferences(manifestTmpPath, snapshotID)
+	defer source.Close()
+	logical, err := source.File()
 	if err != nil {
 		return nil, fmt.Errorf("vault sync refused snapshot %s: %w", snapshotID, err)
+	}
+	manifest, err := readManifestReferences(logical.Name(), snapshotID)
+	if err != nil {
+		return nil, fmt.Errorf("vault sync refused snapshot %s: %w", snapshotID, err)
+	}
+
+	if manifest.laterCheckpoint {
+		return nil, errors.New("this backup is still in progress. Breeze left the vault unchanged. Sync the complete backup when it is ready")
 	}
 
 	// 2. Everything under the snapshot's own prefix on primary, plus every
@@ -162,11 +173,26 @@ func (v *VaultManager) syncSnapshotFrom(primary providers.BackupProvider, snapsh
 		// The manifest, under any spelling, is uploaded last (step 4): a copy
 		// under another spelling would make the snapshot visible to retention
 		// before its objects are in the vault.
+		// The segment directory is reserved. Never let an orphan or an
+		// alternate spelling overwrite a verified part via the ordinary copy.
+		if source.Format == "v4" && vaultPartKey(file) {
+			if _, verified := source.PartPaths[file]; !verified {
+				continue
+			}
+		}
 		if _, isManifest := vaultManifestDirID(file); !isManifest {
 			want[file] = struct{}{}
 		}
 	}
+	for _, key := range source.SegmentKeys {
+		if _, listed := want[key]; !listed {
+			return nil, fmt.Errorf("%w: primary snapshot listing lacks segment %s", manifestsource.ErrInvalid, key)
+		}
+	}
 	for key := range manifest.refs {
+		if source.Format == "v4" && vaultPartKey(key) {
+			return nil, fmt.Errorf("%w: file references reserved manifest segment path %q", manifestsource.ErrInvalid, key)
+		}
 		want[key] = struct{}{}
 	}
 	delete(want, manifestKey)
@@ -175,6 +201,7 @@ func (v *VaultManager) syncSnapshotFrom(primary providers.BackupProvider, snapsh
 	// 3. Copy what the vault lacks. The vault is listed once per snapshot
 	// prefix the objects fall under.
 	inVault, listed := v.vaultObjectsUnder(objects)
+	_, rootPresent := inVault.folded[vaultKeyFold(manifestKey)]
 	var errs []error
 	// copied holds only keys proven absent before this run: their prefix was
 	// listed and held no object under ANY spelling of the key (vaultKeyFold).
@@ -188,12 +215,31 @@ func (v *VaultManager) syncSnapshotFrom(primary providers.BackupProvider, snapsh
 	for _, file := range objects {
 		// Skipping the copy needs the exact key: on a case-sensitive vault a
 		// differently-spelled object is a different object.
+		partPath, segment := source.PartPaths[file]
 		if _, exists := inVault.exact[file]; exists {
+			if segment {
+				if err := v.checkVaultSegment(file, partPath); err != nil {
+					errs = append(errs, err)
+				}
+			}
 			continue
 		}
-		if err := v.copyFromPrimary(primary, file); err != nil {
-			errs = append(errs, err)
-			slog.Warn("vault sync: object not copied", "snapshotId", snapshotID, "key", file, "error", err.Error())
+		// Upload the stored bytes we verified, without a second GET that
+		// could return different bytes from the primary.
+		var copyErr error
+		if segment {
+			copyErr = v.vault.Upload(partPath, file)
+		} else {
+			copyErr = v.copyFromPrimary(primary, file)
+		}
+		if copyErr != nil {
+			errs = append(errs, copyErr)
+			slog.Warn("vault sync: object not copied", "snapshotId", snapshotID, "key", file, "error", copyErr.Error())
+			continue
+		}
+		// A retry can repair a missing part under an already visible
+		// root. Never undo that repair on a subsequent copy failure.
+		if segment && rootPresent {
 			continue
 		}
 		if _, preexisting := inVault.folded[vaultKeyFold(file)]; listed[snapshotIDOfKey(file)] && !preexisting {
@@ -207,7 +253,7 @@ func (v *VaultManager) syncSnapshotFrom(primary providers.BackupProvider, snapsh
 	}
 
 	// 4. Every object is in the vault: the manifest makes the snapshot visible.
-	if err := v.vault.Upload(manifestTmpPath, manifestKey); err != nil {
+	if err := v.vault.Upload(source.RootPath, manifestKey); err != nil {
 		v.removeCopied(snapshotID, copied)
 		return nil, fmt.Errorf("vault sync failed at manifest upload: %w", err)
 	}
@@ -227,7 +273,61 @@ func (v *VaultManager) syncSnapshotFrom(primary providers.BackupProvider, snapsh
 
 	slog.Info("vault sync completed", "snapshotId", snapshotID,
 		"objects", len(held), "referencedObjects", manifest.externalRefs)
-	return syncResult, nil
+
+	// 5. and 6. Only copies from before this run can be cut.
+	var retainErr error
+	if retain != nil {
+		retainErr = retain()
+	}
+	for key := range manifest.large {
+		if _, exists := inVault.exact[key]; !exists {
+			delete(manifest.large, key)
+		}
+	}
+	if v.replaceCutCopies(primary, snapshotID, manifest.large) {
+		if totalSize, ok := v.vaultSizeOf(held); ok {
+			syncResult.TotalBytes = totalSize
+		}
+	}
+	return syncResult, retainErr
+}
+
+// vaultPartKey recognizes the reserved directory under any snapshot ID.
+func vaultPartKey(key string) bool {
+	parts := strings.SplitN(path.Clean(filepath.ToSlash(key)), "/", 4)
+	return len(parts) >= 3 && vaultKeyFold(parts[2]) == "manifest-parts"
+}
+
+// A listed segment might be left from an interrupted sync. Verify it before
+// publishing a root over it, without replacing an immutable segment.
+func (v *VaultManager) checkVaultSegment(key, partPath string) error {
+	info, err := os.Stat(partPath)
+	if err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(partPath), "existing-")
+	if err != nil {
+		return err
+	}
+	dst := tmp.Name()
+	defer func() { _ = os.Remove(dst) }()
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := manifestsource.DownloadPlain(v.vault, key, dst, info.Size()); err != nil {
+		if errors.Is(err, providers.ErrDownloadLimit) || errors.Is(err, providers.ErrObjectNotFound) {
+			return fmt.Errorf("%w: check vault segment %s: %w", manifestsource.ErrInvalid, key, err)
+		}
+		return fmt.Errorf("check vault segment %s: %w", key, err)
+	}
+	digest, err := SHA256File(dst)
+	if err != nil {
+		return err
+	}
+	if !strings.HasSuffix(key, "-"+digest+".bin") {
+		return fmt.Errorf("%w: vault segment digest mismatch for %s", manifestsource.ErrInvalid, key)
+	}
+	return nil
 }
 
 // distinctByFold returns keys without the later ones whose vaultKeyFold
@@ -263,7 +363,7 @@ func (v *VaultManager) removeCopied(snapshotID string, copied []string) {
 // temporary file renamed over the key, so an interrupted copy never leaves a
 // truncated object that a later sync would take as present.
 func (v *VaultManager) copyFromPrimary(primary providers.BackupProvider, key string) error {
-	tmpFile, err := os.CreateTemp("", "vault-sync-*")
+	tmpFile, err := os.CreateTemp(v.scratch, "vault-sync-*")
 	if err != nil {
 		return fmt.Errorf("temp file for %s: %w", key, err)
 	}
@@ -388,9 +488,10 @@ func (v *VaultManager) EnforceRetention() error {
 // rest. A dropped snapshot's objects (those under its own prefix, and those
 // its manifest references under older prefixes) are deleted unless a kept
 // snapshot's manifest references them or they lie under a kept snapshot's
-// own prefix; its manifest is deleted last, and only once every other
-// deletion for it succeeded, so a partly-deleted snapshot stays listed and
-// the next retention finishes it.
+// own prefix. The manifest is deleted last among ordinary objects, so a
+// partly-deleted snapshot stays listed and the next retention finishes it.
+// Only v4 segments follow the root. An interruption then leaves orphans,
+// never a visible root with missing segments.
 //
 // Every keep decision compares folded keys (vaultKeyFold). The vault listing
 // returns keys as stored on disk, and on a case- or normalization-insensitive
@@ -420,8 +521,8 @@ func (v *VaultManager) enforceRetention() error {
 	keep := vaultKeepSet{keys: map[string]struct{}{}, ids: map[string]struct{}{}}
 	for _, snap := range kept {
 		keep.ids[vaultKeyFold(snap.id)] = struct{}{}
-		ts, err := v.scanVaultManifest(snap.manifestKey, snap.id, func(key string, _ objectkey.Parsed) {
-			keep.keys[vaultKeyFold(key)] = struct{}{}
+		ts, err := v.scanVaultManifest(snap.manifestKey, snap.id, func(f *SnapshotFile, _ objectkey.Parsed) {
+			keep.keys[vaultKeyFold(f.BackupPath)] = struct{}{}
 		})
 		if err != nil {
 			return fmt.Errorf("vault retention deleted nothing: kept snapshot %s could not be read again: %w", snap.id, err)
@@ -460,7 +561,7 @@ type vaultKeepSet struct {
 }
 
 // dropVaultSnapshot deletes one dropped snapshot's objects that keep does not
-// hold, then its manifest (see enforceRetention).
+// hold, then its manifest and finally its segments (see enforceRetention).
 func (v *VaultManager) dropVaultSnapshot(snap vaultSnapshot, keep vaultKeepSet) error {
 	m, err := v.readVaultManifest(snap.manifestKey, snap.id)
 	if err != nil {
@@ -479,7 +580,8 @@ func (v *VaultManager) dropVaultSnapshot(snap vaultSnapshot, keep vaultKeepSet) 
 	}
 	m = nil
 
-	// The manifest, under any spelling, is deleted last.
+	// The manifest, under any spelling, is deleted last except for its segments.
+	var segments []string
 	manifestFold := vaultKeyFold(snap.manifestKey)
 	var errs []error
 	keptForNewer := map[string]struct{}{}
@@ -500,6 +602,14 @@ func (v *VaultManager) dropVaultSnapshot(snap vaultSnapshot, keep vaultKeepSet) 
 		if _, underKept := keep.ids[vaultKeyFold(parsed.SnapshotID)]; underKept {
 			continue
 		}
+		if vaultPartKey(key) {
+			// A hostile reference can name another snapshot's segment.
+			// Only its own root's deletion permits deleting it.
+			if parsed.SnapshotID == snap.id {
+				segments = append(segments, key)
+			}
+			continue
+		}
 		if err := v.vault.Delete(key); err != nil && !errors.Is(err, providers.ErrObjectNotFound) {
 			errs = append(errs, fmt.Errorf("delete %s: %w", key, err))
 		}
@@ -511,6 +621,14 @@ func (v *VaultManager) dropVaultSnapshot(snap vaultSnapshot, keep vaultKeepSet) 
 	}
 	if err := v.vault.Delete(snap.manifestKey); err != nil && !errors.Is(err, providers.ErrObjectNotFound) {
 		return fmt.Errorf("delete %s: %w", snap.manifestKey, err)
+	}
+	for _, key := range segments {
+		if err := v.vault.Delete(key); err != nil && !errors.Is(err, providers.ErrObjectNotFound) {
+			errs = append(errs, fmt.Errorf("delete %s: %w", key, err))
+		}
+	}
+	if len(errs) > 0 {
+		return errors.Join(errs...)
 	}
 	slog.Info("vault retention: deleted snapshot", "snapshotId", snap.id,
 		"keptForNewerSnapshots", len(keptForNewer))
@@ -529,16 +647,20 @@ func (v *VaultManager) SyncAfterBackup(snapshotID string) (*VaultSyncResult, err
 func (v *VaultManager) SyncAfterBackupFrom(primary providers.BackupProvider, snapshotID string) (*VaultSyncResult, error) {
 	vaultMu.Lock()
 	defer vaultMu.Unlock()
-	result, err := v.syncSnapshotFrom(primary, snapshotID)
+	dir, _, release, err := newBackupScratch()
 	if err != nil {
-		return result, err
+		return nil, err
 	}
-	if err := v.enforceRetention(); err != nil {
+	defer release()
+	run := *v
+	run.scratch = dir
+	result, err := run.syncSnapshotFrom(primary, snapshotID, run.enforceRetention)
+	if err != nil && result != nil {
 		// The command still fails (as a retention error always has), but the
 		// message says the snapshot itself reached the vault.
 		return result, fmt.Errorf("snapshot %s was copied to the vault, but %w", snapshotID, err)
 	}
-	return result, nil
+	return result, err
 }
 
 // GetStatus returns the current vault status including snapshot count and

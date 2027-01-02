@@ -338,7 +338,7 @@ describe('run_script escapes the ambient transaction for dispatch + poll (#3409 
     expect(waitOrder).toBeGreaterThan(dispatchOrder);
   });
 
-  it('preloads the variable scope inside the same escape, and forwards it to dispatch (#3409 PR2 Task 4)', async () => {
+  it('loads the variable scope before the dispatch transaction opens, and forwards it (#3409 PR2 Task 4, #15416)', async () => {
     const scope = { orgIds: new Set([ORG_B]) };
     vi.mocked(loadTenantVariableScope).mockResolvedValueOnce(scope as any);
     // Content MUST carry a {{var.*}} token — the preload is gated on it, so a
@@ -353,11 +353,13 @@ describe('run_script escapes the ambient transaction for dispatch + poll (#3409 
     expect(dispatchScriptToDevice).toHaveBeenCalledWith(
       expect.objectContaining({ variableScope: scope }),
     );
-    // The preload must run BEFORE dispatch, nested in the same escape — not
-    // a second independent context.
-    const preloadOrder = vi.mocked(loadTenantVariableScope).mock.invocationCallOrder[0]!;
+    // The loader opens a connection of its own, so the system context that
+    // dispatch runs in must not be open yet: the last one opened before
+    // dispatch opened after the load.
+    const loadOrder = vi.mocked(loadTenantVariableScope).mock.invocationCallOrder[0]!;
     const dispatchOrder = dispatchScriptToDevice.mock.invocationCallOrder[0]!;
-    expect(preloadOrder).toBeLessThan(dispatchOrder);
+    const opened = vi.mocked(withSystemDbAccessContext).mock.invocationCallOrder.filter((order) => order < dispatchOrder);
+    expect(opened.at(-1)).toBeGreaterThan(loadOrder);
   });
 });
 

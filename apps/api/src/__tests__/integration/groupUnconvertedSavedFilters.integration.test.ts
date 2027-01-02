@@ -9,7 +9,7 @@ import './setup';
 
 import { randomUUID } from 'crypto';
 import { Hono } from 'hono';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { sql } from 'drizzle-orm';
 
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
@@ -22,6 +22,20 @@ import { createOrganization, setupTestEnvironment } from './db-utils';
 import { HAS_DB, WEB_RULE, call, memberOf, setup, unique } from './deviceGroupSaveFixtures';
 
 const runDb = it.runIf(HAS_DB);
+
+// Ids whose classification throws after its savepoint ran a real query (the save service's checks, wrapped).
+const throwing = vi.hoisted(() => ({ ids: new Set<string>() }));
+vi.mock('../../services/deviceGroupSave', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/deviceGroupSave')>();
+  return {
+    ...actual,
+    checkConvertedOrgGroup: async (...args: Parameters<typeof actual.checkConvertedOrgGroup>) => {
+      const checked = await actual.checkConvertedOrgGroup(...args);
+      if (throwing.ids.has(args[0].id)) throw new Error('classification failed on purpose');
+      return checked;
+    },
+  };
+});
 const sys = <T>(fn: () => Promise<T>) => runOutsideDbContext(() => withSystemDbAccessContext(fn));
 
 async function savedFilter(orgId: string, values: Partial<typeof savedFilters.$inferInsert> = {}) {
@@ -183,27 +197,59 @@ describe('GET /groups/unconverted-saved-filters', () => {
   runDb('a row whose classification throws a deterministic error is listed classification_failed through a real savepoint; the other rows are intact', async () => {
     const f = await setup();
     const orgId = f.env.organization.id;
-    // Stored as JSON text: parses, but nests deeper than the rule parser can walk (RangeError).
-    // The depth sits between two stack-bound limits, measured on Node 22 at the default
-    // stack: the classifier overflows from about 660-760 levels, while JSON.stringify of
-    // the listed row (which echoes the rule) overflows from about 1830 levels on Linux
-    // arm64, 2085 on Linux x64 and 3440 on macOS arm64. At 3000 the classifier threw as
-    // intended but the response itself failed to serialize on Linux CI (a 500).
-    const depth = 1200;
-    const deep = '{"operator":"AND","conditions":['.repeat(depth) + '{"field":"hostname","operator":"equals","value":"x"}' + ']}'.repeat(depth);
-    // The listed row echoes the rule, so the response must still serialize it here.
-    expect(() => JSON.stringify(JSON.parse(deep)), 'fixture rule too deep for the response serializer').not.toThrow();
     const ids = [randomUUID(), randomUUID(), randomUUID()].sort();
     await savedFilter(orgId, { id: ids[0], conditions: '{not json' });
-    await savedFilter(orgId, { id: ids[1], conditions: deep });
+    await savedFilter(orgId, { id: ids[1] });
     await savedFilter(orgId, { id: ids[2], conditions: { operator: 'AND', conditions: [{ field: 'noSuchField', operator: 'equals', value: 1 }] } });
+    // The middle row's classification fails inside its savepoint, after a real query ran there.
+    throwing.ids.add(ids[1]!);
 
     const res = await call(f, 'GET', '/groups/unconverted-saved-filters');
 
     expect(res.status, JSON.stringify(res.body).slice(0, 300)).toBe(200);
     const reasons = (res.body.data as Array<{ id: string; reason: string; details: string[] }>).map((row) => [row.id, row.reason]);
     expect(reasons).toEqual([[ids[0], 'invalid_json'], [ids[1], 'classification_failed'], [ids[2], 'invalid_filter']]);
-    expect(res.body.data[1].details).toEqual(['Maximum call stack size exceeded']);
+    expect(res.body.data[1].details).toEqual(['classification failed on purpose']);
+  });
+
+  runDb('a stored rule nested deeper than a rule may be is listed invalid_filter with its rule as null, and GET /filters still answers (#13435)', async () => {
+    const f = await setup();
+    const orgId = f.env.organization.id;
+    const levels = 4000;
+    const deepText = '{"operator":"AND","conditions":['.repeat(levels) + '{"field":"hostname","operator":"equals","value":"x"}' + ']}'.repeat(levels);
+    // Deeper than the response serializer can walk on any platform measured (Linux ~1,830, macOS ~3,300 levels).
+    expect(() => JSON.stringify(JSON.parse(deepText)), 'fixture must be too deep to serialize').toThrow(RangeError);
+    const ids = [randomUUID(), randomUUID(), randomUUID()].sort();
+    // Stored as a jsonb object (cast in Postgres: the client could not serialize it) and as JSON text.
+    await sys(() => db.execute(sql`INSERT INTO saved_filters (id, org_id, name, conditions) VALUES (${ids[0]}, ${orgId}, ${unique('deep')}, ${deepText}::jsonb)`));
+    await savedFilter(orgId, { id: ids[1], conditions: deepText });
+    await savedFilter(orgId, { id: ids[2], conditions: { operator: 'AND', conditions: [{ field: 'noSuchField', operator: 'equals', value: 1 }] } });
+
+    const res = await call(f, 'GET', '/groups/unconverted-saved-filters');
+
+    expect(res.status, JSON.stringify(res.body).slice(0, 300)).toBe(200);
+    const rows = res.body.data as Array<{ id: string; reason: string; details: string[]; conditions: unknown }>;
+    expect(rows.map((row) => [row.id, row.reason])).toEqual([[ids[0], 'invalid_filter'], [ids[1], 'invalid_filter'], [ids[2], 'invalid_filter']]);
+    expect(rows[0]!.details).toEqual(['The rule is nested more than 200 levels deep']);
+    expect(rows[0]!.conditions).toBeNull();
+    // The JSON text reaches the route parsed (the jsonb column mapping parses a stored string), so it is null too.
+    expect(rows[1]!.conditions).toBeNull();
+
+    const filtersApp = new Hono().route('/filters', filterRoutes);
+    const get = async (path: string) => {
+      const response = await filtersApp.request(path, { headers: { Authorization: `Bearer ${f.token}` } });
+      return { status: response.status, body: await response.json().catch(() => null) };
+    };
+    const filters = await get('/filters');
+    expect(filters.status, JSON.stringify(filters.body).slice(0, 300)).toBe(200);
+    const listed = new Map((filters.body.data as Array<{ id: string; conditions: unknown }>).map((row) => [row.id, row.conditions]));
+    expect(listed.get(ids[0]!)).toBeNull();
+    const one = await get(`/filters/${ids[0]}`);
+    expect(one.status).toBe(200);
+    expect(one.body.data.conditions).toBeNull();
+
+    const report = await runSavedFilterConversion('report', { orgIds: [orgId], store: null });
+    expect(report.skipped.invalid_filter).toBe(3);
   });
 
   runDb('is not taken for a group id', async () => {

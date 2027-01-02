@@ -63,6 +63,10 @@ describe('seeded Org Technician is not the ceiling for backup/vault/report tools
   it('cannot run generate_report `generate` (route requires reports:export)', () => {
     expect(allows(ORG_TECHNICIAN, 'generate_report', { action: 'generate' })).toBe(false);
   });
+  it('cannot read generate_report `data` (routes/reports/data.ts requires reports:export)', () => {
+    expect(allows(ORG_TECHNICIAN, 'generate_report', { action: 'data' })).toBe(false);
+    expect(allows(parseGrants(['reports:read', 'reports:export']), 'generate_report', { action: 'data' })).toBe(true);
+  });
   it('can still run the report read actions it legitimately holds', () => {
     expect(allows(ORG_TECHNICIAN, 'generate_report', { action: 'list' })).toBe(true);
     expect(allows(ORG_TECHNICIAN, 'generate_report', { action: 'download' })).toBe(true);
@@ -94,6 +98,11 @@ describe('seeded Org Technician is not the ceiling for backup/vault/report tools
     expect(allows(ORG_TECHNICIAN, 'query_backups', { action: 'list_jobs' })).toBe(false);
     expect(allows(parseGrants(['organizations:read']), 'query_backups', { action: 'list_jobs' })).toBe(true);
   });
+  it.each(['list_seed_series', 'list_seed_outstanding'])('query_backups %s requires backup:read', action => {
+    expect(allows(parseGrants(['organizations:read']), 'query_backups', { action })).toBe(false);
+    expect(allows(parseGrants(['backup:read']), 'query_backups', { action })).toBe(true);
+  });
+
   it('query_backups list_configs is denied to Org Technician and allowed only with backup:read', () => {
     expect(allows(ORG_TECHNICIAN, 'query_backups', { action: 'list_configs' })).toBe(false);
     expect(allows(parseGrants(['backup:read']), 'query_backups', { action: 'list_configs' })).toBe(true);
@@ -180,6 +189,25 @@ describe('file_operations write/rename/mkdir require scripts:execute, like file 
   });
   it.each(['list', 'read', 'delete'])('%s is not raised to scripts:execute', (action) => {
     expect(allows(parseGrants(['devices:execute']), 'file_operations', { action })).toBe(true);
+  });
+});
+
+describe('registry_operations set_value/create_key/delete_key require scripts:execute, like the registry write routes', () => {
+  // routes/systemTools/registry.ts requireScriptsExecute.
+  const WRITES = ['set_value', 'create_key', 'delete_key'];
+  it.each(WRITES)('%s is denied to devices:execute without scripts:execute', (action) => {
+    expect(allows(parseGrants(['devices:read', 'devices:execute']), 'registry_operations', { action })).toBe(false);
+  });
+  it.each(WRITES)('%s is allowed with devices:execute + scripts:execute', (action) => {
+    expect(allows(parseGrants(['devices:execute', 'scripts:execute']), 'registry_operations', { action })).toBe(true);
+  });
+  it.each(WRITES)('%s is allowed to every seeded role that runs scripts', (action) => {
+    expect(allows(ORG_TECHNICIAN, 'registry_operations', { action })).toBe(true);
+    expect(allows(grantsOf('Partner Technician'), 'registry_operations', { action })).toBe(true);
+    expect(allows(grantsOf('Org Admin'), 'registry_operations', { action })).toBe(true);
+  });
+  it.each(['read_key', 'get_value'])('%s is not raised to scripts:execute', (action) => {
+    expect(allows(parseGrants(['devices:execute']), 'registry_operations', { action })).toBe(true);
   });
 });
 
@@ -277,6 +305,42 @@ describe('manage_quotes create_pay_link requires invoices:send (+ quotes:read), 
   });
   it('invoices:send + quotes:read is allowed', () => {
     expect(allows(parseGrants(['invoices:send', 'quotes:read']), 'manage_quotes', { action: 'create_pay_link' })).toBe(true);
+  });
+});
+
+describe('manage_dns_policy requires organizations:write, like PATCH /dns-security/policies/:id/domains', () => {
+  it.each(['add_block', 'remove_block', 'add_allow', 'remove_allow'])('the seeded Org Technician cannot %s', (action) => {
+    expect(allows(ORG_TECHNICIAN, 'manage_dns_policy', { action })).toBe(false);
+  });
+  it('a role with organizations:write is allowed', () => {
+    expect(allows(parseGrants(['organizations:write']), 'manage_dns_policy', { action: 'add_block' })).toBe(true);
+  });
+});
+
+describe('manage_invoices create_pay_link requires invoices:send, like POST /invoices/:id/pay-link', () => {
+  it('invoices:write alone is refused', () => {
+    expect(allows(parseGrants(['invoices:write']), 'manage_invoices', { action: 'create_pay_link' })).toBe(false);
+  });
+  it('invoices:send is allowed', () => {
+    expect(allows(parseGrants(['invoices:send']), 'manage_invoices', { action: 'create_pay_link' })).toBe(true);
+  });
+});
+
+describe('disk_cleanup preview requires devices:execute, like POST /devices/:id/filesystem/cleanup-preview', () => {
+  it('devices:read alone is refused', () => {
+    expect(allows(parseGrants(['devices:read']), 'disk_cleanup', { action: 'preview' })).toBe(false);
+  });
+  it('the seeded Org Technician keeps the preview', () => {
+    expect(allows(ORG_TECHNICIAN, 'disk_cleanup', { action: 'preview' })).toBe(true);
+  });
+});
+
+describe('send_deployment_invites requires organizations:write, like POST /enrollment-keys/:id/installer-link', () => {
+  it('devices:write alone is refused', () => {
+    expect(allows(parseGrants(['devices:write']), 'send_deployment_invites', {})).toBe(false);
+  });
+  it('organizations:write is allowed', () => {
+    expect(allows(parseGrants(['organizations:write']), 'send_deployment_invites', {})).toBe(true);
   });
 });
 

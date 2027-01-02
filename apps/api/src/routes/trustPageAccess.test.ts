@@ -6,7 +6,8 @@ vi.mock('../middleware/auth', () => ({
     c.set('auth', { user: { id: 'u1', email: 'tech@msp.test' }, partnerId: 'p1', orgId: null, scope: c.req.header('x-scope') ?? 'partner', canAccessOrg: (id: string) => id === '11111111-1111-4111-8111-111111111111' });
     return next();
   },
-  requireScope: () => async (_c: any, next: any) => next(),
+  requireScope: (...scopes: string[]) => async (c: any, next: any) =>
+    (scopes.includes(c.get('auth').scope) ? next() : c.json({ error: 'Forbidden' }, 403)),
   requireMfa: () => async (c: any, next: any) => (c.req.header('x-mfa') === '1' ? next() : c.json({ error: 'MFA required', code: 'MFA_REQUIRED' }, 403)),
   requirePermission: (resource: string, action: string) => async (c: any, next: any) =>
     (c.req.header('x-allow') ?? '').split(',').includes(`${resource}:${action}`) ? next() : c.json({ error: 'Forbidden' }, 403),
@@ -15,7 +16,9 @@ const auditMock = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock('../services/auditService', () => ({ createAuditLogAsync: auditMock }));
 vi.mock('../services/sentry', () => ({ captureException: vi.fn() }));
 const svc = vi.hoisted(() => ({
-  listAccessRequests: vi.fn(async () => []), approveAccessRequest: vi.fn(), denyAccessRequest: vi.fn(async () => {}),
+  TRUST_ACCESS_REQUEST_SORTS: ['status', 'requester', 'company', 'requested', 'expires'] as const,
+  listAccessRequests: vi.fn(async (..._args: unknown[]) => [] as unknown[]),
+  pageAccessRequests: vi.fn(async (..._args: unknown[]) => ({ requests: [] as unknown[], total: 0 })), approveAccessRequest: vi.fn(), denyAccessRequest: vi.fn(async () => {}),
   revokeAccessGrant: vi.fn(async () => {}), resendAccessGrant: vi.fn(async () => {}),
 }));
 vi.mock('../services/trustPage/access/requests', () => svc);
@@ -48,6 +51,51 @@ describe('GET access-requests', () => {
     expect((await call('GET', `${base}?status=bogus`, { 'x-allow': READ })).status).toBe(400);
     expect((await call('GET', `/${OTHER}/trust-page/access-requests`, { 'x-allow': READ })).status).toBe(404);
     expect(svc.listAccessRequests).not.toHaveBeenCalled();
+  });
+});
+
+describe('GET access-requests, one page', () => {
+  const ONE = { id: REQ, status: 'pending_approval' };
+
+  it('a call without the new parameters answers as before, with the same one field', async () => {
+    svc.listAccessRequests.mockResolvedValueOnce([ONE]);
+    const res = await call('GET', base, { 'x-allow': READ });
+    expect(await res.json()).toEqual({ data: { requests: [ONE] } });
+    expect(svc.listAccessRequests).toHaveBeenCalledWith(ORG, undefined, expect.any(Date));
+    expect(svc.pageAccessRequests).not.toHaveBeenCalled();
+  });
+
+  it('with limit and offset it answers that page and the total', async () => {
+    svc.pageAccessRequests.mockResolvedValueOnce({ requests: [ONE], total: 137 });
+    const res = await call('GET', `${base}?status=pending_approval&limit=50&offset=100&search=%20ins%20&sort=requester&order=desc`, { 'x-allow': READ });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ data: { requests: [ONE], total: 137, limit: 50, offset: 100 } });
+    expect(svc.pageAccessRequests).toHaveBeenCalledWith(
+      ORG, { status: 'pending_approval', limit: 50, offset: 100, search: 'ins', sort: 'requester', order: 'desc' }, expect.any(Date),
+    );
+    expect(svc.listAccessRequests).not.toHaveBeenCalled();
+  });
+
+  it.each(['limit=0', 'limit=201', 'limit=x', 'offset=-1', 'sort=purpose', 'order=up', `search=${'x'.repeat(201)}`])('%s is a 400', async (query) => {
+    expect((await call('GET', `${base}?${query}`, { 'x-allow': READ })).status).toBe(400);
+    expect(svc.pageAccessRequests).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['nobody signed in', base, { authorization: '' }, 401],
+    ['a partner user without organizations:read', base, { 'x-allow': WRITE }, 403],
+    ['a partner user for an organization they may not open', `/${OTHER}/trust-page/access-requests`, { 'x-allow': READ }, 404],
+    ['a partner user for their organization', base, { 'x-allow': READ }, 200],
+    ['the system scope for any organization', `/${OTHER}/trust-page/access-requests`, { 'x-allow': READ, 'x-scope': 'system' }, 200],
+  ])('%s gets the same answer with and without a page', async (_who, path, headers, status) => {
+    expect((await call('GET', path, headers as never)).status).toBe(status);
+    expect((await call('GET', `${path}?limit=50&offset=0`, headers as never)).status).toBe(status);
+    expect(svc.pageAccessRequests).toHaveBeenCalledTimes(status === 200 ? 1 : 0);
+  });
+
+  it('an organization user is turned away by the scope of the route', async () => {
+    expect((await call('GET', `${base}?limit=50`, { 'x-allow': READ, 'x-scope': 'organization' })).status).toBe(403);
+    expect(svc.pageAccessRequests).not.toHaveBeenCalled();
   });
 });
 

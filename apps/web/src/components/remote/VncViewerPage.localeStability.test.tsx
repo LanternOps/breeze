@@ -18,6 +18,7 @@ import { fetchWithAuth } from '../../stores/auth';
 // page load dropped their remote session.
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
 }));
 
 // The viewer itself pulls in noVNC; this suite is about the mint effect only.
@@ -26,6 +27,9 @@ vi.mock('./VncViewer', () => ({
 }));
 
 const fetchMock = vi.mocked(fetchWithAuth);
+
+/** The page also reads its tunnel, for the header; this suite counts the tickets. */
+const ticketCalls = () => fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/ws-ticket'));
 
 const ticketRes = (): Response =>
   ({
@@ -44,7 +48,7 @@ describe('VncViewerPage — a locale change must not re-mint the tunnel ticket',
   it('does not POST a second ws-ticket when the language changes', async () => {
     render(<VncViewerPage tunnelId="tunnel-1" />);
 
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(ticketCalls()).toHaveLength(1));
     expect(fetchMock).toHaveBeenCalledWith('/tunnels/tunnel-1/ws-ticket', { method: 'POST' });
 
     // Exactly what happens on hydration for a user with a saved locale.
@@ -52,17 +56,17 @@ describe('VncViewerPage — a locale change must not re-mint the tunnel ticket',
 
     // Give any re-triggered effect a chance to fire before asserting absence.
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(ticketCalls()).toHaveLength(1);
   });
 
   it('still re-mints for a real retry, so the guard was not simply disabled', async () => {
     // The effect must remain reactive to `attempt`/`tunnelId` — a fix that
     // froze it entirely would pass the test above and break reconnect.
     const { rerender } = render(<VncViewerPage tunnelId="tunnel-1" />);
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(ticketCalls()).toHaveLength(1));
 
     rerender(<VncViewerPage tunnelId="tunnel-2" />);
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
-    expect(fetchMock).toHaveBeenLastCalledWith('/tunnels/tunnel-2/ws-ticket', { method: 'POST' });
+    await waitFor(() => expect(ticketCalls()).toHaveLength(2));
+    expect(ticketCalls().at(-1)).toEqual(['/tunnels/tunnel-2/ws-ticket', { method: 'POST' }]);
   });
 });

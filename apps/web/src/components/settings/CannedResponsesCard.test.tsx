@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
 const fetchWithAuth = vi.fn();
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
+vi.mock('../../stores/auth', () => ({ useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }), fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../../lib/authScope', () => ({ loginPathWithNext: () => '/login' }));
@@ -101,11 +101,18 @@ describe('CannedResponsesCard', () => {
     expect(body.name).toBe('Greeting v2');
   });
 
-  it('deletes a template via DELETE', async () => {
+  it('asks before it deletes, and names the canned response', async () => {
     routeFetch([{ id: 't-1', name: 'Greeting', body: 'Hi', category: null, sortOrder: 0, isActive: true }]);
     render(<CannedResponsesCard />);
     await screen.findByTestId('canned-response-row-t-1');
+    const deletes = () => fetchWithAuth.mock.calls.filter(([, init]) => init?.method === 'DELETE');
     fireEvent.click(screen.getByTestId('canned-response-delete-t-1'));
+    expect(screen.getByTestId('canned-response-delete-dialog')).toHaveTextContent('"Greeting"');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(deletes()).toHaveLength(0);
+
+    fireEvent.click(screen.getByTestId('canned-response-delete-t-1'));
+    fireEvent.click(screen.getByTestId('canned-response-delete-confirm'));
     await waitFor(() =>
       expect(fetchWithAuth).toHaveBeenCalledWith('/ticket-response-templates/t-1', expect.objectContaining({ method: 'DELETE' })),
     );

@@ -21,6 +21,7 @@ import {
   assertMacosInstallerPkgsReachable,
   serveWindowsBootstrapMsi,
 } from './installerBuilder';
+import { FETCH_BACKOFF_FIRST_MS } from './fetchBackoff';
 import { HELPER_FILENAMES } from './binarySource';
 import type { Context } from 'hono';
 import * as s3Storage from './s3Storage';
@@ -135,7 +136,7 @@ describe('fetchRegularMsi', () => {
     );
   });
 
-  // #7976: verifyGithubReleaseArtifactBuffer soft-passes (returns null) when
+  // #7976: verifyGithubReleaseArtifactFile soft-passes (returns null) when
   // no manifest key is configured outside production, so the GitHub MSI used
   // to be served unverified in that configuration. It must fail closed.
   it('refuses the GitHub MSI when no manifest public key is configured, outside production too', async () => {
@@ -329,7 +330,8 @@ describe('fetchRegularMsi', () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('boom', { status: 500 })));
     await expect(fetchRegularMsi()).rejects.toThrow(/Failed to fetch release artifact manifest: 500/);
 
-    // A subsequent call must retry, not replay the cached rejection.
+    // After the short pause (#13959) a call must retry, not replay the rejection.
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + FETCH_BACKOFF_FIRST_MS);
     const asset = Buffer.from('recovered-msi');
     const signed = signedReleaseManifest('breeze-agent.msi', asset);
     process.env.RELEASE_ARTIFACT_MANIFEST_PUBLIC_KEYS = signed.publicKey;
@@ -441,12 +443,16 @@ describe('startRegularMsiCacheWarmer', () => {
     const firstRoundCalls = fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/breeze-agent.msi')).length;
     expect(firstRoundCalls).toBe(1);
 
+    const manifestCalls = () => fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/release-artifact-manifest.json')).length;
+    const firstRoundManifestCalls = manifestCalls();
+
     // Advance past a full 5-minute cache TTL — a background refresh must have
-    // fired well before the entry would have gone stale.
+    // fired well before the entry would have gone stale. A refresh always
+    // re-verifies the signed manifest; since #13938 it skips the MSI body when
+    // the signed identity is unchanged, so the manifest fetch is what counts.
     await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
 
-    const secondRoundCalls = fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/breeze-agent.msi')).length;
-    expect(secondRoundCalls).toBeGreaterThan(firstRoundCalls);
+    expect(manifestCalls()).toBeGreaterThan(firstRoundManifestCalls);
   });
 
   it('is idempotent — calling it twice does not double the refresh rate', () => {
@@ -1947,6 +1953,45 @@ describe('buildMacosInstallerZip — install.sh waits and retries a busy (503) p
     expect(script).not.toMatch(/curl -fsSL[^\n]*-o "\$TMPPKG"/);
     expect(script).toContain('stayed busy serving other downloads (HTTP 503)');
     expect(() => execFileSync('bash', ['-n'], { input: script })).not.toThrow();
+  });
+});
+
+describe('a failed macOS package or Helper fetch is not repeated by every request (#13959)', () => {
+  const originalEnv = process.env;
+  const reset = () => { __resetVerifiedMacosPkgCache(); __resetVerifiedHelperInstallerCache(); };
+
+  beforeEach(() => {
+    process.env = { ...originalEnv, BINARY_VERSION: '1.2.3', RELEASE_ARTIFACT_MANIFEST_PUBLIC_KEYS: 'unused' };
+    reset();
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    process.env = originalEnv;
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+    reset();
+  });
+
+  it.each([
+    ['macOS package', () => fetchVerifiedMacosPkg('arm64'), () => fetchVerifiedMacosPkg('amd64')],
+    ['Helper installer', () => fetchVerifiedHelperInstaller('darwin'), () => fetchVerifiedHelperInstaller('linux')],
+  ])('%s: the source is asked again only after the pause, and per file', async (_name, fetchOne, fetchOther) => {
+    process.env.BINARY_SOURCE = 'github';
+    const source = vi.fn(async () => new Response('boom', { status: 500 }));
+    vi.stubGlobal('fetch', source);
+
+    await expect(fetchOne()).rejects.toThrow();
+    const perAttempt = source.mock.calls.length;
+    expect(perAttempt).toBeGreaterThan(0);
+    await expect(fetchOne()).rejects.toThrow();
+    expect(source).toHaveBeenCalledTimes(perAttempt);
+
+    await expect(fetchOther()).rejects.toThrow();
+    expect(source).toHaveBeenCalledTimes(perAttempt * 2);
+
+    vi.advanceTimersByTime(FETCH_BACKOFF_FIRST_MS);
+    await expect(fetchOne()).rejects.toThrow();
+    expect(source).toHaveBeenCalledTimes(perAttempt * 3);
   });
 });
 

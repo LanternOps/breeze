@@ -3,6 +3,8 @@ import { AlertCircle, Loader2, Monitor, RefreshCw, Zap } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
 import { fetchWithAuth } from '../../stores/auth';
+import { EntityLink } from '../shared/EntityLink';
+import { useStableT } from '@/lib/i18n/useStableT';
 import FeatureGate from '../shared/FeatureGate';
 import { useTranslation } from 'react-i18next';
 import { asList } from '@/lib/asList';
@@ -18,12 +20,12 @@ type InstantBootStatusRow = {
   startedAt?: string | null;
 };
 
-const statusConfig: Record<InstantBootStatusRow['status'], { label: string; className: string; icon: typeof Loader2 }> = {
-  booting: { label: 'Booting', className: 'text-primary bg-primary/10', icon: Loader2 },
-  running: { label: 'Running', className: 'text-success bg-success/10', icon: Zap },
-  completed: { label: 'Completed', className: 'text-success bg-success/10', icon: Zap },
-  failed: { label: 'Failed', className: 'text-destructive bg-destructive/10', icon: AlertCircle },
-};
+const statusConfig = {
+  booting: { labelKey: 'instantBootStatus.booting', className: 'text-primary-ink bg-primary/10', icon: Loader2 },
+  running: { labelKey: 'hypervDashboard.running', className: 'text-success-ink bg-success/10', icon: Zap },
+  completed: { labelKey: 'vaultDashboard.state.completed', className: 'text-success-ink bg-success/10', icon: Zap },
+  failed: { labelKey: 'vaultDashboard.state.failed', className: 'text-destructive-ink bg-destructive/10', icon: AlertCircle },
+} as const satisfies Record<InstantBootStatusRow['status'], { labelKey: string; className: string; icon: typeof Loader2 }>;
 
 // Instant boot is a hidden feature in the feature maturity registry: the status
 // list (and its polling) mounts only while the server previews it.
@@ -37,6 +39,7 @@ export default function InstantBootStatus() {
 
 function InstantBootStatusBody() {
   const { t } = useTranslation('backup');
+  const stableT = useStableT(t);
   const [boots, setBoots] = useState<InstantBootStatusRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
@@ -45,18 +48,19 @@ function InstantBootStatusBody() {
     try {
       const response = await fetchWithAuth('/backup/restore/instant-boot/active');
       if (!response.ok) {
-        throw new Error('Failed to fetch instant boot status');
+        throw new Error(`Instant boots: ${response.status}`);
       }
       const payload = await response.json();
       const data = asList(payload);
       setBoots(Array.isArray(data) ? data : []);
       setError(undefined);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to fetch instant boot status');
+      console.error('[InstantBootStatus] fetchBoots:', err);
+      setError(stableT('instantBootStatus.loadFailed'));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [stableT]);
 
   useEffect(() => {
     fetchBoots();
@@ -80,7 +84,7 @@ function InstantBootStatusBody() {
 
   if (error) {
     return (
-      <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+      <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
         {error}
       </div>
     );
@@ -111,7 +115,7 @@ function InstantBootStatusBody() {
                 <div>
                   <p className="text-sm font-semibold text-foreground">{boot.vmName}</p>
                   <p className="text-xs text-muted-foreground">
-                    {t('instantBootStatus.host')} {boot.hostDeviceName ?? boot.hostDeviceId.slice(0, 8)}
+                    {t('instantBootStatus.host')} <EntityLink kind="device" id={boot.hostDeviceId} name={boot.hostDeviceName ?? boot.hostDeviceId.slice(0, 8)} tone="muted" />
                   </p>
                 </div>
               </div>
@@ -122,7 +126,7 @@ function InstantBootStatusBody() {
                 )}
               >
                 <StatusIcon className={cn('h-3.5 w-3.5', boot.status === 'booting' && 'animate-spin')} />
-                {config.label}
+                {t(/* i18n-dynamic */ config.labelKey)}
               </span>
             </div>
 

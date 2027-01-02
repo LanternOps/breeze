@@ -28,9 +28,9 @@ import { PARTNER_AXIS_RELEASE_ACTIONS, releaseActionTakesPartnerAxis } from './a
  */
 const ORG_AXIS_RELEASE_KNOWN: ReadonlyMap<string, readonly string[]> = new Map([
   ['manage_pax8_subscriptions', ['sync', 'link', 'unlink']],
-  ['manage_accounting_sync', ['link_mapping', 'unlink_mapping', 'sync_mapping', 'push', 'push_bulk']],
+  ['manage_accounting_sync', ['link_mapping', 'unlink_mapping', 'sync_mapping']],
   ['manage_ticket_inbox', ['convert', 'dismiss']],
-  ['manage_ticket_response_templates', ['create', 'update', 'delete']],
+  ['manage_ticket_response_templates', ['create', 'update']],
   ['manage_access_reviews', ['create']],
 ]);
 

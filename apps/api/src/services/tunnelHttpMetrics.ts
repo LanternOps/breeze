@@ -18,6 +18,9 @@ export const TUNNEL_HTTP_OUTCOMES = [
   'gate_denied',
   'rate_limited',
   'budget_unavailable',
+  // This process cannot yet prove that it holds the agent socket a ticket names
+  // (503, #13656 W3a1). Not auth_failed: nothing is wrong with the bearer.
+  'owner_unavailable',
   // A full tunnel's wait queue (#11464): at its depth, or the bounded wait ran out.
   // Kept apart from rate_limited so a saturated or slow device reads differently
   // from a user spending a budget.

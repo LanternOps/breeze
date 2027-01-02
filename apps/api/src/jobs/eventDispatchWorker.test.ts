@@ -142,7 +142,8 @@ vi.mock('../services/redis', () => ({
 
 vi.mock('../services/sentry', () => ({ captureException: captureExceptionMock }));
 
-vi.mock('../services/eventSubscriberRegistry', () => ({
+vi.mock('../services/eventSubscriberRegistry', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/eventSubscriberRegistry')>()),
   getSubscriberById: getSubscriberByIdMock
 }));
 
@@ -157,6 +158,8 @@ vi.mock('../services/eventDispatchQueue', () => ({
   SHADOW_LOCAL_PREFIX: 'breeze:event-shadow:local',
   SHADOW_LOCAL_TTL_SECONDS: 7200
 }));
+
+vi.mock('../services/eventStreamCleanup', () => ({ removeEventStreams: vi.fn(async () => ({ removed: 0, complete: true })) }));
 
 vi.mock('./workerObservability', () => ({
   attachWorkerObservability: attachWorkerObservabilityMock
@@ -179,6 +182,7 @@ import {
   runShadowComparisonSweep
 } from './eventDispatchWorker';
 import type { BreezeEvent, EventType } from '../services/eventBus';
+import { removeEventStreams } from '../services/eventStreamCleanup';
 import type { RouteEventJobData, DeliverEventJobData } from '../services/eventDispatchQueue';
 
 function makeEvent(overrides: Partial<BreezeEvent> = {}): BreezeEvent {
@@ -325,6 +329,17 @@ describe('processDeliverEvent', () => {
     // Claim-free: no `.returning()` result is ever consulted for this path,
     // so there is nothing to claim/reclaim — the handler is never invoked.
     errorSpy.mockRestore();
+  });
+
+  it('an event past the age limit of its subscriber: terminal, the receipt says why, handler never called', async () => {
+    const handler = vi.fn();
+    getSubscriberByIdMock.mockReturnValue({ id: 'automation-worker', eventTypes: '*', handler, maxEventAgeMs: 3_600_000 });
+    const event = makeEvent();
+    event.metadata.timestamp = new Date(Date.now() - 2 * 3_600_000).toISOString();
+    await processDeliverEvent({ v: 1, subscriberId: 'automation-worker', event });
+    expect(handler).not.toHaveBeenCalled();
+    expect(updateSetMock.mock.calls[0]![0]).toMatchObject({ status: 'failed', lastError: 'the event is too old for this subscriber' });
+    expect(updateWhereMock.mock.calls[0]![0]).toEqual(buildReceiptClaimCas('event-1', 'automation-worker'));
   });
 
   it('receipt already delivered: idempotent skip, handler never called', async () => {
@@ -989,5 +1004,19 @@ describe('runShadowComparisonSweep', () => {
 
     errorSpy.mockRestore();
     warnSpy.mockRestore();
+  });
+});
+
+describe('the daily maintenance job', () => {
+  it('also removes the event streams of earlier versions', async () => {
+    eventDispatchModeMock.mockReturnValue('off');
+    getJobCountsMock.mockResolvedValue({ waiting: 0, delayed: 0, active: 0, paused: 0 });
+    queueGetRepeatableJobsMock.mockResolvedValue([]);
+    executeMock.mockResolvedValue([]);
+    await initializeEventDispatchWorker();
+    const [, processor] = workerConstructorMock.mock.calls.find((call) => call[0] === 'event-dispatch-maintenance')! as [string, (job: unknown) => Promise<void>];
+    vi.mocked(removeEventStreams).mockClear();
+    await processor({ name: 'receipt-retention' });
+    expect(removeEventStreams).toHaveBeenCalledTimes(1);
   });
 });

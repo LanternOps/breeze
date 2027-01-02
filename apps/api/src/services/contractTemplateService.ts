@@ -101,6 +101,7 @@ export type ContractTemplateServiceErrorCode =
   | 'TEMPLATE_CREATE_FAILED'
   | 'TEMPLATE_UPDATE_FAILED'
   | 'TEMPLATE_ARCHIVED'
+  | 'TEMPLATE_NOT_ARCHIVED'
   | 'VERSION_CREATE_FAILED'
   | 'FILE_TOO_LARGE'
   | 'INVALID_FILE'
@@ -368,6 +369,19 @@ export async function archiveTemplate(auth: AuthContext, id: string): Promise<vo
   const template = await getTemplateOr404(id);
   assertTemplateWriteAccess(auth, template);
   await db.update(contractTemplates).set({ status: 'archived', updatedAt: new Date() }).where(eq(contractTemplates.id, id));
+}
+
+/** The way back from archiveTemplate, under the same write rule. The update itself
+ *  asks for the archived status, so of two restores at once only one succeeds. */
+export async function restoreTemplate(auth: AuthContext, id: string): Promise<void> {
+  const template = await getTemplateOr404(id);
+  assertTemplateWriteAccess(auth, template);
+  const [restored] = await db
+    .update(contractTemplates)
+    .set({ status: 'active', updatedAt: new Date() })
+    .where(and(eq(contractTemplates.id, id), eq(contractTemplates.status, 'archived')))
+    .returning({ id: contractTemplates.id });
+  if (!restored) throw new ContractTemplateServiceError('Contract template is not archived', 409, 'TEMPLATE_NOT_ARCHIVED');
 }
 
 /** Spec §6 reciprocal link: what this agreement template is actually used by.

@@ -11,7 +11,7 @@
  * the map. Do NOT add a system-context escalation here.
  */
 
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { db } from '../db';
 import { discoveredAssets, discoveryJobs, discoveryProfiles, networkMonitors, snmpDevices } from '../db/schema';
 import {
@@ -35,12 +35,19 @@ function scanIntervalSecondsFrom(schedule: ProfileSchedule): number | null {
   return typeof minutes === 'number' && minutes > 0 ? minutes * 60 : null;
 }
 
-export async function loadReachabilityInputs(assetIds: string[]): Promise<Map<string, ReachabilityInput>> {
+/**
+ * Where the three reads run. The request's own `db` by default; the device
+ * list (`services/deviceListQuery/run.ts`) passes the transaction of its
+ * bounded read, so these reads take that read's statement timeout.
+ */
+export type ReachabilityReader = Pick<typeof db, 'select'>;
+
+export async function loadReachabilityInputs(assetIds: string[], reader: ReachabilityReader = db): Promise<Map<string, ReachabilityInput>> {
   const ids = Array.from(new Set(assetIds.filter(Boolean)));
   const out = new Map<string, ReachabilityInput>();
   if (ids.length === 0) return out;
 
-  const assetRows = await db
+  const assetRows = await reader
     .select({
       id: discoveredAssets.id,
       isOnline: discoveredAssets.isOnline,
@@ -65,10 +72,11 @@ export async function loadReachabilityInputs(assetIds: string[]): Promise<Map<st
   if (assetRows.length === 0) return out;
   const presentIds = assetRows.map((row) => row.id);
 
-  // One SNMP row per asset. Precedence mirrors routes/monitoring.ts:290-306
-  // (active first, then newest) so the two surfaces never disagree about which
-  // snmp_devices row "is" the device.
-  const snmpRows = await db
+  // One SNMP row per asset, in the asset's organization: the active one first,
+  // then the newest, then the highest id. The network asset list picks the same
+  // row (services/networkAssetList/assetBase.ts), so an asset's collection
+  // state and its reachability are about one enrollment.
+  const snmpRows = await reader
     .select({
       assetId: snmpDevices.assetId,
       isActive: snmpDevices.isActive,
@@ -79,8 +87,12 @@ export async function loadReachabilityInputs(assetIds: string[]): Promise<Map<st
       consecutiveFailures: snmpDevices.consecutiveFailures,
     })
     .from(snmpDevices)
+    .innerJoin(discoveredAssets, and(
+      eq(discoveredAssets.id, snmpDevices.assetId),
+      eq(discoveredAssets.orgId, snmpDevices.orgId),
+    ))
     .where(inArray(snmpDevices.assetId, presentIds))
-    .orderBy(snmpDevices.assetId, desc(snmpDevices.isActive), desc(snmpDevices.createdAt));
+    .orderBy(snmpDevices.assetId, desc(snmpDevices.isActive), desc(snmpDevices.createdAt), desc(snmpDevices.id));
 
   const snmpByAsset = new Map<string, ReachabilitySnmpInput>();
   for (const row of snmpRows) {
@@ -97,8 +109,9 @@ export async function loadReachabilityInputs(assetIds: string[]): Promise<Map<st
 
   // Host-class monitors only. http_check/dns_check are filtered in SQL rather
   // than in deriveReachability's loop so a 500-asset page does not carry rows
-  // the rules will throw away.
-  const monitorRows = await db
+  // the rules will throw away. As in the network asset list, a check counts in
+  // the asset's organization and while it is not retired.
+  const monitorRows = await reader
     .select({
       assetId: networkMonitors.assetId,
       id: networkMonitors.id,
@@ -110,9 +123,14 @@ export async function loadReachabilityInputs(assetIds: string[]): Promise<Map<st
       pollingInterval: networkMonitors.pollingInterval,
     })
     .from(networkMonitors)
+    .innerJoin(discoveredAssets, and(
+      eq(discoveredAssets.id, networkMonitors.assetId),
+      eq(discoveredAssets.orgId, networkMonitors.orgId),
+    ))
     .where(and(
       inArray(networkMonitors.assetId, presentIds),
       eq(networkMonitors.isActive, true),
+      isNull(networkMonitors.retiredAt),
       sql`${networkMonitors.monitorType} in ('icmp_ping','tcp_port')`,
     ));
 
@@ -153,8 +171,12 @@ export async function loadReachabilityInputs(assetIds: string[]): Promise<Map<st
 }
 
 /** Convenience wrapper: load and derive with ONE clock for the whole page. */
-export async function loadReachability(assetIds: string[], now: Date = new Date()): Promise<Map<string, Reachability>> {
-  const inputs = await loadReachabilityInputs(assetIds);
+export async function loadReachability(
+  assetIds: string[],
+  now: Date = new Date(),
+  reader: ReachabilityReader = db,
+): Promise<Map<string, Reachability>> {
+  const inputs = await loadReachabilityInputs(assetIds, reader);
   const out = new Map<string, Reachability>();
   for (const [assetId, input] of inputs) out.set(assetId, deriveReachability(input, now));
   return out;

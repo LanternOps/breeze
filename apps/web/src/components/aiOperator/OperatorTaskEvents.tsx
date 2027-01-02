@@ -11,6 +11,7 @@ import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import type { AiOperatorTaskEventDto } from '@breeze/shared';
 import { formatDateTime } from '@/lib/dateTimeFormat';
+import { stepKeyLabel } from './OperatorTaskSteps';
 
 /** `GET /tasks/:id` events cap (the route's `.limit(500)`). */
 export const SERVER_EVENT_CAP = 500;
@@ -50,7 +51,7 @@ function typeLabel(t: T, e: AiOperatorTaskEventDto['eventType']): string {
   }
 }
 
-export default function OperatorTaskEvents({ events }: { events: AiOperatorTaskEventDto[] }) {
+export default function OperatorTaskEvents({ events, workflowKey }: { events: AiOperatorTaskEventDto[]; workflowKey?: string }) {
   const { t } = useTranslation('aiOperator');
   const [showAll, setShowAll] = useState(false);
   if (events.length === 0) {
@@ -89,7 +90,7 @@ export default function OperatorTaskEvents({ events }: { events: AiOperatorTaskE
               <span className="font-mono text-xs text-muted-foreground">{e.transitionSeq}</span>
               <span className="font-medium">{typeLabel(t, e.eventType)}</span>
               <span className="text-xs text-muted-foreground">{actorLabel(t, e.actorKind)}</span>
-              {e.stepKey && <span className="font-mono text-xs text-muted-foreground">{e.stepKey}</span>}
+              {e.stepKey && <span className="text-xs text-muted-foreground">{stepKeyLabel(t, e.stepKey, workflowKey)}</span>}
               <span className="ml-auto text-xs text-muted-foreground">{formatDateTime(e.createdAt)}</span>
             </div>
             {e.detail && <p className="mt-1 whitespace-pre-wrap text-xs text-muted-foreground">{e.detail}</p>}

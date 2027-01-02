@@ -10,6 +10,9 @@ vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchW
 const showToast = vi.fn();
 vi.mock('../../components/shared/Toast', () => ({ showToast: (...a: unknown[]) => showToast(...a) }));
 
+const navigateTo = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/navigation', () => ({ navigateTo }));
+
 import { remediateVuln, bulkAcceptVulnRisk, bulkMitigateVulns, createVulnTicket } from './vulnerabilities';
 
 const ids = (n: number) => Array.from({ length: n }, (_, i) => `id-${i}`);
@@ -169,6 +172,29 @@ describe('#3694 bulk id chunking', () => {
     expect(result.alreadyQueued).toEqual([]);
     const successes = showToast.mock.calls.filter((c) => (c[0] as { type: string }).type === 'success');
     expect((successes[0][0] as { message: string }).message).not.toMatch(/already queued/);
+  });
+
+  const successToast = () => showToast.mock.calls.map((c) => c[0] as { type: string; detail?: string; action?: { label: string; onClick: () => void } }).filter((c) => c.type === 'success').at(-1)!;
+
+  it('installs on one device: the message opens the page of that device where they wait', async () => {
+    await remediateVuln(ids(2), undefined, ['dev-1', 'dev-1']);
+    const toast = successToast();
+    expect(toast.action?.label).toBe('Open the installs of this device');
+    toast.action!.onClick();
+    expect(navigateTo).toHaveBeenCalledWith('/devices/dev-1#patches');
+  });
+
+  it('installs on several devices: the message says where each one waits', async () => {
+    await remediateVuln(ids(2), undefined, ['dev-1', 'dev-2']);
+    expect(successToast().action).toBeUndefined();
+    expect(successToast().detail).toBe('Each install waits on the Patches tab of its device.');
+  });
+
+  it('nothing scheduled: no link to installs that do not exist', async () => {
+    fetchWithAuth.mockImplementation(() => Promise.resolve(new Response(JSON.stringify({ success: true, scheduled: 0, skipped: [{ id: 'id-0', reason: 'no_available_patch' }] }))));
+    await remediateVuln(ids(1), undefined, ['dev-1']);
+    expect(showToast.mock.calls.at(-1)![0]).toMatchObject({ type: 'warning' });
+    expect(showToast.mock.calls.at(-1)![0]).not.toHaveProperty('action');
   });
 
   // Tickets are the exception: the server creates ONE ticket per org, so three

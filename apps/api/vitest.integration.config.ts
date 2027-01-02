@@ -121,6 +121,7 @@ export default defineConfig({
       'src/jobs/discoveryWorker.dispatchAfterCommit.integration.test.ts',
       // Scan auto-link matches on NIC MAC only and repairs IP-only links on re-scan.
       'src/jobs/discoveryWorker.autoLinkMac.integration.test.ts',
+      'src/jobs/discoveryWorker.keepsIdentity.integration.test.ts',
       'src/services/topology/bmc.integration.test.ts',
       // #5861 Customer Portal Network Visibility: real-Postgres proof of
       // org isolation and partner-wide monitor result scoping.
@@ -145,6 +146,7 @@ export default defineConfig({
       // Co-located real-DB integration test for the NVD vuln-source-sync job
       // (BE-16): exercises curated-CPE match fact generation.
       'src/jobs/vulnerabilityJobsNvd.integration.test.ts',
+      'src/jobs/vulnerabilityJobsNvdReimport.integration.test.ts',
       // Co-located real-DB integration test for the Apple SOFA vuln-source-sync job
       // (BE-16): exercises macOS OS vulnerability fact generation.
       'src/jobs/vulnerabilityJobsSofa.integration.test.ts',
@@ -164,6 +166,11 @@ export default defineConfig({
       // Real PostgreSQL proof for restart-safe rollback observation ingestion,
       // append-only dedupe, and terminal projection truth.
       'src/services/agentRollbackResult.integration.test.ts',
+      'src/services/restartBitLockerEvents.integration.test.ts',
+      // #13202: why a patch job's restart was held, on the job's summary row.
+      'src/services/patchRestartHold.integration.test.ts',
+      // #13202: an org user's restart reads a partner-wide patch policy's switch.
+      'src/services/restartBitLocker.integration.test.ts',
       // #12492: AI and REST patch rollback leave the same rows.
       'src/services/patchRollback.integration.test.ts',
       // Co-located real-DB integration test for the curated CPE map seed loader.

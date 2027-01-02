@@ -366,6 +366,9 @@ vi.mock('../services/actionIntents/revalidateRelease', async (importOriginal) =>
   const actual = await importOriginal<typeof import('../services/actionIntents/revalidateRelease')>();
   return { ...actual, revalidateApprovedIntentForRelease: vi.fn(actual.revalidateApprovedIntentForRelease) };
 });
+// The target-org check has its own truth table (intentTargetRelease.test.ts) and reads through
+// the full schema graph, which this file mocks only in part.
+vi.mock('../services/actionIntents/intentTargetRelease', () => ({ refuseForeignTargetRelease: vi.fn(async () => null) }));
 // The release revalidation now consumes a caller verification for the two
 // protected M365 actions (#6354 W05). The gate/policy/backend are stubbed so
 // the worker tests exercise the worker, not the gate's own DB reads.
@@ -458,6 +461,15 @@ vi.mock('../services/actionIntents/laneCheckpoint', () => laneCheckpointMock);
 // reach this file's partial schema mocks.
 vi.mock('../services/actionIntents/scriptReviewerAutonomy', () => ({
   revalidateScriptReviewerEvidence: vi.fn(async () => ({ ok: true })),
+}));
+// The approver's place at the partner has its own suite (partnerAxisApprover.test.ts); here every approver qualifies.
+vi.mock('../services/actionIntents/partnerAxisApprover', () => ({
+  resolveApproverAudience: vi.fn(async () => null),
+  isApproverInAudience: vi.fn(async () => true),
+}));
+// A partner-axis release re-reads permissions uncached; the real module needs the full schema.
+vi.mock('../services/permissions', () => ({
+  runWithUncachedPermissionsFor: vi.fn(async (_userId: string, fn: () => unknown) => fn()),
 }));
 vi.mock('../services/tenantStatus', () => ({
   getActiveOrgTenant: tenantStatusMock.getActiveOrgTenant,
@@ -5272,6 +5284,32 @@ describe('processIntentReleaseJob', () => {
     expect(arg.message).toBe('run_script(deviceId=d-1) was denied and will not run.');
   });
 
+  it('tells an expiry nobody decided apart from an approval that never started', async () => {
+    dbState.selectActionIntentsResults.push([{ ...FOUR_EYES_INTENT, status: 'expired', decidedAt: null }]);
+    await processIntentReleaseJob({ intentId: 'intent-1', eventType: 'intent_expired' });
+    const undecided = notifyMock.createNotification.mock.calls[0]?.[0] as { title: string; message: string };
+    expect(undecided.title).toBe('Approval expired');
+    expect(undecided.message).toContain('expired before it was decided');
+
+    notifyMock.createNotification.mockClear();
+    dbState.selectActionIntentsResults.push([{ ...FOUR_EYES_INTENT, status: 'expired', decidedAt: new Date() }]);
+    await processIntentReleaseJob({ intentId: 'intent-1', eventType: 'intent_expired' });
+    const approved = notifyMock.createNotification.mock.calls[0]?.[0] as { title: string; message: string };
+    expect(approved.title).toBe('Action did not start');
+    expect(approved.message).toContain('was approved but did not start within its time limit');
+    expect(approved.message).not.toContain('before it was decided');
+  });
+
+  it('does not say "running" for an approval that has not started', async () => {
+    intentServiceMock.transitionIntent.mockResolvedValueOnce(false);
+    dbState.selectActionIntentsResults.push([{ ...FOUR_EYES_INTENT, status: 'approved' }]);
+    dbState.selectActionIntentsResults.push([{ ...FOUR_EYES_INTENT, status: 'approved' }]);
+    await processIntentReleaseJob({ intentId: 'intent-1', eventType: 'intent_approved' });
+    const arg = notifyMock.createNotification.mock.calls[0]?.[0] as { message: string };
+    expect(arg.message).toContain('is waiting to start');
+    expect(arg.message).not.toContain('is now running');
+  });
+
   it('notifies the requester on intent_expired without releasing anything', async () => {
     dbState.selectActionIntentsResults.push([{ ...FOUR_EYES_INTENT, status: 'expired' }]);
 
@@ -5722,15 +5760,22 @@ describe('outcome notification dedupe identity (#4465)', () => {
   });
 
   describe('requester path (four_eyes)', () => {
-    it.each([
-      ['approved', 'completed'],
-      ['approved', 'executing'],
-      ['executing', 'completed'],
-    ])('two deliveries that observe %s then %s notify the requester exactly once', async (first, second) => {
+    it.each(['executing', 'completed'])('an action that waited is reported again once it is %s', async (second) => {
       const rows = installNotificationStore();
 
-      await deliverApprovedObserving(first);
+      // Paused after its approval, and paused again on the next attempt.
+      await deliverApprovedObserving('approved');
+      await deliverApprovedObserving('approved');
       await deliverApprovedObserving(second);
+
+      expect(rows.map((row) => row.dedupeKey)).toEqual(['intent-outcome:intent-1:waiting', 'intent-outcome:intent-1:granted']);
+    });
+
+    it('two deliveries that observe executing then completed notify the requester exactly once', async () => {
+      const rows = installNotificationStore();
+
+      await deliverApprovedObserving('executing');
+      await deliverApprovedObserving('completed');
 
       // Same outcome ("approved, and it ran") seen at two moments — one bell.
       expect(rows).toHaveLength(1);
@@ -5764,7 +5809,7 @@ describe('outcome notification dedupe identity (#4465)', () => {
     });
 
     it.each([
-      ['approved', 'intent-outcome:intent-1:granted'],
+      ['approved', 'intent-outcome:intent-1:waiting'],
       ['executing', 'intent-outcome:intent-1:granted'],
       ['completed', 'intent-outcome:intent-1:granted'],
       ['failed', 'intent-outcome:intent-1:failed'],
@@ -5862,7 +5907,7 @@ describe('outcome notification dedupe identity (#4465)', () => {
       await processIntentReleaseJob({ intentId: 'intent-1', eventType: 'intent_cancelled' });
 
       expect(rows).toHaveLength(2);
-      expect(rows[0]!.dedupeKey).toBe('intent-outcome:intent-1:granted');
+      expect(rows[0]!.dedupeKey).toBe('intent-outcome:intent-1:waiting');
       expect(rows[1]!.dedupeKey).toBe('intent-outcome:intent-1:cancelled');
       expect(rows[1]!.title).toBe('Request cancelled');
     });
@@ -5914,7 +5959,7 @@ describe('outcome notification dedupe identity (#4465)', () => {
     it('two deliveries across a status advance notify each recipient exactly once', async () => {
       const rows = installNotificationStore();
 
-      await deliverAgentApprovedObserving('approved');
+      await deliverAgentApprovedObserving('executing');
       await deliverAgentApprovedObserving('completed');
 
       expect(rows).toHaveLength(1);

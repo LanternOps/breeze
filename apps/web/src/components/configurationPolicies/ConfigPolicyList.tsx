@@ -1,28 +1,27 @@
-import { useEffect, useRef, useState } from "react";
-import { LIST_PAGE_SIZE, type StatusFilter } from "./policyListQuery";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { CONFIG_FEATURE_TYPES } from "@breeze/shared";
 import {
-  Layers,
-  Search,
-  ChevronLeft,
-  ChevronRight,
-  Pencil,
-  Trash2,
-  AlertTriangle,
-  Copy,
-} from "lucide-react";
-import { cn } from "@/lib/utils";
+  DEFAULT_LIST_STATE, LIST_PAGE_SIZE, LIST_PAGE_SIZE_CHOICES, POLICY_SORT_KEYS, serializeListHash,
+  type FeatureFilter, type PolicyListPageSize, type PolicyListSort, type PolicySortKey, type StatusFilter,
+} from "./policyListQuery";
+import { Pencil, Trash2, Copy } from "lucide-react";
+import { ActionMenu } from "../shared/ActionMenu";
 import { FilterSelect } from "../shared/FilterSelect";
+import { SearchBox } from "../shared/filter/SearchBox";
+import { EmptyState } from "../shared/EmptyState";
+import HashLink from "../shared/HashLink";
+import { ListPager } from "../shared/list";
+import { ListCards } from "../shared/list/ListCards";
+import { ListTable } from "../shared/list/ListTable";
+import PolicyRowStateMenu from "./page/PolicyRowStateMenu";
+import ReadFailed from "../shared/ReadFailed";
+import { LoadingState, NoMatchState, StateRegion, loadErrorFromThrown, type LoadError } from "../shared/states";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
-import { FEATURE_META, type FeatureType } from "./featureTabs/types";
-import {
-  appliesToState,
-  formatAppliesToTargets,
-  notAppliedTone,
-  parseAppliesTo,
-} from "./appliesToSummary";
-import ReachCount from "./appliesTo/ReachCount";
+import { appliesToState, parseAppliesTo } from "./appliesToSummary";
 import { fetchReach, type ConfigPolicyReach } from "./appliesTo/appliesToApi";
+import { configFeatureLabel } from "./configPolicyLabels";
+import { policyListColumns } from "./policyListColumns";
 export type ConfigPolicyStatus = "active" | "inactive" | "archived";
 export type ConfigPolicy = {
   id: string;
@@ -42,6 +41,9 @@ export type ConfigPolicy = {
   // Where the policy applies (#12306), parsed per row with parseAppliesTo.
   // Absent when the API is a release behind: the row then claims nothing.
   appliesTo?: unknown;
+  // Whether the viewer may change it, and why not: `{ canEdit, reason }`, as on
+  // the policy's own page. Absent when the API is a release behind.
+  access?: unknown;
   createdAt?: string;
   updatedAt?: string;
   featureLinks?: {
@@ -55,26 +57,42 @@ export type ListViewFilters = {
   status: StatusFilter;
   notApplied: boolean;
   org: string;
+  feature: FeatureFilter;
 };
 const DEFAULT_VIEW_FILTERS: ListViewFilters = {
   search: "",
   status: "all",
   notApplied: false,
   org: "all",
+  feature: "all",
 };
-const SEARCH_DEBOUNCE_MS = 300;
 type ConfigPolicyListProps = {
   // The rows of the current server page.
   policies: ConfigPolicy[];
   // The server's total for the current filters (not the rows held here).
   total?: number;
   page?: number;
-  pageSize?: number;
+  pageSize?: PolicyListPageSize;
   filters?: ListViewFilters;
   // The organization select shows only with more than one org to choose from.
   orgOptions?: { id: string; name: string }[];
   onFiltersChange?: (patch: Partial<ListViewFilters>) => void;
+  /** null = the order of the server: the last change, newest first. */
+  sort?: PolicyListSort | null;
+  /** Omitted = no column offers an order. */
+  onSortChange?: (sort: PolicyListSort | null) => void;
+  /** The same policies are on their way in another order: the rows stay, dimmed, until they come. */
+  reordering?: boolean;
   onPageChange?: (page: number) => void;
+  onPageSizeChange?: (size: PolicyListPageSize) => void;
+  /** Puts every filter back to rest. Absent = the filters shown here, one by one. */
+  onClearFilters?: () => void;
+  /** No rows are known yet: the list says that it loads, never that it is empty. */
+  loading?: boolean;
+  /** While it loads: only another page of the same list, so its pager stays and waits. */
+  turningPage?: boolean;
+  /** Why the rows could not be read, drawn in the place of the list. */
+  failure?: ReactNode;
   /**
    * The filters are at rest: nothing the user chose narrows the list. An org
    * filter that only follows the org switcher is at rest. Absent = judged from
@@ -85,122 +103,19 @@ type ConfigPolicyListProps = {
   onDelete?: (policy: ConfigPolicy) => void;
   /** Opens Copy for a row (#12309). Omitted = no Copy control. */
   onCopy?: (policy: ConfigPolicy) => void;
+  /** Offers Activate, Deactivate, Archive and Restore on a row, and hears of each change. Omitted = none of them. */
+  onStatusChanged?: () => void;
+  /** False for a row this person may only read: no Edit, Delete or status action on it. */
+  canChange?: (policy: ConfigPolicy) => boolean;
+  /** Why `canChange` is false for a row; null = not known, and then the row says nothing. */
+  readOnlyReason?: (policy: ConfigPolicy) => string | null;
+  /** False: the user may not create a policy, so the empty list does not offer it. */
+  canCreate?: boolean;
 };
-const createStatusConfig = (): Record<
-  ConfigPolicyStatus,
-  {
-    label: string;
-    color: string;
-  }
-> => ({
-  active: {
-    label: i18n.t("common:states.active"),
-    color: "bg-success/15 text-success border-success/30",
-  },
-  inactive: {
-    label: i18n.t("common:states.inactive"),
-    color: "bg-warning/15 text-warning border-warning/30",
-  },
-  archived: {
-    label: i18n.t("policies:configurationPolicies.configPolicyList.archived"),
-    color: "bg-muted text-muted-foreground border-border",
-  },
-});
-// Feature badge labels come from FEATURE_META — the same registry the policy
-// editor's feature tabs render — so the list can't drift from the tab names the
-// user just clicked. The previous local map covered 8 of the 18 canonical
-// feature types and silently fell through to raw enum values for the rest.
-function featureTypeLabel(featureType: string): string {
-  return FEATURE_META[featureType as FeatureType]?.label ?? featureType;
-}
-type AppliesTo = ReturnType<typeof parseAppliesTo>;
+const rowId = (policy: ConfigPolicy) => policy.id;
+/** The columns with an order, by their ids, and what the server calls it. */
+const SORT_KEY_OF_COLUMN: Record<string, PolicySortKey> = { name: "name", status: "status", managedBy: "owner", updated: "updatedAt" };
 
-// The first targets and +N, from the API's unfiltered count (#12306). An absent
-// or malformed summary is unknown: an em dash, never "Not applied". The device
-// count follows when the page's reach read answered (#12467).
-function AppliesToCell({ summary, reach }: { summary: AppliesTo; reach?: ConfigPolicyReach }) {
-  const state = summary ? appliesToState(summary) : null;
-  if (!summary || state !== "applied") {
-    return (
-      <div className="flex flex-col gap-0.5">
-        <span className="text-muted-foreground" aria-hidden="true">
-          &mdash;
-        </span>
-        {reach && state === "in_use_through_children" && (
-          <ReachCount reach={reach} count="throughChildren" testId="config-policy-applies-to-reach" />
-        )}
-      </div>
-    );
-  }
-  const { shown, more } = formatAppliesToTargets(summary);
-  return (
-    <div className="flex flex-col gap-1">
-      <div className="flex flex-wrap items-center gap-1">
-        {shown.map((target) => (
-          <span
-            key={target.key}
-            className="inline-flex items-center gap-1 rounded-full border bg-muted/50 px-2 py-0.5 text-xs text-foreground"
-          >
-            {target.text}
-          </span>
-        ))}
-        {more > 0 && (
-          <span className="text-xs font-medium text-muted-foreground">+{more}</span>
-        )}
-      </div>
-      {reach && <ReachCount reach={reach} count="direct" testId="config-policy-applies-to-reach" />}
-    </div>
-  );
-}
-
-// One state chip beside the status: Not applied (a warning only when active)
-// or In use through N policies for a parent with no rows of its own.
-function AppliesToStateChip({
-  status,
-  summary,
-}: {
-  status: ConfigPolicyStatus;
-  summary: AppliesTo;
-}) {
-  if (!summary) return null;
-  const state = appliesToState(summary);
-  if (state === "in_use_through_children") {
-    return (
-      <span
-        className="inline-flex items-center rounded-full border bg-muted/60 px-2 py-0.5 text-xs font-medium text-muted-foreground"
-        data-testid="config-policy-in-use-badge"
-      >
-        <Layers className="mr-1 h-3 w-3" aria-hidden="true" />
-        {i18n.t("policies:configurationPolicies.configPolicyList.inUseChip", {
-          count: summary.childPolicyCount,
-        })}
-      </span>
-    );
-  }
-  const tone = notAppliedTone(status, state);
-  if (!tone) return null;
-  return (
-    <span
-      className={cn(
-        "inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium",
-        tone === "warning"
-          ? "border-warning/30 bg-warning/15 text-warning"
-          : "bg-muted/60 text-muted-foreground",
-      )}
-      data-testid="config-policy-not-applied-badge"
-      data-tone={tone}
-    >
-      {tone === "warning" && <AlertTriangle className="mr-1 h-3 w-3" aria-hidden="true" />}
-      {i18n.t("policies:configurationPolicies.configPolicyList.notAppliedChip")}
-    </span>
-  );
-}
-function formatDate(dateString?: string): string {
-  if (!dateString) return "\u2014";
-  const date = new Date(dateString);
-  if (Number.isNaN(date.getTime())) return dateString;
-  return date.toLocaleDateString();
-}
 export default function ConfigPolicyList({
   policies,
   total = policies.length,
@@ -209,72 +124,68 @@ export default function ConfigPolicyList({
   filters = DEFAULT_VIEW_FILTERS,
   orgOptions = [],
   onFiltersChange,
+  sort = null,
+  onSortChange,
+  reordering = false,
   onPageChange,
+  onPageSizeChange,
+  onClearFilters,
+  loading = false,
+  turningPage = false,
+  failure,
   filtersAtRest,
   onEdit,
   onDelete,
   onCopy,
+  onStatusChanged,
+  canChange = () => true,
+  readOnlyReason,
+  canCreate = true,
 }: ConfigPolicyListProps) {
   useTranslation("policies");
-  const statusConfig = createStatusConfig();
   // Accessible names for the icon-only controls (#2950). The row buttons append
   // the policy name so a screen-reader user can tell one row's Edit from
   // another's, which a bare "Edit" cannot.
   const editLabel = i18n.t("common:actions.edit");
   const deleteLabel = i18n.t("common:actions.delete");
   const copyLabel = i18n.t("policies:configurationPolicies.copyPolicy.action");
-  // Dedicated pagination keys rather than actions.back/actions.next: those are
-  // navigation verbs ("Back"/"Retour"/"Zurück"), which is the wrong thing to
-  // announce for a pager control.
-  const previousPageLabel = i18n.t("common:actions.previousPage");
-  const nextPageLabel = i18n.t("common:actions.nextPage");
-
   // Paging, search and the filters all run on the server: this component only
   // renders the rows it is handed and reports what the user changed.
-  const paginatedPolicies = policies;
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const safePage = Math.min(Math.max(page, 1), totalPages);
   const hasActiveFilters =
     filters.search.trim().length > 0 ||
     filters.status !== "all" ||
     filters.notApplied ||
-    filters.org !== "all";
+    filters.org !== "all" ||
+    filters.feature !== "all";
   // "No results" and "nothing exists yet" are different states and need
   // different copy. The server's total is 0 AND nothing narrows the list. This
   // does not claim the tenant is new: it only says the list is empty with the
   // filters at rest.
   const hasNoPoliciesAtAll = total === 0 && (filtersAtRest ?? !hasActiveFilters);
+  // With one organization the list holds only what applies to it. Whether other
+  // policies exist is not known here, so the empty list speaks for the organization.
+  const emptyOrg = hasNoPoliciesAtAll && filters.org !== "all";
+  const emptyOrgName = orgOptions.find((org) => org.id === filters.org)?.name;
   const firstShown = total === 0 ? 0 : (safePage - 1) * pageSize + 1;
   const lastShown = Math.min(total, (safePage - 1) * pageSize + policies.length);
 
-  // The search box types into a local draft; the parent hears about it once the
-  // user pauses, so each keystroke is not a request. A search that changed from
-  // outside (the hash, back/forward) replaces the draft.
-  const [searchDraft, setSearchDraft] = useState(filters.search);
-  const emittedSearch = useRef(filters.search);
-  useEffect(() => {
-    if (filters.search !== emittedSearch.current) {
-      emittedSearch.current = filters.search;
-      setSearchDraft(filters.search);
-    }
-  }, [filters.search]);
-  useEffect(() => {
-    if (searchDraft === emittedSearch.current) return;
-    const timer = setTimeout(() => {
-      emittedSearch.current = searchDraft;
-      onFiltersChange?.({ search: searchDraft });
-    }, SEARCH_DEBOUNCE_MS);
-    return () => clearTimeout(timer);
-  }, [searchDraft, onFiltersChange]);
+  const clearFilters = () => {
+    if (onClearFilters) onClearFilters();
+    else onFiltersChange?.(DEFAULT_VIEW_FILTERS);
+  };
 
   // Device counts for the rows shown, one reach read per page (#12467).
-  // A failed read leaves the counts out; the list stays usable. An id absent
-  // from the answer is unknown, never 0.
-  const pageIdsKey = paginatedPolicies.map((p) => p.id).join(",");
+  // A failed read is said above the rows and in each of them; the list stays
+  // usable. An id absent from the answer is unknown, never 0.
+  const pageIdsKey = policies.map((p) => p.id).join(",");
   const [reachById, setReachById] = useState<Record<string, ConfigPolicyReach>>({});
-  useEffect(() => {
+  const [reachFailure, setReachFailure] = useState<{ key: string; error: LoadError | null } | null>(null);
+  const reachSeq = useRef(0);
+  const readReach = useCallback(async () => {
+    const seq = ++reachSeq.current;
     if (!pageIdsKey) return;
-    let cancelled = false;
     const ids = pageIdsKey.split(",");
     // The newest read owns this page's counts: an id it leaves out, or a read
     // that fails, shows no count rather than an older one.
@@ -284,19 +195,107 @@ export default function ConfigPolicyList({
         for (const id of ids) delete next[id];
         return Object.assign(next, reach);
       });
-    fetchReach(ids)
-      .then((reach) => {
-        if (!cancelled) replacePage(reach);
-      })
-      .catch((err: unknown) => {
-        // Counts are an addition to the row; without them the row still reads.
-        console.warn("[configuration policies] reach read failed", err);
-        if (!cancelled) replacePage({});
-      });
-    return () => {
-      cancelled = true;
-    };
+    try {
+      const reach = await fetchReach(ids);
+      if (seq !== reachSeq.current) return;
+      replacePage(reach);
+      setReachFailure(null);
+    } catch (err) {
+      if (seq !== reachSeq.current) return;
+      replacePage({});
+      setReachFailure({ key: pageIdsKey, error: loadErrorFromThrown(err) });
+    }
   }, [pageIdsKey]);
+  useEffect(() => {
+    void readReach();
+    return () => {
+      reachSeq.current += 1;
+    };
+  }, [readReach]);
+  const reachError = reachFailure?.key === pageIdsKey ? reachFailure.error : null;
+  const columns = policyListColumns({ reachById, reachFailed: reachError !== null }).map((column) => {
+    const sortKey = onSortChange && SORT_KEY_OF_COLUMN[column.id];
+    return sortKey ? { ...column, sortKey } : column;
+  });
+  const chooseSort = (next: { key: string; dir: "asc" | "desc" } | null) => {
+    const key = POLICY_SORT_KEYS.find((k) => k === next?.key);
+    onSortChange?.(next && key ? { key, dir: next.dir } : null);
+  };
+  const turnSort = (key: string) => chooseSort({ key, dir: sort?.key === key && sort.dir === "asc" ? "desc" : "asc" });
+  const features = CONFIG_FEATURE_TYPES.map((type) => ({ type, label: configFeatureLabel(type) })).sort((a, b) => a.label.localeCompare(b.label));
+  // null for a row with nothing to offer: its card then has no action bar.
+  const rowActions = (policy: ConfigPolicy) => {
+    const mayChange = canChange(policy);
+    const changes = !!(onEdit || onDelete || onStatusChanged);
+    const viewOnly = changes && !mayChange ? (readOnlyReason?.(policy) ?? null) : null;
+    if (!onCopy && !(changes && mayChange) && !viewOnly) return null;
+    const appliesTo = parseAppliesTo(policy.appliesTo);
+    return (
+      <div className="flex items-center justify-end gap-2">
+        {onEdit && mayChange && (
+          <button
+            type="button"
+            onClick={() => onEdit(policy)}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-md border hover:bg-muted"
+            title={editLabel}
+            aria-label={`${editLabel}: ${policy.name}`}
+            data-testid="config-policy-edit-button"
+          >
+            <Pencil className="h-4 w-4" aria-hidden="true" />
+          </button>
+        )}
+        {onCopy && (
+          <button
+            type="button"
+            onClick={() => onCopy(policy)}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-md border hover:bg-muted"
+            title={copyLabel}
+            aria-label={`${copyLabel}: ${policy.name}`}
+            data-testid="config-policy-copy-button"
+          >
+            <Copy className="h-4 w-4" aria-hidden="true" />
+          </button>
+        )}
+        {onDelete && mayChange && (
+          <button
+            type="button"
+            onClick={() => onDelete(policy)}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-md border text-destructive hover:bg-destructive/10"
+            title={deleteLabel}
+            aria-label={`${deleteLabel}: ${policy.name}`}
+            data-testid="config-policy-delete-button"
+          >
+            <Trash2 className="h-4 w-4" aria-hidden="true" />
+          </button>
+        )}
+        {onStatusChanged && mayChange && (
+          <PolicyRowStateMenu
+            policy={policy}
+            reach={reachById[policy.id] ?? null}
+            childPolicyCount={appliesTo?.childPolicyCount ?? 0}
+            needsTarget={appliesTo !== null && appliesToState(appliesTo) === "not_applied"}
+            onChanged={onStatusChanged}
+          />
+        )}
+        {viewOnly && (
+          <ActionMenu
+            label={i18n.t("policies:configurationPolicies.configPolicyList.moreActionsFor", { name: policy.name })}
+            items={[
+              ...(onEdit ? [{ id: "edit", label: editLabel }] : []),
+              ...(onStatusChanged
+                ? [policy.status === "active"
+                    ? { id: "deactivate", label: i18n.t("policies:configurationPolicies.policyStateActions.deactivateAction") }
+                    : { id: "activate", label: i18n.t("policies:configurationPolicies.policyStateActions.activateAction") }]
+                : []),
+              ...(onDelete ? [{ id: "delete", label: deleteLabel }] : []),
+            ].map((item) => ({ ...item, hint: viewOnly, disabled: true, testId: `config-policy-view-only-${item.id}` }))}
+            testId="config-policy-view-only"
+            triggerClassName="inline-flex h-8 w-8 items-center justify-center rounded-md border hover:bg-muted"
+          />
+        )}
+      </div>
+    );
+  };
   return (
     <div className="rounded-lg border bg-card p-6 shadow-xs">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -314,30 +313,27 @@ export default function ConfigPolicyList({
             Interpolating also keeps word order translatable, which glueing the
             fragments back together with spaces would not.
           */}
-          <p
-            className="text-sm text-muted-foreground"
-            data-testid="config-policy-range-summary"
-          >
-            {i18n.t("policies:configurationPolicies.configPolicyList.rangeSummary", {
-              from: firstShown,
-              to: lastShown,
-              total,
-            })}
-          </p>
+          {!loading && !failure && (
+            <p
+              className="text-sm text-muted-foreground"
+              data-testid="config-policy-range-summary"
+            >
+              {i18n.t("policies:configurationPolicies.configPolicyList.rangeSummary", {
+                from: firstShown,
+                to: lastShown,
+                total,
+              })}
+            </p>
+          )}
         </div>
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center flex-wrap">
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <input
-              type="search"
-              placeholder={i18n.t(
-                "policies:configurationPolicies.configPolicyList.searchPolicies",
-              )}
-              value={searchDraft}
-              onChange={(event) => setSearchDraft(event.target.value)}
-              className="h-10 w-full rounded-md border bg-background pl-9 pr-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring sm:w-48"
-            />
-          </div>
+          <SearchBox
+            value={filters.search}
+            onChange={(search) => onFiltersChange?.({ search })}
+            scope={i18n.t("policies:configurationPolicies.configPolicyList.searchPolicies")}
+            testId="config-policy-search"
+            framed
+          />
           <FilterSelect
             label={i18n.t(
               "policies:configurationPolicies.configPolicyList.statusFilterLabel",
@@ -361,6 +357,20 @@ export default function ConfigPolicyList({
                 "policies:configurationPolicies.configPolicyList.archived2",
               )}
             </option>
+          </FilterSelect>
+          <FilterSelect
+            label={i18n.t("policies:configurationPolicies.configPolicyList.featureFilterLabel")}
+            value={filters.feature}
+            onChange={(event) => onFiltersChange?.({ feature: event.target.value as FeatureFilter })}
+            className="w-full sm:w-44"
+            data-testid="config-policy-feature-filter"
+          >
+            <option value="all">{i18n.t("policies:configurationPolicies.configPolicyList.allFeatures")}</option>
+            {features.map(({ type, label }) => (
+              <option key={type} value={type}>
+                {label}
+              </option>
+            ))}
           </FilterSelect>
           {orgOptions.length > 1 && (
             <FilterSelect
@@ -401,242 +411,115 @@ export default function ConfigPolicyList({
         </div>
       </div>
 
-      <div className="mt-6 overflow-x-auto rounded-md border">
-        <table className="min-w-full divide-y">
-          <thead className="bg-muted/40">
-            <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              <th className="px-4 py-3">{i18n.t("common:labels.name")}</th>
-              <th className="px-4 py-3">
-                {i18n.t(
-                  "policies:configurationPolicies.configPolicyList.appliesToHeader",
-                )}
-              </th>
-              <th className="px-4 py-3">{i18n.t("common:labels.status")}</th>
-              <th className="px-4 py-3">
-                {i18n.t(
-                  "policies:configurationPolicies.configPolicyList.features",
-                )}
-              </th>
-              <th className="px-4 py-3">{i18n.t("common:labels.updatedAt")}</th>
-              <th className="px-4 py-3 text-right">
-                {i18n.t("common:labels.actions")}
-              </th>
-            </tr>
-          </thead>
-          <tbody className="divide-y">
-            {paginatedPolicies.length === 0 ? (
-              <tr>
-                <td
-                  colSpan={6}
-                  className="px-4 py-6 text-center text-sm text-muted-foreground"
-                >
-                  {hasNoPoliciesAtAll ? (
-                    // Nothing to adjust: the list is empty and the search and
-                    // status controls are untouched, so telling the user to
-                    // change a search they never made is unhelpful. This does
-                    // NOT establish that the tenant has no policies — the list
-                    // can be org-scoped, and a malformed HTTP 200 is coerced to
-                    // [] upstream — so the copy stays a suggestion, not a claim.
-                    <>
-                      <p>
-                        {i18n.t(
-                          "policies:configurationPolicies.configPolicyList.noPoliciesYet",
-                        )}
-                      </p>
-                      <a
-                        href="/configuration-policies/new"
-                        className="mt-3 inline-flex items-center rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
-                      >
-                        {i18n.t(
-                          "policies:configurationPolicies.configurationPoliciesPage.newPolicy",
-                        )}
-                      </a>
-                    </>
-                  ) : (
-                    i18n.t(
-                      "policies:configurationPolicies.configPolicyList.noPoliciesFoundTryAdjustingYourSearch",
-                    )
-                  )}
-                </td>
-              </tr>
-            ) : (
-              paginatedPolicies.map((policy) => {
-                const appliesTo = parseAppliesTo(policy.appliesTo);
-                return (
-                <tr
-                  key={policy.id}
-                  className="text-sm"
-                  data-testid="config-policy-row"
-                  data-policy-id={policy.id}
-                >
-                  <td className="px-4 py-3 font-medium text-foreground">
-                    <span>{policy.name}</span>
-                    {/* Only an org-managed row names its manager; an
-                        MSP-managed row is the default and says nothing. */}
-                    {policy.orgId !== null && (
-                      <p
-                        className="mt-0.5 text-xs font-normal text-muted-foreground"
-                        data-testid="config-policy-managed-by"
-                      >
-                        {i18n.t(
-                          "policies:configurationPolicies.configPolicyList.managedByOrganization",
-                          {
-                            organization:
-                              policy.orgName ??
-                              i18n.t(
-                                "policies:configurationPolicies.configPolicyList.itsOwningOrganization",
-                              ),
-                          },
-                        )}
-                      </p>
-                    )}
-                  </td>
-                  <td className="px-4 py-3" data-testid="config-policy-applies-to-cell">
-                    <AppliesToCell summary={appliesTo} reach={reachById[policy.id]} />
-                  </td>
-                  <td className="px-4 py-3">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span
-                        className={cn(
-                          "inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium",
-                          statusConfig[policy.status].color,
-                        )}
-                      >
-                        {statusConfig[policy.status].label}
-                      </span>
-                      <AppliesToStateChip status={policy.status} summary={appliesTo} />
-                      {policy.parentPolicyId && (
-                        <span
-                          className="inline-flex items-center rounded-full border bg-muted/60 px-2 py-0.5 text-xs font-medium text-muted-foreground"
-                          data-testid="config-policy-inherits-badge"
-                        >
-                          {i18n.t(
-                            "policies:configurationPolicies.configPolicyList.inheritsBadge",
-                          )}
-                        </span>
-                      )}
-                    </div>
-                  </td>
-                  <td className="px-4 py-3">
-                    <div className="flex flex-wrap gap-1">
-                      {policy.featureLinks && policy.featureLinks.length > 0 ? (
-                        policy.featureLinks.map((link) => (
-                          <span
-                            key={link.id}
-                            className="inline-flex items-center rounded-full border bg-muted/50 px-2 py-0.5 text-xs text-muted-foreground"
-                            data-testid="config-policy-feature-badge"
-                            data-feature-type={link.featureType}
-                          >
-                            {featureTypeLabel(link.featureType)}
-                          </span>
-                        ))
-                      ) : policy.featureLinks ? (
-                        // Present-but-empty: the endpoint answered, and the
-                        // answer is "no features". Safe to say so out loud.
-                        <span
-                          className="text-muted-foreground"
-                          data-testid="config-policy-features-empty"
-                        >
-                          <span aria-hidden="true">&mdash;</span>
-                          <span className="sr-only">
-                            {i18n.t("common:labels.none")}
-                          </span>
-                        </span>
-                      ) : (
-                        // Field absent — a web bundle running ahead of an api
-                        // that doesn't send featureLinks yet (version skew is
-                        // real here; see the droplet rollout notes). We do NOT
-                        // know there are no features, so render the neutral
-                        // em-dash and assert nothing to assistive tech.
-                        <span
-                          className="text-muted-foreground"
-                          aria-hidden="true"
-                          data-testid="config-policy-features-unknown"
-                        >
-                          &mdash;
-                        </span>
-                      )}
-                    </div>
-                  </td>
-                  <td className="px-4 py-3 text-muted-foreground">
-                    {formatDate(policy.updatedAt)}
-                  </td>
-                  <td className="px-4 py-3">
-                    <div className="flex items-center justify-end gap-2">
-                      <button
-                        type="button"
-                        onClick={() => onEdit?.(policy)}
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-md border hover:bg-muted"
-                        title={editLabel}
-                        aria-label={`${editLabel}: ${policy.name}`}
-                        data-testid="config-policy-edit-button"
-                      >
-                        <Pencil className="h-4 w-4" aria-hidden="true" />
-                      </button>
-                      {onCopy && (
-                        <button
-                          type="button"
-                          onClick={() => onCopy(policy)}
-                          className="inline-flex h-8 w-8 items-center justify-center rounded-md border hover:bg-muted"
-                          title={copyLabel}
-                          aria-label={`${copyLabel}: ${policy.name}`}
-                          data-testid="config-policy-copy-button"
-                        >
-                          <Copy className="h-4 w-4" aria-hidden="true" />
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => onDelete?.(policy)}
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-md border text-destructive hover:bg-destructive/10"
-                        title={deleteLabel}
-                        aria-label={`${deleteLabel}: ${policy.name}`}
-                        data-testid="config-policy-delete-button"
-                      >
-                        <Trash2 className="h-4 w-4" aria-hidden="true" />
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
-      </div>
+      {filters.feature !== "all" && (
+        <p className="mt-2 text-sm text-muted-foreground" data-testid="config-policy-feature-hint">
+          {i18n.t("policies:configurationPolicies.configPolicyList.featureFilterHint")}
+        </p>
+      )}
 
-      {totalPages > 1 && (
-        <div className="mt-4 flex items-center justify-between text-sm text-muted-foreground">
-          <span>
-            {i18n.t("policies:configurationPolicies.configPolicyList.page")}
-            {safePage}
-            {i18n.t("policies:configurationPolicies.configPolicyList.of2")}
-            {totalPages}
-          </span>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => onPageChange?.(Math.max(safePage - 1, 1))}
-              disabled={safePage === 1}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-md border disabled:opacity-50"
-              title={previousPageLabel}
-              aria-label={previousPageLabel}
-              data-testid="config-policy-prev-page"
-            >
-              <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              onClick={() => onPageChange?.(Math.min(safePage + 1, totalPages))}
-              disabled={safePage === totalPages}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-md border disabled:opacity-50"
-              title={nextPageLabel}
-              aria-label={nextPageLabel}
-              data-testid="config-policy-next-page"
-            >
-              <ChevronRight className="h-4 w-4" aria-hidden="true" />
-            </button>
+      <StateRegion
+        label={i18n.t("policies:configurationPolicies.configPolicyList.configurationPolicies")}
+        className="mt-6 space-y-3"
+      >
+      {failure ? (
+        failure
+      ) : loading ? (
+        <LoadingState
+          layout="rows"
+          label={i18n.t("policies:configurationPolicies.configurationPoliciesPage.loadingConfigurationPolicies")}
+          testId="config-policies-loading"
+        />
+      ) : policies.length === 0 ? (
+        hasNoPoliciesAtAll ? (
+          // Nothing to adjust: the list is empty and the filters are at rest.
+          <EmptyState
+            title={!emptyOrg
+              ? i18n.t("policies:configurationPolicies.configPolicyList.noPoliciesYet")
+              : emptyOrgName
+                ? i18n.t("policies:configurationPolicies.configPolicyList.noPolicyAppliesToOrg", { organization: emptyOrgName })
+                : i18n.t("policies:configurationPolicies.configPolicyList.noPolicyAppliesToThisOrg")}
+            description={emptyOrg ? i18n.t("policies:configurationPolicies.configPolicyList.noPolicyAppliesHint") : undefined}
+            action={canCreate &&
+              <a
+                href="/configuration-policies/new"
+                className="inline-flex items-center rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:opacity-90"
+              >
+                {i18n.t("policies:configurationPolicies.configurationPoliciesPage.newPolicy")}
+              </a>
+            }
+            secondary={emptyOrg &&
+              <HashLink
+                hash={serializeListHash({ ...DEFAULT_LIST_STATE, org: "all", pageSize, sort })}
+                className="text-primary hover:underline"
+                data-testid="config-policies-empty-show-all"
+              >
+                {i18n.t("policies:configurationPolicies.configPolicyList.showAllPolicies")}
+              </HashLink>
+            }
+            testId="config-policies-empty"
+          />
+        ) : (
+          <NoMatchState object={i18n.t('common:stateParts.objects.configurationPolicies')} onClearFilters={clearFilters} testId="config-policies-no-match" />
+        )
+      ) : (
+      <>
+      {reachError?.kind === "forbidden" ? (
+        <p role="alert" className="text-sm text-muted-foreground" data-testid="config-policies-reach-denied">
+          {i18n.t("policies:configurationPolicies.configPolicyList.deviceCountsFailed")}{" "}
+          {i18n.t("common:shared.accessDenied.message")}
+        </p>
+      ) : reachError ? (
+        <ReadFailed
+          variant="warning"
+          message={i18n.t("policies:configurationPolicies.configPolicyList.deviceCountsFailed")}
+          onRetry={readReach}
+          testId="config-policies-reach-failed"
+        />
+      ) : null}
+      <ListTable
+        label={i18n.t("policies:configurationPolicies.configPolicyList.configurationPolicies")}
+        columns={columns}
+        rows={policies}
+        getRowId={rowId}
+        sort={sort}
+        onSort={turnSort}
+        busy={reordering}
+        total={total}
+        offset={(safePage - 1) * pageSize}
+        renderRowActions={rowActions}
+        cards={
+          <div aria-busy={reordering || undefined} className={reordering ? "opacity-60" : undefined}>
+            <ListCards
+              columns={columns}
+              rows={policies}
+              getRowId={rowId}
+              sort={sort}
+              onSortChange={chooseSort}
+              renderRowActions={rowActions}
+              testId="config-policies-cards"
+            />
           </div>
+        }
+        variant="flat"
+        testId="config-policies-table"
+      />
+      </>
+      )}
+      </StateRegion>
+
+      {(!loading || turningPage) && !failure && total > LIST_PAGE_SIZE_CHOICES[0] && (
+        <div className="mt-4">
+          <ListPager
+            page={safePage}
+            pageSize={pageSize}
+            total={total}
+            pageRowCount={policies.length}
+            onPageChange={(next) => onPageChange?.(next)}
+            onPageSizeChange={(size) => onPageSizeChange?.(size as PolicyListPageSize)}
+            pageSizes={LIST_PAGE_SIZE_CHOICES}
+            busy={turningPage || reordering || undefined}
+            testId="config-policy-pager"
+          />
         </div>
       )}
     </div>

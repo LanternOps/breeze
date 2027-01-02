@@ -222,6 +222,8 @@ export type DeployKeyListItem = DeployKeyView & { parkedCount: number };
 export interface DeployKeyListing {
   ok: true;
   keys: DeployKeyListItem[];
+  /** There are older keys than the ones in `keys`, which stops at LIST_LIMIT. */
+  hasMore: boolean;
   holdingArea: { parkedCount: number; parkedCap: number };
   enrollment: {
     /** `partners.deploy_key_enrollment_enabled`. */
@@ -282,7 +284,7 @@ export async function listDeployKeys(actor: DeployKeyActor): Promise<DeployKeyLi
         desc(partnerDeployKeys.createdAt),
         desc(partnerDeployKeys.id),
       )
-      .limit(LIST_LIMIT);
+      .limit(LIST_LIMIT + 1);
     const [partner] = await db
       .select({ switchEnabled: partners.deployKeyEnrollmentEnabled })
       .from(partners)
@@ -296,10 +298,11 @@ export async function listDeployKeys(actor: DeployKeyActor): Promise<DeployKeyLi
   const now = Date.now();
   return {
     ok: true,
-    keys: read.rows.map((r) => ({
+    keys: read.rows.slice(0, LIST_LIMIT).map((r) => ({
       ...toView(r as DeployKeyRow, now),
       parkedCount: read.parked.byKey.get(r.id) ?? 0,
     })),
+    hasMore: read.rows.length > LIST_LIMIT,
     holdingArea: { parkedCount: read.parked.total, parkedCap: PARKED_DEVICES_PER_PARTNER_MAX },
     enrollment: {
       switchEnabled: read.switchEnabled,

@@ -881,6 +881,10 @@ function applyToolSpecificCompaction(
     return compactSystemCleanupPayload(parsed, stats);
   }
 
+  if (toolName === 'get_incident_timeline' || toolName === 'generate_incident_report') {
+    return keepNewestTimelineEntries(parsed, stats, config);
+  }
+
   const looksLikeCommandResult = (
     'status' in parsed &&
     (
@@ -908,6 +912,17 @@ function applyToolSpecificCompaction(
   }
 
   return parsed;
+}
+
+/** The timeline is in the order of time, and the generic cut keeps the head of a list: here the tail is what matters. */
+function keepNewestTimelineEntries(payload: Record<string, unknown>, stats: CompactStats, config: CompactConfig): Record<string, unknown> {
+  const entries = asArray(payload.timeline);
+  const dropped = entries.length - config.maxArrayItems;
+  if (dropped <= 0) return payload;
+  stats.arraysTruncated += 1;
+  stats.arrayItemsDropped += dropped;
+  const older = typeof payload.olderTimelineEntries === 'number' ? payload.olderTimelineEntries : 0;
+  return { ...payload, timeline: entries.slice(dropped), olderTimelineEntries: older + dropped };
 }
 
 function compactFleetPayload(payload: Record<string, unknown>, stats: CompactStats): Record<string, unknown> {
@@ -1282,7 +1297,8 @@ export const RAW_TEXT_FIELDS_BY_TOOL: Readonly<Record<string, ReadonlySet<string
   manage_software_deployments: new Set(['name', 'hostname', 'errorMessage', 'output', 'softwareName', 'version', 'error']),
   get_device_software: new Set(['name', 'version', 'vendor', 'hostname']),
   manage_device_software: new Set(['name', 'version']),
-  manage_software_inventory: new Set(['name', 'vendor', 'version', 'versions', 'hostname', 'osVersion', 'softwareName']),
+  // `error`: the sentences of the service name policies. What the tool itself says to do is in `message`.
+  manage_software_inventory: new Set(['name', 'vendor', 'vendors', 'version', 'versions', 'hostname', 'osVersion', 'softwareName', 'configPolicyName', 'error']),
   manage_fleet_findings: new Set(['title']),
   // #10383: get_fleet_findings returns the same cached finding title (a log-correlation
   // finding's title echoes the matched rule name or event pattern).
@@ -1425,10 +1441,11 @@ export const RAW_TEXT_FIELDS_BY_TOOL: Readonly<Record<string, ReadonlySet<string
   get_mssql_backup_status: new Set(['database', 'label', 'metadata']),
   browse_snapshots: new Set(['label', 'metadata']),
   restore_snapshot: new Set(['selectedPaths']),
-  trigger_backup: new Set(['errorLog']),
+  trigger_backup: new Set(['errorLog', 'warning']),
   // #11768: the terminal line of a failed job's errorLog, written by the agent.
-  query_backups: new Set(['failureSummary']),
-  get_backup_status: new Set(['failureSummary']),
+  // #14146: paths and hold reasons come from the seed manifest and series.
+  query_backups: new Set(['failureSummary', 'warning', 'path', 'holdReason']),
+  get_backup_status: new Set(['failureSummary', 'warning']),
   list_network_assets: new Set(['hostname', 'label', 'manufacturer', 'model']),
   get_network_asset: new Set(['hostname', 'label', 'manufacturer', 'model']),
   get_ip_history: new Set(['hostname', 'interfaceName']),
@@ -1440,9 +1457,6 @@ export const RAW_TEXT_FIELDS_BY_TOOL: Readonly<Record<string, ReadonlySet<string
   // (routes/incidentActions.ts writes summary: description).
   get_incident_timeline: new Set(['description', 'metadata', 'result', 'summary']),
   generate_incident_report: new Set(['description', 'metadata', 'summary']),
-  // Extension names/versions are self-reported by the browser profile; a
-  // sideloaded extension's name is whatever its author chose.
-  get_browser_security: new Set(['name', 'version', 'extensionId', 'details']),
   // Per-device install history: the installer's/OS's own error text.
   manage_patches: new Set(['errorMessage']),
   // #9532: the affected software's name/version/vendor come from the agent's
@@ -1530,7 +1544,7 @@ function logFenceFlags(toolName: string, flags: readonly string[]): void {
   console.warn('[AI] Untrusted tool-output fence flags:', flags.join(','), 'tool:', toolName);
 }
 
-/** Exported for tests; production callers go through `compactToolResultForChat`. */
+/** Chat and MCP results go through `compactToolResultForChat`; the flow `ai` step calls this directly. */
 export function fenceRegisteredRawTextFields(toolName: string, value: unknown): unknown {
   const fieldNames = RAW_TEXT_FIELDS_BY_TOOL[toolName];
   if (!fieldNames) return value;

@@ -7,6 +7,7 @@ import { cn } from '@/lib/utils';
 import { useTranslation } from 'react-i18next';
 import { useAuthStore } from '../../stores/auth';
 import { useJwtClaims } from '../../lib/authScope';
+import { CHIP_TONE } from '../shared/chipTones';
 
 const createWebhookSchema = (t: (key: string) => string) => z
   .object({
@@ -87,7 +88,7 @@ export const webhookEventOptions = [
 export const NEVER_DELIVERED_EVENTS: readonly string[] = [];
 
 const catalogEventValues = new Set<string>(webhookEventOptions.map(option => option.value));
-const ALL_EVENTS = '*';
+export const ALL_EVENTS = '*';
 
 const generateSecret = (length = 32) => {
   const chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
@@ -210,11 +211,11 @@ export default function WebhookForm({
           className={cn(
             'inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-semibold transition',
             enabled
-              ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-              : 'border-slate-200 bg-slate-50 text-slate-600'
+              ? CHIP_TONE.success
+              : CHIP_TONE.neutral
           )}
         >
-          <span className={cn('h-2 w-2 rounded-full', enabled ? 'bg-emerald-500' : 'bg-slate-400')} />
+          <span className={cn('h-2 w-2 rounded-full', enabled ? 'bg-success' : 'bg-muted-foreground')} />
           {enabled ? t('common:states.enabled') : t('common:states.disabled')}
         </button>
       </div>
@@ -485,17 +486,20 @@ export default function WebhookForm({
             {fields.map((field, index) => (
               <div key={field.id} className="flex items-center gap-2">
                 <input
+                  aria-label={`${t('longTail.webhooks.WebhookForm.placeholders.headerKey')} ${index + 1}`}
                   placeholder={t('longTail.webhooks.WebhookForm.placeholders.headerKey')}
                   className="h-9 flex-1 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                   {...register(`headers.${index}.key`)}
                 />
                 <input
+                  aria-label={`${t('longTail.webhooks.WebhookForm.placeholders.headerValue')} ${index + 1}`}
                   placeholder={t('longTail.webhooks.WebhookForm.placeholders.headerValue')}
                   className="h-9 flex-1 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                   {...register(`headers.${index}.value`)}
                 />
                 <button
                   type="button"
+                  aria-label={`${t('common:actions.remove')}: ${t('longTail.webhooks.WebhookForm.placeholders.headerKey')} ${index + 1}`}
                   onClick={() => remove(index)}
                   className="flex h-9 w-9 items-center justify-center rounded-md hover:bg-muted text-destructive"
                 >

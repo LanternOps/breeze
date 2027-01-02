@@ -476,13 +476,13 @@ describe('notification channels — partner-wide gating (#2130)', () => {
       expect(strip.sql).toMatch(/ - \$\d+::text$/);
       expect(strip.params).toContain(CHANNEL_ID);
       // The mocked schema columns are plain objects, so they bind as $n params.
-      // Full partner org access: org-owned rules in reach plus this partner's partner-wide rules.
+      // A partner's channel: the partner's own rules and those of all its organizations.
       const match = dialect.sqlToQuery(routingUpdateRef.where as SQL);
-      expect(match.sql).toBe('(jsonb_exists($1, $2::text) and (($3 is not null and $4 = $5) or ($6 is null and $7 = $8)))');
+      expect(match.sql).toBe('(jsonb_exists($1, $2::text) and (($3 is null and $4 = $5) or $6 in (select $7 from $8 where $9 = $10)))');
       expect(match.params).toEqual([
         { name: 'channel_ids' }, CHANNEL_ID,
-        { name: 'org_id' }, { name: 'org_id' }, 'org-1',
         { name: 'org_id' }, { name: 'partner_id' }, PARTNER_ID,
+        { name: 'org_id' }, { name: 'id' }, expect.anything(), { name: 'partner_id' }, PARTNER_ID,
       ]);
       expect(vi.mocked(writeRouteAudit)).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
         action: 'notification_channel.delete',
@@ -632,6 +632,66 @@ describe('notification channels — partner-wide gating (#2130)', () => {
       expect(insertedRef.current?.partnerId).toBe(PARTNER_ID);
       const body = (await res.json()) as { name: string };
       expect(body.name).toBe('Fleet Webhook');
+    });
+  });
+
+  describe('channel message templates (#14411)', () => {
+    const webhookBody = {
+      name: 'Hook',
+      type: 'webhook',
+      config: { url: 'https://hooks.example.com/x', method: 'POST' },
+      enabled: true,
+    };
+    const send = (method: 'POST' | 'PUT', body: unknown) =>
+      makeApp().request(method === 'POST' ? '/alerts/channels' : `/alerts/channels/${CHANNEL_ID}`, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+
+    it('persists and returns templates on create', async () => {
+      setPartnerAuth('all');
+      const templates = { alert_triggered: '{{alertName}} fired', alert_resolved: '{{alertName}} cleared' };
+      const res = await send('POST', { ...webhookBody, ownerScope: 'partner', templates });
+      expect(res.status).toBe(201);
+      expect(insertedRef.current?.templates).toEqual(templates);
+      expect(((await res.json()) as { templates: unknown }).templates).toEqual(templates);
+    });
+
+    it('persists templates on update and returns them', async () => {
+      setPartnerAuth('all');
+      existingRowRef.current = { ...PARTNER_WIDE_CHANNEL, templates: {} };
+      const templates = { alert_triggered: 'Down: {{deviceName}}' };
+      const res = await send('PUT', { templates });
+      expect(res.status).toBe(200);
+      expect(updateSetRef.current?.templates).toEqual(templates);
+      expect(((await res.json()) as { templates: unknown }).templates).toEqual(templates);
+    });
+
+    it('clears stored templates when an update sends an empty object', async () => {
+      setPartnerAuth('all');
+      existingRowRef.current = { ...PARTNER_WIDE_CHANNEL, templates: { alert_triggered: 'old' } };
+      const res = await send('PUT', { templates: {} });
+      expect(res.status).toBe(200);
+      expect(updateSetRef.current?.templates).toEqual({});
+    });
+
+    it('leaves templates untouched when an update omits them', async () => {
+      setPartnerAuth('all');
+      existingRowRef.current = { ...PARTNER_WIDE_CHANNEL, templates: { alert_triggered: 'old' } };
+      const res = await send('PUT', { name: 'Renamed' });
+      expect(res.status).toBe(200);
+      expect(updateSetRef.current).not.toHaveProperty('templates');
+    });
+
+    it('rejects unknown template keys and oversized templates', async () => {
+      setPartnerAuth('all');
+      existingRowRef.current = { ...PARTNER_WIDE_CHANNEL };
+      expect((await send('PUT', { templates: { alert_other: 'x' } })).status).toBe(400);
+      expect((await send('PUT', { templates: { alert_triggered: 'x'.repeat(5001) } })).status).toBe(400);
+      expect((await send('POST', { ...webhookBody, ownerScope: 'partner', templates: { bogus: 'x' } })).status).toBe(400);
+      expect(updateSetRef.current).toBeUndefined();
+      expect(insertedRef.current).toBeUndefined();
     });
   });
 

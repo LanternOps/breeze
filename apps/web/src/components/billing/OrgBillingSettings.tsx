@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
 import { fetchWithAuth } from '../../stores/auth';
@@ -11,7 +11,10 @@ import { usePaymentSettings } from './PaymentsSettingsTab';
 import OrgPaymentsSettingsSection from './OrgPaymentsSettingsSection';
 import OrgAutopayCard from './OrgAutopayCard';
 import { usePermissions } from '../../lib/permissions';
+import PermissionFieldset, { ReadOnlyNote, useMayChange } from '../settings/PermissionFieldset';
 import InheritedField from '../shared/InheritedField';
+import { useReportDirty } from '../settings/useReportDirty';
+import { useDiscardGuard } from '../settings/useDiscardGuard';
 
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
 
@@ -90,11 +93,15 @@ interface OrgBilling {
 
 interface Props {
   orgId: string;
+  /** Told when the form starts and stops holding unsaved values. */
+  onDirty?: (dirty?: boolean) => void;
 }
 
-export default function OrgBillingSettings({ orgId }: Props) {
+export default function OrgBillingSettings({ orgId, onDirty }: Props) {
   const paymentSettings = usePaymentSettings(orgId);
   const { can } = usePermissions();
+  const mayChange = useMayChange('invoices', 'write');
+  // The payment settings have a route of their own, and Save sends each part only with its right.
   const canManageAutopay = can('billing', 'manage');
   const { t, i18n } = useTranslation('billing');
   const [loading, setLoading] = useState(true);
@@ -129,6 +136,19 @@ export default function OrgBillingSettings({ orgId }: Props) {
   const [region, setRegion] = useState('');
   const [postal, setPostal] = useState('');
   const [country, setCountry] = useState('');
+  // The fields as loaded, in the order of `formState` below.
+  const [loadedForm, setLoadedForm] = useState('');
+
+  // Only the answer to the newest question is shown, and none after the panel closed.
+  const previewRequest = useRef(0);
+  const closeCurrencyPanel = useCallback(() => {
+    previewRequest.current += 1;
+    setCurrencyPanelOpen(false);
+    setImpactLoading(false);
+    setImpact(null);
+    setImpactError(false);
+    setCurrencyStale(false);
+  }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -140,12 +160,15 @@ export default function OrgBillingSettings({ orgId }: Props) {
       const o = (await res.json()) as OrgBilling;
       setCurrencyCode(o.currencyCode ?? '');
       setSelectedCurrency(o.currencyCode ?? '');
+      // The preview was for the code this read has just replaced.
+      closeCurrencyPanel();
+      // `?? ''` not `|| ''`: an override of 0 (due on receipt) must load as "0".
+      const terms = String(o.invoiceTermsDays ?? '');
       setTaxId(o.taxId ?? '');
       setTaxExempt(Boolean(o.taxExempt));
       setTaxPercent(pctFromFraction(o.taxRate));
       setPartnerDefaultTaxRate(o.partnerDefaultTaxRate ?? null);
-      // `?? ''` not `|| ''`: an override of 0 (due on receipt) must load as "0".
-      setTermsDays(o.invoiceTermsDays === null || o.invoiceTermsDays === undefined ? '' : String(o.invoiceTermsDays));
+      setTermsDays(terms);
       setPartnerDefaultTermsDays(o.partnerDefaultInvoiceTermsDays ?? null);
       setPartnerDefaultCurrency(o.partnerDefaultCurrencyCode ?? null);
       setBillingContact(o.billingContact ?? null);
@@ -155,26 +178,31 @@ export default function OrgBillingSettings({ orgId }: Props) {
       setRegion(o.billingAddressRegion ?? '');
       setPostal(o.billingAddressPostalCode ?? '');
       setCountry(o.billingAddressCountry ?? '');
+      setLoadedForm(JSON.stringify([
+        o.taxId ?? '', Boolean(o.taxExempt), pctFromFraction(o.taxRate), terms,
+        o.billingAddressLine1 ?? '', o.billingAddressLine2 ?? '', o.billingAddressCity ?? '',
+        o.billingAddressRegion ?? '', o.billingAddressPostalCode ?? '', o.billingAddressCountry ?? '',
+      ]));
     } catch {
       setLoadError(true);
     } finally {
       setLoading(false);
     }
-  }, [orgId]);
+  }, [orgId, closeCurrencyPanel]);
 
   useEffect(() => { void load(); }, [load]);
 
-  const closeCurrencyPanel = useCallback(() => {
-    setCurrencyPanelOpen(false);
-    setImpact(null);
-    setImpactError(false);
-    setCurrencyStale(false);
-  }, []);
+  const formState = JSON.stringify([taxId, taxExempt, taxPercent, termsDays, line1, line2, city, region, postal, country]);
+  useReportDirty(!loading && !loadError && (formState !== loadedForm
+    || billingProfile.billingProfileId !== undefined
+    || (canManageAutopay && paymentSettings.changed)), onDirty);
 
   /** Advisory, read-only preview. Never a blocker and never a promise — rows can
    *  be created between this preview and the change (the server-side org SHARE
    *  barrier, not this count, is what makes the cutover exact). */
   const previewCurrency = useCallback(async (code: string) => {
+    const request = ++previewRequest.current;
+    const isCurrent = () => previewRequest.current === request;
     setCurrencyPanelOpen(true);
     setCurrencyStale(false);
     setImpact(null);
@@ -193,11 +221,12 @@ export default function OrgBillingSettings({ orgId }: Props) {
       if (res.status === 401) return UNAUTHORIZED();
       if (!res.ok) throw new Error('impact failed');
       const body = (await res.json()) as { data: OrgCurrencyImpact };
-      setImpact(body.data);
+      if (!body.data) throw new Error('impact shape');
+      if (isCurrent()) setImpact(body.data);
     } catch {
-      setImpactError(true);
+      if (isCurrent()) setImpactError(true);
     } finally {
-      setImpactLoading(false);
+      if (isCurrent()) setImpactLoading(false);
     }
   }, [orgId]);
 
@@ -242,6 +271,8 @@ export default function OrgBillingSettings({ orgId }: Props) {
         // precondition with the code the server says is current — confirming
         // again is a deliberate second decision, not a silent retry.
         setCurrencyCode(stale.currentCurrencyCode);
+        previewRequest.current += 1;
+        setImpactLoading(false);
         setImpact(stale.impact);
         setImpactError(false);
         setCurrencyStale(true);
@@ -252,6 +283,12 @@ export default function OrgBillingSettings({ orgId }: Props) {
       setChangingCurrency(false);
     }
   }, [changingCurrency, selectedCurrency, currencyCode, orgId, t, closeCurrencyPanel, load]);
+
+  // The change reads the settings again, which replaces what was typed and not saved.
+  const { requestClose: requestCurrencyChange, discardDialog } = useDiscardGuard({
+    dirty: formState !== loadedForm,
+    onClose: () => void confirmCurrencyChange(),
+  });
 
   // Same 0–365 whole-day bounds as the shared validator and the DB CHECK.
   const termsTrimmed = termsDays.trim();
@@ -269,6 +306,7 @@ export default function OrgBillingSettings({ orgId }: Props) {
       // confirmation cancels the whole Save, so nothing is half-saved.
       if (canManageAutopay && paymentSettings.view && paymentSettings.reminders
         && await paymentSettings.save() === 'cancelled') return;
+      if (!mayChange) return;
       const pct = taxPercent.trim();
       await runAction({
         request: () => fetchWithAuth(`/orgs/${orgId}/billing-settings`, {
@@ -303,7 +341,7 @@ export default function OrgBillingSettings({ orgId }: Props) {
     } finally {
       setSaving(false);
     }
-  }, [paymentSettings, paymentSettingsBlockSave, canManageAutopay, saving, termsDaysInvalid, termsDays, taxId, taxExempt, taxPercent, line1, line2, city, region, postal, country, orgId, load, billingProfile.billingProfileId, billingProfile.markSaved, t]);
+  }, [paymentSettings, paymentSettingsBlockSave, canManageAutopay, mayChange, saving, termsDaysInvalid, termsDays, taxId, taxExempt, taxPercent, line1, line2, city, region, postal, country, orgId, load, billingProfile.billingProfileId, billingProfile.markSaved, t]);
 
   if (loading) return <p className="text-sm text-muted-foreground">{t('orgBillingSettings.loading')}</p>;
   if (loadError) {
@@ -326,6 +364,7 @@ export default function OrgBillingSettings({ orgId }: Props) {
 
   return (
     <div className="space-y-6" data-testid="org-billing-settings">
+      <ReadOnlyNote allowed={mayChange || canManageAutopay} className="" />
       {/* Multi-currency wave 6 (#3778). Selecting a code previews; only the
           confirmation panel below mutates, with a currency-ONLY payload. */}
       <section className="rounded-lg border bg-card p-6 shadow-xs">
@@ -340,6 +379,7 @@ export default function OrgBillingSettings({ orgId }: Props) {
             id="ob-currency" value={selectedCurrency}
             onChange={(e) => onSelectCurrency(e.target.value)}
             data-testid="org-billing-currency"
+            disabled={!mayChange || changingCurrency}
             aria-describedby={partnerDefaultCurrency ? 'ob-currency-partner-default' : undefined}
             className={inputCls}
           >
@@ -378,7 +418,10 @@ export default function OrgBillingSettings({ orgId }: Props) {
             )}
             {impactError && (
               <p className="mt-2 text-sm text-destructive" data-testid="org-billing-currency-error">
-                {t('orgBillingSettings.currency.error')}
+                {t('orgBillingSettings.currency.error')}{' '}
+                <button type="button" onClick={() => void previewCurrency(selectedCurrency)} disabled={changingCurrency} data-testid="org-billing-currency-retry" className="underline hover:no-underline disabled:opacity-50">
+                  {t('common:actions.retry')}
+                </button>
               </p>
             )}
 
@@ -465,13 +508,13 @@ export default function OrgBillingSettings({ orgId }: Props) {
 
             <div className="mt-4 flex justify-end gap-2">
               <button
-                type="button" onClick={cancelCurrencyChange} data-testid="org-billing-currency-cancel"
-                className="rounded-md border px-3 py-1.5 text-sm hover:bg-accent"
+                type="button" onClick={cancelCurrencyChange} disabled={changingCurrency} data-testid="org-billing-currency-cancel"
+                className="rounded-md border px-3 py-1.5 text-sm hover:bg-accent disabled:opacity-50"
               >
                 {t('orgBillingSettings.currency.cancel')}
               </button>
               <button
-                type="button" onClick={() => void confirmCurrencyChange()} disabled={changingCurrency}
+                type="button" onClick={requestCurrencyChange} disabled={!mayChange || changingCurrency || !(impact || impactError)}
                 data-testid="org-billing-currency-confirm"
                 className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
               >
@@ -482,6 +525,7 @@ export default function OrgBillingSettings({ orgId }: Props) {
         )}
       </section>
 
+      <PermissionFieldset allowed={mayChange} note={canManageAutopay} className="space-y-6">
       <section className="rounded-lg border bg-card p-6 shadow-xs">
         <h2 className="text-lg font-semibold">{t('orgBillingSettings.tax.title')}</h2>
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
@@ -540,6 +584,7 @@ export default function OrgBillingSettings({ orgId }: Props) {
           </div>
         </div>
       </section>
+      </PermissionFieldset>
 
       <section className="rounded-lg border bg-card p-6 shadow-xs" data-testid="org-billing-contact">
         <h2 className="text-lg font-semibold">{t('orgBillingSettings.contact.title')}</h2>
@@ -576,6 +621,7 @@ export default function OrgBillingSettings({ orgId }: Props) {
         </a>
       </section>
 
+      <PermissionFieldset allowed={mayChange} note={false} className="space-y-6">
       <section className="rounded-lg border bg-card p-6 shadow-xs">
         <h2 className="text-lg font-semibold">{t('orgBillingSettings.address.title')}</h2>
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
@@ -605,24 +651,34 @@ export default function OrgBillingSettings({ orgId }: Props) {
           </div>
         </div>
       </section>
+      </PermissionFieldset>
 
       {paymentSettings.view && paymentSettings.reminders && <div data-testid="autopay-org-fee-settings-page">
         <OrgPaymentsSettingsSection view={paymentSettings.view} setValues={paymentSettings.setValues}
           reminders={paymentSettings.reminders} setReminders={paymentSettings.setReminders}
-          disabled={saving || paymentSettings.saving || !canManageAutopay} />
+          disabled={saving || paymentSettings.saving || !canManageAutopay} saving={saving || paymentSettings.saving} />
         {paymentSettings.view.autopayEnabled && canManageAutopay && <OrgAutopayCard orgId={orgId} />}
       </div>}
+      {paymentSettings.error && !paymentSettings.loading && (
+        <div role="alert" className="rounded-lg border bg-card p-6 text-sm text-muted-foreground" data-testid="org-billing-payments-error">
+          {t('orgBillingSettings.paymentsError')}{' '}
+          <button type="button" onClick={() => void paymentSettings.load()} data-testid="org-billing-payments-retry" className="underline hover:text-foreground">
+            {t('common:actions.retry')}
+          </button>
+        </div>
+      )}
       {paymentSettings.stepUpPrompt}
 
       <div className="flex justify-end">
         <button
-          type="button" onClick={() => void save()} disabled={saving || termsDaysInvalid || paymentSettingsBlockSave}
+          type="button" onClick={() => void save()} disabled={!(mayChange || (canManageAutopay && paymentSettings.changed)) || saving || termsDaysInvalid || paymentSettingsBlockSave}
           data-testid="org-billing-save"
           className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
         >
           {saving ? t('common:states.saving') : t('orgBillingSettings.saveButton')}
         </button>
       </div>
+      {discardDialog}
     </div>
   );
 }

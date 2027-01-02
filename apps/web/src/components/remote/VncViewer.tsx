@@ -11,8 +11,11 @@ import {
   Lock,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { showToast } from '@/components/shared/Toast';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
+import { useStableT } from '@/lib/i18n/useStableT';
+import { clipboardCarries } from '@/lib/novncClipboard';
 
 type ConnectionStatus = 'connecting' | 'connected' | 'disconnected' | 'error' | 'password_required';
 
@@ -29,6 +32,19 @@ export interface VncDisconnectInfo {
   opened: boolean;
   /** True for an orderly shutdown; false for a refused or dropped connection. */
   clean: boolean;
+  /**
+   * The WebSocket close code, when the socket closed and said so (noVNC's own
+   * `disconnect` event carries none). 4043 = the device's agent moved
+   * (apps/web/src/lib/agentMoved.ts).
+   */
+  closeCode?: number;
+  /** The operator ended it here (the toolbar Disconnect, the credentials Cancel). */
+  byUser?: boolean;
+  /**
+   * The device refused the sign-in: noVNC's `securityfailure`, which it reports
+   * before the `disconnect` that follows. Status 1 = a wrong password.
+   */
+  refused?: { status?: number; reason?: string };
 }
 
 interface VncViewerProps {
@@ -48,6 +64,7 @@ const statusConfig: Record<ConnectionStatus, { labelKey: string; color: string }
 
 export default function VncViewer({ wsUrl, tunnelId, onDisconnect, className }: VncViewerProps) {
   const { t } = useTranslation('remote');
+  const stableT = useStableT(t);
 
   // `t` must NOT be an effect dependency. react-i18next returns a NEW `t`
   // identity on `languageChanged`, and the connection effect's cleanup calls
@@ -68,6 +85,10 @@ export default function VncViewer({ wsUrl, tunnelId, onDisconnect, className }: 
   // single use and is spent by the handshake, so "never opened" is exactly the
   // signal a caller needs to tell a refused upgrade from a session that ended.
   const openedRef = useRef(false);
+  // Close code of the CURRENT socket, read from the socket itself.
+  const closeCodeRef = useRef<number | null>(null);
+  const byUserRef = useRef(false);
+  const refusedRef = useRef<VncDisconnectInfo['refused']>(undefined);
 
   const [status, setStatus] = useState<ConnectionStatus>('connecting');
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -85,6 +106,9 @@ export default function VncViewer({ wsUrl, tunnelId, onDisconnect, className }: 
     let disposed = false;
     // Each wsUrl carries its own one-time ticket, so the open flag is per-URL.
     openedRef.current = false;
+    closeCodeRef.current = null;
+    byUserRef.current = false;
+    refusedRef.current = undefined;
 
     async function connect() {
       const { RFB } = await import('@/lib/novnc');
@@ -93,9 +117,22 @@ export default function VncViewer({ wsUrl, tunnelId, onDisconnect, className }: 
       const c = containerRef.current;
       console.log('[VNC] container size at connect:', c.clientWidth, 'x', c.clientHeight);
 
-      rfb = new RFB(c, wsUrl, {
-        wsProtocols: ['binary'],
+      // noVNC's `disconnect` event has no close code, so open the socket here
+      // (same URL, same subprotocol noVNC would use) and hand it over. This
+      // listener is added first, so the code is known when noVNC reports.
+      const channel = new WebSocket(wsUrl, ['binary']);
+      channel.addEventListener('close', (e) => {
+        if (!disposed) closeCodeRef.current = typeof e.code === 'number' ? e.code : null;
       });
+      try {
+        rfb = new RFB(c, channel, {
+          wsProtocols: ['binary'],
+        });
+      } catch (err) {
+        // noVNC opened its own socket last, so a failed construction left none.
+        channel.close();
+        throw err;
+      }
 
       rfb.scaleViewport = true;
       rfb.resizeSession = false;
@@ -119,12 +156,19 @@ export default function VncViewer({ wsUrl, tunnelId, onDisconnect, className }: 
           setStatus('disconnected');
         } else {
           setStatus('error');
-          setErrorMessage(tRef.current('vncViewer.errors.connectionLost'));
+          // After a refusal the reason is already on screen, and it is the cause.
+          if (!refusedRef.current) setErrorMessage(tRef.current('vncViewer.errors.connectionLost'));
         }
         // An unclean disconnect with no preceding `connect` is a handshake the
         // server refused before the upgrade — the caller needs to tell that
         // apart from a session that ended.
-        onDisconnect?.({ opened: openedRef.current, clean });
+        onDisconnect?.({
+          opened: openedRef.current,
+          clean,
+          ...(closeCodeRef.current !== null ? { closeCode: closeCodeRef.current } : {}),
+          ...(byUserRef.current ? { byUser: true } : {}),
+          ...(refusedRef.current ? { refused: refusedRef.current } : {}),
+        });
       });
 
       rfb.addEventListener('credentialsrequired', (e: CustomEvent) => {
@@ -150,6 +194,7 @@ export default function VncViewer({ wsUrl, tunnelId, onDisconnect, className }: 
       rfb.addEventListener('securityfailure', (e: CustomEvent) => {
         console.warn('[VNC] securityfailure:', e.detail);
         if (disposed) return;
+        refusedRef.current = { status: e.detail?.status, reason: e.detail?.reason || undefined };
         const reason = e.detail?.reason || tRef.current('vncViewer.errors.authenticationFailed');
         setStatus('error');
         setErrorMessage(
@@ -275,13 +320,14 @@ export default function VncViewer({ wsUrl, tunnelId, onDisconnect, className }: 
   }, []);
 
   const handleDisconnect = useCallback(() => {
+    byUserRef.current = true;
     rfbRef.current?.disconnect();
     rfbRef.current = null;
     setStatus('disconnected');
     // Operator-initiated teardown (toolbar Disconnect / credentials Cancel).
     // Always orderly, never a refused handshake, even if it happens before the
     // session opened.
-    onDisconnect?.({ opened: openedRef.current, clean: true });
+    onDisconnect?.({ opened: openedRef.current, clean: true, byUser: true });
   }, [onDisconnect]);
 
   const submitPassword = useCallback(() => {
@@ -307,13 +353,22 @@ export default function VncViewer({ wsUrl, tunnelId, onDisconnect, className }: 
     if (!rfbRef.current) return;
     try {
       const text = await navigator.clipboard.readText();
-      if (text) {
-        rfbRef.current.clipboardPasteFrom(text);
+      if (!text) {
+        showToast({ type: 'warning', message: stableT('vncViewer.clipboard.empty') });
+        return;
       }
-    } catch {
-      console.warn('[VNC] Clipboard sync failed — browser may have denied permission');
+      // The session can end while the browser asks for permission.
+      if (!rfbRef.current) throw new Error('session ended');
+      const whole = clipboardCarries(rfbRef.current, text);
+      rfbRef.current.clipboardPasteFrom(text);
+      showToast(whole
+        ? { type: 'success', message: stableT('vncViewer.clipboard.sent') }
+        : { type: 'warning', message: stableT('vncViewer.clipboard.partlySent') });
+    } catch (err) {
+      console.warn('[VNC] Clipboard sync failed:', err);
+      showToast({ type: 'error', message: stableT('vncViewer.clipboard.failed') });
     }
-  }, []);
+  }, [stableT]);
 
   const StatusIcon = status === 'connecting' ? Loader2
     : status === 'connected' ? Wifi

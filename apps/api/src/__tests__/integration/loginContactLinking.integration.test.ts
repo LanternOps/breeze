@@ -28,7 +28,8 @@ import './setup';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { and, eq, sql } from 'drizzle-orm';
 
-import { withDbAccessContext, withSystemDbAccessContext } from '../../db';
+import { withDbAccessContext, withDbTransaction, withSystemDbAccessContext } from '../../db';
+import type { AuthContext } from '../../middleware/auth';
 import {
   contacts,
   customerEmailDomains,
@@ -41,7 +42,8 @@ import { portalUserIdentities, portalUsers } from '../../db/schema/portal';
 import { clientAiOrgPolicies, clientAiTenantMappings } from '../../db/schema/clientAi';
 import { resolveAndMintClientSession } from '../../services/clientAiExchange';
 import { resolveConfirmedContact } from '../../services/officeAddin/addinContacts';
-import { createTicket } from '../../services/ticketService';
+import { createTicket, updateTicketFields } from '../../services/ticketService';
+import { saveManualRequesterContact } from '../../routes/tickets/requesterContacts';
 import { linkLoginToContact } from '../../services/contacts/loginLink';
 import { createOrganization, createPartner, createUser } from './db-utils';
 import { getTestDb } from './setup';
@@ -518,6 +520,75 @@ describe('Outlook add-in confirmed requester is a contact (#3258)', () => {
     // One person, one row — the whole point of moving off portal_users.
     expect(resolved).toEqual({ contactId: fromEmail!.id, outcome: 'linked' });
     expect(await contactsFor(fx.orgId, email)).toHaveLength(1);
+  });
+});
+
+describe('staff ticket manual requester contacts', () => {
+  const staffAuth = (): AuthContext => ({
+    principal: { kind: 'user_session' },
+    scope: 'partner',
+    user: { id: fx.userId, name: 'Tess Tech', email: 'tech@example.test', isPlatformAdmin: false },
+    token: null, partnerId: fx.partnerId, orgId: null, accessibleOrgIds: [fx.orgId],
+    canAccessOrg: (orgId) => orgId === fx.orgId,
+    orgCondition: (column) => eq(column, fx.orgId),
+  });
+  const actor = () => ({ kind: 'user' as const, userId: fx.userId, name: 'Tess Tech' });
+
+  it('persists the selected person on create and edit, without creating a login or granting roles', async () => {
+    const email = ownedAddress();
+    const ticket = await techContext(() => withDbTransaction(async () => {
+      const contact = await saveManualRequesterContact(staffAuth(), fx.orgId, { submitterEmail: email, submitterName: 'New Person' });
+      expect(contact.outcome).toBe('created');
+      return createTicket({
+        orgId: fx.orgId, source: 'manual', subject: 'Manual requester',
+        submitterEmail: email, requesterContactId: contact.contactId ?? undefined,
+      }, actor());
+    }));
+    if (typeof ticket.id !== 'string') throw new Error('Expected the saved ticket ID');
+    const ticketId = ticket.id;
+    const [person] = await contactsFor(fx.orgId, email);
+    expect(person!.roles).toEqual([]);
+    const [saved] = await getTestDb().select().from(tickets).where(eq(tickets.id, ticketId));
+    expect(saved).toMatchObject({ requesterContactId: person!.id, submittedBy: null, submitterName: 'New Person' });
+
+    await techContext(() => withDbTransaction(async () => {
+      const contact = await saveManualRequesterContact(staffAuth(), fx.orgId, { submitterEmail: email.toUpperCase(), submitterName: 'Do not rename' });
+      expect(contact).toEqual({ outcome: 'linked', contactId: person!.id });
+      await updateTicketFields(ticketId, {
+        submittedBy: null, submitterEmail: email.toUpperCase(), requesterContactId: contact.contactId,
+      }, actor());
+    }));
+    expect(await contactsFor(fx.orgId, email)).toEqual([person]);
+    const logins = await getTestDb().select({ id: portalUsers.id }).from(portalUsers).where(eq(portalUsers.orgId, fx.orgId));
+    expect(logins).toHaveLength(0);
+    const [provenance] = await getTestDb().select({ createdBy: contacts.createdBy, createdVia: contacts.createdVia })
+      .from(contacts).where(eq(contacts.id, person!.id));
+    expect(provenance).toEqual({ createdBy: fx.userId, createdVia: 'staff' });
+  });
+
+  it('rolls back a newly created contact when ticket creation fails inside the savepoint', async () => {
+    const email = ownedAddress();
+    await techContext(async () => {
+      await expect(withDbTransaction(async () => {
+        const contact = await saveManualRequesterContact(staffAuth(), fx.orgId, { submitterEmail: email });
+        await createTicket({
+          orgId: fx.orgId, source: 'manual', subject: 'Refused ticket',
+          categoryId: randomUUID(), requesterContactId: contact.contactId ?? undefined,
+        }, actor());
+      })).rejects.toThrow();
+    });
+    expect(await contactsFor(fx.orgId, email)).toHaveLength(0);
+  });
+
+  it('rolls back a newly created contact when the ticket update fails', async () => {
+    const email = ownedAddress();
+    await techContext(async () => {
+      await expect(withDbTransaction(async () => {
+        await saveManualRequesterContact(staffAuth(), fx.orgId, { submitterEmail: email });
+        await updateTicketFields(randomUUID(), { submitterEmail: email }, actor());
+      })).rejects.toThrow();
+    });
+    expect(await contactsFor(fx.orgId, email)).toHaveLength(0);
   });
 });
 

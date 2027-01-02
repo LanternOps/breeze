@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AuthContext } from '../../middleware/auth';
 import { PartnerWideWriteDeniedError } from '../partnerWideAccess';
 import { SITE_CEILING_WRITE_DENIED_MESSAGE } from '../siteCeilingAccess';
@@ -49,6 +49,7 @@ vi.mock('drizzle-orm', () => ({
 vi.mock('../../db/schema', () => ({ aiAgents: schema.aiAgents }));
 
 vi.mock('../../db', () => ({
+  withDbTransactionIfHeld: (fn: () => unknown) => fn(),
   db: {
     // AI patch agent W01: the default-schedule hook runs in a SAVEPOINT
     // (`db.transaction(tx => …)`); the fake hands the callback a sentinel tx.
@@ -125,6 +126,8 @@ vi.mock('./recipients', () => {
 // is isolated the same way ./recipients is above: a controllable stub whose
 // CONTRACT (called with exactly the keys this write is setting, before
 // anything is written) is what agentService.ts owns and this suite asserts.
+const entriesGrantingNothing = vi.hoisted(() => vi.fn((_entries: readonly string[]): string[] => []));
+vi.mock('./allowlistEntryCheck', () => ({ entriesGrantingNothing }));
 vi.mock('./scriptAuthorization', () => ({ assertScriptIdsAuthorizable: state.assertScriptIdsAuthorizable }));
 vi.mock('../actionIntents/policyDecidable', () => ({
   validateAuthorizationKeys: state.validateAuthorizationKeys,
@@ -179,6 +182,8 @@ import {
   InvalidSupervisedActionKeysError,
   ModeNotAllowedForKindError,
   SupervisedKeysGrantOnlyError,
+  UnknownAllowlistEntryError,
+  UnknownToolCapabilityError,
   UnsupportedAgentModeError,
   assertOrgRowSupervisedKeysGrantOnly,
   createAgent,
@@ -1508,5 +1513,137 @@ describe('research create pinning: offeringId (final fix F6)', () => {
       ...createInput, kind: 'research', mode: 'act', name: 'Org research', offeringId: 'opus',
     } as never);
     expect(bindAgentOffering).toHaveBeenCalledWith({ orgId: 'o1', partnerId: null }, null, { userId: 'u1' });
+  });
+});
+
+describe('added allowlist entries that would grant nothing (#13197)', () => {
+  beforeEach(() => {
+    entriesGrantingNothing.mockImplementation((entries) => entries.filter((e) => e.startsWith('gone')));
+  });
+  afterEach(() => {
+    entriesGrantingNothing.mockReset().mockReturnValue([]);
+  });
+
+  it('create refuses them and names them, before any write', async () => {
+    state.returnedRow = storedRow;
+    const err = await createAgent(auth(), { orgId: 'o1', partnerId: null }, {
+      ...createInput, toolAllowlist: ['gone_tool', 'manage_services:restart', 'gone_tool'],
+    } as never).catch((e) => e);
+    expect(err).toBeInstanceOf(UnknownAllowlistEntryError);
+    expect((err as UnknownAllowlistEntryError).unknown).toEqual(['gone_tool']);
+    expect(state.insertedValues).toBeNull();
+  });
+
+  it('update refuses an added one, before any write', async () => {
+    state.currentRow = { ...storedRow, toolAllowlist: ['gone_before'] };
+    state.returnedRow = storedRow;
+    const err = await updateAgent(auth(), 'a1', { toolAllowlist: ['gone_before', 'gone_new'] } as never).catch((e) => e);
+    expect((err as UnknownAllowlistEntryError).unknown).toEqual(['gone_new']);
+    expect(state.updatedValues).toBeNull();
+  });
+
+  it('update keeps a stored one, and does not look at the list when it is not sent', async () => {
+    state.currentRow = { ...storedRow, toolAllowlist: ['gone_before'] };
+    state.returnedRow = storedRow;
+    await updateAgent(auth(), 'a1', { toolAllowlist: ['gone_before', 'manage_services:restart'] } as never);
+    expect(state.updatedValues?.toolAllowlist).toEqual(['gone_before', 'manage_services:restart']);
+    entriesGrantingNothing.mockClear();
+    await updateAgent(auth(), 'a1', { name: 'Renamed' });
+    expect(entriesGrantingNothing).not.toHaveBeenCalled();
+  });
+});
+
+describe('toolCapabilitiesChosen write path (agent tool grants W2, #13236)', () => {
+  it('create stores the sorted, de-duplicated list', async () => {
+    state.returnedRow = storedRow;
+    await createAgent(auth(), { orgId: 'o1', partnerId: null }, {
+      ...createInput, toolCapabilitiesChosen: ['tickets', 'alerts_monitoring', 'tickets'],
+    } as never);
+    expect(state.insertedValues?.toolCapabilitiesChosen).toEqual(['alerts_monitoring', 'tickets']);
+  });
+
+  it('create with the schema default [] stores []', async () => {
+    state.returnedRow = storedRow;
+    await createAgent(auth(), { orgId: 'o1', partnerId: null }, { ...createInput, toolCapabilitiesChosen: [] } as never);
+    expect(state.insertedValues?.toolCapabilitiesChosen).toEqual([]);
+  });
+
+  it('create with an id not in AGENT_CAPABILITIES throws UnknownToolCapabilityError before any write', async () => {
+    state.returnedRow = storedRow;
+    const err = await createAgent(auth(), { orgId: 'o1', partnerId: null }, {
+      ...createInput, toolCapabilitiesChosen: ['tickets', 'no_such_capability', 'also_unknown'],
+    } as never).catch((e) => e);
+    expect(err).toBeInstanceOf(UnknownToolCapabilityError);
+    expect((err as UnknownToolCapabilityError).code).toBe('unknown_tool_capability');
+    expect((err as UnknownToolCapabilityError).unknown).toEqual(['also_unknown', 'no_such_capability']);
+    expect(state.insertedValues).toBeNull();
+  });
+
+  it('update without the field puts no toolCapabilitiesChosen key in .set()', async () => {
+    state.currentRow = storedRow;
+    state.returnedRow = storedRow;
+    await updateAgent(auth(), 'a1', { name: 'Renamed' });
+    expect(state.updatedValues).not.toBeNull();
+    expect('toolCapabilitiesChosen' in (state.updatedValues as object)).toBe(false);
+  });
+
+  it('update with [] clears, and with ids stores them sorted and de-duplicated', async () => {
+    state.currentRow = storedRow;
+    state.returnedRow = storedRow;
+    await updateAgent(auth(), 'a1', { toolCapabilitiesChosen: [] });
+    expect(state.updatedValues?.toolCapabilitiesChosen).toEqual([]);
+    await updateAgent(auth(), 'a1', { toolCapabilitiesChosen: ['tickets', 'network', 'tickets'] });
+    expect(state.updatedValues?.toolCapabilitiesChosen).toEqual(['network', 'tickets']);
+  });
+
+  it('update with an unknown id throws UnknownToolCapabilityError before any write', async () => {
+    state.currentRow = storedRow;
+    state.returnedRow = storedRow;
+    const err = await updateAgent(auth(), 'a1', { toolCapabilitiesChosen: ['bogus'] }).catch((e) => e);
+    expect(err).toBeInstanceOf(UnknownToolCapabilityError);
+    expect((err as UnknownToolCapabilityError).unknown).toEqual(['bogus']);
+    expect(state.updatedValues).toBeNull();
+  });
+
+  it('a metadata-only update never reaches the allowlist column', async () => {
+    state.currentRow = storedRow;
+    state.returnedRow = storedRow;
+    await updateAgent(auth(), 'a1', { toolCapabilitiesChosen: ['tickets'] });
+    expect(state.updatedValues?.toolCapabilitiesChosen).toEqual(['tickets']);
+    expect('toolAllowlist' in (state.updatedValues as object)).toBe(false);
+  });
+
+  it('research create stores [] whatever was sent', async () => {
+    state.returnedRow = { ...storedRow, kind: 'research' };
+    await createAgent(auth(), { orgId: 'o1', partnerId: null }, {
+      ...createInput, kind: 'research', mode: 'act', name: 'Org research', toolCapabilitiesChosen: ['tickets'],
+    } as never);
+    expect(state.insertedValues?.toolCapabilitiesChosen).toEqual([]);
+  });
+
+  it('research PATCH carrying the field is refused by its existing guard', async () => {
+    const research = {
+      ...storedRow, orgId: null, partnerId: 'p1', kind: 'research', mode: 'act', toolAllowlist: [],
+      recipients: { userIds: [], roleIds: [] }, createdBy: null, provisionedBy: 'system:remediation_research',
+    };
+    state.currentRow = research;
+    state.returnedRow = research;
+    const err = await updateAgent(auth(), 'a1', { toolCapabilitiesChosen: ['tickets'] }).catch((e) => e);
+    expect(err).toBeInstanceOf(ResearchAgentEditError);
+    expect((err as ResearchAgentEditError).fields).toEqual(['toolCapabilitiesChosen']);
+    expect(state.updatedValues).toBeNull();
+  });
+
+  it('troubleshoot PATCH carrying the field is refused by its existing guard', async () => {
+    const troubleshoot = {
+      ...storedRow, orgId: null, partnerId: 'p1', kind: 'troubleshoot', mode: 'shadow', toolAllowlist: [],
+      createdBy: null, provisionedBy: 'system:troubleshoot',
+    };
+    state.currentRow = troubleshoot;
+    state.returnedRow = troubleshoot;
+    const err = await updateAgent(auth(), 'a1', { toolCapabilitiesChosen: ['tickets'] }).catch((e) => e);
+    expect(err).toBeInstanceOf(TroubleshootAgentEditError);
+    expect((err as TroubleshootAgentEditError).fields).toEqual(['toolCapabilitiesChosen']);
+    expect(state.updatedValues).toBeNull();
   });
 });

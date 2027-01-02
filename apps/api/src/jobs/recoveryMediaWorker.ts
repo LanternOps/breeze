@@ -1,7 +1,7 @@
 import { Job, Queue, UnrecoverableError, Worker } from 'bullmq';
 import { getBullMQConnection } from '../services/redis';
 import { withSystemDbAccessContext } from '../db';
-import { isReusableState } from '../services/bullmqUtils';
+import { enqueueOrReplaceStale } from '../services/bullmqUtils';
 import {
   authorizeAndClaimRecoveryMediaArtifact,
   buildRecoveryMediaArtifact,
@@ -65,53 +65,42 @@ export async function processRecoveryMediaBuildJob(
   }
   assertQueueJobName(RECOVERY_MEDIA_QUEUE, job, 'build-media');
 
-  const authorizationDenial = await withSystemDbAccessContext(async () => {
+  const claim = await withSystemDbAccessContext(async (): Promise<{ claimedAt: Date } | { denial: Error & { code?: string } }> => {
     try {
-      const claimed = await authorizeAndClaimRecoveryMediaArtifact(data.artifactId);
-      if (!claimed) {
+      const claimedAt = await authorizeAndClaimRecoveryMediaArtifact(data.artifactId);
+      if (!claimedAt) {
         throw new Error(`Recovery media authorization claim changed for ${data.artifactId}`);
       }
-      return null;
+      return { claimedAt };
     } catch (error) {
-      if (isKnownAuthorizationDenial(error)) return error;
+      if (isKnownAuthorizationDenial(error)) return { denial: error };
       throw error;
     }
   });
-  if (authorizationDenial) {
+  if ('denial' in claim) {
     throw new UnrecoverableError(
-      `Recovery media authorization denied: ${authorizationDenial.code ?? authorizationDenial.message}`,
+      `Recovery media authorization denied: ${claim.denial.code ?? claim.denial.message}`,
     );
   }
 
+  const { claimedAt } = claim;
   try {
     await withSystemDbAccessContext(async () => {
-      await buildRecoveryMediaArtifact(data.artifactId);
+      await buildRecoveryMediaArtifact(data.artifactId, claimedAt);
     });
   } catch (error) {
-    await withSystemDbAccessContext(() => recordRecoveryMediaBuildFailure(data.artifactId, error));
+    await withSystemDbAccessContext(() => recordRecoveryMediaBuildFailure(data.artifactId, error, claimedAt));
     throw error;
   }
   return { artifactId: data.artifactId };
 }
 
+/** Queues a build. A live job for the same artifact stays as it is; a finished or failed one is replaced. */
 export async function enqueueRecoveryMediaBuild(artifactId: string): Promise<string> {
-  const queue = getRecoveryMediaQueue();
-  const stableJobId = `recovery-media-${artifactId}`;
-  const existing = await queue.getJob(stableJobId);
-  if (existing) {
-    const state = await existing.getState();
-    if (isReusableState(state)) {
-      return existing.id!;
-    }
-    if (state === 'completed' || state === 'failed') {
-      await existing.remove().catch((error) => {
-        console.error(`[RecoveryMediaWorker] Failed to remove stale job ${stableJobId}:`, error);
-      });
-    }
-  }
-
-  const job = await queue.add(
+  const { id } = await enqueueOrReplaceStale(
+    getRecoveryMediaQueue(),
     'build-media',
+    `recovery-media-${artifactId}`,
     recoveryMediaQueueJobDataSchema.parse(withQueueMeta({
       type: 'build-media',
       artifactId,
@@ -121,13 +110,13 @@ export async function enqueueRecoveryMediaBuild(artifactId: string): Promise<str
       source: 'service:recovery-media:build',
     })),
     {
-      jobId: stableJobId,
       ...PRIVILEGED_JOB_OPTIONS,
       removeOnComplete: { count: 100 },
       removeOnFail: { count: 100 },
-    }
+    },
+    '[RecoveryMediaWorker]',
   );
-  return job.id!;
+  return id;
 }
 
 export async function initializeRecoveryMediaWorker(): Promise<void> {

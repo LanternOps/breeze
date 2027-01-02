@@ -491,7 +491,7 @@ func TestOpenSnapshotJournal_RefusesSymlinkJournal(t *testing.T) {
 	// Build a VALID journal at an attacker-controlled location...
 	attackerDir := t.TempDir()
 	attackerPath := filepath.Join(attackerDir, "forged.jsonl")
-	forged, _, err := createFreshJournal(attackerPath, identity)
+	forged, _, err := createFreshJournal(testJournalPath(t, attackerPath), identity)
 	if err != nil {
 		t.Fatalf("createFreshJournal failed: %v", err)
 	}

@@ -19,7 +19,8 @@ vi.mock('../../../stores/auth', () => ({
   // orgStore (imported by QuoteEditor for the customer select) registers an
   // org-id provider against the auth store at module scope.
   registerOrgIdProvider: vi.fn(),
-  fetchWithAuth: vi.fn(),
+  // The distributors' status, read for a person who may change the catalog.
+  fetchWithAuth: vi.fn(async () => ({ ok: true, status: 200, statusText: 'OK', json: async () => ({ data: null }) }) as unknown as Response),
   useAuthStore: Object.assign(
     (selector: (s: { user: { permissions: Perm[] } }) => unknown) =>
       selector({ user: { permissions: state.permissions } }),
@@ -115,6 +116,20 @@ describe('QuoteEditor — permission gating', () => {
     // Row actions (incl. Remove) live behind the line's overflow menu.
     fireEvent.click(screen.getByTestId('quote-line-actions-line-1'));
     expect(screen.getByTestId('quote-line-remove-line-1')).toBeInTheDocument();
+  });
+
+  it.each([
+    [false, [{ resource: 'quotes', action: 'write' }]],
+    [true, [{ resource: 'quotes', action: 'write' }, { resource: 'catalog', action: 'write' }]],
+  ])('offers the AI lookup and "Save to catalog" only to a person who may change the catalog: %s', async (offered, permissions) => {
+    state.permissions = permissions;
+    render(<QuoteEditor detail={detail} onChanged={vi.fn()} />);
+    fireEvent.click(await screen.findByTestId('quote-block-add-line-toggle-blk-1'));
+    // The line itself is added with quotes:write alone.
+    expect(screen.getByTestId('quote-manual-name-blk-1')).toBeEnabled();
+    for (const id of ['quote-block-add-ai-lookup-blk-1', 'catalog-enrich-btn-quote-blk-1', 'quote-manual-save-catalog-blk-1']) {
+      expect(screen.queryAllByTestId(id), id).toHaveLength(offered ? 1 : 0);
+    }
   });
 
   // Cost/margin is a read affordance: read-only users get the collapse toggle, the

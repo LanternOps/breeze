@@ -874,6 +874,21 @@ describe('updateSchedule', () => {
     expect(dbState.updatedValues).toBeNull();
   });
 
+  it('turning on a baseline whose stored time zone is unknown is refused with invalid_timezone', async () => {
+    const off = baselineRow({ enabled: false, timezone: 'Not/A_Zone' });
+    dbState.scheduleRows = [[off]];
+    await expect(updateSchedule(partnerAuth(), BASELINE_ID, { enabled: true })).rejects.toMatchObject({ code: 'invalid_timezone' });
+    expect(dbState.updatedValues).toBeNull();
+
+    dbState.updateReturning = baselineRow();
+    dbState.scheduleRows = [[off]];
+    await updateSchedule(partnerAuth(), BASELINE_ID, { enabled: true, timezone: 'UTC' });
+    expect(dbState.updatedValues).toMatchObject({ enabled: true, timezone: 'UTC' });
+    // On already.
+    dbState.scheduleRows = [[baselineRow({ timezone: 'Not/A_Zone' })]];
+    await expect(updateSchedule(partnerAuth(), BASELINE_ID, { enabled: true })).resolves.toBeDefined();
+  });
+
   it('rejects a partner cron that is not 5-field', async () => {
     dbState.scheduleRows = [[baselineRow()]];
 

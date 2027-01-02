@@ -22,7 +22,6 @@ var loopDeferralExempt = map[string]string{
 	"submitCommandResult":    "command result: never deferred (Global Constraints)",
 	"SendElevationRequest":   "elevation: interactive, a user is waiting; W08 protected",
 	"postPamJSON":            "PAM reconciliation: own durable outbox and retry; W08 protected",
-	"postChatReply":          "chat reply: interactive, a user is waiting on it; one attempt per user action",
 	"sendPamElevationUnable": "PAM elevation-unable report (#9517): one-shot, own bounded retry that honours Retry-After via RetryAfter/AnsweredAt",
 }
 

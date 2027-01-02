@@ -159,9 +159,9 @@ func (h *Heartbeat) commandPoolFor(cmdType string) *workerpool.Pool {
 }
 
 // dispatchPolledCommand submits a command delivered in a heartbeat response
-// to its pool and reports whether the pool accepted it. A rejected command is
-// logged and dropped without a result, like any polled command the shared
-// pool rejects.
+// to its pool and reports whether the pool accepted it. The caller
+// (takePolledCommand) reports the refusal of a server-tracked command; any
+// other rejected command is dropped without a result.
 func (h *Heartbeat) dispatchPolledCommand(cmd Command) bool {
 	cmd = h.stampVerificationReceipt(cmd)
 	if !h.commandPoolFor(cmd.Type).Submit(func() { h.processCommand(cmd) }) {

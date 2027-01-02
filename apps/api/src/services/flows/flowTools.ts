@@ -26,8 +26,9 @@ import { and, asc, eq, isNull, or, sql, type SQL } from 'drizzle-orm';
 import {
   coerceFlowInputs,
   FLOW_RUN_LIMITS,
-  flowDocumentV1Schema,
-  type FlowDocumentV1,
+  flowDocumentSchema,
+  flowTriggersOf,
+  type FlowDocument,
   type FlowValue,
 } from '@breeze/shared';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
@@ -38,6 +39,7 @@ import { flowsEnabled } from '../../config/env';
 import type { AuthContext } from '../../middleware/auth';
 import { FlowStepPinError, stepPinsFor } from '../flowValidator';
 import type { ToolOwnerRef } from '../toolSources/resolver';
+import { isOnDemandOnly } from './definitionSql';
 import { FLOW_TOOL_PREFIX, flowToolName, flowToolSlug, isFlowToolName } from './toolNames';
 
 export { FLOW_TOOL_PREFIX, flowToolName, isFlowToolName };
@@ -146,7 +148,7 @@ export function buildFlowToolsQuery(
     .innerJoin(flowVersions, and(eq(flowVersions.flowId, flows.id), sql`${flowVersions.publicationSeq} = ${flows.enabledPublicationSeq}`))
     .where(and(
       eq(flows.status, 'enabled'),
-      sql`${flowVersions.definition}->'trigger'->>'type' = ${'manual'}`,
+      isOnDemandOnly(flowVersions.definition),
       predicate,
       opts.slug ? eq(flows.slug, opts.slug) : undefined,
       opts.flowId ? eq(flows.id, opts.flowId) : undefined,
@@ -207,7 +209,7 @@ export async function flowInvocationTier(
   owner: ToolOwnerRef,
 ): Promise<FlowToolTier> {
   const recorded = clampTier(publication.effectiveTier);
-  const parsed = flowDocumentV1Schema.safeParse(publication.definition);
+  const parsed = flowDocumentSchema.safeParse(publication.definition);
   if (!parsed.success) return 3;
   let live = 1;
   try {
@@ -233,7 +235,7 @@ function describeFlowTool(name: string, description: string | null): string {
   return full.length <= DESCRIPTION_MAX ? full : `${full.slice(0, DESCRIPTION_MAX - 1)}…`;
 }
 
-function inputSchemaFor(doc: FlowDocumentV1, withOrgId: boolean): Record<string, unknown> {
+function inputSchemaFor(doc: FlowDocument, withOrgId: boolean): Record<string, unknown> {
   const properties: Record<string, Record<string, unknown>> = {};
   for (const decl of doc.inputs) {
     const prop: Record<string, unknown> = decl.type === 'uuid'
@@ -250,7 +252,7 @@ function inputSchemaFor(doc: FlowDocumentV1, withOrgId: boolean): Record<string,
   return { type: 'object', properties, ...(required.length > 0 ? { required } : {}), additionalProperties: false };
 }
 
-function validatorFor(doc: FlowDocumentV1, withOrgId: boolean): (input: unknown) => FlowToolValidation {
+function validatorFor(doc: FlowDocument, withOrgId: boolean): (input: unknown) => FlowToolValidation {
   return (input: unknown): FlowToolValidation => {
     const fail = (issues: Array<{ name: string; message: string }>): FlowToolValidation => ({
       ok: false,
@@ -280,11 +282,11 @@ function validatorFor(doc: FlowDocumentV1, withOrgId: boolean): (input: unknown)
 }
 
 /** A row's descriptor without its tier, or null when the row is not a tool (bad document, non-manual, reserved input names, no owner partner). */
-function descriptorBase(auth: AuthContext, r: FlowToolRow): Omit<FlowToolDescriptor, 'tier'> & { doc: FlowDocumentV1; effectiveTier: number } | null {
-  const parsed = flowDocumentV1Schema.safeParse(r.definition);
+function descriptorBase(auth: AuthContext, r: FlowToolRow): Omit<FlowToolDescriptor, 'tier'> & { doc: FlowDocument; effectiveTier: number } | null {
+  const parsed = flowDocumentSchema.safeParse(r.definition);
   if (!parsed.success) return null;
   const doc = parsed.data;
-  if (doc.trigger.type !== 'manual') return null;
+  if (flowTriggersOf(doc).length > 0) return null;
   if (doc.inputs.some((d) => RESERVED_ARGUMENTS.has(d.name))) return null;
   if (!isFlowToolName(flowToolName(r.slug))) return null;
   const partnerId = r.ownerPartnerId ?? r.flowPartnerId;
@@ -400,8 +402,8 @@ export async function resolveRunFlowGate(
     const rows = await readFlowToolRows(auth, orgId, { flowId });
     const row = rows[0];
     if (!row) return { tier: 3 };
-    const parsed = flowDocumentV1Schema.safeParse(row.definition);
-    if (!parsed.success || parsed.data.trigger.type !== 'manual') return { tier: 3 };
+    const parsed = flowDocumentSchema.safeParse(row.definition);
+    if (!parsed.success || flowTriggersOf(parsed.data).length > 0) return { tier: 3 };
     const partnerId = row.ownerPartnerId ?? row.flowPartnerId;
     if (!partnerId) return { tier: 3 };
     const owner: ToolOwnerRef = row.orgId ? { orgId: row.orgId, partnerId } : { orgId: null, partnerId };

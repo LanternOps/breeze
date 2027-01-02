@@ -17,12 +17,21 @@ import (
 	"github.com/breeze-rmm/agent/internal/secmem"
 )
 
+// logSink accepts shipped logs. Stopping a shipper whose server refuses the
+// connection waits out its retries, 2 to 3 seconds each time.
+func logSink(t *testing.T) func() string {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	t.Cleanup(server.Close)
+	return func() string { return server.URL }
+}
+
 // initTestShipper initializes a global shipper so SetShipperLevel succeeds in tests.
 func initTestShipper(t *testing.T) string {
 	t.Helper()
 	overridePath := filepath.Join(t.TempDir(), logging.LevelOverrideFileName)
 	logging.InitShipper(logging.ShipperConfig{
-		ServerURL:         func() string { return "http://localhost:3001" },
+		ServerURL:         logSink(t),
 		AgentID:           "test-agent",
 		AuthToken:         secmem.NewSecureString("test-token"),
 		AgentVersion:      "1.0.0",
@@ -231,9 +240,7 @@ func TestHandleSetLogLevelCanaryLine(t *testing.T) {
 			}))
 			defer srv.Close()
 
-			buf := &syncBuffer{}
-			logging.Init("text", "debug", buf)
-			t.Cleanup(func() { logging.Init("text", "info", nil) })
+			buf := captureLog(t, "debug")
 			overridePath := ""
 			if tc.persist {
 				overridePath = filepath.Join(t.TempDir(), logging.LevelOverrideFileName)

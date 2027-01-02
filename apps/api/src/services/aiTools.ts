@@ -87,7 +87,6 @@ import { registerSecurityTools } from './aiToolsSecurity';
 import { registerIocHuntTools } from './aiToolsIocHunt';
 import { registerDnsTools } from './aiToolsDns';
 import { registerPeripheralTools } from './aiToolsPeripherals';
-import { registerBrowserTools } from './aiToolsBrowser';
 import { registerScriptTools } from './aiToolsScripts';
 import { registerScriptProposalTools } from './aiToolsScriptProposals';
 import { registerCisBenchmarkTools } from './aiToolsCisBenchmark';
@@ -264,6 +263,20 @@ export interface AiTool {
    * restating the rule.
    */
   validateBeforeFiling?: (input: Record<string, unknown>, auth: AuthContext) => PreFilingVerdict;
+  /**
+   * #11287: the same question as `validateBeforeFiling` for a refusal that
+   * needs a READ (disk_cleanup execute: is there a preview run, and does it
+   * list these paths?). The chat gate asks it last, after every other gate and
+   * only for a call that would raise an approval, under the auth the handler
+   * will run with. It is called with no DB context held, so it opens its own.
+   *
+   * It can only REFUSE. `{ ok: true }` grants nothing: the call goes on to the
+   * approval it would have had without this check. Read only: no write, claim
+   * or device command. A throw is reported and also goes on to that approval,
+   * so let a failed read throw rather than guess. State can change while a
+   * card waits, so the handler keeps every check of its own.
+   */
+  precheckBeforeFiling?: (input: Record<string, unknown>, auth: AuthContext) => Promise<PreFilingVerdict>;
   /**
    * Names of the tool's input properties that carry a device id (each a string
    * or string[]). When set, the central dispatch gates every supplied id
@@ -460,7 +473,6 @@ registerSecurityTools(aiTools);
 registerIocHuntTools(aiTools);
 registerDnsTools(aiTools);
 registerPeripheralTools(aiTools);
-registerBrowserTools(aiTools);
 registerScriptTools(aiTools);
 registerScriptProposalTools(aiTools);
 registerCisBenchmarkTools(aiTools);

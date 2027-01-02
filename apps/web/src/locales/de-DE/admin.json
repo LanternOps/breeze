@@ -2,25 +2,16 @@
   "admin": {
     "accountDeletionRequestDetail": {
       "back": "Zurück zu den Löschanträgen",
-      "retry": "Erneut versuchen",
-      "errors": {
-        "network": "Netzwerkfehler",
-        "requestFailed": "Anfrage fehlgeschlagen ({{status}})"
-      },
+      "object": "Kontolöschantrag",
       "toast": {
-        "emailMismatch": "Die eingegebene E-Mail-Adresse stimmt nicht überein.",
-        "rejectNoteRequired": "Für die Ablehnung ist eine Anmerkung erforderlich.",
-        "actionFailed": "Aktion fehlgeschlagen ({{status}})",
+        "actionFailed": "Aktion fehlgeschlagen",
         "approved": "Antrag genehmigt und zur Verarbeitung eingereiht.",
-        "rejected": "Antrag abgelehnt. Der Benutzer wurde benachrichtigt."
+        "rejected": "Antrag abgelehnt. Der Benutzer wurde benachrichtigt.",
+        "notWaiting": "Ihre Entscheidung wurde nicht gespeichert: Dieser Antrag wartet nicht mehr auf eine Entscheidung. Status: {{status}}.",
+        "gone": "Ihre Entscheidung wurde nicht gespeichert: Dieser Antrag existiert nicht mehr."
       },
       "unauthorized": {
-        "title": "Nicht zulässig",
         "description": "Sie sind nicht berechtigt, diesen Antrag zu prüfen."
-      },
-      "notFound": {
-        "title": "Antrag nicht gefunden",
-        "description": "Der Antrag wurde möglicherweise entfernt oder ist in Ihrem Mandanten nicht vorhanden."
       },
       "header": {
         "title": "Kontolöschantrag",
@@ -35,7 +26,6 @@
       },
       "request": {
         "title": "Antragsdetails",
-        "status": "Status",
         "requested": "Beantragt",
         "processBy": "Zu verarbeiten bis",
         "processed": "Verarbeitet",
@@ -51,7 +41,8 @@
       },
       "actions": {
         "reject": "Ablehnen",
-        "approveAndQueue": "Genehmigen und zur Verarbeitung einreihen"
+        "approveAndQueue": "Genehmigen und zur Verarbeitung einreihen",
+        "noUser": "Der Benutzer dieses Antrags existiert nicht mehr."
       },
       "processedNotice": {
         "processing": "Genehmigt und zur Verarbeitung eingereiht.",
@@ -62,7 +53,6 @@
       "confirm": {
         "approveTitle": "Löschung genehmigen?",
         "rejectTitle": "Löschung ablehnen?",
-        "close": "Schließen",
         "approveDescription": "Durch die Genehmigung wird dieses Konto zur Löschung eingereiht. Die eigentliche Löschung erfolgt außerhalb der Benutzeroberfläche; sobald der Antrag dort verarbeitet wird, kann die Aktion über die Benutzeroberfläche nicht mehr rückgängig gemacht werden.",
         "rejectDescription": "Durch die Ablehnung wird der Antrag abgebrochen. Der Benutzer erhält Ihre Anmerkung mit der Begründung der Ablehnung per E-Mail.",
         "emailLabel": "Zur Bestätigung E-Mail-Adresse des Benutzers eingeben",
@@ -70,9 +60,6 @@
         "optionalSuffix": "(optional)",
         "approvePlaceholder": "Optionaler interner Kontext für das Auditprotokoll…",
         "rejectPlaceholder": "Begründung der Ablehnung; diese wird dem Benutzer per E-Mail gesendet.",
-        "cancel": "Abbrechen",
-        "approving": "Wird genehmigt…",
-        "rejecting": "Wird abgelehnt…",
         "approve": "Genehmigen",
         "reject": "Ablehnen"
       }
@@ -80,13 +67,9 @@
     "accountDeletionRequestsList": {
       "title": "Kontolöschanträge",
       "description": "Benutzer in Ihrem Mandanten, die die Löschung ihres Breeze-Kontos beantragt haben. Genehmigen Sie Anträge, um sie zur Verarbeitung einzureihen, oder lehnen Sie sie mit einer Begründung ab.",
+      "object": "Kontolöschanträge",
       "filterLabel": "Nach Status filtern",
       "refresh": "Aktualisieren",
-      "retry": "Erneut versuchen",
-      "errors": {
-        "network": "Netzwerkfehler",
-        "requestFailed": "Anfrage fehlgeschlagen ({{status}})"
-      },
       "status": {
         "pending": "Ausstehend",
         "processing": "In Verarbeitung",
@@ -104,19 +87,17 @@
       },
       "table": {
         "user": "Benutzer",
+        "organization": "Organisation",
         "requested": "Beantragt",
         "processBy": "Zu verarbeiten bis",
         "reason": "Begründung",
-        "status": "Status",
-        "action": "Aktion"
+        "status": "Status"
       },
+      "sortNotHere": "Die neuesten Anträge stehen zuerst. Sie können nicht sortiert werden.",
       "noReasonGiven": "Keine Begründung angegeben",
       "review": "Prüfen",
-      "pagination": {
-        "showing": "{{from}}–{{to}} werden angezeigt",
-        "previous": "Zurück",
-        "next": "Weiter"
-      }
+      "reviewOf": "Prüfen: Antrag von {{name}}",
+      "reviewOne": "Prüfen: Antrag"
     },
     "orgConnectedAppsPage": {
       "title": "Verbundene Apps (organisationsweit)",
@@ -134,10 +115,9 @@
         "requestFailed": "Anfrage fehlgeschlagen ({{status}})"
       },
       "toast": {
-        "reasonRequired": "Eine Begründung ist erforderlich.",
-        "blockFailed": "Sperren fehlgeschlagen ({{status}})",
+        "blockFailed": "Sperren fehlgeschlagen",
         "blocked": "{{name}} wurde für die Organisation gesperrt. Benutzer werden innerhalb der Token-TTL (≤15 min) abgemeldet.",
-        "unblockFailed": "Entsperren fehlgeschlagen ({{status}})",
+        "unblockFailed": "Entsperren fehlgeschlagen",
         "unblocked": "{{name}} wurde entsperrt. Benutzer müssen die App erneut autorisieren, bevor wieder Token ausgestellt werden."
       },
       "unauthorized": {
@@ -169,7 +149,6 @@
       },
       "blockDialog": {
         "title": "{{name}} sperren?",
-        "close": "Schließen",
         "descriptionPrefix": "Dadurch wird",
         "descriptionMiddle": "für alle Benutzer in",
         "descriptionSuffix": "Alle aktiven Berechtigungen und Refresh-Token werden sofort widerrufen. Benutzer werden innerhalb der Access-Token-TTL (~15 min) abgemeldet. Eine erneute Autorisierung ist erst nach der Entsperrung möglich.",
@@ -178,29 +157,26 @@
         "authorizedUsers_other": "derzeit autorisierte Benutzer verlieren den Zugriff in dieser App.",
         "reason": "Begründung",
         "reasonPlaceholder": "Risikoprüfung des Anbieters, Verdacht auf Kompromittierung, Richtlinienänderung…",
-        "cancel": "Abbrechen",
-        "blocking": "Wird gesperrt…",
         "blockOrgWide": "Organisationsweit sperren"
       },
       "unblockDialog": {
         "title": "{{name}} entsperren?",
-        "close": "Schließen",
         "descriptionPrefix": "Benutzer in dieser Organisation können",
         "descriptionSuffix": "wieder autorisieren. Bestehende Berechtigungen bleiben widerrufen; jeder Benutzer muss sich über den OAuth-Ablauf neu anmelden.",
-        "cancel": "Abbrechen",
-        "unblocking": "Wird entsperrt…",
         "unblock": "Entsperren"
       }
     },
     "quarantinedDevices": {
       "title": "Geräte in Quarantäne",
       "description": "Geräte, die aufgrund abgelaufener oder ungültiger mTLS-Zertifikate unter Quarantäne gestellt wurden. Genehmigen Sie sie, um Zertifikate neu auszustellen, oder lehnen Sie sie zur Außerbetriebnahme ab.",
-      "loading": "Geräte in Quarantäne werden geladen...",
       "refresh": "Aktualisieren",
-      "retry": "Erneut versuchen",
+      "success": {
+        "approve": "{{hostname}} genehmigt.",
+        "approveNoName": "Gerät genehmigt.",
+        "deny": "{{hostname}} abgelehnt.",
+        "denyNoName": "Gerät abgelehnt."
+      },
       "errors": {
-        "fetch": "Geräte in Quarantäne konnten nicht abgerufen werden",
-        "generic": "Ein Fehler ist aufgetreten",
         "approve": "Gerät konnte nicht genehmigt werden",
         "deny": "Gerät konnte nicht abgelehnt werden"
       },
@@ -209,25 +185,19 @@
         "description": "Alle Geräte verfügen über gültige mTLS-Zertifikate. Geräte mit abgelaufenen oder widerrufenen Zertifikaten werden hier zur Prüfung angezeigt."
       },
       "table": {
-        "hostname": "Hostname",
-        "os": "Betriebssystem",
+        "agentId": "Agent-ID",
         "quarantinedAt": "Unter Quarantäne gestellt am",
-        "reason": "Begründung",
-        "actions": "Aktionen"
+        "reason": "Begründung"
       },
       "actions": {
         "approve": "Genehmigen",
         "deny": "Ablehnen"
       },
-      "count": "{{count}} Gerät in Quarantäne",
-      "count_one": "{{count}} Gerät in Quarantäne",
-      "count_other": "{{count}} Geräte in Quarantäne",
       "denyDialog": {
         "title": "Gerät ablehnen",
         "descriptionPrefix": "Soll dieses Gerät wirklich abgelehnt werden:",
         "descriptionSuffix": "Dadurch wird das Gerät dauerhaft außer Betrieb genommen und sein Zertifikat widerrufen. Der Agent sendet keine Daten mehr und das Gerät wird nicht länger verwaltet.",
         "cancel": "Abbrechen",
-        "denying": "Wird abgelehnt...",
         "confirm": "Ablehnen und außer Betrieb nehmen"
       }
     },
@@ -241,24 +211,29 @@
       "searchPlaceholder": "Nach Name, Anbieter oder winget-ID suchen…",
       "breezeTestedOnly": "Nur von Breeze getestet",
       "breezeTested": "Von Breeze getestet",
+      "filterUnsupported": "Diese Liste lässt sich nur nach „Von Breeze getestet“ filtern.",
       "dismiss": "Schließen",
-      "loading": "Katalog wird geladen…",
-      "empty": "Keine Katalogeinträge entsprechen den aktuellen Filtern.",
-      "confirmDelete": "„{{name}}“ aus dem Katalog löschen?",
+      "object": "Katalogeinträge",
+      "empty": "Der Katalog hat noch keine Einträge.",
+      "sortNotHere": "Der Katalog ist immer nach Anbieter und dann nach Paket sortiert.",
+      "deleteDialog": {
+        "title": "{{name}} aus dem Katalog löschen?",
+        "message": "{{name}} ({{packageId}}) wird für alle Kunden auf diesem Server entfernt. Patches dafür verlieren den Namen und den Schweregrad aus diesem Eintrag."
+      },
       "errors": {
         "load": "Katalog konnte nicht geladen werden",
-        "generic": "Ein Fehler ist aufgetreten",
-        "queueTestStatus": "Test konnte nicht eingereiht werden ({{status}})",
         "queueTest": "Test konnte nicht eingereiht werden",
-        "deleteEntry": "Eintrag konnte nicht gelöscht werden",
-        "delete": "Löschen fehlgeschlagen"
+        "deleteEntry": "Eintrag konnte nicht gelöscht werden"
       },
       "notice": {
         "testComplete": "Test abgeschlossen — {{summary}}",
-        "testQueued": "Test für {{name}} eingereiht. Ergebnis wird abgefragt…"
+        "testQueued": "Test für {{name}} eingereiht. Ergebnis wird abgefragt…",
+        "deleted": "{{name}} wurde aus dem Katalog gelöscht."
       },
-      "prompt": {
-        "runSmokeTest": "Für welche Version soll der Smoke-Test für {{name}} ausgeführt werden?"
+      "testDialog": {
+        "title": "Smoke-Test für {{name}} ausführen?",
+        "message": "Breeze installiert {{packageId}} in dieser Version auf dem Testrechner und zeigt das Ergebnis unter „Letzter Test“.",
+        "version": "Zu testende Version"
       },
       "platformAdmin": {
         "title": "Zugriff als Plattformadministrator erforderlich",
@@ -272,8 +247,7 @@
         "wingetId": "Winget-ID",
         "severity": "Schweregrad",
         "status": "Status",
-        "lastTest": "Letzter Test",
-        "actions": "Aktionen"
+        "lastTest": "Letzter Test"
       },
       "severity": {
         "critical": "kritisch",
@@ -294,6 +268,7 @@
         "retest": "Erneut testen",
         "runSmokeTest": "Smoke-Test ausführen",
         "edit": "Bearbeiten",
+        "editRow": "{{name}} bearbeiten",
         "delete": "Löschen"
       }
     },
@@ -303,9 +278,9 @@
         "add": "Katalogeintrag hinzufügen"
       },
       "errors": {
-        "saveStatus": "Speichern fehlgeschlagen ({{status}})",
         "save": "Speichern fehlgeschlagen"
       },
+      "saved": "{{name}} gespeichert.",
       "fields": {
         "packageId": "Winget-Paket-ID",
         "vendor": "Anbieter",
@@ -349,8 +324,7 @@
         "network": "Netzwerkfehler"
       },
       "toast": {
-        "reasonRequired": "Eine Begründung ist erforderlich.",
-        "blockFailed": "Sperren fehlgeschlagen ({{status}})",
+        "blockFailed": "Sperren fehlgeschlagen",
         "blocked": "Gerät gesperrt. {{name}} kann über dieses Gerät keine Genehmigungen mehr erteilen, bis es erneut gekoppelt wurde."
       },
       "unauthorized": {
@@ -381,15 +355,12 @@
       },
       "blockDialog": {
         "title": "Gerät sperren",
-        "close": "Schließen",
         "descriptionPrefix": "Dadurch wird",
         "descriptionMiddle": "für",
         "descriptionSuffix": "Push-Token werden sofort gelöscht. Der Benutzer muss das Gerät erneut koppeln, bevor er über sein Mobiltelefon Genehmigungen erteilen kann.",
         "reason": "Begründung",
         "reasonPlaceholder": "Mobiltelefon verloren, Mitarbeiter ausgeschieden, Verdacht auf Kompromittierung…",
         "reasonRequired": "Für das Auditprotokoll ist eine Begründung erforderlich.",
-        "cancel": "Abbrechen",
-        "blocking": "Wird gesperrt…",
         "blockDevice": "Gerät sperren"
       }
     },
@@ -411,12 +382,12 @@
       },
       "errors": {
         "load": "Katalog konnte nicht geladen werden",
-        "generic": "Ein Fehler ist aufgetreten",
         "createEntry": "Anbieter konnte nicht erstellt werden",
         "createRevision": "Revision konnte nicht erstellt werden",
         "activate": "Revision konnte nicht aktiviert werden",
         "setStatus": "Status konnte nicht aktualisiert werden",
-        "verify": "Verifizierungsanfrage fehlgeschlagen"
+        "verify": "Verifizierungsanfrage fehlgeschlagen",
+        "loadModels": "Die zuordenbaren Modelle konnten nicht geladen werden"
       },
       "notice": {
         "entryCreated": "Anbieter „{{name}}“ erstellt.",
@@ -446,7 +417,10 @@
         "delist": "Delisten",
         "verify": "Verifizierung ausführen"
       },
-      "confirmDelist": "„{{name}}“ delisten? Partner, die diesen Anbieter bereits nutzen, arbeiten weiter damit, aber er verschwindet aus der Auswahl für neue Einrichtungen.",
+      "delistDialog": {
+        "title": "{{name}} delisten?",
+        "message": "{{name}} verschwindet für alle Partner aus der Auswahl. Bei Partnern, die den Anbieter bereits nutzen, steht die KI still, bis sie einen anderen Endpunkt wählen."
+      },
       "revision": {
         "baseUrl": "Basis-URL",
         "authMode": "Auth-Modus",
@@ -500,7 +474,8 @@
         "submit": "Revision erstellen",
         "cancel": "Abbrechen",
         "errors": {
-          "noModelsMapped": "Ordnen Sie mindestens ein Modell zu, bevor Sie eine Revision erstellen."
+          "noModelsMapped": "Ordnen Sie mindestens ein Modell zu, bevor Sie eine Revision erstellen.",
+          "priceMissing": "Geben Sie jeden Preis als ganze Zahl in Cent ein. Geben Sie 0 nur ein, wenn das Modell nichts kostet."
         }
       },
       "verifyForm": {
@@ -512,7 +487,8 @@
         "cancel": "Abbrechen",
         "running": "Wird ausgeführt…",
         "passed": "Bestanden",
-        "failed": "Fehlgeschlagen"
+        "failed": "Fehlgeschlagen",
+        "revision": "Revision"
       }
     },
     "aiKillSwitch": {
@@ -547,7 +523,6 @@
         "restoreDescription": "Dies aktiviert unbeaufsichtigte KI-Agentenaktivität für alle Partner auf Breeze erneut.",
         "reasonLabel": "Grund (erforderlich, für das Audit-Protokoll)",
         "reasonPlaceholder": "Beschreiben Sie den Vorfall oder den Grund für diese Änderung…",
-        "cancel": "Abbrechen",
         "killSubmit": "KI-Aktionen stoppen",
         "restoreSubmit": "KI-Aktionen wiederherstellen"
       },
@@ -567,7 +542,8 @@
       "description": "Übersicht der Wisp-Berechtigungen und der heutigen Aktivität pro Partner. Nur Lesezugriff.",
       "refresh": "Aktualisieren",
       "retry": "Erneut versuchen",
-      "loading": "Wird geladen...",
+      "object": "Partner",
+      "search": "Nach Partner suchen",
       "empty": "Noch keine Partner mit Wisp-Berechtigungen",
       "disabled": "Wisp ist auf dieser Bereitstellung nicht aktiviert (BREEZE_WISP_ENABLED).",
       "errors": {
@@ -589,6 +565,7 @@
       },
       "grants": {
         "loading": "Berechtigungen werden geladen...",
+        "loadingAgain": "Die Berechtigungen werden neu geladen. Angezeigt wird der vorherige Stand.",
         "error": "Berechtigungen konnten nicht geladen werden",
         "empty": "Dieser Partner hat keine Berechtigungen",
         "grantor": "Erteilt von",
@@ -888,10 +865,266 @@
         "empty": "Keine Prompt-Varianten registriert.",
         "error": "Der Bericht zu den Prompt-Varianten konnte nicht geladen werden."
       }
+    },
+    "trustQueue": {
+      "loadedMore": "Geladene Partner: {{loaded}}. Es gibt weitere.",
+      "loadedAll": "Partner in der Warteschlange: {{loaded}}",
+      "loadMoreFailed": "Weitere Partner konnten nicht geladen werden",
+      "title": "Warteschlange für Partnervertrauen",
+      "description": "Prüfen Sie die Nachweise zu Partnern und entscheiden Sie als Betreiber.",
+      "requiresPlatformAdmin": "Melden Sie sich als Plattformadministrator an",
+      "loading": "Warteschlange für Partnervertrauen wird geladen…",
+      "loadFailed": "Die Warteschlange für Partnervertrauen konnte nicht geladen werden",
+      "empty": "Die Warteschlange ist leer",
+      "emptyDescription": "Kein Partner wartet auf eine Vertrauensprüfung.",
+      "loadMore": "Mehr laden",
+      "loadingMore": "Wird geladen…",
+      "columns": {
+        "partner": "Partner",
+        "plan": "Tarif",
+        "trustState": "Vertrauensstatus",
+        "reason": "Grund",
+        "changed": "Geändert",
+        "signupIp": "Registrierungs-IP",
+        "blockers": "Hindernisse für die Freigabe",
+        "devices": "Geräte",
+        "reviewRequested": "Prüfung angefordert"
+      },
+      "trustStates": {
+        "probation": "auf Probe",
+        "trusted": "vertrauenswürdig",
+        "restricted": "eingeschränkt"
+      },
+      "accountStates": {
+        "pending": "Konto ausstehend",
+        "suspended": "Konto gesperrt",
+        "churned": "Konto gekündigt",
+        "offboarding": "Konto wird aufgelöst"
+      },
+      "ipClasses": {
+        "residential": "Privatanschluss",
+        "business": "geschäftlich",
+        "hosting": "Hosting",
+        "vpn": "VPN",
+        "tor": "Tor",
+        "unknown": "unbekannt"
+      },
+      "ipSources": {
+        "notRecorded": "nicht erfasst",
+        "nothingFound": "offline: nichts gefunden",
+        "baseline": "Offline-Basisdaten",
+        "torOnly": "offline: nur Tor-Liste",
+        "privateAddress": "private Adresse, nicht geprüft"
+      },
+      "notAvailable": "Nicht verfügbar",
+      "notRequested": "Nicht angefordert",
+      "yes": "Ja",
+      "no": "Nein",
+      "none": "Keine",
+      "fraudFlag": "Betrugshinweis der Abrechnung ({{flags}}); vorher {{state}}",
+      "blockers": {
+        "heldByRestriction": "Durch Einschränkung angehalten",
+        "notEvaluated": "Noch nicht ausgewertet",
+        "asOf": "Stand: {{date}}",
+        "card_not_settled": "Kartenzahlung nicht abgewickelt",
+        "settled_too_recent": "Kartenzahlung vor weniger als 24 Stunden abgewickelt",
+        "signup_ip_hosting": "Registrierungs-IP gehört zu Hosting, VPN oder Tor",
+        "signup_ip_unclassified": "Registrierungs-IP nicht eingestuft",
+        "device_on_tor": "Ein Gerät wurde über Tor registriert",
+        "device_ip_unclassified": "Die Registrierungs-IP eines Geräts ist nicht eingestuft",
+        "unresolved_alert": "Offene Missbrauchswarnung",
+        "billing_hold": "Risikosperre der Abrechnung",
+        "billing_hold_unknown": "Risikosperre der Abrechnung unbekannt",
+        "email_unverified": "E-Mail-Adresse nicht bestätigt",
+        "too_young": "Partner besteht seit weniger als 24 Stunden"
+      },
+      "evidence": {
+        "show": "Nachweise für {{name}} anzeigen",
+        "hide": "Nachweise für {{name}} ausblenden",
+        "missing": "Nachweise sind nicht verfügbar.",
+        "userName": "Name des Benutzers",
+        "cardholderName": "Name des Karteninhabers",
+        "namesMatch": "Namen stimmen überein",
+        "billingRegion": "Abrechnungsregion",
+        "paymentMethods": "Zahlungsmethoden",
+        "paymentFailures": "Fehlgeschlagene Zahlungen",
+        "denials": "Ablehnungen in den letzten 24 Std.",
+        "matchedAxes": "Übereinstimmungen mit gesperrten Partnern",
+        "axes": {
+          "email_domain": "E-Mail-Domain",
+          "billing_card_fingerprint": "Fingerabdruck der Zahlungskarte"
+        },
+        "sendingDomains": "Versanddomains",
+        "devices": "Geräte",
+        "noDevices": "Keine registrierten Geräte",
+        "hostname": "Hostname",
+        "enrollmentIpClass": "IP-Klasse bei der Registrierung",
+        "virtual": "Virtuell"
+      },
+      "actions": {
+        "approve": "Freigeben",
+        "approveName": "{{name}} freigeben",
+        "restrict": "Einschränken",
+        "suspend": "Sperren",
+        "restore": "Wiederherstellen"
+      },
+      "done": {
+        "approve": "Partner freigegeben",
+        "restrict": "Partner eingeschränkt",
+        "suspend": "Partner gesperrt",
+        "restore": "Partner wiederhergestellt"
+      },
+      "errors": {
+        "approve": "Partner konnte nicht freigegeben werden",
+        "restrict": "Partner konnte nicht eingeschränkt werden",
+        "suspend": "Partner konnte nicht gesperrt werden",
+        "restore": "Partner konnte nicht wiederhergestellt werden"
+      },
+      "partialSuspend": "{{name}} ist gesperrt, aber es konnten nicht alle Anmeldungen beendet werden. Sperren Sie den Partner erneut, um die übrigen zu beenden.",
+      "leftovers": {
+        "subscription": "Das Abonnement konnte nicht gekündigt werden und wird möglicherweise weiter berechnet. Kündigen Sie es in Stripe.",
+        "checkouts": "Die offenen Bezahlvorgänge konnten nicht geschlossen werden. Schließen Sie sie in Stripe.",
+        "sessions_one": "Die Remotesitzungen von {{count}} Benutzer konnten nicht beendet werden. Beenden Sie sie von Hand.",
+        "sessions_other": "Die Remotesitzungen von {{count}} Benutzern konnten nicht beendet werden. Beenden Sie sie von Hand.",
+        "message": "{{name}} ist gesperrt, aber es wurde nicht alles beendet. {{rest}}"
+      },
+      "override": {
+        "title": "{{name}} trotz Einschränkung freigeben?",
+        "message": "{{name}} ist eingeschränkt. Mit einer Ausnahme wird der Partner trotzdem freigegeben und verlässt die Warteschlange.",
+        "confirm": "Mit Ausnahme freigeben",
+        "reason": "Grund:"
+      },
+      "restore": {
+        "title": "{{name}} wiederherstellen?",
+        "message": "{{name}} erhält wieder den Status „{{state}}“. Die Abrechnungsobjekte hinter dieser Einschränkung schränken den Partner nicht erneut ein. Bezahlvorgänge, die durch die Einschränkung geschlossen wurden, werden nicht wieder geöffnet."
+      }
+    },
+    "sendingDomainsAdmin": {
+      "title": "Versanddomains der Partner",
+      "object": "Versanddomains",
+      "search": "Nach Domain oder Partner suchen",
+      "empty": "Noch kein Partner hat eine Versanddomain hinzugefügt.",
+      "requiresPlatformAdmin": "Melden Sie sich als Plattformadministrator an",
+      "columns": {
+        "partner": "Partner",
+        "domain": "Domain",
+        "status": "Status",
+        "messages": "Nachrichten (7 Tage)",
+        "bounceRate": "Bounce-Rate",
+        "complaints": "Beschwerden"
+      },
+      "sortNotHere": "Die Zahlen eines Partners können nicht sortiert werden. Sortieren Sie nach Partner, Domain oder Status.",
+      "olderServer": {
+        "note": "Der Server ist älter als diese Seite. Er listet höchstens {{limit}} Domains auf, nämlich die mit der jüngsten Statusänderung, und sie können weder durchsucht noch sortiert werden.",
+        "noSort": "Der Server ist älter als diese Seite und kann die Domains nicht sortieren."
+      },
+      "suspended": "{{domain}} wurde gesperrt",
+      "unsuspended": "Die Sperre von {{domain}} wurde aufgehoben",
+      "forceReleased": "{{domain}} wurde zwangsweise freigegeben",
+      "unsuspend": "Sperre aufheben",
+      "running": "Für diese Domain läuft noch eine Aktion.",
+      "errors": {
+        "suspend": "{{domain}} konnte nicht gesperrt werden",
+        "unsuspend": "Die Sperre von {{domain}} konnte nicht aufgehoben werden",
+        "forceRelease": "{{domain}} konnte nicht zwangsweise freigegeben werden"
+      },
+      "suspendConfirm": {
+        "title": "{{domain}} sperren?",
+        "message": "E-Mails, die {{partner}} über {{domain}} sendet, werden ab sofort zurückgehalten und nicht versendet. Sie können erst wieder versendet werden, wenn Sie die Sperre der Domain aufheben.",
+        "confirm": "Sperren"
+      },
+      "releaseConfirm": {
+        "title": "{{domain}} zwangsweise freigeben?",
+        "message": "Breeze gibt damit den Anspruch auf {{domain}} auf und entfernt die Zeile für {{partner}}. Das kann nicht rückgängig gemacht werden.",
+        "confirm": "Zwangsweise freigeben"
+      }
     }
   },
   "audit": {
     "actions": {
+      "audit.entry.corrected": "Korrektur eines früheren Eintrags",
+      "script.execute_group_target": "Skriptausführung für Gerätegruppen angefordert",
+      "automation.run.cancel": "Automatisierungslauf abgebrochen",
+      "alert.suppress": "Warnung unterdrückt",
+      "deployment.create": "Bereitstellung erstellt",
+      "deployment.start": "Bereitstellung gestartet",
+      "deployment.cancel": "Bereitstellung abgebrochen",
+      "software.deployment.create": "Softwarebereitstellung erstellt",
+      "software.deployment.cancel": "Softwarebereitstellung abgebrochen",
+      "software.uninstall.queue": "Software-Deinstallation eingereiht",
+      "patch.approve": "Patch genehmigt",
+      "patch.decline": "Patch abgelehnt",
+      "patch.defer": "Patch zurückgestellt",
+      "patch.bulk_approve": "Mehrere Patches genehmigt",
+      "discovery.scan.queue": "Erkennungsscan eingereiht",
+      "admin.device.approve": "Gerät genehmigt",
+      "admin.device.deny": "Gerät abgelehnt",
+      "monitor.check.queue": "Überwachungsprüfung eingereiht",
+      "agent.heartbeat.state_change": "Gerätestatus geändert",
+      "agent.mtls.renewed": "Agent-Zertifikat erneuert",
+      "agent.mtls.quarantined": "Gerät unter Quarantäne gestellt: Zertifikat",
+      "agent.recovery_keys.submit": "Wiederherstellungsschlüssel hinterlegt",
+      "agent.command.install_patches": "Befehl in Warteschlange: Patches installieren",
+      "agent.command.rollback_patches": "Befehl in Warteschlange: Patches zurücksetzen",
+      "agent.command.script": "Befehl in Warteschlange: Skript ausführen",
+      "agent.command.script_cancel": "Befehl in Warteschlange: Skript abbrechen",
+      "agent.command.software_uninstall": "Befehl in Warteschlange: Software deinstallieren",
+      "agent.command.software_update": "Befehl in Warteschlange: Software aktualisieren",
+      "device.command.queue": "Befehl eingereiht",
+      "device.command.cancel": "Befehl abgebrochen",
+      "device.agent_recovery.request": "Neustart des Agents über den Watchdog angefordert",
+      "device.agent_token.rotate": "Agent-Token erneuert",
+      "device.move_org.source": "Gerät in eine andere Organisation verschoben",
+      "device.move_org.target": "Gerät aus einer anderen Organisation übernommen",
+      "device.move_org.failed": "Verschieben in eine andere Organisation fehlgeschlagen",
+      "device.site_move": "Gerät an einen anderen Standort verschoben",
+      "device.site_assignment_confirmed": "Standortzuweisung bestätigt",
+      "device.site_assignment_unconfirmed": "Bestätigung der Standortzuweisung aufgehoben",
+      "device.decommission": "Gerät entfernt",
+      "device.permanent_delete": "Gerät endgültig gelöscht",
+      "device.restore": "Gerät wiederhergestellt",
+      "device.reinstall_suspected": "Mögliche Neuinstallation erkannt",
+      "device.reinstall.requested": "Wiederverknüpfung eines neu installierten Geräts angefordert",
+      "device.reinstall.staged": "Wiederverknüpfung durch die neue Installation vorbereitet",
+      "device.reinstall.cancelled": "Wiederverknüpfung abgebrochen",
+      "device.reinstall.expired": "Anfrage zur Wiederverknüpfung abgelaufen",
+      "device.reinstall.reattached": "Neu installiertes Gerät wieder verknüpft",
+      "device.tpm_baseline.mismatch_accepted": "Neuen TPM-Schlüssel als Referenz akzeptiert",
+      "device.tpm_baseline.mismatch_dismissed": "Zurückgehaltene TPM-Schlüsseländerung verworfen",
+      "device.patch.install.queue": "Patch-Installation eingereiht",
+      "device.patch.rollback.queue": "Patch-Rücknahme eingereiht",
+      "device.software.uninstall.queue": "Software-Deinstallation eingereiht",
+      "device.software.update.queue": "Software-Aktualisierung eingereiht",
+      "device.filesystem.scan": "Dateisystem-Scan gestartet",
+      "device.filesystem.cleanup.preview": "Vorschau der Datenträgerbereinigung angezeigt",
+      "device.filesystem.cleanup.execute": "Datenträgerbereinigung ausgeführt",
+      "device.maintenance.enable": "Wartungsmodus eingeschaltet",
+      "device.maintenance.extend": "Wartungsmodus verlängert",
+      "device.maintenance.disable": "Wartungsmodus ausgeschaltet",
+      "device.reliability.baseline_set": "Zuverlässigkeits-Ausgangswert festgelegt",
+      "device.reliability.baseline_cleared": "Zuverlässigkeits-Ausgangswert gelöscht",
+      "device.reboot.user_postponed": "Neustart am Gerät verschoben",
+      "device.reboot.user_restart_now": "Sofortiger Neustart am Gerät gewählt",
+      "device.reboot.expired": "Geplanter Neustart abgelaufen, nicht ausgeführt",
+      "device.reboot.expired_audit_log_disabled": "Geplanter Neustart abgelaufen, nicht ausgeführt: Überwachungsprotokoll deaktiviert",
+      "device.reboot.bitlocker_suspended": "BitLocker für einen Neustart angehalten",
+      "device.reboot.bitlocker_not_needed": "Anhalten von BitLocker für einen Neustart nicht nötig",
+      "device.reboot.bitlocker_suspend_failed": "Neustart gestoppt: BitLocker konnte nicht angehalten werden",
+      "device.reboot.bitlocker_resumed": "BitLocker-Schutz wieder aktiv",
+      "device.reboot.bitlocker_released": "BitLocker unverändert belassen",
+      "device.reboot.bitlocker_resume_failed": "BitLocker konnte nicht wieder eingeschaltet werden",
+      "device.reboot.bitlocker_other": "BitLocker-Meldung zum Neustart",
+      "device.reboot.bitlocker_agent_too_old": "Neustart nicht gesendet: Der Agent ist zu alt, um BitLocker anzuhalten",
+      "device.reboot.bitlocker_policy_unavailable": "BitLocker-Richtlinie konnte nicht gelesen werden; wie üblich neu gestartet",
+      "script.execution.cancel": "Skriptausführung abgebrochen",
+      "script.execution.cancel.unconfirmed": "Stopp des Skripts konnte nicht bestätigt werden",
+      "config_policy.assign": "Konfigurationsrichtlinie zugewiesen",
+      "config_policy.unassign": "Zuweisung der Konfigurationsrichtlinie aufgehoben",
+      "config_policy.assignment_update": "Zuweisung der Konfigurationsrichtlinie geändert",
+      "backup.job.run": "Sicherung gestartet",
+      "backup.job.cancel": "Sicherung abgebrochen",
+      "maintenance_occurrence.start": "Wartungsfenster begonnen",
+      "maintenance_occurrence.end": "Wartungsfenster beendet",
       "agent.sessions.submit": "Sitzungen gemeldet",
       "agent.security_status.submit": "Sicherheitsstatus gemeldet",
       "agent.management_posture.submit": "Verwaltungsstatus gemeldet",
@@ -973,7 +1206,10 @@
       "unifi.controller.register": "UniFi-Controller registriert",
       "unifi.controller.remove": "UniFi-Controller entfernt",
       "unifi.site.map": "UniFi-Standort zugeordnet",
-      "unifi.site.unmap": "UniFi-Standortzuordnung aufgehoben"
+      "unifi.site.unmap": "UniFi-Standortzuordnung aufgehoben",
+      "unifi.key.add": "UniFi-API-Schlüssel hinzugefügt",
+      "unifi.key.update": "UniFi-API-Schlüssel aktualisiert",
+      "unifi.key.remove": "UniFi-API-Schlüssel entfernt"
     },
     "resourceTypes": {
       "abuse_signal": "Missbrauchssignal",
@@ -1013,6 +1249,7 @@
       "analytics_query": "Analyseabfrage",
       "analytics_widget": "Analyse-Widget",
       "api_key": "API-Schlüssel",
+      "api_process": "API-Prozess",
       "approval_request": "Genehmigungsanfrage",
       "asset_checkout": "Asset-Ausgabe",
       "audit_baseline": "Audit-Baseline",
@@ -1028,6 +1265,7 @@
       "backup_provider_connection": "Backup-Anbieterverbindung",
       "backup_provider_customer": "Backup-Anbieterkunde",
       "backup_provider_device": "Backup-Anbietergerät",
+      "backup_seed_series": "Serie zur Backup-Erstsicherung",
       "backup_sla_config": "Backup-SLA",
       "backup_snapshot": "Backup-Snapshot",
       "backup_storage_credential": "Backup-Speicherzugangsdaten",
@@ -1150,7 +1388,10 @@
       "partner_service_principal": "Partner-Dienstprinzipal",
       "partner_service_principal_key": "Partner-Dienstprinzipal-Geheimnis",
       "patch": "Patch",
+      "patch_job": "Patch-Auftrag",
       "patch_compliance_report": "Patch-Compliance-Bericht",
+      "patch_version_hold": "Gesperrte Patch-Version",
+      "patch_advisory": "Patch-Hinweis",
       "pax8_company_mapping": "Pax8-Unternehmenszuordnung",
       "pax8_integration": "Pax8-Integration",
       "pax8_order": "Pax8-Bestellung",
@@ -1204,8 +1445,10 @@
       "software_catalog": "Softwarekatalog",
       "software_catalog_item": "Softwarekatalogeintrag",
       "software_deployment": "Softwarebereitstellung",
+      "software_deployment_request": "Softwarebereitstellungsanfrage",
       "software_install_method": "Softwareinstallationsmethode",
       "software_policy": "Softwarerichtlinie",
+      "software_removal_run": "Softwareentfernung",
       "software_version": "Softwareversion",
       "sso_provider": "SSO-Anbieter",
       "sso_verified_domain": "SSO-verifizierte Domain",
@@ -1249,6 +1492,7 @@
       "tunnel_allowlist": "Tunnel-Zulassungsliste",
       "tunnel_session": "Tunnelsitzung",
       "unifi_collector": "UniFi-Controller",
+      "unifi_integration_key": "UniFi-API-Schlüssel",
       "unifi_site_mapping": "UniFi-Standortzuordnung",
       "update_ring": "Update-Ring",
       "user": "Benutzer",
@@ -1318,7 +1562,8 @@
         "today": "Heute",
         "last7Days": "Letzte 7 Tage",
         "last30Days": "Letzte 30 Tage",
-        "custom": "Benutzerdefiniert"
+        "custom": "Benutzerdefiniert",
+        "any": "Beliebiger Zeitraum"
       },
       "actions": {
         "login": "Anmeldung",
@@ -1335,12 +1580,13 @@
         "identity": "Identität",
         "automation": "Automatisierung",
         "asset": "Asset"
-      }
+      },
+      "userNotPicked": "Wählen Sie den Benutzer aus der Liste aus. Der Filter wird nicht angewendet.",
+      "result": "Ergebnis"
     },
     "auditLogDetail": {
       "title": "Auditprotokolldetails",
       "subtitle": "{{action}} für {{resource}}",
-      "close": "Schließen",
       "activitySummary": "Aktivitätsübersicht",
       "changesSnapshot": "Momentaufnahme der Änderungen",
       "before": "Vorher",
@@ -1350,18 +1596,30 @@
       "requestMetadata": "Anfragemetadaten",
       "fields": {
         "timestamp": "Zeitstempel:",
+        "organization": "Organisation:",
         "action": "Aktion:",
         "resource": "Ressource:",
         "details": "Einzelheiten:",
         "ip": "IP:",
         "userAgent": "User-Agent:",
-        "session": "Sitzung:"
+        "session": "Sitzung:",
+        "result": "Ergebnis:"
       }
+    },
+    "correction": {
+      "notSaved": "Anfrage nicht gespeichert",
+      "unknown": "Ausgang der Anfrage unbekannt",
+      "notSavedSentence": "Die Anfrage, die dies aufgezeichnet hat, hat ihre Datenbankänderungen nicht gespeichert.",
+      "partNotSavedSentence": "Der Teil der Anfrage, der dies aufgezeichnet hat, hat seine Datenbankänderungen nicht gespeichert.",
+      "unknownSentence": "Es ist nicht bekannt, ob die Anfrage, die dies aufgezeichnet hat, ihre Datenbankänderungen gespeichert hat.",
+      "correctsAction": "Korrigiert den Eintrag: {{action}}",
+      "showCorrecting": "Korrigierenden Eintrag anzeigen",
+      "showCorrected": "Korrigierten Eintrag anzeigen",
+      "loadFailed": "Der andere Eintrag konnte nicht geladen werden."
     },
     "auditLogViewer": {
       "title": "Auditprotokoll",
       "description": "Benutzeraktionen, sensible Vorgänge und Systemänderungen nachverfolgen.",
-      "retry": "Erneut versuchen",
       "filters": "Filter",
       "clear": "Löschen",
       "exportLogs": "Protokolle exportieren",
@@ -1369,8 +1627,7 @@
       "viewDetails": "Details anzeigen",
       "errors": {
         "export": "Audit-Protokolle konnten nicht exportiert werden",
-        "fetch": "Auditprotokolle konnten nicht abgerufen werden",
-        "load": "Auditprotokolle konnten nicht geladen werden"
+        "fetch": "Auditprotokolle konnten nicht abgerufen werden"
       },
       "columns": {
         "timestamp": "Zeitstempel",
@@ -1378,8 +1635,10 @@
         "action": "Aktion",
         "resource": "Ressource",
         "details": "Details",
-        "ipAddress": "IP"
+        "ipAddress": "IP",
+        "result": "Ergebnis"
       },
+      "newestFirst": "Neueste zuerst",
       "expanded": {
         "fullDetails": "Vollständige Details",
         "session": "Sitzung",
@@ -1389,45 +1648,19 @@
         "fieldsUpdated_other": "{{count}} Felder aktualisiert",
         "reviewFullSnapshot": "Vollständige Momentaufnahme prüfen"
       },
-      "pagination": {
-        "showingRange": "{{from}}-{{to}} werden angezeigt",
-        "showingOf": "{{from}}-{{to}} von {{total}} werden angezeigt",
-        "previous": "Zurück",
-        "page": "Seite {{page}}",
-        "next": "Weiter"
-      }
-    },
-    "userActivityReport": {
-      "title": "Benutzeraktivitätsbericht",
-      "description": "Aktivitätstrends und Exportverlauf prüfen.",
-      "allUsers": "Alle Benutzer",
-      "unknown": "Unbekannt",
-      "retry": "Erneut versuchen",
-      "exportActivity": "Aktivität exportieren",
-      "selectedActivity": "Aktivität von {{user}}",
-      "totalActions": "Aktionen insgesamt",
-      "topAction": "Häufigste Aktion",
-      "notApplicable": "k. A.",
-      "occurrences": "{{count}} Vorkommen",
-      "occurrences_one": "{{count}} Vorkommen",
-      "occurrences_other": "{{count}} Vorkommen",
-      "distinctActions": "Unterschiedliche Aktionen",
-      "activityTimeline": "Aktivitätsverlauf",
-      "noActivity": "Keine Aktivität gefunden.",
-      "actionsByType": "Aktionen nach Typ",
-      "noActionsRecorded": "Keine Aktionen erfasst.",
-      "recentActions": "Letzte Aktionen",
-      "noRecentActions": "Keine kürzlich ausgeführten Aktionen gefunden.",
-      "errors": {
-        "fetchUsers": "Benutzer konnten nicht abgerufen werden",
-        "fetchActivity": "Aktivität konnte nicht abgerufen werden",
-        "loadData": "Daten konnten nicht geladen werden"
+      "results": {
+        "success": "Erfolgreich",
+        "failure": "Fehlgeschlagen",
+        "denied": "Verweigert",
+        "dispatched": "Gesendet"
       },
-      "table": {
-        "time": "Zeit",
-        "action": "Aktion",
-        "resource": "Ressource",
-        "ip": "IP"
+      "object": "Auditprotokolle",
+      "exportCut": "{{total}} Zeilen entsprechen der Auswahl. Der Export schreibt nur die neuesten {{limit}} und vermerkt das in der Datei. Filtern Sie nach einem kürzeren Zeitraum, um den Rest zu erhalten.",
+      "exportLimit": "Ein Export schreibt höchstens die neuesten {{limit}} Zeilen. Gibt es mehr Treffer, steht das in der Datei.",
+      "timeout": {
+        "addDates": "Mit einem Zeitraum geht die Suche schneller.",
+        "lastSevenDays": "Die letzten 7 Tage anzeigen",
+        "shortenDates": "Wählen Sie einen kürzeren Zeitraum, damit die Suche schneller geht."
       }
     }
   },
@@ -1526,11 +1759,106 @@
       "hp_warranty_collection": {
         "name": "HP-Garantieerfassung",
         "description": "HP-Garantiedetails vom Gerät erfassen."
-      },
-      "remote_multi_monitor": {
-        "name": "Bildschirmauswahl (Viewer)",
-        "description": "Im Remote-Desktop-Viewer auswählen, welcher Bildschirm angezeigt wird."
       }
+    }
+  },
+  "monitorConversion": {
+    "title": "Konvertierung alter Alarmregeln",
+    "description": "Prüfen Sie jeden Partner in der Vorschau und halten Sie die Ergebnisse in der Release-Checkliste fest.",
+    "object": "Partner",
+    "search": "Partner nach Namen suchen",
+    "preview": "Vorschau",
+    "previewRow": "Vorschau für {{name}}",
+    "busy": "Warten Sie, bis die laufende Anfrage abgeschlossen ist.",
+    "empty": "Noch keine Partner.",
+    "unauthorized": "Plattformadministrator erforderlich",
+    "columns": {
+      "partner": "Partner",
+      "pendingRows": "Ausstehende Zeilen",
+      "pendingPolicies": "Ausstehende Richtlinien",
+      "lastResult": "Letztes Ergebnis"
+    },
+    "result": "{{converted}} konvertiert · {{unconvertible}} nicht konvertierbar",
+    "question": "Alte Alarmregeln von {{name}} konvertieren?",
+    "scope": "Zeilen: {{rows}}, Richtlinien: {{policies}}; davon konvertierbar: {{convertible}}.",
+    "standalone": "Eigenständig",
+    "leftovers": "Nicht konvertierbare Quellen bleiben jetzt zur Prüfung oder manuellen Stilllegung. Eine künftige Version verarbeitet die Reste.",
+    "convert": "Geprüften Umfang konvertieren",
+    "converted": "Konvertierung abgeschlossen",
+    "errors": {
+      "preview": "Vorschau fehlgeschlagen",
+      "convert": "Konvertierung fehlgeschlagen",
+      "request": "Konvertierungsanfrage fehlgeschlagen"
+    }
+  },
+  "patchAdvisories": {
+    "title": "Patch-Hinweise",
+    "description": "Versionen, die auf Geräten mehrerer Partner fehlschlagen. Kandidaten erscheinen hier zur Prüfung.",
+    "note": "Kandidaten werden zur Prüfung berechnet und erst nach der Aktivierung durchgesetzt. Ein aktiver Hinweis wird jedem Partner angezeigt, der das Paket in seinem Bestand hat, bis er abläuft oder zurückgezogen wird.",
+    "object": "Hinweise",
+    "search": "Hinweise nach Paket oder Version suchen",
+    "loadFailed": "Die Patch-Hinweise konnten nicht geladen werden.",
+    "sortNotHere": "Die Anzahlen werden nur für die Zeilen dieser Seite ermittelt, daher lässt sich die Liste nicht danach sortieren.",
+    "filterNotHere": "Diese Liste lässt sich nur auf einen Status zugleich eingrenzen.",
+    "busy": "Warten Sie, bis die laufende Änderung abgeschlossen ist.",
+    "unauthorized": "Patch-Hinweise sind nur für Plattformadministratoren verfügbar.",
+    "empty": "Noch keine Hinweise.",
+    "columns": {
+      "package": "Paket",
+      "version": "Version",
+      "severity": "Schweregrad",
+      "state": "Status",
+      "partners": "Partner",
+      "devices": "Geräte",
+      "expires": "Läuft ab"
+    },
+    "severity": {
+      "removes_app": "Entfernt die App",
+      "fails_to_install": "Installation schlägt fehl"
+    },
+    "state": {
+      "candidate": "Kandidat",
+      "active": "Aktiv",
+      "withdrawn": "Zurückgezogen",
+      "expired": "Abgelaufen"
+    },
+    "activate": "Aktivieren",
+    "withdraw": "Zurückziehen",
+    "activateRow": "{{packageId}} {{version}} aktivieren",
+    "withdrawRow": "{{packageId}} {{version}} zurückziehen",
+    "activateConfirm": {
+      "title": "Diesen Hinweis aktivieren?",
+      "message": "{{packageId}} {{version}} wird jedem Partner mit diesem Paket im Bestand als Breeze-Hinweis angezeigt."
+    },
+    "withdrawDialog": {
+      "title": "Diesen Hinweis zurückziehen",
+      "explain": "{{packageId}} {{version}} wird Partnern nicht mehr angezeigt. Nennen Sie den Grund für das Audit-Protokoll.",
+      "reasonLabel": "Grund",
+      "reasonPlaceholder": "Warum dieser Hinweis zurückgezogen wird",
+      "reasonHint": "Mindestens {{min}} Zeichen.",
+      "submit": "Hinweis zurückziehen"
+    },
+    "toasts": {
+      "activated": "Hinweis für {{packageId}} {{version}} aktiviert",
+      "withdrawn": "Hinweis für {{packageId}} {{version}} zurückgezogen",
+      "published": "Hinweis zur Veröffentlichung freigegeben: {{packageId}} {{version}}",
+      "unpublished": "Veröffentlichungsfreigabe für {{packageId}} {{version}} widerrufen"
+    },
+    "errors": {
+      "mfaRequired": "Zum Aktivieren oder Zurückziehen eines Hinweises ist eine mit Zwei-Faktor-Authentifizierung angemeldete Sitzung nötig. Melden Sie sich erneut mit Ihrem zweiten Faktor an.",
+      "activateFailed": "Der Hinweis konnte nicht aktiviert werden",
+      "withdrawFailed": "Der Hinweis konnte nicht zurückgezogen werden",
+      "publishFailed": "Der Hinweis konnte nicht zur Veröffentlichung freigegeben werden",
+      "unpublishFailed": "Die Veröffentlichungsfreigabe konnte nicht widerrufen werden"
+    },
+    "publish": "Zur Veröffentlichung freigeben",
+    "unpublish": "Freigabe widerrufen",
+    "publishRow": "{{packageId}} {{version}} zur Veröffentlichung freigeben",
+    "unpublishRow": "Veröffentlichungsfreigabe für {{packageId}} {{version}} widerrufen",
+    "publishedLabel": "Zur Veröffentlichung freigegeben",
+    "publishConfirm": {
+      "title": "Diesen Hinweis zur Veröffentlichung freigeben?",
+      "message": "{{packageId}} {{version}} wird bei der nächsten Veröffentlichung des signierten Hinweis-Feeds aufgenommen. Jede Breeze-Installation, die den Feed abruft, hält diese Version dann zurück. Für die Veröffentlichung muss weiterhin der Feed-Workflow ausgeführt werden."
     }
   }
 }

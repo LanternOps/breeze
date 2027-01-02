@@ -9,6 +9,7 @@ const { addMock, compareMock, workerCapture } = vi.hoisted(() => ({
 vi.mock('bullmq', () => ({
   Queue: class {
     add = addMock;
+    getJob = vi.fn(async () => undefined);
     getRepeatableJobs = vi.fn(async () => []);
     removeRepeatableByKey = vi.fn(async () => undefined);
     close = vi.fn(async () => undefined);

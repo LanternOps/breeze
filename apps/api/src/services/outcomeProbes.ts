@@ -5,11 +5,12 @@
  * read and decide; they never write a watch, evidence or demotion — each
  * watcher keeps its own persistence adapters.
  */
-import { eq, sql } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { ALERT_METRIC_NAMES, FIX_TELEMETRY_FRESHNESS } from '@breeze/shared';
 import { db, getCurrentDbAccessContext, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { alerts } from '../db/schema/alerts';
 import { devices } from '../db/schema/devices';
+import { telemetryFreshness, type DeviceTelemetryColumn, type TelemetrySource } from './metricsStore';
 
 /**
  * Reuse an ambient system context, else open one outside the caller's.
@@ -49,7 +50,8 @@ export function windowElapsed(startedAt: Date, hours: number, now: Date = new Da
   return now.getTime() - startedAt.getTime() >= hours * 3_600_000;
 }
 
-export interface TelemetryProbe { table: 'device_metrics' | 'device_process_samples'; column: string }
+/** `table` is the logical source name (as in an episode key); metricsStore maps it to the physical table. */
+export interface TelemetryProbe { table: TelemetrySource; column: string }
 
 export interface TelemetryFreshness {
   fresh: boolean;
@@ -58,7 +60,7 @@ export interface TelemetryFreshness {
 }
 
 /** Episode metric family -> device_metrics column (metricAnomalyEpisodeKeys.ts EPISODE_METRIC_FAMILIES). */
-const FAMILY_COLUMNS: Readonly<Record<string, string>> = {
+const FAMILY_COLUMNS: Readonly<Record<string, DeviceTelemetryColumn>> = {
   cpu: 'cpu_percent', ram: 'ram_percent', ram_used: 'ram_used_mb', disk: 'disk_percent', disk_used: 'disk_used_gb',
   disk_read: 'disk_read_bps', disk_write: 'disk_write_bps', net_in: 'bandwidth_in_bps', net_out: 'bandwidth_out_bps',
   process_count: 'process_count',
@@ -74,26 +76,17 @@ const FAMILY_COLUMNS: Readonly<Record<string, string>> = {
  * device_metrics column (schema/devices.ts), same mapping FAMILY_COLUMNS
  * already uses for the anomaly `process_count` family.
  */
-const ALERT_METRIC_COLUMNS: Readonly<Record<(typeof ALERT_METRIC_NAMES)[number], string | null>> = {
+const ALERT_METRIC_COLUMNS: Readonly<Record<(typeof ALERT_METRIC_NAMES)[number], DeviceTelemetryColumn | null>> = {
   cpu: 'cpu_percent', cpuPercent: 'cpu_percent',
   ram: 'ram_percent', ramPercent: 'ram_percent', memory: 'ram_percent',
   disk: 'disk_percent', diskPercent: 'disk_percent',
   processCount: 'process_count', processes: 'process_count',
 };
-const DIRECTION_COLUMNS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+const DIRECTION_COLUMNS: Readonly<Record<string, Readonly<Record<string, DeviceTelemetryColumn>>>> = {
   bandwidth_high: { in: 'bandwidth_in_bps', out: 'bandwidth_out_bps', total: 'bandwidth_in_bps' },
   disk_io_high: { read: 'disk_read_bps', write: 'disk_write_bps', total: 'disk_read_bps' },
 };
 const LIVENESS: TelemetryProbe = { table: 'device_metrics', column: 'cpu_percent' };
-const ALLOWED_COLUMNS: Readonly<Record<TelemetryProbe['table'], ReadonlySet<string>>> = {
-  device_metrics: new Set([
-    ...Object.values(FAMILY_COLUMNS),
-    ...Object.values(ALERT_METRIC_COLUMNS).filter((c): c is string => c !== null),
-    ...Object.values(DIRECTION_COLUMNS).flatMap((m) => Object.values(m)),
-    'cpu_percent',
-  ]),
-  device_process_samples: new Set(['top_processes']),
-};
 
 /** A compound rule tree (signature.ts `and(...)`/`or(...)`) whose leaves include a metric/bandwidth/disk-io token. */
 const COMPOUND_CONDITION = /^rule:(?:and|or)\(/;
@@ -146,7 +139,7 @@ export async function probeTelemetryFreshness(input: {
   probe: TelemetryProbe | null;
 }): Promise<TelemetryFreshness> {
   const [device] = await db
-    .select({ status: devices.status, lastSeenAt: devices.lastSeenAt })
+    .select({ orgId: devices.orgId, status: devices.status, lastSeenAt: devices.lastSeenAt })
     .from(devices)
     .where(eq(devices.id, input.deviceId))
     .limit(1);
@@ -160,29 +153,15 @@ export async function probeTelemetryFreshness(input: {
 
   if (!input.probe) return { fresh: false, reason: 'metric_unmapped', coverage: 0 };
   const { table, column } = input.probe;
-  if (!ALLOWED_COLUMNS[table]?.has(column)) throw new Error(`${table}.${column} is not an allowed telemetry column`);
 
   const bucketSeconds = FIX_TELEMETRY_FRESHNESS.bucketMinutes * 60;
   const expected = Math.max(1, Math.floor((input.to.getTime() - input.from.getTime()) / (bucketSeconds * 1000)));
-  const fromIso = input.from.toISOString();
-  const toIso = input.to.toISOString();
-  // device_metrics.timestamp is `timestamp` WITHOUT time zone — comparing it
-  // to a ::timestamptz literal shifts the window by the session TZ offset on
-  // any non-UTC DB session (same bug metricRollups.ts fixed for this exact
-  // table; device_process_samples.timestamp IS timestamptz, so it keeps the
-  // tz-aware cast). Review finding, W1 Task 8 round 1.
-  const timestampFilter = table === 'device_metrics'
-    ? sql`"timestamp" >= ${fromIso}::timestamp AND "timestamp" < ${toIso}::timestamp`
-    : sql`"timestamp" >= ${fromIso}::timestamptz AND "timestamp" < ${toIso}::timestamptz`;
-  // Identifiers come only from the allowlist above, never from input text.
-  const query = sql`SELECT count(DISTINCT floor(extract(epoch FROM "timestamp") / ${bucketSeconds}))::int AS buckets
-    FROM ${sql.identifier(table)}
-    WHERE device_id = ${input.deviceId}
-      AND ${timestampFilter}
-      AND ${sql.identifier(column)} IS NOT NULL`;
-  const result = await db.execute<{ buckets: number }>(query);
-  const [row] = [...result];
-  const coverage = Math.min(1, Number(row?.buckets ?? 0) / expected);
+  const buckets = await telemetryFreshness(
+    { orgIds: [device.orgId] },
+    { from: input.from, to: input.to },
+    { deviceId: input.deviceId, source: table, column, bucketSeconds },
+  );
+  const coverage = Math.min(1, buckets / expected);
   return coverage >= FIX_TELEMETRY_FRESHNESS.minCoverage
     ? { fresh: true, reason: 'ok', coverage }
     : { fresh: false, reason: 'metric_gap', coverage };

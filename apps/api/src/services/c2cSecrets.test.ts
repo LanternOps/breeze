@@ -14,7 +14,7 @@ const isEncryptedSecretMock = vi.fn((value: string) => value.startsWith('enc:'))
 
 function chainMock(resolvedValue: unknown = []) {
   const chain: Record<string, any> = {};
-  for (const method of ['from', 'where', 'limit', 'set']) {
+  for (const method of ['from', 'where', 'orderBy', 'limit', 'for', 'set']) {
     chain[method] = vi.fn(() => Object.assign(Promise.resolve(resolvedValue), chain));
   }
   return Object.assign(Promise.resolve(resolvedValue), chain);
@@ -22,6 +22,7 @@ function chainMock(resolvedValue: unknown = []) {
 
 vi.mock('../db', () => ({
   db: {
+    execute: vi.fn(async () => []),
     select: (...args: unknown[]) => selectMock(...(args as [])),
     update: (...args: unknown[]) => updateMock(...(args as [])),
   },

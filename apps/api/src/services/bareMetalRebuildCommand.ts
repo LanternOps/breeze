@@ -5,9 +5,10 @@
 // DR rehearsals). See docs/superpowers/plans/backup/2026-09-18-bare-metal-w05-restore-as-vm-dr-plans.md
 // Task 2.
 import { z } from 'zod';
+import { runAfterDbContextCommit } from '../db';
 import { createAuditLogAsync } from './auditService';
 import { hypervOptionsSchema, isAbsoluteRebuildPath } from './bareMetalRebuildSchemas';
-import { queueCommandForExecution, queueCommandForExecutionWithSystemPrecheck } from './commandQueue';
+import { queueCommandForExecution, type QueueCommandForExecutionResult } from './commandQueue';
 import { CommandTypes } from './commandTypes';
 import { encryptSensitivePayloadFields } from './sensitiveCommandPayload';
 import { isTenantInactiveRefusal } from './tenantWorkEligibility';
@@ -47,7 +48,15 @@ type QueueBareMetalRebuildResult = {
   error: string | null;
   /** Set when the host's organization or partner is not active. */
   refusal?: 'tenant_inactive';
+  /** With `deferDelivery`: sends the row, after the caller's transaction has committed. */
+  deliver?: QueueCommandForExecutionResult['deliver'];
 };
+
+/** For a caller that writes the row in its own transaction and sends it after the commit. */
+type QueueInTransactionOptions = Pick<
+  NonNullable<Parameters<typeof queueCommandForExecution>[3]>,
+  'commandId' | 'deferDelivery' | 'deliverWithinMs'
+>;
 
 async function queueBareMetalRebuildVia(
   dispatch: (
@@ -55,8 +64,12 @@ async function queueBareMetalRebuildVia(
     type: string,
     payload: Record<string, unknown>,
     options: { userId?: string; expectedOrgId: string },
-  ) => Promise<{ command?: { id: string; status: string } | null; error?: string; refusal?: string }>,
+  ) => Promise<{
+    command?: { id: string; status: string } | null; error?: string; refusal?: string;
+    deliver?: QueueCommandForExecutionResult['deliver'];
+  }>,
   input: QueueBareMetalRebuildInput,
+  auditAfterCommit = false,
 ): Promise<QueueBareMetalRebuildResult> {
   // `token` is registered in SENSITIVE_PAYLOAD_FIELDS: encrypted at rest here,
   // decrypted just-in-time on delivery, and erased by every terminal writer.
@@ -70,7 +83,7 @@ async function queueBareMetalRebuildVia(
   const command = res.command ? { id: res.command.id, status: res.command.status } : null;
   const error = res.error ?? (command ? null : 'Failed to queue bare-metal rebuild');
 
-  void createAuditLogAsync({
+  const audit = () => void createAuditLogAsync({
     orgId: input.orgId,
     actorType: input.userId ? 'user' : 'system',
     actorId: input.userId ?? SYSTEM_ACTOR_ID,
@@ -90,34 +103,31 @@ async function queueBareMetalRebuildVia(
   }).catch(() => {
     // Already retried + Sentry-captured inside createAuditLogAsync.
   });
+  if (auditAfterCommit) runAfterDbContextCommit('bareMetalRebuild.audit', audit);
+  else audit();
 
-  return isTenantInactiveRefusal(res) ? { command, error, refusal: 'tenant_inactive' } : { command, error };
-}
-
-/** Ambient-context callers (e.g. a route already inside a request transaction). */
-export async function queueBareMetalRebuild(input: QueueBareMetalRebuildInput): Promise<QueueBareMetalRebuildResult> {
-  return queueBareMetalRebuildVia(queueCommandForExecution, input);
+  return {
+    command,
+    error,
+    ...(isTenantInactiveRefusal(res) ? { refusal: 'tenant_inactive' as const } : {}),
+    ...(res.deliver ? { deliver: res.deliver } : {}),
+  };
 }
 
 /**
- * No-ambient-context callers only (e.g. dispatch work run strictly after a
- * caller's own transaction has committed — see drExecutionService.ts's
- * post-commit DR dispatcher, #242 hardening). Commits its own short
- * transaction before socket transport instead of running inside whatever
- * transaction happens to be open, which is what this variant exists to
- * prevent: dispatching from inside an ambient transaction while also holding
- * a second pooled connection open for this call is exactly the double-hold
- * shape that produced #2417 and #6671.
+ * For a caller that holds a database context, a request or a DR tick. With
+ * `inTransaction` the row is only written; the caller runs the returned
+ * `deliver` after its commit.
  */
-export async function queueBareMetalRebuildWithSystemPrecheck(
+export async function queueBareMetalRebuild(
   input: QueueBareMetalRebuildInput,
+  inTransaction?: QueueInTransactionOptions,
 ): Promise<QueueBareMetalRebuildResult> {
   return queueBareMetalRebuildVia(
-    (deviceId, type, payload, options) =>
-      queueCommandForExecutionWithSystemPrecheck(deviceId, type, payload, {
-        ...options,
-        expectedOrgId: input.orgId,
-      }),
+    inTransaction
+      ? (deviceId, type, payload, options) => queueCommandForExecution(deviceId, type, payload, { ...options, ...inTransaction })
+      : queueCommandForExecution,
     input,
+    inTransaction !== undefined,
   );
 }

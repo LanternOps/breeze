@@ -17,9 +17,11 @@
  */
 import './setup';
 import { randomUUID } from 'node:crypto';
-import { sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { runOutsideDbContext, withDbAccessContext } from '../../db';
+import { deviceCommands, devices } from '../../db/schema';
+import { MANIFEST_V4_HELPER_UPDATE_REQUIRED_MESSAGE } from '../../services/backupWriteHelperGate';
 import { prepareClaimedCommandsForDelivery } from '../../services/commandDelivery';
 import { resolveVaultSyncSource } from '../../services/vaultDeviceCommands';
 import { createOrganization, createPartner } from './db-utils';
@@ -77,6 +79,34 @@ function asOrg<T>(orgId: string, fn: () => Promise<T>): Promise<T> {
 }
 
 describe('vault sync source', () => {
+  runDb('delivery refuses only the segmented snapshot on a device without segment support', async () => {
+    const home = await seedOrgWithDevice();
+    const config = await insertConfig(home.orgId, 'local', LAB_DESTINATION);
+    const db = getTestDb();
+    await db.update(devices).set({ backupManifestProtocolVersion: 0 }).where(eq(devices.id, home.deviceId));
+    const single = randomUUID();
+    const segmented = randomUUID();
+    await insertSnapshot(home, config, null, single, new Date());
+    await insertSnapshot(home, config, null, segmented, new Date());
+    await db.execute(sql`
+      UPDATE backup_snapshots SET metadata = '{"manifestFormatVersion":4}'::jsonb
+      WHERE device_id = ${home.deviceId} AND snapshot_id = ${segmented}
+    `);
+    const vaultId = randomUUID();
+    const claims = [single, segmented].map(snapshotId => ({
+      id: randomUUID(), type: 'vault_sync', deviceId: home.deviceId, executedAt: new Date(),
+      payload: { vaultId, vaultPath: 'D:/Vault', snapshotId },
+    }));
+    await db.insert(deviceCommands).values(claims.map(claim => ({
+      ...claim, submittedOrgId: home.orgId, status: 'sent' as const,
+    })));
+
+    const delivered = await asOrg(home.orgId, () => prepareClaimedCommandsForDelivery(claims));
+    expect(delivered.map(command => command.id)).toEqual([claims[0]!.id]);
+    const [refused] = await db.select().from(deviceCommands).where(eq(deviceCommands.id, claims[1]!.id));
+    expect(refused!.result).toMatchObject({ deliveryRefusal: MANIFEST_V4_HELPER_UPDATE_REQUIRED_MESSAGE });
+  });
+
   runDb("names the local destination the device's newest snapshot was written to, and delivers its path", async () => {
     const home = await seedOrgWithDevice();
     const foreign = await seedOrgWithDevice();

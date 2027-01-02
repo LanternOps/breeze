@@ -183,6 +183,17 @@ describe('/__bz/enter', () => {
     expect(metricMock).toHaveBeenCalledWith('host', 'auth_failed');
   });
 
+  it('answers 503, never 401, when the owner of the ticket cannot prove itself yet; a wrong owner stays 401', async () => {
+    consumeWsTicketMock.mockResolvedValueOnce({ ok: false, reason: 'owner_unavailable' });
+    expect((await req('/__bz/enter?t=TKT')).status).toBe(503);
+    expect(metricMock).toHaveBeenCalledWith('host', 'owner_unavailable');
+    expect(metricMock).not.toHaveBeenCalledWith('host', 'auth_failed');
+    for (const reason of ['owner_mismatch', 'generation_mismatch', 'not_sole_instance']) {
+      consumeWsTicketMock.mockResolvedValueOnce({ ok: false, reason });
+      expect((await req('/__bz/enter?t=TKT')).status, reason).toBe(401);
+    }
+  });
+
   it('does not reopen a closed session (exchange after or racing Close)', async () => {
     joinRow = row('disconnected');
     ticketOk();
@@ -245,6 +256,32 @@ describe('/__bz/enter', () => {
   });
 });
 
+describe('a tunnel host with a slot (#13656 W3a2)', () => {
+  const SLOT_HOST = HOST.replace(TUNNEL_ID, `${TUNNEL_ID}--api-2`);
+  beforeEach(() => {
+    vi.stubEnv('BREEZE_API_SLOTS', 'api-1,api-2');
+    vi.stubEnv('BREEZE_INSTANCE_SLOT', 'api-2');
+  });
+  const ping = (headers: Record<string, string>) => req('/__bz/ping', { host: SLOT_HOST, headers });
+
+  it('is this tunnel, at its own origin: the plain host is foreign to it', async () => {
+    const cookie = await enter();
+    expect((await ping({ cookie, origin: `https://${SLOT_HOST}` })).status).toBe(204);
+    expect((await ping({ cookie, origin: `https://${HOST}` })).status).toBe(403);
+  });
+
+  it('is refused when the proxy sent it to another slot, with the ticket unspent', async () => {
+    const enterThere = { host: SLOT_HOST, headers: { 'x-breeze-api-slot': 'api-1' } };
+    expect((await req('/__bz/enter?t=TKT', enterThere)).status).toBe(409);
+    expect(consumeWsTicketMock).not.toHaveBeenCalled();
+  });
+
+  it('is not a tunnel host when no slot is configured', async () => {
+    vi.stubEnv('BREEZE_API_SLOTS', '');
+    expect((await ping({})).status).toBe(404);
+  });
+});
+
 describe('/__bz/ping and reserved paths', () => {
   it('204s with a valid cookie, 401s without', async () => {
     const cookie = await enter();
@@ -288,7 +325,7 @@ describe('/__bz/ping and reserved paths', () => {
 describe('proxied requests', () => {
   it('runs every gate, forwards the unmodified device path, and refreshes the cookie', async () => {
     const cookie = await enter();
-    const res = await req('/cgi-bin/status.cgi?x=1', sameOrigin(cookie, { authorization: 'Bearer app', referer: `${ANCESTOR}/devices` }));
+    const res = await req('/cgi-bin/status.cgi?x=1', sameOrigin(cookie, { 'sec-fetch-dest': 'iframe', authorization: 'Bearer app', referer: `${ANCESTOR}/devices` }));
     expect(res.status).toBe(200);
     expect(await res.text()).toBe('device-ok');
     const payload = sendCommandMock.mock.calls[0]![1].payload;
@@ -665,5 +702,192 @@ describe('budgets and metrics', () => {
     expect(metricMock).toHaveBeenCalledWith('host', 'auth_failed');
     expect(metricMock).toHaveBeenCalledWith('host', 'proxied');
     expect(metricMock.mock.calls.every((c) => c[0] === 'host')).toBe(true);
+  });
+});
+
+describe('a page the device did not answer', () => {
+  const RAW = 'Get "http://192.168.1.50:80/": dial tcp 192.168.1.50:80: connect: connection refused';
+  const MESSAGE = 'The device refused the connection. Nothing is listening on this port.';
+
+  it.each(['iframe', 'document'])('a %s gets a static page under the host-mode frame rules', async (dest) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const cookie = await enter(dest === 'document' ? 'tab' : 'frame');
+    capturedUpdates = [];
+    sendCommandMock.mockResolvedValueOnce({ status: 'failed', error: RAW });
+    const res = await req('/', sameOrigin(cookie, { 'sec-fetch-dest': dest }));
+    expect(res.status).toBe(503);
+    expect(res.headers.get('content-type')).toBe('text/html; charset=utf-8');
+    const csp = res.headers.get('content-security-policy')!;
+    expect(csp).toContain("default-src 'none'");
+    expect(csp).toContain(`frame-ancestors ${ANCESTOR} 'self'`);
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(res.headers.get('referrer-policy')).toBe('no-referrer');
+    const html = await res.text();
+    expect(html).toContain(MESSAGE);
+    expect(html).not.toMatch(/<script|192\.168/);
+    expect(warn).toHaveBeenCalledWith(`[tunnel-host] dispatch failed tunnel=${TUNNEL_ID} reason=target_refused`);
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('192.168');
+    warn.mockRestore();
+  });
+
+  it('a part of a page keeps plain text, and nothing is stored', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const cookie = await enter();
+    capturedUpdates = [];
+    sendCommandMock.mockResolvedValueOnce({ status: 'failed', error: RAW });
+    const res = await req('/logo.png', sameOrigin(cookie, { 'sec-fetch-dest': 'image' }));
+    expect(res.status).toBe(502);
+    expect(res.headers.get('content-type')).toMatch(/^text\/plain/);
+    expectBaseHeaders(res);
+    expect(await res.text()).toBe(MESSAGE);
+    expect(capturedUpdates.filter((u) => 'errorMessage' in u)).toEqual([]);
+    warn.mockRestore();
+  });
+});
+
+describe('only the first page of the embedded frame stores what the device did', () => {
+  const REFUSED = { status: 'failed', error: 'target_refused' };
+  let cookie = '';
+  /** One request of the browser, which takes over the cookie of the answer. */
+  const ask = async (result: unknown, dest: string | null, path = '/') => {
+    sendCommandMock.mockResolvedValueOnce(result);
+    const res = await req(path, sameOrigin(cookie, dest ? { 'sec-fetch-dest': dest } : { accept: 'text/html' }));
+    const next = (res.headers.get('set-cookie') ?? '').match(/(__Host-bzt(?:-top)?=[^;]+)/);
+    if (next) cookie = next[1]!;
+    return res;
+  };
+  const notes = () => capturedUpdates.filter((u) => 'errorMessage' in u);
+  const start = async (context: 'frame' | 'tab' = 'frame') => {
+    cookie = await enter(context);
+    capturedUpdates = [];
+  };
+  beforeEach(() => { vi.spyOn(console, 'warn').mockImplementation(() => {}); });
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it.each(['iframe', null])('the first page fails (Sec-Fetch-Dest %s)', async (dest) => {
+    await start();
+    await ask(REFUSED, dest);
+    expect(notes()).toEqual([{ errorMessage: 'target_refused' }]);
+  });
+
+  it('the first page redirects and then fails', async () => {
+    await start();
+    expect((await ask(agentOk({ status: 302, headers: { location: ['/login'] } }), 'iframe')).status).toBe(302);
+    expect(notes()).toEqual([]);
+    await ask(REFUSED, 'iframe', '/login');
+    expect(notes()).toEqual([{ errorMessage: 'target_refused' }]);
+  });
+
+  it('a part loaded before the first page was answered does not use the claim up', async () => {
+    await start();
+    await ask(agentOk(), 'image', '/logo.png');
+    await ask(REFUSED, 'iframe');
+    expect(notes()).toEqual([{ errorMessage: 'target_refused' }]);
+  });
+
+  it('an inner frame, or a link in the page, that fails later shows it where it happened and stores nothing', async () => {
+    await start();
+    expect((await ask(agentOk(), 'iframe')).status).toBe(200);
+    expect(notes()).toEqual([{ errorMessage: null }]);
+    for (const dest of ['iframe', 'frame']) {
+      const res = await ask(REFUSED, dest, '/menu');
+      expect(res.status).toBe(503);
+      expect(res.headers.get('content-type')).toContain('text/html');
+    }
+    await ask(agentOk(), 'iframe', '/menu');
+    expect(notes()).toEqual([{ errorMessage: null }]);
+  });
+
+  it('a frame of a frameset is never the first page', async () => {
+    await start();
+    await ask(REFUSED, 'frame');
+    await ask(REFUSED, 'document');
+    expect(notes()).toEqual([]);
+  });
+
+  it('a tab stores nothing, whatever it sends, and its ticket leaves the row\'s reason', async () => {
+    cookie = await enter('tab');
+    expect(notes()).toEqual([]);
+    for (const dest of ['document', 'iframe', null]) await ask(REFUSED, dest);
+    await ask(agentOk(), 'document');
+    expect(notes()).toEqual([]);
+  });
+
+  it('a retry after a failed first page is a first page again, and starts without the old code', async () => {
+    await start();
+    await ask(REFUSED, 'iframe');
+    capturedUpdates = [];
+    cookie = await enter();
+    expect(notes()).toHaveLength(1);
+    capturedUpdates = [];
+    await ask({ status: 'failed', error: 'target_timeout' }, 'iframe');
+    expect(notes()).toEqual([{ errorMessage: 'target_timeout' }]);
+  });
+
+  it('a cookie signed before the claim existed stores nothing', async () => {
+    cookie = `__Host-bzt=${await signTunnelCookie(USER_ID, TUNNEL_ID, { audience: HOST_COOKIE_AUDIENCE, context: 'frame' })}`;
+    await ask(REFUSED, 'iframe');
+    expect(notes()).toEqual([]);
+  });
+
+  it('a browser that leaves while the device is asked stores nothing', async () => {
+    await start();
+    const browser = new AbortController();
+    sendCommandMock.mockImplementationOnce(async () => { browser.abort(); return REFUSED; });
+    await req('/', { ...sameOrigin(cookie, { 'sec-fetch-dest': 'iframe' }), signal: browser.signal });
+    expect(sendCommandMock).toHaveBeenCalled();
+    expect(notes()).toEqual([]);
+  });
+});
+
+describe('a page that is refused, or whose answer cannot be passed on', () => {
+  const answer = (headers: Record<string, string[]>, text: string) => agentOk({ headers, body: text });
+  /** What is refused, with the text a person has to be able to read. */
+  const cases: Array<[string, () => void, string]> = [
+    ['the bridge agent is offline', () => { joinRow = { ...row(), device: { ...row().device, status: 'offline' } }; }, 'Bridge agent offline'],
+    ['the live check finds the bridge computer offline', () => {
+      authorizeContinuationMock.mockResolvedValueOnce({ ok: false, status: 503, reason: 'device_offline' });
+    }, 'Bridge agent offline'],
+    ['the content encoding is broken', () => {
+      sendCommandMock.mockResolvedValueOnce(answer({ 'content-type': ['text/html'], 'content-encoding': ['gzip'] }, 'not gzip'));
+    }, 'Malformed upstream content encoding'],
+    ['the page is too large to rewrite', () => {
+      vi.stubEnv('TUNNEL_REWRITE_MAX_BYTES', '65536');
+      vi.stubEnv('TUNNEL_REWRITE_OVERSIZE', 'refuse');
+      sendCommandMock.mockResolvedValueOnce(answer({ 'content-type': ['text/html'] }, 'x'.repeat(70 * 1024)));
+    }, 'Device page too large for the network proxy to rewrite'],
+    ['the answer has no usable status', () => { sendCommandMock.mockResolvedValueOnce(agentOk({ status: 101 })); }, 'Malformed upstream response'],
+  ];
+  beforeEach(() => { vi.spyOn(console, 'warn').mockImplementation(() => {}); });
+  afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
+
+  it.each(cases)('%s: a page is told so with a status a CDN passes on, a part of one keeps 502', async (name, arrange, message) => {
+    const cookie = await enter();
+    for (const dest of ['iframe', 'document', 'frame']) {
+      arrange();
+      const page = await req('/', sameOrigin(cookie, { 'sec-fetch-dest': dest }));
+      expect(page.status).toBe(503);
+      expect(page.headers.get('content-type')).toBe('text/html; charset=utf-8');
+      expect(page.headers.get('content-security-policy')).toMatch(/^default-src 'none'; .*frame-ancestors /);
+      expect(page.headers.get('cache-control')).toBe('no-store');
+      expect(page.headers.get('x-breeze-tunnel-rewrite')).toBe(name.includes('too large') ? 'refused; reason=size' : null);
+      expect(await page.text()).toContain(`<h1>${message}`);
+    }
+    arrange();
+    const part = await req('/', sameOrigin(cookie, { 'sec-fetch-dest': 'empty' }));
+    expect(part.status).toBe(502);
+    expect(part.headers.get('content-type')).toMatch(/^text\/plain/);
+    expect(await part.text()).toContain(message);
+  });
+
+  it.each([
+    [403, 'permission_denied'], [503, 'authorization_unavailable'],
+  ])('another denial keeps its status and text, also for a page: %i %s', async (status, reason) => {
+    const cookie = await enter();
+    authorizeContinuationMock.mockResolvedValueOnce({ ok: false, status, reason });
+    const res = await req('/', sameOrigin(cookie, { 'sec-fetch-dest': 'iframe' }));
+    expect(res.status).toBe(status);
+    expect(await res.text()).toBe('Access denied');
   });
 });

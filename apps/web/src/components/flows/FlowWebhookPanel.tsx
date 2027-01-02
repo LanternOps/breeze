@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
-import type { FlowDetailDto, FlowWebhookSecretRevealDto } from '@breeze/shared';
+import { flowWebhookTriggerOf, type FlowDetailDto, type FlowWebhookSecretRevealDto } from '@breeze/shared';
 import { formatDateTime, formatRelativeTime } from '@/lib/dateTimeFormat';
 import { ActionError } from '@/lib/runAction';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
@@ -34,8 +34,8 @@ export function FlowWebhookPanel({
   const [copyFailed, setCopyFailed] = useState(false);
 
   const info = flow.webhook;
-  const trigger = flow.definition.trigger;
-  if (!info || trigger.type !== 'webhook') return null;
+  const trigger = flowWebhookTriggerOf(flow.definition);
+  if (!info || !trigger) return null;
   const hasSecret = info.secretFingerprint !== null;
 
   const mint = async () => {

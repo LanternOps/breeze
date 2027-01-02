@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Calendar, Check, ChevronDown, Loader2, Search, User, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { fetchWithAuth } from '../../stores/auth';
+import { AUDIT_RESULTS, type AuditResult } from '@breeze/shared';
+import { useAuditResultLabels } from './AuditResultChip';
 import { auditActionFilterOptions, auditPrefixLabel } from '@/lib/auditFormat';
 import type { ActiveFilters, DatePreset } from './auditFilterParams';
 
@@ -43,8 +45,9 @@ const resourceOptions = [
 
 export default function AuditFilters({ initialFilters, onApply, onClear }: AuditFiltersProps) {
   const { t } = useTranslation('admin');
-  const [datePreset, setDatePreset] = useState<DatePreset>(initialFilters?.datePreset ?? '7d');
+  const [datePreset, setDatePreset] = useState<DatePreset>(initialFilters?.datePreset ?? 'any');
   const presetLabels: Record<DatePreset, string> = {
+    any: t('audit.auditFilters.presets.any'),
     today: t('audit.auditFilters.presets.today'),
     '7d': t('audit.auditFilters.presets.last7Days'),
     '30d': t('audit.auditFilters.presets.last30Days'),
@@ -54,9 +57,13 @@ export default function AuditFilters({ initialFilters, onApply, onClear }: Audit
   const [customEnd, setCustomEnd] = useState(initialFilters?.endDate ?? '');
   const [userSearch, setUserSearch] = useState('');
   const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const [userNotPicked, setUserNotPicked] = useState(false);
+  const userErrorId = useId();
   const [selectedUserId, setSelectedUserId] = useState<string | undefined>(initialFilters?.userId);
   const [selectedActions, setSelectedActions] = useState<string[]>(initialFilters?.actions ?? []);
   const [selectedResources, setSelectedResources] = useState<string[]>(initialFilters?.resources ?? []);
+  const [selectedResults, setSelectedResults] = useState<AuditResult[]>(initialFilters?.results ?? []);
+  const resultLabels = useAuditResultLabels();
   const [detailsSearch, setDetailsSearch] = useState(initialFilters?.search ?? '');
   const [users, setUsers] = useState<UserOption[]>([]);
   const [loadingUsers, setLoadingUsers] = useState(false);
@@ -89,7 +96,8 @@ export default function AuditFilters({ initialFilters, onApply, onClear }: Audit
 
   const filteredUsers = useMemo(() => {
     const search = userSearch.toLowerCase();
-    return users.filter(user => user.name.toLowerCase().includes(search));
+    return users.filter(user =>
+      user.name.toLowerCase().includes(search) || user.email.toLowerCase().includes(search));
   }, [userSearch, users]);
 
   const selectedUser = users.find(user => user.id === selectedUserId);
@@ -98,9 +106,9 @@ export default function AuditFilters({ initialFilters, onApply, onClear }: Audit
   // an applied user filter is neither hidden nor dropped on re-apply (#9941).
   const appliedUserEmail =
     selectedUserId && selectedUserId === initialFilters?.userId ? initialFilters.userEmail : undefined;
-  const selectedUserLabel = selectedUser?.name || selectedUser?.email || appliedUserEmail;
+  const selectedUserLabel = selectedUser?.name || selectedUser?.email || appliedUserEmail || selectedUserId;
 
-  const toggleSelection = (value: string, list: string[], setter: (next: string[]) => void) => {
+  const toggleSelection = <T extends string>(value: T, list: T[], setter: (next: T[]) => void) => {
     if (list.includes(value)) {
       setter(list.filter(item => item !== value));
     } else {
@@ -108,27 +116,45 @@ export default function AuditFilters({ initialFilters, onApply, onClear }: Audit
     }
   };
 
+  /** The user the typed text names: the picked one, or the only one with exactly this name or email. */
+  const typedUser = (): UserOption | undefined => {
+    const typed = userSearch.trim().toLowerCase();
+    const isNamed = (user: UserOption) => user.name.toLowerCase() === typed || user.email.toLowerCase() === typed;
+    if (selectedUser && isNamed(selectedUser)) return selectedUser;
+    const matches = users.filter(isNamed);
+    return matches.length === 1 ? matches[0] : undefined;
+  };
+
   const handleApply = () => {
+    const typed = userSearch.trim() !== '';
+    const user = typed ? typedUser() : selectedUser;
+    if (typed && !user) {
+      setUserNotPicked(true);
+      return;
+    }
     onApply?.({
       datePreset,
       startDate: datePreset === 'custom' ? customStart : undefined,
       endDate: datePreset === 'custom' ? customEnd : undefined,
-      userId: selectedUserId,
-      userEmail: selectedUser?.email ?? appliedUserEmail,
+      userId: user?.id ?? selectedUserId,
+      userEmail: user?.email ?? appliedUserEmail,
       actions: selectedActions,
       resources: selectedResources,
+      results: selectedResults,
       search: detailsSearch
     });
   };
 
   const handleClear = () => {
-    setDatePreset('7d');
+    setDatePreset('any');
     setCustomStart('');
     setCustomEnd('');
     setUserSearch('');
+    setUserNotPicked(false);
     setSelectedUserId(undefined);
     setSelectedActions([]);
     setSelectedResources([]);
+    setSelectedResults([]);
     setDetailsSearch('');
     onClear?.();
   };
@@ -200,7 +226,13 @@ export default function AuditFilters({ initialFilters, onApply, onClear }: Audit
               <input
                 type="text"
                 value={userSearch}
-                onChange={event => setUserSearch(event.target.value)}
+                onChange={event => {
+                  setUserSearch(event.target.value);
+                  setUserNotPicked(false);
+                }}
+                aria-label={t('audit.auditFilters.searchUsers')}
+                aria-invalid={userNotPicked || undefined}
+                aria-describedby={userNotPicked ? userErrorId : undefined}
                 onFocus={() => setUserMenuOpen(true)}
                 onBlur={() => setTimeout(() => setUserMenuOpen(false), 150)}
                 placeholder={t('audit.auditFilters.searchUsers')}
@@ -227,6 +259,7 @@ export default function AuditFilters({ initialFilters, onApply, onClear }: Audit
                       event.preventDefault();
                       setSelectedUserId(user.id);
                       setUserSearch(user.name);
+                      setUserNotPicked(false);
                       setUserMenuOpen(false);
                     }}
                     className={cn(
@@ -244,6 +277,11 @@ export default function AuditFilters({ initialFilters, onApply, onClear }: Audit
               </div>
             )}
           </div>
+          {userNotPicked && (
+            <p id={userErrorId} role="alert" data-testid="audit-user-not-picked" className="text-sm text-destructive-ink">
+              {t('audit.auditFilters.userNotPicked')}
+            </p>
+          )}
           {selectedUserLabel && (
             <div
               data-testid="audit-user-filter-chip"
@@ -257,6 +295,7 @@ export default function AuditFilters({ initialFilters, onApply, onClear }: Audit
                 onClick={() => {
                   setSelectedUserId(undefined);
                   setUserSearch('');
+                  setUserNotPicked(false);
                 }}
                 className="inline-flex items-center gap-1 text-xs font-semibold text-muted-foreground hover:text-foreground"
               >
@@ -309,6 +348,27 @@ export default function AuditFilters({ initialFilters, onApply, onClear }: Audit
               </label>
             ))}
           </div>
+        </div>
+      </div>
+
+      <div className="space-y-3">
+        <h3 className="text-sm font-semibold">{t('audit.auditFilters.result')}</h3>
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+          {AUDIT_RESULTS.map(result => (
+            <label
+              key={result}
+              data-testid={`audit-result-option-${result}`}
+              className="flex items-center justify-between rounded-md border bg-background px-3 py-2 text-sm"
+            >
+              <span className="text-foreground">{resultLabels[result]}</span>
+              <input
+                type="checkbox"
+                checked={selectedResults.includes(result)}
+                onChange={() => toggleSelection(result, selectedResults, setSelectedResults)}
+                className="h-4 w-4 rounded border-muted text-primary"
+              />
+            </label>
+          ))}
         </div>
       </div>
 

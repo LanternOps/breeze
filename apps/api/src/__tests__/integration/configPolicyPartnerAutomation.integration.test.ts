@@ -70,7 +70,7 @@ import {
 import { __testOnly, collectDueConfigPolicyScheduleDispatches } from '../../jobs/automationWorker';
 import { scanScheduledAutomations } from '../../services/featureConfigResolver';
 import { createPartner, createOrganization, createSite } from './db-utils';
-import { processAtScanTime } from './scheduleClock';
+import { atSlotTime, processAtScanTime } from './scheduleClock';
 
 const { processTriggerConfigPolicySchedule, processExecuteConfigPolicyRun } = __testOnly;
 
@@ -190,7 +190,7 @@ async function schedule(automationId: string): Promise<RecordedJob[]> {
 async function execute(jobs: RecordedJob[]): Promise<void> {
   for (const job of jobs) {
     // The worker passes the queue job id; it claims the recorded run for that job.
-    await processExecuteConfigPolicyRun(job.data as never, job.opts.jobId ?? `cp-run-${String(job.data.runId)}`);
+    await atSlotTime(SCAN_DATE, () => processExecuteConfigPolicyRun(job.data as never, job.opts.jobId ?? `cp-run-${String(job.data.runId)}`));
   }
 }
 
@@ -355,7 +355,8 @@ describe('partner-owned configuration policy — scheduled automation (#13622, l
     expect(runs).toHaveLength(1);
     expect(runs[0]).toEqual(expect.objectContaining({
       automationId: null,
-      status: 'completed',
+      status: 'skipped',
+      skipReason: 'no_target_devices',
       devicesTargeted: 0,
       // Keyed apart from a real run of the slot (`:not-run`).
       occurrenceKey: `${automation}:schedule:${SLOT_KEY}:not-run`,

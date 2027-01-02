@@ -72,6 +72,7 @@ vi.mock('./helpers', () => ({
 }));
 
 import { sessionsRoutes } from './sessions';
+import { registerLocalAgentSockets, type LocalAgentSockets } from '../../services/localAgentSockets';
 
 function grants(...specs: string[]) {
   return {
@@ -128,6 +129,22 @@ describe('GET /devices/:id/sessions/live permission', () => {
     const body = await res.json();
     expect(body.data.sessions).toHaveLength(1);
     expect(sendCommandMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('with slots configured, an agent that is not connected here is sent nothing (#13656 W3a2)', async () => {
+    vi.stubEnv('BREEZE_API_SLOTS', 'api-1,api-2');
+    try {
+      getUserPermissionsMock.mockResolvedValue(grants('devices:read', 'devices:execute'));
+      const res = await app().request(`/devices/${DEVICE_ID}/sessions/live`);
+      expect({ status: res.status, body: await res.json() }).toEqual({ status: 502, body: { error: 'agent offline' } });
+      expect(sendCommandMock).not.toHaveBeenCalled();
+
+      registerLocalAgentSockets({ hasLiveSocket: (id: string) => id === 'agent-1' } as unknown as LocalAgentSockets);
+      expect((await app().request(`/devices/${DEVICE_ID}/sessions/live`)).status, 'connected here').toBe(200);
+    } finally {
+      registerLocalAgentSockets({ hasLiveSocket: () => false } as unknown as LocalAgentSockets);
+      vi.unstubAllEnvs();
+    }
   });
 
   it('keeps the stored session list on devices:read', async () => {

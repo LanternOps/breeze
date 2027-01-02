@@ -1,8 +1,12 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect } from "react";
 import { ArrowLeft } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
+import { navigateTo } from "@/lib/navigation";
+import { keepHashAcrossOrgSwitch } from "@/lib/orgSwitch";
+import { replaceUrl } from "@/lib/replaceUrl";
 import { useHashState } from "@/lib/useHashState";
+import { usePageHistory } from "@/lib/usePageHistory";
 import SecurityPageHeader from "./SecurityPageHeader";
 import SecurityScanManager from "./SecurityScanManager";
 import ThreatList from "./ThreatList";
@@ -10,38 +14,43 @@ import ThreatDetail from "./ThreatDetail";
 import SweepsPanel from "./sweeps/SweepsPanel";
 import {
   DEFAULT_SCANS_HASH_STATE,
-  encodeScansHash,
   parseScansHash,
+  scansHashAcrossOrgSwitch,
   type ScansHashState,
   type ScansTab,
+  type ScansView,
+  writeScansHash,
 } from "./scansHash";
+import { useThreatsTabLinks } from "./useThreatsTabLinks";
 
 export default function SecurityScansPage() {
+  usePageHistory();
+  useThreatsTabLinks();
   const { t } = useTranslation("security");
-  const [{ tab, group }, setHashState] = useHashState<ScansHashState>(
+  const [{ tab, group, threat, from, page, view }, setHashState] = useHashState<ScansHashState>(
     DEFAULT_SCANS_HASH_STATE,
     parseScansHash,
   );
-  // Local, not hash-backed: the hash holds the top-level tab and the selected
-  // sweep group (`#sweeps&group=<id>`, see CLAUDE.md "URL State in
-  // Components"); a selected-threat id isn't a tab.
-  const [selectedThreatId, setSelectedThreatId] = useState<string | null>(
-    null,
-  );
+  useEffect(() => keepHashAcrossOrgSwitch(() => scansHashAcrossOrgSwitch(window.location.hash)), []);
 
+  // Over the address as it is: the threat list keeps its filter there, also while a threat or another tab is open.
   const writeState = useCallback(
-    (next: ScansHashState) => {
-      window.location.hash = encodeScansHash(next);
+    (next: ScansHashState, options?: { replace?: boolean }) => {
+      const hash = writeScansHash(window.location.hash, next);
+      if (options?.replace) replaceUrl(window.location.pathname + window.location.search + hash);
+      else window.location.hash = hash;
       setHashState(next);
     },
     [setHashState],
   );
 
   const switchTab = useCallback(
-    (next: ScansTab) => {
-      writeState({ tab: next, group: null });
-      setSelectedThreatId(null);
-    },
+    (next: ScansTab) => writeState({ tab: next, group: null }),
+    [writeState],
+  );
+
+  const changeView = useCallback(
+    (view: ScansView, options?: { replace?: boolean }) => writeState({ tab: "scans", group: null, view }, options),
     [writeState],
   );
 
@@ -49,6 +58,21 @@ export default function SecurityScansPage() {
     (groupId: string | null) => writeState({ tab: "sweeps", group: groupId }),
     [writeState],
   );
+
+  const selectThreat = useCallback(
+    (threatId: string) => writeState({ tab: "threats", group: null, threat: threatId, page }),
+    [writeState, page],
+  );
+
+  const goToThreatsPage = useCallback(
+    (next: number, options?: { replace?: boolean }) => writeState({ tab: "threats", group: null, page: next }, options),
+    [writeState],
+  );
+
+  const closeThreat = () => {
+    if (from) void navigateTo(`/security/vulnerabilities${from === "#" ? "" : from}`);
+    else goToThreatsPage(page ?? 1);
+  };
 
   return (
     <div className="space-y-6">
@@ -86,26 +110,30 @@ export default function SecurityScansPage() {
 
       {tab === "scans" ? (
         <div data-testid="security-scan-manager">
-          <SecurityScanManager />
+          <SecurityScanManager view={view} onViewChange={changeView} />
         </div>
       ) : tab === "sweeps" ? (
         <SweepsPanel group={group} onSelectGroup={selectGroup} />
-      ) : selectedThreatId ? (
+      ) : threat ? (
         <div data-testid="security-threat-detail">
           <button
             type="button"
             data-testid="security-threat-detail-close"
-            onClick={() => setSelectedThreatId(null)}
+            onClick={closeThreat}
             className="mb-4 inline-flex items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground"
           >
             <ArrowLeft className="h-4 w-4" />
             {t("securityScansPage.backToThreats")}
           </button>
-          <ThreatDetail threatId={selectedThreatId} />
+          <ThreatDetail threatId={threat} />
         </div>
       ) : (
         <div data-testid="security-threat-list">
-          <ThreatList onSelectThreat={setSelectedThreatId} />
+          <ThreatList
+            onSelectThreat={selectThreat}
+            page={page ?? 1}
+            onPageChange={goToThreatsPage}
+          />
         </div>
       )}
     </div>

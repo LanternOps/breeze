@@ -6,7 +6,7 @@ import { FlowRefusalBanner, FlowUsageMeter } from './FlowUsageMeter';
 describe('FlowUsageMeter', () => {
   it("shows this month's runs against the flow and owner caps", () => {
     render(<FlowUsageMeter usage={{ periodKey: '2026-10', flowRuns: 1234, flowCap: 10_000, ownerRuns: 99_000, ownerCap: 100_000 }} />);
-    expect(screen.getByTestId('flow-usage-period').textContent).toContain('2026-10');
+    expect(screen.getByTestId('flow-usage-period').textContent).toBe('October 2026 (UTC)');
     expect(screen.getByTestId('flow-usage-flow').textContent).toMatch(/1,234 of 10,000/);
     expect(screen.getByTestId('flow-usage-owner').textContent).toMatch(/99,000 of 100,000/);
     // Near the cap the owner bar is highlighted.

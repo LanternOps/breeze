@@ -30,6 +30,19 @@
  *    refused-group row is the one that would have won, the resolver keeps it
  *    as a restriction over the winner. Those devices are counted here, not as
  *    outranked, with the policy's own groups that do it.
+ *  - `peripheral_control` (#14069): a `device_group` row applies in full to a
+ *    device that is a stored member of the group and executes in it (an
+ *    ordinary group's member, a reviewed group's admitted member); to a stored
+ *    member that does not (waiting for admission, dismissed, or a refused
+ *    group) only per device class where it is at least as strict (#13824 A3d),
+ *    so it is a restriction there, as above; to a device the group reaches only
+ *    through an admission (no membership row) it does not apply at all, as in
+ *    the resolver, which matches a protective row on stored groups. A
+ *    competitor row that only restricts a device never outranks this policy
+ *    there. `awaitingAdmission` counts the restricted devices that wait in a
+ *    reviewed group (or were dismissed from it): there the row applies in full
+ *    once a person admits the device. Groups are judged whole for this
+ *    (`executionGroupsForDevices`, scope `group`), as the gated verdict here is.
  *
  * WHAT IT REVEALS. Counts only: no competitor policy id, name, target or row
  * ever leaves this function. The one list it returns, `restrictingGroups`,
@@ -54,8 +67,13 @@
  * under each row's OWN policy's owner clamp.
  *
  * COST (bounded). Six fixed reads (policy, features, own rows, the device read
- * over the reach, the competitor rows, the group gating), one read of this
- * policy's own group names when one of them restricts, then one expansion
+ * over the reach, the competitor rows, the group gating), plus the reached
+ * devices' groups the competitor rows are matched on (one read through the
+ * shared member reader, two while reviewed groups run; not charged to the
+ * budget, as the subquery it replaced was not), for `peripheral_control` with
+ * a group row the reached devices' standing in those groups (one read and one
+ * judgement through the shared member reader, likewise not charged), one read
+ * of this policy's own group names when one of them restricts, then one expansion
  * per distinct (row, owner) key, all charged to one REACH_STATEMENT_BUDGET.
  * Competitor rows are read only where they can touch a reached device (the
  * device, site, organization, partner or group of one), at most
@@ -71,7 +89,6 @@ import {
   configPolicyAssignments,
   configPolicyEffectiveFeatureLinks,
   configurationPolicies,
-  deviceGroupMemberships,
   deviceGroups,
   devices,
   organizations,
@@ -90,7 +107,9 @@ import {
   isRestrictOnlyFromSelfReportedGroup,
   type ConfigFeatureType,
 } from './configFeatureTypes';
-import { resolveExecutionSafeGroupIds } from './executionTargetGating';
+import { createExecutionTargetScan, resolveExecutionSafeGroupIds } from './executionTargetGating';
+import { admittedGroupIdsForDevices, executionGroupsForDevices, storedGroupIdsForDevices } from './executionGroupMembers';
+import { isRestrictOnlyFromNonExecutionGroup } from './peripheralStrictness';
 import { isUnassignedPoolOrgType } from './unassignedPool/orgType';
 
 /** Past this many reached devices (inside the caller's ceiling) the answer is `capped`. */
@@ -111,6 +130,12 @@ export interface FeaturePrecedence {
   restricting?: number;
   /** This policy's own groups that restrict at least one of those devices. */
   restrictingGroups?: Array<{ id: string; name: string | null }>;
+  /**
+   * `peripheral_control` only: of the `restricting` devices, those that wait
+   * for admission to (or were dismissed from) the reviewed group the row comes
+   * through. The row applies to them in full once a person admits them.
+   */
+  awaitingAdmission?: number;
 }
 
 export type PolicyPrecedence =
@@ -169,6 +194,19 @@ type CompetitorRow = OwnRow & {
 
 const CAPPED: PolicyPrecedence = { capped: true };
 
+interface Restricting {
+  devices: Set<string>;
+  groups: Array<{ id: string; name: string | null }>;
+  awaitingAdmission: Set<string>;
+}
+
+/**
+ * How a `peripheral_control` row stands on one device: it applies in full, it
+ * only restricts (a group the device is a stored member of but does not
+ * execute in), or it does not apply (a group the device is no stored member of).
+ */
+type PeripheralStanding = 'applies' | 'restricts' | 'none';
+
 function uuidArray(ids: Iterable<string>): SQL {
   return sql`${sql.param([...ids])}::uuid[]`;
 }
@@ -205,16 +243,18 @@ export async function computePolicyPrecedence(
   const counts = (
     reached: number,
     outranked: Map<ConfigFeatureType, Set<string>> = new Map(),
-    restricting: Map<ConfigFeatureType, { devices: Set<string>; groups: Array<{ id: string; name: string | null }> }> = new Map(),
+    restricting: Map<ConfigFeatureType, Restricting> = new Map(),
   ): PolicyPrecedence => ({
     capped: false,
     features: Object.fromEntries(
       features.map((ft) => {
         const entry: FeaturePrecedence = { reached, outranked: outranked.get(ft)?.size ?? 0 };
-        if (isRestrictOnlyFromSelfReportedGroup(ft)) {
+        const perClass = isRestrictOnlyFromNonExecutionGroup(ft);
+        if (isRestrictOnlyFromSelfReportedGroup(ft) || perClass) {
           const r = restricting.get(ft);
           entry.restricting = r?.devices.size ?? 0;
           entry.restrictingGroups = r?.groups ?? [];
+          if (perClass) entry.awaitingAdmission = r?.awaitingAdmission.size ?? 0;
         }
         return [ft, entry];
       }),
@@ -279,6 +319,19 @@ export async function computePolicyPrecedence(
   const siteIds = [...new Set([...visible.values()].flatMap((d) => (d.siteId ? [d.siteId] : [])))];
   const orgIds = [...new Set([...visible.values()].map((d) => d.orgId))];
 
+  // The reached devices' groups, from the shared execution member reader
+  // (#13824), as the resolver matches them: every group a device is a stored
+  // member of (where a protective row comes from), and every group it was
+  // admitted to (none while reviewed groups do not run, and nothing is read).
+  // Read in place of a subquery of the competitor read, so not charged
+  // separately to the budget.
+  const reachedGroupIds = new Map<string, string>();
+  const storedByDevice = await storedGroupIdsForDevices(deviceIds);
+  const admittedByDevice = await admittedGroupIdsForDevices(deviceIds);
+  for (const byDevice of [storedByDevice, admittedByDevice]) {
+    for (const groupIds of byDevice.values()) for (const id of groupIds) reachedGroupIds.set(id.toLowerCase(), id);
+  }
+
   // Only rows that can touch a reached device. Read under RLS alone (see the
   // header): no policyAccessCondition.
   const touchesReach = or(
@@ -289,10 +342,9 @@ export async function computePolicyPrecedence(
       eq(configPolicyAssignments.level, 'partner'),
       sql`${configPolicyAssignments.targetId} IN (SELECT ${organizations.partnerId} FROM ${organizations} WHERE ${organizations.id} = ANY(${uuidArray(orgIds)}))`,
     ),
-    and(
-      eq(configPolicyAssignments.level, 'device_group'),
-      sql`${configPolicyAssignments.targetId} IN (SELECT ${deviceGroupMemberships.groupId} FROM ${deviceGroupMemberships} WHERE ${deviceGroupMemberships.deviceId} = ANY(${uuidArray(deviceIds)}))`,
-    ),
+    reachedGroupIds.size > 0
+      ? and(eq(configPolicyAssignments.level, 'device_group'), sql`${configPolicyAssignments.targetId} = ANY(${uuidArray(reachedGroupIds.values())})`)
+      : undefined,
   );
   const competitorRead: CompetitorRow[] = await db
     .select({
@@ -335,11 +387,40 @@ export async function computePolicyPrecedence(
   }
   const isRefused = (row: AssignmentToExpand) => row.level === 'device_group' && refused.has(row.targetId);
 
+  // Peripheral control: each reached device's stored, execution and
+  // not-admitted groups among the group rows read (see the header).
+  const perClassFeature = features.some((ft) => isRestrictOnlyFromNonExecutionGroup(ft));
+  const groupStanding = new Map<string, { stored: Set<string>; executing: Set<string>; notAdmitted: Set<string> }>();
+  if (perClassFeature && groupTargets.length > 0) {
+    const lower = (ids: readonly string[]) => new Set(ids.map((id) => id.toLowerCase()));
+    const byDevice = await executionGroupsForDevices(deviceIds, {
+      scope: 'group',
+      candidateGroupIds: [...new Set(groupTargets)],
+      scan: createExecutionTargetScan(),
+    });
+    for (const [deviceId, groups] of byDevice) {
+      groupStanding.set(deviceId, {
+        stored: lower(groups.storedGroupIds),
+        executing: lower(groups.executionGroupIds),
+        notAdmitted: lower(groups.notAdmittedGroupIds),
+      });
+    }
+  }
+  const peripheralStanding = (row: AssignmentToExpand, deviceId: string): PeripheralStanding => {
+    if (row.level !== 'device_group') return 'applies';
+    const standing = groupStanding.get(deviceId);
+    const groupId = row.targetId.toLowerCase();
+    if (!standing?.stored.has(groupId)) return 'none';
+    return standing.executing.has(groupId) ? 'applies' : 'restricts';
+  };
+
   // A competitor that cannot beat the weakest own row cannot beat any device's
   // best own row, unless a device can have no own row at all: a gated feature
   // losing its own rows to the gating, or an MSP-owned policy on a parked device.
   let competitors = competitorRead;
-  const ownCanBeAbsent = ownRows.some(isRefused) || (policy.orgId === null && parked.size > 0);
+  const ownCanBeAbsent = ownRows.some(isRefused)
+    || (policy.orgId === null && parked.size > 0)
+    || (perClassFeature && ownRows.some((row) => row.level === 'device_group'));
   if (!ownCanBeAbsent) {
     const weakest = ownRows.reduce((worst, row) => (outranks(worst, row) ? row : worst));
     competitors = competitors.filter((row) => outranks(row, weakest));
@@ -359,17 +440,26 @@ export async function computePolicyPrecedence(
 
   // Best own row per visible device: over every row, and over the rows the
   // execution gating keeps (what a gated feature resolves through).
+  // Peripheral control: over the rows that apply or restrict (what the
+  // resolver matches), and over the rows that apply in full.
   const bestOwn = new Map<string, OwnRow>();
   const bestOwnUngated = new Map<string, OwnRow>();
+  const bestOwnPeripheral = new Map<string, OwnRow>();
+  const bestOwnPeripheralApplies = new Map<string, OwnRow>();
+  const keepBest = (map: Map<string, OwnRow>, deviceId: string, row: OwnRow) => {
+    const best = map.get(deviceId);
+    if (!best || outranks(row, best)) map.set(deviceId, row);
+  };
   for (const row of ownRows) {
     const rowRefused = isRefused(row);
     for (const deviceId of ownDevices.get(row.id) ?? []) {
       if (!deliversTo(policy.orgId, deviceId)) continue;
-      const best = bestOwn.get(deviceId);
-      if (!best || outranks(row, best)) bestOwn.set(deviceId, row);
-      if (rowRefused) continue;
-      const bestUngated = bestOwnUngated.get(deviceId);
-      if (!bestUngated || outranks(row, bestUngated)) bestOwnUngated.set(deviceId, row);
+      keepBest(bestOwn, deviceId, row);
+      if (!rowRefused) keepBest(bestOwnUngated, deviceId, row);
+      if (!perClassFeature) continue;
+      const standing = peripheralStanding(row, deviceId);
+      if (standing !== 'none') keepBest(bestOwnPeripheral, deviceId, row);
+      if (standing === 'applies') keepBest(bestOwnPeripheralApplies, deviceId, row);
     }
   }
 
@@ -390,6 +480,18 @@ export async function computePolicyPrecedence(
       for (const raw of row.featureTypes) {
         if (!featureSet.has(raw)) continue;
         const ft = raw as ConfigFeatureType;
+        if (isRestrictOnlyFromNonExecutionGroup(ft)) {
+          const standing = peripheralStanding(row, deviceId);
+          if (standing === 'none') continue;
+          const bestOverall = bestOwnPeripheral.get(deviceId);
+          if (!bestOverall || outranks(row, bestOverall)) add(beatenOverall, ft, deviceId);
+          // A row that only restricts the device never takes the feature from this policy.
+          if (standing === 'restricts') continue;
+          const own = bestOwnPeripheralApplies.get(deviceId);
+          if (own && !outranks(row, own)) continue;
+          add(outranked, ft, deviceId);
+          continue;
+        }
         if (isRestrictOnlyFromSelfReportedGroup(ft)) {
           const bestOverall = bestOwn.get(deviceId);
           if (!bestOverall || outranks(row, bestOverall)) add(beatenOverall, ft, deviceId);
@@ -406,19 +508,30 @@ export async function computePolicyPrecedence(
   // This policy restricts a device when its best row there is a refused
   // group's (the row the resolver keeps as a restriction), no competitor ranks
   // above that row, and it is not also the winner through a trusted row.
-  const restricting = new Map<ConfigFeatureType, { devices: Set<string>; groups: Array<{ id: string; name: string | null }> }>();
+  // Peripheral control the same way, by the row's standing on each device.
+  const restricting = new Map<ConfigFeatureType, Restricting>();
   const restrictingGroupIds = new Set<string>();
+  // The row that restricts each device, per feature, for the group names below.
+  const restrictingRow = new Map<ConfigFeatureType, Map<string, OwnRow>>();
   for (const ft of features) {
-    if (!isRestrictOnlyFromSelfReportedGroup(ft)) continue;
-    const devicesRestricted = new Set<string>();
-    for (const [deviceId, best] of bestOwn) {
-      if (!isRefused(best) || beatenOverall.get(ft)?.has(deviceId)) continue;
-      if (bestOwnUngated.has(deviceId) && !outranked.get(ft)?.has(deviceId)) continue;
-      devicesRestricted.add(deviceId);
+    const perClass = isRestrictOnlyFromNonExecutionGroup(ft);
+    if (!isRestrictOnlyFromSelfReportedGroup(ft) && !perClass) continue;
+    const entry: Restricting = { devices: new Set(), groups: [], awaitingAdmission: new Set() };
+    const rows = new Map<string, OwnRow>();
+    const bestOverall = perClass ? bestOwnPeripheral : bestOwn;
+    const bestTrusted = perClass ? bestOwnPeripheralApplies : bestOwnUngated;
+    for (const [deviceId, best] of bestOverall) {
+      const restricts = perClass ? peripheralStanding(best, deviceId) === 'restricts' : isRefused(best);
+      if (!restricts || beatenOverall.get(ft)?.has(deviceId)) continue;
+      if (bestTrusted.has(deviceId) && !outranked.get(ft)?.has(deviceId)) continue;
+      entry.devices.add(deviceId);
       outranked.get(ft)?.delete(deviceId);
       restrictingGroupIds.add(best.targetId);
+      rows.set(deviceId, best);
+      if (perClass && groupStanding.get(deviceId)?.notAdmitted.has(best.targetId.toLowerCase())) entry.awaitingAdmission.add(deviceId);
     }
-    restricting.set(ft, { devices: devicesRestricted, groups: [] });
+    restricting.set(ft, entry);
+    restrictingRow.set(ft, rows);
   }
   if (restrictingGroupIds.size > 0) {
     // This policy's own targets only, read under the caller's RLS.
@@ -429,12 +542,8 @@ export async function computePolicyPrecedence(
     const names = new Map(groupRows.map((row) => [row.id, row.name]));
     for (const [ft, entry] of restricting) {
       const ids = new Set<string>();
-      for (const deviceId of entry.devices) {
-        const best = bestOwn.get(deviceId);
-        if (best) ids.add(best.targetId);
-      }
+      for (const row of restrictingRow.get(ft)?.values() ?? []) ids.add(row.targetId);
       entry.groups = [...ids].sort().map((id) => ({ id, name: names.get(id) ?? null }));
-      restricting.set(ft, entry);
     }
   }
 

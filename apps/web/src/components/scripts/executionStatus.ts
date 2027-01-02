@@ -46,7 +46,40 @@ export const executionDetailStatusConfig: Record<ExecutionStatus, DetailEntry> =
  * null) while an execution is still in flight, but that's a server-side
  * invariant, not one this union enforces — so this guards it defensively
  * instead of trusting the caller. */
-const TERMINAL_EXECUTION_STATUSES = new Set<ExecutionStatus>(['completed', 'failed', 'timeout', 'cancelled']);
+export const FINISHED_STATUSES = ['completed', 'failed', 'timeout', 'cancelled'] as const satisfies readonly ExecutionStatus[];
+const TERMINAL_EXECUTION_STATUSES = new Set<ExecutionStatus>(FINISHED_STATUSES);
+
+/** Whether the run has ended, so its output is all there. */
+export function isExecutionFinished(status: ExecutionStatus): boolean {
+  return TERMINAL_EXECUTION_STATUSES.has(status);
+}
+
+/**
+ * Whether a run that waits for its device has passed its delivery deadline. The
+ * one reading of it: for the status, for what the window says and for Stop.
+ * The server settles the run a little later, and then its answer counts.
+ */
+export function isPastDeadline(status: ExecutionStatus, deliverBy?: string | null, now: number = Date.now()): boolean {
+  if ((status !== 'queued' && status !== 'pending') || !deliverBy) return false;
+  // Not a date: no comparison with it is true.
+  return Date.parse(deliverBy) <= now;
+}
+
+/**
+ * #14316 — a `queued`/`pending` run carries `deliverBy`. Once that deadline has
+ * passed the stale-command reaper finalises it as `failed` (never delivered),
+ * but it only runs every couple of minutes and the page does not refetch. This
+ * returns the status the row will have after the reaper, so the badge, tone and
+ * description do not change wording when it catches up. With no usable
+ * deadline the status is returned unchanged.
+ */
+export function resolveEffectiveExecutionStatus(
+  status: ExecutionStatus,
+  deliverBy?: string | null,
+  now: number = Date.now(),
+): ExecutionStatus {
+  return isPastDeadline(status, deliverBy, now) ? 'failed' : status;
+}
 
 /**
  * The status alone is not the whole truth once a cancel was requested. See the
@@ -62,7 +95,14 @@ export function resolveExecutionStatusLabel(
   status: ExecutionStatus,
   cancelState: CancelState | null | undefined,
   deviceStatus?: string | null,
+  deliverBy?: string | null,
+  now: number = Date.now(),
 ): string {
+  // #14316 — past its delivery deadline the server fails the run on its next
+  // reaper pass; read it as failed now so the label does not change then.
+  if (isPastDeadline(status, deliverBy, now)) {
+    return executionRowStatusConfig.failed.label;
+  }
   if (status === 'queued' && deviceStatus === 'offline') return 'status.queuedOffline';
   if (!cancelState || cancelState === 'requested' || !TERMINAL_EXECUTION_STATUSES.has(status)) {
     return executionRowStatusConfig[status].label;
@@ -84,7 +124,13 @@ export function resolveExecutionStatusDescription(
   status: ExecutionStatus,
   deviceStatus?: string | null,
   cancelPrevStatus?: ExecutionStatus | string | null,
+  deliverBy?: string | null,
+  now: number = Date.now(),
 ): string {
+  // #14316 — an elapsed delivery deadline reads as the failed run it is about to be, with the reason.
+  if (isPastDeadline(status, deliverBy, now)) {
+    return 'statusDescription.notPickedUp';
+  }
   // #13159 — stopped while still queued: it never reached the device.
   if (isCancelledBeforeDelivery(status, cancelPrevStatus)) {
     return 'statusDescription.cancelledBeforeDelivery';

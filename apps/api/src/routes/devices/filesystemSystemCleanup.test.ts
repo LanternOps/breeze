@@ -52,9 +52,10 @@ function updateReturning(...perCall: unknown[][]) {
   }));
 }
 
+const authScope = vi.hoisted(() => ({ value: 'organization' }));
 vi.mock('../../middleware/auth', () => ({
   authMiddleware: vi.fn((c: any, next: any) => {
-    c.set('auth', { user: { id: 'user-1', email: 't@example.com' }, orgId: 'org-1', scope: 'organization' });
+    c.set('auth', { user: { id: 'user-1', email: 't@example.com' }, orgId: 'org-1', scope: authScope.value });
     return next();
   }),
   requirePermission: vi.fn(() => async (_c: any, next: any) => next()),
@@ -132,6 +133,7 @@ const catalog = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  authScope.value = 'organization';
   selectMock.mockReturnValue(selectReturning([]));
   getDeviceWithOrgAndSiteCheckMock.mockResolvedValue(modernDevice);
   checkDeviceRemoteToolsPolicyMock.mockResolvedValue({ allowed: true });
@@ -586,5 +588,14 @@ describe('routes that keep the request transaction read in it', () => {
     vi.mocked(withAuthDbAccessContext).mockClear();
     await app().request(`/devices/${DEVICE_ID}/filesystem/system-cleanup/list`, { method: 'POST' });
     expect(withAuthDbAccessContext).toHaveBeenCalled();
+  });
+});
+
+describe('the session scope goes with the queued cleanup (#5137)', () => {
+  it.each([['partner', 'partner'], ['organization', undefined]])('a %s session: requesterScope %s', async (scope, expected) => {
+    authScope.value = scope;
+    const res = await app().request(`/devices/${DEVICE_ID}/filesystem/system-cleanup/list`, { method: 'POST' });
+    expect(res.status).toBe(202);
+    expect(queueCommandForExecutionMock.mock.calls[0]![3].requesterScope).toBe(expected);
   });
 });

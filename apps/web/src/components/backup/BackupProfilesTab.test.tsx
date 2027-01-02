@@ -1,12 +1,22 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import BackupProfilesTab from './BackupProfilesTab';
 import { fetchWithAuth } from '../../stores/auth';
 
+const scrollWithinNearest = vi.hoisted(() => vi.fn(() => true));
+vi.mock('@/lib/scrollWithin', () => ({ scrollWithinNearest }));
+
+const session = vi.hoisted(() => ({
+  user: { permissions: [{ resource: 'backup', action: '*' }], canManagePartnerWide: true } as Record<string, unknown>,
+}));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
+  useAuthStore: (select: (state: unknown) => unknown) => select(session),
 }));
+const scope = vi.hoisted(() => ({ value: 'org' }));
+vi.mock('@/hooks/useOrgScope', () => ({ useOrgScope: () => ({ ready: true, status: 'resolved', scope: scope.value, orgId: scope.value === 'org' ? 'org-1' : null }) }));
 
 const fetchMock = vi.mocked(fetchWithAuth);
 
@@ -18,14 +28,13 @@ const makeJsonResponse = (payload: unknown, ok = true, status = ok ? 200 : 500):
     json: vi.fn().mockResolvedValue(payload),
   }) as unknown as Response;
 
+afterEach(() => {
+  window.history.replaceState(null, '', '/');
+});
+
 describe('BackupProfilesTab validation scroll (#6494)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    // jsdom has no layout and so no scrollIntoView implementation; stub it
-    // inline so the assignment keeps the prototype's own call signature
-    // (assigning a separately-typed `ReturnType<typeof vi.fn>` variable here
-    // loses that contextual typing and fails astro check's ts(2322)).
-    HTMLElement.prototype.scrollIntoView = vi.fn();
 
     fetchMock.mockImplementation(async (input, init) => {
       void init;
@@ -52,9 +61,9 @@ describe('BackupProfilesTab validation scroll (#6494)', () => {
     // section further down.
     expect(await screen.findByText('Profile name is required')).toBeInTheDocument();
     await waitFor(() =>
-      expect(HTMLElement.prototype.scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'center' })
+      expect(scrollWithinNearest).toHaveBeenCalledWith(screen.getByPlaceholderText('e.g. Server').parentElement, { block: 'center', behavior: 'smooth' })
     );
-    expect(HTMLElement.prototype.scrollIntoView).toHaveBeenCalledTimes(1);
+    expect(scrollWithinNearest).toHaveBeenCalledTimes(1);
   });
 
   it('scrolls to the sources section when only the source selection is invalid', async () => {
@@ -70,8 +79,216 @@ describe('BackupProfilesTab validation scroll (#6494)', () => {
 
     expect(await screen.findByText('Enable at least one data source')).toBeInTheDocument();
     await waitFor(() =>
-      expect(HTMLElement.prototype.scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'center' })
+      expect(scrollWithinNearest).toHaveBeenCalledWith(screen.getByText('Enable at least one data source').parentElement, { block: 'center', behavior: 'smooth' })
     );
-    expect(HTMLElement.prototype.scrollIntoView).toHaveBeenCalledTimes(1);
+    expect(scrollWithinNearest).toHaveBeenCalledTimes(1);
+  });
+});
+
+it('says that the profiles could not be loaded, with Retry, not that there are none (F33)', async () => {
+  let broken = true;
+  fetchMock.mockImplementation(async () => (broken ? makeJsonResponse({}, false) : makeJsonResponse({ data: [] })));
+  render(<BackupProfilesTab />);
+  const failed = await screen.findByTestId('backup-profiles-error');
+  expect(screen.queryByText('No backup profiles yet')).toBeNull();
+  broken = false;
+  fireEvent.click(within(failed).getByRole('button', { name: 'Retry' }));
+  expect(await screen.findByText('No backup profiles yet')).toBeInTheDocument();
+});
+
+/** The list as a table; the phone's cards hold the same rows again. */
+const table = async () => within(await screen.findByTestId('backup-profiles-table'));
+
+describe('who may change profiles, and whose they are', () => {
+  const profile = (over: Record<string, unknown>) => ({ id: 'p1', orgId: 'org-1', partnerId: null, orgName: 'Acme', name: 'Server', selections: {}, isActive: true, inUseByPolicies: 0, ...over });
+  const serve = (body: unknown, ok = true, status = 200) => fetchMock.mockImplementation(async () => makeJsonResponse(body, ok, status));
+  /** The buttons and the row's actions, by their words; the list's own controls left out. */
+  const names = () => [
+    ...['New profile', 'Edit'].filter((name) => screen.queryAllByRole('button', { name }).length > 0),
+    ...(screen.queryAllByRole('button', { name: /^Actions for/ }).length > 0 ? ['Delete'] : []),
+  ];
+  const askToDelete = async () => {
+    fireEvent.click(await (await table()).findByRole('button', { name: 'Actions for Server' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+  };
+
+  beforeEach(() => {
+    scope.value = 'org';
+    session.user = { permissions: [{ resource: 'backup', action: '*' }], canManagePartnerWide: true };
+  });
+
+  it('names the policies that keep a profile, as links, when the server refuses its deletion (F32)', async () => {
+    session.user = { permissions: [{ resource: 'backup', action: '*' }, { resource: 'devices', action: 'read' }] };
+    fetchMock.mockImplementation(async (_url, init) => (init?.method === 'DELETE'
+      ? makeJsonResponse({ error: 'In use', referencingPolicies: [{ policyId: 'cp-1', policyName: 'Servers' }, { policyId: 'cp-2', policyName: 'Laptops' }] }, false, 409)
+      : makeJsonResponse({ data: [profile({})], canWrite: true })));
+    render(<BackupProfilesTab />);
+    await askToDelete();
+    fireEvent.click(await screen.findByTestId('backup-profile-delete-confirm'));
+    const names = await screen.findByTestId('backup-profile-used-by');
+    expect(within(names).getAllByRole('link').map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
+      ['Servers', '/configuration-policies/cp-1'], ['Laptops', '/configuration-policies/cp-2'],
+    ]);
+    expect(screen.getByText(/used by 2 configuration policies/)).toBeInTheDocument();
+  });
+
+  it('offers New, Edit and Delete to a role with the permission', async () => {
+    serve({ data: [profile({})], canWrite: true });
+    render(<BackupProfilesTab />);
+    await (await table()).findByText('Server');
+    expect(names()).toEqual(['New profile', 'Edit', 'Delete']);
+    expect(screen.queryByText('Acme')).toBeNull();
+  });
+
+  it.each([
+    ['the role may only read', { permissions: [{ resource: 'backup', action: 'read' }] }, {}],
+    ['the server refuses a user limited to sites', { permissions: [{ resource: 'backup', action: '*' }] }, { canWrite: false }],
+  ])('offers none of them when %s', async (_name, user, body) => {
+    session.user = user;
+    serve({ data: [profile({})], ...body });
+    const { unmount } = render(<BackupProfilesTab />);
+    await (await table()).findByText('Server');
+    expect(names()).toEqual([]);
+    unmount();
+    serve({ data: [], ...body });
+    render(<BackupProfilesTab />);
+    await screen.findByText('No backup profiles yet');
+    expect(names()).toEqual([]);
+  });
+
+  it('offers no change of a profile for all organizations without the right to it', async () => {
+    session.user = { permissions: [{ resource: 'backup', action: '*' }], canManagePartnerWide: false };
+    serve({ data: [profile({ id: 'p2', orgId: null, partnerId: 'pa', orgName: null, name: 'Shared' })] });
+    render(<BackupProfilesTab />);
+    await (await table()).findByText('Shared');
+    expect(names()).toEqual(['New profile']);
+  });
+
+  it('says that access is missing, without Retry, when the list is refused', async () => {
+    serve({ error: 'Forbidden' }, false, 403);
+    render(<BackupProfilesTab />);
+    expect(await screen.findByText(/have permission/i)).toBeInTheDocument();
+    expect(names()).toEqual([]);
+  });
+
+  it('names the owner while all organizations are in view, and creates only for all of them', async () => {
+    scope.value = 'all';
+    serve({ data: [profile({})], canWrite: true });
+    render(<BackupProfilesTab />);
+    expect(await (await table()).findByText('Acme')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('New profile'));
+    fireEvent.click(await screen.findByText('Blank'));
+    await screen.findByPlaceholderText('e.g. Server');
+    expect(document.querySelectorAll('input[name="profileOwnerScope"]')).toHaveLength(1);
+    expect(document.querySelector('input[name="profileOwnerScope"]')).toHaveAttribute('value', 'partner');
+  });
+
+  const policies = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `cp-${i + 1}`, name: `Policy ${i + 1}` }));
+  const withDevices = { permissions: [{ resource: 'backup', action: '*' }, { resource: 'devices', action: 'read' }], canManagePartnerWide: true };
+  const requests = () => fetchMock.mock.calls.filter(([, init]) => init?.method).map(([url, init]) => `${init!.method} ${url}`);
+
+  it('names the configuration policies that use a profile, as links, and how many more there are', async () => {
+    session.user = withDevices;
+    serve({ data: [profile({ inUseByPolicies: 4, policies: policies(2) })] });
+    render(<BackupProfilesTab />);
+    const cell = within(await (await table()).findByTestId('backup-profile-policies-p1'));
+    expect(cell.getAllByRole('link').map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
+      ['Policy 1', '/configuration-policies/cp-1'], ['Policy 2', '/configuration-policies/cp-2'],
+    ]);
+    expect(cell.getByText('and 2 more')).toBeInTheDocument();
+    expect((await table()).getByText('Used by 4 configuration policies')).toBeInTheDocument();
+  });
+
+  it('shows the rest of many names on request', async () => {
+    session.user = withDevices;
+    serve({ data: [profile({ inUseByPolicies: 6, policies: policies(5) })] });
+    render(<BackupProfilesTab />);
+    const cell = within(await (await table()).findByTestId('backup-profile-policies-p1'));
+    expect(cell.getAllByRole('link')).toHaveLength(3);
+    fireEvent.click(cell.getByRole('button', { name: 'and 3 more' }));
+    expect(cell.getAllByRole('link')).toHaveLength(5);
+    expect(cell.getByText('and 1 more')).toBeInTheDocument();
+  });
+
+  it('shows the number alone when the server sends no names', async () => {
+    session.user = withDevices;
+    serve({ data: [profile({ inUseByPolicies: 2 })] });
+    render(<BackupProfilesTab />);
+    expect(await (await table()).findByText('Used by 2 configuration policies')).toBeInTheDocument();
+    expect(screen.queryByTestId('backup-profile-policies-p1')).toBeNull();
+  });
+
+  it('names the policies without a link for a person who may not open them', async () => {
+    serve({ data: [profile({ inUseByPolicies: 1, policies: policies(1) })] });
+    render(<BackupProfilesTab />);
+    const cell = within(await (await table()).findByTestId('backup-profile-policies-p1'));
+    expect(cell.getByText('Policy 1')).toBeInTheDocument();
+    expect(cell.queryByRole('link')).toBeNull();
+  });
+
+  it('asks before it deletes a profile, by name, and sends the one request', async () => {
+    serve({ data: [profile({})], canWrite: true });
+    render(<BackupProfilesTab />);
+    await askToDelete();
+    const question = await screen.findByRole('dialog');
+    expect(question).toHaveTextContent('Delete "Server"? This cannot be undone.');
+    expect(requests()).toEqual([]);
+    fireEvent.click(within(question).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(requests()).toEqual(['DELETE /backup/profiles/p1']));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('offers no deletion of a profile in use, and says which policies use it', async () => {
+    session.user = withDevices;
+    serve({ data: [profile({ inUseByPolicies: 2, policies: policies(1) })] });
+    render(<BackupProfilesTab />);
+    await askToDelete();
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByText(/used by 2 configuration policies/)).toBeInTheDocument();
+    expect(dialog.getByRole('link', { name: 'Policy 1' })).toBeInTheDocument();
+    expect(dialog.queryByRole('button', { name: 'Delete' })).toBeNull();
+  });
+
+  describe('what is open is in the address', () => {
+    const nameField = () => screen.findByLabelText('Name');
+
+    it('opens the profile of the address, and keeps typed text when the page renders again', async () => {
+      window.history.replaceState(null, '', '/backup#profiles&profile=p1');
+      serve({ data: [profile({})] });
+      const { rerender } = render(<BackupProfilesTab />);
+      expect(await nameField()).toHaveValue('Server');
+      fireEvent.change(await nameField(), { target: { value: 'Servers 2' } });
+      rerender(<BackupProfilesTab />);
+      expect(await nameField()).toHaveValue('Servers 2');
+    });
+
+    it('names the edited profile in the address, and Cancel takes it out after the question about typed text', async () => {
+      window.history.replaceState(null, '', '/backup#profiles');
+      serve({ data: [profile({})] });
+      render(<BackupProfilesTab />);
+      fireEvent.click(await (await table()).findByRole('button', { name: 'Edit' }));
+      fireEvent.change(await nameField(), { target: { value: 'Other' } });
+      expect(window.location.hash).toBe('#profiles&profile=p1');
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(await nameField()).toHaveValue('Other');
+      fireEvent.click(screen.getByTestId('settings-discard-confirm'));
+      expect(await (await table()).findByText('Server')).toBeInTheDocument();
+      expect(window.location.hash).toBe('#profiles');
+    });
+
+    it('opens the template of the address', async () => {
+      window.history.replaceState(null, '', '/backup#profiles&profile=new&template=blank');
+      serve({ data: [] });
+      render(<BackupProfilesTab />);
+      expect(await nameField()).toHaveValue('');
+    });
+
+    it('says so when the profile of the address is not there, and clears the address', async () => {
+      window.history.replaceState(null, '', '/backup#profiles&profile=gone');
+      serve({ data: [profile({})] });
+      render(<BackupProfilesTab />);
+      expect(await screen.findByTestId('backup-profile-link-not-found')).toBeInTheDocument();
+      expect(window.location.hash).toBe('#profiles');
+    });
   });
 });

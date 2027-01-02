@@ -45,19 +45,28 @@ export interface S1Site {
 export interface S1Threat {
   id: string;
   agentId: string | null;
+  /** Site the agent is in now; null for a record in the flat form. */
+  siteId: string | null;
   threatName: string | null;
   classification: string | null;
   threatSeverity: S1ThreatSeverity | null;
+  /** The vendor's verdict (`malicious`, `suspicious`), kept beside the severity made from it. */
+  confidenceLevel: string | null;
   processName: string | null;
   filePath: string | null;
   mitigationStatus: string | null;
+  incidentStatus: string | null;
   detectedAt: string | null;
+  /** When the console got the threat; later than detectedAt for an agent that was offline. */
+  reportedAt: string | null;
+  updatedAt: string | null;
   resolvedAt: string | null;
   mitreTechniques?: unknown;
 }
 
 export interface PagedResult<T> {
   results: T[];
+  /** The list is not complete: the page limit was reached, or a page was empty but named a next one. */
   truncated: boolean;
 }
 
@@ -160,6 +169,15 @@ function str(value: unknown): string | null {
   return typeof value === 'string' && value.length > 0 ? value : null;
 }
 
+/**
+ * Severity for a threat that carries only a confidence, as v2.1 threats do.
+ * Never `critical`: the vendor does not say that.
+ */
+const SEVERITY_BY_CONFIDENCE: Record<string, S1ThreatSeverity> = {
+  malicious: 'high',
+  suspicious: 'medium',
+};
+
 function mapActivityStatus(value: unknown): S1ActionStatus {
   const normalized = typeof value === 'string' ? value.trim().toLowerCase() : '';
   if (normalized.includes('fail') || normalized.includes('error')) return 'failed';
@@ -230,11 +248,15 @@ export class SentinelOneClient {
       .filter((row): row is S1Site => Boolean(row));
   }
 
+  /**
+   * Oldest change first: when the page limit cuts the answer off, everything up to
+   * the last threat's `updatedAt` has been read and the next call can go on there.
+   */
   async listThreats(updatedSince?: Date): Promise<PagedResult<S1Threat>> {
     const query: Record<string, string> = {
       limit: '200',
       sortBy: 'updatedAt',
-      sortOrder: 'desc'
+      sortOrder: 'asc'
     };
     if (updatedSince) {
       query.updatedAt__gte = updatedSince.toISOString();
@@ -359,19 +381,32 @@ export class SentinelOneClient {
       return null;
     }
 
+    // A v2.1 record nests its fields; the flat form is the fallback. The top-level
+    // `mitigationStatus` of a v2.1 record is an array of action reports, which
+    // str() does not take as text.
+    const info = asRecord(row.threatInfo);
+    const agent = asRecord(row.agentRealtimeInfo);
+    const confidenceLevel = str(info?.confidenceLevel);
     const rawSeverity = str(row.threatSeverity) ?? str(row.severity);
-    const severity = this.normalizeSeverityValue(rawSeverity);
+    const severity = rawSeverity || !confidenceLevel
+      ? this.normalizeSeverityValue(rawSeverity)
+      : SEVERITY_BY_CONFIDENCE[confidenceLevel.trim().toLowerCase()] ?? 'unknown';
 
     return {
       id,
-      agentId: str(row.agentId),
-      threatName: str(row.threatName),
-      classification: str(row.classification),
+      agentId: str(agent?.agentId) ?? str(row.agentId),
+      siteId: str(agent?.siteId) ?? str(asRecord(row.agentDetectionInfo)?.siteId),
+      threatName: str(info?.threatName) ?? str(row.threatName),
+      classification: str(info?.classification) ?? str(row.classification),
       threatSeverity: severity,
-      processName: str(row.processName),
-      filePath: str(row.filePath),
-      mitigationStatus: str(row.mitigationStatus) ?? str(row.status),
-      detectedAt: str(row.detectedAt) ?? str(row.createdAt),
+      confidenceLevel,
+      processName: str(info?.originatorProcess) ?? str(row.processName),
+      filePath: str(info?.filePath) ?? str(row.filePath),
+      mitigationStatus: str(info?.mitigationStatus) ?? str(row.mitigationStatus) ?? str(row.status),
+      incidentStatus: str(info?.incidentStatus),
+      detectedAt: str(info?.identifiedAt) ?? str(info?.createdAt) ?? str(row.detectedAt) ?? str(row.createdAt),
+      reportedAt: str(info?.createdAt),
+      updatedAt: str(info?.updatedAt),
       resolvedAt: str(row.resolvedAt),
       mitreTechniques: row.mitreTechniques ?? row.mitreTactics,
     };
@@ -397,10 +432,11 @@ export class SentinelOneClient {
       const params: Record<string, string> = cursor ? { ...query, cursor } : query;
       const payload: Record<string, unknown> = await this.requestJson<Record<string, unknown>>(path, 'GET', undefined, params);
 
-      if (payload.data && !Array.isArray(payload.data)) {
-        const msg = `[SentinelOneClient] Expected array at payload.data but got ${typeof payload.data} for ${path}`;
-        console.warn(msg);
-        captureException(new Error(msg));
+      // Not an empty page: whoever takes the list for complete would lose what is behind it.
+      if (!Array.isArray(payload.data)) {
+        const error = new Error(`SentinelOne API GET ${path} returned no array in "data"`);
+        captureException(error);
+        throw error;
       }
       const pageData = asArray(payload.data);
       results.push(...pageData);
@@ -412,22 +448,22 @@ export class SentinelOneClient {
         str(pagination?.next) ??
         null;
 
-      if (!nextCursor || pageData.length === 0) {
-        cursor = null;
-        break;
+      if (!nextCursor) return { results, truncated: false };
+      if (pageData.length === 0) {
+        console.warn(
+          `[SentinelOneClient] ${path} answered an empty page that names a next one; ` +
+          `page=${pageCount}, fetched=${results.length}. Results are incomplete.`
+        );
+        return { results, truncated: true };
       }
       cursor = nextCursor;
     }
 
-    const truncated = cursor !== null && pageCount >= this.maxPages;
-    if (truncated) {
-      console.warn(
-        `[SentinelOneClient] Pagination limit reached for ${path}; ` +
-        `maxPages=${this.maxPages}, fetched=${results.length}. Results are truncated.`
-      );
-    }
-
-    return { results, truncated };
+    console.warn(
+      `[SentinelOneClient] Pagination limit reached for ${path}; ` +
+      `maxPages=${this.maxPages}, fetched=${results.length}. Results are truncated; S1_SYNC_MAX_PAGES raises the limit.`
+    );
+    return { results, truncated: true };
   }
 
   private extractActivityId(payload: Record<string, unknown>): string | null {

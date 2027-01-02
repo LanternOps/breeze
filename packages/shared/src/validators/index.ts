@@ -22,9 +22,11 @@ import { canonicalizeTimezone, isValidIanaTimezone, UTC_TIMEZONE } from '../util
 
 // #5289 — moved to a leaf module to break a barrel cycle; see that file's header.
 export * from './automationActions';
+export * from './automationTriggers';
+export * from './listPreferences';
+export * from './dashboardGroups';
 
 export * from './reliability';
-export * from './businessEmail';
 export * from './sendingDomains';
 export * from './remoteAccessLauncherScheme';
 export * from './helperPolicySettings';
@@ -46,6 +48,7 @@ export * from './safeRelativePath';
 export * from './authenticator';
 export * from './mfaRecoveryCode';
 export * from './catalog';
+export * from './listQuery';
 export * from './invoices';
 export * from './contracts';
 export * from './relatedContracts';
@@ -490,6 +493,7 @@ export const vpnPresenceIngestSchema = z
 // ============================================
 
 export * from './filters';
+export * from './filterBounds';
 
 // ============================================
 // Audit Validators
@@ -965,6 +969,11 @@ export const patchInlineSettingsSchema = z.object({
   rebootPromptTitle: rebootPromptTextSchemas.title,
   rebootPromptBody: rebootPromptTextSchemas.body,
   rebootPromptButton: rebootPromptTextSchemas.button,
+  // #12321: suspend BitLocker on the system drive just before every restart
+  // Breeze sends to a Windows PC with a startup PIN or startup key, for up to
+  // two restarts. Off by default. Turning it on is gated like vendor updates
+  // (devices.execute + MFA; refused for AI tools).
+  rebootSuspendBitLocker: z.boolean().default(false),
   // #1872: enforce Breeze as the sole patch source on Windows endpoints. When
   // true the agent suppresses the native Windows Update automatic-install
   // channel (NoAutoUpdate=1); Breeze's own WUA-driven installs are unaffected.
@@ -1167,7 +1176,7 @@ export const listConfigPoliciesSchema = z.object({
   search: z.string().optional(),
   orgId: z.string().guid().optional(),
   // #12462 W03a: policies that apply to this organization (any status), plus
-  // inactive policies that apply nowhere yet. `orgId` keeps its meaning.
+  // inactive and archived policies that apply nowhere. `orgId` keeps its meaning.
   appliesToOrgId: z.string().guid().optional(),
   // Policies with no assignments and no child policies.
   notApplied: z.enum(['true']).optional(),
@@ -1315,6 +1324,7 @@ export {
   type WaiveOccurrenceInput,
   type RescheduleOccurrenceInput,
   type BulkRescheduleOccurrencesInput,
+  type ListOccurrencesQuery,
   type AddEvidenceInput,
   type EvidenceRef,
 } from './serviceDeliverables';
@@ -1628,3 +1638,21 @@ export * from './oemObserve';
 export * from './hpWarrantyObserve';
 export * from './unitLength';
 export * from './migrationWindows';
+export * from './deviceList';
+export * from './networkAssetList';
+
+// Third-party patch outcomes (#14129)
+export * from './patchOutcome';
+
+// Software removal from the Software inventory page.
+export * from './softwareRemoval';
+
+// Software policy rule schema (#7947, #8959)
+export * from './softwarePolicyRules';
+export * from './softwareInventoryBulk';
+
+// Command reconcile on agent reconnect (#14621)
+export * from './commandReconcile';
+
+// Open threats of every source in one list (#15677)
+export * from './securityFindings';

@@ -18,6 +18,7 @@
 // the invoice client's string-money convention.
 
 import { fetchWithAuth } from '../../stores/auth';
+import { appendBillingListParams, type BillingListParams } from './billingList';
 import type {
   AcceptQuoteOnBehalfInput,
   DeclineQuoteOnBehalfInput,
@@ -31,13 +32,11 @@ import type {
 } from '@breeze/shared';
 
 /** Query params for `GET /quotes`. Mirrors `listQuotesQuerySchema` in shared. */
-export interface ListQuotesParams {
+export interface ListQuotesParams extends BillingListParams<'created' | 'total'> {
   orgId?: string;
   status?: string;
   from?: string;
   to?: string;
-  limit?: number;
-  cursor?: string;
 }
 
 function buildQuery(params: ListQuotesParams): string {
@@ -46,8 +45,7 @@ function buildQuery(params: ListQuotesParams): string {
   if (params.status) qs.set('status', params.status);
   if (params.from) qs.set('from', params.from);
   if (params.to) qs.set('to', params.to);
-  if (params.limit != null) qs.set('limit', String(params.limit));
-  if (params.cursor) qs.set('cursor', params.cursor);
+  appendBillingListParams(qs, params);
   const s = qs.toString();
   return s ? `?${s}` : '';
 }
@@ -314,15 +312,18 @@ export interface SendQuoteOptions {
  *  - `no_email_service`   — email isn't configured on this server
  *  - `pdf_render_failed`  — the PDF attachment couldn't be generated
  *  - `send_failed`        — the transport itself rejected/failed the message
+ *  - `send_unconfirmed`   — the server stopped during the email step, so nobody
+ *    knows whether the email went out
  *  On a DRAFT, only:
- *  - `schedule_failed`    — a scheduled send was rejected at fire time; nothing
- *    was sent and the quote is still a draft. */
+ *  - `schedule_failed`    — a scheduled send was rejected at fire time or never
+ *    ran; nothing was sent and the quote is still a draft. */
 export type QuoteSendEmailReason =
   | 'no_billing_contact'
   | 'no_email_service'
   | 'pdf_render_failed'
   | 'send_failed'
-  | 'schedule_failed';
+  | 'schedule_failed'
+  | 'send_unconfirmed';
 
 /** Issue + send a draft quote (POST /quotes/:id/send). Gated server-side on
  *  quotes:send. Only non-empty / non-default fields are POSTed, so a bare

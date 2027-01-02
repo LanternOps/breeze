@@ -17,6 +17,8 @@ import { useTranslation } from 'react-i18next';
 import '../../../lib/i18n';
 import { type QuoteBlock, type QuoteTableContent, type QuoteCalloutContent } from './quoteTypes';
 import { SrSaved, useSavedFlash } from './quoteEditorShared';
+import { useHeldEdits } from '../shared/useHeldEdits';
+import { useUnsavedForm } from '../shared/draftWork';
 import {
   TableBlockFields,
   CalloutBlockFields,
@@ -96,6 +98,11 @@ export function TableBlockEditor({
   // background refresh while the form is closed is always picked up, and one
   // mid-edit can never clobber the user's draft.
   const [form, setForm] = useState<TableFormState | null>(null);
+  const { refuse, release, isRefused } = useHeldEdits();
+  useUnsavedForm(
+    form !== null && !busy && JSON.stringify(form) !== JSON.stringify(tableFormFromContent(block.content).form),
+    isRefused('form') && { name: t('quotes.editor.blockTypes.table'), fieldId: `quote-block-table-${block.id}-edit-form` },
+  );
   // Set when seeding had to reshape the stored content to fit the caps / the
   // exact-cells contract. Saving would then overwrite the block with the
   // reshaped version, so the user is told before they can do that.
@@ -109,15 +116,15 @@ export function TableBlockEditor({
     setForm(seed.form);
     setReshaped(seed.adjusted);
   }, [block.content]);
-  const closeEdit = useCallback(() => { setForm(null); setReshaped(false); }, []);
+  const closeEdit = useCallback(() => { setForm(null); setReshaped(false); release('form'); }, [release]);
 
   const save = useCallback(async () => {
     if (!form) return;
     if (await onEditBlock(block, tableFormToContent(form))) {
       closeEdit();
       flash();
-    }
-  }, [form, block, onEditBlock, flash, closeEdit]);
+    } else refuse('form');
+  }, [form, block, onEditBlock, flash, closeEdit, refuse]);
 
   const body = form ? (
     <>
@@ -209,17 +216,23 @@ export function CalloutBlockEditor({
 }) {
   const { t } = useTranslation('billing');
   const [form, setForm] = useState<CalloutFormState | null>(null);
+  const { refuse, release, isRefused } = useHeldEdits();
+  useUnsavedForm(
+    form !== null && !busy && JSON.stringify(form) !== JSON.stringify(calloutFormFromContent(block.content)),
+    isRefused('form') && { name: t('quotes.editor.blockTypes.callout'), fieldId: `quote-block-callout-${block.id}-edit-form` },
+  );
   const [saved, flash] = useSavedFlash();
   const content = block.content as Partial<QuoteCalloutContent> | undefined;
   const idBase = `quote-block-callout-${block.id}`;
 
+  const closeEdit = useCallback(() => { setForm(null); release('form'); }, [release]);
   const save = useCallback(async () => {
     if (!form || !form.html.trim()) return;
     if (await onEditBlock(block, calloutFormToContent(form))) {
-      setForm(null);
+      closeEdit();
       flash();
-    }
-  }, [form, block, onEditBlock, flash]);
+    } else refuse('form');
+  }, [form, block, onEditBlock, flash, closeEdit, refuse]);
 
   const tone =
     content?.variant === 'warn'
@@ -260,7 +273,7 @@ export function CalloutBlockEditor({
         // it renders as nothing) — same gate the add form applies to submit.
         canSave={form !== null && form.html.trim() !== ''}
         onEdit={() => setForm(calloutFormFromContent(block.content))}
-        onCancel={() => setForm(null)}
+        onCancel={closeEdit}
         onSave={() => void save()}
         idBase={idBase}
         saved={saved}

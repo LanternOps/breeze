@@ -16,7 +16,7 @@ import { OrgStatusBadge, OrgStatusDot } from './OrgStatusGlyphs';
 import { showToast } from '@/components/shared/Toast';
 import { navigateTo } from '@/lib/navigation';
 import { usePermissions } from '@/lib/permissions';
-import { useMediaQuery } from '@/lib/useMediaQuery';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 import OrgSwitcherPane from './OrgSwitcherPane';
 import { recordStayDestination, visibleDestinations } from './orgSwitcherDestinations';
 import { useOrgSummaryCache } from './useOrgSummaryCache';

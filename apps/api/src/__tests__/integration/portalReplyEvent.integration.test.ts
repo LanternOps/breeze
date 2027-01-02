@@ -1,6 +1,6 @@
 /**
  * #4176 W02 on REAL RLS (the portal's own breeze_app context, through the
- * mounted portal routes): a customer's portal reply raises the same two
+ * mounted portal routes): a customer's portal reply raises the same three
  * signals an emailed reply raises.
  *
  *  1. The `ticket.commented` outbox row, inserted under the portal request's
@@ -11,6 +11,7 @@
  *     requester their own words (pinned against the real worker in
  *     ticketEventsContract.test.ts). It is a BullMQ enqueue, not part of the
  *     transaction; here it is mocked and observed.
+ *  3. The internal ticket.requester_replied row follows the comment row.
  *
  * Two edges are mocked: `emitTicketEvent` (the BullMQ enqueue; observed, not
  * sent) and `createAndEnqueueAgentRun` (observes triage admission without
@@ -21,9 +22,11 @@ import { Hono } from 'hono';
 import { sql } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { portalRoutes } from '../../routes/portal';
+import { withDbAccessContext } from '../../db';
 import { portalUsers } from '../../db/schema';
 import { hashPassword } from '../../services/password';
-import { createOrganization, createPartner } from './db-utils';
+import { mergeTickets } from '../../services/ticketMerge';
+import { createOrganization, createPartner, createUser } from './db-utils';
 import { uniqueInternalNumber } from '../../services/inboundEmail/fixtureNumbering';
 import { getTestDb } from './setup';
 import { handleTicketCommentedEvent } from '../../services/aiAgents/ticketHelpdeskSubscriber';
@@ -121,6 +124,41 @@ describe('a portal reply raises the inbound comment signals (#4176 W02, real RLS
     outboxFault.on = false;
   });
 
+  runDb('stores and returns requester and participant roles for portal replies', async () => {
+    const s = await seed();
+    const participant = await portalUser(s.org.id, 'b');
+    // A colleague can reply on the survivor when their own ticket was merged into it.
+    const sourceTicketId = await ticket(s.org.id, s.partner.id, participant.id, 'Same printer offline');
+    const staff = await createUser({ partnerId: s.partner.id });
+    await withDbAccessContext({
+      scope: 'partner', orgId: null, accessibleOrgIds: [s.org.id], accessiblePartnerIds: [s.partner.id],
+      currentPartnerId: s.partner.id, userId: staff.id,
+    }, () => mergeTickets(
+      { sourceTicketId, intoTicketId: s.ticketId, notifyRequester: false },
+      { kind: 'user', userId: staff.id, name: 'Tech' },
+    ));
+
+    const token = await login(s.srv, participant.email, s.org.id);
+    expect((await postComment(s, s.ticketId, 'Printer still offline')).status).toBe(201);
+    expect((await postComment({ srv: s.srv, token }, s.ticketId, 'Same here')).status).toBe(201);
+    expect(await all(sql`
+      SELECT portal_user_id, channel, author_role FROM ticket_comments
+      WHERE ticket_id = ${s.ticketId}::uuid AND portal_user_id IS NOT NULL
+    `)).toEqual(expect.arrayContaining([
+      { portal_user_id: s.user.id, channel: 'portal', author_role: 'requester' },
+      { portal_user_id: participant.id, channel: 'portal', author_role: 'participant' },
+    ]));
+
+    const detail = await s.srv.request(`/portal/tickets/${s.ticketId}`, {
+      headers: { Authorization: `Bearer ${s.token}` },
+    });
+    expect(detail.status).toBe(200);
+    expect((await detail.json()).ticket.comments).toEqual(expect.arrayContaining([
+      expect.objectContaining({ senderPortalUserId: s.user.id, authorRole: 'requester' }),
+      expect.objectContaining({ senderPortalUserId: participant.id, authorRole: 'participant' }),
+    ]));
+  }, T);
+
   runDb('a failed outbox insert fails the post and leaves no comment behind', async () => {
     const s = await seed();
     outboxFault.on = true;
@@ -137,7 +175,18 @@ describe('a portal reply raises the inbound comment signals (#4176 W02, real RLS
     expect(await outboxRowsFor(s.ticketId)).toEqual([]);
   }, T);
 
-  runDb('writes one ticket.commented outbox row and emits the inbound event', async () => {
+  runDb('#14083: the reply moves the ticket updated time', async () => {
+    const s = await seed();
+    await all(sql`UPDATE tickets SET updated_at = now() - interval '1 hour' WHERE id = ${s.ticketId}::uuid`);
+    const updatedAt = async () =>
+      (await all<{ at: string }>(sql`SELECT updated_at::text AS at FROM tickets WHERE id = ${s.ticketId}::uuid`))[0]!.at;
+    const before = await updatedAt();
+
+    expect((await postComment(s, s.ticketId, 'Still broken this morning')).status).toBe(201);
+    expect(await updatedAt() > before).toBe(true);
+  }, T);
+
+  runDb('writes ticket.commented then ticket.requester_replied and emits the inbound event', async () => {
     const s = await seed();
     const res = await postComment(s, s.ticketId, 'Still broken after the restart');
     expect(res.status).toBe(201);
@@ -148,6 +197,11 @@ describe('a portal reply raises the inbound comment signals (#4176 W02, real RLS
       ticket_id: s.ticketId,
       event_type: 'ticket.commented',
       payload: { commentId: comment.id, isPublic: true, originPrincipalKind: 'user', originPrincipalId: null },
+    }, {
+      org_id: s.org.id,
+      ticket_id: s.ticketId,
+      event_type: 'ticket.requester_replied',
+      payload: { commentId: comment.id, previousTicketId: null, channel: 'portal', liveUserId: null },
     }]);
     // The origin the outbox row names is the stored row's, not an assumption.
     expect(await all(sql`

@@ -4,6 +4,7 @@
 
 import { Loader2, Plug } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import PermissionFieldset, { useMayChange } from "../../settings/PermissionFieldset";
 import "@/lib/i18n";
 import RestrictedKeyNotice from "./RestrictedKeyNotice";
 import type { UnifiConnectionType } from "./unifiTypes";
@@ -32,6 +33,7 @@ export default function ConnectionChooser({
   onConnectSelfHosted,
 }: ConnectionChooserProps) {
   const { t } = useTranslation("integrations");
+  const mayConnect = useMayChange("billing", "manage", { partnerWide: true });
   return (
     <div className="rounded-lg border bg-card p-5" data-testid="unifi-disconnected">
       {/* Connection-type chooser: a UniFi cloud account (Site Manager API key) vs a
@@ -64,9 +66,11 @@ export default function ConnectionChooser({
         </button>
       </div>
 
+      <div className="mt-4">
+      <PermissionFieldset allowed={mayConnect}>
       {connectMode === "cloud" ? (
         <div data-testid="unifi-connect-cloud">
-          <p className="mt-4 text-sm text-muted-foreground">
+          <p className="text-sm text-muted-foreground">
             {t("unifiIntegration.connectYourUniFiSiteManagerAccountWithA")}
           </p>
           <RestrictedKeyNotice className="mt-4 max-w-md" />
@@ -103,7 +107,7 @@ export default function ConnectionChooser({
         </div>
       ) : (
         <div data-testid="unifi-connect-self-hosted">
-          <p className="mt-4 text-sm text-muted-foreground">
+          <p className="text-sm text-muted-foreground">
             {t(
               "unifiIntegration.connectASelfHostedUniFiNetworkControllerA",
             )}
@@ -143,6 +147,8 @@ export default function ConnectionChooser({
           </button>
         </div>
       )}
+      </PermissionFieldset>
+      </div>
     </div>
   );
 }

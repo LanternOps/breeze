@@ -135,7 +135,7 @@ if (MCP_OAUTH_ENABLED) {
       key = `oauth:authorize:${ipKey}`;
     } else if (c.req.method === 'POST' && sub === '/par') {
       // A pushed authorization request needs only a public client id and is
-      // held in process memory until it expires, so it gets its own
+      // held by the API until it expires, so it gets its own
       // per-source bucket at the authorize rate.
       limit = 20;
       windowSeconds = 60;

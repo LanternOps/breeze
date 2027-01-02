@@ -53,7 +53,10 @@ function row(overrides: Partial<RevocationRecheckRow> = {}): RevocationRecheckRo
       orgId: 'org-1',
       startedAt: new Date(NOW - 60_000),
       createdAt: new Date(NOW - 120_000),
+      errorMessage: null,
       permissionsEpochSnapshot: 7,
+      authEpochSnapshot: 4,
+      mfaEpochSnapshot: 2,
       desktopStartGeneration: 4n,
       terminalGeneration: null,
       terminationPhase: 'none',
@@ -69,6 +72,8 @@ function row(overrides: Partial<RevocationRecheckRow> = {}): RevocationRecheckRo
     user: {
       status: 'active',
       permissionsEpoch: 7,
+      mfaEpoch: 2,
+      signedOutAuthEpoch: null,
       orgId: 'org-1',
       partnerId: 'partner-1',
       mfaProtected: true,
@@ -76,6 +81,7 @@ function row(overrides: Partial<RevocationRecheckRow> = {}): RevocationRecheckRo
     orgMembership: { roleId: 'role-1', siteIds: null },
     partnerMembership: null,
     sessionOrgUsable: true,
+    passwordChangedSince: false,
     partner: { status: 'active', deletedAt: null },
   };
   return { ...base, ...overrides } as RevocationRecheckRow;
@@ -268,6 +274,8 @@ describe('evaluateRevocationRecheck', () => {
         user: {
           status: 'active',
           permissionsEpoch: 7,
+          mfaEpoch: 2,
+          signedOutAuthEpoch: null,
           orgId: null,
           partnerId: 'partner-1',
           mfaProtected: true,
@@ -354,7 +362,7 @@ describe('evaluateRevocationRecheck', () => {
 
     it('revokes a partner-scoped caller when the owning partner is suspended too', () => {
       const r = row({
-        user: { status: 'active', permissionsEpoch: 7, orgId: null, partnerId: 'partner-1', mfaProtected: true },
+        user: { status: 'active', permissionsEpoch: 7, mfaEpoch: 2, signedOutAuthEpoch: null, orgId: null, partnerId: 'partner-1', mfaProtected: true },
         orgMembership: null,
         partnerMembership: { roleId: 'role-p', orgAccess: 'all', orgIds: null },
         sessionOrgUsable: true,
@@ -364,6 +372,44 @@ describe('evaluateRevocationRecheck', () => {
         ok: false,
         reason: 'partner_suspended',
       });
+    });
+  });
+
+  describe('a credential changed since the session was opened', () => {
+    const user = (overrides: Partial<RevocationRecheckRow['user']>) => row({ user: { ...row().user, ...overrides } });
+    it.each([
+      ['a second factor', user({ mfaEpoch: 3 })],
+      ['the password', row({ passwordChangedSince: true })],
+    ])('revokes after a change of %s', (_label, changed) => {
+      expect(evaluateRevocationRecheck(changed, NOW, NOW + 60_000)).toEqual({ ok: false, reason: 'credential_changed' });
+    });
+
+    it.each([
+      ['the row has no record of its sign-in', row({
+        session: { ...row().session, mfaEpochSnapshot: null }, user: { ...row().user, mfaEpoch: 3 },
+      })],
+    ])('renews when %s', (_label, unchanged) => {
+      expect(evaluateRevocationRecheck(unchanged, NOW, NOW + 60_000)).toEqual({ ok: true });
+    });
+  });
+
+  describe('the person signed out themselves', () => {
+    const signIn = (opened: number | null, ended: number | null) => row({
+      session: { ...row().session, authEpochSnapshot: opened }, user: { ...row().user, signedOutAuthEpoch: ended },
+    });
+    it.each([['that sign-in', 4, 4], ['an older one', 3, 4]])('revokes a session opened from %s', (_label, opened, ended) => {
+      expect(evaluateRevocationRecheck(signIn(opened, ended), NOW, NOW + 60_000)).toEqual({ ok: false, reason: 'signed_out' });
+    });
+    it.each([
+      ['it was opened from a later sign-in', 5, 4],
+      ['the row has no record of its sign-in', null, 4],
+      ['only other kinds of sign-out happened', 4, null],
+    ])('renews when %s', (_label, opened, ended) => {
+      expect(evaluateRevocationRecheck(signIn(opened, ended), NOW, NOW + 60_000)).toEqual({ ok: true });
+    });
+    it('keeps the reason when the teardown already ended the session', () => {
+      const ended = row({ session: { ...row().session, status: 'disconnected', errorMessage: 'revoked:signed_out' } });
+      expect(evaluateRevocationRecheck(ended, NOW, NOW + 60_000)).toEqual({ ok: false, reason: 'signed_out' });
     });
   });
 
@@ -734,11 +780,41 @@ describe('renewRevocationLease', () => {
     expect(teardownDisconnectedSessions).not.toHaveBeenCalled();
   });
 
-  it('returns lease_unavailable and does NOT mark the session when Redis throws', async () => {
+  it('decides from the session row and still renews when Redis throws', async () => {
     const markRow = vi.fn();
     const result = await renewRevocationLease('sess-1', {
       loadRow: async () => row(),
       redis: { eval: vi.fn(async () => { throw new Error('redis down'); }) } as never,
+      now: () => NOW,
+      markRevoked: markRow as never,
+    });
+    // The deadline comes from startedAt (NOW - 60s) + policy 8h, as after a flush.
+    expect(result).toMatchObject({
+      status: 'renewed',
+      expiresInMs: REVOCATION_LEASE_TTL_MS,
+      hardDeadline: NOW - 60_000 + 8 * 60 * 60 * 1000,
+    });
+    expect(markRow).not.toHaveBeenCalled();
+  });
+
+  it('still revokes on a definitive negative while Redis throws', async () => {
+    const markRow = vi.fn(async () => null);
+    const result = await renewRevocationLease('sess-1', {
+      loadRow: async () => row({ user: { ...row().user, status: 'suspended' } }),
+      redis: { eval: vi.fn(async () => { throw new Error('redis down'); }) } as never,
+      now: () => NOW,
+      markRevoked: markRow as never,
+    });
+    expect(result).toEqual({ status: 'revoked', reason: 'user_inactive' });
+    expect(markRow).toHaveBeenCalledWith('sess-1', 'user_inactive');
+  });
+
+  it('returns lease_unavailable and does NOT mark the session when the access policy cannot be read', async () => {
+    vi.mocked(checkRemoteAccess).mockResolvedValueOnce({ allowed: false, unverified: true });
+    const markRow = vi.fn();
+    const result = await renewRevocationLease('sess-1', {
+      loadRow: async () => row(),
+      redis: fakeRedis(leaseValue()) as never,
       now: () => NOW,
       markRevoked: markRow as never,
     });

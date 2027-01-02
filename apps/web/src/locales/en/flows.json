@@ -4,7 +4,7 @@
   "empty": {
     "title": "No flows yet",
     "body": "A flow is a saved list of steps that Breeze follows the same way on every run. It can start on a schedule, on an event, from a webhook, or when you start it. Use a flow when the work has several steps, needs an approval, or calls other tools. It uses no AI unless a step asks for it. To run a script on a schedule, a job is simpler.",
-    "how": "Build one with New automation, ask Breeze AI to draft it, or move an existing job from the Jobs page.",
+    "how": "Build one with New flow, ask Breeze AI to draft it, or move an existing job from the Jobs page.",
     "jobsLink": "Go to Jobs"
   },
   "list": {
@@ -16,6 +16,44 @@
     "trigger": "Trigger",
     "updated": "Updated"
   },
+  "flowFilters": {
+    "refused": {
+      "oneStatus": "The flow list takes one status at a time",
+      "notHere": "The flow list cannot be filtered by this"
+    }
+  },
+  "bulk": {
+    "tableLabel": "Flows",
+    "open": "Open",
+    "viewRuns": "View runs",
+    "deleteDraft": "Delete draft",
+    "deleteDraftMessage_one": "Delete {{count}} draft? This cannot be undone.",
+    "deleteDraftMessage_other": "Delete {{count}} drafts? This cannot be undone.",
+    "enableTitle": "Enable flows",
+    "enableReadFailed": "Could not load the flow, so it was not enabled.",
+    "runReadFailed": "Could not load the flow, so it was not started.",
+    "enableWaiting_one": "{{waiting}} of the {{total}} selected flows has a step that needs approval. It will wait for a person at that step on every run. To approve steps in advance, enable the flow on its own.",
+    "enableWaiting_other": "{{waiting}} of the {{total}} selected flows have a step that needs approval. They will wait for a person at that step on every run. To approve steps in advance, enable each flow on its own.",
+    "enableNoneWaiting": "None of the {{total}} selected flows has a step that needs approval.",
+    "webhookSecretCleared": "Enabling cleared the webhook secret of the flows below. Every request to them is refused until you create a new secret and give it to the sender.",
+    "webhookSecretUnread": "The flows below were enabled, but it could not be read whether that cleared their webhook secret. If it did, requests to them are refused until you create a new secret.",
+    "alreadyEnabled": "Already enabled",
+    "notEnabled": "Not enabled",
+    "notDraft": "Only a draft that was never published can be deleted",
+    "failed": "The bulk action could not be completed.",
+    "codes": {
+      "NOT_FOUND": "Not found",
+      "PARTNER_WIDE_FORBIDDEN": "Partner-wide flow you cannot change",
+      "VERSION_CONFLICT": "Changed since the list loaded",
+      "ALREADY_ENABLED": "Already enabled",
+      "NOT_ENABLED": "Not enabled",
+      "FLOW_HAS_HISTORY": "Was published or moved from a Job",
+      "VALIDATION_FAILED": "Needs changes before it can be enabled",
+      "DELEGATION_SCOPE_RESTRICTED": "Your access is limited to some sites",
+      "SLUG_UNAVAILABLE": "A flow with this name is already used",
+      "CONVERSION_NOT_SWITCHED": "The job it came from is not switched"
+    }
+  },
   "status": {
     "draft": "Draft",
     "enabled": "Enabled",
@@ -26,21 +64,29 @@
       "binding_drift": "Paused because a pre-approved script or target changed.",
       "delegator_inactive": "Paused because the person it runs on behalf of is no longer active.",
       "org_merged": "Paused because the organization was merged.",
-      "event_dispatch_not_durable": "Paused because event delivery is not durable on this server."
+      "event_dispatch_not_durable": "Paused because this server is not set up to deliver every event reliably."
     }
   },
   "trigger": {
     "schedule": "Schedule",
     "event": "Event",
     "webhook": "Webhook",
-    "manual": "Manual"
+    "manual": "Manual",
+    "unknown": "A start this version does not know"
   },
   "detail": {
     "back": "Back to flows",
     "trigger": "Trigger",
     "inputs": "Inputs",
+    "inputType": {
+      "string": "Text",
+      "number": "Number",
+      "boolean": "Yes or no",
+      "uuid": "ID"
+    },
     "steps": "Steps",
-    "version": "Version {{version}}",
+    "version": "Revision {{version}}",
+    "quietPeriod": "Quiet period: {{duration}}",
     "createdInChat": "Created in Breeze AI",
     "movedFromJob": "Moved from Job",
     "movedFromJobReverted": "(moved back)",
@@ -51,9 +97,15 @@
     "deleteConfirmTitle": "Delete this draft?",
     "deleteConfirmMessage": "The draft is removed permanently. This cannot be undone.",
     "deleteHasHistory": "This flow has been enabled or moved from a job, so it can no longer be deleted. Disable it instead.",
-    "deleteHasHistoryLink": "Open the job"
+    "deleteHasHistoryLink": "Open the job",
+    "deleteVersionConflict": "Someone changed this flow in the meantime, so it was not deleted. It was read again: look at it, and delete it again if you still want to."
+  },
+  "flowRecord": {
+    "object": "flow",
+    "slug": "Slug"
   },
   "step": {
+    "numbered": "Step {{n}}: {{what}}",
     "tool": "Tool",
     "tier": "Tier {{tier}}",
     "approval": "Approval",
@@ -80,7 +132,8 @@
       "create_alert": "Raise an alert"
     },
     "notify": {
-      "channel": "Channel: {{channel}}"
+      "channel": "Channel: {{channel}}",
+      "chooseScope": "(choose {{scope}} in the header to open it)"
     },
     "http": {
       "request": "{{method}} {{origin}}",
@@ -111,7 +164,8 @@
       },
       "offlineQueue": "Offline devices: queued",
       "offlineSkip": "Offline devices: skipped",
-      "alert": "Severity {{severity}}"
+      "alert": "Severity {{severity}}",
+      "scriptUnknown": "A script that was deleted or that you cannot see"
     }
   },
   "issues": {
@@ -169,8 +223,7 @@
     },
     "eventScope": "Event flows react to platform events whatever caused them, including actions taken by people, other flows, or automations. Check the trigger filter before you enable it.",
     "missingPermissions": "You are missing permissions that this flow's steps need:",
-    "eventNotDurable": "Event delivery is not durable on this server, so event flows cannot be enabled right now.",
-    "forEachConcurrency": "Steps that repeat for each item run one item at a time.",
+    "eventNotDurable": "This server is not set up to deliver every event reliably, so a flow that starts from an event cannot be enabled right now.",
     "confirm": "Enable flow",
     "tier3Heading": "Steps that need approval",
     "noTier3": "No step in this flow needs approval.",
@@ -204,7 +257,7 @@
     "invalidUuid": "{{name}} must be a valid ID.",
     "inputsInvalid": "Some inputs are not valid:",
     "notEnabled": "This flow is not enabled, so it cannot be run.",
-    "delegationScopeRestricted": "Your access is limited to some sites, so you cannot run a flow that works across the whole organization.",
+    "delegationScopeRestricted": "Your access is limited to some sites, so you cannot run, stop or disable a flow that works across the whole organization.",
     "interactiveUserRequired": "Only a signed-in person can start a manual run. Sign in to the web app and try again.",
     "orgForbidden": "You do not have access to that organization.",
     "notManual": "This flow does not run manually. It starts from its trigger."
@@ -212,6 +265,9 @@
   "runs": {
     "empty": "No runs yet.",
     "emptyFiltered": "No runs match this filter.",
+    "newer_one": "{{count}} newer run is not shown.",
+    "newer_other": "{{count}} newer runs are not shown.",
+    "showNewest": "Show the newest runs",
     "status": {
       "queued": "Queued",
       "running": "Running",
@@ -248,15 +304,47 @@
     },
     "filter": {
       "label": "Status",
-      "all": "All statuses"
+      "all": "All statuses",
+      "unknown": "Unknown status"
     },
-    "loadFailed": "Could not load runs."
+    "scope": {
+      "limited": "Only the runs of {{org}} are shown.",
+      "limitedUnnamed": "Only the runs of the selected organization are shown.",
+      "all": "The runs of all your organizations are shown.",
+      "showAll": "Show all organizations",
+      "showOne": "Show only {{org}}",
+      "showOneUnnamed": "Show only the selected organization"
+    },
+    "loadFailed": "Could not load runs.",
+    "refreshFailed": "The list could not be updated. It shows the runs as last read."
   },
   "runDetail": {
     "title": "Flow run",
-    "back": "Back to runs",
+    "object": "flow run",
     "awaitingApproval": "This run is paused until someone approves a step.",
     "openApprovals": "Open approvals",
+    "openRequest": "Open the request",
+    "openRequestOfItem": "Open the request of {{step}}, item {{index}}",
+    "cancel": {
+      "title": "Cancel this run of {{flow}}?",
+      "message": "The run for {{org}} stops and cannot be continued. What its steps have done is not undone.",
+      "done": "Already over",
+      "underWay": "Under way",
+      "notStarted": "Not started yet",
+      "none": "None",
+      "mayFinish": "What this step is doing now may still finish.",
+      "requestWithdrawn": "If its approval request is still open, it is withdrawn. An action that was approved already may still finish.",
+      "keep": "Keep the run",
+      "meanwhile": "A step may start or finish before the run stops.",
+      "requested": "Cancellation requested. The run is not cancelled yet."
+    },
+    "again": {
+      "button": "Start again",
+      "hint": "Starts a new run of the flow as it is now. This run stays as it is.",
+      "hintInputs": "The inputs are entered again.",
+      "readFailed": "Could not check whether this flow can be started again.",
+      "orgUnavailable": "The organization of the earlier run is not available. Choose the organization for the new run."
+    },
     "error": {
       "step_failed": "A step failed.",
       "rejected": "An approver rejected a step.",
@@ -306,11 +394,26 @@
       },
       "input": "Input",
       "output": "Output",
+      "records": {
+        "script": "Script:",
+        "devices": {
+          "all": "Devices:",
+          "sent": "Sent to:",
+          "failed": "Could not be sent to:",
+          "skipped": "Skipped, offline:",
+          "leftOut": "Left out, maintenance window:",
+          "sentOrLeftOut": "Sent to, or left out for a maintenance window:"
+        },
+        "more": "and {{number}} more, see the data below",
+        "none": "None"
+      },
       "truncated": "Output was shortened because it was too large.",
       "notReached": "Not reached",
       "pending": "Pending",
       "item": "Item {{index}}",
-      "approver": "Approver: {{id}}",
+      "approver": "Approved by {{name}}",
+      "approverSelf": "Approved by you",
+      "approverUnknown": "Approved by another user (name not available)",
       "attempt": "Attempt {{n}}",
       "show": "Show details",
       "hide": "Hide details",
@@ -319,14 +422,13 @@
       "pruned": "Details were removed by the retention policy.",
       "redacted": "Step details aren't available with your access.",
       "aiUsage": "AI: {{input}} in, {{output}} out tokens, {{cost}}",
+      "costBelow": "less than {{amount}}",
       "httpStatus": "HTTP {{status}}"
     },
     "notFound": "Run not found.",
     "alreadyTerminal": "This run has already finished.",
     "loadFailed": "Could not load this run.",
-    "retry": "Retry",
-    "version": "Version {{version}} (publication {{seq}})",
-    "org": "Organization: {{org}}",
+    "version": "Revision {{version}} (publication {{seq}})",
     "waitingUntil": "Waiting until {{time}}",
     "queuedNote": "Queued. Waiting for a free run slot.",
     "paused": "Live updates paused.",
@@ -343,11 +445,19 @@
     "runStarted": "Run started",
     "runCancelled": "Run cancelled",
     "draftSaved": "Draft saved",
-    "draftDeleted": "Draft deleted"
+    "draftDeleted": "Draft deleted",
+    "saved": "Flow saved",
+    "cancelRequested": "Cancellation requested"
   },
   "disable": {
-    "title": "Disable flow",
-    "message": "Disabling stops new runs and cancels runs that are in progress. You can enable the flow again later."
+    "title_one": "Disable flow",
+    "title_other": "Disable {{count}} flows",
+    "titleNamed": "Disable \"{{name}}\"",
+    "message_one": "Disabling stops new runs and cancels runs that are in progress. You can enable the flow again later.",
+    "message_other": "Disabling stops new runs of these flows and cancels their runs that are in progress. You can enable the flows again later.",
+    "leftOut_one": "{{count}} of the selected flows is left out, because it is not enabled.",
+    "leftOut_other": "{{count}} of the selected flows are left out, because they are not enabled.",
+    "none": "None of the selected flows is enabled, so there is nothing to disable."
   },
   "webhook": {
     "title": "Webhook",
@@ -407,7 +517,6 @@
     "title": "Recent deliveries",
     "empty": "No deliveries yet.",
     "loadFailed": "Could not load deliveries.",
-    "loadMore": "Load more",
     "hidden": "Delivery IDs and organization values are hidden with your access.",
     "columns": {
       "received": "Received",
@@ -546,13 +655,17 @@
         "title": "Unknown target condition",
         "line": "A condition type the job runner ignores; a flow can't copy it safely."
       },
+      "target_filter_refused": {
+        "title": "Filter on details a device reports",
+        "line": "The filter uses the hostname, tags, software or another detail that a device reports about itself. No run uses it. Change the filter or choose a device group first."
+      },
+      "event_target_not_carried": {
+        "title": "Event job limited to some devices",
+        "line": "A flow that an event starts runs on the device of the event. The move can't limit it to this job's devices, so the job stays as it is until its target is all devices."
+      },
       "targets_over_cap": {
         "title": "Too many devices",
         "line": "This job targets more than 400 devices; a flow step runs at most 500."
-      },
-      "partner_wide_group_target": {
-        "title": "All-orgs job targets groups",
-        "line": "All-orgs flows can't target device groups yet, so this job can't become a flow."
       },
       "run_as_elevated": {
         "title": "Runs elevated",
@@ -790,22 +903,29 @@
       "convertAll": "Start shadow for all convertible",
       "converting": "Starting…",
       "bulkSummary": "Started {{created}}, skipped {{skipped}}.",
+      "bulkFailedJobs_one": "{{count}} job failed. Try again.",
+      "bulkFailedJobs_other": "{{count}} jobs failed. Try again.",
+      "bulkNotAttempted_one": "{{count}} job was not attempted because the data is busy. Try again later.",
+      "bulkNotAttempted_other": "{{count}} jobs were not attempted because the data is busy. Try again later.",
       "newJobOpensFlows": "New flow"
     }
   },
   "flowEditor": {
-    "titleNew": "New automation",
+    "titleNew": "New flow",
     "titleEdit": "Edit {{name}}",
     "subtitle": "Build the flow with the form, or edit its document directly. Both tabs edit the same document.",
     "backToFlow": "Back to the flow",
     "tabs": {
+      "label": "Views of the flow",
       "form": "Form",
       "document": "Document"
     },
     "owner": {
       "title": "Owner",
       "organization": "This organization only",
-      "partner": "All organizations"
+      "oneOrganization": "One organization",
+      "partner": "All organizations",
+      "unset": "Choose whether this flow is for one organization or for all of them before saving."
     },
     "enabledReadOnly": "This flow is enabled, so it can't be edited. Disable it to make changes, then enable it again.",
     "disableAndEdit": "Disable and edit",
@@ -813,15 +933,23 @@
     "notFormShaped": "The form can't show everything in this document, so it is read-only here. Edit the document instead.",
     "openDocument": "Open the document",
     "validateFailed": "Could not check the document: {{message}}",
+    "validateNoReason": "the server gave no reason",
     "conflict": "Someone else saved this flow while you were editing. Your changes are still here. Reload to get the latest version; reloading discards your changes.",
     "reload": "Reload",
     "saveInvalid": "The flow was not saved because the document has errors. Fix the issues listed and save again.",
+    "parameterNames": "A parameter name is refused, so nothing was done. Correct the marked name first.",
+    "parameterNamesDocument": "A parameter name on the Form tab is refused. Correct it there first; until then this document cannot be changed.",
     "notDraft": "This flow is enabled, so it can't be saved. Disable it first.",
     "webhookNext": "Saved. Webhook flows are enabled from the flow page: create the webhook secret there, give it to the sender, then enable the flow.",
     "webhookTabLink": "Open the Webhook tab",
     "limits": "Each run reaches at most {{devices}} devices and sends at most {{notices}} notifications. A flow has at most {{steps}} steps.",
     "save": "Save",
     "saveAndEnable": "Save and enable",
+    "firstSave": {
+      "eventLimit": "Saving updates this older flow. Once it is enabled, events start at most {{runs}} runs a minute for each organization.",
+      "eventLimitAndRunNow": "Saving updates this older flow. Once it is enabled, events start at most {{runs}} runs a minute for each organization, and Run now becomes available.",
+      "runNow": "Saving updates this older flow. Once it is enabled, Run now becomes available."
+    },
     "shadow": {
       "title": "Reset the comparison?",
       "message": "This flow was moved from a job and is still being compared with it. Saving a change resets the comparison evidence, and the comparison starts again."
@@ -838,7 +966,6 @@
       "listsFailed": "Could not load your scripts and notification channels. Refresh the page to try again.",
       "trigger": {
         "title": "When it runs",
-        "timezone": "Time zone",
         "eventDeviceHelp": "The actions run on the device that raised the event.",
         "eventNoDeviceNoRun": "If an alert arrives without a device, no run starts.",
         "eventNoDeviceFails": "If an event arrives without a device, the run fails.",
@@ -850,8 +977,6 @@
         "resolverHelp": "A flow for all organizations finds the organization from the request body: name the body field that holds the organization's identifier, and the system that identifier comes from.",
         "resolverPath": "Body field",
         "resolverSystem": "System",
-        "webhookHelp": "Save the flow, then create the webhook secret and enable the flow on its Webhook tab.",
-        "manualHelp": "The flow runs only when someone starts it.",
         "resolverKind": "Identifier comes from",
         "resolverKindSystem": "An external system",
         "resolverKindBreezeOrg": "A Breeze organization ID"
@@ -859,9 +984,17 @@
       "target": {
         "title": "Devices",
         "triggerDevice": "The device that raised the event.",
+        "modeChoose": "Devices you choose",
+        "unset": "No devices are chosen. Choose where the actions run before saving.",
         "choose": "Choose which devices the actions run on. All devices is only the starting point.",
         "keep": "Use all devices",
-        "partnerWide": "A flow for all organizations can target all devices or a filter, not specific devices or groups."
+        "partnerWide": "A flow for all organizations can target all devices, a device group for all organizations, or a filter. It cannot target specific devices or one organization's groups.",
+        "groupUnavailable": "A chosen device group is not available to this flow. Untick it to remove it.",
+        "namesFailed": "The names could not be read.",
+        "hiddenDevices_one": "{{count}} device was removed or is not visible to you.",
+        "hiddenDevices_other": "{{count}} devices were removed or are not visible to you.",
+        "hiddenGroups_one": "{{count}} device group was removed or is not visible to you.",
+        "hiddenGroups_other": "{{count}} device groups were removed or are not visible to you."
       },
       "actions": {
         "title": "Actions",
@@ -879,6 +1012,15 @@
         "parameterName": "Parameter name",
         "parameterValue": "Parameter value",
         "parameterAdd": "Add a parameter",
+        "parameterNameTaken": "Another parameter already has this name.",
+        "parameterNameSame": "On the device this is the same name as {{name}}. Choose another one.",
+        "parameterNameInvalid": "Start with a letter or an underscore. Then use only letters, digits, underscores and hyphens.",
+        "parameterExtra": "Not one of the script's own parameters.",
+        "parameterUnused": "This flow also holds the value {{value}}. It is not used.",
+        "parameterUnusedSecret": "This flow also holds a value of its own. It is not shown here and not used.",
+        "parameterDefault": "Default: {{value}}",
+        "parameterEmpty": "An empty value is sent in place of the default.",
+        "parameterUnset": "No value",
         "severityInfo": "Info",
         "severityWarning": "Warning",
         "severityCritical": "Critical",
@@ -898,11 +1040,61 @@
         "notify": "Notify",
         "notifyHelp": "Send a notice to the channels below for each device the script couldn't be sent to. At most 20 notices are sent per run.",
         "notifySummaryHelp": "Send one notice to the channels below for each script that couldn't be sent to every device, with how many devices succeeded and failed.",
-        "noChannels": "Add a notification channel to use Notify."
+        "noChannels": "Add a notification channel to use Notify.",
+        "channelsFailed": "The notification channels could not be loaded."
+      },
+      "triggers": {
+        "triggers": "Triggers",
+        "triggersHelp": "The flow runs when any of its triggers fires. With no triggers it runs only when someone starts it.",
+        "addSchedule": "Add schedule",
+        "addEvent": "Add event",
+        "addWebhook": "Add webhook",
+        "noTriggers": "No triggers. This flow runs only when someone starts it.",
+        "schedule": "Schedule",
+        "event": "Event",
+        "webhook": "Webhook",
+        "removeTrigger": "Remove trigger {{number}}",
+        "cronExpression": "Cron expression",
+        "timezone": "Time zone",
+        "eventType": "Event",
+        "selectEvent": "Select an event",
+        "webhookHelp": "Save the flow, then create the webhook secret and enable the flow on its Webhook tab.",
+        "devicePath": "Devices in the request body (optional)",
+        "devicePathHelp": "The body field that names devices, for example body.deviceIds. A request that names devices runs each action only on those of its devices; it never adds a device. Leave empty to run on the whole target.",
+        "rateLimitNote": "Event triggers are rate limited. Events over the limit are dropped; a schedule trigger can cover the devices they missed.",
+        "quietPeriod": "Quiet period (minutes)",
+        "quietPeriodHelp": "After this flow runs on a device, no trigger starts it on that device again for this many minutes. 0 runs it every time.",
+        "errQuietPeriod": "Enter a whole number of minutes from {{min}} to {{max}}.",
+        "removeLastTitle": "Remove the last trigger?",
+        "removeLastMessage": "This flow will have no triggers and will run only when someone starts it.",
+        "removeLastConfirm": "Remove trigger",
+        "errTriggerLimit": "A flow can have up to {{max}} triggers.",
+        "errScheduleLimit": "A flow can have up to {{max}} schedule triggers.",
+        "errWebhookLimit": "A flow can have one webhook trigger.",
+        "errCron": "Enter a five field cron expression, for example 0 2 * * *.",
+        "errTimezone": "Choose a time zone.",
+        "errEventRequired": "Choose an event.",
+        "errEventDuplicate": "Each event can be used by one trigger only.",
+        "errEventUnsupported": "This event cannot start a flow. Choose another event.",
+        "errFilter": "An event filter field name is not valid. Use letters, numbers, dots and underscores, starting with a letter.",
+        "errResolver": "The organization lookup is not valid. Give the body field as body.name and, for an outside system, its name.",
+        "errDevicePath": "The device field is not valid. Give it as body.name, for example body.deviceIds.",
+        "errTriggerInvalid": "This trigger is not valid.",
+        "every5Min": "Every 5 min",
+        "everyHour": "Every hour",
+        "every6Hours": "Every 6 hours",
+        "dailyAtMidnight": "Daily at midnight",
+        "weekdaysAt9am": "Weekdays at 9am",
+        "weeklySunday": "Weekly (Sunday)",
+        "quietPeriodSkipsRuns": "Two runs of the schedule can be only {{distance}} apart. A device skips every run that comes before the quiet period is over.",
+        "quietPeriodSetZero": "Set quiet period to 0"
       }
     },
     "disableWebhookNote": "This flow has a webhook trigger. Enabling it again after you edit it clears the webhook secret, and the sender will need the new secret.",
     "shadowLine": "This flow is shadowing a job. It goes live from the job's Switch, not from here.",
+    "triggersInvalid": "Fix the triggers marked above before saving.",
+    "targetUnset": "Choose the devices in the Devices section before saving.",
+    "orgUnset": "Choose the organization this flow belongs to before saving.",
     "validation": {
       "name": "Give the flow a name (up to 120 characters).",
       "steps": "A flow needs at least one action, and no more than the limit.",
@@ -930,8 +1122,13 @@
       "message": "Write a message for this action (up to 4000 characters).",
       "parameters": "A script parameter is not valid. Give each parameter a name.",
       "target": "Choose which devices this flow runs on.",
-      "inputInvalid": "This value is not valid. Check the field at the path shown."
+      "inputInvalid": "This value is not valid. Check the field at the path shown.",
+      "devicePath": "The device field is not valid. Give it as body.name, for example body.deviceIds.",
+      "quietPeriod": "Enter a quiet period from 0 to 1440 minutes.",
+      "triggers": "A flow can have up to 5 triggers: at most 3 schedules, one webhook, and one trigger per event."
     },
-    "enableOpenFailed": "The draft was saved, but the enable dialog could not open. Open the flow to enable it."
+    "enableOpenFailed": "The draft was saved, but the enable dialog could not open. Open the flow to enable it.",
+    "nothingChanged": "Nothing changed, so there was nothing to save.",
+    "enableNotOpened": "The enable dialog could not open. Try again."
   }
 }

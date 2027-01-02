@@ -11,6 +11,8 @@ const {
   claimActionDispatchesMock,
   stampClaimedActionOutcomeMock,
   readActionStateMock,
+  claimFailureNotificationMock,
+  skipLaterMock,
 } = vi.hoisted(() => ({
   resolveOwnedAutomationReferencesMock: vi.fn(),
   seedActionResultsMock: vi.fn(),
@@ -22,6 +24,8 @@ const {
   claimActionDispatchesMock: vi.fn(),
   stampClaimedActionOutcomeMock: vi.fn(),
   readActionStateMock: vi.fn(),
+  claimFailureNotificationMock: vi.fn(),
+  skipLaterMock: vi.fn(),
 }));
 
 vi.mock('./automationActionResults', () => ({
@@ -32,6 +36,8 @@ vi.mock('./automationActionResults', () => ({
   claimAutomationActionDispatches: claimActionDispatchesMock,
   stampClaimedAutomationActionOutcome: stampClaimedActionOutcomeMock,
   readAutomationActionState: readActionStateMock,
+  claimAutomationFailureNotification: claimFailureNotificationMock,
+  skipLaterAutomationActionsInDispatch: skipLaterMock,
 }));
 
 vi.mock('./automationReferenceAuthorization', () => ({
@@ -130,6 +136,7 @@ import {
   createConfigPolicyAutomationRun,
   executeAutomationRun,
   executeConfigPolicyAutomationRun,
+  recordConfigPolicyAutomationRunNotStarted,
 } from './automationRuntime';
 import { dispatchScriptToDevice } from './scriptDispatch';
 import { publishEvent } from './eventBus';
@@ -621,7 +628,64 @@ describe('executeConfigPolicyAutomationRun', () => {
       occurrenceKey: 'cpa-1:schedule:202601011000:not-run',
       completedAt: expect.any(Date),
     }));
+    // A failure is not a skip: no skip reason is stored.
+    expect(recorded.skipReason).toBeNull();
     expect(JSON.stringify(recorded.logs)).toContain('Could not resolve configurationPolicies.id');
+  });
+
+  // #9900 A1a — a deliberate skip is its own terminal status with a reason.
+  it('records a deliberate skip as status skipped with its reason, no failed devices and a warning log', async () => {
+    const returning = vi.fn().mockResolvedValue([{ id: 'run-skipped' }]);
+    const onConflictDoNothing = vi.fn().mockReturnValue({ returning });
+    const valuesMock = vi.fn().mockReturnValue({ returning: vi.fn(), onConflictDoNothing });
+    vi.mocked(db.insert).mockReturnValue({ values: valuesMock } as any);
+
+    const run = await recordConfigPolicyAutomationRunNotStarted({
+      automation: { id: 'cpa-1', name: 'Nightly', itemKey: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' },
+      configPolicyId: 'cp-1',
+      triggeredBy: 'schedule:202601011000',
+      status: 'skipped',
+      skipReason: 'no_target_devices',
+      reason: 'Skipped: the policy\'s assignments resolve to no devices',
+      targetDeviceIds: ['dev-1'],
+      occurrenceKey: 'cpa-1:schedule:202601011000',
+    });
+
+    expect(run).toEqual({ id: 'run-skipped' });
+    // Replays conflict on the `:not-run` key and write nothing.
+    expect(onConflictDoNothing).toHaveBeenCalledTimes(1);
+    const recorded = valuesMock.mock.calls[0]![0];
+    expect(recorded).toEqual(expect.objectContaining({
+      automationId: null,
+      configItemName: 'Nightly',
+      configItemKey: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      status: 'skipped',
+      skipReason: 'no_target_devices',
+      devicesFailed: 0,
+      occurrenceKey: 'cpa-1:schedule:202601011000:not-run',
+      completedAt: expect.any(Date),
+    }));
+    expect(recorded.logs).toEqual([expect.objectContaining({ level: 'warning' })]);
+  });
+
+  it('never stores a skip reason on a failed not-run row', async () => {
+    const valuesMock = vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: 'run-failed' }]) });
+    vi.mocked(db.insert).mockReturnValue({ values: valuesMock } as any);
+
+    await recordConfigPolicyAutomationRunNotStarted({
+      automation: { id: 'cpa-1', name: 'Nightly', itemKey: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' },
+      configPolicyId: 'cp-1',
+      triggeredBy: 'schedule:202601011000',
+      status: 'failed',
+      // A caller passing a reason with a failure must not label the row a skip.
+      skipReason: 'no_target_devices',
+      reason: 'Failed: could not run',
+      targetDeviceIds: ['dev-1'],
+    });
+
+    const recorded = valuesMock.mock.calls[0]![0];
+    expect(recorded).toEqual(expect.objectContaining({ status: 'failed', skipReason: null, devicesFailed: 1 }));
+    expect(recorded.logs).toEqual([expect.objectContaining({ level: 'error' })]);
   });
 
   it('does not copy a database error\'s SQL text into the tenant-readable run log', async () => {
@@ -952,6 +1016,82 @@ describe('executeConfigPolicyAutomationRun', () => {
       runId: 'run-1', deviceId: 'dev-1', actionIndex: 1, status: 'skipped',
       message: expect.stringContaining('maintenance window'),
     }));
+  });
+
+  it.each(['stop', 'notify', 'continue'] as const)('an offline device under Skip with %s leaves the run completed and notifies nobody; only continue goes on (#15407)', async (onFailure) => {
+    const automation = makeConfigPolicyAutomation({
+      actions: [
+        { type: 'execute_command', command: 'echo one', whenOffline: 'skip' },
+        { type: 'execute_command', command: 'echo two', whenOffline: 'skip' },
+      ],
+      onFailure,
+    });
+
+    let selectCallCount = 0;
+    vi.mocked(db.select).mockImplementation(() => {
+      selectCallCount++;
+      if (selectCallCount === 1) {
+        return {
+          from: vi.fn().mockReturnValue({
+            innerJoin: vi.fn().mockReturnValue({
+              where: vi.fn().mockReturnValue({
+                limit: vi.fn().mockResolvedValue([{ orgId: 'org-1' }]),
+              }),
+            }),
+          }),
+        } as any;
+      }
+      if (selectCallCount === 2) {
+        return {
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockResolvedValue([
+              { id: 'dev-1', hostname: 'host-1', displayName: null, osType: 'linux', status: 'offline' },
+            ]),
+          }),
+        } as any;
+      }
+      return {
+        from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([]) }),
+      } as any;
+    });
+
+    const run = { id: 'run-1', automationId: null, status: 'running', logs: [] };
+    vi.mocked(db.insert).mockReturnValue({
+      values: vi.fn().mockReturnValue({
+        returning: vi.fn().mockResolvedValue([run]),
+        onConflictDoNothing: vi.fn().mockResolvedValue(undefined),
+      }),
+    } as any);
+    vi.mocked(db.update).mockReturnValue({
+      set: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) }),
+    } as any);
+
+    vi.mocked(dispatchScriptToDevice).mockResolvedValue({
+      ok: false,
+      code: 'device_offline',
+      error: 'Device is offline, cannot execute command',
+    } as any);
+
+    const result = await executeConfigPolicyAutomationRun(automation, 'cp-1', ['dev-1'], 'scheduler');
+
+    expect(result).toMatchObject({ status: 'completed', devicesFailed: 0 });
+    const attempted = onFailure === 'continue' ? [0, 1] : [0];
+    expect(dispatchScriptToDevice).toHaveBeenCalledTimes(attempted.length);
+    for (const actionIndex of attempted) {
+      expect(recordActionDispatchMock).toHaveBeenCalledWith(expect.objectContaining({
+        runId: 'run-1', deviceId: 'dev-1', actionIndex, status: 'skipped',
+        message: 'Device is offline, cannot execute command',
+      }));
+    }
+    if (onFailure === 'continue') {
+      expect(skipLaterMock).not.toHaveBeenCalled();
+    } else {
+      expect(skipLaterMock).toHaveBeenCalledWith({
+        runId: 'run-1', deviceId: 'dev-1', afterActionIndex: 0,
+        message: 'Skipped: the device was offline at an earlier action',
+      });
+    }
+    expect(claimFailureNotificationMock).not.toHaveBeenCalled();
   });
 
   it('does not dispatch a later command after an earlier software refusal with stop', async () => {

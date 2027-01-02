@@ -165,6 +165,7 @@ export type RecoveryAuthorizationErrorCode =
   | 'base_permission_denied'
   | 'system_reason_not_allowed'
   | 'site_access_denied'
+  | 'private_checkpoint'
   | 'resource_not_found'
   | 'authorization_dependency_unavailable';
 

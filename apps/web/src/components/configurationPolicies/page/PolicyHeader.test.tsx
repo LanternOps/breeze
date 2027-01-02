@@ -1,9 +1,33 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { i18n } from '@/lib/i18n';
-import PolicyHeader from './PolicyHeader';
+import { RecordHeader } from '@/components/shared/record';
+import { useOrgStore } from '@/stores/orgStore';
+import { policyBreadcrumbs, policyHeader, type PolicyHeaderOptions } from './PolicyHeader';
 
-type Props = React.ComponentProps<typeof PolicyHeader>;
+const claims = vi.hoisted(() => ({ scope: 'partner' as 'partner' | 'organization' }));
+vi.mock('@/lib/authScope', () => ({
+  useJwtClaims: () => ({ status: 'resolved', claims: { scope: claims.scope, orgId: null, partnerId: null } }),
+}));
+
+type Props = PolicyHeaderOptions;
+
+/** The policy's header as its page draws it. */
+function PolicyHeader(props: Props) {
+  return (
+    <RecordHeader
+      kind="policy"
+      id="pol-1"
+      record={{ id: 'pol-1' }}
+      spec={policyHeader(props)}
+      breadcrumbs={policyBreadcrumbs(props.name)}
+      can={() => true}
+      testId="config-policy-record"
+    />
+  );
+}
+
+const openMore = () => fireEvent.click(screen.getByTestId('config-policy-record-more'));
 
 const baseProps: Props = {
   name: 'Standard Workstation',
@@ -124,6 +148,7 @@ describe('PolicyHeader: Copy (#12309, plan W05b K3)', () => {
     const onCopy = vi.fn();
     render(<PolicyHeader {...baseProps} orgId={null} readOnly readOnlyReason="msp_managed_org_user" onEditDetails={undefined} onCopy={onCopy} />);
 
+    openMore();
     fireEvent.click(screen.getByTestId('config-policy-copy'));
     expect(onCopy).toHaveBeenCalledTimes(1);
   });
@@ -132,5 +157,71 @@ describe('PolicyHeader: Copy (#12309, plan W05b K3)', () => {
     render(<PolicyHeader {...baseProps} showFixedNote />);
     expect(screen.queryByTestId('config-policy-copy')).toBeNull();
     expect(within(screen.getByTestId('config-policy-owner-fixed')).queryByRole('button')).toBeNull();
+  });
+});
+
+describe('PolicyHeader: the shared record header (#14904)', () => {
+  beforeEach(async () => {
+    claims.scope = 'partner';
+    useOrgStore.setState({
+      organizations: [{ id: 'org-1', name: 'Acme' }, { id: 'org-2', name: 'Other Co' }] as never,
+      organizationsLoaded: true,
+      currentOrgId: 'org-1',
+      allOrgs: false,
+      error: null,
+    });
+    await i18n.changeLanguage('en');
+  });
+
+  it('a partner-wide policy shows its badge and no organization', () => {
+    render(<PolicyHeader {...baseProps} orgId={null} orgName={null} />);
+    expect(screen.getByTestId('config-policy-record-scope-badge')).toHaveTextContent('Partner-wide');
+    expect(screen.queryByTestId('config-policy-record-org-link')).toBeNull();
+  });
+
+  it("an organization's policy links to it, but not for an organization user", () => {
+    const { unmount } = render(<PolicyHeader {...baseProps} />);
+    expect(screen.getByTestId('config-policy-record-org-link')).toHaveAttribute('href', '/organizations/org-1');
+    unmount();
+    claims.scope = 'organization';
+    render(<PolicyHeader {...baseProps} />);
+    expect(screen.queryByTestId('config-policy-record-org-link')).toBeNull();
+    expect(screen.getByTestId('config-policy-record-scope-badge')).toHaveTextContent('Acme');
+  });
+
+  it('says so when the page header is on another organization', () => {
+    useOrgStore.setState({ currentOrgId: 'org-2' });
+    render(<PolicyHeader {...baseProps} />);
+    expect(screen.getByTestId('config-policy-record-scope-line')).toHaveTextContent(
+      'The header shows Other Co; this page shows Acme',
+    );
+  });
+
+  it('the breadcrumb leads back to the list, in place of the back icon', () => {
+    render(<PolicyHeader {...baseProps} />);
+    expect(screen.getAllByRole('link', { name: 'Configuration Policies' })).toHaveLength(1);
+    expect(screen.getByRole('link', { name: 'Configuration Policies' })).toHaveAttribute('href', '/configuration-policies');
+    expect(screen.queryByRole('link', { name: 'Back to list' })).toBeNull();
+  });
+
+  it('an open Parent of list stays open when a description is added', () => {
+    const props = { ...baseProps, childPolicies: [{ id: 'c-1', name: 'Child One' }] };
+    const { rerender } = render(<PolicyHeader {...props} description="" />);
+    const list = screen.getByTestId('config-policy-parent-of');
+    rerender(<PolicyHeader {...props} description="Now described" />);
+    expect(screen.getByText('Now described')).toBeInTheDocument();
+    expect(screen.getByTestId('config-policy-parent-of')).toBe(list);
+  });
+
+  it('a refused state change is announced under the header', () => {
+    render(<PolicyHeader {...baseProps} stateError="Not allowed" />);
+    expect(screen.getByRole('alert')).toBe(screen.getByTestId('config-policy-state-error'));
+    expect(screen.getByRole('alert')).toHaveTextContent('Not allowed');
+  });
+
+  it('the read-only note stays, and there is no More without an action', () => {
+    render(<PolicyHeader {...baseProps} readOnly readOnlyReason="no_write_permission" onEditDetails={undefined} />);
+    expect(screen.getByRole('note')).toBe(screen.getByTestId('config-policy-read-only'));
+    expect(screen.queryByTestId('config-policy-record-more')).toBeNull();
   });
 });

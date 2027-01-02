@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 
 import {
+  autoReplyMode,
   buildCommentSubmission,
   COMMENT_MODES,
   composerPlaceholder,
@@ -152,5 +153,17 @@ describe('initialCommentMode (#5366)', () => {
     // rather than rendering a composer whose tabs match nothing and whose
     // isPublic is decided by a string comparison against an unknown value.
     expect(initialCommentMode({ composeMode: 'public' as CommentMode })).toBe(DEFAULT_COMMENT_MODE);
+  });
+});
+
+describe('autoReplyMode', () => {
+  it('keeps a typed internal note private on live join or a reply tap', () => {
+    expect(autoReplyMode('internal', '  private note  ')).toBe('internal');
+  });
+
+  it('allows an empty composer or an existing reply', () => {
+    expect(autoReplyMode('internal', '')).toBe('reply');
+    expect(autoReplyMode('internal', '  \n ')).toBe('reply');
+    expect(autoReplyMode('reply', 'draft')).toBe('reply');
   });
 });

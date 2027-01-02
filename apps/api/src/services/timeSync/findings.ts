@@ -3,6 +3,8 @@ import {
   TIME_SYNC_FINDING_SEVERITY,
   TIME_SYNC_EVENT_ACTIVE_WINDOW_MS,
   TIME_SYNC_DEFAULT_POLL_SECONDS,
+  TIME_SYNC_CLOCK_OFFSET_LIMIT_MS,
+  TIME_SYNC_UPLOAD_ALLOWANCE_MS,
   parseNtpServerHosts,
   isValidNtpServerHost,
   type TimeStatusSnapshot,
@@ -26,7 +28,8 @@ export interface TimeSyncFinding {
  * marks and `lastSuccessfulSyncAt` are all stamped by the device's own clock.
  * Comparing them with server time would hide or pin findings on exactly the
  * devices this feature exists for — those with a wrong clock. Server time
- * (`receivedAt`) is used only for freshness (`isTimeStatusStale`).
+ * (`receivedAt`) is used only for freshness (`isTimeStatusStale`) and for the
+ * one finding that compares the two clocks (`clock_offset`).
  */
 export interface TimeFindingsContext {
   expectedTimezone: ExpectedTimezone | null;
@@ -35,6 +38,16 @@ export interface TimeFindingsContext {
     enforceNtp: boolean;
     timezoneAutoFix: boolean;
   } | null;
+  /**
+   * Inventory's view of the device (`devices.is_virtual`). Windows ships
+   * `VMICTimeProvider\Enabled = 1` on every install, physical hardware
+   * included, where the provider has no host to reach. `false` therefore
+   * discounts the registry flag as evidence for `dc_vm_host_sync`; an observed
+   * `vm_host` source still counts. Omitted means unknown and keeps the flag.
+   */
+  deviceIsVirtual?: boolean;
+  /** Server time at which the snapshot arrived. Omitted means `clock_offset` is not judged. */
+  receivedAt?: Date;
 }
 /**
  * A mark stamped later than this after the snapshot's own `collectedAt` cannot
@@ -56,6 +69,15 @@ const PEER_PROPERTY_INDEX: Readonly<Record<number, number>> = {
   47: 0,
   134: 2,
 };
+/** `+00:12:34`: hours, minutes and seconds, the same in every language. */
+function offsetText(ms: number): string {
+  const seconds = Math.round(Math.abs(ms) / 1000);
+  const parts = [seconds / 3600, (seconds % 3600) / 60, seconds % 60];
+  return (
+    (ms < 0 ? '-' : '+') +
+    parts.map((part) => String(Math.floor(part)).padStart(2, '0')).join(':')
+  );
+}
 export interface TimeFindingsResult {
   health: TimeSyncHealth;
   findings: TimeSyncFinding[];
@@ -139,7 +161,9 @@ export function resolveTimeFindings(
     });
   if (
     ['dc', 'pdc_emulator', 'forest_root_pdc_emulator'].includes(domain.role) &&
-    (config.hostTimeProviderEnabled === true || status.sourceKind === 'vm_host')
+    ((config.hostTimeProviderEnabled === true &&
+      ctx.deviceIsVirtual !== false) ||
+      status.sourceKind === 'vm_host')
   )
     add('dc_vm_host_sync', { role: domain.role });
   const badHost =
@@ -195,6 +219,15 @@ export function resolveTimeFindings(
     });
   if (active(52))
     add('correction_refused', { occurredAt: marks['52'] ?? null });
+  const offset = ctx.receivedAt ? ref - ctx.receivedAt.getTime() : 0;
+  if (
+    offset > TIME_SYNC_CLOCK_OFFSET_LIMIT_MS ||
+    -offset > TIME_SYNC_CLOCK_OFFSET_LIMIT_MS + TIME_SYNC_UPLOAD_ALLOWANCE_MS
+  )
+    add('clock_offset', {
+      offset: offsetText(offset),
+      offsetSeconds: Math.round(offset / 1000),
+    });
   const expected = ctx.expectedTimezone;
   if (
     expected &&

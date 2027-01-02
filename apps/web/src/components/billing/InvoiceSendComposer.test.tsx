@@ -1,17 +1,19 @@
+import { readAs } from '@/__tests__/readerSettings';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import InvoiceSendComposer, { invoiceEmailSubjectPreview } from './InvoiceSendComposer';
 import { fetchWithAuth } from '../../stores/auth';
+import { getJwtClaims } from '../../lib/authScope';
 
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
-vi.mock('../../lib/authScope', () => ({ getJwtClaims: () => ({ scope: 'org' }) }));
+vi.mock('../../lib/authScope', () => ({ getJwtClaims: vi.fn(() => ({ scope: 'org' })) }));
 
 const onSend = vi.fn();
 const props = {
   open: true, onClose: vi.fn(), sending: false, onSend, orgId: 'o1',
   invoiceNumber: null, title: 'Send invoice', intro: 'Review', confirmLabel: 'Send', sendingLabel: 'Sending…',
-  partnerDeviceAppendix: true,
+  defaultDeviceAppendix: true,
 };
 
 beforeEach(() => {
@@ -44,13 +46,13 @@ describe('invoiceEmailSubjectPreview', () => {
 });
 
 describe('InvoiceSendComposer device appendix (#3205 W07)', () => {
-  it('defaults to the partner setting and sends the field ONLY when changed', async () => {
+  it('starts at the partner setting and always sends what the box shows', async () => {
     render(<InvoiceSendComposer {...props} />);
     const box = screen.getByTestId('invoice-send-include-device-appendix') as HTMLInputElement;
     expect(box.checked).toBe(true);
     await waitFor(() => expect(screen.getByTestId('invoice-send-to')).toHaveValue('billing@example.test'));
     await userEvent.click(screen.getByTestId('invoice-send-confirm'));
-    expect(onSend.mock.calls[0]![0]).not.toHaveProperty('includeDeviceAppendix');
+    expect(onSend.mock.calls[0]![0]).toMatchObject({ includeDeviceAppendix: true });
     onSend.mockClear();
     await userEvent.click(box);
     await userEvent.click(screen.getByTestId('invoice-send-confirm'));
@@ -71,5 +73,23 @@ describe('InvoiceSendComposer device appendix (#3205 W07)', () => {
   it('does not offer an appendix override for an issued invoice', () => {
     render(<InvoiceSendComposer {...props} invoiceNumber="INV-1" />);
     expect(screen.queryByTestId('invoice-send-include-device-appendix')).toBeNull();
+  });
+});
+
+describe('InvoiceSendComposer — the due date in the subject preview', () => {
+  readAs();
+
+  // The server writes this date in the email the same way for every language, so the preview does too.
+  it('is the day of the invoice, as the email writes it, west of Greenwich', async () => {
+    vi.mocked(getJwtClaims).mockReturnValue({ scope: 'partner' } as never);
+    vi.mocked(fetchWithAuth).mockResolvedValue({
+      ok: true,
+      json: vi.fn().mockResolvedValue({
+        name: 'CloudWise',
+        settings: { emailTemplates: { invoice_send: { subject: 'Due {{due_date}}' } } },
+      }),
+    } as unknown as Response);
+    render(<InvoiceSendComposer {...props} invoiceNumber="INV-1" dueDate="2026-10-07" />);
+    await waitFor(() => expect(screen.getByTestId('invoice-send-subject')).toHaveAttribute('placeholder', expect.stringContaining('Due Oct 07, 2026')));
   });
 });

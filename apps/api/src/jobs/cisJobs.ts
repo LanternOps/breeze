@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { Job, Queue, Worker } from 'bullmq';
-import { and, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import * as dbModule from '../db';
 import {
   cisBaselines,
@@ -8,17 +8,21 @@ import {
   devices,
   organizations,
 } from '../db/schema';
+import { defaultOfflinePolicy, deliverByFor } from '../services/commandOfflinePolicy';
 import { queueCommand } from '../services/commandQueue';
 import { normalizeCisSchedule } from '../services/cisHardening';
+import { CIS_ROLLBACK_NOT_AVAILABLE_CODE, CIS_ROLLBACK_NOT_AVAILABLE_MESSAGE } from '../services/cisRollback';
 import { seedDefaultCisCheckCatalog } from '../services/cisCatalog';
 import { deferUntilDatabaseWritable } from '../db/deferUntilWritable';
 import { isReadOnlySqlError } from '../db/readOnlyDatabase';
 import { publishEvent } from '../services/eventBus';
+import { stableEventId } from '../services/eventIds';
 import { getBullMQConnection } from '../services/redis';
 import { captureException } from '../services/sentry';
 import { isReusableState } from '../services/bullmqUtils';
 import { jobSchedule } from './scheduleRegistry';
 import { attachWorkerObservability } from './workerObservability';
+import { scanScheduleDue } from './scanScheduleDue';
 import { notParkedDeviceCondition } from '../services/unassignedPool/selectorPredicate';
 import { resolveCisScheduleDispatch } from '../services/cisBaselineScheduleAuthority';
 import { resolveLegacyPrincipalExecuteAuthorityInCurrentSystemContext } from '../services/sensitiveDataPolicyAuthority';
@@ -137,8 +141,7 @@ async function processScheduleScans(): Promise<{ enqueued: number; reapprovalReq
     .where(
       and(
         eq(cisBaselines.isActive, true),
-        sql`COALESCE((${cisBaselines.scanSchedule}->>'enabled')::boolean, true) = true`,
-        sql`COALESCE((${cisBaselines.scanSchedule}->>'nextScanAt')::timestamptz, now()) <= ${now.toISOString()}::timestamptz`
+        scanScheduleDue(cisBaselines.scanSchedule, { enabledByDefault: true, now })
       )
     );
 
@@ -394,12 +397,14 @@ async function processAggregateScores(): Promise<{ orgsProcessed: number }> {
     previous_average_score: number | null;
     devices_audited: number;
     non_compliant_devices: number;
+    newest_result_at: string;
   }>`
     WITH ranked AS (
       SELECT
         org_id,
         device_id,
         score,
+        created_at,
         row_number() OVER (PARTITION BY org_id, device_id, baseline_id ORDER BY checked_at DESC) AS rn
       FROM cis_baseline_results
     ),
@@ -409,7 +414,8 @@ async function processAggregateScores(): Promise<{ orgsProcessed: number }> {
         AVG(CASE WHEN rn = 1 THEN score END)::numeric(6,2) AS current_average_score,
         AVG(CASE WHEN rn = 2 THEN score END)::numeric(6,2) AS previous_average_score,
         COUNT(*) FILTER (WHERE rn = 1)::int AS devices_audited,
-        SUM(CASE WHEN rn = 1 AND score < ${CIS_COMPLIANCE_THRESHOLD} THEN 1 ELSE 0 END)::int AS non_compliant_devices
+        SUM(CASE WHEN rn = 1 AND score < ${CIS_COMPLIANCE_THRESHOLD} THEN 1 ELSE 0 END)::int AS non_compliant_devices,
+        MAX(created_at)::text AS newest_result_at
       FROM ranked
       WHERE rn <= 2
       GROUP BY org_id
@@ -419,7 +425,8 @@ async function processAggregateScores(): Promise<{ orgsProcessed: number }> {
       current_average_score,
       previous_average_score,
       devices_audited,
-      non_compliant_devices
+      non_compliant_devices,
+      newest_result_at
     FROM aggregated
   `);
 
@@ -429,6 +436,7 @@ async function processAggregateScores(): Promise<{ orgsProcessed: number }> {
     previous_average_score: number | null;
     devices_audited: number;
     non_compliant_devices: number;
+    newest_result_at: string;
   }>;
 
   for (const row of rows) {
@@ -453,7 +461,10 @@ async function processAggregateScores(): Promise<{ orgsProcessed: number }> {
           capturedAt: new Date().toISOString(),
           source: 'cis-score-aggregator',
         },
-        'cis-score-aggregator'
+        'cis-score-aggregator',
+        // Every hour finds the same change until a new scan, so the id repeats with it. The scan is
+        // told by created_at: checked_at is the device's clock, and one that runs ahead hides later scans.
+        { eventId: stableEventId('compliance.cis_score_changed', row.org_id, previousAverageScore, currentAverageScore, row.newest_result_at) },
       );
     } catch (error) {
       console.error('[CisJobs] Failed to publish compliance.cis_score_changed event:', error);
@@ -465,10 +476,41 @@ async function processAggregateScores(): Promise<{ orgsProcessed: number }> {
 }
 
 /**
- * How long an approved remediation action may wait for dispatch. Approval
- * normally dispatches within seconds; this only bites when the queue stalled.
+ * How long an approval stays good. An action not dispatched by then (a stalled
+ * queue) goes back for a fresh decision, and a dispatched command that still
+ * waits for its device is not delivered after it.
  */
 const REMEDIATION_APPROVAL_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+/** An approval younger than this still has its own job on the way. */
+const REMEDIATION_REQUEUE_AFTER_MS = 5 * 60 * 1000;
+const REMEDIATION_REQUEUE_PAGE = 500;
+
+/**
+ * Queues every approved action that has not been dispatched: its job was lost,
+ * or never added. Part of the hourly tick. How old the approval may be, what an
+ * action may do and who may approve it is decided by the job itself, as for the
+ * first one. The job claims the row, so two of them send one command.
+ * A page at a time by id, because a row whose job still waits stays in the set.
+ */
+async function requeueApprovedRemediations(): Promise<number> {
+  let queued = 0;
+  for (let after: string | null = null; ;) {
+    const page: Array<{ id: string }> = await runWithSystemDbAccess(() => db
+      .select({ id: cisRemediationActions.id })
+      .from(cisRemediationActions)
+      .where(and(
+        eq(cisRemediationActions.status, 'queued'),
+        eq(cisRemediationActions.approvalStatus, 'approved'),
+        or(isNull(cisRemediationActions.approvedAt), lt(cisRemediationActions.approvedAt, new Date(Date.now() - REMEDIATION_REQUEUE_AFTER_MS))),
+        after ? gt(cisRemediationActions.id, after) : undefined,
+      ))
+      .orderBy(asc(cisRemediationActions.id))
+      .limit(REMEDIATION_REQUEUE_PAGE));
+    if (page.length > 0) queued += (await scheduleCisRemediationWithResult(page.map((row) => row.id))).queuedActionIds.length;
+    if (page.length < REMEDIATION_REQUEUE_PAGE) return queued;
+    after = page[page.length - 1]!.id;
+  }
+}
 
 async function processRemediationActionInContext(data: RemediateActionJobData): Promise<{
   actionId: string;
@@ -509,6 +551,26 @@ async function processRemediationActionInContext(data: RemediateActionJobData): 
       `[CisJobs] processRemediationAction: action ${data.actionId} not eligible (status=${action.status}, approvalStatus=${action.approvalStatus})`,
     );
     return { actionId: data.actionId, queued: false, commandId: null };
+  }
+  // #15501, the last gate: the agent applies the fix whatever `action` it is
+  // sent, so only an exact `apply` may go out. Before the checks below, which
+  // can return an action for an approval that a rollback can never get.
+  if (action.action !== 'apply') {
+    console.warn(`[CisJobs] processRemediationAction: action ${action.id} closed, not an apply (action=${action.action})`);
+    await db
+      .update(cisRemediationActions)
+      .set({
+        status: 'failed',
+        details: {
+          ...(action.details ?? {}),
+          ...(action.action === 'rollback'
+            ? { error: CIS_ROLLBACK_NOT_AVAILABLE_MESSAGE, errorCode: CIS_ROLLBACK_NOT_AVAILABLE_CODE }
+            : { error: `Breeze does not know the CIS action "${action.action}". Nothing was changed.` }),
+          failedAt: new Date().toISOString(),
+        },
+      })
+      .where(eq(cisRemediationActions.id, action.id));
+    return { actionId: action.id, queued: false, commandId: null };
   }
   if (!device || device.orgId !== action.orgId) {
     console.warn(
@@ -585,6 +647,13 @@ async function processRemediationActionInContext(data: RemediateActionJobData): 
     return { actionId: action.id, queued: false, commandId: null };
   }
 
+  // The delivery window of the command's class, but never past the approval's
+  // own limit. Without a deadline the row fell back to the execution clock
+  // (30 minutes), so a device that was off for longer never got the fix.
+  const approvalEndsAt = new Date(approvedAtMs + REMEDIATION_APPROVAL_MAX_AGE_MS);
+  const windowEndsAt = deliverByFor(defaultOfflinePolicy(CIS_REMEDIATION_COMMAND), new Date());
+  const deliverBy = windowEndsAt && windowEndsAt < approvalEndsAt ? windowEndsAt : approvalEndsAt;
+
   let command;
   try {
     command = await queueCommand(
@@ -600,13 +669,10 @@ async function processRemediationActionInContext(data: RemediateActionJobData): 
         details: action.details ?? {},
       },
       action.requestedBy ?? undefined,
-      // #5128 claim-time provenance. Without it this row lands with
-      // `submitted_org_id = NULL` AND `deliver_by = NULL`, which
-      // commandClaimEligibility reads as a pre-#5128 LEGACY row and delivers
-      // unconditionally — so the CIS lane had no post-creation move fence at
-      // all. The device lock above stops a command being CREATED after a move;
-      // this stops one created BEFORE the move from being CLAIMED after it.
-      { submittedOrgId: action.orgId },
+      // #5128 claim-time provenance. The device lock above stops a command
+      // being CREATED after a move; `submittedOrgId` stops one created BEFORE
+      // the move from being CLAIMED after it.
+      { submittedOrgId: action.orgId, deliverBy },
     );
   } catch (error) {
     // A device of a tenant that is not active: the action fails with the
@@ -659,25 +725,40 @@ async function processRemediationAction(data: RemediateActionJobData): Promise<{
   return runWithSystemDbAccess(() => processRemediationActionInContext(data));
 }
 
+async function processCisJob(job: Pick<Job<CisJobData>, 'data'>): Promise<unknown> {
+  try {
+    return await runWithSystemDbAccess(async () => {
+      switch (job.data.type) {
+        case 'schedule-scans':
+          return processScheduleScans();
+        case 'run-baseline-scan':
+          return processRunBaselineScan(job.data);
+        case 'aggregate-scores':
+          return processAggregateScores();
+        case 'remediate-action':
+          return processRemediationAction(job.data);
+        default:
+          throw new Error(`Unknown CIS job type: ${(job.data as { type: string }).type}`);
+      }
+    });
+  } finally {
+    // After the scans and apart from them, also when they could not be queued.
+    if (job.data.type === 'schedule-scans') {
+      try {
+        await requeueApprovedRemediations();
+      } catch (error) {
+        // The next tick asks again.
+        console.error('[CisJobs] Could not queue approved remediation actions again:', error);
+        captureException(error);
+      }
+    }
+  }
+}
+
 function createCisWorker(): Worker<CisJobData> {
   return new Worker<CisJobData>(
     CIS_QUEUE,
-    async (job: Job<CisJobData>) => {
-      return runWithSystemDbAccess(async () => {
-        switch (job.data.type) {
-          case 'schedule-scans':
-            return processScheduleScans();
-          case 'run-baseline-scan':
-            return processRunBaselineScan(job.data);
-          case 'aggregate-scores':
-            return processAggregateScores();
-          case 'remediate-action':
-            return processRemediationAction(job.data);
-          default:
-            throw new Error(`Unknown CIS job type: ${(job.data as { type: string }).type}`);
-        }
-      });
-    },
+    processCisJob,
     {
       connection: getBullMQConnection(),
       concurrency: 4,
@@ -897,6 +978,8 @@ export async function scheduleCisRemediation(actionIds: string[]): Promise<numbe
 
 export const __testOnly = {
   REMEDIATION_APPROVAL_MAX_AGE_MS,
+  processCisJob,
+  requeueApprovedRemediations,
   processRemediationAction,
   processScheduleScans,
   processRunBaselineScan,

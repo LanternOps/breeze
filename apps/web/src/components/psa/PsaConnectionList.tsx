@@ -1,8 +1,14 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { Layers } from 'lucide-react';
-import { isOrgImportCapableProvider, type PsaProviderId } from '@breeze/shared';
-import { FilterSelect } from '../shared/FilterSelect';
+import { alertTicketingSchemaFor, isOrgImportCapableProvider, psaProviderIdSchema, type FilterFieldDefinition, type PsaProviderId } from '@breeze/shared';
+import { formatNumber } from '@/lib/i18n/format';
+import { oneValuePerField, valueOfField } from '../patches/oneValueFilter';
+import { CHIP_TONE } from '../shared/chipTones';
+import { FilterBar } from '../shared/filter';
+import { ObjectList, type ListColumn, type ListQueryState, type ListSource, type ObjectAction } from '../shared/list';
+import { EmptyState } from '../shared/states';
 
 // Derived from the single-source provider list in @breeze/shared.
 export type PsaProvider = PsaProviderId;
@@ -22,8 +28,16 @@ export type PsaConnection = {
   ownerScope?: 'organization' | 'partner';
 };
 
+/** Only these connections can create alert tickets, so only for them Pause stops something. */
+export function createsAlertTickets(connection: PsaConnection): boolean {
+  const provider = psaProviderIdSchema.safeParse(connection.provider);
+  return connection.ownerScope === 'partner' && provider.success && alertTicketingSchemaFor(provider.data) !== null;
+}
+
 type PsaConnectionListProps = {
   connections: PsaConnection[];
+  /** How many there are, when the page was sent fewer. */
+  total?: number;
   /**
    * True for a partner-wide connection the caller may see but not mutate
    * (epic #2135). Row actions are disabled with a tooltip instead of letting
@@ -41,7 +55,7 @@ type PsaConnectionListProps = {
   onImportCompanies?: (connection: PsaConnection) => void;
 };
 
-const providerMeta: Record<PsaProvider, { label: string; className: string }> = {
+export const providerMeta: Record<PsaProvider, { label: string; className: string }> = {
   jira: {
     label: 'Jira',
     className: 'bg-blue-500/10 text-blue-600'
@@ -68,20 +82,21 @@ const providerMeta: Record<PsaProvider, { label: string; className: string }> = 
   }
 };
 
-const statusConfig: Record<PsaConnectionStatus, { labelKey: string; className: string }> = {
-  active: {
-    labelKey: 'states.active',
-    className: 'border-green-200 bg-green-50 text-green-700 dark:border-green-800 dark:bg-green-950 dark:text-green-400'
-  },
-  paused: {
-    labelKey: 'longTail.psa.PsaConnectionList.status.paused',
-    className: 'border-gray-200 bg-gray-50 text-gray-700 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-400'
-  },
-  error: {
-    labelKey: 'states.error',
-    className: 'border-destructive/40 bg-destructive/10 text-destructive'
-  }
+const STATUSES = ['active', 'paused', 'error'] as const satisfies readonly PsaConnectionStatus[];
+const STATUS_VALUES = { status: STATUSES };
+const STATUS_TONE: Record<PsaConnectionStatus, string> = {
+  active: CHIP_TONE.success,
+  paused: CHIP_TONE.neutral,
+  error: CHIP_TONE.danger,
 };
+const statusLabels = (t: TFunction): Record<PsaConnectionStatus, string> => ({
+  active: t('common:states.active'),
+  paused: t('common:longTail.psa.PsaConnectionList.status.paused'),
+  error: t('common:states.error'),
+});
+
+/** A provider this page does not know yet keeps its own word. */
+export const providerLabel = (provider: string): string => providerMeta[provider as PsaProvider]?.label ?? provider;
 
 const ProviderIcon = ({ provider }: { provider: PsaProvider }) => {
   const meta = providerMeta[provider];
@@ -132,14 +147,33 @@ const ProviderIcon = ({ provider }: { provider: PsaProvider }) => {
   })();
 
   return (
-    <span className={`flex h-8 w-8 items-center justify-center rounded-full ${meta.className}`}>
+    <span aria-hidden="true" className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${meta?.className ?? 'bg-muted'}`}>
       {icon}
     </span>
   );
 };
 
+const DEFAULT_COLUMNS = ['provider', 'connection', 'status'];
+
+function matchesConnection(connection: PsaConnection, { filter, search }: ListQueryState): boolean {
+  const status = valueOfField(filter, 'status');
+  if (status !== null && connection.status !== status) return false;
+  const needle = search.trim().toLowerCase();
+  return needle === ''
+    || connection.name.toLowerCase().includes(needle)
+    || providerLabel(connection.provider).toLowerCase().includes(needle);
+}
+
+export function psaConnectionFilterFields(t: TFunction): FilterFieldDefinition[] {
+  return [{
+    key: 'status', label: t('common:labels.status'), category: 'psaConnection', categoryLabel: t('longTail.psa.PsaConnectionList.title'),
+    type: 'enum', operators: ['equals'], enumValues: [...STATUSES], enumLabels: statusLabels(t),
+  }];
+}
+
 export default function PsaConnectionList({
   connections,
+  total = connections.length,
   onEdit,
   onToggleStatus,
   onDelete,
@@ -147,195 +181,154 @@ export default function PsaConnectionList({
   isLockedPartnerWide
 }: PsaConnectionListProps) {
   const { t } = useTranslation('common');
-  const [query, setQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<PsaConnectionStatus | 'all'>('all');
+  // The server sent the first page only: an order of these would look like one of all.
+  const cut = total > connections.length;
 
-  const statusOptions = useMemo(() => {
-    const uniqueStatuses = Array.from(new Set(connections.map(connection => connection.status)));
-    return ['all', ...uniqueStatuses] as const;
-  }, [connections]);
+  const columns = useMemo<ListColumn<PsaConnection>[]>(() => {
+    const labels = statusLabels(t);
+    const statusLabel = (connection: PsaConnection) => labels[connection.status] ?? connection.status;
+    const all: ListColumn<PsaConnection>[] = [
+      {
+        id: 'provider',
+        label: t('longTail.psa.PsaConnectionList.headers.provider'),
+        sortKey: 'provider',
+        exportValue: (connection) => providerLabel(connection.provider),
+        cell: (connection) => (
+          <span className="flex items-center gap-3">
+            <ProviderIcon provider={connection.provider} />
+            <span className="font-medium">{providerLabel(connection.provider)}</span>
+          </span>
+        ),
+      },
+      {
+        id: 'connection',
+        label: t('longTail.psa.PsaConnectionList.headers.connection'),
+        locked: true,
+        card: 'title',
+        sortKey: 'connection',
+        exportValue: (connection) => connection.name,
+        cell: (connection) => (
+          <span className="flex flex-wrap items-center gap-2 font-medium">
+            <span className="break-words">{connection.name}</span>
+            {connection.ownerScope === 'partner' && (
+              <span
+                className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-xs font-medium ${CHIP_TONE.info}`}
+                title={t('longTail.psa.PsaConnectionList.partnerWideTitle')}
+                data-testid="partner-wide-badge"
+              >
+                <Layers className="h-3 w-3" aria-hidden="true" />
+                {t('longTail.psa.PsaConnectionList.allOrgs')}
+              </span>
+            )}
+          </span>
+        ),
+      },
+      {
+        id: 'status',
+        label: t('common:labels.status'),
+        sortKey: 'status',
+        exportValue: statusLabel,
+        cell: (connection) => (
+          <span className={`inline-flex items-center whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium ${STATUS_TONE[connection.status] ?? CHIP_TONE.neutral}`}>
+            {statusLabel(connection)}
+          </span>
+        ),
+      },
+    ];
+    if (!cut) return all;
+    const sortDisabledReason = t('longTail.psa.PsaConnectionList.sortCut');
+    return all.map(({ sortKey: _sortKey, ...column }) => ({ ...column, sortDisabledReason }));
+  }, [t, cut]);
 
-  const filteredConnections = useMemo(() => {
-    const normalizedQuery = query.trim().toLowerCase();
-
-    return connections.filter(connection => {
-      const matchesQuery = normalizedQuery.length === 0
-        ? true
-        : connection.name.toLowerCase().includes(normalizedQuery) ||
-          providerMeta[connection.provider].label.toLowerCase().includes(normalizedQuery);
-      const matchesStatus = statusFilter === 'all' ? true : connection.status === statusFilter;
-
-      return matchesQuery && matchesStatus;
+  // An action is offered when the page hands it down: the page knows who may do what.
+  const actions: ObjectAction<PsaConnection, never>[] = [];
+  const offer = (
+    action: Pick<ObjectAction<PsaConnection, never>, 'id' | 'label' | 'rowLabel' | 'primary' | 'visibleFor' | 'confirm'>,
+    act: ((connection: PsaConnection) => unknown) | undefined,
+  ) => {
+    if (!act) return;
+    actions.push({
+      ...action,
+      surfaces: ['row'],
+      // Shown but off, instead of letting the click land on the server's 403.
+      appliesTo: (connection) => (isLockedPartnerWide?.(connection) ? { reason: t('longTail.psa.PsaConnectionList.partnerWideLocked') } : true),
+      run: async (targets) => {
+        const connection = targets.mode === 'ids' ? connections.find(({ id }) => id === targets.ids[0]) : undefined;
+        if (connection) await act(connection);
+      },
     });
-  }, [connections, query, statusFilter]);
+  };
+  offer({ id: 'edit', label: t('common:actions.edit'), primary: true }, onEdit);
+  offer({
+    id: 'import-companies',
+    label: t('longTail.psa.PsaConnectionList.actions.importCompanies'),
+    visibleFor: ({ provider }) => isOrgImportCapableProvider(provider),
+  }, onImportCompanies);
+  offer({
+    id: 'toggle',
+    label: t('longTail.psa.PsaConnectionList.actions.pause'),
+    rowLabel: ({ status }) => (status === 'active'
+      ? t('longTail.psa.PsaConnectionList.actions.pause')
+      : t('longTail.psa.PsaConnectionList.actions.resume')),
+  }, onToggleStatus && ((connection) => onToggleStatus(connection, connection.status === 'active' ? 'paused' : 'active')));
+  offer({ id: 'delete', label: t('common:actions.delete'), confirm: 'destructive' }, onDelete);
+
+  const supports = useMemo(() => oneValuePerField(STATUS_VALUES, t('longTail.psa.PsaConnectionList.filterNotHere')), [t]);
+  const fields = useMemo(() => psaConnectionFilterFields(t), [t]);
+  const source: ListSource<PsaConnection, never> = { kind: 'static', rows: connections, supports, matches: matchesConnection };
 
   return (
     <div className="rounded-lg border bg-card p-6 shadow-xs">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h2 className="text-lg font-semibold">{t('longTail.psa.PsaConnectionList.title')}</h2>
-          <p className="text-sm text-muted-foreground">
-            {t('longTail.psa.PsaConnectionList.connectionCount', { filtered: filteredConnections.length, total: connections.length })}
-          </p>
-        </div>
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-          <input
-            type="search"
-            placeholder={t('longTail.psa.PsaConnectionList.searchPlaceholder')}
-            value={query}
-            onChange={event => setQuery(event.target.value)}
-            className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring sm:w-56"
-          />
-          <FilterSelect
-            label={t('longTail.psa.PsaConnectionList.filters.statusFilterLabel')}
-            value={statusFilter}
-            onChange={event => setStatusFilter(event.target.value as PsaConnectionStatus | 'all')}
-            className="w-full sm:w-40"
-          >
-            {statusOptions.map(status => (
-              <option key={status} value={status}>
-                {status === 'all' ? t('longTail.psa.PsaConnectionList.filters.allStatuses') : t(/* i18n-dynamic */ (statusConfig[status as PsaConnectionStatus] ?? statusConfig.active).labelKey)}
-              </option>
-            ))}
-          </FilterSelect>
-        </div>
-      </div>
-
-      <div className="mt-6 overflow-x-auto rounded-md border">
-        <table className="min-w-full divide-y">
-          <thead className="bg-muted/40">
-            <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              <th className="px-4 py-3">{t('longTail.psa.PsaConnectionList.headers.provider')}</th>
-              <th className="px-4 py-3">{t('longTail.psa.PsaConnectionList.headers.connection')}</th>
-              <th className="px-4 py-3">{t('common:labels.status')}</th>
-              <th className="px-4 py-3 text-right">{t('common:labels.actions')}</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y">
-            {filteredConnections.length === 0 ? (
-              <tr>
-                <td colSpan={4} className="px-4 py-12 text-center">
-                  <div className="space-y-2">
-                    <div className="mx-auto h-12 w-12 rounded-full bg-muted flex items-center justify-center">
-                      <svg
-                        className="h-6 w-6 text-muted-foreground"
-                        fill="none"
-                        viewBox="0 0 24 24"
-                        stroke="currentColor"
-                      >
-                        <path
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          strokeWidth={1.5}
-                          d="M12 6v6l4 2M20 12a8 8 0 11-16 0 8 8 0 0116 0z"
-                        />
-                      </svg>
-                    </div>
-                    <p className="text-sm font-medium text-muted-foreground">{t('longTail.psa.PsaConnectionList.empty.title')}</p>
-                    <p className="text-sm text-muted-foreground">
-                      {connections.length === 0
-                        ? t('longTail.psa.PsaConnectionList.empty.noConnections')
-                        : t('longTail.psa.PsaConnectionList.empty.noMatches')}
-                    </p>
-                  </div>
-                </td>
-              </tr>
-            ) : (
-              filteredConnections.map(connection => {
-                // Defensive fallback: an unexpected status string must not
-                // crash the whole list render.
-                const statusStyle = statusConfig[connection.status] ?? statusConfig.active;
-                const locked = isLockedPartnerWide?.(connection) ?? false;
-                const lockedReason = t('longTail.psa.PsaConnectionList.partnerWideLocked');
-                return (
-                  <tr key={connection.id} className="transition hover:bg-muted/40">
-                    <td className="px-4 py-3">
-                      <div className="flex items-center gap-3">
-                        <ProviderIcon provider={connection.provider} />
-                        <span className="text-sm font-medium">{providerMeta[connection.provider].label}</span>
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 text-sm font-medium">
-                      <div className="flex items-center gap-2">
-                        <span>{connection.name}</span>
-                        {connection.ownerScope === 'partner' && (
-                          <span
-                            className="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary"
-                            title={t('longTail.psa.PsaConnectionList.partnerWideTitle')}
-                            data-testid="partner-wide-badge"
-                          >
-                            <Layers className="h-3 w-3" />
-                            {t('longTail.psa.PsaConnectionList.allOrgs')}
-                          </span>
-                        )}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 text-sm">
-                      <span className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium ${statusStyle.className}`}>
-                        {t(/* i18n-dynamic */ statusStyle.labelKey)}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      {/* Partner-wide rows a restricted user cannot mutate:
-                          disable rather than let them click into a 403 toast.
-                          The server gate is authoritative either way. */}
-                      <div className="flex justify-end gap-2">
-                        {onImportCompanies && isOrgImportCapableProvider(connection.provider) && (
-                          <button
-                            type="button"
-                            onClick={() => onImportCompanies(connection)}
-                            disabled={locked}
-                            title={locked ? lockedReason : undefined}
-                            className="rounded-md border px-3 py-1 text-xs font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
-                            data-testid="psa-connection-import-companies"
-                          >
-                            {t('longTail.psa.PsaConnectionList.actions.importCompanies')}
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => onEdit?.(connection)}
-                          disabled={locked}
-                          title={locked ? lockedReason : undefined}
-                          className="rounded-md border px-3 py-1 text-xs font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
-                          data-testid="psa-connection-edit"
-                        >
-                          {t('common:actions.edit')}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onToggleStatus?.(
-                            connection,
-                            connection.status === 'active' ? 'paused' : 'active'
-                          )}
-                          disabled={locked}
-                          title={locked ? lockedReason : undefined}
-                          className="rounded-md border px-3 py-1 text-xs font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
-                          data-testid="psa-connection-toggle"
-                        >
-                          {connection.status === 'active' ? t('longTail.psa.PsaConnectionList.actions.pause') : t('longTail.psa.PsaConnectionList.actions.resume')}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onDelete?.(connection)}
-                          disabled={locked}
-                          title={locked ? lockedReason : undefined}
-                          className="rounded-md border border-destructive/40 px-3 py-1 text-xs font-medium text-destructive hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-50"
-                          data-testid="psa-connection-delete"
-                        >
-                          {t('common:actions.delete')}
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
+      <h2 className="text-lg font-semibold">{t('longTail.psa.PsaConnectionList.title')}</h2>
+      {connections.length > 0 && (
+        <p className="mt-2 text-sm text-muted-foreground" data-testid="psa-pause-help">
+          {connections.some(createsAlertTickets)
+            ? t('longTail.psa.PsaConnectionList.pauseHelp')
+            : t('longTail.psa.PsaConnectionList.pauseHelpNoTickets')}
+        </p>
+      )}
+      {cut && (
+        <p className="mt-2 text-sm text-warning-ink" data-testid="psa-connections-cut">
+          {t('longTail.psa.PsaConnectionList.cut', { shown: formatNumber(connections.length), total: formatNumber(total) })}
+        </p>
+      )}
+      <div className="mt-4">
+        <ObjectList<PsaConnection, never>
+          listId="psa-connections"
+          hashPrefix="connections"
+          label={t('longTail.psa.PsaConnectionList.title')}
+          object={t('longTail.psa.PsaConnectionList.object')}
+          columns={columns}
+          defaultColumns={DEFAULT_COLUMNS}
+          source={source}
+          // An order saved or linked earlier does not apply to a part of the connections.
+          sortAllowed={() => !cut}
+          getRowId={(connection) => connection.id}
+          getRowLabel={(connection) => connection.name}
+          rowSelection={false}
+          actions={actions}
+          toolbar={(list) => (
+            <FilterBar
+              state={list}
+              fields={fields}
+              supports={supports}
+              advanced={false}
+              search={{ scope: t('longTail.psa.PsaConnectionList.searchPlaceholder'), wait: false }}
+              testId="psa-connections-filter"
+            />
+          )}
+          states={{
+            empty: (
+              <EmptyState
+                title={t('longTail.psa.PsaConnectionList.empty.title')}
+                description={t('longTail.psa.PsaConnectionList.empty.noConnections')}
+                testId="psa-connections-empty"
+              />
+            ),
+          }}
+          testId="psa-connections"
+        />
       </div>
     </div>
   );
 }
-
-export { providerMeta };

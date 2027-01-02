@@ -1,3 +1,4 @@
+import { BULK_GROUP_MEMBERSHIP_CAP as SHARED_BULK_GROUP_MEMBERSHIP_CAP } from '@breeze/shared';
 import { describe, expect, it } from 'vitest';
 import {
   BULK_GROUP_MEMBERSHIP_CAP,
@@ -19,8 +20,8 @@ const many = (n: number, orgOf: (i: number) => string = () => 'org-1') =>
   Array.from({ length: n }, (_, i) => agent(`d${i}`, orgOf(i)));
 
 describe('bulkGroupMembershipBlock', () => {
-  it('mirrors the API cap (routes/groups.ts BULK_GROUP_MEMBERSHIP_CAP)', () => {
-    expect(BULK_GROUP_MEMBERSHIP_CAP).toBe(500);
+  it('equals the shared cap the API enforces', () => {
+    expect(BULK_GROUP_MEMBERSHIP_CAP).toBe(SHARED_BULK_GROUP_MEMBERSHIP_CAP);
   });
 
   it('allows a single-org agent selection', () => {

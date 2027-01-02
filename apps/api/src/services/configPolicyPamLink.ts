@@ -24,6 +24,7 @@
  * and MCP tools also check before any work (routes/configurationPolicies/
  * pamLinkGate.ts, aiCallerPamManagePolicyRefusal), with the same refusal body.
  */
+import type { PolicyHandoverRefusalCode } from '@breeze/shared';
 import { and, eq } from 'drizzle-orm';
 import { db } from '../db';
 import { configPolicyFeatureLinks, configurationPolicies } from '../db/schema';
@@ -37,7 +38,7 @@ export const PAM_LINK_MANAGE_POLICY_MESSAGE =
   + 'activating, deactivating or deleting a policy that carries them, or creating or copying a policy under one, '
   + 'requires the pam.manage_policy permission.';
 
-export const PAM_LINK_REFUSAL_CODE = 'PAM_MANAGE_POLICY_REQUIRED' as const;
+export const PAM_LINK_REFUSAL_CODE = 'PAM_MANAGE_POLICY_REQUIRED' as const satisfies PolicyHandoverRefusalCode;
 
 type PamRefusalCode = typeof PAM_LINK_REFUSAL_CODE | 'MFA_REQUIRED';
 

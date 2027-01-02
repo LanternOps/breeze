@@ -50,6 +50,8 @@ Breeze states only what CI tests:
 
 The default stays 16. Moving it is a separate, announced decision.
 
+The server must be built with **ICU** support. The official `postgres` images (Debian and Alpine variants), the `pgvector/pgvector` images and the major managed services are. Breeze creates one ICU collation, `public.natural_sort`, so the device list sorts names naturally (`host-2` before `host-10`). On a server without ICU, the migration fails with an error that names the problem, and the API does not start. If you run migrations yourself (`AUTO_MIGRATE=false`), the error appears in that run, and sorting the device list fails until the migration has applied. After an operating-system or ICU upgrade, Postgres may warn that the collation version changed when the collation is first used. No index uses this collation, so nothing needs rebuilding. To clear the warning, run `ALTER COLLATION public.natural_sort REFRESH VERSION;` as the database owner.
+
 **Running 17 or 18:**
 
 - **New install:** before the first start, set `POSTGRES_IMAGE_REF` in `.env` to a reviewed digest of `pgvector/pgvector:pg17` or `pgvector/pgvector:pg18`. With `guided-setup.sh`, answer **no** when it asks to start Breeze, edit `.env`, then run the start commands it prints.
@@ -57,11 +59,11 @@ The default stays 16. Moving it is a separate, announced decision.
 - Use a `docker-compose.yml` from a release that sets `PGDATA` on the `postgres` service. On older files a Postgres 18 image refuses to start, because its default data directory moved outside the volume mount.
 - The host `pg_dump` that `scripts/backup.sh` uses must be the same major as the server or newer.
 
-**Redis:** Breeze is tested against Redis 8.x. Redis 7 is no longer tested. Set `REDIS_IMAGE_REF` to a reviewed digest of a Redis 8.x image.
+**Redis:** Breeze is tested against Redis 8.x. Redis 7 is no longer tested. Set `REDIS_IMAGE_REF` to a reviewed digest of Redis 8.12.2 or a later 8.x image; 8.12.2 is a [security release](/deploy/upgrades/#redis-8122-security-release).
 
 **Upgrading Redis from 7 to 8:** see [Redis 7 to 8](/deploy/upgrades/#redis-7-to-8) in the Upgrade Guide.
 
-An optional monitoring stack (Prometheus, Grafana, Alertmanager, Loki, Promtail, exporters) is available as a separate overlay — see [Monitoring](#adding-monitoring).
+An optional monitoring stack (Prometheus, Grafana, Alertmanager, Loki, Alloy, exporters) is available as a separate overlay — see [Monitoring](#adding-monitoring).
 
 An optional **`m365-graph-read-executor`** sidecar (published as `ghcr.io/lanternops/breeze/m365-graph-read-executor`) isolates the Microsoft 365 customer Graph-read certificate and Key Vault access away from the API. It is only exercised when Customer Graph-read consent is enabled (`M365_CUSTOMER_GRAPH_READ_ONBOARDING_ENABLED=true`); otherwise it sits idle and can be left undeployed. It is not part of the bundled compose files by default — see [Customer Microsoft 365 Graph-read consent](/deploy/environment/#customer-microsoft-365-graph-read-consent-optional) for the full variable contract, including the private base URL and read-only signing-key mount it depends on.
 
@@ -161,9 +163,15 @@ The customer portal is served under the `/portal` path on your main domain (for 
    the API crash-loops instead of starting.
 
    ```bash
-   BREEZE_BOOTSTRAP_ADMIN_EMAIL=you@yourdomain.com
-   BREEZE_BOOTSTRAP_ADMIN_PASSWORD="$(openssl rand -base64 24)"
+   sed -i "s|^BREEZE_BOOTSTRAP_ADMIN_EMAIL=.*|BREEZE_BOOTSTRAP_ADMIN_EMAIL=you@yourdomain.com|" .env
+   sed -i "s|^BREEZE_BOOTSTRAP_ADMIN_PASSWORD=.*|BREEZE_BOOTSTRAP_ADMIN_PASSWORD=$(openssl rand -base64 24)|" .env
+
+   # Shows the generated password for your first login
+   grep '^BREEZE_BOOTSTRAP_ADMIN_PASSWORD=' .env
    ```
+
+   Run these in a shell. Do not paste a `$(…)` command into `.env`: Docker
+   Compose does not run commands there, so the text itself becomes the password.
 
    <Aside type="caution">
      The password must be at least 16 characters and can't look like a
@@ -241,7 +249,9 @@ The customer portal is served under the `/portal` path on your main domain (for 
 
 ## Adding Monitoring
 
-The monitoring stack lives in a separate compose overlay file (`docker-compose.monitoring.yml`) and includes Prometheus, Grafana, Alertmanager, Loki, Promtail, and database exporters.
+The monitoring stack lives in a separate compose overlay file (`docker-compose.monitoring.yml`) and includes Prometheus, Grafana, Alertmanager, Loki, Alloy, and database exporters.
+
+With [several API containers](/deploy/scaling/#several-api-containers), do not run the command below: it leaves out their Compose file. Follow [Monitoring several API containers](/deploy/scaling/#monitoring-several-api-containers).
 
 To deploy with monitoring:
 
@@ -249,10 +259,12 @@ To deploy with monitoring:
 docker compose -f docker-compose.yml -f docker-compose.monitoring.yml up -d
 ```
 
-Add a Grafana password to `.env`:
+To keep the stack, name both files in `.env`, so that every `docker compose` command, the upgrade script and the boot service use them. See [Keep the stack across upgrades and reboots](/monitoring/stack/#keep-the-stack-across-upgrades-and-reboots).
+
+Generate a Grafana password. The command writes it into `.env`:
 
 ```bash
-GRAFANA_ADMIN_PASSWORD=$(openssl rand -base64 16 | tr -d '/+=')
+sed -i "s|^GRAFANA_ADMIN_PASSWORD=.*|GRAFANA_ADMIN_PASSWORD=$(openssl rand -hex 16)|" .env
 ```
 
 Grafana is available at `http://127.0.0.1:3000` (localhost only by default).
@@ -305,6 +317,8 @@ Since v0.112.0 every release publishes a **signed image inventory** — `release
 
 ## Resource Tuning
 
+[Prerequisites](/getting-started/prerequisites/#measured-sizes) has the server sizes that we measured. [Scaling](/deploy/scaling/) shows when to move the background jobs to their own container, and how to run more than one API container (Beta).
+
 Override default resource limits via environment variables:
 
 ```bash
@@ -314,11 +328,12 @@ REDIS_MAXMEMORY=512mb
 
 ### Redis Authentication
 
-Redis password authentication is **required in production**. The API will refuse to start if `REDIS_URL` doesn't carry a password. The secret-generation loop above already produces `REDIS_PASSWORD`; pair it with a `REDIS_URL` that uses it:
+Redis password authentication is **required in production**. The API will refuse to start if `REDIS_URL` doesn't carry a password. The secret-generation commands above already write `REDIS_PASSWORD` and a `REDIS_URL` that uses it. To set them again, run in a shell:
 
 ```bash
-REDIS_PASSWORD=$(openssl rand -hex 32)
-REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379
+REDIS_PASSWORD="$(openssl rand -hex 32)"
+sed -i "s|^REDIS_PASSWORD=.*|REDIS_PASSWORD=${REDIS_PASSWORD}|" .env
+sed -i "s|^REDIS_URL=.*|REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379|" .env
 ```
 
 The `docker-compose.yml` passes `REDIS_PASSWORD` to the Redis container automatically. See [Environment Variables](/deploy/environment/) for details.

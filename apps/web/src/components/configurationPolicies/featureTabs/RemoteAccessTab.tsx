@@ -19,6 +19,7 @@ type RemoteAccessSettings = {
   // API applies its own IS_HOSTED-keyed defaults when no policy is configured.
   clipboardHostToViewer: boolean;
   clipboardViewerToHost: boolean;
+  blankWallpaper: boolean;
   enableProxy: boolean;
   defaultAllowedPorts: number[];
   autoEnableProxy: boolean;
@@ -43,6 +44,7 @@ const defaults: RemoteAccessSettings = {
   remoteTools: true,
   clipboardHostToViewer: true,
   clipboardViewerToHost: true,
+  blankWallpaper: true,
   enableProxy: false,
   defaultAllowedPorts: [80, 443, 8080, 8443],
   autoEnableProxy: false,
@@ -206,7 +208,7 @@ export default function RemoteAccessTab({
   };
   const handleRemove = async () => {
     if (!existingLink) return;
-    const ok = await remove(existingLink.id);
+    const ok = await remove(existingLink.id, { toParent: !!parentLink });
     if (ok) onLinkChanged(null, "remote_access");
   };
   // Revert = delete the child's own override link, falling back to the
@@ -214,7 +216,7 @@ export default function RemoteAccessTab({
   // remove path, so the detail page's own featureLinks state doesn't go stale.
   const handleRevert = async () => {
     if (!existingLink) return;
-    const ok = await remove(existingLink.id);
+    const ok = await remove(existingLink.id, { toParent: !!parentLink });
     if (ok) onLinkChanged(null, "remote_access");
   };
   return (
@@ -290,6 +292,16 @@ export default function RemoteAccessTab({
             )}
             checked={settings.clipboardViewerToHost}
             onChange={(v) => update("clipboardViewerToHost", v)}
+          />
+          <ToggleRow
+            label={i18n.t(
+              "policies:configurationPolicies.featureTabs.remoteAccessTab.blackOutWallpaper",
+            )}
+            description={i18n.t(
+              "policies:configurationPolicies.featureTabs.remoteAccessTab.blackOutWallpaperDescription",
+            )}
+            checked={settings.blankWallpaper}
+            onChange={(v) => update("blankWallpaper", v)}
           />
         </div>
 

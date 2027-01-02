@@ -642,6 +642,39 @@ describe('bmr routes', () => {
     expect(insertMock).not.toHaveBeenCalled();
   });
 
+  it.each(['full', 'bare_metal', 'selective'])('refuses a %s recovery token even for a promoted checkpoint', async (restoreType) => {
+    selectMock.mockReturnValueOnce(chainMock([{
+      id: SNAPSHOT_ID, orgId: ORG_ID, deviceId: DEVICE_ID, bareMetalRestorable: true,
+      coverageKind: 'seed_checkpoint', seedPromotedAt: new Date(), seedDroppedAt: null, fileIndexStatus: 'complete',
+    }]));
+    insertMock.mockReturnValueOnce(chainMock([makeTokenSummary({ deviceId: DEVICE_ID })]));
+    const res = await app.request('/backup/bmr/tokens', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+      body: JSON.stringify({
+        snapshotId: SNAPSHOT_ID, restoreType, expiresInHours: 24,
+        targetConfig: { targetPaths: { '/home/a.txt': '/restore/a.txt' } },
+      }),
+    });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ error: 'checkpoint_selective_only' });
+    expect(insertMock).not.toHaveBeenCalled();
+  });
+
+  it.each([null, 'selection_complete'])('still issues a selective token for ordinary coverage %s', async (coverageKind) => {
+    selectMock.mockReturnValueOnce(chainMock([{
+      id: SNAPSHOT_ID, orgId: ORG_ID, deviceId: DEVICE_ID, bareMetalRestorable: false, coverageKind,
+    }]));
+    insertMock.mockReturnValueOnce(chainMock([makeTokenSummary({ restoreType: 'selective' })]));
+    const res = await app.request('/backup/bmr/tokens', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+      body: JSON.stringify({ snapshotId: SNAPSHOT_ID, restoreType: 'selective' }),
+    });
+    expect(res.status).toBe(201);
+    expect(await res.json()).toMatchObject({ restoreType: 'selective' });
+  });
+
   it('POST /bmr/tokens bare_metal: a restorable snapshot still mints a token', async () => {
     selectMock.mockReturnValueOnce(chainMock([
       {
@@ -728,6 +761,65 @@ describe('bmr routes', () => {
 
     expect(res.status).toBe(201);
     expect((await res.json()).requiresRecoveryHelper).toBe(true);
+  });
+
+  describe('GET /bmr/tokens device names (#14316)', () => {
+    const baseRow = {
+      id: TOKEN_ID,
+      deviceId: DEVICE_ID,
+      snapshotId: SNAPSHOT_ID,
+      restoreType: 'full',
+      status: 'active',
+      createdAt: new Date('2026-12-01T00:00:00Z'),
+      expiresAt: new Date('2026-12-02T00:00:00Z'),
+      authenticatedAt: null,
+      completedAt: null,
+      usedAt: null,
+    };
+
+    it('returns the hostname and display name of the token device', async () => {
+      selectMock.mockImplementation(() => chainMock([
+        { ...baseRow, deviceHostname: 'host-01', deviceDisplayName: 'Front desk PC' },
+      ]));
+
+      const res = await app.request('/backup/bmr/tokens', { headers: { Authorization: 'Bearer token' } });
+
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.data[0].device).toEqual({ hostname: 'host-01', displayName: 'Front desk PC' });
+    });
+
+    it('returns device null when the join finds no visible device, and still lists the token', async () => {
+      selectMock.mockImplementation(() => chainMock([
+        { ...baseRow, deviceHostname: null, deviceDisplayName: null },
+      ]));
+
+      const res = await app.request('/backup/bmr/tokens', { headers: { Authorization: 'Bearer token' } });
+
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.data).toHaveLength(1);
+      expect(body.data[0].id).toBe(TOKEN_ID);
+      expect(body.data[0].device).toBeNull();
+    });
+  });
+
+  describe('GET /bmr/tokens total', () => {
+    it('sends how many tokens there are beside the page', async () => {
+      const listed: Array<ReturnType<typeof chainMock>> = [];
+      selectMock.mockImplementation(((columns?: Record<string, unknown>) => {
+        const chain = chainMock(columns && 'total' in columns ? [{ total: 205 }] : []);
+        listed.push(chain);
+        return chain;
+      }) as any);
+      const res = await app.request('/backup/bmr/tokens?limit=100&offset=100', { headers: { Authorization: 'Bearer token' } });
+      expect(res.status).toBe(200);
+      expect((await res.json()).pagination).toEqual({ limit: 100, offset: 100, count: 0, total: 205 });
+      // The total counts under the very condition that selects the rows.
+      const [rows, total] = listed.slice(-2).map((chain) => (chain as any).where.mock.calls[0][0]);
+      expect(rows).toBeDefined();
+      expect(total).toBe(rows);
+    });
   });
 
   describe('recovery token second factor', () => {
@@ -1080,7 +1172,7 @@ describe('bmr routes', () => {
     });
   });
 
-  const authenticateRows = () => {
+  const authenticateRows = (snapshot: Record<string, unknown> = {}) => {
     selectMock
       .mockReturnValueOnce(chainMock([{
         id: TOKEN_ID, orgId: ORG_ID, deviceId: DEVICE_ID, snapshotId: SNAPSHOT_ID,
@@ -1093,7 +1185,7 @@ describe('bmr routes', () => {
         configId: null, snapshotId: 'snap-ext-001', label: 'Backup', location: null,
         timestamp: new Date('2026-03-29T12:34:56.000Z'), size: 1234, fileCount: 12,
         metadata: { providerType: 's3' }, backupType: 'file', isIncremental: false,
-        hardwareProfile: null, systemStateManifest: null,
+        hardwareProfile: null, systemStateManifest: null, ...snapshot,
       }]))
       .mockReturnValueOnce(chainMock([{ configId: null }]))
       .mockReturnValueOnce(chainMock([{ id: DEVICE_ID, hostname: 'srv-01', osType: 'windows' }]));
@@ -1131,6 +1223,22 @@ describe('bmr routes', () => {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ token: VALID_RECOVERY_TOKEN }),
+  });
+
+  it('authenticate refuses v4 before authenticating the token', async () => {
+    authenticateRows({ metadata: { manifestFormatVersion: 4 } });
+    const res = await authenticate();
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ error: 'client_manifest_segments_required' });
+    expect(updateMock).toHaveBeenCalledTimes(1); // stale-token sweep only
+  });
+
+  it('authenticate refuses a previously issued token for a dropped checkpoint before updating it', async () => {
+    authenticateRows({ coverageKind: 'seed_checkpoint', seedDroppedAt: new Date() });
+    const res = await authenticate();
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ error: 'checkpoint_selective_only' });
+    expect(updateMock).toHaveBeenCalledTimes(1); // stale-token sweep only
   });
 
   it('authenticate (#7081): a prefixed snapshot gets a token-mode download with the logical path and no raw destination config', async () => {
@@ -3203,6 +3311,27 @@ describe('enforcePublicRateLimit — unresolved client IP (#5409)', () => {
     const res: any = await enforcePublicRateLimit(fakeCtx(), 'complete', 5);
     expect(res.status).toBe(429);
     expect(Number(res.headers['Retry-After'])).toBeGreaterThanOrEqual(29);
+  });
+
+  // The recovery helper sends its report again after a 429. Several machines
+  // behind one address must not lock each other out with their own retries.
+  it('gives the slot of a refused completion report back, and only of that action', async () => {
+    const actions = ['authenticate', 'complete', 'exchange', 'download', 'progress', 'binary-signature'] as const;
+    const prev = process.env.TRUST_PROXY_HEADERS;
+    process.env.TRUST_PROXY_HEADERS = 'false';
+    try {
+      for (const action of actions) {
+        await enforcePublicRateLimit(fakeCtx('203.0.113.7'), action, 5);
+      }
+    } finally {
+      if (prev === undefined) delete process.env.TRUST_PROXY_HEADERS;
+      else process.env.TRUST_PROXY_HEADERS = prev;
+    }
+    const refunds = (rateLimiterMock.mock.calls as unknown[][]).map((call) =>
+      Boolean((call[5] as { refundOnReject?: boolean } | undefined)?.refundOnReject));
+    expect(refunds).toEqual(actions.map((action) => action === 'complete'));
+    const [, , limit, window, cost] = rateLimiterMock.mock.calls[1] as unknown as [unknown, string, number, number, number];
+    expect([limit, window, cost]).toEqual([5, 60, 1]);
   });
 });
 

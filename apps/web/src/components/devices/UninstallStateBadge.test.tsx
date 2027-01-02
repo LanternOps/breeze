@@ -2,7 +2,7 @@ import "@/lib/i18n";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import UninstallStateBadge from "./UninstallStateBadge";
-import type { Device } from "./DeviceList";
+import type { Device } from "./deviceTypes";
 
 // #3987 item 7 — what happened to the agent-uninstall a Remove queued.
 

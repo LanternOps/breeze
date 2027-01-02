@@ -12,3 +12,9 @@ import _ "embed"
 //
 //go:embed windows/breeze-agent-user-task.xml
 var WindowsUserHelperTaskXML []byte
+
+// LinuxUserHelperUnit is breeze-agent-user.service, the same file
+// install-linux.sh copies, so the agent installs the unit the installer ships.
+//
+//go:embed systemd/breeze-agent-user.service
+var LinuxUserHelperUnit []byte

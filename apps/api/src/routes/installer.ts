@@ -447,6 +447,12 @@ installerRoutes.get("/bootstrap/:token", async (c) => {
   if (!allowLegacyGetBootstrap()) {
     return c.json(INVALID_TOKEN_RESPONSE.body, INVALID_TOKEN_RESPONSE.status);
   }
+  // Hono runs this handler for HEAD and drops the body, so a HEAD would
+  // redeem the token and throw the child key away (#13820).
+  if (c.req.method === "HEAD") {
+    c.header("Allow", "GET");
+    return c.json({ error: "method not allowed" }, 405);
+  }
   return redeemBootstrapToken(c, c.req.param("token"));
 });
 

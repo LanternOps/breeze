@@ -1,7 +1,15 @@
 import { and, eq } from 'drizzle-orm';
-import { sql } from 'drizzle-orm';
 import { db } from '../../db';
 import { devices } from '../../db/schema';
+import {
+  interfaceHistory,
+  portalDailyNetworkVolume,
+  portalRollupSeries,
+  type InterfaceHistoryRow,
+  type PortalRollupRow,
+  type PortalVolumeRow,
+  type TenantScope,
+} from '../metricsStore';
 import { dateFromSqlValue } from './sqlTimestamp';
 
 export const PORTAL_PERFORMANCE_RANGES = ['24h', '7d', '30d'] as const;
@@ -27,29 +35,6 @@ const PERFORMANCE_METRICS = [
 
 type MetricName = (typeof PERFORMANCE_METRICS)[number][0];
 type MetricKey = (typeof PERFORMANCE_METRICS)[number][1];
-
-type RollupRow = {
-  bucket_start: Date | string;
-  metric_name: string;
-  avg_value: number | string | null;
-  max_value: number | string | null;
-};
-
-type VolumeRow = {
-  day: Date | string;
-  network_in_bytes: string | number | bigint | null;
-  network_out_bytes: string | number | bigint | null;
-};
-
-type InterfaceRow = {
-  bucket_start: Date | string;
-  name: string;
-  speed: number | string | null;
-  in_bytes_per_sec: number | string | null;
-  out_bytes_per_sec: number | string | null;
-  in_errors: number | string | null;
-  out_errors: number | string | null;
-};
 
 function numberOrNull(value: number | string | null | undefined): number | null {
   if (value == null) return null;
@@ -82,119 +67,30 @@ export function performanceRange(range: PortalPerformanceRange, now: Date) {
   };
 }
 
-function metricNameSql() {
-  return sql.join(PERFORMANCE_METRICS.map(([name]) => sql`${name}`), sql`, `);
+const PERFORMANCE_METRIC_NAMES = PERFORMANCE_METRICS.map(([name]) => name);
+
+/** The device-free portal reads cover the whole org; a device read narrows to it. */
+const portalScope = (orgId: string, deviceId?: string): TenantScope => ({
+  orgIds: [orgId],
+  ...(deviceId ? { deviceIds: [deviceId] } : {}),
+});
+
+function rollups(orgId: string, range: PortalPerformanceRange, now: Date, deviceId?: string) {
+  const cfg = performanceRange(range, now);
+  return portalRollupSeries(portalScope(orgId, deviceId), { from: cfg.requestedFrom, to: now }, {
+    bucketSeconds: cfg.bucketSeconds,
+    metricNames: PERFORMANCE_METRIC_NAMES,
+  });
 }
 
-async function rollups(
-  orgId: string,
-  range: PortalPerformanceRange,
-  now: Date,
-  deviceId?: string,
-): Promise<RollupRow[]> {
+function dailyNetworkVolume(orgId: string, range: PortalPerformanceRange, now: Date, deviceId?: string) {
   const cfg = performanceRange(range, now);
-  const bucket = sql.raw(String(cfg.bucketSeconds));
-  const deviceClause = deviceId ? sql`AND mr.device_id = ${deviceId}` : sql``;
-  return [...await db.execute<RollupRow>(sql`
-    SELECT
-      mr.bucket_start,
-      mr.metric_name,
-      (
-        sum(mr.avg_value * mr.sample_count)
-        / nullif(sum(mr.sample_count), 0)
-      )::double precision AS avg_value,
-      max(mr.max_value)::double precision AS max_value
-    FROM metric_rollups mr
-    INNER JOIN devices d ON d.id = mr.device_id AND d.org_id = mr.org_id
-    WHERE mr.org_id = ${orgId}
-      ${deviceClause}
-      AND d.org_id = ${orgId}
-      AND d.is_ephemeral = false
-      AND mr.source_table = 'device_metrics'
-      AND mr.bucket_seconds = ${bucket}
-      AND mr.metric_name IN (${metricNameSql()})
-      AND mr.sample_count > 0
-      AND mr.bucket_start >= ${cfg.requestedFrom.toISOString()}::timestamp
-      AND mr.bucket_start < ${now.toISOString()}::timestamp
-    GROUP BY mr.bucket_start, mr.metric_name
-    ORDER BY mr.bucket_start, mr.metric_name
-  `)];
+  return portalDailyNetworkVolume(portalScope(orgId, deviceId), { from: cfg.coveredFrom, to: now });
 }
 
-async function dailyNetworkVolume(
-  orgId: string,
-  range: PortalPerformanceRange,
-  now: Date,
-  deviceId?: string,
-): Promise<VolumeRow[]> {
+function deviceInterfaceSeries(orgId: string, deviceId: string, range: PortalPerformanceRange, now: Date) {
   const cfg = performanceRange(range, now);
-  const deviceClause = deviceId ? sql`AND dm.device_id = ${deviceId}` : sql``;
-  return [...await db.execute<VolumeRow>(sql`
-    SELECT
-      date_bin(interval '1 day', dm.timestamp, timestamp 'epoch') AS day,
-      coalesce(sum(dm.network_in_bytes), 0)::text AS network_in_bytes,
-      coalesce(sum(dm.network_out_bytes), 0)::text AS network_out_bytes
-    FROM device_metrics dm
-    INNER JOIN devices d ON d.id = dm.device_id AND d.org_id = dm.org_id
-    WHERE dm.org_id = ${orgId}
-      ${deviceClause}
-      AND d.org_id = ${orgId}
-      AND d.is_ephemeral = false
-      AND dm.timestamp >= ${cfg.coveredFrom.toISOString()}::timestamp
-      AND dm.timestamp < ${now.toISOString()}::timestamp
-    GROUP BY day
-    ORDER BY day
-  `)];
-}
-
-async function deviceInterfaceSeries(
-  orgId: string,
-  deviceId: string,
-  range: PortalPerformanceRange,
-  now: Date,
-): Promise<InterfaceRow[]> {
-  const cfg = performanceRange(range, now);
-  const bucket = sql.raw(String(cfg.bucketSeconds));
-  return [...await db.execute<InterfaceRow>(sql`
-    WITH expanded AS (
-      SELECT
-        date_bin(make_interval(secs => ${bucket}), dm.timestamp, timestamp 'epoch') AS bucket_start,
-        dm.timestamp,
-        stat.value
-      FROM device_metrics dm
-      INNER JOIN devices d ON d.id = dm.device_id AND d.org_id = dm.org_id
-      CROSS JOIN LATERAL jsonb_array_elements(
-        CASE WHEN jsonb_typeof(dm.interface_stats) = 'array' THEN dm.interface_stats ELSE '[]'::jsonb END
-      ) AS stat(value)
-      WHERE dm.org_id = ${orgId}
-        AND dm.device_id = ${deviceId}
-        AND d.org_id = ${orgId}
-        AND d.is_ephemeral = false
-        AND dm.timestamp >= ${cfg.coveredFrom.toISOString()}::timestamp
-        AND dm.timestamp < ${now.toISOString()}::timestamp
-        AND jsonb_typeof(stat.value -> 'name') = 'string'
-    ), ranked AS (
-      SELECT
-        bucket_start,
-        value,
-        row_number() OVER (
-          PARTITION BY bucket_start, value ->> 'name'
-          ORDER BY timestamp DESC
-        ) AS rn
-      FROM expanded
-    )
-    SELECT
-      bucket_start,
-      value ->> 'name' AS name,
-      CASE WHEN jsonb_typeof(value -> 'speed') = 'number' THEN (value ->> 'speed')::double precision END AS speed,
-      CASE WHEN jsonb_typeof(value -> 'inBytesPerSec') = 'number' THEN (value ->> 'inBytesPerSec')::double precision END AS in_bytes_per_sec,
-      CASE WHEN jsonb_typeof(value -> 'outBytesPerSec') = 'number' THEN (value ->> 'outBytesPerSec')::double precision END AS out_bytes_per_sec,
-      CASE WHEN jsonb_typeof(value -> 'inErrors') = 'number' THEN (value ->> 'inErrors')::double precision END AS in_errors,
-      CASE WHEN jsonb_typeof(value -> 'outErrors') = 'number' THEN (value ->> 'outErrors')::double precision END AS out_errors
-    FROM ranked
-    WHERE rn = 1 AND nullif(value ->> 'name', '') IS NOT NULL
-    ORDER BY bucket_start, name
-  `)];
+  return interfaceHistory(portalScope(orgId), { from: cfg.coveredFrom, to: now }, deviceId, cfg.bucketSeconds);
 }
 
 function emptyMetricPoint() {
@@ -204,7 +100,7 @@ function emptyMetricPoint() {
   >;
 }
 
-function buildSeries(rows: RollupRow[]) {
+function buildSeries(rows: PortalRollupRow[]) {
   const byBucket = new Map<string, ReturnType<typeof emptyMetricPoint>>();
   const keyByName = new Map<MetricName, MetricKey>(PERFORMANCE_METRICS);
   for (const row of rows) {
@@ -221,7 +117,7 @@ function buildSeries(rows: RollupRow[]) {
   return [...byBucket.entries()].map(([timestamp, metrics]) => ({ timestamp, metrics }));
 }
 
-function buildVolumes(rows: VolumeRow[]) {
+function buildVolumes(rows: PortalVolumeRow[]) {
   return rows.map((row) => ({
     day: dateFromSqlValue(row.day).toISOString(),
     networkInBytes: Number(row.network_in_bytes ?? 0),
@@ -229,7 +125,7 @@ function buildVolumes(rows: VolumeRow[]) {
   }));
 }
 
-function buildInterfaces(rows: InterfaceRow[]) {
+function buildInterfaces(rows: InterfaceHistoryRow[]) {
   const byBucket = new Map<string, Array<{
     name: string;
     speed: number | null;

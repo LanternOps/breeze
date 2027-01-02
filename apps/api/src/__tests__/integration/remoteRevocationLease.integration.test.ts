@@ -16,7 +16,7 @@
  */
 import './setup';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 
 // The teardown side effect (viewer-token revoke + durable stop_desktop relay) is
 // out of scope here and would drag the agent WS + BullMQ into the suite. Stub it
@@ -45,6 +45,7 @@ import {
   REVOCATION_LEASE_HARD_CAP_MS,
   REVOCATION_LEASE_TTL_MS,
   loadRevocationRecheckRow,
+  passwordChangedAfterSession,
   isDesktopStartCapable,
   prepareRevocationLeaseForStart,
   renewRevocationLease,
@@ -59,8 +60,13 @@ import {
   createUser,
 } from './db-utils';
 import { getTestDb } from './setup';
+import { advanceUserEpochs } from '../../services/authLifecycle';
 
-async function buildFixture(options: { leaseCapable?: boolean; fenceCapable?: boolean } = {}) {
+async function buildFixture(options: {
+  leaseCapable?: boolean;
+  fenceCapable?: boolean;
+  session?: Partial<typeof remoteSessions.$inferInsert>;
+} = {}) {
   const db = getTestDb();
   const unique = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
@@ -102,7 +108,7 @@ async function buildFixture(options: { leaseCapable?: boolean; fenceCapable?: bo
   // membership itself bumps it via trigger), which is exactly what session
   // creation would capture.
   const [live] = await db
-    .select({ permissionsEpoch: users.permissionsEpoch })
+    .select({ permissionsEpoch: users.permissionsEpoch, authEpoch: users.authEpoch, mfaEpoch: users.mfaEpoch })
     .from(users)
     .where(eq(users.id, user.id))
     .limit(1);
@@ -117,6 +123,9 @@ async function buildFixture(options: { leaseCapable?: boolean; fenceCapable?: bo
       status: 'active',
       startedAt: new Date(),
       permissionsEpochSnapshot: Number(live!.permissionsEpoch),
+      authEpochSnapshot: live!.authEpoch,
+      mfaEpochSnapshot: live!.mfaEpoch,
+      ...options.session,
     })
     .returning();
 
@@ -167,6 +176,62 @@ describe('revocation lease against live Postgres', () => {
     expect(after!.status).toBe('active');
     expect(after!.errorMessage).toBeNull();
     expect(teardownDisconnectedSessions).not.toHaveBeenCalled();
+  });
+
+  /** The durable half of each change only: the teardown that normally follows does not run here. */
+  const signInChanges = {
+    'a factor change': (userId: string) => getTestDb().transaction((tx) => advanceUserEpochs(tx as never, userId, { mfa: true })),
+    'a password change': (userId: string) => getTestDb().transaction(async (tx) => {
+      await tx.update(users).set({ passwordChangedAt: new Date() }).where(eq(users.id, userId));
+      await advanceUserEpochs(tx as never, userId, { auth: true, passwordReset: true, credential: true });
+    }),
+  };
+
+  it.each(Object.entries(signInChanges))('ends the session at the next renewal after %s whose teardown never ran', async (_label, change) => {
+    const f = await buildFixture({ session: { createdAt: new Date(Date.now() - 60_000) } });
+    expect((await renewRevocationLease(f.session.id)).status).toBe('renewed');
+
+    await change(f.user.id);
+
+    await expect(renewRevocationLease(f.session.id)).resolves.toMatchObject({ status: 'revoked', reason: 'credential_changed' });
+    const [after] = await getTestDb()
+      .select({ status: remoteSessions.status, errorMessage: remoteSessions.errorMessage, endReason: remoteSessions.endReason })
+      .from(remoteSessions).where(eq(remoteSessions.id, f.session.id));
+    expect(after).toEqual({ status: 'disconnected', errorMessage: 'revoked:credential_changed', endReason: 'access_revoked' });
+  });
+
+  it('compares the password change with the start of the session in any time zone of the database', async () => {
+    const f = await buildFixture();
+    const changedAt = async (offsetMs: number) => getTestDb().transaction(async (tx) => {
+      // As on a server whose connections do not run in UTC: now() fills the
+      // zoneless created_at with the local time.
+      await tx.execute(sql`SET LOCAL TimeZone = 'America/New_York'`);
+      const [session] = await tx.insert(remoteSessions).values({
+        deviceId: f.device.id, orgId: f.org.id, userId: f.user.id, type: 'desktop',
+      }).returning({ id: remoteSessions.id });
+      await tx.update(users).set({ passwordChangedAt: new Date(Date.now() + offsetMs) }).where(eq(users.id, f.user.id));
+      const [row] = await tx.select({ changed: passwordChangedAfterSession() }).from(remoteSessions)
+        .innerJoin(users, eq(users.id, remoteSessions.userId)).where(eq(remoteSessions.id, session!.id));
+      return row!.changed;
+    });
+    expect(await changedAt(-60_000), 'changed a minute before the session').toBe(false);
+    expect(await changedAt(60_000), 'changed a minute after it began').toBe(true);
+  });
+
+  it('goes on after a sign-out for inactivity', async () => {
+    const f = await buildFixture({ session: { createdAt: new Date(Date.now() - 60_000) } });
+    await getTestDb().transaction((tx) => advanceUserEpochs(tx as never, f.user.id, { auth: true }));
+    expect((await renewRevocationLease(f.session.id)).status).toBe('renewed');
+  });
+
+  it('goes on when it was opened after the change', async () => {
+    const later = await buildFixture();
+    await getTestDb().update(users).set({ passwordChangedAt: new Date(Date.now() - 30_000) }).where(eq(users.id, later.user.id));
+    expect((await renewRevocationLease(later.session.id)).status).toBe('renewed');
+
+    const unrecorded = await buildFixture({ session: { authEpochSnapshot: null, mfaEpochSnapshot: null } });
+    await getTestDb().transaction((tx) => advanceUserEpochs(tx as never, unrecorded.user.id, { mfa: true }));
+    expect((await renewRevocationLease(unrecorded.session.id)).status).toBe('renewed');
   });
 
   it('revokes the session when a REAL role change bumps permissions_epoch', async () => {

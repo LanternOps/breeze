@@ -28,7 +28,9 @@
 //! [`MARKS_FILE`] in the per-user app data directory, scoped to the install
 //! and the OS account by a digest, written atomically under an advisory lock
 //! with a per-request maximum merge, so two Assist processes of one person
-//! raise a notice between them once.
+//! raise a notice between them once. Newly started requests take precedence
+//! over replies. A single such request stays the click target while still
+//! unread and never read, until another notice replaces it.
 //!
 //! **Logs** carry counts and outcome classes only: never a request id, a
 //! revision, an owner or account key, a subject or message text.
@@ -138,6 +140,9 @@ pub(crate) struct Unread {
     pub revision: Option<String>,
     /// Up to 200 unread requests: id and activity sequence.
     pub unread: Vec<(String, u64)>,
+    /// Ids among `unread` a technician started and the person never read
+    /// (`"started": true`; an older server never sends it).
+    pub started: BTreeSet<String>,
 }
 
 /// Parse the unread summary. Entries whose id is not a request id or whose
@@ -155,6 +160,7 @@ pub(crate) fn parse_unread(body: &str) -> Option<Unread> {
     let entries = value.get("unread")?.as_array()?;
     let mut skipped = 0usize;
     let mut unread = Vec::new();
+    let mut started = BTreeSet::new();
     for entry in entries.iter().take(MAX_UNREAD_ENTRIES) {
         let id = entry
             .get("id")
@@ -165,7 +171,13 @@ pub(crate) fn parse_unread(body: &str) -> Option<Unread> {
             .and_then(|v| v.as_str())
             .and_then(parse_seq);
         match (id, seq) {
-            (Some(id), Some(seq)) => unread.push((id.to_ascii_lowercase(), seq)),
+            (Some(id), Some(seq)) => {
+                let id = id.to_ascii_lowercase();
+                if entry.get("started").and_then(|v| v.as_bool()) == Some(true) {
+                    started.insert(id.clone());
+                }
+                unread.push((id, seq));
+            }
             _ => skipped += 1,
         }
     }
@@ -179,6 +191,7 @@ pub(crate) fn parse_unread(body: &str) -> Option<Unread> {
         open,
         revision,
         unread,
+        started,
     })
 }
 
@@ -377,7 +390,7 @@ impl Scheduler {
 /// The marks after a fetch and how many requests passed theirs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct NoticePlan {
-    pub notify: usize,
+    pub passed: BTreeSet<String>,
     pub marks: BTreeMap<String, u64>,
 }
 
@@ -390,18 +403,18 @@ pub(crate) fn plan_notices(
     unread: &[(String, u64)],
 ) -> NoticePlan {
     let mut marks = stored.cloned().unwrap_or_default();
-    let mut notify = 0;
+    let mut passed = BTreeSet::new();
     for (id, seq) in unread {
         let prev = marks.get(id).copied();
         if prev.is_none_or(|p| *seq > p) {
             if stored.is_some() {
-                notify += 1;
+                passed.insert(id.clone());
             }
             marks.insert(id.clone(), *seq);
         }
     }
     bound_marks(&mut marks, unread);
-    NoticePlan { notify, marks }
+    NoticePlan { passed, marks }
 }
 
 /// Keep at most `MAX_MARKS`: drop the requests no longer unread first,
@@ -566,12 +579,16 @@ fn remove_stale_temp_files(dir: &Path) {
 }
 
 /// Under the advisory lock: read the marks, decide, write the per-request
-/// maximum back. Returns how many requests passed their marks; zero when the
+/// maximum back. Returns the ids that passed their marks; none when the
 /// marks cannot be kept, so a broken file never raises a notice per fetch.
-pub(crate) fn update_marks_file(dir: &Path, scope: &str, unread: &[(String, u64)]) -> usize {
+pub(crate) fn update_marks_file(
+    dir: &Path,
+    scope: &str,
+    unread: &[(String, u64)],
+) -> BTreeSet<String> {
     if std::fs::create_dir_all(dir).is_err() {
         log("[helper] requests unread: app data directory unavailable; no notice");
-        return 0;
+        return BTreeSet::new();
     }
     let lock = std::fs::OpenOptions::new()
         .create(true)
@@ -591,10 +608,10 @@ pub(crate) fn update_marks_file(dir: &Path, scope: &str, unread: &[(String, u64)
     let stored = read_marks(dir, scope);
     let plan = plan_notices(stored.as_ref(), unread);
     match write_marks_atomically(dir, scope, &plan.marks) {
-        Ok(()) => plan.notify,
+        Ok(()) => plan.passed,
         Err(_) => {
             log("[helper] requests unread: marks file not written; no notice");
-            0
+            BTreeSet::new()
         }
     }
 }
@@ -608,6 +625,9 @@ pub(crate) struct Shown {
     pub open: u64,
     /// False after `403 requests_unavailable`: "My requests" is hidden.
     pub available: bool,
+    /// The started request a notice click or the tray opens, if exactly one.
+    /// Never logged.
+    pub open_target: Option<String>,
 }
 
 impl Shown {
@@ -625,12 +645,12 @@ impl Shown {
 }
 
 /// What the driver does after a fetch.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Effects {
     /// Update the badge, the tray and the webview.
     pub publish: bool,
-    /// Raise one reply notice.
-    pub notice: bool,
+    /// Raise at most one notice.
+    pub notice: Option<Notice>,
 }
 
 /// Apply `outcome` to `shown` and the marks in `dir`.
@@ -650,23 +670,42 @@ fn apply_with(
     shown: &mut Shown,
     outcome: &Outcome,
     window_showing: bool,
-    update_marks: impl FnOnce(&[(String, u64)]) -> usize,
+    update_marks: impl FnOnce(&[(String, u64)]) -> BTreeSet<String>,
 ) -> Effects {
     match outcome {
         Outcome::Fetched(unread) => {
+            let passed = update_marks(&unread.unread);
+            let (notice, open_target) = if window_showing || passed.is_empty() {
+                (
+                    None,
+                    shown
+                        .open_target
+                        .take()
+                        .filter(|id| unread.started.contains(id)),
+                )
+            } else {
+                let mut started = passed.intersection(&unread.started);
+                match (started.next(), started.next()) {
+                    (None, _) => (Some(Notice::RequestReply), None),
+                    (Some(id), None) => (Some(Notice::RequestStarted), Some(id.clone())),
+                    (Some(_), Some(_)) => (Some(Notice::RequestStarted), None),
+                }
+            };
             *shown = Shown {
                 count: unread.count,
                 open: unread.open,
                 available: true,
+                open_target,
             };
-            let passed = update_marks(&unread.unread);
             log(&format!(
-                "[helper] requests unread: fetched count={} open={} new_replies={passed}",
-                unread.count, unread.open
+                "[helper] requests unread: fetched count={} open={} new_replies={}",
+                unread.count,
+                unread.open,
+                passed.len()
             ));
             Effects {
                 publish: true,
-                notice: passed > 0 && !window_showing,
+                notice,
             }
         }
         Outcome::Unavailable => {
@@ -674,11 +713,12 @@ fn apply_with(
                 count: 0,
                 open: 0,
                 available: false,
+                open_target: None,
             };
             log("[helper] requests unread: requests unavailable; badge cleared");
             Effects {
                 publish: true,
-                notice: false,
+                notice: None,
             }
         }
         Outcome::Unauthorized => {
@@ -783,10 +823,16 @@ static SHOWN: Mutex<Shown> = Mutex::new(Shown {
     count: 0,
     open: 0,
     available: true,
+    open_target: None,
 });
 
 fn shown() -> std::sync::MutexGuard<'static, Shown> {
     SHOWN.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// The current click target ([`Shown::open_target`]).
+pub(crate) fn open_target() -> Option<String> {
+    shown().open_target.clone()
 }
 
 /// Hand a trigger to the driver (dropped before it starts).
@@ -976,7 +1022,7 @@ async fn publish(app: AppHandle, outcome: Outcome) {
             (Some(dir), Some(scope)) => apply_outcome(&mut next, &work, dir, scope, showing),
             _ => apply_with(&mut next, &work, showing, |_| {
                 log("[helper] requests unread: no place to keep marks; no notice");
-                0
+                BTreeSet::new()
             }),
         };
         (effects, next)
@@ -1002,9 +1048,11 @@ async fn publish(app: AppHandle, outcome: Outcome) {
             log("[helper] requests unread: tray menu not refreshed");
         }
     }
-    if effects.notice {
-        let partner = crate::notify::partner_name(&app);
-        crate::notify::show_notice(&app, Notice::RequestReply, partner.as_deref());
+    if let Some(notice) = effects.notice {
+        let partner = (notice == Notice::RequestReply)
+            .then(|| crate::notify::partner_name(&app))
+            .flatten();
+        crate::notify::show_notice(&app, notice, partner.as_deref());
     }
 }
 

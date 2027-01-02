@@ -35,7 +35,8 @@
  */
 import { deliveryTtlMs, type OfflinePolicy } from './commandOfflinePolicy';
 import { aiDispatchScriptToDevice } from './aiDispatch';
-import type { DispatchScriptResult } from './scriptDispatch';
+import type { DispatchScriptInput, DispatchScriptResult } from './scriptDispatch';
+import { prepareScriptDispatches, StaleScriptPreparationError } from './scriptDispatchPreparation';
 import type { TenantVariableScope } from './tenantVariableResolution';
 import type { AuthContext } from '../middleware/auth';
 import type { scripts } from '../db/schema';
@@ -50,6 +51,7 @@ import {
   markExecutionQueued,
   readCommandStatus,
   readRunFence,
+  readRunOrgDevice,
   type DeviceStepRow,
   type FleetRun,
   type RunFence,
@@ -127,7 +129,34 @@ type Staged =
   | { kind: 'done'; result: FleetDeviceResult }
   | { kind: 'dispatched'; rowId: string; dispatch: Extract<DispatchScriptResult, { ok: true }> };
 
+/**
+ * #15416 — the system-scope reads of the dispatch, before `stage` opens the
+ * run-org transaction. That transaction locks the device row, so a second
+ * connection inside it that touches the device waits for this one forever.
+ */
 async function stage(args: FleetDispatchArgs, index: number): Promise<Staged> {
+  const deviceId = args.deviceIds[index]!;
+  const actor: Pick<DispatchScriptInput, 'source' | 'triggeredBy' | 'createdBy'> = {
+    source: { kind: 'saved', script: args.script }, triggeredBy: args.delegatorUserId, createdBy: args.delegatorUserId,
+  };
+  for (let attempt = 1; ; attempt++) {
+    const observed = await readRunOrgDevice(args.run, deviceId);
+    const preparation = observed ? (await prepareScriptDispatches(actor, [observed])).get(deviceId) : undefined;
+    try {
+      return await stagePrepared(args, index, actor, preparation);
+    } catch (err) {
+      // The device changed between the read and the lock; everything rolled back.
+      if (!(err instanceof StaleScriptPreparationError) || attempt >= 3) throw err;
+    }
+  }
+}
+
+async function stagePrepared(
+  args: FleetDispatchArgs,
+  index: number,
+  actor: Pick<DispatchScriptInput, 'source' | 'triggeredBy' | 'createdBy'>,
+  preparation: DispatchScriptInput['preparation'],
+): Promise<Staged> {
   const deviceId = args.deviceIds[index]!;
   return inRunOrgTransaction(args.run, async () => {
     const fence = await readRunFence(args.run.id, args.leaseToken);
@@ -150,13 +179,14 @@ async function stage(args: FleetDispatchArgs, index: number): Promise<Staged> {
     if (!device) return fail(NOT_IN_RUN_ORG);
     if (!args.script.osTypes.includes(device.osType)) return fail(OS_MISMATCH);
 
+    // It joined the run org after the read above.
+    if (!preparation) throw new StaleScriptPreparationError(deviceId);
     const dispatch = await aiDispatchScriptToDevice(args.auth, 'run_script_on_targets', {
       device,
-      source: { kind: 'saved', script: args.script },
+      ...actor,
+      preparation,
       parameters: args.parameters,
       triggerType: 'automation',
-      triggeredBy: args.delegatorUserId,
-      createdBy: args.delegatorUserId,
       runAs: args.runAs ?? undefined,
       offlinePolicy: offlinePolicyFor(args.offlinePolicy),
       variableScope: args.variableScope,

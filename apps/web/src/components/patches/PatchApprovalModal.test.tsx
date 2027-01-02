@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 
@@ -21,7 +22,10 @@ vi.mock('../../lib/authScope', () => {
   };
 });
 
+vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
+
 import { getJwtClaims } from '../../lib/authScope';
+import { showToast } from '../shared/Toast';
 const getJwtClaimsMock = vi.mocked(getJwtClaims);
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -53,7 +57,7 @@ describe('PatchApprovalModal', () => {
   });
 
   it('sends deferUntil when deferring a patch', async () => {
-    const deferUntilLocal = '2026-04-08T09:00';
+    const deferUntilLocal = '2099-04-08T09:00';
 
     render(
       <PatchApprovalModal
@@ -184,6 +188,79 @@ describe('PatchApprovalModal', () => {
 
     expect(screen.getByTestId('patch-approval-action-decline')).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByTestId('patch-approval-action-approve')).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('names the action Unapprove when opened on an approved patch in decline', async () => {
+    render(
+      <PatchApprovalModal
+        open
+        patch={{ ...PATCH, approvalStatus: 'approved' as const }}
+        ringId={null}
+        initialAction="decline"
+        onClose={() => {}}
+      />
+    );
+
+    expect(screen.getByRole('heading', { name: 'Unapprove patch' })).toBeTruthy();
+    expect(screen.getByTestId('patch-approval-submit')).toHaveTextContent('Unapprove');
+  });
+
+  it('offers only unapprove, with no decision cards, when opened from Unapprove', async () => {
+    render(
+      <PatchApprovalModal
+        open
+        patch={{ ...PATCH, approvalStatus: 'approved' as const }}
+        ringId={null}
+        initialAction="decline"
+        onClose={() => {}}
+      />
+    );
+
+    expect(screen.queryByTestId('patch-approval-action-approve')).toBeNull();
+    expect(screen.queryByTestId('patch-approval-action-decline')).toBeNull();
+    expect(screen.queryByTestId('patch-approval-action-defer')).toBeNull();
+    expect(screen.getByTestId('patch-unapprove-summary')).toBeTruthy();
+    expect(screen.getByTestId('patch-approval-submit')).toHaveTextContent('Unapprove');
+  });
+
+  it.each([[false, /^Approval removed\. /], [true, /^Approval removed in all update rings\. /]])(
+    'after Unapprove it says that the approval was removed, not that the patch was declined (all rings: %s)',
+    async (allRings, text) => {
+      render(<PatchApprovalModal open patch={{ ...PATCH, approvalStatus: 'approved' as const }} ringId={null} initialAction="decline" onClose={() => {}} />);
+      if (allRings) fireEvent.click(screen.getByRole('checkbox'));
+      fireEvent.click(screen.getByTestId('patch-approval-submit'));
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: expect.stringMatching(text) })));
+    },
+  );
+
+  it('proposes 09:00 in the user\'s own time in a week, tells what a deferral does, and hands the date on', async () => {
+    const onSubmit = vi.fn();
+    render(<PatchApprovalModal open patch={PATCH} ringId={null} onClose={() => {}} onSubmit={onSubmit} />);
+    fireEvent.click(screen.getByTestId('patch-approval-action-defer'));
+    expect(screen.getByTestId('patch-approval-action-defer')).toHaveTextContent('not installed by a ring before the date');
+    const input = screen.getByLabelText(/Defer Until/i) as HTMLInputElement;
+    const proposed = new Date(input.value);
+    expect([proposed.getHours(), proposed.getMinutes()]).toEqual([9, 0]);
+    expect(input.value).toMatch(/T09:00$/);
+    fireEvent.click(screen.getByTestId('patch-approval-submit'));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith('patch-1', 'defer', '', proposed.toISOString()));
+  });
+
+  it('refuses a deferral to a time that has passed: it would do nothing', async () => {
+    render(<PatchApprovalModal open patch={PATCH} ringId={null} onClose={() => {}} />);
+    fireEvent.click(screen.getByTestId('patch-approval-action-defer'));
+    fireEvent.change(screen.getByLabelText(/Defer Until/i), { target: { value: '2020-01-01T09:00' } });
+    fireEvent.click(screen.getByTestId('patch-approval-submit'));
+    expect(await screen.findByText(/Choose a time in the future/)).toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('keeps the Review Patch title for decline on a pending patch', async () => {
+    render(
+      <PatchApprovalModal open patch={PATCH} ringId={null} initialAction="decline" onClose={() => {}} />
+    );
+    expect(screen.getByRole('heading', { name: 'Review Patch' })).toBeTruthy();
+    expect(screen.getByTestId('patch-approval-submit')).toHaveTextContent('Decline');
   });
 
   it('declining does not require the scope-naming confirm dialog', async () => {
@@ -324,7 +401,7 @@ describe('PatchApprovalModal', () => {
         <PatchApprovalModal open patch={PATCH} ringId="ring-1" ringName="Pilot" ringDeviceCount={5} onClose={() => {}} />
       );
       await openConfirm();
-      expect(screen.getByText('Approve patch on 5 devices across all organizations in ring Pilot?')).toBeTruthy();
+      expect(screen.getByText('Approve “Security Update” on 5 devices across all organizations in ring Pilot?')).toBeTruthy();
       expect(screen.queryByText(/Acme/)).toBeNull();
     });
 
@@ -333,7 +410,7 @@ describe('PatchApprovalModal', () => {
         <PatchApprovalModal open patch={PATCH} ringId="ring-1" ringName={null} ringDeviceCount={5} onClose={() => {}} />
       );
       await openConfirm();
-      expect(screen.getByText('Approve patch on 5 devices across all organizations in ring (unnamed)?')).toBeTruthy();
+      expect(screen.getByText('Approve “Security Update” on 5 devices across all organizations in ring (unnamed)?')).toBeTruthy();
     });
 
     it('ring selected, 1 device: singular wording (#9634)', async () => {
@@ -341,7 +418,7 @@ describe('PatchApprovalModal', () => {
         <PatchApprovalModal open patch={PATCH} ringId="ring-1" ringName="Pilot" ringDeviceCount={1} onClose={() => {}} />
       );
       await openConfirm();
-      expect(screen.getByText('Approve patch on 1 device across all organizations in ring Pilot?')).toBeTruthy();
+      expect(screen.getByText('Approve “Security Update” on 1 device across all organizations in ring Pilot?')).toBeTruthy();
     });
 
     it('no ring: says partner-wide, with no "1 device" and no org name', async () => {
@@ -349,8 +426,20 @@ describe('PatchApprovalModal', () => {
         <PatchApprovalModal open patch={PATCH} ringId={null} ringDeviceCount={null} onClose={() => {}} />
       );
       await openConfirm();
-      expect(screen.getByText('Approve patch for all organizations under your partner?')).toBeTruthy();
+      expect(screen.getByText('Approve “Security Update” for all organizations under your partner?')).toBeTruthy();
       expect(screen.queryByText(/1 device/)).toBeNull();
     });
   });
+});
+
+it('stays open on Escape while its request is under way', async () => {
+  getJwtClaimsMock.mockReturnValue({ scope: 'partner', partnerId: 'partner-1', orgId: null });
+  fetchMock.mockReset();
+  fetchMock.mockReturnValue(new Promise(() => {}));
+  const onClose = vi.fn();
+  render(<PatchApprovalModal open patch={PATCH} ringId="ring-1" initialAction="decline" onClose={onClose} />);
+  await userEvent.click(screen.getAllByRole('button', { name: /Decline/i }).at(-1)!);
+  expect(fetchMock).toHaveBeenCalled();
+  await userEvent.keyboard('{Escape}');
+  expect(onClose).not.toHaveBeenCalled();
 });

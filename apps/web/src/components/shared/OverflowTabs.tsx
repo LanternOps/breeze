@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useRef, useLayoutEffect, type Keyboar
 import { ChevronDown } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { FeatureKey } from '@breeze/shared';
-import { useMediaQuery } from '@/lib/useMediaQuery';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 import MaturityBadge from './MaturityBadge';
 
 export type OverflowTab = {
@@ -78,10 +78,15 @@ export function overflowPanelId(id: string, testIdPrefix?: string): string {
 /** How long the container's width must hold still before the strip reflows. */
 const RESIZE_SETTLE_MS = 120;
 
-export function OverflowTabs({ tabs, activeTab, onTabChange, testIdPrefix, mobileMode }: {
+export function OverflowTabs({ tabs, activeTab, onTabChange, testIdPrefix, mobileMode, ariaLabel, alwaysScroll, disabled }: {
   tabs: OverflowTab[];
   activeTab: string;
   onTabChange: (id: string) => void;
+  ariaLabel?: string;
+  /** Keep all primary tabs visible in a scroll strip even in a narrow desktop dock. */
+  alwaysScroll?: boolean;
+  /** Prevent a second selection during an async switch without losing focus. */
+  disabled?: boolean;
   /** When set, each tab button (visible or inside "More") gets
    *  `data-testid={testIdPrefix + tab.id}`. Omitted by default so existing
    *  consumers are unaffected. */
@@ -94,7 +99,7 @@ export function OverflowTabs({ tabs, activeTab, onTabChange, testIdPrefix, mobil
 }) {
   const { t } = useTranslation('common');
   const narrow = useMediaQuery('(max-width: 767px)');
-  const scrollMode = mobileMode === 'scroll' && narrow;
+  const scrollMode = alwaysScroll || (mobileMode === 'scroll' && narrow);
   const containerRef = useRef<HTMLDivElement>(null);
   const navRef = useRef<HTMLElement>(null);
   const tabWidths = useRef<number[]>([]);
@@ -236,11 +241,38 @@ export function OverflowTabs({ tabs, activeTab, onTabChange, testIdPrefix, mobil
     };
   }, [measured, computeVisible]);
 
-  // Scroll strip: keep the active tab in view (e.g. a deep link to #alerts).
+  // Scroll strip: the whole of the open tab stands in it. The strip snaps to the
+  // start of a tab, so it is moved to such a start: a position in between would
+  // snap back and cut the open tab off. It moves the strip only, never the page.
+  const showOpenTab = useCallback(() => {
+    const nav = navRef.current;
+    const open = tabButtonRefs.current[activeTab];
+    if (!nav || !open) return;
+    const origin = nav.getBoundingClientRect().left - nav.scrollLeft;
+    const startOf = (el: Element) => el.getBoundingClientRect().left - origin;
+    const start = startOf(open);
+    const needed = open.getBoundingClientRect().right - origin - nav.clientWidth;
+    if (start >= nav.scrollLeft && needed <= nav.scrollLeft) return;
+    const snaps = [...nav.querySelectorAll('[role="tab"]')].map(startOf).filter((at) => at >= needed && at <= start);
+    nav.scrollLeft = start < nav.scrollLeft ? start : Math.min(start, ...snaps);
+  }, [activeTab]);
+
+  // A deep link to #alerts, or a tab that a page opens.
   useEffect(() => {
     if (!scrollMode) return;
     tabButtonRefs.current[activeTab]?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
-  }, [scrollMode, activeTab]);
+    showOpenTab();
+  }, [scrollMode, activeTab, showOpenTab]);
+
+  // The strip gets narrower (the "More" button comes, the phone is turned), or the tabs before the open one get wider.
+  useEffect(() => { if (scrollMode) showOpenTab(); }, [scrollMode, primaryKey, showOpenTab]);
+  useEffect(() => {
+    const nav = navRef.current;
+    if (!scrollMode || !nav || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(showOpenTab);
+    ro.observe(nav);
+    return () => ro.disconnect();
+  }, [scrollMode, showOpenTab]);
 
   const closeMenu = useCallback((returnFocus: boolean) => {
     setMoreOpen(false);
@@ -328,6 +360,8 @@ export function OverflowTabs({ tabs, activeTab, onTabChange, testIdPrefix, mobil
         case 'End': next = items.length - 1; break;
         case 'Escape':
           event.preventDefault();
+          // The menu takes this Escape: a dialog around the strip stays open.
+          event.stopPropagation();
           closeMenu(true);
           return;
         case 'Tab':
@@ -352,6 +386,20 @@ export function OverflowTabs({ tabs, activeTab, onTabChange, testIdPrefix, mobil
     }
   });
 
+  // The host may refuse a change, or ask first (unsaved text): until it shows
+  // another tab, the focus is on the open one. A question that opens notes that
+  // tab as the place to return to.
+  const focusOpenTab = useCallback(() => {
+    tabButtonRefs.current[activeTab]?.focus({ preventScroll: true });
+  }, [activeTab]);
+
+  // Focus that is in the strip follows the open tab, whenever the host accepts.
+  // Not a layout effect: a dialog that closes with the change gives the focus
+  // back in the cleanup of its effect, which runs before this.
+  useEffect(() => {
+    if (navRef.current?.contains(document.activeElement)) tabButtonRefs.current[activeTab]?.focus();
+  }, [activeTab]);
+
   // Roving tabindex across the VISIBLE tabs only (ARIA tabs pattern, "automatic
   // activation" variant): arrowing changes both focus and selection, matching
   // the click behavior the hash-driven pages already have. Overflow tabs sit
@@ -360,7 +408,10 @@ export function OverflowTabs({ tabs, activeTab, onTabChange, testIdPrefix, mobil
   const handleTabKeyDown = useCallback(
     (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
       if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+      // With a modifier the key is the browser's: Alt+Left is Back.
+      if (event.altKey || event.ctrlKey || event.metaKey) return;
       event.preventDefault();
+      if (disabled) return;
       const count = visibleTabs.length;
       let nextIndex = index;
       if (event.key === 'ArrowRight') nextIndex = (index + 1) % count;
@@ -369,10 +420,10 @@ export function OverflowTabs({ tabs, activeTab, onTabChange, testIdPrefix, mobil
       else if (event.key === 'End') nextIndex = count - 1;
       const nextTab = visibleTabs[nextIndex];
       if (!nextTab) return;
+      focusOpenTab();
       onTabChange(nextTab.id);
-      tabButtonRefs.current[nextTab.id]?.focus();
     },
-    [visibleTabs, onTabChange],
+    [visibleTabs, onTabChange, disabled, focusOpenTab],
   );
 
   const tabClass = (isActive: boolean) =>
@@ -392,6 +443,7 @@ export function OverflowTabs({ tabs, activeTab, onTabChange, testIdPrefix, mobil
         <nav
           ref={navRef as React.RefObject<HTMLElement>}
           role="tablist"
+          aria-label={ariaLabel}
           className={
             scrollMode
               ? 'flex min-w-0 flex-1 snap-x snap-mandatory items-center gap-3 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden'
@@ -409,6 +461,7 @@ export function OverflowTabs({ tabs, activeTab, onTabChange, testIdPrefix, mobil
                   id={tabId}
                   role="tab"
                   aria-selected={isActive}
+                  aria-disabled={disabled || undefined}
                   // Consumers mount only the ACTIVE tab's panel (a hash-driven
                   // `activeTab === id && <div role="tabpanel" .../>` per tab,
                   // e.g. ConfigPolicyDetailPage / NetworkDeviceDetailPage) — an
@@ -421,7 +474,11 @@ export function OverflowTabs({ tabs, activeTab, onTabChange, testIdPrefix, mobil
                   title={tab.title}
                   data-testid={tab.testId ?? (testIdPrefix ? `${testIdPrefix}${tab.id}` : undefined)}
                   ref={(el) => { tabButtonRefs.current[tab.id] = el; }}
-                  onClick={() => onTabChange(tab.id)}
+                  onClick={(e) => {
+                    if (disabled) return;
+                    if (document.activeElement === e.currentTarget) focusOpenTab();
+                    onTabChange(tab.id);
+                  }}
                   onKeyDown={(e) => handleTabKeyDown(e, index)}
                   className={`${tabClass(isActive)} ${scrollMode ? 'shrink-0 snap-start focus-visible:ring-inset' : ''} focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring`}
                 >
@@ -449,7 +506,7 @@ export function OverflowTabs({ tabs, activeTab, onTabChange, testIdPrefix, mobil
               onClick={() => (moreOpen ? closeMenu(false) : openMenu())}
               onKeyDown={(e) => {
                 if (e.key === 'ArrowDown' && !moreOpen) { e.preventDefault(); openMenu(); }
-                if (e.key === 'Escape' && moreOpen) { e.preventDefault(); closeMenu(true); }
+                if (e.key === 'Escape' && moreOpen) { e.preventDefault(); e.stopPropagation(); closeMenu(true); }
               }}
               className={`${tabClass(activeInOverflow)} focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring`}
             >
@@ -485,10 +542,15 @@ export function OverflowTabs({ tabs, activeTab, onTabChange, testIdPrefix, mobil
                     ref={(el) => { if (el) menuItemRefs.current[index] = el; else delete menuItemRefs.current[index]; }}
                     type="button"
                     role="menuitem"
+                    aria-disabled={disabled || undefined}
                     tabIndex={-1}
                     title={tab.title}
                     data-testid={tab.testId ?? (testIdPrefix ? `${testIdPrefix}${tab.id}` : undefined)}
-                    onClick={() => { onTabChange(tab.id); closeMenu(true); }}
+                    onClick={() => {
+                      if (disabled) return;
+                      onTabChange(tab.id);
+                      closeMenu(true);
+                    }}
                     className={`flex w-full items-center gap-2 px-4 py-2 text-left text-sm transition focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${
                       activeTab === tab.id
                         ? 'bg-primary/10 text-primary'

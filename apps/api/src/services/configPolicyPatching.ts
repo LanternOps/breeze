@@ -1,4 +1,4 @@
-import { and, eq, isNull, SQL } from 'drizzle-orm';
+import { and, eq, inArray, isNull, SQL } from 'drizzle-orm';
 import type { z } from 'zod';
 import {
   patchInlineSettingsSchema,
@@ -69,6 +69,13 @@ export interface PatchRingResolution {
    * value that fails the schema (fail closed, reported).
    */
   featureUpdates: RingFeatureUpdates;
+  /**
+   * The ring's outcome switches (`patch_policies.hold_failing_versions`,
+   * `restore_previous_on_missing`, #14133). True (the column default) for
+   * every classification other than `valid_ring`.
+   */
+  holdFailingVersions: boolean;
+  restorePreviousOnMissing: boolean;
 }
 
 /** A resolution with no usable ring: no ring config of any kind. */
@@ -87,6 +94,8 @@ function noRingResolution(
     autoApprove: {},
     appRules: [],
     featureUpdates: DEFAULT_RING_FEATURE_UPDATES,
+    holdFailingVersions: true,
+    restorePreviousOnMissing: true,
   };
 }
 
@@ -278,6 +287,8 @@ export async function resolvePatchPolicyReference(
         autoApprove: patchPolicies.autoApprove,
         appRules: patchPolicies.appRules,
         featureUpdates: patchPolicies.featureUpdates,
+        holdFailingVersions: patchPolicies.holdFailingVersions,
+        restorePreviousOnMissing: patchPolicies.restorePreviousOnMissing,
       })
       .from(patchPolicies)
       .where(and(eq(patchPolicies.id, featurePolicyId), eq(patchPolicies.partnerId, partnerId)))
@@ -306,6 +317,9 @@ export async function resolvePatchPolicyReference(
         autoApprove: (patchPolicy.autoApprove ?? {}) as Record<string, unknown> | boolean,
         appRules: coerceRingAppRules(patchPolicy.appRules, patchPolicy.id),
         featureUpdates: coerceRingFeatureUpdates(patchPolicy.featureUpdates, patchPolicy.id),
+        // NOT NULL DEFAULT true; only an explicit false turns a switch off.
+        holdFailingVersions: patchPolicy.holdFailingVersions !== false,
+        restorePreviousOnMissing: patchPolicy.restorePreviousOnMissing !== false,
       };
     }
     return noRingResolution('legacy_patch_policy', false);
@@ -378,6 +392,7 @@ export async function loadPolicyLocalPatchConfig(
         rebootMaxDeferrals: row.patchSettings.rebootMaxDeferrals,
         rebootDeferralMinutes: row.patchSettings.rebootDeferralMinutes,
         ...salvageRebootPromptColumns(row.patchSettings, row.featureLinkId),
+        rebootSuspendBitLocker: row.patchSettings.rebootSuspendBitLocker,
         exclusiveWindowsUpdate: row.patchSettings.exclusiveWindowsUpdate,
       })
     : normalizeStoredPatchInlineSettings(row.storedInlineSettings, {
@@ -409,6 +424,35 @@ export async function loadPolicyLocalPatchConfig(
     settings,
     ring,
   };
+}
+
+/**
+ * Only the patch sources of many policies, in one read. Same effective link and
+ * normalized row as `loadPolicyLocalPatchConfig`; a policy with no
+ * `config_policy_patch_settings` row is absent, as such a policy wins no device
+ * (`resolvePatchPolicyWinnersForDevices`).
+ */
+export async function loadPatchPolicySources(
+  configPolicyIds: readonly string[]
+): Promise<Map<string, PatchInlineSettings['sources']>> {
+  if (configPolicyIds.length === 0) return new Map();
+  const rows = await db
+    .select({
+      configPolicyId: configPolicyEffectiveFeatureLinks.configPolicyId,
+      sources: configPolicyPatchSettings.sources,
+    })
+    .from(configPolicyEffectiveFeatureLinks)
+    .innerJoin(
+      configPolicyPatchSettings,
+      eq(configPolicyPatchSettings.featureLinkId, configPolicyEffectiveFeatureLinks.id)
+    )
+    .where(
+      and(
+        inArray(configPolicyEffectiveFeatureLinks.configPolicyId, [...configPolicyIds]),
+        eq(configPolicyEffectiveFeatureLinks.featureType, 'patch')
+      )
+    );
+  return new Map(rows.map((row) => [row.configPolicyId, normalizePatchInlineSettings({ sources: row.sources }).sources]));
 }
 
 export async function backfillMissingPatchSettings(): Promise<{
@@ -458,6 +502,7 @@ export async function backfillMissingPatchSettings(): Promise<{
       rebootPromptTitle: normalized.settings.rebootPromptTitle,
       rebootPromptBody: normalized.settings.rebootPromptBody,
       rebootPromptButton: normalized.settings.rebootPromptButton,
+      rebootSuspendBitLocker: normalized.settings.rebootSuspendBitLocker,
       exclusiveWindowsUpdate: normalized.settings.exclusiveWindowsUpdate,
     });
     repaired += 1;

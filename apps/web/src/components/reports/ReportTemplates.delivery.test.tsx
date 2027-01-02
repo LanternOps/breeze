@@ -7,7 +7,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const fetchWithAuth = vi.fn();
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
-  useAuthStore: Object.assign((selector: (s: Record<string, unknown>) => unknown) => selector({}), {
+  useAuthStore: Object.assign((selector: (s: Record<string, unknown>) => unknown) => 
+    selector({ user: { permissions: [{ resource: '*', action: '*' }] } }), {
     getState: () => ({}),
   }),
 }));
@@ -47,10 +48,11 @@ async function useTemplate(name: string) {
 
 describe('ReportTemplates — template dialogs ask for recipients (#8796)', () => {
   beforeEach(() => {
+    window.history.replaceState(null, '', '/reports/templates');
     vi.clearAllMocks();
     recipientResponse = () => ok({ id: 'r-1' }, 201);
     fetchWithAuth.mockImplementation((url: string, init?: { method?: string }) => {
-      if (url === '/orgs/organizations/org-1/contacts') {
+      if (url === '/orgs/organizations/org-1/contacts?limit=100') {
         return ok({
           data: [
             { id: 'c-1', name: 'Pat Owner', email: 'pat@acme.test' },
@@ -135,13 +137,13 @@ describe('ReportTemplates — template dialogs ask for recipients (#8796)', () =
 
     await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/reports/rep-9/edit'));
     expect(showToast).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'error', message: expect.stringMatching(/recipients/i) }),
+      expect.objectContaining({ type: 'error', message: expect.stringContaining('Pat Owner') }),
     );
   });
 
   it('one refused contact does not stop the others from being attached', async () => {
     fetchWithAuth.mockImplementation((url: string, init?: { method?: string }) => {
-      if (url === '/orgs/organizations/org-1/contacts') {
+      if (url === '/orgs/organizations/org-1/contacts?limit=100') {
         return ok({
           data: [
             { id: 'c-1', name: 'Pat Owner', email: 'pat@acme.test' },

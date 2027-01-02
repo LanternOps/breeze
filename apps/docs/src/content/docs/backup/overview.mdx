@@ -70,15 +70,20 @@ Navigate to **Backup > Device Backup** in the sidebar to reach the backup dashbo
 | **Hyper-V** | Virtual machines, checkpoint trees, VM backup/restore |
 | **Vault** | Local and network vault mirrors for fast offline recovery |
 | **SLA** | RPO/RTO targets, compliance tracking, breach alerts |
-| **Recovery Bootstrap** | Create, inspect, and revoke bare metal recovery tokens for manual recovery environments |
+| **Recovery Bootstrap** | Rebuild a machine: create a recovery code for the Breeze recovery media, or create, inspect and revoke recovery tokens for a machine with a fresh operating system — the top of the tab says [which way fits](/backup/bare-metal-recovery/) |
 
 If some customers are protected by N-able Cove Data Protection, you can connect it so those devices show as covered in the Overview's backup health view and on each device's Backup tab — see [Third-Party Backup Providers](/backup/backup-providers/).
+
+The backup health list has one row for each backup, so a device that both Breeze and a provider back up appears twice. Click a column header to sort all rows, also those that are not loaded yet; choose columns with **Columns**, and open a device or its **Backup** tab from the row or its menu. With more than 200 rows, **Load more** adds the next ones. The filters above the list, its order and its page stay in the address, so a reload or a copied link brings them back; a page beyond the first 2,000 rows does not come back. With 50,000 or more rows from Breeze, or as many from providers, the list can be sorted only once everything is loaded, or after a search makes it shorter.
+
+With the `devices:execute` permission, each row of a Breeze backup has **Back up now**. If your organization requires MFA, you also need to have signed in with it. To start several at once, tick the rows and choose **Back up now** above the list: Breeze asks once, says which ticked rows it leaves out (devices that another product backs up, and cloud accounts), and reports at the end how many backups started, were already running, were refused and why, or gave no answer. A backup without an answer may have started; the row shows its state after the list is read again.
 
 ### The Device Backup Tab
 
 Each device also has its own **Backup** tab (on the device detail page) for single-device actions:
 
-- **Run backup now** — triggers an immediate backup for that one device. It's disabled when the device is offline or has no backup policy assigned, and if a backup is already running it shows a friendly "already running" message instead of starting a second job. This is different from the dashboard's **Run all backups**, which fans out a run across every protected device.
+- **Run backup now** — triggers an immediate backup for that one device. It's disabled when the device has no backup policy assigned, when its status is not **Online** (an offline device, and also one that is updating or in maintenance; hover the button for the reason), and, from v0.133.0, while a backup for that device is queued or running ("A backup is already queued or running for this device."). This is different from the dashboard's **Run all backups**, which fans out a run across every protected device.
+- **Last backup** (v0.133.0) shows the newest backup that has finished, with its outcome and when it ended, or **No finished backup yet**. A backup that is still running is shown in its own progress card, not here.
 - **Next run** and **Last success** are shown in the device's effective timezone (with the zone label), matching the schedule you set in the policy editor — not your browser's local time. A schedule set for "03:00 in the device's timezone" reads as `03:00 AM` on the tab, not shifted to wherever your browser happens to be.
 
 ---
@@ -90,7 +95,7 @@ New to Breeze Backup? Here's the fastest path to protecting your first device:
 <Steps>
 1. **Add a storage target.** From the Overview tab, open the storage configuration wizard. Pick a provider (S3 is recommended), enter your credentials, set a schedule and retention policy, and publish the configuration. See [Storage Configuration](/backup/storage/) for details.
 
-2. **Create a backup policy.** Go to **Settings > Configuration Policies**, create a new policy, and add a **Backup** feature link. Choose your backup mode (file, Hyper-V, MSSQL, or system image), select the storage configuration you just created, and assign the policy to devices, sites, or groups. See [Backup Policies](/backup/policies/) for details.
+2. **Create a backup policy.** Go to **Fleet → Config Policies**, create a new policy, and add a **Backup** feature link. Choose your backup mode (file, Hyper-V, MSSQL, or system image), select the storage configuration you just created, and assign the policy to devices, sites, or groups. See [Backup Policies](/backup/policies/) for details.
 
 3. **Verify it works.** Back on the Backup dashboard, click **Run all backups** to trigger an immediate run across every protected device (or use **Run backup now** on a single device's Backup tab). Watch the job appear in Recent Jobs. Once it completes, go to the **Verification** tab and run an integrity check. See [Verification & Recovery Readiness](/backup/verification/) for details.
 </Steps>

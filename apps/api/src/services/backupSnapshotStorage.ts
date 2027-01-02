@@ -54,7 +54,7 @@ export const MANIFEST_STREAM_MAX_BYTES = 2 * 1024 * 1024 * 1024;
 export type BackupObjectListing = { key: string; lastModified: Date | null };
 export type BackupObjectDeleteResult = {
   deletedKeys: string[];
-  failedKeys: { key: string; error: string }[];
+  failedKeys: { key: string; error: string; requestFailed?: boolean }[];
 };
 
 type SnapshotImmutabilityInput = SnapshotStorageInput & {
@@ -614,7 +614,7 @@ async function deleteS3ObjectKeys(
   keys: string[],
 ): Promise<BackupObjectDeleteResult> {
   const deletedKeys: string[] = [];
-  const failedKeys: { key: string; error: string }[] = [];
+  const failedKeys: BackupObjectDeleteResult['failedKeys'] = [];
 
   // Client construction is inside the soft-failure contract this function
   // documents: a config error (bad endpoint, missing bucket/region) must be
@@ -626,7 +626,7 @@ async function deleteS3ObjectKeys(
     ({ bucket, client } = buildS3StorageClient(providerConfig));
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    return { deletedKeys, failedKeys: keys.map((key) => ({ key, error: message })) };
+    return { deletedKeys, failedKeys: keys.map((key) => ({ key, error: message, requestFailed: true })) };
   }
 
   for (let i = 0; i < keys.length; i += 1000) {
@@ -658,7 +658,7 @@ async function deleteS3ObjectKeys(
       // Whole-batch failure (network/auth/etc): every key in this batch is
       // "not confirmed deleted" — count as failed rather than assume success.
       const message = error instanceof Error ? error.message : String(error);
-      for (const key of batch) failedKeys.push({ key, error: message });
+      for (const key of batch) failedKeys.push({ key, error: message, requestFailed: true });
     }
   }
 

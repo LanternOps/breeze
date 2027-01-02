@@ -189,3 +189,23 @@ export async function getOrCreateQuickSupportOrg(
     return reactivated ? { orgId: org.id, siteId: site.id, reactivated } : { orgId: org.id, siteId: site.id };
   }));
 }
+
+/**
+ * Whether `orgId` is this partner's live Quick Support org. A partner user with access to
+ * selected organizations reaches it on every request although no list can name it
+ * (`computeAccessibleOrgIds`, middleware/auth.ts); a check that rebuilds access from the
+ * membership row alone has to ask this too. Runs in the caller's context, which must see the
+ * organization (the approval checks run as system).
+ */
+export async function isLiveQuickSupportOrgOf(partnerId: string, orgId: string): Promise<boolean> {
+  const [org] = await db
+    .select({ status: organizations.status, deletedAt: organizations.deletedAt })
+    .from(organizations)
+    .where(and(
+      eq(organizations.id, orgId),
+      eq(organizations.partnerId, partnerId),
+      eq(organizations.type, 'quick_support'),
+    ))
+    .limit(1);
+  return !!org && !org.deletedAt && QUICK_SUPPORT_LIVE_STATUSES.has(org.status);
+}

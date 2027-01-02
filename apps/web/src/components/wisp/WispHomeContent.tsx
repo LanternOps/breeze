@@ -1,3 +1,4 @@
+import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { useCallback, useEffect, useRef, useState, type SetStateAction } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Brain, MessagesSquare, Sparkles } from 'lucide-react';
@@ -173,7 +174,8 @@ export default function WispHomeContent() {
       const section = homeSectionFromHash(window.location.hash);
       // Briefs are posts in the thread now, not a section of their own.
       const id = section === 'brief' ? 'thread' : section;
-      if (id) document.getElementById(id)?.scrollIntoView?.({ block: 'start' });
+      const target = id ? document.getElementById(id) : null;
+      if (target) scrollWithinNearest(target, { block: 'start' });
     };
     scroll();
     window.addEventListener('hashchange', scroll);

@@ -4,6 +4,7 @@ import '@/lib/i18n';
 import type { HourBlockEstimate } from '@breeze/shared';
 import { listContractHourPeriods, type HourPeriodRow } from '../../lib/api/contracts';
 import { formatDate, formatMoney } from '../billing/invoiceTypes';
+import { InvoiceNameLink } from './contractLinks';
 
 /** 6.5 -> "6.5", 10 -> "10", "12.00" -> "12": hours are 2-dp, never padded. */
 const fmtHours = (n: number | string): string => String(Number(Number(n).toFixed(2)));
@@ -191,7 +192,7 @@ export default function HourBlockPanel({ contractId, currency, hourBlock: est, e
                 <td className="px-3 py-2 text-right tabular-nums">{fmtHours(r.carriedOutHours)}</td>
                 <td className="px-3 py-2">
                   {r.overageInvoiceId
-                    ? <a href={`/billing/invoices/${r.overageInvoiceId}`} className="text-primary hover:underline">{t('contracts.contractDetail.billingHistory.viewInvoice')}</a>
+                    ? <InvoiceNameLink id={r.overageInvoiceId} number={r.overageInvoiceNumber} status={r.overageInvoiceStatus} />
                     : Number(r.overageHours) > 0
                       // I7: the ledger says hours were over, but the draft invoice that carried them is gone
                       // (the FK is ON DELETE SET NULL) — nothing billed them. Say so; never a quiet dash.

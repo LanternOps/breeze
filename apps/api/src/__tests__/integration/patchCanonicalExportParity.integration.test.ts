@@ -45,6 +45,7 @@ const EXPECTED_PATCH_EXPORT_KEYS = [
   'rebootPromptBody',
   'rebootPromptButton',
   'rebootPromptTitle',
+  'rebootSuspendBitLocker',
   'scheduleDayOfMonth',
   'scheduleDayOfWeek',
   'scheduleFrequency',
@@ -249,6 +250,10 @@ const parityCases: Array<{ name: string; mirror: unknown; serializedMirror?: str
   {
     name: 'exclusiveWindowsUpdate must be boolean',
     mirror: { ...meaningfulMirror, exclusiveWindowsUpdate: 1 },
+  },
+  {
+    name: 'rebootSuspendBitLocker must be boolean',
+    mirror: { ...meaningfulMirror, rebootSuspendBitLocker: 'yes' },
   },
   {
     name: 'rebootDelayMinutes must be numeric',

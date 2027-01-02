@@ -392,3 +392,17 @@ describe('vulnerability findings: affected software', () => {
     expect(out).toContain('Patch not approved');
   });
 });
+
+// #15430: the answer of an approve names the vendors whose application the rule also allows.
+describe('manage_software_inventory: approve facts', () => {
+  it('fences the vendors as device text, and leaves the counts', () => {
+    const raw = JSON.stringify({
+      success: true, waitingRemovals: 2,
+      alsoAllows: [{ title: { name: 'Example App', vendor: null }, vendors: ['Acme', INJECTION] }],
+    });
+    const out = compactToolResultForChat('manage_software_inventory', raw);
+    expect(out).not.toMatch(INJECTION_RE);
+    expect(out).toContain('Acme');
+    expect(JSON.parse(out)).toMatchObject({ waitingRemovals: 2 });
+  });
+});

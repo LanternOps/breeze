@@ -24,14 +24,14 @@ vi.mock('../services/dnsProviders', async (importOriginal) => {
 vi.mock('../services/secretCrypto', () => ({
   decryptForColumn: (_t: string, _c: string, v: unknown) => v ?? 'decrypted',
 }));
+vi.mock('../services/eventOutbox', () => ({ stageEvents: vi.fn().mockResolvedValue(undefined) }));
 vi.mock('../services/eventBus', () => ({
-  publishEvent: vi.fn().mockResolvedValue(undefined),
   EVENT_TYPES: { DNS_THREAT_BLOCKED: 'dns.threat.blocked' },
 }));
 vi.mock('../services/redis', () => ({ getBullMQConnection: vi.fn() }));
 vi.mock('../services/sentry', () => ({ captureException: vi.fn() }));
 
-const { processPolicySync } = await import('./dnsSyncJob');
+const { POLICY_CHANGE_TOO_OLD, processPolicySync } = await import('./dnsSyncJob');
 
 function selectReturning(rows: unknown[]) {
   const chain: Record<string, unknown> = {};
@@ -48,19 +48,22 @@ function setup(
   type: 'blocklist' | 'allowlist',
   domains: Array<string | { domain: string; addedAt: string }>,
   lastSynced: Date | null = null,
-  pendingRemovals: string[] = []
+  pendingRemovals: string[] = [],
+  state: { policy?: Record<string, unknown>; integration?: Record<string, unknown> } = {},
 ) {
   mockDb.select.mockReturnValue(
     selectReturning([
       {
         policy: {
+          updatedAt: new Date('2027-03-01T00:00:00Z'),
           id: 'pol-1',
           type,
           domains: domains.map((d) => (typeof d === 'string' ? { domain: d } : d)),
           lastSynced,
           pendingRemovals: pendingRemovals.map((domain) => ({ domain, removedAt: BEFORE })),
+          ...state.policy,
         },
-        integration: { id: 'int-1', orgId: 'org-1', provider: 'pihole', apiKey: 'k', apiSecret: 's', config: {} },
+        integration: { id: 'int-1', orgId: 'org-1', provider: 'pihole', apiKey: 'k', apiSecret: 's', config: {}, isActive: true, ...state.integration },
       },
     ]),
   );
@@ -80,7 +83,8 @@ beforeEach(() => {
   mockDb.update.mockImplementation(() => ({
     set: vi.fn().mockImplementation((p: Record<string, unknown>) => {
       setCalls.push(p);
-      return { where: vi.fn().mockResolvedValue(undefined) };
+      // The row was not edited meanwhile, so the guarded update marks it.
+      return { where: vi.fn(() => Object.assign(Promise.resolve(undefined), { returning: async () => [{ id: 'policy' }] })) };
     }),
   }));
 });
@@ -99,6 +103,27 @@ describe('processPolicySync reconcile (#8404)', () => {
     expect(added).toEqual(['also-pending.example', 'new.example', 'old-pending.example']);
     expect(res.added).toBe(3);
     expect(setCalls.some((p) => p.syncStatus === 'synced')).toBe(true);
+  });
+
+  it.each([
+    ['its connection was switched off', { integration: { isActive: false } }],
+    ['its change waited for more than a day', { policy: { syncStatus: 'pending', updatedAt: new Date(Date.now() - 24 * 3_600_000 - 1_000) } }],
+    ['its change was given up as too old', { policy: { syncStatus: 'error', syncError: POLICY_CHANGE_TOO_OLD, updatedAt: new Date(Date.now() - 3_600_000) } }],
+  ])('sends nothing and leaves the policy as it is when %s', async (_what, state) => {
+    const provider = setup('blocklist', ['new.example'], null, ['gone.example'], state);
+
+    const res = await processPolicySync({ type: 'sync-policy', policyId: 'pol-1', operations: { add: ['new.example'] } });
+
+    expect(res).toEqual({ policyId: 'pol-1', added: 0, removed: 0 });
+    expect(createDnsProviderMock).not.toHaveBeenCalled();
+    expect(provider.addBlocklistDomain).not.toHaveBeenCalled();
+    expect(setCalls).toEqual([]);
+  });
+
+  it('sends a change that waited for less than a day', async () => {
+    const provider = setup('blocklist', ['new.example'], null, [], { policy: { syncStatus: 'pending', updatedAt: new Date(Date.now() - 23 * 3_600_000) } });
+    await processPolicySync({ type: 'sync-policy', policyId: 'pol-1', operations: { add: [] } });
+    expect(provider.addBlocklistDomain).toHaveBeenCalledTimes(1);
   });
 
   it('honours recorded removals and never removes a domain still in the policy', async () => {

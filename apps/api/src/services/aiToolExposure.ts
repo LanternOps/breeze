@@ -258,6 +258,9 @@ export const AGENT_HUMAN_ONLY_ACTIONS: ReadonlyMap<string, string> = new Map<str
   ['manage_audit_baselines:create', 'An active audit baseline replaces the org\'s active one and enrols every device of that OS in the daily audit-policy collection; a user-owned release would run it as the approving human and lose the run\'s site ceiling.'],
   // Full-control W12 (#6782, W12 plan agent exposure).
   ['manage_device_software:uninstall', 'Removing an application from a customer machine is irreversible (no undo, no dry run); a person decides it.'],
+  // #14640: the release runs a removal only for a person who asked for it (aiToolsSoftwareInventory.ts, handleRemoval).
+  ['manage_software_inventory:remove', 'Removing an application uninstalls it on up to 500 devices and only runs for the person who asked for it. An organization-wide agent run can report the devices remove_preview returns, a run bound to devices reports only what it sees on them, and a person starts the removal.'],
+  ['manage_software_inventory:keep_removing_off', 'Keep removing is a setting on the organization\'s Default Blocklist and only the person who asks for it turns it off; an agent reports the application, and a person turns keep removing off.'],
   // Full-control W13 (#6783, W13 plan agent exposure; the W02-D2 manage_tags precedent).
   ['manage_device_function:set', 'A device function is an allowed execution-targeting filter: it selects dynamic-group members, which feed an agent run\'s own scope (triggers.deviceGroupIds), so a run must not set it.'],
   // Full-control W13 PR B (#6783): an agent that can run scripts must not also edit the values those scripts receive.
@@ -279,5 +282,5 @@ export const AGENT_HUMAN_ONLY_ACTIONS: ReadonlyMap<string, string> = new Map<str
   ['manage_accounting_sync:link_mapping', 'Linking a mapping overwrites the accounting provider\'s customer or item with Breeze\'s values; a person decides it.'],
   ['manage_accounting_sync:unlink_mapping', 'Accounting mappings decide which books record each customer and item; a person decides them.'],
   ['manage_accounting_sync:sync_mapping', 'A sync overwrites the accounting provider\'s customer or item with Breeze\'s values; a person decides it.'],
-  ['manage_audit_baselines:request_apply', 'An apply request is the input to a second person\'s approval that pushes audit policy to up to 500 devices; its requester must be a person, who then cannot approve it.'],
+  ['manage_audit_baselines:request_apply', 'An apply request is the input to a person\'s approval that pushes audit policy to up to 500 devices; its requester must be a person.'],
 ]);

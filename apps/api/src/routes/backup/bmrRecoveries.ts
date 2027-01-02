@@ -3,7 +3,8 @@
 // and public token-authed phase-progress routes. See spec
 // docs/superpowers/specs/backup/2026-09-10-bare-metal-boot-media-recovery-design.md
 // Sec8.1 and plan docs/superpowers/plans/backup/2026-09-10-bare-metal-w04a-recovery-codes-state-machine-checkin.md.
-import { Hono } from 'hono';
+import { checkpointRestoreRefusal } from '@breeze/shared';
+import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import { zValidator } from '../../lib/validation';
 import { and, desc, eq, gt, inArray, isNull } from 'drizzle-orm';
@@ -15,12 +16,13 @@ import {
   recoveryTokens,
   type BareMetalRecoveryStatus,
 } from '../../db/schema';
-import { requireMfa, requirePermission, requireScope } from '../../middleware/auth';
+import { requireMfa, requirePermission, requireScope, type AuthContext } from '../../middleware/auth';
 import { checkProvenSecondFactor, spendProvenSecondFactor } from '../../middleware/provenSecondFactor';
 import { writeAuditEvent } from '../../services/auditEvents';
 import { recordAggregatedRefusal } from '../../services/refusalAuditAggregator';
 import { refreshReadinessAfterRecovery } from '../../services/bareMetalReadinessRefresh';
-import { PERMISSIONS } from '../../services/permissions';
+import { openableDrHosts } from '../../services/drReadAuthorization';
+import { PERMISSIONS, type UserPermissions } from '../../services/permissions';
 import { resolveScopedOrgId } from './helpers';
 import { authorizeRouteResilienceResources, resolveRouteAuthorizedDeviceIds } from './resilienceAuthorization';
 import {
@@ -127,6 +129,29 @@ export function toRecoverySummary(row: BareMetalRecoveryRow) {
   };
 }
 
+/**
+ * Summaries as this caller sees them. A caller is let in by the recovered
+ * device; the id of the host that runs the recovery is there only for one who
+ * may open that device too, and is null otherwise.
+ */
+async function recoverySummariesFor(c: Context, rows: readonly BareMetalRecoveryRow[]) {
+  const openable = await openableDrHosts(
+    rows.flatMap(({ orgId, executingDeviceId }) => (executingDeviceId ? [{ orgId, deviceId: executingDeviceId }] : [])),
+    c.get('auth') as AuthContext,
+    (c.get('permissions') as UserPermissions | undefined)?.allowedSiteIds,
+  );
+  return rows.map((row) => {
+    const summary = toRecoverySummary(row);
+    return summary.executingDeviceId && !openable(row.orgId, summary.executingDeviceId)
+      ? { ...summary, executingDeviceId: null }
+      : summary;
+  });
+}
+
+async function recoverySummaryFor(c: Context, row: BareMetalRecoveryRow) {
+  return (await recoverySummariesFor(c, [row]))[0]!;
+}
+
 // ── Session-authed: create / list / get ─────────────────────────────
 
 bmrRecoveryRoutes.post(
@@ -200,7 +225,7 @@ bmrRecoveryRoutes.post(
         },
       });
       const indexState = row.snapshotId ? await readSnapshotFileIndexState(row.snapshotId) : null;
-      return c.json({ ...toRecoverySummary(row), code, fileIndex: { status: indexState?.status ?? 'none' } }, 201);
+      return c.json({ ...await recoverySummaryFor(c, row), code, fileIndex: { status: indexState?.status ?? 'none' } }, 201);
     } catch (err) {
       if (err instanceof RecoveryIntegrityRefusedError) return c.json(err.body, err.status);
       if (err instanceof BareMetalRecoveryError) {
@@ -266,7 +291,7 @@ bmrRecoveryRoutes.post(
         userId: auth.user?.id ?? null,
         ...(reason ? { reason } : {}),
       });
-      return c.json(toRecoverySummary(row));
+      return c.json(await recoverySummaryFor(c, row));
     } catch (err) {
       if (err instanceof BareMetalRecoveryError) return recoveryErrorResponse(c, err);
       throw err;
@@ -312,7 +337,7 @@ bmrRecoveryRoutes.post(
 
     try {
       const { row, code } = await reissueRecoveryCode({ recoveryId: id, orgId, userId: auth.user?.id ?? null });
-      return c.json({ ...toRecoverySummary(row), code });
+      return c.json({ ...await recoverySummaryFor(c, row), code });
     } catch (err) {
       if (err instanceof BareMetalRecoveryError) return recoveryErrorResponse(c, err);
       throw err;
@@ -363,8 +388,9 @@ bmrRecoveryRoutes.get(
       .orderBy(desc(bareMetalRecoveries.createdAt))
       .limit(query.limit);
 
+    const summaries = await recoverySummariesFor(c, rows.map(({ row }) => row));
     return c.json({
-      data: rows.map(({ row, fileIndexStatus }) => ({ ...toRecoverySummary(row), fileIndexStatus: fileIndexStatus ?? null })),
+      data: summaries.map((summary, index) => ({ ...summary, fileIndexStatus: rows[index]!.fileIndexStatus ?? null })),
     });
   }
 );
@@ -387,7 +413,7 @@ bmrRecoveryRoutes.get(
     const loaded = await loadAuthorizedRecovery(c, orgId, id, 'read');
     if (!loaded.ok) return loaded.response;
 
-    return c.json(toRecoverySummary(loaded.row));
+    return c.json(await recoverySummaryFor(c, loaded.row));
   }
 );
 
@@ -657,6 +683,18 @@ bmrRecoveryPublicRoutes.post(
       // and before any recoveryTokens row is minted.
       const indexState = rec.snapshotId ? await readSnapshotFileIndexState(rec.snapshotId) : null;
       const resolvedSnapshot = rec.snapshotId ? await resolveSnapshotProviderConfig(rec.snapshotId) : null;
+      if (resolvedSnapshot?.snapshot.coverageKind === 'seed_checkpoint') {
+        const refusal = checkpointRestoreRefusal(resolvedSnapshot.snapshot, 'full');
+        writeAuditEvent(c, {
+          orgId: rec.orgId,
+          action: 'bmr.recovery.exchange',
+          resourceType: 'bare_metal_recovery',
+          resourceId: rec.id,
+          result: 'failure',
+          details: { reason: refusal.code },
+        });
+        return c.json({ error: refusal.code, message: refusal.error }, 409);
+      }
       // Same rationale as bmr.ts's authenticate handler: use
       // resolvedSnapshot.providerConfig directly, not a second independent
       // read through resolvedSnapshot.config?.providerConfig — the two
@@ -666,6 +704,7 @@ bmrRecoveryPublicRoutes.post(
         ? normalizeStorageIdentity(resolvedSnapshot.providerType, asRecord(resolvedSnapshot.providerConfig))
         : null;
       const negotiation = negotiateRecoveryCapabilities({
+        manifestFormatVersion: asRecord(resolvedSnapshot?.snapshot.metadata).manifestFormatVersion === 4 ? 4 : null,
         clientCapabilities,
         previouslyNegotiated: null, // exchange always mints a FRESH token — nothing to downgrade from
         referencedFiles: indexState?.referencedFiles ?? null,

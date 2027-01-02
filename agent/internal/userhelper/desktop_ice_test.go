@@ -34,7 +34,7 @@ func TestLocalICECandidateNoticeCarriesCandidateAndCompletion(t *testing.T) {
 }
 
 func TestHelperAddRemoteICECandidateValidates(t *testing.T) {
-	h := newHelperDesktopManager("")
+	h := newHelperDesktopManager(ipc.HelperRoleSystem, "")
 	good := ipc.ICECandidate{Candidate: "candidate:1 1 udp 1 203.0.113.9 9 typ relay"}
 
 	if err := h.addRemoteICECandidate(ipc.DesktopRemoteICECandidate{SessionID: "bad id!", Candidate: good}); err == nil {
@@ -49,7 +49,7 @@ func TestHelperAddRemoteICECandidateValidates(t *testing.T) {
 }
 
 func TestHelperBeginICETrickleValidates(t *testing.T) {
-	h := newHelperDesktopManager("")
+	h := newHelperDesktopManager(ipc.HelperRoleSystem, "")
 	if err := h.beginICETrickle(ipc.DesktopICETrickleBegin{SessionID: "bad id!"}); err == nil {
 		t.Fatal("an invalid session id must be refused")
 	}

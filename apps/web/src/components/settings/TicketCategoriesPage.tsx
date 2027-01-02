@@ -2,6 +2,8 @@ import { useTranslation } from 'react-i18next';
 import { i18n } from '@/lib/i18n';
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { fetchWithAuth } from '../../stores/auth';
+import { ReadOnlyNote, useMayChange } from './PermissionFieldset';
+import { useJwtClaims } from '@/lib/authScope';
 import { runAction, ActionError } from '../../lib/runAction';
 import { showToast } from '../shared/Toast';
 import { navigateTo } from '@/lib/navigation';
@@ -93,6 +95,10 @@ const UNAUTHORIZED = () => void navigateTo(loginPathWithNext(), { replace: true 
 
 export default function TicketCategoriesPage() {
   const { t } = useTranslation('settings');
+  // The routes take a category from a person of the partner only.
+  const jwt = useJwtClaims();
+  const ofOneOrganization = jwt.status === 'resolved' && jwt.claims.scope === 'organization';
+  const mayChange = useMayChange('tickets', 'write', { partnerWide: true }) && !ofOneOrganization;
   const [categories, setCategories] = useState<Category[]>([]);
   const [workTypes, setWorkTypes] = useState<WorkTypeOption[]>([]);
   const [loading, setLoading] = useState(true);
@@ -164,6 +170,9 @@ export default function TicketCategoriesPage() {
       await runAction({
         request: () => fetchWithAuth(`/ticket-categories/${cat.id}`, { method: 'PATCH', body: JSON.stringify({ isActive: !cat.isActive }) }),
         errorFallback: t('ticketCategoriesPage.updateFailedRetry'),
+        successMessage: cat.isActive
+          ? t('ticketCategoriesPage.categoryDeactivated', { name: cat.name })
+          : t('ticketCategoriesPage.categoryActivated', { name: cat.name }),
         onUnauthorized: UNAUTHORIZED
       });
       void load();
@@ -231,6 +240,7 @@ export default function TicketCategoriesPage() {
       await runAction({
         request: () => fetchWithAuth('/ticket-categories/reorder', { method: 'PUT', body: JSON.stringify({ ids: order }) }),
         errorFallback: t('ticketCategoriesPage.reorderFailedRetry'),
+        successMessage: t('ticketCategoriesPage.orderSaved'),
         onUnauthorized: UNAUTHORIZED
       });
     } catch (err) {
@@ -255,11 +265,12 @@ export default function TicketCategoriesPage() {
 
   return (
     <div className="max-w-3xl" data-testid="ticket-categories-page">
-      <h1 className="text-xl font-semibold" data-testid="ticket-categories-heading">{t('ticketCategoriesPage.ticketing')}</h1>
+      <h2 className="text-lg font-semibold" data-testid="ticket-categories-heading">{t('ticketingSettingsTabs.categories')}</h2>
       <p className="mt-1 text-sm text-muted-foreground">
-        {t('ticketCategoriesPage.categoriesOrganizeTheQueueAndCarrySLAAndBillingDefaultsS')}</p>
+        {t('ticketCategoriesPage.intro')}</p>
 
-      <div className="mt-4 flex items-end gap-2">
+      <ReadOnlyNote allowed={mayChange} className="mt-4" />
+      {mayChange && <div className="mt-4 flex items-end gap-2">
         <div className="flex-1">
           <label className="text-sm font-medium" htmlFor="cat-name">{t('ticketCategoriesPage.newCategory')}</label>
           <input
@@ -298,7 +309,7 @@ export default function TicketCategoriesPage() {
           data-testid="ticket-categories-create-button"
         >
           {t('ticketCategoriesPage.add')}</button>
-      </div>
+      </div>}
 
       <table className="mt-4 min-w-full divide-y" data-testid="ticket-categories-table">
         <thead className="bg-muted/40">
@@ -327,13 +338,19 @@ export default function TicketCategoriesPage() {
           ) : ordered.map((c) => (
             <Fragment key={c.id}>
               <tr key={c.id} data-testid={`ticket-category-row-${c.id}`} data-depth={c.depth}>
-                <td className={`px-4 py-2 text-sm${c.depth > 0 ? ' pl-10' : ''}`}>
-                  <span className="mr-1.5 inline-block h-3 w-3 rounded-sm align-middle" style={{ backgroundColor: c.color }} />
-                  {c.name}
+                <td className="px-4 py-2 text-sm">
+                  {/* Indent here, not on the cell: the density rules set the cell's
+                      px-4 padding with !important and would flatten the hierarchy. */}
+                  <div className={c.depth > 0 ? 'pl-6' : undefined} data-testid={`ticket-category-name-${c.id}`}>
+                    {c.depth > 0 && <span className="mr-1.5 text-muted-foreground" aria-hidden="true">└</span>}
+                    <span className="mr-1.5 inline-block h-3 w-3 rounded-sm align-middle" style={{ backgroundColor: c.color }} />
+                    {c.name}
+                  </div>
                 </td>
                 <td className="px-4 py-2 text-sm text-muted-foreground">{defaultsSummary(c)}</td>
                 <td className="px-4 py-2 text-sm">{c.isActive ? t('ticketCategoriesPage.active') : t('ticketCategoriesPage.inactive')}</td>
                 <td className="px-4 py-2 text-right space-x-2">
+                  {mayChange && <>
                   <button
                     type="button"
                     onClick={() => void move(c, -1)}
@@ -369,6 +386,7 @@ export default function TicketCategoriesPage() {
                   >
                     {c.isActive ? t('ticketCategoriesPage.deactivate') : t('ticketCategoriesPage.activate')}
                   </button>
+                  </>}
                 </td>
               </tr>
               {editingId === c.id && (

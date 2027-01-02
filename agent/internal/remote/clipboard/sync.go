@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"log/slog"
 	"sort"
 	"sync"
@@ -13,6 +12,8 @@ import (
 	"time"
 
 	"github.com/pion/webrtc/v4"
+
+	"github.com/breeze-rmm/agent/internal/remote/rtcguard"
 )
 
 const (
@@ -97,11 +98,11 @@ func NewClipboardSync(dc *webrtc.DataChannel, provider Provider, policy Policy) 
 		bufferWaitTimeout: chunkTransferTimeout,
 	}
 	if dc != nil {
-		dc.OnMessage(func(msg webrtc.DataChannelMessage) {
+		dc.OnMessage(rtcguard.Func1("clipboard channel message", func(msg webrtc.DataChannelMessage) {
 			if err := syncer.Receive(msg); err != nil {
-				log.Printf("[clipboard] receive error: %v", err)
+				clipboardLog.Warn("receive failed", "error", err.Error())
 			}
-		})
+		}))
 	}
 	return syncer
 }

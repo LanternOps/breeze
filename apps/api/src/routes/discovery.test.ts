@@ -3928,6 +3928,150 @@ describe('discovery routes', () => {
     });
   });
 
+  describe('the time zone of a profile schedule', () => {
+    const ORG = '00000000-0000-0000-0000-000000000000';
+    const SITE = '00000000-0000-0000-0000-000000000001';
+    const PROFILE_ID = '00000000-0000-0000-0000-000000000050';
+    const UNKNOWN_ZONE = 'Not/A_Zone';
+    const cron = (over: Record<string, unknown> = {}) => ({ type: 'cron', cron: '0 * * * *', timezone: 'UTC', ...over });
+    const limitSelect = (rows: unknown[]) => ({
+      from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: recordingLimit(rows) }) }),
+    } as any);
+    const request = (method: string, path: string, body: unknown) => app.request(path, {
+      method,
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+      body: JSON.stringify(body),
+    });
+    const expectZoneRefusal = async (res: Response) => {
+      expect(res.status).toBe(400);
+      expect(((await res.json()) as { issues: unknown }).issues).toEqual([
+        expect.objectContaining({ path: ['schedule', 'timezone'], message: 'Invalid IANA timezone' }),
+      ]);
+    };
+
+    beforeEach(() => {
+      vi.mocked(authMiddleware).mockImplementation((c: any, next: any) => {
+        c.set('auth', {
+          user: { id: 'user-123', email: 'test@example.com', name: 'Test User' },
+          scope: 'organization', orgId: ORG, partnerId: null,
+          canAccessOrg: (orgId: string) => orgId === ORG, accessibleOrgIds: null,
+        });
+        c.set('permissions', {});
+        return next();
+      });
+      vi.mocked(db.select).mockReset();
+      vi.mocked(db.update).mockReset();
+      vi.mocked(db.insert).mockReset();
+    });
+
+    it('the job list shows the next run of every profile, in UTC for one whose stored time zone is unknown', async () => {
+      const profile = (id: string, schedule: unknown) => ({ id, orgId: ORG, siteId: SITE, name: id, schedule });
+      const chain = (rows: unknown[]) => {
+        const query: any = Object.assign(Promise.resolve(rows), {});
+        for (const method of ['from', 'where', 'orderBy', 'leftJoin']) query[method] = () => query;
+        return query;
+      };
+      vi.mocked(db.select).mockReturnValueOnce(chain([])).mockReturnValueOnce(chain([
+        profile('p-a', cron()),
+        profile('p-b', cron({ timezone: UNKNOWN_ZONE, cron: '15 3 * * *' })),
+        profile('p-no-cron', cron({ cron: 'not a cron' })),
+        profile('p-cron-number', cron({ cron: 5 })),
+        profile('p-zone-number', cron({ timezone: 5, cron: '15 3 * * *' })),
+        profile('p-padded-zone', cron({ timezone: ' Asia/Kolkata ', cron: '15 3 * * *' })),
+        profile('p-text', 'cron'),
+        profile('p-c', cron({ timezone: 'Asia/Kolkata' })),
+      ]));
+
+      const res = await app.request('/discovery/jobs', { headers: { Authorization: 'Bearer token' } });
+
+      expect(res.status).toBe(200);
+      const { data } = (await res.json()) as { data: Array<{ profileId: string; scheduledAt: string }> };
+      expect(data.map((row) => row.profileId)).toEqual(['p-a', 'p-b', 'p-zone-number', 'p-padded-zone', 'p-c']);
+      expect(data[1]!.scheduledAt).toMatch(/T03:15:00\.000Z$/);
+      expect(data[2]!.scheduledAt).toMatch(/T03:15:00\.000Z$/);
+      expect(data[3]!.scheduledAt).toMatch(/T21:45:00\.000Z$/);
+    });
+
+    it('a new profile with a cron schedule in an unknown time zone is refused on the field', async () => {
+      await expectZoneRefusal(await request('POST', '/discovery/profiles', {
+        name: 'Nightly', siteId: SITE, subnets: ['10.0.2.0/24'], methods: ['ping'], schedule: cron({ timezone: UNKNOWN_ZONE }),
+      }));
+      expect(db.insert).not.toHaveBeenCalled();
+    });
+
+    it('only a cron schedule runs by the zone: another type is saved with any, and is checked when it becomes one', async () => {
+      const patch = (stored: unknown, schedule: unknown) => {
+        vi.mocked(db.select).mockReturnValueOnce(limitSelect([{
+          id: PROFILE_ID, orgId: ORG, siteId: SITE, snmpCommunities: [], snmpCredentials: null, enabled: true, schedule: stored,
+        }]));
+        vi.mocked(db.update).mockReset().mockReturnValueOnce({
+          set: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: PROFILE_ID, orgId: ORG }]) }) }),
+        } as any);
+        return request('PATCH', `/discovery/profiles/${PROFILE_ID}`, { schedule });
+      };
+      const unknown = cron({ timezone: UNKNOWN_ZONE });
+      for (const other of [{ type: 'manual', timezone: UNKNOWN_ZONE }, { type: 'interval', intervalMinutes: 30, timezone: UNKNOWN_ZONE }]) {
+        expect((await patch(unknown, other)).status).toBe(200);
+        await expectZoneRefusal(await patch(other, unknown));
+        expect(db.update).not.toHaveBeenCalled();
+      }
+    });
+
+    it('an update may send the stored schedule back; a change to it must name a known time zone', async () => {
+      const patch = (schedule: unknown) => {
+        vi.mocked(db.select).mockReturnValueOnce(limitSelect([{
+          id: PROFILE_ID, orgId: ORG, siteId: SITE, snmpCommunities: [], snmpCredentials: null, schedule: cron({ timezone: UNKNOWN_ZONE }),
+        }]));
+        vi.mocked(db.update).mockReturnValueOnce({
+          set: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: PROFILE_ID, orgId: ORG }]) }) }),
+        } as any);
+        return request('PATCH', `/discovery/profiles/${PROFILE_ID}`, { name: 'Renamed', ...(schedule ? { schedule } : {}) });
+      };
+      expect((await patch(undefined)).status).toBe(200);
+      expect((await patch(cron({ timezone: UNKNOWN_ZONE }))).status).toBe(200);
+      await expectZoneRefusal(await patch(cron({ timezone: UNKNOWN_ZONE, cron: '30 * * * *' })));
+      await expectZoneRefusal(await patch(cron({ timezone: 'Other/Zone' })));
+      vi.mocked(db.update).mockReset();
+      expect((await patch(cron({ timezone: 'US/Mountain' }))).status).toBe(200);
+    });
+
+    it('spaces around the time zone are removed before the check and the save', async () => {
+      const set = vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: PROFILE_ID, orgId: ORG }]) }) });
+      const patch = (schedule: unknown) => {
+        vi.mocked(db.select).mockReturnValueOnce(limitSelect([{
+          id: PROFILE_ID, orgId: ORG, siteId: SITE, snmpCommunities: [], snmpCredentials: null, enabled: true, schedule: cron(),
+        }]));
+        vi.mocked(db.update).mockReset().mockReturnValueOnce({ set } as any);
+        return request('PATCH', `/discovery/profiles/${PROFILE_ID}`, { schedule });
+      };
+      expect((await patch(cron({ timezone: ' Asia/Kolkata ' }))).status).toBe(200);
+      expect(set).toHaveBeenCalledWith(expect.objectContaining({ schedule: cron({ timezone: 'Asia/Kolkata' }) }));
+      expect((await patch({ type: 'interval', intervalMinutes: 30, timezone: 'UTC ' })).status).toBe(200);
+      await expectZoneRefusal(await patch(cron({ timezone: ' Other/Zone ' })));
+    });
+
+    it('turning on a profile whose stored time zone is unknown is refused on the field', async () => {
+      const patch = (stored: Record<string, unknown>, body: Record<string, unknown>) => {
+        vi.mocked(db.select).mockReturnValueOnce(limitSelect([{
+          id: PROFILE_ID, orgId: ORG, siteId: SITE, snmpCommunities: [], snmpCredentials: null, enabled: false, ...stored,
+        }]));
+        vi.mocked(db.update).mockReset().mockReturnValueOnce({
+          set: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: PROFILE_ID, orgId: ORG }]) }) }),
+        } as any);
+        return request('PATCH', `/discovery/profiles/${PROFILE_ID}`, body);
+      };
+      const unknown = cron({ timezone: UNKNOWN_ZONE });
+      await expectZoneRefusal(await patch({ schedule: unknown }, { enabled: true }));
+      await expectZoneRefusal(await patch({ schedule: unknown }, { enabled: true, schedule: unknown }));
+      expect((await patch({ schedule: unknown }, { enabled: true, schedule: cron() })).status).toBe(200);
+      expect((await patch({ schedule: unknown, enabled: true }, { enabled: true, name: 'Renamed' })).status).toBe(200);
+      expect((await patch({ schedule: unknown }, { enabled: false })).status).toBe(200);
+      for (const schedule of [cron({ timezone: ' UTC ' }), cron({ timezone: 5 }), { type: 'interval', intervalMinutes: 30, timezone: UNKNOWN_ZONE }, null]) {
+        expect((await patch({ schedule }, { enabled: true })).status).toBe(200);
+      }
+    });
+  });
+
   describe('W03b profile saves: lock order and SNMP grants', () => {
     const ORG = '00000000-0000-0000-0000-000000000000';
     const PROFILE_ID = '00000000-0000-0000-0000-000000000040';
@@ -4062,6 +4206,44 @@ describe('discovery routes', () => {
       expect((await res.json()).code).toBe('PROFILE_CHANGED');
       expect(db.update).not.toHaveBeenCalled();
       expect(applySnmpGrantRulesOnSave).not.toHaveBeenCalled();
+    });
+
+    describe('with the time the profile was read', () => {
+      const READ_AT = '2026-12-01T08:00:00.123Z';
+
+      it('returns 409 PROFILE_CHANGED before anything is written when the profile was changed since', async () => {
+        mockUnlocked(PROFILE);
+        mockLocked({ ...PROFILE, updatedAt: new Date('2026-12-01T08:00:01.000Z') });
+
+        const res = await patch({ snmpCommunities: ['typed'], updatedAt: READ_AT });
+
+        expect(res.status).toBe(409);
+        expect((await res.json()).code).toBe('PROFILE_CHANGED');
+        expect(db.update).not.toHaveBeenCalled();
+        expect(applySnmpGrantRulesOnSave).not.toHaveBeenCalled();
+      });
+
+      it('saves when it was not, and writes no time from the request', async () => {
+        mockUnlocked(PROFILE);
+        mockLocked({ ...PROFILE, updatedAt: new Date(READ_AT) });
+        const setSpy = mockProfileUpdate({ ...PROFILE, name: 'renamed' });
+
+        const res = await patch({ name: 'renamed', updatedAt: READ_AT });
+
+        expect(res.status).toBe(200);
+        const written = setSpy.mock.calls[0]![0] as { updatedAt: Date };
+        expect(written.updatedAt.getTime()).toBeGreaterThan(Date.parse(READ_AT));
+        expect(vi.mocked(writeRouteAudit).mock.calls.at(-1)![1].details).toEqual({ changedFields: ['name'] });
+      });
+
+      it.each([
+        ['alone is no update', { updatedAt: READ_AT }],
+        ['must be a time', { name: 'renamed', updatedAt: 'yesterday' }],
+      ])('%s', async (_name, body) => {
+        mockUnlocked(PROFILE);
+        expect((await patch(body)).status).toBe(400);
+        expect(db.update).not.toHaveBeenCalled();
+      });
     });
 
     it('maps a refused networkId to 400 NETWORK_NOT_ASSIGNABLE without writing', async () => {

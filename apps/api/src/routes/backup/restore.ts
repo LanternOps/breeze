@@ -1,3 +1,4 @@
+import { isPrivateCheckpoint, PRIVATE_CHECKPOINT } from '../../services/backupSeedProtection';
 import { Hono } from 'hono';
 import { zValidator } from '../../lib/validation';
 import { eq, and, desc, gte, lte, sql, inArray } from 'drizzle-orm';
@@ -12,7 +13,7 @@ import { resolveBackupProviderConfig, resolveBackupDestinationError } from '../.
 import { backupReadCredentialPayload } from '../../services/backupCommandCredentials';
 import { resolveScopedOrgId } from './helpers';
 import { attachDeviceNames, restoreModeFromTargetConfig } from './deviceNames';
-import { restoreListSchema, restoreSchema } from './schemas';
+import { idParamSchema, restoreListSchema, restoreSchema } from './schemas';
 import { selectedSnapshotPathError } from '../../services/backupSelectedPaths';
 import { IndexQueryTimeoutError, resolveSelectedSnapshotPathsInDb } from '../../services/backupSnapshotBrowse';
 import { readSnapshotIndexView } from '../../services/backupSnapshotIndexView';
@@ -27,7 +28,7 @@ import { isRestoreHelperUpdateRequiredError } from '../../services/backupRestore
 import { isTenantInactiveRefusal, tenantInactiveRefusalResponse } from '../../services/tenantWorkEligibility';
 import { randomUUID } from 'node:crypto';
 import { checkRestoreIntegrityRequest, recordRequestAuthorization, restoreIntegrityResponse } from './restoreIntegrityGate';
-import { isVolumeRootRestoreTarget, RESTORE_WOULD_OVERWRITE_ORIGINALS } from '@breeze/shared';
+import { checkpointRestoreRefusal, isVolumeRootRestoreTarget, RESTORE_WOULD_OVERWRITE_ORIGINALS } from '@breeze/shared';
 
 export const restoreRoutes = new Hono();
 
@@ -176,6 +177,7 @@ restoreRoutes.get(
 restoreRoutes.get(
   '/restore/:id',
   requirePermission(PERMISSIONS.BACKUP_READ.resource, PERMISSIONS.BACKUP_READ.action),
+  zValidator('param', idParamSchema),
   async (c) => {
     const auth = c.get('auth');
     const orgId = resolveScopedOrgId(auth, c.req.query('orgId'));
@@ -183,7 +185,7 @@ restoreRoutes.get(
       return c.json({ error: 'orgId is required for this scope' }, 400);
     }
 
-    const restoreId = c.req.param('id')!;
+    const restoreId = c.req.valid('param').id;
     const authorization = await authorizeRouteResilienceResources(c, orgId, [
       { kind: 'restore_job', id: restoreId, role: 'source' },
       { kind: 'restore_job', id: restoreId, role: 'target' },
@@ -227,12 +229,17 @@ restoreRoutes.post(
     // any root is refused here, before anything is created, unless the
     // request confirms it: helpers that predate allowOverwriteOriginals
     // would overwrite without asking.
-    if (payload.targetPath && isVolumeRootRestoreTarget(payload.targetPath) && !payload.allowOverwriteOriginals) {
-      return c.json({
-        error: `${payload.targetPath.trim()} is the root of a drive or share. If the files came from it, restoring there writes each one back over its original. `
+    const { targetPath } = payload;
+    const refuseRootTarget = (path: string) =>
+      c.json({
+        error: `${path.trim()} is the root of a drive or share. If the files came from it, restoring there writes each one back over its original. `
           + 'Choose a new, empty folder instead, or set allowOverwriteOriginals to confirm overwriting the originals.',
         code: RESTORE_WOULD_OVERWRITE_ORIGINALS,
       }, 400);
+    // A root on every device. What only macOS reads as one is decided below,
+    // when the device is known (#12747).
+    if (targetPath && !payload.allowOverwriteOriginals && isVolumeRootRestoreTarget(targetPath, 'linux')) {
+      return refuseRootTarget(targetPath);
     }
 
     const authorization = await authorizeRouteResilienceResources(c, orgId, [
@@ -257,6 +264,12 @@ restoreRoutes.post(
 
     if (!snapshot) {
       return c.json({ error: 'Snapshot not found' }, 404);
+    }
+
+    if (isPrivateCheckpoint(snapshot)) return c.json(PRIVATE_CHECKPOINT, 409);
+    if (snapshot.coverageKind === 'seed_checkpoint') {
+      const refusal = checkpointRestoreRefusal(snapshot, payload.restoreType);
+      if (refusal) return c.json(refusal, 409);
     }
 
     let selectedPaths: string[] = [];
@@ -297,13 +310,16 @@ restoreRoutes.post(
     const now = new Date();
     const resolvedTargetDeviceId = payload.deviceId ?? snapshot.deviceId;
     const [targetDevice] = await db
-      .select({ id: devices.id, status: devices.status, siteId: devices.siteId })
+      .select({ id: devices.id, status: devices.status, siteId: devices.siteId, osType: devices.osType })
       .from(devices)
       .where(and(eq(devices.id, resolvedTargetDeviceId), eq(devices.orgId, orgId)))
       .limit(1);
 
     if (!targetDevice) {
       return c.json({ error: 'Target device not found' }, 404);
+    }
+    if (targetPath && !payload.allowOverwriteOriginals && isVolumeRootRestoreTarget(targetPath, targetDevice.osType)) {
+      return refuseRootTarget(targetPath);
     }
     if (targetDevice.status !== 'online') {
       recordBackupDispatchFailure('manual_restore', 'device_offline');
@@ -377,7 +393,7 @@ restoreRoutes.post(
     );
 
     if (!row) {
-      return c.json({ error: 'Failed to create restore job' }, 500);
+      return c.json({ error: 'Failed to create restore job', code: 'restore_job_not_created' }, 500);
     }
 
     let responseRow = row;
@@ -423,7 +439,8 @@ restoreRoutes.post(
           result: 'failure',
         });
         if (isTenantInactiveRefusal({ refusal })) return tenantInactiveRefusalResponse(c);
-        return c.json({ error }, mapDispatchErrorStatus(error) as any);
+        // The code tells this answer from the page of a proxy: the restore did not start.
+        return c.json({ error, code: 'dispatch_refused' }, mapDispatchErrorStatus(error) as any);
       }
 
       if (!command?.id) {
@@ -507,6 +524,7 @@ restoreRoutes.post(
   requirePermission(PERMISSIONS.BACKUP_READ.resource, PERMISSIONS.BACKUP_READ.action),
   requirePermission(PERMISSIONS.DEVICES_EXECUTE.resource, PERMISSIONS.DEVICES_EXECUTE.action),
   requireMfa(),
+  zValidator('param', idParamSchema),
   async (c) => {
     const auth = c.get('auth');
     const orgId = resolveScopedOrgId(auth, c.req.query('orgId'));
@@ -514,7 +532,7 @@ restoreRoutes.post(
       return c.json({ error: 'orgId is required for this scope' }, 400);
     }
 
-    const restoreId = c.req.param('id')!;
+    const restoreId = c.req.valid('param').id;
     const authorization = await authorizeRouteResilienceResources(c, orgId, [
       { kind: 'restore_job', id: restoreId, role: 'source' },
       { kind: 'restore_job', id: restoreId, role: 'target' },
@@ -623,6 +641,10 @@ restoreRoutes.post(
     if (!rebuildRecoveryId && (current.status === 'running' || (current.status === 'pending' && !dispatchRemoved))) {
       try {
         const { error } = await queueBackupStopCommand(row.deviceId, {
+          // File restores are tracked by the device command ID in the helper.
+          ...(current.commandId && !config?.engine && !restoreModeFromTargetConfig(config)
+            && (current.restoreType === 'full' || current.restoreType === 'selective')
+            ? { jobId: current.commandId } : {}),
           userId: auth?.user?.id ?? undefined,
         });
         stopQueued = !error;
@@ -665,7 +687,9 @@ function isAdvisoryRestoreWarning(warning: string): boolean {
   return (
     trimmed.startsWith('system_state_requires_rebuild:') ||
     trimmed.includes('unattested snapshot: files were not checked against a snapshot attestation') ||
-    trimmed.startsWith('vault copy differs from backup; restored from primary storage')
+    trimmed.startsWith('vault copy differs from backup; restored from primary storage') ||
+    // Two folders became one. A file that was lost has a warning of its own.
+    /^\d+ folder\(s\) have the same place in the target folder as another folder of the backup/.test(trimmed)
   );
 }
 

@@ -28,6 +28,7 @@ export function parseRequestSupportHash(hash: string): { locale: string; session
   return m ? { locale: m[1]!, sessionId: m[2]! } : null;
 }
 
+const REQUEST_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const inTauri = () => '__TAURI_INTERNALS__' in window;
 
 /**
@@ -82,6 +83,7 @@ export default function AppShell() {
   );
   const [draft, setDraft] = useState('');
   const welcome = useWelcome();
+  const [welcomeBypassed, setWelcomeBypassed] = useState(false);
 
   // The one notification list (#10190: prompts and, since W04, message
   // cards), kept by Rust; empty outside Tauri.
@@ -104,6 +106,7 @@ export default function AppShell() {
 
   // Tray "This computer", "Send a request" (the form, or the assistant when
   // requests are off), "My requests" and "Notifications (N)" (the tray shows the window),
+  // a tray or notice click targeting a thread (`open-request`),
   // and a click on the first-run notice (`show-welcome`: Rust shows the
   // window on Welcome, notify.rs `register_notice_click`).
   // These events only exist inside Tauri.
@@ -112,13 +115,22 @@ export default function AppShell() {
     const stops: (() => void)[] = [];
     let live = true;
     const keep = (p: Promise<() => void>) => p.then((stop) => (live ? stops.push(stop) : stop()));
-    const on = (event: string, target: ShellView) => keep(listen(event, () => go(target)));
+    const on = (event: string, target: ShellView) => keep(listen(event, () => { setWelcomeBypassed(true); go(target); }));
     void on('show-device-info', 'computer');
     void on('show-assistant', 'assistant');
-    void keep(listen('show-send-request', () => openSendRequest()));
+    void keep(listen('show-send-request', () => { setWelcomeBypassed(true); openSendRequest(); }));
     void on('show-notifications', 'notifications');
     // Tray "My requests ({open})" and a click on a reply notice (W08).
     void on('show-requests', 'requests');
+    void keep(
+      listen<{ requestId?: unknown }>('open-request', ({ payload }) => {
+        const id = payload?.requestId;
+        if (typeof id !== 'string' || !REQUEST_ID.test(id)) return;
+        setWelcomeBypassed(true);
+        go('requests');
+        void useRequestsStore.getState().open(id.toLowerCase());
+      }),
+    );
     void keep(listen('show-welcome', () => showWelcome()));
     return () => {
       live = false;
@@ -183,7 +195,7 @@ export default function AppShell() {
     <ShellIdentityContext.Provider value={identity}>
       <ShellNavContext.Provider value={nav}>
         <ChatDraftContext.Provider value={draftCtx}>
-          {welcome.open ? (
+          {welcome.open && !welcomeBypassed ? (
             <Welcome onDone={welcome.dismiss} />
           ) : (
           <div className="helper-shell bg-ws-canvas">

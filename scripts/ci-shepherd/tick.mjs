@@ -26,6 +26,7 @@ import { History } from './evidence.mjs';
 import { flakeUpkeep } from './flake-upkeep.mjs';
 import { groupRunFor, headPushedAt, prSnapshot, recentRemovals, requiredJobIds, runFacts } from './facts.mjs';
 import { weeklyMetrics } from './metrics.mjs';
+import { scheduledReview } from './reviewed.mjs';
 import { acquireLock, appendJsonl, loadState, readJsonl, releaseLock, saveState, tickBudget, writeJsonl } from './state.mjs';
 import { actOnBreakers, ingestSightings, settled, sweepBreakers, sweepParked, sweepReadds, sweepResume, sweepStuck } from './sweeps.mjs';
 import { createWriter, readOnlyGitHub } from './writer.mjs';
@@ -331,6 +332,9 @@ export async function tick({ gh, repo, stateDir, checkoutDir = null, now = Date.
     await sweep('weekly metrics', async () => {
       summary.sweeps.metrics = (await weekly(t)).status;
     });
+    if (summary.status === 'ok' && !summary.errors.length) {
+      await sweep('reviewed PRs', () => scheduledReview(t));
+    }
     return summary;
   } catch (e) {
     if (e.name === 'BudgetExceeded') {

@@ -13,11 +13,13 @@ import {
   type DevicePolicySet,
   type PolicyCandidate,
 } from './devicePolicySet';
+import { loadDevicePolicySets, POLICY_SET_BATCH_SIZE } from './devicePolicySetBatch';
 import {
   configurationPolicies,
   configPolicyEffectiveFeatureLinks,
   configPolicyAssignments,
   configPolicyAutomations,
+  configPolicyAutomationTriggers,
   configPolicyComplianceRules,
   configPolicyPatchSettings,
   configPolicyMaintenanceSettings,
@@ -27,7 +29,6 @@ import {
   devices,
   organizations,
   partners,
-  deviceGroupMemberships,
   sites,
   softwarePolicies,
 } from '../db/schema';
@@ -45,6 +46,7 @@ import {
   type SystemProtectionInlineSettings,
   type ConfigFeatureType,
   hypervStagingDirSchema,
+  skipsAppCaches,
 } from '@breeze/shared';
 import {
   MAINTENANCE_DATETIME_TIME_PATTERN,
@@ -63,11 +65,24 @@ import type { TokenPayload } from './jwt';
 import type { DbExecutor } from './monitors/monitorCompiler';
 import type { AutomationAssignmentLevel } from '../jobs/queueSchemas';
 import { isUnassignedPoolOrgType } from './unassignedPool/orgType';
-import { createExecutionTargetScan, resolveExecutionSafeGroupIds, type ExecutionTargetScan, type RefusedExecutionGroup } from './executionTargetGating';
+import { auditRefusedExecutionGroups, createExecutionTargetScan, type ExecutionTargetScan, type RefusedExecutionGroup } from './executionTargetGating';
+import {
+  admittedGroupIdsForDevice,
+  admittedGroupIdsForDevices,
+  executionGroupsForDevice,
+  executionGroupsForDevices,
+  readExecutionGroupMembers,
+  type DeviceGroupJudgeScope,
+  storedDeviceIdsForGroups,
+  storedGroupIdsForDevice,
+  storedGroupIdsForDevices,
+} from './executionGroupMembers';
+import { executionCandidatesWithLink, withAdmittedGroups } from './executionGatedAssignments';
 import { applyContainmentRestriction } from './containmentRestriction';
 import { notHoldingOrgCondition, notParkedDeviceCondition } from './unassignedPool/selectorPredicate';
 import { hypervMethodFromTargets } from './hypervBackupMethod';
 import { automationLinkIsCandidate, automationRowInEffect } from './configPolicyAutomationRows';
+import { loadItemTriggers } from './configPolicyAutomationTriggerReads';
 
 // ============================================
 // Types
@@ -153,11 +168,10 @@ export async function loadDeviceHierarchy(deviceId: string, executor: DbExecutor
     .where(eq(organizations.id, device.orgId))
     .limit(1);
 
-  // 3. Load device group memberships
-  const groupRows = await executor
-    .select({ groupId: deviceGroupMemberships.groupId })
-    .from(deviceGroupMemberships)
-    .where(eq(deviceGroupMemberships.deviceId, deviceId));
+  // 3. The device's stored groups (memberships), unjudged: a capability-granting
+  // caller asks the shared member reader which of them, and of its admitted
+  // groups, may grant it something.
+  const groupIds = await storedGroupIdsForDevice(deviceId, executor);
 
   return {
     deviceId: device.id,
@@ -166,7 +180,7 @@ export async function loadDeviceHierarchy(deviceId: string, executor: DbExecutor
     // A device parked in its partner's holding org gets no partner-level
     // assignment: nothing partner-wide applies to it until it is assigned.
     partnerId: isUnassignedPoolOrgType(org?.type) ? null : org?.partnerId ?? null,
-    groupIds: groupRows.map((r) => r.groupId),
+    groupIds,
     deviceRole: device.deviceRole,
     osType: device.osType,
   };
@@ -321,6 +335,8 @@ export interface ResolvedDeviceAutomations {
    * spec's execution-identity rule (#5080).
    */
   configPolicyId: string;
+  /** The organization the device was in when this was resolved, from the device row itself. */
+  deviceOrgId: string;
   automations: (typeof configPolicyAutomations.$inferSelect)[];
 }
 
@@ -340,6 +356,17 @@ async function resolveListFeatureWinner(
   executor: DbExecutor,
   candidacy?: SQL,
 ): Promise<{ featureLinkId: string; policyId: string; policyName: string } | null> {
+  const winner = (await listFeatureCandidates(hierarchy, featureType, executor, candidacy))[0];
+  return winner ? { featureLinkId: winner.featureLinkId, policyId: winner.policyId, policyName: winner.policyName } : null;
+}
+
+/** Every candidate assignment {@link resolveListFeatureWinner} ranks, winner first. */
+async function listFeatureCandidates(
+  hierarchy: DeviceHierarchy,
+  featureType: 'automation' | 'compliance',
+  executor: DbExecutor,
+  candidacy?: SQL,
+) {
   const targetConditions = buildTargetConditions(hierarchy);
   const roleOsConditions = buildRoleOsFilterConditions(hierarchy);
 
@@ -355,8 +382,11 @@ async function resolveListFeatureWinner(
       assignmentPriority: configPolicyAssignments.priority,
       assignmentCreatedAt: configPolicyAssignments.createdAt,
       assignmentId: configPolicyAssignments.id,
+      assignmentTargetId: configPolicyAssignments.targetId,
       policyId: configurationPolicies.id,
       policyName: configurationPolicies.name,
+      policyOrgId: configurationPolicies.orgId,
+      policyPartnerId: configurationPolicies.partnerId,
     })
     .from(configPolicyAssignments)
     .innerJoin(
@@ -382,12 +412,47 @@ async function resolveListFeatureWinner(
     .orderBy(
       configPolicyAssignments.level,
       configPolicyAssignments.priority,
-      configPolicyAssignments.createdAt
+      configPolicyAssignments.createdAt,
+      // A full tie goes to the lowest id, as in the batch resolver.
+      ...(featureType === 'automation' ? [configPolicyAssignments.id] : []),
     );
 
-  if (rows.length === 0) return null;
-  const winner = sortByHierarchy(rows)[0]!;
-  return { featureLinkId: winner.featureLinkId, policyId: winner.policyId, policyName: winner.policyName };
+  return sortByHierarchy(rows);
+}
+
+/**
+ * The audit action a config-policy automation's refused device group is
+ * recorded under, on every path that runs one: the scheduled run of a group
+ * assignment (`resolveDeviceIdsForAssignment` in jobs/automationWorker.ts) and
+ * the per-device winner below. Both go through `auditRefusedExecutionGroups`
+ * with the same owner, so one refusal is recorded once per window in each
+ * process, whichever path meets it first. The schedule path writes this
+ * string inline; keep the two equal.
+ */
+const AUTOMATION_TARGET_REFUSED_ACTION = 'automation_schedule.execution_target_refused_agent_reported_fields';
+
+/**
+ * Audit the refused groups that held a candidate automation assignment for
+ * this device, as the scheduled run of that assignment records them: against
+ * the assigned policy's organization, or its partner for a partner-wide policy.
+ */
+function auditRefusedAutomationGroups(
+  heldBack: Array<{ assignmentTargetId: string; policyOrgId: string | null; policyPartnerId: string | null }>,
+  refusedGroups: RefusedExecutionGroup[],
+): void {
+  const refusedById = new Map(refusedGroups.map((group) => [group.id.toLowerCase(), group]));
+  const byOwner = new Map<string, { orgId: string | null; partnerId: string | null; groups: Map<string, RefusedExecutionGroup> }>();
+  for (const row of heldBack) {
+    const group = refusedById.get(row.assignmentTargetId.toLowerCase());
+    if (!group) continue;
+    const key = `${row.policyOrgId ?? ''}:${row.policyPartnerId ?? ''}`;
+    const owner = byOwner.get(key) ?? { orgId: row.policyOrgId, partnerId: row.policyPartnerId, groups: new Map() };
+    owner.groups.set(group.id.toLowerCase(), group);
+    byOwner.set(key, owner);
+  }
+  for (const owner of byOwner.values()) {
+    auditRefusedExecutionGroups(owner.orgId, AUTOMATION_TARGET_REFUSED_ACTION, [...owner.groups.values()], { partnerId: owner.partnerId });
+  }
 }
 
 /**
@@ -402,12 +467,30 @@ async function resolveListFeatureWinner(
  * and the next policy up wins, as before #12488: retiring a row needs only
  * `alerts.write` (monitor conversion routes), while emptying a policy's list
  * needs `devices.write`, so retirement must not suppress broader automations.
+ *
+ * `automation` is execution_gated: a device group assignment is a candidate
+ * only when the group is one of the device's execution groups, judged whole
+ * (`scope: 'group'`) by the shared member reader (`executionGroupMembers.ts`),
+ * exactly as a scheduled run of that group assignment judges it
+ * (`resolveDeviceIdsForAssignment`). A refused group's assignment is not a
+ * candidate, so the next-ranked candidate wins; each refused group that held a
+ * candidate is audited. The event fan-out, the schedule path's per-device
+ * winner check and policy workflows all choose through here, so they agree on
+ * the winner. `options.scan` shares the whole-group reads across the devices
+ * of one pass.
  */
 export async function resolveAutomationAssignmentForDevice(
-  deviceId: string, executor: DbExecutor = db,
+  deviceId: string, executor: DbExecutor = db, options: { scan?: ExecutionTargetScan } = {},
 ): Promise<ResolvedDeviceAutomations | null> {
-  const hierarchy = await loadDeviceHierarchy(deviceId, executor);
-  if (!hierarchy) return null;
+  const loaded = await loadDeviceHierarchy(deviceId, executor);
+  if (!loaded) return null;
+  // Automations grant a capability: a group a person admitted the device to
+  // is a candidate even when the rule no longer matches it (no stored row).
+  // None while reviewed groups do not run.
+  const admitted = await admittedGroupIdsForDevice(deviceId, executor);
+  const hierarchy = admitted.length > 0
+    ? { ...loaded, groupIds: [...new Set([...loaded.groupIds, ...admitted])] }
+    : loaded;
 
   // A row survives while it is live, or retired with a live monitor
   // conversion that carries its workflow (policyWorkflowApplies keys on them);
@@ -417,7 +500,22 @@ export async function resolveAutomationAssignmentForDevice(
   const survives = automationRowInEffect();
   const candidacy = automationLinkIsCandidate(configPolicyEffectiveFeatureLinks.id);
 
-  const winner = await resolveListFeatureWinner(hierarchy, 'automation', executor, candidacy);
+  // Candidates are read for every group of the device; the groups that carry
+  // one are judged, and a candidate whose group is not an execution group is
+  // set aside, its refusal audited.
+  const candidates = await listFeatureCandidates(hierarchy, 'automation', executor, candidacy);
+  const groupTargets = [...new Set(candidates
+    .filter((row) => row.assignmentLevel === 'device_group')
+    .map((row) => row.assignmentTargetId.toLowerCase()))];
+  const { scan } = options;
+  const { executionGroupIds, refusedGroups } = groupTargets.length > 0
+    ? await executionGroupsForDevice(deviceId, { scope: 'group', candidateGroupIds: groupTargets, executor, ...(scan ? { scan } : {}) })
+    : { executionGroupIds: [] as string[], refusedGroups: [] as RefusedExecutionGroup[] };
+  const runs = new Set(executionGroupIds.map((id) => id.toLowerCase()));
+  const fromRefusedGroup = (row: (typeof candidates)[number]) =>
+    row.assignmentLevel === 'device_group' && !runs.has(row.assignmentTargetId.toLowerCase());
+  if (refusedGroups.length > 0) auditRefusedAutomationGroups(candidates.filter(fromRefusedGroup), refusedGroups);
+  const winner = candidates.find((row) => !fromRefusedGroup(row));
   if (!winner) return null;
 
   // Same caller context.
@@ -427,14 +525,109 @@ export async function resolveAutomationAssignmentForDevice(
     .where(and(eq(configPolicyAutomations.featureLinkId, winner.featureLinkId), survives))
     .orderBy(asc(configPolicyAutomations.sortOrder));
 
-  return { configPolicyId: winner.policyId, automations };
+  return { configPolicyId: winner.policyId, deviceOrgId: hierarchy.orgId, automations };
 }
 
 export async function resolveAutomationsForDeviceWithPolicy(
-  deviceId: string, executor: DbExecutor = db,
+  deviceId: string, executor: DbExecutor = db, options: { scan?: ExecutionTargetScan } = {},
 ): Promise<ResolvedDeviceAutomations | null> {
-  const winner = await resolveAutomationAssignmentForDevice(deviceId, executor);
+  const winner = await resolveAutomationAssignmentForDevice(deviceId, executor, options);
   return winner ? { ...winner, automations: winner.automations.filter((automation) => !automation.retiredAt) } : null;
+}
+
+/** `automation` reaches a device from its organization's policies and its partner's, except in an unassigned pool. */
+const AUTOMATION_RULE: ApplicabilityRule = {
+  ownership: 'orgOrPartnerUnlessUnassignedPool', partnerTarget: 'partnerUnlessUnassignedPool', roleOs: 'sql',
+};
+
+/**
+ * {@link resolveAutomationsForDeviceWithPolicy} for many devices, with a fixed
+ * number of statements per chunk instead of several per device. `scan` is
+ * shared across chunks. Every requested id has an entry: null for a device
+ * that does not exist or that no automation link reaches, which callers treat
+ * as "skip this device". automationWinnersBatch.integration.test.ts pins it
+ * against the per-device resolver on real Postgres.
+ */
+export async function resolveAutomationsForDevicesWithPolicy(
+  deviceIds: readonly string[], options: { scan?: ExecutionTargetScan } = {},
+): Promise<Map<string, ResolvedDeviceAutomations | null>> {
+  const resolved = new Map<string, ResolvedDeviceAutomations | null>();
+  const unique = [...new Set(deviceIds)];
+  const scan = options.scan ?? createExecutionTargetScan();
+  for (let i = 0; i < unique.length; i += POLICY_SET_BATCH_SIZE) {
+    const chunk = unique.slice(i, i + POLICY_SET_BATCH_SIZE);
+    const winners = await resolveAutomationWinnerChunk(chunk, scan);
+    // Sets are keyed by the id as the database spells it.
+    for (const id of chunk) resolved.set(id, winners.get(id.toLowerCase()) ?? null);
+  }
+  return resolved;
+}
+
+async function resolveAutomationWinnerChunk(
+  deviceIds: readonly string[], scan: ExecutionTargetScan,
+): Promise<Map<string, ResolvedDeviceAutomations>> {
+  const reaching = [...(await loadDevicePolicySets(deviceIds, ['automation'])).values()].map((set) => ({
+    set, candidates: candidatesWithLink(withAdmittedGroups(set), 'automation', AUTOMATION_RULE),
+  }));
+  const linkIds = [...new Set(reaching.flatMap(({ candidates }) => candidates.map(({ link }) => link.id)))];
+  if (linkIds.length === 0) return new Map();
+  const candidateLinkIds = new Set((await db
+    .selectDistinct({ id: configPolicyEffectiveFeatureLinks.id })
+    .from(configPolicyEffectiveFeatureLinks)
+    .where(and(
+      inArray(configPolicyEffectiveFeatureLinks.id, linkIds),
+      automationLinkIsCandidate(configPolicyEffectiveFeatureLinks.id),
+    ))).map(({ id }) => id));
+
+  const ranked = reaching.map(({ set, candidates }) => ({
+    set,
+    rows: sortByHierarchy(candidates.filter(({ link }) => candidateLinkIds.has(link.id)).map(({ candidate, link }) => ({
+      featureLinkId: link.id,
+      assignmentLevel: candidate.level,
+      assignmentPriority: candidate.priority,
+      assignmentCreatedAt: candidate.assignmentCreatedAt,
+      assignmentTargetId: candidate.targetId,
+      policyId: candidate.policyId,
+      policyOrgId: candidate.policyOrgId,
+      policyPartnerId: candidate.policyPartnerId,
+    }))),
+  }));
+  const grouped = ranked.filter(({ rows }) => rows.some((row) => row.assignmentLevel === 'device_group'));
+  const groupsByDevice = await executionGroupsForDevices(grouped.map(({ set }) => set.deviceId), {
+    scope: 'group',
+    scan,
+    candidateGroupIds: [...new Set(grouped.flatMap(({ rows }) => rows
+      .filter((row) => row.assignmentLevel === 'device_group')
+      .map((row) => row.assignmentTargetId.toLowerCase())))],
+  });
+
+  const winners = ranked.flatMap(({ set, rows }) => {
+    const groups = groupsByDevice.get(set.deviceId);
+    const runs = new Set(groups?.executionGroupIds.map((id) => id.toLowerCase()));
+    const fromRefusedGroup = (row: (typeof rows)[number]) =>
+      row.assignmentLevel === 'device_group' && !runs.has(row.assignmentTargetId.toLowerCase());
+    if (groups && groups.refusedGroups.length > 0) auditRefusedAutomationGroups(rows.filter(fromRefusedGroup), groups.refusedGroups);
+    const winner = rows.find((row) => !fromRefusedGroup(row));
+    return winner ? [{ set, winner }] : [];
+  });
+  if (winners.length === 0) return new Map();
+
+  const byLink = new Map<string, ResolvedDeviceAutomations['automations']>();
+  for (const automation of await db
+    .select()
+    .from(configPolicyAutomations)
+    .where(and(
+      inArray(configPolicyAutomations.featureLinkId, [...new Set(winners.map(({ winner }) => winner.featureLinkId))]),
+      isNull(configPolicyAutomations.retiredAt),
+    ))
+    .orderBy(asc(configPolicyAutomations.sortOrder))) {
+    byLink.set(automation.featureLinkId, [...(byLink.get(automation.featureLinkId) ?? []), automation]);
+  }
+  return new Map(winners.map(({ set, winner }) => [set.deviceId, {
+    configPolicyId: winner.policyId,
+    deviceOrgId: set.hierarchy.orgId,
+    automations: byLink.get(winner.featureLinkId) ?? [],
+  }]));
 }
 
 /**
@@ -578,6 +771,38 @@ export async function resolveDeviceTimezone(
     ? opts.partnerTz
     : await resolvePartnerTimezoneForDeviceRow(row?.partnerId ?? null);
 
+  return deviceTimezoneFrom(row, partnerTz);
+}
+
+/**
+ * `resolveDeviceTimezone` for many devices of ONE partner: one read, in the
+ * CALLER'S context like the single-device read. Every requested id gets an
+ * entry; an id the caller cannot see resolves to the partner timezone.
+ */
+export async function resolveDeviceTimezones(
+  deviceIds: string[],
+  partnerTz: string | null,
+): Promise<Map<string, string>> {
+  if (deviceIds.length === 0) return new Map();
+  const rows = await db
+    .select({
+      deviceId: devices.id,
+      siteTimezone: sites.timezone,
+      orgSettings: organizations.settings,
+    })
+    .from(devices)
+    .innerJoin(organizations, eq(devices.orgId, organizations.id))
+    .leftJoin(sites, eq(devices.siteId, sites.id))
+    .where(sql`${devices.id} = ANY(${sql.param(deviceIds)}::uuid[])`);
+  const rowById = new Map(rows.map((row) => [row.deviceId, row]));
+  return new Map(deviceIds.map((id) => [id, deviceTimezoneFrom(rowById.get(id), partnerTz)]));
+}
+
+/** The row-to-timezone step, shared so the single and bulk reads cannot drift. */
+function deviceTimezoneFrom(
+  row: { siteTimezone: string | null; orgSettings: unknown } | undefined,
+  partnerTz: string | null,
+): string {
   const orgTimezone =
     row?.orgSettings && typeof row.orgSettings === 'object'
       ? (row.orgSettings as Record<string, unknown>).timezone
@@ -636,8 +861,16 @@ export async function resolvePatchConfigPolicyForDevice(
   opts?: DeviceHierarchyOpts,
 ): Promise<Omit<ResolvedPatchConfigDetails, 'resolvedTimezone'> | null> {
   const passed = hierarchyFor(deviceId, opts);
-  const hierarchy = passed ? fromPassedHierarchy(passed) : await loadDeviceHierarchy(deviceId);
-  if (!hierarchy) return null;
+  const loaded = passed ? fromPassedHierarchy(passed) : await loadDeviceHierarchy(deviceId);
+  if (!loaded) return null;
+  // The patch scheduler expands a group assignment to every stored member and,
+  // while reviewed groups run, to the devices a person admitted to it
+  // (readProtectiveGroupMembers). The winner reads the same groups, so the
+  // device it schedules is the device whose winner is that policy.
+  const admitted = await admittedGroupIdsForDevice(deviceId);
+  const hierarchy = admitted.length > 0
+    ? { ...loaded, groupIds: [...new Set([...loaded.groupIds, ...admitted])] }
+    : loaded;
 
   const targetConditions = buildTargetConditions(hierarchy);
   const roleOsConditions = buildRoleOsFilterConditions(hierarchy);
@@ -827,20 +1060,18 @@ async function resolvePatchPolicyWinnerChunk(deviceIds: string[]): Promise<Map<s
     .where(inArray(devices.id, deviceIds));
   if (deviceRows.length === 0) return result;
 
-  const membershipRows = await db
-    .select({ deviceId: deviceGroupMemberships.deviceId, groupId: deviceGroupMemberships.groupId })
-    .from(deviceGroupMemberships)
-    .where(inArray(deviceGroupMemberships.deviceId, deviceIds));
-  const groupsByDevice = new Map<string, string[]>();
-  for (const m of membershipRows) {
-    const list = groupsByDevice.get(m.deviceId) ?? [];
-    list.push(m.groupId);
-    groupsByDevice.set(m.deviceId, list);
+  // Every stored group of the chunk's devices, unjudged, from the shared member
+  // reader, and the groups a person admitted them to while reviewed groups run:
+  // the groups the scheduler's protective expansion reaches them through.
+  const groupsByDevice = await storedGroupIdsForDevices(deviceRows.map((d) => d.id));
+  for (const [deviceId, admitted] of await admittedGroupIdsForDevices(deviceRows.map((d) => d.id))) {
+    if (admitted.length === 0) continue;
+    groupsByDevice.set(deviceId, [...new Set([...(groupsByDevice.get(deviceId) ?? []), ...admitted])]);
   }
 
   const orgIds = Array.from(new Set(deviceRows.map((d) => d.orgId)));
   const siteIds = Array.from(new Set(deviceRows.map((d) => d.siteId)));
-  const groupIds = Array.from(new Set(membershipRows.map((m) => m.groupId)));
+  const groupIds = Array.from(new Set([...groupsByDevice.values()].flat()));
   // Raw partners: a superset. applicableCandidates drops the partner of an
   // unassigned_pool org per device, as the per-device resolver does.
   const partnerIds = Array.from(new Set(deviceRows.flatMap((d) => (d.orgPartnerId ? [d.orgPartnerId] : []))));
@@ -1065,6 +1296,7 @@ export async function resolveBackupConfigForDevice(
     ? backupSelectionSpecs(winner.profileSelections, {
         profileId,
         hypervStagingDir: hypervStagingDirFromSettings(winner.backupSettings),
+        skipAppCaches: skipsAppCaches(winner.backupSettings?.targets),
       })
     : null;
   // A profile link whose profile yields no usable selection is BROKEN, not
@@ -1093,27 +1325,87 @@ export async function resolveBackupConfigForDevice(
 }
 
 /**
+ * The hierarchy an execution-gated feature (one that installs, removes, runs or
+ * suppresses something on the device: CONFIG_POLICY_FEATURE_TRUST_TIER
+ * `execution_gated`) reads its candidate assignments through, before
+ * {@link keepExecutionGroupRows} sets aside the group rows the device does not
+ * execute in: the device's stored groups and, while reviewed groups run, the
+ * groups a person admitted it to (an admitted device the rule no longer matches
+ * has no membership row).
+ */
+async function executionGatedHierarchy(loaded: DeviceHierarchy): Promise<DeviceHierarchy> {
+  const admitted = await admittedGroupIdsForDevice(loaded.deviceId);
+  return admitted.length > 0 ? { ...loaded, groupIds: [...new Set([...loaded.groupIds, ...admitted])] } : loaded;
+}
+
+/**
+ * The candidate rows of an execution-gated feature for one device, keeping a
+ * `device_group` row only when the device executes in that group: an ordinary
+ * group it is a stored member of, a reviewed group a person admitted it to.
+ * Only the groups that hold a candidate are judged. `scope` is the judge's
+ * member check: `group` (each whole group) for a feature with a device set,
+ * judged as the shared member reader judges it (`readExecutionGroupMembers`),
+ * so the device set and the winner agree; `device` (the device's own rows) for
+ * a per-device feature, as the standalone maintenance windows judge theirs.
+ */
+async function keepExecutionGroupRows<T extends { assignmentLevel: string; assignmentTargetId: string }>(
+  deviceId: string,
+  rows: T[],
+  scope: DeviceGroupJudgeScope,
+): Promise<T[]> {
+  const groupTargets = [...new Set(rows
+    .filter((row) => row.assignmentLevel === 'device_group')
+    .map((row) => row.assignmentTargetId.toLowerCase()))];
+  if (groupTargets.length === 0) return rows;
+  const { executionGroupIds } = scope === 'device'
+    ? await executionGroupsForDevice(deviceId, { scope: 'device', candidateGroupIds: groupTargets })
+    : await executionGroupsForDevice(deviceId, { scope: 'group', candidateGroupIds: groupTargets });
+  const runs = new Set(executionGroupIds.map((id) => id.toLowerCase()));
+  return rows.filter((row) => row.assignmentLevel !== 'device_group' || runs.has(row.assignmentTargetId.toLowerCase()));
+}
+
+/** The rules of maintenance and system_protection on a loaded set: `buildTargetConditions`, `policyOwnershipCondition` and the role / OS filter. */
+const MAINTENANCE_APPLICABILITY: ApplicabilityRule = {
+  ownership: 'orgOrPartnerUnlessUnassignedPool', partnerTarget: 'partnerUnlessUnassignedPool', roleOs: 'sql',
+};
+
+/**
  * Resolves maintenance settings for a device via the hierarchy.
  * Returns the single maintenance settings row from the WINNING assignment, or null.
  *
- * Field-provenance tiering — KNOWN RESIDUAL, not gated by field
- * provenance in this pass. `buildTargetConditions(hierarchy)` folds the
- * device's raw group memberships into a device_group-level match, same as
- * every other resolver sharing that helper (13+ call sites across this
- * file). A device_group-level maintenance policy can suppress alerts/
- * patching/automations/scripts — capability-granting, same as the standalone
- * `maintenance_windows` path gated in `maintenanceService.ts`. Gating it
- * properly means threading a per-feature-type classification through
- * `buildTargetConditions`'s shared call sites (the same shape as
- * `configurationPolicy.ts`'s CONFIG_POLICY_FEATURE_TRUST_TIER gate), which
- * is a broader change than this round's scope — tracked as an explicit
- * follow-up rather than guessed at here.
+ * `maintenance` is execution-gated: a window suppresses alerting, patching,
+ * automations and scripts for the device, as the standalone
+ * `maintenance_windows` path in `maintenanceService.ts` does. A device_group
+ * assignment is a candidate only when the group is one of the device's
+ * execution groups ({@link keepExecutionGroupRows}, judged on the device's own
+ * rows like a standalone window): its stored members for an ordinary group,
+ * the devices a person admitted for a reviewed group, nobody for a refused
+ * group. A group set aside this way lets the next-ranked assignment win.
+ *
+ * With `opts.policySet` (the alert evaluation's, #14571) the winner is ranked
+ * from the set; the only read left is the judgement of a group candidate. The
+ * set must have been read for `maintenance`, or this throws: the heartbeat's
+ * is not.
  */
 export async function resolveMaintenanceConfigForDevice(
-  deviceId: string
+  deviceId: string,
+  opts?: DevicePolicySetOpts,
 ): Promise<typeof configPolicyMaintenanceSettings.$inferSelect | null> {
-  const hierarchy = await loadDeviceHierarchy(deviceId);
-  if (!hierarchy) return null;
+  const set = policySetFor(deviceId, opts);
+  if (set) {
+    const linked = await executionCandidatesWithLink(set, 'maintenance', MAINTENANCE_APPLICABILITY);
+    const ranked = sortByHierarchy(linked.flatMap(({ candidate, link }) => (link.maintenance
+      ? [{
+        assignmentLevel: candidate.level, assignmentPriority: candidate.priority,
+        assignmentCreatedAt: candidate.assignmentCreatedAt, maintenanceSettings: link.maintenance,
+      }]
+      : [])));
+    return ranked[0]?.maintenanceSettings ?? null;
+  }
+
+  const loaded = await loadDeviceHierarchy(deviceId);
+  if (!loaded) return null;
+  const hierarchy = await executionGatedHierarchy(loaded);
 
   const targetConditions = buildTargetConditions(hierarchy);
   const roleOsConditions = buildRoleOsFilterConditions(hierarchy);
@@ -1127,6 +1419,7 @@ export async function resolveMaintenanceConfigForDevice(
     .select({
       maintenanceSettings: configPolicyMaintenanceSettings,
       assignmentLevel: configPolicyAssignments.level,
+      assignmentTargetId: configPolicyAssignments.targetId,
       assignmentPriority: configPolicyAssignments.priority,
       assignmentCreatedAt: configPolicyAssignments.createdAt,
       assignmentId: configPolicyAssignments.id,
@@ -1155,12 +1448,16 @@ export async function resolveMaintenanceConfigForDevice(
     .orderBy(
       configPolicyAssignments.level,
       configPolicyAssignments.priority,
-      configPolicyAssignments.createdAt
+      configPolicyAssignments.createdAt,
+      // A full tie goes to the lowest id, as in the loaded set.
+      configPolicyAssignments.id
     );
 
-  if (rows.length === 0) return null;
+  // Per device, as `maintenanceService.ts` judges a standalone window's groups.
+  const candidates = await keepExecutionGroupRows(deviceId, rows, 'device');
+  if (candidates.length === 0) return null;
 
-  const sorted = sortByHierarchy(rows);
+  const sorted = sortByHierarchy(candidates);
   return sorted[0]!.maintenanceSettings;
 }
 
@@ -1234,12 +1531,21 @@ export interface SoftwarePolicyWinner {
  * null when no software policy reaches the device. #9635 uses it to say which
  * policy and config policy win a device, and whether a new assignment would
  * outrank them ({@link compareByHierarchy}).
+ *
+ * `software_policy` is execution-gated (it installs and removes software, and
+ * PAM elevation reads its winner): a device_group assignment is a candidate
+ * only when the group is one of the device's execution groups — its stored
+ * members for an ordinary group, the devices a person admitted for a reviewed
+ * group, nobody for a refused group ({@link keepExecutionGroupRows}). The
+ * device set ({@link resolveSoftwarePolicyCoverage}) expands group assignments
+ * through the same reader, so the two agree.
  */
 export async function resolveSoftwarePolicyWinnerForDevice(
-  deviceId: string
+  deviceId: string,
 ): Promise<SoftwarePolicyWinner | null> {
-  const hierarchy = await loadDeviceHierarchy(deviceId);
-  if (!hierarchy) return null;
+  const loaded = await loadDeviceHierarchy(deviceId);
+  if (!loaded) return null;
+  const hierarchy = await executionGatedHierarchy(loaded);
 
   const targetConditions = buildTargetConditions(hierarchy);
   const roleOsConditions = buildRoleOsFilterConditions(hierarchy);
@@ -1257,6 +1563,7 @@ export async function resolveSoftwarePolicyWinnerForDevice(
       assignmentPriority: configPolicyAssignments.priority,
       assignmentCreatedAt: configPolicyAssignments.createdAt,
       assignmentId: configPolicyAssignments.id,
+      assignmentTargetId: configPolicyAssignments.targetId,
       configPolicyId: configurationPolicies.id,
     })
     .from(configPolicyAssignments)
@@ -1279,12 +1586,15 @@ export async function resolveSoftwarePolicyWinnerForDevice(
     .orderBy(
       configPolicyAssignments.level,
       configPolicyAssignments.priority,
-      configPolicyAssignments.createdAt
+      configPolicyAssignments.createdAt,
+      // A full tie goes to the lowest id, as in the batch resolver.
+      configPolicyAssignments.id
     );
 
-  if (rows.length === 0) return null;
+  const candidates = await keepExecutionGroupRows(deviceId, rows, 'group');
+  if (candidates.length === 0) return null;
 
-  const winner = sortByHierarchy(rows)[0]!;
+  const winner = sortByHierarchy(candidates)[0]!;
   return {
     featurePolicyId: winner.featurePolicyId,
     configPolicyId: winner.configPolicyId,
@@ -1293,6 +1603,38 @@ export async function resolveSoftwarePolicyWinnerForDevice(
     assignmentPriority: winner.assignmentPriority,
     assignmentCreatedAt: winner.assignmentCreatedAt,
   };
+}
+
+/**
+ * {@link resolveSoftwarePolicyWinnerForDevice} for many devices, with a fixed
+ * number of statements per chunk of 500 instead of four per device: the
+ * execution-safe chunk resolver ({@link resolveFeatureLinkWinnerChunk}), with
+ * `scan` shared across chunks. A device no software policy reaches (or that
+ * does not exist) maps to null. softwarePolicyWinnersBatch.integration.test.ts
+ * pins it against the per-device resolver on real Postgres.
+ */
+export async function resolveSoftwarePolicyWinnersForDevices(
+  deviceIds: readonly string[],
+  options: { scan?: ExecutionTargetScan } = {},
+): Promise<Map<string, SoftwarePolicyWinner | null>> {
+  const winners = new Map<string, SoftwarePolicyWinner | null>();
+  const unique = Array.from(new Set(deviceIds));
+  const scan = options.scan ?? createExecutionTargetScan();
+  const CHUNK = 500;
+  for (let i = 0; i < unique.length; i += CHUNK) {
+    const chunk = await resolveFeatureLinkWinnerChunk('software_policy', unique.slice(i, i + CHUNK), { groups: 'executionSafe', scan });
+    for (const [deviceId, winner] of chunk) {
+      winners.set(deviceId, winner && {
+        featurePolicyId: winner.featurePolicyId,
+        configPolicyId: winner.assignedPolicyId,
+        assignmentId: winner.assignmentId,
+        assignmentLevel: winner.assignmentLevel,
+        assignmentPriority: winner.assignmentPriority,
+        assignmentCreatedAt: winner.assignmentCreatedAt,
+      });
+    }
+  }
+  return winners;
 }
 
 /**
@@ -1305,13 +1647,35 @@ export async function resolveSoftwarePolicyWinnerForDevice(
 export async function resolvePeripheralControlPolicyForDevice(
   deviceId: string
 ): Promise<string | null> {
+  const candidates = await loadPeripheralControlLinkCandidates(deviceId);
+  return candidates ? peripheralControlLinkWinner(candidates) : null;
+}
+
+/** One `peripheral_control` link that reaches the device through a config-policy assignment. */
+export interface PeripheralControlLinkCandidate {
+  featurePolicyId: string | null;
+  assignmentLevel: string;
+  assignmentTargetId: string;
+  assignmentPriority: number;
+  assignmentCreatedAt: Date;
+}
+
+/**
+ * Every `peripheral_control` link candidate of the device, through its stored
+ * groups among the other levels; null when the device is gone. The winner is
+ * {@link peripheralControlLinkWinner}.
+ */
+export async function loadPeripheralControlLinkCandidates(
+  deviceId: string
+): Promise<PeripheralControlLinkCandidate[] | null> {
   const hierarchy = await loadDeviceHierarchy(deviceId);
   if (!hierarchy) return null;
 
-  const rows = await db
+  return db
     .select({
       featurePolicyId: configPolicyEffectiveFeatureLinks.featurePolicyId,
       assignmentLevel: configPolicyAssignments.level,
+      assignmentTargetId: configPolicyAssignments.targetId,
       assignmentPriority: configPolicyAssignments.priority,
       assignmentCreatedAt: configPolicyAssignments.createdAt,
     })
@@ -1341,9 +1705,21 @@ export async function resolvePeripheralControlPolicyForDevice(
       configPolicyAssignments.priority,
       configPolicyAssignments.createdAt
     );
+}
 
-  if (rows.length === 0) return null;
-  return sortByHierarchy(rows)[0]!.featurePolicyId;
+/**
+ * The winning peripheral policy id of `candidates` (closest level, then
+ * priority, then createdAt), leaving out `device_group` rows of
+ * `withoutGroupIds`: the winner the device has without those groups.
+ */
+export function peripheralControlLinkWinner(
+  candidates: readonly PeripheralControlLinkCandidate[],
+  withoutGroupIds: ReadonlySet<string> = new Set(),
+): string | null {
+  const kept = candidates.filter((row) =>
+    row.assignmentLevel !== 'device_group' || !withoutGroupIds.has(row.assignmentTargetId.toLowerCase()));
+  if (kept.length === 0) return null;
+  return sortByHierarchy([...kept])[0]!.featurePolicyId;
 }
 
 /**
@@ -1381,25 +1757,51 @@ export async function loadLinkedPeripheralPolicyIds(
 }
 
 /**
- * Resolve the candidate device IDs for one config-policy assignment row, by
- * level. Extracted from {@link resolveDeviceIdsForSoftwarePolicy}'s switch so
- * {@link resolveAllSecurityScanScheduledDevices} (#6263 W01) doesn't need a
- * third copy of it. Assignment fan-outs skip ephemeral Quick Support devices
- * (and the hidden 'quick_support' org that holds them) — a transient support
- * session is never a policy target. Explicit `device`-level targets are left
- * as-is.
+ * The devices one config-policy assignment row reaches, by level, for a
+ * feature that installs, removes, runs or changes something on the device (an
+ * execution-gated feature: software policies, and the software policies
+ * generated from a `security_agents` link). A `device_group` assignment
+ * reaches the devices the group executes on, from the shared member reader:
+ * an ordinary group's stored members, a reviewed group's admitted devices,
+ * nobody for a refused group. `scan` shares whole-group reads across the
+ * assignments of one pass. Other levels as
+ * {@link resolveAssignmentDeviceIdsForProtection}.
  */
-export async function resolveAssignmentDeviceIds(level: string, targetId: string): Promise<string[]> {
+export async function resolveAssignmentDeviceIdsForCapability(
+  level: string,
+  targetId: string,
+  options: { scan?: ExecutionTargetScan } = {},
+): Promise<string[]> {
+  if (level === 'device_group') {
+    const { groups } = await readExecutionGroupMembers([targetId], options.scan ? { scan: options.scan } : {});
+    return groups.flatMap((group) => group.deviceIds);
+  }
+  return resolveLevelAssignmentDeviceIds(level, targetId);
+}
+
+/**
+ * The devices one config-policy assignment row reaches, by level, for a
+ * feature that only restricts, scans or shows (security-scan scheduling, the
+ * peripheral reconcile fan-out, the wake status panel). A `device_group`
+ * assignment reaches every stored member of the group, unjudged, so a device
+ * stays under a restriction or a scan for every group it is a stored member
+ * of, admitted or not. Assignment fan-outs skip ephemeral Quick Support
+ * devices (and the hidden 'quick_support' org that holds them) — a transient
+ * support session is never a policy target. Explicit `device`-level targets
+ * are left as-is.
+ */
+export async function resolveAssignmentDeviceIdsForProtection(level: string, targetId: string): Promise<string[]> {
+  if (level === 'device_group') {
+    return (await storedDeviceIdsForGroups([targetId])).get(targetId) ?? [];
+  }
+  return resolveLevelAssignmentDeviceIds(level, targetId);
+}
+
+/** The device, site, organization and partner levels both variants share. */
+async function resolveLevelAssignmentDeviceIds(level: string, targetId: string): Promise<string[]> {
   switch (level) {
     case 'device': {
       return [targetId];
-    }
-    case 'device_group': {
-      const rows = await db
-        .select({ deviceId: deviceGroupMemberships.deviceId })
-        .from(deviceGroupMemberships)
-        .where(eq(deviceGroupMemberships.groupId, targetId));
-      return rows.map((r) => r.deviceId);
     }
     case 'site': {
       const rows = await db
@@ -1463,8 +1865,9 @@ export async function resolveSecurityAgentsLinkForDevice(
 ): Promise<ResolvedSecurityAgentsLink | null> {
   const loaded = await loadDeviceHierarchy(deviceId);
   if (!loaded) return null;
-  const { allowedGroupIds } = await resolveExecutionSafeGroupIds(loaded.groupIds, { members: { scope: 'device', deviceId } });
-  const hierarchy: DeviceHierarchy = { ...loaded, groupIds: allowedGroupIds };
+  // Installs an agent: capability-granting, so only the device's execution groups target it.
+  const { executionGroupIds } = await executionGroupsForDevice(deviceId, { scope: 'device' });
+  const hierarchy: DeviceHierarchy = { ...loaded, groupIds: executionGroupIds };
 
   const targetConditions = buildTargetConditions(hierarchy);
   const roleOsConditions = buildRoleOsFilterConditions(hierarchy);
@@ -1569,7 +1972,12 @@ type FeatureLinkWinner = {
   sourcePolicyId: string;
   /** The policy whose assignment won for this device. */
   assignedPolicyId: string;
+  featurePolicyId: string | null;
   inlineSettings: unknown;
+  assignmentId: string;
+  assignmentLevel: ConfigAssignmentLevel;
+  assignmentPriority: number;
+  assignmentCreatedAt: Date;
 };
 
 /**
@@ -1603,23 +2011,12 @@ async function resolveFeatureLinkWinnerChunk(
     orgRows.map((org) => [org.id, isUnassignedPoolOrgType(org.type) ? null : org.partnerId ?? null] as const),
   );
 
-  const membershipRows = await db
-    .select({ deviceId: deviceGroupMemberships.deviceId, groupId: deviceGroupMemberships.groupId })
-    .from(deviceGroupMemberships)
-    .where(inArray(deviceGroupMemberships.deviceId, deviceIds));
-  const allGroupIds = Array.from(new Set(membershipRows.map((m) => m.groupId)));
-  const safeGroups = new Set(
-    opts.groups === 'all'
-      ? allGroupIds
-      : allGroupIds.length > 0 ? (await resolveExecutionSafeGroupIds(allGroupIds, { members: { scope: 'group', scan: opts.scan } })).allowedGroupIds : [],
-  );
-  const groupsByDevice = new Map<string, string[]>();
-  for (const m of membershipRows) {
-    if (!safeGroups.has(m.groupId)) continue;
-    const list = groupsByDevice.get(m.deviceId) ?? [];
-    list.push(m.groupId);
-    groupsByDevice.set(m.deviceId, list);
-  }
+  // 'all' (protective): every stored group. 'executionSafe' (capability-granting):
+  // the device's execution groups from the shared member reader, judged whole.
+  const groupsByDevice = opts.groups === 'all'
+    ? await storedGroupIdsForDevices(deviceIds)
+    : new Map([...await executionGroupsForDevices(deviceIds, { scope: 'group', scan: opts.scan })]
+      .map(([deviceId, groups]) => [deviceId, groups.executionGroupIds] as const));
 
   const partnerIds = Array.from(new Set(Array.from(partnerByOrg.values()).filter((p): p is string => !!p)));
   const ownership = partnerIds.length > 0
@@ -1628,12 +2025,19 @@ async function resolveFeatureLinkWinnerChunk(
       and(isNull(configurationPolicies.orgId), inArray(configurationPolicies.partnerId, partnerIds)),
     )
     : inArray(configurationPolicies.orgId, orgIds);
+  // Only assignments that target this chunk: an owner can hold thousands of others.
+  // By id alone: a condition on `level` (an enum) would run after each row's RLS check.
+  const targetIds = Array.from(new Set([
+    ...deviceRows.flatMap((d) => [d.id, d.siteId]), ...orgIds, ...partnerIds, ...Array.from(groupsByDevice.values()).flat(),
+  ]));
 
   const candidates = await db
     .select({
       linkId: configPolicyEffectiveFeatureLinks.id,
       sourcePolicyId: configPolicyEffectiveFeatureLinks.sourcePolicyId,
+      featurePolicyId: configPolicyEffectiveFeatureLinks.featurePolicyId,
       inlineSettings: configPolicyEffectiveFeatureLinks.inlineSettings,
+      assignmentId: configPolicyAssignments.id,
       assignedPolicyId: configurationPolicies.id,
       policyOrgId: configurationPolicies.orgId,
       policyPartnerId: configurationPolicies.partnerId,
@@ -1660,9 +2064,15 @@ async function resolveFeatureLinkWinnerChunk(
         eq(configPolicyEffectiveFeatureLinks.featureType, featureType),
       ),
     )
+    .where(inArray(configPolicyAssignments.targetId, targetIds))
     // Same ORDER BY as the per-device walk, so sortByHierarchy breaks a full
     // tie the same way in both.
-    .orderBy(configPolicyAssignments.level, configPolicyAssignments.priority, configPolicyAssignments.createdAt);
+    .orderBy(
+      configPolicyAssignments.level,
+      configPolicyAssignments.priority,
+      configPolicyAssignments.createdAt,
+      ...(featureType === 'software_policy' ? [configPolicyAssignments.id] : []),
+    );
 
   for (const device of deviceRows) {
     const partnerId = partnerByOrg.get(device.orgId) ?? null;
@@ -1685,7 +2095,12 @@ async function resolveFeatureLinkWinnerChunk(
       linkId: winner.linkId,
       sourcePolicyId: winner.sourcePolicyId,
       assignedPolicyId: winner.assignedPolicyId,
+      featurePolicyId: winner.featurePolicyId,
       inlineSettings: winner.inlineSettings,
+      assignmentId: winner.assignmentId,
+      assignmentLevel: winner.assignmentLevel,
+      assignmentPriority: winner.assignmentPriority,
+      assignmentCreatedAt: winner.assignmentCreatedAt,
     });
   }
   return result;
@@ -1722,7 +2137,9 @@ export type ResolvedWakeOnLanWinner = {
   assignedPolicyId: string;
 };
 
-function parseWakeOnLanWinner(winner: FeatureLinkWinner): ResolvedWakeOnLanWinner {
+function parseWakeOnLanWinner(
+  winner: Pick<FeatureLinkWinner, 'linkId' | 'sourcePolicyId' | 'assignedPolicyId' | 'inlineSettings'>,
+): ResolvedWakeOnLanWinner {
   const parsed = wakeOnLanInlineSettingsSchema.safeParse(winner.inlineSettings);
   if (!parsed.success && !warnedUnparseableWakeOnLanLinks.has(winner.linkId)) {
     warnedUnparseableWakeOnLanLinks.add(winner.linkId);
@@ -1805,7 +2222,10 @@ export async function resolveWakeOnLanSettingsForDevice(
 
 /**
  * Device ids of every candidate device that holds one of these config-policy
- * assignments. Used by the managed (security_agents) dimension below; the
+ * assignments, expanded as an execution-gated feature expands them
+ * ({@link resolveAssignmentDeviceIdsForCapability}): the generated software
+ * policy installs a security agent. Used by the managed (security_agents)
+ * dimension below, whose winner walk reads the same execution groups; the
  * customer software_policy path still inlines the same steps.
  */
 async function resolveCandidateDeviceIdsForConfigPolicies(configPolicyIds: string[]): Promise<string[]> {
@@ -1819,8 +2239,9 @@ async function resolveCandidateDeviceIdsForConfigPolicies(configPolicyIds: strin
     .where(inArray(configPolicyAssignments.configPolicyId, configPolicyIds));
 
   const candidateDeviceIds = new Set<string>();
+  const scan = createExecutionTargetScan();
   for (const assignment of assignments) {
-    for (const id of await resolveAssignmentDeviceIds(assignment.level, assignment.targetId)) {
+    for (const id of await resolveAssignmentDeviceIdsForCapability(assignment.level, assignment.targetId, { scan })) {
       candidateDeviceIds.add(id);
     }
   }
@@ -1955,11 +2376,15 @@ export async function resolveSoftwarePolicyCoverage(
 
   if (assignments.length === 0) return empty;
 
-  // 3. Resolve each assignment to device IDs
+  // 3. Resolve each assignment to device IDs. A software policy installs and
+  // removes software: a group assignment reaches the devices the group
+  // executes on (a reviewed group's admitted devices), and the winner below
+  // reads the same execution groups, judged once for the pass (`scan`).
   const candidateDeviceIds = new Set<string>();
+  const scan = createExecutionTargetScan();
 
   for (const assignment of assignments) {
-    const assignedDeviceIds = await resolveAssignmentDeviceIds(assignment.level, assignment.targetId);
+    const assignedDeviceIds = await resolveAssignmentDeviceIdsForCapability(assignment.level, assignment.targetId, { scan });
     for (const id of assignedDeviceIds) {
       candidateDeviceIds.add(id);
     }
@@ -1974,24 +2399,15 @@ export async function resolveSoftwarePolicyCoverage(
   const verifiedDeviceIds: string[] = [];
   const overrides = new Map<string | null, SoftwarePolicyOverride>();
 
-  // Process in batches to avoid excessive parallel DB queries
-  const BATCH_SIZE = 50;
-  for (let i = 0; i < candidates.length; i += BATCH_SIZE) {
-    const batch = candidates.slice(i, i + BATCH_SIZE);
-    const results = await Promise.all(
-      batch.map(async (deviceId) => {
-        const winner = await resolveSoftwarePolicyWinnerForDevice(deviceId);
-        return { deviceId, winner };
-      })
-    );
-    for (const { deviceId, winner } of results) {
-      if (winner?.featurePolicyId === softwarePolicyId) {
-        verifiedDeviceIds.push(deviceId);
-      } else if (winner) {
-        const entry = overrides.get(winner.featurePolicyId);
-        if (entry) entry.deviceCount += 1;
-        else overrides.set(winner.featurePolicyId, { softwarePolicyId: winner.featurePolicyId, configPolicyId: winner.configPolicyId, deviceCount: 1 });
-      }
+  const winners = await resolveSoftwarePolicyWinnersForDevices(candidates, { scan });
+  for (const deviceId of candidates) {
+    const winner = winners.get(deviceId) ?? null;
+    if (winner?.featurePolicyId === softwarePolicyId) {
+      verifiedDeviceIds.push(deviceId);
+    } else if (winner) {
+      const entry = overrides.get(winner.featurePolicyId);
+      if (entry) entry.deviceCount += 1;
+      else overrides.set(winner.featurePolicyId, { softwarePolicyId: winner.featurePolicyId, configPolicyId: winner.configPolicyId, deviceCount: 1 });
     }
   }
 
@@ -2113,11 +2529,7 @@ export async function resolveAllVulnerabilityEnabledDevices(): Promise<Map<strin
         ids = [assignment.targetId];
         break;
       case 'device_group': {
-        const rows = await db
-          .select({ deviceId: deviceGroupMemberships.deviceId })
-          .from(deviceGroupMemberships)
-          .where(eq(deviceGroupMemberships.groupId, assignment.targetId));
-        ids = rows.map((r) => r.deviceId);
+        ids = (await storedDeviceIdsForGroups([assignment.targetId])).get(assignment.targetId) ?? [];
         break;
       }
       case 'site': {
@@ -2194,6 +2606,8 @@ export async function resolveAllVulnerabilityEnabledDevices(): Promise<Map<strin
 
 export interface ScheduledAutomationWithTarget {
   automation: typeof configPolicyAutomations.$inferSelect;
+  /** #13838 — one candidate per schedule trigger of the item (C10). */
+  trigger: { key: string; cron: string | null; timezone: string };
   assignmentLevel: AutomationAssignmentLevel;
   assignmentTargetId: string;
   policyId: string;
@@ -2203,8 +2617,19 @@ export interface ScheduledAutomationWithTarget {
 /**
  * Scans all scheduled automations that are enabled and belong to active policies.
  * Used by the automation scheduler worker to find due cron-based automations.
+ *
+ * #13838 (C10) — one candidate per (automation, assignment, schedule trigger):
+ * an item runs each schedule trigger in its list. A row is read when it has a
+ * schedule trigger row, or has no trigger rows and its legacy columns name a
+ * schedule (an item saved by code that writes no trigger rows reads as its
+ * legacy single trigger, keyed by the item's own key).
  */
 export async function scanScheduledAutomations(): Promise<ScheduledAutomationWithTarget[]> {
+  const hasScheduleTrigger = sql`EXISTS (
+    SELECT 1 FROM ${configPolicyAutomationTriggers} t
+     WHERE t.automation_id = ${configPolicyAutomations.id} AND t.kind = 'schedule')`;
+  const hasNoTriggerRows = sql`NOT EXISTS (
+    SELECT 1 FROM ${configPolicyAutomationTriggers} t WHERE t.automation_id = ${configPolicyAutomations.id})`;
   const rows = await db
     .select({
       automation: configPolicyAutomations,
@@ -2231,7 +2656,7 @@ export async function scanScheduledAutomations(): Promise<ScheduledAutomationWit
     )
     .where(
       and(
-        eq(configPolicyAutomations.triggerType, 'schedule'),
+        or(hasScheduleTrigger, and(eq(configPolicyAutomations.triggerType, 'schedule'), hasNoTriggerRows)),
         eq(configPolicyAutomations.enabled, true),
         isNull(configPolicyAutomations.retiredAt)
       )
@@ -2242,7 +2667,11 @@ export async function scanScheduledAutomations(): Promise<ScheduledAutomationWit
       asc(configPolicyAutomations.sortOrder)
     );
 
-  return rows;
+  const triggers = await loadItemTriggers(rows.map((row) => row.automation));
+  return rows.flatMap((row) => (triggers.get(row.automation.id) ?? [])
+    .flatMap((trigger) => (trigger.kind === 'schedule'
+      ? [{ ...row, trigger: { key: trigger.id, cron: trigger.cron, timezone: trigger.timezone } }]
+      : [])));
 }
 
 export interface ComplianceRuleWithTarget {
@@ -2309,6 +2738,7 @@ export interface BackupAssignedDevice {
    *  backup_jobs.config_id is NOT NULL. */
   configId: string | null;
   settings: typeof configPolicyBackupSettings.$inferSelect | null;
+  inlineSettings: Record<string, unknown> | null;
   /** One spec per enabled profile selection; null for legacy custom links
    *  (dispatch falls back to the settings row's backupMode/targets). */
   selectionSpecs: BackupSelectionSpec[] | null;
@@ -2341,7 +2771,16 @@ export type BackupSelectionSpec = {
  */
 export function backupSelectionSpecs(
   selections: unknown,
-  context?: { profileId?: string | null; hypervStagingDir?: string }
+  context?: {
+    profileId?: string | null;
+    hypervStagingDir?: string;
+    /**
+     * "Skip application caches" from the winning policy link (#14580). Only an
+     * explicit false is carried onto the file spec; absent means on, which is
+     * also how the dispatch worker reads a job created before the setting.
+     */
+    skipAppCaches?: boolean;
+  }
 ): BackupSelectionSpec[] | null {
   if (!selections || typeof selections !== 'object' || Array.isArray(selections)) return null;
   const s = selections as Record<string, Record<string, unknown> | undefined>;
@@ -2365,6 +2804,7 @@ export function backupSelectionSpecs(
         targets: {
           paths,
           excludes: Array.isArray(s.file.excludes) ? s.file.excludes : [],
+          ...(context?.skipAppCaches === false ? { skipAppCaches: false } : {}),
         },
       });
     }
@@ -2564,6 +3004,7 @@ export async function resolveAllBackupAssignedDevices(
       backupSettings: configPolicyBackupSettings,
       featureLinkId: configPolicyEffectiveFeatureLinks.id,
       featurePolicyId: configPolicyEffectiveFeatureLinks.featurePolicyId,
+      inlineSettings: configPolicyEffectiveFeatureLinks.inlineSettings,
       profileSelections: backupProfiles.selections,
       assignmentLevel: configPolicyAssignments.level,
       assignmentTargetId: configPolicyAssignments.targetId,
@@ -2655,17 +3096,21 @@ export async function resolveAllBackupAssignedDevices(
         break;
       }
       case 'device_group': {
-        candidates = await db
-          .select({ id: devices.id, deviceRole: devices.deviceRole, osType: devices.osType })
-          .from(deviceGroupMemberships)
-          .innerJoin(devices, eq(devices.id, deviceGroupMemberships.deviceId))
-          .where(
-            and(
-              eq(deviceGroupMemberships.groupId, row.assignmentTargetId),
-              eq(devices.orgId, orgId),
-              targetableDevice
-            )
-          );
+        // The group's stored members (shared member reader), then re-tenanted
+        // to `orgId` and narrowed to targetable devices like every branch.
+        const memberIds = (await storedDeviceIdsForGroups([row.assignmentTargetId])).get(row.assignmentTargetId) ?? [];
+        candidates = memberIds.length === 0
+          ? []
+          : await db
+            .select({ id: devices.id, deviceRole: devices.deviceRole, osType: devices.osType })
+            .from(devices)
+            .where(
+              and(
+                sql`${devices.id} = ANY(${sql.param(memberIds)}::uuid[])`,
+                eq(devices.orgId, orgId),
+                targetableDevice
+              )
+            );
         break;
       }
       case 'site': {
@@ -2733,6 +3178,7 @@ export async function resolveAllBackupAssignedDevices(
       ? backupSelectionSpecs(row.profileSelections, {
           profileId,
           hypervStagingDir: hypervStagingDirFromSettings(row.backupSettings),
+          skipAppCaches: skipsAppCaches(row.backupSettings?.targets),
         })
       : null;
     // Broken profile link: keep the device in `seen` (the winning policy still
@@ -2752,6 +3198,7 @@ export async function resolveAllBackupAssignedDevices(
           featureLinkId: row.featureLinkId,
           configId,
           settings: row.backupSettings,
+          inlineSettings: row.inlineSettings as Record<string, unknown> | null,
           selectionSpecs,
           selectionError,
           resolvedTimezone: 'UTC',
@@ -2778,16 +3225,14 @@ export async function resolveAllBackupAssignedDevices(
   // serialized inside a held transaction (which would trip the
   // DB_CONTEXT_HELD_WARN_MS tripwire on large orgs). Device expansion above
   // already happened in the caller's context, so RLS still decided which devices
-  // are in `seen`, and the per-device site/org reads stay caller-scoped.
+  // are in `seen`, and the one bulk site/org read stays caller-scoped.
   const entries = Array.from(seen.values());
   if (entries.length === 0) return [];
 
   const partnerTz = await resolvePartnerTimezoneForOrg(orgId);
-  const timezones = await Promise.all(
-    entries.map((entry) => resolveDeviceTimezone(entry.deviceId, { partnerTz })),
-  );
+  const timezones = await resolveDeviceTimezones(entries.map((entry) => entry.deviceId), partnerTz);
 
-  return entries.map((entry, i) => ({ ...entry, resolvedTimezone: timezones[i]! }));
+  return entries.map((entry) => ({ ...entry, resolvedTimezone: timezones.get(entry.deviceId)! }));
 }
 
 export async function resolveBackupProtectionForDevice(
@@ -2937,22 +3382,17 @@ async function resolveBackupLegalHeldChunk(deviceIds: string[]): Promise<string[
     )
     : inArray(configurationPolicies.orgId, orgIds);
 
-  const membershipRows = await db
-    .select({ deviceId: deviceGroupMemberships.deviceId, groupId: deviceGroupMemberships.groupId })
-    .from(deviceGroupMemberships)
-    .where(inArray(deviceGroupMemberships.deviceId, deviceRows.map((d) => d.id)));
-  const groupsByDevice = new Map<string, Set<string>>();
-  for (const m of membershipRows) {
-    const set = groupsByDevice.get(m.deviceId) ?? new Set<string>();
-    set.add(m.groupId);
-    groupsByDevice.set(m.deviceId, set);
-  }
+  // Every stored group of the page's devices, unjudged, from the shared member reader.
+  const storedGroups = await storedGroupIdsForDevices(deviceRows.map((d) => d.id));
+  const groupsByDevice = new Map<string, Set<string>>(
+    [...storedGroups].map(([deviceId, groupIds]) => [deviceId, new Set(groupIds)] as const),
+  );
 
   // Only assignments that could hold a device of this batch: the hold set in
   // the stored settings, and a target among the batch's devices, groups,
   // sites, orgs and partners. Ownership and the role/OS filters are judged per
   // device below.
-  const groupIds = Array.from(new Set(membershipRows.map((m) => m.groupId)));
+  const groupIds = Array.from(new Set([...storedGroups.values()].flat()));
   const siteIds = Array.from(new Set(deviceRows.map((d) => d.siteId)));
   const targetsFor = (level: 'device' | 'device_group' | 'site' | 'organization' | 'partner', ids: string[]) =>
     ids.length > 0
@@ -3382,11 +3822,33 @@ export function isInMaintenanceWindow(
  * Returns the maintenance window status, or inactive if no maintenance policy applies.
  */
 export async function checkDeviceMaintenanceWindow(deviceId: string, now?: Date): Promise<MaintenanceWindowStatus> {
-  const settings = await resolveMaintenanceConfigForDevice(deviceId);
+  return maintenanceWindowStatusOf(await resolveMaintenanceConfigForDevice(deviceId), now);
+}
+
+/** The window status of a device's winning maintenance settings; inactive when it has none. */
+export function maintenanceWindowStatusOf(
+  settings: Awaited<ReturnType<typeof resolveMaintenanceConfigForDevice>>,
+  now?: Date,
+): MaintenanceWindowStatus {
   if (!settings) {
     return { active: false, suppressAlerts: false, suppressPatching: false, suppressAutomations: false, suppressScripts: false, rebootIfPending: false, windowEndsAt: null };
   }
   return isInMaintenanceWindow(settings, now);
+}
+
+/**
+ * Whether any maintenance window that suppresses automations is open now,
+ * among the settings the caller can read. A cheap first question for readers
+ * that would otherwise ask {@link checkDeviceMaintenanceWindow} of many
+ * devices: `false` means none of them can be in one. `true` says nothing about
+ * a particular device.
+ */
+export async function anyAutomationSuppressingWindowOpen(now: Date): Promise<boolean> {
+  const rows = await db
+    .select()
+    .from(configPolicyMaintenanceSettings)
+    .where(eq(configPolicyMaintenanceSettings.suppressAutomations, true));
+  return rows.some((settings) => isInMaintenanceWindow(settings, now).active);
 }
 
 // ============================================
@@ -3453,6 +3915,7 @@ export async function resolveSecurityScanPolicyForDevice(
       configPolicyAssignments.level,
       configPolicyAssignments.priority,
       configPolicyAssignments.createdAt,
+      configPolicyAssignments.id,
     );
 
   if (rows.length === 0) return null;
@@ -3460,50 +3923,46 @@ export async function resolveSecurityScanPolicyForDevice(
   return { settings: parseSecurityScanSettings(winner.inlineSettings), featureLinkId: winner.featureLinkId };
 }
 
+/** security's own rules on a loaded set: `buildTargetConditions`, `policyOwnershipCondition` and the role / OS filter. */
+const SECURITY_SCAN_APPLICABILITY: ApplicabilityRule = {
+  ownership: 'orgOrPartnerUnlessUnassignedPool', partnerTarget: 'partnerUnlessUnassignedPool', roleOs: 'sql',
+};
+
+export interface SecurityScanPolicyWinner {
+  /** The ASSIGNED policy whose assignment won (a child, never the parent it inherits from). */
+  configPolicyId: string;
+  /** The winning effective link (for an inherited link, the PARENT's link id). */
+  featureLinkId: string;
+}
+
 /**
- * Module-private: identical join to {@link resolveSecurityScanSettingsForDevice}
- * but returns the winning config policy's id (or null), for the fan-out
- * verification step in {@link resolveAllSecurityScanScheduledDevices}.
+ * The winner {@link resolveSecurityScanPolicyForDevice} picks, for many devices
+ * at once (#14572): two statements per 500 devices. Same rules by construction:
+ * the device's own candidates (`loadDevicePolicySets`) through
+ * {@link candidatesWithLink}, ranked by {@link sortByHierarchy} over rows
+ * ordered by assignment created_at, id. Scans only detect, so a group counts
+ * for every STORED member, unjudged, and an admission alone does not count.
+ * securityScanPolicyWinners.integration.test.ts pins it against the per-device
+ * resolver on real Postgres. Runs in the caller's context (RLS applies). A
+ * device that is gone, or that no `security` link reaches, maps to null.
  */
-async function resolveSecurityScanConfigPolicyIdForDevice(deviceId: string): Promise<string | null> {
-  const hierarchy = await loadDeviceHierarchy(deviceId);
-  if (!hierarchy) return null;
-
-  const targetConditions = buildTargetConditions(hierarchy);
-  const roleOsConditions = buildRoleOsFilterConditions(hierarchy);
-
-  const rows = await db
-    .select({
-      configPolicyId: configPolicyEffectiveFeatureLinks.configPolicyId,
-      assignmentLevel: configPolicyAssignments.level,
-      assignmentPriority: configPolicyAssignments.priority,
-      assignmentCreatedAt: configPolicyAssignments.createdAt,
-    })
-    .from(configPolicyAssignments)
-    .innerJoin(
-      configurationPolicies,
-      and(
-        eq(configPolicyAssignments.configPolicyId, configurationPolicies.id),
-        eq(configurationPolicies.status, 'active'),
-        policyOwnershipCondition(hierarchy),
-      ),
-    )
-    .innerJoin(
-      configPolicyEffectiveFeatureLinks,
-      and(
-        eq(configPolicyEffectiveFeatureLinks.configPolicyId, configurationPolicies.id),
-        eq(configPolicyEffectiveFeatureLinks.featureType, 'security'),
-      ),
-    )
-    .where(and(sql`(${sql.join(targetConditions, sql` OR `)})`, ...roleOsConditions))
-    .orderBy(
-      configPolicyAssignments.level,
-      configPolicyAssignments.priority,
-      configPolicyAssignments.createdAt,
+export async function resolveSecurityScanPolicyWinnersForDevices(
+  deviceIds: readonly string[],
+): Promise<Map<string, SecurityScanPolicyWinner | null>> {
+  const winners = new Map<string, SecurityScanPolicyWinner | null>(deviceIds.map((id) => [id, null] as const));
+  for (const [deviceId, set] of await loadDevicePolicySets(deviceIds, ['security'])) {
+    const [winner] = sortByHierarchy(
+      candidatesWithLink(set, 'security', SECURITY_SCAN_APPLICABILITY).map(({ candidate, link }) => ({
+        assignmentLevel: candidate.level,
+        assignmentPriority: candidate.priority,
+        assignmentCreatedAt: candidate.assignmentCreatedAt,
+        configPolicyId: candidate.policyId,
+        featureLinkId: link.id,
+      })),
     );
-
-  if (rows.length === 0) return null;
-  return sortByHierarchy(rows)[0]!.configPolicyId;
+    if (winner) winners.set(deviceId, { configPolicyId: winner.configPolicyId, featureLinkId: winner.featureLinkId });
+  }
+  return winners;
 }
 
 export interface SecurityScanSchedulable {
@@ -3564,30 +4023,20 @@ export async function resolveAllSecurityScanScheduledDevices(): Promise<Security
   // Candidate devices per policy.
   const candidatesByPolicy = new Map<string, Set<string>>();
   for (const assignment of assignments) {
-    const ids = await resolveAssignmentDeviceIds(assignment.level, assignment.targetId);
+    // Scheduled scans only detect: every stored member stays covered.
+    const ids = await resolveAssignmentDeviceIdsForProtection(assignment.level, assignment.targetId);
     const set = candidatesByPolicy.get(assignment.configPolicyId) ?? new Set<string>();
     for (const id of ids) set.add(id);
     candidatesByPolicy.set(assignment.configPolicyId, set);
   }
 
-  // Verify the winner per candidate device, batched like the software resolver.
+  // One winner lookup for every candidate device of the tick, then each policy
+  // keeps the devices it wins.
+  const winners = await resolveSecurityScanPolicyWinnersForDevices([...candidatesByPolicy.values()].flatMap((ids) => [...ids]));
   const out: SecurityScanSchedulable[] = [];
   for (const link of scheduled) {
-    const candidates = Array.from(candidatesByPolicy.get(link.configPolicyId) ?? []);
-    const verified: string[] = [];
-    const BATCH_SIZE = 50;
-    for (let i = 0; i < candidates.length; i += BATCH_SIZE) {
-      const batch = candidates.slice(i, i + BATCH_SIZE);
-      const results = await Promise.all(
-        batch.map(async (deviceId) => ({
-          deviceId,
-          winner: await resolveSecurityScanConfigPolicyIdForDevice(deviceId),
-        })),
-      );
-      for (const { deviceId, winner } of results) {
-        if (winner === link.configPolicyId) verified.push(deviceId);
-      }
-    }
+    const verified = [...(candidatesByPolicy.get(link.configPolicyId) ?? [])]
+      .filter((deviceId) => winners.get(deviceId)?.configPolicyId === link.configPolicyId);
     if (verified.length === 0) continue;
     out.push({
       configPolicyId: link.configPolicyId,
@@ -3638,10 +4087,23 @@ export interface ResolvedSystemProtection {
  * It NEVER throws into the caller: it falls back to the platform defaults --
  * which are legacy parity (beforePatching true), never "everything off" -- logs
  * a warning, and sets `invalidStoredSettings` so the fallback is reportable.
+ *
+ * With `opts.policySet` (read for `system_protection`) no statement is run.
  */
 export async function resolveSystemProtectionForDevice(
   deviceId: string,
+  opts?: DevicePolicySetOpts,
 ): Promise<ResolvedSystemProtection> {
+  const set = policySetFor(deviceId, opts);
+  if (set) {
+    const linked = candidatesWithLink(set, 'system_protection', MAINTENANCE_APPLICABILITY);
+    return systemProtectionOf(deviceId, set.hierarchy.orgId, linked.map(({ candidate, link }) => ({
+      featureLinkId: link.id, sourcePolicyId: link.sourcePolicyId ?? null, inlineSettings: link.inlineSettings,
+      linkUpdatedAt: link.updatedAt ?? null, assignmentLevel: candidate.level,
+      assignmentPriority: candidate.priority, assignmentCreatedAt: candidate.assignmentCreatedAt,
+    })));
+  }
+
   const hierarchy = await loadDeviceHierarchy(deviceId);
   if (!hierarchy) return systemProtectionPlatformDefault();
 
@@ -3679,17 +4141,31 @@ export async function resolveSystemProtectionForDevice(
       configPolicyAssignments.level,
       configPolicyAssignments.priority,
       configPolicyAssignments.createdAt,
+      configPolicyAssignments.id,
     );
 
+  return systemProtectionOf(deviceId, hierarchy.orgId, rows);
+}
+
+/** The settings of the closest candidate, or the platform defaults. */
+function systemProtectionOf(deviceId: string, orgId: string, rows: ReadonlyArray<{
+  featureLinkId: string;
+  sourcePolicyId: string | null;
+  inlineSettings: unknown;
+  linkUpdatedAt: Date | null;
+  assignmentLevel: PolicyCandidate['level'];
+  assignmentPriority: number;
+  assignmentCreatedAt: Date;
+}>): ResolvedSystemProtection {
   if (rows.length === 0) return systemProtectionPlatformDefault();
 
-  const winner = sortByHierarchy(rows)[0]!;
+  const winner = sortByHierarchy([...rows])[0]!;
   const policyRevision = winner.linkUpdatedAt ? new Date(winner.linkUpdatedAt).toISOString() : null;
   const parsed = systemProtectionInlineSettingsSchema.safeParse(winner.inlineSettings ?? {});
   if (!parsed.success) {
     reportInvalidStoredSettings({
       feature: 'system_protection',
-      orgId: hierarchy.orgId,
+      orgId,
       deviceId,
       featureLinkId: winner.featureLinkId,
       sourcePolicyId: winner.sourcePolicyId,
@@ -3745,8 +4221,18 @@ export async function resolveContainmentPolicy(
 ): Promise<ContainmentPolicy & { revision: string }> {
   const loaded = await loadDeviceHierarchy(deviceId);
   if (!loaded) return containmentPlatformDefault();
-  const { allowedGroupIds, refusedGroups: refusedMemberships } = await resolveExecutionSafeGroupIds(loaded.groupIds, { members: { scope: 'device', deviceId } });
-  const hierarchy: DeviceHierarchy = { ...loaded, groupIds: allowedGroupIds };
+  // Permits grant a capability: only execution groups supply the policy.
+  // Every other group of the device may only restrict (below): a refused one,
+  // and a stored group that is no execution group without being a refusal (a
+  // reviewed group the device waits to be admitted to), so a member stays
+  // under the group's row admitted or not.
+  const { storedGroupIds, executionGroupIds, refusedGroups: refusedMemberships } = await executionGroupsForDevice(deviceId, { scope: 'device' });
+  const executionKeys = new Set(executionGroupIds.map((id) => id.toLowerCase()));
+  const restrictOnlyGroupIds = [...new Map([
+    ...refusedMemberships.map((group) => group.id),
+    ...storedGroupIds.filter((id) => !executionKeys.has(id.toLowerCase())),
+  ].map((id) => [id.toLowerCase(), id])).values()];
+  const hierarchy: DeviceHierarchy = { ...loaded, groupIds: executionGroupIds };
   const targetConditions = buildTargetConditions(hierarchy);
   const roleOsConditions = buildRoleOsFilterConditions(hierarchy);
 
@@ -3783,7 +4269,7 @@ export async function resolveContainmentPolicy(
     );
 
   // A separate query, not a filter on the one above: a refused group must never reach that candidate set.
-  const refusedRows = await refusedGroupContainmentRows(hierarchy, refusedMemberships, roleOsConditions);
+  const refusedRows = await refusedGroupContainmentRows(hierarchy, restrictOnlyGroupIds, roleOsConditions);
   const refusedTargets = new Set(refusedRows.map((r) => r.targetId));
   const refusedGroups = refusedMemberships.filter((group) => refusedTargets.has(group.id));
 
@@ -3857,13 +4343,14 @@ export async function resolveContainmentPolicy(
 }
 
 /**
- * The containment rows of the groups refused for this device: which of them a
- * containment policy is actually assigned to, and the rows themselves, ranked
- * like the main candidate set so the one that would have won can restrict.
+ * The containment rows of the device's restrict-only groups (refused, or
+ * stored without being an execution group): which of them a containment
+ * policy is actually assigned to, and the rows themselves, ranked like the
+ * main candidate set so the one that would have won can restrict.
  */
 async function refusedGroupContainmentRows(
   hierarchy: DeviceHierarchy,
-  refused: RefusedExecutionGroup[],
+  restrictOnlyGroupIds: string[],
   roleOsConditions: SQL[],
 ): Promise<Array<{
   targetId: string;
@@ -3874,7 +4361,7 @@ async function refusedGroupContainmentRows(
   assignmentPriority: number;
   assignmentCreatedAt: Date;
 }>> {
-  if (refused.length === 0) return [];
+  if (restrictOnlyGroupIds.length === 0) return [];
   return db
     .select({
       targetId: configPolicyAssignments.targetId,
@@ -3903,7 +4390,7 @@ async function refusedGroupContainmentRows(
     )
     .where(and(
       eq(configPolicyAssignments.level, 'device_group'),
-      inArray(configPolicyAssignments.targetId, refused.map((group) => group.id)),
+      inArray(configPolicyAssignments.targetId, restrictOnlyGroupIds),
       ...roleOsConditions,
     ));
 }

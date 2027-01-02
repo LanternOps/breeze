@@ -63,7 +63,8 @@ const CATEGORY_LABEL: Record<string, string> = {
   software: 'Software',
   hierarchy: 'Hierarchy',
   computed: 'Computed',
-  custom: 'Custom Fields'
+  custom: 'Custom Fields',
+  patches: 'Patches'
 };
 
 export function fieldCategoryLabel(category: string): string {
@@ -75,35 +76,4 @@ export function getFieldDef(key: string): FilterFieldDefinition | undefined {
     ?? customFilterFieldsCache.find(f => f.key === key);
 }
 
-const OPERATOR_LABEL: Record<FilterOperator, string> = {
-  equals: 'is',
-  below: 'below',
-  atLeast: 'at least',
-  notEquals: 'is not',
-  contains: 'contains',
-  notContains: 'does not contain',
-  startsWith: 'starts with',
-  endsWith: 'ends with',
-  matches: 'matches regex',
-  greaterThan: '>',
-  greaterThanOrEquals: '>=',
-  lessThan: '<',
-  lessThanOrEquals: '<=',
-  in: 'is any of',
-  notIn: 'is none of',
-  hasAny: 'has any of',
-  hasAll: 'has all of',
-  isEmpty: 'is empty',
-  isNotEmpty: 'is not empty',
-  isNull: 'is null',
-  isNotNull: 'is not null',
-  before: 'before',
-  after: 'after',
-  between: 'between',
-  withinLast: 'within last',
-  notWithinLast: 'not within last'
-};
-
-export function operatorLabel(op: FilterOperator): string {
-  return OPERATOR_LABEL[op] ?? op;
-}
+export { operatorLabel } from '../filters/OperatorSelector';

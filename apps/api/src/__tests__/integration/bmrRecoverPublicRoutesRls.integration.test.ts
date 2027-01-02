@@ -407,6 +407,36 @@ runDb('R6/R7/R9/R19: hydrates a three-generation chain, authorizes exact referen
   expect(g2Manifest.status).toBe(409); // R7: an ancestor's manifest itself is not a content reference
 });
 
+runDb('v4 requires capable media on both public routes before token activation or code consumption', async () => {
+  const fixture = await seedOrgWithLocalSnapshot('segmented');
+  const db = getTestDb();
+  await db.update(backupSnapshots).set({ metadata: { platform: 'windows', manifestFormatVersion: 4 } })
+    .where(eq(backupSnapshots.id, fixture.snapshotDbId));
+  const { token } = await insertActiveRecoveryToken(fixture);
+  const post = (payload: object) => ({
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...payload, integrityProtocolVersion: 2 }),
+  });
+  const auth = await makeApp().request('/bmr/recover/authenticate', post({ token }));
+  expect(auth.status).toBe(409);
+  expect((await auth.json()).error).toBe('client_manifest_segments_required');
+  const [active] = await db.select().from(recoveryTokens).where(eq(recoveryTokens.snapshotId, fixture.snapshotDbId));
+  expect(active?.status).toBe('active');
+
+  const code = generateRecoveryCode();
+  const [rec] = await db.insert(bareMetalRecoveries).values({
+    orgId: fixture.orgId, deviceId: fixture.deviceId, snapshotId: fixture.snapshotDbId, identity: 'original',
+    codeHash: hashRecoveryCode(code), codeExpiresAt: new Date(Date.now() + 900_000),
+    nonceHash: hashRecoveryNonce(generateRecoveryNonce()), status: 'created',
+  }).returning();
+  const exchange = await makeExchangeApp().request('/bmr/recover/exchange', post({ code: formatRecoveryCode(code) }));
+  expect(exchange.status).toBe(409);
+  expect((await exchange.json()).error).toBe('client_manifest_segments_required');
+  const [unchanged] = await db.select().from(bareMetalRecoveries).where(eq(bareMetalRecoveries.id, rec!.id));
+  expect(unchanged?.codeUsedAt).toBeNull();
+  expect(await db.select().from(recoveryTokens).where(eq(recoveryTokens.snapshotId, fixture.snapshotDbId))).toHaveLength(1);
+});
+
 runDb('exchange without capabilities on a referenced snapshot is refused before the code is consumed', async () => {
   const fixture = await seedThreeGenerationChain();
   await hydrateSnapshotFileIndex(fixture.g3.snapshotDbId, { deps: { openManifest: (args) => openBackupObjectStream({ ...args, maxBytes: MANIFEST_STREAM_MAX_BYTES }) } });

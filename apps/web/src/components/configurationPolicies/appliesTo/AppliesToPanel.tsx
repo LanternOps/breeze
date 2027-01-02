@@ -28,6 +28,7 @@ import {
   type ApplyFailure,
   type ConfigPolicyReach,
 } from './appliesToApi';
+import { DRY_RUN_DEBOUNCE_MS, useAssignmentPreview } from './useAssignmentPreview';
 import { targetNameKey, useTargetNames } from './useTargetNames';
 
 // The one applies-to editor (#12467, plan W02c P3; spec "Applies-to editor").
@@ -36,7 +37,7 @@ import { targetNameKey, useTargetNames } from './useTargetNames';
 // with one Apply, which first states how many devices it adds and removes
 // (a dry run of the same request, debounced). Nothing is written before Apply.
 
-export const DRY_RUN_DEBOUNCE_MS = 400;
+export { DRY_RUN_DEBOUNCE_MS };
 /** Answers that say "try again later", not "this change is not allowed". */
 const TRANSIENT_STATUSES = new Set([408, 425, 429]);
 
@@ -56,6 +57,8 @@ type AppliesToPanelProps = {
   onDirtyChange: (dirty: boolean) => void;
   /** An Apply committed; the page re-reads the summary and reach. */
   onApplied: () => void;
+  /** Asked before an Apply writes; false leaves the draft as it is. */
+  beforeApply?: (payload: ApplyPayload) => Promise<boolean>;
   /**
    * Activation mode (W03d C3): the policy applies nowhere yet, and the footer
    * asks for the decision instead of offering Apply. Activate needs at least
@@ -86,6 +89,7 @@ export default function AppliesToPanel({
   reach,
   onDirtyChange,
   onApplied,
+  beforeApply,
   activation,
   suggestedOrg = null,
 }: AppliesToPanelProps) {
@@ -106,6 +110,7 @@ export default function AppliesToPanel({
 
   const dirty = draftIsDirty(rows);
   const names = useTargetNames(rows, owner, summary);
+  const previews = useAssignmentPreview(rows, owner, policyId);
   const { payload, keys } = useMemo(() => draftToApplyPayload(rows), [rows]);
   const payloadSig = JSON.stringify(payload);
 
@@ -190,6 +195,10 @@ export default function AppliesToPanel({
     const sentKeys = keys;
     let applied = false;
     try {
+      if (beforeApply && !(await beforeApply(payload))) {
+        setApplying(false);
+        return;
+      }
       await applyAssignments(policyId, payload);
       applied = true;
     } catch (err) {
@@ -346,10 +355,12 @@ export default function AppliesToPanel({
                   key={row.key}
                   row={row}
                   name={values.level === 'partner' ? null : (names[targetNameKey(values.level, values.targetId)] ?? null)}
+                  orgId={owner.kind === 'org' ? owner.orgId : previews[row.key]?.targetOrgId}
                   onEdit={(patch) => dispatch({ type: 'edit', key: row.key, patch })}
                   onRemove={() => dispatch({ type: 'remove', key: row.key })}
                   onRestore={() => dispatch({ type: 'restore', key: row.key })}
                   problem={shownProblems[row.key]}
+                  preview={previews[row.key]}
                   disabled={applying}
                 />
               );
@@ -368,6 +379,7 @@ export default function AppliesToPanel({
         <h3 id="applies-to-add-heading" className="text-sm font-semibold">{t('configurationPolicies.appliesToPanel.addTargetHeading')}</h3>
         <TargetPicker
           owner={owner}
+          policyId={policyId}
           offerOrganization={!allOrgs}
           isListed={isListed}
           disabled={applying || activating}

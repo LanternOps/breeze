@@ -127,7 +127,7 @@ const input = {
 };
 
 const REBOOT_DENY = {
-  instructions: [{ effect: 'deny', verb: 'reboot', targets: ['PC-01', 'PC-02'], condition: null, until: null, text: "don't reboot PC-01 and PC-02" }],
+  instructions: [{ quote: "don't reboot PC-01 and PC-02", effect: 'deny', verb: 'reboot', targets: ['PC-01', 'PC-02'], subject: null, condition: null, until: null, text: "don't reboot PC-01 and PC-02" }],
 };
 
 beforeEach(() => {
@@ -206,7 +206,7 @@ describe('extractStandingInstructions', () => {
   it('sends a bounded, fenced prompt with the already-remembered clauses, and never retries', async () => {
     await extractStandingInstructions(input);
     const [, , body, opts] = h.createMessage.mock.calls[0]! as [unknown, unknown, Record<string, any>, Record<string, any>];
-    expect(body.max_tokens).toBe(600);
+    expect(body.max_tokens).toBe(900);
     expect(opts.maxRetries).toBe(0);
     expect(opts.signal).toBeInstanceOf(AbortSignal);
     const prompt = JSON.stringify(body.messages);
@@ -288,7 +288,7 @@ describe('extractStandingInstructions', () => {
   });
 
   it('Zod-invalid model output saves nothing and returns failed, but the call is still settled', async () => {
-    h.createMessage.mockResolvedValue(modelReply({ instructions: [{ effect: 'forbid', verb: 'reboot', targets: [], condition: null, until: null, text: 'x' }] }));
+    h.createMessage.mockResolvedValue(modelReply({ instructions: [{ quote: "don't reboot PC-01 and PC-02", effect: 'forbid', verb: 'reboot', targets: [], subject: null, condition: null, until: null, text: 'x' }] }));
     await expect(extractStandingInstructions(input)).resolves.toBe('failed');
     expect(h.rememberInstructionGroupForGrant).not.toHaveBeenCalled();
     expect(h.settleInvocation).toHaveBeenCalledTimes(1);
@@ -336,9 +336,9 @@ describe('extractStandingInstructions', () => {
 
   it('an instruction with no targets is one free-text block', async () => {
     h.createMessage.mockResolvedValue(modelReply({
-      instructions: [{ effect: 'prefer', verb: null, targets: [], condition: null, until: null, text: 'prefer email over phone' }],
+      instructions: [{ quote: 'I prefer email over phone', effect: 'prefer', verb: null, targets: [], subject: null, condition: null, until: null, text: 'prefer email over phone' }],
     }));
-    await extractStandingInstructions(input);
+    await extractStandingInstructions({ ...input, userMessage: 'I prefer email over phone' });
     const blocks = h.rememberInstructionGroupForGrant.mock.calls[0]![1] as Array<Record<string, any>>;
     expect(blocks).toHaveLength(1);
     expect(blocks[0]!.content).toMatchObject({ deviceId: null, effect: 'prefer', targetLabels: [] });
@@ -346,7 +346,7 @@ describe('extractStandingInstructions', () => {
 
   it('a model-supplied deviceId is never trusted (unknown keys drop the output)', async () => {
     h.createMessage.mockResolvedValue(modelReply({
-      instructions: [{ effect: 'deny', verb: 'reboot', targets: ['PC-01'], condition: null, until: null, text: 'x', deviceId: DEV2 }],
+      instructions: [{ quote: "don't reboot PC-01", effect: 'deny', verb: 'reboot', targets: ['PC-01'], subject: null, condition: null, until: null, text: 'x', deviceId: DEV2 }],
     }));
     await expect(extractStandingInstructions(input)).resolves.toBe('failed');
   });
@@ -489,15 +489,15 @@ describe('#11614: instructions an earlier turn of the thread already saved', () 
   it('a rule with no verb is never dropped by the code check (only the prompt skip applies)', async () => {
     h.sessionRows = [savedCapture({ verb: null })];
     h.createMessage.mockResolvedValue(modelReply({
-      instructions: [{ effect: 'deny', verb: null, targets: ['PC-01'], condition: null, until: null, text: 'never change PC-01 DNS' }],
+      instructions: [{ quote: 'never change PC-01 DNS', effect: 'deny', verb: null, targets: ['PC-01'], subject: null, condition: null, until: null, text: 'never change PC-01 DNS' }],
     }));
-    await expect(extractStandingInstructions(input)).resolves.toBe('saved');
+    await expect(extractStandingInstructions({ ...input, userMessage: 'never change PC-01 DNS' })).resolves.toBe('saved');
   });
 
   it('a lapsed held instruction (#11630) is neither listed nor blocks a re-capture', async () => {
     h.sessionRows = [savedCapture({ until: '2020-01-01T00:00:00Z', text: 'hold PC-01 until 2020' })];
     h.createMessage.mockResolvedValue(modelReply({
-      instructions: [{ effect: 'deny', verb: 'reboot', targets: ['PC-01'], condition: null, until: '2020-01-01T00:00:00Z', text: 'hold PC-01' }],
+      instructions: [{ quote: "don't reboot PC-01", effect: 'deny', verb: 'reboot', targets: ['PC-01'], subject: null, condition: null, until: '2020-01-01T00:00:00Z', text: 'hold PC-01' }],
     }));
     await expect(extractStandingInstructions(input)).resolves.toBe('saved');
     expect(savedPrompt()).not.toContain('hold PC-01 until 2020');
@@ -508,6 +508,61 @@ describe('#11614: instructions an earlier turn of the thread already saved', () 
     await expect(extractStandingInstructions(input)).resolves.toBe('failed');
     expect(h.reserveAiBudget).not.toHaveBeenCalled();
     expect(h.createMessage).not.toHaveBeenCalled();
+  });
+});
+
+describe('a remark about the action on the table is never saved', () => {
+  const scripted = (over: Record<string, unknown>) => h.createMessage.mockResolvedValue(modelReply({
+    instructions: [{
+      effect: 'deny', verb: 'run_script', targets: [], subject: null, condition: null, until: null, ...over,
+    }],
+  }));
+
+  it.each([
+    ["don't un the script", "don't un the script"],
+    ["don't un the script", "don't run the script"],
+    ["don't run the cleanup script", "don't run the cleanup script"],
+  ])('%j, extracted anyway with the quote %j: nothing written', async (userMessage, quote) => {
+    scripted({ quote, text: "don't run the script" });
+    await expect(extractStandingInstructions({ ...input, userMessage })).resolves.toBe('none');
+    expect(h.rememberInstructionGroupForGrant).not.toHaveBeenCalled();
+    expect(h.finishInstructionCapture).toHaveBeenCalledWith(CAPTURE, 'none');
+  });
+
+  it('keeps the rule and drops the remark beside it, and logs the drop without the words', async () => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    h.createMessage.mockResolvedValue(modelReply({
+      instructions: [
+        { quote: "Don't run it", effect: 'deny', verb: 'run_script', targets: [], subject: null, condition: null, until: null, text: "don't run it" },
+        { quote: 'never patch the lab machines', effect: 'deny', verb: 'patch_install', targets: [], subject: 'the lab machines', condition: null, until: null, text: 'never patch the lab machines' },
+      ],
+    }));
+    await expect(extractStandingInstructions({ ...input, userMessage: "Don't run it. And never patch the lab machines." })).resolves.toBe('saved');
+    const [, blocks] = h.rememberInstructionGroupForGrant.mock.calls[0]! as [GrantCeiling, Array<Record<string, any>>];
+    expect(blocks.map((b) => b.content.text)).toEqual(['never patch the lab machines']);
+    expect(info).toHaveBeenCalledWith(expect.stringContaining('not standing'), { captureId: CAPTURE, extracted: 2, dropped: 1 });
+    info.mockRestore();
+  });
+
+  it.each([
+    ['leave PC-01 alone', { quote: 'leave PC-01 alone', verb: 'any_change', targets: ['PC-01'] }, { deviceId: DEV1, until: null }],
+    ["don't reboot the server until Friday", { quote: "don't reboot the server until Friday", verb: 'reboot', until: '2027-02-05T17:00:00Z' }, { deviceId: null, until: '2027-02-05T17:00:00Z' }],
+    ['never patch the lab machines', { quote: 'never patch the lab machines', verb: 'patch_install', subject: 'the lab machines' }, { deviceId: null, until: null }],
+  ])('still saves a real one: %s', async (userMessage, over, content) => {
+    scripted({ ...over, text: userMessage });
+    await expect(extractStandingInstructions({ ...input, userMessage })).resolves.toBe('saved');
+    const [, blocks] = h.rememberInstructionGroupForGrant.mock.calls[0]! as [GrantCeiling, Array<Record<string, any>>];
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0]!.content).toMatchObject({ effect: 'deny', text: userMessage, ...content });
+    expect(blocks[0]!.content).not.toHaveProperty('quote');
+  });
+
+  it('asks the model for the words, and tells it the weekday so "until Friday" gets the right date', async () => {
+    await extractStandingInstructions(input, new Date('2026-12-21T09:00:00Z'));
+    const body = h.createMessage.mock.calls[0]![2] as { system: string; messages: Array<{ content: string }> };
+    expect(body.system).toMatch(/"quote":string/);
+    expect(body.system).toMatch(/on the table/);
+    expect(body.messages[0]!.content).toContain('Today is Monday 2026-12-21 (UTC).');
   });
 });
 

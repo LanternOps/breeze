@@ -1,157 +1,104 @@
 import { useTranslation } from 'react-i18next';
-import { formatDateTime } from '../../../lib/dateTimeFormat';
-import type { FleetTimeResult, FleetTimeRow } from './fleetTypes';
-const colors = {
-  healthy: 'bg-success/15 text-success border-success/30',
-  warning: 'bg-warning/15 text-warning border-warning/30',
-  critical: 'bg-destructive/15 text-destructive border-destructive/30',
-  unknown: 'bg-muted text-muted-foreground border-border',
-};
-export function TimeRows({ rows }: { rows: FleetTimeRow[] }) {
+import type { TimeSyncHealth } from '@breeze/shared';
+import { formatNumber } from '../../../lib/i18n/format';
+import { useOpensRecords } from '../../../hooks/useOpensRecords';
+import { EntityLink } from '../../shared/EntityLink';
+import { MissingValue } from '../../shared/states/MissingValue';
+import { deviceLabelWithHostname } from '../../../lib/deviceDisplayLabel';
+import type { FleetTimeDomainSummary } from './fleetTypes';
+import { claimSamePageHashClick } from '@/lib/samePageHashClick';
+const HEALTH_COLUMNS = ['critical', 'warning', 'unknown', 'healthy'] as const;
+/** The domains of the report, each with its numbers over all of its devices. */
+export default function DomainGroupView({
+  domains,
+  busy = false,
+  devicesHref,
+}: {
+  domains: FleetTimeDomainSummary[];
+  /** The next rows are being read. */
+  busy?: boolean;
+  /** The list of exactly the devices that a number counts. */
+  devicesHref: (domain: FleetTimeDomainSummary, health?: TimeSyncHealth) => string;
+}) {
   const { t } = useTranslation('devices');
+  const opens = useOpensRecords();
+  const th = 'p-3 text-xs font-medium text-muted-foreground';
+  const number = (domain: FleetTimeDomainSummary, count: number, name: string, health?: TimeSyncHealth) =>
+    count === 0 ? (
+      <span className="text-muted-foreground">0</span>
+    ) : (
+      <a
+        className="text-primary underline"
+        href={devicesHref(domain, health)}
+        onClick={(event) => claimSamePageHashClick(event)}
+        data-testid={`time-domain-${health ?? 'devices'}`}
+        aria-label={t('timeFleet.openDevices', {
+          domain: domain.domainDns ?? t('timeFleet.noDomain'),
+          name,
+          shown: formatNumber(count),
+        })}
+      >
+        {formatNumber(count)}
+      </a>
+    );
   return (
     <div className="overflow-x-auto">
-      <table className="w-full text-sm">
-        <thead>
+      <table className="w-full text-sm" aria-busy={busy ? true : undefined}>
+        <thead className="bg-muted/40">
           <tr>
-            {[
-              'device',
-              'organization',
-              'health',
-              'findings',
-              'role',
-              'source',
-              'received',
-            ].map((key) => (
-              <th key={key} className="p-3 text-left font-medium">
+            {(['domain', 'organization', 'source'] as const).map((key) => (
+              <th key={key} scope="col" className={`${th} text-left`}>
                 {t(/* i18n-dynamic */ `timeFleet.${key}`)}
+              </th>
+            ))}
+            <th scope="col" className={`${th} text-right`}>{t('timeFleet.list')}</th>
+            {HEALTH_COLUMNS.map((health) => (
+              <th key={health} scope="col" className={`${th} text-right`}>
+                {t(/* i18n-dynamic */ `timeFleet.healthLabels.${health}`)}
               </th>
             ))}
           </tr>
         </thead>
-        <tbody>
-          {rows.map((r) => (
+        <tbody className={busy ? 'opacity-60' : undefined}>
+          {domains.map((domain) => (
             <tr
-              key={r.deviceId}
-              data-testid={`time-row-${r.deviceId}`}
+              key={`${domain.orgId}:${domain.domainDns ?? ''}`}
+              data-testid="time-domain-row"
               className="border-t border-border"
             >
-              <td className="p-3">
-                <a
-                  className="text-primary underline"
-                  href={`/devices/${r.deviceId}`}
-                >
-                  {r.hostname}
-                </a>
-              </td>
-              <td className="p-3">
-                {r.orgName}
-                <div className="text-xs text-muted-foreground">
-                  {r.siteName}
-                </div>
-              </td>
-              <td className="p-3">
-                <span
-                  className={`rounded border px-2 py-0.5 ${colors[r.view.health]}`}
-                >
-                  {t(/* i18n-dynamic */ `timeFleet.healthLabels.${r.view.health}`)}
-                </span>
-                {r.view.stale && (
-                  <div className="mt-1 text-warning">
-                    {t('timeFleet.stale')}
-                  </div>
-                )}
-                {r.view.state === 'not_reported' && (
-                  <div className="mt-1 text-muted-foreground">
-                    {t('timeFleet.noData')}
-                  </div>
+              <td className="p-3 font-medium">{domain.domainDns ?? t('timeFleet.noDomain')}</td>
+              <td className="p-3"><EntityLink kind="org" id={opens.org ? domain.orgId : ''} name={domain.orgName} tone="muted" /></td>
+              <td className="p-3" data-testid="time-domain-source">
+                {domain.pdc ? (
+                  <>
+                    {domain.pdc.view.status?.source ?? <MissingValue reason="notReported" />}
+                    <div className="text-xs text-muted-foreground">
+                      {t('timeFleet.readFromPdc')}{' '}
+                      <a className="text-primary underline" href={`/devices/${domain.pdc.deviceId}`}>
+                        {deviceLabelWithHostname(domain.pdc.displayName, domain.pdc.hostname)}
+                      </a>
+                    </div>
+                  </>
+                ) : domain.pdcExpected ? (
+                  <span className="text-warning" data-testid="time-pdc-warning">
+                    {t('timeFleet.pdcMissing')}
+                  </span>
+                ) : (
+                  <MissingValue reason={domain.domainDns === null ? 'notApplicable' : 'notReported'} />
                 )}
               </td>
-              <td className="p-3">
-                {r.view.findings.length
-                  ? r.view.findings.map((f) => (
-                      <div key={f.code}>
-                        {t(/* i18n-dynamic */ `timeSync.findings.${f.code}.label`)}
-                      </div>
-                    ))
-                  : t('timeFleet.none')}
+              <td className="p-3 text-right tabular-nums">
+                {number(domain, domain.devices, t('timeFleet.list'))}
               </td>
-              <td className="p-3">
-                {t(/* i18n-dynamic */ `timeFleet.roles.${r.view.domain?.role ?? 'unknown'}`)}
-              </td>
-              <td className="p-3">
-                {r.view.status?.source ?? t('timeFleet.unknown')}
-              </td>
-              <td className="p-3 whitespace-nowrap">
-                {r.view.receivedAt
-                  ? formatDateTime(r.view.receivedAt)
-                  : t('timeFleet.never')}
-              </td>
+              {HEALTH_COLUMNS.map((health) => (
+                <td key={health} className="p-3 text-right tabular-nums">
+                  {number(domain, domain.health[health], t(/* i18n-dynamic */ `timeFleet.healthLabels.${health}`), health)}
+                </td>
+              ))}
             </tr>
           ))}
         </tbody>
       </table>
-    </div>
-  );
-}
-export default function DomainGroupView({
-  result,
-}: {
-  result: FleetTimeResult;
-}) {
-  const { t } = useTranslation('devices');
-  const groups = new Map<
-    string,
-    { orgId: string; dns: string | null; rows: FleetTimeRow[] }
-  >();
-  for (const row of result.data) {
-    const dns = row.view.domain?.domainDns ?? null,
-      key = `${row.orgId}:${dns ?? ''}`;
-    const group = groups.get(key) ?? { orgId: row.orgId, dns, rows: [] };
-    group.rows.push(row);
-    groups.set(key, group);
-  }
-  return (
-    <div className="space-y-4">
-      {[...groups.entries()].map(([key, group]) => {
-        const domain = result.domains.find(
-          (d) => d.orgId === group.orgId && d.domainDns === group.dns,
-        );
-        const rows = domain?.pdc
-          ? [
-              domain.pdc,
-              ...group.rows.filter((r) => r.deviceId !== domain.pdc!.deviceId),
-            ]
-          : group.rows;
-        return (
-          <section
-            key={key}
-            className="rounded-md border border-border"
-            data-testid="time-domain-group"
-          >
-            <div className="border-b border-border p-3">
-              <h2 className="font-medium">
-                {group.dns ?? t('timeFleet.noDomain')} ·{' '}
-                {group.rows[0]!.orgName}
-              </h2>
-              {domain?.pdc && (
-                <p className="text-xs text-muted-foreground">
-                  {t('timeFleet.pdcContext')}
-                </p>
-              )}
-              {domain?.pdcExpected && !domain.pdcEnrolled && (
-                <p
-                  className="text-sm text-warning"
-                  data-testid="time-pdc-warning"
-                >
-                  {t('timeFleet.pdcMissing')}
-                </p>
-              )}
-            </div>
-            <TimeRows rows={rows} />
-          </section>
-        );
-      })}
     </div>
   );
 }

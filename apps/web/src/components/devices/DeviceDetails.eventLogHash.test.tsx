@@ -6,7 +6,7 @@ import { act, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import DeviceDetails, { tabFromHash } from './DeviceDetails';
 import { deviceEventLogHash } from '@/lib/deviceEventLogLink';
-import type { Device } from './DeviceList';
+import type { Device } from './deviceTypes';
 
 const fetchWithAuthMock = vi.hoisted(() => vi.fn());
 vi.mock('../../stores/auth', async (importOriginal) => {

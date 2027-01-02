@@ -182,3 +182,11 @@ export interface ContractLineAudit {
   oldUnitPrice?: string;   // only when unitPrice changed
   newUnitPrice?: string;   // also set on add
 }
+
+/** Lives here, not in contractService.ts, so the list query module can use it
+ *  without a module cycle through the service. */
+export function requireOrgAccess(actor: ContractActor, orgId: string): void {
+  if (actor.accessibleOrgIds !== null && !actor.accessibleOrgIds.includes(orgId)) {
+    throw new ContractServiceError('Organization access denied', 403, 'ORG_DENIED');
+  }
+}

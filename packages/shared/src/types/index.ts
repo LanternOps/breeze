@@ -11,14 +11,21 @@ export * from './deviceOptions';
 export * from './agentHealth';
 export * from './scriptAdmission';
 export * from './softwareInventoryObservation';
+export * from './softwareListAnswers';
+export * from './softwareRemoval';
 export * from './scriptProposals';
+export * from './scriptRunGroupPreview';
+export * from './accountingPushQuestion';
 export * from './backupHealth';
 export * from './backupActiveJob';
+export * from './mssqlBackupChains';
 export * from './edr';
 export * from './aiModelRegistry';
 export * from './aiModelQuality';
 export * from './hourBlock';
 export * from './remoteSessionEndReason';
+export * from './signOut';
+export * from './deviceGroupExecution';
 
 // ============================================
 // Multi-Tenancy Types
@@ -426,6 +433,8 @@ export interface RemoteAccessPolicy {
   // Enforced agent-side. Mirrors the API's RemoteAccessSettings.
   clipboardHostToViewer: boolean;
   clipboardViewerToHost: boolean;
+  // Black out the desktop wallpaper while a remote desktop session is live.
+  blankWallpaper: boolean;
   enableProxy: boolean;
   policyName: string | null;
   policyId: string | null;
@@ -527,8 +536,10 @@ export interface ScriptExecution {
 
 export type AutomationTriggerType = 'schedule' | 'event' | 'webhook' | 'manual';
 export type AutomationOnFailure = 'stop' | 'continue' | 'notify';
+// `skipped` (#9900 A1a): a slot that deliberately did not run; the reason is
+// an AUTOMATION_RUN_SKIP_REASONS value.
 export const AUTOMATION_RUN_STATUSES = [
-  'running', 'completed', 'failed', 'partial', 'cancelled',
+  'running', 'completed', 'failed', 'partial', 'cancelled', 'skipped',
 ] as const;
 export type AutomationRunStatus = typeof AUTOMATION_RUN_STATUSES[number];
 export type PolicyEnforcement = 'monitor' | 'warn' | 'enforce';
@@ -685,6 +696,8 @@ export interface InheritableSecuritySettings {
   complexity?: 'standard' | 'strict' | 'passphrase';
   expirationDays?: number;
   requireMfa?: boolean;
+  /** Partner-only opt-in for fresh IdP proof of sensitive device moves. */
+  allowIdpStepUp?: boolean;
   allowedMethods?: { totp?: boolean; sms?: boolean };
   sessionTimeout?: number;
   maxSessions?: number;
@@ -955,9 +968,11 @@ export * from './ticketWork';
 export * from './ticketReply';
 export * from './ticketLinkProvenance';
 export * from './contactOrigin';
+export * from './aiAgentRunFilters';
 export * from './aiAgentImpact';
 export * from './aiAgentImpactMeasured';
 export * from './aiAgentImpactHelpdesk';
+export * from './aiAgentImpactSpend';
 
 // ============================================
 // Billing Enum SSOT
@@ -1098,3 +1113,43 @@ export * from './volumeHistory';
 
 // Network printer fleet and usage responses (#13085 W02)
 export * from './networkPrinters';
+export * from './deviceList';
+export * from './deviceListManagementPosture';
+export * from './deviceListSecurityStatus';
+export * from './networkAssetList';
+
+// Device groups on the dashboard (#13139 W1)
+export * from './dashboardGroups';
+
+// Site record Overview counts (#14514 W08)
+export * from './siteSummary';
+export * from './siteAppliedPolicies';
+
+// Third-party patch outcomes (#14129)
+export * from './patchOutcome';
+
+// Multi-select bulk actions (#7947)
+export type {
+  BulkItemOutcome,
+  BulkItemsResult,
+  SoftwareTitleKey,
+  SoftwareTitleBulkAction,
+  SoftwareTitleBulkCode,
+  SoftwareApproveFacts,
+  SoftwareTitleAlsoAllowed,
+  SoftwareTitleApproval,
+  SoftwareTitleApproveSkipCode,
+  SoftwareTitleDenySkipCode,
+  SoftwareTitleSwitchedOffList,
+  SoftwareTitleApprovalCounts,
+  SoftwareTitleCoveringRule,
+  SoftwareTitleStillCovered,
+  ScriptBulkCode,
+  FlowBulkCode,
+  MonitorBulkCode,
+  BackupJobBulkCode,
+  SoftwareTitleSkipReason,
+} from './bulkActions';
+
+// Open threats of every source in one list (#15677)
+export * from './securityFindings';

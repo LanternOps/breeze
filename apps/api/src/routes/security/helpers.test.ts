@@ -1,5 +1,23 @@
 import { describe, it, expect } from 'vitest';
-import { deriveEncryptionMethod, normalizeEncryption, parseEncryptionVolumes, parsePasswordPolicySummary } from './helpers';
+import { threatStatusEnum } from '../../db/schema';
+import {
+  deriveEncryptionMethod, mapThreatFilterToDb, mapThreatStatus, normalizeEncryption, parseEncryptionVolumes, parsePasswordPolicySummary,
+} from './helpers';
+import { THREAT_STATUSES } from './schemas';
+
+describe('the status of a threat', () => {
+  // A restore stores `allowed`: the file is back on the device.
+  it('a restored file is restored, not removed', () => {
+    expect(mapThreatStatus('allowed')).toBe('restored');
+    expect(mapThreatStatus('removed')).toBe('removed');
+  });
+
+  it('each stored status is found by the filter for the status it is shown as, and by no other', () => {
+    for (const stored of threatStatusEnum.enumValues) {
+      expect(THREAT_STATUSES.filter((shown) => mapThreatFilterToDb(shown).includes(stored))).toEqual([mapThreatStatus(stored)]);
+    }
+  });
+});
 
 describe('normalizeEncryption', () => {
   // Regression for #1831: 'encrypted' is a substring of 'unencrypted', so an
@@ -21,9 +39,9 @@ describe('normalizeEncryption', () => {
     expect(normalizeEncryption('ENCRYPTED')).toBe('encrypted');
   });
 
-  it('treats unknown/empty as unencrypted (fail-safe default)', () => {
-    expect(normalizeEncryption('unknown')).toBe('unencrypted');
-    expect(normalizeEncryption('')).toBe('unencrypted');
+  it('keeps a state nobody read as unknown, not unencrypted', () => {
+    expect(normalizeEncryption('unknown')).toBe('unknown');
+    expect(normalizeEncryption('')).toBe('unknown');
   });
 });
 
@@ -131,7 +149,7 @@ describe('parsePasswordPolicySummary — maximum password age (#9597)', () => {
     historyCount: 24
   };
   const maxAgeCheck = (maxAgeDays: number) =>
-    parsePasswordPolicySummary({ ...windowsRecord, maxAgeDays }).checks.find((check) => check.key === 'max_age');
+    parsePasswordPolicySummary({ ...windowsRecord, maxAgeDays }, 'windows').checks.find((check) => check.key === 'max_age');
 
   // The agent reports 0 for "passwords never expire" (Windows' own convention).
   // That must fail the 90-day rule, not pass it as "0 days".
@@ -152,7 +170,7 @@ describe('parsePasswordPolicySummary — maximum password age (#9597)', () => {
   });
 
   it('reports every row of a full Windows record as known', () => {
-    const parsed = parsePasswordPolicySummary({ ...windowsRecord, maxAgeDays: 60 });
+    const parsed = parsePasswordPolicySummary({ ...windowsRecord, maxAgeDays: 60 }, 'windows');
     expect(parsed.checks.map((check) => check.current)).not.toContain('Unknown');
     expect(parsed.compliant).toBe(true);
   });

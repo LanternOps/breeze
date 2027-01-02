@@ -4,7 +4,7 @@
  * (stepExecutor) and by the release worker's flow branch for an approved
  * Tier-3 built-in (builtins/release.ts). Types only.
  */
-import type { FlowDocumentV1 } from '@breeze/shared';
+import type { FlowDocument } from '@breeze/shared';
 import type { FlowRunRow, FlowVersionRow } from '../../../db/schema/flowRuns';
 import type { AuthContext } from '../../../middleware/auth';
 import type { ToolOwnerRef } from '../../toolSources/resolver';
@@ -14,7 +14,7 @@ export interface BuiltinContext {
   /** The run's publication. */
   version: FlowVersionRow;
   /** The publication's step definition — literal values (an http_request origin) come from here, never from the rendered input. */
-  step: FlowDocumentV1['steps'][number];
+  step: FlowDocument['steps'][number];
   /** The flow's tool owner (org flow ⇒ its org; partner-wide ⇒ orgId null). */
   owner: ToolOwnerRef;
   /** The run's flow principal (`buildFlowAuthContext`). */

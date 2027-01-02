@@ -415,6 +415,23 @@ describe('AutomationRunHistory — execute_command output (#3188)', () => {
     expect(screen.getByTestId('command-error-truncated')).toBeTruthy();
   });
 
+  it('shows why a device was skipped in its row, not styled as an error (#15407)', async () => {
+    await expandRun([
+      {
+        deviceId: 'd-1',
+        deviceName: 'Reception PC',
+        status: 'skipped',
+        output: 'Device is offline, cannot execute command',
+      },
+      { deviceId: 'd-2', deviceName: 'HOST-2', status: 'success', output: '[info] Queued run_script action' },
+    ]);
+
+    const reasons = screen.getAllByTestId('device-skip-reason');
+    expect(reasons).toHaveLength(1);
+    expect(reasons[0]!.textContent).toBe('Device is offline, cannot execute command');
+    expect(reasons[0]!.className).not.toContain('text-red');
+  });
+
   it('keeps polling while a command has not reported yet', async () => {
     vi.useFakeTimers();
     try {

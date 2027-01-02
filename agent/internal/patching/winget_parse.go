@@ -5,10 +5,39 @@ import (
 	"errors"
 	"regexp"
 	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"golang.org/x/text/width"
 )
 
-// validWingetPkgID matches valid winget package identifiers (e.g. "Mozilla.Firefox", "Google.Chrome").
-var validWingetPkgID = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._\-]{0,255}$`)
+// validWingetPkgID matches the winget package identifiers the agent accepts
+// (e.g. "Mozilla.Firefox", "Notepad++.Notepad++"): a letter or digit, then up
+// to 255 letters, digits, ".", "_", "+" or "-".
+//
+// winget's own manifest rule is a deny-list that also allows characters such
+// as "&", ";", "'", "(" and "%". The agent deliberately accepts only "+" beyond
+// the original set (#14566): the id always reaches winget as a single argv
+// element, never through a shell, but a narrow allow-list keeps it that way
+// for every future caller. The leading letter or digit keeps winget from
+// reading an id as a flag.
+//
+// Callers outside this package (remote/tools validateSoftwarePackageID, the
+// heartbeat verify_packages and repair_package handlers) go through
+// IsValidWingetPackageID. Mirrors, kept in step: the API's WINGET_PACKAGE_ID_RE
+// (apps/api/src/services/softwareInstallMethodSchemas.ts), the web's
+// WINGET_PACKAGE_ID_RE (apps/web/src/lib/packageIdValidation.ts), and the
+// shared PROVIDER_PACKAGE_ID_PATTERN (packages/shared/src/validators/
+// patchOutcome.ts), which has the same characters but caps an id at 128 for
+// the outcome tables. The API's release-test runner (aiPatchTestRunner.ts) is
+// narrower on purpose.
+var validWingetPkgID = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._+\-]{0,255}$`)
+
+// IsValidWingetPackageID reports whether id is a winget package identifier the
+// agent will pass to winget.
+func IsValidWingetPackageID(id string) bool {
+	return validWingetPkgID.MatchString(id)
+}
 
 // errWingetNoTable reports that winget's output contained neither a parsable
 // result table nor a recognized "matched nothing" message, so the run cannot be
@@ -17,6 +46,21 @@ var validWingetPkgID = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._\-]{0,255}$`)
 // a device's pending third-party patches on the strength of output we could not
 // even parse wipes rows nothing ever inspected (#2726).
 var errWingetNoTable = errors.New("winget output has no parsable table header")
+
+// errWingetNoReadableRow reports a table with rows of which none could be read.
+// Callers treat it like errWingetNoTable (#15563).
+var errWingetNoReadableRow = errors.New("winget output has a table, but no row could be read")
+
+// errWingetSourceFailed reports a list for which winget got no answer from its
+// source. For a plain `winget upgrade` that is only a warning: winget leaves out
+// the results of the source and ends with "No installed package found", as on a
+// machine with nothing to upgrade. Callers treat it like errWingetNoTable.
+var errWingetSourceFailed = errors.New("winget could not search its source")
+
+// wingetSourceFailedMessage is the start of that warning. A failed refresh of a
+// source has another one ("Failed in attempting to update the source"), after
+// which winget goes on with the index it has.
+const wingetSourceFailedMessage = "failed when searching source"
 
 // wingetNoResultsMessages are the messages winget prints INSTEAD of a result
 // table when it ran correctly but matched nothing. This matters because
@@ -62,10 +106,15 @@ func wingetReportsNoResults(output string) bool {
 //
 // Returns errWingetNoTable when there is no header AND no recognized
 // "matched nothing" message — see that error's doc comment for why the caller
-// must not collapse that case into an empty slice.
+// must not collapse that case into an empty slice. errWingetSourceFailed is the
+// same for a "matched nothing" that comes from a source without an answer.
 func parseWingetUpgradeOutput(output string) ([]AvailablePatch, error) {
+	output = visibleWingetLines(output)
 	cols := findColumnBoundaries(output, []string{"Name", "Id", "Version", "Available"})
 	if cols == nil {
+		if strings.Contains(strings.ToLower(output), wingetSourceFailedMessage) {
+			return nil, errWingetSourceFailed
+		}
 		if wingetReportsNoResults(output) {
 			return nil, nil
 		}
@@ -73,6 +122,7 @@ func parseWingetUpgradeOutput(output string) ([]AvailablePatch, error) {
 	}
 
 	var patches []AvailablePatch
+	var unreadable []string
 	scanner := bufio.NewScanner(strings.NewReader(output))
 	pastSeparator := false
 
@@ -102,6 +152,10 @@ func parseWingetUpgradeOutput(output string) ([]AvailablePatch, error) {
 
 		name, id, version, available := extractUpgradeColumns(line, cols)
 		if id == "" || !validWingetPkgID.MatchString(id) {
+			if id == "" {
+				id = strings.TrimSpace(line)
+			}
+			unreadable = append(unreadable, id)
 			continue
 		}
 
@@ -116,6 +170,14 @@ func parseWingetUpgradeOutput(output string) ([]AvailablePatch, error) {
 		})
 	}
 
+	if len(unreadable) > 0 {
+		if len(patches) == 0 {
+			return nil, errWingetNoReadableRow
+		}
+		log.Warn("winget upgrade list has rows that could not be read; these updates are missing",
+			"rejectedCount", len(unreadable),
+			"rejectedIds", rejectedWingetIDsForLog(unreadable))
+	}
 	return patches, nil
 }
 
@@ -126,10 +188,22 @@ func parseWingetUpgradeOutput(output string) ([]AvailablePatch, error) {
 //	----------------------------------------------------
 //	Mozilla Firefox Mozilla.Firefox     128.0     winget
 func parseWingetListOutput(output string) []InstalledPatch {
+	installed, _ := parseWingetListOutputCounted(output)
+	return installed
+}
+
+// parseWingetListOutputCounted is parseWingetListOutput that also returns the
+// non-blank table rows it dropped because no valid Id could be read from them
+// (a cell winget cut short with "…", or a row that does not follow the columns). Those packages are still installed (#14480). Each
+// entry is the row's Id cell, or the start of the row when that cell is empty,
+// so the caller can log what was dropped (#14566).
+func parseWingetListOutputCounted(output string) ([]InstalledPatch, []string) {
+	output = visibleWingetLines(output)
 	cols := findColumnBoundaries(output, []string{"Name", "Id", "Version"})
 	if cols == nil {
-		return nil
+		return nil, nil
 	}
+	var rejected []string
 
 	var installed []InstalledPatch
 	scanner := bufio.NewScanner(strings.NewReader(output))
@@ -151,6 +225,10 @@ func parseWingetListOutput(output string) []InstalledPatch {
 
 		name, id, version := extractListColumns(line, cols)
 		if id == "" || !validWingetPkgID.MatchString(id) {
+			if id == "" {
+				id = strings.TrimSpace(line)
+			}
+			rejected = append(rejected, id)
 			continue
 		}
 
@@ -161,7 +239,19 @@ func parseWingetListOutput(output string) []InstalledPatch {
 		})
 	}
 
-	return installed
+	return installed, rejected
+}
+
+// visibleWingetLines keeps what a console would show of each line: winget draws
+// its spinner and progress bar with carriage returns, and writes the table header
+// on that same line. Left in, they shift every column by thousands of bytes.
+func visibleWingetLines(output string) string {
+	lines := strings.Split(output, "\n")
+	for i, line := range lines {
+		line = strings.TrimRight(line, "\r")
+		lines[i] = line[strings.LastIndexByte(line, '\r')+1:]
+	}
+	return strings.Join(lines, "\n")
 }
 
 // columnPositions holds the start positions of known columns in winget table output.
@@ -222,14 +312,15 @@ func isSeparatorLine(line string) bool {
 
 // extractUpgradeColumns extracts Name, Id, Version, Available from a data row.
 func extractUpgradeColumns(line string, cols *columnPositions) (name, id, version, available string) {
-	if len(line) <= cols.id {
+	row := displayCells(line)
+	if !rowFitsColumns(row, cols) {
 		return
 	}
-	name = safeSubstring(line, cols.name, cols.id)
+	name = cell(row, cols.name, cols.id)
 	if cols.available > 0 {
-		id = safeSubstring(line, cols.id, cols.version)
-		version = safeSubstring(line, cols.version, cols.available)
-		available = safeSubstring(line, cols.available, len(line))
+		id = cell(row, cols.id, cols.version)
+		version = cell(row, cols.version, cols.available)
+		available = cell(row, cols.available, len(row))
 		// Available column may contain "Source" at the end — trim the source column
 		if spaceIdx := strings.LastIndex(strings.TrimSpace(available), " "); spaceIdx > 0 {
 			candidate := strings.TrimSpace(available[:spaceIdx])
@@ -240,28 +331,29 @@ func extractUpgradeColumns(line string, cols *columnPositions) (name, id, versio
 			}
 		}
 	} else {
-		id = safeSubstring(line, cols.id, cols.version)
-		version = safeSubstring(line, cols.version, len(line))
+		id = cell(row, cols.id, cols.version)
+		version = cell(row, cols.version, len(row))
 	}
 	return
 }
 
 // extractListColumns extracts Name, Id, Version from a data row.
 func extractListColumns(line string, cols *columnPositions) (name, id, version string) {
-	if len(line) <= cols.id {
+	row := displayCells(line)
+	if !rowFitsColumns(row, cols) {
 		return
 	}
-	name = safeSubstring(line, cols.name, cols.id)
-	id = safeSubstring(line, cols.id, cols.version)
+	name = cell(row, cols.name, cols.id)
+	id = cell(row, cols.id, cols.version)
 	// `winget list` grows an Available column once any package has an upgrade.
 	// Without stopping there, the Version cell would run to end-of-line and
 	// concatenate Version+Available ("2.51.0.2   2.55.0.3"). Stop at the
 	// Available column when present, matching extractUpgradeColumns.
 	if cols.available > 0 {
-		version = safeSubstring(line, cols.version, cols.available)
+		version = cell(row, cols.version, cols.available)
 		return
 	}
-	version = safeSubstring(line, cols.version, len(line))
+	version = cell(row, cols.version, len(row))
 	// Version column may have Source appended — trim if present
 	if spaceIdx := strings.LastIndex(strings.TrimSpace(version), " "); spaceIdx > 0 {
 		candidate := strings.TrimSpace(version[:spaceIdx])
@@ -271,6 +363,46 @@ func extractListColumns(line string, cols *columnPositions) (name, id, version s
 		}
 	}
 	return
+}
+
+// rowFitsColumns reports whether the Id cell of row starts and ends where the header
+// says. Reading a shifted row anyway would cut the id short.
+func rowFitsColumns(row []string, cols *columnPositions) bool {
+	return len(row) > cols.id && row[cols.id-1] == " " &&
+		(len(row) <= cols.version || row[cols.version-1] == " ")
+}
+
+// displayCells splits a line into the cells a console draws, because winget pads its
+// columns by display width. A wide character (Chinese, Japanese, Korean, most emoji) takes
+// two cells: its text is in the first one and the second is empty. A combining mark takes
+// none and stays with the character before it.
+func displayCells(line string) []string {
+	cells := make([]string, 0, len(line))
+	last := -1 // the cell of the previous character
+	joined := false
+	for _, r := range line {
+		joiner := r == '\u200d'
+		if last >= 0 && (joiner || joined || unicode.In(r, unicode.Mn, unicode.Me)) {
+			cells[last] += string(r)
+			joined = joiner
+			continue
+		}
+		last = len(cells)
+		cells = append(cells, string(r))
+		if kind := width.LookupRune(r).Kind(); kind == width.EastAsianWide || kind == width.EastAsianFullwidth {
+			cells = append(cells, "")
+		}
+	}
+	return cells
+}
+
+// cell returns the trimmed text between two columns of displayCells.
+func cell(row []string, start, end int) string {
+	end = min(end, len(row))
+	if start >= end {
+		return ""
+	}
+	return strings.TrimSpace(strings.Join(row[start:end], ""))
 }
 
 // safeSubstring extracts a substring with bounds checking and trims whitespace.
@@ -285,4 +417,28 @@ func safeSubstring(s string, start, end int) string {
 		return ""
 	}
 	return strings.TrimSpace(s[start:end])
+}
+
+const (
+	maxLoggedRejectedWingetIDs   = 10
+	maxLoggedRejectedWingetIDLen = 128
+)
+
+// rejectedWingetIDsForLog caps the rejected Id cells for a log field: at most
+// maxLoggedRejectedWingetIDs entries, each cut to maxLoggedRejectedWingetIDLen
+// bytes on a rune boundary.
+func rejectedWingetIDsForLog(rejected []string) []string {
+	n := min(len(rejected), maxLoggedRejectedWingetIDs)
+	out := make([]string, 0, n)
+	for _, id := range rejected[:n] {
+		if len(id) > maxLoggedRejectedWingetIDLen {
+			cut := maxLoggedRejectedWingetIDLen
+			for cut > 0 && !utf8.RuneStart(id[cut]) {
+				cut--
+			}
+			id = id[:cut] + "…"
+		}
+		out = append(out, id)
+	}
+	return out
 }

@@ -1,9 +1,25 @@
-import { i18n } from '@/lib/i18n';
+import { useCallback, useMemo, useRef, useState } from 'react';
+import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
-import { useMemo, useState } from 'react';
+import type { TFunction } from 'i18next';
+import { KeyRound } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import type { McpGrantableDomain, McpToolListMode, ResolvedMcpToolListMode } from '@breeze/shared';
-import { FilterSelect } from '../shared/FilterSelect';
+import { useOpensRecords } from '@/hooks/useOpensRecords';
+import { formatDate } from '@/lib/dateTimeFormat';
+import { navigateTo } from '@/lib/navigation';
+import type { FilterFieldDefinition, ListPageSize, McpGrantableDomain, McpToolListMode, ResolvedMcpToolListMode } from '@breeze/shared';
+import { fetchWithAuth } from '../../stores/auth';
+import { oneValuePerField, valueOfField } from '../patches/oneValueFilter';
+import { EmptyState } from '../shared/EmptyState';
+import { EntityLink } from '../shared/EntityLink';
+import { FilterBar } from '../shared/filter/FilterBar';
+import { useListFilterHash } from '../shared/filter/useListFilterHash';
+import type { QuickFilter } from '../shared/filter/types';
+import { ObjectList, type ListColumn, type ListQueryState, type ListSource, type ObjectAction } from '../shared/list';
+import { LoadingState } from '../shared/states/LoadingState';
+import { loadErrorFromStatus } from '../shared/states/loadError';
+import { STATUS_CHIP } from './statusChip';
+import { useUnlinkedSearch } from './useUnlinkedSearch';
 
 export type ApiKeyStatus = 'active' | 'revoked' | 'expired';
 
@@ -12,9 +28,14 @@ export type ApiKeySource = 'manual' | 'mcp_provisioning';
 export type ApiKey = {
   id: string;
   name: string;
+  /** The customer the key belongs to. */
+  orgId?: string;
+  orgName?: string | null;
   keyPrefix: string;
   scopes: string[];
   createdAt: string;
+  /** The id of the user who created the key; the API sends no name. */
+  createdBy?: string;
   lastUsedAt: string | null;
   status: ApiKeyStatus;
   expiresAt: string | null;
@@ -28,256 +49,297 @@ export type ApiKey = {
   mcpToolListModeEffective?: ResolvedMcpToolListMode;
 };
 
+/** What an answer of `GET /api-keys` says beside its rows. */
+export type ApiKeyListAnswer = { isAdmin: boolean; mcpToolListDefault: McpToolListMode };
+
 type ApiKeyListProps = {
-  apiKeys: ApiKey[];
-  onView?: (apiKey: ApiKey) => void;
+  /** A change reads the page on screen again, in place. */
+  refreshToken?: number;
+  /** What the page knows newer than the last answer, by key id. */
+  changes?: Readonly<Record<string, Partial<ApiKey>>>;
+  /** `before`: the changes that were known when this answer was asked for. */
+  onAnswer?: (answer: ApiKeyListAnswer, before: Readonly<Record<string, Partial<ApiKey>>>) => void;
+  onView: (apiKey: ApiKey) => void;
+  /** Absent for a person who may not change a key. */
   onRotate?: (apiKey: ApiKey) => void;
   onRevoke?: (apiKey: ApiKey) => void;
-  currentPage?: number;
-  totalPages?: number;
-  onPageChange?: (page: number) => void;
+  /** The person may create a key: an empty list asks for a first one. */
+  canCreate?: boolean;
 };
 
 const statusStyles: Record<ApiKeyStatus, string> = {
-  active: 'bg-emerald-500/10 text-emerald-700',
-  revoked: 'bg-destructive/10 text-destructive',
-  expired: 'bg-amber-500/10 text-amber-700'
+  active: STATUS_CHIP.success,
+  revoked: STATUS_CHIP.destructive,
+  expired: STATUS_CHIP.warning
 };
 
-const statusLabelKeys: Record<ApiKeyStatus, string> = {
+export const apiKeyStatusLabelKeys: Record<ApiKeyStatus, string> = {
   active: 'apiKeyList.active',
   revoked: 'apiKeyList.revoked',
   expired: 'apiKeyList.expired'
 };
 
+export function ApiKeyOrganization({ apiKey }: { apiKey: ApiKey }) {
+  const { t } = useTranslation('settings');
+  const opens = useOpensRecords();
+  return apiKey.orgId && apiKey.orgName
+    ? <EntityLink kind="org" id={opens.org ? apiKey.orgId : ''} name={apiKey.orgName} tone="muted" />
+    : <span className="text-muted-foreground">{t('apiKeyList.organizationUnknown')}</span>;
+}
+
+const STATUSES: readonly ApiKeyStatus[] = ['active', 'revoked', 'expired'];
+const STATUS_VALUES = { status: STATUSES };
+/** The server gives no more than 100 keys at once. */
+const PAGE_SIZES: readonly ListPageSize[] = [25, 50, 100];
+const COLUMNS = ['name', 'organization', 'keyPrefix', 'scopes', 'createdAt', 'lastUsedAt', 'expiresAt', 'status'];
+const NO_CHANGES: Readonly<Record<string, Partial<ApiKey>>> = {};
+
+const apiKeyId = (apiKey: ApiKey) => apiKey.id;
+const apiKeyName = (apiKey: ApiKey) => apiKey.name;
+const isActive = (apiKey: ApiKey) => apiKey.status === 'active';
+
+/** The orders the server knows; it refuses a list asked for in another one. */
+const SERVER_SORTS = ['name', 'organization', 'keyPrefix', 'createdAt', 'lastUsedAt', 'expiresAt', 'status'];
+const serverSorts = (key: string) => SERVER_SORTS.includes(key);
+
+/** The query of `GET /api-keys`. */
+function toServerQuery({ filter, search, sort, page, pageSize }: ListQueryState): string {
+  const params = new URLSearchParams({ page: String(page), limit: String(pageSize) });
+  const text = search.trim();
+  if (text) params.set('search', text.slice(0, 255));
+  const status = valueOfField(filter, 'status');
+  if (status) params.set('status', status);
+  if (sort) {
+    params.set('sort', sort.key);
+    params.set('order', sort.dir);
+  }
+  return params.toString();
+}
+
+const statusLabels = (t: TFunction) => Object.fromEntries(
+  STATUSES.map((status) => [status, t(/* i18n-dynamic */ apiKeyStatusLabelKeys[status])]),
+) as Record<ApiKeyStatus, string>;
+
+export function apiKeyFilterFields(t: TFunction): FilterFieldDefinition[] {
+  return [{
+    key: 'status', label: t('apiKeyList.statusFilterLabel'), category: 'apiKey', categoryLabel: t('apiKeyList.aPIKeys'),
+    type: 'enum', operators: ['equals'], enumValues: [...STATUSES], enumLabels: statusLabels(t),
+  }];
+}
+
+function formatScopes(t: TFunction, scopes: string[]): string {
+  if (scopes.length === 0) return t('common:labels.none');
+  if (scopes.length <= 2) return scopes.join(', ');
+  return `${scopes.slice(0, 2).join(', ')} +${scopes.length - 2}`;
+}
+
 export default function ApiKeyList({
-  apiKeys,
+  refreshToken,
+  changes = NO_CHANGES,
+  onAnswer,
   onView,
   onRotate,
   onRevoke,
-  currentPage = 1,
-  totalPages = 1,
-  onPageChange
+  canCreate = false,
 }: ApiKeyListProps) {
   const { t } = useTranslation('settings');
   const { t: tc } = useTranslation('common');
-  const [query, setQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<ApiKeyStatus | 'all'>('all');
 
-  // Ensure apiKeys is always an array
-  const safeApiKeys = Array.isArray(apiKeys) ? apiKeys : [];
+  const supports = useMemo(() => oneValuePerField(STATUS_VALUES, tc('longTail.psa.PsaConnectionList.filterNotHere')), [tc]);
+  // The search also finds a key by its first characters, so it stays out of the address.
+  const filterState = useUnlinkedSearch(useListFilterHash({ supports }));
+  const fields = useMemo(() => apiKeyFilterFields(t), [t]);
+  const quickFilters = useMemo<QuickFilter[]>(() => {
+    const labels = statusLabels(t);
+    return STATUSES.map((status) => ({
+      id: status,
+      label: labels[status],
+      condition: { field: 'status', operator: 'equals', value: status },
+    }));
+  }, [t]);
 
-  const formatDate = (value: string | null) => {
-    if (!value) return 'Never';
-    const date = new Date(value);
-    return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString();
-  };
+  // An action is told the id of its row only: the last answer says which key it is.
+  const rowsRef = useRef<ReadonlyMap<string, ApiKey>>(new Map());
+  // The rows on screen answer a search or a status: none of them does not mean that there is no key.
+  const [narrowed, setNarrowed] = useState(false);
+  const changesRef = useRef(changes);
+  changesRef.current = changes;
+  const load = useCallback(async (query: string, signal: AbortSignal) => {
+    const before = changesRef.current;
+    const response = await fetchWithAuth(`/api-keys?${query}`, { signal });
+    if (response.status === 401) {
+      void navigateTo('/login', { replace: true });
+      throw null;
+    }
+    const body = await response.json().catch(() => null);
+    if (!response.ok || !body) {
+      throw loadErrorFromStatus(response.ok ? 500 : response.status, body ?? { error: t('apiKeysPage.failedToFetchAPIKeys') });
+    }
+    // A page for an earlier question says nothing about this one.
+    if (!signal.aborted) onAnswer?.({ isAdmin: body.isAdmin ?? false, mcpToolListDefault: body.mcpToolListDefault ?? 'full' }, before);
+    const rows: ApiKey[] = body.data ?? body.apiKeys ?? [];
+    if (!signal.aborted) {
+      rowsRef.current = new Map(rows.map((row) => [row.id, row]));
+      const asked = new URLSearchParams(query);
+      setNarrowed(asked.has('search') || asked.has('status'));
+    }
+    return { rows, total: body.pagination?.total ?? rows.length };
+  }, [onAnswer, t]);
+  const source: ListSource<ApiKey, string> = { kind: 'server', toServerQuery, load, supports };
+  const liveRow = useCallback((apiKey: ApiKey) => (changes[apiKey.id] ? { ...apiKey, ...changes[apiKey.id] } : apiKey), [changes]);
 
-  const formatKeyPrefix = (prefix: string) => {
-    return `${prefix}...`;
-  };
+  const columns = useMemo<ListColumn<ApiKey>[]>(() => {
+    const dateOrNever = (value: string | null) => (value ? formatDate(value) : t('apiKeysPage.never'));
+    return [
+      {
+        id: 'name',
+        label: t('apiKeyList.name'),
+        locked: true,
+        card: 'title',
+        sortKey: 'name',
+        cell: (apiKey) => (
+          <span className="flex flex-wrap items-center gap-2 font-medium">
+            <span className="break-words">{apiKey.name}</span>
+            {apiKey.source === 'mcp_provisioning' && (
+              <span
+                className={cn('inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide', STATUS_CHIP.neutral)}
+                title={t('apiKeyList.mintedByTheMCPAgentBootstrapFlow')}
+              >
+                {t('apiKeyList.mCPProvisioning')}
+              </span>
+            )}
+          </span>
+        ),
+      },
+      {
+        id: 'organization',
+        label: t('common:labels.organization'),
+        sortKey: 'organization',
+        available: (ctx) => ctx.scope === 'all',
+        cell: (apiKey) => <span data-testid={`api-key-org-${apiKey.id}`}><ApiKeyOrganization apiKey={apiKey} /></span>,
+      },
+      {
+        id: 'keyPrefix',
+        label: t('apiKeyList.keyPrefix'),
+        sortKey: 'keyPrefix',
+        cell: (apiKey) => <span className="font-mono text-muted-foreground">{apiKey.keyPrefix}...</span>,
+      },
+      {
+        id: 'scopes',
+        label: t('apiKeyList.scopes'),
+        cell: (apiKey) => (
+          <span className="text-muted-foreground" title={apiKey.scopes.join(', ')}>
+            {formatScopes(t, apiKey.scopes)}
+            {apiKey.scopes.some((scope) => scope.startsWith('ai:')) && (
+              <span
+                data-testid={`api-key-mcp-domains-${apiKey.id}`}
+                className={cn('ml-2 inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium', STATUS_CHIP.neutral)}
+              >
+                {apiKey.mcpDomains
+                  ? tc('longTail.mcpDomains.areaCount', { count: apiKey.mcpDomains.length })
+                  : tc('longTail.mcpDomains.allTools')}
+              </span>
+            )}
+          </span>
+        ),
+      },
+      {
+        id: 'createdAt',
+        label: t('apiKeyList.created'),
+        sortKey: 'createdAt',
+        cell: (apiKey) => <span className="whitespace-nowrap text-muted-foreground">{dateOrNever(apiKey.createdAt)}</span>,
+      },
+      {
+        id: 'lastUsedAt',
+        label: t('apiKeyList.lastUsed'),
+        sortKey: 'lastUsedAt',
+        cell: (apiKey) => <span className="whitespace-nowrap text-muted-foreground">{dateOrNever(apiKey.lastUsedAt)}</span>,
+      },
+      {
+        id: 'expiresAt',
+        label: t('apiKeyList.expires'),
+        sortKey: 'expiresAt',
+        cell: (apiKey) => (
+          <span className="whitespace-nowrap text-muted-foreground" data-testid={`api-key-expires-${apiKey.id}`}>
+            {apiKey.expiresAt ? formatDate(apiKey.expiresAt) : t('apiKeyList.neverExpires')}
+          </span>
+        ),
+      },
+      {
+        id: 'status',
+        label: t('apiKeyList.status'),
+        sortKey: 'status',
+        cell: (apiKey) => (
+          <span className={cn('inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium', statusStyles[apiKey.status])}>
+            {t(/* i18n-dynamic */ apiKeyStatusLabelKeys[apiKey.status])}
+          </span>
+        ),
+      },
+    ];
+  }, [t, tc]);
 
-  const formatScopes = (scopes: string[]) => {
-    if (scopes.length === 0) return 'None';
-    if (scopes.length <= 2) return scopes.join(', ');
-    return `${scopes.slice(0, 2).join(', ')} +${scopes.length - 2}`;
-  };
-
-  const statusOptions = useMemo(() => {
-    const uniqueStatuses = Array.from(new Set(safeApiKeys.map(key => key.status)));
-    return ['all', ...uniqueStatuses] as const;
-  }, [safeApiKeys]);
-
-  const filteredApiKeys = useMemo(() => {
-    const normalizedQuery = query.trim().toLowerCase();
-
-    return safeApiKeys.filter(apiKey => {
-      const matchesQuery =
-        normalizedQuery.length === 0
-          ? true
-          : apiKey.name.toLowerCase().includes(normalizedQuery) ||
-            apiKey.keyPrefix.toLowerCase().includes(normalizedQuery);
-      const matchesStatus = statusFilter === 'all' ? true : apiKey.status === statusFilter;
-
-      return matchesQuery && matchesStatus;
-    });
-  }, [safeApiKeys, query, statusFilter]);
+  const action = (
+    id: string,
+    label: string,
+    act: (apiKey: ApiKey) => void,
+    more: Pick<ObjectAction<ApiKey, string>, 'primary' | 'visibleFor' | 'confirm'>,
+  ): ObjectAction<ApiKey, string> => ({
+    id,
+    label,
+    surfaces: ['row'],
+    appliesTo: () => true,
+    run: async (targets) => {
+      const apiKey = targets.mode === 'ids' ? rowsRef.current.get(targets.ids[0] ?? '') : undefined;
+      if (apiKey) act(liveRow(apiKey));
+    },
+    ...more,
+  });
+  const actions = [action('view', t('apiKeyList.view'), onView, { primary: true })];
+  if (onRotate) actions.push(action('rotate', t('apiKeyList.rotate'), onRotate, { visibleFor: isActive }));
+  if (onRevoke) actions.push(action('revoke', t('apiKeyList.revoke'), onRevoke, { visibleFor: isActive, confirm: 'destructive' }));
 
   return (
-    <div className="rounded-lg border bg-card p-6 shadow-xs">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h2 className="text-lg font-semibold">{t('apiKeyList.aPIKeys')}</h2>
-          <p className="text-sm text-muted-foreground">
-            {t('apiKeyList.countSummary', { shown: filteredApiKeys.length, total: safeApiKeys.length })}</p>
-        </div>
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-          <input
-            type="search"
-            placeholder={t('apiKeyList.searchByName')}
-            value={query}
-            onChange={event => setQuery(event.target.value)}
-            className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring sm:w-56"
+    <div className="rounded-lg border bg-card p-4 shadow-xs sm:p-6">
+      <h2 className="mb-4 text-lg font-semibold">{t('apiKeyList.aPIKeys')}</h2>
+      <ObjectList<ApiKey, string>
+        listId="settings.api-keys"
+        label={t('apiKeyList.aPIKeys')}
+        object={t('apiKeyList.object')}
+        columns={columns}
+        defaultColumns={COLUMNS}
+        source={source}
+        filterState={filterState}
+        sortAllowed={serverSorts}
+        refreshToken={refreshToken}
+        pageSizes={PAGE_SIZES}
+        getRowId={apiKeyId}
+        getRowLabel={apiKeyName}
+        rowSelection={false}
+        actions={actions}
+        liveRow={liveRow}
+        toolbar={(list) => (
+          <FilterBar
+            state={list}
+            fields={fields}
+            quickFilters={quickFilters}
+            supports={supports}
+            advanced={false}
+            search={{ scope: t('apiKeyList.searchByName') }}
+            testId="api-keys-filter"
           />
-          <FilterSelect
-            label={t('apiKeyList.statusFilterLabel')}
-            value={statusFilter}
-            onChange={event => setStatusFilter(event.target.value as ApiKeyStatus | 'all')}
-            className="w-full sm:w-40"
-          >
-            {statusOptions.map(status => (
-              <option key={status} value={status}>
-                {status === 'all' ? t('apiKeyList.allStatuses') : t(/* i18n-dynamic */ statusLabelKeys[status as ApiKeyStatus])}
-              </option>
-            ))}
-          </FilterSelect>
-        </div>
-      </div>
-
-      <div className="mt-6 overflow-x-auto rounded-md border">
-        <table className="min-w-full divide-y">
-          <thead className="bg-muted/40">
-            <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              <th className="px-4 py-3">{t('apiKeyList.name')}</th>
-              <th className="px-4 py-3">{t('apiKeyList.keyPrefix')}</th>
-              <th className="px-4 py-3">{t('apiKeyList.scopes')}</th>
-              <th className="px-4 py-3">{t('apiKeyList.created')}</th>
-              <th className="px-4 py-3">{t('apiKeyList.lastUsed')}</th>
-              <th className="px-4 py-3">{t('apiKeyList.expires')}</th>
-              <th className="px-4 py-3">{t('apiKeyList.status')}</th>
-              <th className="px-4 py-3 text-right">{t('apiKeyList.actions')}</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y">
-            {filteredApiKeys.length === 0 ? (
-              <tr>
-                <td colSpan={8} className="px-4 py-12 text-center">
-                  <div className="flex flex-col items-center gap-2">
-                    <svg
-                      className="h-12 w-12 text-muted-foreground/50"
-                      fill="none"
-                      stroke="currentColor"
-                      viewBox="0 0 24 24"
-                    >
-                      <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        strokeWidth={1.5}
-                        d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z"
-                      />
-                    </svg>
-                    <p className="text-sm font-medium text-muted-foreground">{t('apiKeyList.noAPIKeysFound')}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {safeApiKeys.length === 0
-                        ? t('apiKeyList.createYourFirstAPIKeyToGetStarted')
-                        : t('apiKeyList.tryAdjustingYourSearchOrFilters')}
-                    </p>
-                  </div>
-                </td>
-              </tr>
-            ) : (
-              filteredApiKeys.map(apiKey => (
-                <tr key={apiKey.id} className="transition hover:bg-muted/40">
-                  <td className="px-4 py-3 text-sm font-medium">
-                    <div className="flex items-center gap-2">
-                      <span>{apiKey.name}</span>
-                      {apiKey.source === 'mcp_provisioning' && (
-                        <span
-                          className="inline-flex items-center rounded-full bg-indigo-500/10 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-indigo-700"
-                          title={t('apiKeyList.mintedByTheMCPAgentBootstrapFlow')}
-                        >
-                          {t('apiKeyList.mCPProvisioning')}</span>
-                      )}
-                    </div>
-                  </td>
-                  <td className="px-4 py-3 text-sm font-mono text-muted-foreground">
-                    {formatKeyPrefix(apiKey.keyPrefix)}
-                  </td>
-                  <td className="px-4 py-3 text-sm text-muted-foreground" title={apiKey.scopes.join(', ')}>
-                    {formatScopes(apiKey.scopes)}
-                    {apiKey.scopes.some(s => s.startsWith('ai:')) && (
-                      <span
-                        data-testid={`api-key-mcp-domains-${apiKey.id}`}
-                        className="ml-2 inline-flex items-center rounded-full bg-sky-500/10 px-2 py-0.5 text-[10px] font-medium text-sky-700"
-                      >
-                        {apiKey.mcpDomains
-                          ? tc('longTail.mcpDomains.areaCount', { count: apiKey.mcpDomains.length })
-                          : tc('longTail.mcpDomains.allTools')}
-                      </span>
-                    )}
-                  </td>
-                  <td className="px-4 py-3 text-sm text-muted-foreground">{formatDate(apiKey.createdAt)}</td>
-                  <td className="px-4 py-3 text-sm text-muted-foreground">{formatDate(apiKey.lastUsedAt)}</td>
-                  <td className="px-4 py-3 text-sm text-muted-foreground" data-testid={`api-key-expires-${apiKey.id}`}>
-                    {apiKey.expiresAt ? formatDate(apiKey.expiresAt) : t('apiKeyList.neverExpires')}
-                  </td>
-                  <td className="px-4 py-3 text-sm">
-                    <span
-                      className={cn(
-                        'inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium',
-                        statusStyles[apiKey.status]
-                      )}
-                    >
-                      {t(/* i18n-dynamic */ statusLabelKeys[apiKey.status])}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3 text-right">
-                    <div className="flex justify-end gap-2">
-                      <button
-                        type="button"
-                        onClick={() => onView?.(apiKey)}
-                        className="rounded-md border px-3 py-1 text-xs font-medium hover:bg-muted"
-                      >
-                        {t('apiKeyList.view')}</button>
-                      {apiKey.status === 'active' && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => onRotate?.(apiKey)}
-                            className="rounded-md border px-3 py-1 text-xs font-medium hover:bg-muted"
-                          >
-                            {t('apiKeyList.rotate')}</button>
-                          <button
-                            type="button"
-                            onClick={() => onRevoke?.(apiKey)}
-                            className="rounded-md border border-destructive/40 px-3 py-1 text-xs font-medium text-destructive hover:bg-destructive/10"
-                          >
-                            {t('apiKeyList.revoke')}</button>
-                        </>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
-
-      {/* Pagination */}
-      {totalPages > 1 && (
-        <div className="mt-4 flex items-center justify-between">
-          <p className="text-sm text-muted-foreground">
-            {t('apiKeyList.pageSummary', { current: currentPage, total: totalPages })}
-          </p>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={() => onPageChange?.(currentPage - 1)}
-              disabled={currentPage <= 1}
-              className="h-9 rounded-md border px-3 text-sm font-medium transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {t('apiKeyList.previous')}</button>
-            <button
-              type="button"
-              onClick={() => onPageChange?.(currentPage + 1)}
-              disabled={currentPage >= totalPages}
-              className="h-9 rounded-md border px-3 text-sm font-medium transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {t('apiKeyList.next')}</button>
-          </div>
-        </div>
-      )}
+        )}
+        states={{
+          empty: narrowed ? <LoadingState layout="rows" columns={COLUMNS.length} testId="api-keys-reading" /> : (
+            <EmptyState
+              icon={<KeyRound className="h-8 w-8" aria-hidden="true" />}
+              title={t('apiKeyList.noAPIKeysFound')}
+              description={canCreate ? t('apiKeyList.createYourFirstAPIKeyToGetStarted') : undefined}
+              testId="api-keys-empty"
+            />
+          ),
+        }}
+        testId="api-keys"
+      />
     </div>
   );
 }

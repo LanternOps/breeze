@@ -43,6 +43,7 @@ import {
   listCleanupRuns,
 } from '../../services/filesystemCleanupRuns';
 
+import { FULL_RESCAN_DELTA_PERCENT } from '../../services/filesystemAutomaticScan';
 import { listFilesystemVolumes } from '../../services/filesystemVolumes';
 import { captureException } from '../../services/sentry';
 import { writeRouteAudit } from '../../services/auditEvents';
@@ -167,7 +168,9 @@ filesystemRoutes.get(
 
     const snapshot = await getLatestFilesystemSnapshot(deviceId, scanPath);
     if (!snapshot) {
-      return c.json({ success: false, error: 'No filesystem analysis available yet', scanPath }, 404);
+      // Never scanned is an empty state, not a missing resource: 404 is kept
+      // for 'Device not found' so clients can tell the two apart.
+      return c.json({ success: true, data: null, scanPath });
     }
 
     return okJson(c, {
@@ -284,7 +287,6 @@ filesystemRoutes.post(
     // Compare against this volume, never the fullest disk on the device.
     // Null means no delta is available, so auto strategy uses a baseline.
     const currentUsedPercent = scannedVolume?.usedPercent ?? null;
-    const fullRescanDeltaPercent = 3;
 
     let scanMode: 'baseline' | 'incremental' = 'baseline';
     let checkpointPayload: { pendingDirs: Array<{ path: string; depth: number }> } | undefined;
@@ -309,7 +311,7 @@ filesystemRoutes.post(
         checkpointPayload = { pendingDirs: checkpointDirs };
       } else if (!scanState?.lastBaselineCompletedAt) {
         scanMode = 'baseline';
-      } else if (!withinPercentDelta(currentUsedPercent, scanState.lastDiskUsedPercent, fullRescanDeltaPercent)) {
+      } else if (!withinPercentDelta(currentUsedPercent, scanState.lastDiskUsedPercent, FULL_RESCAN_DELTA_PERCENT)) {
         scanMode = 'baseline';
       } else if (hotDirectories.length > 0) {
         scanMode = 'incremental';

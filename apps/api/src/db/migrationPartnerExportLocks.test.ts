@@ -23,7 +23,7 @@ const MATERIAL_FAMILY: LockFamily = {
   triggerFunction: MATERIAL_FUNCTION, partners: 'partners_shared', orgs: 'orgs_exclusive',
 };
 const CONFIGURATION_FAMILY: LockFamily = {
-  triggerFunction: String.raw`EXECUTE\s+FUNCTION\s+public\.breeze_partner_export_(?:(?:configuration_owner|direct_org|policy_child|assignment|custom_values)_(?:insert|update|delete)|normalized_policy_child)\s*\(`,
+  triggerFunction: String.raw`EXECUTE\s+FUNCTION\s+public\.breeze_partner_export_(?:(?:configuration_owner|direct_org|policy_child|assignment|custom_values|flows|flow_versions)_(?:insert|update|delete)|normalized_policy_child)\s*\(`,
   partners: 'partners_exclusive', orgs: 'orgs_under_exclusive_partners',
 };
 const normalize = (name: string) => name.replace(/"/g, '').toLowerCase();
@@ -407,6 +407,8 @@ describe('configuration export lock scanner fixtures', () => {
     'DO $$ BEGIN UPDATE backup_profiles SET name = name; END $$;',
     "DO $$ BEGIN EXECUTE 'DELETE FROM automations'; END $$;",
     'UPDATE config_policy_monitoring_watches SET name = name;',
+    'UPDATE flows SET name = name;',
+    'DELETE FROM flow_versions;',
   ])('requires configuration locks for set-based DML: %s', (sql) => {
     expect(scan(sql)).toHaveLength(1);
     expect(scan(locks + sql)).toEqual([]);

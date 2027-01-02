@@ -24,6 +24,7 @@ function ssoStateCookieHeader(state: string): string {
 }
 
 vi.mock('../services/sso', () => ({
+  REAUTH_ID_TOKEN_CLOCK_TOLERANCE_SECONDS: 300,
   generateState: vi.fn().mockReturnValue('state'),
   generateNonce: vi.fn().mockReturnValue('nonce'),
   generatePKCEChallenge: vi.fn().mockReturnValue({

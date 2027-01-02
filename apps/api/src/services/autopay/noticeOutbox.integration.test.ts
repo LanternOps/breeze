@@ -143,9 +143,45 @@ it('C6 concurrent enqueue creates one row and exactly one winner', async () => {
   expect(results.filter(r => r.created)).toHaveLength(1);
   expect(await withSystemDbAccessContext(() => db.select().from(billingNoticeOutbox).where(eq(billingNoticeOutbox.dedupeKey, f.input.dedupeKey)))).toHaveLength(1);
 });
-it('A7 lease expiry never blindly resends a notice awaiting acceptance acknowledgement', async () => {
+const ACK_PENDING = 'Delivery acknowledgement pending';
+const HOUR = 60 * 60 * 1000;
+/** The row a worker leaves behind when it stops between handing the mail over and recording that. */
+const stopMidSend = (id: string, leaseEnded: Date) => withSystemDbAccessContext(() => db.update(billingNoticeOutbox)
+  .set({ status: 'sending', attempts: 1, nextAttemptAt: leaseEnded, lastError: ACK_PENDING }).where(eq(billingNoticeOutbox.id, id)));
+const readRow = async (id: string) => (await withSystemDbAccessContext(() => db.select().from(billingNoticeOutbox)
+  .where(eq(billingNoticeOutbox.id, id))))[0]!;
+
+it('A7 takes a notice over once the lease of a stopped worker has ended, and not before', async () => {
   const f = await fixture();
-  await withSystemDbAccessContext(() => db.update(billingNoticeOutbox).set({ status: 'sending', attempts: 1, nextAttemptAt: new Date(0), lastError: 'Delivery acknowledgement pending' }).where(eq(billingNoticeOutbox.id, f.id)));
-  expect(await dispatchPendingBillingNotices()).toEqual({ sent: 0, failed: 0 });
+  const now = new Date();
+  await stopMidSend(f.id, new Date(now.getTime() + 60_000));
+  expect(await dispatchPendingBillingNotices(now)).toEqual({ sent: 0, failed: 0 });
+  expect(send).not.toHaveBeenCalled();
+  expect(await dispatchPendingBillingNotices(new Date(now.getTime() + 61_000))).toEqual({ sent: 1, failed: 0 });
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(await readRow(f.id)).toMatchObject({ status: 'sent', attempts: 2, lastError: null });
+});
+it('A7 two dispatchers take one stopped notice over once', async () => {
+  const f = await fixture();
+  await stopMidSend(f.id, new Date(Date.now() - 60_000));
+  await Promise.all([dispatchPendingBillingNotices(), dispatchPendingBillingNotices()]);
+  expect(send).toHaveBeenCalledTimes(1);
+  expect((await readRow(f.id)).status).toBe('sent');
+});
+it('A7 a worker that stops every time gives up at the attempt limit instead of mailing for ever', async () => {
+  const f = await fixture();
+  await stopMidSend(f.id, new Date(Date.now() - 60_000));
+  await withSystemDbAccessContext(() => db.update(billingNoticeOutbox).set({ attempts: 8 }).where(eq(billingNoticeOutbox.id, f.id)));
+  expect(await dispatchPendingBillingNotices()).toEqual({ sent: 0, failed: 1 });
+  expect(send).not.toHaveBeenCalled();
+  expect(await readRow(f.id)).toMatchObject({ status: 'failed' });
+});
+it('A7 a notice stopped for more than 24 hours is marked failed and never mailed', async () => {
+  const f = await fixture();
+  await stopMidSend(f.id, new Date(Date.now() - 24 * HOUR - 60_000));
+  expect(await dispatchPendingBillingNotices()).toEqual({ sent: 0, failed: 1 });
+  expect(send).not.toHaveBeenCalled();
+  expect(await readRow(f.id)).toMatchObject({ status: 'failed', lastError: 'Delivery could not be confirmed', sentAt: null });
+  expect(await dispatchPendingBillingNotices(new Date(Date.now() + 48 * HOUR))).toEqual({ sent: 0, failed: 0 });
   expect(send).not.toHaveBeenCalled();
 });

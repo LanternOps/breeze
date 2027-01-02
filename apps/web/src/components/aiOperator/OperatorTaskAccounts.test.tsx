@@ -128,10 +128,16 @@ describe('OperatorTaskAccounts', () => {
     render(<OperatorTaskAccounts accounts={[account('available')]} />);
     const link = screen.getByTestId('task-account-reveal-m365');
     expect(link.tagName).toBe('A');
-    expect(link.getAttribute('href')).toBe('/ai-risk');
+    // The entry of this account, on the tab that holds it.
+    expect(link.getAttribute('href')).toBe('/ai-risk#approvals&intent=intent-create-1');
     expect(link).toHaveAttribute('data-intent-id', 'intent-create-1');
     fireEvent.click(link);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('3b. an account without a request opens the tab', () => {
+    render(<OperatorTaskAccounts accounts={[account('available', { intentId: null })]} />);
+    expect(screen.getByTestId('task-account-reveal-m365')).toHaveAttribute('href', '/ai-risk#approvals');
   });
 
   it('4. expired says to reset the password and not to create a second account', () => {

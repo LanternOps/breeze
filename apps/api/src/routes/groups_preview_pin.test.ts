@@ -35,7 +35,8 @@ vi.mock('../services/filterEngine', () => ({
   // Same class identity the route imports, so its `instanceof` check is real.
   FilterQueryTimeoutError: class FilterQueryTimeoutError extends Error {
     readonly errorCode = 'filter_query_timeout';
-  }
+  },
+  FilterValueError: class FilterValueError extends Error {}
 }));
 
 const { captureMessageMock } = vi.hoisted(() => ({ captureMessageMock: vi.fn() }));
@@ -100,6 +101,8 @@ vi.mock('../db/schema', () => ({
 }));
 
 vi.mock('../middleware/auth', () => ({
+  requireInteractiveSession: vi.fn(() => (_c: any, next: any) => next()),
+  isInteractiveUserSession: vi.fn(() => true),
   authMiddleware: vi.fn((c: any, next: any) => {
     c.set('auth', {
       user: { id: 'user-123', email: 'test@example.com', name: 'Test User' },
@@ -118,7 +121,7 @@ vi.mock('../middleware/auth', () => ({
 
 import { db } from '../db';
 import { authMiddleware } from '../middleware/auth';
-import { evaluateFilterWithPreview, validateFilter, FilterQueryTimeoutError } from '../services/filterEngine';
+import { evaluateFilterWithPreview, validateFilter, FilterQueryTimeoutError, FilterValueError } from '../services/filterEngine';
 import { pinDeviceToGroup } from '../services/groupMembership';
 
 function makeGroup(overrides: Record<string, unknown> = {}) {
@@ -296,6 +299,25 @@ describe('groups routes', () => {
         level: 'warning',
         tags: { pg_code: '57014' }
       });
+    });
+
+    it('answers a stored value its column cannot read with a 400 naming the field (#14387)', async () => {
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([makeGroup({
+              type: 'dynamic',
+              filterConditions: { operator: 'AND', conditions: [{ field: 'siteId', operator: 'equals', value: '' }] }
+            })])
+          })
+        })
+      } as any);
+      vi.mocked(evaluateFilterWithPreview).mockRejectedValueOnce(new FilterValueError('siteId equals takes an id; "" is not one'));
+
+      const res = await app.request(`/groups/${GROUP_ID}/preview`, { method: 'POST', headers: { Authorization: 'Bearer token' } });
+
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: 'Invalid filter conditions', details: ['siteId equals takes an id; "" is not one'] });
     });
 
     it('keeps a non-timeout engine failure on the existing 500 path', async () => {

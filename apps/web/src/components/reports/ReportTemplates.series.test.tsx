@@ -6,7 +6,7 @@ const fetchWithAuth = vi.fn();
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
   useAuthStore: Object.assign(
-    (selector: (s: Record<string, unknown>) => unknown) => selector({ user: { canManagePartnerWide: true } }),
+    (selector: (s: Record<string, unknown>) => unknown) => selector({ user: { canManagePartnerWide: true, permissions: [{ resource: '*', action: '*' }] } }),
     { getState: () => ({}) },
   ),
 }));
@@ -39,6 +39,7 @@ async function useTemplate(name: string) {
 
 describe('ReportTemplates — one report per organization (W03)', () => {
   beforeEach(() => {
+    window.history.replaceState(null, '', '/reports/templates');
     vi.clearAllMocks();
     fetchWithAuth.mockImplementation((url: string, init?: { method?: string }) => {
       if (url === '/reports/series' && init?.method === 'POST') return ok({ series: { id: 's-t' }, targets: [], orgs: [] }, 201);
@@ -117,8 +118,8 @@ describe('ReportTemplates — one report per organization (W03)', () => {
   it('switching the organization in the dialog drops contacts picked for the previous one', async () => {
     const user = userEvent.setup();
     fetchWithAuth.mockImplementation((url: string, init?: { method?: string }) => {
-      if (url === '/orgs/organizations/o-1/contacts') return ok({ data: [{ id: 'c-a', name: 'Acme Owner', email: 'a@acme.test' }] });
-      if (url === '/orgs/organizations/o-2/contacts') return ok({ data: [{ id: 'c-b', name: 'Birch Owner', email: 'b@birch.test' }] });
+      if (url === '/orgs/organizations/o-1/contacts?limit=100') return ok({ data: [{ id: 'c-a', name: 'Acme Owner', email: 'a@acme.test' }] });
+      if (url === '/orgs/organizations/o-2/contacts?limit=100') return ok({ data: [{ id: 'c-b', name: 'Birch Owner', email: 'b@birch.test' }] });
       if (url === '/reports' && init?.method === 'POST') return ok({ id: 'rep-3' }, 201);
       if (url === '/reports/rep-3/recipients' && init?.method === 'POST') return ok({}, 201);
       return Promise.resolve({ ok: false, status: 404, json: () => Promise.resolve({}) });

@@ -1,0 +1,98 @@
+# promtool test rules for the #13656 W2b agent command relay alerts in the
+# `breeze-agent-relay` group.
+#
+#   promtool test rules monitoring/rules/tests/breeze-agent-relay.test.yml
+#   (CI: .github/workflows/perf-rules.yml runs it with the pinned prom/prometheus image)
+#
+# Every alert has one case that fires and one that stays silent. One sample per minute.
+rule_files:
+  - ../breeze-rules.yml
+
+evaluation_interval: 1m
+
+tests:
+  # Fires: 1 request/s total (60/min), 20% owner_mismatch, sustained.
+  - interval: 1m
+    input_series:
+      - series: 'breeze_agent_relay_outcomes_total{outcome="sent",instance="a"}'
+        values: '0+48x40'
+      - series: 'breeze_agent_relay_outcomes_total{outcome="owner_mismatch",instance="a"}'
+        values: '0+12x40'
+    alert_rule_test:
+      - alertname: BreezeAgentRelayOwnerMismatchSustained
+        eval_time: 10m
+        exp_alerts: []
+      - alertname: BreezeAgentRelayOwnerMismatchSustained
+        eval_time: 35m
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "Agent command relay keeps reaching a process that no longer owns the agent"
+              description: "20% of agent command relay attempts were answered owner_mismatch over 10m. Sustained owner_mismatch means presence leases keep naming an instance that no longer holds the agent's socket: lease fencing or the live-instance registry is not converging. The pre-send retry hides single moves, so this is not a one-off agent reconnect."
+
+  # Silent: every attempt is owner_mismatch, but at 1 per 100s (0.01/s) the
+  # minimum-volume guard (0.05/s) holds the alert back.
+  - interval: 1m
+    input_series:
+      - series: 'breeze_agent_relay_outcomes_total{outcome="owner_mismatch",instance="a"}'
+        values: '0+0.6x40'
+    alert_rule_test:
+      - alertname: BreezeAgentRelayOwnerMismatchSustained
+        eval_time: 35m
+        exp_alerts: []
+
+  # Silent: high volume but only 2% owner_mismatch.
+  - interval: 1m
+    input_series:
+      - series: 'breeze_agent_relay_outcomes_total{outcome="sent",instance="a"}'
+        values: '0+58.8x40'
+      - series: 'breeze_agent_relay_outcomes_total{outcome="owner_mismatch",instance="a"}'
+        values: '0+1.2x40'
+    alert_rule_test:
+      - alertname: BreezeAgentRelayOwnerMismatchSustained
+        eval_time: 35m
+        exp_alerts: []
+
+  # Fires: every job lands in the (2, 5] bucket, so p95 is ~4.9s for 10m+.
+  - interval: 1m
+    input_series:
+      - series: 'breeze_agent_relay_queue_age_seconds_bucket{le="1",instance="a"}'
+        values: '0x30'
+      - series: 'breeze_agent_relay_queue_age_seconds_bucket{le="2",instance="a"}'
+        values: '0x30'
+      - series: 'breeze_agent_relay_queue_age_seconds_bucket{le="5",instance="a"}'
+        values: '0+60x30'
+      - series: 'breeze_agent_relay_queue_age_seconds_bucket{le="+Inf",instance="a"}'
+        values: '0+60x30'
+    alert_rule_test:
+      - alertname: BreezeAgentRelayQueueAgeHigh
+        eval_time: 8m
+        exp_alerts: []
+      - alertname: BreezeAgentRelayQueueAgeHigh
+        eval_time: 25m
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "Agent command relay jobs are waiting in the shard queue"
+              description: "p95 relay queue age is 4.85s over 5m. Relay jobs are waiting close to the 5s delivery deadline in a shard queue; past it they answer expired and the command waits for the agent's next heartbeat."
+
+  # Silent: a 4-minute slow spell (shorter than the 10m `for:`), fast otherwise.
+  - interval: 1m
+    input_series:
+      - series: 'breeze_agent_relay_queue_age_seconds_bucket{le="1",instance="a"}'
+        values: '0+60x10 600 600 600 600 600+60x15'
+      - series: 'breeze_agent_relay_queue_age_seconds_bucket{le="2",instance="a"}'
+        values: '0+60x10 600 600 600 600 600+60x15'
+      - series: 'breeze_agent_relay_queue_age_seconds_bucket{le="5",instance="a"}'
+        values: '0+60x10 660+60x4 900+60x15'
+      - series: 'breeze_agent_relay_queue_age_seconds_bucket{le="+Inf",instance="a"}'
+        values: '0+60x10 660+60x4 900+60x15'
+    alert_rule_test:
+      - alertname: BreezeAgentRelayQueueAgeHigh
+        eval_time: 14m
+        exp_alerts: []
+      - alertname: BreezeAgentRelayQueueAgeHigh
+        eval_time: 28m
+        exp_alerts: []

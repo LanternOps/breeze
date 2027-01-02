@@ -82,7 +82,9 @@ export interface ElevationRequest {
   requestedAt: string;
   approvedAt?: string | null;
   expiresAt?: string | null;
+  expiredAt?: string | null;
   revokedAt?: string | null;
+  updatedAt?: string | null;
   revokedReason?: string | null;
   approvedByUserId?: string | null;
   deniedByUserId?: string | null;
@@ -105,9 +107,18 @@ export interface ElevationRequest {
   // request (terminal). Unknown reasons from a newer server are tolerated.
   withdrawnAt?: string | null;
   withdrawnReason?: PamWithdrawReason | string | null;
+  // What the device last reported for this elevation (pam_actuations
+  // .observed_state); 'cleaned' once it confirmed that the rights are gone.
+  enforcementStatus?: string | null;
   // Failure code from the actuation, set when the agent refused an approved
   // request (see PamUserDecisionEnforcementReason).
   enforcementReason?: PamUserDecisionEnforcementReason | string | null;
+  // Whether Breeze still tries to have the end confirmed; null when there is
+  // nothing (more) to confirm.
+  // `unconfirmed` is this page's own: the server took the revocation and has not said more yet.
+  cleanupState?: 'trying' | 'waiting' | 'stopped' | 'unconfirmed' | null;
+  // Breeze ended it because another elevation on the device had to end.
+  endedWithAnother?: boolean;
   // What a remediation approval covers, as recorded when approval was
   // requested (tech_jit_admin rows made for a remediation suggestion).
   remediationApproval?: RemediationApprovalRecord | null;
@@ -115,6 +126,8 @@ export interface ElevationRequest {
   remediationApprovalMatchesCurrent?: boolean | null;
   // Joined by the API
   deviceHostname?: string | null;
+  /** The device's display name; null when unset or the device is gone (the hostname is then the snapshot). */
+  deviceDisplayName?: string | null;
   siteName?: string | null;
   // Decider display names joined by the API (null when unset or when the
   // joined user row isn't visible to the caller).
@@ -171,6 +184,8 @@ export interface PamRule {
   enabled: boolean;
   priority: number;
   matchSigner?: string | null;
+  /** SHA-256 of the signing certificate; set through the API only. */
+  matchSignerThumbprint?: string | null;
   matchSignerGroupId?: string | null;
   matchHash?: string | null;
   matchPathGlob?: string | null;

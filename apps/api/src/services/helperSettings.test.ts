@@ -40,6 +40,25 @@ vi.mock('drizzle-orm', () => ({
   or: vi.fn(() => ({})),
 }));
 
+// The stored/admitted group read and the execution judgement are the shared
+// helpers' own (integration-covered). Here the group read still consumes the
+// queued membership outcome in its old position and every group row is kept, so
+// these tests keep pinning resolution order, caching and revocation.
+vi.mock('./executionGatedAssignments', async () => {
+  const actual = await vi.importActual<typeof import('./devicePolicySet')>('./devicePolicySet');
+  return {
+    candidateGroupIdsForDevice: vi.fn(async (_id: string, passed?: { groupIds: string[]; admittedGroupIds?: string[] }) => {
+      if (passed) return [...passed.groupIds, ...(passed.admittedGroupIds ?? [])];
+      const { db } = await import('../db');
+      const rows = (await (db.select as any)().from({}).where({})) as Array<{ groupId: string }>;
+      return rows.map((r) => r.groupId);
+    }),
+    keepExecutionGroupAssignments: vi.fn(async (_id: string, rows: unknown[]) => [...rows]),
+    executionCandidatesWithLink: vi.fn(async (set: never, featureType: never, rule: never) => actual.candidatesWithLink(set, featureType, rule)),
+    withAdmittedGroups: vi.fn((set: unknown) => set),
+  };
+});
+
 vi.mock('./configPolicyOwnership', () => ({
   policyOwnershipCondition: vi.fn(() => ({})),
 }));
@@ -47,7 +66,7 @@ vi.mock('./configPolicyOwnership', () => ({
 const revoke = vi.hoisted(() => vi.fn());
 vi.mock('./helperPrincipalTokens', () => ({ revokePrincipalTokens: revoke }));
 
-const redis = { get: vi.fn(), set: vi.fn() };
+const redis = { get: vi.fn(), set: vi.fn(), eval: vi.fn() };
 vi.mock('./redis', () => ({ getRedis: vi.fn(() => redis) }));
 
 // The real resolver by default; a test can make it throw once.
@@ -56,7 +75,7 @@ vi.mock('./portalUrl', async (importOriginal) => {
   return { portalBase: vi.fn(() => actual.portalBase()) };
 });
 
-import { buildHelperConfigUpdate, helperSettingsFromRows, withAssistPortalDefault, type HelperSettings } from './helperSettings';
+import { buildHelperConfigUpdate, helperSettingsFromRows, stricterHelperSettings, withAssistPortalDefault, type HelperSettings } from './helperSettings';
 import { portalBase } from './portalUrl';
 
 /** Only the given URL decides portalBase(): no other candidate is set. */
@@ -123,6 +142,17 @@ describe('buildHelperConfigUpdate', () => {
 
     expect(settings.enabled).toBe(true);
     expect(redis.set).toHaveBeenCalledWith('helper:settings:v2:device:dev-1', expect.any(String), 'EX', 120);
+  });
+
+  it('caches a disabled answer only through the write that gives way to an invalidation (#14574)', async () => {
+    queueNoPolicyMatch();
+    queue.push({ rows: [{ settings: { helper: { enabled: false } } }] }, { rows: [{ id: 'dev-1' }] });
+
+    expect((await buildHelperConfigUpdate('dev-1', 'org-1')).enabled).toBe(false);
+    expect(redis.set).not.toHaveBeenCalled();
+    expect(redis.eval).toHaveBeenCalledWith(
+      expect.any(String), 2, 'helper:settings:v2:device:dev-1', 'policy-cache:invalidated:device:dev-1', expect.any(String), '120',
+    );
   });
 
   it('skipCacheWrite: resolves the same value but never writes the device cache (#8616)', async () => {
@@ -283,5 +313,33 @@ describe('Assist policy fields (#13240 W02)', () => {
     }]);
     expect(resolved).toMatchObject({ assistantEnabled: true, firstTab: 'home', firstRunNotice: false });
     expect(resolved?.customLinks).toEqual(links.slice(0, 8));
+  });
+});
+
+describe('stricterHelperSettings', () => {
+  const settings = (inlineSettings: Record<string, unknown>) =>
+    helperSettingsFromRows([{ level: 'organization', assignmentPriority: 0, inlineSettings }])!;
+  const [status, chat, wiki] = ['status', 'chat', 'wiki'].map((label) => ({ label, url: `https://${label}.example.test` }));
+
+  it('gives what both give, whichever comes first, and takes the rest from the first', () => {
+    const one = settings({
+      enabled: true, showOpenPortal: false, showDeviceInfo: true, assistantEnabled: true, firstTab: 'requests', firstRunNotice: true,
+      endpointMessaging: { enabled: true, allowUserReply: false }, customLinks: [status, chat], portalUrl: 'https://one.example.test',
+    });
+    const two = settings({
+      enabled: true, showOpenPortal: true, showDeviceInfo: true, showRequestSupport: false, assistantEnabled: false,
+      endpointMessaging: { enabled: true }, customLinks: [chat, wiki], portalUrl: 'https://two.example.test',
+    });
+    const both = {
+      enabled: true, showOpenPortal: false, showDeviceInfo: true, showRequestSupport: false, assistantEnabled: false, firstRunNotice: true,
+      endpointMessaging: { enabled: true, allowUserReply: false }, customLinks: [chat],
+    };
+    expect(stricterHelperSettings(one, two)).toEqual({ ...both, firstTab: 'requests', portalUrl: 'https://one.example.test', lifecycleMode: undefined });
+    expect(stricterHelperSettings(two, one)).toMatchObject({ ...both, firstTab: 'home', portalUrl: 'https://two.example.test' });
+  });
+
+  it('is off when one of them is off', () => {
+    expect(stricterHelperSettings(settings({ enabled: true }), settings({ enabled: false })).enabled).toBe(false);
+    expect(stricterHelperSettings(settings({ enabled: false }), settings({ enabled: true })).enabled).toBe(false);
   });
 });
