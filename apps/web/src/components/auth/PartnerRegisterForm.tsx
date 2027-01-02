@@ -71,7 +71,8 @@ export default function PartnerRegisterForm({
     formState: { errors, isSubmitting, touchedFields }
   } = useForm<PartnerRegisterFormValues>({
     resolver: zodResolver(partnerRegisterSchema),
-    mode: 'onBlur',
+    // From leaving a field on, at each key: a message goes as soon as its rule is met.
+    mode: 'onTouched',
     defaultValues: {
       companyName: '',
       name: '',
