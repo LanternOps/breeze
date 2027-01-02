@@ -1,10 +1,10 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { EntityLink } from '../shared/EntityLink';
 import { fetchWithAuth } from '../../stores/auth';
 import { runAction, handleActionError, ActionError } from '../../lib/runAction';
 import { navigateTo } from '@/lib/navigation';
-import { formatTimeAgo } from '@/lib/formatTime';
+import { formatDateTime } from '@/lib/dateTimeFormat';
 import { formatNumber } from '@/lib/i18n/format';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Drawer } from '../shared/Drawer';
@@ -109,6 +109,20 @@ export async function loadCoveredDevices(url: string, signal: AbortSignal): Prom
 const loadEpisodes = async (url: string, signal: AbortSignal) =>
   sortEpisodesNewestFirst((await loadList<MonitorEpisodeView>(url, signal)).data);
 
+const EPISODE_COLUMNS = ['startedAt', 'endReason', 'response', 'alert'] as const;
+/** The columns of an episode; on a phone its values stand one below the other. */
+const EPISODE_GRID = 'gap-x-3 gap-y-1 text-xs sm:grid-cols-[minmax(0,5fr)_minmax(0,4fr)_minmax(0,5fr)_minmax(0,4fr)]';
+
+/** A value under its heading: beside it on a phone, and from `sm` up read out with it. */
+function EpisodeValue({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex min-w-0 items-start justify-between gap-3 sm:block">
+      <span className="shrink-0 text-muted-foreground sm:sr-only">{label}</span>{' '}
+      <span className="min-w-0 break-words text-right sm:text-left">{children}</span>
+    </div>
+  );
+}
+
 /** The episodes of the opened device, read each time it is opened. */
 function DeviceEpisodes({ monitorId, deviceId }: { monitorId: string; deviceId: string }) {
   const { t } = useTranslation('monitoring');
@@ -129,34 +143,46 @@ function DeviceEpisodes({ monitorId, deviceId }: { monitorId: string; deviceId: 
       ) : episodes.length === 0 ? (
         <p className="text-xs text-muted-foreground">{t('activity.episodes.empty')}</p>
       ) : (
-        <ul className="space-y-1">
-          {episodes.map((ep) => (
-            <li
-              key={ep.id}
-              data-testid={`monitor-activity-episode-${ep.id}`}
-              className="flex flex-wrap items-center justify-between gap-2 border-b py-1.5 text-xs last:border-b-0"
-            >
-              <span>{formatTimeAgo(ep.startedAt)}</span>
-              <span>
-                {ep.endReason
-                  ? END_REASON_KEYS[ep.endReason]
-                    ? t(/* i18n-dynamic */ `activity.episodes.endReason.${END_REASON_KEYS[ep.endReason]}`)
-                    : ep.endReason
-                  : '—'}
-              </span>
-              <span>
-                {ep.responseOutcome
-                  ? OUTCOME_KEYS[ep.responseOutcome]
-                    ? t(/* i18n-dynamic */ `activity.episodes.outcome.${OUTCOME_KEYS[ep.responseOutcome]}`)
-                    : ep.responseOutcome
-                  : '—'}
-              </span>
-              {ep.alertId
-                ? <EntityLink kind="alert" id={ep.alertId} name={t('activity.episodes.openAlert')} />
-                : <span>{t('activity.episodes.noAlert')}</span>}
-            </li>
-          ))}
-        </ul>
+        <>
+          {/* Each value below has its heading for a screen reader. */}
+          <div aria-hidden="true" data-testid="monitor-activity-episodes-columns" className={`hidden border-b pb-1.5 font-medium text-muted-foreground sm:grid ${EPISODE_GRID}`}>
+            {EPISODE_COLUMNS.map((column) => (
+              <span key={column} className="min-w-0 break-words">{t(/* i18n-dynamic */ `activity.episodes.columns.${column}`)}</span>
+            ))}
+          </div>
+          <ul>
+            {episodes.map((ep) => (
+              <li
+                key={ep.id}
+                data-testid={`monitor-activity-episode-${ep.id}`}
+                className={`grid border-b py-2 last:border-b-0 ${EPISODE_GRID}`}
+              >
+                <EpisodeValue label={t('activity.episodes.columns.startedAt')}>
+                  {formatDateTime(ep.startedAt, { dateStyle: 'medium', timeStyle: 'short' })}
+                </EpisodeValue>
+                <EpisodeValue label={t('activity.episodes.columns.endReason')}>
+                  {ep.endReason
+                    ? END_REASON_KEYS[ep.endReason]
+                      ? t(/* i18n-dynamic */ `activity.episodes.endReason.${END_REASON_KEYS[ep.endReason]}`)
+                      : ep.endReason
+                    : '—'}
+                </EpisodeValue>
+                <EpisodeValue label={t('activity.episodes.columns.response')}>
+                  {ep.responseOutcome
+                    ? OUTCOME_KEYS[ep.responseOutcome]
+                      ? t(/* i18n-dynamic */ `activity.episodes.outcome.${OUTCOME_KEYS[ep.responseOutcome]}`)
+                      : ep.responseOutcome
+                    : '—'}
+                </EpisodeValue>
+                <EpisodeValue label={t('activity.episodes.columns.alert')}>
+                  {ep.alertId
+                    ? <EntityLink kind="alert" id={ep.alertId} name={t('activity.episodes.openAlert')} />
+                    : t('activity.episodes.noAlert')}
+                </EpisodeValue>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
     </StateRegion>
   );

@@ -665,6 +665,12 @@
         "failed": "Fehlgeschlagen",
         "skippedPaused": "Übersprungen (Reaktionen pausiert)",
         "skippedNoResponse": "Übersprungen (keine Reaktion konfiguriert)"
+      },
+      "columns": {
+        "startedAt": "Beginn",
+        "endReason": "Ende",
+        "response": "Reaktion",
+        "alert": "Alarm"
       }
     }
   },
