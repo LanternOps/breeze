@@ -1245,7 +1245,7 @@
     "description": "Configurez des outils tiers de bureau à distance (RustDesk, TeamViewer, AnyDesk, etc.) pour qu’ils se lancent lorsque les utilisateurs cliquent sur <connect>Connect Desktop</connect> sur un appareil. Chaque appareil doit définir l’identifiant correspondant par appareil dans ses champs personnalisés sous la clé configurée. Sans fournisseur par défaut, la session de bureau intégrée WebRTC est utilisée.",
     "addProvider": "Ajouter le fournisseur",
     "builtIn": "Intégré (session de bureau Breeze WebRTC)",
-    "builtInDescription": "Le défaut. Connect Desktop ouvre une session WebRTC dans le navigateur vers l’appareil. Aucun outil tiers impliqué.",
+    "builtInDescription": "Le choix par défaut. « Se connecter au bureau » ouvre l’application Breeze Viewer et la connecte à l’appareil. Aucun outil tiers n’intervient.",
     "empty": "Aucun fournisseur d’outils à distance supplémentaire n’est configuré. Cliquez sur <add>Ajouter fournisseur</add> pour intégrer RustDesk, ScreenConnect, TeamViewer, etc.",
     "default": "Par défaut",
     "removeProvider": "Supprimer le fournisseur",

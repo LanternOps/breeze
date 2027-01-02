@@ -6,11 +6,13 @@ import { i18n, loadLocale } from './index';
 const KEYS = [
   'discovery:discoveryProfileList.configuredCount',
   'discovery:networkBaselinesPanel.configuredCount',
+  'discovery:networkChangesPanel.eventsLoaded',
+  'discovery:networkTopologyMap.canvasAriaWithDevices',
 ] as const;
 
 const LOCALES = ['en', 'de-DE', 'es-419', 'fr-CA', 'fr-FR', 'it-IT', 'pt-BR', 'tr-TR'] as const;
 
-describe('discovery configuredCount plurals', () => {
+describe('discovery plurals of a count', () => {
   it.each(KEYS)('%s has _one and _other forms in every locale', async (key) => {
     for (const locale of LOCALES) {
       await loadLocale(locale);
@@ -20,6 +22,18 @@ describe('discovery configuredCount plurals', () => {
       expect(bundle[group][`${leaf}_one`], `${locale} _one`).toContain('{{count}}');
       expect(bundle[group][`${leaf}_other`], `${locale} _other`).toContain('{{count}}');
     }
+  });
+
+  it('no language builds the plural from a loose ending', async () => {
+    for (const locale of LOCALES) {
+      await loadLocale(locale);
+      const text = (count: number) => i18n.getFixedT(locale)(KEYS[3], { count });
+      expect(text(1), locale).toContain(' 1 ');
+      expect(text(1) + text(2), locale).not.toMatch(/\{\{|suffix/);
+    }
+    expect(i18n.getFixedT('de-DE')(KEYS[3], { count: 2 })).toContain('2 Geräte.');
+    expect(i18n.getFixedT('fr-FR')(KEYS[3], { count: 2 })).toContain('2 appareils.');
+    expect(i18n.getFixedT('de-DE')(KEYS[2], { count: 1 })).toBe('1 Ereignis geladen');
   });
 
   it('English singular reads naturally', async () => {

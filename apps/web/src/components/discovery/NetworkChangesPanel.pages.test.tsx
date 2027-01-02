@@ -121,6 +121,12 @@ describe('network changes past the first page', () => {
     expect(screen.queryByTestId('changes-load-more')).toBeNull();
   });
 
+  it('says it for one event', async () => {
+    stored = events(1);
+    panel();
+    expect(await screen.findByText('1 event loaded')).toBeInTheDocument();
+  });
+
   it('says "more" when the route gives no total', async () => {
     withTotal = false;
     stored = events(201);

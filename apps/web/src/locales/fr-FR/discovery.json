@@ -580,7 +580,8 @@
       "loadProfileFilters": "Impossible de charger les filtres de profil",
       "loadMore": "Les événements suivants n’ont pas pu être chargés"
     },
-    "eventsLoaded": "{{count}} événements chargés",
+    "eventsLoaded_one": "{{count}} événement chargé",
+    "eventsLoaded_other": "{{count}} événements chargés",
     "pagerCountsLoaded": "Les numéros de page et les totaux ne comptent que les événements chargés.",
     "fields": {
       "baseline": "Base",
@@ -647,7 +648,8 @@
     "adjacencyNote": "Les lignes de connexion n’apparaissent que lorsque l’adjacence réelle est mesurée (LLDP/CDP/SNMP). Aucun n’a encore été collecté, donc les actifs sont regroupés par sous-réseau sans liens inférés.",
     "allDevices": "Tous les appareils ({{count}})",
     "canvasAriaEmpty": "Carte topologique du réseau : aucun appareil encore découvert.",
-    "canvasAriaWithDevices": "Carte topologique du réseau : {{count}} dispositif{{suffix}}. Utilisez la liste des appareils ci-dessous pour inspecter chaque appareil avec le clavier.",
+    "canvasAriaWithDevices_one": "Carte topologique du réseau : {{count}} appareil. Utilisez la liste des appareils ci-dessous pour l’inspecter avec le clavier.",
+    "canvasAriaWithDevices_other": "Carte topologique du réseau : {{count}} appareils. Utilisez la liste des appareils ci-dessous pour inspecter chaque appareil avec le clavier.",
     "confidence": "{{confidence}} confiance",
     "connectHint": "Appuyez sur un autre nœud pour vous connecter",
     "connection": "Connexion",

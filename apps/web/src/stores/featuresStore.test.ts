@@ -298,6 +298,14 @@ describe('reload()', () => {
   });
 });
 
+describe('featuresStore mcpOAuth', () => {
+  it.each([[true, true], [false, false], [undefined, undefined], ['true', undefined]])('%s from /config reads as %s', async (said, read) => {
+    fetchMock.mockResolvedValueOnce(res({ features: { mcpOAuth: said } }));
+    await useFeaturesStore.getState().reload();
+    expect(useFeaturesStore.getState().features.mcpOAuth).toBe(read);
+  });
+});
+
 describe('featuresStore browserDesktop (#9557)', () => {
   it('defaults browserDesktop to false and keeps it false when /config fails', async () => {
     expect(useFeaturesStore.getState().features.browserDesktop).toBe(false);

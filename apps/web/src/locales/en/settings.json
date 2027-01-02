@@ -1245,7 +1245,7 @@
     "description": "Configure third-party remote-desktop tools (RustDesk, TeamViewer, AnyDesk, etc.) to launch when users click <connect>Connect Desktop</connect> on a device. Each device needs the matching per-device identifier set in its custom fields under the configured key. Without a default provider, the built-in WebRTC desktop session is used.",
     "addProvider": "Add provider",
     "builtIn": "Built-in (Breeze WebRTC desktop session)",
-    "builtInDescription": "The default. Connect Desktop opens an in-browser WebRTC session to the device. No third-party tool involved.",
+    "builtInDescription": "The default. Connect Desktop opens the Breeze Viewer app and connects it to the device. No third-party tool involved.",
     "empty": "No additional remote-tool providers configured. Click <add>Add provider</add> to integrate RustDesk, ScreenConnect, TeamViewer, etc.",
     "default": "Default",
     "removeProvider": "Remove provider",

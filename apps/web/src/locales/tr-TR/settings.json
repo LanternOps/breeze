@@ -1245,7 +1245,7 @@
     "description": "Kullanıcılar bir cihazda <connect>Masaüstüne Bağlan</connect> seçeneğine tıkladığında başlatılacak üçüncü taraf uzak masaüstü araçlarını (RustDesk, TeamViewer, AnyDesk, vb.) yapılandırın. Her cihazın, yapılandırılmış anahtarın altındaki özel alanlarında eşleşen cihaz başına tanımlayıcı ayarına ihtiyacı vardır. Varsayılan sağlayıcı olmadan yerleşik WebRTC masaüstü oturumu kullanılır.",
     "addProvider": "Sağlayıcı ekle",
     "builtIn": "Yerleşik (Breeze WebRTC masaüstü oturumu)",
-    "builtInDescription": "Varsayılan. Connect Desktop, cihazda bir tarayıcı içi WebRTC oturumu açar. Hiçbir üçüncü taraf aracı dahil değildir.",
+    "builtInDescription": "Varsayılan. “Masaüstünü Bağlayın”, Breeze Viewer uygulamasını açar ve cihaza bağlar. Üçüncü taraf bir araç kullanılmaz.",
     "empty": "Ek uzaktan araç sağlayıcısı yapılandırılmadı. RustDesk, ScreenConnect, TeamViewer vb. entegre etmek için <add>Sağlayıcı ekle</add> seçeneğini tıklayın.",
     "default": "Varsayılan",
     "removeProvider": "Sağlayıcıyı kaldır",

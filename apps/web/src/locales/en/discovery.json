@@ -580,7 +580,8 @@
       "loadProfileFilters": "Failed to load profile filters",
       "loadMore": "The next events could not be loaded"
     },
-    "eventsLoaded": "{{count}} events loaded",
+    "eventsLoaded_one": "{{count}} event loaded",
+    "eventsLoaded_other": "{{count}} events loaded",
     "pagerCountsLoaded": "Page numbers and totals count only the loaded events.",
     "fields": {
       "baseline": "Baseline",
@@ -647,7 +648,8 @@
     "adjacencyNote": "Connection lines appear only where real adjacency is measured (LLDP/CDP/SNMP). None has been collected yet, so assets are grouped by subnet without inferred links.",
     "allDevices": "All devices ({{count}})",
     "canvasAriaEmpty": "Network topology map: no devices discovered yet.",
-    "canvasAriaWithDevices": "Network topology map: {{count}} device{{suffix}}. Use the device list below to inspect each device with the keyboard.",
+    "canvasAriaWithDevices_one": "Network topology map: {{count}} device. Use the device list below to inspect it with the keyboard.",
+    "canvasAriaWithDevices_other": "Network topology map: {{count}} devices. Use the device list below to inspect each device with the keyboard.",
     "confidence": "{{confidence}} confidence",
     "connectHint": "Tap another node to connect",
     "connection": "Connection",

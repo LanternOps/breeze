@@ -1,5 +1,6 @@
-import { createElement } from 'react';
-import { createRoot } from 'react-dom/client';
+import { createElement, startTransition, useEffect } from 'react';
+import { createRoot, hydrateRoot } from 'react-dom/client';
+import { renderToString } from 'react-dom/server';
 import { act } from '@testing-library/react';
 import { useTranslation } from 'react-i18next';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -316,41 +317,40 @@ describe('i18n runtime (namespaced, lazy locales)', () => {
       await vi.waitFor(() => expect(i18n.language).toBe('pt-BR'));
     });
 
-    // Astro clears `ssr` when hydration is DISPATCHED, not when React commits it
-    // (React hydrates concurrently). Switching the language in the same task as
-    // the marker removal therefore lands mid-hydration and mismatches the
-    // English SSR markup. The switch must be deferred to idle priority, which
-    // runs after React's normal-priority commit.
-    it('defers the locale switch past the ssr-marker removal so it cannot land mid-hydration', async () => {
+    // Astro clears `ssr` when hydration is DISPATCHED, not when React commits it. React works in
+    // slices, and timers and idle callbacks run between them: a language that changes there meets
+    // the English markup of the server in the middle of hydration.
+    it('waits for the commit of an island that React hydrates in many slices', async () => {
+      await loadLocale('pt-BR');
       window.localStorage.setItem(LOCALE_STORAGE_KEY, 'pt-BR');
-
-      const idleCallbacks: Array<() => void> = [];
-      const originalRic = window.requestIdleCallback;
-      // @ts-expect-error — jsdom has no requestIdleCallback; install a controllable stub.
-      window.requestIdleCallback = (cb: () => void) => {
-        idleCallbacks.push(cb);
-        return 1;
-      };
-
-      try {
-        const island = document.createElement('astro-island');
-        island.setAttribute('ssr', '');
-        island.setAttribute('client', 'load');
-        document.body.appendChild(island);
-
-        scheduleStoredLocaleAfterHydration();
-        island.removeAttribute('ssr');
-
-        // The marker is gone, but React may still be committing: nothing yet.
-        await vi.waitFor(() => expect(idleCallbacks.length).toBe(1));
-        expect(i18n.language).toBe('en');
-
-        // Idle fires only after React's commit has flushed.
-        idleCallbacks[0]();
-        await vi.waitFor(() => expect(i18n.language).toBe('pt-BR'));
-      } finally {
-        window.requestIdleCallback = originalRic;
+      const languageAtCommit: string[] = [];
+      const mismatches: unknown[] = [];
+      function Slow({ index }: { index: number }) {
+        const { t } = useTranslation('common');
+        if (slow) { const until = performance.now() + 8; while (performance.now() < until) { /* one slice */ } }
+        useEffect(() => { if (index === 0) languageAtCommit.push(i18n.language); }, [index]);
+        return createElement('li', null, t('nav.dashboard'));
       }
+      const tree = createElement('ul', null, Array.from({ length: 20 }, (_, index) => createElement(Slow, { key: index, index })));
+      let slow = false;
+      const island = document.createElement('astro-island');
+      island.setAttribute('ssr', '');
+      island.setAttribute('client', 'load');
+      island.innerHTML = renderToString(tree);
+      document.body.appendChild(island);
+      slow = true;
+
+      scheduleStoredLocaleAfterHydration();
+      let root!: ReturnType<typeof hydrateRoot>;
+      startTransition(() => { root = hydrateRoot(island, tree, { onRecoverableError: (error) => mismatches.push(error) }); });
+      island.removeAttribute('ssr');
+
+      await vi.waitFor(() => expect(i18n.language).toBe('pt-BR'), { timeout: 5_000 });
+      await vi.waitFor(() => expect(languageAtCommit).toHaveLength(1), { timeout: 5_000 });
+      expect(mismatches).toEqual([]);
+      expect(languageAtCommit).toEqual(['en']);
+      slow = false;
+      act(() => root.unmount());
     });
   });
 

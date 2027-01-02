@@ -580,7 +580,8 @@
       "loadProfileFilters": "Profilfilter konnten nicht geladen werden",
       "loadMore": "Die nächsten Ereignisse konnten nicht geladen werden"
     },
-    "eventsLoaded": "{{count}} Ereignisse geladen",
+    "eventsLoaded_one": "{{count}} Ereignis geladen",
+    "eventsLoaded_other": "{{count}} Ereignisse geladen",
     "pagerCountsLoaded": "Seitenzahlen und Summen zählen nur die geladenen Ereignisse.",
     "fields": {
       "baseline": "Netzwerk-Baseline",
@@ -647,7 +648,8 @@
     "adjacencyNote": "Verbindungslinien erscheinen nur dort, wo echte Nachbarschaft gemessen wird (LLDP/CDP/SNMP). Da noch keine erfasst wurden, werden die Assets ohne abgeleitete Links nach Subnetz gruppiert.",
     "allDevices": "Alle Geräte ({{count}})",
     "canvasAriaEmpty": "Karte der Netzwerktopologie: Noch keine Geräte entdeckt.",
-    "canvasAriaWithDevices": "Karte der Netzwerktopologie: {{count}} Gerät{{suffix}}. Verwenden Sie die Geräteliste unten, um jedes Gerät mit der Tastatur zu überprüfen.",
+    "canvasAriaWithDevices_one": "Karte der Netzwerktopologie: {{count}} Gerät. Verwenden Sie die Geräteliste unten, um es mit der Tastatur zu überprüfen.",
+    "canvasAriaWithDevices_other": "Karte der Netzwerktopologie: {{count}} Geräte. Verwenden Sie die Geräteliste unten, um jedes Gerät mit der Tastatur zu überprüfen.",
     "confidence": "{{confidence}} Vertrauen",
     "connectHint": "Tippen Sie auf einen anderen Knoten, um eine Verbindung herzustellen",
     "connection": "Verbindung",
