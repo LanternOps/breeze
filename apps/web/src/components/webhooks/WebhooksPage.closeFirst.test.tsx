@@ -110,6 +110,40 @@ describe('a webhook is saved and the list is still being read', () => {
   });
 });
 
+describe('a webhook is deleted and the list is still being read', () => {
+  async function confirmDelete() {
+    const button = screen.getAllByTitle('Delete webhook')[0]!;
+    button.focus();
+    fireEvent.click(button);
+    const dialog = await screen.findByRole('dialog');
+    return within(dialog).getByRole('button', { name: 'Delete' });
+  }
+
+  it('the question and the row are gone, the message is there, and nothing is sent twice', async () => {
+    write = () => json({ success: true });
+    await open();
+    const confirm = await confirmDelete();
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
+    await waitFor(() => expect(form()).toBeNull());
+    expect(heldReads).toHaveLength(1);
+    expect(toast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
+    expect(screen.queryByText('Alert relay')).toBeNull();
+    expect(writes()).toHaveLength(1);
+    // The focus does not fall out of the list with the row.
+    await waitFor(() => expect(document.body).not.toHaveFocus());
+  });
+
+  it('one that was gone already closes as well', async () => {
+    write = () => json({ error: 'Webhook not found' }, 404);
+    await open();
+    fireEvent.click(await confirmDelete());
+    await waitFor(() => expect(form()).toBeNull());
+    expect(heldReads).toHaveLength(1);
+    expect(screen.queryByText('Alert relay')).toBeNull();
+  });
+});
+
 it('a webhook is created and the list is still being read: the window is gone, the next one opens at once', async () => {
   write = () => json(hook('wh-3', 'New relay'), 201);
   await open();

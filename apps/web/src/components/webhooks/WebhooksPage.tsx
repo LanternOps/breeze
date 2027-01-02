@@ -16,6 +16,7 @@ import { Dialog } from '../shared/Dialog';
 import { PageHeader } from '../shared/PageHeader';
 import { ErrorState, StateRegion } from '../shared/states';
 import { lastPage, ListPager } from '../shared/list/ListPager';
+import { useListFocus } from '../shared/list/useListFocus';
 import { parsePagedAnswer, shownPage, usePagedRead, type PagedAnswer } from '../shared/list/usePagedRead';
 import { fetchAllPages } from '@/lib/fetchAllPages';
 import { webhookEventLabel } from './webhookEventLabel';
@@ -438,6 +439,11 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
     if (!selectedWebhook) return;
 
     const seq = openSeq.current;
+    // The question and the row go at once; the list is read behind them.
+    const removeRow = () => {
+      if (seq === openSeq.current) handleCloseModal();
+      setWebhooks(prev => prev.filter(item => item.id !== selectedWebhook.id));
+    };
     setSubmitting(true);
     try {
       await runAction({
@@ -445,13 +451,13 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
           fetchWithAuth(`/webhooks/${selectedWebhook.id}`, {
             method: 'DELETE'
           }),
-        successMessage: t('longTail.webhooks.WebhooksPage.success.deleted', { name: selectedWebhook.name }),
         errorFallback: t('longTail.webhooks.WebhooksPage.errors.deleteWebhook'),
         onUnauthorized: handleSessionExpired,
       });
 
-      await fetchWebhooks({ quiet: true });
-      if (seq === openSeq.current) handleCloseModal();
+      removeRow();
+      showToast({ type: 'success', message: t('longTail.webhooks.WebhooksPage.success.deleted', { name: selectedWebhook.name }) });
+      void fetchWebhooks({ quiet: true });
     } catch (err) {
       // The page error banner is hidden while any modal is open (#3531), so
       // runAction's toast is the feedback; the delete modal stays open on a
@@ -459,8 +465,8 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
       // is already gone (deleted elsewhere) — retrying can't help, so close
       // the modal and refetch instead of leaving a stale row on screen (sweep A2).
       if (err instanceof ActionError && err.status === 404) {
-        await fetchWebhooks({ quiet: true });
-        if (seq === openSeq.current) handleCloseModal();
+        removeRow();
+        void fetchWebhooks({ quiet: true });
         return;
       }
       handleActionError(err, t('longTail.webhooks.WebhooksPage.errors.deleteWebhook'));
@@ -498,6 +504,9 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
       handleActionError(err, t('longTail.webhooks.WebhooksPage.errors.retryDelivery'));
     }
   };
+
+  const listRef = useRef<HTMLDivElement>(null);
+  useListFocus(listRef, t('longTail.webhooks.WebhooksPage.title'));
 
   if (loading) {
     return (
@@ -572,18 +581,20 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
         </div>
       )}
 
-      <WebhookList
-        webhooks={webhooks}
-        showTitle={!embedded}
-        ownerScope={ownerScope}
-        onOwnerScopeChange={changeOwnerScope}
-        onEdit={canManage ? handleEdit : undefined}
-        onDelete={canManage ? handleDelete : undefined}
-        onTest={canManage ? handleTest : undefined}
-        onToggle={canManage ? handleToggle : undefined}
-        onSelect={webhook => setActiveWebhookId(webhook.id)}
-        selectedWebhookId={activeWebhookId}
-      />
+      <div ref={listRef}>
+        <WebhookList
+          webhooks={webhooks}
+          showTitle={!embedded}
+          ownerScope={ownerScope}
+          onOwnerScopeChange={changeOwnerScope}
+          onEdit={canManage ? handleEdit : undefined}
+          onDelete={canManage ? handleDelete : undefined}
+          onTest={canManage ? handleTest : undefined}
+          onToggle={canManage ? handleToggle : undefined}
+          onSelect={webhook => setActiveWebhookId(webhook.id)}
+          selectedWebhookId={activeWebhookId}
+        />
+      </div>
 
       {activeWebhook ? (
         <div className="grid gap-6 2xl:grid-cols-[1.1fr_0.9fr]" data-testid="webhook-details-and-history">

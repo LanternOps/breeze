@@ -456,18 +456,20 @@ export default function RolesPage() {
     if (!selectedRole) return;
 
     setSubmitting(true);
-    const deletedName = selectedRole.name;
+    const deleted = selectedRole;
     try {
       await runAction({
-        request: () => fetchWithAuth(`/roles/${selectedRole.id}`, {
+        request: () => fetchWithAuth(`/roles/${deleted.id}`, {
           method: 'DELETE'
         }),
         errorFallback: t('rolesPage.failedToDeleteRole'),
-        successMessage: t('rolesPage.roleDeleted', { name: deletedName }),
         onUnauthorized: () => void navigateTo('/login', { replace: true })
       });
-      await fetchRoles(true);
+      // The question and the row first, then the message, then the list behind them.
       handleCloseModal();
+      setRoles((prev) => prev.filter((role) => role.id !== deleted.id));
+      showToast({ message: t('rolesPage.roleDeleted', { name: deleted.name }), type: 'success' });
+      void fetchRoles(true);
     } catch (err) {
       if (err instanceof ActionError) {
         if (err.status === 401) return;
