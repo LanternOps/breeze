@@ -19,6 +19,8 @@ import type {
 } from '@breeze/shared';
 import { isValidMaintenanceWindow, isHttpUrl, SECURITY_LIMIT_KEYS, PORTAL_PRIMARY_COLOR_PATTERN, isPortalLogoUrl } from '@breeze/shared';
 import { fetchWithAuth } from '../../../stores/auth';
+import { HttpError } from '@/lib/httpError';
+import { friendlyFetchError } from '@/lib/utils';
 import { runAction, ActionError } from '@/lib/runAction';
 import { isTrayIconErrorCode } from '@/lib/logoDataUrl';
 import { i18n } from '@/lib/i18n';
@@ -446,7 +448,9 @@ export function usePartnersMeUnit() {
   const [state, setState] = useState<PartnersMeState | null>(null);
   const [baseline, setBaseline] = useState<PartnersMeState | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
+  // The error itself: its sentence is made when it is drawn, in the language of that moment.
+  const [failure, setError] = useState<unknown>();
+  const error = failure === undefined ? undefined : friendlyFetchError(failure, i18n.t('settings:partnerSettingsPage.fetchFailed'));
   const [serverErrors, setServerErrors] = useState<SecurityServerErrors>({});
   // Keeps the current object when there is nothing to clear, so React bails out
   // of the update: `load` can run on every render of the page's effect, and a
@@ -496,10 +500,9 @@ export function usePartnersMeUnit() {
       if (!isCurrent()) return;
       if (!read.ok) {
         if (read.status === 401) { toLogin(); return; }
-        if (read.status === 403) { setError(i18n.t('settings:partnerSettingsPage.permissionDenied')); return; }
-        throw new Error(i18n.t('settings:partnerSettingsPage.fetchFailed'));
+        throw new HttpError(read.status);
       }
-      if (!read.data) throw new Error(i18n.t('settings:partnerSettingsPage.fetchFailed'));
+      if (!read.data) throw new TypeError('the answer held no partner');
       const data = read.data as Partner;
       const next = stateFromPartner(data);
       setPartner(data);
@@ -527,7 +530,7 @@ export function usePartnersMeUnit() {
         .finally(() => { if (isCurrent()) setSendingDomainsChecked(true); });
     } catch (err) {
       if (!isCurrent()) return;
-      setError(err instanceof Error ? err.message : i18n.t('settings:partnerSettingsPage.genericError'));
+      setError(err);
     } finally {
       if (isCurrent()) setLoading(false);
     }

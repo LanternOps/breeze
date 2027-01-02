@@ -2508,6 +2508,7 @@
     "installPatchUserScopeTitle": "{{name}} is installed in the logged-in user's profile. Per-user apps cannot be patched from the system context yet.",
     "installPatchTitle": "Install {{name}}",
     "loading": "Loading patch status...",
+    "loadFailed": "Could not load the patch status.",
     "notDownloadedTitle": "Not yet downloaded -- install will take longer",
     "notices": {
       "installCommandEnded": "The install command ended ({{status}}) before the device reported a result. Check the device's command history for details.",

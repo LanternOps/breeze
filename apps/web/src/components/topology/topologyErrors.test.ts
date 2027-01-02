@@ -51,14 +51,14 @@ it('says that the layout was saved', async () => {
 });
 
 it('says that the history of an interface could not be loaded', async () => {
-  vi.spyOn(topologyApi, 'interfaceHistory').mockRejectedValueOnce('no reason');
+  vi.spyOn(topologyApi, 'interfaceHistory').mockRejectedValueOnce({ reason: 'none' });
   const { result } = renderHook(() => useTopologyInterfaceHistory({ siteId }, nodeId, { series: ['in_bps'], from: '2026-09-01T00:00:00Z', to: '2026-09-01T00:05:00Z' }));
   await waitFor(() => expect(result.current.error).toBe('Der Verlauf der Schnittstelle konnte nicht geladen werden'));
 });
 
 it('says that the graph, and then that a part of it, could not be loaded', async () => {
-  vi.spyOn(topologyApi, 'graph').mockRejectedValue('no reason');
-  fetchMock.mockRejectedValue('no reason');
+  vi.spyOn(topologyApi, 'graph').mockRejectedValue({ reason: 'none' });
+  fetchMock.mockRejectedValue({ reason: 'none' });
   const { result } = renderHook(() => useTopologyGraph({ siteId }, { view: 'overview' }, true));
   await waitFor(() => expect(result.current.error).toBe('Topologie konnte nicht geladen werden'));
   await act(async () => { await result.current.expand('token'); });

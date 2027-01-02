@@ -9,8 +9,9 @@ import { formatDateTime } from '@/lib/dateTimeFormat';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { usePermissions } from '@/lib/permissions';
 import { handleActionError, runAction } from '@/lib/runAction';
-import { widthPercentClass } from '@/lib/utils';
+import { widthPercentClass, friendlyFetchError } from '@/lib/utils';
 import { fetchWithAuth } from '../../stores/auth';
+import { throwIfNotOk } from '@/lib/httpError';
 import { valueOfField } from '../patches/oneValueFilter';
 import AccessDenied from '../shared/AccessDenied';
 import { CHIP_TONE } from '../shared/chipTones';
@@ -284,7 +285,9 @@ export default function DiscoveryJobList({ timezone, profileSubnets, profilesLoa
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [jobs, setJobs] = useState<DiscoveryJob[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
+  // The error itself: its sentence is made when it is drawn, in the language of that moment.
+  const [failure, setError] = useState<unknown>();
+  const error = failure === undefined ? undefined : friendlyFetchError(failure, t('discovery:discoveryJobList.errors.fetch'));
   const [denied, setDenied] = useState(false);
   const [pendingCancel, setPendingCancel] = useState<DiscoveryJob | null>(null);
   const { can } = usePermissions();
@@ -313,9 +316,7 @@ export default function DiscoveryJobList({ timezone, profileSubnets, profilesLoa
         answered.current = seq;
         return;
       }
-      if (!response.ok) {
-        throw new Error(stableT('discovery:discoveryJobList.errors.fetch'));
-      }
+      throwIfNotOk(response);
       const data = await response.json();
       if (isOld()) return;
       answered.current = seq;
@@ -325,7 +326,7 @@ export default function DiscoveryJobList({ timezone, profileSubnets, profilesLoa
     } catch (err) {
       if (isOld()) return;
       answered.current = seq;
-      setError(err instanceof Error ? err.message : stableT('discovery:discoveryJobList.errors.generic'));
+      setError(err);
     } finally {
       if (showLoading) {
         setLoading(false);

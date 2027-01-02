@@ -160,3 +160,16 @@ describe('useListData: a read without an answer', () => {
     expect(list.data().stale).not.toBeNull();
   });
 });
+
+describe('useListData: the words of a failed read', () => {
+  beforeEach(() => { vi.spyOn(console, 'error').mockImplementation(() => {}); });
+
+  it.each<[string, unknown]>([
+    ['an answer that is not JSON', new SyntaxError(`Unexpected token '<', "<!doctype "... is not valid JSON`)],
+    ['no connection', new TypeError('Failed to fetch')],
+  ])('leaves out the technical text of %s', async (_name, err) => {
+    const list = start();
+    await fail(list.calls[0]!, err);
+    expect(list.data().error).toEqual({ kind: 'network', message: '' });
+  });
+});

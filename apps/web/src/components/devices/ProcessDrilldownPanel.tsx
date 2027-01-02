@@ -8,6 +8,8 @@ import { formatNumber } from '@/lib/i18n/format';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { usePermissions } from '../../lib/permissions';
 import { useDeviceTimezone } from './deviceTimezone';
+import { friendlyFetchError } from '@/lib/utils';
+import { throwIfNotOk } from '@/lib/httpError';
 
 type Row = { name: string; pid: number; cpu: number; ramMb: number; diskBps?: number; netBps?: number };
 type SortKey = 'cpu' | 'ramMb';
@@ -43,7 +45,9 @@ export default function ProcessDrilldownPanel({ deviceId, at, onClose }: Props) 
   const [sortKey, setSortKey] = useState<SortKey>('cpu');
   const [live, setLive] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
+  // The error itself: its sentence is made when it is drawn, in the language of that moment.
+  const [failure, setError] = useState<unknown>();
+  const error = failure === undefined ? undefined : friendlyFetchError(failure, live ? t('processDrilldownPanel.errors.liveProcesses') : t('processDrilldownPanel.errors.processSample'));
 
   useEffect(() => {
     // `cancelled` guards against a slow/older response clobbering newer state
@@ -60,7 +64,7 @@ export default function ProcessDrilldownPanel({ deviceId, at, onClose }: Props) 
           // already returns CPU-desc order by default (sortBy/sortDesc aren't
           // accepted query params here).
           const res = await fetchSystemTools(`/system-tools/devices/${deviceId}/processes?limit=16`, { orgIdOverride: recordOrgId }, systemToolsTimeoutMs(60));
-          if (!res.ok) throw new Error(stableT('processDrilldownPanel.errors.liveProcesses'));
+          throwIfNotOk(res);
           const json = await res.json();
           // The on-demand endpoint returns { data: [...processes], meta } — the
           // process array lives directly under `data`.
@@ -78,7 +82,7 @@ export default function ProcessDrilldownPanel({ deviceId, at, onClose }: Props) 
           setEmptyKind(null);
         } else {
           const res = await fetchWithAuth(`/devices/${deviceId}/process-samples?at=${encodeURIComponent(at)}`);
-          if (!res.ok) throw new Error(stableT('processDrilldownPanel.errors.processSample'));
+          throwIfNotOk(res);
           const json = await res.json();
           if (cancelled) return;
           if (!json.sample) {
@@ -94,7 +98,7 @@ export default function ProcessDrilldownPanel({ deviceId, at, onClose }: Props) 
           setEmptyKind(null);
         }
       } catch (err) {
-        if (!cancelled) setError(err instanceof Error ? err.message : stableT('processDrilldownPanel.errors.loadProcesses'));
+        if (!cancelled) setError(err);
       } finally {
         if (!cancelled) setLoading(false);
       }

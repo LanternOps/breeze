@@ -3838,7 +3838,8 @@
     "forbidden": "No tiene permiso para ver estos datos.",
     "tooManyRequests": "Demasiadas solicitudes: espere un momento y vuelva a intentarlo.",
     "server": "Error del servidor: vuelva a intentarlo más tarde.",
-    "invalidResponse": "Se recibió una respuesta no válida del servidor."
+    "invalidResponse": "Se recibió una respuesta no válida del servidor.",
+    "timeout": "No llegó ninguna respuesta dentro del límite de tiempo. Vuelva a intentarlo."
   },
   "aiToolNames": {
     "operator_plan": "Plan de tarea de IA",

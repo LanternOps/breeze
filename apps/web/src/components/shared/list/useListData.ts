@@ -64,7 +64,8 @@ function toLoadError(err: unknown): ListLoadError | null {
   const { kind, retryable, message } = shared;
   if (kind === 'forbidden' || kind === 'timeout') return { kind, message: message ?? '' };
   if (!retryable) return { kind: 'invalid', message: message ?? '' };
-  return { kind: 'network', message: message ?? (err instanceof Error ? err.message : '') };
+  // Not the error's own text, which is for a developer.
+  return { kind: 'network', message: message ?? '' };
 }
 
 /** The server said no, and a second try of the same read gets the same answer: no access, or what was asked about is gone. */

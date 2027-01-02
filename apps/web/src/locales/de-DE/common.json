@@ -3838,7 +3838,8 @@
     "forbidden": "Sie sind nicht berechtigt, diese Daten anzuzeigen.",
     "tooManyRequests": "Zu viele Anfragen – bitte warten Sie einen Moment und versuchen Sie es erneut.",
     "server": "Serverfehler – bitte versuchen Sie es später erneut.",
-    "invalidResponse": "Vom Server wurde eine ungültige Antwort erhalten."
+    "invalidResponse": "Vom Server wurde eine ungültige Antwort erhalten.",
+    "timeout": "Innerhalb der Zeitgrenze kam keine Antwort. Versuchen Sie es erneut."
   },
   "aiToolNames": {
     "operator_plan": "KI-Aufgabenplan",

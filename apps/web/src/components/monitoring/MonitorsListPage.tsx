@@ -12,6 +12,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Plus } from 'lucide-react';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
+import { throwIfNotOk, errorKindOf } from '@/lib/httpError';
+import { friendlyFetchError } from '@/lib/utils';
 import { navigateTo } from '@/lib/navigation';
 import { runAction, handleActionError } from '../../lib/runAction';
 import { usePermissions } from '../../lib/permissions';
@@ -41,7 +43,6 @@ import { useSwitchFocus } from './useSwitchFocus';
 // an island that hydrates before whichever other island happens to pull i18n in
 // would otherwise render raw keys (and mismatch the SSR markup).
 import '../../lib/i18n';
-import { useStableT } from '@/lib/i18n/useStableT';
 
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
 
@@ -61,7 +62,6 @@ export default function MonitorsListPage() {
   usePageHistory();
   const { t, i18n } = useTranslation(['monitoring', 'common']);
   const { can } = usePermissions();
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   // The list writes its own `&key=value` pairs after the view name.
   const [view] = useHashState<MonitorsView>('all', viewFromHash);
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
@@ -92,7 +92,13 @@ export default function MonitorsListPage() {
   const [ledgerRevision, setLedgerRevision] = useState(0);
   const [rows, setRows] = useState<MonitorRow[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<ListLoadError | null>(null);
+  // The error itself: its sentence is made when it is drawn, in the language of that moment.
+  const [failure, setFailure] = useState<{ cause: unknown } | null>(null);
+  const error = useMemo<ListLoadError | null>(() => {
+    if (!failure) return null;
+    const refused = errorKindOf(failure.cause) === 'denied';
+    return refused ? { kind: 'forbidden', message: '' } : { kind: 'network', message: friendlyFetchError(failure.cause, t('monitoring:list.errors.fetch')) };
+  }, [failure, t]);
 
   // Only the newest read may fill the list: an answer for the organization chosen before is dropped.
   const readSeq = useRef(0);
@@ -109,7 +115,7 @@ export default function MonitorsListPage() {
       // The rows of the organization chosen before are gone at once, and their ticks with them.
       listedOrg.current = readOrgId;
       setRows([]);
-      setError(null);
+      setFailure(null);
     }
     try {
       // An error stays until an answer comes: the rows under it are old.
@@ -119,32 +125,23 @@ export default function MonitorsListPage() {
         readOrgId ? `/monitor-definitions?orgId=${encodeURIComponent(readOrgId)}` : '/monitor-definitions',
       );
       if (seq !== readSeq.current) return;
-      if (!response.ok) {
-        setError({
-          kind: response.status === 403 ? 'forbidden' : 'network',
-          message: stableT('monitoring:list.errors.fetch'),
-        });
-        return;
-      }
+      throwIfNotOk(response);
       const data = await response.json();
       if (seq !== readSeq.current) return;
-      if (!Array.isArray(data?.data)) {
-        setError({ kind: 'network', message: stableT('monitoring:list.errors.fetch') });
-        return;
-      }
+      if (!Array.isArray(data?.data)) throw new TypeError('the answer held no list of monitors');
       setRows(data.data);
-      setError(null);
+      setFailure(null);
       setLedgerRevision((n) => n + 1);
     } catch (err) {
       if (seq !== readSeq.current) return;
-      setError({ kind: 'network', message: err instanceof Error ? err.message : stableT('monitoring:list.errors.fetch') });
+      setFailure({ cause: err });
     } finally {
       if (seq === readSeq.current) {
         setLoading(false);
         settle();
       }
     }
-  }, [stableT, readOrgId, settle]);
+  }, [readOrgId, settle]);
 
   useEffect(() => {
     void fetchMonitors();

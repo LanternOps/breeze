@@ -2,6 +2,7 @@ import { applyLocale } from './i18n';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { formatBytes as formatBackupBytes } from '@/components/backup/backupDashboardHelpers';
+import { ListFetchError } from './fetchAllPages';
 import { HttpError } from './httpError';
 import { formatBytes, formatNumber, formatRelativeTime, formatSafeDate, formatToolName, friendlyFetchError, plural } from './utils';
 
@@ -77,13 +78,37 @@ describe('in another language', () => {
     [new HttpError(500, 'Internal Server Error'), 'Serverfehler – bitte versuchen Sie es später erneut.'],
     [new HttpError(502, 'the proxy gave up on this one'), 'Serverfehler – bitte versuchen Sie es später erneut.'],
     [new HttpError(403), 'Sie sind nicht berechtigt, diese Daten anzuzeigen.'],
-    [new HttpError(404, 'Not Found'), '404 Not Found'],
+    [new HttpError(404, 'Not Found'), 'Ein unerwarteter Fehler ist aufgetreten. Bitte versuchen Sie es erneut.'],
+    [new Error('HTTP 500'), 'Serverfehler – bitte versuchen Sie es später erneut.'],
+    [new DOMException('Request timed out after 30s', 'TimeoutError'), 'Innerhalb der Zeitgrenze kam keine Antwort. Versuchen Sie es erneut.'],
+    [new DOMException('signal timed out', 'TimeoutError'), 'Innerhalb der Zeitgrenze kam keine Antwort. Versuchen Sie es erneut.'],
+    [new DOMException('The operation was aborted.', 'AbortError'), 'Ein unerwarteter Fehler ist aufgetreten. Bitte versuchen Sie es erneut.'],
+    [new TypeError('Load failed'), 'Netzwerkfehler – prüfen Sie Ihre Verbindung und versuchen Sie es erneut.'],
+    [new TypeError('NetworkError when attempting to fetch resource.'), 'Netzwerkfehler – prüfen Sie Ihre Verbindung und versuchen Sie es erneut.'],
+    [new TypeError("Cannot read properties of undefined (reading 'map')"), 'Ein unerwarteter Fehler ist aufgetreten. Bitte versuchen Sie es erneut.'],
+    [new SyntaxError('The string did not match the expected pattern.'), 'Vom Server wurde eine ungültige Antwort erhalten.'],
+    [Object.assign(new Error('[{"code":"invalid_type"}]'), { name: 'ZodError' }), 'Vom Server wurde eine ungültige Antwort erhalten.'],
+    [Object.assign(new Error('Session expired'), { name: 'AuthSessionExpiredError' }), 'Sitzung abgelaufen – bitte melden Sie sich erneut an.'],
+    [new ListFetchError(500, 'Failed to fetch sites (status 500)'), 'Serverfehler – bitte versuchen Sie es später erneut.'],
+    [new ListFetchError(200, 'Unexpected list shape'), 'Vom Server wurde eine ungültige Antwort erhalten.'],
+    ['Ein Satz der Seite', 'Ein Satz der Seite'],
     [new Error('500 devices could not be read'), '500 devices could not be read'],
     [new Error('50 jobs are locked'), '50 jobs are locked'],
     [new SyntaxError('Unexpected token <'), 'Vom Server wurde eine ungültige Antwort erhalten.'],
     [new Error('The device group is locked'), 'The device group is locked'],
   ])('a failed load (%s) says "%s"', (err, text) => {
     expect(friendlyFetchError(err)).toBe(text);
+  });
+
+  it.each([
+    [new HttpError(500), 'Die Rollen konnten nicht geladen werden'],
+    [new HttpError(404), 'Die Rollen konnten nicht geladen werden'],
+    [new TypeError('x is not iterable'), 'Die Rollen konnten nicht geladen werden'],
+    [null, 'Die Rollen konnten nicht geladen werden'],
+    [new HttpError(403), 'Sie sind nicht berechtigt, diese Daten anzuzeigen.'],
+    [new DOMException('signal timed out', 'TimeoutError'), 'Innerhalb der Zeitgrenze kam keine Antwort. Versuchen Sie es erneut.'],
+  ])('with a sentence of the page, %s says "%s"', (err, text) => {
+    expect(friendlyFetchError(err, 'Die Rollen konnten nicht geladen werden')).toBe(text);
   });
 
   it('an AI task has its translated name, also inside a list of actions', () => {

@@ -4,9 +4,10 @@ import fcose from 'cytoscape-fcose';
 import { LayoutGrid, Pencil, Check, ArrowRight, X, Network, Maximize2, Minimize2, Frame } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
+import { throwIfNotOk } from '@/lib/httpError';
 import { usePermissions } from '../../lib/permissions';
 import { runAction, handleActionError } from '@/lib/runAction';
-import { cn } from '@/lib/utils';
+import { cn, friendlyFetchError } from '@/lib/utils';
 import {
   groupNodesBySubnet,
   parseProfileSubnets,
@@ -615,7 +616,9 @@ export default function NetworkTopologyMap({
   const [layout, setLayout] = useState<TopologyLayoutRow[]>([]);
   const [profileSubnets, setProfileSubnets] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
+  // The error itself: its sentence is made when it is drawn, in the language of that moment.
+  const [failure, setError] = useState<unknown>();
+  const error = failure === undefined ? undefined : friendlyFetchError(failure, t('networkTopologyMap.errors.fetch'));
   const [denied, setDenied] = useState(false);
 
   const localizedNodeLabel = useCallback(
@@ -690,9 +693,7 @@ export default function NetworkTopologyMap({
       if (!isCurrent()) return;
       setDenied(response.status === 403);
       if (response.status === 403) return;
-      if (!response.ok) {
-        throw new Error(stableT('networkTopologyMap.errors.fetch'));
-      }
+      throwIfNotOk(response);
       const data = await response.json();
       if (!isCurrent()) return;
       const rawNodes = data.nodes ?? data.data?.nodes ?? [];
@@ -722,7 +723,7 @@ export default function NetworkTopologyMap({
       );
       setProfileSubnets(rawSubnets);
     } catch (err) {
-      if (isCurrent()) setError(err instanceof Error ? err.message : stableT('networkTopologyMap.errors.generic'));
+      if (isCurrent()) setError(err);
     } finally {
       if (isCurrent()) setLoading(false);
     }

@@ -2,10 +2,11 @@ import { i18n } from '@/lib/i18n';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { cn, widthPercentClass } from '@/lib/utils';
+import { cn, widthPercentClass, friendlyFetchError } from '@/lib/utils';
 import { useJwtClaims } from '@/lib/authScope';
 import { handleActionError, runAction } from '@/lib/runAction';
 import { fetchWithAuth, useAuthStore } from '@/stores/auth';
+import { throwIfNotOk } from '@/lib/httpError';
 import { usePermissions } from '@/lib/permissions';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Dialog } from '../shared/Dialog';
@@ -225,7 +226,9 @@ export default function AccessReviewPage() {
   const [reviewers, setReviewers] = useState<ReviewerOption[]>([]);
   const ownUserId = useAuthStore((state) => state.user?.id);
   const otherReviewers = useMemo(() => reviewers.filter((reviewer) => reviewer.id !== ownUserId), [ownUserId, reviewers]);
-  const [reviewersError, setReviewersError] = useState<string>();
+  // The error itself: its sentence is made when it is drawn, in the language of that moment.
+  const [reviewersFailure, setReviewersError] = useState<unknown>();
+  const reviewersError = reviewersFailure === undefined ? undefined : friendlyFetchError(reviewersFailure, t('accessReviewPage.failedToFetchReviewers'));
   const [decisionFilter, setDecisionFilter] = useState<AccessReviewDecision | 'all'>('all');
   const [selectedItemIds, setSelectedItemIds] = useState<string[]>([]);
   const [itemNotes, setItemNotes] = useState<Record<string, string>>({});
@@ -273,9 +276,7 @@ export default function AccessReviewPage() {
     try {
       setReviewersError(undefined);
       const response = await fetchWithAuth('/users');
-      if (!response.ok) {
-        throw new Error(t('accessReviewPage.failedToFetchReviewers'));
-      }
+      throwIfNotOk(response);
       const data = await response.json();
       const users = asList(data, 'users');
       setReviewers(
@@ -286,7 +287,7 @@ export default function AccessReviewPage() {
         }))
       );
     } catch (err) {
-      setReviewersError(err instanceof Error ? err.message : t('accessReviewPage.anErrorOccurred'));
+      setReviewersError(err);
     }
   }, []);
 
@@ -296,9 +297,7 @@ export default function AccessReviewPage() {
     try {
       setError(undefined);
       const response = await fetchWithAuth(`/access-reviews/${reviewId}`);
-      if (!response.ok) {
-        throw new Error(t('accessReviewPage.failedToFetchReviewDetails'));
-      }
+      throwIfNotOk(response);
       const result = await response.json();
       if (request !== detailRequestRef.current) return;
       setSelectedReview(result);
@@ -313,7 +312,7 @@ export default function AccessReviewPage() {
       setDecisionFilter('all');
     } catch (err) {
       if (request !== detailRequestRef.current) return;
-      setError(err instanceof Error ? err.message : t('accessReviewPage.anErrorOccurred'));
+      setError(friendlyFetchError(err, t('accessReviewPage.failedToFetchReviewDetails')));
     } finally {
       if (request === detailRequestRef.current) openingReviewIdRef.current = undefined;
     }
