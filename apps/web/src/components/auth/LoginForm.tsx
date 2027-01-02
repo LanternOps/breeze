@@ -164,7 +164,7 @@ export default function LoginForm({
 
       {!collapsed && (
         <div ref={passwordBlockRef} className="grid grid-cols-[1fr_auto] items-center gap-y-2">
-          <label htmlFor="password" className="text-sm font-medium">
+          <label htmlFor="password" className="justify-self-start text-sm font-medium">
             {t('fields.password', { defaultValue: 'Password' })}
           </label>
           <div className="col-span-2">
