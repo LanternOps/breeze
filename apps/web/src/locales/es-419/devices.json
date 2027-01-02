@@ -4954,7 +4954,8 @@
     "refusals": {
       "TARGET_ORG_ACCESS_DENIED": "Solo puede asignar dispositivos a las organizaciones que administra.",
       "PARTNER_WIDE_WRITE_DENIED": "La clasificación por técnicos se apagó para su partner. Pida a un administrador completo del partner que asigne este dispositivo."
-    }
+    },
+    "orgsFailed": "No se pudieron cargar las organizaciones."
   },
   "timeFleet": {
     "title": "Sincronización de hora",

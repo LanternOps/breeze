@@ -4954,7 +4954,8 @@
     "refusals": {
       "TARGET_ORG_ACCESS_DENIED": "Sie können Geräte nur Organisationen zuweisen, die Sie verwalten.",
       "PARTNER_WIDE_WRITE_DENIED": "Die Techniker-Triage wurde für Ihren Partner ausgeschaltet. Bitten Sie einen vollständigen Partneradministrator, dieses Gerät zuzuweisen."
-    }
+    },
+    "orgsFailed": "Die Organisationen konnten nicht geladen werden."
   },
   "timeFleet": {
     "title": "Zeitsynchronisierung",

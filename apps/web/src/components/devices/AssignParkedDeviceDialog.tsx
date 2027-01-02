@@ -98,6 +98,8 @@ export default function AssignParkedDeviceDialog({
   const { t } = useTranslation('devices');
   const organizations = useOrgStore((s) => s.organizations);
   const fetchOrganizations = useOrgStore((s) => s.fetchOrganizations);
+  const organizationsLoaded = useOrgStore((s) => s.organizationsLoaded);
+  const organizationsFailure = useOrgStore((s) => s.organizationsFailure);
   const bulk = devices.length > 1;
   const single = devices[0];
 
@@ -462,10 +464,28 @@ export default function AssignParkedDeviceDialog({
         <p className="mt-6 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm" data-testid="assign-parked-no-factor">
           {t('assignParkedDialog.noStepUpFactor')}
         </p>
-      ) : targets.length === 0 ? (
-        <p className="mt-6 text-sm text-muted-foreground" data-testid="assign-parked-no-orgs">{t('assignParkedDialog.noOrgs')}</p>
       ) : (
-        <div className="mt-6 space-y-4">
+        // Around the form too: after Retry the focus goes on into it.
+        <StateRegion label={t('assignParkedDialog.targetOrgLabel')} className="mt-6 space-y-4">
+        {targets.length === 0 ? (
+          organizations.length > 0 || organizationsLoaded ? (
+            <p className="text-sm text-muted-foreground" data-testid="assign-parked-no-orgs">{t('assignParkedDialog.noOrgs')}</p>
+          ) : organizationsFailure === 'denied' ? (
+            <p className="text-xs text-destructive" role="alert" data-testid="assign-parked-orgs-denied">
+              {t('assignParkedDialog.orgsFailed')} {t('common:shared.accessDenied.message')}
+            </p>
+          ) : organizationsFailure ? (
+            <ReadFailed
+              message={t('assignParkedDialog.orgsFailed')}
+              onRetry={fetchOrganizations}
+              testId="assign-parked-orgs-error"
+              retryTestId="assign-parked-orgs-retry"
+            />
+          ) : (
+            <p className="text-xs text-muted-foreground" data-state-loading="" data-testid="assign-parked-orgs-loading">{t('common:states.loading')}</p>
+          )
+        ) : (
+        <>
           <div className="space-y-2">
             <label className="text-sm font-medium" htmlFor="assign-parked-target-org">{t('assignParkedDialog.targetOrgLabel')}</label>
             <select
@@ -570,7 +590,9 @@ export default function AssignParkedDeviceDialog({
               )}
             </div>
           )}
-        </div>
+        </>
+        )}
+        </StateRegion>
       )}
 
       {error != null && (

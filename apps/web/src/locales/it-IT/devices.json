@@ -4954,7 +4954,8 @@
     "refusals": {
       "TARGET_ORG_ACCESS_DENIED": "Puoi assegnare dispositivi solo alle organizzazioni che gestisci.",
       "PARTNER_WIDE_WRITE_DENIED": "Lo smistamento da parte dei tecnici è stato disattivato per il tuo partner. Chiedi a un amministratore completo del partner di assegnare questo dispositivo."
-    }
+    },
+    "orgsFailed": "Impossibile caricare le organizzazioni."
   },
   "timeFleet": {
     "title": "Sincronizzazione dell’ora",

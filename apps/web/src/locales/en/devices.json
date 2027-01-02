@@ -4954,7 +4954,8 @@
     "refusals": {
       "TARGET_ORG_ACCESS_DENIED": "You can assign devices only to organizations you manage.",
       "PARTNER_WIDE_WRITE_DENIED": "Technician triage was turned off for your partner. Ask a full partner administrator to assign this device."
-    }
+    },
+    "orgsFailed": "The organizations could not be loaded."
   },
   "timeFleet": {
     "title": "Time synchronization",
