@@ -334,7 +334,7 @@ function OrganizationRecord({ orgId, scope }: { orgId: string; scope: 'system' |
             orgFetch={orgFetch}
             summary={summary}
             summaryFailed={summaryFailed}
-            onReadSummaryAgain={() => void refreshSummary()}
+            onReadSummaryAgain={refreshSummary}
             mode={mode}
             tabs={tabs}
             archived={archived}

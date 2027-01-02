@@ -1067,3 +1067,25 @@ describe('OrgOverviewTab on a small screen', () => {
     expect(open.map((grid) => grid.className)).toEqual([]);
   });
 });
+
+describe('OrgOverviewTab — the summary could not be read', () => {
+  it('Try again repairs it, takes no second press and keeps the focus on the tab', async () => {
+    let answer!: () => void;
+    const again = vi.fn(() => new Promise<void>((resolve) => { answer = resolve; }));
+    const tab = (summary: OrgSummary | null) => (
+      <OrgOverviewTab orgId={ORG_ID} orgFetch={fetchFor({})} summary={summary} summaryFailed={summary === null} onReadSummaryAgain={again} />
+    );
+    const view = render(tab(null));
+    const notice = screen.getByTestId('org-overview-summary-error');
+    expect(notice).toHaveTextContent('Summary counts are unavailable right now.');
+    const retry = within(notice).getByRole('button', { name: 'Retry' });
+    fireEvent.click(retry);
+    fireEvent.click(retry);
+    expect(again).toHaveBeenCalledTimes(1);
+    retry.focus();
+    answer();
+    view.rerender(tab(BASE_SUMMARY));
+    expect(screen.queryByTestId('org-overview-summary-error')).toBeNull();
+    await waitFor(() => expect(screen.getByTestId('org-overview-tab')).toContainElement(document.activeElement as HTMLElement));
+  });
+});
