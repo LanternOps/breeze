@@ -9,6 +9,8 @@ import { ActionError, handleActionError } from '../../lib/runAction';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { showToast } from '../shared/Toast';
 
+const DIALOG = '[role="dialog"]';
+
 export interface PromotionRequest {
   /** The row's id in its list. */
   id: string;
@@ -53,15 +55,18 @@ export function usePromotion(prefix: string): {
   // The server says that there is an incident, not which one.
   const [conflicts, setConflicts] = useState<ReadonlySet<string>>(new Set());
   // The finding whose button had the focus when its incident was there: what replaces the button takes it.
-  const handOver = useRef<string | null>(null);
+  // A row and the drawer over it both draw the finding, so the place counts too: its dialog, or null for none.
+  const handOver = useRef<{ id: string; dialog: Element | null } | null>(null);
   const takeOver = (id: string) => (element: HTMLElement | null) => {
-    if (element && handOver.current === id && document.activeElement === document.body) element.focus();
+    const from = handOver.current;
+    if (element && from?.id === id && element.closest(DIALOG) === from.dialog && document.activeElement === document.body) element.focus();
   };
   useEffect(() => {
     handOver.current = null;
   }, [created, conflicts]);
   const buttonGoes = (id: string) => {
-    if (document.activeElement?.getAttribute('data-testid') === `${prefix}-promote-${id}`) handOver.current = id;
+    const button = document.activeElement;
+    if (button?.getAttribute('data-testid') === `${prefix}-promote-${id}`) handOver.current = { id, dialog: button.closest(DIALOG) };
   };
 
   const promote = async ({ id, input, onDone }: PromotionRequest) => {
