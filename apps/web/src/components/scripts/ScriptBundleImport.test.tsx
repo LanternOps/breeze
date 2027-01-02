@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 
@@ -369,6 +369,18 @@ describe('the bundle windows are dialogs', () => {
     fireEvent.keyDown(await screen.findByRole('dialog', { name }), { key: 'Escape' });
     expect(onClose).toHaveBeenCalledOnce();
   });
+});
+
+// jsdom has no layout: the classes stand for it. Two long labels do not fit beside each other on a phone.
+it('the buttons at the foot of the import window wrap, and grow with their words', () => {
+  render(<ScriptBundleImportModal isOpen onClose={vi.fn()} onImported={vi.fn()} />);
+  const submit = screen.getByTestId('bundle-import-submit');
+  const foot = submit.parentElement!;
+  expect(foot).toHaveClass('flex-wrap');
+  for (const button of within(foot).getAllByRole('button')) {
+    expect(button).toHaveClass('min-h-10');
+    expect(button).not.toHaveClass('h-10');
+  }
 });
 
 describe('ScriptBundleExportModal: the scripts that are exported', () => {
