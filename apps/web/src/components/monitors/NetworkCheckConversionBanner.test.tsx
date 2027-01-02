@@ -5,13 +5,14 @@ import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 import NetworkCheckConversionBanner from './NetworkCheckConversionBanner';
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
-vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
+const held = vi.hoisted(() => ({ write: true }));
+vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: (resource: string, action: string) => resource === 'alerts' && (action === 'read' || held.write) }) }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 const request = vi.mocked(fetchWithAuth);
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const item = { sourceTable: 'network_monitors', sourceId: 'check-1', name: 'Gateway', outcome: 'convertible', notes: ['Preserves history'], openAlerts: 0 };
 const preview = (items = [item]) => ({ orgId: 'org-1', previewHash: 'a'.repeat(64), items });
-beforeEach(() => vi.resetAllMocks());
+beforeEach(() => { vi.resetAllMocks(); held.write = true; });
 
 it('reviews both outcomes and converts only representable checks', async () => {
   request.mockImplementation(async (url, init) => {
@@ -137,4 +138,17 @@ it('reports a failed preview and supports retry', async () => {
   failing = false;
   fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
   expect(await screen.findByTestId('network-check-conversion-review')).toBeInTheDocument();
+});
+
+it('lets somebody without alerts:write review the checks, and neither retire nor convert them', async () => {
+  held.write = false;
+  request.mockImplementation(async url => json(String(url).includes('/ledger?') ? { items: [], nextCursor: null } : preview()));
+  render(<NetworkCheckConversionBanner orgId="org-1" onConverted={vi.fn()} />);
+  fireEvent.click(await screen.findByTestId('network-check-conversion-review'));
+  expect(screen.getByText('Gateway')).toBeInTheDocument();
+  expect(screen.queryByTestId('network-check-retire-check-1')).toBeNull();
+  expect(screen.queryByTestId('network-check-conversion-confirm')).toBeNull();
+  // Nothing is under way that could be cancelled.
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  await waitFor(() => expect(screen.queryByText('Gateway')).toBeNull());
 });
