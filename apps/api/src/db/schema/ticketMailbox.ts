@@ -5,6 +5,7 @@ import {
   text,
   varchar,
   boolean,
+  bigint,
   integer,
   timestamp,
   unique,
@@ -52,6 +53,16 @@ export const ticketMailboxConnections = pgTable('ticket_mailbox_connections', {
   imapUsername: text('imap_username'),
   imapFolder: text('imap_folder'),
   imapPasswordEncrypted: text('imap_password_encrypted'),
+  // IMAP poll cursor (#10952). imap_uid_validity is the UIDVALIDITY of the
+  // folder when the cursor was seeded, as a decimal string — IMAP UIDs are
+  // unsigned 32-bit but a UIDVALIDITY is commonly a server start timestamp and
+  // is compared as text, never parsed. imap_last_uid is the highest UID the
+  // sweep has imported. Both stay NULL until the first sweep seeds them; a
+  // server-reported UIDVALIDITY that differs from the stored one means the
+  // folder's UIDs were recycled, and the mailbox pauses for a re-baseline
+  // instead of importing or skipping mail.
+  imapUidValidity: varchar('imap_uid_validity', { length: 64 }),
+  imapLastUid: bigint('imap_last_uid', { mode: 'number' }),
   mailboxAddress: text('mailbox_address').notNull(),
   displayName: text('display_name'),
   status: varchar('status', { length: 20 }).notNull().default('pending_consent'),

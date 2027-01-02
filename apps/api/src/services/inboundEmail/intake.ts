@@ -120,7 +120,8 @@ function threadKeysOf(email: NormalizedInboundEmail): string[] {
 function mailboxTime(email: NormalizedInboundEmail): Date | null {
   const value = email.provider === 'm365' ? Date.parse(String(email.raw.receivedDateTime))
     : email.provider === 'gmail' ? Number(email.raw.internalDate)
-      : Number.NaN;
+      : email.provider === 'imap' ? Number(email.raw.internalDate)
+        : Number.NaN;
   return Number.isFinite(value) && value > 0 ? new Date(value) : null;
 }
 

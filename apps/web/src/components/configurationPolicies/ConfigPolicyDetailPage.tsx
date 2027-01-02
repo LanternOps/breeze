@@ -55,6 +55,8 @@ import PolicyCreateHeader from './page/PolicyCreateHeader';
 import { usePolicyDraft, type CreatedPolicy } from './page/usePolicyDraft';
 import { useDraftParent } from './page/useDraftParent';
 import { usePolicyActivation } from './page/usePolicyActivation';
+import { useAllowlistConfirm } from '../software/useAllowlistConfirm';
+import { readAddedImpact, readPolicySoftwareLink } from '../software/allowlistReach';
 import { PolicyCreateContext, type PolicyCreateApi } from './featureTabs/policyCreateContext';
 import { usePageItemName } from '../layout/usePageItemName';
 
@@ -642,7 +644,10 @@ export default function ConfigPolicyDetailPage({
       id ? Promise.resolve({ ok: true as const, id, created: false }) : draftApi.ensurePolicy(opts),
     [id, draftApi.ensurePolicy],
   );
+  // #3381: Apply and Activate ask before a default-deny software allowlist reaches devices.
+  const allowlist = useAllowlistConfirm();
   const activation = usePolicyActivation({
+    confirmAllowlist: allowlist.confirm,
     ensurePolicy: ensureForActivation,
     onActivated: (pid) => {
       setAppliesToOpen(false);
@@ -932,6 +937,8 @@ export default function ConfigPolicyDetailPage({
         </section>
       </div>
 
+      {allowlist.dialog}
+
       {/* Leaving a feature with unsaved changes asks first (#12469). */}
       <ConfirmDialog
         open={pendingSwitch !== null}
@@ -995,6 +1002,14 @@ export default function ConfigPolicyDetailPage({
               reach={reach}
               onDirtyChange={setAppliesToDirty}
               onApplied={handleApplied}
+              // An inactive policy reaches nothing until Activate, which asks then.
+              beforeApply={policyStatus !== "active" ? undefined : async (payload) =>
+                allowlist.confirm({
+                  softwarePolicyId: await readPolicySoftwareLink(id),
+                  readImpact: () => readAddedImpact(id, payload),
+                  confirmLabel: i18n.t("policies:configurationPolicies.appliesToPanel.applyButton"),
+                })
+              }
               suggestedOrg={suggestedOrg}
             />
           )}
