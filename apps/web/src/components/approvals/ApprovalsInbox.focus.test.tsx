@@ -480,7 +480,9 @@ describe('ApprovalsInbox: "always allow"', () => {
   });
 
   it('goes back to its button when the question is closed', async () => {
-    await open();
+    const question = (await open()).closest<HTMLElement>('[role="dialog"]');
+    // Escape is for the window only once it has the focus.
+    await waitFor(() => expect(question).toContainElement(document.activeElement as HTMLElement));
     await user.keyboard('{Escape}');
     await waitFor(() => expect(button('a', 'always-allow')).toHaveFocus());
   });
