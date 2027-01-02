@@ -508,7 +508,7 @@
       "includeArchived": "Archivierte anzeigen",
       "object": "Vereinbarungsvorlagen",
       "search": "Vorlagen nach Name, Beschreibung oder Eigentümer suchen",
-      "allOrgs": "Alle Orgs",
+      "allOrgs": "Alle Organisationen",
       "ownerOrg": "Organisation",
       "noVersions": "Noch keine Versionen",
       "versionLabel": "v{{number}} · {{status}}",
@@ -543,7 +543,7 @@
         "descriptionPlaceholder": "Optionale Zusammenfassung dieser Vorlage",
         "scope": "Eigentum",
         "allOrganizations": "Alle Organisationen",
-        "partnerWide": "Partnerweite Vorlage",
+        "partnerWide": "Gilt für jede von Ihnen verwaltete Organisation, jetzt und in Zukunft.",
         "thisOrgOnly": "Nur diese Organisation",
         "organization": "Organisation",
         "selectOrg": "Organisation auswählen",
@@ -1997,7 +1997,7 @@
       "tabs": {
         "editor": "Editor",
         "preview": "Vorschau",
-        "detail": "Detailansicht"
+        "detail": "Details"
       },
       "revisionBanner": "Dies ist eine Überarbeitung von {{number}}. Beim Senden wird das Original ersetzt und der bereits vorhandene Kundenlink deaktiviert.",
       "stale": {
@@ -2530,7 +2530,7 @@
     "tabs": {
       "editor": "Editor",
       "preview": "Vorschau",
-      "detail": "Detailliert"
+      "detail": "Details"
     },
     "stale": {
       "done": "Ihre Änderung wurde ausgeführt, aber diese Rechnung konnte nicht erneut gelesen werden. Die Angaben hier sind möglicherweise veraltet.",

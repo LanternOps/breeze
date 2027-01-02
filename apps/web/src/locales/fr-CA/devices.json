@@ -5198,7 +5198,8 @@
       "footer": "Envoyé par votre fournisseur informatique",
       "acknowledge": "Accuser réception"
     },
-    "recipients": "Destinataires : {{count}} appareils",
+    "recipients_one": "Destinataires : {{count}} appareil",
+    "recipients_other": "Destinataires : {{count}} appareils",
     "columns": {
       "device": "Appareil",
       "delivery": "Livraison"
@@ -5325,7 +5326,8 @@
       },
       "messages": {
         "retractSuccess": "Message retiré.",
-        "retractPartial": "Message retiré, mais {{count}} appareils n'ont pas pu être mis à jour.",
+        "retractPartial_one": "Message retiré, mais {{count}} appareil n'a pas pu être mis à jour.",
+        "retractPartial_other": "Message retiré, mais {{count}} appareils n'ont pas pu être mis à jour.",
         "retractFailed": "Impossible de retirer le message.",
         "resendSuccess": "Message renvoyé. Appareils : {{count}}.",
         "resendFailed": "Impossible de renvoyer le message.",

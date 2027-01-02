@@ -543,7 +543,7 @@
         "descriptionPlaceholder": "Bu şablonun isteğe bağlı özeti",
         "scope": "Mülkiyet",
         "allOrganizations": "Tüm kuruluşlar",
-        "partnerWide": "İş ortağı çapında şablon",
+        "partnerWide": "Yönettiğiniz her kuruluşa, şimdi ve gelecekte uygulanır.",
         "thisOrgOnly": "Yalnızca bu kuruluş",
         "organization": "Organizasyon",
         "selectOrg": "Bir kuruluş seçin",
@@ -2530,7 +2530,7 @@
     "tabs": {
       "editor": "Editör",
       "preview": "Önizleme",
-      "detail": "Detay"
+      "detail": "Ayrıntılar"
     },
     "stale": {
       "done": "Değişikliğiniz yapıldı, ancak bu fatura yeniden okunamadı. Burada gördükleriniz eski olabilir.",

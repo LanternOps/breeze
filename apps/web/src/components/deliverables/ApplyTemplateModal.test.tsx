@@ -120,7 +120,7 @@ describe('ApplyTemplateModal', () => {
     const select = await screen.findByTestId('apply-template-set');
     const options = Array.from(select.querySelectorAll('option')).map((o) => o.textContent);
     expect(options).toContain('Good plan');
-    expect(options.some((o) => o?.includes('Best plan') && o.includes('All orgs'))).toBe(true);
+    expect(options.some((o) => o?.includes('Best plan') && o.includes('All organizations'))).toBe(true);
   });
 
   it('locks the contract field when opened from the contract section', async () => {

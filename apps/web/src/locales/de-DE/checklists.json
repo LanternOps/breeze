@@ -56,7 +56,7 @@
   "templates": {
     "title": "Checklisten-Vorlagen",
     "subtitle": "Wiederverwendbare Abläufe, die Ihre Techniker auf jedes Ticket anwenden können.",
-    "allOrganizations": "Alle Orgs",
+    "allOrganizations": "Alle Organisationen",
     "partnerWideHint": "Gilt für jede von Ihnen verwaltete Organisation, jetzt und in Zukunft.",
     "thisOrganizationOnly": "Nur diese Organisation",
     "scope": "Wer kann diese Vorlage verwenden",

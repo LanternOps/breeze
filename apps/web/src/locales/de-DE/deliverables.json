@@ -90,7 +90,7 @@
     "instructionsHint": "Intern — wird dem Kunden nie angezeigt.",
     "checklistTemplate": "Checklisten-Vorlage",
     "checklistTemplateNone": "Keine",
-    "checklistTemplateAllOrgs": "Alle Orgs",
+    "checklistTemplateAllOrgs": "Alle Organisationen",
     "checklistTemplateManage": "Checklisten-Vorlagen verwalten",
     "ownerNone": "Niemand verantwortlich",
     "ownerHelp": "Das Ticket jedes Vorkommens wird dieser Person zugewiesen, wenn sie Zugriff auf diese Organisation hat.",
@@ -219,9 +219,9 @@
   },
   "templates": {
     "pageTitle": "Leistungsvorlagen",
-    "pageDescription": "Definieren Sie eine Servicestufe einmal und wenden Sie sie auf jeden Kunden an. Partnerweite Sets stehen jeder von Ihnen verwalteten Organisation zur Verfügung.",
+    "pageDescription": "Definieren Sie eine Servicestufe einmal und wenden Sie sie auf jeden Kunden an. Sets für „Alle Organisationen“ stehen jeder von Ihnen verwalteten Organisation zur Verfügung.",
     "empty": "Noch keine Vorlagensets. Erstellen Sie eines, um eine wiederverwendbare Servicestufe für Ihre Kunden zu definieren.",
-    "allOrganizations": "Alle Orgs",
+    "allOrganizations": "Alle Organisationen",
     "actions": {
       "newSet": "Neues Vorlagenset",
       "addItem": "Leistung hinzufügen",
@@ -254,7 +254,7 @@
     },
     "ownerScope": {
       "legend": "Für wen ist dieses Set?",
-      "allOrganizations": "Alle Organisationen (partnerweit)",
+      "allOrganizations": "Alle Organisationen",
       "thisOrganizationOnly": "Nur diese Organisation"
     },
     "apply": {

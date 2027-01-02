@@ -364,13 +364,13 @@ describe('DeliverableForm checklist fields (#5808 W03)', () => {
     expect(await screen.findByTestId('deliverable-instructions-hint')).toHaveTextContent(/never shown to the customer/i);
   });
 
-  it('lists only ACTIVE templates, marking partner-wide ones as All orgs', async () => {
+  it('lists only ACTIVE templates, marking partner-wide ones as All organizations', async () => {
     render(<DeliverableForm fetcher={makeFetcherWithTemplates()} orgId="org-1" contractId="ct-1" onSaved={vi.fn()} onCancel={vi.fn()} />);
     const select = (await screen.findByTestId('deliverable-checklist-template')) as HTMLSelectElement;
     await waitFor(() => expect(select.options.length).toBe(3)); // None + 2 active templates
     const labels = Array.from(select.options).map((o) => o.textContent);
     expect(labels).toContain('Standard onboarding');
-    expect(labels.some((l) => l?.includes('Gold tier') && l?.includes('All orgs'))).toBe(true);
+    expect(labels.some((l) => l?.includes('Gold tier') && l?.includes('All organizations'))).toBe(true);
     expect(labels.some((l) => l?.includes('Retired procedure'))).toBe(false);
   });
 

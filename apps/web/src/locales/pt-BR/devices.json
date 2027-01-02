@@ -5198,7 +5198,8 @@
       "footer": "Enviado pelo seu provedor de TI",
       "acknowledge": "Confirmar"
     },
-    "recipients": "Destinatários: {{count}} dispositivos",
+    "recipients_one": "Destinatários: {{count}} dispositivo",
+    "recipients_other": "Destinatários: {{count}} dispositivos",
     "columns": {
       "device": "Dispositivo",
       "delivery": "Entrega"
@@ -5325,7 +5326,8 @@
       },
       "messages": {
         "retractSuccess": "Mensagem retirada.",
-        "retractPartial": "Mensagem retirada, mas {{count}} dispositivos não puderam ser atualizados.",
+        "retractPartial_one": "Mensagem retirada, mas {{count}} dispositivo não pôde ser atualizado.",
+        "retractPartial_other": "Mensagem retirada, mas {{count}} dispositivos não puderam ser atualizados.",
         "retractFailed": "Não foi possível retirar a mensagem.",
         "resendSuccess": "Mensagem reenviada. Dispositivos: {{count}}.",
         "resendFailed": "Não foi possível reenviar a mensagem.",

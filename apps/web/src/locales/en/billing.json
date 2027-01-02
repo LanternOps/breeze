@@ -508,7 +508,7 @@
       "includeArchived": "Show archived",
       "object": "agreement templates",
       "search": "Search templates by name, description or owner",
-      "allOrgs": "All orgs",
+      "allOrgs": "All organizations",
       "ownerOrg": "Organization",
       "noVersions": "No versions yet",
       "versionLabel": "v{{number}} · {{status}}",
@@ -543,7 +543,7 @@
         "descriptionPlaceholder": "Optional summary of this template",
         "scope": "Ownership",
         "allOrganizations": "All organizations",
-        "partnerWide": "Partner-wide template",
+        "partnerWide": "Applies to every organization you manage, now and in future.",
         "thisOrgOnly": "This organization only",
         "organization": "Organization",
         "selectOrg": "Select an organization",
@@ -2530,7 +2530,7 @@
     "tabs": {
       "editor": "Editor",
       "preview": "Preview",
-      "detail": "Detail"
+      "detail": "Details"
     },
     "stale": {
       "done": "Your change went through, but this invoice could not be read again. What you see here may be old.",

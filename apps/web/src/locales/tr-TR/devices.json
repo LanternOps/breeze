@@ -5198,7 +5198,8 @@
       "footer": "BT sağlayıcınız tarafından gönderildi",
       "acknowledge": "Onayla"
     },
-    "recipients": "Alıcılar: {{count}} cihaz",
+    "recipients_one": "Alıcılar: {{count}} cihaz",
+    "recipients_other": "Alıcılar: {{count}} cihaz",
     "columns": {
       "device": "Cihaz",
       "delivery": "Teslimat"
@@ -5325,7 +5326,8 @@
       },
       "messages": {
         "retractSuccess": "Mesaj geri çekildi.",
-        "retractPartial": "Mesaj geri çekildi, ancak {{count}} cihaz güncellenemedi.",
+        "retractPartial_one": "Mesaj geri çekildi, ancak {{count}} cihaz güncellenemedi.",
+        "retractPartial_other": "Mesaj geri çekildi, ancak {{count}} cihaz güncellenemedi.",
         "retractFailed": "Mesaj geri çekilemedi.",
         "resendSuccess": "Mesaj yeniden gönderildi. Cihazlar: {{count}}.",
         "resendFailed": "Mesaj yeniden gönderilemedi.",

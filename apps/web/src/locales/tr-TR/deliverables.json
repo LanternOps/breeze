@@ -219,7 +219,7 @@
   },
   "templates": {
     "pageTitle": "Çıktı şablonları",
-    "pageDescription": "Bir hizmet katmanını bir kez tanımlayın ve herhangi bir müşteriye uygulayın. Ortak genelindeki şablon setleri, yönettiğiniz her kuruluş için kullanılabilir.",
+    "pageDescription": "Bir hizmet katmanını bir kez tanımlayın ve herhangi bir müşteriye uygulayın. \"Tüm kuruluşlar\" şablon setleri, yönettiğiniz her kuruluş için kullanılabilir.",
     "empty": "Henüz şablon seti yok. Müşterileriniz için yeniden kullanılabilir bir hizmet katmanı tanımlamak üzere bir tane oluşturun.",
     "allOrganizations": "Tüm kuruluşlar",
     "actions": {
@@ -254,7 +254,7 @@
     },
     "ownerScope": {
       "legend": "Bu set kimin için?",
-      "allOrganizations": "Tüm kuruluşlar (ortak genelinde)",
+      "allOrganizations": "Tüm kuruluşlar",
       "thisOrganizationOnly": "Yalnızca bu kuruluş"
     },
     "apply": {

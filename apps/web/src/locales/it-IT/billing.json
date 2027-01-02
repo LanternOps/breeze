@@ -508,7 +508,7 @@
       "includeArchived": "Mostra archiviati",
       "object": "modelli di accordo",
       "search": "Cerca modelli per nome, descrizione o proprietario",
-      "allOrgs": "Tutte le org",
+      "allOrgs": "Tutte le organizzazioni",
       "ownerOrg": "Organizzazione",
       "noVersions": "Nessuna versione",
       "versionLabel": "v{{number}} · {{status}}",
@@ -543,7 +543,7 @@
         "descriptionPlaceholder": "Riepilogo facoltativo di questo modello",
         "scope": "Proprietà",
         "allOrganizations": "Tutte le organizzazioni",
-        "partnerWide": "Modello a livello partner",
+        "partnerWide": "Si applica a ogni organizzazione che gestisci, ora e in futuro.",
         "thisOrgOnly": "Solo questa organizzazione",
         "organization": "Organizzazione",
         "selectOrg": "Seleziona un'organizzazione",
@@ -1997,7 +1997,7 @@
       "tabs": {
         "editor": "Editor",
         "preview": "Anteprima",
-        "detail": "Dettaglio"
+        "detail": "Dettagli"
       },
       "revisionBanner": "Questa è una revisione di {{number}}. Inviarla sostituirà l’originale e disattiverà il link che il cliente possiede già.",
       "stale": {
@@ -2530,7 +2530,7 @@
     "tabs": {
       "editor": "Editor",
       "preview": "Anteprima",
-      "detail": "Dettaglio"
+      "detail": "Dettagli"
     },
     "stale": {
       "done": "La modifica è stata eseguita, ma non è stato possibile rileggere questa fattura. I dati mostrati potrebbero non essere aggiornati.",

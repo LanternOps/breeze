@@ -93,6 +93,35 @@ describe('words taken in the wrong sense', () => {
   });
 });
 
+describe('one name for one thing', () => {
+  it.each(LOCALES)('%s names the last tab of an invoice as that of a quote', (locale) => {
+    expect(read(locale, 'billing', 'invoiceWorkspace.tabs.detail')).toBe(read(locale, 'billing', 'quotes.workspace.tabs.detail'));
+    if (locale === 'en') expect(read(locale, 'billing', 'invoiceWorkspace.tabs.detail')).toBe('Details');
+  });
+
+  it.each(LOCALES)('%s has one name for the scope of a template', (locale) => {
+    const name = read(locale, 'billing', 'contracts.templatesTab.createDialog.allOrganizations');
+    for (const [ns, key] of [
+      ['billing', 'contracts.templatesTab.allOrgs'], ['ai', 'templatesTab.allOrgs'], ['ai', 'templatesTab.partnerWide'],
+      ['checklists', 'templates.allOrganizations'], ['deliverables', 'templates.allOrganizations'],
+      ['deliverables', 'form.checklistTemplateAllOrgs'], ['deliverables', 'templates.ownerScope.allOrganizations'],
+    ] as const) expect(read(locale, ns, key), `${ns}:${key}`).toBe(name);
+    for (const [ns, key] of [['ai', 'templatesTab.description'], ['deliverables', 'templates.pageDescription']] as const) {
+      expect(read(locale, ns, key), `${ns}:${key}`).toContain(name);
+    }
+  });
+
+  it.each(LOCALES)('%s counts one device of a message as one', (locale) => {
+    for (const key of ['endpointMessages.recipients', 'endpointMessages.history.messages.retractPartial']) {
+      const [one, other] = ['_one', '_other'].map((form) => read(locale, 'devices', key + form));
+      expect(one, key).toContain('{{count}}');
+      expect(other, key).toContain('{{count}}');
+      // Turkish leaves the noun as it is after a number.
+      if (locale !== 'tr-TR') expect(one, key).not.toBe(other);
+    }
+  });
+});
+
 describe('abbreviations', () => {
   it.each(LOCALES)('%s writes them in capitals', (locale) => {
     const found = Object.entries(files)

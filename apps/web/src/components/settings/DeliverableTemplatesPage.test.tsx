@@ -380,7 +380,7 @@ describe('DeliverableTemplatesPage item checklist fields (#5808 W03)', () => {
     await waitFor(() => expect(select.options.length).toBe(3)); // None + org-owned + partner-wide
     const labels = Array.from(select.options).map((o) => o.textContent);
     expect(labels).toContain('Org onboarding');
-    expect(labels.some((l) => l?.includes('Partner-wide checklist') && l?.includes('All orgs'))).toBe(true);
+    expect(labels.some((l) => l?.includes('Partner-wide checklist') && l?.includes('All organizations'))).toBe(true);
   });
 
   it('lists ONLY partner-wide checklist templates for a partner-wide set — an org-owned one would 404', async () => {

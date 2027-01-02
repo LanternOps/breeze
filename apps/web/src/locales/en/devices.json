@@ -5198,7 +5198,8 @@
       "footer": "Sent by your IT provider",
       "acknowledge": "Acknowledge"
     },
-    "recipients": "Recipients: {{count}} devices",
+    "recipients_one": "Recipients: {{count}} device",
+    "recipients_other": "Recipients: {{count}} devices",
     "columns": {
       "device": "Device",
       "delivery": "Delivery"
@@ -5325,7 +5326,8 @@
       },
       "messages": {
         "retractSuccess": "Message retracted.",
-        "retractPartial": "Message retracted, but {{count}} devices could not be updated.",
+        "retractPartial_one": "Message retracted, but {{count}} device could not be updated.",
+        "retractPartial_other": "Message retracted, but {{count}} devices could not be updated.",
         "retractFailed": "Could not retract the message.",
         "resendSuccess": "Message resent. Devices: {{count}}.",
         "resendFailed": "Could not resend the message.",

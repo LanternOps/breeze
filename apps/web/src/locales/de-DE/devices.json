@@ -5198,7 +5198,8 @@
       "footer": "Gesendet von Ihrem IT-Dienstleister",
       "acknowledge": "Bestätigen"
     },
-    "recipients": "Empfänger: {{count}} Geräte",
+    "recipients_one": "Empfänger: {{count}} Gerät",
+    "recipients_other": "Empfänger: {{count}} Geräte",
     "columns": {
       "device": "Gerät",
       "delivery": "Zustellung"
@@ -5325,7 +5326,8 @@
       },
       "messages": {
         "retractSuccess": "Nachricht zurückgezogen.",
-        "retractPartial": "Nachricht zurückgezogen, aber {{count}} Geräte konnten nicht aktualisiert werden.",
+        "retractPartial_one": "Nachricht zurückgezogen, aber {{count}} Gerät konnte nicht aktualisiert werden.",
+        "retractPartial_other": "Nachricht zurückgezogen, aber {{count}} Geräte konnten nicht aktualisiert werden.",
         "retractFailed": "Die Nachricht konnte nicht zurückgezogen werden.",
         "resendSuccess": "Nachricht erneut gesendet. Geräte: {{count}}.",
         "resendFailed": "Die Nachricht konnte nicht erneut gesendet werden.",

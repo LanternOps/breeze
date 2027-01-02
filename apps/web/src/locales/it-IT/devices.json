@@ -5198,7 +5198,8 @@
       "footer": "Inviato dal tuo fornitore IT",
       "acknowledge": "Conferma"
     },
-    "recipients": "Destinatari: {{count}} dispositivi",
+    "recipients_one": "Destinatari: {{count}} dispositivo",
+    "recipients_other": "Destinatari: {{count}} dispositivi",
     "columns": {
       "device": "Dispositivo",
       "delivery": "Consegna"
@@ -5325,7 +5326,8 @@
       },
       "messages": {
         "retractSuccess": "Messaggio ritirato.",
-        "retractPartial": "Messaggio ritirato, ma non è stato possibile aggiornare {{count}} dispositivi.",
+        "retractPartial_one": "Messaggio ritirato, ma non è stato possibile aggiornare {{count}} dispositivo.",
+        "retractPartial_other": "Messaggio ritirato, ma non è stato possibile aggiornare {{count}} dispositivi.",
         "retractFailed": "Impossibile ritirare il messaggio.",
         "resendSuccess": "Messaggio reinviato. Dispositivi: {{count}}.",
         "resendFailed": "Impossibile reinviare il messaggio.",
