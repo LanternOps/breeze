@@ -633,6 +633,7 @@ export default function BackupTab({
   parentLink,
   orgId,
 }: FeatureTabProps) {
+  const fieldId = useId();
   useTranslation("policies");
   const scheduleOptions = createScheduleOptions();
   const retentionPresets = createRetentionPresets();
@@ -1936,12 +1937,13 @@ export default function BackupTab({
                 )}
               </p>
               <div>
-                <label className="text-sm font-medium text-foreground">
+                <label htmlFor={`${fieldId}-backupType2`} className="text-sm font-medium text-foreground">
                   {i18n.t(
                     "policies:configurationPolicies.featureTabs.backupTab.backupType2",
                   )}
                 </label>
                 <select
+                  id={`${fieldId}-backupType2`}
                   value={(targets.backupType as string) ?? "full"}
                   onChange={(e) =>
                     setTargets({ ...targets, backupType: e.target.value })
@@ -2304,12 +2306,13 @@ export default function BackupTab({
             </h4>
             <div className="mt-2 grid gap-4 sm:grid-cols-3">
               <div>
-                <label className="text-xs text-muted-foreground">
+                <label htmlFor={`${fieldId}-frequency`} className="text-xs text-muted-foreground">
                   {i18n.t(
                     "policies:configurationPolicies.featureTabs.backupTab.frequency",
                   )}
                 </label>
                 <select
+                  id={`${fieldId}-frequency`}
                   value={settings.scheduleFrequency}
                   onChange={(e) =>
                     update(
@@ -2346,12 +2349,13 @@ export default function BackupTab({
               </div>
               {settings.scheduleFrequency === "weekly" && (
                 <div>
-                  <label className="text-xs text-muted-foreground">
+                  <label htmlFor={`${fieldId}-dayOfWeek`} className="text-xs text-muted-foreground">
                     {i18n.t(
                       "policies:configurationPolicies.featureTabs.backupTab.dayOfWeek",
                     )}
                   </label>
                   <select
+                    id={`${fieldId}-dayOfWeek`}
                     value={settings.scheduleDayOfWeek}
                     onChange={(e) =>
                       update("scheduleDayOfWeek", Number(e.target.value))
@@ -2587,12 +2591,13 @@ export default function BackupTab({
                       />
                     </div>
                     <div>
-                      <label className="text-xs text-muted-foreground">
+                      <label htmlFor={`${fieldId}-weeklyBackupDay`} className="text-xs text-muted-foreground">
                         {i18n.t(
                           "policies:configurationPolicies.featureTabs.backupTab.weeklyBackupDay",
                         )}
                       </label>
                       <select
+                        id={`${fieldId}-weeklyBackupDay`}
                         // Unset shows Sunday, which is what computeGfsTags in
                         // apps/api/src/jobs/backupRetention.ts uses. The
                         // display is all: it stays unset on save until changed.
@@ -2756,12 +2761,13 @@ export default function BackupTab({
           />
           {settings.legalHoldEnabled && (
             <div>
-              <label className="text-xs text-muted-foreground">
+              <label htmlFor={`${fieldId}-legalHoldReason`} className="text-xs text-muted-foreground">
                 {i18n.t(
                   "policies:configurationPolicies.featureTabs.backupTab.legalHoldReason",
                 )}
               </label>
               <input
+                id={`${fieldId}-legalHoldReason`}
                 value={settings.legalHoldReason}
                 onChange={(e) => update("legalHoldReason", e.target.value)}
                 placeholder={i18n.t(
@@ -2827,12 +2833,13 @@ export default function BackupTab({
                 )}
               </div>
             )}
-            <label className="text-xs text-muted-foreground">
+            <label htmlFor={`${fieldId}-immutability`} className="text-xs text-muted-foreground">
               {i18n.t(
                 "policies:configurationPolicies.featureTabs.backupTab.immutability",
               )}
             </label>
             <select
+              id={`${fieldId}-immutability`}
               value={settings.immutabilityMode}
               onChange={(e) =>
                 update("immutabilityMode", e.target.value as ImmutabilityMode)

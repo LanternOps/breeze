@@ -417,6 +417,7 @@ function TdSynnexEcExpressPanel() {
                 if (e.key === 'Enter') void lookup();
               }}
               className="w-full rounded-md border bg-background py-1.5 pl-8 pr-2.5 text-sm"
+              aria-label={t('tdSynnexEcExpressPanel.sYNNEXSKUOrMfgPart')}
               placeholder={t('tdSynnexEcExpressPanel.sYNNEXSKUOrMfgPart')}
               data-testid="td-synnex-ec-lookup-query"
             />

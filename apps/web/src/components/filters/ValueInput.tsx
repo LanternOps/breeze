@@ -67,10 +67,13 @@ export function ValueInput({
     );
   }
 
+  const name = t('filterBar.value', { field: field?.label ?? '' });
+
   // Duration input for withinLast/notWithinLast
   if (operator === 'withinLast' || operator === 'notWithinLast') {
     return (
       <DurationInput
+        name={name}
         value={value as { amount: number; unit: string }}
         onChange={onChange}
         className={className}
@@ -82,6 +85,7 @@ export function ValueInput({
   if (operator === 'between') {
     return (
       <DateRangeInput
+        name={name}
         value={value as { from: Date; to: Date }}
         onChange={onChange}
         className={className}
@@ -98,6 +102,7 @@ export function ValueInput({
     const edit = (next: string[]) => onChange(keepBlank ? next : next.filter((v) => v.trim() !== ''));
     return (
       <MultiValueInput
+        name={name}
         value={items}
         onChange={edit}
         enumValues={field?.enumValues}
@@ -113,6 +118,7 @@ export function ValueInput({
     return (
       <select
         data-testid="value-enum-select"
+        aria-label={name}
         value={current}
         onChange={(e) => onChange(e.target.value)}
         className={`w-full rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring ${className}`}
@@ -142,6 +148,7 @@ export function ValueInput({
     return (
       <select
         data-testid="value-boolean-select"
+        aria-label={name}
         value={current}
         onChange={(e) => onChange(e.target.value === 'true')}
         className={`w-full rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring ${className}`}
@@ -161,6 +168,7 @@ export function ValueInput({
       <input
         type="number"
         data-testid="value-number-input"
+        aria-label={name}
         data-single-value=""
         value={numberInputValue(value)}
         // Empty is no number, not 0: the condition waits.
@@ -179,6 +187,7 @@ export function ValueInput({
       <input
         type={isDate ? 'date' : 'datetime-local'}
         data-testid="value-date-input"
+        aria-label={name}
         value={isDate ? dateInputValue(value) : dateTimeInputValue(value)}
         onChange={(e) => onChange(isDate ? e.target.value : heldDateTimeFromInput(e.target.value))}
         className={`w-full rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring ${className}`}
@@ -191,6 +200,7 @@ export function ValueInput({
     <input
       type="text"
       data-testid="value-text-input"
+      aria-label={name}
       data-single-value=""
       value={typeof value === 'string' ? value : ''}
       onChange={(e) => onChange(e.target.value)}
@@ -205,10 +215,12 @@ export function ValueInput({
 type DurationUnit = 'minutes' | 'hours' | 'days' | 'weeks' | 'months';
 
 function DurationInput({
+  name,
   value,
   onChange,
   className
 }: {
+  name: string;
   value: { amount: number; unit: string };
   onChange: (value: FilterValue) => void;
   className?: string;
@@ -232,12 +244,14 @@ function DurationInput({
     <div className={`flex items-center gap-2 ${className}`}>
       <input
         type="number"
+        aria-label={name}
         value={safeValue.amount}
         onChange={(e) => handleAmountChange(e.target.valueAsNumber)}
         min={1}
         className="w-20 rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
       />
       <select
+        aria-label={t('filterBar.valueUnit', { name })}
         value={safeValue.unit}
         onChange={(e) => handleUnitChange(e.target.value)}
         className="rounded-md border bg-background px-2 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
@@ -253,10 +267,12 @@ function DurationInput({
 }
 
 function DateRangeInput({
+  name,
   value,
   onChange,
   className
 }: {
+  name: string;
   value: { from: Date; to: Date };
   onChange: (value: FilterValue) => void;
   className?: string;
@@ -280,6 +296,7 @@ function DateRangeInput({
       <input
         type="date"
         data-testid="value-range-from"
+        aria-label={t('filterBar.valueFrom', { name })}
         value={dateStr(range?.from)}
         onChange={(e) => set('from', e.target.value)}
         className="rounded-md border bg-background px-2 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
@@ -288,6 +305,7 @@ function DateRangeInput({
       <input
         type="date"
         data-testid="value-range-to"
+        aria-label={t('filterBar.valueTo', { name })}
         value={dateStr(range?.to)}
         onChange={(e) => set('to', e.target.value)}
         className="rounded-md border bg-background px-2 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
@@ -297,12 +315,14 @@ function DateRangeInput({
 }
 
 function MultiValueInput({
+  name,
   value,
   onChange,
   enumValues,
   labelOf,
   className
 }: {
+  name: string;
   value: string[];
   onChange: (value: string[]) => void;
   enumValues?: string[];
@@ -378,6 +398,7 @@ function MultiValueInput({
             {label(v)}
             <button
               type="button"
+              aria-label={`${t('actions.remove')}: ${label(v)}`}
               onClick={() => removeValue(v)}
               className="rounded-full p-0.5 hover:bg-background"
             >
@@ -388,6 +409,7 @@ function MultiValueInput({
         {enumValues ? (
           <select
             data-testid="value-multi-add"
+            aria-label={name}
             value=""
             onChange={(e) => onChange([...value, e.target.value])}
             className="flex-1 min-w-[100px] h-7 bg-transparent px-2 text-sm outline-hidden"
@@ -400,6 +422,7 @@ function MultiValueInput({
         ) : (
         <input
           type="text"
+          aria-label={name}
           value={inputValue}
           onChange={(e) => setInputValue(e.target.value)}
           onKeyDown={handleKeyDown}

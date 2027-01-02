@@ -71,6 +71,7 @@ export function ConditionRow({
     onChange({ ...value, value: newValue });
   };
 
+  const fieldName = selectedField?.label ?? value.field;
   const ownEditor = selectedField && conditionEditor?.(selectedField, value, onChange);
 
   return (
@@ -90,6 +91,7 @@ export function ConditionRow({
             onChange={handleOperatorChange}
             operators={selectedField?.operators || []}
             fieldType={selectedField?.type || 'string'}
+            label={t('filterBar.operator', { field: fieldName })}
             fieldKey={value.field}
           />
 
@@ -109,6 +111,7 @@ export function ConditionRow({
         onClick={onRemove}
         disabled={!canRemove}
         className="inline-flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground transition hover:bg-muted hover:text-destructive disabled:opacity-40 disabled:cursor-not-allowed"
+        aria-label={t('filters.removeCondition')}
         title={t('filters.removeCondition')}
       >
         <Trash2 className="h-4 w-4" />

@@ -18,14 +18,39 @@ type ContextDownloader interface {
 	DownloadContext(ctx context.Context, remotePath, localPath string) error
 }
 
+// ObjectStreamer is optionally implemented by providers that can hand over
+// the bytes Download would write, without a local file. start is called as
+// each attempt begins and returns that attempt's writer: a retry sends the
+// object again from its first byte. Get one through Streamer.
+type ObjectStreamer interface {
+	StreamObject(ctx context.Context, remotePath string, start func() io.Writer) error
+}
+
+// Streamer returns p as an ObjectStreamer, or false when p, or a source it
+// may read from, only downloads into files.
+func Streamer(p BackupProvider) (ObjectStreamer, bool) {
+	if f, ok := p.(*FallbackProvider); ok {
+		for _, source := range f.providers {
+			if _, ok := Streamer(source); !ok {
+				return nil, false
+			}
+		}
+	}
+	s, ok := p.(ObjectStreamer)
+	return s, ok
+}
+
 // SourceSkipper is implemented by a provider that serves downloads from an
 // ordered list of sources (FallbackProvider: a local vault copy first, then
 // primary storage). DownloadSkipping reads from the sources after the first
 // skip, so a caller whose checks refuse the copy the first source returned
-// can read the same object from the next one.
+// can read the same object from the next one. The Stream variants need every
+// source to be an ObjectStreamer (see Streamer).
 type SourceSkipper interface {
 	DownloadSkipping(ctx context.Context, remotePath, localPath string, skip int) error
 	DownloadOnly(ctx context.Context, remotePath, localPath string, idx int) error
+	StreamSkipping(ctx context.Context, remotePath string, start func() io.Writer, skip int) error
+	StreamOnly(ctx context.Context, remotePath string, start func() io.Writer, idx int) error
 	SourceCount() int
 }
 

@@ -152,6 +152,7 @@ type Provider struct {
 var (
 	_ providers.BackupProvider    = (*Provider)(nil)
 	_ providers.ContextDownloader = (*Provider)(nil)
+	_ providers.ObjectStreamer    = (*Provider)(nil)
 	_ providers.DownloadPlanner   = (*Provider)(nil)
 )
 
@@ -289,18 +290,53 @@ func (p *Provider) Download(remotePath, localPath string) error {
 
 // DownloadContext fetches remotePath (an exact object key) into localPath.
 func (p *Provider) DownloadContext(ctx context.Context, remotePath, localPath string) error {
-	if remotePath == "" {
-		return sessionErr("object key is required")
-	}
 	if strings.TrimSpace(localPath) == "" {
 		return sessionErr("local destination path is required")
 	}
-	ctx, stop := p.merge(ctx)
-	defer stop()
-
 	if err := os.MkdirAll(filepath.Dir(localPath), 0o755); err != nil {
 		return fmt.Errorf("storage session: create destination directory: %w", err)
 	}
+	return p.fetch(ctx, remotePath, func(ctx context.Context, body io.Reader) error {
+		file, err := os.Create(localPath)
+		if err != nil {
+			return &localFileError{fmt.Errorf("storage session: create local destination file: %w", err)}
+		}
+		_, copyErr := io.Copy(providers.DownloadProgressWriter(ctx, file), body)
+		closeErr := file.Close()
+		if copyErr != nil {
+			_ = os.Remove(localPath)
+			return copyErr
+		}
+		if closeErr != nil {
+			_ = os.Remove(localPath)
+			return &localFileError{fmt.Errorf("storage session: close downloaded file: %w", closeErr)}
+		}
+		return nil
+	})
+}
+
+// StreamObject implements providers.ObjectStreamer.
+func (p *Provider) StreamObject(ctx context.Context, remotePath string, start func() io.Writer) error {
+	return p.fetch(ctx, remotePath, func(ctx context.Context, body io.Reader) error {
+		_, err := io.Copy(providers.DownloadProgressWriter(ctx, start()), body)
+		return err
+	})
+}
+
+// localFileError is a failure around the destination file, not of the
+// transfer: fetchOnce returns it as it is.
+type localFileError struct{ error }
+
+func (e *localFileError) Unwrap() error { return e.error }
+
+// fetch hands the object's body to save, again from the start after every
+// failure it may retry.
+func (p *Provider) fetch(ctx context.Context, remotePath string, save func(context.Context, io.Reader) error) error {
+	if remotePath == "" {
+		return sessionErr("object key is required")
+	}
+	ctx, stop := p.merge(ctx)
+	defer stop()
 
 	force := false
 	reResolves := 0
@@ -313,7 +349,7 @@ func (p *Provider) DownloadContext(ctx context.Context, remotePath, localPath st
 			return err
 		}
 		force = false
-		err = p.fetchOnce(ctx, obj, localPath)
+		err = p.fetchOnce(ctx, obj, save)
 		if err == nil {
 			return nil
 		}
@@ -743,7 +779,7 @@ type idleTimer interface {
 // production always uses time.AfterFunc.
 var idleAfterFunc = func(d time.Duration, f func()) idleTimer { return time.AfterFunc(d, f) }
 
-// fetchOnce GETs one resolved URL into localPath. It follows at most
+// fetchOnce GETs one resolved URL and hands its body to save. It follows at most
 // MaxRedirectHops redirects by hand: each hop is a fresh request with no
 // headers at all (never the session header, the agent credential or a
 // cookie), must stay on https (no downgrade), and must target a host the
@@ -751,7 +787,7 @@ var idleAfterFunc = func(d time.Duration, f func()) idleTimer { return time.Afte
 //
 // An idle watchdog aborts the attempt when no response or body bytes arrive
 // for p.idleTimeout; the failure is then reported as a storageStallError.
-func (p *Provider) fetchOnce(ctx context.Context, obj *resolvedObject, localPath string) (err error) {
+func (p *Provider) fetchOnce(ctx context.Context, obj *resolvedObject, save func(context.Context, io.Reader) error) (err error) {
 	parent := ctx
 	fetchCtx, cancelFetch := context.WithCancelCause(parent)
 	defer cancelFetch(nil)
@@ -819,14 +855,10 @@ func (p *Provider) fetchOnce(ctx context.Context, obj *resolvedObject, localPath
 		return statusErr
 	}
 
-	file, err := os.Create(localPath)
-	if err != nil {
-		return fmt.Errorf("storage session: create local destination file: %w", err)
-	}
-	_, copyErr := io.Copy(providers.DownloadProgressWriter(ctx, file), &progressReader{r: resp.Body, onRead: progress})
-	closeErr := file.Close()
-	if copyErr != nil {
-		_ = os.Remove(localPath)
+	if copyErr := save(ctx, &progressReader{r: resp.Body, onRead: progress}); copyErr != nil {
+		if local, ok := errors.AsType[*localFileError](copyErr); ok {
+			return local.error
+		}
 		if ctx.Err() != nil {
 			return fmt.Errorf("storage session: download cancelled: %w", ctx.Err())
 		}
@@ -834,10 +866,6 @@ func (p *Provider) fetchOnce(ctx context.Context, obj *resolvedObject, localPath
 			return newStorageTransportError("body read", copyErr)
 		}
 		return fmt.Errorf("storage session: write downloaded file: %w", copyErr)
-	}
-	if closeErr != nil {
-		_ = os.Remove(localPath)
-		return fmt.Errorf("storage session: close downloaded file: %w", closeErr)
 	}
 	return nil
 }

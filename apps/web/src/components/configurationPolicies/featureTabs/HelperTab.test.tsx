@@ -58,6 +58,13 @@ describe('HelperTab', () => {
     expect(screen.getByRole('switch', { name: 'Deploy Breeze Assist to devices' }).getAttribute('aria-checked')).toBe('false');
   });
 
+  it('names the endpoint messaging switch, the portal URL and the lifecycle select (#12858)', () => {
+    render(<HelperTab {...baseProps} existingLink={helperLink(true)} />);
+    expect(screen.getByRole('switch', { name: 'Endpoint messaging' })).toBe(screen.getByTestId('helper-endpoint-messaging'));
+    expect(screen.getByLabelText('Custom Portal URL').tagName).toBe('INPUT');
+    expect(screen.getByTestId('helper-lifecycle-mode')).toHaveAccessibleName();
+  });
+
   it('shows deploy off when a link without settings arrives after the first render', () => {
     const { rerender } = render(<HelperTab {...baseProps} />);
     rerender(<HelperTab {...baseProps} existingLink={{ ...helperLink(false), inlineSettings: null }} />);

@@ -31,6 +31,8 @@ vi.mock('../services/automationRuntime', async () => ({
 }));
 vi.mock('../services/featureConfigResolver', () => ({
   resolveAutomationsForDeviceWithPolicy: vi.fn(),
+  resolveAutomationsForDevicesWithPolicy: async (ids: string[]) =>
+    (await import('../__tests__/helpers/automationWinnersMock')).resolveAutomationsForDevicesWithPolicy(ids),
   resolveMaintenanceConfigForDevice: vi.fn(),
   isInMaintenanceWindow: vi.fn(),
 }));

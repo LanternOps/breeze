@@ -1208,8 +1208,9 @@ func (m *retainedManifest) release() {
 }
 
 // openVerifiedManifest retains the integrity package's vault retry and
-// attested key checks. Only segment transfers have byte limits.
-func openVerifiedManifest(ctx context.Context, provider providers.BackupProvider, id, key, workDir string, e *integrity.Expectation) (*manifestsource.ManifestSource, []string, error) {
+// attested key checks. Only segment transfers have byte limits. space: see
+// manifestsource.Options.CheckSpace.
+func openVerifiedManifest(ctx context.Context, provider providers.BackupProvider, id, key, workDir string, e *integrity.Expectation, space func(string, int64) error) (*manifestsource.ManifestSource, []string, error) {
 	fetch := func(ctx context.Context, p providers.BackupProvider, key, dst string, limit int64) error {
 		if _, ok := p.(providers.ContextDownloader); ok {
 			return downloadWithStallTimeout(ctx, manifestDownload{p, limit}, key, dst)
@@ -1218,7 +1219,7 @@ func openVerifiedManifest(ctx context.Context, provider providers.BackupProvider
 		return manifestsource.DownloadPlain(p, key, dst, limit)
 	}
 	var warnings []string
-	src, err := manifestsource.OpenManifest(provider, id, manifestsource.Options{Key: key, RootDir: workDir,
+	src, err := manifestsource.OpenManifest(provider, id, manifestsource.Options{Key: key, RootDir: workDir, CheckSpace: space,
 		FetchRoot: func(key, dir string) (string, string, error) {
 			file, w, err := integrity.DownloadVerifiedControlObjectVia(ctx, downloadWithStallTimeout, provider, e, integrity.RoleManifest, key, dir)
 			warnings = w
@@ -1247,7 +1248,7 @@ func (m manifestDownload) DownloadContext(ctx context.Context, key, dst string) 
 // pass. The caller must release it (on success; on error nothing is kept).
 func downloadVerifiedManifestRetained(ctx context.Context, provider providers.BackupProvider, snapshotID, workRoot string, e *integrity.Expectation, keep func(*SnapshotFile) bool, resets ...func()) (*Snapshot, []string, *retainedManifest, error) {
 	manifestKey := path.Join(snapshotRootDir, snapshotID, snapshotManifestKey)
-	src, warnings, err := openVerifiedManifest(ctx, provider, snapshotID, manifestKey, workRoot, e)
+	src, warnings, err := openVerifiedManifest(ctx, provider, snapshotID, manifestKey, workRoot, e, nil)
 	if err != nil {
 		if e.Attested() || providers.IsManifestDiskFull(err) {
 			return nil, nil, nil, err
@@ -1952,6 +1953,8 @@ type entrySpool struct {
 	batch      []SnapshotFile
 	n, content int
 	err        error
+	// room, when set, is asked before each write to dir.
+	room func(dir string) error
 }
 
 func (s *entrySpool) add(f *SnapshotFile) bool {
@@ -1972,6 +1975,11 @@ func (s *entrySpool) flush() {
 	if s.err != nil || len(s.batch) == 0 {
 		return
 	}
+	if s.room != nil {
+		if s.err = s.room(s.dir); s.err != nil {
+			return
+		}
+	}
 	if s.f == nil {
 		s.f, s.err = os.CreateTemp(s.dir, "restore-entries-*")
 		if s.err != nil {
@@ -1985,7 +1993,7 @@ func (s *entrySpool) flush() {
 }
 func (s *entrySpool) reset() {
 	s.close()
-	*s = entrySpool{dir: s.dir}
+	*s = entrySpool{dir: s.dir, room: s.room}
 }
 func (s *entrySpool) close() {
 	if s.f != nil {
@@ -2219,7 +2227,8 @@ func newRestoreScratch(root string) (string, func(), error) {
 	return dir, func() { release(); removeRestoreScratch(dir) }, nil
 }
 
-// CleanupRestoreScratch reclaims interrupted runs before accepting commands.
+// CleanupRestoreScratch reclaims interrupted runs. It may take minutes, and is
+// safe beside running commands: a live run holds the lock of its folder.
 func CleanupRestoreScratch(configured string) {
 	cleanupRestoreScratch(configured, os.TempDir())
 }
@@ -2322,7 +2331,7 @@ func sweepRestoreScratch(root string) {
 			switch {
 			case depth > 0 || name == "staging":
 				sweep(child, depth+1)
-			case matches(name, "restore-order-"):
+			case matches(name, "restore-order-"), matches(name, restoreTestPrefix+"-"):
 				discard = old
 			case matches(name, "restore-scratch-") || matches(name, "restore-run-"):
 				discard = restoreScratchAbandoned(child, filepath.Join(root, name), old)
@@ -2330,6 +2339,12 @@ func sweepRestoreScratch(root string) {
 			var size int64
 			if discard {
 				size = scratchBytes(child)
+				// The marks go last, so an interrupted sweep can be repeated.
+				for e := range restoreScratchEntries(child) {
+					if e.Name() != "owner" && e.Name() != "ready" && !remove(child, e.Name()) {
+						discard = false
+					}
+				}
 			}
 			_ = child.Close()
 			if depth == 1 {

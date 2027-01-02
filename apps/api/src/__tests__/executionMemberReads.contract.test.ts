@@ -319,5 +319,7 @@ describe('execution member reads', () => {
     expect(countCalls(batch, 'resolveFeatureLinkWinnerChunk')).toBe(1);
     expect(batch).toContain("{ groups: 'executionSafe', scan }");
     expect(countCalls(functionBody(resolver, 'resolveFeatureLinkWinnerChunk'), 'executionGroupsForDevices')).toBe(1);
+    expect(countCalls(functionBody(resolver, 'resolveAutomationsForDevicesWithPolicy'), 'resolveAutomationWinnerChunk')).toBe(1);
+    expect(countCalls(functionBody(resolver, 'resolveAutomationWinnerChunk'), 'executionGroupsForDevices')).toBe(1);
   });
 });

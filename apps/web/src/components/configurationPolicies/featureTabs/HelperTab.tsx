@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useId } from "react";
 import { LifeBuoy } from "lucide-react";
 import type { FeatureTabProps } from "./types";
 import { FEATURE_META } from "./types";
@@ -88,6 +88,7 @@ export default function HelperTab({
   onLinkChanged,
   parentLink,
 }: FeatureTabProps) {
+  const fieldId = useId();
   useTranslation("policies");
   const { save, remove, saving, error, clearError } = useFeatureLink(policyId);
   const isInherited = !!parentLink && !existingLink;
@@ -217,7 +218,7 @@ export default function HelperTab({
         {/* Endpoint messaging: independent of the tray options below. */}
         <div className="flex items-center justify-between gap-4 rounded-md border bg-background px-4 py-3">
           <div>
-            <p className="text-sm font-medium">
+            <p className="text-sm font-medium" id={`${fieldId}-endpointMessaging`}>
               {i18n.t("policies:configurationPolicies.featureTabs.helperTab.endpointMessaging")}
             </p>
             <p className="text-xs text-muted-foreground">
@@ -233,6 +234,7 @@ export default function HelperTab({
             type="button"
             role="switch"
             aria-checked={settings.endpointMessaging.enabled}
+            aria-labelledby={`${fieldId}-endpointMessaging`}
             data-testid="helper-endpoint-messaging"
             onClick={() =>
               update("endpointMessaging", {
@@ -435,12 +437,13 @@ export default function HelperTab({
 
             {/* Portal URL */}
             <div>
-              <label className="text-sm font-medium">
+              <label htmlFor={`${fieldId}-customPortalURL`} className="text-sm font-medium">
                 {i18n.t(
                   "policies:configurationPolicies.featureTabs.helperTab.customPortalURL",
                 )}
               </label>
               <input
+                id={`${fieldId}-customPortalURL`}
                 type="text"
                 value={settings.portalUrl ?? ""}
                 disabled={!settings.enabled}
@@ -459,12 +462,13 @@ export default function HelperTab({
 
             {/* Helper lifecycle mode (RD Session Hosts) */}
             <div>
-              <label className="text-sm font-medium">
+              <label htmlFor={`${fieldId}-lifecycleMode`} className="text-sm font-medium">
                 {i18n.t(
                   "policies:configurationPolicies.featureTabs.helperTab.lifecycleMode",
                 )}
               </label>
               <select
+                id={`${fieldId}-lifecycleMode`}
                 value={settings.lifecycleMode ?? "auto"}
                 disabled={!settings.enabled}
                 onChange={(e) =>

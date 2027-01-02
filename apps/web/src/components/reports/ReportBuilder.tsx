@@ -1102,6 +1102,7 @@ export default function ReportBuilder({
                         addEmailRecipient();
                       }
                     }}
+                    aria-label={t('reports.reportBuilder.recipients.emailAddress')}
                     placeholder={t('reports.reportBuilder.placeholders.email')}
                     className="h-9 flex-1 rounded-md border bg-background px-2 text-xs focus:outline-hidden focus:ring-2 focus:ring-ring"
                   />

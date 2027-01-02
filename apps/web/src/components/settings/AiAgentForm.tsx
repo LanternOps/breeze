@@ -551,6 +551,7 @@ export default function AiAgentForm({
               maxLength={INSTRUCTIONS_MAX}
               value={draft.instructions}
               onChange={(e) => patch({ instructions: e.target.value })}
+              aria-label={t('aiAgentsPage.sections.instructions')}
               data-testid="ai-agent-instructions"
             />
             <p className="text-xs text-muted-foreground">
