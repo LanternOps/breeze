@@ -4,6 +4,7 @@ import '@/lib/i18n';
 import { InheritChoice, type InheritChoiceOption } from '../../shared/InheritChoice';
 import InheritedField from '../../shared/InheritedField';
 import HashLink from '../../shared/HashLink';
+import { useMayChange } from '../PermissionFieldset';
 import type { PortalAccessPolicyField, PortalAccessPolicyValues, PortalAccessPolicyView } from '@breeze/shared';
 import {
   capabilityProviderSet,
@@ -127,7 +128,11 @@ export function PortalAccessPolicyForm({
     // Only a new view resets the box; the callback's identity is the owner's concern.
   }, [view]);
   const visible = new Set(visiblePolicyFields(capabilities));
-  const disabled = !view.canEdit;
+  // The route of the save asks for it, and `canEdit` does not say it.
+  const mayWrite = useMayChange('organizations', 'write');
+  const disabled = !view.canEdit || !mayWrite;
+  // The page of an organization says above its tabs that a person without the right can only read.
+  const pageSaysIt = view.owner.kind === 'org' && !mayWrite;
   const allowInherit = view.owner.kind === 'org';
   const sourceLabel = (field: PortalAccessPolicyField) =>
     view.inherited[field].source === 'partner'
@@ -198,7 +203,7 @@ export function PortalAccessPolicyForm({
 
   return (
     <div className="space-y-6" data-testid={`${ID}-form`}>
-      {disabled && (
+      {disabled && !pageSaysIt && (
         <p data-testid={`${ID}-read-only`} className="text-xs text-muted-foreground">{t('portalAccessPolicy.readOnly')}</p>
       )}
 

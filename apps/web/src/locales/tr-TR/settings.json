@@ -7544,6 +7544,7 @@
       "typeSaved": "Kuruluş türü kaydedildi"
     },
     "errors": {
+    "extensionsEmpty": "Hiçbir uzantı bir kuruluşa ayar eklemiyor.",
       "fetchDetails": "Kuruluş ayrıntıları getirilemedi",
       "generic": "Bir hata oluştu",
       "saveName": "Kuruluş adı kaydedilemedi",

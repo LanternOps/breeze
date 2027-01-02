@@ -7544,6 +7544,7 @@
       "typeSaved": "Tipo de organização salvo"
     },
     "errors": {
+    "extensionsEmpty": "Nenhuma extensão adiciona configurações a uma organização.",
       "fetchDetails": "Falha ao buscar detalhes da organização",
       "generic": "Ocorreu um erro",
       "saveName": "Falha ao salvar o nome da organização",

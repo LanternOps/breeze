@@ -7534,6 +7534,7 @@
       "typeSaved": "Type d’organisation enregistré"
     },
     "errors": {
+    "extensionsEmpty": "Aucune extension n’ajoute de paramètres à une organisation.",
       "fetchDetails": "Impossible de récupérer les détails de l’organisation",
       "generic": "Une erreur s’est produite",
       "saveName": "Impossible d’enregistrer le nom de l’organisation",

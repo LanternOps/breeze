@@ -7534,6 +7534,7 @@
       "typeSaved": "Tipo organizzazione salvato"
     },
     "errors": {
+    "extensionsEmpty": "Nessuna estensione aggiunge impostazioni a un'organizzazione.",
       "fetchDetails": "Impossibile recuperare i dettagli dell'organizzazione",
       "generic": "Si è verificato un errore",
       "saveName": "Impossibile salvare il nome dell'organizzazione",

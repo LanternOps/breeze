@@ -7539,6 +7539,7 @@
       "typeSaved": "Organization type saved"
     },
     "errors": {
+    "extensionsEmpty": "No extension adds settings to an organization.",
       "fetchDetails": "Failed to fetch organization details",
       "generic": "An error occurred",
       "saveName": "Failed to save organization name",

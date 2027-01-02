@@ -7478,6 +7478,7 @@
       "typeSaved": "Organisationstyp gespeichert"
     },
     "errors": {
+    "extensionsEmpty": "Keine Erweiterung fügt Einstellungen für eine Organisation hinzu.",
       "fetchDetails": "Organisationsdetails konnten nicht abgerufen werden",
       "generic": "Es ist ein Fehler aufgetreten",
       "saveName": "Der Name der Organisation konnte nicht gespeichert werden",

@@ -69,6 +69,7 @@ import { usePageItemName } from '../layout/usePageItemName';
 import { EntityLink } from '../shared/EntityLink';
 import { useOpensRecords } from '@/hooks/useOpensRecords';
 import AccessDenied from '../shared/AccessDenied';
+import { useOrgSettingsTabAccess } from './orgSettingsTabAccess';
 import PermissionFieldset, { ReadOnlyNote, lockedFields, useMayChange, useMayChangeAgentRules, useMayChangeOrganization } from './PermissionFieldset';
 
 type TabKey =
@@ -287,6 +288,8 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
     jwt.status === 'unresolved'
       ? 'unresolved'
       : jwt.claims.scope === 'partner' || jwt.claims.scope === 'system' ? 'allowed' : 'denied';
+
+  const tabAccess = useOrgSettingsTabAccess(activeTab);
 
   // The cards of the open tab that hold unsaved edits, by name.
   const [dirtyCards, setDirtyCards] = useState<ReadonlySet<string>>(NO_CARDS);
@@ -986,7 +989,6 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
       default:
         return (
           <div className="space-y-6">
-            <ReadOnlyNote allowed={mayChangeOrg} className="" />
             <section className={`rounded-lg border bg-card p-6 shadow-xs ${lockedFields(mayChangeOrg)}`}>
               <div className="space-y-2">
                 <h2 className="text-lg font-semibold">{t('orgSettingsPage.overview.title')}</h2>
@@ -1216,11 +1218,13 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
         </div>
       )}
 
+      {tabAccess.readOnly && <div data-testid="org-settings-read-only"><ReadOnlyNote allowed={false} className="" /></div>}
+
       <div className="grid gap-6 lg:grid-cols-[240px_minmax(0,1fr)]">
         <SettingsSectionNav
           groups={TAB_GROUPS.map(group => ({
             label: t(/* i18n-dynamic */ group.label),
-            items: group.items.filter(item => item.key !== 'domains' || domainsAccess === 'allowed').map(item => ({
+            items: group.items.filter(item => !tabAccess.hides(item.key) && (item.key !== 'domains' || domainsAccess === 'allowed')).map(item => ({
               ...item,
               href: item.key === 'contacts' ? `/organizations/${effectiveOrgId}#contacts` : undefined,
               label: t(/* i18n-dynamic */ item.label),
@@ -1234,7 +1238,10 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
           testIdPrefix="org-settings"
         />
 
-        <div className="min-w-0 space-y-6">{renderContent()}</div>
+        {/* What the page says above for the whole tab, its cards do not say again. */}
+        <div className={`min-w-0 space-y-6 ${tabAccess.readOnly ? '[&_[data-testid=settings-read-only]]:hidden [&_[data-testid=org-model-defaults-readonly]]:hidden' : ''}`} data-testid="org-settings-content">
+          {tabAccess.instead ?? renderContent()}
+        </div>
       </div>
       <ConfirmDialog
         open={leavingTo !== null}
