@@ -618,7 +618,7 @@
   "activity": {
     "title": "Aktivität",
     "columns": {
-      "state": "Status",
+      "state": "Monitorstatus",
       "openSince": "Offen seit",
       "episodesInWindow": "Episoden im Zeitfenster",
       "escalated": "Eskaliert",
