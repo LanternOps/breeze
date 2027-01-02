@@ -90,6 +90,8 @@ export function usePolicyDraft({ enabled, onCreated }: Options) {
   const [looking, setLooking] = useState(0);
   const { readUntilKnown, retry: checkAgain, state: checkState } = useLostAnswer();
   const [checkResult, setCheckResult] = useState<string | null>(null);
+  /** Counts the saves: a check from before one says nothing any more, the save does. */
+  const saves = useRef(0);
 
   // An explicit owner choice is never overwritten by a late default.
   const ownerTouched = useRef(false);
@@ -173,6 +175,7 @@ export function usePolicyDraft({ enabled, onCreated }: Options) {
   useEffect(() => {
     if (!unsure || looking > 0) return;
     let stopped = false;
+    const save = saves.current;
     void readUntilKnown(
       async () => {
         const policy = unanswered.current?.policy;
@@ -183,7 +186,7 @@ export function usePolicyDraft({ enabled, onCreated }: Options) {
       },
       { afterFailure: true },
     ).then((found) => {
-      if (found === 'absent') setCheckResult(i18n.t('policies:configurationPolicies.lostAnswer.policyNotCreated'));
+      if (found === 'absent' && saves.current === save) setCheckResult(i18n.t('policies:configurationPolicies.lostAnswer.policyNotCreated'));
     });
     return () => {
       stopped = true;
@@ -241,6 +244,7 @@ export function usePolicyDraft({ enabled, onCreated }: Options) {
         };
         return { ok: false, message: notKnown, settle: settle(policy), release };
       };
+      saves.current++;
       setCheckResult(null);
       setLooking((n) => n + 1);
       const run = (async (): Promise<EnsurePolicyResult> => {
