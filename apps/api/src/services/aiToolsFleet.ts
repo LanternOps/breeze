@@ -179,6 +179,8 @@ import { resolveReadableToolOrgScope, resolveWritableToolOrgId, type ToolReadOrg
 import { listFleetFindings } from './fleetFindings/query';
 import { techFacingDeviceConditions } from './deviceStats';
 import { countPatchScannedDevices } from './patchScanEvidence';
+import { summarizeRingCompliance } from './patchCompliance/ringCompliance';
+import { loadDeviceRingFacts } from './patchCompliance/standings';
 import {
   AI_TRIAGE_SYSTEM_MANAGED_ERROR_CODE,
   MANAGED_AUTOMATION_ERROR_CODE,
@@ -1574,6 +1576,7 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
         if (allowed && allowed.length === 0) {
           return JSON.stringify({
             snapshot: { totalDevices: 0, scannedDevices: 0, notScannedDevices: 0, compliantDevices: 0, nonCompliantDevices: 0, pendingPatches: 0, installedPatches: 0, failedPatches: 0, missingPatches: 0, siteScoped: true },
+            ringCompliance: summarizeRingCompliance([]),
             approvals: approvalStats[0],
             scope: complianceScope,
           });
@@ -1614,6 +1617,8 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
             missingPatches: Number(patchStats?.missing ?? 0),
             ...(siteScoped ? { siteScoped: true } : {}),
           },
+          // The same devices against their update rings' deadlines.
+          ringCompliance: summarizeRingCompliance(await loadDeviceRingFacts(populationConds)),
           approvals: approvalStats[0],
           scope: complianceScope,
         });

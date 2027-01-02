@@ -531,6 +531,8 @@
     "title": "Eski uyarı kuralları",
     "description": "Bir monitör tarafından yönetilmeyen bağımsız uyarı kuralları. Yanıtları, teslimatı ve yükseltmeyi bir arada almak için bunları dönüştürün.",
     "empty": "Dönüştürülmesi gereken bağımsız uyarı kuralı yok.",
+    "object": "eski uyarı kuralı",
+    "searchScope": "Uyarı kurallarını ada, şablona veya kuruluşa göre ara",
     "columns": {
       "name": "Ad",
       "template": "Şablon",
@@ -545,6 +547,8 @@
       "device": "Cihaz"
     },
     "convert": "Monitöre dönüştür",
+    "convertNamed": "Monitöre dönüştür: {{name}}",
+    "partnerWideLocked": "Bu kural her kuruluş için geçerlidir. Yalnızca hepsine erişimi olan bir kişi onu dönüştürebilir.",
     "converted": "Dönüştürüldü",
     "notConvertible": "Bu kuralın koşulları tek bir monitör olarak ifade edilemez.",
     "systemManaged": "Sistem tarafından yönetilen kural. Breeze bu uyarıyı kendisi oluşturur, bu nedenle dönüştürülecek bir şey yoktur.",
@@ -554,9 +558,17 @@
     },
     "truncated": "Tüm kurallar listelenmiyor. Burada gösterilen kuralları dönüştürün, ardından kalanları görmek için bu listeyi yeniden açın."
   },
+  "ruleLists": {
+    "filterNotHere": "Bu liste aynı anda yalnızca bir öneme ve bir duruma göre filtrelenebilir.",
+    "cut": "Yerleşik uyarıların tümü listelenmiyor. Bir kuruluşun tüm uyarılarını görmek için onu seçin.",
+    "noneInPart": "Okunan kuralların hiçbiri eşleşmiyor. Kuralların tümü okunmadı.",
+    "sortCut": "Kuralların yalnızca bir kısmı okunduğu için sıralanamazlar."
+  },
   "builtInRules": {
     "title": "Yerleşik uyarılar",
     "description": "Breeze'in kendisinin oluşturduğu uyarılar. Bir uyarıyı kendi kuruluşu için durdurmak üzere kapatın; zaten açık olan uyarılar siz çözene kadar açık kalır.",
+    "object": "yerleşik uyarı",
+    "searchScope": "Yerleşik uyarıları ada veya kuruluşa göre ara",
     "columns": {
       "name": "Ad",
       "organization": "Kuruluş",

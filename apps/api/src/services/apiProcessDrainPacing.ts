@@ -46,6 +46,13 @@ export const TAKER_VIEW_MAX_AGE_MS = 5_000;
  * the takers are still not clear.
  */
 export const CONTINUOUS_HOLD_LIMIT_MS = WS_RETRY_AFTER_BOUNDS[1] * 1_000;
+/**
+ * A drain held this long without once being free to close stops (#14833): its
+ * withdrawal already moved this process's plain HTTP to the takers, and they
+ * have not been clear for one dwell since. Waiting for the longer bounds only
+ * keeps that load on them. A shed withdraws nothing, so it has no such limit.
+ */
+export const FIRST_CLOSE_LIMIT_MS = 60_000;
 /** Default bound on the held time of one drain or shed, all holds together. */
 export const DEFAULT_MAX_HOLD_MS = 300_000;
 export const MAX_MAX_HOLD_MS = 1_800_000;
@@ -148,13 +155,20 @@ export function shutdownHintRate(summary: TakerSummary | null, wsRatePerSec: num
   return (TAKER_ACCEPT_SHARE * summary.takers.length * wsRatePerSec * scale) / (1 + summary.withdrawn);
 }
 
+/**
+ * `first_close`: a drain was held for {@link FIRST_CLOSE_LIMIT_MS} and never free to close;
+ * `continuous`: one unbroken hold reached its limit; `cumulative`: all holds
+ * together reached maxHoldMs.
+ */
+export type HoldLimit = 'first_close' | 'continuous' | 'cumulative';
+
 export interface PacerVerdict {
   hold: boolean;
   reason: HoldReason | null;
   /** Held time of this operation so far, all holds together. */
   heldMs: number;
   /** Set when a limit is reached: the caller stops the operation. */
-  limit: 'continuous' | 'cumulative' | null;
+  limit: HoldLimit | null;
   /** The takers as last read; null before a read or after a failed one. */
   summary: TakerSummary | null;
 }
@@ -166,6 +180,8 @@ export class TakerPacer {
   private clearSince: number | null = null;
   private heldMs = 0;
   private holdSince: number | null = null;
+  /** A step did not hold: the takers were clear long enough for a close. */
+  private wasFree = false;
   private lastStepAt: number;
   private readonly maxHoldMs: number;
   private readonly ignoreUnknownLoad: boolean;
@@ -200,8 +216,11 @@ export class TakerPacer {
     return null;
   }
 
-  /** Once a tick: whether to hold now, with the held time counted up to `now`. */
-  step(now: number): PacerVerdict {
+  /**
+   * Once a tick: whether to hold now, with the held time counted up to `now`.
+   * `withdrawn`: a drain, whose process no longer serves (a shed's does).
+   */
+  step(now: number, withdrawn = false): PacerVerdict {
     const reason = this.reason(now);
     const elapsed = Math.max(0, now - this.lastStepAt);
     this.lastStepAt = now;
@@ -213,8 +232,10 @@ export class TakerPacer {
       this.heldMs += elapsed;
       if (this.heldMs >= this.maxHoldMs) limit = 'cumulative';
       else if (now - this.holdSince >= Math.min(CONTINUOUS_HOLD_LIMIT_MS, this.maxHoldMs)) limit = 'continuous';
+      else if (withdrawn && !this.wasFree && this.heldMs >= FIRST_CLOSE_LIMIT_MS) limit = 'first_close';
     } else {
       this.holdSince = null;
+      this.wasFree = true;
     }
     return { hold: reason !== null, reason, heldMs: this.heldMs, limit, summary: this.currentSummary(now) };
   }

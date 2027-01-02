@@ -10,6 +10,8 @@ export interface ColumnChooserItem {
   locked?: boolean;
   /** Listed but cannot be shown here; the reason is displayed. */
   unavailableReason?: string | null;
+  /** What the column says, under its name. */
+  hint?: string;
   /** The heading it is listed under while it is not shown. Absent: under "Hidden". */
   group?: { id: string; label: string };
   /** Cannot be moved: it has no move buttons, and stands after the columns that can. */
@@ -150,6 +152,10 @@ export function ColumnChooser({
   const movable = shown.filter((i) => !i.fixedPlace);
   const nothingMatches = shownMatches.length === 0 && restMatches.length === 0;
 
+  const hintId = (item: ColumnChooserItem) => `${panelId}-hint-${item.id}`;
+  const hintLine = (item: ColumnChooserItem) =>
+    item.hint ? <span id={hintId(item)} className="text-xs text-muted-foreground">{item.hint}</span> : null;
+
   const renderShown = (item: ColumnChooserItem) => {
     const locked = item.locked === true;
     const idx = movable.indexOf(item);
@@ -169,9 +175,11 @@ export function ColumnChooser({
           }}
           className="h-4 w-4 rounded border-border disabled:cursor-not-allowed"
           aria-label={locked ? item.label : t('list.columns.hideColumn', { column: item.label })}
+          aria-describedby={item.hint ? hintId(item) : undefined}
         />
         <span className="flex min-w-0 flex-1 cursor-default flex-col">
           <span className="truncate">{item.label}</span>
+          {hintLine(item)}
           {locked && <span className="text-xs text-muted-foreground">{t('list.columns.alwaysShown')}</span>}
         </span>
         {!item.fixedPlace && (
@@ -224,9 +232,11 @@ export function ColumnChooser({
           onChange={() => toggle(item)}
           className="mt-0.5 h-4 w-4 rounded border-border disabled:cursor-not-allowed"
           aria-label={t('list.columns.showColumn', { column: item.label })}
+          aria-describedby={item.hint ? hintId(item) : undefined}
         />
         <span className="flex min-w-0 flex-col">
           <span>{item.label}</span>
+          {hintLine(item)}
           {reason && <span className="text-xs">{reason}</span>}
         </span>
       </label>

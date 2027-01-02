@@ -2452,6 +2452,7 @@
       "pending": "Genehmigung ausstehend",
       "needsApprovalRingTitle": "Der Update-Ring {{ring}} genehmigt diesen Patch nicht automatisch. Genehmigen Sie ihn manuell, um ihn zu installieren.",
       "needsApprovalNoRingTitle": "Mit der Patch-Richtlinie dieses Geräts ist kein Update-Ring verknüpft, daher wird dieser Patch nur nach manueller Genehmigung installiert.",
+      "approveNamed": "{{patch}} freigeben",
       "needsApprovalDeviceReportTitle": "Wartet darauf, dass dieses Gerät das Update erneut meldet: Seine Kategorie ist noch nicht bekannt, daher gelten Kategorieregeln und die automatische Genehmigung nicht. Nach einer manuellen Genehmigung installiert „Installieren“ auf diesem Gerät es sofort. Geplante Installationen lassen es aus, wenn der Update-Ring des Geräts Kategorielisten hat oder Funktionsupdates blockiert oder fixiert sind (blockiert ist der Standard, auch für ein Gerät ohne Ring) und es sich um ein Windows-Update handelt, dessen Titel dieses Gerät nicht gemeldet hat oder das eine Windows-Version nennt. Die erste geplante Ausführung nach dem nächsten Scan des Geräts schließt es ein, wenn die gemeldete Kategorie zugelassen ist.",
       "unnamedRing": "der verknüpfte Update-Ring",
       "ringLine": "Genehmigungen folgen dem Update-Ring: {{ring}}",
@@ -4180,7 +4181,7 @@
     "csvMetric": "Messgröße",
     "csvFresh": "Aktuelle Scans (innerhalb von {{days}} Tagen)",
     "loading": "Flottenstatus wird geladen…",
-    "retry": "Erneut versuchen",
+    "loadFailed": "Der Statusbericht konnte nicht geladen werden",
     "totalDevices": "Registrierte Geräte",
     "detected": "Konkurrenzprodukt erkannt",
     "cleanFresh": "Gescannt, nichts erkannt",
@@ -4606,6 +4607,9 @@
     "loadFailed": "Bereitstellungsschlüssel konnten nicht geladen werden.",
     "onlyNamed": "Es werden nur die Schlüssel mit dem Namen „{{name}}“ angezeigt.",
     "showAll": "Alle Schlüssel anzeigen",
+    "cut": "Es gibt mehr Schlüssel als die {{shown}} hier aufgeführten. Jeder noch gültige Schlüssel ist aufgeführt; nur die ältesten widerrufenen oder abgelaufenen fehlen. Sortierung und Suche berücksichtigen nur die aufgeführten Schlüssel.",
+    "object": "Bereitstellungsschlüssel",
+    "search": "Nach Name oder Image-Kennung suchen",
     "showParked_one": "{{count}} wartendes Gerät anzeigen, das mit „{{name}}“ registriert wurde",
     "showParked_other": "{{count}} wartende Geräte anzeigen, die mit „{{name}}“ registriert wurden",
     "rotatedSuccessor": "Rotationsnachfolger",
@@ -4624,8 +4628,7 @@
       "uses": "Registrierungen",
       "parked": "Wartend",
       "lastUsed": "Zuletzt verwendet",
-      "sources": "Quellnetzwerke",
-      "actions": "Aktionen"
+      "sources": "Quellnetzwerke"
     },
     "actions": {
       "mint": "Neuer Bereitstellungsschlüssel",

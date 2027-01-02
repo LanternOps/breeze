@@ -597,7 +597,7 @@ export async function getPersistedGroupAlerts(groupId: string, auth: AuthContext
   const groupAlerts = await db
     .select()
     .from(alerts)
-    .where(and(eq(alerts.orgId, group.orgId), inArray(alerts.id, alertIds)));
+    .where(and(eq(alerts.orgId, group.orgId), idIn(alerts.id, alertIds)));
   // Site axis: a restricted caller acking/resolving a group must not mutate
   // members on out-of-site devices.
   return filterAlertsBySiteScope(auth, groupAlerts);
@@ -651,7 +651,7 @@ async function reportUnwrittenAlerts(action: 'acknowledge' | 'resolve', unwritte
     visible = await withDbTransaction(async () => db
       .select({ id: alerts.id, status: alerts.status })
       .from(alerts)
-      .where(inArray(alerts.id, unwrittenIds)));
+      .where(idIn(alerts.id, unwrittenIds)));
   } catch (error) {
     captureException(error instanceof Error ? error : new Error(String(error)));
     return;
@@ -710,7 +710,7 @@ export async function mutateAlerts(alertRows: AlertRow[], action: 'acknowledge' 
       ? { status: 'acknowledged', acknowledgedAt: now, acknowledgedBy: userId }
       : { status: 'resolved', resolvedAt: now, resolvedBy: userId, resolutionReason: 'manual' as const })
     .where(and(
-      inArray(alerts.id, alertIds),
+      idIn(alerts.id, alertIds),
       action === 'acknowledge'
         ? eq(alerts.status, 'active')
         : inArray(alerts.status, [...RESOLVABLE_ALERT_STATUSES])
@@ -802,7 +802,7 @@ export async function mutateCorrelationGroup(
   // Defense-in-depth: persistedGroupAlerts is already site-filtered, but the
   // in-memory fallback re-fetches by id unfiltered, so re-apply the site axis
   // (RLS does NOT enforce it). No-op for in-scope ids / unrestricted callers.
-  const groupAlerts = persistedGroupAlerts ?? await filterAlertsBySiteScope(auth, await db.select().from(alerts).where(inArray(alerts.id, groupAlertIds)));
+  const groupAlerts = persistedGroupAlerts ?? await filterAlertsBySiteScope(auth, await db.select().from(alerts).where(idIn(alerts.id, groupAlertIds)));
   const result = await mutateAlerts(groupAlerts, action, auth.user.id);
   if (persistedGroupAlerts !== null && groupAlerts[0]) {
     await updatePersistedGroupStatus(groupId, groupAlerts[0].orgId, action === 'acknowledge' ? 'acknowledged' : 'resolved');
@@ -848,7 +848,7 @@ export async function acknowledgeAlertWithRelated(auth: AuthContext, alertId: st
     .where(or(eq(alertCorrelations.parentAlertId, alertId), eq(alertCorrelations.childAlertId, alertId)));
   const relatedIdsForMutation = links.map((link) => link.parentAlertId === alertId ? link.childAlertId : link.parentAlertId);
   const relatedAlertsRaw = relatedIdsForMutation.length > 0
-    ? await db.select().from(alerts).where(and(eq(alerts.orgId, alert.orgId), inArray(alerts.id, relatedIdsForMutation)))
+    ? await db.select().from(alerts).where(and(eq(alerts.orgId, alert.orgId), idIn(alerts.id, relatedIdsForMutation)))
     : [];
   // Site axis: a restricted caller must not acknowledge related alerts on
   // out-of-site devices via the correlation fan-out.

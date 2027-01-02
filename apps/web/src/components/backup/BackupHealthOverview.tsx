@@ -6,12 +6,13 @@ import { BACKUP_HEALTH_CURSOR_MISMATCH, type BackupHealthOrder, type BackupHealt
 
 import { formatNumber } from '@/lib/i18n/format';
 import { replaceUrl } from '@/lib/replaceUrl';
+import { setHashParams } from '@/lib/useHashParam';
 import { useHashState } from '@/lib/useHashState';
 import { cn, widthPercentClass } from '@/lib/utils';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { ErrorState } from '../shared/states/ErrorState';
 import BackupHealthDeviceTable from './BackupHealthDeviceTable';
-import { HEALTH_STATES, healthFiltersOfHash, healthOrderOfHash, healthRowsNeeded, NO_HEALTH_FILTERS, useHealthAddress, writeHealthFilters, type HealthFilters } from './backupHealthAddress';
+import { HEALTH_HASH_PREFIX, HEALTH_STATES, healthFiltersOfHash, healthOrderOfHash, healthRowsNeeded, NO_HEALTH_FILTERS, useHealthAddress, writeHealthFilters, type HealthFilters } from './backupHealthAddress';
 import { recencyBuckets, statusBuckets } from './backupHealthBuckets';
 import '../../lib/i18n';
 
@@ -183,7 +184,11 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
         setServerOrder(sorts.current);
         const added = cursor !== null && !restarted;
         shown.current = { of: wanted(), pages: same && !restarted ? shown.current.pages : reads };
-        if (restarted) setRestarts((n) => n + 1);
+        if (restarted) {
+          // The page that a link named is one of the list that was given up.
+          setHashParams({ [`${HEALTH_HASH_PREFIX}.page`]: '' });
+          setRestarts((n) => n + 1);
+        }
         setFailed(null);
         setAnswerOf(list);
         setRows((current) => mergeRows(added ? current : [], read));

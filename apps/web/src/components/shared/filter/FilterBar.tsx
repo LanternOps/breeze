@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState, type JSX } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { useTranslation } from 'react-i18next';
 import { SlidersHorizontal } from 'lucide-react';
 import type { FilterCondition, FilterConditionGroup, FilterFieldDefinition } from '@breeze/shared';
@@ -37,7 +37,7 @@ export function FilterBar({
   supports,
   search = false,
   groups,
-  advanced = true,
+  advanced: advancedWanted = true,
   presetChip,
   conditionEditor,
   describe,
@@ -50,6 +50,10 @@ export function FilterBar({
   const { t } = useTranslation('common');
   const narrow = useMediaQuery('(max-width: 639.98px)');
   const { filter } = state;
+  // Without a field to filter on, Add filter, Advanced and the drawer would open an empty list.
+  const fieldless = fields.length === 0 && deviceFields === undefined && !groups;
+  const advanced = advancedWanted && !fieldless;
+  const searchOnly = fieldless && quickFilters.length === 0 && !end;
   // What is on screen to be edited. A draft or an open edit is of one of these and goes when it changes,
   // so it is never applied to a filter the person did not see when starting it.
   const filterKey = JSON.stringify([state.listKey, state.unreadable, state.unreadableFilter, filter]);
@@ -79,6 +83,11 @@ export function FilterBar({
   const filtersRef = useRef<HTMLButtonElement>(null);
   const focusNext = useRef<number | FilterCondition | null>(null);
   const focusFallback = useCallback(() => (addRef.current ?? filtersRef.current)?.focus(), []);
+  const rootRef = useRef<HTMLDivElement>(null);
+  // Clear starts the search again and has no button to give the focus to: the new box takes it.
+  useEffect(() => {
+    if (fieldless && clears > 0) rootRef.current?.querySelector<HTMLElement>('[data-list-search]')?.focus();
+  }, [clears]);
 
   // Keyed on each message, so the same words said twice are read twice.
   const [said, setSaid] = useState({ n: 0, text: '' });
@@ -122,7 +131,8 @@ export function FilterBar({
   };
 
   const activeCount = ownConditions(filter, impliedConditions).length + (state.unreadable ? 1 : 0);
-  const clearable = activeCount > 0 || state.search !== '' || presetChip?.clearedWithFilters === true;
+  // The box itself is where a search that stands alone is emptied.
+  const clearable = activeCount > 0 || (state.search !== '' && !searchOnly) || presetChip?.clearedWithFilters === true;
 
   // A dialog the page opens from here must not have the drawer over it.
   const closingDrawer = (run: () => void) => () => {
@@ -189,7 +199,7 @@ export function FilterBar({
 
   return (
     // Beside a page's own buttons it takes its own line before it gets too narrow, and shrinks instead of overflowing.
-    <div className="min-w-0 grow basis-3xl space-y-2" data-testid={testId}>
+    <div ref={rootRef} className={searchOnly ? 'min-w-0 grow basis-64 space-y-2 sm:max-w-md' : 'min-w-0 grow basis-3xl space-y-2'} data-testid={testId}>
       <div role="status" aria-live="polite" className="sr-only" data-testid={idOf('live')}>
         <span key={said.n}>{said.text}</span>
       </div>
@@ -200,10 +210,11 @@ export function FilterBar({
           {chips.length > 0 ? (
             <ChipStrip chips={chips} filter={filter} holdsOne={lookup.holdsOne} onToggle={toggle} idOf={idOf} />
           ) : (
-            <div className="hidden flex-1 sm:block" />
+            !searchOnly && <div className="hidden flex-1 sm:block" />
           )}
+          {!searchOnly && (
           <div className="flex shrink-0 items-center gap-2">
-            {narrow ? (
+            {fieldless ? null : narrow ? (
               <button
                 ref={filtersRef}
                 type="button"
@@ -227,6 +238,7 @@ export function FilterBar({
             )}
             {end}
           </div>
+          )}
         </div>
         <ActiveChips
           filter={filter}
@@ -270,7 +282,7 @@ export function FilterBar({
         />
       </div>
       {!narrow && advancedPanel}
-      {narrow && (
+      {narrow && !fieldless && (
         <FilterDrawer open={drawerOpen} onClose={() => setDrawerOpen(false)} testId={idOf('drawer')}>
           {addFilter}
           {groupMenu}

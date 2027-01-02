@@ -39,7 +39,7 @@ function execution(overrides: Record<string, unknown> = {}) {
 function mockHistory(rows: Array<Record<string, unknown>>) {
   fetchWithAuthMock.mockImplementation(async (input: string, init?: RequestInit) => {
     const url = String(input);
-    if (url === `/devices/${DEVICE_ID}/scripts`) return jsonResponse({ data: rows });
+    if (url === `/devices/${DEVICE_ID}/scripts?output=excerpt`) return jsonResponse({ data: rows });
     if (url === '/scripts/executions/exec-1/cancel' && init?.method === 'POST') {
       return jsonResponse({ success: true });
     }
@@ -184,7 +184,7 @@ describe('DeviceScriptHistory Stop action (#5318)', () => {
   it('surfaces a failed stop instead of failing silently', async () => {
     fetchWithAuthMock.mockImplementation(async (input: string, init?: RequestInit) => {
       const url = String(input);
-      if (url === `/devices/${DEVICE_ID}/scripts`) return jsonResponse({ data: [execution({ status: 'running' })] });
+      if (url === `/devices/${DEVICE_ID}/scripts?output=excerpt`) return jsonResponse({ data: [execution({ status: 'running' })] });
       if (url === '/scripts/executions/exec-1/cancel' && init?.method === 'POST') {
         return jsonResponse({ error: 'Cannot cancel execution with status: completed' }, 409);
       }
