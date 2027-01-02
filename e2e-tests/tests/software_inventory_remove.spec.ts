@@ -1,9 +1,7 @@
 import type { Page } from '@playwright/test';
 import { test, expect } from '../fixtures';
+import { againAfterDeadlock, pgContainer, pinTemplateOrg } from '../helpers/devicesListPreview';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 // Software Inventory: remove an application from the devices in its drawer
 // (#14646, feature #14640). Four tests run in order on one set of data:
@@ -23,7 +21,6 @@ import { fileURLToPath } from 'node:url';
 // Serial: the tests depend on each other's runs, and share one worker's auth
 // state (the fixture writes the rotated refresh token back after each test).
 
-const directory = path.dirname(fileURLToPath(import.meta.url));
 const SEEDED_WINDOWS_DEVICE_ID = 'e65460f3-413c-4599-a9a6-90ee71bbc4ff';
 const TITLE = 'E2E Removal Title';
 const VENDOR = 'E2E Vendor';
@@ -38,22 +35,12 @@ const DEVICE_IDS = Array.from({ length: DEVICE_COUNT }, (_, i) => deviceUuid(i +
 const idList = DEVICE_IDS.map((id) => `'${id}'`).join(', ');
 const sqlLiteral = (value: string) => `'${value.replace(/'/g, "''")}'`;
 
-function pgContainer(): string {
-  if (process.env.E2E_PG_CONTAINER) return process.env.E2E_PG_CONTAINER;
-  const descriptor = process.env.E2E_STACK_FILE ?? path.resolve(directory, '../..', '.breeze-stack.json');
-  if (existsSync(descriptor)) {
-    const stack = JSON.parse(readFileSync(descriptor, 'utf8')) as { pgContainer?: string };
-    if (stack.pgContainer) return stack.pgContainer;
-  }
-  return 'breeze-postgres';
-}
-
 function psql(sql: string): string {
-  return execFileSync(
+  return againAfterDeadlock(() => execFileSync(
     'docker',
     ['exec', '-i', pgContainer(), 'psql', '-U', 'breeze', '-d', 'breeze', '-q', '-At', '-F', '|', '-v', 'ON_ERROR_STOP=1', '-f', '-'],
-    { input: sql, encoding: 'utf8' },
-  ).trim();
+    { input: sql, encoding: 'utf8', stdio: 'pipe' },
+  )).trim();
 }
 
 /** Runs `sql` in one transaction under system scope (forced RLS would otherwise match zero rows). */
@@ -122,32 +109,22 @@ function drawerHash(filter?: object): string {
   return `#${parts.join('&')}`;
 }
 
-/** Scopes the session to the seeded organization (bulk actions are off in the all-organizations view). */
-async function chooseOrganization(page: Page, orgId: string, orgName: string) {
-  await page.goto('/software-inventory');
-  const trigger = page.getByTestId('org-switcher-trigger');
-  await expect(trigger).toBeVisible({ timeout: 15_000 });
-  // With one organization the session may already be scoped to it.
-  const alreadyThere = await expect(trigger)
-    .toHaveAttribute('data-scope', 'org', { timeout: 5_000 })
-    .then(() => expect(page.getByTestId('org-switcher-label')).toHaveText(orgName, { timeout: 2_000 }))
-    .then(() => true, () => false);
-  if (!alreadyThere) {
-    await trigger.click();
-    const search = page.getByTestId('org-switcher-search');
-    if (await search.isVisible().catch(() => false)) await search.fill(orgName);
-    await page.getByTestId(`org-option-${orgId}`).or(page.getByTestId(`org-recent-${orgId}`)).first().click();
-  }
-  await expect(trigger).toHaveAttribute('data-scope', 'org');
+/**
+ * Opens the inventory at `hash` in the seeded organization (bulk actions are off in the all-organizations view).
+ * The organization is set before the page loads and not through the switcher: a switch loads the page's content
+ * again after the switcher shows the new name and writes the address once more, which can take away a drawer that
+ * was put into it meanwhile.
+ */
+async function openInventory(page: Page, orgName: string, hash: string) {
+  await pinTemplateOrg(page);
+  await page.goto(`/software-inventory${hash}`);
+  await expect(page.getByTestId('org-switcher-trigger')).toHaveAttribute('data-scope', 'org', { timeout: 15_000 });
   await expect(page.getByTestId('org-switcher-label')).toHaveText(orgName);
 }
 
 /** Opens the drawer of the spec's title through its hash, on a fresh load, and waits for its list. */
-async function openDrawer(page: Page, orgId: string, orgName: string, filter?: object) {
-  await chooseOrganization(page, orgId, orgName);
-  await page.goto(`/software-inventory${drawerHash(filter)}`);
-  // The hash alone is a same-document navigation from /software-inventory: load it fresh.
-  await page.reload();
+async function openDrawer(page: Page, orgName: string, filter?: object) {
+  await openInventory(page, orgName, drawerHash(filter));
   await expect(page.getByTestId('software-app-devices-drawer')).toBeVisible({ timeout: 20_000 });
   await expect(page.getByTestId(`${LIST}-table-select-page`)).toBeVisible({ timeout: 20_000 });
 }
@@ -198,7 +175,7 @@ test.describe('Software Inventory: remove an application from its devices', () =
 
   test('remove from the drawer with 12 devices asks for the typed count', async ({ authedPage: page }) => {
     test.setTimeout(120_000);
-    await openDrawer(page, orgId, orgName);
+    await openDrawer(page, orgName);
     await expect(rowCheckboxes(page)).toHaveCount(DEVICE_COUNT, { timeout: 20_000 });
     // Nothing was removed yet: every Removal cell is "-".
     expect(await removalCellsWithState(page)).toBe(0);
@@ -237,17 +214,18 @@ test.describe('Software Inventory: remove an application from its devices', () =
     // Queued (or waiting, for the offline devices): every device has a Removal state.
     await expect.poll(() => removalCellsWithState(page), { timeout: 20_000 }).toBe(DEVICE_COUNT);
 
-    const run = latestRun();
-    expect(run.targets).toBe(DEVICE_COUNT);
-    expect(run.byStatus).toBe(`queued:${DEVICE_COUNT}`);
+    expect(latestRun().targets).toBe(DEVICE_COUNT);
+    // A command counts as running while the server tries to reach its device, and as queued again after that.
+    await expect.poll(() => latestRun().byStatus, { timeout: 20_000 }).toBe(`queued:${DEVICE_COUNT}`);
   });
 
   test('stop a run', async ({ authedPage: page }) => {
     test.setTimeout(120_000);
+    await expect.poll(() => latestRun().byStatus, { message: 'test 1 left a run with every target queued', timeout: 20_000 })
+      .toBe(`queued:${DEVICE_COUNT}`);
     const before = latestRun();
-    expect(before.byStatus, 'test 1 left a run with every target queued').toBe(`queued:${DEVICE_COUNT}`);
 
-    await openDrawer(page, orgId, orgName);
+    await openDrawer(page, orgName);
     await expect.poll(() => removalCellsWithState(page), { timeout: 20_000 }).toBe(DEVICE_COUNT);
 
     const stop = page.getByTestId('software-removal-stop');
@@ -290,7 +268,7 @@ test.describe('Software Inventory: remove an application from its devices', () =
     expect(failed).toHaveLength(3);
     psqlSystem(`DELETE FROM device_commands WHERE type = 'software_uninstall' AND device_id IN (${idList});`);
 
-    await openDrawer(page, orgId, orgName, {
+    await openDrawer(page, orgName, {
       operator: 'AND',
       conditions: [{ field: 'softwareRemoval.status', operator: 'equals', value: 'failed' }],
     });
@@ -324,7 +302,7 @@ test.describe('Software Inventory: remove an application from its devices', () =
     await expect.poll(() => latestRun().id, { timeout: 20_000 }).not.toBe(stopped.id);
     const retry = latestRun();
     expect(retry.targets).toBe(3);
-    expect(retry.byStatus).toBe('queued:3');
+    await expect.poll(() => latestRun().byStatus, { timeout: 20_000 }).toBe('queued:3');
     const retried = psqlSystem(
       `SELECT target_device_uuid FROM software_removal_run_targets WHERE run_id = '${retry.id}' ORDER BY 1;`,
     ).split('\n').filter(Boolean);
@@ -333,12 +311,10 @@ test.describe('Software Inventory: remove an application from its devices', () =
 
   test('remove from a row', async ({ authedPage: page }) => {
     test.setTimeout(120_000);
-    const retry = latestRun();
-    expect(retry.byStatus, 'test 3 left a run of three queued devices').toBe('queued:3');
+    await expect.poll(() => latestRun().byStatus, { message: 'test 3 left a run of three queued devices', timeout: 20_000 })
+      .toBe('queued:3');
 
-    await chooseOrganization(page, orgId, orgName);
-    await page.goto('/software-inventory#inventory');
-    await page.reload();
+    await openInventory(page, orgName, '#inventory');
     await page.getByTestId('software-titles-search').fill(TITLE);
     const table = page.getByTestId('software-titles-table');
     const rowId = JSON.stringify([TITLE, VENDOR]);

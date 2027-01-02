@@ -4,7 +4,7 @@ import { waitForAppReady } from '../pages/hydration';
 
 /**
  * W04 #10368: run on an isolated worktree stack after W02, with
- * BREEZE_WISP_ENABLED=true and E2E_WISP_ENABLED=1. Seed an entitled
+ * BREEZE_WISP_ENABLED=true, BREEZE_AI_AGENTS_ENABLED=true, IS_HOSTED=true and E2E_WISP_ENABLED=1. Seed an entitled
  * partner-scoped user with an ACTIVE partner-wide grant, a ticket in its
  * ceiling (E2E_WISP_TICKET_ID), and an accessible device in that ceiling
  * (E2E_WISP_DEVICE_ID) that is not already linked or a concern subject.

@@ -26,6 +26,7 @@ export class RmmCustomFieldImportPage extends BasePage {
   valFileInput = () => this.page.getByTestId('cf-val-file-input');
   valMapSelect = (header: string) => this.page.getByTestId(`cf-val-map-${header}`);
   valFieldKeyInput = (header: string) => this.page.getByTestId(`cf-val-fieldkey-${header}`);
+  valMode = () => this.page.getByTestId('cf-val-mode');
   valPreviewButton = () => this.page.getByTestId('cf-val-preview');
   valCommitButton = () => this.page.getByTestId('cf-val-commit');
   valSummary = () => this.page.getByTestId('cf-val-summary');

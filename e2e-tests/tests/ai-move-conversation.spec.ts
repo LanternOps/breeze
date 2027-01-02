@@ -51,6 +51,9 @@ function pgContainer(): string {
   return 'breeze-postgres';
 }
 
+/** Its own user: signing out ends every session of a user, also those of the other workers. */
+const SIGNOUT_EMAIL = 'move-signout@breeze.local';
+
 interface Seed {
   org2: string;
   tag: string;
@@ -61,6 +64,8 @@ interface Seed {
   T: string;
   S: string;
   M: string;
+  signoutA: string;
+  signoutB: string;
 }
 
 /** Runs seed-ai-move-conversation.sql inside the stack's Postgres; returns what it printed. */
@@ -86,6 +91,8 @@ function seedSessions(): Seed {
     T: pick('SESSION_T'),
     S: pick('SESSION_S'),
     M: pick('SESSION_M'),
+    signoutA: pick('SIGNOUT_A'),
+    signoutB: pick('SIGNOUT_B'),
   };
 }
 
@@ -168,7 +175,7 @@ test.describe('AI chat: move conversations between the side panel and the AI Ass
     await expect(ws.tabTitle(0)).toContainText(title('A'));
     await expect(ws.composer()).toHaveValue('draft one');
     await expect.poll(() => panelSessionId(page)).toBeNull();
-    await expect(chat.sidebar()).toHaveAttribute('inert');
+    await expect(chat.dock()).toHaveAttribute('inert');
     // The tab hydrated and attached once; the panel's own attach was before.
     await expect.poll(() => streamsOf(reqs, seed.A)).toBe(2);
     expect(hydratesOf(reqs, seed.A)).toBe(2);
@@ -445,15 +452,15 @@ test.describe('AI chat: move conversations between the side panel and the AI Ass
     const reqs = recordSessionRequests(page);
     const login = new LoginPage(page);
     await login.goto();
-    await login.login(process.env.E2E_ADMIN_EMAIL!, process.env.E2E_ADMIN_PASSWORD!);
+    await login.login(SIGNOUT_EMAIL, process.env.E2E_ADMIN_PASSWORD!);
     const chat = new AiChatPage(page);
     const ws = new AiWorkspacePage(page);
 
-    await ws.goto(`#session=${seed.A}`);
+    await ws.goto(`#session=${seed.signoutA}`);
     await expect(ws.tabs()).toHaveCount(1);
     await chat.openPanel();
-    await chat.pickFromHistory(seed.B);
-    await expect.poll(() => panelSessionId(page)).toBe(seed.B);
+    await chat.pickFromHistory(seed.signoutB);
+    await expect.poll(() => panelSessionId(page)).toBe(seed.signoutB);
     const keys = () => page.evaluate(() => [localStorage.getItem('breeze-workspace'), localStorage.getItem('breeze-ai-chat')]);
     expect((await keys()).every((v) => v !== null)).toBe(true);
 
@@ -463,7 +470,7 @@ test.describe('AI chat: move conversations between the side panel and the AI Ass
 
     clearLoginRateLimit();
     await login.goto();
-    await login.login(process.env.E2E_ADMIN_EMAIL!, process.env.E2E_ADMIN_PASSWORD!);
+    await login.login(SIGNOUT_EMAIL, process.env.E2E_ADMIN_PASSWORD!);
     await ws.goto();
     await expect(ws.emptyOpenPast()).toBeVisible();
     await expect(ws.tabs()).toHaveCount(0);

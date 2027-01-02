@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import { waitForLoginFormReady } from './hydration';
 
 export class LoginPage {
   url = '/login';
@@ -17,6 +18,7 @@ export class LoginPage {
   async goto() {
     await this.page.goto(this.url);
     await this.heading().waitFor();
+    await waitForLoginFormReady(this.page);
   }
 
   async login(email: string, password: string) {

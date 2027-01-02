@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test';
 /**
  * Reattach a reinstalled machine (#8318 wave 2-3): the device page's
  * possible-replacement banner → the reattach dialog → confirm → pending, and
@@ -17,34 +18,13 @@
  * apps/api/src/__tests__/integration/deviceReattachRoute.integration.test.ts.
  */
 import { test, expect } from '../fixtures';
+import { sql, sqlValue } from '../helpers/devicesListPreview';
 import { clearRefreshState } from '../test-helpers';
 import { DeviceReattachPage } from '../pages/DeviceReattachPage';
-import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import { fileURLToPath } from 'node:url';
-import path from 'node:path';
 
-const dirname = path.dirname(fileURLToPath(import.meta.url));
 /** The seeded Windows device (seed-fixtures.sql); new rows copy its org and site. */
 const SEEDED_DEVICE_ID = 'e65460f3-413c-4599-a9a6-90ee71bbc4ff';
-
-function pgContainer(): string {
-  if (process.env.E2E_PG_CONTAINER) return process.env.E2E_PG_CONTAINER;
-  const file = process.env.E2E_STACK_FILE ?? path.resolve(dirname, '../..', '.breeze-stack.json');
-  if (existsSync(file)) {
-    const data = JSON.parse(readFileSync(file, 'utf8'));
-    if (data.pgContainer) return data.pgContainer;
-  }
-  return 'breeze-postgres';
-}
-
-function sql(statement: string): void {
-  execFileSync('docker', ['exec', '-i', pgContainer(), 'psql', '-U', 'breeze', '-d', 'breeze',
-    '-v', 'ON_ERROR_STOP=1', '-f', '-'], {
-    encoding: 'utf8', input: `BEGIN; SELECT set_config('breeze.scope','system',true);\n${statement}\nCOMMIT;`,
-  });
-}
 
 const literal = (value: string) => `'${value.replaceAll("'", "''")}'`;
 
@@ -58,10 +38,7 @@ function insertDevice(id: string, hostname: string, extra: { columns: string; va
   `);
 }
 
-function orgOf(id: string): string {
-  return execFileSync('docker', ['exec', '-i', pgContainer(), 'psql', '-U', 'breeze', '-d', 'breeze', '-At',
-    '-c', `SELECT org_id FROM devices WHERE id=${literal(id)}`], { encoding: 'utf8' }).trim();
-}
+const orgOf = (deviceId: string): string => sqlValue(`SELECT org_id FROM devices WHERE id = ${literal(deviceId)}::uuid;`);
 
 function cleanup(ids: string[]): void {
   sql(`
@@ -84,7 +61,11 @@ function side(hostname: string, extra: Record<string, unknown> = {}) {
 test.describe.configure({ mode: 'serial' });
 test.beforeEach(clearRefreshState);
 
-test('possible-replacement banner → reattach dialog → confirm → pending', async ({ authedPage: page }) => {
+/** Opens the reattach dialog of a seeded device with one candidate and ticks what Reattach asks for, then runs `then`. */
+async function withFilledDialog(
+  page: Page,
+  then: (dialog: { reattach: DeviceReattachPage; expected: Record<string, unknown>; requested: () => Record<string, unknown> | null }) => Promise<void>,
+): Promise<void> {
   const sourceId = randomUUID();
   const targetId = randomUUID();
   const oldName = `E2E-REATTACH-OLD-${targetId.slice(0, 8)}`;
@@ -105,7 +86,8 @@ test('possible-replacement banner → reattach dialog → confirm → pending', 
       osChanged: false, requiresRestore: false, targetVersion,
     };
     let requested: Record<string, unknown> | null = null;
-    await page.route(new RegExp(`/api/v1/devices/${sourceId}/reinstall-candidates$`), async (route) => {
+    // The app adds `?orgId=` when one organization is chosen.
+    await page.route(new RegExp(`/api/v1/devices/${sourceId}/reinstall-candidates(?:\\?|$)`), async (route) => {
       await route.fulfill({
         json: {
           source: { deviceId: sourceId, parked: false, rebindSupported: true, ...side(newName) },
@@ -118,7 +100,7 @@ test('possible-replacement banner → reattach dialog → confirm → pending', 
         },
       });
     });
-    await page.route(new RegExp(`/api/v1/devices/${sourceId}/reattach$`), async (route) => {
+    await page.route(new RegExp(`/api/v1/devices/${sourceId}/reattach(?:\\?|$)`), async (route) => {
       requested = route.request().postDataJSON();
       await route.fulfill({
         status: 202,
@@ -146,24 +128,48 @@ test('possible-replacement banner → reattach dialog → confirm → pending', 
     await reattach.possession().check();
     await reattach.confirmName().fill(oldName.toLowerCase());
     await expect(reattach.submit()).toBeEnabled();
+    await then({
+      reattach,
+      requested: () => requested,
+      expected: {
+        targetDeviceId: targetId,
+        targetVersion,
+        possessionConfirmed: true,
+        confirmTargetName: oldName.toLowerCase(),
+        restoreDecommissioned: false,
+        acknowledgeOsChange: false,
+        // The level the person was shown.
+        expectedEvidenceLevel: 'hint',
+      },
+    });
+  } finally {
+    cleanup([sourceId, targetId]);
+  }
+}
+
+test('possible-replacement banner → reattach dialog → confirm → pending', async ({ authedPage: page }) => {
+  // High enough for the whole dialog; the next test is about a laptop's window.
+  await page.setViewportSize({ width: 1280, height: 1100 });
+  await withFilledDialog(page, async ({ reattach, expected, requested }) => {
     await reattach.submit().click();
 
     await expect(reattach.pending()).toBeVisible();
-    expect(requested).toEqual({
-      targetDeviceId: targetId,
-      targetVersion,
-      possessionConfirmed: true,
-      confirmTargetName: oldName.toLowerCase(),
-      restoreDecommissioned: false,
-      acknowledgeOsChange: false,
-    });
+    expect(requested()).toEqual(expected);
     await reattach.done().click();
     await expect(reattach.dialog()).toHaveCount(0);
     await expect(reattach.bannerPending()).toBeVisible();
     await expect(reattach.reattachButton()).toHaveCount(0);
-  } finally {
-    cleanup([sourceId, targetId]);
-  }
+  });
+});
+
+test('the dialog can be sent in a window 720 px high', async ({ authedPage: page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await withFilledDialog(page, async ({ reattach }) => {
+    // Only from here on, so that a fault before it still turns this red. Take it out when the page is right.
+    test.fail(true, 'The dialog is higher than the window and does not scroll: its buttons cannot be reached.');
+    await reattach.submit().click();
+    await expect(reattach.pending()).toBeVisible();
+  });
 });
 
 test('a reattached record shows the Reinstalled badge', async ({ authedPage: page }) => {

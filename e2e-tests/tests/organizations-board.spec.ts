@@ -98,7 +98,7 @@ test.describe('organizations board', () => {
     // inserts the row directly), so it is the seed for a visible badge. This spec creates
     // only one org (`org`) up front, so a second org is created here for the "Nothing
     // linked" case (mirroring the orgA/orgB pattern organization-record.spec.ts uses).
-    await test.step('Integrations column shows a never-synced DNS badge and Nothing linked; the Unlinked filter is reachable', async () => {
+    await test.step('Integrations column shows a DNS badge with the failed first sync and Nothing linked; the Unlinked filter is reachable', async () => {
       const orgB = await apiJson<{ id: string; name: string }>(page.request, token, 'post', '/api/v1/orgs/organizations', {
         name: `E2E Board B ${stamp}`,
         slug: `e2e-board-b-${stamp}`,
@@ -112,23 +112,33 @@ test.describe('organizations board', () => {
         // 'on-prem-http' SSRF mode allows plain http:// on-prem hostnames.
         config: { apiEndpoint: 'http://pihole.e2e.local/api' },
       });
+      // The create schedules a first sync, and no such host answers it. Wait for its end: until then
+      // the badge says "Never synced", and the board does not read again by itself.
+      await expect.poll(async () => {
+        const list = await apiJson<{ data: { lastSyncStatus: string | null }[] }>(page.request, token, 'get', `/api/v1/dns-security/integrations?orgId=${org.id}`);
+        return list.data[0]?.lastSyncStatus;
+      }, { timeout: 60_000 }).toBe('error');
       await board.goto();
       await expect(board.columnIntegrations()).toBeVisible();
       // New organizations come last: with more than one page they are only found by a search. Both names hold the stamp.
       await board.search().fill(stamp);
       const dns = board.badge(org.id, 'dns_filter');
       await expect(dns).toBeVisible();
-      await expect(dns).toHaveAttribute('title', 'Never synced');
+      await expect(dns).toHaveAttribute('title', 'Last sync failed');
       await expect(board.nothingLinked(orgB.id)).toBeVisible();
 
       // No partner connector is configured in the E2E stack, so no org can be "not linked":
       // the Unlinked cell and filter exist (the caller has connected_apps:read) and count 0.
       await expect(board.bandUnlinkedCount()).toHaveText('0');
       await board.filterUnlinked().click();
-      await expect(board.bandUnlinked()).toHaveAttribute('aria-pressed', 'true');
+      await expect(board.filterUnlinked()).toHaveAttribute('aria-pressed', 'true');
       await expect(page).toHaveURL(/filters=/);
+      // The figure counts all organizations, so it is pressed only while nothing else narrows the list.
+      await expect(board.bandUnlinked()).toHaveAttribute('aria-pressed', 'false');
       await expect(board.row(org.id)).toHaveCount(0);
       await expect(board.row(orgB.id)).toHaveCount(0);
+      await board.search().fill('');
+      await expect(board.bandUnlinked()).toHaveAttribute('aria-pressed', 'true');
     });
   });
 });

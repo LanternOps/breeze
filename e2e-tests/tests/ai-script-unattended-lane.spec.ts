@@ -7,6 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { skipProductTour } from '../helpers/skipProductTour';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -92,9 +93,9 @@ test.describe('AI script authoring — unattended lane', () => {
   let authedPage: Page;
   test.setTimeout(120_000);
 
-  test.beforeAll(async ({ browser, workerStorageState }) => {
+  test.beforeAll(async ({ openWorkerContext }) => {
     seed = seedLane();
-    ctx = await browser.newContext({ storageState: workerStorageState });
+    ctx = await openWorkerContext();
     authedPage = await ctx.newPage();
   });
   test.afterAll(async ({ workerStorageState }) => {
@@ -116,7 +117,7 @@ test.describe('AI script authoring — unattended lane', () => {
 
     // Both halves of the effective view are on the page because both rows
     // exist: partner ceiling (unattended_allowed) AND org grant (enabled).
-    expect(psql(`SELECT count(*) FROM ai_script_policies WHERE (org_id = '${seed.orgId}' AND unattended_enabled) OR (org_id IS NULL AND unattended_allowed)`)).toBe('2');
+    expect(psql(`SELECT count(*) FROM ai_script_policies WHERE (org_id = '${seed.orgId}' AND unattended_enabled) OR (partner_id = (SELECT partner_id FROM organizations WHERE id = '${seed.orgId}') AND unattended_allowed)`)).toBe('2');
     expect(psql(`SELECT state FROM ai_script_lane_state WHERE org_id = '${seed.orgId}'`)).toBe('closed');
   });
 
@@ -158,9 +159,7 @@ test.describe('AI script authoring — unattended lane', () => {
     await settings.enableToggle.click();
     await expect(settings.enableToggle).toBeChecked();
     await settings.save.click();
-    await expect(
-      authedPage.getByTestId('script-authoring-error').or(authedPage.getByTestId('script-authoring-stepup')),
-    ).toBeVisible({ timeout: 30_000 });
+    await expect(settings.orgError).toContainText('no authenticator app or passkey', { timeout: 30_000 });
     expect(psql(`SELECT unattended_enabled::text FROM ai_script_policies WHERE org_id = '${seed.orgId}'`)).toBe('false');
 
     // Restore the seeded grant for the remaining cases.
@@ -178,9 +177,7 @@ test.describe('AI script authoring — unattended lane', () => {
     // Reset is the same privileged transition as enabling: without a factor
     // to step up with, the requirement is surfaced and the lane stays open.
     await settings.laneReset.click();
-    await expect(
-      authedPage.getByTestId('script-authoring-error').or(authedPage.getByTestId('script-authoring-stepup')),
-    ).toBeVisible({ timeout: 30_000 });
+    await expect(settings.error).toContainText('no authenticator app or passkey', { timeout: 30_000 });
     expect(psql(`SELECT state FROM ai_script_lane_state WHERE org_id = '${seed.orgId}'`)).toBe('open');
 
     psql(`UPDATE ai_script_lane_state SET state = 'closed', consecutive_failed_verifications = 0, opened_at = NULL, opened_reason = NULL WHERE org_id = '${seed.orgId}'`);

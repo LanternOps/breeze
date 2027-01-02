@@ -1,27 +1,8 @@
 import { test, expect } from '../fixtures';
+import { sql } from '../helpers/devicesListPreview';
 import { clearRefreshState } from '../test-helpers';
 import { DeviceHardwarePage } from '../pages/DeviceHardwarePage';
-import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import { fileURLToPath } from 'node:url';
-import path from 'node:path';
-const dirname = path.dirname(fileURLToPath(import.meta.url));
-function pgContainer(): string {
-  if (process.env.E2E_PG_CONTAINER) return process.env.E2E_PG_CONTAINER;
-  const file = process.env.E2E_STACK_FILE ?? path.resolve(dirname, '../..', '.breeze-stack.json');
-  if (existsSync(file)) {
-    const data = JSON.parse(readFileSync(file, 'utf8'));
-    if (data.pgContainer) return data.pgContainer;
-  }
-  return 'breeze-postgres';
-}
-function sql(statement: string): void {
-  execFileSync('docker', ['exec', '-i', pgContainer(), 'psql', '-U', 'breeze', '-d', 'breeze',
-    '-v', 'ON_ERROR_STOP=1', '-f', '-'], {
-    encoding: 'utf8', input: `BEGIN; SELECT set_config('breeze.scope','system',true);\n${statement}\nCOMMIT;`,
-  });
-}
 const literal = (value: string) => `'${value.replaceAll("'", "''")}'`;
 type Scenario = 'healthy' | 'degraded' | 'rebuilding' | 'stale' | 'no-tools' | 'disabled';
 function seed(id: string, scenario: Scenario): void {
@@ -86,7 +67,9 @@ for (const scenario of ['healthy', 'degraded', 'rebuilding', 'stale', 'no-tools'
       seed(id, scenario);
       const hardware = new DeviceHardwarePage(authedPage);
       const read = authedPage.waitForResponse(response =>
-        response.url().includes(`/devices/${id}/hardware-health`) && response.request().method() === 'GET');
+        response.url().includes(`/devices/${id}/hardware-health`) && response.request().method() === 'GET',
+      // The first page load of a fresh stack compiles the page first: as long as a navigation may take.
+      { timeout: 30_000 });
       await hardware.goto(id);
       expect((await read).status()).toBe(200);
       await expect(hardware.section()).toBeVisible();

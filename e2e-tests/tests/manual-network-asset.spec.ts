@@ -7,14 +7,10 @@ import { clearRefreshState } from '../test-helpers';
  * Covers the one thing unit tests cannot: opening the real Devices page,
  * driving the real "Add network asset" split menu and form against the real
  * API, and seeing the created row land in the Network segment of the unified
- * list with its Manual source badge.
+ * list with its source.
  *
- * Status has no `data-testid` on the DeviceList status badge (owned by the
- * parallel #4622 wave, out of this wave's file-ownership scope — see the PR
- * body) — that half of the "status Unknown" acceptance criterion is
- * asserted from the create response instead, which is a network assertion,
- * not a DOM selector, so it stays inside the data-testid-only rule for
- * anything this spec actually *locates* on the page.
+ * The status is asserted from the create response: the list shows it in words,
+ * and this spec is about the kind of row that the create makes.
  */
 test.describe.configure({ mode: 'serial' });
 test.beforeEach(clearRefreshState);
@@ -22,26 +18,9 @@ test.beforeEach(clearRefreshState);
 test.describe('manual network asset — website target', () => {
   test('create a website asset from the Devices page and see it in the Network segment', async ({ authedPage }) => {
     const label = `E2E Shop ${Date.now()}`;
-    const url = `https://shop-${Date.now()}.example`;
+    const url = `https://shop-${Date.now()}.example.com`;
 
-    // The 'source' column is opt-in (columnVisibility.ts DEFAULT_VISIBLE_COLUMNS
-    // deliberately excludes it — agent rows have no source, so default-on would
-    // show a column of dashes for the common agent-only fleet). The Columns menu
-    // that toggles it carries no data-testid (out of this wave's file-ownership
-    // scope — see the header comment above), so seed the persisted preference
-    // directly instead of driving that menu with a brittle non-testid selector.
-    // A single-entry list still gets every OTHER column its own catalog default
-    // via columnVisibility.ts's merge-on-read, so this only adds 'source' — it
-    // doesn't touch any other column's visibility.
-    await authedPage.addInitScript(() => {
-      window.localStorage.setItem(
-        'breeze.devices.columns',
-        JSON.stringify({ v: 1, columns: [{ id: 'source', visible: true }] }),
-      );
-    });
-
-    // The old list (kept one release by #13852 W3a4) carries the source cell this checks; W3b ports it.
-    await authedPage.goto('/devices#list=classic');
+    await authedPage.goto('/devices');
     await authedPage.getByTestId('devices-page-add-menu-trigger').waitFor();
     await authedPage.getByTestId('devices-page-add-menu-trigger').click();
     await authedPage.getByTestId('devices-page-add-menu-network-asset').click();
@@ -77,6 +56,24 @@ test.describe('manual network asset — website target', () => {
     await authedPage.getByTestId('asset-post-create-done').click();
 
     await authedPage.getByTestId('device-class-segment-network').click();
-    await expect(authedPage.getByTestId(`device-${created.id}-source`)).toHaveText(/manual/i, { timeout: 15_000 });
+    // By its name: the list comes in pages.
+    await authedPage.getByTestId('device-filter-search').fill(label);
+    const row = authedPage.getByTestId(`devices-list-v2-table-row-network:${created.id}`);
+    await expect(row).toContainText(label, { timeout: 15_000 });
+
+    // The Source column is not shown until it is chosen. The choice is kept for the person, so an earlier run
+    // may have left it on, and it goes off again at the end. Its box has no test id of its own.
+    const chooser = authedPage.getByTestId('devices-list-v2-columns-trigger');
+    const sourceShown = authedPage.getByTestId('devices-list-v2-columns-option-source').locator('input[type="checkbox"]');
+    await chooser.click();
+    if (!(await sourceShown.isChecked())) await sourceShown.click();
+    await expect(sourceShown).toBeChecked();
+    await authedPage.keyboard.press('Escape');
+    // The cell has no test id of its own, so its text is looked up in the row.
+    await expect(row.getByText(/^manual$/i)).toBeVisible();
+
+    await chooser.click();
+    await sourceShown.click();
+    await expect(sourceShown).not.toBeChecked();
   });
 });

@@ -129,10 +129,10 @@ import { test, expect } from '../fixtures';
 // and logs the whole run out — #6447.)
 test('something authed', async ({ authedPage }) => { ... });
 
-// One context for a whole serial file: take the worker state in beforeAll and
-// persist it in afterAll so the next file on this worker continues the chain.
-test.beforeAll(async ({ browser, workerStorageState }) => {
-  ctx = await browser.newContext({ storageState: workerStorageState });
+// One context for a whole serial file: open it in beforeAll, hand the session on
+// in afterAll so the next file on this worker continues the chain.
+test.beforeAll(async ({ openWorkerContext }) => {
+  ctx = await openWorkerContext();
 });
 test.afterAll(async ({ workerStorageState }) => {
   await persistStorageState(ctx, workerStorageState); // from '../auth-state'
@@ -142,6 +142,21 @@ test.afterAll(async ({ workerStorageState }) => {
 // Fresh browser context, no auth — for testing real login/logout/redirect flows.
 test('login round-trip', async ({ cleanPage }) => { ... });
 ```
+
+All three mark the product tour as seen. A spec that signs in a user of its own calls `skipProductTour(ctx)`
+(`helpers/skipProductTour.ts`) before its first page, otherwise the tour covers the page under test.
+
+### Specs share one stack
+
+The whole folder runs on one seeded stack with several workers, in any order, and more than once:
+
+- **Other specs leave rows behind.** Look a row up by search or by its id, never by its place in the list. Name the
+  organization in a request: the seeded partner soon has more than one.
+- **A setting that exists once per installation** (the platform admin flag, the AI models) is taken with
+  `claimSpecLock(name)` from `helpers/specLock.ts`, so that two workers do not change it under each other.
+- **The sign-out test uses its own user**: signing out ends every session of that user, also those of the other workers.
+- `test.fail(true, reason)` marks a test that is right about a page that is wrong. It turns red when the page is
+  repaired; then the line goes.
 
 ## Configuration
 

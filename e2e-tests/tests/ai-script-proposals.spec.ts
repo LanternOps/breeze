@@ -6,6 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { skipProductTour } from '../helpers/skipProductTour';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -96,9 +97,9 @@ test.describe('AI script proposals', () => {
   // the card's own proposal fetch can each take several seconds.
   test.setTimeout(120_000);
 
-  test.beforeAll(async ({ browser, workerStorageState }) => {
+  test.beforeAll(async ({ openWorkerContext }) => {
     seed = seedProposals();
-    ctx = await browser.newContext({ storageState: workerStorageState });
+    ctx = await openWorkerContext();
     authedPage = await ctx.newPage();
   });
   test.afterAll(async ({ workerStorageState }) => {

@@ -9,6 +9,8 @@ import { appBaseUrl } from './helpers/tunnelOriginStack';
 //   pnpm wt-stack test -- -c playwright.tunnel-origin.config.ts
 //
 // (`wt-stack test` supplies the seeded admin's credentials and REDIS_PASSWORD.)
+// The root .env needs a BREEZE_DOMAIN: without one the API refuses the tunnel
+// origin, because the address it compares it with is then only `https://`.
 //
 // The app is served on app.localhost so the tunnel iframe is genuinely
 // cross-site (different registrable domains). Gate: chromium + firefox.

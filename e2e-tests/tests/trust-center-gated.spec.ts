@@ -1,7 +1,7 @@
 import { test, expect } from '../fixtures';
 import { waitForHydration } from '../pages/hydration';
 import { clearRefreshState } from '../test-helpers';
-import { TrustAccessPage, knownToken, plantToken, psql } from '../pages/TrustAccessPage';
+import { TrustAccessPage, createTrustOrg, knownToken, plantToken, psql, retireTrustOrg } from '../pages/TrustAccessPage';
 
 /**
  * Trust Center W2 gated documents (#8770 W02d):
@@ -21,12 +21,9 @@ test('gated document: request → verify → approve → download → revoke', a
   const verifyRaw = knownToken(`verify-${stamp}`);
   const downloadRaw = knownToken(`download-${stamp}`);
 
-  // Its own organization (under the seeded org's partner): the trust specs run in parallel workers, and the W1
-  // spec publishes/unpublishes the seeded org's page, so sharing it would race.
-  const orgId = psql(`INSERT INTO organizations (partner_id, name, slug, status, currency_code, created_at, updated_at)
-    SELECT partner_id, 'E2E Gated ${stamp}', 'e2e-gated-${stamp}', 'active', 'USD', now(), now()
-    FROM organizations WHERE deleted_at IS NULL ORDER BY created_at LIMIT 1 RETURNING id`);
-  expect(orgId).toMatch(/^[0-9a-f-]{36}$/);
+  // Its own organization (under the seeded org's partner): the trust specs run in parallel workers and each
+  // publishes and unpublishes a page, so sharing one would race.
+  const orgId = createTrustOrg('Gated', stamp);
   const orgHref = `/organizations/${orgId}`;
 
   // A db-backed document in the org library (superuser insert; no upload UI round trip needed for this flow).
@@ -35,11 +32,6 @@ test('gated document: request → verify → approve → download → revoke', a
   expect(docId).toMatch(/^[0-9a-f-]{36}$/);
 
   try {
-    // The onboarding tour opens ~1.5 s after load in a fresh context and its card intercepts clicks in the
-    // disclosure dialog; it keys off one localStorage flag (ScriptProposalsPage precedent).
-    await page.addInitScript(() => {
-      try { localStorage.setItem('breeze-onboarding-complete', 'true'); } catch { /* private mode */ }
-    });
     await page.goto(`${orgHref}#trust`);
     const publish = page.getByTestId('trust-publish');
     await expect(publish).toBeVisible({ timeout: 60_000 });
@@ -56,7 +48,8 @@ test('gated document: request → verify → approve → download → revoke', a
     await page.getByTestId('trust-publish-authorized-checkbox').check();
     await page.getByTestId('trust-publish-authorized-by').fill('E2E Approver, CTO');
     await page.getByTestId('trust-publish-confirm').click();
-    await expect(page.getByTestId('trust-public-url')).toBeVisible({ timeout: 30_000 });
+    // The address is shown before the page is published too; only a published page can be unpublished.
+    await expect(page.getByTestId('trust-unpublish')).toBeVisible({ timeout: 30_000 });
     const shown = (await page.getByTestId('trust-public-url').textContent())!.trim();
     const publicUrl = new URL(new URL(shown, baseURL).pathname, baseURL).toString();
     const portalBase = new URL(shown, baseURL).pathname.split('/trust/')[0];   // e.g. "/portal"
@@ -127,6 +120,6 @@ test('gated document: request → verify → approve → download → revoke', a
       await page.getByTestId('trust-unpublish-confirm').click();
       await expect(page.getByTestId('trust-unpublish')).toBeHidden({ timeout: 30_000 });
     }
-    psql(`UPDATE organizations SET deleted_at = now() WHERE id = '${orgId}'`);
+    retireTrustOrg(orgId);
   }
 });

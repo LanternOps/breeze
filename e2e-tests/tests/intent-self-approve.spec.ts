@@ -74,12 +74,7 @@ test.describe('inline sole-operator self-approve', () => {
     const authenticator = await addVirtualAuthenticator(cleanPage);
 
     const auth = new AuthPage(cleanPage);
-    await cleanPage.goto(`${auth.url}?next=${encodeURIComponent('/dashboard')}`);
-    await auth.page_().waitFor();
-    await cleanPage.waitForFunction(() => {
-      const form = document.querySelector('form');
-      return !!form && Object.keys(form).some((k) => k.startsWith('__reactFiber$'));
-    });
+    await auth.goto('/dashboard');
     await auth.signIn(process.env.E2E_ADMIN_EMAIL!, process.env.E2E_ADMIN_PASSWORD!, /\/dashboard(\?|$|#)/);
 
     // ---- 1. Register an approver device through the real API, in the real

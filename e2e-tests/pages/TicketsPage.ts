@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 
 export class TicketsPage {
   url = '/tickets';
@@ -20,12 +20,16 @@ export class TicketsPage {
   moreMenu = () => this.page.getByTestId('ticket-workbench-more');
   workbenchNumber = () => this.page.getByTestId('ticket-workbench-number');
   statusSelect = () => this.page.getByTestId('ticket-workbench-status');
+  /** The option the status select shows. */
+  statusSelected = () => this.statusSelect().locator('option:checked');
   resolveNote = () => this.page.getByTestId('ticket-workbench-resolve-note');
   resolveSubmit = () => this.page.getByTestId('ticket-workbench-resolve-submit');
   composerInput = () => this.page.getByTestId('ticket-composer-input');
   composerInternalTab = () => this.page.getByTestId('ticket-composer-tab-internal');
   composerInternalBanner = () => this.page.getByTestId('ticket-composer-internal-banner');
   composerSend = () => this.page.getByTestId('ticket-composer-send');
+  subject = () => this.page.getByTestId('ticket-workbench-subject');
+  subjectEditButton = () => this.page.getByTestId('ticket-workbench-subject-edit-btn');
   subjectEdit = () => this.page.getByTestId('ticket-workbench-subject-edit');
   feed = () => this.page.getByTestId('ticket-feed');
 
@@ -103,14 +107,16 @@ export class TicketsPage {
   }
 
   /**
-   * Edit the ticket subject using the inline input (ticket-workbench-subject-edit).
-   * Clears the current value, fills with the new text, and presses Enter to save.
+   * Edit the ticket subject in place: the pencil beside the heading opens the
+   * field, and Enter saves it. Waits for the answer, so a reload may follow.
    */
   async editSubject(text: string): Promise<void> {
+    await this.subjectEditButton().click();
     const input = this.subjectEdit();
-    await input.waitFor();
-    await input.click({ clickCount: 3 }); // select all existing text
     await input.fill(text);
+    const saved = this.page.waitForResponse((res) =>
+      res.request().method() === 'PATCH' && /\/api\/v1\/tickets\/[^/]+$/.test(new URL(res.url()).pathname));
     await input.press('Enter');
+    expect((await saved).ok()).toBe(true);
   }
 }

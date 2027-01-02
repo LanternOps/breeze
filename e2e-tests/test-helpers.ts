@@ -95,3 +95,15 @@ export function clearLoginRateLimit() {
     // Non-fatal — the login itself will surface a clearer error.
   }
 }
+
+/**
+ * Clear a limit that counts over an hour or a day, so that a second run on the same stack has its own share.
+ * `E2E_MODE` stands down only the limits on signing in and refreshing.
+ */
+export function clearUsedLimit(pattern: 'topology-ai:*:user:*' | 'rl:sending-domains:*') {
+  try {
+    deleteRedisKeys([pattern]);
+  } catch (err) {
+    console.warn(`[test-helpers] clearing ${pattern} failed (is redis running?):`, err);
+  }
+}
