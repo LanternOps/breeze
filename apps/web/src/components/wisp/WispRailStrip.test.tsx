@@ -72,7 +72,7 @@ describe('WispRailStrip', () => {
     const { rerender } = render(<WispRailStrip wisp={mkWisp({ status: 'paused' })} current={null} needsYouCount={0} rail={rail} />);
     let line = screen.getByTestId('wisp-rail-strip-state');
     expect(line.textContent).toContain('Paused');
-    expect(line.querySelector('.bg-warning')).not.toBeNull();
+    expect(line.querySelector('.bg-warning-strong')).not.toBeNull();
 
     rerender(
       <WispRailStrip

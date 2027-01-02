@@ -26,7 +26,11 @@ export const isWrong = (classes: string): boolean =>
     PALE_TEXT.test(classes));
 
 /** Every string in a source file, class strings among them. */
-export const classesOf = (path: string): string[] => strings(readFileSync(path, 'utf8'));
+export const classesOf = (path: string): string[] => {
+  const text = readFileSync(path, 'utf8');
+  const overSeveralLines = [...text.matchAll(/className="([^"]*\n[^"]*)"/g)].map((match) => match[1]!);
+  return [...strings(text), ...overSeveralLines];
+};
 
 /** The source files below a folder, without its tests, as paths from that folder. */
 export const sourceFilesOf = (folder: string): string[] =>

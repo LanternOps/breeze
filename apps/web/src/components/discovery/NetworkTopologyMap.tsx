@@ -142,7 +142,7 @@ type NetworkTopologyMapProps = {
 const statusDotClass: Record<TopologyNodeStatus, string> = {
   online: 'bg-success',
   offline: 'bg-destructive',
-  warning: 'bg-warning'
+  warning: 'bg-warning-strong'
 };
 
 const statusLabelKey: Record<TopologyNodeStatus, string> = {
@@ -1479,7 +1479,7 @@ export default function NetworkTopologyMap({
           data-testid="topology-connect-hint"
           className="animate-in pointer-events-none absolute left-1/2 top-3 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full border border-warning/40 bg-card px-3.5 py-1.5 text-xs font-medium text-foreground shadow-md"
         >
-          <span className="h-2 w-2 shrink-0 rounded-full bg-warning motion-safe:animate-pulse" />
+          <span className="h-2 w-2 shrink-0 rounded-full bg-warning-strong motion-safe:animate-pulse" />
           {t('networkTopologyMap.connectHint')}
           <span className="text-muted-foreground">{t('networkTopologyMap.escToCancel')}</span>
         </div>
@@ -1537,7 +1537,7 @@ export default function NetworkTopologyMap({
                     </span>
                   )}
                   {selected.kind === 'manual' && (
-                    <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                    <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-foreground/70 dark:text-muted-foreground">
                       {t('networkTopologyMap.manualBadge')}
                     </span>
                   )}

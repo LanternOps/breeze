@@ -163,7 +163,7 @@ export default function AiPlanReviewCard({
         </button>
         <button
           onClick={onReject}
-          className="flex items-center gap-1.5 rounded-md bg-muted px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-muted/70"
+          className="flex items-center gap-1.5 rounded-md border bg-background px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
         >
           <X className="h-3.5 w-3.5" />
           {t("aiPlanReviewCard.reject")}

@@ -281,7 +281,7 @@ function ResultBadge({ code, lastRun }: { code?: number; lastRun?: string }) {
   if (code === undefined) {
     return lastRun
       ? <span className="text-sm"><MissingValue reason="notReported" filterable /></span>
-      : <span className="text-sm text-muted-foreground">{t('scheduledTasks.result.neverRun')}</span>;
+      : <span className="text-sm text-foreground/70 dark:text-muted-foreground">{t('scheduledTasks.result.neverRun')}</span>;
   }
   const info = getResultInfo(code);
   const Icon = info.icon;
@@ -945,27 +945,27 @@ export default function ScheduledTasks({
                           >
                             {task.name}
                           </button>
-                          <p className="text-xs text-muted-foreground truncate max-w-[200px]">{task.folder}</p>
+                          <p className="text-xs text-foreground/70 dark:text-muted-foreground truncate max-w-[200px]">{task.folder}</p>
                         </div>
                       </td>
                       <td className={cn('px-4 py-3', column.status)}>
                         <StatusBadge status={task.status} />
                       </td>
                       <td className={cn('px-4 py-3', column.triggers)}>
-                        <span className="text-sm text-muted-foreground">
+                        <span className="text-sm text-foreground/70 dark:text-muted-foreground">
                           {task.triggers[0] ? taskTriggerText(t, task.triggers[0]) : '-'}
                           {task.triggers.length > 1 && (
-                            <span className="text-xs text-muted-foreground ml-1">
+                            <span className="text-xs text-foreground/70 dark:text-muted-foreground ml-1">
                               +{task.triggers.length - 1}
                             </span>
                           )}
                         </span>
                       </td>
                       <td className={cn('px-4 py-3', column.runs)}>
-                        <span className="text-sm text-muted-foreground">{task.nextRun ? formatDateTime(task.nextRun) : t('scheduledTasks.notScheduled')}</span>
+                        <span className="text-sm text-foreground/70 dark:text-muted-foreground">{task.nextRun ? formatDateTime(task.nextRun) : t('scheduledTasks.notScheduled')}</span>
                       </td>
                       <td className={cn('px-4 py-3', column.runs)}>
-                        <span className="text-sm text-muted-foreground">{task.lastRun ? formatDateTime(task.lastRun) : t('scheduledTasks.result.neverRun')}</span>
+                        <span className="text-sm text-foreground/70 dark:text-muted-foreground">{task.lastRun ? formatDateTime(task.lastRun) : t('scheduledTasks.result.neverRun')}</span>
                       </td>
                       <td className={cn('px-4 py-3', column.result)}>
                         <ResultBadge code={task.lastResult} lastRun={task.lastRun} />

@@ -152,7 +152,7 @@ function StatusIndicator({ status }: { status: string }) {
   const colorMap: Record<string, string> = {
     online: 'bg-success',
     offline: 'bg-chart-neutral',
-    maintenance: 'bg-warning',
+    maintenance: 'bg-warning-strong',
     // Removed is a terminal, non-error state — muted grey like offline, not red.
     decommissioned: 'bg-chart-neutral'
   };
@@ -175,7 +175,7 @@ function OsBadge({ osType }: { osType: string }) {
   };
 
   return (
-    <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+    <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-foreground/70 dark:text-muted-foreground">
       {osLabels[osType] || osType}
     </span>
   );

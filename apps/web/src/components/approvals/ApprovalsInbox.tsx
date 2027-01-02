@@ -1947,7 +1947,7 @@ export default function ApprovalsInbox() {
               // generic to any agent-proposed intent rather than claiming a
               // specific mode.
               <p
-                className="mt-1 text-sm font-medium text-warning-strong"
+                className="mt-1 text-sm font-medium text-warning-ink"
                 data-testid={`approval-agent-execute-notice-${approval.id}`}
               >
                 {t('proposedByAgentExecuteNotice')}
@@ -2671,8 +2671,6 @@ export default function ApprovalsInbox() {
                           aria-busy={groupIsDeciding(section.group)}
                           aria-label={t('batch.approveAllNamed', { count: section.group.members.length, title: groupTitle(section.group) })}
                           aria-describedby={groupErrorId(section.group)}
-                          // See the single-card Approve button above: emerald-600 +
-                          // white fails AA (~3.8:1); emerald-700 clears 4.5:1.
                           className="inline-flex h-9 items-center gap-2 rounded-lg bg-primary px-3 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                           data-testid={`approval-group-approve-${section.group.testKey}`}
                         >

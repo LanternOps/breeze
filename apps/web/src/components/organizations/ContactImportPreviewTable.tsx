@@ -251,7 +251,7 @@ export default function ContactImportPreviewTable({
     <div className="mt-2 max-h-96 overflow-y-auto rounded-md border">
       <table className="w-full text-sm" data-testid={`${testIdPrefix}-table`}>
         <thead>
-          <tr className="border-b bg-muted/50 text-left text-xs text-muted-foreground">
+          <tr className="border-b bg-muted/50 text-left text-xs text-foreground/70 dark:text-muted-foreground">
             <th className="w-8 px-2 py-1.5">
               <input
                 type="checkbox"

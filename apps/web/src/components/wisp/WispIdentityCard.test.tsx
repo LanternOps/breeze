@@ -41,7 +41,7 @@ describe('WispIdentityCard', () => {
 
     rerender(<WispIdentityCard wisp={mkWisp({ status: 'paused', scopeOrgId: null })} orgName={null} currentActivity={null} />);
     line = screen.getByTestId('wisp-state-line');
-    expect(line.querySelector('.bg-warning')).not.toBeNull();
+    expect(line.querySelector('.bg-warning-strong')).not.toBeNull();
     expect(line.textContent).toContain('All organizations');
   });
 
@@ -49,7 +49,7 @@ describe('WispIdentityCard', () => {
     render(<WispIdentityCard wisp={mkWisp({ spentTodayCents: 500, budgetResetsAt: new Date(Date.now() + 3600_000).toISOString() })} orgName="Acme" currentActivity={null} />);
     const line = screen.getByTestId('wisp-state-line');
     expect(line.textContent).toContain('Budget reached');
-    expect(line.querySelector('.bg-warning')).not.toBeNull();
+    expect(line.querySelector('.bg-warning-strong')).not.toBeNull();
     expect(line.querySelector('.bg-success')).toBeNull();
   });
 
@@ -71,6 +71,6 @@ describe('WispIdentityCard', () => {
     render(<WispIdentityCard wisp={mkWisp({ status: 'revoked' })} orgName={null} currentActivity={null} />);
     const line = screen.getByTestId('wisp-state-line');
     expect(line.textContent).not.toContain('·');
-    expect(line.querySelector('.bg-muted-foreground')).not.toBeNull();
+    expect(line.querySelector('.bg-chart-neutral')).not.toBeNull();
   });
 });

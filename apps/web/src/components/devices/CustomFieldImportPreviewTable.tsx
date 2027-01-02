@@ -252,7 +252,7 @@ export default function CustomFieldImportPreviewTable({
     <div className="mt-2 max-h-[32rem] overflow-y-auto rounded-md border">
       <table className="w-full text-sm" data-testid="cf-import-table">
         <thead>
-          <tr className="border-b bg-muted/50 text-left text-xs text-muted-foreground">
+          <tr className="border-b bg-muted/50 text-left text-xs text-foreground/70 dark:text-muted-foreground">
             <th className="w-8 px-2 py-1.5">
               <SelectPageBox
                 selection={selection}

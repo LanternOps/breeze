@@ -275,11 +275,11 @@ export default function VncViewerPage({ tunnelId }: Props) {
             <ArrowLeft className="h-4 w-4" />
             {t('common:actions.back')}
           </a>
-          <span className="text-sm text-gray-500">|</span>
+          <span className="text-sm text-gray-400">|</span>
           <span className="text-sm font-medium text-gray-200">
             {t('vncViewerPage.sessionTitle')}
           </span>
-          <span className="text-xs text-gray-500">{tunnelId.slice(0, 8)}</span>
+          <span className="text-xs text-gray-400">{tunnelId.slice(0, 8)}</span>
           <RemoteDeviceHeader deviceId={deviceId} />
         </div>
         <div className="flex items-center gap-2">

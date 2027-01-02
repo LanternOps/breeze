@@ -1159,7 +1159,7 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
             <div className="mt-2.5">
               <a
                 href="/auth/mfa/setup"
-                className="inline-flex items-center rounded-md bg-destructive px-3 py-1.5 text-xs font-medium text-destructive-foreground transition hover:bg-destructive/90"
+                className="inline-flex items-center rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground transition hover:bg-primary/90"
               >
                 {t('connectDesktopButton.revoked.setUpMfa')}
               </a>
@@ -1318,7 +1318,7 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
             <button
               type="button"
               onClick={handleDismiss}
-              className="mt-2.5 text-xs text-muted-foreground transition hover:text-foreground"
+              className="mt-2.5 text-xs text-foreground/70 transition hover:text-foreground dark:text-muted-foreground dark:hover:text-foreground"
             >
               {t('connectDesktopButton.dismiss')}
             </button>

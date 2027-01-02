@@ -285,7 +285,7 @@ export default function DeviceLogsTab({
             type="button"
             data-testid="device-logs-linked-filter-clear"
             onClick={clearFilters}
-            className="text-xs text-muted-foreground underline hover:text-foreground"
+            className="text-xs text-foreground/70 underline hover:text-foreground dark:text-muted-foreground dark:hover:text-foreground"
           >
             {t("deviceLogsTab.clearLinkedFilter")}
           </button>

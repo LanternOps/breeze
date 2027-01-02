@@ -7,7 +7,7 @@ import { spendMeterState } from './wispSpend';
 
 const STATUS_DOT: Record<string, string> = {
   active: 'bg-success',
-  paused: 'bg-warning',
+  paused: 'bg-warning-strong',
 };
 
 export default function WispIdentityCard({
@@ -58,7 +58,7 @@ export default function WispIdentityCard({
             ) : (
               <>
                 <span
-                  className={`h-1.5 w-1.5 shrink-0 rounded-full ${STATUS_DOT[budgetReached ? 'paused' : wisp.status] ?? 'bg-muted-foreground'}`}
+                  className={`h-1.5 w-1.5 shrink-0 rounded-full ${STATUS_DOT[budgetReached ? 'paused' : wisp.status] ?? 'bg-chart-neutral'}`}
                   aria-hidden="true"
                 />
                 <span>

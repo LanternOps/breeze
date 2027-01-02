@@ -114,7 +114,7 @@ describe('EmptyState', () => {
   // globals.css has no `--border-strong` token.
   it('uses a stronger dark-mode border token so the dashed frame stays visible in dark mode', () => {
     render(<EmptyState title="No runs yet" testId="runs-empty" />);
-    expect(screen.getByTestId('runs-empty').className).toContain('dark:border-zinc-600');
+    expect(screen.getByTestId('runs-empty').className).toContain('dark:border-muted-foreground/50');
   });
 
   // Review finding #3: an optional `intro` slot, rendered between the

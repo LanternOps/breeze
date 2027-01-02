@@ -194,12 +194,12 @@ export default function AiChatMessages({
     {
       label: t("aiChatMessages.quickActions.criticalAlerts.label"),
       prompt: t("aiChatMessages.quickActions.criticalAlerts.prompt"),
-      dotColor: "bg-warning",
+      dotColor: "bg-warning-strong",
     },
     {
       label: t("aiChatMessages.quickActions.offlineDevices.label"),
       prompt: t("aiChatMessages.quickActions.offlineDevices.prompt"),
-      dotColor: "bg-warning",
+      dotColor: "bg-warning-strong",
     },
     {
       label: t("aiChatMessages.quickActions.securityOverview.label"),

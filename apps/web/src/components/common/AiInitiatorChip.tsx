@@ -75,9 +75,14 @@ export function AiInitiatorChip({
       data-testid={testId}
       className={cn(
         'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium',
-        // Who started it is no state: neutral, so it is never confused with
-        // RunContextChip's amber/blue/red beside it.
-        CHIP_TONE.neutral,
+        // Who started it is no state: the three kinds differ by ink and fill,
+        // not by hue, so they are never confused with RunContextChip's
+        // amber/blue/red beside them.
+        kind === 'flow'
+          ? 'border-border bg-card text-muted-foreground'
+          : kind === 'ai_agent'
+            ? 'border-foreground/40 bg-card text-foreground'
+            : CHIP_TONE.neutral,
         className,
       )}
     >

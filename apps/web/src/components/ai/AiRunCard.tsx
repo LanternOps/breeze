@@ -606,7 +606,7 @@ export default function AiRunCard({ runId, initialStatus, run, onContinue, pollP
                   </button>
                 </div>
               ) : (
-                <p className="mt-1 text-muted-foreground">{t('aiRunCard.stepApprovals.waitingForApprover')}</p>
+                <p className="mt-1 text-foreground/70 dark:text-muted-foreground">{t('aiRunCard.stepApprovals.waitingForApprover')}</p>
               )}
               {stepErrors[intent.id] && (canConfirm || stepErrors[intent.id] !== reauth.message('reauthRequired')) && (
                 <p role="alert" data-testid={`ai-run-card-step-error-${intent.id}`} className="mt-1 text-destructive-ink">

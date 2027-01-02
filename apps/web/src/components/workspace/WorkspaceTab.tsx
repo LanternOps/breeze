@@ -154,7 +154,7 @@ export default function WorkspaceTab({
         {/* Approval pending dot */}
         {hasApprovalPending && !isActive && (
           <span
-            className="h-2 w-2 shrink-0 rounded-full bg-warning"
+            className="h-2 w-2 shrink-0 rounded-full bg-warning-strong"
             title={t("workspaceTab.approvalPending")}
           />
         )}

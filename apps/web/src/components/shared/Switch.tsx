@@ -1,6 +1,6 @@
 import { cn } from '@/lib/utils';
 
-/** Toggle switch matching the app-wide pattern (PatchTab, backup primitives). */
+/** Toggle switch. On is `primary`, like every selected toggle (DESIGN.md). */
 export function Switch({
   checked,
   onToggle,

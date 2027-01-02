@@ -795,7 +795,7 @@ export default function AiApprovalDialog({
             type="button"
             onClick={onReject}
             disabled={Boolean(resolution)}
-            className="flex items-center gap-1.5 rounded-md bg-muted px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-muted/70 disabled:cursor-not-allowed disabled:opacity-50"
+            className="flex items-center gap-1.5 rounded-md border bg-background px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
           >
             <X className="h-3.5 w-3.5" />
             {t("aiApprovalDialog.reject")}
@@ -874,7 +874,7 @@ export default function AiApprovalDialog({
             data-testid={`${testIdPrefix}-deny`}
             disabled={intentDecideState === "deciding"}
             onClick={() => handleIntentDecision("deny")}
-            className="flex items-center gap-1.5 rounded-md bg-muted px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-muted/70 disabled:opacity-50"
+            className="flex items-center gap-1.5 rounded-md border bg-background px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-50"
           >
             <X className="h-3.5 w-3.5" />
             {t("aiApprovalDialog.deny")}

@@ -253,8 +253,6 @@ export default function CrossOrgBatchPanel({
               aria-busy={deciding}
               aria-label={t('batch.approveAllNamed', { count: snapshot.length, title: toolName })}
               aria-describedby={errorId}
-              // Same contrast note as the inbox's own Approve: emerald-700
-              // clears 4.5:1 against white, emerald-600 does not.
               className="inline-flex h-9 items-center gap-2 rounded-lg bg-primary px-3 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
               data-testid={`cross-org-batch-approve-${key}`}
             >
