@@ -3232,6 +3232,8 @@
       "context": "Deploying to partner-wide groups across all organizations",
       "packageNote": "A fleet deployment installs a package that belongs to your partner account. Packages that belong to one organization are not listed here.",
       "targetsNote": "Choose partner-wide device groups. Each organization with devices in them gets its own deployment. One request reaches at most {{max}} devices.",
+      "targetsOverLimit_one": "The chosen groups hold {{formatted}} device together; one request reaches at most {{max}}. Choose fewer or smaller groups.",
+      "targetsOverLimit_other": "The chosen groups hold {{formatted}} devices together; one request reaches at most {{max}}. Choose fewer or smaller groups.",
       "policyHint": {
         "text": "Need the software to stay installed, including on devices that join later? Use a software policy instead.",
         "link": "Open software policies"

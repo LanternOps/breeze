@@ -3232,6 +3232,8 @@
       "context": "Bereitstellung an partnerweite Gruppen in allen Organisationen",
       "packageNote": "Eine Flottenbereitstellung installiert ein Paket, das zu Ihrem Partnerkonto gehört. Pakete einzelner Organisationen werden hier nicht angezeigt.",
       "targetsNote": "Wählen Sie partnerweite Gerätegruppen. Jede Organisation mit Geräten in diesen Gruppen erhält eine eigene Bereitstellung. Eine Anfrage erreicht höchstens {{max}} Geräte.",
+      "targetsOverLimit_one": "Die gewählten Gruppen enthalten zusammen {{formatted}} Gerät; eine Anfrage erreicht höchstens {{max}}. Wählen Sie weniger oder kleinere Gruppen.",
+      "targetsOverLimit_other": "Die gewählten Gruppen enthalten zusammen {{formatted}} Geräte; eine Anfrage erreicht höchstens {{max}}. Wählen Sie weniger oder kleinere Gruppen.",
       "policyHint": {
         "text": "Soll die Software dauerhaft installiert bleiben, auch auf später hinzukommenden Geräten? Verwenden Sie stattdessen eine Software-Richtlinie.",
         "link": "Software-Richtlinien öffnen"

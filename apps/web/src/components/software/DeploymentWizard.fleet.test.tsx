@@ -232,6 +232,16 @@ describe('DeploymentWizard fleet mode', () => {
     expect(screen.getByRole('button', { name: 'Next' })).not.toBeDisabled();
   });
 
+  it('says under the choice of groups, before the review, that they hold too many devices', async () => {
+    const { FleetRequestError } = await import('../../lib/api/softwareDeploymentRequests');
+    h.preview.mockRejectedValue(new FleetRequestError('too many', 400, { code: 'FLEET_DEPLOYMENT_TOO_MANY_DEVICES', count: 5000, warnings: [], fromServer: true }));
+    render(<DeploymentWizard />);
+    await toTargets();
+    fireEvent.click(screen.getByTestId('pick-groups'));
+    expect(await screen.findByTestId('deployment-fleet-over-limit')).toHaveTextContent(/5,000 devices together; one request reaches at most 500/);
+    expect(screen.getByTestId('pick-groups')).toBeInTheDocument();
+  });
+
   it('disables the maintenance option with the reason and shows the preview per organization', async () => {
     render(<DeploymentWizard />);
     await toTargets();

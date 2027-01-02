@@ -3232,6 +3232,8 @@
       "context": "Distribuzione a gruppi del partner, in tutte le organizzazioni",
       "packageNote": "Una distribuzione di flotta installa un pacchetto che appartiene al tuo account partner. I pacchetti di una sola organizzazione non sono elencati qui.",
       "targetsNote": "Scegli gruppi di dispositivi del partner. Ogni organizzazione con dispositivi in questi gruppi riceve una propria distribuzione. Una richiesta raggiunge al massimo {{max}} dispositivi.",
+      "targetsOverLimit_one": "I gruppi scelti contengono in totale {{formatted}} dispositivo; una richiesta ne raggiunge al massimo {{max}}. Scegli meno gruppi o gruppi più piccoli.",
+      "targetsOverLimit_other": "I gruppi scelti contengono in totale {{formatted}} dispositivi; una richiesta ne raggiunge al massimo {{max}}. Scegli meno gruppi o gruppi più piccoli.",
       "policyHint": {
         "text": "Il software deve restare installato, anche sui dispositivi aggiunti in seguito? Usa invece una policy software.",
         "link": "Apri le policy software"

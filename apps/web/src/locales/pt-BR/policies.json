@@ -3232,6 +3232,8 @@
       "context": "Implantação em grupos de todo o parceiro, em todas as organizações",
       "packageNote": "Uma implantação de frota instala um pacote que pertence à sua conta de parceiro. Pacotes de uma única organização não aparecem aqui.",
       "targetsNote": "Escolha grupos de dispositivos de todo o parceiro. Cada organização com dispositivos neles recebe a própria implantação. Uma solicitação alcança no máximo {{max}} dispositivos.",
+      "targetsOverLimit_one": "Os grupos escolhidos somam {{formatted}} dispositivo; uma solicitação alcança no máximo {{max}}. Escolha menos grupos ou grupos menores.",
+      "targetsOverLimit_other": "Os grupos escolhidos somam {{formatted}} dispositivos; uma solicitação alcança no máximo {{max}}. Escolha menos grupos ou grupos menores.",
       "policyHint": {
         "text": "Precisa que o software continue instalado, inclusive em dispositivos adicionados depois? Use uma política de software.",
         "link": "Abrir políticas de software"

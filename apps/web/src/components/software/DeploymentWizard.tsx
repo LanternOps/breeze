@@ -47,6 +47,7 @@ import {
 import { useFleetDeploymentMode } from "./fleetDeployment/useFleetDeploymentMode";
 import FleetDeploymentReview, { type FleetPreviewState } from "./fleetDeployment/FleetDeploymentReview";
 import FleetDeploymentOutcome from "./fleetDeployment/FleetDeploymentOutcome";
+import { FleetTargetsLimit } from "./fleetDeployment/FleetTargetsLimit";
 import { fleetErrorMessage, MAX_FLEET_DEPLOYMENT_DEVICES } from "./fleetDeployment/fleetErrorMessage";
 import { ChosenDevices } from "./deploymentWizard/ChosenDevices";
 import { DeploymentDevicePicker, TICKS_NOT_ADDED_ID, TicksNotAdded, ticksNotAdded, withoutPickerHash } from "./deploymentWizard/DeploymentDevicePicker";
@@ -1740,6 +1741,7 @@ function DeploymentWizardSteps({
             executionTarget
             showPreview={false}
           />
+          <FleetTargetsLimit body={fleetBody} />
           <p className="text-xs text-muted-foreground" data-testid="deployment-fleet-policy-hint">
             {i18n.t("policies:software.fleetDeployment.policyHint.text")}{" "}
             <a href="/software-policies" className="underline underline-offset-4">

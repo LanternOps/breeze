@@ -3232,6 +3232,8 @@
       "context": "Déploiement vers des groupes partenaires, dans toutes les organisations",
       "packageNote": "Un déploiement de flotte installe un paquet qui appartient à votre compte partenaire. Les paquets d'une seule organisation ne sont pas listés ici.",
       "targetsNote": "Choisissez des groupes d'appareils partenaires. Chaque organisation ayant des appareils dans ces groupes reçoit son propre déploiement. Une demande atteint au plus {{max}} appareils.",
+      "targetsOverLimit_one": "Les groupes choisis contiennent au total {{formatted}} appareil; une demande en atteint au plus {{max}}. Choisissez moins de groupes ou des groupes plus petits.",
+      "targetsOverLimit_other": "Les groupes choisis contiennent au total {{formatted}} appareils; une demande en atteint au plus {{max}}. Choisissez moins de groupes ou des groupes plus petits.",
       "policyHint": {
         "text": "Le logiciel doit rester installé, y compris sur les appareils ajoutés plus tard ? Utilisez plutôt une politique logicielle.",
         "link": "Ouvrir les politiques logicielles"
