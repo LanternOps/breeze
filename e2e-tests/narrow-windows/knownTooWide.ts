@@ -25,7 +25,6 @@ const at = (width: number, pages: Record<string, number | Omit<Known, 'path' | '
 const PAGES_IN_ENGLISH: readonly Known[] = [
   ...at(360, {
     '/backup': 119,
-    '/integrations': 98,
     '/software-inventory': 146,
   }),
   ...at(1280, {
@@ -38,11 +37,7 @@ const PAGES_IN_GERMAN: readonly Known[] = [
     '/backup': 119,
     [`/billing/quotes/${ID.quote}`]: 16,
     [`/devices/${ID.device}#security`]: 70,
-    '/integrations': 98,
     '/software-inventory': 155,
-  }),
-  ...at(768, {
-    '/integrations': 2,
   }),
   ...at(1024, {
     '/backup': 194,
