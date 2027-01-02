@@ -17,7 +17,7 @@ import { formatDate, formatDateTime, formatTime } from '@/lib/dateTimeFormat';
 import { formatTimeAgo } from '@/lib/formatTime';
 import { fetchWithAuth } from '../../stores/auth';
 import { createCancellableRequest, type CancellableRequest } from '../../lib/cancellableRequest';
-import { useChartWidth } from './usePrinting';
+import { useChartWidth } from '@/hooks/usePrinting';
 import { useTabFilters } from './useTabFilters';
 import ProcessDrilldownPanel from './ProcessDrilldownPanel';
 import { formatNumber } from '@/lib/i18n/format';

@@ -5,6 +5,10 @@ const { fetchWithAuth } = vi.hoisted(() => ({
   fetchWithAuth: vi.fn()
 }));
 
+vi.mock('recharts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('recharts')>()),
+  ResponsiveContainer: ({ width }: { width?: number | string }) => <div data-testid="chart-box" data-width={width} />,
+}));
 vi.mock('@/stores/auth', () => ({
   fetchWithAuth,
   registerOrgIdProvider: vi.fn()
@@ -886,4 +890,12 @@ describe('SecurityDashboard', () => {
       expect(screen.queryByTestId('security-dashboard-denied')).toBeNull();
     });
   });
+});
+
+it('the trend is as wide as the sheet while the browser prints', async () => {
+  routeSecurity({ ...overviewPayload, trend: [{ timestamp: '2026-12-01', score: 70 }, { timestamp: '2026-12-02', score: 72 }] }, threatsPayload);
+  render(<SecurityDashboard />);
+  expect((await screen.findByTestId('chart-box')).dataset.width).toBe('100%');
+  fireEvent(window, new Event('beforeprint'));
+  expect(screen.getByTestId('chart-box').dataset.width).toBe('620');
 });

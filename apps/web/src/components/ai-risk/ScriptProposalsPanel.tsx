@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
+import { useChartWidth } from "@/hooks/usePrinting";
 
 export interface ScriptProposalsMetrics {
   perDay: { date: string; count: number }[];
@@ -18,6 +19,7 @@ interface Props {
 
 export function ScriptProposalsPanel({ data, loading, featureOff = false }: Props) {
   const { t } = useTranslation("security");
+  const chartWidth = useChartWidth();
 
   if (loading || !data) {
     return (
@@ -38,19 +40,19 @@ export function ScriptProposalsPanel({ data, loading, featureOff = false }: Prop
   return (
     <div>
       <h2 className="mb-4 text-lg font-semibold">{t("aiRiskScriptProposalsPanel.title")}</h2>
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 print:grid-cols-1">
         <div className="rounded-lg border bg-card p-4 shadow-xs">
           <h3 className="mb-3 text-sm font-medium text-muted-foreground">
             {t("aiRiskScriptProposalsPanel.proposalsPerDay")}
           </h3>
           <div className="h-56">
-            <ResponsiveContainer width="100%" height="100%">
+            <ResponsiveContainer width={chartWidth} height="100%">
               <LineChart data={data.perDay}>
                 <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
                 <XAxis dataKey="date" className="fill-muted-foreground text-xs" />
                 <YAxis allowDecimals={false} className="fill-muted-foreground text-xs" />
                 <Tooltip />
-                <Line type="monotone" dataKey="count" stroke="#3b82f6" strokeWidth={2} dot={false} />
+                <Line type="monotone" isAnimationActive={false} dataKey="count" stroke="#3b82f6" strokeWidth={2} dot={false} />
               </LineChart>
             </ResponsiveContainer>
           </div>

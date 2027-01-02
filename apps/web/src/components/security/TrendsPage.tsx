@@ -12,6 +12,7 @@ import {
   YAxis,
 } from "recharts";
 import { Minus, TrendingDown, TrendingUp } from "lucide-react";
+import { useChartWidth } from "@/hooks/usePrinting";
 import { cn } from "@/lib/utils";
 import { fetchWithAuth } from "@/stores/auth";
 import {
@@ -81,6 +82,7 @@ const PERIODS = ["7d", "30d", "90d"] as const;
 type Period = (typeof PERIODS)[number];
 export default function TrendsPage() {
   const { t } = useTranslation("security");
+  const chartWidth = useChartWidth();
   const [address, setAddress] = useHashState<{ period: Period; compare: string }>({ period: "30d", compare: "" }, (hash) => {
     const { tab, params } = parseHashGrammar(hash, PERIODS);
     return { period: (tab as Period | null) ?? "30d", compare: params.compare?.[0] ?? "" };
@@ -311,7 +313,7 @@ export default function TrendsPage() {
           </div>
         )}
         <div className="h-96">
-          <ResponsiveContainer width="100%" height="100%">
+          <ResponsiveContainer width={chartWidth} height="100%">
             <LineChart data={points}>
               <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
               <XAxis
@@ -332,6 +334,7 @@ export default function TrendsPage() {
                   <Line
                     key={key}
                     type="monotone"
+                    isAnimationActive={false}
                     dataKey={key}
                     name={lineLabelMap[key]}
                     stroke={color}
@@ -343,6 +346,7 @@ export default function TrendsPage() {
               {compared && comparedPoints && (
                 <Line
                   type="monotone"
+                  isAnimationActive={false}
                   dataKey={COMPARED}
                   name={t("securityTrendsPage.compare.line", { name: compared.name })}
                   stroke="#64748b"

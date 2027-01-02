@@ -56,7 +56,7 @@ import {
   type TimeRange,
 } from './deviceCompareData';
 import { buildCsv, buildPdfHtml, type ReportSection } from './deviceCompareExport';
-import { useChartWidth } from './usePrinting';
+import { useChartWidth } from '@/hooks/usePrinting';
 import { useDeviceReads } from './useDeviceReads';
 import { DeviceMenuOnDemand } from './DeviceMenu';
 

@@ -25,6 +25,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { useChartWidth } from "@/hooks/usePrinting";
 import { cn, formatNumber, widthPercentClass } from "@/lib/utils";
 import { fetchWithAuth } from "@/stores/auth";
 import { useOrgStore } from "@/stores/orgStore";
@@ -604,6 +605,7 @@ export default function SecurityDashboard({
   timezone,
 }: SecurityDashboardProps) {
   const { t } = useTranslation("security");
+  const chartWidth = useChartWidth();
   const currentOrgId = useOrgStore((s) => s.currentOrgId) ?? null;
   // Every answer keeps the organization it is about, and only that of the
   // organization in view is shown: after a switch nothing of the former one
@@ -1036,7 +1038,7 @@ export default function SecurityDashboard({
                       : t("securitySecurityDashboard.dataUnavailable")}
                   </div>
                 ) : (
-                  <ResponsiveContainer width="100%" height="100%">
+                  <ResponsiveContainer width={chartWidth} height="100%">
                     <LineChart data={overview.trend}>
                       <CartesianGrid
                         strokeDasharray="3 3"
@@ -1056,6 +1058,7 @@ export default function SecurityDashboard({
                       <Tooltip wrapperClassName="chart-tooltip" labelFormatter={chartDate} />
                       <Line
                         type="monotone"
+                        isAnimationActive={false}
                         dataKey="score"
                         name={t("securitySecurityDashboard.securityScore")}
                         stroke={band?.line ?? "hsl(var(--muted-foreground))"}

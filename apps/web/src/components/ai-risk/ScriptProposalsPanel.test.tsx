@@ -1,7 +1,12 @@
-import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
 import { ScriptProposalsPanel } from './ScriptProposalsPanel';
 import type { ScriptProposalsMetrics } from './ScriptProposalsPanel';
+
+vi.mock('recharts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('recharts')>()),
+  ResponsiveContainer: ({ width }: { width?: number | string }) => <div data-testid="chart-box" data-width={width} />,
+}));
 
 const metrics = (o: Partial<ScriptProposalsMetrics> = {}): ScriptProposalsMetrics => ({
   perDay: [
@@ -52,4 +57,11 @@ describe('ScriptProposalsPanel', () => {
     render(<ScriptProposalsPanel data={metrics({ unattendedRuns: 0, laneState: 'open' })} loading={false} />);
     expect(screen.getByText(/paused after repeated failed verifications/i)).toBeTruthy();
   });
+});
+
+it('the chart is as wide as the sheet while the browser prints', () => {
+  render(<ScriptProposalsPanel data={metrics()} loading={false} />);
+  expect(screen.getByTestId('chart-box').dataset.width).toBe('100%');
+  fireEvent(window, new Event('beforeprint'));
+  expect(screen.getByTestId('chart-box').dataset.width).toBe('620');
 });
