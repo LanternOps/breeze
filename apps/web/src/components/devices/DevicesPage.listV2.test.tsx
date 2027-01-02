@@ -503,6 +503,15 @@ describe('DevicesPage — device_list_v2 on', () => {
 
   // #14531: a manual row's name opens its edit dialog, as the earlier list's row did,
   // on the asset's full record: the list row has no notes, purchase date or contact.
+  it('reads quietly again when a removal that was confirmed on another page has succeeded', async () => {
+    render(<DevicesPage />);
+    const list = await screen.findByTestId('device-list-v2-stub');
+    const before = Number(list.dataset.refreshKey);
+    act(() => { window.dispatchEvent(new Event('breeze:devices-removed')); });
+    expect(screen.getByTestId('device-list-v2-stub')).toBe(list);
+    expect(Number(list.dataset.refreshKey)).toBe(before + 1);
+  });
+
   describe('opening a manual row (#14531)', () => {
     const MANUAL = '33333333-3333-4333-8333-333333333333';
     const manualRow = (): DeviceSummary => ({ ...summary(MANUAL, 'UPS closet'), rowId: `manual:${MANUAL}`, class: 'manual', agentId: null });
@@ -622,15 +631,6 @@ describe('DevicesPage — device_list_v2 on', () => {
       permState.grants = new Set(['devices:write']);
       history.replaceState(null, '', '/devices#add-device');
       render(<DevicesPage />);
-      expect(await screen.findByTestId('device-list-v2-stub')).toBeInTheDocument();
-      expect(screen.queryByTestId('add-device-modal-stub')).toBeNull();
-      expect(screen.getByTestId('devices-add-device-denied')).toHaveTextContent('Ask an administrator to add one.');
-      // Another address takes the sentence away.
-      window.location.hash = '#add-manual-asset';
-      await waitFor(() => expect(screen.queryByTestId('devices-add-device-denied')).toBeNull());
-    });
-
-    it('says nothing of it without the address, or while the permissions are not known', async () => {
       expect((await screen.findByTestId('devices-add-device-denied')).textContent)
         .toBe("You don't have permission to install an agent. Ask an administrator to install it. You can add other assets with “Add”.");
       expect(screen.getByTestId('devices-page-add-menu-trigger')).toHaveAccessibleName('Add');
@@ -640,6 +640,15 @@ describe('DevicesPage — device_list_v2 on', () => {
       permState.grants = new Set(['devices:read']);
       history.replaceState(null, '', '/devices#add-device');
       render(<DevicesPage />);
+      expect(await screen.findByTestId('device-list-v2-stub')).toBeInTheDocument();
+      expect(screen.queryByTestId('add-device-modal-stub')).toBeNull();
+      expect(screen.getByTestId('devices-add-device-denied')).toHaveTextContent('Ask an administrator to add one.');
+      // Another address takes the sentence away.
+      window.location.hash = '#add-manual-asset';
+      await waitFor(() => expect(screen.queryByTestId('devices-add-device-denied')).toBeNull());
+    });
+
+    it('says nothing of it without the address, or while the permissions are not known', async () => {
       permState.grants = new Set(['devices:write']);
       render(<DevicesPage />);
       await screen.findByTestId('device-list-v2-stub');
