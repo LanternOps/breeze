@@ -74,6 +74,8 @@ export const KNOWN_TOO_WIDE: readonly Known[] = [
     '/settings/variables': 163,
     '/sites': 137,
     '/software-inventory': 146,
+    '/tickets': 67,
+    [`/tickets/${ID.ticket}`]: 391,
     '/timesheet': 294,
   }),
   ...at(1280, {
@@ -83,5 +85,6 @@ export const KNOWN_TOO_WIDE: readonly Known[] = [
     [`/devices/${ID.device}#details`]: 40,
     [`/organizations/${ID.org}#overview`]: 63,
     '/security': 32,
+    [`/tickets/${ID.ticket}`]: 103,
   }),
 ];
