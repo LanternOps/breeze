@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
+import { formatNumber } from '../../lib/i18n/format';
 import { fetchWithAuth } from '../../stores/auth';
 import { fetchAllSites, ListFetchError } from '@/lib/fetchAllSites';
 import { fetchAllOrganizationsFrom } from '@/lib/fetchAllOrganizations';
@@ -12,10 +13,10 @@ import { isUnknownOutcome, requireApiAnswer } from '../../lib/unknownOutcome';
 import { usePermissions } from '../../lib/permissions';
 import { useJwtClaims } from '../../lib/authScope';
 import { Dialog } from '../shared/Dialog';
-import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { showToast } from '../shared/Toast';
 import { useLegacyOrgIdHashNotice } from '@/hooks/useLegacyOrgIdHashNotice';
 import BillablesExportCard from './BillablesExportCard';
+import { BulkDeleteQuestion } from './BulkDeleteQuestion';
 import { BulkIssueQuestion, type TimeChangesAnswer } from './BulkIssueQuestion';
 import { ApproximateMoneyLine } from './shared/ApproximateMoneyLine';
 import AccessDenied from '../shared/AccessDenied';
@@ -32,6 +33,8 @@ import { TotalsUnavailableCard } from './shared/TotalsUnavailableCard';
 import { StateRegion } from '../shared/states/StateRegion';
 import { type CursorRequest, type PagedQuery, useCursorPages } from './shared/useCursorPages';
 import { AskedRecords } from './shared/AskedRecords';
+import { LeftOutWorkList, MissingRateList } from './shared/MissingRateList';
+import { WorkOnDraftQuestion } from './shared/WorkOnDraftQuestion';
 import { useBillingListFilter } from './shared/useBillingListFilter';
 import { useAskedRows } from './shared/useAskedRows';
 import { SEARCH_MAX_LENGTH } from './shared/usePagedBillingList';
@@ -39,6 +42,7 @@ import { showsStatusAlone, statusAlone, statusChips } from './shared/statusFilte
 import { INVOICE_COLUMNS, INVOICE_SORTS, invoiceColumns } from './invoiceColumns';
 import { type InvoiceFilterParams, invoiceFilterFields, invoiceFilterParams, invoiceName, invoiceStateLabel, invoiceStatusLabel, invoiceFilterSupports, invoiceLegacyKeys } from './invoiceListFilter';
 import { appendBillingListParams } from '../../lib/api/billingList';
+import { NO_DRAFTS_SEEN, WORK_ON_DRAFT, countLeftOut, leftOutOf, workOnDraftsOf, type LeftOutWork, type WorkOnDrafts } from '../../lib/api/invoices';
 import { FilterBar } from '../shared/filter/FilterBar';
 import { ObjectList, type ListQueryState, type ObjectAction } from '../shared/list';
 import { EmptyState } from '../shared/states';
@@ -50,6 +54,7 @@ import { useStableT } from '@/lib/i18n/useStableT';
 import { ACCOUNTING_PROVIDER_NAMES, accountingPath, useActivePushProvider } from '../../lib/accountingProviders';
 import { useCreateIntent } from '../../lib/keyboard/createIntent';
 import { localDateInputValue } from '../../lib/localDate';
+import type { BlockedCurrencyGroup, MissingRateEntry } from '../tickets/ticketWorkbenchTypes';
 
 interface Organization {
   id: string;
@@ -60,12 +65,16 @@ interface Site {
   name: string;
 }
 
-/** Mirrors the API's BlockedCurrencySummary (invoiceService.ts, #3776). */
-interface BlockedCurrencyGroup { currencyCode: string; count: number; amount: string }
 interface HeldForHourBlock { count: number; hours: number }
 interface AssembleResult {
-  data: { id?: string; invoice?: { id?: string }; blockedByCurrency?: BlockedCurrencyGroup[]; heldForHourBlock?: HeldForHourBlock };
+  data: { id?: string; invoice?: { id?: string }; blockedByCurrency?: BlockedCurrencyGroup[]; missingRate?: MissingRateEntry[]; heldForHourBlock?: HeldForHourBlock; leftOut?: LeftOutWork };
 }
+/** What an assembly was asked with: "make another one" repeats exactly that. */
+interface AssembleRequest { orgId: string; body: { siteId?: string; from: string; to: string; currencyCode?: string } }
+/** A draft that exists, and the work that is not on it. */
+interface LeftOut { draftId?: string; missingRate: MissingRateEntry[]; work?: LeftOutWork; notes: string[] }
+/** Why nothing could be assembled. `of` is the work that was asked for, so that it is not shown for other work. */
+interface Refused { of: string; blocked: BlockedCurrencyGroup[]; missingRate: MissingRateEntry[]; work?: LeftOutWork }
 
 /** What the bulk actions answer; the lists come from the issue alone. */
 interface BulkAnswer {
@@ -205,9 +214,18 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
   // explicitly to assemble a draft in an OLD currency — the only way rows
   // stamped before an org currency change can ever be billed (no conversion).
   const [assembleCurrency, setAssembleCurrency] = useState('');
-  // Groups the API refused to assemble (409 ALL_BLOCKED_BY_CURRENCY); each
-  // becomes an "assemble in <code>" shortcut. Cleared on every submit.
-  const [blockedGroups, setBlockedGroups] = useState<BlockedCurrencyGroup[]>([]);
+  // What the API refused to assemble (409 ALL_BLOCKED_BY_CURRENCY, each group
+  // becomes an "assemble in <code>" shortcut, or ALL_MISSING_RATE). Cleared on every submit.
+  const [refused, setRefused] = useState<Refused | null>(null);
+  const [leftOut, setLeftOut] = useState<LeftOut | null>(null);
+  const leftOutCount = (leftOut?.missingRate.length ?? 0) + countLeftOut(leftOut?.work);
+  // The work is on a draft already, and nothing was made yet.
+  const [onDraft, setOnDraft] = useState<{ drafts: WorkOnDrafts; request: AssembleRequest } | null>(null);
+  // Counts the openings of the dialog: a question is for the one it was pressed in.
+  const assembleTurn = useRef(0);
+  const closeAssemble = useCallback(() => { assembleTurn.current += 1; setAssembleOpen(false); }, []);
+  const assembleWork = [assembleOrgId, assembleSiteId, assembleFrom, assembleTo].join('|');
+  const shownRefusal = mode === 'assemble' && refused?.of === assembleWork ? refused : null;
 
   const orgName = useCallback(
     (id: string) => orgs.find((o) => o.id === id)?.name ?? id.slice(0, 8),
@@ -268,7 +286,9 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
     setAssembleFrom(localDateInputValue(monthAgo));
     setAssembleTo(localDateInputValue(today));
     setAssembleCurrency('');
-    setBlockedGroups([]);
+    setRefused(null);
+    setOnDraft(null);
+    assembleTurn.current += 1;
     setAssembleOpen(true);
     if (contextOrgId) void loadAssembleSites(contextOrgId);
   }, [loadAssembleSites, lockedOrgId]);
@@ -280,19 +300,24 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
   // `currencyOverride` lets the blocked-group shortcut re-submit in the same
   // tick it sets the select — the state write alone would not be visible to
   // this closure yet.
-  const submitDialog = useCallback(async (currencyOverride?: string) => {
+  // `again` is the answer "make another one": the same request, with the drafts that were shown.
+  const submitDialog = useCallback(async (currencyOverride?: string, again?: { drafts: WorkOnDrafts; request: AssembleRequest }) => {
     if (assembling || !assembleOrgId) return;
-    if (mode === 'assemble' && (!assembleFrom || !assembleTo)) return;
-    const currencyCode = (currencyOverride ?? assembleCurrency) || undefined;
+    if (mode === 'assemble' && !again && (!assembleFrom || !assembleTo)) return;
+    const turn = assembleTurn.current;
+    const request: AssembleRequest = again?.request ?? {
+      orgId: assembleOrgId,
+      body: { siteId: assembleSiteId || undefined, from: assembleFrom, to: assembleTo, currencyCode: (currencyOverride ?? assembleCurrency) || undefined },
+    };
     setAssembling(true);
-    setBlockedGroups([]);
+    setRefused(null);
     try {
       const result = await runAction<AssembleResult>({
         request: () =>
           mode === 'assemble'
-            ? fetchWithAuth(`/orgs/${assembleOrgId}/invoices/assemble`, {
+            ? fetchWithAuth(`/orgs/${request.orgId}/invoices/assemble`, {
                 method: 'POST',
-                body: JSON.stringify({ siteId: assembleSiteId || undefined, from: assembleFrom, to: assembleTo, currencyCode }),
+                body: JSON.stringify({ ...request.body, draftsSeen: again?.drafts.seen ?? NO_DRAFTS_SEEN }),
               })
             : fetchWithAuth('/invoices', {
                 method: 'POST',
@@ -302,37 +327,56 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
           ? t('invoicesPage.dialog.assembleError')
           : t('invoicesPage.dialog.createError'),
         successMessage: mode === 'assemble' ? t('invoicesPage.dialog.assembleSuccess') : t('invoicesPage.dialog.createSuccess'),
+        // Asked about below; a person who has closed the dialog meanwhile gets a message instead.
+        suppressErrorToast: (_status, code) => code === WORK_ON_DRAFT && turn === assembleTurn.current,
+        friendly: (code) => (code === WORK_ON_DRAFT ? t('workOnDraft.notMade') : undefined),
         onUnauthorized: UNAUTHORIZED,
       });
-      setAssembleOpen(false);
-      // Work in another currency was left out of this draft — say so before
-      // leaving the page, since the draft itself gives no hint.
-      for (const g of result?.data?.blockedByCurrency ?? []) {
-        showToast({ type: 'warning', message: t('invoicesPage.dialog.blockedByCurrency', { count: g.count, code: g.currencyCode }) });
-      }
+      setOnDraft(null);
+      closeAssemble();
+      // assemble nests under data.invoice.id; blank create returns the row at data.id.
+      const newId = result?.data?.invoice?.id ?? result?.data?.id;
+      // Work that is not on this draft: say so, since the draft itself gives no hint.
+      const notes = (result?.data?.blockedByCurrency ?? [])
+        .map((g) => t('invoicesPage.dialog.blockedByCurrency', { count: g.count, code: g.currencyCode }));
       // Entries inside a block-hours window are held until the block period closes (#4547).
       const held = result?.data?.heldForHourBlock;
       if (held && held.count > 0) {
-        showToast({ type: 'warning', message: t('invoicesPage.dialog.heldForHourBlock', { count: held.count, hours: Number(Number(held.hours).toFixed(2)) }) });
+        notes.push(t('invoicesPage.dialog.heldForHourBlock', { count: held.count, hours: formatNumber(Number(held.hours), { maximumFractionDigits: 2 }) }));
       }
-      // assemble nests under data.invoice.id; blank create returns the row at data.id.
-      const newId = result?.data?.invoice?.id ?? result?.data?.id;
+      const missingRate = result?.data?.missingRate ?? [];
+      const work = result?.data?.leftOut;
+      if (missingRate.length > 0 || countLeftOut(work) > 0) {
+        // Somebody has to act, or these hours are never billed: stay and list them.
+        setLeftOut({ draftId: newId, missingRate, work, notes });
+        refresh();
+        return;
+      }
+      for (const message of notes) showToast({ type: 'warning', message });
       if (newId) void navigateTo(`/billing/invoices/${newId}`);
       else refresh();
     } catch (err) {
-      if (err instanceof ActionError && err.code === 'ALL_BLOCKED_BY_CURRENCY') {
+      const drafts = workOnDraftsOf(err);
+      if (drafts) {
+        // Nothing was made. Not asked of a person who has closed the dialog meanwhile.
+        if (turn === assembleTurn.current) setOnDraft({ drafts, request });
+        return;
+      }
+      setOnDraft(null);
+      const work = leftOutOf(err);
+      if (err instanceof ActionError && (err.code === 'ALL_BLOCKED_BY_CURRENCY' || err.code === 'ALL_MISSING_RATE')) {
         // runAction already toasted the server's explanation; keep the dialog
-        // open and surface the per-currency shortcuts.
-        const groups = (err.body as { details?: { blockedByCurrency?: BlockedCurrencyGroup[] } } | undefined)
-          ?.details?.blockedByCurrency ?? [];
-        setBlockedGroups(groups);
+        // open and surface the per-currency shortcuts and the entries without a rate.
+        const details = (err.body as { details?: { blockedByCurrency?: BlockedCurrencyGroup[]; missingRate?: MissingRateEntry[] } } | undefined)?.details;
+        setRefused({ of: assembleWork, blocked: details?.blockedByCurrency ?? [], missingRate: details?.missingRate ?? [], work });
         return;
       }
       if (err instanceof ActionError && err.code === 'NOTHING_TO_INVOICE') {
+        if (countLeftOut(work) > 0) setRefused({ of: assembleWork, blocked: [], missingRate: [], work });
         // runAction already toasted the server's message; say WHY when the work is merely held for a block.
         const held = (err.body as { details?: { heldForHourBlock?: HeldForHourBlock } } | undefined)?.details?.heldForHourBlock;
         if (held && held.count > 0) {
-          showToast({ type: 'warning', message: t('invoicesPage.dialog.heldForHourBlock', { count: held.count, hours: Number(Number(held.hours).toFixed(2)) }) });
+          showToast({ type: 'warning', message: t('invoicesPage.dialog.heldForHourBlock', { count: held.count, hours: formatNumber(Number(held.hours), { maximumFractionDigits: 2 }) }) });
           return;
         }
       }
@@ -340,7 +384,7 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
     } finally {
       setAssembling(false);
     }
-  }, [assembling, mode, assembleOrgId, assembleSiteId, assembleFrom, assembleTo, assembleCurrency, refresh, t]);
+  }, [assembling, mode, assembleOrgId, assembleSiteId, assembleFrom, assembleTo, assembleWork, assembleCurrency, closeAssemble, refresh, t]);
 
   const runBulkInvoices = useCallback(
     async (path: string, verb: string, ids: string[], extraBody?: Record<string, unknown>, onDone?: (data: BulkAnswer) => string[]): Promise<boolean> => {
@@ -688,17 +732,12 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
         onIssue={issueSelected}
       />
 
-      <ConfirmDialog
-        open={asked?.kind === 'delete'}
+      <BulkDeleteQuestion
+        asked={asked?.kind === 'delete' ? asked : null}
+        records={askedRecords}
         onClose={close}
-        onConfirm={() => { close(); void runBulkInvoices('/invoices/bulk-delete', t('invoicesPage.bulk.deletedVerb'), asked?.ids ?? []); }}
-        title={t('invoicesPage.bulkDelete.title')}
-        message={t('invoicesPage.bulkDelete.message', { count: asked?.ids.length ?? 0 })}
-        confirmLabel={t('invoicesPage.bulk.deleteDrafts')}
-        confirmTestId="invoices-bulk-delete-confirm"
-      >
-        {askedRecords}
-      </ConfirmDialog>
+        onDelete={(ids) => void runBulkInvoices('/invoices/bulk-delete', t('invoicesPage.bulk.deletedVerb'), ids)}
+      />
 
       {/* Export billables dialog (M5) */}
       <Dialog
@@ -716,11 +755,11 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
       {/* New-invoice dialog (assemble | blank) */}
       <Dialog
         open={assembleOpen}
-        onClose={() => setAssembleOpen(false)}
+        onClose={closeAssemble}
         title={t('invoicesPage.dialog.title')}
         labelledBy="invoices-assemble-title"
         maxWidth="lg"
-        className="p-6"
+        className="max-h-[90vh] overflow-y-auto p-6"
       >
         <div className="space-y-4" data-testid="invoices-assemble-dialog">
           <div>
@@ -764,7 +803,7 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
             </select>
           </label>
           <label className="flex flex-col gap-1 text-sm">
-            {t('invoicesPage.dialog.siteOptional')}
+            {t('invoicesPage.dialog.siteOnInvoice')}
             <select
               value={assembleSiteId}
               onChange={(e) => setAssembleSiteId(e.target.value)}
@@ -772,7 +811,7 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
               disabled={!assembleOrgId || assembleSites.length === 0}
               className="h-10 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring disabled:opacity-50"
             >
-              <option value="">{t('invoicesPage.dialog.allSites')}</option>
+              <option value="">{t('invoicesPage.dialog.noSite')}</option>
               {assembleSites.map((s) => (
                 <option key={s.id} value={s.id}>{s.name}</option>
               ))}
@@ -821,7 +860,7 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
             </label>
           )}
 
-          {mode === 'assemble' && blockedGroups.length > 0 && (
+          {shownRefusal && shownRefusal.blocked.length > 0 && (
             <div
               className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm"
               data-testid="invoices-assemble-blocked"
@@ -829,7 +868,7 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
             >
               <p>{t('invoicesPage.dialog.allBlockedByCurrency')}</p>
               <div className="mt-2 flex flex-wrap gap-2">
-                {blockedGroups.map((g) => (
+                {shownRefusal.blocked.map((g) => (
                   <button
                     key={g.currencyCode}
                     type="button"
@@ -846,11 +885,21 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
               </div>
             </div>
           )}
+          {shownRefusal && shownRefusal.missingRate.length > 0 && (
+            <div className="space-y-2 text-sm" role="status">
+              <p>{t('invoicesPage.leftOut.notAssembled')}</p>
+              <MissingRateList entries={shownRefusal.missingRate} testIdPrefix="invoices-assemble" />
+            </div>
+          )}
+          {/* Always there: a screen reader says what arrives in it, not a region that appears. */}
+          <div className={shownRefusal?.work ? 'space-y-3 text-sm' : 'sr-only'} role="status">
+            {shownRefusal?.work && <LeftOutWorkList work={shownRefusal.work} testIdPrefix="invoices-assemble" />}
+          </div>
 
           <div className="flex justify-end gap-2 pt-2">
             <button
               type="button"
-              onClick={() => setAssembleOpen(false)}
+              onClick={closeAssemble}
               className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted"
             >
               {t('common:actions.cancel')}
@@ -868,6 +917,59 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
             )}
           </div>
         </div>
+      </Dialog>
+
+      <WorkOnDraftQuestion
+        onDrafts={onDraft?.drafts ?? null}
+        busy={assembling}
+        onClose={() => setOnDraft(null)}
+        onMakeAnother={() => { if (onDraft) void submitDialog(undefined, onDraft); }}
+      />
+
+      {/* The draft exists, but some time is not on it */}
+      <Dialog
+        open={leftOut !== null}
+        onClose={() => setLeftOut(null)}
+        title={t('invoicesPage.leftOut.title', { count: leftOutCount })}
+        labelledBy="invoices-left-out-title"
+        // The list exists only here, and assembling again would make a second draft.
+        dismissOnBackdrop={false}
+        className="max-h-[90vh] overflow-y-auto p-6"
+      >
+        {leftOut && (
+          <div className="space-y-4 text-sm" data-testid="invoices-left-out">
+            <h2 id="invoices-left-out-title" className="text-base font-semibold">
+              {t('invoicesPage.leftOut.title', { count: leftOutCount })}
+            </h2>
+            {leftOut.missingRate.length > 0 ? (
+              <>
+                <p>{t('invoicesPage.leftOut.explanation')}</p>
+                <MissingRateList entries={leftOut.missingRate} testIdPrefix="invoices-left-out" />
+              </>
+            ) : <p>{t('leftOutWork.draftMade')}</p>}
+            {leftOut.work && <LeftOutWorkList work={leftOut.work} testIdPrefix="invoices-left-out" />}
+            {leftOut.notes.map((note) => <p key={note}>{note}</p>)}
+            <div className="flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setLeftOut(null)}
+                data-testid="invoices-left-out-close"
+                className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted"
+              >
+                {t('common:actions.close')}
+              </button>
+              {leftOut.draftId && (
+                <a
+                  href={`/billing/invoices/${leftOut.draftId}`}
+                  data-testid="invoices-left-out-open-draft"
+                  className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+                >
+                  {t('invoicesPage.leftOut.openDraft')}
+                </a>
+              )}
+            </div>
+          </div>
+        )}
       </Dialog>
     </div>
   );

@@ -60,7 +60,7 @@ const ACTIONS: Array<[testId: string, ...needs: Grant[]]> = [
   ['ticket-workbench-requester-edit', 'tickets:write'],
   ['ticket-requester-confirm', 'organizations:write'],
   ['verify-caller', 'organizations:write'],
-  ['ticket-workbench-device-edit', 'tickets:write'],
+  ['ticket-workbench-device-edit', 'tickets:write', 'devices:read'],
   ['ticket-workbench-type', 'tickets:write'],
   ['ticket-workbench-category', 'tickets:write'],
   ['ticket-workbench-tag-input', 'tickets:write'],
@@ -113,8 +113,9 @@ const present = () => ACTIONS.map(([id]) => id).filter((id) => screen.queryByTes
 
 describe('the ticket record offers the actions a person may use', () => {
   it.each<[string, Grant[] | undefined]>([
-    ['everything', [...READ, 'tickets:write', 'tickets:manage', 'organizations:write', 'time_entries:write', 'invoices:write']],
+    ['everything', [...READ, 'devices:read', 'tickets:write', 'tickets:manage', 'organizations:write', 'time_entries:write', 'invoices:write']],
     ['tickets:write', [...READ, 'tickets:write']],
+    ['tickets:write and devices:read', [...READ, 'tickets:write', 'devices:read']],
     ['time_entries:write', [...READ, 'time_entries:write']],
     ['organizations:write', [...READ, 'organizations:write']],
     ['invoices:write', [...READ, 'invoices:write']],

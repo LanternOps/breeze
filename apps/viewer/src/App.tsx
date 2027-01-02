@@ -119,13 +119,21 @@ export default function App() {
       return (
         <>
           <UpdateIndicator />
-          <div className="flex h-screen flex-col items-center justify-center gap-3 bg-gray-900 px-8 text-center">
-            <AlertTriangle className="h-8 w-8 text-amber-400" />
-            <h1 className="text-base font-semibold text-white">Breeze links aren't registered</h1>
-            <p className="text-sm leading-relaxed text-gray-400">
-              Remote sessions won't open automatically on this machine.
-            </p>
-            <p className="max-w-full break-words text-xs text-gray-500">{schemeError}</p>
+          {/* The window is small and cannot be resized: a long reason scrolls. */}
+          <div className="h-screen overflow-y-auto bg-gray-900">
+            <div className="flex min-h-full flex-col items-center justify-center gap-3 px-8 py-4 text-center">
+              <AlertTriangle className="h-8 w-8 shrink-0 text-amber-400" aria-hidden="true" />
+              <h1 className="text-base font-semibold text-white">Breeze links aren't registered</h1>
+              <p className="text-sm leading-relaxed text-gray-400">
+                Remote sessions won't open automatically on this machine.
+              </p>
+              <p className="text-sm leading-relaxed text-gray-200">
+                Close this window and open Breeze Viewer again. If this message comes back, download the viewer
+                from the Breeze console, install it again and open it once, then press Connect Desktop again. If
+                it still comes back, send the text below to your administrator.
+              </p>
+              <p className="max-w-full select-text break-words text-xs text-gray-400">{schemeError}</p>
+            </div>
           </div>
         </>
       );

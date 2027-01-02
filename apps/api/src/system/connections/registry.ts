@@ -591,6 +591,7 @@ export const CONNECTION_REGISTRY: readonly ConnectionEntry[] = [
     docsUrl: '/deploy/environment/#breeze-ai-for-office-add-ins-optional',
     vars: [
       { name: 'CLIENT_AI_ENTRA_CLIENT_ID', secret: false, required: true },
+      { name: 'CLIENT_AI_ADDIN_URLS' },
     ],
   }),
   defineEntry({

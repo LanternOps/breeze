@@ -14,6 +14,7 @@
     "lastDiscovered": "Son keşif",
     "never": "Hiçbir zaman",
     "toolCount": "{{total}} üzerinden {{enabled}} etkin",
+    "toolMissing": "Araç eksik",
     "actionsFor": "{{name}} için diğer işlemler",
     "deleteTitle": "“{{name}}” araç kaynağı silinsin mi?",
     "loadFailed": "Araç kaynakları yüklenemedi."
@@ -95,7 +96,14 @@
       "disabled": "Devre dışı"
     },
     "stillDiscovering": "Keşif bir dakikadan uzun sürüyor ve arka planda devam ediyor.",
-    "checkAgain": "Yeniden kontrol et"
+    "checkAgain": "Yeniden kontrol et",
+    "looking": "Araçlar aranıyor…",
+    "unfinished": "Henüz bitmedi.",
+    "lookAgain": "Tekrar bak",
+    "found_one": "{{count}} araç bulundu.",
+    "found_other": "{{count}} araç bulundu.",
+    "removedTools_one": "Etkin {{count}} araç artık sağlayıcı tarafından sunulmuyor ve kapatıldı. Kaynağın kendisi çalışmaya devam ediyor.",
+    "removedTools_other": "Etkin {{count}} araç artık sağlayıcı tarafından sunulmuyor ve kapatıldı. Kaynağın kendisi çalışmaya devam ediyor."
   },
   "tools": {
     "heading": "Keşfedilen araçlar",
@@ -146,7 +154,20 @@
     "test": "Test et",
     "tier1": "Seviye 1 — Okuma",
     "tier2": "Seviye 2 — Eylem ve kayıt (politikaya göre onay)",
-    "tier3": "Seviye 3 — Önce sorar"
+    "tier3": "Seviye 3 — Önce sorar",
+    "tierFor": "Risk seviyesi: {{name}}",
+    "tierNotSaved": "Kaydedilmedi",
+    "tierNotSavedStatus": "{{name}}: risk seviyesi henüz kaydedilmedi",
+    "tierSave": "Kaydet",
+    "tierSaveFor": "Kaydet: {{name}} risk seviyesi",
+    "tierDiscard": "Vazgeç",
+    "tierDiscardFor": "Vazgeç: {{name}} risk seviyesi",
+    "tierFirst": "Önce risk seviyesini kaydedin veya değişiklikten vazgeçin",
+    "tierLeave": "Seçtiğiniz bir risk seviyesi kaydedilmedi. Bu sayfadan çıkılsın ve seçim atılsın mı?",
+    "enabledFor": "Etkin: {{name}}",
+    "testFor": "Test et: {{name}}",
+    "tierDropped": "Seçiminiz korunmadı: araç değişti",
+    "tierDroppedStatus": "Bu arada değişti, bu nedenle risk seviyesi seçiminiz korunmadı: {{names}}"
   },
   "test": {
     "title": "{{tool}} test et",

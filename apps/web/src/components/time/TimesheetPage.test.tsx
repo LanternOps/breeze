@@ -6,15 +6,16 @@ import { applyLocale } from '../../lib/i18n';
 let canManageBilling = true;
 // #8133: time_entries:write gates the Delete action separately from billing.
 let canWriteTime = true;
+let canReadOrgs = true;
 vi.mock('../../lib/permissions', () => ({
-  usePermissions: () => ({ can: (r: string, action: string) => (r === '*' ? canApprove : action === 'write' ? canWriteTime : canManageBilling) }),
+  usePermissions: () => ({ can: (r: string, action: string) => (r === '*' ? canApprove : r === 'organizations' ? canReadOrgs : action === 'write' ? canWriteTime : canManageBilling) }),
 }));
 // The API's rule for approving and for changing approved entries.
 let canApprove = true;
-beforeEach(() => { canManageBilling = true; canWriteTime = true; canApprove = true; });
+beforeEach(() => { canManageBilling = true; canWriteTime = true; canApprove = true; canReadOrgs = true; });
 const fetchWithAuth = vi.fn();
 vi.mock('../../stores/auth', () => {
-  const state = { user: { id: 'u-me' }, tokens: null };
+  const state = { user: { id: 'u-me' }, tokens: { accessToken: `h.${btoa(JSON.stringify({ scope: 'partner', orgId: null, partnerId: 'p-1' }))}.s` } };
   return {
     registerOrgIdProvider: vi.fn(),
     fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
@@ -595,6 +596,31 @@ describe('TimesheetPage held time', () => {
     expect(screen.queryByTestId('time-entry-write-off-held-1')).toBeNull();
   });
 
+  it('offers no Write off while the customer has not answered', async () => {
+    fetchWithAuth.mockImplementation(async (url: string) => {
+      if (url === '/billing-profiles/work-types') return { ok: true, json: async () => ({ workTypes: [] }) } as Response;
+      if (url === '/tickets/tk-1/approval-summary') return jsonRes({ requests: [{ id: 'rq-1', status: 'pending' }] });
+      if (url.startsWith('/time-entries/timesheet')) return jsonRes({ ...week, days: [{ date: '2026-06-08', totalMinutes: 90, billableMinutes: 90, entries: [{ ...heldEntry, ticketId: 'tk-1', approvalRequestId: 'rq-1' }] }, ...week.days.slice(1)] });
+      return jsonRes([]);
+    });
+    render(<TimesheetPage />);
+    await screen.findByTestId('time-entry-awaiting-approval-held-1');
+    await waitFor(() => expect(fetchWithAuth.mock.calls.some(([url]) => url === '/tickets/tk-1/approval-summary')).toBe(true));
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.queryByTestId('time-entry-write-off-held-1')).toBeNull();
+  });
+
+  it('marks an entry whose billing was set by hand, and no other', async () => {
+    fetchWithAuth.mockImplementation(async (url: string) => {
+      if (url.startsWith('/time-entries/timesheet')) return jsonRes({ ...week, days: [{ ...week.days[0], entries: [{ ...entry, billingOverridden: true }, { ...entry, id: 'te-plain', billingOverridden: false }, { ...entry, id: 'te-old' }] }, ...week.days.slice(1)] });
+      return jsonRes([]);
+    });
+    render(<TimesheetPage />);
+    expect(await screen.findByTestId(`time-entry-billing-by-hand-${entry.id}`)).toHaveTextContent('Billing set by hand');
+    expect(screen.queryByTestId('time-entry-billing-by-hand-te-plain')).toBeNull();
+    expect(screen.queryByTestId('time-entry-billing-by-hand-te-old')).toBeNull();
+  });
+
   it('shows localized copy when the write-off is refused with ENTRY_NOT_RESOLVABLE', async () => {
     fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
       if (init?.method === 'POST') return { ok: false, status: 409, json: async () => ({ error: 'x', code: 'ENTRY_NOT_RESOLVABLE' }) } as Response;
@@ -1152,6 +1178,15 @@ describe('the timesheet for an approver', () => {
     const solo = screen.getByTestId('timesheet-entry-solo');
     expect(within(solo).queryByTestId('ticket-record-link')).toBeNull();
     expect(within(solo).queryByTestId('org-record-link')).toBeNull();
+  });
+
+  it('names the organization as text for a person who may not read organizations (#14905)', async () => {
+    canReadOrgs = false;
+    render(<TimesheetPage />);
+    const row = await screen.findByTestId('timesheet-entry-a');
+    expect(within(row).getByText('Contoso')).toBeInTheDocument();
+    expect(within(row).queryByTestId('org-record-link')).toBeNull();
+    expect(within(row).getByTestId('ticket-record-link')).toHaveAttribute('href', '/tickets/tk-1');
   });
 
   it('Select all of a day and of the week take only what can be approved (F5)', async () => {

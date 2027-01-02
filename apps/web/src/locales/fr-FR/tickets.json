@@ -188,7 +188,7 @@
       "notice": "{{name}} reçoit un avis par e-mail. Il ne contient pas votre texte.",
       "inPortal": "{{name}} peut lire votre texte dans le portail.",
       "nothingSent": "Rien n’est envoyé : aucun fournisseur de messagerie n’est configuré.",
-      "mailboxOnly": "Aucun fournisseur de messagerie n’est configuré : {{name}} ne reçoit un avis que par une boîte aux lettres Microsoft 365 connectée. Il ne contient pas votre texte.",
+      "mailboxOnly": "Aucun fournisseur de messagerie n’est configuré : {{name}} ne reçoit un avis que si une boîte aux lettres Microsoft 365 est connectée. Il ne contient pas votre texte.",
       "wholeText": "{{name}} reçoit votre texte par e-mail.",
       "someEmail": "{{name}} reçoit un e-mail au sujet de votre réponse."
     }
@@ -295,6 +295,7 @@
     "partsCount_other": "Parties ({{count}})",
     "starting": "Commencer...",
     "startTimer": "Démarrer le minuteur",
+    "stopTimer": "Arrêter le minuteur",
     "logTime": "Enregistrer du temps",
     "minutes": "Minutes",
     "minutesMissing": "Saisissez les minutes travaillées, 1 ou plus.",
@@ -319,6 +320,8 @@
     "descriptionPlaceholder": "Description (optionnelle)",
     "techFallback": "Technicien",
     "running": "En cours",
+    "invoiced": "Facturé",
+    "openOnTimesheet": "{{day}} : ouvrir cette entrée dans la feuille de temps",
     "entryCount_one": "{{count}} entrée",
     "entryCount_other": "{{count}} entrées",
     "entriesShown": "Les {{shown}} entrées les plus récentes sur {{total}}",
@@ -351,6 +354,17 @@
     },
     "deleteEntryWithDescription": "Supprimer l’entrée de temps de {{duration}} de {{tech}} : {{description}}",
     "noteInvoiceCue": "Les clients voient cette note sur leur facture, sauf si vos paramètres de facturation masquent les notes."
+  },
+  "timerActions": {
+    "noRunningTimer": "Aucun minuteur n’est en cours.",
+    "ticketNotFound": "Ce ticket n’existe plus.",
+    "approvedImmutable": "Les entrées approuvées ne peuvent être modifiées que par un administrateur.",
+    "entryRunning": "Un minuteur est déjà en cours : arrêtez-le d’abord.",
+    "ticketWrongPartner": "Ce ticket appartient à un autre partenaire.",
+    "started": "Minuteur démarré",
+    "stopFailed": "Impossible d’arrêter le minuteur",
+    "entrySaved": "Entrée de temps enregistrée",
+    "heldForApproval": "Ce temps attend l'approbation du client avant de pouvoir être facturé."
   },
   "inboundReviewQueue": {
     "title": "File d’attente pour les révisions",
@@ -388,7 +402,7 @@
       "noSender": "Cet e-mail n’a pas d’adresse expéditrice utilisable, il ne peut donc pas devenir un ticket. Écartez-le ou faites un suivi hors groupe."
     },
     "reason": {
-      "unknownSender": "L’expéditeur ne correspond à aucun client, à aucun utilisateur du portail ni à un contact d’une seule organisation.",
+      "unknownSender": "Aucun client n’a pu être déterminé pour cet expéditeur.",
       "notVerified": "L’expéditeur n’a pas pu être vérifié (SPF, DKIM, DMARC).",
       "checkFailed": "La vérification de l’expéditeur a échoué (DMARC). L’adresse est peut-être falsifiée.",
       "otherDomain": "La vérification de l’expéditeur portait sur un autre domaine que celui de son adresse.",
@@ -693,9 +707,7 @@
       "openDraft": "Ouvrir le brouillon",
       "allMissingRate": "Rien n’a pu être facturé : chaque entrée de temps facturable de ce ticket n’a pas de taux horaire.",
       "missingRateHeading": "Entrées de temps sans taux horaire (non facturées — définissez un taux puis recréez la facture) :",
-      "missingRateEntry": "{{description}} — {{hours}} h",
-      "setRate": "Définir un taux dans la feuille de temps",
-      "setRateFor": "Définir un taux dans la feuille de temps pour {{description}}",
+      "missingRateDraftExists": "Les entrées de temps ci-dessous n'ont pas de taux horaire et ne figurent donc pas dans le brouillon. Définissez d'abord un taux. Supprimez ensuite le brouillon et recréez la facture, ou émettez le brouillon et créez une deuxième facture pour le reste.",
       "heldForHourBlock_one": "{{count}} saisie de temps ({{hours}} heures) est retenue pour le forfait d'heures de cette organisation et sera facturée à la clôture de la période du forfait.",
       "heldForHourBlock_other": "{{count}} saisies de temps ({{hours}} heures) sont retenues pour le forfait d'heures de cette organisation et seront facturées à la clôture de la période du forfait."
     },
@@ -823,6 +835,7 @@
     "aiDraft": {
       "kindReply": "Réponse rédigée par l’IA",
       "kindResolutionNote": "Note de résolution rédigée par l’IA",
+      "waiting": "Brouillon de l’IA en attente",
       "sendAsMe": "Envoyer en mon nom",
       "sending": "Envoi en cours…",
       "discard": "Rejeter",
@@ -978,7 +991,8 @@
     "minimum": "Minimum de {{minutes}} min",
     "missingRate": "Facturable · tarif non configuré",
     "recalculated": "La facturation est recalculée pour ce type de travail lors de l’enregistrement.",
-    "unavailable": "Résultat de facturation indisponible"
+    "unavailable": "Résultat de facturation indisponible",
+    "setByHand": "Facturation fixée à la main"
   },
   "ticketApproval": {
     "errors": {
@@ -1058,7 +1072,7 @@
       },
       "cancel": "Annuler la demande",
       "cancelConfirmTitle": "Annuler cette demande d'approbation ?",
-      "cancelConfirmMessage": "Le client ne pourra plus répondre. Le temps déjà en suspens le reste jusqu'à ce que vous relanciez la demande ou le passiez en perte.",
+      "cancelConfirmMessage": "Le client ne pourra plus répondre à cette demande. Le temps en suspens est revérifié immédiatement : ce qui respecte désormais les règles d'approbation est libéré pour la facturation. Le reste demeure en suspens, et le client reçoit une nouvelle demande à ce sujet.",
       "cancelled": "Demande d'approbation annulée",
       "cancelFailed": "Impossible d'annuler la demande",
       "reask": "Relancer",
@@ -1093,7 +1107,8 @@
       "writeOffFailed": "Impossible de passer le temps en perte"
     },
     "timer": {
-      "startNonBillable": "Démarrer comme non facturable"
+      "startNonBillable": "Démarrer comme non facturable",
+      "openApprovals": "Ouvrir Approbations"
     },
     "loadError": "Impossible de charger les approbations du client",
     "retry": "Réessayer"

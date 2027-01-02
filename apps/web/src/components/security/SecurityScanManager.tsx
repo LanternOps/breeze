@@ -237,10 +237,15 @@ export default function SecurityScanManager({ view: keptView, onViewChange }: Se
                 })}
               </p>
             </div>
-            <div className="inline-flex rounded-md border bg-muted/30 p-1 text-sm">
+            <div
+              role="group"
+              aria-label={t("securitySecurityScanManager.selectionMode")}
+              className="inline-flex rounded-md border bg-muted/30 p-1 text-sm"
+            >
               <button
                 type="button"
                 onClick={() => handleSelectMode("single")}
+                aria-pressed={selectionMode === "single"}
                 className={`rounded-md px-3 py-1 ${selectionMode === "single" ? "bg-background shadow-xs" : "text-muted-foreground"}`}
               >
                 {t("securitySecurityScanManager.singleSelect")}
@@ -248,6 +253,7 @@ export default function SecurityScanManager({ view: keptView, onViewChange }: Se
               <button
                 type="button"
                 onClick={() => handleSelectMode("multi")}
+                aria-pressed={selectionMode === "multi"}
                 className={`rounded-md px-3 py-1 ${selectionMode === "multi" ? "bg-background shadow-xs" : "text-muted-foreground"}`}
               >
                 {t("securitySecurityScanManager.multiSelect")}

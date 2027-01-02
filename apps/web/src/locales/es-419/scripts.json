@@ -169,7 +169,7 @@
       "cronExpression": "Expresión cron",
       "eventType": "Tipo de evento",
       "webhookUrl": "URL de webhook",
-      "webhookSecret": "Secreto de webhook (opcional)",
+      "webhookSecret": "Secreto de webhook",
       "mode": "Modo",
       "script": "Script",
       "runAs": "Ejecutar como",
@@ -195,7 +195,6 @@
     "placeholders": {
       "name": "Control de mantenimiento diario",
       "description": "Describa qué hace esta automatización...",
-      "webhookSecret": "Déjelo en blanco para generar automáticamente",
       "value": "Valor",
       "selectScript": "Seleccione un script...",
       "selectChannel": "Seleccione un canal...",
@@ -212,7 +211,13 @@
     },
     "webhook": {
       "generatedAfterSaving": "Se generará un webhook URL después de guardar.",
-      "postHint": "Envíe una solicitud POST a este URL para activar la automatización"
+      "postHint": "Envíe una solicitud POST a este URL para activar la automatización",
+      "secretNeeded": "Un trabajo con webhook necesita un secreto. Escriba uno o elija «Crear uno».",
+      "makeSecret": "Crear uno",
+      "copySecret": "Copiar secreto",
+      "copyFailed": "No se pudo copiar el secreto. Selecciónelo y cópielo a mano.",
+      "newSecretHint": "Obligatorio. El remitente firma cada llamada con él. Cópielo antes de guardar: no se vuelve a mostrar.",
+      "storedSecretHint": "Déjelo vacío para conservar el secreto actual. Uno nuevo lo reemplaza, y el remitente también necesitará el nuevo."
     },
     "manual": {
       "hint": "Esta automatización solo se ejecutará cuando se active manualmente desde UI o API."
@@ -696,49 +701,6 @@
       "dismiss": "Descartar"
     }
   },
-  "scriptCategoryTree": {
-    "errors": {
-      "fetch": "No se pudieron recuperar los scripts",
-      "generic": "Se produjo un error",
-      "rename": "No se pudo cambiar el nombre de la categoría"
-    },
-    "allScripts": "Todos los scripts",
-    "selectedCategory": "Categoría seleccionada",
-    "loading": "Cargando categorías...",
-    "title": "Categorías de scripts",
-    "description": "Organice los scripts en carpetas anidadas.",
-    "actions": {
-      "newCategory": "Nueva categoría",
-      "rename": "Cambiar nombre",
-      "addSubcategory": "Agregar subcategoría"
-    },
-    "empty": {
-      "categories": "No se encontraron categorías. Cree uno para comenzar.",
-      "scripts": "No se encontraron scripts."
-    },
-    "highlightDescription": "Scripts etiquetados en {{category}} y sus subcategorías",
-    "selectDescription": "Seleccione una categoría para resaltar sus scripts.",
-    "idLabel": "ID: {{id}}",
-    "renameDialog": {
-      "title": "Cambiar nombre de categoría",
-      "description": "Actualice el título de la categoría."
-    },
-    "newDialog": {
-      "title": "Nueva categoría",
-      "subcategoryTitle": "Agregar subcategoría",
-      "description": "Cree una nueva categoría de nivel superior.",
-      "subcategoryDescription": "Nombre la nueva subcategoría."
-    },
-    "deleteDialog": {
-      "title": "Eliminar categoría",
-      "message": "¿Eliminar «{{name}}» y sus subcategorías? Los scripts se conservan, pero quedan sin categoría."
-    },
-    "status": {
-      "active": "Activo",
-      "draft": "Borrador",
-      "archived": "Archivado"
-    }
-  },
   "scriptEditPage": {
     "errors": {
       "fetch": "No se pudo recuperar el script",
@@ -1001,14 +963,17 @@
     "editor": {
       "loadError": "No se pudo cargar el editor de código. Intente actualizar la página.",
       "refreshPage": "Actualizar página",
+      "leaveHint": "En el editor, Tab agrega sangría. Presione {{shortcut}} para que Tab salga del editor, y otra vez para que agregue sangría.",
       "loading": "Cargando editor..."
     },
     "unsavedConfirm": "Tiene cambios sin guardar. ¿Dejar esta página?",
     "actions": {
       "saveScript": "Guardar script",
       "removeParameter": "Eliminar parámetro",
+      "removeParameterNamed": "Eliminar parámetro: {{name}}",
       "addParameter": "Agregar parámetro",
       "removeMapping": "Eliminar mapeo",
+      "removeMappingNamed": "Eliminar mapeo: código de salida {{code}}",
       "addExitCode": "Agregar código de salida"
     },
     "availability": {
@@ -1062,14 +1027,15 @@
       "exitCodeSeverity": "Gravedad del código de salida"
     },
     "ai": {
-      "toggleTitle": "Alternar Breeze AI (⌘⇧I)",
+      "toggleTitle": "Alternar Breeze AI ({{shortcut}})",
       "button": "Breeze AI"
     },
     "parameters": {
       "emptyPrefix": "Aún no hay parámetros. Los parámetros permiten a los usuarios proporcionar valores en tiempo de ejecución; haga referencia a ellos en su secuencia de comandos como",
       "emptyMiddle": "(PowerShell/Bash) o",
       "emptySuffix": "(Python).",
-      "sourceAriaLabel": "Origen del parámetro {{index}}"
+      "sourceAriaLabel": "Origen del parámetro {{index}}",
+      "rowLabel": "Parámetro {{index}}"
     },
     "execution": {
       "timeoutHint": "El script se elimina después de esta duración. Los 300 segundos (5 min) predeterminados son adecuados para la mayoría de las tareas. Máximo 3600s (1 hora).",
@@ -1194,8 +1160,7 @@
       "daysAgo": "hace {{count}}d"
     },
     "filters": {
-      "allCategories": "Todas las categorías",
-      "allLanguages": "Todos los idiomas"
+      "allCategories": "Todas las categorías"
     },
     "languages": {
       "powershell": "PowerShell",
@@ -1249,61 +1214,6 @@
       "deviceCustomField": "Se completa automáticamente desde el campo personalizado del dispositivo {{key}}",
       "builtin": "Se completa automáticamente desde {{key}}",
       "tenantSecret": "Se entrega de forma segura desde la variable secreta {{key}} como variable de entorno"
-    }
-  },
-  "scriptTagManager": {
-    "errors": {
-      "fetch": "No se pudieron recuperar los scripts",
-      "generic": "Se produjo un error",
-      "add": "No se pudo agregar la etiqueta",
-      "delete": "No se pudo eliminar la etiqueta",
-      "assign": "No se pudieron asignar etiquetas"
-    },
-    "loading": "Cargando etiquetas...",
-    "title": "Etiquetas de script",
-    "summary": "Etiquetas {{tagCount}} en scripts {{scriptCount}}",
-    "description": "Gestionar etiquetas reutilizables",
-    "sections": {
-      "allTags": "Todas las etiquetas",
-      "addNew": "Agregar nueva etiqueta",
-      "bulkAssign": "Asignación masiva de etiquetas"
-    },
-    "empty": {
-      "tags": "No se encontraron etiquetas. Cree uno a continuación.",
-      "scripts": "No se encontraron scripts."
-    },
-    "usedOn": "Utilizado en scripts {{count}}",
-    "actions": {
-      "deleteTag": "Eliminar etiqueta",
-      "applyTags": "Aplicar etiquetas a scripts seleccionados"
-    },
-    "placeholders": {
-      "tagName": "Nombre de etiqueta"
-    },
-    "bulkDescription": "Seleccione los scripts y luego elija las etiquetas que desea aplicar.",
-    "deleteDialog": {
-      "title": "Eliminar etiqueta",
-      "message": "¿Eliminar la etiqueta «{{name}}»? Se quitará de todos los scripts."
-    }
-  },
-  "scriptTemplateGallery": {
-    "errors": {
-      "fetch": "No se pudieron recuperar las plantillas",
-      "load": "No se pudieron cargar las plantillas"
-    },
-    "title": "Galería de plantillas",
-    "description": "Explore plantillas de scripts reutilizables.",
-    "searchPlaceholder": "Buscar plantillas",
-    "languages": {
-      "powershell": "PowerShell",
-      "bash": "Bash",
-      "python": "Python",
-      "cmd": "CMD"
-    },
-    "empty": "No se encontraron plantillas que coincidan con sus criterios.",
-    "downloadCount": "descargas {{count}}",
-    "actions": {
-      "useTemplate": "Usar plantilla"
     }
   },
   "scriptVersionHistory": {
@@ -1362,8 +1272,8 @@
       "title_other": "Eliminar {{formatted}} scripts",
       "question_one": "¿Eliminar «{{name}}»?",
       "question_other": "¿Eliminar estos {{formatted}} scripts?",
-      "consequence_one": "Los trabajos y flujos que lo usan ya no podrán ejecutarlo. Puedes deshacerlo durante 5 segundos después de confirmar.",
-      "consequence_other": "Los trabajos y flujos que los usan ya no podrán ejecutarlos. Puedes deshacerlo durante 5 segundos después de confirmar.",
+      "consequence_one": "Los trabajos y flujos que lo usan ya no podrán ejecutarlo. Puedes deshacerlo durante 20 segundos después de confirmar.",
+      "consequence_other": "Los trabajos y flujos que los usan ya no podrán ejecutarlos. Puedes deshacerlo durante 20 segundos después de confirmar.",
       "skipped": "Los scripts que no se pueden eliminar se omiten y se nombran después.",
       "waiting_one": "Eliminando «{{name}}»…",
       "waiting_other": "Eliminando {{formatted}} scripts…",

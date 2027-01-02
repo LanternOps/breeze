@@ -188,7 +188,7 @@
       "notice": "{{name}} recibe un aviso por correo electrónico. No contiene el texto de su respuesta.",
       "inPortal": "{{name}} puede leer la respuesta en el portal.",
       "nothingSent": "No se envía nada: no hay ningún proveedor de correo configurado.",
-      "mailboxOnly": "No hay ningún proveedor de correo configurado: {{name}} recibe un aviso solo a través de un buzón de Microsoft 365 conectado. No contiene el texto de su respuesta.",
+      "mailboxOnly": "No hay ningún proveedor de correo configurado: {{name}} recibe un aviso solo si hay un buzón de Microsoft 365 conectado. No contiene el texto de su respuesta.",
       "wholeText": "{{name}} recibe el texto de la respuesta por correo electrónico.",
       "someEmail": "{{name}} recibe un correo electrónico sobre la respuesta."
     }
@@ -294,7 +294,8 @@
     "partsCount_one": "Piezas ({{count}})",
     "partsCount_other": "Piezas ({{count}})",
     "starting": "Iniciando…",
-    "startTimer": "Iniciar temporizador",
+    "startTimer": "Iniciar cronómetro",
+    "stopTimer": "Detener cronómetro",
     "logTime": "Registrar tiempo",
     "minutes": "Minutos",
     "minutesMissing": "Ingresa los minutos trabajados, 1 o más.",
@@ -319,6 +320,8 @@
     "descriptionPlaceholder": "Descripción (opcional)",
     "techFallback": "Técnico",
     "running": "en ejecución",
+    "invoiced": "Facturado",
+    "openOnTimesheet": "{{day}}: abrir esta entrada en la hoja de horas",
     "entryCount_one": "{{count}} entrada",
     "entryCount_other": "{{count}} entradas",
     "entriesShown": "Las {{shown}} entradas más recientes de {{total}}",
@@ -351,6 +354,17 @@
     },
     "deleteEntryWithDescription": "Eliminar la entrada de tiempo de {{duration}} de {{tech}}: {{description}}",
     "noteInvoiceCue": "Los clientes ven esta nota en su factura, a menos que tu configuración de facturación oculte las notas."
+  },
+  "timerActions": {
+    "noRunningTimer": "No hay ningún cronómetro en marcha.",
+    "ticketNotFound": "Ese ticket ya no existe.",
+    "approvedImmutable": "Las entradas aprobadas solo pueden ser modificadas por un administrador.",
+    "entryRunning": "Ya hay un cronómetro en marcha: deténgalo primero.",
+    "ticketWrongPartner": "Ese ticket pertenece a otro socio.",
+    "started": "Cronómetro iniciado",
+    "stopFailed": "No se pudo detener el cronómetro",
+    "entrySaved": "Entrada de tiempo guardada",
+    "heldForApproval": "Este tiempo espera la aprobación del cliente antes de poder facturarse."
   },
   "inboundReviewQueue": {
     "title": "Cola de revisión",
@@ -388,7 +402,7 @@
       "noSender": "Este correo electrónico no tiene una dirección de remitente válida, por lo que no puede convertirse en un ticket. Descártelo o haga el seguimiento por otro medio."
     },
     "reason": {
-      "unknownSender": "El remitente no coincide con un cliente, un usuario del portal ni un contacto de exactamente una organización.",
+      "unknownSender": "No se pudo determinar ningún cliente para este remitente.",
       "notVerified": "No se pudo verificar el remitente (SPF, DKIM, DMARC).",
       "checkFailed": "La comprobación del remitente falló (DMARC). La dirección puede ser falsa.",
       "otherDomain": "La comprobación del remitente era de un dominio distinto al de la dirección del remitente.",
@@ -693,9 +707,7 @@
       "openDraft": "Abrir el borrador",
       "allMissingRate": "No se pudo facturar nada: a todas las entradas de tiempo facturables de este ticket les falta la tarifa por hora.",
       "missingRateHeading": "Entradas de tiempo sin tarifa por hora (no facturadas; defina una tarifa y vuelva a crear la factura):",
-      "missingRateEntry": "{{description}} — {{hours}} h",
-      "setRate": "Definir una tarifa en la hoja de horas",
-      "setRateFor": "Definir una tarifa en la hoja de horas para {{description}}",
+      "missingRateDraftExists": "Las siguientes entradas de tiempo no tienen tarifa por hora, por lo que no están en el borrador. Primero defina una tarifa. Luego elimine el borrador y vuelva a crear la factura, o emita el borrador y cree una segunda factura para el resto.",
       "heldForHourBlock_one": "{{count}} registro de tiempo ({{hours}} horas) está retenido para la bolsa de horas de esta organización y se facturará cuando se cierre el período de la bolsa.",
       "heldForHourBlock_other": "{{count}} registros de tiempo ({{hours}} horas) están retenidos para la bolsa de horas de esta organización y se facturarán cuando se cierre el período de la bolsa."
     },
@@ -823,6 +835,7 @@
     "aiDraft": {
       "kindReply": "Respuesta generada por IA",
       "kindResolutionNote": "Nota de resolución generada por IA",
+      "waiting": "Borrador de IA pendiente",
       "sendAsMe": "Enviar como yo",
       "sending": "Enviando…",
       "discard": "Descartar",
@@ -978,7 +991,8 @@
     "minimum": "Mínimo de {{minutes}} min",
     "missingRate": "Facturable · tarifa no configurada",
     "recalculated": "La facturación se recalcula para este tipo de trabajo al guardar.",
-    "unavailable": "Resultado de facturación no disponible"
+    "unavailable": "Resultado de facturación no disponible",
+    "setByHand": "Facturación fijada a mano"
   },
   "ticketApproval": {
     "errors": {
@@ -1058,7 +1072,7 @@
       },
       "cancel": "Cancelar solicitud",
       "cancelConfirmTitle": "¿Cancelar esta solicitud de aprobación?",
-      "cancelConfirmMessage": "El cliente ya no podrá responder. El tiempo ya retenido sigue retenido hasta que vuelva a solicitar o lo dé de baja.",
+      "cancelConfirmMessage": "El cliente ya no podrá responder a esta solicitud. El tiempo retenido se revisa de nuevo de inmediato: lo que ahora cumple las reglas de aprobación se libera para facturar. El resto sigue retenido y el cliente recibe una nueva solicitud por él.",
       "cancelled": "Solicitud de aprobación cancelada",
       "cancelFailed": "No se pudo cancelar la solicitud",
       "reask": "Volver a solicitar",
@@ -1093,7 +1107,8 @@
       "writeOffFailed": "No se pudo dar de baja el tiempo"
     },
     "timer": {
-      "startNonBillable": "Iniciar como no facturable"
+      "startNonBillable": "Iniciar como no facturable",
+      "openApprovals": "Abrir Aprobaciones"
     },
     "loadError": "No se pudieron cargar las aprobaciones del cliente",
     "retry": "Reintentar"

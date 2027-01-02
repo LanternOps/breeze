@@ -14,6 +14,7 @@
     "lastDiscovered": "Última descoberta",
     "never": "Nunca",
     "toolCount": "{{enabled}} de {{total}} habilitadas",
+    "toolMissing": "Ferramenta ausente",
     "actionsFor": "Mais ações para {{name}}",
     "deleteTitle": "Excluir a fonte de ferramentas “{{name}}”?",
     "loadFailed": "Não foi possível carregar as fontes de ferramentas."
@@ -95,7 +96,14 @@
       "disabled": "Desativada"
     },
     "stillDiscovering": "A descoberta está levando mais de um minuto e continua em segundo plano.",
-    "checkAgain": "Verificar novamente"
+    "checkAgain": "Verificar novamente",
+    "looking": "Procurando ferramentas…",
+    "unfinished": "Ainda não terminou.",
+    "lookAgain": "Olhar novamente",
+    "found_one": "{{count}} ferramenta encontrada.",
+    "found_other": "{{count}} ferramentas encontradas.",
+    "removedTools_one": "{{count}} ferramenta habilitada não é mais oferecida pelo provedor e foi desativada. A fonte em si continua funcionando.",
+    "removedTools_other": "{{count}} ferramentas habilitadas não são mais oferecidas pelo provedor e foram desativadas. A fonte em si continua funcionando."
   },
   "tools": {
     "heading": "Ferramentas descobertas",
@@ -146,7 +154,20 @@
     "test": "Testar",
     "tier1": "Nível 1 — Leituras",
     "tier2": "Nível 2 — Age e registra (aprovação por política)",
-    "tier3": "Nível 3 — Pergunta primeiro"
+    "tier3": "Nível 3 — Pergunta primeiro",
+    "tierFor": "Nível de risco: {{name}}",
+    "tierNotSaved": "Não salvo",
+    "tierNotSavedStatus": "{{name}}: o nível de risco ainda não foi salvo",
+    "tierSave": "Salvar",
+    "tierSaveFor": "Salvar: nível de risco de {{name}}",
+    "tierDiscard": "Descartar",
+    "tierDiscardFor": "Descartar: nível de risco de {{name}}",
+    "tierFirst": "Salve ou descarte primeiro o nível de risco",
+    "tierLeave": "Um nível de risco escolhido não foi salvo. Sair desta página e descartá-lo?",
+    "enabledFor": "Habilitada: {{name}}",
+    "testFor": "Testar: {{name}}",
+    "tierDropped": "Sua escolha não foi mantida: a ferramenta mudou",
+    "tierDroppedStatus": "Alterada nesse meio-tempo, por isso sua escolha de nível de risco não foi mantida: {{names}}"
   },
   "test": {
     "title": "Testar {{tool}}",

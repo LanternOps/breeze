@@ -1,7 +1,8 @@
 // services/delivery/inheritedRails.ts
-import { and, asc, eq, isNull, sql } from 'drizzle-orm';
-import { db } from '../../db';
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import { notificationChannels, notificationRoutingRules, escalationPolicies, sites } from '../../db/schema';
+import { PG_UUID_REGEX } from '../../utils/uuid';
 type DbExecutor = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0];
 type Context = { orgId: string; partnerId: string; allowedSiteIds?: string[] };
 type Conditions = { severities?: string[]; monitorKinds?: string[]; siteIds?: string[] };
@@ -37,4 +38,17 @@ export async function readInheritedRails(rail: 'channels' | 'routing' | 'escalat
       conditions: { severities: strings(conditions.severities), monitorKinds: strings(conditions.monitorKinds), siteIds },
       channelIds, escalationPolicyId, inherited: true as const }];
   });
+}
+
+/**
+ * Which channels of these routing rules do not exist, as each rule names them. The caller must have read
+ * the rules already. Asked in system scope, as `missingPolicyChannels` is, so that a channel out of the
+ * caller's reach is not taken for a deleted one; nothing about such a channel is answered.
+ */
+export async function missingRuleChannels(rules: ReadonlyArray<{ id: string; channelIds?: unknown }>): Promise<(rule: { id: string; channelIds?: unknown }) => string[]> {
+  const ids = [...new Set(rules.flatMap(rule => strings(rule.channelIds)).filter(id => PG_UUID_REGEX.test(id)).map(id => id.toLowerCase()))];
+  const rows = ids.length === 0 ? [] : await runOutsideDbContext(() => withSystemDbAccessContext(() =>
+    db.select({ id: notificationChannels.id }).from(notificationChannels).where(inArray(notificationChannels.id, ids))));
+  const existing = new Set(rows.map(row => row.id));
+  return rule => [...new Set(strings(rule.channelIds))].filter(id => !existing.has(id.toLowerCase()));
 }

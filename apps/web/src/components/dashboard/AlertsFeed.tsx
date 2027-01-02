@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AlertTriangle, AlertCircle, Info, XCircle, CheckCircle2, ChevronRight, HardDriveDownload } from 'lucide-react';
+import { AlertTriangle, AlertCircle, Info, XCircle, CheckCircle2, ChevronRight, EyeOff, HardDriveDownload } from 'lucide-react';
 import { resolveAlertTitle } from '@breeze/shared';
 import { cn } from '@/lib/utils';
 import { getErrorMessage, getErrorTitle } from '@/lib/errorMessages';
@@ -8,6 +8,8 @@ import { formatNumber } from '@/lib/i18n/format';
 import { useTranslation } from 'react-i18next';
 import { navigateTo } from '@/lib/navigation';
 import { EntityLink, entityHref } from '@/components/shared/EntityLink';
+import ReadFailed from '@/components/shared/ReadFailed';
+import { StateRegion } from '@/components/shared/states/StateRegion';
 import { ActionMenu, type ActionMenuItem } from '@/components/shared/ActionMenu';
 import { useOpensRecords } from '../../hooks/useOpensRecords';
 import { usePermissions } from '../../lib/permissions';
@@ -15,6 +17,7 @@ import AlertActionDialogs from '../alerts/AlertActionDialogs';
 import { useAlertActions, type ActionableAlert } from '../alerts/useAlertActions';
 import { severityConfig, severityOrder, type AlertSeverity } from '../alerts/alertConfig';
 import AlertSubjectChip, { isDeviceAlert } from '../alerts/AlertSubjectChip';
+import { coverageVerdict, useMonitorCoverage } from '../monitoring/useMonitorCoverage';
 import { fleetPresence } from './fleetPresence';
 import { DashboardMetric } from './DashboardMetric';
 import { metricHref } from './dashboardLinks';
@@ -35,6 +38,9 @@ const toSeverity = (value: string | null | undefined): AlertSeverity => {
   return severityOrder.find((severity) => severity === key) ?? 'low';
 };
 
+/** How often an empty feed asks again whether a monitor watches. The feed itself is read every minute. */
+const COVERAGE_MAX_AGE = 5 * 60_000;
+
 /**
  * The triage feed: only active/acknowledged alerts appear (the query
  * filters server-side); a row opens its alert. Hidden when the
@@ -42,7 +48,8 @@ const toSeverity = (value: string | null | undefined): AlertSeverity => {
  * false health claim.
  *
  * An empty feed is only "all clear" once the fleet denominator is known to be
- * non-zero — see `fleetPresence` (#3613).
+ * non-zero — see `fleetPresence` (#3613) — and a monitor watches the devices
+ * of every organization in view.
  */
 export default function AlertsFeed({
   alerts,
@@ -72,6 +79,14 @@ export default function AlertsFeed({
   // Another organization was chosen: a question about an alert of the one before is over.
   const { cancelQuestions } = actions;
   useEffect(() => { if (alerts.staleScope) cancelQuestions(); }, [alerts.staleScope, cancelQuestions]);
+
+  const presence = fleetPresence(devices);
+  const empty = !alerts.isLoading && !alerts.staleScope && alerts.data?.rows.length === 0;
+  const coverage = useMonitorCoverage({
+    enabled: empty && presence === 'present',
+    refreshToken: Math.floor((alerts.updatedAt ?? 0) / COVERAGE_MAX_AGE),
+  });
+  const verdict = coverageVerdict(coverage);
 
   const menuItems = (alert: ActionableAlert): ActionMenuItem[] => {
     const active = alert.status === 'active';
@@ -173,16 +188,15 @@ export default function AlertsFeed({
     );
   }
 
-  const presence = fleetPresence(devices);
-
-  // An empty feed says nothing about fleet health until the device count is
-  // known. Only `present` earns the green all-clear; the other three states
-  // report what we actually know instead of asserting health.
+  // An empty feed says nothing about fleet health until the device count and
+  // the monitors are known. Only devices that are all watched earn the green
+  // all-clear; the other states report what we actually know instead of asserting health.
   const renderEmpty = () => {
-    if (presence === 'loading') {
+    if (presence === 'loading' || (presence === 'present' && verdict === null)) {
       return (
         <div
           className="flex h-40 flex-col items-center justify-center gap-2"
+          data-state-loading=""
           data-testid="dashboard-alerts-empty-pending"
         >
           <div className="skeleton h-10 w-10 rounded-full" />
@@ -206,7 +220,7 @@ export default function AlertsFeed({
       );
     }
 
-    if (presence === 'unknown') {
+    if (presence === 'unknown' || verdict === 'unknown') {
       return (
         <div
           className="flex h-40 flex-col items-center justify-center gap-2 text-center"
@@ -216,7 +230,38 @@ export default function AlertsFeed({
             <Info className="h-5 w-5 text-muted-foreground" aria-hidden="true" />
           </div>
           <p className="text-sm font-medium text-foreground/80">{t('dashboard.alerts.noActiveAlerts')}</p>
-          <p className="text-xs text-muted-foreground">{t('dashboard.alerts.deviceStatusUnavailable')}</p>
+          {presence === 'present' && coverage.state === 'failed'
+            ? <ReadFailed message={t('alerts:monitorCoverage.unknown')} onRetry={coverage.retry} />
+            : <p className="text-xs text-muted-foreground">{presence === 'unknown' ? t('dashboard.alerts.deviceStatusUnavailable') : t('alerts:monitorCoverage.unknown')}</p>}
+        </div>
+      );
+    }
+
+    if (verdict !== 'all') {
+      const without = coverage.rows.filter((row) => row.watched === 'no').length;
+      const maySetUp = can('alerts', 'write');
+      return (
+        <div
+          className="flex min-h-40 flex-col items-center justify-center gap-2 text-center"
+          data-testid={verdict === 'none' ? 'dashboard-alerts-nothing-watched' : 'dashboard-alerts-partly-watched'}
+        >
+          <div className="rounded-full bg-muted p-2.5">
+            <EyeOff className="h-5 w-5 text-muted-foreground" aria-hidden="true" />
+          </div>
+          <p className="text-sm font-medium text-foreground/80">
+            {verdict === 'none' ? t('alerts:monitorCoverage.noneTitle') : t('alerts:monitorCoverage.someTitle', {
+              count: without, without: formatNumber(without), total: formatNumber(coverage.rows.length),
+            })}
+          </p>
+          <p className="max-w-sm text-xs text-muted-foreground">
+            {verdict === 'some' ? t('alerts:monitorCoverage.someDescription')
+              : maySetUp ? t('alerts:monitorCoverage.noneDescription') : t('alerts:monitorCoverage.noneAskAdministrator')}
+          </p>
+          {maySetUp && (
+            <a href="/alerts/monitors" className="text-xs font-medium text-primary transition-colors hover:text-primary/80">
+              {t('alerts:alertsPage.setUpMonitors')}
+            </a>
+          )}
         </div>
       );
     }
@@ -236,7 +281,7 @@ export default function AlertsFeed({
     <div className="rounded-lg border bg-card p-5 shadow-xs">
       {header}
       {rows.length === 0 ? (
-        renderEmpty()
+        <StateRegion label={t('dashboard.attention.title')}>{renderEmpty()}</StateRegion>
       ) : (
         <div className="-mx-2 divide-y divide-border/60">
           {rows.map((alert) => {

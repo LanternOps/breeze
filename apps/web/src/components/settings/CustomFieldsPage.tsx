@@ -27,7 +27,6 @@ import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Dialog } from '../shared/Dialog';
 import { PageHeader } from '../shared/PageHeader';
 import SiteLimitNotice from '../shared/SiteLimitNotice';
-import { useUnsavedGuard } from './partnerSettings/useUnsavedGuard';
 import { useDiscardGuard } from './useDiscardGuard';
 
 interface CustomField extends Omit<CustomFieldDefinition, 'createdAt' | 'updatedAt'> {
@@ -235,8 +234,7 @@ export default function CustomFieldsPage() {
   const formOpen = modalMode === 'create' || modalMode === 'edit';
   useEffect(() => { setOpenedForm(formOpen ? latestForm.current : null); }, [formOpen]);
   const formDirty = formOpen && openedForm !== null && formState !== openedForm;
-  useUnsavedGuard(formDirty, t('partnerSettingsPage.unsavedConfirm'));
-  const { requestClose, discardDialog } = useDiscardGuard({
+  const { requestClose, discardDialog, release } = useDiscardGuard({
     dirty: formDirty,
     busy: submitting,
     onClose: handleCloseModal,
@@ -434,6 +432,7 @@ export default function CustomFieldsPage() {
           : t('customFieldsPage.toasts.created'),
       });
 
+      release();
       await fetchFields();
       handleCloseModal();
     } catch (err) {
@@ -538,7 +537,7 @@ export default function CustomFieldsPage() {
     if (field) act(field);
   };
   const actions: ObjectAction<CustomField, never>[] = [
-    { id: 'edit', label: t('common:actions.edit'), visibleFor: canMutateField, appliesTo: () => true, run: on(handleOpenEdit), surfaces: ['row'], primary: true },
+    { id: 'edit', label: t('common:actions.edit'), accessibleName: (field) => `${t('common:actions.edit')}: ${field.name}`, visibleFor: canMutateField, appliesTo: () => true, run: on(handleOpenEdit), surfaces: ['row'], primary: true },
     { id: 'delete', label: t('common:actions.delete'), confirm: 'destructive', visibleFor: canMutateField, appliesTo: () => true, run: on(handleOpenDelete), surfaces: ['row'] },
   ];
 

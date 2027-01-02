@@ -3,7 +3,7 @@ import { planAutopayForInvoice } from './autopay/scheduler';
 import { assertCollectionAmountAvailable, assertNoActiveCollection } from './autopay/reservation';
 import { randomUUID } from 'node:crypto';
 import { and, eq, desc, lt, inArray, notInArray, or, sql, count, getTableColumns, isNull } from 'drizzle-orm';
-import { assertInTransaction, db, getCurrentDbAccessContext, runOutsideDbContext, withSystemDbAccessContext } from '../db';
+import { assertInTransaction, db, getCurrentDbAccessContext, runOutsideDbContext, withDbTransactionIfHeld, withSystemDbAccessContext } from '../db';
 import type { AccountingPushQuestion } from '@breeze/shared';
 import { requestLikeFromSnapshot, writeAuditEvent } from './auditEvents';
 import {
@@ -42,6 +42,9 @@ import type { DbContextRunner } from './accounting/dbContextGuard';
 import { isInvoiceRemoteDeletedMarker, type AccountingProviderId } from './accounting/types';
 import { accountingProviderDisplayName, LEGACY_UNTARGETED_JOB_PROVIDER } from './accounting/providerRegistry';
 import { gatherOrgTimeEntries, gatherOrgParts, gatherOrgAiUsageCharges, gatherTicketBillables, mergeAssembly, type AssemblyResult, type DraftLineSpec, type MissingRateSpec } from './invoiceAssembly';
+import {
+  countLeftOut, findDraftsHolding, leftOutOfOrg, leftOutOfTicket, lockInvoiceAssembly, workOnDraftError, type AssemblyActor, type LeftOutWork,
+} from './invoiceAssemblyReview';
 import { buildSellerSnapshot, buildBillToAddress } from './sellerSnapshot';
 import { hourBlockHoldWindows, isHeldForHourBlock } from './contractHourBlockHolds';
 import { asShown, invoiceTimeChanges, planTimeLineRefresh, sameTimeChanges, summarizeRefresh, type InvoiceTimeChange, type RefreshEntry, type ShownTimeChange, type TimeLineRefreshOutcome, type TimeLineRefreshSummary } from './invoiceTimeLineRefresh';
@@ -1050,14 +1053,15 @@ export async function getInvoice(invoiceId: string, actor: InvoiceActor) {
   }));
   // Whether this invoice's partner can collect online (gates the "Send payment
   // link" UI). Partner-axis read under a partner/system request scope, so the
-  // actor's own connection row is RLS-visible. Best-effort: a lookup failure
-  // (e.g. Stripe unconfigured) just means "not connected".
-  const conn = await getConnection(inv.partnerId).catch(() => null);
-  const connected = conn?.status === 'connected';
+  // actor's own connection row is RLS-visible. Best-effort: a failed lookup is
+  // `null` (unknown), as in GET /quotes/:id, never "not connected". In a
+  // savepoint, or the failure would take the whole request with it.
+  const conn = await withDbTransactionIfHeld(() => getConnection(inv.partnerId)).catch(() => undefined);
+  const stripeConnected: boolean | null = conn === undefined ? null : conn?.status === 'connected';
   // Best-effort, same fail-closed rationale as the Stripe lookup above: a
   // lookup failure (e.g. no accounting connection row) must never fail the
   // whole invoice detail load.
-  const accountingSync = await getInvoiceAccountingSync(invoiceId, inv.partnerId, actor.partnerWide === true).catch(() => null);
+  const accountingSync = await withDbTransactionIfHeld(() => getInvoiceAccountingSync(invoiceId, inv.partnerId, actor.partnerWide === true)).catch(() => null);
   // Draft BILL TO fallback (sweep paper cut #16): a draft has no bill-to
   // snapshot yet (billToName/billToAddress/billToTaxId are stamped only at
   // issue — issueInvoice below), so the detail card would otherwise show "No
@@ -1125,10 +1129,10 @@ export async function getInvoice(invoiceId: string, actor: InvoiceActor) {
   return {
     unappliedCount: attention?.count ?? 0,
     autopay: await getInvoiceAutopayView(db, inv),
-    invoice: displayInvoice, lines: linesWithDeviceCount, stripeConnected: connected, // accounting view (all lines)
+    invoice: displayInvoice, lines: linesWithDeviceCount, stripeConnected, // accounting view (all lines)
     effectiveTaxRate,
-    stripeAccountCurrency: connected ? conn.defaultCurrency ?? null : null,
-    currencyWarning: connected ? buildStripeCurrencyWarning(inv.currencyCode, conn.defaultCurrency) : null,
+    stripeAccountCurrency: stripeConnected ? conn?.defaultCurrency ?? null : null,
+    currencyWarning: stripeConnected ? buildStripeCurrencyWarning(inv.currencyCode, conn?.defaultCurrency) : null,
     accountingSync,
     billToEmail,
     // #8604: the line itemization this document renders with — a draft
@@ -1595,12 +1599,16 @@ export function summarizeBlocked(blocked: Record<string, DraftLineSpec[]>): Bloc
  *  rate (review #1, #3776). Never materialized — it would bill at zero and be
  *  marked billed. Set a rate on the entry and assemble again. */
 export interface MissingRateEntry { timeEntryId: string; ticketId: string | null; description: string; hours: string;
-  /** Timesheet day (`YYYY-MM-DD`) and technician of the entry, when known. */
-  day?: string; technicianId?: string }
+  /** Whether the entry is approved: then only a person who may change every entry can set its rate. */
+  isApproved: boolean;
+  /** Timesheet day (`YYYY-MM-DD`) and technician of the entry, when known. The name only for who sees the time of everybody. */
+  day?: string; technicianId?: string; technicianName?: string }
 
-export function summarizeMissingRate(missing: MissingRateSpec[]): MissingRateEntry[] {
-  return missing.map((m) => ({ timeEntryId: m.sourceId, ticketId: m.ticketId, description: m.description, hours: m.quantity,
-    ...(m.day ? { day: m.day } : {}), ...(m.technicianId ? { technicianId: m.technicianId } : {}) }));
+/** `withNames`: the technician's name goes to who sees the time of everybody. */
+export function summarizeMissingRate(missing: MissingRateSpec[], withNames: boolean): MissingRateEntry[] {
+  return missing.map((m) => ({ timeEntryId: m.sourceId, ticketId: m.ticketId, description: m.description, hours: m.quantity, isApproved: m.isApproved,
+    ...(m.day ? { day: m.day } : {}), ...(m.technicianId ? { technicianId: m.technicianId } : {}),
+    ...(withNames && m.technicianName ? { technicianName: m.technicianName } : {}) }));
 }
 
 /** Shared tail of both assembly paths: materialize only the header-currency
@@ -1608,15 +1616,20 @@ export function summarizeMissingRate(missing: MissingRateSpec[]): MissingRateEnt
  *  (blocked groups → ALL_BLOCKED_BY_CURRENCY with details; only rate-less time
  *  → ALL_MISSING_RATE with the entries; nothing at all → NOTHING_TO_INVOICE).
  *  Never converts, never silently drops a blocked row, never bills a NULL rate
- *  as zero. */
+ *  as zero.
+ *  `draftsSeen`: the page asks before work goes on a second draft. Work on
+ *  drafts other than the ones it stands for → WORK_ON_DRAFT, and no draft is
+ *  made. Absent (a page that does not know the question) → not asked. */
 async function finishAssembly(
   inv: { id: string; orgId: string; currencyCode: string },
   gathered: AssemblyResult,
   nothingMessage: string,
-  actor: InvoiceActor
+  actor: AssemblyActor,
+  leftOut: LeftOutWork,
+  draftsSeen: string | undefined
 ) {
   const blockedByCurrency = summarizeBlocked(gathered.blockedByCurrency);
-  const missingRate = summarizeMissingRate(gathered.missingRate);
+  const missingRate = summarizeMissingRate(gathered.missingRate, actor.seesAllTime === true);
   // #8181: entries a block of hours will bill at its period close. Always on
   // the result (and on every empty-gather 409) so the caller can say why work
   // it can see did not land on the draft.
@@ -1626,32 +1639,39 @@ async function finishAssembly(
     if (blockedByCurrency.length > 0) {
       throw new InvoiceServiceError(
         `All unbilled work is in ${blockedByCurrency.map((b) => b.currencyCode).join(', ')}; this draft is in ${inv.currencyCode} — assemble a draft in that currency instead`,
-        409, 'ALL_BLOCKED_BY_CURRENCY', { blockedByCurrency, missingRate, heldForHourBlock }
+        409, 'ALL_BLOCKED_BY_CURRENCY', { blockedByCurrency, missingRate, heldForHourBlock, leftOut }
       );
     }
     if (missingRate.length > 0) {
       throw new InvoiceServiceError(
         `${missingRate.length} billable time ${missingRate.length === 1 ? 'entry has' : 'entries have'} no hourly rate in ${inv.currencyCode} — set a rate on ${missingRate.length === 1 ? 'it' : 'them'} and assemble again`,
-        409, 'ALL_MISSING_RATE', { missingRate, heldForHourBlock }
+        409, 'ALL_MISSING_RATE', { missingRate, heldForHourBlock, leftOut }
       );
     }
     if (heldForHourBlock.count > 0) {
       const n = heldForHourBlock.count;
       throw new InvoiceServiceError(
         `${nothingMessage} — ${n} ${n === 1 ? 'entry' : 'entries'} (${heldForHourBlock.hours} h) ${n === 1 ? 'is' : 'are'} held for a block of hours and will bill when its period closes`,
-        409, 'NOTHING_TO_INVOICE', { heldForHourBlock }
+        409, 'NOTHING_TO_INVOICE', { heldForHourBlock, leftOut }
       );
     }
-    throw new InvoiceServiceError(nothingMessage, 409, 'NOTHING_TO_INVOICE');
+    throw new InvoiceServiceError(nothingMessage, 409, 'NOTHING_TO_INVOICE', countLeftOut(leftOut) > 0 ? { leftOut } : undefined);
+  }
+  if (draftsSeen !== undefined) {
+    const onDrafts = await findDraftsHolding(inv, gathered.included, actor);
+    if (onDrafts && onDrafts.seen !== draftsSeen) {
+      await db.delete(invoices).where(eq(invoices.id, inv.id));
+      throw workOnDraftError(onDrafts);
+    }
   }
   await materializeLines(inv.id, inv.orgId, gathered.included);
   await recomputeInvoiceTotals(inv.id);
-  return { ...(await getInvoice(inv.id, actor)), blockedByCurrency, missingRate, heldForHourBlock };
+  return { ...(await getInvoice(inv.id, actor)), blockedByCurrency, missingRate, heldForHourBlock, leftOut };
 }
 
 export async function assembleDraftFromOrg(
-  input: { orgId: string; siteId?: string; from: string; to: string; currencyCode?: string },
-  actor: InvoiceActor
+  input: { orgId: string; siteId?: string; from: string; to: string; currencyCode?: string; draftsSeen?: string },
+  actor: AssemblyActor
 ) {
   const partnerId = requirePartner(actor);
   requireOrgAccess(actor, input.orgId);
@@ -1661,6 +1681,7 @@ export async function assembleDraftFromOrg(
   const { timeZone, documentLocale } = await readPartnerAssemblyDefaults(partnerId);
   const from = new Date(input.from + 'T00:00:00Z');
   const to = new Date(input.to + 'T23:59:59Z');
+  await lockInvoiceAssembly(input.orgId);
   // Create the draft FIRST so the gathered line totals are rounded in the
   // invoice row's actual currency (JPY drafts must not persist cent-fraction
   // line totals). On an empty gather the transient draft is deleted again.
@@ -1683,10 +1704,11 @@ export async function assembleDraftFromOrg(
     await gatherOrgParts(input.orgId, from, to, inv!.currencyCode),
     await gatherOrgAiUsageCharges(input.orgId, to, inv!.currencyCode, documentLocale)
   );
-  return finishAssembly(inv!, gathered, 'No unbilled billable work in range', actor);
+  const leftOut = await leftOutOfOrg(input.orgId, { from: input.from, to: input.to, timeZone }, actor);
+  return finishAssembly(inv!, gathered, 'No unbilled billable work in range', actor, leftOut, input.draftsSeen);
 }
 
-export async function assembleDraftFromTicket(ticketId: string, actor: InvoiceActor, opts: { currencyCode?: string } = {}) {
+export async function assembleDraftFromTicket(ticketId: string, actor: AssemblyActor, opts: { currencyCode?: string; draftsSeen?: string } = {}) {
   const partnerId = requirePartner(actor);
   const [tk] = await db.select({ orgId: tickets.orgId }).from(tickets).where(eq(tickets.id, ticketId)).limit(1);
   if (!tk) throw new InvoiceServiceError('Ticket not found', 404, 'INVOICE_NOT_FOUND');
@@ -1697,6 +1719,7 @@ export async function assembleDraftFromTicket(ticketId: string, actor: InvoiceAc
   requireSiteAccess(actor, null);
   // Read BEFORE the draft insert so a failed read cannot orphan an empty draft.
   const { timeZone } = await readPartnerAssemblyDefaults(partnerId);
+  await lockInvoiceAssembly(tk.orgId);
   // Draft first: gathered line totals must round in the invoice row's actual
   // currency (see assembleDraftFromOrg). Empty gathers delete the transient draft.
   // Ticket org's currency (spec §5) or the explicit old-currency override (spec §7),
@@ -1707,7 +1730,8 @@ export async function assembleDraftFromTicket(ticketId: string, actor: InvoiceAc
     return tx.insert(invoices).values({ partnerId, orgId: tk.orgId, status: 'draft', currencyCode, createdBy: actor.userId }).returning();
   });
   const gathered = await gatherTicketBillables(ticketId, inv!.currencyCode, new Date(), timeZone);
-  return finishAssembly(inv!, gathered, 'Nothing billable on this ticket', actor);
+  const leftOut = await leftOutOfTicket(ticketId, actor);
+  return finishAssembly(inv!, gathered, 'Nothing billable on this ticket', actor, leftOut, opts.draftsSeen);
 }
 
 // ---------------------------------------------------------------------------

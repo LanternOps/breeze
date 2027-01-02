@@ -1,5 +1,5 @@
 import { i18n } from '@/lib/i18n';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Loader2, Lock, Save, ShieldCheck, Wallet } from 'lucide-react';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
@@ -143,7 +143,8 @@ export default function OrgAiBudgetSettings({ orgId, section = 'budget', onDirty
   const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
   // What the last read filled the form with.
   const [seed, setSeed] = useState<{ draft: Draft; thresholds: number[] | undefined }>({ draft: EMPTY_DRAFT, thresholds: undefined });
-  const [touched, setTouched] = useState<AiBudgetField[]>([]);
+  // Edited since the last read or the start of the last save. Only the handlers ask for it.
+  const touched = useRef(new Set<AiBudgetField>());
   const [thresholds, setThresholds] = useState<number[] | undefined>(undefined);
   const [thresholdsValid, setThresholdsValid] = useState(true);
   const [loading, setLoading] = useState(true);
@@ -156,16 +157,28 @@ export default function OrgAiBudgetSettings({ orgId, section = 'budget', onDirty
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<AiBudgetField, string>> | null>(null);
 
+  /** The organization whose values are in the form. Reading them again keeps the form, and the focus in it. */
+  const shownOrg = useRef<string | null>(null);
+  const loadSeq = useRef(0);
+
   const load = useCallback(async () => {
+    const seq = ++loadSeq.current;
     if (!orgId) {
       setLoading(false);
       return;
     }
-    setLoading(true);
+    const again = shownOrg.current === orgId;
+    if (!again) {
+      shownOrg.current = null;
+      touched.current.clear();
+      setFieldErrors(null);
+      setLoading(true);
+    }
     try {
       const res = await fetchWithAuth(`/orgs/organizations/${orgId}/effective-settings`);
       if (!res.ok) throw new Error(stableT('aiUsagePage.failedToLoadData'));
       const data = await res.json();
+      if (seq !== loadSeq.current) return;
       const budget = data.effective?.aiBudgets ?? data.aiBudgets;
       // No aiBudgets (an organization user without organizations:read gets only
       // its session timeout, #13578) is no budget to edit, not all defaults.
@@ -174,7 +187,9 @@ export default function OrgAiBudgetSettings({ orgId, section = 'budget', onDirty
       const merged = withAiBudgetDefaults(budget);
       setLocked(lockedList);
       setEffective(merged);
-      setTouched([]);
+      // Typed while the save ran: it stays, for the next one.
+      const kept = [...touched.current].filter((field) => !isAiBudgetFieldLocked(lockedList, field));
+      touched.current = new Set(kept);
       // Seed only the fields that are NOT inherited: a control showing the
       // shipped default must look empty, or the next save pins it.
       const seeded: Draft = { ...EMPTY_DRAFT };
@@ -192,19 +207,29 @@ export default function OrgAiBudgetSettings({ orgId, section = 'budget', onDirty
         ? undefined
         : merged.alertThresholdPercents;
       setSeed({ draft: seeded, thresholds: seededThresholds });
-      setDraft(seeded);
+      setDraft((prev) => ({ ...seeded, ...Object.fromEntries(kept.map((field) => [field, prev[field]])) }));
       setLoadFailed(false);
-      setThresholds(seededThresholds);
+      if (!kept.includes('alertThresholdPercents')) setThresholds(seededThresholds);
+      shownOrg.current = orgId;
       setError(null);
     } catch (err) {
+      if (seq !== loadSeq.current) return;
+      if (again) {
+        // The form already shows what was saved, under the locks it was read with.
+        console.warn('[OrgAiBudgetSettings] the saved values were not read again', err);
+        return;
+      }
       setLoadFailed(true);
       setError(err instanceof Error ? err.message : stableT('aiUsagePage.failedToLoadData'));
     } finally {
-      setLoading(false);
+      if (seq === loadSeq.current) setLoading(false);
     }
   }, [orgId, stableT]);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    void load();
+    return () => { loadSeq.current++; };
+  }, [load]);
 
   const isLocked = (field: AiBudgetField) => isAiBudgetFieldLocked(locked, field);
   const allFieldsLocked = sectionFields.every(isLocked);
@@ -215,8 +240,7 @@ export default function OrgAiBudgetSettings({ orgId, section = 'budget', onDirty
     onDirty,
   );
 
-  const markTouched = (field: AiBudgetField) =>
-    setTouched((prev) => (prev.includes(field) ? prev : [...prev, field]));
+  const markTouched = (field: AiBudgetField) => { touched.current.add(field); };
 
   const setField = (field: AiBudgetField, value: string) => {
     markTouched(field);
@@ -265,14 +289,17 @@ export default function OrgAiBudgetSettings({ orgId, section = 'budget', onDirty
   };
 
   const handleSave = async () => {
-    if (!orgId) return;
+    if (!orgId || saving) return;
     setSaving(true);
     setError(null);
     setFieldErrors(null);
+    const sent = touched.current;
+    touched.current = new Set();
+    const shownSeq = loadSeq.current;
     try {
       const payload: Record<string, unknown> = {};
       for (const field of sectionFields) {
-        if (isLocked(field) || !touched.includes(field)) continue;
+        if (isLocked(field) || !sent.has(field)) continue;
         const value = serialize(field);
         if (value !== undefined) payload[field] = value;
       }
@@ -298,8 +325,14 @@ export default function OrgAiBudgetSettings({ orgId, section = 'budget', onDirty
           return values.length === 1 ? values[0] : undefined;
         },
       });
+      // Another organization is in the form by now.
+      if (shownSeq !== loadSeq.current) return;
+      setSeed({ draft, thresholds });
       await load();
     } catch (err) {
+      if (shownSeq !== loadSeq.current) return;
+      // Not saved: the next Save sends these again.
+      for (const field of sent) touched.current.add(field);
       if (err instanceof ActionError && err.status === 401) return;
       if (!(err instanceof ActionError)) {
         showToast({ type: 'error', message: t('aiUsagePage.failedToSaveBudget') });
@@ -438,8 +471,10 @@ export default function OrgAiBudgetSettings({ orgId, section = 'budget', onDirty
             type="button"
             data-testid="org-ai-approval-mode-save"
             onClick={handleSave}
-            disabled={saving || allFieldsLocked}
-            className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+            // `handleSave` sends nothing twice; `disabled` would drop the focus.
+            aria-disabled={saving || undefined}
+            disabled={allFieldsLocked}
+            className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
           >
             {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
             {t('orgAiApprovalMode.save')}
@@ -601,8 +636,10 @@ export default function OrgAiBudgetSettings({ orgId, section = 'budget', onDirty
           type="button"
           data-testid="org-ai-budget-save"
           onClick={handleSave}
-          disabled={saving || allFieldsLocked || !thresholdsValid}
-          className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+          // `handleSave` sends nothing twice; `disabled` would drop the focus.
+          aria-disabled={saving || undefined}
+          disabled={allFieldsLocked || !thresholdsValid}
+          className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
         >
           {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
           {t('aiUsagePage.saveBudget')}

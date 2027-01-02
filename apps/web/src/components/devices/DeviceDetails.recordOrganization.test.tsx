@@ -69,6 +69,7 @@ let sent: Sent[] = [];
 function answer(path: string): unknown {
   if (path === `/devices/${DEVICE_ID}`) return { ...device, osType: 'windows' };
   if (path === '/config/ml-feature-flags') return { mlFeatureFlags: {} };
+  if (path === `/devices/${DEVICE_ID}/billing`) return { lines: [] };
   if (path === `/devices/${DEVICE_ID}/hardware-health`) return { error: 'no_hardware_health' };
   if (path === `/configuration-policies/effective/${DEVICE_ID}`) return { features: {}, inheritanceChain: [] };
   if (path.endsWith('/recovery-keys')) return { data: { device: { os: 'windows' }, keys: [], accessHistory: [] } };
@@ -92,7 +93,8 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   useAuthStore.setState({
-    user: { id: 'user-1', email: 'tech@example.com', name: 'Tech', mfaEnabled: false } as never,
+    // Every right: a tab without one is not there, and its link opens the overview.
+    user: { id: 'user-1', email: 'tech@example.com', name: 'Tech', mfaEnabled: false, permissions: [{ resource: '*', action: '*' }] } as never,
     tokens: { accessToken: 'token', expiresInSeconds: 3600 } as never,
     isAuthenticated: true,
     isLoading: false,
@@ -129,6 +131,7 @@ describe.each(HEADERS)('the record of a device, with $name in the header', ({ st
     window.location.hash = tab;
     render(<DeviceDetails device={device} />);
     await settle();
+    expect(window.location.hash).toMatch(new RegExp(`^#${tab}\\b`));
     expect(sent.length).toBeGreaterThan(0);
     expect(wrong()).toEqual([]);
   });

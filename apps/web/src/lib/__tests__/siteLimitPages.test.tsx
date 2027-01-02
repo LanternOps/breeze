@@ -217,7 +217,7 @@ const PAGES: PageCase[] = [
   },
   {
     page: 'DNS security: integrations', draw: <DnsSecurityPage />, hash: '#integrations', ready: 'Main Umbrella', notice: 'DNS integrations, policies and domain rules hold',
-    refused: [button('Add integration'), button('Stored data'), button('Delete integration')], kept: [button('Sync now')],
+    refused: [button('Add integration'), button('Stored data: Main Umbrella'), button('Delete integration: Main Umbrella')], kept: [button('Sync now: Main Umbrella')],
   },
   {
     page: 'DNS security: policies', draw: <DnsSecurityPage />, hash: '#policies&policy=pol-1', ready: 'bad.example', notice: 'DNS integrations, policies and domain rules hold',
@@ -321,7 +321,7 @@ const PAGES: PageCase[] = [
     refused: [button('Update connection'), button('Disconnect')], kept: [['the domain', () => screen.queryAllByText('northwind.example').length > 0]],
   },
   {
-    page: 'Google Workspace: not connected', draw: <GoogleWorkspaceIntegration />, hash: '', ready: 'Inactive', notice: 'The Google Workspace connection holds',
+    page: 'Google Workspace: not connected', draw: <GoogleWorkspaceIntegration />, hash: '', ready: 'Not connected', notice: 'The Google Workspace connection holds',
     answers: { '/google/connection': { connected: false } },
     refused: [['the form', () => usable(screen.queryAllByRole('textbox'))]], kept: [],
   },
@@ -482,8 +482,8 @@ describe('the limit becomes known after something was opened', () => {
     ['the question before a rule is deleted', /a rule set$/, press('rule-delete-rule-1')],
     ['the question before a rule set is deleted', /a rule set$/, press('rule-set-delete')],
     ['a new DNS integration', /^DNS security: integrations/, click('Add integration')],
-    ['the stored data of a DNS integration', /^DNS security: integrations/, click('Stored data')],
-    ['the question before a DNS integration is deleted', /^DNS security: integrations/, click('Delete integration')],
+    ['the stored data of a DNS integration', /^DNS security: integrations/, click('Stored data: Main Umbrella')],
+    ['the question before a DNS integration is deleted', /^DNS security: integrations/, click('Delete integration: Main Umbrella')],
     ['a new DNS policy', /^DNS security: policies/, click('New policy')],
     ['the question before a domain is removed', /^DNS security: policies/, click('Remove bad.example')],
     ['a rule for a domain', /^DNS security: events/, press('dns-event-rule-evt-1')],

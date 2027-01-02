@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const fetchWithAuthMock = vi.hoisted(() => vi.fn());
-const viewer = vi.hoisted(() => ({ user: { id: 'viewer', permissions: [{ resource: 'ai_sessions', action: 'use' }, { resource: 'ai_sessions', action: 'read_all' }] } }));
+const viewer = vi.hoisted(() => ({ user: { id: 'viewer', permissions: [{ resource: 'ai_sessions', action: 'use' }, { resource: 'ai_sessions', action: 'read_all' }, { resource: 'organizations', action: 'read' }] } }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: fetchWithAuthMock,
   registerOrgIdProvider: vi.fn(),

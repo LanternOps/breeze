@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import { useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent, type KeyboardEvent, type Ref } from 'react';
 import { createPortal } from 'react-dom';
 import { formatMoney } from '../billing/shared/format';
 import { navigateTo } from '@/lib/navigation';
@@ -12,7 +12,13 @@ import {
 } from '../../lib/api/catalog';
 import { useTranslation } from 'react-i18next';
 
+export interface CatalogItemPickerHandle {
+  /** Focus for the search without its list: the person did not ask for it yet. */
+  focus(): void;
+}
+
 interface Props {
+  ref?: Ref<CatalogItemPickerHandle>;
   /** Active catalog items to offer before anything is typed. A typed query is
    *  searched on the server, over the whole catalog, not in these. */
   items: CatalogItem[];
@@ -27,6 +33,7 @@ interface Props {
   /** Include bundles in results (badged). Default true. */
   includeBundles?: boolean;
   placeholder?: string;
+  /** While the host saves the pick: the field keeps the focus and takes nothing. */
   disabled?: boolean;
   testId?: string;
 }
@@ -62,9 +69,13 @@ const NOTE_TEST_ID = { idle: 'noresults', ready: 'noresults', searching: 'search
  * animation, and an `absolute` dropdown inside it was clipped to a sliver below
  * the input. It flips above the input when it would overflow the viewport
  * bottom and there is more room above, and follows the input on scroll/resize.
+ *
+ * ARIA shape as in `OrgCombobox`: the focus stays in the field, and
+ * `aria-activedescendant` names the marked product, so Enter takes only what
+ * was read out.
  */
 export default function CatalogItemPicker({
-  items, onSelect, currencyCode, includeBundles = true, placeholder, disabled, testId = 'catalog-picker',
+  ref, items, onSelect, currencyCode, includeBundles = true, placeholder, disabled, testId = 'catalog-picker',
 }: Props) {
   const { t } = useTranslation('common');
   const resolvedPlaceholder = placeholder ?? t('longTail.catalog.CatalogItemPicker.placeholder');
@@ -74,7 +85,13 @@ export default function CatalogItemPicker({
   const wrapRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const popupRef = useRef<HTMLElement | null>(null);
+  // Focused by the host: the list waits for a click, a key or a letter.
+  const quiet = useRef(false);
+  useImperativeHandle(ref, () => ({
+    focus: () => { quiet.current = true; inputRef.current?.focus(); },
+  }), []);
   const listId = useId();
+  const optionId = (id: string) => `${listId}-opt-${id}`;
   const [popupStyle, setPopupStyle] = useState<CSSProperties>({ position: 'fixed', top: 0, left: 0 });
 
   const term = query.trim();
@@ -114,6 +131,8 @@ export default function CatalogItemPicker({
   }, [items, term, answered, includeBundles]);
 
   useEffect(() => { setActive(0); }, [query, open]);
+  // The list can get shorter under the mark; keep it on a product.
+  useEffect(() => { setActive((a) => Math.min(a, Math.max(results.length - 1, 0))); }, [results.length]);
 
   useEffect(() => {
     if (!open) return;
@@ -128,10 +147,12 @@ export default function CatalogItemPicker({
     return () => document.removeEventListener('mousedown', onDown);
   }, [open]);
 
-  const showList = open && results.length > 0;
+  const showList = open && !disabled && results.length > 0;
   // "No match" is said only once the server has answered.
-  const showNote = open && term !== '' && results.length === 0;
+  const showNote = open && !disabled && term !== '' && results.length === 0;
   const popupVisible = showList || showNote;
+  const moreNote = term && answered?.more ? t('longTail.catalog.CatalogItemPicker.more', { count: results.length }) : null;
+  const note = searchState === 'searching' ? t('longTail.catalog.CatalogItemPicker.searching') : t('longTail.catalog.CatalogItemPicker.noResults');
 
   useLayoutEffect(() => {
     if (!popupVisible) return;
@@ -173,11 +194,27 @@ export default function CatalogItemPicker({
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Escape') { setOpen(false); return; }
+    if (disabled) return;
+    if (e.key === 'Escape') {
+      // Closes only the list, not a dialog around it.
+      if (popupVisible) { e.preventDefault(); e.stopPropagation(); }
+      setOpen(false);
+      return;
+    }
     if (e.key === 'ArrowDown') { e.preventDefault(); setOpen(true); setActive((a) => Math.max(0, Math.min(a + 1, results.length - 1))); return; }
     if (e.key === 'ArrowUp') { e.preventDefault(); setActive((a) => Math.max(a - 1, 0)); return; }
+    // The Enter that brought the focus here, still held down, picks nothing.
+    if (e.key === 'Enter' && e.repeat) { e.preventDefault(); return; }
     if (e.key === 'Enter' && open && searchState === 'error') { e.preventDefault(); retrySearch(); return; }
     if (e.key === 'Enter' && open && results[active]) { e.preventDefault(); choose(results[active]); }
+  };
+
+  const onBlur = (e: FocusEvent<HTMLInputElement>) => {
+    if (popupRef.current?.contains(e.relatedTarget)) return;
+    // The window lost the focus, not the field.
+    if (document.activeElement === e.currentTarget) return;
+    quiet.current = false;
+    setOpen(false);
   };
 
   return (
@@ -186,24 +223,34 @@ export default function CatalogItemPicker({
         ref={inputRef}
         type="text"
         role="combobox"
-        aria-expanded={open}
-        aria-controls={listId}
+        aria-expanded={showList}
+        aria-controls={showList ? listId : undefined}
+        aria-activedescendant={showList && results[active] ? optionId(results[active].id) : undefined}
         aria-autocomplete="list"
         value={query}
-        disabled={disabled}
+        // Not `disabled`, which would drop the focus.
+        readOnly={disabled}
+        aria-disabled={disabled || undefined}
         maxLength={SEARCH_MAX_LENGTH}
         placeholder={resolvedPlaceholder}
+        aria-label={resolvedPlaceholder}
         onChange={(e) => { setQuery(e.target.value); setOpen(true); }}
-        onFocus={() => setOpen(true)}
+        onFocus={() => { if (!quiet.current) setOpen(true); }}
+        onClick={() => { if (quiet.current) { quiet.current = false; setOpen(true); } }}
+        onBlur={onBlur}
         onKeyDown={onKeyDown}
-        className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring disabled:opacity-50"
+        className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring aria-disabled:opacity-50"
         data-testid={`${testId}-input`}
       />
+      <span role="status" className="sr-only">
+        {showNote && searchState !== 'error' ? note : showList ? moreNote : null}
+      </span>
       {showList && createPortal(
         <ul
           ref={(el) => { popupRef.current = el; }}
           id={listId}
           role="listbox"
+          aria-label={resolvedPlaceholder}
           style={popupStyle}
           // Keep focus in the input so typing continues and a host dialog's
           // focus handling never sees focus leave for the portalled list.
@@ -214,9 +261,10 @@ export default function CatalogItemPicker({
           {results.map((item, idx) => {
             const price = priceFor(item, currencyCode);
             return (
-            <li key={item.id} ref={idx === active ? activeRef : undefined} role="option" aria-selected={idx === active}>
+            <li key={item.id} ref={idx === active ? activeRef : undefined} id={optionId(item.id)} role="option" aria-selected={idx === active}>
               <button
                 type="button"
+                tabIndex={-1}
                 onMouseEnter={() => setActive(idx)}
                 onClick={() => choose(item)}
                 className={`flex w-full items-center gap-2 px-3 py-2 text-left text-sm ${idx === active ? 'bg-muted' : ''}`}
@@ -245,9 +293,9 @@ export default function CatalogItemPicker({
             </li>
             );
           })}
-          {term && answered?.more && (
+          {moreNote && (
             <li role="presentation" className="border-t px-3 py-1.5 text-xs text-muted-foreground" data-testid={`${testId}-more`}>
-              {t('longTail.catalog.CatalogItemPicker.more', { count: results.length })}
+              {moreNote}
             </li>
           )}
         </ul>,
@@ -260,15 +308,10 @@ export default function CatalogItemPicker({
           onMouseDown={(e) => e.preventDefault()}
           className="z-50 rounded-md border bg-card px-3 py-2 text-xs text-muted-foreground shadow-lg"
           data-testid={`${testId}-${NOTE_TEST_ID[searchState]}`}
-          role={searchState === 'error' ? undefined : 'status'}
         >
           {searchState === 'error' ? (
             <ReadFailed message={t('longTail.catalog.CatalogItemPicker.searchFailed')} onRetry={retrySearch} />
-          ) : searchState === 'searching' ? (
-            t('longTail.catalog.CatalogItemPicker.searching')
-          ) : (
-            t('longTail.catalog.CatalogItemPicker.noResults')
-          )}
+          ) : note}
         </div>,
         document.body,
       )}

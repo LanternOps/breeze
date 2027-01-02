@@ -9,10 +9,15 @@ import { navigateTo } from '@/lib/navigation';
 import { useOrgStore } from '@/stores/orgStore';
 import { showToast } from '../shared/Toast';
 
+// A partner's person with every right; what others see is in the *.readers.test.tsx files.
+const signedIn = vi.hoisted(() => ({
+  user: { permissions: [{ resource: '*', action: '*' }] },
+  tokens: { accessToken: `x.${btoa('{"scope":"partner"}')}.x` },
+}));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),
-  useAuthStore: (select: (state: { user: null }) => unknown) => select({ user: null }),
+  useAuthStore: (select: (state: unknown) => unknown) => select(signedIn),
 }));
 vi.mock('../../hooks/useEventStream', () => ({ useEventStream: () => ({ subscribe: vi.fn() }) }));
 vi.mock('@/stores/aiStore', () => ({ useAiStore: () => vi.fn() }));

@@ -58,7 +58,13 @@
       "linuxFirstRun": "Sous Linux, rendez le fichier téléchargé exécutable (chmod +x) et lancez-le une fois. Cela enregistre la visionneuse ; les sessions s'ouvriront ensuite automatiquement.",
       "linuxFuse": "S'il se ferme sans ouvrir de fenêtre, il lui faut FUSE 2 : installez libfuse2t64 (Debian 13 / Ubuntu 24.04+) ou libfuse2 sur les versions antérieures, ou lancez-le avec --appimage-extract-and-run.",
       "title": "La visionneuse ne s'est pas ouverte ?",
-      "viewerDescription": "Si la visionneuse s'est ouverte, vous pouvez ignorer ce message. Sinon, téléchargez-la ci-dessous.",
+      "viewerDescription": "Si la visionneuse s'est ouverte, vous pouvez ignorer ce message. Sinon, installez-la sur cet ordinateur :",
+      "installWindows": "Ouvrez le fichier téléchargé et suivez le programme d'installation.",
+      "installMacos": "Ouvrez le fichier téléchargé, faites glisser Breeze Viewer dans Applications et ouvrez l'application une fois.",
+      "installOther": "Sous Windows et macOS, ouvrez le fichier téléchargé et installez la visionneuse.",
+      "connectAgain": "Cliquez à nouveau sur « {{action}} ».",
+      "chooseAgain": "Choisissez à nouveau « {{choice}} ».",
+      "attemptEnded": "Cette tentative de connexion est terminée. La dernière étape en lance une nouvelle.",
       "vncDescription": "Ouvrez plutôt la session VNC dans votre navigateur."
     },
     "launcherSkip": {
@@ -125,27 +131,6 @@
       "menuLabel": "Choisir le mode de connexion",
       "opensInBrowser": "S'ouvre dans un nouvel onglet du navigateur"
     }
-  },
-  "connectVncButton": {
-    "creatingTunnel": "Création du tunnel...",
-    "errors": {
-      "connectionFailed": "Échec de la connexion",
-      "createTunnel": "Impossible de créer un tunnel",
-      "createVncTunnel": "Échec de la création du tunnel VNC",
-      "issueConnectCode": "Échec de l'émission du code de connexion VNC",
-      "tunnelFailed": "Le tunnel n'a pas pu s'ouvrir"
-    },
-    "fallback": {
-      "description": "Ouvrez plutôt la session VNC dans votre navigateur.",
-      "title": "La visionneuse ne s'est pas ouverte ?"
-    },
-    "launching": "Lancement...",
-    "openInBrowser": "Ouvrir dans le navigateur",
-    "policyDisabled": "Le relais VNC est désactivé par la politique",
-    "policyDisabledNamed": "Le relais VNC est désactivé par la politique « {{name}} »",
-    "unavailable": "VNC indisponible",
-    "vncDesktop": "Bureau VNC",
-    "vncRemote": "VNC à distance"
   },
   "deleteConfirmDialog": {
     "deletePermanently": "Supprimer définitivement",

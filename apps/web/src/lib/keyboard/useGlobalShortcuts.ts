@@ -5,6 +5,7 @@ import { useFeaturesStore } from '../../stores/featuresStore';
 import { navItemHref } from '../navGates';
 import { CREATE_BY_KEY, GO_TO_BY_KEY, type ChordPrefix } from './goToShortcuts';
 import { requestCreate } from './createIntent';
+import { useOfferedShortcuts } from './shortcutAccess';
 import {
   areCharacterKeyShortcutsEnabled,
   isFormDirtyBlocking,
@@ -39,6 +40,9 @@ export const CHORD_TIMEOUT_MS = 1500;
  *   ?             toggle the shortcuts cheat sheet
  *   [             cycle the sidebar mode
  *
+ * A chord to a page or form that the person does not have does nothing: the
+ * key is still taken, so that the page below does not act on it either.
+ *
  * Nothing fires while typing (inputs, role=textbox/combobox/searchbox/spinbutton,
  * contenteditable, open dialogs), within 600 ms of another printable key
  * (typing cadence), with a dirty form registered (`g`/`c` only), or with
@@ -50,6 +54,10 @@ export function useGlobalShortcuts(): ChordPrefix | null {
   const chordTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const chordPending = useRef<ChordPrefix | null>(null);
   const [pending, setPending] = useState<ChordPrefix | null>(null);
+
+  const shortcuts = useOfferedShortcuts();
+  const offered = useRef(shortcuts);
+  offered.current = shortcuts;
 
   useEffect(() => {
     const clearChord = () => {
@@ -79,6 +87,7 @@ export function useGlobalShortcuts(): ChordPrefix | null {
       resetTypingCadence();
       event.preventDefault();
       event.stopPropagation();
+      if (create ? !offered.current.create.includes(create) : !offered.current.goTo.includes(target)) return;
       const ui = useUiStore.getState();
       if (ui.isShortcutsHelpOpen) ui.closeShortcutsHelp();
       if (create?.intent) requestCreate(create.intent);

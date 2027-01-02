@@ -163,7 +163,7 @@ export default function PatchAdvisoriesAdmin() {
   };
 
   const { requestClose: closeWithdraw, discardDialog } = useDiscardGuard({
-    dirty: withdrawing !== null && reason !== '',
+    dirty: !unauthorized && withdrawing !== null && reason !== '',
     busy,
     onClose: () => setWithdrawing(null),
   });

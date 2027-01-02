@@ -278,7 +278,7 @@ describe('third-party catalog', () => {
     await sent('/third-party-catalog', {
       method: 'POST',
       headers: JSON_HEADERS,
-      body: { source: 'third_party', packageId: 'New.App', vendor: 'New', friendlyName: 'New App', defaultSeverity: 'unknown', breezeTested: false, notes: null, homepageUrl: null },
+      body: { source: 'third_party', packageId: 'New.App', vendor: 'New', friendlyName: 'New App', defaultSeverity: 'unknown', breezeTested: false, notes: null, homepageUrl: null, osvEcosystem: null },
     });
   });
 
@@ -291,7 +291,7 @@ describe('third-party catalog', () => {
     await sent('/third-party-catalog/app-1', {
       method: 'PATCH',
       headers: JSON_HEADERS,
-      body: { source: 'third_party', packageId: 'Example.App', vendor: 'Example', friendlyName: 'Example App', defaultSeverity: 'critical', breezeTested: false, notes: 'Note', homepageUrl: 'https://example.com' },
+      body: { source: 'third_party', packageId: 'Example.App', vendor: 'Example', friendlyName: 'Example App', defaultSeverity: 'critical', breezeTested: false, notes: 'Note', homepageUrl: 'https://example.com', osvEcosystem: null },
     });
   });
 });

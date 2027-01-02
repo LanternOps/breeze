@@ -163,6 +163,49 @@ describe('KpiStrip', () => {
   });
 });
 
+describe('KpiStrip for a role that may not read devices (#14905)', () => {
+  const tiles = () => screen.queryAllByTestId(/-card$/).map((tile) => tile.getAttribute('data-testid'));
+  const strip = (over: Partial<Parameters<typeof KpiStrip>[0]> = {}) => (
+    <KpiStrip devices={unavailable()} alerts={unavailable()} tickets={unavailable()} patch={unavailable()} onRetry={() => {}} {...over} />
+  );
+
+  it('shows the tickets alone, as a link, when nothing else answered', () => {
+    render(strip({ tickets: loaded(ticketStats) }));
+    expect(tiles()).toEqual(['dashboard-tickets-card']);
+    expect(screen.getByTestId('dashboard-tickets-card')).toHaveTextContent('12');
+    expect(screen.getByTestId('dashboard-tickets-card')).toHaveAttribute('href', expect.stringContaining('/tickets'));
+  });
+
+  it('shows the alerts that answered', () => {
+    render(strip({ alerts: loaded(alertsSummary), tickets: loaded(ticketStats) }));
+    expect(tiles()).toEqual(['dashboard-critical-card', 'dashboard-high-card', 'dashboard-medium-card', 'dashboard-tickets-card']);
+  });
+
+  it('keeps the tickets when the alerts fail, which then say so', () => {
+    render(strip({ alerts: failed(), tickets: loaded(ticketStats) }));
+    expect(screen.getByTestId('dashboard-critical-card')).toHaveTextContent('dashboard.stats.loadFailed');
+    expect(screen.getByTestId('dashboard-tickets-card')).toHaveTextContent('12');
+  });
+
+  it('holds its place until the tickets have answered', () => {
+    const { rerender, container } = render(strip({ tickets: { ...unavailable<TicketStats>(), unavailable: false, isLoading: true } }));
+    expect(container.querySelector('.skeleton')).not.toBeNull();
+    rerender(strip({ tickets: loaded(ticketStats) }));
+    expect(container.querySelector('.skeleton')).toBeNull();
+    expect(tiles()).toEqual(['dashboard-tickets-card']);
+  });
+
+  it('draws nothing when nothing answered', () => {
+    const { container } = render(strip());
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it('says that the devices failed, with Retry, as before', () => {
+    render(strip({ devices: failed(), tickets: loaded(ticketStats) }));
+    expect(screen.getByRole('button', { name: 'actions.retry' })).toBeInTheDocument();
+  });
+});
+
 describe('KpiStrip without devices: who may add one (#14905)', () => {
   const renderEmpty = (permissions: Array<{ resource: string; action: string }> | undefined) => {
     useAuthStore.setState({ user: { id: 'u1', permissions } as never });

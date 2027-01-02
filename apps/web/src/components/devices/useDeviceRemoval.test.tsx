@@ -39,7 +39,7 @@ const refusedOn = async (broken: boolean) => {
   const view = render(<Page />);
   fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
   view.rerender(<Page broken={broken} />);
-  await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
   return view;
 };
 

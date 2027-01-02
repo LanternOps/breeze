@@ -441,10 +441,10 @@ export default function DeviceHeaderFacts({ device, onOpenTab, factsVersion = 0 
       key: 'load-failed',
       rank: RANK.loadFailed,
       node: (
-        <span data-testid="device-fact-load-failed" className="inline-flex items-center gap-1.5">
+        <span data-testid="device-fact-load-failed" className="inline-flex min-w-0 items-center gap-1.5">
           <TriangleAlert className={ICON} aria-hidden="true" />
-          <span>{t('deviceHeaderFacts.loadFailed')}</span>
-          <button type="button" onClick={retry} className={PANEL_LINK}>
+          <span className="min-w-0 truncate" title={t('deviceHeaderFacts.loadFailed')}>{t('deviceHeaderFacts.loadFailed')}</span>
+          <button type="button" onClick={retry} className={`${PANEL_LINK} shrink-0`}>
             {t('common:actions.retry')}
           </button>
         </span>
@@ -624,8 +624,9 @@ export default function DeviceHeaderFacts({ device, onOpenTab, factsVersion = 0 
       aria-busy={settled ? undefined : true}
       className={`flex items-center gap-x-5 text-sm text-muted-foreground ${expanded ? 'flex-wrap gap-y-1.5' : 'h-7 flex-nowrap'}`}
     >
+      {/* The sentence of a failed load is long in some languages: it leaves room for "N more". */}
       {facts.map((f) => (
-        <li key={f.key} data-fact={f.key} hidden={!expanded && folded.has(f.key)} className="flex max-w-full shrink-0 items-center">
+        <li key={f.key} data-fact={f.key} hidden={!expanded && folded.has(f.key)} className={`flex shrink-0 items-center ${f.key === 'load-failed' && facts.length > 1 ? 'max-w-[calc(100%-7.5rem)]' : 'max-w-full'}`}>
           {f.node}
         </li>
       ))}

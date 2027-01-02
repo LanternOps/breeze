@@ -8,6 +8,7 @@ vi.mock('@/stores/auth', async (importOriginal) => ({
   fetchWithAuth,
 }));
 
+import { useAuthStore } from '@/stores/auth';
 import HuntressIncidentList from './HuntressIncidentList';
 import S1ThreatListOfPage from './S1ThreatList';
 import { useS1Quarantine } from './edr/useS1Quarantine';
@@ -26,6 +27,10 @@ const LISTS = [
 describe.each(LISTS)('an empty $name list', ({ name, List, rows, status, id, none, tab }) => {
   let routes: Record<string, Handler>;
   beforeEach(() => {
+    useAuthStore.setState({
+      user: { id: 'u1', canManagePartnerWide: true, permissions: [{ resource: '*', action: '*' }] },
+      tokens: { accessToken: `h.${btoa(JSON.stringify({ scope: 'partner', partnerId: 'partner-1' }))}.s` },
+    } as never);
     window.history.replaceState(null, '', window.location.pathname);
     vi.spyOn(console, 'error').mockImplementation(() => {});
     routes = { [rows]: () => answer({ data: [], total: 0, pagination: { total: 0 } }), [status]: () => answer({ integration: { id: 'i' } }) };

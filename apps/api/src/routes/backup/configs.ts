@@ -59,7 +59,7 @@ const CONFIG_DELETE_BLOCKERS: Array<[constraint: string, what: string]> = [
 function describeConfigDeleteBlocker(err: unknown): string {
   const hit = CONFIG_DELETE_BLOCKERS.find(([constraint]) => isPgForeignKeyViolation(err, constraint));
   const what = hit ? hit[1] : 'other records (such as backup history, snapshots or policies)';
-  return `This destination can't be deleted because it still has ${what}. Disable it instead, or remove the dependent records first.`;
+  return `This destination can't be deleted because it still has ${what}. Choose another destination in the policies that use it, and keep this one for the backups it already holds.`;
 }
 
 const configIdParamSchema = z.object({ id: z.string().guid() });

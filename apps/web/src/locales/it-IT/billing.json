@@ -949,6 +949,8 @@
       "expiryBlankHint": "Lascia vuoto per usare il predefinito da Impostazioni di fatturazione → Accordi.",
       "label": "Etichetta (facoltativo)",
       "labelHint": "Solo interno. I clienti vedono il nome del modello.",
+      "templatesUnpublished_one": "{{count}} modello non ha una versione pubblicata. Potrà essere inviato una volta pubblicato.",
+      "templatesUnpublished_other": "{{count}} modelli non hanno una versione pubblicata. Potranno essere inviati una volta pubblicati.",
       "createDraft": "Crea bozza e anteprima",
       "creating": "Creazione…",
       "preview": {
@@ -1131,14 +1133,14 @@
         "software": "Software"
       },
       "confirm": {
-        "removeLineMessage": "La riga \"{{name}}\" verrà rimossa dal preventivo. L'operazione non può essere annullata.",
+        "removeLineMessage": "La riga \"{{name}}\" verrà rimossa dal preventivo. È possibile annullare per alcuni secondi.",
         "removeLineTitle": "Rimuovi riga",
-        "removeSectionMessage": "Questa sezione verrà rimossa. L'operazione non può essere annullata.",
+        "removeSectionMessage": "Questa sezione verrà rimossa. È possibile annullare per alcuni secondi.",
         "removeSectionTitle": "Rimuovi sezione",
-        "removeSectionWithLines_one": "La tabella prezzi e la sua {{count}} riga verranno rimosse. L'operazione non può essere annullata.",
-        "removeSectionWithLines_other": "La tabella prezzi e le sue {{count}} righe verranno rimosse. L'operazione non può essere annullata.",
+        "removeSectionWithLines_one": "La tabella prezzi e la sua {{count}} riga verranno rimosse. È possibile annullare per alcuni secondi.",
+        "removeSectionWithLines_other": "La tabella prezzi e le sue {{count}} righe verranno rimosse. È possibile annullare per alcuni secondi.",
         "thisLine": "questa riga",
-        "removeSectionWithLines": "La tabella prezzi e le relative righe verranno rimosse. L'operazione non può essere annullata."
+        "removeSectionWithLines": "La tabella prezzi e le relative righe verranno rimosse. È possibile annullare per alcuni secondi."
       },
       "customer": {
         "confirmLabel": "Sposta preventivo",
@@ -1350,7 +1352,7 @@
       "contract": {
         "templateLabel": "Modello di accordo",
         "templatePlaceholder": "Seleziona un modello…",
-        "noTemplates": "Nessun modello di accordo. <templatesLink>Creane uno</templatesLink> in Contratti → Modelli di accordo.",
+        "noTemplates": "Nessun modello di accordo. <templatesLink>Creane uno</templatesLink> in Accordi → Modelli di accordo.",
         "noPublishedVersion": "Questo modello non ha ancora una versione pubblicata. Pubblicalo prima di aggiungerlo a un preventivo.",
         "pinnedVersion": "Fissato a v{{version}}",
         "autoVariablesTitle": "Compilate automaticamente dal preventivo",
@@ -1504,7 +1506,7 @@
         "paymentNoteNoStripe": "Quando il cliente accetta, non avrà un'opzione di pagamento online. Collega Stripe in <integrationsLink>Impostazioni → Integrazioni</integrationsLink> per offrirne una.",
         "paymentWarningDeposit": "Questa proposta richiede un acconto, ma i clienti non possono ancora pagare online: collega Stripe in <integrationsLink>Impostazioni → Integrazioni</integrationsLink> così l'acconto può essere incassato all'accettazione.",
         "recipientRequired": "Inserisci almeno un destinatario per l'invio.",
-        "signaturePreviewLabel": "Firma (impostata in Impostazioni → Branding):",
+        "signaturePreviewLabel": "Firma (impostata in Impostazioni → Partner → Azienda):",
         "subjectLabel": "Oggetto",
         "subjectPartnerFallback": "parte della tua azienda",
         "subjectPlaceholder": "Proposta {{number}} da {{partner}}",
@@ -1614,7 +1616,8 @@
           "newContract": "Nuova bozza da questo preventivo",
           "existingContract": "Contratto esistente",
           "done": "Fatto"
-        }
+        },
+        "signerNameHelp": "Il nome della persona di {{company}} che ha accettato."
       },
       "declineOnBehalf": {
         "button": "Rifiuta per conto del cliente",
@@ -1839,7 +1842,11 @@
       "syncedUnknown": "ora di sincronizzazione sconosciuta",
       "toBeDiscontinued": "In dismissione",
       "warehouses": "Magazzini: {{list}}",
-      "limitReached": "Sono mostrati i primi {{shown}} prodotti. Restringi la ricerca per trovarne altri."
+      "limitReached": "Sono mostrati i primi {{shown}} prodotti. Restringi la ricerca per trovarne altri.",
+      "found_one": "{{count}} prodotto trovato",
+      "found_other": "{{count}} prodotti trovati",
+      "sellPriceNamed": "Prezzo di vendita: {{item}}",
+      "importAndAddNamed": "Importa e aggiungi: {{item}}"
     },
     "document": {
       "deviceSet": {
@@ -1959,7 +1966,8 @@
       "term": "Termine",
       "noResults": "Nessun prodotto corrispondente.",
       "pricingUnread": "Non è stato possibile leggere i prezzi di questo prodotto.",
-      "noPrices": "Pax8 non riporta prezzi per questo prodotto."
+      "noPrices": "Pax8 non riporta prezzi per questo prodotto.",
+      "termNamed": "Termine: {{item}}"
     },
     "recurrence": {
       "one_time": "Una tantum",
@@ -2073,7 +2081,8 @@
       "searchCatalog": "Cerca nel catalogo per nome o SKU",
       "sourceAria": "Origine aggiunta riga",
       "catalogLoadFailed": "Il catalogo non è stato caricato, quindi non è possibile mostrare alcun articolo.",
-      "retry": "Riprova"
+      "retry": "Riprova",
+      "addNamed": "Aggiungi: {{item}}"
     },
     "billTo": {
       "addInSettings": "Aggiungine uno nelle impostazioni dell'organizzazione",
@@ -2189,7 +2198,8 @@
       "skipped_one": "{{count}} riga saltata: la registrazione ore è stata fatturata altrove, rimossa o non è più fatturabile in questa bozza.",
       "skipped_other": "{{count}} righe saltate: le registrazioni ore sono state fatturate altrove, rimosse o non sono più fatturabili in questa bozza.",
       "summary": "Aggiornate: {{refreshed}} · Già aggiornate: {{unchanged}}"
-    }
+    },
+    "removeNamed": "Rimuovi: {{item}}"
   },
   "invoiceActions": {
     "composer": {
@@ -2209,6 +2219,9 @@
       "tooManyRecipients": "Fino a {{max}} indirizzi.",
       "recipientRequired": "Aggiungi almeno un destinatario.",
       "noBillingContactHint": "Questa azienda non ha ancora un contatto di fatturazione — <orgLink>aggiungine uno</orgLink> o digita un indirizzo sopra.",
+      "viewLinkNote": "L'email include un link sicuro con cui il cliente può visualizzare e scaricare questa fattura — senza accesso.",
+      "connectPayments": "Per consentire ai clienti anche di pagare online, collega Stripe in <integrationsLink>Impostazioni → Integrazioni</integrationsLink>.",
+      "connectPaymentsAsk": "Per consentire ai clienti anche di pagare online, chiedi a un amministratore di collegare Stripe.",
       "payLinkNote": "L'email include un link sicuro con cui il cliente può visualizzare, scaricare e pagare questa fattura — senza accesso.",
       "deviceAppendixUnread": "Non è stato possibile leggere l'impostazione predefinita. La fattura viene inviata esattamente come indicato da questa casella."
     },
@@ -2525,7 +2538,60 @@
     },
     "fromContract": "Dal contratto {{name}}"
   },
+  "missingRate": {
+    "listLabel": "Registrazioni di tempo senza tariffa oraria",
+    "hours": "Ore: {{hours}}",
+    "setRate": "Imposta tariffa",
+    "setRateFor": "Imposta tariffa per {{description}} (si apre in una nuova scheda)",
+    "whoCan": "Un amministratore può impostare tutte queste tariffe. Un tecnico il cui ruolo consente di gestire la fatturazione delle registrazioni di tempo può impostare quelle delle proprie registrazioni finché non vengono approvate."
+  },
+  "leftOutWork": {
+    "older_one": "{{count}} registrazione di tempo è precedente al periodo scelto. Per fatturarla, componi una fattura per le sue date.",
+    "older_other": "{{count}} registrazioni di tempo sono precedenti al periodo scelto. Per fatturarle, componi una fattura per le loro date.",
+    "waiting_one": "{{count}} registrazione di tempo attende l'approvazione del cliente.",
+    "waiting_other": "{{count}} registrazioni di tempo attendono l'approvazione del cliente.",
+    "running_one": "{{count}} timer è ancora in corso.",
+    "running_other": "{{count}} timer sono ancora in corso.",
+    "notListed_one": "Un'altra registrazione di tempo ({{count}}) non è elencata qui.",
+    "notListed_other": "Altre {{count}} registrazioni di tempo non sono elencate qui.",
+    "open": "Apri",
+    "openFor": "Apri {{description}} (si apre in una nuova scheda)",
+    "draftMade": "La bozza è stata creata. Il lavoro seguente non vi compare e non è ancora fatturato.",
+    "nothingMade": "Non è stato possibile fatturare nulla. Il lavoro seguente non può ancora essere fatturato."
+  },
+  "workOnDraft": {
+    "title": "Questo lavoro è già in una bozza",
+    "one": "Questo lavoro è già in una bozza del {{date}}. Vuoi aprirla?",
+    "several_one": "Questo lavoro è già in {{count}} bozza. Vuoi aprirla?",
+    "several_other": "Questo lavoro è già in {{count}} bozze. Vuoi aprirne una?",
+    "hiddenOnly_one": "Questo lavoro è già in {{count}} bozza che non puoi aprire.",
+    "hiddenOnly_other": "Questo lavoro è già in {{count}} bozze che non puoi aprire.",
+    "hiddenToo_one": "Un'altra bozza ({{count}}) contiene questo lavoro e non puoi aprirla.",
+    "hiddenToo_other": "Altre {{count}} bozze contengono questo lavoro e non puoi aprirle.",
+    "partTitle": "Una parte di questo lavoro è già in una bozza",
+    "partOne": "Una bozza del {{date}} contiene già {{shared}} dei {{total}} elementi; il resto non è in nessuna bozza. Vuoi aprirla?",
+    "partSeveral_one": "{{count}} bozza contiene già {{shared}} dei {{total}} elementi; il resto non è in nessuna bozza. Vuoi aprirla?",
+    "partSeveral_other": "{{count}} bozze contengono già {{shared}} dei {{total}} elementi; il resto non è in nessuna bozza. Vuoi aprirne una?",
+    "partHiddenOnly_one": "{{count}} bozza che non puoi aprire contiene già {{shared}} dei {{total}} elementi; il resto non è in nessuna bozza.",
+    "partHiddenOnly_other": "{{count}} bozze che non puoi aprire contengono già {{shared}} dei {{total}} elementi; il resto non è in nessuna bozza.",
+    "issuedOnce": "Si può emettere una sola bozza con lo stesso lavoro.",
+    "makeAnother": "Creane un'altra",
+    "open": "Apri la bozza",
+    "listLabel": "Bozze con questo lavoro",
+    "notMade": "Non è stata creata alcuna fattura: questo lavoro è già in una bozza."
+  },
+  "ticketInvoices": {
+    "heading": "Fatture con lavoro di questo ticket:",
+    "failed": "Impossibile caricare le fatture di questo ticket."
+  },
   "invoicesPage": {
+    "leftOut": {
+      "title_one": "{{count}} registrazione di tempo non è nella bozza",
+      "title_other": "{{count}} registrazioni di tempo non sono nella bozza",
+      "explanation": "La bozza è stata creata, ma questo lavoro non ha una tariffa oraria, quindi non vi compare e non è ancora fatturato. Imposta prima una tariffa. Poi elimina la bozza e componila di nuovo, oppure emetti la bozza e componi il resto come seconda fattura.",
+      "notAssembled": "Le registrazioni di tempo seguenti non hanno una tariffa oraria, quindi non sono state incluse. Imposta una tariffa, poi componi di nuovo la fattura.",
+      "openDraft": "Apri la bozza"
+    },
     "accessDenied": "Non hai l'autorizzazione per visualizzare le fatture.",
     "bulk": {
       "deleteDrafts": "Elimina bozze",
@@ -2547,7 +2613,9 @@
     },
     "bulkDelete": {
       "message": "Eliminare {{count}} fatture selezionate? Verranno eliminate solo le fatture in stato DRAFT; l'operazione non può essere annullata.",
-      "title": "Elimina fatture in bozza"
+      "title": "Elimina fatture in bozza",
+      "contractNote": "Queste bozze riguardano un contratto: {{names}}. Eliminarle non libera il periodo di fatturazione del contratto: resta fatturato e non viene creata una nuova fattura. Per fatturare il periodo, correggi la bozza invece di eliminarla.",
+      "contractUnknown": "Non è stato possibile verificare se una di queste bozze riguarda un contratto. In tal caso, dopo l'eliminazione il periodo di fatturazione del contratto resta fatturato e non viene creata una nuova fattura."
     },
     "bulkIssue": {
       "title": "Emettere le fatture selezionate?",
@@ -2584,7 +2652,7 @@
     },
     "dialog": {
       "allBlockedByCurrency": "Tutto il lavoro non fatturato in questo intervallo è valorizzato in un’altra valuta, quindi non è stato possibile comporre nulla. Componi invece una bozza in quella valuta:",
-      "allSites": "Tutti i siti",
+      "noSite": "Nessun sito",
       "assemble": "Componi",
       "assembleError": "Impossibile comporre una fattura per quell'intervallo.",
       "assembleFromWork": "Componi da lavoro",
@@ -2601,7 +2669,7 @@
       "description": "Componi il lavoro non fatturato in una bozza oppure parti da una fattura vuota.",
       "from": "Da",
       "selectOrganization": "Seleziona un'organizzazione…",
-      "siteOptional": "Sito (facoltativo)",
+      "siteOnInvoice": "Sito sulla fattura",
       "sourceAria": "Origine fattura",
       "title": "Nuova fattura",
       "to": "A",
@@ -2961,7 +3029,8 @@
     "restoreTitle": "Ripristinare il profilo di fatturazione?",
     "restoreConfirm": "“{{name}}” può essere scelto di nuovo.",
     "restoreUsedBy_one": "{{count}} organizzazione lo ha ancora assegnato e torna alle sue tariffe:",
-    "restoreUsedBy_other": "{{count}} organizzazioni lo hanno ancora assegnato e tornano alle sue tariffe:"
+    "restoreUsedBy_other": "{{count}} organizzazioni lo hanno ancora assegnato e tornano alle sue tariffe:",
+    "restoreNamed": "Ripristina: {{name}}"
   },
   "autopay": {
     "chargeConfirmTitle": "Conferma pagamento automatico",
@@ -3221,7 +3290,11 @@
       "message_other": "{{count}} organizzazioni riceveranno un'e-mail con la richiesta di pagamento automatico:",
       "linkEnds": "Qualsiasi link inviato in precedenza smette di funzionare."
     },
-    "selectFirst": "Seleziona almeno un'organizzazione."
+    "selectFirst": "Seleziona almeno un'organizzazione.",
+    "stripePermission": {
+      "write": "{{resource}} (scrittura)",
+      "read": "{{resource}} (lettura)"
+    }
   },
   "reminders": {
     "title": "Promemoria di pagamento",

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Plus, X } from "lucide-react";
 import { fetchWithAuth } from "../../stores/auth";
 import { useTranslation } from "react-i18next";
@@ -30,6 +30,14 @@ type Props = {
 const ruleKey = (rule: { source: string; packageId: string }) =>
   canonicalAppRuleKey(rule.source, rule.packageId);
 type ManualSource = "third_party" | "linux";
+/** Enter in a field of the picker: it belongs to the field and must not submit
+ *  the form of the ring. An Enter that ends a composed text (Japanese, Chinese,
+ *  Korean input) is the input method's: Safari sends it with keyCode 229. */
+const takeEnter = (event: KeyboardEvent<HTMLInputElement>, act?: () => void) => {
+  if (event.key !== "Enter" || event.nativeEvent.isComposing || event.keyCode === 229) return;
+  event.preventDefault();
+  act?.();
+};
 export default function RingAppRulesSection({ rules, onChange }: Props) {
   const { t } = useTranslation(["patches", "common"]);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -39,6 +47,15 @@ export default function RingAppRulesSection({ rules, onChange }: Props) {
   const [loadError, setLoadError] = useState(false);
   const [manualPackageId, setManualPackageId] = useState("");
   const [manualSource, setManualSource] = useState<ManualSource>("third_party");
+  // What the last try to add did; read out, and seen when nothing was added.
+  const [result, setResult] = useState<{ kind: "added" | "exists"; application: string } | null>(null);
+  const addButtonRef = useRef<HTMLButtonElement>(null);
+  const pickerWasOpen = useRef(false);
+  // The picker takes the focused control along when it closes.
+  useEffect(() => {
+    if (pickerWasOpen.current && !pickerOpen) addButtonRef.current?.focus();
+    pickerWasOpen.current = pickerOpen;
+  }, [pickerOpen]);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     if (!pickerOpen) return undefined;
@@ -80,7 +97,11 @@ export default function RingAppRulesSection({ rules, onChange }: Props) {
     packageId: string;
     displayName?: string;
   }) => {
-    if (exists(option.source, option.packageId)) return;
+    const application = option.displayName ?? option.packageId;
+    if (exists(option.source, option.packageId)) {
+      setResult({ kind: "exists", application });
+      return;
+    }
     onChange([
       ...rules,
       {
@@ -90,16 +111,23 @@ export default function RingAppRulesSection({ rules, onChange }: Props) {
         action: "block",
       },
     ]);
+    setResult({ kind: "added", application });
     setPickerOpen(false);
     setSearch("");
     setManualPackageId("");
+  };
+  const addManual = () => {
+    const packageId = manualPackageId.trim();
+    if (packageId) addRule({ source: manualSource, packageId });
   };
   const updateRule = (key: string, patch: Partial<RingAppRule>) =>
     onChange(
       rules.map((rule) => (ruleKey(rule) === key ? { ...rule, ...patch } : rule)),
     );
-  const removeRule = (key: string) =>
+  const removeRule = (key: string) => {
+    setResult(null);
     onChange(rules.filter((rule) => ruleKey(rule) !== key));
+  };
   return (
     <div data-testid="ring-app-rules-section">
       <h3 className="text-sm font-semibold">
@@ -137,6 +165,7 @@ export default function RingAppRulesSection({ rules, onChange }: Props) {
                 )}
                 <select
                   value={rule.action}
+                  aria-label={t("ringAppRules.ruleFor", { application: rule.displayName ?? rule.packageId })}
                   data-testid={`app-rule-action-${key}`}
                   onChange={(event) =>
                     updateRule(key, {
@@ -163,6 +192,7 @@ export default function RingAppRulesSection({ rules, onChange }: Props) {
                     type="text"
                     placeholder={t("ringAppRules.maxVersion",
                     )}
+                    aria-label={t("ringAppRules.maxVersionFor", { application: rule.displayName ?? rule.packageId })}
                     value={rule.pinnedVersion ?? ""}
                     data-testid={`app-rule-pin-version-${key}`}
                     onChange={(event) =>
@@ -201,8 +231,16 @@ export default function RingAppRulesSection({ rules, onChange }: Props) {
       {!pickerOpen ? (
         <button
           type="button"
+          ref={addButtonRef}
           data-testid="app-rules-add"
-          onClick={() => setPickerOpen(true)}
+          onClick={() => {
+            setResult(null);
+            setPickerOpen(true);
+          }}
+          // The Enter that added a rule, still held, would open the picker again.
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && event.repeat) event.preventDefault();
+          }}
           className="mt-2 inline-flex items-center gap-1 rounded-md border px-3 py-1.5 text-xs hover:bg-muted"
         >
           <Plus className="h-3.5 w-3.5" />
@@ -215,9 +253,12 @@ export default function RingAppRulesSection({ rules, onChange }: Props) {
             type="text"
             placeholder={t("ringAppRules.searchCatalogAndDetectedApplications",
             )}
+            aria-label={t("ringAppRules.searchCatalogAndDetectedApplications")}
             value={search}
             data-testid="app-rules-search"
             onChange={(event) => setSearch(event.target.value)}
+            // The list follows the typing; there is nothing more to start.
+            onKeyDown={(event) => takeEnter(event)}
             className="h-9 w-full rounded-md border bg-background px-3 text-sm"
             autoFocus
           />
@@ -277,9 +318,10 @@ export default function RingAppRulesSection({ rules, onChange }: Props) {
               value={manualSource}
               aria-label={t("ringAppRules.manualRuleType")}
               data-testid="app-rules-manual-source"
-              onChange={(event) =>
-                setManualSource(event.target.value as ManualSource)
-              }
+              onChange={(event) => {
+                setResult(null);
+                setManualSource(event.target.value as ManualSource);
+              }}
               className="h-8 rounded-md border bg-background px-2 text-xs"
             >
               <option value="third_party">
@@ -291,9 +333,14 @@ export default function RingAppRulesSection({ rules, onChange }: Props) {
               type="text"
               placeholder={t("ringAppRules.orEnterAPackageIDManually",
               )}
+              aria-label={t("ringAppRules.orEnterAPackageIDManually")}
               value={manualPackageId}
               data-testid="app-rules-manual-id"
-              onChange={(event) => setManualPackageId(event.target.value)}
+              onChange={(event) => {
+                setResult(null);
+                setManualPackageId(event.target.value);
+              }}
+              onKeyDown={(event) => takeEnter(event, addManual)}
               className="h-8 flex-1 rounded-md border bg-background px-2 text-xs"
             />
             <button
@@ -301,12 +348,7 @@ export default function RingAppRulesSection({ rules, onChange }: Props) {
               data-testid="app-rules-manual-add"
               disabled={!manualPackageId.trim()}
               // Application entries use 'third_party'; the evaluator matches third_party/custom as one bucket, so custom-source patches are still covered. 'linux' names an apt/dnf package (#9370).
-              onClick={() =>
-                addRule({
-                  source: manualSource,
-                  packageId: manualPackageId.trim(),
-                })
-              }
+              onClick={addManual}
               className="h-8 rounded-md border px-3 text-xs hover:bg-muted disabled:opacity-50"
             >
               {t("common:actions.add")}
@@ -314,6 +356,7 @@ export default function RingAppRulesSection({ rules, onChange }: Props) {
             <button
               type="button"
               onClick={() => {
+                setResult(null);
                 setPickerOpen(false);
                 setSearch("");
               }}
@@ -324,6 +367,14 @@ export default function RingAppRulesSection({ rules, onChange }: Props) {
           </div>
         </div>
       )}
+      {/* In the page before its text comes, so that it is read out. */}
+      <p
+        role="status"
+        className={result?.kind === "exists" ? "mt-1 text-xs text-destructive" : "sr-only"}
+      >
+        {result?.kind === "added" && t("ringAppRules.ruleAdded", { application: result.application })}
+        {result?.kind === "exists" && t("ringAppRules.ruleExists", { application: result.application })}
+      </p>
     </div>
   );
 }

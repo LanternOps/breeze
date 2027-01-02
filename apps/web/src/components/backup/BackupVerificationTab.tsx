@@ -12,7 +12,9 @@ import { isUnknownOutcome, requireApiAnswer } from '@/lib/unknownOutcome';
 import { useRecordFetch } from '@/hooks/useRecordOrg';
 import { friendlyFetchError } from '../../lib/utils';
 import { readinessRiskText, type ReadinessRiskFactor } from './readinessRiskText';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
+import { SEVERITY_CHIP } from '../shared/chipTones';
 import { ErrorState } from '../shared/states/ErrorState';
 import { showToast } from '../shared/Toast';
 import MaturityBadge from '../shared/MaturityBadge';
@@ -37,11 +39,13 @@ const isStartUnknown = (status: number, code: string | undefined, body: unknown)
   isUnknownOutcome(status, code, body)
   && (status === 500 || typeof (body as { error?: unknown } | null | undefined)?.error !== 'string');
 
-const severityColors: Record<string, string> = {
-  low: 'bg-warning/10 text-warning-ink border-warning/30',
-  medium: 'bg-warning/20 text-warning-ink border-warning/40',
-  high: 'bg-destructive/10 text-destructive-ink border-destructive/30',
+/** The levels of a risk that the server gives, in the severity colours of the product; the word says the level too. */
+const RISK_LEVELS = {
+  high: { chip: SEVERITY_CHIP.high, word: (t: TFunction<'backup'>) => t('backup:backupVerificationTab.severity.high') },
+  medium: { chip: SEVERITY_CHIP.medium, word: (t: TFunction<'backup'>) => t('backup:backupVerificationTab.severity.medium') },
+  low: { chip: SEVERITY_CHIP.low, word: (t: TFunction<'backup'>) => t('backup:backupVerificationTab.severity.low') },
 };
+const riskLevel = (severity: string) => (Object.hasOwn(RISK_LEVELS, severity) ? RISK_LEVELS[severity as keyof typeof RISK_LEVELS] : undefined);
 
 /** The newest checks up to this many are shown. The API does not count them, so one more is asked for: it says whether there are older ones. */
 const HISTORY_LIMIT = 50;
@@ -267,14 +271,15 @@ export default function BackupVerificationTab({
             <div>
               {readiness.riskFactors.length > 0 ? (
                 <ul data-testid="backup-risk-factors" className="space-y-1">
-                  {readiness.riskFactors.map((rf) => (
-                    <li
-                      key={rf.code}
-                      className={`rounded-md border px-2 py-1 text-xs font-medium ${severityColors[rf.severity] || ''}`}
-                    >
-                      {readinessRiskText(rf, t)}
-                    </li>
-                  ))}
+                  {readiness.riskFactors.map((rf) => {
+                    const level = riskLevel(rf.severity);
+                    return (
+                      <li key={rf.code} className={`rounded-md border px-2 py-1 text-xs font-medium ${level?.chip ?? ''}`}>
+                        {level && <span>{level.word(t)} </span>}
+                        <span>{readinessRiskText(rf, t)}</span>
+                      </li>
+                    );
+                  })}
                 </ul>
               ) : (
                 <span className="text-xs text-success-ink">{t('backupVerificationTab.noRiskFactors')}</span>

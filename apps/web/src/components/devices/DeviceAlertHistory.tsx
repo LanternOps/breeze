@@ -14,6 +14,7 @@ import { isOpenTicketStatus, severityConfig, statusConfig, type AlertSeverity, t
 import AlertStaleNote, { type AlertStaleFields } from "../alerts/AlertStaleNote";
 import AlertSuppressedUntil from "../alerts/AlertSuppressedUntil";
 import AlertVerdictBadge, { submitVerdictFeedback } from "../alerts/AlertVerdictBadge";
+import { offersPsaTicket, usePsaTicket } from "../alerts/usePsaTicket";
 import CreateTicketFromAlertDialog from "../alerts/CreateTicketFromAlertDialog";
 import ResolveButton from "../alerts/ResolveButton";
 import type { AlertAiVerdictSummaryDto } from "@breeze/shared";
@@ -104,9 +105,10 @@ export default function DeviceAlertHistory({
   const canRead = can("alerts", "read");
   // What POST /ai/agents/verdicts/:id/feedback asks for.
   const canVote = can("ai_agents", "read");
-  // As on the Alerts list: only while Breeze itself keeps the tickets.
+  // As on the Alerts list: a ticket in Breeze, or in the PSA that keeps the tickets.
   const serviceManagementMode = useOrgStore((s) => s.serviceManagementMode);
   const canCreateTicket = serviceManagementMode === "native" && can("tickets", "write");
+  const psaTicket = usePsaTicket(serviceManagementMode);
   const [alerts, setAlerts] = useState<AlertItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -267,8 +269,11 @@ export default function DeviceAlertHistory({
   // is already open, or that this could not be checked.
   const [rowTicket, setRowTicket] = useState<{ alert: ActionableItem; severity: string; open: LinkedTicket | null; checkFailed: boolean } | null>(null);
   const newestRowTicket = useRef(0);
+  // The alert whose tickets are being read for it.
+  const [ticketCheckFor, setTicketCheckFor] = useState<string | null>(null);
   const requestTicket = async (alert: ActionableItem, severity: string) => {
     const request = ++newestRowTicket.current;
+    setTicketCheckFor(alert.id);
     let open: LinkedTicket | null = null;
     let checkFailed = false;
     try {
@@ -280,17 +285,21 @@ export default function DeviceAlertHistory({
       console.error("[device-alerts] linked tickets could not be read", err);
       checkFailed = true;
     }
-    if (request === newestRowTicket.current) setRowTicket({ alert, severity, open, checkFailed });
+    if (request !== newestRowTicket.current) return;
+    setTicketCheckFor(null);
+    setRowTicket({ alert, severity, open, checkFailed });
   };
   // Not offered any more, so not finished either, and not back when it is offered again.
   useEffect(() => {
     if (canCreateTicket) return;
     newestRowTicket.current += 1;
+    setTicketCheckFor(null);
     setRowTicket(null);
   }, [canCreateTicket]);
   // A form or an answer still to come would name an alert of the device before.
   useEffect(() => () => {
     newestRowTicket.current += 1;
+    setTicketCheckFor(null);
     setRowTicket(null);
   }, [deviceId]);
 
@@ -437,7 +446,8 @@ export default function DeviceAlertHistory({
               : null;
             const isSubmitting = !!alertId && actions.submittingIds.has(alertId);
             // While one action of the alert runs the others wait; not `disabled`, which would drop the focus.
-            const press = (act: () => void) => ({ onClick: isSubmitting ? undefined : act, "aria-disabled": isSubmitting || undefined });
+            const press = (act: () => void, waits = isSubmitting) => ({ onClick: waits ? undefined : act, "aria-disabled": waits || undefined });
+            const offersPsa = psaTicket.mayCreate && offersPsaTicket(serviceManagementMode, status);
             const isOpen = status === "active" || status === "acknowledged";
             const showSuppress =
               status !== "suppressed" &&
@@ -515,7 +525,7 @@ export default function DeviceAlertHistory({
                     </span>
                   </div>
                 </div>
-                {actionable && (canAck || canWrite || canCreateTicket) && (
+                {actionable && (canAck || canWrite || canCreateTicket || offersPsa) && (
                   <div className="mt-3 flex flex-wrap items-center justify-end gap-1.5">
                     {isSubmitting && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" aria-hidden="true" />}
                     {canAck && status === "active" && (
@@ -568,13 +578,25 @@ export default function DeviceAlertHistory({
                       <button
                         type="button"
                         data-testid={`device-alert-create-ticket-${actionable.id}`}
-                        {...press(() => void requestTicket(actionable, severity))}
+                        {...press(() => void requestTicket(actionable, severity), isSubmitting || ticketCheckFor === actionable.id)}
                         title={ta("alertDetails.createALinkedTicketPreFilledFrom")}
                         aria-label={ta("alertList.createTicketFor", { title })}
                         className={ROW_BUTTON}
                       >
                         <Ticket className="h-3.5 w-3.5" aria-hidden="true" />
                         {ta("alertDetails.createTicket")}
+                      </button>
+                    )}
+                    {offersPsa && (
+                      <button
+                        type="button"
+                        data-testid={`device-alert-create-psa-ticket-${actionable.id}`}
+                        {...press(() => void psaTicket.create(actionable.id), isSubmitting || psaTicket.pendingIds.has(actionable.id))}
+                        aria-label={ta("alertList.createPsaTicketFor", { title })}
+                        className={ROW_BUTTON}
+                      >
+                        <Ticket className="h-3.5 w-3.5" aria-hidden="true" />
+                        {ta("alertDetailPage.createPsaTicket")}
                       </button>
                     )}
                     {canWrite && status !== "dismissed" && (
@@ -605,13 +627,15 @@ export default function DeviceAlertHistory({
           )}
           {(moreFailed || size < MAX_TAB_ROWS) && <button
             type="button"
-            disabled={growing}
+            // Not `disabled`, which would drop the focus.
+            aria-disabled={growing || undefined}
             onClick={() => {
+              if (growingRef.current) return;
               grow(true);
               if (moreFailed) void fetchAlerts();
               else setFilters({ alertRows: String(size + TAB_ROWS_STEP) });
             }}
-            className="rounded-md border px-3 py-1.5 text-sm font-medium text-foreground hover:bg-muted"
+            className="rounded-md border px-3 py-1.5 text-sm font-medium text-foreground hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
           >
             {moreFailed ? t("deviceAlertHistory.retry") : t("deviceAlertHistory.showMore")}
           </button>}

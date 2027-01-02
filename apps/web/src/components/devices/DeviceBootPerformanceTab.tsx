@@ -5,7 +5,6 @@ import {
   AlertTriangle,
   Activity,
   RefreshCw,
-  Loader2,
   ChevronDown,
   ChevronUp,
 } from "lucide-react";
@@ -25,9 +24,9 @@ import { HistoryTable, type HistoryColumn } from "@/components/shared/history/Hi
 import { MissingValue } from "@/components/shared/states/MissingValue";
 import { formatDate, formatDateTime } from "@/lib/dateTimeFormat";
 import { fetchWithAuth } from "../../stores/auth";
-import { usePermissions } from "../../lib/permissions";
 import { formatNumber } from "@/lib/i18n/format";
 import { formatBytes } from "../../lib/utils";
+import { CHIP_TONE } from "../shared/chipTones";
 import { useListFocus } from "../shared/list/useListFocus";
 import { ReadRegion, readBody, useRead } from "../shared/states";
 import type { TFunction } from "i18next";
@@ -95,11 +94,10 @@ function formatTimestampFull(value: string, timezone?: string): string {
 }
 
 function getImpactBadgeClass(score: number | null): string {
-  if (score === null) return "bg-muted text-muted-foreground";
-  if (score > 60) return "bg-red-500/20 text-red-700 border-red-500/30";
-  if (score >= 20)
-    return "bg-yellow-500/20 text-yellow-800 border-yellow-500/40";
-  return "bg-emerald-500/20 text-emerald-700 border-emerald-500/40";
+  if (score === null) return CHIP_TONE.neutral;
+  if (score > 60) return CHIP_TONE.danger;
+  if (score >= 20) return CHIP_TONE.warning;
+  return CHIP_TONE.success;
 }
 
 function formatStartupType(type: string, t: TFunction): string {
@@ -113,10 +111,6 @@ export default function DeviceBootPerformanceTab({
   timezone,
 }: DeviceBootPerformanceTabProps) {
   const { t } = useTranslation("devices");
-  // Collect now sends a live command to the device (devices.execute on the
-  // API); the stored boot history needs only read.
-  const { can } = usePermissions();
-  const canCollect = can("devices", "execute");
   const read = useRead<BootData>(
     `/devices/${deviceId}/boot-metrics?limit=30`,
     async (url, signal) => {
@@ -129,64 +123,13 @@ export default function DeviceBootPerformanceTab({
   );
   const boots = read.data?.boots ?? [];
   const summary = read.data?.summary ?? null;
-  // Of which device: the answer for one says nothing on the tab of another.
-  const [collectingOn, setCollectingOn] = useState<string | null>(null);
-  const collecting = collectingOn === deviceId;
-  const [result, setResult] = useState<{
-    deviceId: string;
-    type: "success" | "error";
-    message: string;
-  } | null>(null);
   const [sortField, setSortField] = useState<SortField>("impactScore");
   const [sortDir, setSortDir] = useState<SortDir>("desc");
   const [expandedBootId, setExpandedBootId] = useState<string | null>(null);
 
-  const notice = result?.deviceId === deviceId ? result : null;
   const label = t("deviceBootPerformanceTab.bootPerformance");
   const rootRef = useRef<HTMLDivElement>(null);
   useListFocus(rootRef, label);
-
-  const shownDevice = useRef(deviceId);
-  shownDevice.current = deviceId;
-
-  const collectNow = async () => {
-    if (collecting) return;
-    setCollectingOn(deviceId);
-    setResult(null);
-    try {
-      const response = await fetchWithAuth(
-        `/devices/${deviceId}/collect-boot-metrics`,
-        {
-          method: "POST",
-        },
-      );
-      if (!response.ok) {
-        const body = await response.json().catch(() => ({}));
-        throw new Error(
-          body.error ?? `${response.status} ${response.statusText}`,
-        );
-      }
-      setResult({
-        deviceId,
-        type: "success",
-        message: t(
-          "deviceBootPerformanceTab.bootMetricsCollectionTriggeredDataWill",
-        ),
-      });
-      if (shownDevice.current === deviceId) read.reload();
-    } catch (err) {
-      setResult({
-        deviceId,
-        type: "error",
-        message:
-          err instanceof Error
-            ? err.message
-            : t("deviceBootPerformanceTab.failedToTriggerCollection"),
-      });
-    } finally {
-      setCollectingOn((on) => (on === deviceId ? null : on));
-    }
-  };
 
   const handleSort = (field: SortField) => {
     if (sortField === field) {
@@ -245,8 +188,8 @@ export default function DeviceBootPerformanceTab({
         <span
           className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-semibold ${
             item.enabled
-              ? "bg-emerald-500/20 text-emerald-700 border-emerald-500/40"
-              : "bg-muted text-muted-foreground border-muted"
+              ? CHIP_TONE.success
+              : CHIP_TONE.neutral
           }`}
         >
           {item.enabled
@@ -357,24 +300,6 @@ export default function DeviceBootPerformanceTab({
   // Chart data: reverse so oldest is on the left
   const chartData = [...boots].reverse();
 
-  const collectButton = (className: string) =>
-    canCollect && (
-      <button
-        type="button"
-        data-testid="boot-performance-collect"
-        onClick={() => void collectNow()}
-        aria-disabled={collecting}
-        className={`inline-flex items-center gap-2 rounded-md text-sm font-medium aria-disabled:cursor-not-allowed aria-disabled:opacity-60 ${className}`}
-      >
-        {collecting ? (
-          <Loader2 className="h-4 w-4 animate-spin" />
-        ) : (
-          <Zap className="h-4 w-4" />
-        )}
-        {t("deviceBootPerformanceTab.collectNow")}
-      </button>
-    );
-
   const empty = (
     <div
       data-testid="boot-performance-empty"
@@ -386,11 +311,8 @@ export default function DeviceBootPerformanceTab({
           {t("deviceBootPerformanceTab.noBootPerformanceData")}
         </h3>
         <p className="mt-1 text-sm text-muted-foreground">
-          {t("deviceBootPerformanceTab.bootMetricsWillAppearAfterThe")}
+          {t("deviceBootPerformanceTab.nextRecord")}
         </p>
-        {collectButton(
-          "mt-4 bg-primary px-4 py-2 text-primary-foreground hover:opacity-90",
-        )}
       </div>
     </div>
   );
@@ -403,7 +325,8 @@ export default function DeviceBootPerformanceTab({
           <div>
             <h3 className="text-lg font-semibold">{label}</h3>
             <p className="text-sm text-muted-foreground">
-              {t("deviceBootPerformanceTab.bootTimeTrendsPhaseBreakdownAnd")}
+              {t("deviceBootPerformanceTab.bootTimeTrendsPhaseBreakdownAnd")}{" "}
+              {t("deviceBootPerformanceTab.nextRecord")}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -421,7 +344,6 @@ export default function DeviceBootPerformanceTab({
               />
               {t("deviceBootPerformanceTab.refresh")}
             </button>
-            {collectButton("border bg-background px-3 py-2 hover:bg-muted")}
           </div>
         </div>
       </div>
@@ -640,16 +562,6 @@ export default function DeviceBootPerformanceTab({
 
   return (
     <div ref={rootRef}>
-      {/* In the page before the text comes, so that it is read out. */}
-      <div role="status" data-testid="boot-performance-notice">
-        {notice && (
-          <div
-            className={`mb-6 rounded-md border p-3 text-sm ${notice.type === "success" ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700" : "border-destructive/40 bg-destructive/10 text-destructive"}`}
-          >
-            {notice.message}
-          </div>
-        )}
-      </div>
       <ReadRegion
         read={read}
         label={label}

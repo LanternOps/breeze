@@ -97,6 +97,9 @@ type ConfigPayload = {
   piholeVersion?: PiholeVersion;
 };
 
+/** DNS_SYNC_INTERVAL_MINUTES in apps/api/src/db/schema/dnsSecurity.ts; the sync job looks for due integrations every 15 minutes. */
+const SYNC_INTERVAL = { min: 5, max: 1440, standard: 15, check: 15 };
+
 interface AddDnsIntegrationModalProps {
   onClose: () => void;
   onCreated: () => void;
@@ -110,6 +113,8 @@ export default function AddDnsIntegrationModal({ onClose, onCreated }: AddDnsInt
   const [apiKey, setApiKey] = useState('');
   const [apiSecret, setApiSecret] = useState('');
   const [config, setConfig] = useState<ConfigPayload>({});
+  // Not in `config`: that is cleared with the provider, and this is the same for all of them.
+  const [syncInterval, setSyncInterval] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // In the All-orgs view there is no injected `?orgId=`, so the create needs an
@@ -124,7 +129,7 @@ export default function AddDnsIntegrationModal({ onClose, onCreated }: AddDnsInt
     ? { labelKey: 'fields.appPassword', placeholderKey: 'providers.pihole.appPasswordPlaceholder', secret: true }
     : spec.apiKey;
 
-  const dirty = [name, description, apiKey, apiSecret, config.organizationId, config.accountId, config.apiEndpoint, config.policyId]
+  const dirty = [name, description, apiKey, apiSecret, config.organizationId, config.accountId, config.apiEndpoint, config.policyId, syncInterval]
     .some((text) => text?.trim());
   useUnsavedForm(dirty);
   const { requestClose, discardDialog } = useDiscardGuard({ dirty, busy: submitting, onClose });
@@ -148,11 +153,12 @@ export default function AddDnsIntegrationModal({ onClose, onCreated }: AddDnsInt
     // Trim string-empty values so we don't send them — the server treats
     // empty strings as set, which breaks the provider-specific refinements
     // (e.g. cloudflare config.accountId empty string ≠ undefined).
-    const trimmedConfig: ConfigPayload = {};
+    const trimmedConfig: ConfigPayload & { syncInterval?: number } = {};
     if (config.organizationId?.trim()) trimmedConfig.organizationId = config.organizationId.trim();
     if (config.accountId?.trim()) trimmedConfig.accountId = config.accountId.trim();
     if (config.apiEndpoint?.trim()) trimmedConfig.apiEndpoint = config.apiEndpoint.trim();
     if (config.policyId?.trim()) trimmedConfig.policyId = config.policyId.trim();
+    if (syncInterval.trim()) trimmedConfig.syncInterval = Number(syncInterval);
     if (provider === 'pihole') trimmedConfig.piholeVersion = config.piholeVersion ?? 'v5';
 
     try {
@@ -352,6 +358,27 @@ export default function AddDnsIntegrationModal({ onClose, onCreated }: AddDnsInt
               )}
             </Field>
           ))}
+
+          <Field label={t('dnsSecurityAddDnsIntegrationModal.fields.syncIntervalOptional')}>
+            {(id) => (
+              <>
+                <input
+                  id={id}
+                  type="number"
+                  min={SYNC_INTERVAL.min}
+                  max={SYNC_INTERVAL.max}
+                  step={1}
+                  value={syncInterval}
+                  onChange={(e) => setSyncInterval(e.target.value)}
+                  aria-describedby={`${id}-hint`}
+                  className="h-9 w-full rounded-md border bg-background px-2 text-sm"
+                />
+                <p id={`${id}-hint`} className="mt-1 text-xs text-muted-foreground">
+                  {t('dnsSecurityAddDnsIntegrationModal.fields.syncIntervalHint', SYNC_INTERVAL)}
+                </p>
+              </>
+            )}
+          </Field>
 
           {error && (
             <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">

@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import type { TFunction } from 'i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import { runAction, type RunActionOptions } from '../../lib/runAction';
 
@@ -31,9 +32,12 @@ export interface InboundConfig {
   fullMessageReply: boolean;
   slug: string;
   domainConfigured: boolean;
-  // Connected M365 shared mailboxes (status 'connected'). Absent on an older
+  // Connected mailboxes of every kind (Microsoft 365 and Google). Absent on an older
   // API -> 0.
   connectedMailboxCount?: number;
+  // How many of them are Microsoft 365 mailboxes, which also send. Absent on an
+  // older API -> not known.
+  connectedM365MailboxCount?: number;
   // Mirrors the API's IS_HOSTED. Absent (older API) is treated as hosted.
   isHosted?: boolean;
 }
@@ -130,6 +134,16 @@ export function buildInboundPayload(next: InboundConfig): Record<string, unknown
   };
   if (next.addressOverride) inbound.address = next.addressOverride;
   return inbound;
+}
+
+/** Why the server refused the setting, in the reader's words (`friendly` of a save), for every control that saves it. */
+export function inboundSaveRefusal(t: TFunction<'settings'>): (code: string) => string | undefined {
+  return (code) =>
+    code === 'ORG_NOT_ACCESSIBLE'
+      ? t('settings:inboundEmail.orgNotAccessible')
+      : code === 'DEFAULT_ASSIGNEE_NOT_ASSIGNABLE'
+        ? t('settings:inboundEmail.defaultAssigneeNotAssignable')
+        : undefined;
 }
 
 type SaveOptions = Pick<RunActionOptions<unknown>, 'errorFallback' | 'successMessage' | 'friendly' | 'onUnauthorized'>;

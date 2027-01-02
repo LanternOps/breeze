@@ -6,7 +6,7 @@
  * leave a stale tool list under a button that looks like it worked. The page
  * polls the source row until `lastDiscoveredAt` moves, bounded.
  */
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -649,4 +649,169 @@ it('reads out that a source went into error, and says nothing when it is first s
   expect(document.querySelector('[data-status-change]')!.textContent).toBe(
     screen.getByTestId('tool-source-status-error').lastChild!.textContent,
   );
+});
+
+describe('ToolSourceDetail — a source that was just added', () => {
+  const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+  const TOOL = {
+    id: 't-1', sourceId: 's-1', name: 'get', qualifiedName: 'hudu__get', description: '', annotations: {}, proposedTier: 1, tier: 1,
+    revision: 'r', enabled: false, reviewNeeded: true, removedAt: null, lastError: null, inputSchema: {},
+  };
+  const NOW = new Date('2026-10-16T00:00:05.000Z');
+  const added = (overrides: Record<string, unknown> = {}) => source({ lastDiscoveredAt: null, toolCount: 0, ...overrides });
+  const DONE = { lastDiscoveredAt: '2026-10-16T00:00:20.000Z', toolCount: 1 };
+  async function open(row = added()) {
+    vi.useFakeTimers({ now: NOW });
+    api.getToolSource.mockResolvedValue(row);
+    render(<ToolSourceDetail sourceId="s-1" />);
+    await pass(0);
+  }
+  const reads = () => api.getToolSource.mock.calls.length;
+
+  it('says that it looks for tools, and shows them when they come', async () => {
+    await open();
+    expect(screen.getByTestId('tools-looking')).toHaveTextContent('Looking for tools…');
+    expect(screen.queryByTestId('tools-empty')).toBeNull();
+    api.getToolSource.mockResolvedValue(source(DONE));
+    api.listSourceTools.mockResolvedValue([TOOL]);
+    await pass(3_000);
+    expect(screen.getByTestId('tool-row-t-1')).toBeTruthy();
+    expect(screen.queryByTestId('tools-looking')).toBeNull();
+    expect(screen.getByTestId('tools-announcement')).toHaveTextContent('1 tool found');
+    const after = reads();
+    await pass(600_000);
+    expect(reads()).toBe(after);
+  });
+
+  it('reads the tools once more when they were answered before the discovery ended', async () => {
+    await open();
+    api.getToolSource.mockResolvedValue(source(DONE));
+    api.listSourceTools.mockResolvedValueOnce([]).mockResolvedValue([TOOL]);
+    await pass(3_000);
+    expect(screen.getByTestId('tool-row-t-1')).toBeTruthy();
+  });
+
+  it('asks less and less often, and ends after some minutes with a way to look again', async () => {
+    await open();
+    const at: number[] = [];
+    const start = Date.now();
+    api.getToolSource.mockImplementation(async () => { at.push(Date.now() - start); return added(); });
+    await pass(600_000);
+    const pauses = at.map((time, i) => time - (at[i - 1] ?? 0));
+    expect(pauses).toEqual([...pauses].sort((a, b) => a - b));
+    expect(pauses.at(-1)!).toBeGreaterThan(pauses[0]!);
+    expect(at.at(-1)!).toBeGreaterThan(120_000);
+    expect(at.at(-1)!).toBeLessThan(360_000);
+    expect(screen.getByTestId('tools-unfinished')).toHaveTextContent('Not finished yet');
+    expect(screen.queryByTestId('tool-source-still-discovering')).toBeNull();
+
+    const again = screen.getByRole('button', { name: 'Look again' });
+    again.focus();
+    fireEvent.click(again);
+    await pass(0);
+    expect(screen.getByTestId('tools-looking')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Discovered tools' })).toHaveFocus();
+    api.getToolSource.mockResolvedValue(source(DONE));
+    api.listSourceTools.mockResolvedValue([TOOL]);
+    await pass(3_000);
+    expect(screen.getByTestId('tool-row-t-1')).toBeTruthy();
+  });
+
+  it('does not claim to look for the tools of a source that was added long ago', async () => {
+    await open(added({ updatedAt: '2026-10-01T00:00:00.000Z' }));
+    expect(screen.getByTestId('tools-unfinished')).toBeTruthy();
+    const after = reads();
+    await pass(600_000);
+    expect(reads()).toBe(after);
+  });
+
+  it('shows the reason when the discovery failed, and stops', async () => {
+    await open();
+    api.getToolSource.mockResolvedValue(added({ status: 'error', lastError: 'refused', updatedAt: '2026-10-16T00:00:09.000Z' }));
+    await pass(3_000);
+    expect(screen.getByTestId('tool-source-last-error')).toHaveTextContent('refused');
+    expect(screen.queryByTestId('tools-looking')).toBeNull();
+    const after = reads();
+    await pass(600_000);
+    expect(reads()).toBe(after);
+  });
+
+  it('looks again after an edit that starts a discovery', async () => {
+    const failed = added({ status: 'error', lastError: 'refused', updatedAt: '2026-10-16T00:00:02.000Z' });
+    await open(failed);
+    fireEvent.click(screen.getByTestId('tool-source-more'));
+    fireEvent.click(screen.getByTestId('tool-source-edit'));
+    await pass(0);
+    fireEvent.change(screen.getByLabelText('MCP server URL'), { target: { value: 'https://hudu.example.test/v2' } });
+    const saved = { ...failed, endpointUrl: 'https://hudu.example.test/v2', updatedAt: '2026-10-16T00:00:06.000Z' };
+    api.updateToolSource.mockResolvedValue(saved);
+    api.getToolSource.mockResolvedValue(saved);
+    fireEvent.submit(screen.getByLabelText('Display name').closest('form')!);
+    await pass(0);
+    expect(screen.getByTestId('tools-looking')).toBeTruthy();
+    api.getToolSource.mockResolvedValue(source(DONE));
+    api.listSourceTools.mockResolvedValueOnce([]).mockResolvedValue([TOOL]);
+    await pass(3_000);
+    expect(screen.getByTestId('tool-row-t-1')).toBeTruthy();
+    expect(screen.getByTestId('tools-announcement')).toHaveTextContent('1 tool found');
+  });
+
+  it('offers to look again when the next discovery of a source that never worked takes longer than the wait', async () => {
+    const failed = added({ status: 'error', lastError: 'refused', updatedAt: '2026-10-16T00:00:02.000Z' });
+    await open(failed);
+    fireEvent.click(screen.getByTestId('tool-source-rediscover'));
+    await pass(0);
+    expect(screen.getByTestId('tools-looking')).toBeTruthy();
+    await pass(61_000);
+    fireEvent.click(screen.getByRole('button', { name: 'Look again' }));
+    api.getToolSource.mockResolvedValue({ ...failed, lastError: 'refused again', updatedAt: '2026-10-16T00:02:00.000Z' });
+    await pass(3_000);
+    expect(screen.getByTestId('tool-source-last-error')).toHaveTextContent('refused again');
+    expect(screen.queryByTestId('tools-looking')).toBeNull();
+    expect(screen.queryByTestId('tools-unfinished')).toBeNull();
+  });
+
+  it('looks for the tools of a source that was added just now although the clock here is some minutes ahead', async () => {
+    await open(added({ updatedAt: new Date(NOW.getTime() - 6 * 60_000).toISOString() }));
+    expect(screen.getByTestId('tools-looking')).toBeTruthy();
+  });
+
+  it('goes on looking when a second discovery could not be queued', async () => {
+    await open();
+    api.discoverToolSource.mockResolvedValue({ warning: 'discovery_not_queued' });
+    fireEvent.click(screen.getByTestId('tool-source-rediscover'));
+    await pass(0);
+    expect(screen.getByTestId('tools-looking')).toBeTruthy();
+    api.getToolSource.mockResolvedValue(source(DONE));
+    api.listSourceTools.mockResolvedValue([TOOL]);
+    await pass(3_000);
+    expect(screen.getByTestId('tool-row-t-1')).toBeTruthy();
+  });
+
+  it('stops when the page is left', async () => {
+    await open();
+    cleanup();
+    const after = reads();
+    await pass(600_000);
+    expect(reads()).toBe(after);
+  });
+});
+
+describe('ToolSourceDetail — enabled tools that are gone at the provider', () => {
+  it('names them on a source that goes on working, as plain text', async () => {
+    api.getToolSource.mockResolvedValue(source({ lastError: 'enabled tools removed by re-discovery: get_asset, list_assets' }));
+    render(<ToolSourceDetail sourceId="s-1" />);
+    const note = await screen.findByTestId('tool-source-removed-tools');
+    expect(note).toHaveTextContent('2 enabled tools are no longer offered by the provider and were switched off. The source itself still works.');
+    expect(within(note).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['get_asset', 'list_assets']);
+    expect(screen.getByTestId('tool-source-status-active')).toBeTruthy();
+    expect(screen.queryByTestId('tool-source-last-error')).toBeNull();
+  });
+
+  it('shows a source from before this change as the server left it', async () => {
+    api.getToolSource.mockResolvedValue(source({ status: 'error', lastError: 'enabled tools removed by re-discovery: get_asset' }));
+    render(<ToolSourceDetail sourceId="s-1" />);
+    expect(await screen.findByTestId('tool-source-last-error')).toHaveTextContent('get_asset');
+    expect(screen.queryByTestId('tool-source-removed-tools')).toBeNull();
+  });
 });

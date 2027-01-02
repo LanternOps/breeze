@@ -44,7 +44,9 @@
       "hideCost": "Nascondi costo",
       "notStarted": "Non avviata",
       "refreshFailed": "Impossibile aggiornare l’elenco. Mostra le esecuzioni com’erano il {{time}}.",
-      "agentsFailed": "Impossibile leggere gli agenti, quindi questo filtro non è completo."
+      "agentsFailed": "Impossibile leggere gli agenti, quindi questo filtro non è completo.",
+      "openRun": "Apri l'esecuzione: {{agent}}, {{time}}",
+      "queuedAt": "in coda dal {{time}}"
     },
     "detail": {
       "object": "esecuzione dell'agente",
@@ -139,7 +141,7 @@
     },
     "stop": {
       "action": "Interrompi",
-      "ariaLabel": "Interrompi l'esecuzione di {{agent}}",
+      "ariaLabel": "Interrompi l'esecuzione: {{agent}}, {{time}}",
       "confirmTitle": "Interrompere questa esecuzione?",
       "confirmBody": "L'esecuzione si interrompe al passaggio successivo e non viene eseguito altro. Ciò che ha già fatto non viene annullato.",
       "confirmBodyAwaitingApproval": "I suoi passaggi di approvazione in sospeso restano a un approvatore, che può decidere o lasciarli scadere.",
@@ -226,7 +228,9 @@
     "transcriptClientLink": "Impostazioni di conservazione IA client",
     "transcriptAboveCeiling": "Il tuo partner conserva le conversazioni IA dei tecnici per al massimo {{days}} giorni.",
     "partnerTranscriptHelp": "Scegli per quanto tempo conservare le conversazioni IA dei tecnici, oppure conservale per sempre. Le organizzazioni possono solo ridurlo. Quando l'applicazione della conservazione è attiva, le conversazioni più vecchie perdono messaggi, titoli e dettagli degli strumenti nell'esecuzione notturna.",
-    "invalidDays": "Inserisci un numero intero di giorni."
+    "invalidDays": "Inserisci un numero intero di giorni.",
+    "save": "Salva policy sui dati",
+    "discard": "Annulla modifiche"
   },
   "partnerServicePrincipals": {
     "title": "Entità servizio",
@@ -1066,7 +1070,6 @@
     "seeBusinessReports": "Visualizza i report aziendali"
   },
   "partnerSettingsCard": {
-    "title": "Impostazioni partner",
     "description": "Configura valori predefiniti MSP e informazioni di contatto."
   },
   "partnerCompany": {
@@ -1844,7 +1847,8 @@
     "deleteExpiredCountOne_other": "Eliminare {{count}} chiavi di registrazione scadute di {{organization}}?",
     "deleteExpiredCountAll": "Eliminare {{count}} chiavi di registrazione scadute?",
     "deleteExpiredCountAll_one": "Eliminare {{count}} chiave di registrazione scaduta?",
-    "deleteExpiredCountAll_other": "Eliminare {{count}} chiavi di registrazione scadute?"
+    "deleteExpiredCountAll_other": "Eliminare {{count}} chiavi di registrazione scadute?",
+    "newKeyLabel": "Nuova chiave, mostrata una sola volta"
   },
   "emailTemplates": {
     "title": "Modelli e-mail",
@@ -1874,6 +1878,7 @@
       "partner_name": "Nome dell'azienda",
       "portal_url": "URL del portale",
       "email_only_hint": "Avviso solo e-mail",
+      "reply_hint": "Avviso di risposta via e-mail",
       "resolution_note": "Nota di risoluzione",
       "quote_number": "Numero preventivo",
       "quote_title": "Titolo della proposta",
@@ -2550,7 +2555,7 @@
         },
         "enableAssetCheckout": {
           "label": "Check-out asset",
-          "description": "I clienti possono prendere in consegna e restituire dispositivi."
+          "description": "Aggiunge una pagina \"Equipment\" di sola lettura con i dispositivi in prestito alla persona che ha effettuato l'accesso. Nel portale non è ancora possibile prendere in consegna o restituire dispositivi."
         },
         "enableSelfService": {
           "label": "Self-service",
@@ -2566,6 +2571,13 @@
       "title": "Visibilità",
       "description": "Scegli quali informazioni sul servizio questo cliente può vedere nel portale.",
       "enableAll": "Abilita tutta la visibilità",
+      "notes": {
+        "needsOff": "Richiede \"{{parent}}\", che è disattivato. Attivalo prima.",
+        "needs": "Richiede \"{{parent}}\".",
+        "noEffect": "Attivo, ma senza effetto finché \"{{parent}}\" è disattivato.",
+        "alsoOff": "Disattivati anche questi, perché lo richiedono: {{names}}.",
+        "noPage": "Ancora nessun effetto visibile: il portale clienti non ha una pagina per questo. Finché è attivo, gli accessi al portale possono già leggere questi dati tramite l'interfaccia (API) del portale."
+      },
       "toggles": {
         "enableDevices": {
           "label": "Dispositivi",
@@ -2605,19 +2617,19 @@
         },
         "enableHardwareHealth": {
           "label": "Stato dell'hardware",
-          "description": "Mostra lo stato dei componenti, gli eventi, i dischi e la batteria dei dispositivi del cliente."
+          "description": "Stato dei componenti, eventi, dischi e batteria dei dispositivi del cliente."
         },
         "enableHardwareInventory": {
           "label": "Inventario hardware",
-          "description": "Mostra produttore, modello, processore, memoria, schede di rete e numero di connessioni delle macchine del cliente."
+          "description": "Produttore, modello, processore, memoria, schede di rete e numero di connessioni dei dispositivi del cliente."
         },
         "enablePerformanceMetrics": {
           "label": "Metriche delle prestazioni",
-          "description": "Mostra in sola lettura le tendenze delle prestazioni di CPU, memoria, disco e rete dei dispositivi del cliente."
+          "description": "Tendenze in sola lettura delle prestazioni di CPU, memoria, disco e rete dei dispositivi del cliente."
         },
         "enableSoftwareInventory": {
           "label": "Inventario software",
-          "description": "Mostra nome, versione, fornitore, data di installazione e ultima rilevazione dei software sui dispositivi del cliente."
+          "description": "Nome, versione, fornitore, data di installazione e ultima rilevazione del software sui dispositivi del cliente."
         },
         "enableNetworkVisibility": {
           "label": "Visibilità di rete",
@@ -2629,15 +2641,15 @@
         },
         "enableNetworkAlerts": {
           "label": "Avvisi di rete",
-          "description": "Mostra nel portale cliente il numero di avvisi attivi e i ticket aperti collegati agli asset di rete."
+          "description": "Numero di avvisi attivi e ticket aperti collegati degli asset di rete."
         },
         "enablePatchDetail": {
           "label": "Dettaglio patch",
-          "description": "Mostra a tutti gli accessi al portale di questa organizzazione le patch in sospeso, installate e non riuscite di ogni dispositivo (titolo, gravità, versione, link KB). Rivela quali macchine non hanno le patch. Non viene attivato da Abilita tutta la visibilità."
+          "description": "Patch in sospeso, installate e non riuscite di ogni dispositivo (titolo, gravità, versione, link KB), per tutti gli accessi al portale di questa organizzazione. Rivela quali macchine non hanno le patch. Non viene attivato da Abilita tutta la visibilità."
         },
         "enableVulnerabilityDetail": {
           "label": "Dettaglio vulnerabilità",
-          "description": "Mostra a ogni accesso al portale di questa organizzazione i riscontri CVE di ciascun dispositivo e la relativa gravità (ID CVE, descrizione, gravità, punteggio CVSS, disponibilità di patch, stato). Questo rivela quali macchine sono vulnerabili. Non viene attivato da Abilita tutta la visibilità."
+          "description": "Riscontri CVE di ogni dispositivo e relativa gravità (ID CVE, descrizione, gravità, punteggio CVSS, disponibilità di patch, stato), per tutti gli accessi al portale di questa organizzazione. Rivela quali macchine sono vulnerabili. Non viene attivato da Abilita tutta la visibilità."
         },
         "enablePhysicalPlacement": {
           "label": "Posizionamento fisico",
@@ -2645,7 +2657,7 @@
         },
         "enableHourBlock": {
           "label": "Ore di assistenza",
-          "description": "Mostra le ore prepagate del pacchetto utilizzate e rimanenti nella sezione Utilizzo assistenza del cliente. Richiede Utilizzo assistenza. Non viene attivato abilitando tutta la visibilità."
+          "description": "Mostra le ore prepagate del pacchetto utilizzate e rimanenti nella sezione Utilizzo assistenza del cliente. Non viene attivato abilitando tutta la visibilità."
         }
       }
     },
@@ -5868,7 +5880,8 @@
       "expirationInvalid": "Inserisci una data di scadenza valida",
       "expirationPast": "La data di scadenza deve essere oggi o successiva",
       "rateLimitInvalid": "Il limite di frequenza deve essere almeno 1",
-      "scopesRequired": "Seleziona almeno un ambito"
+      "scopesRequired": "Seleziona almeno un ambito",
+      "rateLimitWhole": "Inserisci un numero intero, 1 o superiore"
     },
     "readCustomFieldValues": "Leggere i valori dei campi personalizzati dei dispositivi",
     "writeCustomFieldValues": "Modificare i valori dei campi personalizzati dei dispositivi",
@@ -6261,8 +6274,6 @@
     "lastUsed": "Ultimo utilizzo",
     "never": "Mai",
     "requestFailed": "Richiesta non riuscita ({{status}})",
-    "notEnabledTitle": "Le app connesse non sono abilitate su questo server",
-    "notEnabledBody": "MCP OAuth è disabilitato su questo server. Imposta MCP_OAUTH_ENABLED=true e riavvia l'API per consentire le app connesse.",
     "revokeConfirm": "Revocare l'accesso per {{name}}? Il relativo token di accesso smetterà di funzionare entro 10 minuti.",
     "revokeConfirmPeople_one": "Revocare l'accesso per {{name}}? È usata da: {{people}}. L'accesso tramite questa app terminerà entro 10 minuti e questa persona dovrà autorizzarla di nuovo per continuare a usarla.",
     "revokeConfirmPeople_other": "Revocare l'accesso per {{name}}? È usata da: {{people}}. L'accesso tramite questa app terminerà entro 10 minuti e ogni persona dovrà autorizzarla di nuovo per continuare a usarla.",
@@ -7017,7 +7028,8 @@
     "lastTestSucceeded": "Ultimo test riuscito",
     "lastTestFailed": "Ultimo test non riuscito",
     "configured": "Configurato",
-    "notConfigured": "Non configurato"
+    "notConfigured": "Non configurato",
+    "belowCost": "{{summary}} — vendita sotto costo"
   },
   "tdSynnexEcExpressPanel": {
     "marginUnavailableCostIn": "Costo in {{currency}} — margine non disponibile",
@@ -7491,7 +7503,7 @@
       "notifications": "Notifiche",
       "notificationsDescription": "email, Slack, webhook",
       "ticketing": "Ticketing",
-      "ticketingDescription": "Override SLA e fatturazione",
+      "ticketingDescription": "SLA, orario di lavoro e approvazione del cliente",
       "ai": "IA",
       "aiDescription": "Budget di Breeze AI, limiti di frequenza e modalità di approvazione"
     },
@@ -7698,7 +7710,7 @@
       "editProvisioning": "Dettagli provisioning",
       "saveDetails": "Salva dettagli",
       "cancelEdit": "Annulla",
-      "reviewSubmit": "Preflight e invia",
+      "reviewSubmit": "Verifica e invia",
       "reconcile": "Riconcilia",
       "completed": "Ordine completato"
     },
@@ -7717,7 +7729,6 @@
       "lineAdded": "Prodotto aggiunto all'ordine",
       "lineUpdated": "Dettagli provisioning salvati",
       "lineRemoved": "Riga ordine rimossa",
-      "preflightPassed": "Preflight Pax8 superato",
       "submitted": "Ordine Pax8 inviato",
       "submitNeedsAttention": "Ordine Pax8 concluso con elementi che richiedono attenzione",
       "reconciled": "Ordine Pax8 riconciliato"
@@ -7736,7 +7747,30 @@
       "removeLine": "Impossibile rimuovere la riga ordine.",
       "preflight": "Preflight Pax8 non riuscito.",
       "submit": "Impossibile inviare l'ordine Pax8.",
-      "reconcile": "Impossibile riconciliare l'ordine Pax8."
+      "reconcile": "Impossibile riconciliare l'ordine Pax8.",
+      "submitNotKnown": "Non si sa se Pax8 ha ricevuto questo ordine. Controlla questo ordine e gli ordini in Pax8 prima di inviarlo di nuovo.",
+      "orderChanged": "Questo ordine è cambiato da quando l'hai aperto. Controllalo di nuovo prima di inviarlo. Non è stato ordinato nulla.",
+      "notOrdered": "Impossibile rileggere l'ordine. Non è stato ordinato nulla. Riprova.",
+      "nothingOrdered": "Non è stato ordinato nulla.",
+      "submitRefused": {
+        "restage": "Una modifica di quantità non corrisponde più al contratto in Breeze. Rimuovila dall'ordine e preparala di nuovo.",
+        "contractLineChanged": "Un abbonamento di questo ordine è ora collegato a un'altra riga di contratto. Rimuovilo dall'ordine e preparalo di nuovo.",
+        "contractLineMissing": "La riga di contratto di un elemento di questo ordine non esiste più.",
+        "baseline": "Impossibile annotare la quantità del contratto prima dell'ordine. Riprova.",
+        "running": "Un altro invio di questo ordine è in corso o non è terminato."
+      }
+    },
+    "submitQuestion": {
+      "title": "Effettuare questo ordine su Pax8?",
+      "message": "L'ordine per {{customer}} va a Pax8 appena confermi. Da qui non puoi ritirarlo.",
+      "messageNoName": "L'ordine per questa organizzazione va a Pax8 appena confermi. Da qui non puoi ritirarlo.",
+      "confirm": "Effettua ordine",
+      "quantity": "Quantità: {{quantity}}",
+      "checked": "Pax8 ha controllato i nuovi abbonamenti e non ha trovato errori.",
+      "notChecked": "Pax8 controlla solo i nuovi abbonamenti prima di un ordine. Le quantità modificate e gli annullamenti non sono stati controllati.",
+      "noPrice": "Questa pagina non conosce il costo dell'intero ordine. Lo vedi in Pax8.",
+      "namesMissing": "Un abbonamento di cui non si conosce il nome è indicato con il suo ID Pax8.",
+      "quantityChange": "Quantità: {{quantity}} (prima: {{before}})"
     }
   },
   "orgTicketSettingsEditor": {
@@ -9377,7 +9411,7 @@
   },
   "characterKeyShortcuts": {
     "title": "Scorciatoie a tasto singolo",
-    "description": "Scorciatoie a tasto singolo come g poi d, c poi c, /, ? e i tasti della coda ticket. Disattivale se entrano in conflitto con uno screen reader o con l'input vocale. Ctrl/Cmd+K non è interessato.",
+    "description": "Scorciatoie a tasto singolo come g poi d, c poi c, /, ? e i tasti della coda ticket. Disattivale se entrano in conflitto con uno screen reader o con l'input vocale. Ctrl/Cmd+K, le frecce, Home, Fine e Invio non sono interessati.",
     "label": "Attiva le scorciatoie a tasto singolo",
     "enabledToast": "Scorciatoie a tasto singolo attivate",
     "disabledToast": "Scorciatoie a tasto singolo disattivate",
@@ -9642,6 +9676,8 @@
       "addTags": "Aggiungi tag",
       "noChange": "Nessuna modifica",
       "unavailableUser": "Utente non disponibile",
+      "userNotRead": "Tecnico salvato, impossibile leggerne il nome",
+      "usersDenied": "Non hai accesso all’elenco degli utenti, quindi qui non puoi scegliere un tecnico.",
       "unavailableStatus": "Stato non disponibile",
       "unavailableCategory": "Categoria non disponibile",
       "categoryOff": "{{name}} (disattivata)",

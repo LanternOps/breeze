@@ -91,7 +91,17 @@
     "checklistTemplate": "Checklisten-Vorlage",
     "checklistTemplateNone": "Keine",
     "checklistTemplateAllOrgs": "Alle Orgs",
-    "checklistTemplateManage": "Checklisten-Vorlagen verwalten"
+    "checklistTemplateManage": "Checklisten-Vorlagen verwalten",
+    "ownerNone": "Niemand verantwortlich",
+    "ownerHelp": "Das Ticket jedes Vorkommens wird dieser Person zugewiesen, wenn sie Zugriff auf diese Organisation hat.",
+    "ownersFailed": "Die Liste der Personen konnte nicht geladen werden. Die verantwortliche Person bleibt, wie sie ist.",
+    "ticketCategoryNone": "Keine Kategorie",
+    "ticketCategoryHelp": "Das Ticket jedes Vorkommens bekommt diese Kategorie.",
+    "ticketCategoriesFailed": "Die Ticket-Kategorien konnten nicht geladen werden. Die Kategorie bleibt, wie sie ist.",
+    "choicesLoading": "Wird geladen…",
+    "choiceInactive": "{{name}} (inaktiv)",
+    "choiceUnlisted": "Aktuelle Auswahl (Name nicht bekannt)",
+    "ownerUnusable": "{{name}} (kann sich nicht anmelden)"
   },
   "drawer": {
     "title": "Vorkommen",
@@ -124,13 +134,17 @@
     "linkAgreementLoading": "Unterzeichnete Vereinbarungen werden geladen…",
     "linkAgreementPlaceholder": "Unterzeichnete Vereinbarung auswählen…",
     "linkAgreementEmpty": "Für diese Organisation gibt es noch keine unterzeichneten Vereinbarungen.",
-    "link": "Verknüpfen"
+    "link": "Verknüpfen",
+    "reportRunNone": "Kein Berichtslauf",
+    "reportRunsLoading": "Berichtsläufe werden geladen…",
+    "reportRunsEmpty": "Diese Organisation hat keinen abgeschlossenen Berichtslauf, der als Nachweis dienen kann.",
+    "reportRunsCut": "Nur die neuesten Läufe stehen in der Liste.",
+    "reportRunsOlder": "Ältere Läufe laden"
   },
   "evidence": {
     "reportRun": "Berichtslauf",
     "document": "Dokument",
-    "signedAgreement": "Unterzeichnete Vereinbarung",
-    "reportRunId": "ID des Berichtslaufs"
+    "signedAgreement": "Unterzeichnete Vereinbarung"
   },
   "upcoming": {
     "title": "Nächste 90 Tage",
@@ -152,7 +166,9 @@
     "linkFailed": "Das Dokument konnte nicht verknüpft werden.",
     "libraryLoadFailed": "Die Dokumentenbibliothek konnte nicht geladen werden.",
     "agreementsLoadFailed": "Unterzeichnete Vereinbarungen konnten nicht geladen werden.",
-    "agreementsForbidden": "Sie haben keine Berechtigung, unterzeichnete Vereinbarungen anzuzeigen."
+    "agreementsForbidden": "Sie haben keine Berechtigung, unterzeichnete Vereinbarungen anzuzeigen.",
+    "reportRunsLoadFailed": "Die Berichtsläufe konnten nicht geladen werden.",
+    "reportRunsForbidden": "Sie haben keine Berechtigung, Berichtsläufe anzuzeigen."
   },
   "confirm": {
     "deactivate": "{{name}} deaktivieren? Offene Vorkommen werden geschlossen und keine neuen mehr geplant.",

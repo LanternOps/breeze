@@ -88,8 +88,9 @@ export function useSummaryRead<S>(
   read: (signal: AbortSignal) => Promise<S | null>,
   logTag: string,
 ): SecuritySummaryState<S> {
+  useTranslation('common'); // draws the error again in another language
   const [reloadKey, setReloadKey] = useState(0);
-  const [state, setState] = useState<Omit<SecuritySummaryState<S>, 'reload'>>({
+  const [state, setState] = useState<Omit<SecuritySummaryState<S>, 'reload' | 'error'> & { cause?: unknown }>({
     summary: null,
     loading: true,
     errorKind: 'none',
@@ -109,13 +110,14 @@ export function useSummaryRead<S>(
         if (controller.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) return;
         console.error(`[${logTag}] summary fetch error:`, err);
         const kind = errorKindOf(err);
-        setState({ summary: null, loading: false, errorKind: kind, error: kind === 'other' ? friendlyFetchError(err) : undefined });
+        setState({ summary: null, loading: false, errorKind: kind, cause: err });
       }
     })();
     return () => controller.abort();
   }, [read, logTag, scope, reloadKey]);
   const reload = useCallback(() => setReloadKey((key) => key + 1), []);
-  return { ...state, reload };
+  const { cause, ...shown } = state;
+  return { ...shown, error: state.errorKind === 'other' ? friendlyFetchError(cause) : undefined, reload };
 }
 
 /** A page's tiles, under a notice with Retry when their counts could not be read. */

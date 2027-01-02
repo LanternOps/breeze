@@ -273,7 +273,10 @@
     "mcp": {
       "connecting": "Connecter un agent IA ?",
       "title": "Adressez votre agent IA ici",
-      "description": "Collez ce URL dans votre client MCP (Claude.ai, ChatGPT, Cursor, ...). Vous serez renvoyé ici pour autoriser la connexion via OAuth. Vous préférez une clé API ? Envoyez un en-tête X-API-Key avec le scope ai:read/ai:write."
+      "description": "Collez ce URL dans votre client MCP (Claude.ai, ChatGPT, Cursor, ...). Vous serez renvoyé ici pour autoriser la connexion via OAuth. Vous préférez une clé API ? Envoyez un en-tête X-API-Key avec le scope ai:read/ai:write.",
+      "oauthOff": "Les programmes d’IA ne peuvent pas encore se connecter ici : la connexion OAuth est désactivée sur ce serveur. Demandez à l’administrateur du serveur de l’activer.",
+      "oauthOffAdmin": "Les programmes d’IA ne peuvent pas encore se connecter ici : la connexion OAuth est désactivée sur ce serveur. Définissez <code>{{setting}}</code> sur le serveur API pour l’activer ; la page « MCP Server » de la documentation indique ce qu’il faut d’autre.",
+      "checkFailed": "Impossible de vérifier si les programmes d’IA peuvent se connecter à ce serveur"
     },
     "progress": {
       "count": "{{current}} de {{total}}",
@@ -294,7 +297,8 @@
     },
     "toast": {
       "undo": "Annuler",
-      "dismiss": "Fermer"
+      "dismiss": "Fermer",
+      "keyHint": "Appuyez sur F8 pour accéder à ce message"
     },
     "timezoneSelect": {
       "searchPlaceholder": "Rechercher un fuseau horaire…",
@@ -376,7 +380,9 @@
     },
     "noCards": {
       "title": "Rien sur le tableau de bord pour votre rôle",
-      "description": "Ses cartes nécessitent des autorisations que votre rôle n’a pas. Vous pouvez ouvrir ces pages :"
+      "description": "Ses cartes nécessitent des autorisations que votre rôle n’a pas. Vous pouvez ouvrir ces pages :",
+      "titleBesideTickets": "Rien d’autre sur le tableau de bord pour votre rôle",
+      "descriptionBesideTickets": "Les autres cartes nécessitent des autorisations que votre rôle n’a pas. Vous pouvez ouvrir ces pages :"
     },
     "fleetStatus": {
       "title": "Statut de la flotte",
@@ -431,64 +437,6 @@
       "noActiveAlerts": "Aucune alerte active",
       "deviceStatusUnavailable": "État des appareils indisponible : la couverture du parc ne peut pas être confirmée.",
       "shownOfTotal": "{{shown}} sur {{total}}"
-    },
-    "customizer": {
-      "title": "Customizer de tableau de bord",
-      "newName": "Nouveau nom du tableau de bord",
-      "widgetLibrary": "Bibliothèque de widgets",
-      "widgetLibraryHint": "Glissez les widgets sur la grille ou appuyez pour ajouter.",
-      "emailPlaceholder": "email@company.com",
-      "noSharedUsers": "Aucun utilisateur partagé pour l’instant.",
-      "grid": "Grille de tableau de bord",
-      "gridHint": "Drag pour bouger. Redimensionnez depuis la poignée d’angle.",
-      "emptyGrid": "Faites glisser des widgets ici pour commencer à construire votre tableau de bord.",
-      "trendChart": "Graphique de tendance",
-      "revertLayout": "Disposition de retour",
-      "saveDashboards": "Enregistrer les tableaux de bord",
-      "saveFailed": "Échec de l’enregistrement",
-      "shareDashboard": "Tableau de bord de partage",
-      "widgetsPlaced": "{{count}} widgets placés",
-      "widgetsPlaced_one": "{{count}} widget placé",
-      "widgetsPlaced_other": "{{count}} widgets placés",
-      "dashboardSettings": "Paramètres du tableau de bord",
-      "layout": "Disposition",
-      "dashboardName": "Nom du tableau de bord",
-      "widgetSettings": "Paramètres du widget",
-      "widgetTitle": "Titre",
-      "refreshInterval": "Intervalle de rafraîchissement (minutes)",
-      "severityFilter": "Filtre de gravité",
-      "chartType": "Type de classement",
-      "timeRange": "Plage de temps",
-      "showTrend": "Afficher la ligne de tendance des dispositifs",
-      "showLegend": "Légende de la série",
-      "removeWidget": "Supprimer le widget",
-      "selectWidget": "Sélectionnez un widget pour configurer ses paramètres.",
-      "summary": "Widgets : {{widgets}} · Partagé avec : {{shared}}",
-      "preview": {
-        "devices": "{{count}} dispositifs",
-        "online": "{{percent}} % en ligne",
-        "activeAlerts": "{{count}} alertes actives",
-        "filter": "Filtre : {{filter}}",
-        "lastRefresh": "Dernière mise à jour {{minutes}}m"
-      },
-      "severity": {
-        "all": "Tous les niveaux de gravité",
-        "critical": "Critique uniquement",
-        "high": "Seulement élevé",
-        "medium": "Moyen seulement",
-        "low": "Seulement bas"
-      },
-      "chart": {
-        "line": "Ligne",
-        "bar": "Barres",
-        "area": "Superficie"
-      },
-      "ranges": {
-        "24h": "Dernières 24 heures",
-        "7d": "Les 7 derniers jours",
-        "30d": "30 derniers jours"
-      },
-      "defaultPerRole": "Tableau de bord par défaut par rôle"
     },
     "attention": {
       "title": "À traiter"
@@ -732,6 +680,18 @@
         "proposed_other": "{{count}} propositions ne sont pas admises.",
         "review": "Examiner"
       }
+    },
+    "categories": {
+      "core": "Appareil",
+      "os": "Système d’exploitation",
+      "hardware": "Matériel",
+      "network": "Réseau",
+      "metrics": "Métriques",
+      "software": "Logiciels",
+      "hierarchy": "Hiérarchie",
+      "custom": "Champs personnalisés",
+      "computed": "Calculés",
+      "patches": "Correctifs"
     }
   },
   "account": {
@@ -839,10 +799,13 @@
       "onlyAppTitle": "C’est votre seule application autorisée.",
       "onlyAppDescription": "Après la révocation, vous devrez réautoriser avant qu’un client IA puisse agir sur votre locataire.",
       "reasonPlaceholder": "Plus besoin, activité suspecte, ...",
-      "revokeAction": "Révoquer l’accès"
+      "revokeAction": "Révoquer l’accès",
+      "revokeNamed": "Révoquer : {{app}}",
+      "saveNamed": "Enregistrer la liste d’outils : {{app}}"
     }
   },
   "layout": {
+    "skipToContent": "Aller au contenu",
     "logoAlt": "Logo {{brand}}",
     "breadcrumb": "Fil d’Ariane",
     "scope": {
@@ -1077,6 +1040,7 @@
       "cycleSidebar": "Changer le mode de la barre latérale",
       "help": "Ouvrir le panneau d'aide",
       "showThis": "Afficher cette carte",
+      "message": "Aller au dernier message avec un bouton",
       "orgSwitcher": "Ouvrir le sélecteur d'organisation",
       "aiSidebar": "Afficher ou masquer Breeze AI",
       "close": "Fermer une boîte de dialogue ou un menu",
@@ -1092,7 +1056,7 @@
         "script": "Nouveau script"
       },
       "charKeysOn": "Les raccourcis à touche unique sont activés.",
-      "charKeysOff": "Les raccourcis à touche unique sont désactivés. Seuls les raccourcis Ctrl/Cmd fonctionnent.",
+      "charKeysOff": "Les raccourcis à touche unique sont désactivés. Les raccourcis Ctrl/Cmd, les flèches, Début, Fin et Entrée fonctionnent toujours.",
       "charKeysManage": "Modifier dans les paramètres du profil",
       "queueTitle": "File d’attente des tickets",
       "queueHint": "Sur la page des tickets, hors d’un champ de texte.",
@@ -2167,6 +2131,7 @@
           "stopFailed": "Impossible d’arrêter le minuteur."
         },
         "ticketFallback": "Ticket",
+        "running": "Minuteur en marche, {{duration}}",
         "stopTimer": "Arrêter le minuteur",
         "stoppedElsewhere": "Ce minuteur a déjà été arrêté, ce texte n'a donc pas été enregistré. Copiez-le si vous en avez besoin pour l'entrée de temps.",
         "stoppedUnanswered": "Le minuteur est arrêté. Ce texte est peut-être déjà enregistré : vérifiez d'abord l'entrée de temps et copiez le texte s'il n'y figure pas.",
@@ -2463,6 +2428,16 @@
           "high": "Élevée",
           "medium": "Moyenne",
           "low": "Faible"
+        },
+        "quickActionPrompts": {
+          "checkCompliance": "Montre-moi un résumé de conformité pour toutes les politiques de configuration",
+          "activeDeployments": "Liste tous les déploiements actifs et leur progression",
+          "criticalPatches": "Quels correctifs critiques sont en attente d’approbation ?",
+          "alertOverview": "Donne-moi un résumé des alertes actives par gravité",
+          "maintenanceWindows": "Quelles fenêtres de maintenance sont actives en ce moment ?",
+          "runAutomations": "Liste toutes les automatisations activées et leur historique d’exécution récent",
+          "deviceGroups": "Montre-moi tous les groupes d’appareils et leur nombre de membres",
+          "generateReport": "Génère un rapport de synthèse pour la direction sur le parc"
         }
       },
       "FindingsFeed": {
@@ -2619,7 +2594,8 @@
           "timeout": "Expiré après 30 minutes",
           "dispatchEnqueueFailed": "Jamais envoyé — la mise en file d'attente a échoué",
           "notSentInTime": "Non envoyé à temps — relancez si nécessaire",
-          "maintenanceWindow": "Appareil dans une fenêtre de maintenance"
+          "maintenanceWindow": "Appareil dans une fenêtre de maintenance",
+          "unreachable": "L’appareil n’était pas en ligne"
         },
         "viewProgress": "Voir la progression",
         "errors": {
@@ -3775,6 +3751,15 @@
       "failed": "il n’a pas pu être écarté"
     }
   },
+  "fleetFindings": {
+    "acknowledged": "Constat pris en compte",
+    "dismissed": "Constat écarté",
+    "reopened": "Constat rouvert",
+    "acknowledgeFailed": "Impossible de prendre en compte le constat",
+    "dismissFailed": "Impossible d’écarter le constat",
+    "reopenFailed": "Impossible de rouvrir le constat",
+    "mfaRequired": "La remédiation nécessite l’authentification multifacteur. Activez la MFA dans les paramètres de sécurité de votre profil, puis réessayez."
+  },
   "recordPage": {
     "moreActions": "Autres actions",
     "tabsLabel": "Sections de cette fiche",
@@ -3790,12 +3775,34 @@
     "siteObject": "site"
   },
   "stepUp": {
-    "codeWrong": "Ce code est incorrect. Chaque code ne sert qu’une fois : attendez le suivant dans votre application d’authentification et réessayez."
+    "codeWrong": "Ce code est incorrect. Chaque code ne sert qu’une fois : attendez le suivant dans votre application d’authentification et réessayez.",
+    "errors": {
+      "unexpectedResponse": "Réponse inattendue du serveur.",
+      "passkeyStart": "Impossible de démarrer la vérification par clé d’accès.",
+      "failed": "La vérification a échoué.",
+      "codeSend": "Impossible d’envoyer un code."
+    }
   },
   "deviceConditionPicker": {
     "search": "Rechercher des appareils",
     "none": "Aucun appareil ne correspond",
     "failed": "Impossible de charger les appareils",
     "label": "Dispositif"
+  },
+  "loadErrors": {
+    "unexpected": "Une erreur inattendue s’est produite. Veuillez réessayer.",
+    "network": "Erreur réseau — vérifiez votre connexion et réessayez.",
+    "sessionExpired": "Session expirée — veuillez vous reconnecter.",
+    "forbidden": "Vous n’avez pas l’autorisation de consulter ces données.",
+    "tooManyRequests": "Trop de requêtes — patientez un instant et réessayez.",
+    "server": "Erreur du serveur — veuillez réessayer plus tard.",
+    "invalidResponse": "Le serveur a envoyé une réponse non valide."
+  },
+  "aiToolNames": {
+    "operator_plan": "Plan de tâche IA",
+    "list_operator_tasks": "Lister les tâches IA",
+    "get_operator_task": "Obtenir une tâche IA",
+    "create_operator_task": "Créer une tâche IA",
+    "operator_recipe": "Tâche IA"
   }
 }

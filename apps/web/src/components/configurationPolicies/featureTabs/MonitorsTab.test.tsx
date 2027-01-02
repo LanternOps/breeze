@@ -4,6 +4,8 @@ import MonitorsTab from './MonitorsTab';
 import { FeatureDirtyReporterContext, FeatureReadOnlyContext } from './featureEditing';
 
 // Ledger requests and lifecycle behavior are covered by ConversionLedger.test.tsx.
+// Somebody with every permission; what the others see is in the permission tests.
+vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
 vi.mock('../../monitoring/conversion/ConversionLedger', () => ({ default: () => null }));
 
 // useFeatureLink wraps the save/remove API calls; stub it so we can assert the
@@ -33,7 +35,7 @@ const { fetchWithAuthMock } = vi.hoisted(() => ({
     }),
   })),
 }));
-vi.mock('../../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(),
+vi.mock('../../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(), useAuthStore: () => undefined,
   fetchWithAuth: fetchWithAuthMock,
 }));
 
@@ -639,5 +641,95 @@ describe('MonitorsTab — override value', () => {
     );
     fireEvent.change(screen.getByTestId('monitors-tab-item-override-m9'), { target: { value: '' } });
     expect(screen.queryByTestId('monitors-tab-item-override-m9')).toBeNull();
+  });
+
+  describe.each([
+    ['disk_runway', 'withinDays', 'Projected to fill within (days)', 1, 365, 45, 30, 14],
+    ['time_sync', 'consecutiveSnapshots', 'Consecutive snapshots', 1, 10, 3, 2, 4],
+  ] as const)('%s', (kind, key, label, min, max, own, standard, typed) => {
+    const field = () => screen.getByLabelText<HTMLInputElement>(label);
+    const useMonitor = (condition: Record<string, unknown> | null) =>
+      fetchWithAuthMock.mockImplementation(async () => ({
+        ok: true,
+        json: async () => ({ data: [{ id: 'm9', name: 'Nine', kind, severity: 'medium', enabled: true, condition }] }),
+      }) as never);
+    const savedOverrides = () =>
+      (inlineSettingsFromCall(saveMock.mock.calls[0]) as { items: Array<{ monitorId: string; overrides?: unknown }> })
+        .items.find((i) => i.monitorId === 'm9')!.overrides;
+
+    it(`offers ${key} with the limits of the API, empty for the monitor's own value`, async () => {
+      useMonitor({ [key]: own });
+      render(<MonitorsTab {...baseProps} existingLink={link()} />);
+      await screen.findByLabelText(label);
+      expect(field()).toHaveValue(null);
+      expect(field()).toHaveAttribute('min', String(min));
+      expect(field()).toHaveAttribute('max', String(max));
+      expect(field()).toHaveAccessibleDescription(
+        `Empty: the monitor's own value, ${own}. Allowed: ${min} to ${max}.`,
+      );
+      expect(screen.queryByLabelText('Override value')).toBeNull();
+    });
+
+    it('names the standard value when the monitor has none', async () => {
+      useMonitor(null);
+      render(<MonitorsTab {...baseProps} existingLink={link()} />);
+      await screen.findByLabelText(label);
+      expect(field()).toHaveAccessibleDescription(expect.stringContaining(`own value, ${standard}.`));
+    });
+
+    it(`saves the number as ${key}`, async () => {
+      useMonitor({ [key]: own });
+      render(<MonitorsTab {...baseProps} existingLink={link()} />);
+      await screen.findByLabelText(label);
+      fireEvent.change(field(), { target: { value: String(typed) } });
+      clickSave();
+      expect(savedOverrides()).toEqual({ [key]: typed });
+    });
+
+    it('a number beyond the limit is never sent', async () => {
+      useMonitor({ [key]: own });
+      render(<MonitorsTab {...baseProps} existingLink={link()} />);
+      await screen.findByLabelText(label);
+      fireEvent.change(field(), { target: { value: '9999' } });
+      fireEvent.blur(field());
+      expect(field()).toHaveValue(max);
+      clickSave();
+      expect(savedOverrides()).toEqual({ [key]: max });
+    });
+
+    it('emptied, the field goes back to the value of the monitor', async () => {
+      useMonitor({ [key]: own });
+      render(<MonitorsTab {...baseProps} existingLink={link({ [key]: typed })} />);
+      await screen.findByLabelText(label);
+      expect(field()).toHaveValue(typed);
+      // The event that a browser sends while a person types.
+      fireEvent.input(field(), { target: { value: '' } });
+      fireEvent.blur(field());
+      expect(field()).toHaveValue(null);
+      clickSave();
+      expect(savedOverrides()).toBeUndefined();
+    });
+  });
+});
+
+describe('MonitorsTab — recommended monitors', () => {
+  it('names every monitor that the button attaches', async () => {
+    fetchWithAuthMock.mockImplementation(async () => ({
+      ok: true,
+      json: async () => ({ data: [
+        { id: 'b1', name: 'High CPU usage', kind: 'cpu', severity: 'high', enabled: true, builtinKey: 'cpu', orgId: null },
+        { id: 'b2', name: 'Time source problem', kind: 'time_sync', severity: 'high', enabled: true, builtinKey: 'ts', orgId: null },
+        { id: 'b3', name: 'Failed logon burst', kind: 'event_log', severity: 'high', enabled: true, builtinKey: 'fl', orgId: null },
+        { id: 'own', name: 'My own monitor', kind: 'cpu', severity: 'high', enabled: true, orgId: null },
+      ] }),
+    }) as never);
+    render(<MonitorsTab {...baseProps} />);
+    const box = await screen.findByTestId('monitors-tab-recommended');
+    expect(box).toHaveTextContent('High CPU usage, Time source problem, and Failed logon burst');
+    expect(box).not.toHaveTextContent('My own monitor');
+    expect(box).not.toHaveTextContent('patch-compliance');
+    fireEvent.click(screen.getByTestId('monitors-tab-recommended-attach'));
+    for (const id of ['b1', 'b2', 'b3']) expect(screen.getByTestId(`monitors-tab-item-${id}`)).toBeInTheDocument();
+    expect(screen.queryByTestId('monitors-tab-item-own')).toBeNull();
   });
 });

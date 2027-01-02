@@ -13,6 +13,7 @@ import { PageHeader } from '../shared/PageHeader';
 import { ResponsiveTable, DataCard, CardField } from '../shared/ResponsiveTable';
 import { EmptyState } from '../shared/EmptyState';
 import AccessDenied from '../shared/AccessDenied';
+import { useFocusAfterAction } from '../shared/record/useFocusAfterAction';
 import { Switch } from '../shared/Switch';
 import { OrgCombobox, type OrgComboboxOption } from '../billing/shared/OrgCombobox';
 import { SwitchOffPreviewDialog, SwitchOnPreviewDialog } from './PreviewFeatureDialogs';
@@ -75,6 +76,8 @@ export default function PreviewFeaturesAdmin() {
 
   const [pending, setPending] = useState<PendingChange | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const pageRef = useRef<HTMLDivElement>(null);
+  const keepFocus = useFocusAfterAction(pageRef);
 
   const loadFeatures = useCallback(async () => {
     setFeaturesState('loading');
@@ -287,7 +290,7 @@ export default function PreviewFeaturesAdmin() {
 
   if (forbidden) {
     return (
-      <div className="space-y-6 p-6">
+      <div ref={pageRef} className="space-y-6 p-6">
         {header}
         <AccessDenied message={t('previewFeatures.accessDenied')} />
       </div>
@@ -318,14 +321,16 @@ export default function PreviewFeaturesAdmin() {
           disabled={submitting}
           testId={`${prefix}-switch-${row.key}`}
           ariaLabel={t('previewFeatures.thisPartner.switchLabel', { feature: featureText(row).name })}
-          onToggle={() =>
+          onToggle={() => {
+            // The switch of a stored grant that can no longer be previewed goes with its window.
+            keepFocus();
             setPending({
               partnerId,
               partnerName: selectedName,
               key: row.key,
               mode: partnerRow.enabled ? 'off' : 'on',
-            })
-          }
+            });
+          }}
         />
       );
     }
@@ -377,7 +382,7 @@ export default function PreviewFeaturesAdmin() {
   };
 
   return (
-    <div className="space-y-6 p-6">
+    <div ref={pageRef} className="space-y-6 p-6">
       {header}
 
       <div className="flex flex-wrap items-center gap-3">

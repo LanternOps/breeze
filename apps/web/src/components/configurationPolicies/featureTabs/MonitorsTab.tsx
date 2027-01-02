@@ -11,11 +11,14 @@ import FeatureTabShell from "./FeatureTabShell";
 import { useChangeForPolicy } from "./useChangeForPolicy";
 import { featureEditProps } from "./featureEditAction";
 import { useFeatureReadOnly } from "./featureEditing";
-import { fetchWithAuth } from "../../../stores/auth";
+import { fetchWithAuth, useAuthStore } from "../../../stores/auth";
 import ReadFailed from "../../shared/ReadFailed";
 import { MissingValue, StateRegion, loadErrorFromThrown, readBody, type LoadError } from "../../shared/states";
+import { usePermissions } from "@/lib/permissions";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
+import { resolvedFormattingLocale } from "@/lib/i18n/format";
+import { NumberInput } from "./DraftInputs";
 
 type MonitorCatalogEntry = {
   id: string;
@@ -66,6 +69,14 @@ function seedItems(link: InlineSettingsLike): MonitorAttachmentItem[] {
 const KINDS_WITH_OVERRIDE_VALUE = new Set([
   "bandwidth", "cpu", "disk", "disk_io", "memory", "network_errors", "patch_compliance", "process_resource",
 ]);
+/**
+ * The kinds whose check has one whole number under another name than `value`.
+ * Limits and standard values of packages/shared/src/validators/monitors.ts.
+ */
+const KINDS_WITH_OVERRIDE_NUMBER = new Map([
+  ["disk_runway", { key: "withinDays", min: 1, max: 365, standard: 30 }],
+  ["time_sync", { key: "consecutiveSnapshots", min: 1, max: 10, standard: 2 }],
+] as const);
 const CHECK_INTERVAL_MIN = 10;
 const CHECK_INTERVAL_MAX = 3600;
 const CHECK_INTERVAL_DEFAULT = 60;
@@ -91,6 +102,10 @@ export default function MonitorsTab({
   // Explicit null = partner-owned policy (#1724); undefined = unknown, so no filtering.
   const isPartnerPolicy = orgId === null;
   const readOnly = useFeatureReadOnly();
+  // What POST /monitor-definitions asks for.
+  // A policy for all organizations takes the new monitor only from a person who has all of them.
+  const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
+  const mayCreateMonitor = usePermissions().can("alerts", "write") && (!isPartnerPolicy || canManagePartnerWide);
   const { t } = useTranslation("policies");
   const linkOf = (type: string) => allLinks.find((link) => link.featureType === type);
   const inlineRules = (linkOf("alert_rule")?.inlineSettings as { items?: Array<{ name?: string; conditions?: Array<Record<string, unknown>> }> } | undefined)?.items ?? [];
@@ -232,23 +247,23 @@ export default function MonitorsTab({
     );
   };
 
-  const handleOverrideValueChange = (monitorId: string, raw: string) => {
+  /** `undefined` takes the override away: the monitor's own value applies again. */
+  const setOverride = (monitorId: string, key: string, value: number | undefined) => {
     setItems((prev) =>
       prev.map((it) => {
         if (it.monitorId !== monitorId) return it;
-        if (raw.trim() === "") {
-          if (!it.overrides || !("value" in it.overrides)) return it;
-          const rest: Record<string, unknown> = {};
-          for (const [k, v] of Object.entries(it.overrides)) {
-            if (k !== "value") rest[k] = v;
-          }
-          return { ...it, overrides: Object.keys(rest).length > 0 ? rest : undefined };
-        }
-        const parsed = Number(raw);
-        if (Number.isNaN(parsed)) return it;
-        return { ...it, overrides: { ...(it.overrides ?? {}), value: parsed } };
+        if (value !== undefined) return { ...it, overrides: { ...(it.overrides ?? {}), [key]: value } };
+        if (!it.overrides || !(key in it.overrides)) return it;
+        const { [key]: _removed, ...rest } = it.overrides;
+        return { ...it, overrides: Object.keys(rest).length > 0 ? rest : undefined };
       }),
     );
+  };
+
+  const handleOverrideValueChange = (monitorId: string, raw: string) => {
+    if (raw.trim() === "") return setOverride(monitorId, "value", undefined);
+    const parsed = Number(raw);
+    if (!Number.isNaN(parsed)) setOverride(monitorId, "value", parsed);
   };
 
   const buildPayloadItems = () =>
@@ -342,7 +357,7 @@ export default function MonitorsTab({
             )}
           </label>
           {/* Attaching a new monitor needs the policy's id: not offered on the create page. */}
-          {policyId && (
+          {policyId && mayCreateMonitor && (
             <a data-testid="monitors-tab-create"
               href={`/alerts/monitors/new#policy=${encodeURIComponent(policyId)}`}
               className="inline-flex h-9 items-center rounded-md border px-3 text-sm hover:bg-muted">
@@ -406,7 +421,9 @@ export default function MonitorsTab({
           <div data-testid="monitors-tab-recommended" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-dashed p-3 text-sm">
             <div>
               <p className="font-medium">{t('configurationPolicies.featureTabs.monitorsTab.recommended.title')}</p>
-              <p className="text-muted-foreground">{t('configurationPolicies.featureTabs.monitorsTab.recommended.body')}</p>
+              <p className="text-muted-foreground">{t('configurationPolicies.featureTabs.monitorsTab.recommended.body', {
+                names: new Intl.ListFormat(resolvedFormattingLocale(), { style: 'long', type: 'conjunction' }).format(builtIns.map((b) => b.name)),
+              })}</p>
             </div>
             <button type="button" data-testid="monitors-tab-recommended-attach"
               className="inline-flex h-9 items-center rounded-md bg-primary px-3 text-primary-foreground"
@@ -509,6 +526,10 @@ export default function MonitorsTab({
                   ? String(it.overrides.value)
                   : "";
               const usesOverrideValue = !!monitor && KINDS_WITH_OVERRIDE_VALUE.has(monitor.kind);
+              const numberField = KINDS_WITH_OVERRIDE_NUMBER.get(monitor?.kind as "disk_runway" | "time_sync");
+              const ownNumber = numberField && monitor?.condition?.[numberField.key];
+              const overrideNumber = numberField && it.overrides?.[numberField.key];
+              const numberId = `monitors-tab-item-override-number-${it.monitorId}`;
               const hasOverrides = !!it.overrides && Object.keys(it.overrides).length > 0;
               return (
                 <li
@@ -578,8 +599,40 @@ export default function MonitorsTab({
                       </button>
                     </div>
                   </div>
-                  {(usesOverrideValue || hasOverrides) && (
+                  {(usesOverrideValue || numberField || hasOverrides) && (
                   <div className="mt-2 flex flex-wrap items-center gap-2">
+                    {numberField && (
+                      <>
+                      <label className="text-xs text-muted-foreground" htmlFor={numberId}>
+                        {numberField.key === "withinDays"
+                          ? i18n.t("monitoring:monitors.fields.disk_runway.withinDays")
+                          : i18n.t("monitoring:monitors.fields.time_sync.consecutiveSnapshots")}
+                      </label>
+                      <NumberInput
+                        id={numberId}
+                        data-testid={numberId}
+                        aria-describedby={`${numberId}-hint`}
+                        min={numberField.min}
+                        max={numberField.max}
+                        step={1}
+                        value={typeof overrideNumber === "number" ? overrideNumber : null}
+                        onValueChange={(value) => setOverride(it.monitorId, numberField.key, value)}
+                        // NumberInput keeps the last number of an emptied field; here empty is a choice.
+                        onInput={(e) => {
+                          const input = e.currentTarget;
+                          if (input.value === "" && !input.validity.badInput) setOverride(it.monitorId, numberField.key, undefined);
+                        }}
+                        className="h-8 w-24 rounded-md border bg-background px-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+                      />
+                      <p id={`${numberId}-hint`} className="basis-full text-xs text-muted-foreground">
+                        {t("configurationPolicies.featureTabs.monitorsTab.overrideOwnHint", {
+                          value: typeof ownNumber === "number" ? ownNumber : numberField.standard,
+                          min: numberField.min,
+                          max: numberField.max,
+                        })}
+                      </p>
+                      </>
+                    )}
                     {(usesOverrideValue || overrideValue !== "") && (
                       <>
                       <label

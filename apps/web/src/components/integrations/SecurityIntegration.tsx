@@ -175,6 +175,8 @@ export default function SecurityIntegration() {
   const [showToken, setShowToken] = useState(false);
 
   const [saveState, setSaveState] = useState<SaveState>({ status: "idle" });
+  /** Until the connection was read again: before that, the emptied credentials would switch the button off. */
+  const [saving, setSaving] = useState(false);
   const [syncState, setSyncState] = useState<SyncState>({ status: "idle" });
   const [disconnectOpen, setDisconnectOpen] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
@@ -336,7 +338,8 @@ export default function SecurityIntegration() {
   }, [load, orgDependency, isPartnerAdmin]);
 
   const handleSave = useCallback(async () => {
-    if (!isPartnerAdmin) return;
+    if (!isPartnerAdmin || saving) return;
+    setSaving(true);
     setSaveState({ status: "saving" });
     try {
       const body: Record<string, unknown> = {
@@ -377,8 +380,10 @@ export default function SecurityIntegration() {
         err,
         t("securityIntegration.failedToSaveTheSentinelOneIntegration"),
       );
+    } finally {
+      setSaving(false);
     }
-  }, [isPartnerAdmin, name, managementUrl, apiToken, integration, load]);
+  }, [isPartnerAdmin, saving, name, managementUrl, apiToken, integration, load]);
 
   const handleSync = useCallback(async () => {
     if (!isPartnerAdmin || syncAbortRef.current) return;
@@ -774,11 +779,12 @@ export default function SecurityIntegration() {
             <button
               type="button"
               onClick={() => void handleSave()}
-              disabled={!canSave || saveState.status === "saving"}
-              className="inline-flex h-10 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
+              disabled={!canSave && !saving}
+              aria-disabled={saving || undefined}
+              className="inline-flex h-10 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
               data-testid="s1-save"
             >
-              {saveState.status === "saving" ? (
+              {saving ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
               ) : (
                 <Save className="h-4 w-4" />
@@ -791,8 +797,8 @@ export default function SecurityIntegration() {
               <button
                 type="button"
                 onClick={() => void handleSync()}
-                disabled={syncState.status === "syncing"}
-                className="inline-flex h-10 items-center gap-2 rounded-md border px-3 text-sm font-medium hover:bg-muted disabled:opacity-50"
+                aria-disabled={syncState.status === "syncing" || undefined}
+                className="inline-flex h-10 items-center gap-2 rounded-md border px-3 text-sm font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                 data-testid="s1-sync"
               >
                 {syncState.status === "syncing" ? (
@@ -814,23 +820,21 @@ export default function SecurityIntegration() {
                 {t("securityIntegration.disconnect")}
               </button>
             )}
-            {saveState.message && (
-              <span
-                className={`text-sm ${saveState.status === "error" ? "text-red-600" : "text-emerald-600"}`}
-                data-testid="s1-save-message"
-              >
-                {saveState.message}
-              </span>
-            )}
-            {syncState.message && (
-              <span
-                role="status"
-                className={`min-w-0 break-words text-sm ${SYNC_MESSAGE_CLASS[syncState.status]}`}
-                data-testid="s1-sync-message"
-              >
-                {syncState.message}
-              </span>
-            )}
+            {/* There before its text, or a screen reader may miss it. */}
+            <span
+              role="status"
+              className={`text-sm empty:sr-only ${saveState.status === "error" ? "text-red-600" : "text-emerald-600"}`}
+              data-testid="s1-save-message"
+            >
+              {saveState.message}
+            </span>
+            <span
+              role="status"
+              className={`min-w-0 break-words text-sm empty:sr-only ${SYNC_MESSAGE_CLASS[syncState.status]}`}
+              data-testid="s1-sync-message"
+            >
+              {syncState.message}
+            </span>
           </div>
           </fieldset>
         </div>

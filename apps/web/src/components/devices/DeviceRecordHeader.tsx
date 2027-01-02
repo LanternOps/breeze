@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { EntityLink } from "@/components/shared/EntityLink";
 import type { RecordHeaderSpec } from "@/components/shared/record";
+import { useOpensRecords } from "@/hooks/useOpensRecords";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { formatTimeAgo } from "@/lib/formatTime";
 import DeviceBackupActivityBadge from "../backup/DeviceBackupActivityBadge";
@@ -61,6 +62,9 @@ export function useDeviceHeader(
   { scopeMismatch, onSwitchToDeviceOrg, onDeviceChanged, identityStrip, actions }: DeviceHeaderOptions,
 ): RecordHeaderSpec<Device> {
   const { t } = useTranslation("devices");
+  const opens = useOpensRecords();
+  const orgLinkId = opens.org ? device.orgId : "";
+  const siteLinkId = opens.site ? device.siteId : "";
   const name = deviceName(device);
   // "Offline · last seen 25 minutes ago": state first when the machine is gone.
   const connection = connectionStatus(device);
@@ -103,7 +107,7 @@ export function useDeviceHeader(
     // The location line below says whose it is, organization and site in one sentence.
     scope: { orgId: null },
     facts: [
-      <p data-testid="device-header-location" className="basis-full text-sm text-muted-foreground">
+      <p data-testid="device-header-location" className="min-w-0 basis-full text-sm text-muted-foreground">
         <Trans
           t={t}
           i18nKey="deviceDetails.locatedIn"
@@ -111,24 +115,24 @@ export function useDeviceHeader(
             org: (
               <EntityLink
                 kind="org"
-                id={device.orgId}
+                id={orgLinkId}
                 name={device.orgName}
-                className={device.orgId ? LOCATION_LINK : undefined}
+                className={orgLinkId ? LOCATION_LINK : undefined}
               />
             ),
             site: (
               <EntityLink
                 kind="site"
-                id={device.siteId}
+                id={siteLinkId}
                 name={device.siteName}
-                className={device.siteId ? LOCATION_LINK : undefined}
+                className={siteLinkId ? LOCATION_LINK : undefined}
               />
             ),
           }}
         />
       </p>,
       maintenanceUntil && (
-        <p data-testid="device-maintenance-window" className="basis-full text-sm break-words text-muted-foreground">
+        <p data-testid="device-maintenance-window" className="min-w-0 basis-full text-sm break-words text-muted-foreground">
           {t("deviceRecord.maintenanceUntil", { date: formatDateTime(maintenanceUntil) })}
           {device.maintenanceReason && (
             <> {t("deviceRecord.maintenanceReason", { reason: device.maintenanceReason })}</>
@@ -139,9 +143,9 @@ export function useDeviceHeader(
       scopeMismatch && (
         <p
           data-testid="device-scope-cue"
-          className="flex basis-full flex-wrap items-center gap-x-1.5 text-sm text-muted-foreground"
+          className="flex min-w-0 basis-full flex-wrap items-center gap-x-1.5 text-sm text-muted-foreground"
         >
-          <span>{t("deviceDetails.scopeCue.viewing", { org: device.orgName })}</span>
+          <span className="min-w-0 break-words">{t("deviceDetails.scopeCue.viewing", { org: device.orgName })}</span>
           {onSwitchToDeviceOrg && (
             <>
               <span aria-hidden="true">·</span>
@@ -149,7 +153,7 @@ export function useDeviceHeader(
                 type="button"
                 data-testid="device-scope-switch"
                 onClick={onSwitchToDeviceOrg}
-                className="font-medium text-foreground underline decoration-muted-foreground/50 underline-offset-4 hover:decoration-foreground"
+                className="min-w-0 break-words text-left font-medium text-foreground underline decoration-muted-foreground/50 underline-offset-4 hover:decoration-foreground"
               >
                 {t("deviceDetails.scopeCue.switch", { org: device.orgName })}
               </button>

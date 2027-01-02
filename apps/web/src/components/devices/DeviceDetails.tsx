@@ -528,6 +528,7 @@ export default function DeviceDetails({
     },
     {
       id: "operator-tasks",
+      permission: [{ resource: "ai_agents", action: "read" }],
       primary: promoted(tabCounts?.operatorTasks),
       group: groups.monitoring,
       count: tabCounts?.operatorTasks,
@@ -548,6 +549,8 @@ export default function DeviceDetails({
       ? [
           {
             id: "topology" as Tab,
+            // The route asks for devices:read beside it; without that there is no device page.
+            permission: [{ resource: "topology", action: "read" }] as const,
             // #9030: grouped, so it sits under the Monitoring header in "More"
             // instead of orphaned above the first section.
             group: groups.monitoring,
@@ -643,6 +646,7 @@ export default function DeviceDetails({
     // --- Management ---
     {
       id: "scripts",
+      permission: [{ resource: "scripts", action: "read" }],
       primary: true,
       group: groups.management,
       label: t("deviceDetails.scripts"),

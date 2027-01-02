@@ -252,12 +252,30 @@ async function withOrgNames<T extends Owned>(executor: DbExecutor, rows: T[]): P
   return rows.map((row) => ({ ...row, orgName: row.orgId ? nameOf.get(row.orgId) ?? null : null }));
 }
 
-/** The rules within the caller's reach that deleteNotificationChannel would change, for the delete dialog. */
+/**
+ * How many rules deleteNotificationChannel would change beside the `seen` ones: their number only. The delete
+ * of a partner's channel takes it out of the rules of all its organizations, also of those out of the
+ * caller's reach. The delete of an organization's channel changes no rule but those the caller may edit.
+ */
+async function hiddenRulesUsingChannel(executor: DbExecutor, channelId: string, seen: ReadonlySet<string>): Promise<number> {
+  const [channel] = await executor.select({ orgId: notificationChannels.orgId, partnerId: notificationChannels.partnerId })
+    .from(notificationChannels).where(eq(notificationChannels.id, channelId)).limit(1);
+  if (!channel || channel.orgId !== null || !channel.partnerId) return 0;
+  const { partnerId } = channel;
+  const changed = await runOutsideDbContext(() => withSystemDbAccessContext(() => db
+    .select({ id: notificationRoutingRules.id }).from(notificationRoutingRules).where(partnerRulesUsingChannel(channelId, partnerId))));
+  return changed.filter((rule) => !seen.has(rule.id)).length;
+}
+
+/**
+ * The rules that deleteNotificationChannel would change, for the delete dialog: those within the caller's
+ * reach by name, and the number of the others.
+ */
 export async function previewChannelRemovalFromRoutingRules(
   executor: DbExecutor,
   channelId: string,
   auth: ChannelRemovalAuth,
-): Promise<{ emptied: AffectedRule[]; reduced: AffectedRule[] }> {
+): Promise<{ emptied: AffectedRule[]; reduced: AffectedRule[]; hiddenRules: number }> {
   const rules = await withOrgNames(executor, await executor
     .select({
       id: notificationRoutingRules.id, name: notificationRoutingRules.name, isDefault: notificationRoutingRules.isDefault,
@@ -270,7 +288,7 @@ export async function previewChannelRemovalFromRoutingRules(
   for (const { channelIds, ...rule } of rules) {
     (channelIds.every((id) => id === channelId) ? emptied : reduced).push(rule);
   }
-  return { emptied, reduced };
+  return { emptied, reduced, hiddenRules: await hiddenRulesUsingChannel(executor, channelId, new Set(rules.map((rule) => rule.id))) };
 }
 
 export type EscalationUse = {

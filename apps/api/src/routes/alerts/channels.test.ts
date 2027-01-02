@@ -540,6 +540,8 @@ describe('notification channels — partner-wide gating (#2130)', () => {
           { id: 'def', name: 'Everything else', isDefault: true, orgId: 'org-1', orgName: 'Northwind' },
         ],
         reduced: [{ id: 'shared', name: 'Disk alerts', isDefault: false, orgId: null, orgName: null }],
+        // The delete of an organization's channel changes no other rule than these.
+        hiddenRules: 0,
         // A policy that the caller may not see is a number.
         escalation: { policies: [{ id: 'ep-1', name: 'On-call', orgId: 'org-1', orgName: 'Northwind' }], hidden: 1 },
       } });

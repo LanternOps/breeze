@@ -294,6 +294,7 @@
         "defaultSeverity": "Default severity",
         "breezeTested": "Breeze-tested",
         "homepageUrl": "Homepage URL",
+        "osvEcosystem": "OSV ecosystem",
         "notes": "Notes"
       },
       "placeholders": {
@@ -309,6 +310,8 @@
         "low": "low",
         "unknown": "unknown"
       },
+      "osvEcosystemNone": "None",
+      "osvEcosystemHint": "Where Breeze looks up known vulnerabilities (OSV.dev). The package must have this package ID there, and a smoke test must have recorded a version. Without an ecosystem, nothing is looked up.",
       "packageIdLocked": "Package ID cannot be changed once saved.",
       "cancel": "Cancel",
       "saveChanges": "Save changes",
@@ -1029,6 +1032,7 @@
         },
         "reason": "Reason",
         "least": "At least {{least}} characters.",
+        "reasonLost": "You will have to type the reason again after that.",
         "email": "Your own account email",
         "emailWhy": "The email you are signed in with, to confirm the suspension.",
         "continue": "Continue"
@@ -1736,6 +1740,7 @@
       "filters": "Filters",
       "clear": "Clear",
       "exportLogs": "Export Logs",
+      "exportNoPermission": "Your role doesn't have the permission for this.",
       "empty": "No audit logs found.",
       "viewDetails": "View details",
       "errors": {

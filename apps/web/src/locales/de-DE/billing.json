@@ -949,6 +949,8 @@
       "expiryBlankHint": "Leer lassen, um Ihren Standard aus Abrechnungseinstellungen → Vereinbarungen zu verwenden.",
       "label": "Bezeichnung (optional)",
       "labelHint": "Nur intern. Kunden sehen den Namen der Vorlage.",
+      "templatesUnpublished_one": "{{count}} Vorlage hat keine veröffentlichte Version. Sie kann gesendet werden, sobald sie veröffentlicht ist.",
+      "templatesUnpublished_other": "{{count}} Vorlagen haben keine veröffentlichte Version. Sie können gesendet werden, sobald sie veröffentlicht sind.",
       "createDraft": "Entwurf erstellen und Vorschau anzeigen",
       "creating": "Wird erstellt …",
       "preview": {
@@ -1151,14 +1153,14 @@
         "software": "Software"
       },
       "confirm": {
-        "removeLineMessage": "Dadurch wird „{{name}}“ aus dem Angebot entfernt. Dies kann nicht rückgängig gemacht werden.",
+        "removeLineMessage": "Dadurch wird „{{name}}“ aus dem Angebot entfernt. Sie können es einige Sekunden lang rückgängig machen.",
         "removeLineTitle": "Position entfernen",
-        "removeSectionMessage": "Dadurch wird dieser Abschnitt entfernt. Dies kann nicht rückgängig gemacht werden.",
+        "removeSectionMessage": "Dadurch wird dieser Abschnitt entfernt. Sie können es einige Sekunden lang rückgängig machen.",
         "removeSectionTitle": "Abschnitt entfernen",
-        "removeSectionWithLines_one": "Dadurch werden die Preistabelle und ihre {{count}}-Position entfernt. Dies kann nicht rückgängig gemacht werden.",
-        "removeSectionWithLines_other": "Dadurch werden die Preistabelle und ihre {{count}}-Positionen entfernt. Dies kann nicht rückgängig gemacht werden.",
+        "removeSectionWithLines_one": "Dadurch werden die Preistabelle und ihre {{count}} Position entfernt. Sie können es einige Sekunden lang rückgängig machen.",
+        "removeSectionWithLines_other": "Dadurch werden die Preistabelle und ihre {{count}} Positionen entfernt. Sie können es einige Sekunden lang rückgängig machen.",
         "thisLine": "diese Position",
-        "removeSectionWithLines": "Dadurch werden die Preistabelle und ihre Positionen entfernt. Dies kann nicht rückgängig gemacht werden."
+        "removeSectionWithLines": "Dadurch werden die Preistabelle und ihre Positionen entfernt. Sie können es einige Sekunden lang rückgängig machen."
       },
       "customer": {
         "confirmLabel": "Angebot verschieben",
@@ -1387,7 +1389,7 @@
       "contract": {
         "templateLabel": "Vereinbarungsvorlage",
         "templatePlaceholder": "Vorlage auswählen…",
-        "noTemplates": "Noch keine Vereinbarungsvorlagen. <templatesLink>Erstellen Sie eine</templatesLink> unter Verträge → Vereinbarungsvorlagen.",
+        "noTemplates": "Noch keine Vereinbarungsvorlagen. <templatesLink>Erstellen Sie eine</templatesLink> unter Vereinbarungen → Vereinbarungsvorlagen.",
         "noPublishedVersion": "Diese Vorlage hat noch keine veröffentlichte Version. Veröffentlichen Sie sie, bevor Sie sie einem Angebot hinzufügen.",
         "pinnedVersion": "Angeheftet an v{{version}}",
         "autoVariablesTitle": "Automatisch aus dem Angebot ausgefüllt",
@@ -1504,7 +1506,7 @@
         "paymentNoteNoStripe": "Bei Annahme hat der Kunde keine Online-Zahlungsoption. Verbinden Sie Stripe unter <integrationsLink>Einstellungen → Integrationen</integrationsLink>, um eine anzubieten.",
         "paymentWarningDeposit": "Für dieses Angebot ist eine Anzahlung konfiguriert, aber Kunden können noch nicht online zahlen – verbinden Sie Stripe unter <integrationsLink>Einstellungen → Integrationen</integrationsLink>, damit die Anzahlung bei Annahme eingezogen werden kann.",
         "recipientRequired": "Geben Sie mindestens einen Empfänger ein, um zu senden.",
-        "signaturePreviewLabel": "Signatur (festgelegt unter Einstellungen → Branding):",
+        "signaturePreviewLabel": "Signatur (festgelegt unter Einstellungen → Partner → Unternehmen):",
         "subjectLabel": "Betreff",
         "subjectPartnerFallback": "Ihrem Unternehmen",
         "subjectPlaceholder": "Angebot {{number}} von {{partner}}",
@@ -1614,7 +1616,8 @@
           "newContract": "Neuer Entwurf aus diesem Angebot",
           "existingContract": "Bestehender Vertrag",
           "done": "Fertig"
-        }
+        },
+        "signerNameHelp": "Der Name der Person bei {{company}}, die zugestimmt hat."
       },
       "declineOnBehalf": {
         "button": "Im Auftrag ablehnen",
@@ -1839,7 +1842,11 @@
       "syncedUnknown": "Synchronisierungszeit unbekannt",
       "toBeDiscontinued": "Wird eingestellt",
       "warehouses": "Lager: {{list}}",
-      "limitReached": "Es werden die ersten {{shown}} Produkte angezeigt. Grenzen Sie die Suche ein, um andere zu finden."
+      "limitReached": "Es werden die ersten {{shown}} Produkte angezeigt. Grenzen Sie die Suche ein, um andere zu finden.",
+      "found_one": "{{count}} Produkt gefunden",
+      "found_other": "{{count}} Produkte gefunden",
+      "sellPriceNamed": "Verkaufspreis: {{item}}",
+      "importAndAddNamed": "Importieren und hinzufügen: {{item}}"
     },
     "document": {
       "deviceSet": {
@@ -1959,7 +1966,8 @@
       "term": "Begriff",
       "noResults": "Keine passenden Produkte.",
       "pricingUnread": "Die Preise dieses Produkts konnten nicht gelesen werden.",
-      "noPrices": "Pax8 führt für dieses Produkt keine Preise."
+      "noPrices": "Pax8 führt für dieses Produkt keine Preise.",
+      "termNamed": "Begriff: {{item}}"
     },
     "recurrence": {
       "one_time": "Einmalig",
@@ -2073,7 +2081,8 @@
       "searchCatalog": "Katalog nach Name oder SKU durchsuchen",
       "sourceAria": "Positionsquelle hinzufügen",
       "catalogLoadFailed": "Der Katalog konnte nicht geladen werden, daher können keine Artikel angezeigt werden.",
-      "retry": "Erneut versuchen"
+      "retry": "Erneut versuchen",
+      "addNamed": "Hinzufügen: {{item}}"
     },
     "billTo": {
       "addInSettings": "Fügen Sie eine in den Organisationseinstellungen hinzu",
@@ -2189,7 +2198,8 @@
       "skipped_one": "{{count}} Zeile übersprungen: Der Zeiteintrag wurde anderweitig abgerechnet, entfernt oder ist für diesen Entwurf nicht mehr abrechenbar.",
       "skipped_other": "{{count}} Zeilen übersprungen: Die Zeiteinträge wurden anderweitig abgerechnet, entfernt oder sind für diesen Entwurf nicht mehr abrechenbar.",
       "summary": "Aktualisiert: {{refreshed}} · Bereits aktuell: {{unchanged}}"
-    }
+    },
+    "removeNamed": "Entfernen: {{item}}"
   },
   "invoiceActions": {
     "composer": {
@@ -2209,6 +2219,9 @@
       "tooManyRecipients": "Maximal {{max}} Adressen.",
       "recipientRequired": "Mindestens einen Empfänger angeben.",
       "noBillingContactHint": "Dieses Unternehmen hat noch keinen Rechnungskontakt – <orgLink>einen hinzufügen</orgLink> oder oben eine Adresse eingeben.",
+      "viewLinkNote": "Die E-Mail enthält einen sicheren Link, über den Ihr Kunde diese Rechnung ansehen und herunterladen kann — ohne Anmeldung.",
+      "connectPayments": "Damit Kunden auch online bezahlen können, verbinden Sie Stripe unter <integrationsLink>Einstellungen → Integrationen</integrationsLink>.",
+      "connectPaymentsAsk": "Damit Kunden auch online bezahlen können, bitten Sie einen Administrator, Stripe zu verbinden.",
       "payLinkNote": "Die E-Mail enthält einen sicheren Link, über den Ihr Kunde diese Rechnung ansehen, herunterladen und bezahlen kann — ohne Anmeldung.",
       "deviceAppendixUnread": "Ihre Standardeinstellung hierfür konnte nicht gelesen werden. Die Rechnung wird genau so versendet, wie dieses Kästchen es zeigt."
     },
@@ -2525,7 +2538,60 @@
     },
     "fromContract": "Aus Vertrag {{name}}"
   },
+  "missingRate": {
+    "listLabel": "Zeiteinträge ohne Stundensatz",
+    "hours": "Stunden: {{hours}}",
+    "setRate": "Satz festlegen",
+    "setRateFor": "Satz für {{description}} festlegen (öffnet in einem neuen Tab)",
+    "whoCan": "Ein Administrator kann alle diese Sätze festlegen. Techniker, deren Rolle die Abrechnung von Zeiteinträgen verwalten darf, können die Sätze ihrer eigenen Einträge festlegen, solange diese nicht genehmigt sind."
+  },
+  "leftOutWork": {
+    "older_one": "{{count}} Zeiteintrag ist älter als der gewählte Zeitraum. Um ihn abzurechnen, stellen Sie eine Rechnung für seinen Zeitraum zusammen.",
+    "older_other": "{{count}} Zeiteinträge sind älter als der gewählte Zeitraum. Um sie abzurechnen, stellen Sie eine Rechnung für ihren Zeitraum zusammen.",
+    "waiting_one": "{{count}} Zeiteintrag wartet auf die Freigabe des Kunden.",
+    "waiting_other": "{{count}} Zeiteinträge warten auf die Freigabe des Kunden.",
+    "running_one": "{{count}} Timer läuft noch.",
+    "running_other": "{{count}} Timer laufen noch.",
+    "notListed_one": "{{count}} weiterer Zeiteintrag ist hier nicht aufgeführt.",
+    "notListed_other": "{{count}} weitere Zeiteinträge sind hier nicht aufgeführt.",
+    "open": "Öffnen",
+    "openFor": "{{description}} öffnen (öffnet in einem neuen Tab)",
+    "draftMade": "Der Entwurf wurde erstellt. Die folgende Arbeit steht nicht darin und ist weiterhin nicht abgerechnet.",
+    "nothingMade": "Es konnte nichts in Rechnung gestellt werden. Die folgende Arbeit kann noch nicht abgerechnet werden."
+  },
+  "workOnDraft": {
+    "title": "Diese Arbeit steht bereits in einem Entwurf",
+    "one": "Diese Arbeit steht bereits in einem Entwurf vom {{date}}. Möchten Sie ihn öffnen?",
+    "several_one": "Diese Arbeit steht bereits in {{count}} Entwurf. Möchten Sie ihn öffnen?",
+    "several_other": "Diese Arbeit steht bereits in {{count}} Entwürfen. Möchten Sie einen davon öffnen?",
+    "hiddenOnly_one": "Diese Arbeit steht bereits in {{count}} Entwurf, den Sie nicht öffnen dürfen.",
+    "hiddenOnly_other": "Diese Arbeit steht bereits in {{count}} Entwürfen, die Sie nicht öffnen dürfen.",
+    "hiddenToo_one": "{{count}} weiterer Entwurf enthält diese Arbeit; Sie dürfen ihn nicht öffnen.",
+    "hiddenToo_other": "{{count}} weitere Entwürfe enthalten diese Arbeit; Sie dürfen sie nicht öffnen.",
+    "partTitle": "Ein Teil dieser Arbeit steht bereits in einem Entwurf",
+    "partOne": "Ein Entwurf vom {{date}} enthält bereits {{shared}} von {{total}} Positionen; der Rest steht in keinem Entwurf. Möchten Sie ihn öffnen?",
+    "partSeveral_one": "{{count}} Entwurf enthält bereits {{shared}} von {{total}} Positionen; der Rest steht in keinem Entwurf. Möchten Sie ihn öffnen?",
+    "partSeveral_other": "{{count}} Entwürfe enthalten bereits {{shared}} von {{total}} Positionen; der Rest steht in keinem Entwurf. Möchten Sie einen davon öffnen?",
+    "partHiddenOnly_one": "{{count}} Entwurf, den Sie nicht öffnen dürfen, enthält bereits {{shared}} von {{total}} Positionen; der Rest steht in keinem Entwurf.",
+    "partHiddenOnly_other": "{{count}} Entwürfe, die Sie nicht öffnen dürfen, enthalten bereits {{shared}} von {{total}} Positionen; der Rest steht in keinem Entwurf.",
+    "issuedOnce": "Nur ein Entwurf mit derselben Arbeit kann als Rechnung ausgestellt werden.",
+    "makeAnother": "Weiteren erstellen",
+    "open": "Entwurf öffnen",
+    "listLabel": "Entwürfe mit dieser Arbeit",
+    "notMade": "Es wurde keine Rechnung erstellt: Diese Arbeit steht bereits in einem Entwurf."
+  },
+  "ticketInvoices": {
+    "heading": "Rechnungen mit Arbeit aus diesem Ticket:",
+    "failed": "Die Rechnungen dieses Tickets konnten nicht geladen werden."
+  },
   "invoicesPage": {
+    "leftOut": {
+      "title_one": "{{count}} Zeiteintrag steht nicht im Entwurf",
+      "title_other": "{{count}} Zeiteinträge stehen nicht im Entwurf",
+      "explanation": "Der Entwurf wurde erstellt, aber für diese Arbeit fehlt der Stundensatz. Sie steht deshalb nicht darin und ist weiterhin nicht abgerechnet. Legen Sie zuerst einen Satz fest. Löschen Sie dann den Entwurf und stellen Sie ihn neu zusammen, oder stellen Sie den Entwurf als Rechnung aus und fassen Sie den Rest in einer zweiten Rechnung zusammen.",
+      "notAssembled": "Für die folgenden Zeiteinträge fehlt der Stundensatz, daher wurden sie nicht zusammengestellt. Legen Sie einen Satz fest und stellen Sie die Rechnung dann erneut zusammen.",
+      "openDraft": "Entwurf öffnen"
+    },
     "accessDenied": "Sie sind nicht berechtigt, Rechnungen anzuzeigen.",
     "bulk": {
       "deleteDrafts": "Entwürfe löschen",
@@ -2547,7 +2613,9 @@
     },
     "bulkDelete": {
       "message": "{{count}} ausgewählte Rechnung(en) löschen? Es werden nur DRAFT-Rechnungen gelöscht; Dies kann nicht rückgängig gemacht werden.",
-      "title": "Rechnungsentwürfe löschen"
+      "title": "Rechnungsentwürfe löschen",
+      "contractNote": "Diese Entwürfe rechnen einen Vertrag ab: {{names}}. Das Löschen gibt den Abrechnungszeitraum des Vertrags nicht frei: Er bleibt abgerechnet und es wird keine neue Rechnung dafür erstellt. Um den Zeitraum abzurechnen, korrigieren Sie den Entwurf, statt ihn zu löschen.",
+      "contractUnknown": "Es konnte nicht geprüft werden, ob einer dieser Entwürfe einen Vertrag abrechnet. Falls ja, bleibt der Abrechnungszeitraum des Vertrags nach dem Löschen abgerechnet und es wird keine neue Rechnung dafür erstellt."
     },
     "bulkIssue": {
       "title": "Ausgewählte Rechnungen ausstellen?",
@@ -2584,7 +2652,7 @@
     },
     "dialog": {
       "allBlockedByCurrency": "Alle nicht abgerechneten Arbeiten in diesem Zeitraum sind in einer anderen Währung bepreist, daher konnte nichts zusammengestellt werden. Erstellen Sie stattdessen einen Entwurf in dieser Währung:",
-      "allSites": "Alle Seiten",
+      "noSite": "Kein Standort",
       "assemble": "Zusammenbauen",
       "assembleError": "Für diesen Bereich konnte keine Rechnung erstellt werden.",
       "assembleFromWork": "Von der Arbeit zusammenbauen",
@@ -2601,7 +2669,7 @@
       "description": "Fassen Sie nicht abgerechnete Arbeiten in einem Entwurf zusammen oder erstellen Sie eine leere Rechnung.",
       "from": "Von",
       "selectOrganization": "Wählen Sie eine Organisation aus…",
-      "siteOptional": "Standort (optional)",
+      "siteOnInvoice": "Standort auf der Rechnung",
       "sourceAria": "Rechnungsquelle",
       "title": "Neue Rechnung",
       "to": "Zu",
@@ -2961,7 +3029,8 @@
     "restoreTitle": "Abrechnungsprofil wiederherstellen?",
     "restoreConfirm": "„{{name}}“ kann wieder ausgewählt werden.",
     "restoreUsedBy_one": "{{count}} Organisation ist ihm noch zugeordnet und erhält seine Sätze wieder:",
-    "restoreUsedBy_other": "{{count}} Organisationen sind ihm noch zugeordnet und erhalten seine Sätze wieder:"
+    "restoreUsedBy_other": "{{count}} Organisationen sind ihm noch zugeordnet und erhalten seine Sätze wieder:",
+    "restoreNamed": "Wiederherstellen: {{name}}"
   },
   "autopay": {
     "chargeConfirmTitle": "Automatische Zahlung bestätigen",
@@ -3221,7 +3290,11 @@
       "message_other": "{{count}} Organisationen erhalten eine E-Mail mit der Bitte um automatische Zahlung:",
       "linkEnds": "Ein früher gesendeter Link funktioniert dann nicht mehr."
     },
-    "selectFirst": "Wählen Sie mindestens eine Organisation aus."
+    "selectFirst": "Wählen Sie mindestens eine Organisation aus.",
+    "stripePermission": {
+      "write": "{{resource}} (Schreiben)",
+      "read": "{{resource}} (Lesen)"
+    }
   },
   "reminders": {
     "title": "Zahlungserinnerungen",

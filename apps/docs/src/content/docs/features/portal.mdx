@@ -119,19 +119,19 @@ The service-insight sections — Dashboard, Security, Backups, Reports, support 
 | **Dashboard** | Off | A service-health summary when they sign in |
 | **Devices** | Off (v0.114.0+) | The devices page — see [Devices](#devices) below |
 | **Network visibility** | Off (v0.116.0+) | The network overview page — see [Network](#network) below |
-| **Network alerts** | Off | Active alert counts and linked open tickets on the network assets. Requires **Network visibility**. Not turned on by **Enable all visibility** |
 | **Security** | Off | Security posture, protection, threats, and vulnerabilities |
 | **Endpoint protection (EDR)** | Off | Counts a healthy, online endpoint from a connected EDR provider as protected, and shows its threat counts, in the existing sections. Vendor names are never shown |
 | **Backups** | Off | Backup coverage, verification, restore tests, and readiness |
 | **Reports** | Off | The ability to generate and download approved reports |
 | **Support usage** | Off | Month-to-date billable support-time totals, and SLA badges in the ticket list |
 | **Support hours** | Off | A read-only card inside the Support section showing prepaid block hours used and remaining. Requires **Support usage**. Not turned on by **Enable all visibility** -- switch it on per customer |
-| **Patch detail** | Off | API only for now: a read-only list of each device's pending, installed and failed patches (title, severity, version, vendor KB link). **Sensitive:** every portal login for the organization sees which machines are missing patches, so **Enable all visibility** deliberately leaves it off -- switch it on per customer. It never shows error text, failure counts, or anything about your patch policies, approvals or jobs, and patches the agent no longer reports (or that you skipped) are left out |
-| **Vulnerability detail** | Off | API only for now: a read-only list of each device's open CVE findings with the CVE ID, description, severity, CVSS score, whether a patch is available, status and dates. **Sensitive:** every portal login for the organization sees which machines are vulnerable and how severe each finding is, so **Enable all visibility** deliberately leaves it off -- switch it on per customer. It never shows exploit-intelligence data (known-exploited and exploit-likelihood flags), CVSS vectors, reference links, raw scanner records, your risk-acceptance notes or who accepted a finding, linked tickets, risk scores, or anything about remediation |
+| **Patch detail** | Off | Nothing yet: the portal has no page for it (API only for now). The API returns each device's pending, installed and failed patches (title, severity, version, vendor KB link). **Sensitive:** every portal login for the organization can read which machines are missing patches, so **Enable all visibility** deliberately leaves it off -- switch it on per customer. It never shows error text, failure counts, or anything about your patch policies, approvals or jobs, and patches the agent no longer reports (or that you skipped) are left out |
+| **Vulnerability detail** | Off | Nothing yet: the portal has no page for it (API only for now). The API returns each device's open CVE findings with the CVE ID, description, severity, CVSS score, whether a patch is available, status and dates. **Sensitive:** every portal login for the organization can read which machines are vulnerable and how severe each finding is, so **Enable all visibility** deliberately leaves it off -- switch it on per customer. It never shows exploit-intelligence data (known-exploited and exploit-likelihood flags), CVSS vectors, reference links, raw scanner records, your risk-acceptance notes or who accepted a finding, linked tickets, risk scores, or anything about remediation |
+| **Network alerts** | Off | Nothing yet: the portal has no page for it (API only for now). The network API adds the number and the highest severity of active alerts to each site, and the same plus the number of linked open tickets to each network asset. Requires **Network visibility**. Not turned on by **Enable all visibility** |
 | **Physical placement** | Off | A **Location** column in the network assets table (room, rack and rack position). Requires **Network visibility**. **Sensitive:** it reveals the physical layout of the customer's environment, so **Enable all visibility** deliberately leaves it off -- switch it on per customer |
 | **Service** | Off | Scheduled deliverables, what was delivered, and key dates (v0.113.0+) |
 | **Documents** | Off | The documents you have shared with them, for download (v0.113.0+) |
-| **Hardware lifecycle** | Off | The live replacement plan for the customer's machines — see [Hardware Lifecycle](#hardware-lifecycle) below. Requires **Reports** |
+| **Hardware lifecycle** | Off | The live replacement plan for the customer's machines. Requires **Reports** — see [Hardware Lifecycle](#hardware-lifecycle) below |
 | **Hardware health** | Off (v0.122.1+) | Component health, hardware events, disks and battery for their machines — API only for now, see [Hardware and performance data](#hardware-and-performance-data) |
 | **Hardware inventory** | Off (v0.122.1+) | Per-device make, model, processor, memory and network adapters — API only for now |
 | **Performance metrics** | Off (v0.122.1+) | Read-only CPU, memory, disk and network trends — API only for now |
@@ -151,7 +151,7 @@ The advanced visibility feature adds seven read-only families, each behind its o
 | Patch detail | `enablePatchDetail` | **Sensitive: left off** |
 | Vulnerability detail | `enableVulnerabilityDetail` | **Sensitive: left off** |
 
-Patch detail and Vulnerability detail point at weaknesses (missing patches and open CVEs), and every portal login for the organization sees them, so they are never switched on by **Enable all visibility**. Turn them on per customer.
+Patch detail and Vulnerability detail point at weaknesses (missing patches and open CVEs), and every portal login for the organization can read them through the portal API, so they are never switched on by **Enable all visibility**. Turn them on per customer.
 
 To change them:
 
@@ -166,6 +166,17 @@ To change them:
 4. Click **Save portal settings**. The customer's next page load reflects the change. The **Customer view** panel above the button shows what the customer sees with the saved settings.
 
 </Steps>
+
+Some switches work only together with another one, and the panel says so under the switch:
+
+| Switch | Needs |
+|--------|-------|
+| **Hardware lifecycle** | **Reports** |
+| **Network alerts** | **Network visibility** |
+| **Physical placement** | **Network visibility** |
+| **Support hours** | **Support usage** |
+
+You cannot turn one of these on while the switch it needs is off. When you turn the needed switch off, the ones that depend on it go off with it and the panel names them; turning it on again before you save brings them back. A switch that was stored on without the one it needs has no effect while that one is off. It stays as it is until you change it, except **Support hours**, which the next save turns off.
 
 You need the **Organizations: write** permission and a multi-factor confirmation to change these.
 
@@ -349,7 +360,7 @@ With **Hardware lifecycle** and **Reports** visibility both on, the customer get
 
 ## Hardware and performance data
 
-**Hardware health**, **Hardware inventory**, **Performance metrics** and **Software inventory** are visibility toggles for the customer's hardware and performance data. In v0.122.1 each one opens a read-only portal API for that organization; the customer portal does not have pages for them yet. Turning a toggle on today does not change what the customer sees in the portal's navigation, so you can enable them ahead of the pages shipping, or leave them off until then.
+**Hardware health**, **Hardware inventory**, **Performance metrics** and **Software inventory** are visibility toggles for the customer's hardware and performance data. In v0.122.1 each one opens a read-only portal API for that organization; the customer portal does not have pages for them yet. Turning a toggle on today does not change what the customer sees in the portal, but the customer's portal logins can already read the data through the API. You can enable them ahead of the pages shipping, or leave them off until then.
 
 - **Hardware health** returns per-device component health, hardware events, disks and battery. Health is worked out from the components the customer can see; serial numbers, firmware and internal collector detail are never returned.
 - **Hardware inventory** returns per-device make, model, processor, memory, network adapters and connection counts.
@@ -407,7 +418,7 @@ A public technician reply also emails a notice. **View ticket** opens `/portal/t
 
 The email does **not** include the reply text, and there is no magic link that shows the ticket without signing in.
 
-Requesters who only ever email you (no portal login) should **reply to the email**. The portal page still requires an account.
+Requesters who only ever email you (no portal login) should **reply to the email**, where [an answer by email arrives](/features/ticketing/#when-a-mail-asks-for-an-answer). The portal page still requires an account.
 
 ### SLA badges and support usage
 

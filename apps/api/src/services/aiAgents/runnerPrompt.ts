@@ -2276,7 +2276,7 @@ function anomalyPromptLines(anomaly: AgentRunAnomalyPromptContext): string[] {
 
   if (anomaly.siblings.length > 0) {
     lines.push('');
-    lines.push('Per-metric detail (highest score first):');
+    lines.push('Per-metric detail (highest score first; metrics with "_bps" in the name are BYTES per second, not bits):');
     for (const sibling of anomaly.siblings) {
       const parts = [`score ${sibling.score}`];
       if (sibling.observedValue !== null) parts.push(`observed ${sibling.observedValue}`);

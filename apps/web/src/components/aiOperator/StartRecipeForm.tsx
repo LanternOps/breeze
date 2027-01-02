@@ -50,6 +50,7 @@ import { ActionError, runAction } from '@/lib/runAction';
 import { navigateTo } from '@/lib/navigation';
 import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 import { usePermissions } from '@/lib/permissions';
+import { permissionLabel } from '../settings/permissionLabels';
 import { useDiscardGuard } from '../settings/useDiscardGuard';
 import { Dialog } from '../shared/Dialog';
 import { showToast } from '../shared/Toast';
@@ -88,10 +89,30 @@ export type StartRecipeLaunch =
 interface Unsaved { dirty: boolean; busy: boolean }
 const NOTHING_UNSAVED: Unsaved = { dirty: false, busy: false };
 
+/** What an identity recipe asks for: the preview (POST /task-drafts) for the first two, the start for the first and the last. */
+const START_PERMISSIONS = [
+  { resource: 'ai_agents', action: 'write' },
+  { resource: 'organizations', action: 'read' },
+  { resource: 'organizations', action: 'write' },
+] as const;
+
 /** Whether the viewer may start an identity recipe: the route asks for both permissions. */
 export function useMayStartIdentityRecipe(): boolean {
   const { can } = usePermissions();
   return can('ai_agents', 'write') && can('organizations', 'write');
+}
+
+/** One line in place of the start: which permission is missing. Nothing while the permissions are not known. */
+export function RecipeStartNotAllowed(): JSX.Element | null {
+  const { t } = useTranslation('aiOperator');
+  const { permissions, can } = usePermissions();
+  const missing = START_PERMISSIONS.filter(({ resource, action }) => !can(resource, action));
+  if (permissions === undefined || missing.length === 0) return null;
+  return (
+    <p data-testid="start-recipe-not-allowed">
+      {t('startRecipe.notAllowed')} {t('startRecipe.missingPermissions', { permissions: missing.map(permissionLabel).join(', ') })}
+    </p>
+  );
 }
 
 /**
@@ -1072,8 +1093,8 @@ function OnboardingStartRecipeForm(props: StartRecipeFormProps) {
 
 export default function StartRecipeForm(props: StartRecipeFormProps) {
   const { t } = useTranslation('aiOperator');
-  const mayStart = useMayStartIdentityRecipe();
-  const { permissions } = usePermissions();
+  const { permissions, can } = usePermissions();
+  const mayStart = START_PERMISSIONS.every(({ resource, action }) => can(resource, action));
   // An open form keeps what was typed when the role is read again.
   const [wasOffered, setWasOffered] = useState(mayStart);
   if (mayStart && !wasOffered) setWasOffered(true);
@@ -1081,7 +1102,7 @@ export default function StartRecipeForm(props: StartRecipeFormProps) {
     // Its card offers no start then, but a link opens it. Until the permissions are known, nothing is said about them.
     return permissions === undefined ? null : (
       <div className="flex items-start justify-between gap-2 rounded-lg border bg-card p-4 text-sm shadow-xs">
-        <p data-testid="start-recipe-not-allowed">{t('startRecipe.notAllowed')}</p>
+        <RecipeStartNotAllowed />
         {props.onClose && (
           <button type="button" data-testid="start-recipe-close" onClick={props.onClose} className="underline">
             {t('startRecipe.close')}

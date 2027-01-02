@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { createEvent, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import AddDomainForm from './AddDomainForm';
+import { expectReady, expectWaiting } from '@/testUtils/waitingButton';
 
 describe('AddDomainForm', () => {
   it('shows the subdomain recommendation and all three reasons in the empty state', () => {
@@ -83,5 +84,38 @@ describe('AddDomainForm', () => {
 
     await user.click(screen.getByTestId('sending-domains-add-submit'));
     expect(field.value).toBe('');
+  });
+
+  it('keeps the focus in the field while the domain is added, and takes no second Enter', async () => {
+    const onAdd = vi.fn().mockReturnValue(new Promise<boolean>(() => {}));
+    const user = userEvent.setup();
+    const form = (disabled: boolean) => <AddDomainForm disabled={disabled} showRecommendation={false} onAdd={onAdd} />;
+    const { rerender } = render(form(false));
+    const field = screen.getByTestId('sending-domains-add-input');
+    const submit = screen.getByTestId('sending-domains-add-submit');
+
+    await user.type(field, 'mail.example.com{Enter}');
+    rerender(form(true));
+    expect(field).toHaveFocus();
+    expect(field).toBeEnabled();
+    expect(field).toHaveAttribute('readonly');
+    await user.keyboard('x{Enter}');
+    expect(field).toHaveValue('mail.example.com');
+    submit.focus();
+    expectWaiting(submit);
+    await user.keyboard('{Enter}');
+    expect(onAdd).toHaveBeenCalledTimes(1);
+
+    rerender(form(false));
+    expectReady(submit);
+    expect(field).not.toHaveAttribute('readonly');
+  });
+
+  it('a held Enter does not send a refused domain again', () => {
+    const onAdd = vi.fn().mockResolvedValue(false);
+    render(<AddDomainForm disabled={false} showRecommendation={false} onAdd={onAdd} />);
+    const event = createEvent.keyDown(screen.getByTestId('sending-domains-add-input'), { key: 'Enter', repeat: true });
+    fireEvent(screen.getByTestId('sending-domains-add-input'), event);
+    expect(event.defaultPrevented).toBe(true);
   });
 });

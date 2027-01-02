@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import SupportModal from './SupportModal';
+import { leavingAsks } from '@/__tests__/leavingAsks';
 
 const fetchWithAuth = vi.hoisted(() => vi.fn());
 const showToast = vi.hoisted(() => vi.fn());
@@ -85,6 +86,18 @@ describe('SupportModal', () => {
     expect(JSON.parse(fetchWithAuth.mock.calls[0]![1].body)).toEqual({ subject: 'Printer', message: 'It is on fire' });
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: 'Support request sent' }));
     expect(screen.getByLabelText('Message')).toHaveValue('');
+  });
+
+  it('asks when the page is left with typed text, and is closed and empty on the next page', () => {
+    render(<SupportModal open onClose={onClose} />);
+    expect(leavingAsks()).toBe(false);
+    fill();
+    expect(leavingAsks()).toBe(true);
+    // Its header stays when the router swaps the page.
+    fireEvent(document, new Event('astro:after-swap'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(screen.getByLabelText('Message')).toHaveValue('');
+    expect(leavingAsks()).toBe(false);
   });
 
   it('takes no more text while it sends, keeps the focus in the field, and takes text again after a refusal', async () => {

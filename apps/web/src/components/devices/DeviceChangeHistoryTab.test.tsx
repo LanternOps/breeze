@@ -191,4 +191,54 @@ describe('DeviceChangeHistoryTab', () => {
     expect(within(row).getByText('8 GB')).toBeInTheDocument();
     expect(row.textContent).not.toContain('value:');
   });
+
+  const rowOf = async (overrides: Record<string, unknown>) => {
+    fetchWithAuthMock.mockResolvedValue(page([change({ id: 'one', ...overrides })]));
+    render(<DeviceChangeHistoryTab deviceId="dev-1" />);
+    return tableScreen.findByTestId('change-history-table-row-one');
+  };
+
+  it('(k) the columns and the filters use the same two words', async () => {
+    await rowOf({});
+    const heads = tableScreen.getAllByRole('columnheader').map((head) => head.textContent);
+    expect(heads).toEqual(['When', 'Type', 'Action', 'Subject', 'Change']);
+    expect(screen.getByRole('combobox', { name: 'Type' })).toHaveDisplayValue('All Types');
+    expect(screen.getByRole('combobox', { name: 'Action' })).toHaveDisplayValue('All Actions');
+  });
+
+  it('(l) names the fields in plain words', async () => {
+    const row = await rowOf({
+      changeType: 'service', subject: 'Print Spooler',
+      afterValue: { state: 'running', startupType: 'automatic', account: 'LocalSystem' },
+    });
+    expect(row).toHaveTextContent('+ State: running, Startup type: automatic, Account: LocalSystem');
+  });
+
+  it('(m) says yes or no for true and false', async () => {
+    const row = await rowOf({
+      changeType: 'user_account', changeAction: 'modified', subject: 'guest',
+      beforeValue: { fullName: 'Guest', disabled: true, locked: false },
+      afterValue: { fullName: 'Guest', disabled: false, locked: false },
+    });
+    expect(row).toHaveTextContent('Full name: Guest, Disabled: Yes, Locked: No');
+    expect(row).toHaveTextContent('Full name: Guest, Disabled: No, Locked: No');
+  });
+
+  it('(n) leaves a field it does not know under its own name', async () => {
+    const row = await rowOf({ afterValue: { version: '2', signedBy: 'x', constructor: 'y' } });
+    expect(row).toHaveTextContent('+ Version: 2, signedBy: x, constructor: y');
+  });
+
+  it('(o) a removed service, which the agent sends without values, says what it was', async () => {
+    const row = await rowOf({
+      changeType: 'service', changeAction: 'removed', subject: 'Print Spooler', beforeValue: null, afterValue: null,
+    });
+    expect(within(row).getByText('System Service: Print Spooler')).toBeInTheDocument();
+    expect(row).not.toHaveTextContent(/not reported/i);
+  });
+
+  it('(p) a change without values that is no removal still says that none were reported', async () => {
+    const row = await rowOf({ changeAction: 'modified', beforeValue: null, afterValue: null });
+    expect(row).toHaveTextContent(/not reported/i);
+  });
 });

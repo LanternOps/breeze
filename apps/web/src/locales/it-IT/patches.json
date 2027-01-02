@@ -69,6 +69,7 @@
       "view": "Visualizza"
     },
     "export": {
+      "noPermission": "Il tuo ruolo non ha l'autorizzazione necessaria.",
       "selectOrganization": "Seleziona un'organizzazione per esportare un report di conformità",
       "generateFailed": "Impossibile generare il report",
       "queued": "Report di conformità {{reportId}} in coda. Preparazione del download...",
@@ -842,6 +843,10 @@
     "noMatches": "Nessuna corrispondenza.",
     "orEnterAPackageIDManually": "Oppure inserisci manualmente un ID pacchetto",
     "removeRuleFor": "Rimuovi regola per {{application}}",
+    "ruleAdded": "Regola aggiunta per {{application}}. Salva l’anello per applicarla.",
+    "ruleExists": "{{application}} ha già una regola.",
+    "ruleFor": "Regola per {{application}}",
+    "maxVersionFor": "Versione massima di {{application}}",
     "scopeNote": "Queste regole si applicano a ogni dispositivo il cui criterio di configurazione è collegato a questo anello.",
     "linuxPackage": "Pacchetto Linux",
     "appPackage": "Pacchetto app",

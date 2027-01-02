@@ -20,7 +20,7 @@ vi.mock('../../stores/auth', async (importOriginal) => ({
 }));
 vi.mock('../../lib/permissions', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../lib/permissions')>()),
-  usePermissions: () => ({ permissions: [], can: () => true }),
+  usePermissions: () => ({ permissions: [{ resource: '*', action: '*' }], can: () => true }),
 }));
 vi.mock('../../hooks/useEventStream', () => ({ useEventStream: () => ({ subscribe: () => {}, unsubscribe: () => {} }) }));
 vi.mock('../remote/ActiveSessionsBanner', () => ({ default: () => null }));

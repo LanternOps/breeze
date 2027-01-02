@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type {
   PartnerMailStreamValue,
@@ -12,6 +12,9 @@ import { handleActionError } from '../../lib/runAction';
 import { dispatchTrustDenied } from '../../lib/trustProbation';
 import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import ReadFailed from '../shared/ReadFailed';
+import { StateRegion } from '../shared/states/StateRegion';
+import { useListFocus } from '../shared/list/useListFocus';
 import {
   createSendingDomain,
   deleteSenderIdentity,
@@ -25,15 +28,29 @@ import AddDomainForm from './sendingDomains/AddDomainForm';
 import DomainStatusPanel from './sendingDomains/DomainStatusPanel';
 import SenderIdentitiesForm from './sendingDomains/SenderIdentitiesForm';
 import TestSendControl from './sendingDomains/TestSendControl';
-import { isTabVisible, isTrustLock, lockedCopySuffix, pollIntervalMs } from './sendingDomains/domainView';
+import { isTabVisible, isTrustLock, lockedCopySuffix } from './sendingDomains/domainView';
+import { useDomainPolling } from './sendingDomains/useDomainPolling';
 import '@/lib/i18n';
 import { ReadOnlyNote, useMayChange } from './PermissionFieldset';
+
+/** How long the result of a test message is waited for. */
+const TEST_RESULT_WAIT_MS = 120_000;
+
+const withDomain = (
+  shown: SendingDomainsListResponse,
+  id: string,
+  answer: Partial<SendingDomainDto>,
+): SendingDomainsListResponse => ({
+  ...shown,
+  domains: shown.domains.map((d) => (d.id === id ? { ...d, ...answer } : d)),
+});
 
 const UNAUTHORIZED = () => void navigateTo(loginPathWithNext(), { replace: true });
 
 interface InboundState {
   configured: boolean;
   address: string | null;
+  enabled?: boolean;
 }
 
 /**
@@ -53,16 +70,36 @@ export default function PartnerSendingDomainTab() {
   const [data, setData] = useState<SendingDomainsListResponse | null>(null);
   const [unsupported, setUnsupported] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [loadFailed, setLoadFailed] = useState(false);
+  /** Reads in a row that failed since the last one that came through. */
+  const [failures, setFailures] = useState(0);
+  const loadFailed = failures > 0;
   const [busy, setBusy] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [inbound, setInbound] = useState<InboundState>({ configured: false, address: null });
   const [confirmRemove, setConfirmRemove] = useState<SendingDomainDto | null>(null);
 
+  // The server only queues a test message, and stores nothing before its result: until a reading
+  // brings a newer one, the test is shown as pending, is read for, and cannot be sent again.
+  const [tests, setTests] = useState<Record<string, { lastTestAt: string | null; until: number }>>({});
+  const shownDomains = useMemo(
+    () => (data?.domains ?? []).map((d) => {
+      const sent = tests[d.id];
+      return sent && sent.lastTestAt === d.lastTestAt && nowMs < sent.until ? { ...d, lastTestStatus: 'pending' as const } : d;
+    }),
+    [data, tests, nowMs],
+  );
+
+  // The answer of a reading counts only while no newer one was started.
+  const readSeq = useRef(0);
+  // Here and not in the panel of a domain, which goes with the domain.
+  const focusRoot = useRef<HTMLDivElement>(null);
+  useListFocus(focusRoot, t('partnerSendingDomains.title'));
   const load = useCallback(async (showSpinner: boolean) => {
+    const seq = ++readSeq.current;
     if (showSpinner) setLoading(true);
     try {
       const result = await fetchSendingDomains();
+      if (seq !== readSeq.current) return;
       setNowMs(Date.now());
       if (!result.supported) {
         setUnsupported(true);
@@ -71,9 +108,9 @@ export default function PartnerSendingDomainTab() {
         setUnsupported(false);
         setData(result.data);
       }
-      setLoadFailed(false);
+      setFailures(0);
     } catch {
-      setLoadFailed(true);
+      if (seq === readSeq.current) setFailures((n) => n + 1);
     } finally {
       if (showSpinner) setLoading(false);
     }
@@ -86,52 +123,30 @@ export default function PartnerSendingDomainTab() {
     // no-inbound wording, never a broken tab.
     fetchWithAuth('/ticket-config')
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error('ticket config unavailable'))))
-      .then((body: { data?: { inbound?: { domainConfigured?: boolean; address?: string | null } } }) => {
+      .then((body: { data?: { inbound?: { domainConfigured?: boolean; address?: string | null; enabled?: boolean } } }) => {
         const cfg = body.data?.inbound;
-        setInbound({ configured: cfg?.domainConfigured === true, address: cfg?.address ?? null });
+        setInbound({ configured: cfg?.domainConfigured === true, address: cfg?.address ?? null, enabled: cfg?.enabled });
       })
       .catch(() => setInbound({ configured: false, address: null }));
   }, [load]);
 
-  // One timer per data version. `load` replaces `data`, which re-runs this
-  // effect and re-arms — so there is never more than one timer in flight.
-  useEffect(() => {
-    if (!data) return;
-    const interval = pollIntervalMs(data.domains);
-    if (interval === null) return;
-
-    let cancelled = false;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-
-    const arm = () => {
-      if (cancelled || timer !== null) return;
-      timer = setTimeout(() => {
-        timer = null;
-        if (cancelled || document.visibilityState === 'hidden') return;
-        void load(false);
-      }, interval);
-    };
-    const onVisibility = () => {
-      if (document.visibilityState === 'visible') arm();
-    };
-
-    arm();
-    document.addEventListener('visibilitychange', onVisibility);
-    return () => {
-      cancelled = true;
-      if (timer !== null) clearTimeout(timer);
-      document.removeEventListener('visibilitychange', onVisibility);
-    };
-  }, [data, load]);
+  const readQuietly = useCallback(() => load(false), [load]);
+  useDomainPolling({ domains: data ? shownDomains : null, failures, read: readQuietly });
 
   const maxDomains = data?.capability.maxDomains ?? 0;
 
+  /** `stored` puts the answer into what is shown: the controls are free at once, and the list is read behind them. */
   const run = useCallback(
-    async (action: () => Promise<unknown>, fallbackKey: string): Promise<boolean> => {
+    async <T,>(
+      action: () => Promise<T>,
+      fallbackKey: string,
+      stored: (shown: SendingDomainsListResponse, answer: T) => SendingDomainsListResponse,
+    ): Promise<boolean> => {
       setBusy(true);
       try {
-        await action();
-        await load(false);
+        const answer = await action();
+        setData((shown) => shown && stored(shown, answer));
+        void load(false);
         return true;
       } catch (err) {
         // 401 is the auth redirect's business; a non-ActionError has not been
@@ -146,67 +161,91 @@ export default function PartnerSendingDomainTab() {
   );
 
   const handleAdd = (domain: string) =>
-    run(() => createSendingDomain({ domain, maxDomains, onUnauthorized: UNAUTHORIZED }), 'errorAddFailed');
+    run(
+      () => createSendingDomain({ domain, maxDomains, onUnauthorized: UNAUTHORIZED }),
+      'errorAddFailed',
+      (shown, added) => ({ ...shown, domains: [...shown.domains.filter((d) => d.id !== added.id), added] }),
+    );
 
   const handleCheck = (domainId: string) => {
-    void run(() => requestSendingDomainCheck({ domainId, maxDomains, onUnauthorized: UNAUTHORIZED }), 'errorCheckFailed');
+    void run(
+      () => requestSendingDomainCheck({ domainId, maxDomains, onUnauthorized: UNAUTHORIZED }),
+      'errorCheckFailed',
+      (shown, checked) => withDomain(shown, domainId, checked),
+    );
   };
 
   const handleRemove = (domain: SendingDomainDto) => setConfirmRemove(domain);
 
   const confirmRemoveDomain = () => {
     if (!confirmRemove) return;
-    const domain = confirmRemove;
-    setConfirmRemove(null);
+    const { id } = confirmRemove;
     void run(
-      () => removeSendingDomain({ domainId: domain.id, maxDomains, onUnauthorized: UNAUTHORIZED }),
+      () => removeSendingDomain({ domainId: id, maxDomains, onUnauthorized: UNAUTHORIZED }),
       'errorRemoveFailed',
-    );
+      (shown) => withDomain(shown, id, { status: 'removing' }),
+    ).then((removing) => { if (removing) setConfirmRemove(null); });
   };
 
   const handleSaveIdentity = (input: {
     stream: PartnerMailStreamValue; sendingDomainId: string;
     localPart: string; displayName: string | null; replyTo: string | null;
   }) => {
-    void run(() => upsertSenderIdentity({ ...input, maxDomains, onUnauthorized: UNAUTHORIZED }), 'errorIdentityFailed');
+    void run(
+      () => upsertSenderIdentity({ ...input, maxDomains, onUnauthorized: UNAUTHORIZED }),
+      'errorIdentityFailed',
+      (shown, saved) => ({ ...shown, identities: [...shown.identities.filter((i) => i.stream !== input.stream), saved] }),
+    );
   };
 
   const handleClearIdentity = (stream: PartnerMailStreamValue) => {
-    void run(() => deleteSenderIdentity({ stream, maxDomains, onUnauthorized: UNAUTHORIZED }), 'errorIdentityFailed');
+    void run(
+      () => deleteSenderIdentity({ stream, maxDomains, onUnauthorized: UNAUTHORIZED }),
+      'errorIdentityFailed',
+      (shown) => ({ ...shown, identities: shown.identities.filter((i) => i.stream !== stream) }),
+    );
   };
 
   const handleTest = (domainId: string) => {
-    void run(() => sendSendingDomainTest({ domainId, maxDomains, onUnauthorized: UNAUTHORIZED }), 'errorTestFailed');
+    const lastTestAt = data?.domains.find((d) => d.id === domainId)?.lastTestAt ?? null;
+    void run(
+      async () => {
+        await sendSendingDomainTest({ domainId, maxDomains, onUnauthorized: UNAUTHORIZED });
+        setTests((sent) => ({ ...sent, [domainId]: { lastTestAt, until: Date.now() + TEST_RESULT_WAIT_MS } }));
+      },
+      'errorTestFailed',
+      (shown) => shown,
+    );
   };
 
+
+  // Stays mounted around the states and the content, so that Retry keeps the focus.
+  const region = (content: ReactNode) => <StateRegion label={t('partnerSendingDomains.title')}>{content}</StateRegion>;
+
   if (loading) {
-    return (
-      <p className="text-sm text-muted-foreground" data-testid="sending-domains-loading">
+    return region(
+      <p className="text-sm text-muted-foreground" data-state-loading="" data-testid="sending-domains-loading">
         {t('common:states.loading')}
-      </p>
+      </p>,
     );
   }
 
-  if (loadFailed) {
-    return (
-      <p className="text-sm text-muted-foreground" data-testid="sending-domains-error">
-        {t('partnerSendingDomains.loadFailed')}{' '}
-        <button
-          type="button"
-          onClick={() => void load(true)}
-          className="underline hover:text-foreground"
-          data-testid="sending-domains-retry"
-        >
-          {t('common:actions.retry')}
-        </button>
-      </p>
+  if (loadFailed && !data) {
+    return region(
+      <ReadFailed
+        message={t('partnerSendingDomains.loadFailed')}
+        onRetry={() => load(true)}
+        testId="sending-domains-error"
+        retryTestId="sending-domains-retry"
+      />,
     );
   }
 
   // Defensive: the page already hides the tab when the instance has no provider.
   if (unsupported || !data || !isTabVisible(data.capability)) return null;
 
-  const { capability, domains, identities } = data;
+  const { capability, identities } = data;
+  const domains = shownDomains;
   const trustLock = isTrustLock(capability);
 
   const showVerification = () => {
@@ -225,8 +264,18 @@ export default function PartnerSendingDomainTab() {
     }
   };
 
-  return (
-    <div className="max-w-3xl space-y-4" data-testid="partner-sending-domains-tab">
+  return region(
+    <div ref={focusRoot} className="max-w-3xl space-y-4" data-testid="partner-sending-domains-tab">
+      {/* A reading after the first one failed: what was read before stays. */}
+      {loadFailed && (
+        <ReadFailed
+          variant="warning"
+          message={t('common:stateParts.error.refreshFailed')}
+          onRetry={() => load(false)}
+          testId="sending-domains-stale"
+          retryTestId="sending-domains-stale-retry"
+        />
+      )}
       <section className="rounded-lg border p-4">
         <h3 className="mb-1 text-sm font-semibold">{t('partnerSendingDomains.title')}</h3>
         <p className="text-xs text-muted-foreground">{t('partnerSendingDomains.description')}</p>
@@ -264,17 +313,18 @@ export default function PartnerSendingDomainTab() {
           />
 
           {domains.map((d) => (
-            <DomainStatusPanel
-              key={d.id}
-              domain={d}
-              verifiesByDns={capability.verifiesByDns}
-              busy={!mayChange || busy}
-              nowMs={nowMs}
-              onCheckNow={handleCheck}
-              onRemove={handleRemove}
-            >
-              <TestSendControl domain={d} busy={!mayChange || busy} onSend={handleTest} />
-            </DomainStatusPanel>
+            <div key={d.id} data-focus-row={d.id}>
+              <DomainStatusPanel
+                domain={d}
+                verifiesByDns={capability.verifiesByDns}
+                busy={!mayChange || busy}
+                nowMs={nowMs}
+                onCheckNow={handleCheck}
+                onRemove={handleRemove}
+              >
+                <TestSendControl domain={d} busy={!mayChange || busy} onSend={handleTest} />
+              </DomainStatusPanel>
+            </div>
           ))}
 
           <SenderIdentitiesForm
@@ -305,6 +355,6 @@ export default function PartnerSendingDomainTab() {
         isLoading={busy}
         confirmTestId="sending-domains-remove-confirm"
       />
-    </div>
+    </div>,
   );
 }

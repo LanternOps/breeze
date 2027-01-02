@@ -184,3 +184,39 @@ describe('ScimProvisioningPanel', () => {
     expect(screen.getByTestId('portal-scim-refresh-failed')).toBeInTheDocument();
   });
 });
+
+describe('ScimProvisioningPanel: a token is created and the status is still being read', () => {
+  it('the form is gone, the secret and the message are there, and the next token can be created', async () => {
+    let first = true;
+    const held: Array<() => void> = [];
+    let posts = 0;
+    mockStatus(view({ tokens: [] }), (url, init) => {
+      if (url === `${STATUS}/tokens` && init?.method === 'POST') {
+        posts += 1;
+        return json({ data: { token: SECRET, tokenInfo: token(), baseUrl: view().baseUrl } }, 201);
+      }
+      if (url !== STATUS) return undefined;
+      if (first) { first = false; return json({ data: view({ tokens: [] }) }); }
+      return new Promise((resolve) => { held.push(() => void json({ data: view() }).then(resolve)); });
+    });
+    render(<ScimProvisioningPanel orgId={ORG} canEdit />);
+    for (const round of [1, 2]) {
+      fireEvent.click(await screen.findByTestId('portal-scim-create'));
+      fireEvent.change(screen.getByTestId('portal-scim-label'), { target: { value: `Token ${round}` } });
+      const submit = screen.getByTestId('portal-scim-create-submit');
+      expect(submit).toBeEnabled();
+      fireEvent.click(submit);
+      fireEvent.click(submit);
+      expect(await screen.findByTestId('portal-scim-secret')).toHaveValue(SECRET);
+      expect(screen.queryByTestId('portal-scim-label')).toBeNull();
+      expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
+      expect(posts).toBe(round);
+      expect(held).toHaveLength(round);
+      expect(screen.getByTestId('portal-scim-create')).toHaveFocus();
+      fireEvent.click(screen.getByTestId('portal-scim-secret-done'));
+      await waitFor(() => expect(screen.queryByTestId('portal-scim-secret')).toBeNull());
+    }
+    held[1]!();
+    expect(await screen.findByTestId('portal-scim-token-row')).toBeInTheDocument();
+  });
+});

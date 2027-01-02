@@ -7,6 +7,7 @@ import { formatNumber } from '@/lib/i18n/format';
 import { deviceDisplayLabel } from '@/lib/deviceDisplayLabel';
 import { parseHashGrammar, writeHashKeys } from '@/lib/hashParams';
 import { replaceUrl } from '@/lib/replaceUrl';
+import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { showToast } from '../shared/Toast';
 import { Dialog, armGestureTailGuard, armTouchTailGuard } from '../shared/Dialog';
 import ProgressBar from '../shared/ProgressBar';
@@ -163,12 +164,29 @@ export default function ScriptExecutionModal({
   const [groupSummary, setGroupSummary] = useState<GroupSelectionSummary | null>(null);
   const groupMode = targetMode === 'groups';
   const [errorMessage, setErrorMessage] = useState<string>();
+  /** Presses on Execute: the same reason twice is a new text, which is read again. */
+  const [presses, setPresses] = useState(0);
   const [showConfirm, setShowConfirm] = useState(false);
   const [showAdvancedFilter, setShowAdvancedFilter] = useState(false);
   const [advancedFilter, setAdvancedFilter] = useState<FilterConditionGroup>({
     operator: 'AND',
     conditions: [{ field: 'hostname', operator: 'contains', value: '' }]
   });
+
+  const questionId = useId();
+  const footerNotesId = useId();
+  const offReasonId = useId();
+  const filterReasonId = useId();
+  const runAsLabelId = useId();
+  const saidRef = useRef<HTMLDivElement>(null);
+  const errorRef = useRef<HTMLDivElement>(null);
+  // They stand at the end of a part that scrolls. The focus stays on the button, so they are brought into view.
+  useEffect(() => {
+    if ((showConfirm || admissionResult) && saidRef.current) scrollWithinNearest(saidRef.current);
+  }, [showConfirm, admissionResult]);
+  useEffect(() => {
+    if (errorMessage && errorRef.current) scrollWithinNearest(errorRef.current);
+  }, [errorMessage, presses]);
 
   const touched = executionState !== 'idle' || parametersEdited || query !== '' || showAdvancedFilter
     || selectedGroupIds.length > 0 || runAs !== launchRunContextFor(script.runAs)
@@ -640,17 +658,28 @@ export default function ScriptExecutionModal({
     });
   };
 
-  const handleExecute = async () => {
-    if (scheduling) return;
+  // The button is not `disabled`, so that the focus stays on it while the run is sent and after.
+  const executeOff = executionState !== 'idle'
+    || scheduling
+    || selectedTargetCount === 0
+    || (groupMode ? overGroupCap || noGroupDevice || groupSummary?.allSkipped === true : overDeviceCap || !deviceOptions.canSubmit);
+
+  // Why it is off: the limit or the filter where one of them says so, and always the number chosen.
+  const offDescription = [
+    (groupMode ? overGroupCap || noGroupDevice : overDeviceCap) && offReasonId,
+    !groupMode && filterIncomplete && filterReasonId,
+    footerNotesId,
+  ].filter(Boolean).join(' ');
+
+  const handleExecute = async (event: ReactMouseEvent) => {
+    if (executeOff) return;
+    setPresses((count) => count + 1);
     // The answer to Schedule… is not one to the run.
     setPressed(null);
-    if (overDeviceCap || overGroupCap || noGroupDevice) return;
     if (!showConfirm) {
+      // The second half of a double click must not answer the question that the first half opens.
+      guardAfterPress(event);
       if (!validateParameters()) return;
-      if (selectedTargetCount === 0) {
-        setErrorMessage(groupMode ? t('scriptExecutionModal.groups.errors.selectGroup') : t('scriptExecutionModal.errors.selectDevice'));
-        return;
-      }
       setErrorMessage(undefined);
       setShowConfirm(true);
       return;
@@ -749,8 +778,9 @@ export default function ScriptExecutionModal({
           <button
             type="button"
             onClick={handleClose}
-            disabled={closingHeld}
-            className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted disabled:opacity-50"
+            aria-disabled={closingHeld || undefined}
+            aria-label={t('common:actions.close')}
+            className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
           >
             <X className="h-5 w-5" />
           </button>
@@ -783,9 +813,10 @@ export default function ScriptExecutionModal({
 
           {/* Execution Context */}
           <div className="space-y-2">
-            <h3 className="text-sm font-semibold">{t('scriptExecutionModal.fields.runAs')}</h3>
+            <h3 id={runAsLabelId} className="text-sm font-semibold">{t('scriptExecutionModal.fields.runAs')}</h3>
             <select
               value={runAs}
+              aria-labelledby={runAsLabelId}
               aria-describedby={mayChooseRunAs ? undefined : 'script-run-as-hint'}
               onChange={e => setRunAs(e.target.value as 'system' | 'user')}
               className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring sm:w-80"
@@ -883,6 +914,7 @@ export default function ScriptExecutionModal({
                 />
                 {overGroupCap && groupDeviceCount !== null && (
                   <div
+                    id={offReasonId}
                     role="alert"
                     data-testid="group-over-cap"
                     className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
@@ -892,6 +924,7 @@ export default function ScriptExecutionModal({
                 )}
                 {noGroupDevice && (
                   <div
+                    id={offReasonId}
                     role="alert"
                     data-testid="group-no-devices"
                     className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
@@ -909,6 +942,7 @@ export default function ScriptExecutionModal({
               {sites.length > 0 && (
                 <select
                   value={siteFilter}
+                  aria-label={t('common:labels.site')}
                   onChange={e => setSiteFilter(e.target.value)}
                   className="h-9 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                 >
@@ -922,6 +956,7 @@ export default function ScriptExecutionModal({
               )}
               <select
                 value={statusFilter}
+                aria-label={t('common:labels.status')}
                 onChange={e => setStatusFilter(e.target.value)}
                 className="h-9 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
               >
@@ -980,7 +1015,7 @@ export default function ScriptExecutionModal({
                 </div>
               )}
               {filterIncomplete && (
-                <p role="status" data-testid="script-advanced-filter-incomplete" className="mt-2 text-xs text-muted-foreground">
+                <p id={filterReasonId} role="status" data-testid="script-advanced-filter-incomplete" className="mt-2 text-xs text-muted-foreground">
                   {t('scriptExecutionModal.advancedFilter.incomplete')}
                 </p>
               )}
@@ -1022,6 +1057,7 @@ export default function ScriptExecutionModal({
             )}
             {overDeviceCap && (
               <div
+                id={offReasonId}
                 role="alert"
                 data-testid="device-over-cap"
                 className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
@@ -1061,19 +1097,92 @@ export default function ScriptExecutionModal({
               </>
             )}
           </div>
+          </fieldset>
+
+          {/* The question before a run, and then what became of it. Always there, so that a text is read out when it appears. */}
+          <div ref={saidRef} role="status" className="space-y-3 [&:not(:empty)]:mt-6">
+            {showConfirm && executionState === 'idle' && (
+              <div id={questionId} className="rounded-md border border-warning/30 bg-warning/10 px-4 py-3">
+                <p className="text-sm font-medium text-warning-ink">
+                  {t('scriptExecutionModal.confirm.title')}
+                </p>
+                {groupMode ? (
+                  <p data-testid="group-confirm-text" className="text-sm text-warning-ink mt-1">
+                    {groupOfflineCount === null
+                      ? t('scriptExecutionModal.groups.confirmDescriptionUnknown', {
+                        name: script.name,
+                        groups: selectedGroupIds.length,
+                        runAs: runAsLabel
+                      })
+                      : groupOfflineCount > 0
+                      ? t('scriptExecutionModal.groups.confirmDescriptionOffline', {
+                        name: script.name,
+                        groups: selectedGroupIds.length,
+                        offline: groupOfflineCount,
+                        runAs: runAsLabel
+                      })
+                      : t('scriptExecutionModal.groups.confirmDescription', {
+                        name: script.name,
+                        groups: selectedGroupIds.length,
+                        runAs: runAsLabel
+                      })}{' '}
+                    {groupDeviceCount !== null
+                      ? t('scriptExecutionModal.groups.confirmMembers', { count: groupDeviceCount })
+                      : t('scriptExecutionModal.groups.confirmMembersUnknown')}
+                  </p>
+                ) : (
+                  <p data-testid="device-confirm-text" className="text-sm text-warning-ink mt-1">
+                    {selectedOfflineCount > 0
+                      ? t('scriptExecutionModal.confirm.descriptionOffline', {
+                        name: script.name,
+                        count: selectedDeviceIds.size,
+                        offline: selectedOfflineCount,
+                        runAs: runAsLabel
+                      })
+                      : t('scriptExecutionModal.confirm.description', {
+                        name: script.name,
+                        count: selectedDeviceIds.size,
+                        runAs: runAsLabel
+                      })}
+                  </p>
+                )}
+              </div>
+            )}
+            {admissionResult && (
+              <p className="text-sm font-medium">
+                {executionState === 'admitted'
+                  ? t('scriptExecutionModal.admission.allAdmitted')
+                  : executionState === 'partially_admitted'
+                    ? t('scriptExecutionModal.admission.partiallyAdmitted')
+                    : t('scriptExecutionModal.admission.rejected')}
+              </p>
+            )}
+            {/* Notes of the server, such as a group that it refused as a target */}
+            {admissionResult?.warnings && admissionResult.warnings.length > 0 && (
+              <div
+                data-testid="script-execute-warnings"
+                className="rounded-md border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-400"
+              >
+                <p className="font-medium">{t('scriptExecutionModal.groups.warningsTitle')}</p>
+                <ul className="mt-1 list-disc space-y-0.5 pl-5">
+                  {admissionResult.warnings.map((warning) => (
+                    <li key={warning}>{warning}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+          <div ref={errorRef} role="alert" className="[&:not(:empty)]:mt-6">
+            {errorMessage && (
+              <div key={presses} data-testid="script-execute-error" className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+                {errorMessage}
+              </div>
+            )}
+          </div>
 
           {/* Execution Progress */}
           {(executionState === 'submitting' || admissionResult) && (
-            <div className="rounded-md border bg-muted/20 p-4 space-y-3">
-              {admissionResult && (
-                <p className="text-sm font-medium">
-                  {executionState === 'admitted'
-                    ? t('scriptExecutionModal.admission.allAdmitted')
-                    : executionState === 'partially_admitted'
-                      ? t('scriptExecutionModal.admission.partiallyAdmitted')
-                      : t('scriptExecutionModal.admission.rejected')}
-                </p>
-              )}
+            <div className="mt-6 rounded-md border bg-muted/20 p-4 space-y-3">
               <ProgressBar
                 current={admissionResult?.targets.filter(target => target.admission === 'admitted').length ?? 0}
                 total={groupMode ? (admissionResult?.targets.length ?? groupDeviceCount ?? 0) : selectedDeviceIds.size}
@@ -1117,79 +1226,6 @@ export default function ScriptExecutionModal({
               </div>
             </div>
           )}
-
-          {/* Server notes on a group run (e.g. a group refused as an execution target) */}
-          {admissionResult?.warnings && admissionResult.warnings.length > 0 && (
-            <div
-              role="status"
-              data-testid="script-execute-warnings"
-              className="rounded-md border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-400"
-            >
-              <p className="font-medium">{t('scriptExecutionModal.groups.warningsTitle')}</p>
-              <ul className="mt-1 list-disc space-y-0.5 pl-5">
-                {admissionResult.warnings.map((warning) => (
-                  <li key={warning}>{warning}</li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          {/* Error Message */}
-          {errorMessage && (
-            <div role="alert" data-testid="script-execute-error" className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-              {errorMessage}
-            </div>
-          )}
-
-          {/* Confirmation */}
-          {showConfirm && executionState === 'idle' && (
-            <div className="rounded-md border border-warning/30 bg-warning/10 px-4 py-3">
-              <p className="text-sm font-medium text-warning">
-                {t('scriptExecutionModal.confirm.title')}
-              </p>
-              {groupMode ? (
-                <p data-testid="group-confirm-text" className="text-sm text-warning/80 mt-1">
-                  {groupOfflineCount === null
-                    ? t('scriptExecutionModal.groups.confirmDescriptionUnknown', {
-                      name: script.name,
-                      groups: selectedGroupIds.length,
-                      runAs: runAsLabel
-                    })
-                    : groupOfflineCount > 0
-                    ? t('scriptExecutionModal.groups.confirmDescriptionOffline', {
-                      name: script.name,
-                      groups: selectedGroupIds.length,
-                      offline: groupOfflineCount,
-                      runAs: runAsLabel
-                    })
-                    : t('scriptExecutionModal.groups.confirmDescription', {
-                      name: script.name,
-                      groups: selectedGroupIds.length,
-                      runAs: runAsLabel
-                    })}{' '}
-                  {groupDeviceCount !== null
-                    ? t('scriptExecutionModal.groups.confirmMembers', { count: groupDeviceCount })
-                    : t('scriptExecutionModal.groups.confirmMembersUnknown')}
-                </p>
-              ) : (
-                <p data-testid="device-confirm-text" className="text-sm text-warning/80 mt-1">
-                  {selectedOfflineCount > 0
-                    ? t('scriptExecutionModal.confirm.descriptionOffline', {
-                      name: script.name,
-                      count: selectedDeviceIds.size,
-                      offline: selectedOfflineCount,
-                      runAs: runAsLabel
-                    })
-                    : t('scriptExecutionModal.confirm.description', {
-                      name: script.name,
-                      count: selectedDeviceIds.size,
-                      runAs: runAsLabel
-                    })}
-                </p>
-              )}
-            </div>
-          )}
-          </fieldset>
         </div>
 
         {/* Why nothing can be scheduled, and what became of the last press */}
@@ -1211,7 +1247,7 @@ export default function ScriptExecutionModal({
 
         {/* Footer */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-t px-6 py-4">
-          <div className="text-sm text-muted-foreground">
+          <div id={footerNotesId} className="text-sm text-muted-foreground">
             <p>
               {groupMode
                 ? t('scriptExecutionModal.groups.selectedCount', { count: selectedGroupIds.length })
@@ -1227,8 +1263,8 @@ export default function ScriptExecutionModal({
             <button
               type="button"
               onClick={handleClose}
-              disabled={closingHeld}
-              className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground disabled:opacity-50"
+              aria-disabled={closingHeld || undefined}
+              className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
             >
               {t('common:actions.cancel')}
             </button>
@@ -1244,16 +1280,15 @@ export default function ScriptExecutionModal({
             <button
               type="button"
               onClick={handleExecute}
-              disabled={
-                executionState !== 'idle'
-                || scheduling
-                || selectedTargetCount === 0
-                || (groupMode ? overGroupCap || noGroupDevice || groupSummary?.allSkipped === true : overDeviceCap || !deviceOptions.canSubmit)
-              }
+              // An Enter that is held down presses again and again, and would answer the question it opened.
+              onKeyDown={(event) => { if (event.repeat && event.key === 'Enter') event.preventDefault(); }}
+              aria-disabled={executeOff || undefined}
+              aria-busy={executionState === 'submitting' || undefined}
+              aria-describedby={executionState !== 'idle' ? undefined : showConfirm ? questionId : executeOff ? offDescription : undefined}
               className={cn(
-                'inline-flex h-10 items-center justify-center gap-2 rounded-md px-4 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-60',
+                'inline-flex h-10 items-center justify-center gap-2 rounded-md px-4 text-sm font-medium transition aria-disabled:cursor-not-allowed aria-disabled:opacity-60',
                 showConfirm
-                    ? 'bg-warning text-white hover:bg-warning/90'
+                    ? 'bg-warning text-warning-foreground hover:bg-warning/90'
                     : 'bg-primary text-primary-foreground hover:bg-primary/90'
               )}
             >

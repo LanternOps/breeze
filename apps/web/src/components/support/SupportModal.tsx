@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { X } from 'lucide-react';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
@@ -24,6 +24,8 @@ export default function SupportModal({ open, onClose }: Props) {
     setMessage('');
     onClose();
   };
+  // The header outlives the page: who left gave the text up, and the window went with the page.
+  useEffect(() => { document.addEventListener('astro:after-swap', closeEmpty); return () => document.removeEventListener('astro:after-swap', closeEmpty); });
   const { requestClose, discardDialog } = useDiscardGuard({
     dirty: subject.trim() !== '' || message.trim() !== '',
     busy: submitting,

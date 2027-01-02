@@ -4,6 +4,7 @@ import { cn } from '@/lib/utils';
 import '../../lib/i18n';
 import { usePermissions } from '../../lib/permissions';
 import { ActionMenu, type ActionMenuItem } from '../shared/ActionMenu';
+import { CHIP_TONE } from '../shared/chipTones';
 import { EntityLink } from '../shared/EntityLink';
 import { severityConfig, statusConfig, type AlertStatus } from './alertConfig';
 import AlertSubjectChip from './AlertSubjectChip';
@@ -12,7 +13,7 @@ import type { AlertActions } from './useAlertActions';
 
 /** A group has a status of its own ("open"); it is drawn like no alert status. */
 export function groupStatusClass(status: string): string {
-  return statusConfig[status as AlertStatus]?.color ?? 'bg-muted text-muted-foreground border-border';
+  return statusConfig[status as AlertStatus]?.color ?? CHIP_TONE.neutral;
 }
 
 export function severityClass(severity: AlertItem['severity']): string {

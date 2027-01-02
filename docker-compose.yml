@@ -339,6 +339,8 @@ x-api-env: &api-env
   # for self-host/droplet deploys to enable it. Same compose-interpolation gap
   # class as IS_HOSTED / RELEASE_ARTIFACT_MANIFEST_PUBLIC_KEYS.
   CLIENT_AI_ENTRA_CLIENT_ID: ${CLIENT_AI_ENTRA_CLIENT_ID:-}
+  # Optional: where the four add-ins are served from, shown in the setup of AI for Office.
+  CLIENT_AI_ADDIN_URLS: ${CLIENT_AI_ADDIN_URLS:-}
   # Customer portal "Sign in with Microsoft" (the portal's own Entra app). Off
   # unless both the client ID and secret are set; the callback base is optional
   # (defaults to the origin of PUBLIC_URL). See .env.example.

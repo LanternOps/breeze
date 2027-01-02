@@ -9,6 +9,11 @@ import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
+// A person who may change the device; what a reader sees is in the *.readers.test.tsx files.
+vi.mock('@/lib/permissions', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/permissions')>()),
+  usePermissions: () => ({ permissions: [{ resource: '*', action: '*' }], can: () => true }),
+}));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('./time/DeviceTimeSection', () => ({ default: () => null }));
 
@@ -227,5 +232,25 @@ describe('the purchase date with the keyboard', () => {
     expect(showToast).toHaveBeenCalledTimes(1);
     expect(row.queryByRole('alert')).toBeNull();
     expect(row.getByLabelText('Purchase date')).toHaveAccessibleDescription(/Purchase date is in the future/);
+  });
+});
+
+// jsdom has no layout: what these classes do at 360 px was measured in a browser.
+describe('a phone', () => {
+  it.each([
+    ['the display name', 'display-name', 'Edit display name'],
+    ['a custom field', 'owner', 'Edit: Asset owner'],
+  ])('%s and its editor go below the label', async (_what, row, pencil) => {
+    const user = await ready();
+    const value = () => document.querySelector(`[data-focus-row="${row}"]`)!;
+    expect(value()).toHaveClass('min-w-0', 'ml-auto');
+    expect(value().parentElement).toHaveClass('max-sm:flex-wrap');
+    await user.click(button(pencil));
+    expect(value().parentElement).toHaveClass('max-sm:flex-wrap');
+  });
+
+  it('a long word of a custom field breaks', async () => {
+    await ready();
+    expect(screen.getByTestId('device-custom-field-value-owner')).toHaveClass('min-w-0', '[overflow-wrap:anywhere]');
   });
 });

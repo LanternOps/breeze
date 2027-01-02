@@ -421,6 +421,7 @@ describe('AlertsPage — empty state distinguishes no-devices from a healthy fle
     fetchMock.mockImplementation((input, init) => {
       const url = String(input);
       const method = init?.method ?? 'GET';
+      if (url.startsWith('/monitor-definitions/coverage')) return Promise.resolve(makeJsonResponse({ data: [{ orgId: 'org-1', watched: 'yes' }] }));
       if ((url === '/alerts' || url.startsWith('/alerts?')) && method === 'GET') {
         return Promise.resolve(makeJsonResponse({ data: [] }));
       }
@@ -511,6 +512,7 @@ describe('AlertsPage — empty state distinguishes no-devices from a healthy fle
     fetchMock.mockImplementation((input, init) => {
       const url = String(input);
       const method = init?.method ?? 'GET';
+      if (url.startsWith('/monitor-definitions/coverage')) return Promise.resolve(makeJsonResponse({ data: [{ orgId: 'org-1', watched: 'yes' }] }));
       if ((url === '/alerts' || url.startsWith('/alerts?')) && method === 'GET') {
         return Promise.resolve(makeJsonResponse({ data: [] }));
       }

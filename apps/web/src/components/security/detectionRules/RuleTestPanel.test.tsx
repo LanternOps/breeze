@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { YARA_TEST_SAMPLE_MAX_BYTES } from '@breeze/shared';
 
 const { fetchWithAuth, showToast } = vi.hoisted(() => ({ fetchWithAuth: vi.fn(), showToast: vi.fn() }));
@@ -86,7 +87,7 @@ describe('RuleTestPanel (W04-2, D1)', () => {
     pick(big);
 
     expect(errorText()).toMatch(/10 MB/);
-    expect((screen.getByTestId('rule-test-run') as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByTestId('rule-test-run')).toBeDisabled();
     fireEvent.click(screen.getByTestId('rule-test-run'));
     expect(fetchWithAuth).not.toHaveBeenCalled();
   });
@@ -170,7 +171,7 @@ describe('RuleTestPanel (W04-2, D1)', () => {
     await runWith(json(503, { error: 'raw', code: 'YARA_TEST_SANDBOX_UNAVAILABLE' }));
     expect(screen.getByTestId('rule-test-disabled').textContent).toMatch(/File tests are not available on this server/);
     expect((screen.getByTestId('rule-test-file') as HTMLInputElement).disabled).toBe(true);
-    expect((screen.getByTestId('rule-test-run') as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByTestId('rule-test-run')).toHaveAttribute('aria-disabled', 'true');
   });
 
   it('422 YARA_TEST_NO_RULES says the set has no enabled rules', async () => {
@@ -221,5 +222,103 @@ describe('RuleTestPanel (W04-2, D1)', () => {
   it('408 says the upload took too long', async () => {
     await runWith(json(408, { error: 'raw', code: 'YARA_TEST_BODY_TIMEOUT' }));
     expect(errorText()).toMatch(/upload took too long/);
+  });
+
+  describe('by keyboard and screen reader', () => {
+    /** The regions as they are before anything was tested. */
+    async function start() {
+      const user = userEvent.setup();
+      render(<RuleTestPanel setId="set-1" />);
+      const status = screen.getByRole('status');
+      const alerts = screen.getAllByRole('alert');
+      for (const region of [status, ...alerts]) expect(region).toBeEmptyDOMElement();
+      pick(new File(['hello MARKER'], 'marker.txt'));
+      screen.getByTestId('rule-test-filepath').focus();
+      await user.tab();
+      const run = screen.getByTestId('rule-test-run');
+      expect(run).toHaveFocus();
+      return { user, run, status, alertText: () => alerts.map((region) => region.textContent).join('') };
+    }
+
+    it('reads the result out once, without the digest, and the focus stays on Run', async () => {
+      let arrive!: (response: Response) => void;
+      fetchWithAuth.mockReturnValue(new Promise((resolve) => { arrive = resolve; }));
+      const { user, run, status, alertText } = await start();
+      await user.keyboard('{Enter}');
+      expect(run).toHaveTextContent('Testing…');
+      expect(run).toHaveFocus();
+      expect(run).toHaveAttribute('aria-disabled', 'true');
+      await user.keyboard('{Enter}');
+      expect(fetchWithAuth).toHaveBeenCalledTimes(1);
+
+      await act(async () => arrive(json(200, { data: RESULT })));
+      await settle();
+      expect(status).toHaveTextContent('marker.txt');
+      expect(status).toHaveTextContent('Tested version 3');
+      expect(status).toHaveTextContent('1 rule matched.');
+      expect(status).not.toHaveTextContent(RESULT.sha256);
+      expect(screen.getByTestId('rule-test-result')).toHaveTextContent(RESULT.sha256);
+      expect(alertText()).toBe('');
+      expect(run).toHaveFocus();
+      expect(run).not.toHaveAttribute('aria-disabled');
+    });
+
+    it('says that no rule matched, and says the same result again after a second run', async () => {
+      fetchWithAuth.mockImplementation(async () => json(200, { data: { ...RESULT, matches: [] } }));
+      const { user, status } = await start();
+      await user.keyboard('{Enter}');
+      await settle();
+      expect(status).toHaveTextContent('No rules matched.');
+      const seen: string[] = [];
+      const watch = new MutationObserver(() => seen.push(status.textContent ?? ''));
+      watch.observe(status, { childList: true, subtree: true });
+      await user.keyboard('{Enter}');
+      await settle();
+      watch.disconnect();
+      expect(seen[0]).toBe('');
+      expect(seen.at(-1)).toMatch(/No rules matched\./);
+    });
+
+    it('a failed test is an alert, and the focus stays on Run', async () => {
+      fetchWithAuth.mockResolvedValue(json(429, { error: 'raw', code: 'YARA_TEST_BUSY' }));
+      const { user, run, status, alertText } = await start();
+      await user.keyboard('{Enter}');
+      await settle();
+      expect(alertText()).toMatch(/Another test is running/);
+      expect(status).toBeEmptyDOMElement();
+      expect(run).toHaveFocus();
+    });
+
+    it('another file ends the running test: no late answer about the former one', async () => {
+      const answers: Array<(response: Response) => void> = [];
+      fetchWithAuth.mockImplementation(() => new Promise((resolve) => { answers.push(resolve); }));
+      const { user, run, status, alertText } = await start();
+      await user.keyboard('{Enter}');
+      expect(run).toHaveAttribute('aria-disabled', 'true');
+      pick(new File(['other'], 'other.txt'));
+      expect((fetchWithAuth.mock.calls[0]![1] as RequestInit).signal?.aborted).toBe(true);
+      expect(run).not.toHaveAttribute('aria-disabled');
+      run.focus();
+      await user.keyboard('{Enter}');
+      await act(async () => answers[0]!(json(422, { error: 'raw', code: 'YARA_TEST_COMPILE_FAILED' })));
+      await settle();
+      expect(alertText()).toBe('');
+      expect(run).toHaveAttribute('aria-disabled', 'true');
+      await act(async () => answers[1]!(json(200, { data: { ...RESULT, filename: 'other.txt' } })));
+      await settle();
+      expect(status).toHaveTextContent('other.txt');
+      expect(run).not.toHaveAttribute('aria-disabled');
+    });
+
+    it('a server without file tests says so in an alert, and the focus is not lost', async () => {
+      fetchWithAuth.mockResolvedValue(json(503, { error: 'raw', code: 'YARA_TEST_SANDBOX_UNAVAILABLE' }));
+      const { user, run, alertText } = await start();
+      await user.keyboard('{Enter}');
+      await settle();
+      expect(alertText()).toMatch(/File tests are not available on this server/);
+      expect(run).toHaveFocus();
+      await user.keyboard('{Enter}');
+      expect(fetchWithAuth).toHaveBeenCalledTimes(1);
+    });
   });
 });

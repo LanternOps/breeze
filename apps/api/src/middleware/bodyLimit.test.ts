@@ -122,7 +122,7 @@ describe('bodyLimitForPath', () => {
   // 5MB bodyLimit that the global 1MB gate was silently overriding, so a large
   // software inventory 413'd and sync went permanently stale.
   it('carves out agent inventory/heartbeat ingest routes at 5MB (#3516)', () => {
-    for (const seg of ['hardware', 'software', 'disks', 'network', 'connections', 'heartbeat']) {
+    for (const seg of ['hardware', 'software', 'disks', 'network', 'connections', 'changes', 'heartbeat']) {
       expect(
         bodyLimitForPath(`/api/v1/agents/agent-1/${seg}`).maxSize,
         `agents/${seg} should be carved to 5MB`,

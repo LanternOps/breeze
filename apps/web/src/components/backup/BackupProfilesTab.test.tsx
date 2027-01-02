@@ -238,6 +238,38 @@ describe('who may change profiles, and whose they are', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
+  describe('where the focus is after a deletion', () => {
+    /** Deletes the n-th row with the keyboard; the next read has what is left. */
+    const remove = async (rows: object[], n: number) => {
+      let left = rows;
+      fetchMock.mockImplementation(async (_url, init) => {
+        if (init?.method !== 'DELETE') return makeJsonResponse({ data: left });
+        left = rows.filter((_row, index) => index !== n);
+        return makeJsonResponse({ success: true });
+      });
+      render(<BackupProfilesTab />);
+      const menu = (await (await table()).findAllByRole('button', { name: /^Actions for/ }))[n]!;
+      menu.focus();
+      fireEvent.click(menu);
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+      const confirm = await screen.findByTestId('backup-profile-delete-confirm');
+      confirm.focus();
+      fireEvent.click(confirm);
+    };
+
+    it('goes to the next profile', async () => {
+      await remove([profile({}), profile({ id: 'p2', name: 'Mail' }), profile({ id: 'p3', name: 'Files' })], 0);
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      await waitFor(() => expect(document.activeElement?.closest('[data-focus-row]')).toHaveAttribute('data-focus-row', expect.stringMatching(/p2|p3/)));
+    });
+
+    it('goes to the heading when it was the only one', async () => {
+      await remove([profile({})], 0);
+      expect(await screen.findByText('No backup profiles yet')).toBeInTheDocument();
+      await waitFor(() => expect(screen.getByRole('heading', { name: 'Backup Profiles' })).toHaveFocus());
+    });
+  });
+
   it('offers no deletion of a profile in use, and says which policies use it', async () => {
     session.user = withDevices;
     serve({ data: [profile({ inUseByPolicies: 2, policies: policies(1) })] });

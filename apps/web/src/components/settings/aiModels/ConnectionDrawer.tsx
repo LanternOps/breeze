@@ -25,6 +25,7 @@ export interface ConnectionDrawerProps {
   /** Kind for the Add form (ignored when editing: the stored kind wins). Defaults to anthropic_byok. */
   initialKind?: AddableConnectionKind;
   onClose: () => void;
+  /** Reads the list again. Called when the window is closed; says itself on the page that it failed. */
   onSaved: () => void | Promise<void>;
   /** #12456: Refresh answered 202 and finishes in a background job; the card owns the re-read (it outlives this drawer). */
   onJobQueued?: () => void;
@@ -118,9 +119,10 @@ export default function ConnectionDrawer({ connection, catalog, catalogEnabled, 
     // flight: only that request's refusal belongs on the field, and only it suppresses the toast.
     let urlStep = false;
     try {
+      let message = t('aiModels.connections.saved');
       if (connection === null) {
         urlStep = true;
-        await runAction({
+        const created = await runAction<{ discoveryQueued?: boolean } | null>({
           request: () => fetchWithAuth('/ai/models/connections', {
             method: 'POST',
             body: JSON.stringify({
@@ -130,11 +132,6 @@ export default function ConnectionDrawer({ connection, catalog, catalogEnabled, 
               ...(d.apiKey.trim() ? { apiKey: d.apiKey.trim() } : {}),
             }),
           }),
-          // Only an explicit `true` claims discovery is running; a false or missing flag
-          // (queue down, or an older API) points at Refresh instead (#7781).
-          successMessage: (data: { discoveryQueued?: boolean } | null) => (data?.discoveryQueued === true
-            ? t('aiModels.connections.createdDiscoveryQueued')
-            : t('aiModels.connections.createdDiscoveryNotQueued')),
           errorFallback: t('aiModels.connections.saveFailed'),
           friendly,
           onUnauthorized,
@@ -142,6 +139,11 @@ export default function ConnectionDrawer({ connection, catalog, catalogEnabled, 
           suppressErrorToast: isBaseUrlRefusal,
         });
         urlStep = false;
+        // Only an explicit `true` claims discovery is running; a false or missing flag
+        // (queue down, or an older API) points at Refresh instead (#7781).
+        message = created?.discoveryQueued === true
+          ? t('aiModels.connections.createdDiscoveryQueued')
+          : t('aiModels.connections.createdDiscoveryNotQueued');
       } else {
         const base = `/ai/models/connections/${connection.id}`;
         const gatewayPatch: Record<string, unknown> = {};
@@ -171,10 +173,10 @@ export default function ConnectionDrawer({ connection, catalog, catalogEnabled, 
             onUnauthorized,
           });
         }
-        showToast({ type: 'success', message: t('aiModels.connections.saved') });
       }
-      await onSaved();
       onClose();
+      showToast({ type: 'success', message });
+      void onSaved();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       if (!(err instanceof ActionError)) showToast({ type: 'error', message: t('aiModels.connections.saveFailed') });
@@ -185,11 +187,11 @@ export default function ConnectionDrawer({ connection, catalog, catalogEnabled, 
         setBaseUrlRefusal({ url: d.baseUrl.trim(), message: err.message });
       }
       if (gatewaySaved) {
-        // The endpoint/key committed (configVersion moved) before the rename failed: reload and close so a
+        // The endpoint/key committed (configVersion moved) before the rename failed: close and reload so a
         // retry starts from the fresh version instead of failing as a stale write.
-        showToast({ type: 'warning', message: t('aiModels.connections.openai.partialSaved') });
-        try { await onSaved(); } catch (reloadErr) { console.error('[ConnectionDrawer] reload after partial save failed', reloadErr); }
         onClose();
+        showToast({ type: 'warning', message: t('aiModels.connections.openai.partialSaved') });
+        void onSaved();
       }
     } finally {
       setSaving(false);
@@ -216,7 +218,6 @@ export default function ConnectionDrawer({ connection, catalog, catalogEnabled, 
               ...(name.trim() ? { name: name.trim() } : {}),
             }),
           }),
-          successMessage: t('aiModels.connections.created'),
           errorFallback: t('aiModels.connections.saveFailed'),
           friendly,
           onUnauthorized,
@@ -255,11 +256,11 @@ export default function ConnectionDrawer({ connection, catalog, catalogEnabled, 
             onUnauthorized,
           });
         }
-        // One success toast for the whole multi-step Save: the steps above pass no successMessage.
-        showToast({ type: 'success', message: t('aiModels.connections.saved') });
       }
-      await onSaved();
       onClose();
+      // One success toast for the whole multi-step Save: the steps above pass no successMessage.
+      showToast({ type: 'success', message: connection === null ? t('aiModels.connections.created') : t('aiModels.connections.saved') });
+      void onSaved();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       if (!(err instanceof ActionError)) showToast({ type: 'error', message: t('aiModels.connections.saveFailed') });
@@ -307,14 +308,14 @@ export default function ConnectionDrawer({ connection, catalog, catalogEnabled, 
     try {
       await runAction({
         request: () => fetchWithAuth(`/ai/models/connections/${connection.id}`, { method: 'DELETE' }),
-        successMessage: t('aiModels.connections.disconnected'),
         errorFallback: t('aiModels.connections.disconnectFailed'),
         friendly,
         onUnauthorized,
       });
       setConfirmDisconnect(false);
-      await onSaved();
       onClose();
+      showToast({ type: 'success', message: t('aiModels.connections.disconnected') });
+      void onSaved();
     } catch (err) {
       setConfirmDisconnect(false);
       if (err instanceof ActionError && err.status === 401) return;

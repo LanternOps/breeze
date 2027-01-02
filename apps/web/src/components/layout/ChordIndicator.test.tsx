@@ -2,9 +2,11 @@ import { render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import ChordIndicator from './ChordIndicator';
+import { useAuthStore } from '../../stores/auth';
 import { i18n } from '../../lib/i18n';
 
 beforeEach(async () => {
+  useAuthStore.setState({ user: { id: 'u1', email: 'user@example.com', name: 'User', permissions: [{ resource: '*', action: '*' }] } } as never);
   await i18n.changeLanguage('en');
 });
 

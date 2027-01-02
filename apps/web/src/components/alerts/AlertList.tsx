@@ -102,6 +102,8 @@ type AlertListProps = {
   onDismiss?: (alert: Alert) => void;
   /** Given when a ticket can be created here (native Service Management and the permission). */
   onCreateTicket?: (alert: Alert) => void;
+  /** Tickets are kept in the PSA: which alerts it can be requested for, and the request. */
+  psaTicket?: { offered: (alert: Alert) => boolean; onCreate: (alert: Alert) => void };
   onBulkAction?: (action: string, alerts: Alert[]) => void;
   /** Alerts a bulk action is done with; a new array takes them out of the selection. */
   bulkDone?: readonly string[];
@@ -154,6 +156,7 @@ export default function AlertList({
   onUnsuppress,
   onDismiss,
   onCreateTicket,
+  psaTicket,
   onBulkAction,
   bulkDone,
   matching = null,
@@ -182,6 +185,8 @@ export default function AlertList({
   // UX gate only — mirrors requirePermission on the /alerts/:id/* routes.
   const canAck = can('alerts', 'acknowledge');
   const canWrite = can('alerts', 'write');
+  // What POST /ai/agents/verdicts/:id/feedback asks for.
+  const canVote = can('ai_agents', 'read');
 
   useEffect(() => {
     const present = new Set(withOtherPages(alerts, matching).map(a => a.id));
@@ -247,7 +252,9 @@ export default function AlertList({
   const menuItems = (alert: Alert): ActionMenuItem[] => {
     const ticket: ActionMenuItem[] = onCreateTicket
       ? [{ id: 'create-ticket', label: t('alertDetails.createTicket'), hint: t('alertDetails.createALinkedTicketPreFilledFrom'), onSelect: () => onCreateTicket(alert) }]
-      : [];
+      : psaTicket?.offered(alert)
+        ? [{ id: 'create-psa-ticket', label: t('alertDetailPage.createPsaTicket'), onSelect: () => psaTicket.onCreate(alert) }]
+        : [];
     if (!canWrite || alert.status === 'dismissed') return ticket;
     const open = alert.status === 'active' || alert.status === 'acknowledged';
     const suppressed = alert.status === 'suppressed';
@@ -507,7 +514,7 @@ export default function AlertList({
                         <AlertVerdictBadge
                           compact
                           verdict={alert.aiVerdict}
-                          onFeedback={value => submitVerdictFeedback(alert.aiVerdict!.id, value)}
+                          onFeedback={canVote ? value => submitVerdictFeedback(alert.aiVerdict!.id, value) : undefined}
                         />
                       ) : (
                         <span title={t('alertVerdict.none')}>—</span>

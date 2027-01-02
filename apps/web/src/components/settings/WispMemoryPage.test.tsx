@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   aiSessionId: null as string | null,
   scope: 'partner' as string | null,
   canManagePartnerWide: true as boolean | undefined,
+  permissions: [{ resource: '*', action: '*' }] as Array<{ resource: string; action: string }> | undefined,
   organizations: [{ id: 'org-1', name: 'Acme' }] as Array<{ id: string; name: string }>,
   currentOrgId: null as string | null,
   wispState: 'on' as 'loading' | 'on' | 'off' | 'error',
@@ -22,7 +23,7 @@ vi.mock('../../stores/auth', () => ({
   registerOrgIdProvider: vi.fn(),
   fetchWithAuth: mocks.fetchWithAuth,
   useAuthStore: (selector: (s: unknown) => unknown) =>
-    selector({ user: { id: 'u1', canManagePartnerWide: mocks.canManagePartnerWide, permissions: [{ resource: '*', action: '*' }] } }),
+    selector({ user: { id: 'u1', canManagePartnerWide: mocks.canManagePartnerWide, permissions: mocks.permissions } }),
 }));
 vi.mock('../../stores/orgStore', () => ({
   useOrgStore: (selector: (s: unknown) => unknown) => selector({ organizations: mocks.organizations, currentOrgId: mocks.currentOrgId }),
@@ -93,6 +94,7 @@ describe('WispMemoryPage', () => {
     vi.clearAllMocks();
     mocks.scope = 'partner';
     mocks.canManagePartnerWide = true;
+    mocks.permissions = [{ resource: '*', action: '*' }];
     mocks.wispState = 'on';
     window.location.hash = '';
     mocks.currentOrgId = null;
@@ -104,6 +106,23 @@ describe('WispMemoryPage', () => {
       if (url.startsWith('/wisp/memory?scope=mine')) return response({ blocks: [block()] });
       return response({ blocks: [] });
     });
+  });
+
+  // GET /users, which fills the choice of the technician, asks for users:read.
+  it.each([
+    ['not without users:read', [{ resource: 'ai_sessions', action: 'use' }], true, false],
+    ['not while the permissions are not known', undefined, true, false],
+    ['not with access to some organizations only', [{ resource: 'users', action: 'read' }], false, false],
+    ['with users:read and access to all organizations', [{ resource: 'users', action: 'read' }], true, true],
+  ])('has the Technicians tab: %s', async (_, permissions, wide, offered) => {
+    mocks.permissions = permissions;
+    mocks.canManagePartnerWide = wide;
+    window.location.hash = '#tab=users';
+    render(<WispMemoryPage />);
+    expect(await screen.findByTestId('wisp-memory-tab-mine')).toBeTruthy();
+    expect(screen.queryByTestId('wisp-memory-tab-users') !== null).toBe(offered);
+    expect(mocks.fetchWithAuth.mock.calls.some(([url]) => url === '/users')).toBe(offered);
+    expect(screen.queryByTestId('wisp-memory-users-error')).toBeNull();
   });
 
   it('says Wisp is not available, and asks nothing, when the server has Wisp off (#13579)', async () => {

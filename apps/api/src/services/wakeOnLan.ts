@@ -235,6 +235,13 @@ async function resolveTargetMacs(targetDeviceId: string, orgId: string): Promise
 }
 
 /**
+ * Leaves out the addresses of VPN tunnels: a magic packet reaches a LAN only.
+ * A tunnel has the same `last_seen` as the LAN rows of its report, so it could
+ * otherwise stand for its device or add a network nobody can be woken on.
+ */
+const notVpn = () => ne(deviceIpHistory.assignmentType, 'vpn');
+
+/**
  * Build ALL plausible target subnets for a device, ordered by preference.
  *
  * A laptop typically has multiple active IPv4 rows at once — real LAN
@@ -266,6 +273,7 @@ async function resolveTargetSubnetCandidates(
     .where(and(
       eq(deviceIpHistory.deviceId, targetDeviceId),
       eq(deviceIpHistory.ipType, 'ipv4'),
+      notVpn(),
     ))
     .orderBy(desc(deviceIpHistory.lastSeen));
 
@@ -300,7 +308,7 @@ async function resolveTargetSubnetCandidates(
   const ipv6 = await db
     .select({ id: deviceIpHistory.id })
     .from(deviceIpHistory)
-    .where(and(eq(deviceIpHistory.deviceId, targetDeviceId), eq(deviceIpHistory.ipType, 'ipv6')))
+    .where(and(eq(deviceIpHistory.deviceId, targetDeviceId), eq(deviceIpHistory.ipType, 'ipv6'), notVpn()))
     .limit(1);
   return { candidates: [], sawIpv6: ipv6.length > 0 };
 }
@@ -340,6 +348,7 @@ async function selectRelay(
       ne(devices.id, targetDeviceId),
       eq(deviceIpHistory.ipType, 'ipv4'),
       eq(deviceIpHistory.isActive, true),
+      notVpn(),
     ))
     .orderBy(desc(deviceIpHistory.lastSeen));
 

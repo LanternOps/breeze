@@ -261,6 +261,7 @@ export default function Pax8Integration() {
   }, [load, isOrgScoped]);
 
   const handleSave = useCallback(async () => {
+    if (saving) return;
     setSaving(true);
     setMfaNeeded(false);
     setTestResult(null);
@@ -305,6 +306,7 @@ export default function Pax8Integration() {
       setSaving(false);
     }
   }, [
+    saving,
     name,
     clientId,
     clientSecret,
@@ -314,6 +316,7 @@ export default function Pax8Integration() {
   ]);
 
   const handleTest = useCallback(async () => {
+    if (testing) return;
     setTesting(true);
     setTestResult(null);
     try {
@@ -342,7 +345,7 @@ export default function Pax8Integration() {
     } finally {
       setTesting(false);
     }
-  }, []);
+  }, [testing]);
 
   const handleSync = useCallback(async () => {
     if (syncAbortRef.current) return; // a sync poll is already running
@@ -881,8 +884,9 @@ export default function Pax8Integration() {
           <button
             type="button"
             onClick={() => void handleSave()}
-            disabled={!canSave || saving}
-            className="inline-flex h-10 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
+            disabled={!canSave && !saving}
+            aria-disabled={saving || undefined}
+            className="inline-flex h-10 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
             data-testid="pax8-save"
           >
             {saving ? (
@@ -899,9 +903,10 @@ export default function Pax8Integration() {
               <button
                 type="button"
                 onClick={() => void handleTest()}
-                disabled={testing || credentialsTyped}
+                disabled={!testing && credentialsTyped}
+                aria-disabled={testing || undefined}
                 aria-describedby={credentialsTyped ? "pax8-test-needs-save" : undefined}
-                className="inline-flex h-10 items-center gap-2 rounded-md border px-4 text-sm font-medium hover:bg-muted disabled:opacity-50"
+                className="inline-flex h-10 items-center gap-2 rounded-md border px-4 text-sm font-medium hover:bg-muted disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                 data-testid="pax8-test"
               >
                 {testing ? (
@@ -914,8 +919,8 @@ export default function Pax8Integration() {
               <button
                 type="button"
                 onClick={() => void handleSync()}
-                disabled={syncing}
-                className="inline-flex h-10 items-center gap-2 rounded-md border px-4 text-sm font-medium hover:bg-muted disabled:opacity-50"
+                aria-disabled={syncing || undefined}
+                className="inline-flex h-10 items-center gap-2 rounded-md border px-4 text-sm font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                 data-testid="pax8-sync"
               >
                 {syncing ? (

@@ -74,16 +74,34 @@ describe('OrgAiApprovalTimeoutCard', () => {
     expect(screen.getByTestId('org-ai-approval-timeout-save')).toBeEnabled();
   });
 
-  it('disables Save when nothing changed from the org value', () => {
+  it('Save does nothing when nothing changed from the org value', () => {
+    const onSave = vi.fn();
     render(
       <OrgAiApprovalTimeoutCard
         initialData={{ interactiveTimeoutMinutes: 20 }}
         effective={{ minutes: 20, source: 'org', inheritedMinutes: 5, inheritedSource: 'default' }}
-        onSave={vi.fn()}
+        onSave={onSave}
       />,
     );
 
-    expect(screen.getByTestId('org-ai-approval-timeout-save')).toBeDisabled();
+    const save = screen.getByTestId('org-ai-approval-timeout-save');
+    expect(save).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(save);
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it('Save keeps the focus when the saved value arrives', () => {
+    const effective = { minutes: 20, source: 'org', inheritedMinutes: 5, inheritedSource: 'default' } as const;
+    const { rerender } = render(<OrgAiApprovalTimeoutCard initialData={{ interactiveTimeoutMinutes: 20 }} effective={effective} onSave={vi.fn()} />);
+    fireEvent.change(screen.getByTestId('org-ai-approval-timeout-select'), { target: { value: '30' } });
+    const save = screen.getByTestId('org-ai-approval-timeout-save');
+    save.focus();
+    fireEvent.click(save);
+    rerender(<OrgAiApprovalTimeoutCard initialData={{ interactiveTimeoutMinutes: 30 }} effective={effective} onSave={vi.fn()} />);
+    // A disabled button gives the focus away in a browser.
+    expect(save).toBeEnabled();
+    expect(save).toHaveAttribute('aria-disabled', 'true');
+    expect(save).toHaveFocus();
   });
 
   it('hides the inherited value/source when effective has not resolved yet', () => {

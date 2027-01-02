@@ -294,6 +294,7 @@
         "defaultSeverity": "Severidade padrão",
         "breezeTested": "Testado pela Breeze",
         "homepageUrl": "URL da página inicial",
+        "osvEcosystem": "Ecossistema OSV",
         "notes": "Observações"
       },
       "placeholders": {
@@ -309,6 +310,8 @@
         "low": "baixa",
         "unknown": "desconhecida"
       },
+      "osvEcosystemNone": "Nenhum",
+      "osvEcosystemHint": "Onde o Breeze procura vulnerabilidades conhecidas (OSV.dev). O pacote precisa ter este ID de pacote lá, e um teste de verificação precisa ter registrado uma versão. Sem ecossistema, nada é procurado.",
       "packageIdLocked": "O ID do pacote não pode ser alterado depois de salvo.",
       "cancel": "Cancelar",
       "saveChanges": "Salvar alterações",
@@ -1029,6 +1032,7 @@
         },
         "reason": "Motivo",
         "least": "Pelo menos {{least}} caracteres.",
+        "reasonLost": "Depois disso, você terá de digitar o motivo novamente.",
         "email": "E-mail da sua própria conta",
         "emailWhy": "O e-mail com o qual você entrou, para confirmar a suspensão.",
         "continue": "Continuar"
@@ -1736,6 +1740,7 @@
       "filters": "Filtros",
       "clear": "Limpar",
       "exportLogs": "Exportar logs",
+      "exportNoPermission": "Sua função não tem a permissão necessária.",
       "empty": "Nenhum log de auditoria encontrado.",
       "viewDetails": "Ver detalhes",
       "errors": {

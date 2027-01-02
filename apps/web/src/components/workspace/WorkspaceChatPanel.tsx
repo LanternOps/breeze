@@ -19,6 +19,7 @@ import { ErrorState } from "../shared/states/ErrorState";
 import { LoadingState } from "../shared/states/LoadingState";
 import { StateRegion } from "../shared/states/StateRegion";
 import { ActionError, handleActionError } from "@/lib/runAction";
+import { usePermissions } from "@/lib/permissions";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
 import { useOnWindowReturn } from "@/hooks/useOnWindowReturn";
 import type { AiTicketDraft } from "@breeze/shared";
@@ -54,6 +55,8 @@ export default function WorkspaceChatPanel({ tab, onContinueInPanel }: Workspace
   // #9431: an approval card may have been decided in another window meanwhile.
   useOnWindowReturn(() => recheckPendingApprovals?.());
 
+  // The draft and the ticket itself both ask for it.
+  const mayCreateTicket = usePermissions().can("tickets", "write");
   const [modalOpen, setModalOpen] = useState(false);
   const [draft, setDraft] = useState<AiTicketDraft | null>(null);
   const [busy, setBusy] = useState(false);
@@ -145,14 +148,16 @@ export default function WorkspaceChatPanel({ tab, onContinueInPanel }: Workspace
           </button>
         )}
         <AiNotifyToggle />
-        <button
-          type="button"
-          onClick={openTicketModal}
-          disabled={!canCreateTicket}
-          className="rounded px-2 py-1 text-xs font-medium text-blue-600 hover:bg-blue-50 disabled:opacity-40 dark:text-blue-400 dark:hover:bg-blue-950/40"
-        >
-          {t("workspaceChatPanel.createTicket")}
-        </button>
+        {mayCreateTicket && (
+          <button
+            type="button"
+            onClick={openTicketModal}
+            disabled={!canCreateTicket}
+            className="rounded px-2 py-1 text-xs font-medium text-blue-600 hover:bg-blue-50 disabled:opacity-40 dark:text-blue-400 dark:hover:bg-blue-950/40"
+          >
+            {t("workspaceChatPanel.createTicket")}
+          </button>
+        )}
       </div>
 
       {/* Cost indicator */}

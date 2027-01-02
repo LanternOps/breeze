@@ -11,6 +11,11 @@ vi.mock('../../stores/auth', () => ({
   registerOrgIdProvider: vi.fn(),
   useAuthStore: (select: (state: { user: { canManagePartnerWide: boolean } }) => unknown) => select({ user: { canManagePartnerWide: true } }),
 }));
+// A person who may change the device; what a reader sees is in the *.readers.test.tsx files.
+vi.mock('@/lib/permissions', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/permissions')>()),
+  usePermissions: () => ({ permissions: [{ resource: '*', action: '*' }], can: () => true }),
+}));
 vi.mock('../shared/Toast', () => ({ showToast: (input: unknown) => showToast(input) }));
 
 const fetchWithAuthMock = vi.mocked(fetchWithAuth);

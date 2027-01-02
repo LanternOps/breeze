@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { createEvent, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { SenderIdentityDto, SendingDomainDto } from '@breeze/shared';
 import SenderIdentitiesForm from './SenderIdentitiesForm';
@@ -74,6 +74,14 @@ describe('SenderIdentitiesForm', () => {
       .toContain('Reply-To to your billing email');
     expect(screen.getByTestId('sending-identity-general-replies').textContent)
       .toContain("Nothing here sets its own Reply-To");
+  });
+
+  it('does not promise a Reply-To for ticket mail while email-to-ticket is off', () => {
+    renderForm({ inbound: { ...INBOUND, enabled: false } });
+    expect(screen.getByTestId('sending-identity-support-replies').textContent)
+      .toContain('Nothing here sets its own Reply-To');
+    expect(screen.getByTestId('sending-identity-support-replies').textContent)
+      .not.toContain('acme@tickets.example.com');
   });
 
   it('warns on the support stream when this instance has no inbound address', () => {
@@ -230,5 +238,37 @@ describe('SenderIdentitiesForm: with a screen reader and the keyboard', () => {
     expect(screen.queryByTestId('sending-identity-support-clear')).toBeNull();
     expect(at('save')).toHaveFocus();
     expect(at('localpart')).toHaveValue('support');
+  });
+
+  it('the fields of the row that saves keep the focus and cannot be changed; those of the other rows are off', async () => {
+    const user = userEvent.setup();
+    const two = [domain(), domain({ id: 'd-2', domain: 'post.example.com' })];
+    const { rerender } = render(form({ domains: two }));
+    await user.click(at('save'));
+    rerender(form({ domains: two, busy: true }));
+    for (const field of ['localpart', 'displayname', 'replyto']) {
+      at(field).focus();
+      expect(at(field)).toHaveFocus();
+      expect(at(field)).toHaveAttribute('readonly');
+      await user.keyboard('x');
+    }
+    expect(at('localpart')).toHaveValue('support');
+    at('domain').focus();
+    expect(at('domain')).toHaveFocus();
+    expect(at('domain')).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.change(at('domain'), { target: { value: 'd-2' } });
+    expect(at('domain')).toHaveValue('d-1');
+    expect(screen.getByTestId('sending-identity-billing-localpart')).toBeDisabled();
+
+    rerender(form({ domains: two }));
+    expect(at('localpart')).not.toHaveAttribute('readonly');
+    expect(at('domain')).not.toHaveAttribute('aria-disabled');
+  });
+
+  it.each(['save', 'clear'])('a held Enter on "%s" does not press it again', (name) => {
+    renderForm({ identities: [identity()] });
+    const held = createEvent.keyDown(at(name), { key: 'Enter', repeat: true });
+    fireEvent(at(name), held);
+    expect(held.defaultPrevented).toBe(true);
   });
 });

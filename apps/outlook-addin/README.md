@@ -57,6 +57,8 @@ To produce a deployment's config:
 
 The manifest is still per-deployment (Office reads static XML and cannot fetch
 runtime config) — keep generating it with `scripts/generate-manifest.mjs`.
+Put the generated `manifest.xml` at the root of the add-in's address, and name that
+address in the API's `CLIENT_AI_ADDIN_URLS`, so that the setup in the console can show it.
 
 Per deployment, `config.json`'s `apiBaseUrl` and the manifest's `VITE_API_BASE_URL`
 (rendered into `<AppDomain>`) must reference the same API origin — they are

@@ -304,6 +304,15 @@ describe('BackupVerificationOverview verification state (F5)', () => {
     expect(screen.getByTestId('verification-high-readiness')).toHaveTextContent('--');
   });
 
+  it.each(['/backup/health', '/backup/recovery-readiness', '/backup/verifications'])('says in the words of the page that %s could not be read', async (path) => {
+    serve({ status: 'healthy', verification: { total: 1 }, escalations: {} });
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) => (String(input).includes(path) ? makeJsonResponse({}, false, 503) : base(input, init)));
+    render(<BackupVerificationOverview />);
+    expect(await screen.findByText(/Server error/i)).toBeInTheDocument();
+    expect(screen.queryByText(/^Failed to load/)).toBeNull();
+  });
+
   it('does not take the rows of a read that failed in part for all of them', async () => {
     serve({ status: 'degraded', verification: { total: 80 }, escalations: { verificationFailures: 1 } });
     const base = fetchMock.getMockImplementation()!;

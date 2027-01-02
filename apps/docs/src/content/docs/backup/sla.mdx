@@ -60,7 +60,9 @@ A table of your SLA policies showing:
 - RPO and RTO targets (in minutes)
 - The devices and device groups it applies to: the names of the first three of each, then how many more; a device name opens the device
 - Active/inactive status
-- An **Edit** action and the on/off switch, for people whose role allows them. Changes need the organization write permission and two-factor authentication. A configuration cannot be deleted on this page; switch it off instead.
+- An **Edit** action, a **Remove** action and the on/off switch, for people whose role allows them. Changes need the organization write permission and two-factor authentication
+
+**Remove** asks first and names the devices and device groups that the configuration covers. It deletes the configuration together with its breach events, active and resolved, and cannot be undone. The backups, the devices and the device groups stay, and other SLA configurations go on measuring. To stop measuring and keep the events, switch the configuration off instead.
 
 ### Breach Events
 A chronological list of SLA events:

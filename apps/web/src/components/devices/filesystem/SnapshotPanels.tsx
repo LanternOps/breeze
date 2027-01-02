@@ -15,6 +15,7 @@ import { AlertCircle, Clock, FolderOpen, HardDrive } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { formatNumber } from '@/lib/i18n/format';
 import '@/lib/i18n';
+import { CHIP_TONE } from '../../shared/chipTones';
 import {
   collapseAncestorDirectories,
   formatBytes,
@@ -24,10 +25,10 @@ import {
 } from './filesystemTabUtils';
 
 const statusBadgeClasses: Record<string, string> = {
-  pending: 'bg-gray-500/15 text-gray-700 border-gray-500/30',
-  sent: 'bg-blue-500/15 text-blue-700 border-blue-500/30',
-  completed: 'bg-green-500/15 text-green-700 border-green-500/30',
-  failed: 'bg-red-500/15 text-red-700 border-red-500/30',
+  pending: CHIP_TONE.neutral,
+  sent: CHIP_TONE.info,
+  completed: CHIP_TONE.success,
+  failed: CHIP_TONE.danger,
 };
 
 type Props = {
@@ -66,7 +67,7 @@ export default function SnapshotPanels({ snapshot, thresholdEvents }: Props) {
         </div>
       )}
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-md border bg-muted/20 p-3">
           <p className="text-xs text-muted-foreground">{t('deviceFilesystemTab.lastScan')}</p>
           <p className="mt-1 text-sm font-medium">{formatDateTime(snapshot.capturedAt)}</p>
@@ -89,7 +90,7 @@ export default function SnapshotPanels({ snapshot, thresholdEvents }: Props) {
         </div>
         <div className="rounded-md border bg-muted/20 p-3">
           <p className="text-xs text-muted-foreground">{t('deviceFilesystemTab.scanPath')}</p>
-          <p className="mt-1 truncate text-sm font-medium">
+          <p className="mt-1 truncate text-sm font-medium" title={snapshot.scanPath ?? snapshot.path ?? undefined}>
             {snapshot.scanPath ?? snapshot.path ?? '-'}
           </p>
         </div>
@@ -111,7 +112,7 @@ export default function SnapshotPanels({ snapshot, thresholdEvents }: Props) {
         </div>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <div className="rounded-md border p-3" data-testid="filesystem-scan-summary">
           <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
             {t('deviceFilesystemTab.scanSummary')}
@@ -198,11 +199,11 @@ export default function SnapshotPanels({ snapshot, thresholdEvents }: Props) {
                   className="flex items-start justify-between gap-2 rounded bg-muted/20 px-2 py-1.5 text-xs"
                 >
                   <div className="min-w-0">
-                    <p className="truncate font-medium">{event.path}</p>
+                    <p className="truncate font-medium" title={event.path}>{event.path}</p>
                     <p className="text-muted-foreground">{formatDateTime(event.createdAt)}</p>
                   </div>
                   <span
-                    className={`inline-flex rounded-full border px-2 py-0.5 ${statusBadgeClasses[event.status] ?? 'bg-muted/30 text-muted-foreground border-muted'}`}
+                    className={`inline-flex rounded-full border px-2 py-0.5 ${statusBadgeClasses[event.status] ?? CHIP_TONE.neutral}`}
                   >
                     {event.status}
                   </span>
@@ -227,7 +228,7 @@ export default function SnapshotPanels({ snapshot, thresholdEvents }: Props) {
                   data-testid={`filesystem-largest-file-${index}`}
                   className="flex items-center justify-between gap-2 text-sm"
                 >
-                  <span className="truncate">{item.path ?? '-'}</span>
+                  <span className="truncate" title={item.path}>{item.path ?? '-'}</span>
                   <span className="shrink-0 whitespace-nowrap text-right font-medium tabular-nums">
                     {formatBytes(item.sizeBytes)}
                   </span>
@@ -258,7 +259,7 @@ export default function SnapshotPanels({ snapshot, thresholdEvents }: Props) {
                   data-testid={`filesystem-largest-directory-${index}`}
                   className="flex items-center justify-between gap-2 rounded bg-muted/20 px-2 py-1.5 text-sm"
                 >
-                  <span className="truncate">{item.path ?? '-'}</span>
+                  <span className="truncate" title={item.path}>{item.path ?? '-'}</span>
                   <span className="shrink-0 whitespace-nowrap text-right font-medium tabular-nums">
                     {item.estimated ? '≥' : ''}
                     {formatBytes(item.sizeBytes)}

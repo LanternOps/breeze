@@ -63,9 +63,9 @@ const ssrBranding = loginContext ? loginContext.branding : undefined;
 
       <!-- Right form panel -->
       <div class="flex flex-1 flex-col items-center justify-center px-6 py-12 sm:px-12">
-        <div class="w-full max-w-md">
+        <main class="w-full max-w-md">
           <slot />
-        </div>
+        </main>
         {footerLinks.length > 0 && (
           <footer class="mt-10 flex gap-4 text-xs text-muted-foreground">
             {footerLinks.map((link) => (

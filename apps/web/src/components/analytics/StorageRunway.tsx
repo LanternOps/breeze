@@ -11,12 +11,15 @@ import { useOpensRecords } from '../../hooks/useOpensRecords';
 import { useHashState } from '../../lib/useHashState';
 import { createCancellableRequest, type CancellableRequest } from '../../lib/cancellableRequest';
 import { throwIfNotOk } from '../../lib/httpError';
+import { orgScopeStamp } from '../../lib/orgScopeStamp';
 import { formatNumber } from '../../lib/i18n/format';
 import { formatStorage } from '../devices/storage/storageSize';
 import { EntityLink } from '../shared/EntityLink';
 import { EmptyState } from '../shared/EmptyState';
 import { loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
 import { LoadErrorState } from '../shared/states/LoadErrorState';
+import { StateRegion } from '../shared/states/StateRegion';
+import ReadFailed from '../shared/ReadFailed';
 import { DataCard, ResponsiveTable } from '../shared/ResponsiveTable';
 import {
   daysBetween,
@@ -34,10 +37,8 @@ const DAY_COUNT_HORIZON_DAYS = 90;
 /** A forecast computed longer ago than this many days says which day its figures are from. */
 const FRESH_FORECAST_DAYS = 1;
 
-type LoadState =
-  | { status: 'loading' }
-  | { status: 'error'; error: LoadError }
-  | { status: 'loaded'; response: StorageRunwayResponse };
+/** What was read last. Another page of the same window replaces it when it is there. */
+type Shown = { response: StorageRunwayResponse; within: RunwayWindow; scope: number };
 
 // --- Response validation -------------------------------------------------
 // Every field of every row is checked, and one bad row fails the whole
@@ -127,7 +128,9 @@ export default function StorageRunway({ refreshToken }: { refreshToken: number }
     keepInAddress(change);
     setView(parseAnalyticsHash(window.location.hash));
   }, [setView]);
-  const [state, setState] = useState<LoadState>({ status: 'loading' });
+  const [shown, setShown] = useState<Shown | null>(null);
+  const [failure, setFailure] = useState<{ error: LoadError; within: RunwayWindow; count: number } | null>(null);
+  const [loading, setLoading] = useState(true);
   const requestRef = useRef<CancellableRequest | null>(null);
 
   const load = useCallback(async () => {
@@ -136,7 +139,10 @@ export default function StorageRunway({ refreshToken }: { refreshToken: number }
     requestRef.current?.cancel();
     const request = createCancellableRequest();
     requestRef.current = request;
-    setState({ status: 'loading' });
+    const scope = orgScopeStamp();
+    // Rows of the organization that was in view before do not stand in for the new ones.
+    setShown((prev) => (prev && prev.scope !== scope ? null : prev));
+    setLoading(true);
     try {
       const response = await fetchWithAuth(
         `/analytics/storage-runway?withinDays=${windowDays}&page=${page}&limit=${PAGE_SIZE}`,
@@ -152,11 +158,17 @@ export default function StorageRunway({ refreshToken }: { refreshToken: number }
         show({ page: 1 });
         return;
       }
-      setState({ status: 'loaded', response: parsed });
+      setShown({ response: parsed, within: windowDays, scope });
+      setFailure(null);
+      setLoading(false);
     } catch (err) {
       if (request.cancelled) return;
       console.error('[StorageRunway] failed to load the storage runway', err);
-      setState({ status: 'error', error: loadErrorFromThrown(err) ?? { kind: 'error', retryable: true } });
+      const error: LoadError = loadErrorFromThrown(err) ?? { kind: 'error', retryable: true };
+      const gone = error.kind === 'forbidden' || error.kind === 'notFound';
+      setShown((prev) => (gone || prev?.scope !== orgScopeStamp() ? null : prev));
+      setFailure((prev) => ({ error, within: windowDays, count: (prev?.count ?? 0) + 1 }));
+      setLoading(false);
     } finally {
       request.settle();
     }
@@ -169,6 +181,17 @@ export default function StorageRunway({ refreshToken }: { refreshToken: number }
   }, [load]);
 
   const chooseWindow = (option: RunwayWindow) => show({ within: option, page: 1 });
+
+  // Rows of another window would pass for the chosen one's.
+  const kept = shown?.within === windowDays ? shown.response : null;
+  const error = failure && failure.within === windowDays ? failure.error : null;
+
+  const turnTo = (target: number) => {
+    if (loading) return;
+    // The address names it already: it was asked for and failed.
+    if (target === page) void load();
+    else show({ page: target });
+  };
 
   const today = utcToday();
 
@@ -324,7 +347,7 @@ export default function StorageRunway({ refreshToken }: { refreshToken: number }
           <span>{gatheringCount > 0 ? gatheringLine(gatheringCount) : null}</span>
           {hasPrevious || hasNext ? (
             <div className="flex items-center gap-3">
-              <span data-testid="storage-runway-paging" className="whitespace-nowrap tabular-nums">
+              <span role="status" data-testid="storage-runway-paging" className="whitespace-nowrap tabular-nums">
                 {t('analytics.storageRunway.range', {
                   from: formatNumber(from),
                   to: formatNumber(to),
@@ -334,18 +357,19 @@ export default function StorageRunway({ refreshToken }: { refreshToken: number }
               <button
                 type="button"
                 data-testid="storage-runway-prev"
-                disabled={!hasPrevious}
-                onClick={() => show({ page: pagination.page - 1 })}
-                className="h-9 rounded-md border px-3 text-sm font-medium text-foreground hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+                // Not `disabled`, which would drop the focus while the page is read and on the last one.
+                aria-disabled={!hasPrevious || loading}
+                onClick={() => { if (hasPrevious) turnTo(pagination.page - 1); }}
+                className="h-9 rounded-md border px-3 text-sm font-medium text-foreground hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
               >
                 {t('analytics.storageRunway.previous')}
               </button>
               <button
                 type="button"
                 data-testid="storage-runway-next"
-                disabled={!hasNext}
-                onClick={() => show({ page: pagination.page + 1 })}
-                className="h-9 rounded-md border px-3 text-sm font-medium text-foreground hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+                aria-disabled={!hasNext || loading}
+                onClick={() => { if (hasNext) turnTo(pagination.page + 1); }}
+                className="h-9 rounded-md border px-3 text-sm font-medium text-foreground hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
               >
                 {t('analytics.storageRunway.next')}
               </button>
@@ -386,25 +410,41 @@ export default function StorageRunway({ refreshToken }: { refreshToken: number }
         </div>
       </div>
 
-      <div className="mt-4">
-        {state.status === 'loading' ? (
-          <div data-testid="storage-runway-loading" className="flex items-center justify-center py-12">
-            <div className="text-center">
-              <div className="mx-auto h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-              <p className="mt-3 text-sm text-muted-foreground">{t('common:states.loading')}</p>
+      <StateRegion label={t('analytics.storageRunway.title')} className="mt-4">
+        {kept ? (
+          <div className="space-y-3">
+            {error && (
+              <ReadFailed
+                // A new one for each failure, so that a second one is read out too.
+                key={failure?.count}
+                variant="warning"
+                message={t('analytics.storageRunway.loadError')}
+                onRetry={() => void load()}
+                retrying={loading}
+                testId="storage-runway-stale"
+                retryTestId="storage-runway-stale-retry"
+              />
+            )}
+            <div aria-busy={loading} className={`transition-opacity ${loading ? 'opacity-60' : ''}`}>
+              {renderList(kept)}
             </div>
           </div>
-        ) : state.status === 'error' ? (
+        ) : error && !loading ? (
           <LoadErrorState
-            error={state.error}
+            error={error}
             title={t('analytics.storageRunway.loadError')}
             onRetry={() => void load()}
             testId="storage-runway-error"
           />
         ) : (
-          renderList(state.response)
+          <div data-testid="storage-runway-loading" data-state-loading="" className="flex items-center justify-center py-12">
+            <div className="text-center">
+              <div className="mx-auto h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
+              <p className="mt-3 text-sm text-muted-foreground">{t('common:states.loading')}</p>
+            </div>
+          </div>
         )}
-      </div>
+      </StateRegion>
     </section>
   );
 }

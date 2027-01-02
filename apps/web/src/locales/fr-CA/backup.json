@@ -448,7 +448,12 @@
     "size": "Taille",
     "simulated": "simulé",
     "historyNotRead": "L’historique des vérifications n’a pas pu être lu",
-    "readinessNotRead": "L’état de préparation à la récupération n’a pas pu être lu"
+    "readinessNotRead": "L’état de préparation à la récupération n’a pas pu être lu",
+    "severity": {
+      "high": "Risque élevé :",
+      "medium": "Risque moyen :",
+      "low": "Risque faible :"
+    }
   },
   "deviceBackupTab": {
     "loadingBackupData": "Chargement des données de sauvegarde...",
@@ -653,7 +658,7 @@
     "hyperVBackup": "Hyper-V Soutien",
     "manageVmsCheckpointsRestoreAsVmAndInstant": "Gérer les VM, les points de contrôle, la restauration en tant que VM et les opérations de démarrage instantané.",
     "manageVmsCheckpointsAndRestoreAsVm": "Gérez les VM, les points de contrôle et les opérations de restauration en tant que VM.",
-    "discoverHyperVHost": "Découvrez Hyper-V hôte",
+    "discoverHyperVHost": "Hôte Hyper-V à analyser",
     "selectProtectedHost": "Sélectionner l’hôte protégé",
     "noProtectedHyperVHosts": "Pas d’hôtes protégés Hyper-V",
     "noTargetsTitle": "Aucun hôte Hyper-V disponible pour la découverte",
@@ -1274,7 +1279,20 @@
     "switchedOff": "La configuration SLA « {{name}} » est inactive. Elle n’est plus mesurée.",
     "configsObject": "configurations SLA",
     "eventsObject": "violations",
-    "earlyAccess": "La surveillance des SLA de sauvegarde est en accès anticipé. Le suivi de la conformité RPO/RTO et les alertes de manquement fonctionnent, mais les seuils et les délais de détection peuvent devoir être ajustés."
+    "earlyAccess": "La surveillance des SLA de sauvegarde est en accès anticipé. Le suivi de la conformité RPO/RTO et les alertes de manquement fonctionnent, mais les seuils et les délais de détection peuvent devoir être ajustés.",
+    "removal": {
+      "title": "Retirer la configuration SLA « {{name}} »?",
+      "loses": "Cette configuration ne mesure plus les sauvegardes de ces cibles et ne signale plus leurs manquements :",
+      "noTargets": "Elle ne cible aucun appareil ni aucun groupe d’appareils.",
+      "events": "Ses événements de manquement, actifs et résolus, sont supprimés avec elle. Cette action est irréversible.",
+      "stays": "Les sauvegardes, les appareils et les groupes d’appareils sont conservés. Les autres configurations SLA continuent de mesurer.",
+      "switchOffInstead": "Pour cesser de mesurer et conserver les événements, désactivez plutôt la configuration.",
+      "done": "La configuration SLA « {{name}} » a été retirée.",
+      "failed": "Impossible de retirer la configuration SLA. Veuillez réessayer.",
+      "gone": "La configuration SLA était déjà retirée.",
+      "notKnown": "On ne sait pas si la configuration SLA a été retirée. La liste ci-dessous a été relue.",
+      "covers": "Elle couvre :"
+    }
   },
   "snapshotBrowser": {
     "loadingSnapshots": "Chargement des instantanés...",
@@ -1391,7 +1409,11 @@
     "diskGb": "Disque (GB)",
     "configureResourcesForTheVirtualMachine": "Configurez les ressources de la machine virtuelle.",
     "readingHardware": "Lecture du matériel de la machine sauvegardée…",
-    "suggestedNotMeasured": "La mémoire, le processeur et le disque sont une simple suggestion, pas les valeurs mesurées de la machine sauvegardée. Vérifiez-les avant de commencer."
+    "suggestedNotMeasured": "La mémoire, le processeur et le disque sont une simple suggestion, pas les valeurs mesurées de la machine sauvegardée. Vérifiez-les avant de commencer.",
+    "suggestedMemoryAndCpu": "La mémoire et le processeur sont une simple suggestion, pas les valeurs mesurées de la machine sauvegardée. Vérifiez-les avant de commencer.",
+    "rebuiltDiskSize": "Le nouveau disque prend la taille du disque système de la machine sauvegardée.",
+    "noVmToSize": "Breeze écrit une image de disque et ne crée aucune machine virtuelle : il n’y a donc ni mémoire ni processeur à régler.",
+    "sizedWithVm": "Si vous restaurez sur un hôte Windows et saisissez un nom de VM à l’étape {{step}}, vous les réglez ici."
   },
   "vMRestoreWizard": {
     "loadingVmRestoreOptions": "Chargement des options de restauration de la VM...",
@@ -1454,8 +1476,8 @@
     "waitingForEstimate": "La restauration pourra démarrer une fois la taille de la machine sauvegardée lue.",
     "snapshotNotVmRestorable": "Cette sauvegarde ne peut pas devenir une machine virtuelle. Choisissez une sauvegarde de fichiers ou d'image système.",
     "noSuitableBackup": "Aucune de ces sauvegardes ne peut être restaurée comme machine virtuelle.",
-    "unsuitableBackups_one": "{{formatted}} sauvegarde n'est pas affichée, car elle ne peut pas devenir une machine virtuelle ici. Les sauvegardes SQL Server et Hyper-V se restaurent dans leurs propres onglets.",
-    "unsuitableBackups_other": "{{formatted}} sauvegardes ne sont pas affichées, car elles ne peuvent pas devenir une machine virtuelle ici. Les sauvegardes SQL Server et Hyper-V se restaurent dans leurs propres onglets.",
+    "unsuitableBackups_one": "{{formatted}} sauvegarde n'est pas affichée, car elle ne peut pas devenir une machine virtuelle ici.",
+    "unsuitableBackups_other": "{{formatted}} sauvegardes ne sont pas affichées, car elles ne peuvent pas devenir une machine virtuelle ici.",
     "chooseASnapshotToContinue": "Choisissez un instantané pour continuer.",
     "chooseATargetHostToContinue": "Choisissez un hôte cible pour continuer.",
     "enterSpecsToContinue": "Entrez au moins 512 Mo de mémoire et 1 processeur, en nombres entiers, pour continuer.",
@@ -1467,7 +1489,9 @@
     "startFullRestore": "Lancer la restauration complète",
     "startInstantBoot": "Lancer le boot instantané",
     "fullRestoreStarted": "La restauration de la VM a été lancée.",
-    "instantBootStarted": "Boot instantané lancé. La VM sera disponible sous peu."
+    "instantBootStarted": "Boot instantané lancé. La VM sera disponible sous peu.",
+    "restoredByApi": "Il n’y a pas encore de page pour cela : restaurez les sauvegardes SQL Server et Hyper-V au moyen de l’API.",
+    "apiDocumentation": "Documentation de l’API"
   },
   "vaultConfigDialog": {
     "device": "Appareil",
@@ -1812,7 +1836,7 @@
       "vmInstantBoot": "Démarrage instantané de VM",
       "hypervRestore": "Restauration Hyper-V",
       "mssqlRestore": "Restauration SQL Server",
-      "bmrRecover": "Récupération bare-metal (support de démarrage)",
+      "bmrRecover": "Récupération bare-metal (sur l’appareil en marche)",
       "bareMetalRebuild": "Reconstruction bare-metal (moteur de reconstruction)"
     },
     "rebuildHost": "Hôte de reconstruction",
@@ -1970,7 +1994,30 @@
       "completed": "Terminé"
     },
     "fileIndexFailed": "L’index des fichiers de cet instantané n’a pas pu être créé. Sans lui, les fichiers conservés dans des sauvegardes antérieures ne peuvent pas être restaurés.",
-    "fileIndexNotMade": "Aucun index de fichiers vérifié n’a encore été créé pour cet instantané. Breeze le demande lorsque la machine démarre depuis le support de récupération."
+    "fileIndexNotMade": "Aucun index de fichiers vérifié n’a encore été créé pour cet instantané. Breeze le demande lorsque la machine démarre depuis le support de récupération.",
+    "unused": {
+      "validUntil": "Personne n’a encore utilisé le code. Il est valide jusqu’au {{time}} et, d’ici là, aucune nouvelle récupération de cet appareil ne peut commencer.",
+      "ranOut": "Le code a expiré ({{time}}) et personne ne l’a utilisé. Tant que la récupération n’est pas annulée, aucune autre ne peut commencer pour cet appareil.",
+      "cancel": "Annuler la récupération",
+      "cancelTitle": "Annuler cette récupération?",
+      "cancelEnds": "La récupération se termine définitivement et son code ne fonctionnera plus jamais. Ensuite, un nouveau code peut être créé pour cet appareil.",
+      "cancelKeeps": "La sauvegarde et l’appareil restent tels quels.",
+      "keep": "Conserver la récupération",
+      "cancelNotAllowed": "Votre rôle ne permet pas d’annuler des récupérations.",
+      "cancelled": "Récupération annulée",
+      "cancelledToast": "La récupération de {{name}} a été annulée. Un nouveau code peut maintenant être créé.",
+      "cancelFailed": "Impossible d’annuler la récupération. Veuillez réessayer.",
+      "cancelNotKnown": "On ne sait pas si la récupération a été annulée. Son état ci-dessous l’indiquera dès que Breeze pourra de nouveau la lire.",
+      "changed": "Rien n’a été annulé : la récupération a changé entre-temps.",
+      "notRead": "Rien n’a été annulé : la récupération n’a pas pu être lue. Veuillez réessayer.",
+      "blocked": "Une autre récupération de cet appareil n’est pas terminée; aucune nouvelle ne peut donc commencer.",
+      "blockedBelow": "Une autre récupération de cet appareil n’est pas terminée; aucune nouvelle ne peut donc commencer. Elle est affichée ci-dessous.",
+      "blockedNotRead": "Une autre récupération de cet appareil n’est pas terminée; aucune nouvelle ne peut donc commencer. Elle n’a pas pu être lue. Créez le code de nouveau pour la voir.",
+      "cancelAfter": "Ensuite, cette récupération pourra être annulée ici.",
+      "startedByPlan": "Cette récupération fait partie de l’exécution d’un plan de reprise. Elle ne peut être annulée que là.",
+      "startedByHost": "Cette récupération s’exécute sur un hôte de reconstruction. Elle n’a pas besoin de code.",
+      "blockedEnded": "Une autre récupération de cet appareil faisait obstacle et vient de se terminer. Créez le code de nouveau."
+    }
   },
   "backupHealth": {
     "title": "État des sauvegardes",
@@ -2184,7 +2231,7 @@
     },
     "storage": {
       "label": "Problème de stockage",
-      "hint": "Breeze n’a pas pu écrire dans la destination de sauvegarde, ou l’autorisation de téléversement a expiré. Testez la configuration du stockage et vérifiez ses identifiants et l’espace libre."
+      "hint": "Breeze n’a pas pu écrire dans la destination de sauvegarde, ou l’autorisation de téléversement a expiré. Lancez « Tester la connexion » sur la destination et vérifiez ses identifiants et l’espace libre."
     },
     "device_disk_low": {
       "label": "Espace disque insuffisant sur l’appareil",
@@ -2261,7 +2308,7 @@
     },
     "destination": {
       "title": "{{name}} : la dernière sauvegarde a échoué sur {{failing}} appareils sur {{total}}",
-      "refusing": "La destination de sauvegarde refuse les requêtes ou indique que le bucket ou ses objets sont manquants. Vérifiez que la clé d’accès est valide et permet l’écriture, que le bucket existe toujours, ainsi que sa stratégie et ses règles de cycle de vie. Testez ensuite la connexion.",
+      "refusing": "La destination de sauvegarde refuse les requêtes ou indique que le bucket ou ses objets sont manquants. Vérifiez que la clé d’accès est valide et permet l’écriture, que le bucket existe toujours, ainsi que sa stratégie et ses règles de cycle de vie. Lancez ensuite « Tester la connexion ».",
       "link": "Ouvrir les profils de sauvegarde pour tester la connexion"
     }
   },

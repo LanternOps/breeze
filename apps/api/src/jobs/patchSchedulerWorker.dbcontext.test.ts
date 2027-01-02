@@ -284,6 +284,22 @@ describe('patchSchedulerWorker.scanAndCreateJobs — DB context boundaries (#189
     ];
   }
 
+  // A job from before the update holds the name that the zone had then.
+  it.each([
+    ['none for the same zone under its former name', 'Asia/Calcutta', 0],
+    ['one when the job there is of another zone', 'Asia/Dubai', 1],
+  ])('creates %s', async (_label, resolvedTimezone, created) => {
+    vi.setSystemTime(new Date('2026-06-24T20:30:00.000Z')); // 02:00 on 25 June in India
+    const [policies, assignments, found, contexts] = dueOnePolicyOneDevice();
+    selectResults = [
+      policies!, assignments!, found!,
+      [{ ...(contexts![0] as object), siteTimezone: 'Asia/Calcutta' }],
+      [{ id: 'job-0', targets: { resolvedTimezone, scheduleOccurrenceKey: '2026-06-25T02:00' } }],
+    ];
+
+    expect((await scanAndCreateJobs()).created).toBe(created);
+  });
+
   function dueOnePolicyManyDevices(ids: string[]) {
     const [policies, assignments, , , existing] = dueOnePolicyOneDevice();
     return [

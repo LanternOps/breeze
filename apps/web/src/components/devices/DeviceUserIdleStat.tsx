@@ -17,12 +17,15 @@ export type ActiveSession = {
 };
 
 // The session that best represents "the user at this device": the console
-// session when present, otherwise the least-idle active session.
+// session when present, otherwise the least-idle active session. A
+// disconnected session counts only when there is no other: a console session
+// stays behind, disconnected, while its user or another one works over RDP.
 export function selectIdleSession(sessions: ActiveSession[]): ActiveSession | null {
   if (sessions.length === 0) return null;
-  const consoleSession = sessions.find((s) => s.sessionType === 'console');
+  const connected = sessions.filter((s) => s.activityState !== 'disconnected');
+  const consoleSession = connected.find((s) => s.sessionType === 'console');
   if (consoleSession) return consoleSession;
-  return [...sessions].sort(
+  return [...(connected.length > 0 ? connected : sessions)].sort(
     (a, b) => (a.idleMinutes ?? Number.POSITIVE_INFINITY) - (b.idleMinutes ?? Number.POSITIVE_INFINITY)
   )[0];
 }

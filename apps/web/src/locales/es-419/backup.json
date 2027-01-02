@@ -448,7 +448,12 @@
     "size": "Tamaño",
     "simulated": "simulado",
     "historyNotRead": "No se pudo leer el historial de verificaciones",
-    "readinessNotRead": "No se pudo leer la preparación para la recuperación"
+    "readinessNotRead": "No se pudo leer la preparación para la recuperación",
+    "severity": {
+      "high": "Riesgo alto:",
+      "medium": "Riesgo medio:",
+      "low": "Riesgo bajo:"
+    }
   },
   "deviceBackupTab": {
     "loadingBackupData": "Cargando datos de copia de seguridad...",
@@ -653,7 +658,7 @@
     "hyperVBackup": "Copia de seguridad de Hyper-V",
     "manageVmsCheckpointsRestoreAsVmAndInstant": "Administre máquinas virtuales, puntos de control, restauración como VM y operaciones de arranque instantáneo.",
     "manageVmsCheckpointsAndRestoreAsVm": "Administre VM, puntos de control y operaciones de restauración como VM.",
-    "discoverHyperVHost": "Descubra el host Hyper-V",
+    "discoverHyperVHost": "Host Hyper-V que descubrir",
     "selectProtectedHost": "Seleccionar host protegido",
     "noProtectedHyperVHosts": "Sin hosts Hyper-V protegidos",
     "noTargetsTitle": "No hay hosts Hyper-V disponibles para la detección",
@@ -1274,7 +1279,20 @@
     "switchedOff": "La configuración de SLA «{{name}}» está inactiva. Ya no se mide.",
     "configsObject": "configuraciones de SLA",
     "eventsObject": "incumplimientos",
-    "earlyAccess": "La supervisión de SLA de copias de seguridad está en acceso anticipado. El seguimiento del cumplimiento de RPO/RTO y las alertas de incumplimiento funcionan, pero puede ser necesario ajustar los umbrales y los tiempos de detección."
+    "earlyAccess": "La supervisión de SLA de copias de seguridad está en acceso anticipado. El seguimiento del cumplimiento de RPO/RTO y las alertas de incumplimiento funcionan, pero puede ser necesario ajustar los umbrales y los tiempos de detección.",
+    "removal": {
+      "title": "¿Eliminar la configuración de SLA «{{name}}»?",
+      "loses": "Esta configuración deja de medir las copias de seguridad de estos destinos y de notificar sus incumplimientos:",
+      "noTargets": "No tiene dispositivos ni grupos de dispositivos como destino.",
+      "events": "Sus eventos de incumplimiento, activos y resueltos, se eliminan con ella. Esto no se puede deshacer.",
+      "stays": "Las copias de seguridad, los dispositivos y los grupos de dispositivos se conservan. Las demás configuraciones de SLA siguen midiendo.",
+      "switchOffInstead": "Para dejar de medir y conservar los eventos, desactive la configuración en su lugar.",
+      "done": "Se eliminó la configuración de SLA «{{name}}».",
+      "failed": "No se pudo eliminar la configuración de SLA. Inténtelo de nuevo.",
+      "gone": "La configuración de SLA ya se había eliminado.",
+      "notKnown": "No se sabe si la configuración de SLA se eliminó. La lista de abajo se volvió a leer.",
+      "covers": "Abarca:"
+    }
   },
   "snapshotBrowser": {
     "loadingSnapshots": "Cargando instantáneas...",
@@ -1391,7 +1409,11 @@
     "diskGb": "Disco (GB)",
     "configureResourcesForTheVirtualMachine": "Configure los recursos de la máquina virtual.",
     "readingHardware": "Leyendo el hardware del equipo respaldado…",
-    "suggestedNotMeasured": "La memoria, la CPU y el disco son solo una sugerencia, no los valores medidos del equipo respaldado. Compruébelos antes de empezar."
+    "suggestedNotMeasured": "La memoria, la CPU y el disco son solo una sugerencia, no los valores medidos del equipo respaldado. Compruébelos antes de empezar.",
+    "suggestedMemoryAndCpu": "La memoria y la CPU son solo una sugerencia, no los valores medidos del equipo respaldado. Compruébelos antes de empezar.",
+    "rebuiltDiskSize": "El disco nuevo tendrá el tamaño del disco del sistema del equipo respaldado.",
+    "noVmToSize": "Breeze escribe una imagen de disco y no crea ninguna máquina virtual, así que no hay memoria ni CPU que configurar.",
+    "sizedWithVm": "Si restaura en un host Windows e introduce un nombre de VM en el paso {{step}}, se configuran aquí."
   },
   "vMRestoreWizard": {
     "loadingVmRestoreOptions": "Cargando opciones de restauración de VM...",
@@ -1454,8 +1476,8 @@
     "waitingForEstimate": "La restauración puede iniciarse cuando se haya leído el tamaño de la máquina respaldada.",
     "snapshotNotVmRestorable": "Esta copia de seguridad no puede convertirse en una máquina virtual. Elige una copia de archivos o de imagen del sistema.",
     "noSuitableBackup": "Ninguna de estas copias de seguridad puede restaurarse como máquina virtual.",
-    "unsuitableBackups_one": "{{formatted}} copia de seguridad no aparece porque aquí no puede convertirse en una máquina virtual. Las copias de SQL Server y Hyper-V se restauran en sus propias pestañas.",
-    "unsuitableBackups_other": "{{formatted}} copias de seguridad no aparecen porque aquí no pueden convertirse en una máquina virtual. Las copias de SQL Server y Hyper-V se restauran en sus propias pestañas.",
+    "unsuitableBackups_one": "{{formatted}} copia de seguridad no aparece porque aquí no puede convertirse en una máquina virtual.",
+    "unsuitableBackups_other": "{{formatted}} copias de seguridad no aparecen porque aquí no pueden convertirse en una máquina virtual.",
     "chooseASnapshotToContinue": "Elige una instantánea para continuar.",
     "chooseATargetHostToContinue": "Elige un host de destino para continuar.",
     "enterSpecsToContinue": "Introduzca al menos 512 MB de memoria y 1 CPU, en números enteros, para continuar.",
@@ -1467,7 +1489,9 @@
     "startFullRestore": "Iniciar restauración completa",
     "startInstantBoot": "Iniciar arranque instantáneo",
     "fullRestoreStarted": "La restauración de la VM se inició.",
-    "instantBootStarted": "Arranque instantáneo iniciado. La VM estará disponible en breve."
+    "instantBootStarted": "Arranque instantáneo iniciado. La VM estará disponible en breve.",
+    "restoredByApi": "Todavía no hay una página para ello: restaure las copias de SQL Server y Hyper-V mediante la API.",
+    "apiDocumentation": "Documentación de la API"
   },
   "vaultConfigDialog": {
     "device": "Dispositivo",
@@ -1812,7 +1836,7 @@
       "vmInstantBoot": "Arranque instantáneo de VM",
       "hypervRestore": "Restauración de Hyper-V",
       "mssqlRestore": "Restauración de SQL Server",
-      "bmrRecover": "Recuperación bare-metal (medio de arranque)",
+      "bmrRecover": "Recuperación bare-metal (en el dispositivo encendido)",
       "bareMetalRebuild": "Reconstrucción bare-metal (motor de reconstrucción)"
     },
     "rebuildHost": "Host de reconstrucción",
@@ -1970,7 +1994,30 @@
       "completed": "Completado"
     },
     "fileIndexFailed": "No se pudo crear el índice de archivos de esta instantánea. Sin él no se pueden restaurar los archivos guardados en copias anteriores.",
-    "fileIndexNotMade": "Todavía no se ha creado un índice de archivos verificado para esta instantánea. Breeze lo solicita cuando el equipo arranca desde el medio de recuperación."
+    "fileIndexNotMade": "Todavía no se ha creado un índice de archivos verificado para esta instantánea. Breeze lo solicita cuando el equipo arranca desde el medio de recuperación.",
+    "unused": {
+      "validUntil": "Nadie ha usado el código todavía. Es válido hasta {{time}} y, mientras lo sea, no puede empezar otra recuperación de este dispositivo.",
+      "ranOut": "El código caducó ({{time}}) y nadie lo usó. Hasta que se cancele la recuperación, no puede empezar otra de este dispositivo.",
+      "cancel": "Cancelar recuperación",
+      "cancelTitle": "¿Cancelar esta recuperación?",
+      "cancelEnds": "La recuperación termina definitivamente y su código no volverá a funcionar. Después se puede crear un código nuevo para este dispositivo.",
+      "cancelKeeps": "La copia de seguridad y el dispositivo quedan como están.",
+      "keep": "Mantener la recuperación",
+      "cancelNotAllowed": "Su rol no permite cancelar recuperaciones.",
+      "cancelled": "Recuperación cancelada",
+      "cancelledToast": "La recuperación de {{name}} se canceló. Ya se puede crear un código nuevo.",
+      "cancelFailed": "No se pudo cancelar la recuperación. Inténtelo de nuevo.",
+      "cancelNotKnown": "No se sabe si la recuperación se canceló. Su estado, más abajo, lo mostrará en cuanto Breeze pueda volver a leerla.",
+      "changed": "No se canceló nada: la recuperación cambió mientras tanto.",
+      "notRead": "No se canceló nada: no se pudo leer la recuperación. Inténtelo de nuevo.",
+      "blocked": "Otra recuperación de este dispositivo no ha terminado, por lo que no puede empezar una nueva.",
+      "blockedBelow": "Otra recuperación de este dispositivo no ha terminado, por lo que no puede empezar una nueva. Se muestra más abajo.",
+      "blockedNotRead": "Otra recuperación de este dispositivo no ha terminado, por lo que no puede empezar una nueva. No se pudo leer. Cree el código de nuevo para verla.",
+      "cancelAfter": "Después, esta recuperación se podrá cancelar aquí.",
+      "startedByPlan": "Esta recuperación pertenece a la ejecución de un plan de recuperación. Solo se puede cancelar allí.",
+      "startedByHost": "Esta recuperación se ejecuta en un host de reconstrucción. No necesita código.",
+      "blockedEnded": "Otra recuperación de este dispositivo lo impedía y acaba de terminar. Cree el código de nuevo."
+    }
   },
   "backupHealth": {
     "title": "Estado de las copias de seguridad",
@@ -2184,7 +2231,7 @@
     },
     "storage": {
       "label": "Problema de almacenamiento",
-      "hint": "Breeze no pudo escribir en el destino de la copia de seguridad, o la autorización de carga caducó. Pruebe la configuración de almacenamiento y revise sus credenciales y el espacio libre."
+      "hint": "Breeze no pudo escribir en el destino de la copia de seguridad, o la autorización de carga caducó. Ejecute Probar conexión en el destino y revise sus credenciales y el espacio libre."
     },
     "device_disk_low": {
       "label": "Espacio insuficiente en el dispositivo",
@@ -2261,7 +2308,7 @@
     },
     "destination": {
       "title": "{{name}}: la última copia de seguridad falló en {{failing}} de {{total}} dispositivos",
-      "refusing": "El destino de copia de seguridad rechaza las solicitudes o indica que faltan el bucket o sus objetos. Compruebe que la clave de acceso sea válida y pueda escribir, que el bucket aún exista, y su política y reglas de ciclo de vida. Luego pruebe la conexión.",
+      "refusing": "El destino de copia de seguridad rechaza las solicitudes o indica que faltan el bucket o sus objetos. Compruebe que la clave de acceso sea válida y pueda escribir, que el bucket aún exista, y su política y reglas de ciclo de vida. Luego ejecute Probar conexión.",
       "link": "Abrir perfiles de copia de seguridad para probar la conexión"
     }
   },

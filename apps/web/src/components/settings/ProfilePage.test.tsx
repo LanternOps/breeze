@@ -265,7 +265,7 @@ describe('ProfilePage avatar settings', () => {
     await screen.findByText('avatar.png');
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Picture change saved, but your name could not be updated: Name update rejected');
+    expect((await screen.findByText('Picture change saved, but your name could not be updated: Name update rejected')).closest('[role="alert"]')).not.toBeNull();
     expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
     expect(screen.getByTestId('avatar-dropzone').querySelector('img')?.getAttribute('src')).toBe('/api/v1/users/user-1/avatar?v=2');
     expect(showToastMock).not.toHaveBeenCalled();

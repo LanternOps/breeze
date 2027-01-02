@@ -17,6 +17,17 @@ const entry = (dataNote: string | null) => [{ entryId: 'e1', slug: 's', name: 'P
 
 beforeEach(() => { fetchWithAuth.mockReset(); showToast.mockReset(); });
 
+/** What happened, in order; the read of the list never ends. */
+const inOrder = () => {
+  const steps: string[] = [];
+  showToast.mockImplementation((toast: { type: string }) => { steps.push(toast.type); });
+  return {
+    steps,
+    onClose: vi.fn(() => { steps.push('closed'); }),
+    onSaved: vi.fn(() => { steps.push('read'); return new Promise<void>(() => {}); }),
+  };
+};
+
 describe('ConnectionDrawer', () => {
   it('saves name and geo with one PATCH and closes', async () => {
     fetchWithAuth.mockResolvedValueOnce(jsonRes({ id: CONN, configVersion: 3 }));
@@ -347,5 +358,42 @@ describe('ConnectionDrawer', () => {
     render(<ConnectionDrawer connection={stored} initialKind={stored ? undefined : 'openai_compatible'} catalog={[]} catalogEnabled={false} onClose={onClose} onSaved={vi.fn()} />);
     fireEvent.click(screen.getByTestId('ai-connection-cancel'));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the drawer does not wait for the list', () => {
+  const type = (id: string, value: string) => fireEvent.change(screen.getByTestId(id), { target: { value } });
+  const save = () => fireEvent.click(screen.getByTestId('ai-connection-save'));
+  const gateway = { ...GATEWAY_CONNECTION };
+
+  it.each([
+    ['a changed name', connection, () => { type('ai-connection-name', 'Prod'); save(); }],
+    ['a new key', null, () => { type('ai-connection-key', KEY); save(); }],
+    ['a renamed gateway', gateway, () => { type('ai-connection-openai-name', 'Other'); save(); }],
+    ['a disconnected connection', connection, () => {
+      fireEvent.click(screen.getByTestId('ai-connection-disconnect'));
+      fireEvent.click(screen.getByTestId('ai-connection-disconnect-confirm'));
+    }],
+  ])('%s: closes, says so, and only then has the list read', async (_what, edited, act) => {
+    fetchWithAuth.mockResolvedValue(jsonRes({ id: CONN }));
+    const { steps, onClose, onSaved } = inOrder();
+    render(<ConnectionDrawer connection={edited} catalog={[]} catalogEnabled={false} onClose={onClose} onSaved={onSaved} />);
+    act();
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    await waitFor(() => expect(steps).toEqual(['closed', 'success', 'read']));
+  });
+
+  it('a gateway of which only the address was saved: the same, with what was not saved', async () => {
+    fetchWithAuth
+      .mockResolvedValueOnce(jsonRes({ id: CONN }))
+      .mockResolvedValueOnce(jsonRes({ error: 'boom', code: 'write_failed' }, 500));
+    const { steps, onClose, onSaved } = inOrder();
+    render(<ConnectionDrawer connection={gateway} catalog={[]} catalogEnabled={false} onClose={onClose} onSaved={onSaved} />);
+    type('ai-connection-openai-base-url', 'https://new.example.com/v1');
+    type('ai-connection-openai-api-key', KEY);
+    type('ai-connection-openai-name', 'Other');
+    save();
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    await waitFor(() => expect(steps).toEqual(['error', 'closed', 'warning', 'read']));
   });
 });

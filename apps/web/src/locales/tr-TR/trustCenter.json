@@ -6,5 +6,23 @@
     "unpublishedNote": "Dışa aktarmayı etkinleştirmek için sayfanızı yayımlayın.",
     "failed": "Dışa aktarma indirilemedi. Tekrar deneyin.",
     "publishedOnlyNote": "Herkese açık sayfanızın gösterdiklerini dışa aktarır."
-  }
+  },
+  "conflict": {
+    "title": "“{{field}}” bu sırada başka bir yerde değiştirildi. Hangi değerin kalacağını seçin.",
+    "saved": "Şu an kayıtlı",
+    "own": "Sizinki",
+    "useSaved": "Kayıtlı değeri kullan",
+    "keepMine": "Benimkini koru",
+    "takenOver": "Bu sırada başka bir yerde değiştirildi ve burada güncellendi: {{fields}}.",
+    "empty": "Boş",
+    "unread": "Sayfa bu sırada değiştirildi ve yeniden okunamadı. Hiçbir şey kaydedilmedi, metniniz duruyor. Birazdan yeniden kaydedin.",
+    "changedAgain": "Siz kaydederken sayfa bir kez daha değiştirildi. Hiçbir şey kaydedilmedi, metniniz duruyor. Yeniden kaydedin.",
+    "switchSetBack": "Bu ayar bu sırada başka bir yerde değiştirildi, bu yüzden anahtarınız eski konumuna döndü. Güncel durumu kontrol edip yeniden değiştirin.",
+    "declarationChanged": "Bu beyan bu sırada başka bir yerde değiştirildi ve geri çekilmedi. Önce güncel olanı kontrol edin.",
+    "switchUnread": "Sayfa bu sırada değiştirildi ve yeniden okunamadı, bu yüzden anahtarınız eski konumuna döndü. Birazdan yeniden deneyin.",
+    "switchChangedAgain": "Anahtarınız kaydedilirken sayfa bir kez daha değiştirildi, bu yüzden eski konumuna döndü. Yeniden değiştirin.",
+    "pageChanged": "Sayfa bu sırada başka bir yerde değiştirildi, bu yüzden hiçbir şey kaydedilmedi. Güncel durumu kontrol edip yeniden deneyin.",
+    "notSavedAway": "{{section}}: kaydedilmedi. Güven Merkezi sayfası bu sırada başka bir yerde değiştirildi. Güven Merkezi'ni açın ve değişikliğinizi yeniden girin."
+  },
+  "rereadFailed": "Sayfa yeniden okunamadı. Gördükleriniz güncel olmayabilir; kaydedilmemiş metniniz duruyor."
 }

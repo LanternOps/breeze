@@ -21,6 +21,7 @@ import {
   X
 } from 'lucide-react';
 import { cn, paddingLeftPxClass } from '@/lib/utils';
+import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { formatDateTime as formatUserDateTime } from '@/lib/dateTimeFormat';
 import { taskTriggerText, type TaskTriggerInfo } from './taskTriggers';
 import { ErrorState, LoadingState, MissingValue, StateRegion } from '@/components/shared/states';
@@ -124,11 +125,11 @@ type ResultInfo = { labelKey: string; code?: string; color: string; icon: typeof
 function getResultInfo(code: number): ResultInfo {
   switch (code) {
     case 0:
-      return { labelKey: 'scheduledTasks.result.success', color: 'text-green-600', icon: CheckCircle };
+      return { labelKey: 'scheduledTasks.result.success', color: 'text-success-ink', icon: CheckCircle };
     case 1:
-      return { labelKey: 'scheduledTasks.result.incorrectFunction', color: 'text-yellow-600', icon: AlertCircle };
+      return { labelKey: 'scheduledTasks.result.incorrectFunction', color: 'text-warning-ink', icon: AlertCircle };
     case 0x41301:
-      return { labelKey: 'scheduledTasks.result.running', color: 'text-blue-600', icon: Loader2 };
+      return { labelKey: 'scheduledTasks.result.running', color: 'text-primary-ink', icon: Loader2 };
     case 0x41302:
       return { labelKey: 'scheduledTasks.result.disabled', color: 'text-muted-foreground', icon: Pause };
     case 0x41303:
@@ -137,7 +138,7 @@ function getResultInfo(code: number): ResultInfo {
       return { labelKey: 'scheduledTasks.result.endedByUser', color: 'text-muted-foreground', icon: Pause };
     default:
       // `>>> 0`: an older agent sends codes above 2^31 as negative numbers.
-      return { labelKey: 'scheduledTasks.result.error', code: '0x' + (code >>> 0).toString(16).toUpperCase(), color: 'text-red-600', icon: AlertCircle };
+      return { labelKey: 'scheduledTasks.result.error', code: '0x' + (code >>> 0).toString(16).toUpperCase(), color: 'text-destructive-ink', icon: AlertCircle };
   }
 }
 
@@ -288,7 +289,7 @@ function ResultBadge({ code, lastRun }: { code?: number; lastRun?: string }) {
   return (
     <span className={cn('inline-flex items-center gap-1 text-sm', info.color)} title={label}>
       <Icon className={cn('h-3.5 w-3.5', code === 0x41301 && 'animate-spin')} />
-      <span className="hidden sm:inline">{label}</span>
+      <span>{label}</span>
     </span>
   );
 }
@@ -774,6 +775,21 @@ export default function ScheduledTasks({
     }
   };
 
+  // On a phone the details stand below the list: each press on a task leads there.
+  // Reading the task again after an action does not.
+  const [opened, setOpened] = useState(0);
+  const listRef = useRef<HTMLDivElement>(null);
+  const detailRef = useRef<HTMLDivElement>(null);
+  const openTask = (path: string) => {
+    setOpened(count => count + 1);
+    void handleSelectTask(path);
+  };
+  useEffect(() => {
+    const [list, detail] = [listRef.current, detailRef.current];
+    if (!opened || !list || !detail) return;
+    if (detail.getBoundingClientRect().top >= list.getBoundingClientRect().bottom) scrollWithinNearest(detail, { block: 'start' });
+  }, [opened]);
+
   // Handle refresh
   const handleRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -806,13 +822,13 @@ export default function ScheduledTasks({
   };
 
   return (
-    <div ref={rootRef} className={cn('flex h-auto shrink-0 flex-col bg-muted/40 md:h-full md:shrink', className)}>
+    <div ref={rootRef} className={cn('flex h-auto shrink-0 flex-col bg-muted/40 md:h-full md:min-h-120 md:shrink', className)}>
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 bg-card border-b">
-        <div>
+        <div className="min-w-0">
           <h2 className="text-lg font-semibold text-foreground">{t('scheduledTasks.title')}</h2>
           {deviceName && (
-            <p className="text-sm text-muted-foreground">{deviceName}</p>
+            <p className="text-sm text-muted-foreground wrap-break-word">{deviceName}</p>
           )}
         </div>
         <div className="flex flex-wrap items-center gap-3">
@@ -823,7 +839,7 @@ export default function ScheduledTasks({
               placeholder={t('scheduledTasks.searchPlaceholder')}
               value={searchQuery}
               onChange={e => setSearchQuery(e.target.value)}
-              className="pl-9 pr-3 py-2 text-sm bg-background text-foreground border border-input rounded-lg focus:ring-2 focus:ring-ring focus:border-ring w-full sm:w-64"
+              className="pl-9 pr-3 py-2 text-sm bg-background text-foreground border rounded-lg focus:ring-2 focus:ring-ring focus:border-ring w-full sm:w-64"
             />
           </div>
           <button
@@ -849,7 +865,7 @@ export default function ScheduledTasks({
         </div>
 
         {/* Task List */}
-        <div className={cn('flex max-h-96 flex-auto flex-col overflow-hidden md:max-h-none md:flex-1', selectedTaskPath ? 'md:w-1/2' : 'md:w-3/4')}>
+        <div ref={listRef} className={cn('flex max-h-96 flex-auto flex-col overflow-hidden md:max-h-none md:flex-1', selectedTaskPath ? 'md:w-1/2' : 'md:w-3/4')}>
           {loading && tasks.length === 0 ? (
             <div className="flex-1 flex items-center justify-center">
               <Loader2 className="h-8 w-8 animate-spin text-blue-600" />
@@ -901,7 +917,7 @@ export default function ScheduledTasks({
                   {filteredTasks.map(task => (
                     <tr
                       key={task.path}
-                      onClick={() => handleSelectTask(task.path)}
+                      onClick={() => openTask(task.path)}
                       className={cn(
                         'cursor-pointer transition-colors',
                         selectedTaskPath === task.path
@@ -917,7 +933,7 @@ export default function ScheduledTasks({
                             aria-current={selectedTaskPath === task.path ? 'true' : undefined}
                             onClick={e => {
                               e.stopPropagation();
-                              void handleSelectTask(task.path);
+                              openTask(task.path);
                             }}
                             className="block text-sm font-medium text-foreground rounded-sm text-left hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                           >
@@ -1002,7 +1018,8 @@ export default function ScheduledTasks({
 
         {/* Detail Panel */}
         {selectedTaskPath && selectedTask && (
-          <div className="shrink-0 md:w-1/4 md:min-w-[280px] md:max-w-[400px] md:shrink" data-testid="task-detail">
+          // Tall enough on a phone to reach the top of the page while the task is still read.
+          <div ref={detailRef} className="shrink-0 max-md:min-h-[70vh] md:w-1/4 md:min-w-[280px] md:max-w-[400px] md:shrink" data-testid="task-detail">
             <TaskDetailPanel
               key={selectedTaskPath}
               name={selectedTask.name}
@@ -1028,7 +1045,7 @@ export default function ScheduledTasks({
 
       {/* Footer */}
       <div className="px-4 py-2 bg-card border-t text-sm text-muted-foreground flex flex-wrap items-center justify-between gap-x-4">
-        <span>
+        <span className="min-w-0 wrap-break-word">
           {/* No count while there is nothing to count: not read yet, or not readable. */}
           {!loadError && !(loading && tasks.length === 0) && t('scheduledTasks.taskCount', { count: filteredTasks.length })}
           {searchQuery && t('scheduledTasks.matching', { query: searchQuery })}

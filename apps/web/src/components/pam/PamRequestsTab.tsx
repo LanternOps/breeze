@@ -24,6 +24,7 @@ import {
   RiskTierBadge,
   StatusBadge,
   actionsClass,
+  requestName,
   btnOutlineClass,
   btnOutlineDestructiveClass,
   tableClass,
@@ -48,6 +49,7 @@ import { pushUrl, replaceUrl } from '@/lib/replaceUrl';
 import { useOrgScope } from '../../hooks/useOrgScope';
 import { useOrgStore } from '../../stores/orgStore';
 import { DeviceCell } from '../shared/list';
+import { useListFocus } from '../shared/list/useListFocus';
 import { deviceDisplayLabel } from '../../lib/deviceDisplayLabel';
 
 /** What a person may remember of a request, for the search of the loaded page. */
@@ -160,6 +162,8 @@ export default function PamRequestsTab({ liveTick, onRead }: { liveTick: number;
   if (deviceId) query.set('deviceId', deviceId);
   const { read, totalPages } = useElevationRequests(query.toString(), page, goToPage, liveTick, onRead);
   const total = read.data?.pagination.total ?? null;
+  const listRef = useRef<HTMLDivElement>(null);
+  useListFocus(listRef, t('pamPamPage.tabs.requests'));
 
   const organizations = useOrgStore((s) => s.organizations);
   const orgNames = useMemo(() => new Map(organizations.map((o) => [o.id, o.name])), [organizations]);
@@ -207,6 +211,7 @@ export default function PamRequestsTab({ liveTick, onRead }: { liveTick: number;
         </p>
       )}
 
+      <div ref={listRef}>
       <ReadRegion
         read={read}
         label={t('pamPamPage.tabs.requests')}
@@ -284,7 +289,7 @@ export default function PamRequestsTab({ liveTick, onRead }: { liveTick: number;
                 const showDenialReason =
                   r.decisionSource === 'human' || r.decisionSource == null;
                 return (
-                  <tr key={r.id} className={`${rowClass} align-top`} data-testid={`pam-request-row-${r.id}`}>
+                  <tr key={r.id} className={`${rowClass} align-top`} data-focus-row={r.id} data-testid={`pam-request-row-${r.id}`}>
                     <td className={`${tdClass} min-w-28 tabular-nums text-muted-foreground`}>
                       {formatDateTime(r.requestedAt)}
                     </td>
@@ -402,6 +407,8 @@ export default function PamRequestsTab({ liveTick, onRead }: { liveTick: number;
                             type="button"
                             onClick={() => setResponding(r)}
                             data-testid={`pam-respond-btn-${r.id}`}
+                            data-focus-first
+                            aria-label={`${t('pamPamRequestsTab.actions.respond')}: ${requestName(r)}`}
                             className={btnOutlineClass}
                           >
                             {t('pamPamRequestsTab.actions.respond', { defaultValue: 'Respond' })}
@@ -412,6 +419,7 @@ export default function PamRequestsTab({ liveTick, onRead }: { liveTick: number;
                             type="button"
                             onClick={() => setRevoking(r)}
                             data-testid={`pam-revoke-btn-${r.id}`}
+                            aria-label={`${t('pamPamRequestsTab.actions.revoke')}: ${requestName(r)}`}
                             className={btnOutlineDestructiveClass}
                           >
                             {t('pamPamRequestsTab.actions.revoke', { defaultValue: 'Revoke' })}
@@ -422,6 +430,7 @@ export default function PamRequestsTab({ liveTick, onRead }: { liveTick: number;
                             type="button"
                             onClick={() => setRuleDraft(r)}
                             data-testid={`pam-create-rule-btn-${r.id}`}
+                            aria-label={`${t('pamPamRequestsTab.actions.rule')}: ${requestName(r)}`}
                             title={t('pamPamRequestsTab.actions.ruleTitle', {
                               defaultValue: 'Create a PAM rule pre-filled from this request',
                             })}
@@ -443,6 +452,7 @@ export default function PamRequestsTab({ liveTick, onRead }: { liveTick: number;
           );
         }}
       </ReadRegion>
+      </div>
 
       <Pager
         page={page}

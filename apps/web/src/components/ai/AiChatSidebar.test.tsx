@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-const permState = vi.hoisted(() => ({ canUseAi: true }));
+const permState = vi.hoisted(() => ({ canUseAi: true, canWriteOrgs: true, scope: 'partner' }));
 // #6396: the sidebar is gated on ai_sessions:use; default to allowed so the
 // shell tests below exercise the open/collapsed states.
 vi.mock('@/lib/permissions', () => ({
@@ -10,8 +10,13 @@ vi.mock('@/lib/permissions', () => ({
     // Argument-checked so gating on a different resource/action than the
     // Header and the API route is caught, not just "some gate exists".
     can: (resource: string, action: string) =>
-      resource === 'ai_sessions' && action === 'use' && permState.canUseAi,
+      (resource === 'ai_sessions' && action === 'use' && permState.canUseAi) ||
+      (resource === 'organizations' && action === 'write' && permState.canWriteOrgs),
   }),
+}));
+vi.mock('@/lib/authScope', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/authScope')>()),
+  useJwtClaims: () => ({ status: 'resolved', claims: { scope: permState.scope, orgId: null, partnerId: null } }),
 }));
 
 import AiChatSidebar from './AiChatSidebar';
@@ -367,5 +372,53 @@ describe('AiChatSidebar notification bell (#9429)', () => {
     vi.mocked(useAiStore).mockReturnValue({ ...baseState, isOpen: true, sessionId: 's1' });
     rerender(<AiChatSidebar />);
     expect(screen.getByTestId('ai-notify-toggle')).toBeInTheDocument();
+  });
+});
+
+// The routes: flagging asks for organizations:write, taking a flag away also for partner or system scope.
+describe('AiChatSidebar review flag', () => {
+  const wisp = { grantId: 'g-1', threadId: 'th-1', scopeOrgId: null, focusOrgId: null, focusOrgName: null, status: 'active' as const, expiresAt: '2026-12-01T00:00:00Z', summary: '', budgetCentsPerDay: 200, floorTickMinutes: 30, wideningAvailable: false };
+  const flag = () => screen.queryByTitle('Flag conversation for review') ?? screen.queryByTitle('Unflag conversation') ?? screen.queryByTitle(/^Flagged for review/);
+  const show = (isFlagged: boolean) => {
+    vi.mocked(useAiStore).mockReturnValue({ ...baseState, isOpen: true, sessionId: 's-1', isFlagged });
+    return render(<AiChatSidebar />);
+  };
+  afterEach(() => { Object.assign(permState, { canWriteOrgs: true, scope: 'partner' }); });
+
+  it.each([
+    ['partner', true, false, true],
+    ['partner', true, true, true],
+    ['system', true, true, true],
+    ['organization', true, false, true],
+    ['organization', true, true, true],
+    ['partner', false, false, false],
+    ['partner', false, true, false],
+    ['organization', false, false, false],
+  ])('%s scope, organizations:write %s, flagged %s: offered %s', (scope, canWriteOrgs, isFlagged, offered) => {
+    Object.assign(permState, { scope, canWriteOrgs });
+    show(isFlagged);
+    expect(flag() !== null).toBe(offered);
+    expect(screen.getByTestId('ai-chat-close')).toBeInTheDocument();
+  });
+
+  it('a flag that the person may set but not take away stays as a state, where the focus is', () => {
+    const unflagSession = vi.fn();
+    permState.scope = 'organization';
+    const { rerender } = show(false);
+    flag()!.focus();
+    vi.mocked(useAiStore).mockReturnValue({ ...baseState, isOpen: true, sessionId: 's-1', isFlagged: true, unflagSession });
+    rerender(<AiChatSidebar />);
+    expect(flag()).toHaveFocus();
+    expect(flag()).toHaveAttribute('aria-disabled', 'true');
+    expect(flag()).toHaveAccessibleName(/only your service provider can remove/i);
+    fireEvent.click(flag()!);
+    expect(unflagSession).not.toHaveBeenCalled();
+  });
+
+  it('is not in the menu of Wisp either, without the right', () => {
+    permState.canWriteOrgs = false;
+    vi.mocked(useAiStore).mockReturnValue({ ...baseState, isOpen: true, wisp, sessionId: 's-1' });
+    render(<AiChatSidebar />);
+    expect(wispStub.header?.paneMenuItems).toEqual([]);
   });
 });

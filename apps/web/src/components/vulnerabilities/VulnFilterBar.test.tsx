@@ -92,3 +92,10 @@ describe('VulnFilterBar', () => {
     expect(screen.getByTestId('vuln-filter-search')).toHaveValue('');
   });
 });
+
+describe('VulnFilterBar: names', () => {
+  it('names the search', () => {
+    render(<VulnFilterBar filters={FILTERS} onChange={vi.fn()} />);
+    expect(screen.getByTestId('vuln-filter-search')).toHaveAccessibleName('Search software or CVE…');
+  });
+});

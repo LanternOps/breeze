@@ -8,6 +8,8 @@ import {
   getTrustSubprocessors, getTrustSubprocessorSuggestions, putTrustSubprocessors, type TrustSubprocessorRow,
 } from '@/lib/api/trustPageContent';
 import { handleActionError, runAction } from '@/lib/runAction';
+import { openConflicts, changedFields, quietWhenStale, saveTrustDraft, useTrustDraft, type SameField } from './trustDraft';
+import { TrustConflictChoice, TrustTakenOver, useSaveOutcomeToast } from './TrustDraftNotices';
 
 type Row = TrustSubprocessorRow & { key: number };
 
@@ -20,6 +22,18 @@ const isHttps = (v: string): boolean => {
   try { return new URL(v).protocol === 'https:'; } catch { return false; }
 };
 
+/** The list as the PUT body carries it; a list without its row keys is what "the same" compares. */
+const toBody = (rows: Row[]): TrustSubprocessorRow[] => rows.map((r) => ({
+  ...toInput(r), name: r.name.trim(), purpose: r.purpose.trim(),
+  location: r.location && r.location.trim() ? r.location.trim() : null,
+  websiteUrl: r.websiteUrl && r.websiteUrl.trim() ? r.websiteUrl.trim() : null,
+}));
+// Replace-all on the server, so the whole list is ONE field: two different lists cannot be joined by guessing.
+interface SubprocessorValues { rows: Row[] }
+const sameSubprocessors: SameField<SubprocessorValues> = (_key, a, b) => JSON.stringify(toBody(a.rows)) === JSON.stringify(toBody(b.rows));
+const subprocessorsAsText = (rows: Row[]) => toBody(rows)
+  .map((r, i) => `${i + 1}. ${[r.name, r.purpose, r.location, r.websiteUrl].filter(Boolean).join(' · ')}`).join('\n');
+
 export default function TrustSubprocessorsSection({ orgId, orgFetch, state, canWrite, onReload }: TrustSectionProps) {
   const { t } = useTranslation('organizations');
   const tr = useCallback(
@@ -28,10 +42,17 @@ export default function TrustSubprocessorsSection({ orgId, orgFetch, state, canW
   );
   const revision = state.page.publicationRevision;
   const nextKey = useRef(0);
-  const dirty = useRef(false);
-  // The revision the visible list was loaded at: Save sends THIS, so a change made elsewhere meanwhile is a 409.
-  const loadedRevision = useRef(revision);
-  const [rows, setRows] = useState<Row[] | null>(null);
+  const { t: tc } = useTranslation('trustCenter');
+  // Save sends the revision the visible list comes from, so a change made elsewhere meanwhile is a 409.
+  const draft = useTrustDraft<SubprocessorValues>(sameSubprocessors);
+  const current = draft.get();
+  const rows = current?.values.rows ?? null;
+  const conflict = current !== null && openConflicts(current, sameSubprocessors).length > 0;
+  const changed = current !== null && changedFields(current, sameSubprocessors).length > 0;
+  const saving = useRef(false);
+  const [askedBySave, setAskedBySave] = useState(false);
+  const tellOutcome = useSaveOutcomeToast(tr('title'));
+  const addButton = useRef<HTMLButtonElement>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [suggestions, setSuggestions] = useState<TrustSubprocessorRow[] | null>(null);
   const [suggestionsFailed, setSuggestionsFailed] = useState(false);
@@ -42,14 +63,17 @@ export default function TrustSubprocessorsSection({ orgId, orgFetch, state, canW
 
   // Only the newest load may apply: a retry, a revision move or unmount bumps the sequence and orphans older ones.
   const loadSeq = useRef(0);
-  // Never over unsaved edits: a reload would replace the rows the user is editing.
-  const load = useCallback(() => {
-    if (dirty.current) return;
-    const seq = ++loadSeq.current;
-    getTrustSubprocessors(orgFetch, orgId)
-      .then((d) => { if (seq === loadSeq.current && !dirty.current) { setRows(d.subprocessors.map((r) => withKey(toInput(r)))); loadedRevision.current = d.publicationRevision; setLoadFailed(false); } })
-      .catch((err: unknown) => { console.error('[TrustSubprocessorsSection] load failed', err); if (seq === loadSeq.current) setLoadFailed(true); });
+  const read = useCallback(async () => {
+    const d = await getTrustSubprocessors(orgFetch, orgId);
+    return { values: { rows: d.subprocessors.map((i) => withKey(toInput(i))) }, revision: d.publicationRevision };
   }, [orgFetch, orgId, withKey]);
+  // Unsaved edits survive a reload: the draft merges it, and asks only when the saved list itself changed.
+  const load = useCallback(() => {
+    const seq = ++loadSeq.current;
+    read()
+      .then((d) => { if (seq === loadSeq.current) { draft.merge(d.values, d.revision); setLoadFailed(false); } })
+      .catch((err: unknown) => { console.error('[TrustSubprocessorsSection] load failed', err); if (seq === loadSeq.current) setLoadFailed(true); });
+  }, [draft, read]);
 
   // (Re)load whenever the page revision moves.
   useEffect(() => {
@@ -57,7 +81,7 @@ export default function TrustSubprocessorsSection({ orgId, orgFetch, state, canW
     return () => { loadSeq.current++; };
   }, [load, revision]);
 
-  const edit = (fn: (prev: Row[]) => Row[]) => { dirty.current = true; setRows((prev) => fn(prev ?? [])); };
+  const edit = (fn: (prev: Row[]) => Row[]) => draft.edit((v) => ({ rows: fn(v.rows) }));
   const patch = (i: number, p: Partial<TrustSubprocessorRow>) => edit((prev) => prev.map((r, n) => (n === i ? { ...r, ...p } : r)));
   const move = (i: number, d: -1 | 1) => edit((prev) => {
     const j = i + d;
@@ -88,27 +112,42 @@ export default function TrustSubprocessorsSection({ orgId, orgFetch, state, canW
   const offered = (suggestions ?? []).filter((s) => !s.sourceKey || !taken.has(s.sourceKey));
 
   const save = async () => {
-    if (!canWrite || invalid || busy || rows === null) return;
+    if (!canWrite || invalid || conflict || !changed || rows === null || saving.current) return;
+    saving.current = true;
     setBusy(true);
+    setAskedBySave(false);
     try {
-      await runAction({
-        request: () => putTrustSubprocessors(orgFetch, orgId, loadedRevision.current, list.map(({ key: _k, ...r }) => ({
-          ...toInput(r), name: r.name.trim(), purpose: r.purpose.trim(),
-          location: r.location && r.location.trim() ? r.location.trim() : null,
-          websiteUrl: r.websiteUrl && r.websiteUrl.trim() ? r.websiteUrl.trim() : null,
-        }))),
-        successMessage: tr('saved'),
-        errorFallback: tr('saveFailed'),
-        friendly: (code) => ({ DUPLICATE_SOURCE_KEY: tr('duplicate') } as Record<string, string>)[code],
+      const outcome = await saveTrustDraft<SubprocessorValues>({
+        draft,
+        same: sameSubprocessors,
+        keys: ['rows'],
+        send: async (sent, expectedRevision) => {
+          const saved = await runAction({
+            request: () => putTrustSubprocessors(orgFetch, orgId, expectedRevision, toBody(sent.rows ?? rows)),
+            parseSuccess: (d) => (d as { data?: { subprocessors?: TrustSubprocessorRow[]; publicationRevision?: number } } | null)?.data,
+            successMessage: tr('saved'),
+            errorFallback: tr('saveFailed'),
+            friendly: (code) => ({ DUPLICATE_SOURCE_KEY: tr('duplicate') } as Record<string, string>)[code],
+            suppressErrorToast: quietWhenStale,
+          });
+          return saved?.subprocessors && saved.publicationRevision !== undefined
+            ? { values: { rows: saved.subprocessors.map((i) => withKey(toInput(i))) }, revision: saved.publicationRevision }
+            : null;
+        },
+        reread: read,
       });
-      dirty.current = false;
-      await onReload();
+      if (outcome === 'conflict') setAskedBySave(true);
+      tellOutcome(outcome, tr('saved'));
+      if (outcome !== 'unread') await onReload();
     } catch (err) {
       handleActionError(err, tr('saveFailed'));
     } finally {
+      saving.current = false;
       setBusy(false);
     }
   };
+  /** After the choice its box is gone: the focus goes on to the list's first control. */
+  const choose = (take: 'useSaved' | 'keepMine') => { draft[take]('rows'); addButton.current?.focus(); };
 
   const input = 'w-full rounded-md border bg-background px-2 py-1.5 text-sm disabled:opacity-60';
   return (
@@ -118,13 +157,23 @@ export default function TrustSubprocessorsSection({ orgId, orgFetch, state, canW
       {loadFailed && (
         <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
           <p data-testid="trust-subprocessors-load-error">{tr('loadFailed')}</p>
-          {/* Every edit re-renders (setRows), so this ref read is current; a retry over unsaved edits would do nothing. */}
-          {!dirty.current && (
-            <button type="button" onClick={load} className="rounded-md border px-2 py-1 text-xs text-foreground hover:bg-muted" data-testid="trust-subprocessors-retry">
-              {t('orgRecord.trust.retry')}
-            </button>
-          )}
+          <button type="button" onClick={load} className="rounded-md border px-2 py-1 text-xs text-foreground hover:bg-muted" data-testid="trust-subprocessors-retry">
+            {t('orgRecord.trust.retry')}
+          </button>
         </div>
+      )}
+      <TrustTakenOver fields={current && current.takenOver.length > 0 ? [tr('title')] : []} testId="trust-subprocessors-taken-over" />
+      {conflict && current && (
+        <TrustConflictChoice
+          field={tr('title')}
+          saved={subprocessorsAsText(current.base.rows) || tc('conflict.empty')}
+          own={subprocessorsAsText(current.values.rows) || tc('conflict.empty')}
+          onUseSaved={() => choose('useSaved')}
+          onKeepMine={() => choose('keepMine')}
+          disabled={!canWrite || busy}
+          focus={askedBySave}
+          testId="trust-subprocessors-conflict"
+        />
       )}
       {rows !== null && list.length === 0 && <p className="text-sm text-muted-foreground" data-testid="trust-subprocessors-empty">{tr('empty')}</p>}
 
@@ -179,13 +228,13 @@ export default function TrustSubprocessorsSection({ orgId, orgFetch, state, canW
             </ul>
           )}
         </div>
-        <button type="button" disabled={!canWrite || atLimit} onClick={() => edit((prev) => [...prev, withKey({ name: '', purpose: '', location: null, websiteUrl: null, source: 'manual', sourceKey: null })])} className="rounded-md border px-3 py-1.5 text-sm disabled:opacity-50" data-testid="trust-subprocessors-add-manual">
+        <button ref={addButton} type="button" disabled={!canWrite || atLimit} onClick={() => edit((prev) => [...prev, withKey({ name: '', purpose: '', location: null, websiteUrl: null, source: 'manual', sourceKey: null })])} className="rounded-md border px-3 py-1.5 text-sm disabled:opacity-50" data-testid="trust-subprocessors-add-manual">
           {tr('addManual')}
         </button>
         {rows !== null && atLimit && <span className="self-center text-xs text-muted-foreground">{tr('limit', { max: TRUST_SUBPROCESSORS_MAX })}</span>}
       </div>
 
-      <button type="button" disabled={!canWrite || invalid || busy || rows === null} onClick={() => void save()} className="rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50" data-testid="trust-subprocessors-save">
+      <button type="button" disabled={!canWrite || invalid || busy || !changed || conflict} onClick={() => void save()} className="rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50" data-testid="trust-subprocessors-save">
         {tr('save')}
       </button>
     </section>

@@ -3,7 +3,7 @@
     "title": "Import tickets",
     "subtitle": "Bring tickets from another help desk into Breeze, one source at a time.",
     "loading": "Loading…",
-    "denied": "Ticket import is available to partner administrators with access to all organizations.",
+    "denied": "To import tickets, you need permission to view and edit organizations and access to all organizations.",
     "back": "Back to tickets",
     "allSources": "All sources",
     "currentSource": "Source: {{label}}",
@@ -406,7 +406,7 @@
   },
   "close": {
     "title": "Close the window",
-    "intro": "Once mail points at Breeze, close the window. Each organization then receives its import summary.",
+    "intro": "Once mail points at Breeze, close the window. This page then shows what was imported for each organization. Nothing is sent to your customers.",
     "noWindow": "This source has no migration window.",
     "runActive": "A run is still in progress: it stops when the window closes.",
     "liveCounts": "Imported so far (the window ends {{ends}}):",

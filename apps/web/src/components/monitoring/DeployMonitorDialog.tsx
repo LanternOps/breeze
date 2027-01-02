@@ -15,28 +15,31 @@ import { StateRegion } from '../shared/states/StateRegion';
 import ProgressBar from '../shared/ProgressBar';
 import { showToast } from '../shared/Toast';
 
-type ConfigPolicy = { id: string; name: string; orgId?: string | null };
+type ConfigPolicy = { id: string; name: string; orgId?: string | null; status?: string };
 type Site = { id: string; name: string };
 type Group = { id: string; name: string; ownerScope?: 'organization' | 'partner' };
 type MonitorOption = { id: string; name: string; orgId: string | null };
 
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
 
-/** Every active policy: the route answers 25 by default and at most 100. */
-async function loadActivePolicies(): Promise<ListLoadResult<ConfigPolicy>> {
+/** Every policy that is not archived, the inactive ones marked: the route answers 25 by default and at most 100. */
+async function loadPolicies(): Promise<ListLoadResult<ConfigPolicy>> {
   let truncated = false;
   const data = await fetchAllPages<ConfigPolicy>(async (page, limit) => {
-    const response = await fetchWithAuth(`/configuration-policies?status=active&limit=${limit}&page=${page}`);
+    const response = await fetchWithAuth(`/configuration-policies?limit=${limit}&page=${page}`);
     if (!response.ok) throw new ListFetchError(response.status, `Policies read failed (status ${response.status})`);
     return response.json();
   }, { strictShape: true, onTruncated: () => { truncated = true; } });
   if (data === null) throw new Error('Policies response was empty');
-  return { data, truncated };
+  return { data: data.filter((policy) => policy.status !== 'archived'), truncated };
 }
 
 const loadSites = async (): Promise<ListLoadResult<Site>> => ({ data: await fetchAllSites<Site>('/orgs/sites'), truncated: false });
 
 type TargetLevel = 'organization' | 'site' | 'device_group';
+
+const isInactive = (policy: ConfigPolicy | undefined) => policy?.status === 'inactive';
+const policyHref = (id: string) => `/configuration-policies/${id}`;
 
 export interface DeployMonitorDialogProps {
   /**
@@ -109,8 +112,9 @@ export default function DeployMonitorDialog({ monitors: together = NONE, presele
   // (not read yet) offers the monitor and leaves the refusal to the server.
   const canDeployPartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
   const organizationTargetId = monitorOrgId ?? currentOrgId ?? null;
-  const [mode, setMode] = useState<'existing' | 'new'>(preselectedGroupId ? 'new' : 'existing');
-  const policies = useListLoad(loadActivePolicies, open);
+  // Null until somebody chooses: the dialog then starts on a new policy when there is no other.
+  const [pickedMode, setMode] = useState<'existing' | 'new' | null>(preselectedGroupId ? 'new' : null);
+  const policies = useListLoad(loadPolicies, open);
   const siteList = useListLoad(loadSites, open);
   const sites = siteList.data;
   const [groups, setGroups] = useState<Group[]>([]);
@@ -148,7 +152,13 @@ export default function DeployMonitorDialog({ monitors: together = NONE, presele
   const fits = (policy: ConfigPolicy) => !monitorOrgId || policy.orgId === monitorOrgId;
   const known = created && !policies.data.some((policy) => policy.id === created.id) ? [...policies.data, created] : policies.data;
   const offeredPolicies = mixedOwners ? [] : known.filter(fits);
-  const chosenPolicyId = offeredPolicies.some((policy) => policy.id === selectedPolicyId) ? selectedPolicyId : '';
+  const chosenPolicy = offeredPolicies.find((policy) => policy.id === selectedPolicyId);
+  const chosenPolicyId = chosenPolicy?.id ?? '';
+  // A new policy belongs to whom the monitor belongs to, so one for a monitor of all organizations is for all too.
+  const newIsPartnerWide = Boolean(effectiveMonitorId) && !monitorOrgId;
+  const refusesNew = newIsPartnerWide && !canDeployPartnerWide;
+  const noneToChoose = policies.status === 'success' && !policies.truncated && !mixedOwners && offeredPolicies.length === 0;
+  const mode = pickedMode ?? (noneToChoose && !refusesNew ? 'new' : 'existing');
 
   useEffect(() => {
     if (!open) return;
@@ -179,9 +189,13 @@ export default function DeployMonitorDialog({ monitors: together = NONE, presele
       .catch(() => setMonitorsError(t('deploy.errors.loadMonitors')));
   }, [open, monitorId, several, t]);
 
-  // The dialog stays mounted while it is closed: a typed name belongs to the opening it was typed in.
+  // The dialog stays mounted while it is closed: what was typed and chosen belongs to that opening.
   useEffect(() => {
     if (open) return;
+    setMode(null);
+    setLevel('organization');
+    setTargetId('');
+    setSelectedPolicyId('');
     setPolicyName('');
     setNameTyped(false);
   }, [open]);
@@ -203,8 +217,14 @@ export default function DeployMonitorDialog({ monitors: together = NONE, presele
         : level === 'site'
           ? sites.find((s) => s.id === targetId)?.name
           : groups.find((g) => g.id === targetId)?.name;
-    if (targetName) setPolicyName(t('deploy.defaultName', { target: targetName }));
+    // A suggestion for the target before is not one for this.
+    setPolicyName(targetName ? t('deploy.defaultName', { target: targetName }) : '');
   }, [open, mode, level, targetId, sites, groups, nameTyped, t]);
+
+  const inactiveToast = (id: string) => ({
+    detail: t('deploy.inactivePolicy'),
+    action: { label: t('deploy.openPolicy'), onClick: () => void navigateTo(policyHref(id)) },
+  });
 
   /** Several: says in the dialog what is left, with the policy that the repeat goes to. */
   const attachSeveral = async (to: AttachTo, policy: string) => {
@@ -216,10 +236,14 @@ export default function DeployMonitorDialog({ monitors: together = NONE, presele
     if (complete || nothingLeft || stop.current) {
       // Stopped before the first request: there is nothing to say.
       if (result.notSent.length < ordered.length) {
+        // The policy that took them is there, and is not in force.
+        const waits = mode === 'existing' && isInactive(chosenPolicy) && !result.policyGone ? inactiveToast(chosenPolicyId) : null;
+        const lines = [...said.lines, ...(waits ? [waits.detail] : [])];
         showToast({
-          type: !complete ? 'warning' : result.attached.length > 0 ? 'success' : 'info',
+          type: !complete || waits ? 'warning' : result.attached.length > 0 ? 'success' : 'info',
           message: said.headline,
-          ...(said.lines.length > 0 && { detail: said.lines.join(' · ') }),
+          ...waits,
+          ...(lines.length > 0 && { detail: lines.join(' · ') }),
         });
       }
       if (complete || result.readAgain) onDeployed();
@@ -248,6 +272,9 @@ export default function DeployMonitorDialog({ monitors: together = NONE, presele
     setSubmitting(true);
     setError(undefined);
     setReport(null);
+    // The list may be read again under the run, which must not change what was chosen.
+    setMode(mode);
+    const inactive = mode === 'existing' && isInactive(chosenPolicy);
     try {
       // Several do not get a policy that is named after the first of them.
       const newName = policyName.trim() || (several
@@ -282,9 +309,10 @@ export default function DeployMonitorDialog({ monitors: together = NONE, presele
           }),
         errorFallback: t('deploy.errors.attach'),
         friendly: (code) => (code === 'MONITOR_NOT_ATTACHABLE' ? t('deploy.errors.notAttachable') : undefined),
-        successMessage: t('deploy.attached'),
+        successMessage: inactive ? undefined : t('deploy.attached'),
         onUnauthorized: UNAUTHORIZED,
       });
+      if (inactive) showToast({ type: 'warning', message: t('deploy.attached'), ...inactiveToast(chosenPolicyId) });
       onDeployed();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
@@ -312,12 +340,9 @@ export default function DeployMonitorDialog({ monitors: together = NONE, presele
   const partnerWideHidden = offeredMonitors.length < acceptedOnGroup.length;
   const noMonitorsOffered = Boolean(preselectedGroupOwner) && monitorsLoaded && !monitorsError && offeredMonitors.length === 0;
 
-  // A new policy belongs to whom the monitor belongs to, so one for a monitor of all organizations is for all too.
-  const newIsPartnerWide = Boolean(effectiveMonitorId) && !monitorOrgId;
-  const refusesNew = newIsPartnerWide && !canDeployPartnerWide;
   const refusesSomePolicy = !canDeployPartnerWide && offeredPolicies.some((policy) => !policy.orgId);
 
-  const noPolicyFits = policies.status === 'success' && !policies.truncated && !mixedOwners && known.length > 0 && offeredPolicies.length === 0;
+  const noPolicyFits = noneToChoose && known.length > 0;
 
   const canSubmit = Boolean(effectiveMonitorId) && !mixedOwners && (
     mode === 'existing'
@@ -388,24 +413,39 @@ export default function DeployMonitorDialog({ monitors: together = NONE, presele
             {t('deploy.existingPolicy')}
           </label>
           {mode === 'existing' && <>
-            <select
-              data-testid="deploy-monitor-existing-select"
-              className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-              value={chosenPolicyId}
-              onChange={(e) => setSelectedPolicyId(e.target.value)}
-            >
-              <option value="">{t('deploy.selectPolicy')}</option>
-              {offeredPolicies.map((policy) => (
-                <option key={policy.id} value={policy.id} disabled={!policy.orgId && !canDeployPartnerWide}>
-                  {policy.name} ({policyOwner(policy)})
-                </option>
-              ))}
-            </select>
+            <div>
+              <select
+                data-testid="deploy-monitor-existing-select"
+                aria-label={t('deploy.selectPolicy')}
+                className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+                value={chosenPolicyId}
+                // Whoever is in the list chose it: a late answer does not take it away.
+                onFocus={() => setMode('existing')}
+                onChange={(e) => setSelectedPolicyId(e.target.value)}
+              >
+                <option value="">{t('deploy.selectPolicy')}</option>
+                {offeredPolicies.map((policy) => (
+                  <option key={policy.id} value={policy.id} disabled={!policy.orgId && !canDeployPartnerWide}>
+                    {isInactive(policy)
+                      ? t('deploy.inactiveOption', { name: policy.name, owner: policyOwner(policy) })
+                      : `${policy.name} (${policyOwner(policy)})`}
+                  </option>
+                ))}
+              </select>
+              <div role="status" data-testid="deploy-monitor-inactive">
+                {isInactive(chosenPolicy) && (
+                  <p className="mt-2 text-sm text-warning-ink">
+                    {t('deploy.inactivePolicy')}{' '}
+                    <a href={policyHref(chosenPolicyId)} className="font-medium underline">{t('deploy.openPolicy')}</a>
+                  </p>
+                )}
+              </div>
+            </div>
             <ListLoadNotice list={policies} failedText={t('deploy.errors.loadPolicies')} testId="deploy-monitor-policies" />
-            {noPolicyFits && (
-              <p className="text-sm text-muted-foreground" data-testid="deploy-monitor-no-policy-fits">{t('deploy.noPolicyFits')}</p>
-            )}
           </>}
+          {noPolicyFits && (
+            <p className="text-sm text-muted-foreground" data-testid="deploy-monitor-no-policy-fits">{t('deploy.noPolicyFits')}</p>
+          )}
         </div>
 
         <div className="space-y-2">

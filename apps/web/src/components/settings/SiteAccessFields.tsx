@@ -16,6 +16,8 @@ type SiteAccessFieldsProps = {
   onChange: (siteAccess: SiteAccessLevel, siteIds: string[]) => void;
   /** Validation message for the site list, if any. */
   siteIdsError?: string;
+  /** As in `OrgAccessFields`. */
+  refusals?: number;
 };
 
 /**
@@ -31,7 +33,8 @@ export default function SiteAccessFields({
   failed = false,
   onRetry,
   onChange,
-  siteIdsError
+  siteIdsError,
+  refusals
 }: SiteAccessFieldsProps) {
   const { t } = useTranslation('settings');
 
@@ -79,9 +82,13 @@ export default function SiteAccessFields({
               emptyLabel={sites === null ? t('common:states.loading') : t('userInviteForm.siteAccess.noSites')}
               noMatchLabel={t('userInviteForm.siteAccess.noMatches')}
               removeLabel={name => t('userInviteForm.siteAccess.removeSite', { name })}
+              errorId={siteIdsError ? `${idPrefix}-site-error` : undefined}
             />
           )}
-          {siteIdsError && <p className="text-sm text-destructive">{siteIdsError}</p>}
+          {/* In the page before the text comes, or it would not be read out; empty, it takes no room. */}
+          <p id={`${idPrefix}-site-error`} role="alert" className="text-sm text-destructive empty:-mt-2">
+            {siteIdsError && <span key={refusals}>{siteIdsError}</span>}
+          </p>
         </div>
       )}
     </div>

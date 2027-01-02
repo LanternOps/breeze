@@ -407,7 +407,7 @@
         "optional2": "(optional)",
         "httpsS3UsWest002Backblazeb2Com": "https://s3.us-west-002.backblazeb2.com",
         "forMinIOWasabiBackblazeB2Etc": "For MinIO, Wasabi, Backblaze B2, etc.",
-        "backupPath": "Backup Path",
+        "backupPath": "Local Path",
         "localPathExample": "/var/backups/breeze or D:\\BreezeBackups",
         "localPathAttachedDiskHelp": "A dedicated directory on a disk attached to the device, private to the agent service account. Network shares (SMB or NAS shares, including mapped network drives) are not supported; use an S3 destination for off-device copies.",
         "backupPaths": "Backup Paths",
@@ -454,7 +454,7 @@
         "snapshotProtection": "Snapshot Protection",
         "legalHoldCoversExistingAndFutureSnapshots": "Legal hold covers every existing and future snapshot of the devices this policy applies to, and merges conservatively across applicable backup policies. Snapshots created while a hold was set keep it after the hold is removed. Each new snapshot gets its immutability window when it is created, and the longest window wins. Application protection is enforced by Breeze cleanup jobs unless provider-enforced WORM is explicitly verified.",
         "providerImmutabilityIsConfiguredButTheSelected": "Provider immutability is configured, but the selected storage config does not currently have verified object lock support.",
-        "retestConfig": "Retest config",
+        "retestConfig": "Test connection now",
         "saveWithApplicationProtection": "Save with application protection",
         "legalHoldReason": "Legal hold reason",
         "legalHoldReasonPlaceholder": "Why these snapshots are being preserved",
@@ -471,9 +471,9 @@
         "connectionTestFailed": "Connection test failed.",
         "configNameIsRequired": "Config name is required",
         "s3BucketNameIsRequired": "S3 bucket name is required",
-        "backupPathIsRequired": "Backup path is required",
+        "backupPathIsRequired": "Local path is required",
         "pleaseSelectOrCreateABackupConfiguration": "Please select or create a backup configuration",
-        "providerImmutabilityCannotBeSavedUntilObject": "Provider immutability cannot be saved until object lock support is verified. Retest the config or save with application protection.",
+        "providerImmutabilityCannotBeSavedUntilObject": "Provider immutability cannot be saved until object lock support is verified. Run Test connection or save with application protection.",
         "file": "file",
         "hyperv": "hyperv",
         "mssql": "mssql",
@@ -496,7 +496,7 @@
         "connected": "Connected",
         "failed2": "Failed",
         "notTestedHere": "Not tested here",
-        "test": "Test",
+        "test": "Test connection",
         "off": "off",
         "s3Prefix": "s3Prefix",
         "excludePatterns": "excludePatterns",
@@ -575,7 +575,7 @@
         "encryptedBadge": "Encrypted",
         "capabilitySelectConfig": "Select a storage config to check provider immutability.",
         "capabilityS3Only": "Provider-enforced WORM is only available for S3-backed configs.",
-        "capabilityRunTest": "Run Test to verify that the selected bucket has object lock enabled.",
+        "capabilityRunTest": "Run Test connection to verify that the selected bucket has object lock enabled.",
         "capabilityVerifiedOn": "Object lock verified on {{date}}.",
         "capabilityUnavailable": "Object lock is not available for this config.",
         "scheduleDaily": "Every day at {{time}} in the device's effective timezone.",
@@ -641,7 +641,8 @@
           "access_denied": "The storage refused the access key. Check the key, its secret and its rights on the bucket.",
           "bucket_not_found": "The bucket was not found. Check its name and region."
         },
-        "pathCovered": "{{path}} lies inside {{outer}}, so its files are scanned and uploaded once for each of the two. Keep both only if {{outer}} leaves some of them out."
+        "pathCovered": "{{path}} lies inside {{outer}}, so its files are scanned and uploaded once for each of the two. Keep both only if {{outer}} leaves some of them out.",
+        "timeOutsideWindow": "Scheduled backups do not start: {{time}} is not in the backup window from {{start}} to {{end}}. A backup must start before the end of the window. Change the time or the window."
       },
       "complianceTab": {
         "requiredSoftware": "Required Software",
@@ -944,7 +945,7 @@
         "monitorDeleted": "Monitor deleted",
         "recommended": {
           "title": "Recommended monitors",
-          "body": "Breeze ships built-in CPU, memory, disk and patch-compliance monitors. None are attached to this policy yet.",
+          "body": "Breeze ships built-in monitors. None are attached to this policy yet. The button attaches all of these: {{names}}.",
           "action": "Attach all built-in monitors"
         },
         "inheritanceTitle": "Inherited monitors",
@@ -955,7 +956,8 @@
           "replaceHint": "Only this policy's monitors apply; parent attachments are ignored. Set by conversion to keep inline rules' behavior."
         },
         "ignoredInherited_one": "{{count}} inherited monitor is ignored while replacing:",
-        "ignoredInherited_other": "{{count}} inherited monitors are ignored while replacing:"
+        "ignoredInherited_other": "{{count}} inherited monitors are ignored while replacing:",
+        "overrideOwnHint": "Empty: the monitor's own value, {{value}}. Allowed: {{min}} to {{max}}."
       },
       "oneDriveHelperTab": {
         "silentTitle": "Silent account configuration",
@@ -974,7 +976,7 @@
         "blockOptOutDescription": "Prevent users from moving their known folders back out of OneDrive.",
         "tenantLabel": "Tenant association ID",
         "tenantPlaceholder": "Tenant GUID (optional — scopes KFM to your tenant)",
-        "tenantHint": "Restricts KFM to accounts in this tenant. Leave blank to allow any.",
+        "tenantHint": "Known Folder Move applies to accounts in this tenant. If you leave it empty, the agent uses the tenant of the first enabled library below. Without a tenant ID and without a library, no folder is moved.",
         "restartTitle": "Restart OneDrive on change",
         "restartDescription": "Restart the OneDrive client after applying policy changes so they take effect immediately.",
         "libraries": "SharePoint libraries",
@@ -993,8 +995,11 @@
         "groupName": "Group name",
         "localGroupPlaceholder": "AD / local group name",
         "entraGroupPlaceholder": "Entra group display name",
-        "graphGroupRequired": "Graph group targeting requires a group ID or group name.",
-        "localGroupRequired": "Local/AD group targeting requires a group name."
+        "graphGroupRequired": "This group needs the object ID of the group from Entra. Breeze does not find a group by its name.",
+        "localGroupRequired": "Local/AD group targeting requires a group name.",
+        "graphGroupIdInvalid": "This is not an object ID. Copy the object ID of the group from Entra, for example {{example}}.",
+        "graphGroupNoEffect": "Without effect: this library is mounted for nobody, because the object ID of the group is missing or not valid. Enter the object ID from Entra.",
+        "graphGroupNameHint": "A note for you. Members are looked up by the group ID."
       },
       "pamTab": {
         "captureWindowsUACElevationPrompts": "Capture Windows UAC elevation prompts",
@@ -1601,11 +1606,6 @@
         "hpCmslTermsChangedSaveAgain": "HP has changed its licence terms since this acceptance. Save again to re-accept.",
         "hpCmslInheritanceReplacesTheWholeLink": "This policy replaces the inherited warranty settings as a whole, with no field-by-field merge. Saving it with device collection switched off stops HP warranty collection on every device this policy reaches."
       },
-      "legacyFreeze": {
-        "title": "New rules are created as monitors",
-        "body": "Existing rules stay editable here and convert to monitors in the next release.",
-        "link": "Open the Monitors tab"
-      },
       "duplicate": {
         "title": "Devices in this policy will alert twice",
         "body": "These conditions exist both as an attached monitor and as a legacy rule or watch: {{names}}"
@@ -2052,6 +2052,15 @@
       "stepComplete": "Finalizing the upload",
       "failedHttp": "{{step}} failed (HTTP {{status}})",
       "failedReason": "{{step}} failed: {{reason}}"
+    },
+    "upload": {
+      "errors": {
+        "chunkAnswer": "Upload chunk was acknowledged with an unexpected response body (expected bytesReceived); the upload cannot continue",
+        "otherInstance": "Upload cannot continue: it was started on a different API server instance (the API restarted, or requests are load-balanced across replicas without session affinity). Enable sticky sessions for the API — or run a single replica — then start the upload again.",
+        "noUploadId": "Upload session did not return an uploadId",
+        "stalledResyncs": "Upload could not make progress after repeated resyncs; please retry",
+        "stalled": "Upload could not make progress; please retry"
+      }
     },
     "addPackageModal": {
       "failedToCreatePackage": "Failed to create package",
@@ -2548,6 +2557,7 @@
       "upToDevices_other": "Up to {{count}} devices right now",
       "startsWhenWindowOpens": "Choose a window; the deployment starts when it opens.",
       "windowStartNote": "If the window is already open, the deployment starts soon after it is created. It runs in the period shown here, not in later repeats.",
+      "offlineDevicesNote": "Devices that are off then install when they come back, up to 7 days later.",
       "chooseWindow": "Choose a maintenance window",
       "windowOption": "{{name}}: {{start}} to {{end}}",
       "loadingWindows": "Loading maintenance windows…",
@@ -2640,7 +2650,12 @@
       "serviceName": "Service name",
       "serviceNamePlaceholder": "e.g. ctrld",
       "serviceNameHint": "Windows service name, macOS launchd label or Linux systemd unit. Checked before and after install.",
-      "serviceNameInvalid": "Enter a service name without control characters or a leading \"-\" (256 bytes at most)."
+      "serviceNameInvalid": "Enter a service name without control characters or a leading \"-\" (256 bytes at most).",
+      "kinds": {
+        "registry": "Registry key/value",
+        "file_exists": "File or folder exists",
+        "file_version": "File version (Windows)"
+      }
     },
     "deviceDrawer": {
       "devicesWith": "Devices with {{name}}",
@@ -3119,7 +3134,18 @@
       "pickOneFromInsertVariable": "— pick one from Insert variable.",
       "menu": "menu",
       "undefined": "undefined",
-      "secretUnavailable": "Secret — a later release delivers it as an environment variable."
+      "secretUnavailable": "Secret — a later release delivers it as an environment variable.",
+      "groups": {
+        "customFields": "Custom fields",
+        "variables": "Variables"
+      },
+      "variables": {
+        "orgName": "Organization name",
+        "orgId": "Organization ID",
+        "siteName": "Site name",
+        "siteId": "Site ID",
+        "deviceHostname": "Device hostname"
+      }
     },
     "remediateConfirm": {
       "title": "Remediate \"{{name}}\"?",
@@ -3366,6 +3392,19 @@
       "deviceNotEligible": "The device could no longer take installs when its turn came, so nothing was sent to it.",
       "movedOrganization": "The device was moved to another organization, so nothing was sent to it.",
       "requesterInactive": "The user who created the deployment is no longer active, so nothing was sent to the device."
+    },
+    "edrReadiness": {
+      "connected": "Integration connected",
+      "accountKey": "Account key configured",
+      "accountKeyMissing": "Add your Huntress account key in Integrations",
+      "orgsMapped": "Organizations mapped",
+      "orgsMappedCount_one": "{{count}} org mapped",
+      "orgsMappedCount_other": "{{count}} orgs mapped",
+      "installerUploaded": "Installer uploaded",
+      "installerMissing": "Upload the installer",
+      "installerMissingHint": "Upload the SentinelOne installer (Versions tab)",
+      "siteToken": "Site token configured",
+      "siteTokenMissing": "Connect SentinelOne so the site token syncs"
     }
   },
   "inventoryFilters": {

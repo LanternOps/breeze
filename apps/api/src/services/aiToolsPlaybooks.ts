@@ -175,7 +175,10 @@ registerTool({
       const playbookId = input.playbookId as string;
       const deviceId = input.deviceId as string;
       const variables = (input.variables as Record<string, unknown> | undefined) ?? {};
-      const extraContext = (input.context as Record<string, unknown> | undefined) ?? {};
+      // The conversation is the one this call runs in, as the server knows it:
+      // a model cannot name another, and an agent run is not a chat.
+      const { conversationId: _named, ...extraContext } = (input.context as Record<string, unknown> | undefined) ?? {};
+      const conversationId = auth.aiOrigin?.kind === 'ai_assistant' ? auth.aiOrigin.sessionId : undefined;
 
       const playbookConditions: SQL[] = [
         eq(playbookDefinitions.id, playbookId),
@@ -243,6 +246,7 @@ registerTool({
           status: 'pending',
           context: {
             ...extraContext,
+            ...(conversationId ? { conversationId } : {}),
             variables: {
               ...existingVariables,
               ...variables,

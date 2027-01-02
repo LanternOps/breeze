@@ -571,4 +571,12 @@ describe('DeliverableTable', () => {
     fireEvent.click(within(row).getByTestId('deliverable-name-d-1'));
     expect(onSelect).toHaveBeenCalled();
   });
+
+  // `break-words` leaves a table cell as wide as its longest word.
+  it('one long word of a name breaks inside its cell', async () => {
+    signIn('read');
+    render(<DeliverableTable fetcher={makeFetcher([base])} orgId="org-1" />);
+    await screen.findByTestId('deliverables-table-row-d-1');
+    for (const name of screen.getAllByTestId('deliverable-name-d-1')) expect(name).toHaveClass('[overflow-wrap:anywhere]');
+  });
 });

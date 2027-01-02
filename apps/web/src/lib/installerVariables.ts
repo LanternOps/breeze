@@ -19,6 +19,9 @@
  * loudly, but the UI should never offer an unresolvable built-in).
  */
 
+import { i18n } from '@/lib/i18n';
+
+/** Ids the code groups by, not words to show: see {@link installerGroupLabel}. */
 export type InstallerVariableGroup =
   | 'Organization'
   | 'Site'
@@ -46,12 +49,24 @@ export interface InstallerVariable {
  * `installerVariables.test.ts` catches an accidental addition on this side.
  */
 export const BUILTIN_INSTALLER_VARIABLES: readonly InstallerVariable[] = [
-  { token: '{{org.name}}', label: 'Organization name', group: 'Organization', example: 'Acme Corp' },
-  { token: '{{org.id}}', label: 'Organization ID', group: 'Organization', example: 'a1b2c3d4' },
-  { token: '{{site.name}}', label: 'Site name', group: 'Site', example: 'Headquarters' },
-  { token: '{{site.id}}', label: 'Site ID', group: 'Site', example: 'e5f6a7b8' },
-  { token: '{{device.hostname}}', label: 'Device hostname', group: 'Device', example: 'WKS-014' },
+  { token: '{{org.name}}', get label() { return i18n.t('policies:software.variableInput.variables.orgName'); }, group: 'Organization', example: 'Acme Corp' },
+  { token: '{{org.id}}', get label() { return i18n.t('policies:software.variableInput.variables.orgId'); }, group: 'Organization', example: 'a1b2c3d4' },
+  { token: '{{site.name}}', get label() { return i18n.t('policies:software.variableInput.variables.siteName'); }, group: 'Site', example: 'Headquarters' },
+  { token: '{{site.id}}', get label() { return i18n.t('policies:software.variableInput.variables.siteId'); }, group: 'Site', example: 'e5f6a7b8' },
+  { token: '{{device.hostname}}', get label() { return i18n.t('policies:software.variableInput.variables.deviceHostname'); }, group: 'Device', example: 'WKS-014' },
 ];
+
+const GROUP_LABEL_KEYS: Record<InstallerVariableGroup, string> = {
+  Organization: 'policies:configurationPolicies.levelNames.organization.label',
+  Site: 'policies:configurationPolicies.levelNames.site.label',
+  Device: 'policies:configurationPolicies.levelNames.device.label',
+  'Custom fields': 'policies:software.variableInput.groups.customFields',
+  Variables: 'policies:software.variableInput.groups.variables',
+};
+
+/** The heading of a group in the picker, in the language of the person. */
+export const installerGroupLabel = (group: InstallerVariableGroup): string =>
+  i18n.t(/* i18n-dynamic */ GROUP_LABEL_KEYS[group]);
 
 /** Build the custom-field token for a device custom field key. */
 export const customFieldToken = (fieldKey: string): string => `{{device.customField.${fieldKey}}}`;

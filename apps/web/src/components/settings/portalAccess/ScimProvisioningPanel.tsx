@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import '@/lib/i18n';
@@ -153,7 +153,7 @@ function OrgScimProvisioning({ orgId, canEdit }: ScimProvisioningPanelProps) {
       setSecret(body.data.token);
       setCreating(false);
       setLabel('');
-      await load();
+      void load();
     } catch (err) {
       handleError(err, t('portalScim.errors.create'));
     } finally {
@@ -184,6 +184,14 @@ function OrgScimProvisioning({ orgId, canEdit }: ScimProvisioningPanelProps) {
       setBusy(null);
     }
   };
+
+  // The form takes the focused button along when it goes: "Create token" is drawn again and takes the focus.
+  const createRef = useRef<HTMLButtonElement>(null);
+  const wasCreating = useRef(false);
+  useLayoutEffect(() => {
+    if (wasCreating.current && !creating && document.activeElement === document.body) createRef.current?.focus();
+    wasCreating.current = creating;
+  }, [creating]);
 
   const notePressed = useDialogReturnFocus(revoking !== null, revoking !== null);
 
@@ -310,6 +318,7 @@ function OrgScimProvisioning({ orgId, canEdit }: ScimProvisioningPanelProps) {
           </div>
         ) : (
           <button
+            ref={createRef}
             type="button"
             data-testid="portal-scim-create"
             onClick={() => setCreating(true)}

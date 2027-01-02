@@ -19,6 +19,7 @@ const markup = { markupPct: null as number | null, failed: false };
 vi.mock('../../lib/usePartnerDefaultMarkup', () => ({ usePartnerDefaultMarkup: () => ({ ...markup }) }));
 
 import Pax8CatalogDrawer from './Pax8CatalogDrawer';
+import { leavingAsks } from '@/__tests__/leavingAsks';
 
 const ok = (data: unknown) => new Response(JSON.stringify({ data }), { status: 200 });
 
@@ -174,9 +175,11 @@ describe('Pax8CatalogDrawer', () => {
     await openAndSearch();
     fireEvent.keyDown(dialog, { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(1);
+    expect(leavingAsks()).toBe(false);
 
     const price = screen.getByTestId('pax8-product-price-p1');
     fireEvent.change(price, { target: { value: '42' } });
+    expect(leavingAsks()).toBe(true);
     fireEvent.keyDown(dialog, { key: 'Escape' });
     expect(await screen.findByTestId('settings-discard-dialog')).toBeInTheDocument();
     expect(price).toHaveValue(42);
@@ -193,6 +196,7 @@ describe('Pax8CatalogDrawer', () => {
     pax8Search.mockResolvedValue(ok([]));
     fireEvent.click(screen.getByTestId('pax8-product-search-btn-pax8-catalog'));
     await waitFor(() => expect(screen.queryByTestId('pax8-product-price-p1')).toBeNull());
+    expect(leavingAsks()).toBe(false);
     fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(screen.queryByTestId('settings-discard-dialog')).toBeNull();

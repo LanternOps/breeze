@@ -20,7 +20,7 @@ Open a device from the **Devices & Assets** list and select the **Performance** 
 The **Performance Graphs** card has up to three stacked charts. The network and disk-activity charts appear only when the device has reported data for them. When there are no samples in the selected range, the card says so instead of drawing charts, for example "No samples in the last 24 hours".
 
 - **CPU, RAM and disk usage** — a line chart with three series (**CPU** blue, **RAM** green, **Disk** purple) plotted as a percentage on a fixed 0–100% axis. This chart has no title of its own.
-- **Network Bandwidth** — an area chart of download (inbound) and upload (outbound) throughput. Appears only when the device has reported non-zero bandwidth.
+- **Network Bandwidth** — an area chart of download (inbound) and upload (outbound) throughput in bits per second (Kbps, Mbps, Gbps). Appears only when the device has reported non-zero bandwidth.
 - **Disk Activity** — an area chart of read and write throughput (bytes/sec). Appears only when the device reports disk activity data.
 
 Below each chart, stat cards show the chart's latest point: CPU, RAM and disk percentages, download and upload rates, and read and write throughput. **Read Ops** and **Write Ops** are the number of operations in that point's interval, not a rate per second. The Overview copy has no stat cards.
@@ -56,6 +56,8 @@ The graphs are only as detailed as the samples the agent reports. Each point is 
 ## Process drill-down
 
 Click any point on any chart to open the **Top processes** panel. It lists the top processes, sorted by CPU or RAM, at (or just before) the clicked timestamp, so you can attribute a spike to a specific process. Select **Live** in the panel (shown to users with the `devices.execute` permission) to pull the device's current running processes on demand instead of the historical sample. If a device has never recorded a process sample, or the click predates its first sample, the panel explains why it is empty rather than showing nothing.
+
+You can also do this without clicking the chart: on the **Performance** tab, choose a time in **Processes at** above the chart and select **Show processes**.
 
 ---
 

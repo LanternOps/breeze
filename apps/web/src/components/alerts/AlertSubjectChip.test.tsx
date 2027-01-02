@@ -2,14 +2,18 @@ import { render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { i18n } from '../../lib/i18n';
 import germanAlerts from '../../locales/de-DE/alerts.json';
+import { healthFiltersOfHash, NO_HEALTH_FILTERS } from '../backup/backupHealthAddress';
 import AlertSubjectChip, { alertSubjectHref, isDeviceAlert } from './AlertSubjectChip';
 
 describe('AlertSubjectChip', () => {
   afterEach(async () => { await i18n.changeLanguage('en'); });
 
-  it('links workload subjects to the backup overview', () => {
+  it('links a workload to the health list, where it stands among the rows of the providers', () => {
     render(<AlertSubjectChip ownerKind="backup_workload" subjectName="Microsoft 365 mail backup · Customer" />);
-    expect(screen.getByRole('link', { name: 'Microsoft 365 mail backup · Customer' })).toHaveAttribute('href', '/backup');
+    expect(screen.getByRole('link', { name: 'Microsoft 365 mail backup · Customer' })).toHaveAttribute('href', '/backup#overview&health.source=provider');
+    // The health list reads its filter from this address.
+    const { hash } = new URL(screen.getByRole<HTMLAnchorElement>('link').href);
+    expect(healthFiltersOfHash(hash)).toEqual({ ...NO_HEALTH_FILTERS, source: 'provider' });
   });
 
   it.each([

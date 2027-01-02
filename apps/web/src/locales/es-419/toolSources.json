@@ -14,6 +14,7 @@
     "lastDiscovered": "Último descubrimiento",
     "never": "Nunca",
     "toolCount": "{{enabled}} de {{total}} habilitadas",
+    "toolMissing": "Falta una herramienta",
     "actionsFor": "Más acciones para {{name}}",
     "deleteTitle": "¿Eliminar la fuente de herramientas “{{name}}”?",
     "loadFailed": "No se pudieron cargar las fuentes de herramientas."
@@ -95,7 +96,14 @@
       "disabled": "Deshabilitada"
     },
     "stillDiscovering": "El descubrimiento está tardando más de un minuto y continúa en segundo plano.",
-    "checkAgain": "Comprobar de nuevo"
+    "checkAgain": "Comprobar de nuevo",
+    "looking": "Buscando herramientas…",
+    "unfinished": "Aún no ha terminado.",
+    "lookAgain": "Volver a mirar",
+    "found_one": "Se encontró {{count}} herramienta.",
+    "found_other": "Se encontraron {{count}} herramientas.",
+    "removedTools_one": "El proveedor ya no ofrece {{count}} herramienta habilitada y se desactivó. La fuente en sí sigue funcionando.",
+    "removedTools_other": "El proveedor ya no ofrece {{count}} herramientas habilitadas y se desactivaron. La fuente en sí sigue funcionando."
   },
   "tools": {
     "heading": "Herramientas descubiertas",
@@ -146,7 +154,20 @@
     "test": "Probar",
     "tier1": "Nivel 1 — Lecturas",
     "tier2": "Nivel 2 — Actúa y registra (aprobación por política)",
-    "tier3": "Nivel 3 — Pregunta primero"
+    "tier3": "Nivel 3 — Pregunta primero",
+    "tierFor": "Nivel de riesgo: {{name}}",
+    "tierNotSaved": "Sin guardar",
+    "tierNotSavedStatus": "{{name}}: el nivel de riesgo aún no se ha guardado",
+    "tierSave": "Guardar",
+    "tierSaveFor": "Guardar: nivel de riesgo de {{name}}",
+    "tierDiscard": "Descartar",
+    "tierDiscardFor": "Descartar: nivel de riesgo de {{name}}",
+    "tierFirst": "Primero guarda o descarta el nivel de riesgo",
+    "tierLeave": "Hay un nivel de riesgo elegido sin guardar. ¿Salir de esta página y descartarlo?",
+    "enabledFor": "Habilitada: {{name}}",
+    "testFor": "Probar: {{name}}",
+    "tierDropped": "No se conservó tu elección: la herramienta cambió",
+    "tierDroppedStatus": "Cambió mientras tanto, por lo que no se conservó tu elección de nivel de riesgo: {{names}}"
   },
   "test": {
     "title": "Probar {{tool}}",

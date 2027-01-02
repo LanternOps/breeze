@@ -128,7 +128,7 @@ describe('ScriptExecutionModal device-group targets (#8599)', () => {
   it('blocks execute when no group is selected', async () => {
     renderModal();
     await chooseGroups();
-    expect((screen.getByText('Execute').closest('button') as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByText('Execute').closest('button') as HTMLButtonElement).getAttribute('aria-disabled')).toBe('true');
   });
 
   it('disables submit and names the count when the groups exceed the 500-device cap', async () => {
@@ -140,7 +140,7 @@ describe('ScriptExecutionModal device-group targets (#8599)', () => {
     const over = await screen.findByTestId('group-over-cap');
     expect(over.textContent).toContain('501');
     expect(over.textContent).toContain('500');
-    expect((screen.getByText('Execute').closest('button') as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByText('Execute').closest('button') as HTMLButtonElement).getAttribute('aria-disabled')).toBe('true');
     expect(onExecute).not.toHaveBeenCalled();
   });
 
@@ -162,7 +162,7 @@ describe('ScriptExecutionModal device-group targets (#8599)', () => {
     fireEvent.click(await chooseGroups());
     const over = await screen.findByTestId('group-over-cap');
     expect(over.textContent).toContain('3 unique devices, above the limit of 2');
-    expect((screen.getByText('Execute').closest('button') as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByText('Execute').closest('button') as HTMLButtonElement).getAttribute('aria-disabled')).toBe('true');
   });
 
   it('allows more than 500 devices when the server takes more', async () => {
@@ -171,7 +171,7 @@ describe('ScriptExecutionModal device-group targets (#8599)', () => {
     fireEvent.click(await chooseGroups());
     await waitFor(() => expect(screen.getByTestId('group-summary').textContent).toContain('600'));
     expect(screen.queryByTestId('group-over-cap')).toBeNull();
-    expect((screen.getByText('Execute').closest('button') as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByText('Execute').closest('button') as HTMLButtonElement).getAttribute('aria-disabled')).toBeNull();
   });
 
   it('is off over the limit also when a member list fails', async () => {
@@ -180,7 +180,7 @@ describe('ScriptExecutionModal device-group targets (#8599)', () => {
     fireEvent.click(await chooseGroups());
     expect((await screen.findByTestId('group-over-cap')).textContent).toContain('812');
     expect(screen.getByTestId('group-summary-retry')).toBeTruthy();
-    expect((screen.getByText('Execute').closest('button') as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByText('Execute').closest('button') as HTMLButtonElement).getAttribute('aria-disabled')).toBe('true');
   });
 
   it('is off, with the reason, when the run would reach no device', async () => {
@@ -188,7 +188,7 @@ describe('ScriptExecutionModal device-group targets (#8599)', () => {
     renderModal();
     fireEvent.click(await chooseGroups());
     expect((await screen.findByTestId('group-no-devices')).textContent).toBe('The selected groups have no devices you can run a script on.');
-    expect((screen.getByText('Execute').closest('button') as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByText('Execute').closest('button') as HTMLButtonElement).getAttribute('aria-disabled')).toBe('true');
   });
 
   it('does not block overlapping groups whose raw sum exceeds 500 but whose unique count does not', async () => {
@@ -200,7 +200,7 @@ describe('ScriptExecutionModal device-group targets (#8599)', () => {
     fireEvent.click(screen.getByTestId('group-checkbox-g-2'));
     await waitFor(() => expect(screen.getByTestId('group-summary').textContent).toContain('400'));
     expect(screen.queryByTestId('group-over-cap')).toBeNull();
-    expect((screen.getByText('Execute').closest('button') as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByText('Execute').closest('button') as HTMLButtonElement).getAttribute('aria-disabled')).toBeNull();
   });
 
   it('allows exactly 500 unique devices', async () => {

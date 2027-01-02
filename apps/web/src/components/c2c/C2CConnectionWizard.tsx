@@ -81,9 +81,10 @@ function C2CConnectionWizardBody({ orgId, onClose, onComplete, onReload }: C2CCo
     && (displayName !== DEFAULT_NAMES[provider] || [tenantId, clientId, clientSecret].some(Boolean) || selectedScopes.length > 0);
   // The way to Microsoft is the wizard's own next step, not a loss.
   useUnsavedForm(entered && !redirecting);
-  const { requestClose, discardDialog } = useDiscardGuard({ dirty: entered, busy: saving, onClose });
+  const { requestClose, discardDialog } = useDiscardGuard({ dirty: entered, busy: saving, onClose, holdsPage: false });
 
   const goBack = () => {
+    if (saving) return;
     if (step === 1) {
       requestClose();
       return;
@@ -106,6 +107,7 @@ function C2CConnectionWizardBody({ orgId, onClose, onComplete, onReload }: C2CCo
   const nextProvider = useRef<Provider | null>(null);
   const { requestClose: requestProvider, discardDialog: providerDialog } = useDiscardGuard({
     dirty: entered,
+    holdsPage: false,
     onClose: () => {
       if (nextProvider.current) startWith(nextProvider.current);
     },
@@ -166,6 +168,7 @@ function C2CConnectionWizardBody({ orgId, onClose, onComplete, onReload }: C2CCo
   }, []);
 
   const handleGrantAccess = useCallback(async () => {
+    if (consentRequest.current) return;
     const token = Symbol('consent');
     consentRequest.current = token;
     setRedirecting(true);
@@ -190,6 +193,7 @@ function C2CConnectionWizardBody({ orgId, onClose, onComplete, onReload }: C2CCo
       }
     } catch (err) {
       if (consentRequest.current !== token) return;
+      consentRequest.current = null;
       setRedirecting(false);
       setSaveError(err instanceof Error ? err.message : t('longTail.c2c.C2CConnectionWizard.errors.initiateConsentFlow'));
     }
@@ -542,8 +546,8 @@ function C2CConnectionWizardBody({ orgId, onClose, onComplete, onReload }: C2CCo
               <button
                 type="button"
                 onClick={handleGrantAccess}
-                disabled={redirecting}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-[#0078d4] px-4 py-2.5 text-sm font-medium text-white hover:bg-[#006cbe] disabled:opacity-50"
+                aria-disabled={redirecting || undefined}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-[#0078d4] px-4 py-2.5 text-sm font-medium text-white hover:bg-[#006cbe] aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
               >
                 {redirecting ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -582,8 +586,8 @@ function C2CConnectionWizardBody({ orgId, onClose, onComplete, onReload }: C2CCo
           <button
             type="button"
             onClick={goBack}
-            disabled={saving}
-            className="inline-flex items-center gap-1 rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
+            aria-disabled={saving || undefined}
+            className="inline-flex items-center gap-1 rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
           >
             <ChevronLeft className="h-4 w-4" /> {step === 1 ? t('common:actions.cancel') : t('common:actions.back')}
           </button>
@@ -600,8 +604,8 @@ function C2CConnectionWizardBody({ orgId, onClose, onComplete, onReload }: C2CCo
             <button
               type="button"
               onClick={handleSave}
-              disabled={saving}
-              className="inline-flex items-center gap-1 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+              aria-disabled={saving || undefined}
+              className="inline-flex items-center gap-1 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
             >
               {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
               {t('longTail.c2c.C2CConnectionWizard.saveConnection')}

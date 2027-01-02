@@ -75,12 +75,16 @@ export default function WispMemoryPage() {
   const scope = jwt.status === 'resolved' ? jwt.claims.scope : null;
   const showPartnerTab = scope === null || scope === 'partner';
 
+  const { can } = usePermissions();
+  // The choice of a technician is read from GET /users, which asks for users:read.
+  const showUsersTab = canManagePartnerWide && can('users', 'read');
+
   const tabs = useMemo(() => {
     const list: TabId[] = ['mine', 'org'];
     if (showPartnerTab) list.push('partner');
-    if (canManagePartnerWide) list.push('users');
+    if (showUsersTab) list.push('users');
     return list;
-  }, [showPartnerTab, canManagePartnerWide]);
+  }, [showPartnerTab, showUsersTab]);
 
   const [tab, setTabState] = useHashState<TabId>('mine', parseHashTab);
   const activeTab: TabId = tabs.includes(tab) ? tab : 'mine';
@@ -147,7 +151,6 @@ export default function WispMemoryPage() {
     },
     { keepOnFailure: (rows) => rows.length > 0 },
   );
-  const { can } = usePermissions();
   const canOpenDevices = can('devices', 'read');
   const deviceIds = canOpenDevices ? (read.data ?? []).flatMap((block) => memoryDeviceId(block) ?? []) : [];
   const deviceFacts = useDeviceFacts(deviceIds, activeTab === 'org' ? orgId : null, read.data);

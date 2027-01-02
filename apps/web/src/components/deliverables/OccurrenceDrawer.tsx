@@ -25,6 +25,7 @@ import { Drawer } from '../shared/Drawer';
 import { runClientAction } from '../../lib/runClientAction';
 import { usePermissions } from '../../lib/permissions';
 import TicketChecklistCard from '../tickets/TicketChecklistCard';
+import { ReportRunField } from './ReportRunField';
 import { useStableT } from '@/lib/i18n/useStableT';
 
 export interface OccurrenceDrawerProps {
@@ -106,6 +107,8 @@ export default function OccurrenceDrawer({ fetcher, orgId, deliverable, onClose,
   const canWrite = can('contracts', 'write');
   const canUpload = canWrite && can('documents', 'write');
   const canCiteAgreement = canWrite && can('agreements', 'read');
+  // The list of runs asks for reports:read.
+  const canCiteRun = canWrite && can('reports', 'read');
   const [rows, setRows] = useState<Occurrence[]>([]);
   const [evidenceFiles, setEvidenceFiles] = useState<Record<string, File | null>>({});
   const [loading, setLoading] = useState(true);
@@ -194,10 +197,9 @@ export default function OccurrenceDrawer({ fetcher, orgId, deliverable, onClose,
     if (!action) return;
     const { id, kind } = action;
     if (kind === 'deliver') {
-      const trimmedRun = reportRunId.trim();
       const body: DeliverOccurrenceInput = {
         note: note.trim() ? note.trim() : undefined,
-        ...(trimmedRun ? { evidence: [{ kind: 'report_run' as const, reportRunId: trimmedRun }] } : {}),
+        ...(reportRunId ? { evidence: [{ kind: 'report_run' as const, reportRunId }] } : {}),
       };
       void run(t('toast.delivered'), () => deliverOccurrence(fetcher, orgId, id, body));
     } else if (kind === 'waive') {
@@ -690,18 +692,17 @@ export default function OccurrenceDrawer({ fetcher, orgId, deliverable, onClose,
                             maxLength={4000}
                           />
                         </div>
-                        <div>
-                          <label htmlFor={`${uid}-run`} className="block text-xs font-medium text-muted-foreground">
-                            {t('evidence.reportRunId')}
-                          </label>
-                          <input
-                            id={`${uid}-run`}
-                            className={INPUT}
+                        {canCiteRun && (
+                          <ReportRunField
+                            fetcher={fetcher}
+                            orgId={orgId}
                             value={reportRunId}
-                            onChange={(e) => setReportRunId(e.target.value)}
-                            placeholder="00000000-0000-0000-0000-000000000000"
+                            onChange={setReportRunId}
+                            disabled={busy}
+                            className={INPUT}
+                            labelClassName="block text-xs font-medium text-muted-foreground"
                           />
-                        </div>
+                        )}
                       </>
                     )}
                     {active.kind === 'waive' && (

@@ -88,12 +88,11 @@ function severityForAnomaly(anomaly: MetricAnomalyRow): 'critical' | 'high' | 'm
 }
 
 function messageForAnomaly(anomaly: MetricAnomalyRow): string {
-  const observed = Number.isFinite(anomaly.observedValue) ? anomaly.observedValue.toFixed(2) : String(anomaly.observedValue);
-  const baseline = anomaly.baselineValue == null
-    ? 'no baseline'
-    : Number.isFinite(anomaly.baselineValue)
-      ? anomaly.baselineValue.toFixed(2)
-      : String(anomaly.baselineValue);
+  // `*_bps` metrics hold bytes per second, despite the name.
+  const unit = anomaly.metricName.includes('_bps') ? ' bytes per second' : '';
+  const figure = (value: number) => `${Number.isFinite(value) ? value.toFixed(2) : String(value)}${unit}`;
+  const observed = figure(anomaly.observedValue);
+  const baseline = anomaly.baselineValue == null ? 'no baseline' : figure(anomaly.baselineValue);
   return [
     `${anomaly.metricName} ${anomaly.anomalyType.replace(/_/g, ' ')} was promoted from ML anomaly detection.`,
     `Observed ${observed}; baseline ${baseline}.`,

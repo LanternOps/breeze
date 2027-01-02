@@ -1,7 +1,9 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import CatalogItemPicker from './CatalogItemPicker';
+import { expectWaiting } from '../../testUtils/waitingButton';
 import { listCatalog, type CatalogItem } from '../../lib/api/catalog';
 
 const navigateTo = vi.hoisted(() => vi.fn());
@@ -209,5 +211,112 @@ describe('CatalogItemPicker (searches the whole catalog)', () => {
     type('NV');
     await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/login', { replace: true }));
     expect(screen.queryByTestId('catalog-picker-error')).toBeNull();
+  });
+});
+
+describe('CatalogItemPicker: names', () => {
+  it('gives the search the words that its placeholder shows, also the ones of the page', () => {
+    const { rerender } = render(<CatalogItemPicker items={[]} onSelect={vi.fn()} currencyCode="EUR" />);
+    const input = screen.getByTestId('catalog-picker-input') as HTMLInputElement;
+    expect(input.placeholder).not.toBe('');
+    expect(input).toHaveAccessibleName(input.placeholder);
+    rerender(<CatalogItemPicker items={[]} onSelect={vi.fn()} currencyCode="EUR" placeholder="Add a part" />);
+    expect(screen.getByRole('combobox', { name: 'Add a part' })).toBe(input);
+  });
+});
+
+describe('CatalogItemPicker with the keyboard', () => {
+  const two = [item(), item({ id: 'cat-2', name: 'NVMe 2TB' })];
+  const input = () => screen.getByTestId('catalog-picker-input');
+  const marked = () => document.getElementById(input().getAttribute('aria-activedescendant') ?? '');
+  const show = (over: Partial<Parameters<typeof CatalogItemPicker>[0]> = {}) => {
+    const onSelect = vi.fn();
+    const view = render(<><CatalogItemPicker items={two} onSelect={onSelect} currencyCode="EUR" {...over} /><button type="button">Next</button></>);
+    return { onSelect, ...view };
+  };
+
+  it('reads out the marked product, and Enter takes that one', async () => {
+    const { onSelect } = show();
+    await userEvent.tab();
+    expect(input()).toHaveFocus();
+    expect(input()).toHaveAttribute('aria-expanded', 'true');
+    expect(marked()).toHaveAccessibleName(/NVMe 1TB/);
+    await userEvent.keyboard('{ArrowDown}');
+    expect(marked()).toHaveAccessibleName(/NVMe 2TB.*120\.00/);
+    expect(marked()).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('listbox')).toHaveAccessibleName();
+    await userEvent.keyboard('{Enter}');
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith(two[1]);
+    expect(input()).toHaveFocus();
+    expect(input()).not.toHaveAttribute('aria-activedescendant');
+    expect(input()).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('keeps the mark on a product when the list gets shorter', async () => {
+    const { onSelect, rerender } = show();
+    await userEvent.tab();
+    await userEvent.keyboard('{ArrowDown}');
+    rerender(<><CatalogItemPicker items={[two[0]!]} onSelect={onSelect} currencyCode="EUR" /><button type="button">Next</button></>);
+    expect(marked()).toHaveAccessibleName(/NVMe 1TB/);
+  });
+
+  it('does not take a product with an Enter that is only held down', () => {
+    const { onSelect } = show();
+    fireEvent.focus(input());
+    fireEvent.keyDown(input(), { key: 'Enter', repeat: true });
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it('closes the list when the field is left, and its products are no stops of their own', async () => {
+    show();
+    await userEvent.tab();
+    expect(screen.getByTestId('catalog-picker-list')).toBeInTheDocument();
+    await userEvent.tab();
+    expect(screen.getByRole('button', { name: 'Next' })).toHaveFocus();
+    expect(screen.queryByTestId('catalog-picker-list')).toBeNull();
+  });
+
+  it('keeps the list when only the window is left', () => {
+    show();
+    act(() => input().focus());
+    fireEvent.blur(input());
+    expect(screen.getByTestId('catalog-picker-list')).toBeInTheDocument();
+  });
+
+  it('closes with Escape only its list, not what is around it', async () => {
+    const outer = vi.fn();
+    document.addEventListener('keydown', outer);
+    show();
+    await userEvent.tab();
+    outer.mockClear();
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByTestId('catalog-picker-list')).toBeNull();
+    expect(outer).not.toHaveBeenCalled();
+    await userEvent.keyboard('{Escape}');
+    expect(outer).toHaveBeenCalled();
+    document.removeEventListener('keydown', outer);
+  });
+
+  it('keeps the focus while the host saves, and takes nothing meanwhile', async () => {
+    const { onSelect, rerender } = show();
+    await userEvent.tab();
+    await userEvent.keyboard('{Enter}');
+    rerender(<><CatalogItemPicker items={two} onSelect={onSelect} currencyCode="EUR" disabled /><button type="button">Next</button></>);
+    expectWaiting(input());
+    await userEvent.keyboard('x{ArrowDown}{Enter}');
+    expect(input()).toHaveValue('');
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('catalog-picker-list')).toBeNull();
+  });
+
+  it('says in a region that was there before what the search found', async () => {
+    serverItems = [];
+    show();
+    const status = screen.getByRole('status');
+    expect(status).toBeEmptyDOMElement();
+    await userEvent.type(input(), 'zz');
+    expect(status).toHaveTextContent('Searching');
+    await waitFor(() => expect(status).toHaveTextContent(screen.getByTestId('catalog-picker-noresults').textContent!));
+    expect(screen.getAllByRole('status')).toHaveLength(1);
   });
 });

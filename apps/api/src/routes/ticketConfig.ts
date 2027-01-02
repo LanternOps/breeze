@@ -18,6 +18,7 @@ import {
   listCustomerEmailDomains, createCustomerEmailDomain, updateCustomerEmailDomain, deleteCustomerEmailDomain,
 } from '../services/ticketConfigService';
 import { TicketServiceError } from '../services/ticketService';
+import { listMailboxConnections } from '../services/ticketMailbox/connectionService';
 import { requireCustomerDomainGovernance as adminMiddleware } from '../middleware/customerDomainGovernance';
 import { canManagePartnerWidePolicies } from '../services/partnerWideAccess';
 import { writeRouteAudit } from '../services/auditEvents';
@@ -68,7 +69,11 @@ ticketConfigRoutes.get('/', scopes, readPerm, requirePartnerGlobalAccess, async 
   const partnerId = requirePartnerId(c);
   if (partnerId instanceof Response) return partnerId;
   const data = await getTicketConfig(partnerId);
-  return c.json({ data });
+  // connectedMailboxCount does not say the kind, and the kinds differ: a Microsoft 365
+  // mailbox sends the mails to customers, a Google one only brings mail in.
+  const connectedM365MailboxCount = (await listMailboxConnections(partnerId))
+    .filter((m) => m.provider === 'm365' && m.status === 'connected').length;
+  return c.json({ data: { ...data, inbound: { ...data.inbound, connectedM365MailboxCount } } });
 });
 
 // Literal paths BEFORE /:id (Hono matching is registration-ordered).

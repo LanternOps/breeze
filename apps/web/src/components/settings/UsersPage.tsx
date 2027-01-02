@@ -83,6 +83,7 @@ export default function UsersPage() {
   const [editOrgAccess, setEditOrgAccess] = useState<OrgAccessLevel>('none');
   const [editOrgIds, setEditOrgIds] = useState<string[]>([]);
   const [editOrgIdsError, setEditOrgIdsError] = useState<string>();
+  const [editRefusals, setEditRefusals] = useState(0);
   // #10111 — user selected by the URL hash (Wisp entity links).
   const [linkedUserId, setLinkedUserId] = useState<string | null>(null);
   // Scroll to the linked row once per navigation, not again after each
@@ -255,11 +256,12 @@ export default function UsersPage() {
   };
 
   const currentRoleId = roles.find(r => r.name === selectedUser?.role)?.id;
+  const editRoleDescription = roles.find(r => r.id === (editRoleId ?? currentRoleId))?.description?.trim();
   const editDirty =
-    modalMode === 'edit' &&
+    !forbidden && modalMode === 'edit' &&
     selectedUser !== null &&
     ((editRoleId !== null && editRoleId !== currentRoleId) || orgAccessChanged(selectedUser));
-  const { requestClose, discardDialog } = useDiscardGuard({
+  const { requestClose, discardDialog, release } = useDiscardGuard({
     dirty: editDirty,
     busy: submitting,
     onClose: handleCloseModal,
@@ -298,8 +300,8 @@ export default function UsersPage() {
         onUnauthorized: handleSessionExpired,
       });
 
-      await fetchUsers(true);
       handleCloseModal();
+      void fetchUsers(true);
 
       showInviteDelivery(t, 'invite', values.email, body);
     } catch (err) {
@@ -314,6 +316,7 @@ export default function UsersPage() {
 
     if (canEditOrgAccess(selectedUser) && editOrgAccess === 'selected' && editOrgIds.length === 0) {
       setEditOrgIdsError(t('userInviteForm.validation.orgRequired'));
+      setEditRefusals(n => n + 1);
       return;
     }
 
@@ -367,6 +370,7 @@ export default function UsersPage() {
         });
       }
 
+      release();
       await fetchUsers(true);
       handleCloseModal();
     } catch (err) {
@@ -569,23 +573,33 @@ export default function UsersPage() {
                 <label htmlFor="edit-role" className="text-sm font-medium">
                   {t('usersPage.fields.role')}
                 </label>
-                <select
-                  id="edit-role"
-                  name="roleId"
-                  value={editRoleId ?? currentRoleId ?? ''}
-                  onChange={(e) => setEditRoleId(e.target.value)}
-                  aria-describedby={canWrite ? 'edit-role-hint' : undefined}
-                  disabled={!canWrite}
-                  className="h-10 w-full rounded-md border bg-background px-3 text-sm disabled:bg-muted focus:outline-hidden focus:ring-2 focus:ring-ring"
-                >
-                  {/* A role that is not in the list must not look like, or save as, the first one. */}
-                  {!currentRoleId && <option value="" disabled>{selectedUser.role}</option>}
-                  {roles.map(role => (
-                    <option key={role.id} value={role.id}>
-                      {role.name}
-                    </option>
-                  ))}
-                </select>
+                <div>
+                  <select
+                    id="edit-role"
+                    name="roleId"
+                    value={editRoleId ?? currentRoleId ?? ''}
+                    onChange={(e) => setEditRoleId(e.target.value)}
+                    aria-describedby={[editRoleDescription && 'edit-role-description', canWrite && 'edit-role-hint'].filter(Boolean).join(' ') || undefined}
+                    disabled={!canWrite}
+                    className="h-10 w-full rounded-md border bg-background px-3 text-sm disabled:bg-muted focus:outline-hidden focus:ring-2 focus:ring-ring"
+                  >
+                    {/* A role that is not in the list must not look like, or save as, the first one. */}
+                    {!currentRoleId && <option value="" disabled>{selectedUser.role}</option>}
+                    {roles.map(role => (
+                      <option key={role.id} value={role.id}>
+                        {role.name}
+                      </option>
+                    ))}
+                  </select>
+                  {/* In the page before its text, so that a screen reader reads each change. */}
+                  <div aria-live="polite">
+                    {editRoleDescription && (
+                      <p id="edit-role-description" data-testid="edit-role-description" className="mt-2 break-words text-xs text-muted-foreground">
+                        {editRoleDescription}
+                      </p>
+                    )}
+                  </div>
+                </div>
                 {canWrite && (
                   <p id="edit-role-hint" className="text-xs text-muted-foreground">
                     {t('usersPage.edit.roleHint')}
@@ -605,6 +619,7 @@ export default function UsersPage() {
                     setEditOrgIdsError(undefined);
                   }}
                   orgIdsError={editOrgIdsError}
+                  refusals={editRefusals}
                 />
               )}
 

@@ -83,7 +83,7 @@ describe('the organization changes while the dialog is open', () => {
 
       expect(screen.queryByTestId('group-confirm-text')).toBeNull();
       expect(screen.queryByTestId('group-summary')).toBeNull();
-      expect(execute().disabled).toBe(true);
+      expect(execute().getAttribute('aria-disabled')).toBe('true');
       await waitFor(() => expect(box('g-shared')?.checked).toBe(false));
       expect(box('g-a')).toBeNull();
     });
@@ -107,7 +107,7 @@ describe('the organization changes while the dialog is open', () => {
     rerender(modal({ orgId: 'org-b' }));
     await waitFor(() => expect(box('g-shared')?.checked).toBe(false));
     expect(box('g-a')).toBeNull();
-    expect(execute().disabled).toBe(true);
+    expect(execute().getAttribute('aria-disabled')).toBe('true');
   });
 
   it('keeps the ticks of a pinned organization when only the header changes', async () => {
@@ -124,7 +124,7 @@ describe('the organization changes while the dialog is open', () => {
     expect(screen.getByTestId('device-confirm-text')).toBeTruthy();
     setOrg('org-b');
     expect(screen.queryByTestId('device-confirm-text')).toBeNull();
-    expect(execute().disabled).toBe(false);
+    expect(execute().getAttribute('aria-disabled')).toBeNull();
   });
 
   it('keeps the names in the answer to a run that was sent', async () => {

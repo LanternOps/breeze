@@ -1,7 +1,10 @@
 import { type ClassValue, clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
+import { i18n } from './i18n';
 import { formatNumber as formatLocaleNumber } from './i18n/format';
+import { formatDate, formatRelativeTime as formatRelative } from './dateTimeFormat';
 import { DISPLAY_ACRONYMS } from './displayAcronyms';
+import { HttpError } from './httpError';
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -39,47 +42,58 @@ export function formatSafeDate(value: string | null | undefined, fallback = '-')
   return d.toLocaleDateString();
 }
 
+/**
+ * `503`, `503 Service Unavailable`: a status line of a server error. Not a
+ * sentence that begins with a number ("500 devices could not be read").
+ */
+const SERVER_ERROR_LINE = /^5\d\d(?: (?:[A-Z].*|.{0,16}))?$/;
+
+/**
+ * The sentence for a failed load, in the language of this moment. A page keeps
+ * the error in its state and calls this when it draws: an error can arrive
+ * before the language does.
+ */
 export function friendlyFetchError(err: unknown): string {
-  if (!(err instanceof Error)) return 'An unexpected error occurred. Please try again.';
+  if (!(err instanceof Error)) return i18n.t('common:loadErrors.unexpected');
   const msg = err.message;
-  if (msg === 'Failed to fetch' || msg.includes('NetworkError')) return 'Network error — check your connection and try again.';
-  if (msg.startsWith('401')) return 'Session expired — please log in again.';
-  if (msg.startsWith('403')) return 'You do not have permission to view this data.';
-  if (msg.startsWith('429')) return 'Too many requests — please wait a moment and retry.';
-  if (msg.startsWith('5') && msg.length <= 20) return 'Server error — please try again later.';
-  if (msg.includes('Unexpected token') || msg.includes('JSON')) return 'Received an invalid response from the server.';
+  const status = err instanceof HttpError ? err.status : null;
+  const is = (code: number) => (status === null ? msg.startsWith(String(code)) : status === code);
+  if (msg === 'Failed to fetch' || msg.includes('NetworkError')) return i18n.t('common:loadErrors.network');
+  if (is(401)) return i18n.t('common:loadErrors.sessionExpired');
+  if (is(403)) return i18n.t('common:loadErrors.forbidden');
+  if (is(429)) return i18n.t('common:loadErrors.tooManyRequests');
+  if (status === null ? SERVER_ERROR_LINE.test(msg) : status >= 500) return i18n.t('common:loadErrors.server');
+  if (msg.includes('Unexpected token') || msg.includes('JSON')) return i18n.t('common:loadErrors.invalidResponse');
   return msg;
 }
 
 /**
  * Explicit names for tool and action keys that carry the retired "operator"
  * noun (#10131 §6): the product calls these AI tasks, so humanizing the key
- * would leak the old vocabulary (#10197).
+ * would leak the old vocabulary (#10197). The names are in `common:aiToolNames`.
  */
-const KEY_DISPLAY_NAMES: Readonly<Record<string, string>> = {
-  operator_plan: 'AI Task Plan',
-  list_operator_tasks: 'List AI Tasks',
-  get_operator_task: 'Get AI Task',
-  create_operator_task: 'Create AI Task',
-  operator_recipe: 'AI Task',
-};
+const NAMED_KEYS: ReadonlySet<string> = new Set([
+  'operator_plan',
+  'list_operator_tasks',
+  'get_operator_task',
+  'create_operator_task',
+  'operator_recipe',
+]);
 
 function humanizeKey(key: string): string {
-  return (
-    KEY_DISPLAY_NAMES[key] ??
-    key
-      .split('_')
-      .filter((word) => word.length > 0)
-      .map((word) => DISPLAY_ACRONYMS[word.toLowerCase()] ?? word.charAt(0).toUpperCase() + word.slice(1))
-      .join(' ')
-  );
+  if (NAMED_KEYS.has(key)) return i18n.t(/* i18n-dynamic */ `common:aiToolNames.${key}`);
+  return key
+    .split('_')
+    .filter((word) => word.length > 0)
+    .map((word) => DISPLAY_ACRONYMS[word.toLowerCase()] ?? word.charAt(0).toUpperCase() + word.slice(1))
+    .join(' ');
 }
 
 /**
  * `sync_edr_data` -> "Sync EDR Data"; `manage_dr_plan (create_plan/add_group)`
  * -> "Manage DR Plan (Create Plan/Add Group)". Each snake_case key — the tool
  * and every action in a trailing list — is humanized on its own: acronyms come
- * from DISPLAY_ACRONYMS and keys in KEY_DISPLAY_NAMES use their explicit name.
+ * from DISPLAY_ACRONYMS and keys in NAMED_KEYS use their explicit name.
  */
 export function formatToolName(name: string): string {
   return name.replace(/[A-Za-z0-9_]+/g, humanizeKey);
@@ -95,20 +109,23 @@ export function formatUptime(seconds: number | null | undefined): string {
   return `${minutes}m`;
 }
 
+const MINUTE_MS = 60_000;
+const HOUR_MS = 60 * MINUTE_MS;
+const DAY_MS = 24 * HOUR_MS;
+const WEEK_MS = 7 * DAY_MS;
+
+/**
+ * "5 minutes ago", and the date from a week on, in the language of the person.
+ * For times in the past: one a little ahead of this clock reads as "now".
+ */
 export function formatRelativeTime(date: Date): string {
   const now = new Date();
-  const diffMs = now.getTime() - date.getTime();
-  const diffSec = Math.floor(diffMs / 1000);
-  const diffMin = Math.floor(diffSec / 60);
-  const diffHour = Math.floor(diffMin / 60);
-  const diffDay = Math.floor(diffHour / 24);
-
-  if (diffSec < 60) return 'Just now';
-  if (diffMin < 60) return `${diffMin}m ago`;
-  if (diffHour < 24) return `${diffHour}h ago`;
-  if (diffDay < 7) return `${diffDay}d ago`;
-
-  return date.toLocaleDateString();
+  const ageMs = Math.max(0, now.getTime() - date.getTime());
+  if (ageMs >= WEEK_MS) return formatDate(date);
+  // Whole units that have passed: the shared formatter rounds, and 1 h 40 min is not yet two hours.
+  const unit = [DAY_MS, HOUR_MS, MINUTE_MS].find((ms) => ageMs >= ms) ?? MINUTE_MS;
+  // One full day ago is not always yesterday: on Wednesday morning it can be Monday evening.
+  return formatRelative(now.getTime() - Math.floor(ageMs / unit) * unit, { now, numeric: unit === DAY_MS ? 'always' : 'auto' });
 }
 
 const HEX_COLOR_REGEX = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;

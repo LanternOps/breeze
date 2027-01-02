@@ -13,6 +13,7 @@ import {
 } from '../services/partnerWideAccess';
 import { writeRouteAudit } from '../services/auditEvents';
 import { isDeviceInMaintenance, standaloneSuppressionWarnings } from '../services/maintenanceService';
+import { occurrenceStatusNow, storedStatusesFor, withStatusNow } from '../services/maintenanceWindowStatus';
 import { refusesScheduleTimeZone, scheduleTimeZoneErrorBody } from '../services/scheduleTimeZone';
 import { PERMISSIONS, canAccessSite, type UserPermissions } from '../services/permissions';
 import {
@@ -124,9 +125,10 @@ function windowOwnershipCondition(auth: AuthContext, orgId: string): SQL {
 }
 
 /** `warnings` is in a response only when there is one, as in the assignment and update-ring routes. */
-function withSuppressionWarnings<T extends typeof maintenanceWindows.$inferSelect>(window: T) {
+async function savedWindowBody(window: typeof maintenanceWindows.$inferSelect) {
   const warnings = standaloneSuppressionWarnings(window);
-  return warnings.length > 0 ? { ...window, warnings } : window;
+  const [read] = await withStatusNow([window]);
+  return warnings.length > 0 ? { ...read, warnings } : read;
 }
 
 // Validation schemas
@@ -395,7 +397,7 @@ maintenanceRoutes.get(
     const conditions = [windowOwnershipCondition(auth, orgResult.orgId)];
 
     if (query.status) {
-      conditions.push(eq(maintenanceWindows.status, query.status));
+      conditions.push(inArray(maintenanceWindows.status, storedStatusesFor(query.status)));
     }
 
     if (query.targetType) {
@@ -409,7 +411,8 @@ maintenanceRoutes.get(
       .orderBy(desc(maintenanceWindows.createdAt));
 
     // Site axis (#3654): the org filter above discloses every window in the org.
-    return c.json({ data: await filterWindowsToSiteScope(windows, requestPermissions(c)) });
+    const visible = await withStatusNow(await filterWindowsToSiteScope(windows, requestPermissions(c)));
+    return c.json({ data: query.status ? visible.filter((window) => window.status === query.status) : visible });
   }
 );
 
@@ -516,7 +519,7 @@ maintenanceRoutes.post(
       },
     });
 
-    return c.json(withSuppressionWarnings(createdWindow), 201);
+    return c.json(await savedWindowBody(createdWindow), 201);
   }
 );
 
@@ -560,7 +563,8 @@ maintenanceRoutes.get(
       .orderBy(asc(maintenanceOccurrences.startTime))
       .limit(10);
 
-    return c.json({ ...scopedWindow, upcomingOccurrences: occurrences });
+    const [readWindow] = await withStatusNow([scopedWindow]);
+    return c.json({ ...readWindow, upcomingOccurrences: occurrences });
   }
 );
 
@@ -661,7 +665,7 @@ maintenanceRoutes.patch(
       },
     });
 
-    return c.json(withSuppressionWarnings(updated));
+    return c.json(await savedWindowBody(updated));
   }
 );
 
@@ -825,7 +829,7 @@ maintenanceRoutes.get(
       .where(eq(maintenanceOccurrences.windowId, windowId))
       .orderBy(asc(maintenanceOccurrences.startTime));
 
-    return c.json({ data: occurrences });
+    return c.json({ data: occurrences.map((occurrence) => ({ ...occurrence, status: occurrenceStatusNow(occurrence) })) });
   }
 );
 
@@ -868,7 +872,7 @@ maintenanceRoutes.get(
     const conditions = [inArray(maintenanceOccurrences.windowId, windowIds)];
 
     if (query.status) {
-      conditions.push(eq(maintenanceOccurrences.status, query.status));
+      conditions.push(inArray(maintenanceOccurrences.status, storedStatusesFor(query.status)));
     }
 
     if (query.from) {
@@ -893,12 +897,12 @@ maintenanceRoutes.get(
       .where(and(...conditions))
       .orderBy(asc(maintenanceOccurrences.startTime));
 
-    return c.json({
-      data: occurrences.map(o => ({
-        ...o.occurrence,
-        window: o.window
-      }))
-    });
+    const data = occurrences.map(o => ({
+      ...o.occurrence,
+      status: occurrenceStatusNow(o.occurrence),
+      window: o.window
+    }));
+    return c.json({ data: query.status ? data.filter((occurrence) => occurrence.status === query.status) : data });
   }
 );
 
@@ -986,7 +990,7 @@ maintenanceRoutes.patch(
       },
     });
 
-    return c.json(updated);
+    return c.json({ ...updated, status: occurrenceStatusNow(updated) });
   }
 );
 
@@ -1027,7 +1031,7 @@ maintenanceRoutes.post(
     const siteScopeDenied = await enforceWindowSiteScope(c, occurrence.window);
     if (siteScopeDenied) return siteScopeDenied;
 
-    if (occurrence.occurrence.status !== 'scheduled') {
+    if (occurrenceStatusNow(occurrence.occurrence) !== 'scheduled') {
       return c.json({ error: 'Occurrence is not in scheduled status' }, 400);
     }
 
@@ -1171,12 +1175,13 @@ maintenanceRoutes.get(
       .where(
         and(
           inArray(maintenanceOccurrences.windowId, windowIds),
+          // One that was started by hand is open before its start, never after its end.
+          gte(maintenanceOccurrences.endTime, now),
           or(
             eq(maintenanceOccurrences.status, 'active'),
             and(
               eq(maintenanceOccurrences.status, 'scheduled'),
-              lte(maintenanceOccurrences.startTime, now),
-              gte(maintenanceOccurrences.endTime, now)
+              lte(maintenanceOccurrences.startTime, now)
             )
           )
         )

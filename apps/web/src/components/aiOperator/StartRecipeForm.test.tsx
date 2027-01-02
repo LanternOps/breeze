@@ -21,7 +21,8 @@ vi.mock('../shared/Toast', async (importOriginal) => {
 });
 
 import { fetchWithAuth } from '../../stores/auth';
-import StartRecipeForm from './StartRecipeForm';
+import StartRecipeForm, { StartRecipeDialog } from './StartRecipeForm';
+import { leavingAsks } from '@/__tests__/leavingAsks';
 
 const fetchMock = vi.mocked(fetchWithAuth);
 const ORG = '11111111-1111-4111-8111-111111111111';
@@ -124,10 +125,34 @@ describe('StartRecipeForm — closing and permission', () => {
     const onClose = vi.fn();
     render(<StartRecipeForm workflow={WORKFLOW} orgId={ORG} launch={{ kind: 'library' }} onClose={onClose} />);
     expect(screen.queryByTestId('start-recipe-form')).toBeNull();
-    expect(screen.getByTestId('start-recipe-not-allowed')).toHaveTextContent('Your role does not allow you to start this recipe.');
+    expect(screen.getByTestId('start-recipe-not-allowed')).toHaveTextContent(
+      'Your role does not allow you to start this recipe. Missing permissions: AI Agents: Write, Organizations: Read, Organizations: Write.',
+    );
     expect(fetchMock).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId('start-recipe-close'));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('StartRecipeForm — what the preview asks for', () => {
+  const grant = (...grants: string[]) => grants.map((g) => ({ resource: g.split(':')[0]!, action: g.split(':')[1]! }));
+  afterEach(() => { viewer.permissions = [{ resource: '*', action: '*' }]; });
+
+  it.each([
+    ['an Org Admin', grant('ai_agents:read', 'ai_agents:write'), 'Missing permissions: Organizations: Read, Organizations: Write.'],
+    // The preview answers with names and addresses of contacts: it asks for the read by itself.
+    ['a role that writes organizations and does not read them', grant('ai_agents:write', 'organizations:write'), 'Missing permissions: Organizations: Read.'],
+  ])('%s gets no form, and reads which permission is missing', (_who, permissions, line) => {
+    viewer.permissions = permissions;
+    render(<StartRecipeForm workflow={WORKFLOW} orgId={ORG} launch={{ kind: 'library' }} />);
+    expect(screen.queryByTestId('start-recipe-form')).toBeNull();
+    expect(screen.getByTestId('start-recipe-not-allowed')).toHaveTextContent(line);
+  });
+
+  it('exactly the three permissions open the form', () => {
+    viewer.permissions = grant('ai_agents:write', 'organizations:read', 'organizations:write');
+    render(<StartRecipeForm workflow={WORKFLOW} orgId={ORG} launch={{ kind: 'library' }} />);
+    expect(screen.getByTestId('start-recipe-form')).toBeInTheDocument();
   });
 });
 
@@ -414,8 +439,13 @@ describe('StartRecipeForm — preview and submit', () => {
     await waitFor(() => expect(bodies('/ai/operator/tasks')).toHaveLength(1));
     startResponse = () => json({ taskId: 'task-new', replayed: false }, 202);
     await waitFor(() => expect(screen.getByTestId('start-recipe-submit')).toBeEnabled());
+    // The refused start left everything to lose; the one that worked leaves nothing.
+    expect(leavingAsks()).toBe(true);
+    const asked: boolean[] = [];
+    navigateTo.mockImplementationOnce(() => { asked.push(leavingAsks()); });
     fireEvent.click(screen.getByTestId('start-recipe-submit'));
     await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/operator/tasks/task-new'));
+    expect(asked).toEqual([false]);
     const [first, second] = bodies('/ai/operator/tasks');
     expect(first!.mode).toBe('live');
     expect(first!.recipeVersion).toBe(9);
@@ -452,6 +482,23 @@ describe('StartRecipeForm — preview and submit', () => {
     fireEvent.click(screen.getByTestId('start-recipe-preview-button'));
     expect(await screen.findByTestId('start-recipe-error')).toHaveTextContent('site-restricted users cannot start it');
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
+  });
+});
+
+describe('StartRecipeDialog', () => {
+  it('goes to the started task without a question, also when it was asked for in the window around the form', async () => {
+    render(<StartRecipeDialog open title="Offboard" onClose={vi.fn()} workflow={WORKFLOW} orgId={ORG} launch={{ kind: 'contact', contactId: CONTACT, label: 'Dana Smith' }} />);
+    fireEvent.change(screen.getByTestId('start-recipe-auto-reply'), { target: { value: 'Ask the front desk' } });
+    expect(leavingAsks()).toBe(true);
+    await preview();
+    const asked: boolean[] = [];
+    navigateTo.mockImplementationOnce(() => { asked.push(leavingAsks()); });
+    fireEvent.click(screen.getByTestId('start-recipe-submit'));
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/operator/tasks/task-new'));
+    expect(asked).toEqual([false]);
+    // A full load of the next page begins later, when the form takes presses again.
+    await waitFor(() => expect(screen.getByTestId('start-recipe-submit')).toBeEnabled());
+    expect(leavingAsks()).toBe(false);
   });
 });
 

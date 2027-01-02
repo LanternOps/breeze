@@ -13,7 +13,7 @@ Each baseline stores a list of known devices with their IP, MAC, hostname, asset
 
 ## In the console
 
-Baselines have a dedicated **Baselines** tab on the **Network Discovery** page. From there you can create a baseline for a site and subnet, enable or pause its scan schedule, trigger **Run now**, edit alert settings, and delete a baseline. The tab links out to the **Changes** tab to review the change events a baseline's scans have recorded. Use the **Known Guests** section (Settings > Partner > Known guests) to manage the guest MAC allowlist described further down this page.
+Baselines have a dedicated **Baselines** tab on the **Network Discovery** page. From there you can create a baseline for a site and subnet, enable or pause its scan schedule, trigger **Run now**, edit alert settings, and delete a baseline. **Run now**, **Edit** and **Delete** are in the row's menu. **Changes** on a row opens the **Network changes** tab with the change events that baseline's scans have recorded. Use the **Known Guests** section (**Settings → Partner → Known guests**) to manage the guest MAC allowlist described further down this page.
 
 Everything the console does maps directly to the API calls documented below, so scripting the same workflow (e.g. for bulk provisioning) is fully supported.
 
@@ -49,7 +49,7 @@ Each baseline has independent alert toggles that control which event types gener
 | `intervalHours` | integer | `4` | Hours between scans (1 -- 168) |
 | `nextScanAt` | ISO 8601 datetime | Now + interval | When the next automatic scan will run |
 
-A recurring schedule runs under the authority of the user who last saved it (`devices:write` on the baseline's organization). Breeze re-checks that authority live each time the schedule is due: if the user is deactivated, loses the permission, has their site scope narrowed, has their MFA reset, or the baseline's schedule is edited by someone else, the automatic rescans pause and the baseline shows **"Recurring scan paused: re-approval required"** under its schedule (`scheduleBlockedReason` in the API). Re-saving the schedule — any `PATCH` that includes `scanSchedule` — re-arms it under the saving user; editing only the alert settings does not. **Run now** is never affected. A system-issued API token cannot arm a recurring schedule.
+A recurring schedule runs under the authority of the user who last saved it (`devices:write` on the baseline's organization). Breeze re-checks that authority live each time the schedule is due: if the user is deactivated, loses the permission or access to the organization, has their site scope narrowed, or has their MFA reset, the automatic rescans pause and the baseline shows **"Recurring scan paused: re-approval required"** under its schedule (`scheduleBlockedReason` in the API). Re-saving the schedule — any `PATCH` that includes `scanSchedule` — re-arms it under the saving user; editing only the alert settings does not. **Run now** is never affected. A system-issued API token cannot arm a recurring schedule.
 
 Baselines that Breeze creates automatically from a discovery run now start with recurrence **disabled**; enable the schedule yourself once you have reviewed the baseline.
 
@@ -149,7 +149,7 @@ When a scan completes and its results are stored, the `compareBaselineScan` func
 
 ## Known Guests
 
-Partners (MSPs) can maintain a **known guests list** of MAC addresses that should be recognized across all their managed organizations. This is useful for shared equipment like vendor laptops or printers that appear at multiple customer sites.
+Partners (MSPs) can maintain a **known guests list** of MAC addresses that should be recognized across all their managed organizations. This is useful for shared equipment like vendor laptops or printers that appear at multiple customer sites. Discovery scans approve these assets automatically. Baseline scans do not read the list and still record their changes.
 
 ```bash
 # List known guests
@@ -193,7 +193,7 @@ Change events are available both scoped to a single baseline and across all base
       -H "Authorization: Bearer $TOKEN"
     ```
 
-    Requires at least one filter (`orgId`, `siteId`, or `baselineId`). Additional filters: `eventType`, `acknowledged`, `since`, `limit`, `offset`.
+    Requires at least one filter (`orgId`, `siteId`, or `baselineId`). Additional filters: `profileId`, `eventType`, `acknowledged`, `since`, `limit`, `offset`.
   </TabItem>
 </Tabs>
 
@@ -222,7 +222,7 @@ curl -X POST /api/v1/network/changes/bulk-acknowledge \
 
 ### Linking Events to Devices
 
-If a change event cannot be automatically linked to a managed device, you can manually associate it:
+If a change event cannot be automatically linked to a managed device, you can manually associate it. This needs the `devices:write` permission and MFA:
 
 ```bash
 curl -X POST /api/v1/network/changes/:id/link-device \

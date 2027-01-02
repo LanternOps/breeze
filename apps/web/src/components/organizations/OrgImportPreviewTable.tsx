@@ -243,6 +243,7 @@ export default function OrgImportPreviewTable({
                 <input
                   type="checkbox"
                   data-testid={`${testIdPrefix}-select-${r.index}`}
+                  aria-label={t('common:list.selection.selectRow', { name: r.site ? `${r.organization}, ${r.site}` : r.organization })}
                   checked={selected.has(r.index)}
                   disabled={!isRowSelectable(r)}
                   onChange={() => toggleRow(r)}

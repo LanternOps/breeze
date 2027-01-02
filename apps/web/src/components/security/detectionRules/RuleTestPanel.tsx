@@ -129,23 +129,27 @@ export default function RuleTestPanel({ setId }: { setId: string }) {
 
   return (
     <div data-testid="rule-test-panel" className="space-y-4">
-      <p data-testid="rule-test-privacy" className="rounded-lg border bg-muted/30 p-4 text-sm text-muted-foreground">
-        {t("detectionRules.test.privacy")}
-      </p>
+      <div>
+        <p data-testid="rule-test-privacy" className="rounded-lg border bg-muted/30 p-4 text-sm text-muted-foreground">
+          {t("detectionRules.test.privacy")}
+        </p>
 
-      {sandboxUnavailable && (
-        <div
-          data-testid="rule-test-disabled"
-          role="alert"
-          className="flex items-start gap-3 rounded-lg border bg-muted/40 px-4 py-3 text-sm"
-        >
-          <ServerOff className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
-          <div>
-            <p className="font-medium">{t("detectionRules.test.sandboxUnavailable")}</p>
-            <p className="text-xs text-muted-foreground">{t("detectionRules.test.sandboxUnavailableHelp")}</p>
-          </div>
+        {/* This and the two regions below are always there, so that what appears in them is read out. */}
+        <div role="alert">
+          {sandboxUnavailable && (
+            <div
+              data-testid="rule-test-disabled"
+              className="mt-4 flex items-start gap-3 rounded-lg border bg-muted/40 px-4 py-3 text-sm"
+            >
+              <ServerOff className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+              <div>
+                <p className="font-medium">{t("detectionRules.test.sandboxUnavailable")}</p>
+                <p className="text-xs text-muted-foreground">{t("detectionRules.test.sandboxUnavailableHelp")}</p>
+              </div>
+            </div>
+          )}
         </div>
-      )}
+      </div>
 
       <fieldset disabled={sandboxUnavailable} className="grid gap-4 md:grid-cols-2">
         <label className="block text-sm">
@@ -155,6 +159,9 @@ export default function RuleTestPanel({ setId }: { setId: string }) {
             data-testid="rule-test-file"
             disabled={sandboxUnavailable}
             onChange={(e) => {
+              // The answer to a running test would be about the former file.
+              inFlight.current?.abort();
+              setRunning(false);
               setFile(e.target.files?.[0] ?? null);
               setError(null);
               setResult(null);
@@ -181,100 +188,113 @@ export default function RuleTestPanel({ setId }: { setId: string }) {
         <button
           type="button"
           data-testid="rule-test-run"
-          disabled={!canRun}
+          disabled={!file || tooLarge}
+          // Not `disabled`: the button keeps its focus while the test runs and after it.
+          aria-disabled={running || sandboxUnavailable || undefined}
+          aria-busy={running || undefined}
           onClick={() => void run()}
-          className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
+          className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
         >
-          {running ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
+          {running ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Play className="h-4 w-4" aria-hidden="true" />}
           {running ? t("detectionRules.test.running") : t("detectionRules.test.run")}
         </button>
       </div>
 
-      {shownError && (
-        <div
-          data-testid="rule-test-error"
-          role="alert"
-          className="flex items-start gap-3 rounded-lg border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-warning-ink"
-        >
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-          <div className="space-y-1">
-            <p>{t(/* i18n-dynamic */ ERROR_KEY[shownError.kind], { max: YARA_TEST_SAMPLE_MAX_BYTES / (1024 * 1024) })}</p>
-            {shownError.kind === "compileFailed" && shownError.errors.length > 0 && (
-              <ul className="space-y-0.5 text-xs">
-                {shownError.errors.map((e, i) => (
-                  <li key={i} data-testid={`rule-test-compile-error-${i}`} className="font-mono">
-                    {e.name ? `${e.name}: ` : ""}
-                    {e.line !== undefined ? `${t("detectionRules.editor.errorLine", { line: e.line })} ` : ""}
-                    {e.code ? `${e.code}: ` : ""}
-                    {e.message}
+      <div>
+        <div role="alert">
+          {shownError && (
+            <div
+              data-testid="rule-test-error"
+              className="flex items-start gap-3 rounded-lg border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-warning-ink"
+            >
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <div className="space-y-1">
+                <p>{t(/* i18n-dynamic */ ERROR_KEY[shownError.kind], { max: YARA_TEST_SAMPLE_MAX_BYTES / (1024 * 1024) })}</p>
+                {shownError.kind === "compileFailed" && shownError.errors.length > 0 && (
+                  <ul className="space-y-0.5 text-xs">
+                    {shownError.errors.map((e, i) => (
+                      <li key={i} data-testid={`rule-test-compile-error-${i}`} className="font-mono">
+                        {e.name ? `${e.name}: ` : ""}
+                        {e.line !== undefined ? `${t("detectionRules.editor.errorLine", { line: e.line })} ` : ""}
+                        {e.code ? `${e.code}: ` : ""}
+                        {e.message}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+
+        <div role="status">
+          {result && (
+            <div data-testid="rule-test-header" className="rounded-lg border bg-card px-4 py-3 text-sm">
+              <p className="break-all font-mono text-xs text-muted-foreground">{result.filename}</p>
+              <p className="font-medium">
+                {t("detectionRules.test.testedVersion", { version: result.testedVersion })}
+              </p>
+              {result.testedVersion !== result.publishedVersion && (
+                <p data-testid="rule-test-unpublished" className="text-xs text-warning-ink">
+                  {t("detectionRules.test.unpublishedChanges")}
+                </p>
+              )}
+              {result.matches.length === 0 ? (
+                <p data-testid="rule-test-no-matches" className="mt-1 flex items-center gap-2 text-muted-foreground">
+                  <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                  {t("detectionRules.test.noMatches")}
+                </p>
+              ) : (
+                <p className="mt-1">{t("detectionRules.test.matched", { count: result.matches.length })}</p>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Beside the region: nobody wants the digest and every matched string read out. */}
+        {result && (
+          <div className="mt-3 space-y-3" data-testid="rule-test-result">
+            <p className="break-all px-4 font-mono text-xs text-muted-foreground">
+              {result.size} B · sha256 {result.sha256} · {result.durationMs} ms
+            </p>
+            {result.matches.length > 0 && (
+              <ul className="space-y-2">
+                {result.matches.map((m) => (
+                  <li
+                    key={`${m.ruleId}-${m.ruleName}`}
+                    data-testid={`rule-test-match-${m.ruleName}`}
+                    className="rounded-lg border bg-card px-4 py-3 text-sm"
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono font-medium">{m.ruleName}</span>
+                      <span className="rounded-full border px-2 py-0.5 text-xs">
+                        {t(/* i18n-dynamic */ `detectionRules.severity.${m.severity}`, { defaultValue: m.severity })}
+                      </span>
+                      {m.tags.map((tag) => (
+                        <span key={tag} className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+                          {tag}
+                        </span>
+                      ))}
+                    </div>
+                    {m.matchedStrings.length > 0 && (
+                      <ul className="mt-2 space-y-0.5 font-mono text-xs">
+                        {m.matchedStrings.map((s, i) => (
+                          <li key={i}>
+                            <span className="text-muted-foreground">
+                              {s.id} @ {s.offset}:{" "}
+                            </span>
+                            {s.data}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
                   </li>
                 ))}
               </ul>
             )}
           </div>
-        </div>
-      )}
-
-      {result && (
-        <div className="space-y-3" data-testid="rule-test-result">
-          <div data-testid="rule-test-header" className="rounded-lg border bg-card px-4 py-3 text-sm">
-            <p className="font-medium">
-              {t("detectionRules.test.testedVersion", { version: result.testedVersion })}
-            </p>
-            {result.testedVersion !== result.publishedVersion && (
-              <p data-testid="rule-test-unpublished" className="text-xs text-warning-ink">
-                {t("detectionRules.test.unpublishedChanges")}
-              </p>
-            )}
-            <p className="mt-1 break-all font-mono text-xs text-muted-foreground">
-              {result.filename} · {result.size} B · sha256 {result.sha256} · {result.durationMs} ms
-            </p>
-          </div>
-          {result.matches.length === 0 ? (
-            <p
-              data-testid="rule-test-no-matches"
-              className="flex items-center gap-2 rounded-lg border bg-card px-4 py-3 text-sm text-muted-foreground"
-            >
-              <CheckCircle2 className="h-4 w-4" />
-              {t("detectionRules.test.noMatches")}
-            </p>
-          ) : (
-            <ul className="space-y-2">
-              {result.matches.map((m) => (
-                <li
-                  key={`${m.ruleId}-${m.ruleName}`}
-                  data-testid={`rule-test-match-${m.ruleName}`}
-                  className="rounded-lg border bg-card px-4 py-3 text-sm"
-                >
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono font-medium">{m.ruleName}</span>
-                    <span className="rounded-full border px-2 py-0.5 text-xs">
-                      {t(/* i18n-dynamic */ `detectionRules.severity.${m.severity}`, { defaultValue: m.severity })}
-                    </span>
-                    {m.tags.map((tag) => (
-                      <span key={tag} className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
-                        {tag}
-                      </span>
-                    ))}
-                  </div>
-                  {m.matchedStrings.length > 0 && (
-                    <ul className="mt-2 space-y-0.5 font-mono text-xs">
-                      {m.matchedStrings.map((s, i) => (
-                        <li key={i}>
-                          <span className="text-muted-foreground">
-                            {s.id} @ {s.offset}:{" "}
-                          </span>
-                          {s.data}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 }

@@ -33,6 +33,8 @@ export type BulkBody = { ticketIds: string[] } & (BulkChange | { action: 'delete
 
 export interface BulkLists {
   assignees: UserOption[] | null;
+  /** The signed-in person, when they may not read the list of users: the one they can name. */
+  me?: { id: string; name?: string } | null;
   /** The categories a single ticket is offered, in the same order. */
   categories: ReadonlyArray<{ id: string; name: string }>;
   config: TicketConfig | null;
@@ -55,11 +57,12 @@ export const bulkFields = ({ categories }: BulkLists): BulkField[] =>
 const systemStatusName = (config: TicketConfig | null, status: string): string | undefined =>
   config?.statuses.find((s) => s.coreStatus === status && s.isSystem)?.name;
 
-/** The values of a field, as the bar lists them and the question names them. */
-export function bulkValues(field: BulkField, { assignees, categories, config }: BulkLists, t: TFunction): Array<{ value: string; label: string }> {
+/** The values of a field, as the bar lists them. The question names them so too, or by `name`. */
+export function bulkValues(field: BulkField, { assignees, me, categories, config }: BulkLists, t: TFunction): Array<{ value: string; label: string; name?: string }> {
   switch (field) {
     case 'assignee': return [
       { value: NOBODY, label: t('tickets:ticketsPage.bulk.unassign') },
+      ...(me ? [{ value: me.id, label: t('tickets:ticketQueueList.menu.assignToMe'), name: me.name }] : []),
       ...assignableUsers(assignees ?? []).map((u) => ({ value: u.id, label: u.name || u.email || '' })),
     ];
     case 'status': return BULK_STATUSES.map((value) => ({
@@ -84,7 +87,7 @@ export function chosenBulkChange({ field, value }: BulkChoice, lists: BulkLists,
     : field === 'priority' ? { action: 'priority', priority: value as TicketPriority }
     : field === 'category' ? { action: 'category', categoryId: value === NO_CATEGORY ? null : value }
     : { action: 'type', ticketType: value as TicketType };
-  return { field, change, label: option.label };
+  return { field, change, label: option.name ?? option.label };
 }
 
 /** Whether the ticket, as last seen, has the value already. */

@@ -4,10 +4,12 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import KeyboardShortcutsHelp from './KeyboardShortcutsHelp';
 import { GO_TO_SHORTCUTS } from '../../lib/keyboard/goToShortcuts';
 import { QUEUE_SHORTCUTS, queueKeyLabel } from '../tickets/queueShortcuts';
+import { useAuthStore } from '../../stores/auth';
 import { useUiStore } from '../../stores/uiStore';
 import { i18n } from '../../lib/i18n';
 
 beforeEach(async () => {
+  useAuthStore.setState({ user: { id: 'u1', email: 'user@example.com', name: 'User', permissions: [{ resource: '*', action: '*' }] } } as never);
   useUiStore.setState({ isShortcutsHelpOpen: false, isCommandPaletteOpen: false });
   await i18n.changeLanguage('en');
 });

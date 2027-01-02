@@ -71,9 +71,14 @@ export default function TicketAlertRow({ alert, fallbackTitle, testId, actions }
             {t(/* i18n-dynamic */ `alertDetails.severity.${severity}`)}
           </span>
         )}
-        <a href={`/alerts#${alert.id}`} className="min-w-0 truncate hover:underline" title={title} data-testid={`${testId}-link-${alert.id}`}>
-          {title}
-        </a>
+        {can('alerts', 'read') ? (
+          <a href={`/alerts#${alert.id}`} className="min-w-0 truncate hover:underline" title={title} data-testid={`${testId}-link-${alert.id}`}>
+            {title}
+          </a>
+        ) : (
+          // Cut off, a text could not be read in full without a pointer: it wraps.
+          <span className="min-w-0 break-words">{title}</span>
+        )}
       </div>
       {(STATUSES.has(status) || canAcknowledge || canResolve) && (
         <div className="mt-0.5 flex flex-wrap items-center gap-1">

@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatDateTime as formatDateTimeCentral } from "@/lib/dateTimeFormat";
+import { CHIP_TONE } from "../shared/chipTones";
 import ProgressBar from "../shared/ProgressBar";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
@@ -99,31 +100,31 @@ const resultStatusStyles: Record<
 > = {
   pending: {
     labelKey: "common:states.pending",
-    color: "bg-slate-500/20 text-slate-700 border-slate-500/40",
+    color: CHIP_TONE.neutral,
   },
   running: {
     labelKey: "policies:software.deploymentProgress.running",
-    color: "bg-blue-500/20 text-blue-700 border-blue-500/40",
+    color: CHIP_TONE.info,
   },
   downloading: {
     labelKey: "policies:software.deploymentProgress.downloading",
-    color: "bg-blue-500/20 text-blue-700 border-blue-500/40",
+    color: CHIP_TONE.info,
   },
   installing: {
     labelKey: "policies:software.deploymentProgress.installing",
-    color: "bg-blue-500/20 text-blue-700 border-blue-500/40",
+    color: CHIP_TONE.info,
   },
   completed: {
     labelKey: "policies:software.deploymentProgress.completed",
-    color: "bg-emerald-500/20 text-emerald-700 border-emerald-500/40",
+    color: CHIP_TONE.success,
   },
   failed: {
     labelKey: "policies:software.deploymentProgress.failed",
-    color: "bg-red-500/20 text-red-700 border-red-500/40",
+    color: CHIP_TONE.danger,
   },
   cancelled: {
     labelKey: "policies:software.deploymentProgress.cancelled",
-    color: "bg-slate-500/20 text-slate-700 border-slate-500/40",
+    color: CHIP_TONE.neutral,
   },
 };
 
@@ -157,7 +158,7 @@ function headerStatusLabel(d: DeploymentDetail): string {
 
 const queuedOfflineStyle = {
   labelKey: "policies:software.deploymentProgress.queuedOffline",
-  color: "bg-amber-500/20 text-amber-700 border-amber-500/40",
+  color: CHIP_TONE.warning,
 };
 
 /**
@@ -167,7 +168,7 @@ const queuedOfflineStyle = {
 const inFlightStyles: Record<InFlightStage, { labelKey: string; color: string }> = {
   sent: {
     labelKey: "policies:software.deploymentProgress.sentToAgent",
-    color: "bg-blue-500/20 text-blue-700 border-blue-500/40",
+    color: CHIP_TONE.info,
   },
   downloading: resultStatusStyles.downloading,
   installing: resultStatusStyles.installing,
@@ -178,7 +179,7 @@ const SERVER_TIMEOUT_MINUTES = Math.round(SOFTWARE_INSTALL_SERVER_TIMEOUT_MS / 6
 
 const managerUnavailableStyle = {
   labelKey: "policies:software.deploymentProgress.setupNeeded",
-  color: "bg-amber-500/20 text-amber-700 border-amber-500/40",
+  color: CHIP_TONE.warning,
 };
 
 /**
@@ -460,7 +461,7 @@ function DeploymentProgressView({
             className="flex items-center gap-2 rounded-full border px-3 py-1 text-xs text-muted-foreground"
             data-testid="deployment-auto-refresh"
           >
-            <Activity className="h-3.5 w-3.5 text-emerald-500" />
+            <Activity className="h-3.5 w-3.5 text-success-ink" />
             {i18n.t("policies:software.deploymentProgress.autoRefreshing")}
           </div>
         )}
@@ -531,7 +532,7 @@ function DeploymentProgressView({
             <p className="text-xs uppercase text-muted-foreground">
               {i18n.t("policies:software.deploymentProgress.failed2")}
             </p>
-            <p className="mt-2 text-lg font-semibold text-destructive">
+            <p className="mt-2 text-lg font-semibold text-destructive-ink">
               {counts.failed}
             </p>
           </div>
@@ -553,7 +554,7 @@ function DeploymentProgressView({
               data-testid="deployment-cancel"
               disabled={cancelling}
               onClick={() => setCancelOpen(true)}
-              className="inline-flex h-9 items-center justify-center rounded-md border px-4 text-sm font-medium text-destructive hover:bg-destructive/10 disabled:opacity-50"
+              className="inline-flex h-9 items-center justify-center rounded-md border px-4 text-sm font-medium text-destructive-ink hover:bg-destructive/10 disabled:opacity-50"
             >
               {i18n.t("common:actions.cancel")}
             </button>
@@ -610,7 +611,7 @@ function DeploymentProgressView({
             className={cn(
               "mt-4 flex items-start gap-2 rounded-md border p-3 text-sm",
               managerUnavailableCount > 0
-                ? "border-amber-500/40 bg-amber-500/10 text-amber-800"
+                ? "border-warning/30 bg-warning/15 text-warning-ink"
                 : "text-muted-foreground",
             )}
             data-testid="deployment-manager-unavailable-summary"
@@ -716,7 +717,7 @@ function DeploymentProgressView({
                         className={cn(
                           "inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium",
                           style?.color ??
-                            "bg-slate-500/20 text-slate-700 border-slate-500/40",
+                            CHIP_TONE.neutral,
                         )}
                       >
                         {style
@@ -742,7 +743,7 @@ function DeploymentProgressView({
                       )}
                       {inFlight?.silent && (
                         <p
-                          className="mt-1 flex max-w-xs items-start gap-1 text-xs text-amber-700"
+                          className="mt-1 flex max-w-xs items-start gap-1 text-xs text-warning-ink"
                           data-testid={`deployment-result-silent-${result.id}`}
                         >
                           <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
@@ -770,8 +771,8 @@ function DeploymentProgressView({
                           className={cn(
                             "inline-flex items-center gap-1 text-xs",
                             managerUnavailable
-                              ? "text-amber-700"
-                              : "text-destructive",
+                              ? "text-warning-ink"
+                              : "text-destructive-ink",
                           )}
                           data-testid={
                             managerUnavailable

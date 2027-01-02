@@ -1,6 +1,6 @@
 import { i18n } from '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
 import { formatNumber } from '@/lib/i18n/format';
 import { endOfLocalDayIso, localDateInputValue } from '@/lib/localDate';
@@ -31,6 +31,18 @@ export const API_KEY_SCOPES: ApiKeyScope[] = [
   { id: 'ai:write', labelKey: 'apiKeyForm.aIWrite', descriptionKey: 'apiKeyForm.createAutomationsAndManageAlertsViaAIMCP' },
   { id: 'ai:execute', labelKey: 'apiKeyForm.aIExecute', descriptionKey: 'apiKeyForm.executeCommandsAndScriptsViaAIMCP', adminOnly: true }
 ];
+
+/** What can be wrong, in the order of the form, and the field that is then in focus. */
+const FIELD_IDS = {
+  name: 'api-key-name',
+  orgId: 'api-key-org',
+  expiresAt: 'api-key-expires-at',
+  rateLimit: 'api-key-rate-limit',
+  scopes: 'api-key-scopes',
+} as const;
+type Field = keyof typeof FIELD_IDS;
+const FIELDS = Object.keys(FIELD_IDS) as Field[];
+const errorId = (field: Field) => `${FIELD_IDS[field]}-error`;
 
 /** What the API stores for a key that is made without a rate limit. */
 const DEFAULT_RATE_LIMIT = 1000;
@@ -246,7 +258,29 @@ export default function ApiKeyForm({
   const [mcpDomains, setMcpDomains] = useState<McpGrantableDomain[] | null>(initialValues?.mcpDomains ?? null);
   const [mcpToolListMode, setMcpToolListMode] = useState<McpToolListMode | null>(initialValues?.mcpToolListMode ?? null);
   const [orgId, setOrgId] = useState(initialValues?.orgId ?? '');
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [errors, setErrors] = useState<Partial<Record<Field, string>>>({});
+  // Counts the refusals, so that the focus moves at every press.
+  const [refusals, setRefusals] = useState(0);
+  const formRef = useRef<HTMLFormElement>(null);
+  const rateLimitRef = useRef<HTMLInputElement>(null);
+  const latestErrors = useRef(errors);
+  latestErrors.current = errors;
+  useEffect(() => {
+    const first = FIELDS.find((field) => latestErrors.current[field]);
+    if (refusals === 0 || !first) return;
+    const target = formRef.current?.querySelector<HTMLElement>(`#${FIELD_IDS[first]}`);
+    (first === 'scopes' ? target?.querySelector<HTMLElement>('input:not(:disabled)') : target)?.focus();
+  }, [refusals]);
+  /** A change answers the reason that stands at its field. */
+  const answered = (field: Field) =>
+    setErrors(({ [field]: gone, ...rest }) => rest);
+  /** Ties the reason to its field; `hint` is the text that is always there. */
+  const refusal = (field: Field, hint?: string) => ({
+    'aria-invalid': errors[field] ? true : undefined,
+    'aria-describedby': [errors[field] && errorId(field), hint].filter(Boolean).join(' ') || undefined,
+  });
+  const reason = (field: Field) =>
+    errors[field] && <p id={errorId(field)} role="alert" className="text-xs text-destructive">{errors[field]}</p>;
   const draft = JSON.stringify([name, expiresAt, neverExpires, rateLimit, [...scopes].sort(), mcpDomains, mcpToolListMode, orgId]);
   const [initialDraft] = useState(draft);
   const { requestClose, discardDialog } = useDiscardGuard({ dirty: draft !== initialDraft, busy: loading, onClose: onCancel });
@@ -257,6 +291,7 @@ export default function ApiKeyForm({
   const mcpDomainsValid = !hasAiScope || isMcpDomainSelectionValid(mcpDomains);
 
   const handleScopeToggle = (scopeId: string) => {
+    answered('scopes');
     setScopes(prev =>
       prev.includes(scopeId) ? prev.filter(s => s !== scopeId) : [...prev, scopeId]
     );
@@ -264,6 +299,7 @@ export default function ApiKeyForm({
 
   const handleSelectAll = () => {
     const availableScopes = API_KEY_SCOPES.filter(scope => !scope.adminOnly || isAdmin);
+    answered('scopes');
     setScopes(availableScopes.map(s => s.id));
   };
 
@@ -272,7 +308,7 @@ export default function ApiKeyForm({
   };
 
   const validate = (): boolean => {
-    const newErrors: Record<string, string> = {};
+    const newErrors: Partial<Record<Field, string>> = {};
 
     if (!name.trim()) {
       newErrors.name = t('apiKeyForm.errors.nameRequired');
@@ -294,7 +330,10 @@ export default function ApiKeyForm({
       }
     }
 
-    if (rateLimit && (isNaN(Number(rateLimit)) || Number(rateLimit) < 1)) {
+    // Text that is no number reads as empty, which would stand for the default.
+    if (rateLimitRef.current?.validity.badInput || (rateLimit && !Number.isInteger(Number(rateLimit)))) {
+      newErrors.rateLimit = t('apiKeyForm.errors.rateLimitWhole');
+    } else if (rateLimit && (isNaN(Number(rateLimit)) || Number(rateLimit) < 1)) {
       newErrors.rateLimit = t('apiKeyForm.errors.rateLimitInvalid');
     }
 
@@ -307,7 +346,9 @@ export default function ApiKeyForm({
     }
 
     setErrors(newErrors);
-    return Object.keys(newErrors).length === 0;
+    if (Object.keys(newErrors).length === 0) return true;
+    setRefusals(count => count + 1);
+    return false;
   };
 
   const handleSubmit = async (event: React.FormEvent) => {
@@ -345,7 +386,8 @@ export default function ApiKeyForm({
           <p className="text-sm text-muted-foreground">{description}</p>
         </div>
 
-        <form onSubmit={handleSubmit} className="mt-6 space-y-5">
+        {/* noValidate: the browser would name its own reasons first, in its own order. */}
+        <form ref={formRef} noValidate onSubmit={handleSubmit} className="mt-6 space-y-5">
           {/* Name */}
           <div className="space-y-2">
             <label htmlFor="api-key-name" className="text-sm font-medium">
@@ -355,14 +397,15 @@ export default function ApiKeyForm({
               id="api-key-name"
               type="text"
               value={name}
-              onChange={e => setName(e.target.value)}
+              onChange={e => { answered('name'); setName(e.target.value); }}
+              {...refusal('name')}
               placeholder={t('apiKeyForm.myAPIKey')}
               className={cn(
                 'h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring',
                 errors.name && 'border-destructive focus:ring-destructive'
               )}
             />
-            {errors.name && <p className="text-xs text-destructive">{errors.name}</p>}
+            {reason('name')}
           </div>
 
           {/* Target organization — API keys are org-scoped; in fleet view there
@@ -377,7 +420,8 @@ export default function ApiKeyForm({
                 id="api-key-org"
                 data-testid="api-key-org-select"
                 value={orgId}
-                onChange={e => setOrgId(e.target.value)}
+                onChange={e => { answered('orgId'); setOrgId(e.target.value); }}
+                {...refusal('orgId')}
                 className={cn(
                   'h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring',
                   errors.orgId && 'border-destructive focus:ring-destructive'
@@ -388,7 +432,7 @@ export default function ApiKeyForm({
                   <option key={o.id} value={o.id}>{o.name}</option>
                 ))}
               </select>
-              {errors.orgId && <p className="text-xs text-destructive">{errors.orgId}</p>}
+              {reason('orgId')}
             </div>
           )}
 
@@ -400,7 +444,7 @@ export default function ApiKeyForm({
                 <input
                   type="checkbox"
                   checked={neverExpires}
-                  onChange={e => setNeverExpires(e.target.checked)}
+                  onChange={e => { answered('expiresAt'); setNeverExpires(e.target.checked); }}
                   className="h-4 w-4 rounded border-border"
                 />
                 {t('apiKeyForm.neverExpires')}</label>
@@ -411,7 +455,8 @@ export default function ApiKeyForm({
                 data-testid="api-key-expires-at"
                 type="date"
                 value={expiresAt}
-                onChange={e => setExpiresAt(e.target.value)}
+                onChange={e => { answered('expiresAt'); setExpiresAt(e.target.value); }}
+                {...refusal('expiresAt')}
                 min={localDateInputValue()}
                 className={cn(
                   'h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring',
@@ -419,7 +464,7 @@ export default function ApiKeyForm({
                 )}
               />
             )}
-            {errors.expiresAt && <p className="text-xs text-destructive">{errors.expiresAt}</p>}
+            {reason('expiresAt')}
           </div>
 
           {/* Rate Limit */}
@@ -427,29 +472,30 @@ export default function ApiKeyForm({
             <label htmlFor="api-key-rate-limit" className="text-sm font-medium">
               {t('apiKeyForm.rateLimitRequestsPerHour')}</label>
             <input
+              ref={rateLimitRef}
               id="api-key-rate-limit"
               type="number"
               value={rateLimit}
-              onChange={e => setRateLimit(e.target.value)}
+              onChange={e => { answered('rateLimit'); setRateLimit(e.target.value); }}
               placeholder={formatNumber(DEFAULT_RATE_LIMIT)}
-              aria-describedby="api-key-rate-limit-hint"
+              {...refusal('rateLimit', 'api-key-rate-limit-hint')}
               min={1}
               className={cn(
                 'h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring',
                 errors.rateLimit && 'border-destructive focus:ring-destructive'
               )}
             />
-            {errors.rateLimit && <p className="text-xs text-destructive">{errors.rateLimit}</p>}
+            {reason('rateLimit')}
             <p id="api-key-rate-limit-hint" className="text-xs text-muted-foreground">
               {t('apiKeyForm.rateLimitHint', { limit: formatNumber(DEFAULT_RATE_LIMIT) })}</p>
           </div>
 
           {/* Scopes */}
-          <div className="space-y-2">
+          <div id={FIELD_IDS.scopes} role="group" aria-labelledby="api-key-scopes-label" className="space-y-2">
             <div className="flex items-center justify-between">
-              <label className="text-sm font-medium">
+              <span id="api-key-scopes-label" className="text-sm font-medium">
                 {t('apiKeyForm.scopes')}<span className="text-destructive">*</span>
-              </label>
+              </span>
               <div className="flex gap-2">
                 <button
                   type="button"
@@ -482,6 +528,7 @@ export default function ApiKeyForm({
                       checked={scopes.includes(scope.id)}
                       onChange={() => handleScopeToggle(scope.id)}
                       disabled={isDisabled}
+                      {...refusal('scopes')}
                       className="mt-0.5 h-4 w-4 rounded border-border"
                     />
                     <div>
@@ -498,7 +545,7 @@ export default function ApiKeyForm({
                 );
               })}
             </div>
-            {errors.scopes && <p className="text-xs text-destructive">{errors.scopes}</p>}
+            {reason('scopes')}
           </div>
 
           {/* MCP tool areas — only relevant when the key can reach the AI/MCP interface */}

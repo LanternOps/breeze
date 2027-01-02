@@ -326,7 +326,8 @@ playbookRoutes.post(
             playbookId: playbook.id,
             status: 'pending',
             context: mergedContext,
-            triggeredBy: 'ai',
+            // A person or a script made this run; `ai` stands for a run that began in a chat.
+            triggeredBy: 'manual',
             triggeredByUserId: auth.user.id,
           })
           .returning()
@@ -383,6 +384,7 @@ playbookRoutes.patch(
         .select({
           id: playbookExecutions.id,
           status: playbookExecutions.status,
+          startedAt: playbookExecutions.startedAt,
           deviceSiteId: devices.siteId,
         })
         .from(playbookExecutions)
@@ -415,6 +417,7 @@ playbookRoutes.patch(
           }, 400);
         }
         updateData.status = body.status;
+        if (body.status === 'running' && !existing.startedAt && body.startedAt === undefined) updateData.startedAt = new Date();
       }
       if (body.currentStepIndex !== undefined) updateData.currentStepIndex = body.currentStepIndex;
       if (body.steps !== undefined) updateData.steps = body.steps as PlaybookStepResult[];

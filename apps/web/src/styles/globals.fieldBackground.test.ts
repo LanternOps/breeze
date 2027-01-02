@@ -41,8 +41,10 @@ describe('the background of a field without a background class', () => {
     expect(rules.find((rule) => rule.selectors.includes('.bg-muted'))?.layer).toBe('utilities');
   });
 
-  it.each(['checkbox', 'radio', 'color', 'range', 'file'])('leaves a %s input as it is', (type) => {
-    const themed = rules.filter((rule) => rule.background === 'hsl(var(--background))').flatMap((rule) => rule.selectors);
+  it.each(['checkbox', 'radio', 'color', 'range', 'file'])('does not take a %s input for a text field', (type) => {
+    // Tick boxes and radio buttons have a rule of their own, for the dark theme: globals.darkFields.test.ts.
+    const themed = rules.filter((rule) => rule.background === 'hsl(var(--background))').flatMap((rule) => rule.selectors)
+      .filter((selector) => !selector.startsWith('html:where(.dark) '));
     expect(themed.filter((selector) => selector === 'html input' || selector.includes(type))).toEqual([]);
   });
 });

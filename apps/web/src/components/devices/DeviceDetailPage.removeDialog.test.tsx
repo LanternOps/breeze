@@ -69,9 +69,9 @@ const DEVICE_ID = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
 
 async function advanceUndoWindow() {
   // Only setTimeout is faked, and it must be installed BEFORE the click that
-  // schedules the 5s undo timer (see DeviceDetailPage.permanentDelete.test.tsx).
+  // schedules the undo timer (see DeviceDetailPage.permanentDelete.test.tsx).
   await act(async () => {
-    await vi.advanceTimersByTimeAsync(5000);
+    await vi.advanceTimersByTimeAsync(20_000);
   });
 }
 

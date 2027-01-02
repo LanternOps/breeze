@@ -126,7 +126,7 @@ Link speed values are cached per interface for 5 minutes (`speedCacheTTL`) to av
 
 Open a device and select the **Performance** tab. The **Network Bandwidth** chart shows:
 
-- **Aggregate throughput** -- **Download** and **Upload** over time, for all interfaces together. Two cards below the chart show its latest point.
+- **Aggregate throughput** -- **Download** and **Upload** over time, for all interfaces together. Two cards below the chart show its latest point. The page shows bits per second (Kbps, Mbps, Gbps); the API returns the same values in bytes per second, so multiply those by 8 to compare.
 - **Historical trending** -- Select **24h**, **7d** or **30d** to view bandwidth patterns and identify peak usage periods.
 
 The chart appears only when the device reported traffic in the selected range. A smaller copy is on the **Overview** tab. The device page does not show bandwidth per interface. See [Performance Metrics](/features/performance-metrics/).

@@ -77,6 +77,8 @@ import {
   lineTitle,
 } from './quoteTypes';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { startUndoClock, UNDO_MS, type UndoClock } from '@/lib/undoClock';
+import { registerSignOutPressedHook } from '../../../stores/logoutHooks';
 import { useRegisterDirtyForm } from '@/lib/keyboard/useRegisterDirtyForm';
 
 // Phase 2: the add-block menu now offers `image` as well. An image block is
@@ -101,10 +103,9 @@ const ADD_BLOCK_OPTIONS: { value: AddableBlockType; labelKey: string }[] = [
 
 // Grace window for undo-able line/section deletion: the item leaves the UI
 // immediately on confirm, but the real DELETE is deferred this long so Undo
-// can restore it with zero API traffic (nothing was sent yet). Long enough to
-// read the toast and react; short enough that the server state doesn't sit
-// lying for ages. Matches the toast's own display duration.
-const UNDO_GRACE_MS = 6000;
+// can restore it with zero API traffic (nothing was sent yet). The clock is the
+// toast's too (`UndoClock`): it stands still while the focus or the mouse is on
+// the toast, and a flush takes the toast away with it.
 
 /** One deferred deletion awaiting its grace window. `rows` lists every hidden
  *  line row — a bundle parent carries its children (the server FK-cascades
@@ -112,8 +113,8 @@ const UNDO_GRACE_MS = 6000;
  *  PATCHes can splice the hidden ids back into the full-permutation id lists
  *  the server validates against ALL its rows (hidden ones included). */
 type PendingDeleteEntry =
-  | { kind: 'line'; id: string; blockId: string | null; rows: { id: string; index: number }[]; timer: ReturnType<typeof setTimeout> }
-  | { kind: 'block'; id: string; index: number; timer: ReturnType<typeof setTimeout> };
+  | { kind: 'line'; id: string; blockId: string | null; rows: { id: string; index: number }[]; clock: UndoClock }
+  | { kind: 'block'; id: string; index: number; clock: UndoClock };
 
 /** Latest PUBLISHED version of a template (design: attach pins the latest
  *  published version, never a newer draft). Returns null when the template has
@@ -1894,7 +1895,7 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
   [quote.id, refresh, runScoped, stableT]);
 
   // ---- deferred-deletion lifecycle (undo grace window) --------------------
-  // undo → cancel the timer, unhide (nothing was ever sent).
+  // undo → stop the clock, unhide (nothing was ever sent).
   // flush → fire the real DELETE through the existing delete path; on failure
   //         the item is honestly restored (it IS still there) on top of the
   //         path's own error toast.
@@ -1902,8 +1903,8 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
     const key = pendingKey.line(lineId);
     const entry = pendingDeleteEntries.current.get(key);
     if (!entry || entry.kind !== 'line') return; // already flushed — the deletion is real now
-    clearTimeout(entry.timer);
     pendingDeleteEntries.current.delete(key);
+    entry.clock.cancel();
     setPendingDeletedLineIds((s) => {
       const n = new Set(s);
       for (const r of entry.rows) n.delete(r.id);
@@ -1915,8 +1916,8 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
     const key = pendingKey.line(lineId);
     const entry = pendingDeleteEntries.current.get(key);
     if (!entry || entry.kind !== 'line') return; // undone, or another flush already owns it
-    clearTimeout(entry.timer);
     pendingDeleteEntries.current.delete(key);
+    entry.clock.finish(); // takes the toast away; its own flush finds no entry
     // One DELETE for the parent row — the server FK-cascades bundle children.
     const ok = await deleteLine(lineId);
     if (!ok) {
@@ -1941,8 +1942,9 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
     // them), so they hide — and restore — as one unit.
     const memberIds = [line.id, ...lines.filter((l) => l.parentLineId === line.id).map((l) => l.id)];
     const rows = memberIds.map((id) => ({ id, index: Math.max(blockLines.findIndex((l) => l.id === id), 0) }));
-    const timer = setTimeout(() => { void flushLineDelete(line.id); }, UNDO_GRACE_MS);
-    pendingDeleteEntries.current.set(key, { kind: 'line', id: line.id, blockId, rows, timer });
+    const clock = startUndoClock(UNDO_MS);
+    clock.onEnd((undone) => { if (!undone) void flushLineDelete(line.id); });
+    pendingDeleteEntries.current.set(key, { kind: 'line', id: line.id, blockId, rows, clock });
     setPendingDeletedLineIds((s) => {
       const n = new Set(s);
       for (const id of memberIds) n.add(id);
@@ -1951,7 +1953,7 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
     showToast({
       type: 'undo',
       message: t('quotes.editor.undo.lineDeleted'),
-      duration: UNDO_GRACE_MS,
+      clock,
       onUndo: () => undoLineDelete(line.id),
     });
   }, [lines, lineBlockOverride, linesForBlock, flushLineDelete, undoLineDelete, t]);
@@ -1960,8 +1962,8 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
     const key = pendingKey.block(blockId);
     const entry = pendingDeleteEntries.current.get(key);
     if (!entry) return;
-    clearTimeout(entry.timer);
     pendingDeleteEntries.current.delete(key);
+    entry.clock.cancel();
     setPendingDeletedBlockIds((s) => { const n = new Set(s); n.delete(blockId); return n; });
   }, []);
 
@@ -1969,8 +1971,8 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
     const key = pendingKey.block(blockId);
     const entry = pendingDeleteEntries.current.get(key);
     if (!entry) return;
-    clearTimeout(entry.timer);
     pendingDeleteEntries.current.delete(key);
+    entry.clock.finish();
     const ok = await removeBlock(blockId);
     if (!ok) {
       setPendingDeletedBlockIds((s) => { const n = new Set(s); n.delete(blockId); return n; });
@@ -1988,19 +1990,21 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
       if (e.kind === 'line' && e.blockId === block.id) void flushLineDelete(e.id);
     }
     const index = Math.max(sortedBlocks.findIndex((b) => b.id === block.id), 0);
-    const timer = setTimeout(() => { void flushBlockDelete(block.id); }, UNDO_GRACE_MS);
-    pendingDeleteEntries.current.set(key, { kind: 'block', id: block.id, index, timer });
+    const clock = startUndoClock(UNDO_MS);
+    clock.onEnd((undone) => { if (!undone) void flushBlockDelete(block.id); });
+    pendingDeleteEntries.current.set(key, { kind: 'block', id: block.id, index, clock });
     setPendingDeletedBlockIds((s) => { const n = new Set(s); n.add(block.id); return n; });
     showToast({
       type: 'undo',
       message: t('quotes.editor.undo.sectionDeleted'),
-      duration: UNDO_GRACE_MS,
+      clock,
       onUndo: () => undoBlockDelete(block.id),
     });
   }, [sortedBlocks, flushLineDelete, flushBlockDelete, undoBlockDelete, t]);
 
   // Flush every deferred deletion immediately. Send (via the workspace),
-  // unmount and page-hide all route through here — the grace window is a UI
+  // unmount, page-hide and a pressed sign-out (after it the server refuses the
+  // DELETE) all route through here — the grace window is a UI
   // nicety, never a way for a confirmed deletion to be lost or to outlive the
   // editor.
   const flushAllPendingDeletes = useCallback(() => {
@@ -2017,7 +2021,9 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
     // the page teardown. Unmount gets the same treatment via the cleanup.
     const onPageHide = () => flushAllRef.current();
     window.addEventListener('pagehide', onPageHide);
+    const unregisterSignOut = registerSignOutPressedHook(onPageHide);
     return () => {
+      unregisterSignOut();
       window.removeEventListener('pagehide', onPageHide);
       flushAllRef.current();
     };
@@ -3176,13 +3182,16 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
                     {depositPercentUnsaved && !depositPctError && (
                       <p id="quote-deposit-percent-unsaved" className="text-right"><UnsavedBadge show testId="quote-deposit-percent-unsaved" /></p>
                     )}
-                    {depositPctError && (
-                      <p id="quote-deposit-percent-error" className="text-xs text-destructive" data-testid="deposit-percent-error">
-                        {depositPctError}
-                      </p>
-                    )}
                   </>
                 )}
+                {/* Always there, so that the text that comes into it is read out; empty it takes no room. */}
+                <div role="alert" className={depositPctError ? undefined : 'last:-mt-2'}>
+                  {depositPctError && (
+                    <p id="quote-deposit-percent-error" className="text-xs text-destructive" data-testid="deposit-percent-error">
+                      {depositPctError}
+                    </p>
+                  )}
+                </div>
                 {depositType === 'selected_lines' && (
                   <p
                     className={quote.depositType !== 'selected_lines' ? 'text-xs font-medium text-warning-foreground dark:text-warning' : 'text-xs text-muted-foreground'}

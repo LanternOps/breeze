@@ -236,6 +236,13 @@ that belongs to this object missing from its record?
   A docked part of a record links to its record and yields to it when that
   record is open. The dock never owns a work queue, a second editor for
   something already on screen, or an action available only there.
+- A window that can hold typed text takes its `onClose` from `useDiscardGuard`
+  (`apps/web/src/components/settings/useDiscardGuard.tsx`). While there is typed
+  text, it also holds the page by itself: a link, Back and a switch of the
+  organization ask the same question, and a reload brings the browser's own.
+  - A window that goes to another page after a save calls `release()` first.
+  - A window inside a page that already holds the same text passes
+    `holdsPage: false`.
 - Never `window.confirm`, `window.prompt` or `window.alert`, never a hand-written `fixed inset-0` panel.
 
 *Test:* is every overlay one of the shared three, used for its purpose?
@@ -338,24 +345,25 @@ size: A and S first.
 
 The rules exist so that these tasks work. Each comes from MSP feedback (the
 community session on 2026-12-03, and a customer call on 2026-12-02). A change to
-the rules must still make every scenario pass. The "today" column is from
-reading `main` at 607be48c40, not from a browser, unless it says otherwise.
+the rules must still make every scenario pass. The "today" column is from a
+walk on 2027-01-02: the real pages in a browser with made-up API answers, and the
+rest in the code. It proves what a page shows and sends, not what an agent does.
 
 | | The technician can… | Rules | Today |
 |---|---|---|---|
-| S1 | reach another customer's device from any page in one search, without touching the organization switcher | 10, 11 | Passes since v0.130.0 (#11803) |
-| S2 | from a site, open its policies, networks, software, alerts and custom fields without using the sidebar | 10, 13 | Partly. Run in a browser on 2026-12-19 on a local stack (#14514): from the site record, devices, policies, network map, network assets, network changes, baselines, printers, software inventory, alerts and tickets on the site's devices each open on that site, with counts that match the lists. Custom fields: not yet, site values wait for #3843. Network monitoring opens on one site since #14512; not yet run in a browser. Monitor definitions cannot open on one site (#14512). The network map fault found in that run (#14564) is fixed; the fix was not rerun in a browser. |
-| S3 | see ten devices with an unwanted application in Software Inventory, select them, and remove it or run a script, on that page | 1, 3, 5 | Partly. Removing passes, rerun in a browser on 2026-12-21 at `968fe77e63` (final walk of #14640) and corrected by #14796: the application drawer is the shared device list (selection, bulk bar, row menu, Open in Devices; Deploy software and Remove from devices on the selection, and the dialog removes exactly the ticked devices). From the titles list a row's Remove from devices, or one ticked title's, opens the same dialog, one line per organization with all organizations selected. The status line counts the removal by state, keeps a stopped removal's devices until they settle, and counts automatic uninstalls on a line of their own; Stop removal works from the line and the drawer; Keep removing and Stop removing work on a row and on ticked titles. Each count opens the drawer filtered to that state except "removed", which is plain text: a device that the removal cleared leaves the drawer (it no longer has the title), and one that reports the title again reads **Found again**. Running a script on the selection is not there yet (script runs need the Devices page's dialogs). |
-| S4 | filter devices to "has application X at version Y, on Windows", run a script on the result, and save the filter as a group from that page | 5, 6, 8 | Partly. The bulk run exists on the Devices list. Saving gives a "saved view" that nothing can target; the link to create a group does not carry the filter (#13117). |
-| S5 | apply a configuration policy to that group, then edit the rule and have the policy follow | 6 | Partly. An assignment takes a dynamic group, also a partner-wide one. Because the rule uses installed software, the group is accepted for patching, monitors and backup and refused for software policy, automation, remote access and maintenance (#9900). |
-| S6 | pin that group to the dashboard as a count that opens the list | 5, 6, 13 | Fails: the dashboard is a fixed layout (#13117, #6721) |
-| S7 | queue a script for an offline device from the device's own page and see it waiting | 8, 9 | Fails: the button is disabled there, though the list queues it (#13116) |
-| S8 | schedule the same script weekly from the dialog that runs it now | 8 | Passes. Run in a browser on 2026-12-29 on a local stack at `eab7326f94` (#15676): **Schedule…** in the run dialog opens the flow editor with the script and its devices or group filled in, from the Devices list, a device's page, the devices of an application, Device groups, the Scripts list and "Run again". The weekly time is chosen in the editor, and Back returns to the list with the same devices ticked. `e2e-tests/tests/schedule-script.spec.ts` repeats it for the Devices list, Device groups and the Scripts list. |
-| S9 | from a printer row, open the printer's own web page through the proxy | 3 | Not checked; the printers page is in delivery (#13085) |
-| S10 | find custom fields by typing "UDF", and Automations by typing "jobs" | 4, 11 | Fails: no synonym support found in the palette (#12210) |
-| S11 | set up DNS security for some organizations and see on its page which organizations and sites it covers | 10 | Not checked. A customer could not tell how to scope it. |
-| S12 | build an all-in-one status view (patch compliance, pending reboots, backup status) from groups and counts, without asking for a new page | 6, 7, 13 | Fails: no dashboard counters |
-| S13 | define a group once for every customer and run a script or a deployment against it | 6, 8 | Fails: a partner-wide group can be targeted only by partner configuration policies (#13117) |
+| S1 | reach another customer's device from any page in one search, without touching the organization switcher | 10, 11 | Passes. Browser with made-up API answers, 2027-01-02. |
+| S2 | from a site, open its policies, networks, software, alerts and custom fields without using the sidebar | 10, 13 | Partly: custom fields open the list of definitions, because a site has no values of its own yet (#3843), and monitor definitions cannot open on one site. Policies, tickets, alerts, map, changes, baselines, printers and software open on the site. Browser with made-up API answers; devices, assets and monitoring in code, 2027-01-02. |
+| S3 | see ten devices with an unwanted application in Software Inventory, select them, and remove it or run a script, on that page | 1, 3, 5 | Passes, both halves up to "queued". Browser with made-up API answers, 2027-01-02; the removal on a local stack on 2026-12-21. |
+| S4 | filter devices to "has application X at version Y, on Windows", run a script on the result, and save the filter as a group from that page | 5, 6, 8 | Passes. Browser with made-up API answers, 2027-01-02. |
+| S5 | apply a configuration policy to that group, then edit the rule and have the policy follow | 6 | Partly: both steps work, but for a group whose rule uses software the policy page says that automations do not apply, and the group page says that they run on admitted devices. The group page and the edit in a browser with made-up API answers; the policy page, and that the policy follows, in code, 2027-01-02. |
+| S6 | pin that group to the dashboard as a count that opens the list | 5, 6, 13 | Passes, the number and the list agree. Browser with made-up API answers, 2027-01-02. |
+| S7 | queue a script for an offline device from the device's own page and see it waiting | 8, 9 | Passes. Browser with made-up API answers, 2027-01-02. |
+| S8 | schedule the same script weekly from the dialog that runs it now | 8 | Passes from the Devices list, to the enabled flow. Partly from an application's devices: Back loses the ticks. Browser with made-up API answers, 2027-01-02; local stack on 2026-12-29. |
+| S9 | from a printer row, open the printer's own web page through the proxy | 3 | Partly: not followed to its end. The row, the panel and the new tab work in a browser with made-up API answers, 2027-01-02; the printer's page itself needs a real agent and printer. |
+| S10 | find custom fields by typing "UDF", and Automations by typing "jobs" | 4, 11 | Passes. Browser with made-up API answers, 2027-01-02. |
+| S11 | set up DNS security for some organizations and see on its page which organizations and sites it covers | 10 | Partly: set-up and coverage work, but a block list for Cloudflare or Umbrella never reaches the provider, and a new policy does not say which organization it is for. Browser with made-up API answers; the sync in code, 2027-01-02. |
+| S12 | build an all-in-one status view (patch compliance, pending reboots, backup status) from groups and counts, without asking for a new page | 6, 7, 13 | Partly: patches and reboots work as pinned groups; there is no backup condition for a group. Browser with made-up API answers, 2027-01-02. |
+| S13 | define a group once for every customer and run a script or a deployment against it | 6, 8 | Passes, both halves, with all organizations selected. Browser with made-up API answers, 2027-01-02. |
 
 Feedback that these rules do not cover, because it is not about how pages fit
 together: how often AI tools ask for approval (#11990, #10973), the remote

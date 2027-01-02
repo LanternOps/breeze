@@ -39,6 +39,7 @@ import type { SupportedLocale } from '@breeze/shared';
 import { fetchWithAuth, type FetchWithAuthOptions } from '../../stores/auth';
 import { extractApiError } from '@/lib/apiError';
 import { currencyLabel, currencyOptions } from '@/lib/currencies';
+import { browserTimezone } from '@/lib/defaultTimezone';
 import { applyLocale, i18n } from '@/lib/i18n';
 import { writeLocalePreference } from '@/lib/appearance';
 import TimezoneSelect from '@/components/shared/TimezoneSelect';
@@ -88,15 +89,6 @@ const LANGUAGE_OPTIONS: { value: SupportedLocale; labelKey: string }[] = [
 ];
 
 const SUPPORTED_LOCALES = new Set<string>(LANGUAGE_OPTIONS.map((option) => option.value));
-
-/** Browser zone, used only when the partner is still on the 'UTC' default. */
-function detectTimezone(): string {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-  } catch {
-    return 'UTC';
-  }
-}
 
 /** Nearest supported console locale for the browser language, else English. */
 function detectLanguage(): SupportedLocale {
@@ -156,7 +148,8 @@ export default function RegionalSetupStep({ orgId, siteId, onNext, onBack }: Reg
     const load = async () => {
       // Detected values are the starting point, so a load failure still leaves
       // the form on the user's real region rather than back on UTC/USD/English.
-      const detectedTimezone = detectTimezone();
+      // Used only when the partner is still on the 'UTC' default.
+      const detectedTimezone = browserTimezone();
       const detectedLanguage = detectLanguage();
       let next = { timezone: detectedTimezone, language: detectedLanguage, currency: 'USD' };
       let loadFailed = false;

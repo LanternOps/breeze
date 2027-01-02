@@ -73,7 +73,8 @@ export default function DeliveryPage() {
     <StateRegion label={t('deliveryPage.sections.channels')} className="space-y-6">
     {state(channels, 'channels')}
     {channels.status === 'success' && <>
-      <ChannelsSection {...props} channels={channels.data} />
+      <ChannelsSection {...props} channels={channels.data}
+        routing={siteLimit === 'none' && [routing, policies].every(list => list.status === 'success' && !list.refreshFailed) ? { rules: routing.data, policies: policies.data } : undefined} />
       {channels.inherited.length > 0 && <section data-testid="delivery-inherited-channels" className="space-y-3">
         <h2 className="text-lg font-semibold">{t('deliveryPage.sections.inheritedChannels')}</h2>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{channels.inherited.map(channel => <div key={channel.id}

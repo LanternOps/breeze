@@ -72,6 +72,15 @@ describe('AuthPage', () => {
     expect(screen.queryByTestId('mock-login')).toBeNull();
   });
 
+  it('the sign-up tab has the one heading that its form does not draw', () => {
+    window.location.hash = '#signup';
+    render(<AuthPage />);
+    expect(screen.getAllByRole('heading', { level: 1 }).map((el) => el.textContent)).toEqual(['Create company account']);
+    fireEvent.click(screen.getByTestId('tab-signin'));
+    // LoginPage draws its own.
+    expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
+  });
+
   it('reacts to external hashchange events', () => {
     render(<AuthPage />);
     expect(screen.getByTestId('mock-login')).toBeTruthy();

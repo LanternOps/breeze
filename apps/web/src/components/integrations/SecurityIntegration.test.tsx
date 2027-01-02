@@ -36,6 +36,7 @@ vi.mock("@/lib/navigation", () => ({
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import SecurityIntegration from "./SecurityIntegration";
 import { useOrgStore } from "../../stores/orgStore";
+import { expectReady, expectWaiting, held } from "../../testUtils/waitingButton";
 
 const jsonResponse = (payload: unknown, status = 200): Response =>
   ({
@@ -452,7 +453,7 @@ describe("SecurityIntegration", () => {
       await startSync();
       await syncEnds({});
       expect(screen.queryByTestId("s1-loading")).toBeNull();
-      expect(screen.getByTestId("s1-sync")).toBeDisabled();
+      expect(screen.getByTestId("s1-sync")).toHaveAttribute("aria-disabled", "true");
 
       await syncEnds({ lastSyncAt: "2026-06-19T12:00:00.000Z" });
       expect(await screen.findByTestId("s1-sync-message")).toHaveTextContent(ended("2026-06-19T12:00:00.000Z"));
@@ -460,7 +461,7 @@ describe("SecurityIntegration", () => {
       expect(screen.queryByTestId("s1-loading")).toBeNull();
       expect(screen.getByTestId("s1-name")).toHaveValue("Typed name");
       expect(screen.getByTestId("s1-api-token")).toHaveValue("typed-token");
-      expect(screen.getByTestId("s1-sync")).toBeEnabled();
+      expectReady(screen.getByTestId("s1-sync"));
     });
 
     it("says that a failed try is tried again, and calls the sync failed only when the wait is over", async () => {
@@ -468,13 +469,13 @@ describe("SecurityIntegration", () => {
       await syncEnds({ lastSyncStatus: "error", lastSyncError: "Token expired", updatedAt: "2026-06-19T12:00:00.000Z" });
       await wait(60_000);
       expect(screen.getByTestId("s1-sync-message")).toHaveTextContent("The last try failed: Token expired. Breeze tries again.");
-      expect(screen.getByTestId("s1-sync")).toBeDisabled();
+      expect(screen.getByTestId("s1-sync")).toHaveAttribute("aria-disabled", "true");
       expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: "error" }));
 
       await wait(60_000);
       expect(await screen.findByTestId("s1-sync-message")).toHaveTextContent("SentinelOne sync failed: Token expired");
       expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "error", message: "SentinelOne sync failed: Token expired" }));
-      expect(screen.getByTestId("s1-sync")).toBeEnabled();
+      expectReady(screen.getByTestId("s1-sync"));
     });
 
     it("does not call a sync failed whose second try runs for 20 seconds and succeeds", async () => {
@@ -786,5 +787,95 @@ describe("SecurityIntegration in another language", () => {
     mockPartnerLoad({ integration: existingIntegration, sites: [discoveredSite] });
     render(<SecurityIntegration />);
     expect(await screen.findByRole("combobox", { name: "Breeze-Organisation von Acme Site" })).toBeInTheDocument();
+  });
+});
+
+describe("SecurityIntegration: the connection's buttons keep the focus while they work", () => {
+  const posts = (path: string) => fetchWithAuth.mock.calls.filter(([url, init]) => url === path && init?.method === "POST");
+  /** The answer to one request comes when the test says so; the others as before. */
+  const hold = (path: string, method = "POST") => {
+    const waiting = held<Response>();
+    const base = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation((url: string, init?: RequestInit) =>
+      url === path && (init?.method ?? "GET") === method ? waiting.promise : base(url, init));
+    return waiting.answer;
+  };
+  const press = (button: HTMLElement) => {
+    act(() => button.focus());
+    fireEvent.click(button);
+    fireEvent.click(button);
+  };
+  beforeEach(() => {
+    vi.clearAllMocks();
+    asPartnerAdmin();
+    useOrgStore.setState({ currentOrgId: null });
+  });
+
+  it.each([
+    ["saved", () => jsonResponse({ data: existingIntegration })],
+    ["refused", () => jsonResponse({ error: "No access" }, 400)],
+  ])("Save: two presses send one request, and it can be pressed again once it was %s", async (_name, answer) => {
+    mockPartnerLoad({ integration: existingIntegration });
+    render(<SecurityIntegration />);
+    const save = await screen.findByTestId("s1-save");
+    const release = hold("/s1/integration");
+    press(save);
+    expectWaiting(save);
+    await act(async () => release(answer()));
+    await waitFor(() => expectReady(save));
+    expect(save).toHaveFocus();
+    expect(posts("/s1/integration")).toHaveLength(1);
+  });
+
+  it("the first connection: the emptied token does not switch the button off before the connection was read", async () => {
+    mockPartnerLoad();
+    render(<SecurityIntegration />);
+    fireEvent.change(await screen.findByTestId("s1-name"), { target: { value: "Production" } });
+    fireEvent.change(screen.getByTestId("s1-management-url"), { target: { value: "https://s1.example.com" } });
+    fireEvent.change(screen.getByTestId("s1-api-token"), { target: { value: "token" } });
+    const save = screen.getByTestId("s1-save");
+    const release = hold("/s1/integration", "GET");
+    press(save);
+    await waitFor(() => expect(screen.getByTestId("s1-api-token")).toHaveValue(""));
+    expectWaiting(save);
+    await act(async () => release(jsonResponse({ data: existingIntegration })));
+    await waitFor(() => expectReady(save));
+    expect(save).toHaveFocus();
+  });
+
+  it("Sync: two presses send one request, and a refusal leaves the focus on it", async () => {
+    mockPartnerLoad({ integration: existingIntegration });
+    render(<SecurityIntegration />);
+    const sync = await screen.findByTestId("s1-sync");
+    const release = hold("/s1/sync");
+    press(sync);
+    expectWaiting(sync);
+    await waitFor(() => expect(posts("/s1/sync")).toHaveLength(1));
+    await act(async () => release(jsonResponse({ error: "No access" }, 400)));
+    await waitFor(() => expectReady(sync));
+    expect(sync).toHaveFocus();
+    expect(posts("/s1/sync")).toHaveLength(1);
+  });
+
+  it("the results of Save and Sync are put into regions that were there before them", async () => {
+    mockPartnerLoad({ integration: existingIntegration });
+    render(<SecurityIntegration />);
+    const save = await screen.findByTestId("s1-save");
+    const saved = screen.getByTestId("s1-save-message");
+    const synced = screen.getByTestId("s1-sync-message");
+    for (const region of [saved, synced]) {
+      expect(region).toHaveAttribute("role", "status");
+      expect(region).toBeEmptyDOMElement();
+    }
+    const release = hold("/s1/integration");
+    fireEvent.click(save);
+    await act(async () => release(jsonResponse({ error: "No access" }, 400)));
+    await waitFor(() => expect(saved).toHaveTextContent("No access"));
+    const answer = hold("/s1/sync");
+    fireEvent.click(screen.getByTestId("s1-sync"));
+    await act(async () => answer(jsonResponse({ error: "Not now" }, 400)));
+    await waitFor(() => expect(synced).toHaveTextContent("Not now"));
+    expect(saved).toBeInTheDocument();
+    expect(synced).toBeInTheDocument();
   });
 });

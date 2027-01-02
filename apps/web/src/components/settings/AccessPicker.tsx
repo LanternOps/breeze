@@ -17,6 +17,8 @@ type AccessPickerProps = {
   /** Shown when the search matches nothing. */
   noMatchLabel: string;
   removeLabel: (name: string) => string;
+  /** The id of the text that says why the choice was refused, while there is one. */
+  errorId?: string;
 };
 
 /**
@@ -31,7 +33,8 @@ export default function AccessPicker({
   searchPlaceholder,
   emptyLabel,
   noMatchLabel,
-  removeLabel
+  removeLabel,
+  errorId
 }: AccessPickerProps) {
   const [search, setSearch] = useState('');
   const [dropdownOpen, setDropdownOpen] = useState(false);
@@ -137,6 +140,8 @@ export default function AccessPicker({
           onClick={() => setDropdownOpen(true)}
           onKeyDown={handleSearchKeyDown}
           placeholder={searchPlaceholder}
+          aria-invalid={errorId ? true : undefined}
+          aria-describedby={errorId}
           className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
         />
         {dropdownOpen && (

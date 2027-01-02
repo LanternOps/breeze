@@ -67,6 +67,7 @@ export interface Pax8OrderLine {
   quantity: string | null;
   provisioningDetails: ProvisioningValue[];
   targetSubscriptionId: string | null;
+  cancelDate?: string | null;
   resultSubscriptionId: string | null;
   contractLineId: string | null;
   sourceQuoteLineId: string | null;

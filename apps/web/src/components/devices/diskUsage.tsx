@@ -60,7 +60,7 @@ export function displayedDisks(
   return volume ? [volume] : [];
 }
 
-export function displayedDiskPercent(disk: DeviceDiskUsage): number {
+function displayedDiskPercent(disk: DeviceDiskUsage): number {
   const percent = Math.min(100, Math.max(0, disk.usedPercent));
   return Math.round(percent * 10) / 10;
 }

@@ -8,17 +8,14 @@ import {
   ChevronDown,
   ChevronRight,
   CircleHelp,
-  Copy,
   Eye,
-  Loader2,
   Play,
 } from "lucide-react";
 import { scrollWithinNearest } from "../../lib/scrollWithin";
 import { formatRelativeTime, formatToolName } from "../../lib/utils";
-import { fetchWithAuth } from "../../stores/auth";
-import { ActionError, handleActionError, runAction } from "../../lib/runAction";
 import type { ActionRequest, ToolExecution } from "./AiRiskDashboard";
 import { ConversationName, type ConversationOf } from "./useConversations";
+import { useTempPasswordOutcomeText, useTempPasswordReveal, type TempPasswordReveal } from "./TempPasswordWindow";
 import { useExecutionErrorText } from "./useExecutionErrorText";
 export type ApprovalStatusFilter = "all" | "pending" | "approved" | "rejected";
 const STATUS_BADGE: Record<
@@ -150,19 +147,7 @@ function RequestRow({ request }: { request: ActionRequest }) {
     </div>
   );
 }
-/**
- * Actions that need approval, as the server chose them: tool calls
- * (`needsApproval=true`) and the action requests that none of them stands for.
- */
-export function ApprovalHistoryFeed({
-  executions,
-  requests = [],
-  incomplete = false,
-  completeSince = null,
-  conversationOf,
-  linkedIntentId = null,
-  onLinkedOpened,
-}: {
+interface ApprovalHistoryFeedProps {
   executions: ToolExecution[];
   requests?: ActionRequest[];
   /** A part could not be read, so an empty list proves nothing. */
@@ -174,7 +159,30 @@ export function ApprovalHistoryFeed({
   /** The action request whose entry a link opens; null once it was. */
   linkedIntentId?: string | null;
   onLinkedOpened?: (intentId: string) => void;
-}) {
+}
+/**
+ * Actions that need approval, as the server chose them: tool calls
+ * (`needsApproval=true`) and the action requests that none of them stands for.
+ */
+export function ApprovalHistoryFeed(props: ApprovalHistoryFeedProps) {
+  const tempPassword = useTempPasswordReveal();
+  return (
+    <>
+      <ApprovalList {...props} tempPassword={tempPassword} />
+      {tempPassword.window}
+    </>
+  );
+}
+function ApprovalList({
+  executions,
+  requests = [],
+  incomplete = false,
+  completeSince = null,
+  conversationOf,
+  linkedIntentId = null,
+  onLinkedOpened,
+  tempPassword,
+}: ApprovalHistoryFeedProps & { tempPassword: TempPasswordReveal }) {
   const { t } = useTranslation("security");
   const errorText = useExecutionErrorText();
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -301,7 +309,9 @@ export function ApprovalHistoryFeed({
                   {exec.intentId && exec.tempPasswordState && (
                     <TempPasswordSection
                       intentId={exec.intentId}
+                      rowId={exec.id}
                       state={exec.tempPasswordState}
+                      tempPassword={tempPassword}
                     />
                   )}
                   {exec.errorMessage && (
@@ -338,119 +348,36 @@ function formatDuration(ms: number): string {
 }
 function TempPasswordSection({
   intentId,
+  rowId,
   state,
+  tempPassword,
 }: {
   intentId: string;
+  rowId: string;
   state: "available" | "revealed" | "expired";
+  tempPassword: TempPasswordReveal;
 }) {
   const { t } = useTranslation("security");
-  const [password, setPassword] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const [blocked, setBlocked] = useState<"forbidden" | "gone" | null>(null);
-
-  const reveal = async () => {
-    setBusy(true);
-    try {
-      const pw = await runAction<string>({
-        request: () =>
-          fetchWithAuth(`/action-intents/${intentId}/reveal-secret`, {
-            method: "POST",
-          }),
-        errorFallback: t("aiRiskApprovalHistoryFeed.tempPasswordRevealFailed"),
-        parseSuccess: (body) =>
-          (body as { data: { temporaryPassword: string } }).data
-            .temporaryPassword,
-      });
-      setPassword(pw);
-    } catch (err) {
-      if (err instanceof ActionError && err.status === 401) return;
-      if (err instanceof ActionError && err.status === 403)
-        setBlocked("forbidden");
-      else if (err instanceof ActionError && err.status === 410)
-        setBlocked("gone");
-      else if (!(err instanceof ActionError))
-        handleActionError(
-          err,
-          t("aiRiskApprovalHistoryFeed.tempPasswordRevealFailed"),
-        );
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const copy = async () => {
-    if (!password) return;
-    try {
-      await navigator.clipboard.writeText(password);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1500);
-    } catch {
-      // Clipboard blocked; user can still select the text manually.
-    }
-  };
-
-  if (state === "revealed" || blocked === "gone") {
+  const outcomeText = useTempPasswordOutcomeText();
+  const outcome = state === "available" ? tempPassword.outcomes[intentId] : state;
+  if (outcome) {
     return (
-      <p className="mt-2 text-xs text-muted-foreground">
-        {t("aiRiskApprovalHistoryFeed.tempPasswordAlreadyRevealed")}
-      </p>
+      <p className="mt-2 text-xs text-muted-foreground">{outcomeText(outcome)}</p>
     );
   }
-  if (state === "expired") {
-    return (
-      <p className="mt-2 text-xs text-muted-foreground">
-        {t("aiRiskApprovalHistoryFeed.tempPasswordExpired")}
-      </p>
-    );
-  }
-  if (blocked === "forbidden") {
-    return (
-      <p className="mt-2 text-xs text-muted-foreground">
-        {t("aiRiskApprovalHistoryFeed.tempPasswordForbidden")}
-      </p>
-    );
-  }
-
   return (
     <div className="mt-2">
       <p className="mb-1 text-xs font-medium text-muted-foreground">
         {t("aiRiskApprovalHistoryFeed.tempPasswordTitle")}
       </p>
-      {password ? (
-        <div className="rounded bg-muted/40 p-2">
-          <code className="break-all font-mono text-sm">{password}</code>
-          <div className="mt-1 flex items-center gap-2">
-            <button
-              type="button"
-              onClick={copy}
-              className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs hover:bg-muted/40"
-            >
-              <Copy className="h-3 w-3" />
-              {copied
-                ? t("aiRiskApprovalHistoryFeed.tempPasswordCopied")
-                : t("aiRiskApprovalHistoryFeed.tempPasswordCopy")}
-            </button>
-            <span className="text-xs font-medium text-amber-700">
-              {t("aiRiskApprovalHistoryFeed.tempPasswordShownOnce")}
-            </span>
-          </div>
-        </div>
-      ) : (
-        <button
-          type="button"
-          disabled={busy}
-          onClick={reveal}
-          className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs hover:bg-muted/40 disabled:opacity-50"
-        >
-          {busy ? (
-            <Loader2 className="h-3 w-3 animate-spin" />
-          ) : (
-            <Eye className="h-3 w-3" />
-          )}
-          {t("aiRiskApprovalHistoryFeed.tempPasswordReveal")}
-        </button>
-      )}
+      <button
+        type="button"
+        onClick={() => tempPassword.reveal(intentId, rowId)}
+        className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs hover:bg-muted/40"
+      >
+        <Eye className="h-3 w-3" aria-hidden="true" />
+        {t("aiRiskApprovalHistoryFeed.tempPasswordReveal")}
+      </button>
     </div>
   );
 }

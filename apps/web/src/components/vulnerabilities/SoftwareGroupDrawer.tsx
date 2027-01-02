@@ -6,7 +6,7 @@ import { EntityLink } from '../shared/EntityLink';
 import '@/lib/i18n';
 import { SeverityBadge } from './SeverityBadge';
 import { KevBadge } from './KevBadge';
-import { CVSS_EXPLANATION, EPSS_EXPLANATION } from './vulnExplanations';
+import { cvssExplanation, epssExplanation } from './vulnExplanations';
 import { FindingStatus } from './FindingStatus';
 import { VulnBulkActionModal } from './VulnBulkActionModal';
 import { CreateVulnTicketModal } from './CreateVulnTicketModal';
@@ -484,10 +484,10 @@ export function SoftwareGroupDrawer({
                       </span>
                       <span className="flex items-center gap-2 text-xs text-muted-foreground">
                         <SeverityBadge severity={cve.severity} />
-                        <span className="tabular-nums" title={CVSS_EXPLANATION}>
+                        <span className="tabular-nums" title={cvssExplanation()}>
                           {t('softwareGroupDrawer.cveMeta.cvss', { score: cve.cvssScore ?? '—' })}
                         </span>
-                        <span className="tabular-nums" title={EPSS_EXPLANATION}>
+                        <span className="tabular-nums" title={epssExplanation()}>
                           {t('softwareGroupDrawer.cveMeta.epss', { score: fmtEpss(cve.epssScore) })}
                         </span>
                         {cve.knownExploited && <KevBadge />}

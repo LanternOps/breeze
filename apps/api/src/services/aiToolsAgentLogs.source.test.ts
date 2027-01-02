@@ -15,12 +15,14 @@ describe('search_agent_logs source filter (W13, #6783)', () => {
   it('watchdog keeps only watchdog.* components, agent excludes them, absent adds nothing', async () => {
     const watchdog = render(await buildAgentLogConditions(ORG, auth, { source: 'watchdog' }));
     expect(watchdog.sql).toMatch(/"component" ilike \$\d/);
-    expect(watchdog.sql).not.toMatch(/not ilike/);
-    expect(watchdog.params).toContain('watchdog.%');
+    expect(watchdog.sql).not.toMatch(/not /);
+    // The watchdog names itself `watchdog`, its parts `watchdog.<part>`.
+    expect(watchdog.params).toEqual(expect.arrayContaining(['watchdog', 'watchdog.%']));
+    expect(watchdog.sql).toMatch(/\("agent_logs"\."component" ilike \$\d or "agent_logs"\."component" ilike \$\d\)/);
 
     const agent = render(await buildAgentLogConditions(ORG, auth, { source: 'agent' }));
-    expect(agent.sql).toMatch(/"component" not ilike \$\d/);
-    expect(agent.params).toContain('watchdog.%');
+    expect(agent.sql).toMatch(/not \("agent_logs"\."component" ilike \$\d or "agent_logs"\."component" ilike \$\d\)/);
+    expect(agent.params).toEqual(expect.arrayContaining(['watchdog', 'watchdog.%']));
 
     const none = render(await buildAgentLogConditions(ORG, auth, {}));
     expect(none.params).not.toContain('watchdog.%');

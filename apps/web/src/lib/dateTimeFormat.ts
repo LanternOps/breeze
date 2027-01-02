@@ -159,14 +159,14 @@ const RELATIVE_UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
  */
 export function formatRelativeTime(
   value: DateInput,
-  options: { now?: Date; locale?: Intl.LocalesArgument; fallback?: string } = {}
+  options: { now?: Date; locale?: Intl.LocalesArgument; fallback?: string; numeric?: 'auto' | 'always' } = {}
 ): string {
   const date = parseDate(value);
   if (!date) return fallbackFor(value, options.fallback);
   const locale = options.locale ?? resolvedFormattingLocale();
   const deltaMs = date.getTime() - (options.now ?? new Date()).getTime();
   try {
-    const formatter = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' });
+    const formatter = new Intl.RelativeTimeFormat(locale, { numeric: options.numeric ?? 'auto' });
     for (const [unit, ms] of RELATIVE_UNITS) {
       if (Math.abs(deltaMs) >= ms) return formatter.format(Math.round(deltaMs / ms), unit);
     }

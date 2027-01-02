@@ -1,4 +1,4 @@
-import { sql, type SQL } from 'drizzle-orm';
+import { ne, sql, type SQL } from 'drizzle-orm';
 import { alertRules } from '../../db/schema';
 
 /**
@@ -28,4 +28,16 @@ export function notSystemManagedRule(): SQL {
  */
 export function systemManagedRule(): SQL {
   return sql`EXISTS (SELECT 1 FROM alert_templates sm_t WHERE sm_t.id = ${alertRules.templateId} AND sm_t.is_built_in)`;
+}
+
+/**
+ * The rule of an organization that carries the alerts which its automations and
+ * flows create (`alertCreation.ts`). It is active and aims at the whole
+ * organization, but it watches nothing by itself.
+ */
+export const AUTOMATION_ALERT_RULE_NAME = 'Automation Action Alerts';
+
+/** Leaves that rule out where the question is whether anything watches a device. */
+export function notAutomationAlertRule(): SQL {
+  return ne(alertRules.name, AUTOMATION_ALERT_RULE_NAME);
 }

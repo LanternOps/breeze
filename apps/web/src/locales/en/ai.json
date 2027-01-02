@@ -177,6 +177,7 @@
     "newConversation": "New conversation",
     "unflagConversation": "Unflag conversation",
     "flagConversation": "Flag conversation for review",
+    "flaggedLocked": "Flagged for review. Only your service provider can remove the flag.",
     "closeShortcut": "Close (Cmd+Shift+A)",
     "searchPlaceholder": "Search conversations...",
     "noResults": "No results found",
@@ -255,7 +256,7 @@
   },
   "aiForOfficePage": {
     "title": "Breeze AI for Office",
-    "description": "Governed AI assistant in your clients' Excel — provisioning, policy, audit, usage and templates",
+    "description": "Governed AI assistant in your clients' Excel, Word, PowerPoint and Outlook — provisioning, policy, audit, usage and templates",
     "tabs": {
       "orgs": "Organizations",
       "sessions": "Sessions",
@@ -275,20 +276,23 @@
       "saveMapping": "Failed to save tenant mapping",
       "copyConsent": "Could not copy — select the URL manually",
       "enableAi": "Failed to enable AI for Office",
-      "loadConsent": "Failed to load the consent URL. Close and retry."
+      "loadConsent": "Failed to load the consent URL. Close and retry.",
+      "loadAddins": "The add-in addresses could not be loaded",
+      "copyAddin": "Could not copy — select the address manually"
     },
     "messages": {
       "mappingRemoved": "Tenant mapping removed for {{orgName}}",
       "mappingSaved": "Tenant mapping saved",
       "consentCopied": "Consent URL copied",
-      "aiEnabled": "AI for Office enabled for {{orgName}}"
+      "aiEnabled": "AI for Office enabled for {{orgName}}",
+      "addinCopied": "{{app}} address copied"
     },
     "notEnabled": {
       "title": "Breeze AI for Office is not enabled on this instance.",
       "description": "Set <code>CLIENT_AI_ENTRA_CLIENT_ID</code> (the Entra add-in app registration) on the API and reload."
     },
     "title": "Client organizations",
-    "description": "Provision Breeze AI for Office per client org: map the Entra tenant, grant admin consent, enable the policy, deploy the add-in.",
+    "description": "Provision Breeze AI for Office per client org: map the Entra tenant, grant admin consent, enable the policy, deploy the add-ins.",
     "object": "organizations",
     "search": "Search by organization or Entra tenant ID",
     "columns": {
@@ -315,7 +319,7 @@
         "deploy": "Deploy"
       },
       "title": "Set up AI for Office — {{orgName}}",
-      "mapDescription": "Map this org to its Microsoft Entra tenant (Directory ID). The mapping is the tenant-isolation linchpin — every Excel sign-in from this tenant lands in this org.",
+      "mapDescription": "Map this org to its Microsoft Entra tenant (Directory ID). Everyone who signs in to one of the add-ins from this tenant lands in this org.",
       "prefilled": " Pre-filled from the org’s existing Microsoft 365 connection.",
       "entraTenantId": "Entra tenant ID",
       "guidError": "Must be a GUID (Entra admin center → Overview → Tenant ID).",
@@ -324,18 +328,25 @@
       "loadingConsent": "Loading consent URL…",
       "copyUrl": "Copy URL",
       "openNewTab": "Open in new tab",
-      "afterConsent": "After granting, Microsoft redirects to a Breeze confirmation page. Consent shows as granted here once the first user signs in from Excel — there is no live poll against Microsoft (Plan-4 decision 1).",
+      "afterConsent": "After granting, Microsoft redirects to a Breeze confirmation page. Breeze does not ask Microsoft for the result: consent shows as granted here once the first user has signed in to one of the add-ins.",
       "consentGranted": "I've granted consent",
       "enableDescription": "Enable Breeze AI for Office for this org. This writes <code>enabled: true</code> to the org policy with safe defaults (all users, read/write with end-user approval, DLP redaction for financial/credential types). Tune everything in the policy editor afterwards.",
       "enabling": "Enabling…",
       "alreadyEnabled": "Already enabled — continue",
       "enableAi": "Enable AI for Office",
-      "deployTitle": "Deploy the Excel add-in via Microsoft 365 centralized deployment",
+      "deployTitle": "Deploy the add-ins in the Microsoft 365 admin center",
+      "deployIntro": "Excel, Word, PowerPoint and Outlook each need their own file. Deploy the ones that the people of this org use.",
+      "addins": {
+        "label": "Files of the add-ins",
+        "notSet": "The address is not set on this server",
+        "docs": "How to set the addresses",
+        "downloadHint": "If your browser shows the file instead of saving it, save that page as an .xml file."
+      },
       "deploySteps": {
         "signIn": "Sign in to the client tenant's <strong>Microsoft 365 admin center</strong> → Settings → Integrated apps.",
-        "upload": "Choose <strong>Upload custom apps</strong> → Office add-in → provide the Breeze AI for Office manifest URL from your Breeze instance.",
-        "assign": "Assign the add-in to everyone or to the user groups covered by this org's access policy.",
-        "wait": "Deployment can take up to 24h to appear in users' Excel ribbon (Home → Add-ins).",
+        "upload": "Choose <strong>Upload custom apps</strong> → Office Add-in → <strong>Provide link to manifest file</strong> and paste the address of one program. For a downloaded file, choose <strong>Upload manifest file</strong> instead. Repeat this for each program.",
+        "assign": "Assign each add-in to everyone, or to the people who may use it under this org's access policy.",
+        "wait": "It can take up to 24h until Breeze AI appears: on the Home tab of Excel, Word and PowerPoint, and on an open email in Outlook.",
         "signInAutomatically": "Users sign in automatically with their Microsoft work account — no extra credentials."
       },
       "openPolicyEditor": "Open policy editor"
@@ -366,12 +377,12 @@
       "dlp": "Data loss prevention"
     },
     "assistant": "Assistant",
-    "workbookAccess": "Workbook access",
+    "workbookAccess": "Access to documents and emails",
     "workbookAccessOptions": {
-      "readWrite": "Read & write (writes approval-gated by the end user)",
+      "readWrite": "Read & write (how changes are approved is set below)",
       "readOnly": "Read only (write tools removed from the model)"
     },
-    "workbookWrites": "Workbook writes",
+    "workbookWrites": "Changes to documents and emails",
     "writeOptions": {
       "ask": "Ask every time (end user approves each write)",
       "allowAuto": "Allow auto-apply (end user may opt into auto)"
@@ -383,7 +394,7 @@
       "all": "All users in the mapped tenant",
       "selected": "Only selected users"
     },
-    "noUsersHint": "No users have signed in from Excel yet — users appear here after their first sign-in. Until then, leave access on \"All users\".",
+    "noUsersHint": "No users have signed in to an Office add-in yet — users appear here after their first sign-in. Until then, leave access on \"All users\".",
     "dailyBudget": "Daily budget ($)",
     "monthlyBudget": "Monthly budget ($)",
     "noLimit": "No limit",
@@ -393,7 +404,7 @@
     "keepForever": "Keep forever",
     "retentionScope": "Applies to client AI (AI for Office) conversations. Blank keeps them forever. Technician AI conversations have their own window.",
     "retentionTechnicianLink": "Technician AI retention settings",
-    "brandingDescription": "Shown in the add-in footer: \"Governed by your IT provider\" — the white-label hook.",
+    "brandingDescription": "Shown at the bottom of every add-in as \"Powered by\" and the name below. Without a name, it reads \"your IT provider\".",
     "displayName": "Display name",
     "mspNamePlaceholder": "Your MSP name",
     "logoUrl": "Logo URL",
@@ -414,10 +425,14 @@
     },
     "customRules": "Custom rules",
     "addRule": "Add rule",
-    "testSample": "Test sample (paste representative cell data — evaluated locally, never sent anywhere)",
+    "testSample": "Test sample (paste text like that in your clients' files and emails — evaluated locally, never sent anywhere)",
     "ruleName": "Rule name",
+    "ruleNumber": "Rule {{number}}",
+    "rulePattern": "Pattern",
+    "ruleActionOf": "Action: {{rule}}",
     "regexPlaceholder": "Regular expression, e.g. PRJ-\\d{4}",
     "removeRule": "Remove rule",
+    "removeRuleOf": "Remove rule: {{rule}}",
     "matchCount": "{{count}} matches in the sample",
     "matchCount_one": "{{count}} match in the sample",
     "matchCount_other": "{{count}} matches in the sample",
@@ -1390,6 +1405,22 @@
     "disconnected": "The connection was interrupted before the response finished.",
     "tryAgain": "Try again",
     "conversationGone": "This conversation is no longer available. Start a new chat to continue."
+  },
+  "errors": {
+    "noResponseBody": "No response body",
+    "approval": "Failed to process approval. It may have timed out.",
+    "planApproval": "Failed to process plan approval",
+    "closeSession": "Failed to close session"
+  },
+  "scriptAssistant": {
+    "errors": {
+      "busy": "Another response is still in progress.",
+      "streamCorrupted": "Stream became corrupted. Please try again.",
+      "send": "Failed to send message. Please try again.",
+      "editorNotReady": "Could not apply the changes: the script editor is not ready. Please try again.",
+      "nothingToApply": "Breeze AI ran an apply step but produced no changes to insert. Please try again.",
+      "applyFailed": "Failed to apply the generated changes to the editor."
+    }
   },
   "aiNotifications": {
     "responseReady": "Response ready",

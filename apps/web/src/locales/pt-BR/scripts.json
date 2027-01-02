@@ -169,7 +169,7 @@
       "cronExpression": "Expressão cron",
       "eventType": "Tipo de evento",
       "webhookUrl": "URL do webhook",
-      "webhookSecret": "Segredo do webhook (opcional)",
+      "webhookSecret": "Segredo do webhook",
       "mode": "Modo",
       "script": "Script",
       "runAs": "Executar como",
@@ -195,7 +195,6 @@
     "placeholders": {
       "name": "Verificação diária de manutenção",
       "description": "Descreva o que esta automação faz...",
-      "webhookSecret": "Deixe em branco para gerar automaticamente",
       "value": "Valor",
       "selectScript": "Selecione um script...",
       "selectChannel": "Selecione um canal...",
@@ -212,7 +211,13 @@
     },
     "webhook": {
       "generatedAfterSaving": "Uma URL de webhook será gerada após salvar.",
-      "postHint": "Envie uma requisição POST para esta URL para acionar a automação"
+      "postHint": "Envie uma requisição POST para esta URL para acionar a automação",
+      "secretNeeded": "Um job com webhook precisa de um segredo. Digite um ou escolha “Criar um”.",
+      "makeSecret": "Criar um",
+      "copySecret": "Copiar segredo",
+      "copyFailed": "Não foi possível copiar o segredo. Selecione-o e copie-o manualmente.",
+      "newSecretHint": "Obrigatório. O remetente assina cada chamada com ele. Copie-o antes de salvar: ele não será mostrado de novo.",
+      "storedSecretHint": "Deixe vazio para manter o segredo atual. Um novo o substitui, e o remetente também precisará do novo."
     },
     "manual": {
       "hint": "Esta automação só será executada quando acionada manualmente pela UI ou API."
@@ -696,49 +701,6 @@
       "dismiss": "Dispensar"
     }
   },
-  "scriptCategoryTree": {
-    "errors": {
-      "fetch": "Falha ao buscar scripts",
-      "generic": "Ocorreu um erro",
-      "rename": "Falha ao renomear categoria"
-    },
-    "allScripts": "Todos os scripts",
-    "selectedCategory": "Categoria selecionada",
-    "loading": "Carregando categorias...",
-    "title": "Categorias de scripts",
-    "description": "Organize scripts em pastas aninhadas.",
-    "actions": {
-      "newCategory": "Nova categoria",
-      "rename": "Renomear",
-      "addSubcategory": "Adicionar subcategoria"
-    },
-    "empty": {
-      "categories": "Nenhuma categoria encontrada. Crie uma para começar.",
-      "scripts": "Nenhum script encontrado."
-    },
-    "highlightDescription": "Scripts marcados em {{category}} e suas subcategorias",
-    "selectDescription": "Selecione uma categoria para destacar seus scripts.",
-    "idLabel": "ID: {{id}}",
-    "renameDialog": {
-      "title": "Renomear categoria",
-      "description": "Atualize o título da categoria."
-    },
-    "newDialog": {
-      "title": "Nova categoria",
-      "subcategoryTitle": "Adicionar subcategoria",
-      "description": "Crie uma nova categoria de nível superior.",
-      "subcategoryDescription": "Nomeie a nova subcategoria."
-    },
-    "deleteDialog": {
-      "title": "Excluir categoria",
-      "message": "Excluir \"{{name}}\" e suas subcategorias? Os scripts permanecem, mas ficam sem categoria."
-    },
-    "status": {
-      "active": "Ativo",
-      "draft": "Rascunho",
-      "archived": "Arquivado"
-    }
-  },
   "scriptEditPage": {
     "errors": {
       "fetch": "Falha ao buscar script",
@@ -1001,14 +963,17 @@
     "editor": {
       "loadError": "Falha ao carregar o editor de código. Tente atualizar a página.",
       "refreshPage": "Atualizar página",
+      "leaveHint": "No editor, Tab insere um recuo. Pressione {{shortcut}} para que Tab saia do editor, e de novo para que insira um recuo.",
       "loading": "Carregando editor..."
     },
     "unsavedConfirm": "Você tem alterações não salvas. Sair desta página?",
     "actions": {
       "saveScript": "Salvar script",
       "removeParameter": "Remover parâmetro",
+      "removeParameterNamed": "Remover parâmetro: {{name}}",
       "addParameter": "Adicionar parâmetro",
       "removeMapping": "Remover mapeamento",
+      "removeMappingNamed": "Remover mapeamento: código de saída {{code}}",
       "addExitCode": "Adicionar código de saída"
     },
     "availability": {
@@ -1062,14 +1027,15 @@
       "exitCodeSeverity": "Gravidade por código de saída"
     },
     "ai": {
-      "toggleTitle": "Alternar Breeze AI (⌘⇧I)",
+      "toggleTitle": "Alternar Breeze AI ({{shortcut}})",
       "button": "Breeze AI"
     },
     "parameters": {
       "emptyPrefix": "Ainda não há parâmetros. Parâmetros permitem que usuários informem valores em tempo de execução — referencie-os no script como",
       "emptyMiddle": "(PowerShell/Bash) ou",
       "emptySuffix": "(Python).",
-      "sourceAriaLabel": "Origem do parâmetro {{index}}"
+      "sourceAriaLabel": "Origem do parâmetro {{index}}",
+      "rowLabel": "Parâmetro {{index}}"
     },
     "execution": {
       "timeoutHint": "O script é encerrado após essa duração. O padrão de 300s (5 min) é adequado para a maioria das tarefas. Máximo de 3600s (1 hora).",
@@ -1194,8 +1160,7 @@
       "daysAgo": "há {{count}} d"
     },
     "filters": {
-      "allCategories": "Todas as categorias",
-      "allLanguages": "Todas as linguagens"
+      "allCategories": "Todas as categorias"
     },
     "languages": {
       "powershell": "PowerShell",
@@ -1249,61 +1214,6 @@
       "deviceCustomField": "Fornecido automaticamente pelo campo personalizado do dispositivo {{key}}",
       "builtin": "Fornecido automaticamente por {{key}}",
       "tenantSecret": "Fornecido com segurança pela variável secreta {{key}} como variável de ambiente"
-    }
-  },
-  "scriptTagManager": {
-    "errors": {
-      "fetch": "Falha ao buscar scripts",
-      "generic": "Ocorreu um erro",
-      "add": "Falha ao adicionar tag",
-      "delete": "Falha ao excluir tag",
-      "assign": "Falha ao atribuir tags"
-    },
-    "loading": "Carregando tags...",
-    "title": "Tags de script",
-    "summary": "{{tagCount}} tags em {{scriptCount}} scripts",
-    "description": "Gerencie rótulos reutilizáveis",
-    "sections": {
-      "allTags": "Todas as tags",
-      "addNew": "Adicionar nova tag",
-      "bulkAssign": "Atribuição em massa de tags"
-    },
-    "empty": {
-      "tags": "Nenhuma tag encontrada. Crie uma abaixo.",
-      "scripts": "Nenhum script encontrado."
-    },
-    "usedOn": "Usada em {{count}} scripts",
-    "actions": {
-      "deleteTag": "Excluir tag",
-      "applyTags": "Aplicar tags aos scripts selecionados"
-    },
-    "placeholders": {
-      "tagName": "Nome da tag"
-    },
-    "bulkDescription": "Selecione scripts e depois escolha as tags a aplicar.",
-    "deleteDialog": {
-      "title": "Excluir tag",
-      "message": "Excluir a tag \"{{name}}\"? Ela será removida de todos os scripts."
-    }
-  },
-  "scriptTemplateGallery": {
-    "errors": {
-      "fetch": "Falha ao buscar modelos",
-      "load": "Falha ao carregar modelos"
-    },
-    "title": "Galeria de modelos",
-    "description": "Navegue por modelos de script reutilizáveis.",
-    "searchPlaceholder": "Pesquisar modelos",
-    "languages": {
-      "powershell": "PowerShell",
-      "bash": "Bash",
-      "python": "Python",
-      "cmd": "CMD"
-    },
-    "empty": "Nenhum modelo encontrado para os critérios informados.",
-    "downloadCount": "{{count}} baixamentos",
-    "actions": {
-      "useTemplate": "Usar modelo"
     }
   },
   "scriptVersionHistory": {
@@ -1362,8 +1272,8 @@
       "title_other": "Excluir {{formatted}} scripts",
       "question_one": "Excluir “{{name}}”?",
       "question_other": "Excluir estes {{formatted}} scripts?",
-      "consequence_one": "Os jobs e fluxos que o usam não poderão mais executá-lo. Você pode desfazer por 5 segundos depois de confirmar.",
-      "consequence_other": "Os jobs e fluxos que os usam não poderão mais executá-los. Você pode desfazer por 5 segundos depois de confirmar.",
+      "consequence_one": "Os jobs e fluxos que o usam não poderão mais executá-lo. Você pode desfazer por 20 segundos depois de confirmar.",
+      "consequence_other": "Os jobs e fluxos que os usam não poderão mais executá-los. Você pode desfazer por 20 segundos depois de confirmar.",
       "skipped": "Os scripts que não podem ser excluídos são ignorados e informados depois.",
       "waiting_one": "Excluindo “{{name}}”…",
       "waiting_other": "Excluindo {{formatted}} scripts…",

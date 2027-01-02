@@ -173,7 +173,7 @@ export async function sendDeviceCommand(
   const response = await requestDeviceCommand(deviceId, type, payload, options);
   if (!response.ok) {
     const body = await response.json().catch(() => null) as { code?: string } | null;
-    throw new DeviceActionError(apiErrorMessage(body, 'Failed to send device command'), response.status, body?.code);
+    throw new DeviceActionError(apiErrorMessage(body, i18n.t('devices:deviceActions.errors.command')), response.status, body?.code);
   }
   const data = await response.json();
   return data.command ?? data.data ?? data;
@@ -302,7 +302,7 @@ export async function sendWakeCommand(deviceId: string): Promise<WakeResponse> {
 
   if (!response.ok) {
     let code: WakeFailureCode | undefined;
-    let message = 'Failed to send wake command';
+    let message = i18n.t('devices:deviceActions.errors.wake');
     try {
       const data = await response.json();
       if (typeof data?.code === 'string') code = data.code as WakeFailureCode;
@@ -415,7 +415,7 @@ export async function sendBulkCommand(
   });
 
   if (!response.ok) {
-    throw new Error(await getErrorMessage(response, 'Failed to send bulk command'));
+    throw new Error(await getErrorMessage(response, i18n.t('devices:deviceActions.errors.bulkCommand')));
   }
 
   const data = await response.json();
@@ -456,7 +456,7 @@ export async function executeScript(
   const answer = await response.json().catch(() => null) as
     (Partial<ScriptAdmissionResult> & { code?: string }) | null;
   if (isUnknownOutcome(response.status, answer?.code, answer)) throw notKnown();
-  if (!response.ok) throw new Error(apiErrorMessage(answer, 'Failed to execute script'));
+  if (!response.ok) throw new Error(apiErrorMessage(answer, i18n.t('devices:deviceActions.errors.script')));
   if (!Array.isArray(answer?.targets)) throw notKnown();
   return answer as ScriptAdmissionResult;
 }
@@ -485,7 +485,7 @@ export async function decommissionDevice(
   });
 
   if (!response.ok) {
-    throw new Error(await getErrorMessage(response, 'Failed to remove device'));
+    throw new Error(await getErrorMessage(response, i18n.t('devices:deviceActions.errors.remove')));
   }
 
   const data = await response.json();
@@ -500,7 +500,7 @@ export async function decommissionDevice(
 export async function fetchRemovalConfig(orgId?: string): Promise<{ uninstallDrainWindowHours: number }> {
   const response = await fetchForOrg(orgId, '/devices/removal-config');
   if (!response.ok) {
-    throw new Error(await getErrorMessage(response, 'Failed to load removal settings'));
+    throw new Error(await getErrorMessage(response, i18n.t('devices:deviceActions.errors.removalSettings')));
   }
   return response.json();
 }
@@ -521,7 +521,7 @@ export async function linkDevicesMultiboot(
   });
 
   if (!response.ok) {
-    throw new Error(await getErrorMessage(response, 'Failed to link devices'));
+    throw new Error(await getErrorMessage(response, i18n.t('devices:deviceActions.errors.link')));
   }
 
   const data = await response.json();
@@ -546,7 +546,7 @@ export async function linkDevicesVmHost(
   });
 
   if (!response.ok) {
-    throw new Error(await getErrorMessage(response, 'Failed to link devices'));
+    throw new Error(await getErrorMessage(response, i18n.t('devices:deviceActions.errors.link')));
   }
 
   const data = await response.json();
@@ -601,7 +601,7 @@ export async function clearDeviceSessions(deviceId: string, orgId?: string): Pro
   });
 
   if (!response.ok) {
-    throw new Error(await getErrorMessage(response, 'Failed to clear sessions'));
+    throw new Error(await getErrorMessage(response, i18n.t('devices:deviceActions.errors.clearSessions')));
   }
 
   return await response.json();
@@ -641,7 +641,7 @@ export async function fetchLiveSessions(deviceId: string): Promise<LiveSession[]
   const response = await fetchFromAgentOwner(`/devices/${deviceId}/sessions/live`);
   const body = await response.json().catch(() => null);
   if (!response.ok) {
-    throw new Error((body as { error?: string } | null)?.error ?? 'Failed to list sessions');
+    throw new Error((body as { error?: string } | null)?.error ?? i18n.t('devices:deviceActions.errors.listSessions'));
   }
   return (body as { data?: { sessions?: LiveSession[] } } | null)?.data?.sessions ?? [];
 }
@@ -712,7 +712,7 @@ async function gatedRequest(
 }
 
 async function maintenanceRequest(path: string, body: unknown): Promise<any> {
-  return gatedRequest(path, body, 'Failed to update maintenance mode');
+  return gatedRequest(path, body, i18n.t('devices:deviceActions.errors.maintenance'));
 }
 
 // ---------------------------------------------------------------------------
@@ -756,7 +756,7 @@ export async function bulkRestoreDevices(deviceIds: string[]): Promise<BulkResto
   });
 
   if (!response.ok) {
-    throw new Error(await getErrorMessage(response, 'Failed to restore devices'));
+    throw new Error(await getErrorMessage(response, i18n.t('devices:deviceActions.errors.restore')));
   }
 
   return await response.json();
@@ -804,9 +804,8 @@ export async function startBulkPurge(deviceIds: string[]): Promise<BulkPurgeStar
     const body = (await response.json().catch(() => null)) as
       | { error?: unknown; rejected?: BulkLifecycleFailure[] }
       | null;
-    const message = body
-      ? apiErrorMessage(body, 'Failed to start the permanent delete')
-      : 'Failed to start the permanent delete';
+    const fallback = i18n.t('devices:deviceActions.errors.purgeStart');
+    const message = body ? apiErrorMessage(body, fallback) : fallback;
     if (response.status === 409) {
       throw new BulkPurgeRejectedError(message, body?.rejected ?? []);
     }
@@ -830,7 +829,7 @@ export async function fetchPurgeRun(jobId: string): Promise<PurgeRun> {
   const response = await fetchWithAuth(`/devices/bulk/purge-runs/${encodeURIComponent(jobId)}`);
 
   if (!response.ok) {
-    throw new Error(await getErrorMessage(response, 'Failed to read the permanent-delete run'));
+    throw new Error(await getErrorMessage(response, i18n.t('devices:deviceActions.errors.purgeRead')));
   }
 
   return await response.json();
@@ -889,7 +888,7 @@ export async function forceRebootDevice(
   deviceId: string,
   body: { stepUpGrant?: string } & RestartBitLockerOptions
 ): Promise<any> {
-  return gatedRequest(`/devices/${deviceId}/force-reboot`, body, 'Failed to force reboot the device');
+  return gatedRequest(`/devices/${deviceId}/force-reboot`, body, i18n.t('devices:deviceActions.errors.forceReboot'));
 }
 
 /**
@@ -951,7 +950,7 @@ export interface MoveDeviceOrgLosses {
  * the device rather than trusting the echoed row.
  */
 export async function moveDeviceOrg(deviceId: string, body: MoveDeviceOrgBody): Promise<MoveDeviceOrgResult> {
-  return gatedRequest(`/devices/${deviceId}/move-org`, body, 'Failed to move device', {
+  return gatedRequest(`/devices/${deviceId}/move-org`, body, i18n.t('devices:deviceGroupsPage.failedToMoveDevice'), {
     timeoutMs: MOVE_DEVICE_ORG_TIMEOUT_MS
   });
 }

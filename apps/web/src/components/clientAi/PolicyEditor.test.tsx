@@ -289,6 +289,19 @@ describe('PolicyEditor', () => {
     expect(screen.getByTestId('ai-office-policy-dlp-rule-result-0').textContent).toContain('Pattern error');
   });
 
+  it('the action and the bin of each custom rule say which rule', async () => {
+    mockApi();
+    render(<PolicyEditor orgId={ORG_ID} onBack={vi.fn()} />);
+    fireEvent.click(await screen.findByTestId('ai-office-policy-dlp-add-rule'));
+    fireEvent.click(screen.getByTestId('ai-office-policy-dlp-add-rule'));
+    change('ai-office-policy-dlp-rule-name-0', 'Project codes');
+    expect(screen.getByRole('group', { name: 'Project codes' })).toContainElement(screen.getByTestId('ai-office-policy-dlp-rule-pattern-0'));
+    expect(screen.getByRole('combobox', { name: 'Action: Project codes' })).toBe(screen.getByTestId('ai-office-policy-dlp-rule-action-0'));
+    expect(screen.getByRole('button', { name: 'Remove rule: Project codes' })).toBe(screen.getByTestId('ai-office-policy-dlp-rule-remove-0'));
+    // Not named yet: its number.
+    expect(screen.getByRole('combobox', { name: 'Action: Rule 2' })).toBe(screen.getByTestId('ai-office-policy-dlp-rule-action-1'));
+  });
+
   it('defaults the writeApproval control to "ask" and loads a stored value', async () => {
     mockApi({ ...DEFAULT_POLICY, writeApproval: 'allow_auto' });
     render(<PolicyEditor orgId={ORG_ID} onBack={vi.fn()} />);

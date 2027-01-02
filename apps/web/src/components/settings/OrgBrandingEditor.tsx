@@ -90,6 +90,7 @@ export default function OrgBrandingEditor({ organizationName, orgId, legacyLogoU
   // orgId (isolated tests) there is nothing to load.
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>(orgId ? 'loading' : 'ready');
   const loadSeq = useRef(0);
+  const logoInput = useRef<HTMLInputElement>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const trimmedPrimaryColor = primaryColor.trim();
   const primaryColorInvalid = trimmedPrimaryColor !== '' && !PORTAL_PRIMARY_COLOR_PATTERN.test(trimmedPrimaryColor);
@@ -215,9 +216,12 @@ export default function OrgBrandingEditor({ organizationName, orgId, legacyLogoU
   const handleLogoRemove = () => {
     setLogoEdit('');
     setLogoName('');
+    // The button that was pressed goes away with the logo.
+    logoInput.current?.focus();
   };
 
   const handleSave = async () => {
+    if (savingCustomCss || !hasChanges) return;
     setStatusMessage(null);
 
     if (saveBlockedMessage) {
@@ -312,8 +316,9 @@ export default function OrgBrandingEditor({ organizationName, orgId, legacyLogoU
           type="button"
           data-testid="branding-save"
           onClick={() => void handleSave()}
-          disabled={savingCustomCss || !hasChanges}
-          className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:opacity-50"
+          // `disabled` would drop the focus while it saves and once nothing is left to save.
+          aria-disabled={savingCustomCss || !hasChanges || undefined}
+          className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
         >
           <Save className="h-4 w-4" />
           {t('orgBrandingEditor.save')}
@@ -362,9 +367,9 @@ export default function OrgBrandingEditor({ organizationName, orgId, legacyLogoU
                     </p>
                   ) : null}
                   {logoName ? (
-                    <p className="text-xs text-muted-foreground">{t('orgBrandingEditor.logo.selected', { name: logoName })}</p>
+                    <p id="org-branding-logo-upload-name" className="text-xs text-muted-foreground">{t('orgBrandingEditor.logo.selected', { name: logoName })}</p>
                   ) : null}
-                  <p className="text-xs text-muted-foreground">
+                  <p id="org-branding-logo-upload-source" className="text-xs text-muted-foreground">
                     {t(/* i18n-dynamic */ logoInheritanceKey, { source: t('orgBrandingEditor.logo.inheritedSource') })}
                   </p>
                 </div>
@@ -381,10 +386,11 @@ export default function OrgBrandingEditor({ organizationName, orgId, legacyLogoU
                   ) : null}
                   <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border bg-background px-3 py-2 text-sm font-medium transition hover:bg-muted focus-within:ring-2 focus-within:ring-ring">
                     <input
+                      ref={logoInput}
                       type="file"
                       accept={LOGO_ACCEPT}
                       className="sr-only"
-                      aria-describedby="org-branding-logo-upload-title org-branding-logo-upload-help"
+                      aria-describedby={`org-branding-logo-upload-title org-branding-logo-upload-help${logoName ? ' org-branding-logo-upload-name' : ''} org-branding-logo-upload-source`}
                       data-testid="branding-logo-upload"
                       onChange={handleLogoChange}
                     />

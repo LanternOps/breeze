@@ -34,6 +34,7 @@ import { parseRestoreHash, type RestoreHashParams } from './restoreHash';
 import { useTranslation } from 'react-i18next';
 import { usePermissions } from '@/lib/permissions';
 import { mayReadTab } from './backupTabAccess';
+import { useJwtClaims } from '@/lib/authScope';
 import AccessDenied from '../shared/AccessDenied';
 import { OrgRequiredGate } from '../shared/OrgRequiredGate';
 import { PageHeader } from '../shared/PageHeader';
@@ -110,10 +111,12 @@ function jobListOfHash(hash: string): string | undefined {
   return kept.length > 0 ? kept.join('&') : undefined;
 }
 
-/** Unknown permissions (still loading) refuse nothing: the server's answer decides. */
+/** Unknown permissions and an unknown scope (still loading) refuse nothing: the server's answer decides. */
 function useMayReadTab(): (tab: BackupTab) => boolean {
   const { permissions, can } = usePermissions();
-  return (tab) => !permissions || mayReadTab(tab, can);
+  const jwt = useJwtClaims();
+  const ownOrganization = jwt.status !== 'resolved' || jwt.claims.scope === 'organization';
+  return (tab) => !permissions || mayReadTab(tab, can, ownOrganization);
 }
 
 /** The tab that a hash opens; the same reading as the tab strip's. */
@@ -186,7 +189,6 @@ function BackupDashboardInner() {
   };
   const mayRead = useMayReadTab();
   const { permissions, can } = usePermissions();
-  const mayReadOrg = !permissions || can('organizations', 'read');
   // The overview was refused: reading it again would be refused again.
   const [denied, setDenied] = useState(false);
   const [nothingBackedUp, setNothingBackedUp] = useState<'nothing' | 'firstUnfinished' | null>(null);
@@ -463,7 +465,7 @@ function BackupDashboardInner() {
     return (
       <div className="space-y-6">
         <BackupTabStrip activeTab={activeTab} {...tabs} />
-        <BackupTabPanel activeTab={activeTab}><AccessDenied testId="backup-access-denied" /></BackupTabPanel>
+        <BackupTabPanel activeTab={activeTab} visibleTabs={visibleTabs}><AccessDenied testId="backup-access-denied" /></BackupTabPanel>
       </div>
     );
   }
@@ -473,7 +475,7 @@ function BackupDashboardInner() {
     <div className="space-y-6">
       <BackupTabStrip activeTab={activeTab} {...tabs} />
 
-      <BackupTabPanel activeTab={activeTab}>
+      <BackupTabPanel activeTab={activeTab} visibleTabs={visibleTabs}>
       {activeTab === 'overview' && loading && (
         <div className="flex items-center justify-center py-16">
           <div className="text-center">
@@ -564,10 +566,11 @@ function BackupDashboardInner() {
       {activeTab === 'hyperv' && orgId && (
         <Suspense fallback={<TabFallback />}>
           <div key={orgId} className="space-y-6">
-            {/* The machines ask for organizations:read, the restore below for backup:read. */}
-            {mayReadOrg ? <HypervDashboard orgId={orgId} /> : <AccessDenied testId="backup-hyperv-access-denied" />}
-
-            <HypervRestorePanel orgId={orgId} />
+            {/* The machines ask for organizations:read, the restore below for backup:read.
+                Each is there for those who have its permission; with neither there is no tab. */}
+            {!permissions && <TabFallback />}
+            {can('organizations', 'read') && <HypervDashboard orgId={orgId} />}
+            {can('backup', 'read') && <HypervRestorePanel orgId={orgId} />}
           </div>
         </Suspense>
       )}
@@ -604,16 +607,17 @@ function BackupAllOrganizations() {
   const { activeTab, selectTab, visibleTabs } = useBackupTab();
   const { register, guardedSelect, leaveViewDialog } = useFormsOfTabs(activeTab, selectTab);
   const mayRead = useMayReadTab();
+  const { can } = usePermissions();
   return (
     <UnsavedFormsContext.Provider value={register}>
     <div className="space-y-6">
       <BackupTabStrip activeTab={activeTab} visibleTabs={visibleTabs} selectTab={guardedSelect} />
-      <BackupTabPanel activeTab={activeTab}>
+      <BackupTabPanel activeTab={activeTab} visibleTabs={visibleTabs}>
       {!mayRead(activeTab) ? (
         <AccessDenied testId="backup-access-denied" />
       ) : activeTab === 'overview' ? (
         <>
-          <BackupHealthOverview orgId={null} />
+          {can('backup', 'read') && <BackupHealthOverview orgId={null} />}
           <OrgRequiredState description={t('backupDashboard.tabsNeedOrganization')} />
         </>
       ) : activeTab === 'profiles' ? (

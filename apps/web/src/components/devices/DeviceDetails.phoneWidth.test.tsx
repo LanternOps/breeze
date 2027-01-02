@@ -4,6 +4,7 @@ import { render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import DeviceDetails from './DeviceDetails';
 import type { Device } from './deviceTypes';
+import { useAuthStore } from '../../stores/auth';
 
 vi.mock('../../stores/auth', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../stores/auth')>();
@@ -67,6 +68,8 @@ describe('DeviceDetails at phone width (#9028)', () => {
   });
 
   it('gives the sub-line record links a 32px tap height below md', () => {
+    // A partner's person who may open both records; what others see is in deviceLinks.readers.test.tsx.
+    useAuthStore.setState({ user: { permissions: [{ resource: '*', action: '*' }] }, tokens: { accessToken: `x.${btoa('{"scope":"partner"}')}.x` } } as never);
     render(<DeviceDetails device={device} />);
     for (const id of ['org-record-link', 'site-record-link']) {
       expect(screen.getByTestId(id).className).toContain('max-md:min-h-[32px]');

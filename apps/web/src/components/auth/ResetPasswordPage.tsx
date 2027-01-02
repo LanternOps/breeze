@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import ResetPasswordForm from './ResetPasswordForm';
+import ResultCard from './ResultCard';
 import StatusIcon from './StatusIcon';
 import { apiResetPassword } from '../../stores/auth';
 import { scrubQueryParamsFromCurrentUrl } from '../../lib/sensitiveUrl';
@@ -69,45 +70,39 @@ export default function ResetPasswordPage() {
 
   if (tokenState.phase === 'absent') {
     return (
-      <div className="space-y-6 rounded-lg border bg-card p-6 shadow-xs">
-        <div className="space-y-2 text-center">
-          <StatusIcon variant="error" />
-          <h2 className="text-lg font-semibold">{t('resetPassword.invalid.title', { defaultValue: "This link doesn't work" })}</h2>
-          <p className="text-sm text-muted-foreground">
-            {t('resetPassword.invalid.description', {
-              defaultValue: 'The password reset link is invalid or has expired. Request a new one and try again.',
-            })}
-          </p>
-        </div>
+      <ResultCard
+        variant="error"
+        title={t('resetPassword.invalid.title', { defaultValue: "This link doesn't work" })}
+        description={t('resetPassword.invalid.description', {
+          defaultValue: 'The password reset link is invalid or has expired. Request a new one and try again.',
+        })}
+      >
         <a
           href="/forgot-password"
           className="flex h-11 w-full items-center justify-center rounded-md bg-primary text-sm font-medium text-primary-foreground transition hover:opacity-90"
         >
           {t('resetPassword.invalid.requestNewLink', { defaultValue: 'Request a new link' })}
         </a>
-      </div>
+      </ResultCard>
     );
   }
 
   if (success) {
     return (
-      <div className="space-y-6 rounded-lg border bg-card p-6 shadow-xs">
-        <div className="space-y-2 text-center">
-          <StatusIcon variant="success" />
-          <h2 className="text-lg font-semibold">{t('resetPassword.success.title', { defaultValue: 'Password reset successful' })}</h2>
-          <p className="text-sm text-muted-foreground">
-            {t('resetPassword.success.description', {
-              defaultValue: 'Your password has been reset. You can now sign in with your new password.',
-            })}
-          </p>
-        </div>
+      <ResultCard
+        variant="success"
+        title={t('resetPassword.success.title', { defaultValue: 'Password reset successful' })}
+        description={t('resetPassword.success.description', {
+          defaultValue: 'Your password has been reset. You can now sign in with your new password.',
+        })}
+      >
         <a
           href="/login"
           className="flex h-11 w-full items-center justify-center rounded-md bg-primary text-sm font-medium text-primary-foreground transition hover:opacity-90"
         >
           {t('common.signIn', { defaultValue: 'Sign in' })}
         </a>
-      </div>
+      </ResultCard>
     );
   }
 

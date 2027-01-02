@@ -113,7 +113,10 @@ const VISIBILITY_TOGGLES: Array<{
   key: VisibilityToggleKey;
   labelKey: string;
   descriptionKey: string;
+  /** The server answers this one only while the other is on too (portalSensitiveParents.ts, portal/lifecycle.ts). */
   requires?: VisibilityToggleKey;
+  /** The portal API answers it, but no page of apps/portal shows it yet: remove when one does. */
+  noPage?: true;
 }> = [
   {
     key: 'enableDevices',
@@ -159,26 +162,31 @@ const VISIBILITY_TOGGLES: Array<{
     key: 'enableLifecycle',
     labelKey: 'orgPortalSettingsEditor.visibility.toggles.enableLifecycle.label',
     descriptionKey: 'orgPortalSettingsEditor.visibility.toggles.enableLifecycle.description',
+    requires: 'enableReports',
   },
   {
     key: 'enableHardwareHealth',
     labelKey: 'orgPortalSettingsEditor.visibility.toggles.enableHardwareHealth.label',
     descriptionKey: 'orgPortalSettingsEditor.visibility.toggles.enableHardwareHealth.description',
+    noPage: true,
   },
   {
     key: 'enableHardwareInventory',
     labelKey: 'orgPortalSettingsEditor.visibility.toggles.enableHardwareInventory.label',
     descriptionKey: 'orgPortalSettingsEditor.visibility.toggles.enableHardwareInventory.description',
+    noPage: true,
   },
   {
     key: 'enablePerformanceMetrics',
     labelKey: 'orgPortalSettingsEditor.visibility.toggles.enablePerformanceMetrics.label',
     descriptionKey: 'orgPortalSettingsEditor.visibility.toggles.enablePerformanceMetrics.description',
+    noPage: true,
   },
   {
     key: 'enableSoftwareInventory',
     labelKey: 'orgPortalSettingsEditor.visibility.toggles.enableSoftwareInventory.label',
     descriptionKey: 'orgPortalSettingsEditor.visibility.toggles.enableSoftwareInventory.description',
+    noPage: true,
   },
   {
     key: 'enableNetworkVisibility',
@@ -198,6 +206,8 @@ const VISIBILITY_TOGGLES: Array<{
     key: 'enableNetworkAlerts',
     labelKey: 'orgPortalSettingsEditor.visibility.toggles.enableNetworkAlerts.label',
     descriptionKey: 'orgPortalSettingsEditor.visibility.toggles.enableNetworkAlerts.description',
+    requires: 'enableNetworkVisibility',
+    noPage: true,
   },
   // Billing-sensitive (a prepaid-hours balance) and only meaningful inside the
   // Support usage section, so it has its own fail-closed flag and is
@@ -216,6 +226,7 @@ const VISIBILITY_TOGGLES: Array<{
     key: 'enablePatchDetail',
     labelKey: 'orgPortalSettingsEditor.visibility.toggles.enablePatchDetail.label',
     descriptionKey: 'orgPortalSettingsEditor.visibility.toggles.enablePatchDetail.description',
+    noPage: true,
   },
   // Sensitive (visibility W06, #7736): shows every portal login of the org which
   // devices have which CVEs. Deliberately left out of enableAllVisibility(); listed
@@ -224,6 +235,7 @@ const VISIBILITY_TOGGLES: Array<{
     key: 'enableVulnerabilityDetail',
     labelKey: 'orgPortalSettingsEditor.visibility.toggles.enableVulnerabilityDetail.label',
     descriptionKey: 'orgPortalSettingsEditor.visibility.toggles.enableVulnerabilityDetail.description',
+    noPage: true,
   },
   // Sensitive (environment visibility W1, #8775): shows every portal login of the org
   // where devices are physically placed (rack and room). Deliberately left out of
@@ -232,8 +244,11 @@ const VISIBILITY_TOGGLES: Array<{
     key: 'enablePhysicalPlacement',
     labelKey: 'orgPortalSettingsEditor.visibility.toggles.enablePhysicalPlacement.label',
     descriptionKey: 'orgPortalSettingsEditor.visibility.toggles.enablePhysicalPlacement.description',
+    requires: 'enableNetworkVisibility',
   },
 ];
+
+const dependentsOf = (key: VisibilityToggleKey) => VISIBILITY_TOGGLES.filter((x) => x.requires === key);
 
 type OrgPortalSettingsEditorProps = {
   orgId: string;
@@ -288,7 +303,7 @@ function changedFields(draft: PortalSettings, stored: PortalSettings) {
 }
 
 export default function OrgPortalSettingsEditor({ orgId, onDirty, onSaving, onSave }: OrgPortalSettingsEditorProps) {
-  const { t } = useTranslation('settings');
+  const { t, i18n } = useTranslation('settings');
   const mayChange = useMayChange('organizations', 'write');
   const [draft, setDraft] = useState<PortalSettings | null>(null);
   // The stored values the draft started from: a save sends the difference.
@@ -341,23 +356,44 @@ export default function OrgPortalSettingsEditor({ orgId, onDirty, onSaving, onSa
     setEdits((n) => n + 1);
   };
 
-  const enableAllVisibility = () => update({
-    enableDevices: true,
-    enableDashboard: true,
-    enableSecurity: true,
-    enableBackups: true,
-    enableReports: true,
-    enableSupportUsage: true,
-    enableService: true,
-    enableDocuments: true,
-    enableLifecycle: true,
-    enableHardwareHealth: true,
-    enableHardwareInventory: true,
-    enablePerformanceMetrics: true,
-    // Opt in individually until the customer-facing software page ships.
-    enableNetworkVisibility: true,
-    enableEdrVisibility: true,
-  });
+  // What each switch took down with it, so that it is named, and comes back when the switch is turned on again.
+  const [switchedOff, setSwitchedOff] = useState<Partial<Record<VisibilityToggleKey, VisibilityToggleKey[]>>>({});
+  const setVisibility = (key: VisibilityToggleKey, on: boolean) => {
+    const patch: Partial<PortalSettings> = { [key]: on };
+    if (on) {
+      for (const child of switchedOff[key] ?? []) patch[child] = true;
+      setSwitchedOff((prev) => ({ ...prev, [key]: undefined }));
+    } else {
+      const children = dependentsOf(key).map((x) => x.key).filter((child) => draft?.[child]);
+      for (const child of children) patch[child] = false;
+      setSwitchedOff((prev) => ({ ...prev, [key]: children }));
+    }
+    update(patch);
+  };
+
+  const enableAllVisibility = () => {
+    // What a needed switch had taken down comes back with it.
+    const restored = Object.fromEntries(Object.values(switchedOff).flatMap((keys) => keys ?? []).map((key) => [key, true]));
+    setSwitchedOff({});
+    update({
+      ...restored,
+      enableDevices: true,
+      enableDashboard: true,
+      enableSecurity: true,
+      enableBackups: true,
+      enableReports: true,
+      enableSupportUsage: true,
+      enableService: true,
+      enableDocuments: true,
+      enableLifecycle: true,
+      enableHardwareHealth: true,
+      enableHardwareInventory: true,
+      enablePerformanceMetrics: true,
+      // Opt in individually until the customer-facing software page ships.
+      enableNetworkVisibility: true,
+      enableEdrVisibility: true,
+    });
+  };
 
   const [previewRefreshKey, setPreviewRefreshKey] = useState(0);
 
@@ -379,7 +415,11 @@ export default function OrgPortalSettingsEditor({ orgId, onDirty, onSaving, onSa
       });
       // Support hours went out switched off with Support usage.
       setStored({ ...draft, enableHourBlock: draft.enableHourBlock && draft.enableSupportUsage });
+      // The form follows, unless Support usage was turned on while the save ran.
+      setDraft((d) => (d && !draft.enableSupportUsage && !d.enableSupportUsage ? { ...d, enableHourBlock: false } : d));
       setSavedEdits(edits);
+      // Only what this save stored: a switch turned off meanwhile keeps its note.
+      setSwitchedOff((now) => Object.fromEntries(Object.entries(now).filter(([key, keys]) => keys !== switchedOff[key as VisibilityToggleKey])));
       setPreviewRefreshKey((k) => k + 1);
       onSave();
     } catch (err) {
@@ -387,7 +427,7 @@ export default function OrgPortalSettingsEditor({ orgId, onDirty, onSaving, onSa
     } finally {
       setSaving(false);
     }
-  }, [draft, stored, edits, saving, orgId, onSaving, onSave, t]);
+  }, [draft, stored, edits, saving, switchedOff, orgId, onSaving, onSave, t]);
 
   if (loading) {
     return <p className="text-sm text-muted-foreground">{t('orgPortalSettingsEditor.loading')}</p>;
@@ -454,38 +494,61 @@ export default function OrgPortalSettingsEditor({ orgId, onDirty, onSaving, onSa
         </div>
 
         <div className="mt-4 space-y-3">
-          {VISIBILITY_TOGGLES.map(({
-            key,
-            labelKey,
-            descriptionKey,
-            requires,
-          }) => (
-            <label
-              key={key}
-              className="flex items-start gap-3 rounded-md border bg-muted/30 p-3"
-            >
-              <input
-                type="checkbox"
-                checked={draft[key]}
-                disabled={requires !== undefined && !draft[requires]}
-                onChange={(e) => update({
-                  [key]: e.target.checked,
-                  // Turning Support usage off also turns off what lives inside it.
-                  ...(key === 'enableSupportUsage' && !e.target.checked ? { enableHourBlock: false } : {}),
-                } as Partial<PortalSettings>)}
-                className="mt-0.5"
-                data-testid={`org-portal-toggle-${key}`}
-              />
-              <span>
-                <span className="block text-sm font-medium">
-                  {t(/* i18n-dynamic */ labelKey)}
-                </span>
-                <span className="block text-xs text-muted-foreground">
-                  {t(/* i18n-dynamic */ descriptionKey)}
-                </span>
-              </span>
-            </label>
-          ))}
+          {VISIBILITY_TOGGLES.map(({ key, labelKey, descriptionKey, requires, noPage }) => {
+            const parent = requires && VISIBILITY_TOGGLES.find((x) => x.key === requires);
+            const parentOff = requires !== undefined && !draft[requires];
+            const noteId = `org-portal-note-${key}`;
+            const notes = [
+              noPage ? t('orgPortalSettingsEditor.visibility.notes.noPage') : null,
+              parent ? t(
+                /* i18n-dynamic */ `orgPortalSettingsEditor.visibility.notes.${!parentOff ? 'needs' : draft[key] ? 'noEffect' : 'needsOff'}`,
+                { parent: t(/* i18n-dynamic */ parent.labelKey) },
+              ) : null,
+            ].filter((note): note is string => note !== null);
+            const tookDown = switchedOff[key] ?? [];
+            return (
+              <div key={key} className="rounded-md border bg-muted/30 p-3">
+                <label className="flex items-start gap-3">
+                  <input
+                    type="checkbox"
+                    checked={draft[key]}
+                    // One that is stored on without the switch it needs can still be turned off.
+                    disabled={parentOff && !draft[key]}
+                    onChange={(e) => setVisibility(key, e.target.checked)}
+                    aria-describedby={notes.length > 0 ? noteId : undefined}
+                    className="mt-0.5"
+                    data-testid={`org-portal-toggle-${key}`}
+                  />
+                  <span>
+                    <span className="block text-sm font-medium">
+                      {t(/* i18n-dynamic */ labelKey)}
+                    </span>
+                    <span className="block text-xs text-muted-foreground">
+                      {t(/* i18n-dynamic */ descriptionKey)}
+                    </span>
+                  </span>
+                </label>
+                {notes.length > 0 && (
+                  <div id={noteId} className="mt-1 space-y-1 pl-6 text-xs font-medium text-muted-foreground">
+                    {notes.map((note) => <p key={note}>{note}</p>)}
+                  </div>
+                )}
+                {dependentsOf(key).length > 0 && (
+                  <p
+                    aria-live="polite"
+                    className={tookDown.length > 0 ? 'mt-2 rounded-md border border-warning/40 bg-warning/10 p-2 text-sm' : 'sr-only'}
+                    data-testid={`org-portal-dependents-${key}`}
+                  >
+                    {tookDown.length > 0 && t('orgPortalSettingsEditor.visibility.notes.alsoOff', {
+                      names: new Intl.ListFormat(i18n.language, { type: 'conjunction' }).format(
+                        VISIBILITY_TOGGLES.filter((x) => tookDown.includes(x.key)).map((x) => t(/* i18n-dynamic */ x.labelKey)),
+                      ),
+                    })}
+                  </p>
+                )}
+              </div>
+            );
+          })}
         </div>
       </section>
 

@@ -12,7 +12,7 @@ Linking is non-destructive: each profile keeps its own inventory, history, agent
 Open the device page and go to the **Linked Profiles** tab. The tab is there only when the device is in a group.
 
 <Aside>
-Viewing a group requires the `devices:read` permission. Linking, adding, and unlinking require `devices:write`; removing the whole link requires `devices:delete`. Every change needs a session signed in with MFA. Every change is audit-logged.
+Viewing a group requires the `devices:read` permission. Linking, adding, naming, and unlinking require `devices:write`; removing the whole link requires `devices:delete`. Every change needs a session signed in with MFA. Every change is audit-logged.
 </Aside>
 
 ---
@@ -34,6 +34,8 @@ Once the device is in a group, the tab lists every member profile with:
 | **Last Seen** | Time since the profile last checked in. |
 
 Above the table are the group's name (or the heading **Linked boot profiles** or **VM host + guests** if none was set) and a badge with the number of profiles or guests.
+
+To name the group, or to change its name, choose the pencil beside the heading, type the name and choose **Save**. An empty name brings the heading back. The pencil is there only for a person with `devices:write`. A name has at most 255 characters.
 
 ---
 

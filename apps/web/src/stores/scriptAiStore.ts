@@ -248,7 +248,7 @@ export const useScriptAiStore = create<ScriptAiState>()(
         });
         if (!res.ok) {
           const data = await res.json().catch(() => null);
-          throw new Error(scriptAiRequestError(data, 'Failed to create session'));
+          throw new Error(scriptAiRequestError(data, i18n.t('ai:workspaceChatPanel.errors.start')));
         }
         const data = await res.json();
         set({
@@ -263,7 +263,7 @@ export const useScriptAiStore = create<ScriptAiState>()(
         });
       } catch (err) {
         set({
-          error: err instanceof Error ? err.message : 'Failed to create session',
+          error: err instanceof Error ? err.message : i18n.t('ai:workspaceChatPanel.errors.start'),
           isLoading: false,
         });
       }
@@ -324,17 +324,17 @@ export const useScriptAiStore = create<ScriptAiState>()(
           if (res.status === 409) {
             set((s) => ({
               messages: s.messages.filter((m) => m.id !== userMsgId),
-              error: extractApiError(data, 'Another response is still in progress.'),
+              error: extractApiError(data, i18n.t('ai:scriptAssistant.errors.busy')),
             }));
             return;
           }
 
-          throw new Error(scriptAiRequestError(data, 'Failed to send message'));
+          throw new Error(scriptAiRequestError(data, i18n.t('ai:workspaceChatPanel.errors.send')));
         }
 
         // Process SSE stream
         const reader = res.body?.getReader();
-        if (!reader) throw new Error('No response body');
+        if (!reader) throw new Error(i18n.t('ai:errors.noResponseBody'));
 
         const decoder = new TextDecoder();
         let buffer = '';
@@ -363,7 +363,7 @@ export const useScriptAiStore = create<ScriptAiState>()(
                 consecutiveParseFailures++;
                 console.error('[ScriptAI] Failed to parse SSE JSON:', jsonStr.slice(0, 200), parseErr);
                 if (consecutiveParseFailures >= 5) {
-                  set({ error: 'Stream became corrupted. Please try again.', isStreaming: false });
+                  set({ error: i18n.t('ai:scriptAssistant.errors.streamCorrupted'), isStreaming: false });
                   reader.cancel().catch((e) => console.warn('[ScriptAI] Cancel failed:', e));
                   return;
                 }
@@ -388,7 +388,7 @@ export const useScriptAiStore = create<ScriptAiState>()(
         }
       } catch (err) {
         set({
-          error: err instanceof Error ? err.message : 'Failed to send message. Please try again.',
+          error: err instanceof Error ? err.message : i18n.t('ai:scriptAssistant.errors.send'),
           isStreaming: false,
         });
       } finally {
@@ -407,7 +407,7 @@ export const useScriptAiStore = create<ScriptAiState>()(
       const result = await decideChatToolExecution(
         `/ai/script-builder/sessions/${sessionId}/approve/${executionId}`,
         approved,
-        'Failed to process approval. It may have timed out.',
+        i18n.t('ai:errors.approval'),
       );
       if (result.kind === 'decided') {
         set({ pendingApproval: null });
@@ -440,11 +440,11 @@ export const useScriptAiStore = create<ScriptAiState>()(
         );
         const data = await res.json().catch(() => ({}));
         if (!res.ok || data.interrupted === false) {
-          set({ error: data.reason || 'Could not interrupt the response' });
+          set({ error: data.reason || i18n.t('ai:workspaceChatPanel.errors.interrupt') });
         }
       } catch (err) {
         console.error('[ScriptAI] Interrupt failed:', err);
-        set({ error: 'Failed to interrupt the response' });
+        set({ error: i18n.t('ai:workspaceChatPanel.errors.interrupt') });
       } finally {
         set({ isInterrupting: false });
       }
@@ -460,7 +460,7 @@ export const useScriptAiStore = create<ScriptAiState>()(
           { method: 'DELETE' }
         );
         if (!res.ok) {
-          set({ error: 'Failed to close session' });
+          set({ error: i18n.t('ai:errors.closeSession') });
           return;
         }
         set({
@@ -474,7 +474,7 @@ export const useScriptAiStore = create<ScriptAiState>()(
         });
       } catch (err) {
         console.error('[ScriptAI] Failed to close session:', err);
-        set({ error: 'Failed to close session' });
+        set({ error: i18n.t('ai:errors.closeSession') });
       }
     },
   })
@@ -576,7 +576,7 @@ export function processScriptStreamEvent(
         // drop the change (and don't let the chat imply success) — surface it.
         if (!bridge) {
           console.warn('[ScriptAI] Apply tool result arrived but no editor bridge is registered; changes were not applied.');
-          failApply('Could not apply the changes: the script editor is not ready. Please try again.');
+          failApply(i18n.t('ai:scriptAssistant.errors.editorNotReady'));
           return { currentAssistantId, snapshotTaken: snapshotTakenThisTurn };
         }
 
@@ -607,7 +607,7 @@ export function processScriptStreamEvent(
           // never hide (see #568 fallout / PR #1453).
           if (Object.keys(values).length === 0) {
             console.warn('[ScriptAI] Apply tool result had no usable fields for', base);
-            failApply('The assistant ran an apply step but produced no changes to insert. Please try again.');
+            failApply(i18n.t('ai:scriptAssistant.errors.nothingToApply'));
             return { currentAssistantId, snapshotTaken: snapshotTakenThisTurn };
           }
 
@@ -624,7 +624,7 @@ export function processScriptStreamEvent(
           return { currentAssistantId, snapshotTaken: didSnapshot };
         } catch (applyErr) {
           console.error('[ScriptAI] Failed to apply tool result to form:', applyErr);
-          failApply('Failed to apply the generated changes to the editor.');
+          failApply(i18n.t('ai:scriptAssistant.errors.applyFailed'));
           return { currentAssistantId, snapshotTaken: snapshotTakenThisTurn };
         }
       }

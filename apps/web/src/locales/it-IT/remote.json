@@ -58,7 +58,13 @@
       "linuxFirstRun": "Su Linux, rendi eseguibile il file scaricato (chmod +x) ed eseguilo una volta. In questo modo il visualizzatore viene registrato e da quel momento le sessioni si apriranno automaticamente.",
       "linuxFuse": "Se si chiude senza aprire alcuna finestra, serve FUSE 2: installa libfuse2t64 (Debian 13 / Ubuntu 24.04+) oppure libfuse2 sulle versioni precedenti, o eseguilo con --appimage-extract-and-run.",
       "title": "Il visualizzatore non si è aperto?",
-      "viewerDescription": "Se il visualizzatore si è aperto, puoi chiudere questo messaggio. In caso contrario, scaricalo qui sotto.",
+      "viewerDescription": "Se il visualizzatore si è aperto, puoi chiudere questo messaggio. In caso contrario, installalo su questo computer:",
+      "installWindows": "Apri il file scaricato e segui il programma di installazione.",
+      "installMacos": "Apri il file scaricato, trascina Breeze Viewer in Applicazioni e aprilo una volta.",
+      "installOther": "Su Windows e macOS, apri il file scaricato e installa il visualizzatore.",
+      "connectAgain": "Premi di nuovo “{{action}}”.",
+      "chooseAgain": "Scegli di nuovo “{{choice}}”.",
+      "attemptEnded": "Questo tentativo di connessione è terminato. L'ultimo passaggio ne avvia uno nuovo.",
       "vncDescription": "Apri invece la sessione VNC nel browser."
     },
     "launcherSkip": {
@@ -125,27 +131,6 @@
       "menuLabel": "Scegli come connetterti",
       "opensInBrowser": "Si apre in una nuova scheda del browser"
     }
-  },
-  "connectVncButton": {
-    "creatingTunnel": "Creazione del tunnel in corso...",
-    "errors": {
-      "connectionFailed": "Connessione non riuscita",
-      "createTunnel": "Impossibile creare il tunnel",
-      "createVncTunnel": "Impossibile creare il tunnel VNC",
-      "issueConnectCode": "Impossibile emettere il codice di connessione VNC",
-      "tunnelFailed": "Impossibile aprire il tunnel"
-    },
-    "fallback": {
-      "description": "Apri invece la sessione VNC nel browser.",
-      "title": "Il visualizzatore non si è aperto?"
-    },
-    "launching": "Avvio in corso...",
-    "openInBrowser": "Apri nel browser",
-    "policyDisabled": "Il relay VNC è disabilitato dai criteri",
-    "policyDisabledNamed": "Il relay VNC è disabilitato dal criterio \"{{name}}\"",
-    "unavailable": "VNC non disponibile",
-    "vncDesktop": "Desktop VNC",
-    "vncRemote": "Accesso remoto VNC"
   },
   "deleteConfirmDialog": {
     "deletePermanently": "Elimina definitivamente",

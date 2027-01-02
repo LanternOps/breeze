@@ -170,7 +170,7 @@
       "cronExpression": "Cron Expression",
       "eventType": "Event Type",
       "webhookUrl": "Webhook URL",
-      "webhookSecret": "Webhook Secret (optional)",
+      "webhookSecret": "Webhook Secret",
       "mode": "Mode",
       "script": "Script",
       "runAs": "Run as",
@@ -195,7 +195,6 @@
     "placeholders": {
       "name": "Daily maintenance check",
       "description": "Describe what this automation does...",
-      "webhookSecret": "Leave blank to auto-generate",
       "value": "Value",
       "selectScript": "Select a script...",
       "selectChannel": "Select a channel...",
@@ -212,7 +211,13 @@
     },
     "webhook": {
       "generatedAfterSaving": "A webhook URL will be generated after saving.",
-      "postHint": "Send a POST request to this URL to trigger the automation"
+      "postHint": "Send a POST request to this URL to trigger the automation",
+      "secretNeeded": "A webhook job needs a secret. Type one, or choose “Make one”.",
+      "makeSecret": "Make one",
+      "copySecret": "Copy secret",
+      "copyFailed": "The secret could not be copied. Select it and copy it by hand.",
+      "newSecretHint": "Required. The sender signs each call with it. Copy it before you save: it is not shown again.",
+      "storedSecretHint": "Leave it empty to keep the present secret. A new one takes its place, and the sender then needs it too."
     },
     "manual": {
       "hint": "This automation will only run when triggered manually from the UI or API."
@@ -696,49 +701,6 @@
       "dismiss": "Dismiss"
     }
   },
-  "scriptCategoryTree": {
-    "errors": {
-      "fetch": "Failed to fetch scripts",
-      "generic": "An error occurred",
-      "rename": "Failed to rename category"
-    },
-    "allScripts": "All Scripts",
-    "selectedCategory": "Selected Category",
-    "loading": "Loading categories...",
-    "title": "Script Categories",
-    "description": "Organize scripts into nested folders.",
-    "actions": {
-      "newCategory": "New Category",
-      "rename": "Rename",
-      "addSubcategory": "Add Subcategory"
-    },
-    "empty": {
-      "categories": "No categories found. Create one to get started.",
-      "scripts": "No scripts found."
-    },
-    "highlightDescription": "Scripts tagged under {{category}} and its subcategories",
-    "selectDescription": "Select a category to highlight its scripts.",
-    "idLabel": "ID: {{id}}",
-    "renameDialog": {
-      "title": "Rename Category",
-      "description": "Update the category title."
-    },
-    "newDialog": {
-      "title": "New Category",
-      "subcategoryTitle": "Add Subcategory",
-      "description": "Create a new top-level category.",
-      "subcategoryDescription": "Name the new subcategory."
-    },
-    "deleteDialog": {
-      "title": "Delete Category",
-      "message": "Delete \"{{name}}\" and its subcategories? Scripts remain but become uncategorized."
-    },
-    "status": {
-      "active": "Active",
-      "draft": "Draft",
-      "archived": "Archived"
-    }
-  },
   "scriptEditPage": {
     "errors": {
       "fetch": "Failed to fetch script",
@@ -1001,14 +963,17 @@
     "editor": {
       "loadError": "Failed to load the code editor. Try refreshing the page.",
       "refreshPage": "Refresh page",
+      "leaveHint": "Tab indents in the editor. Press {{shortcut}} to let Tab move on from it, and again to indent.",
       "loading": "Loading editor..."
     },
     "unsavedConfirm": "You have unsaved changes. Leave this page?",
     "actions": {
       "saveScript": "Save script",
       "removeParameter": "Remove parameter",
+      "removeParameterNamed": "Remove parameter: {{name}}",
       "addParameter": "Add parameter",
       "removeMapping": "Remove mapping",
+      "removeMappingNamed": "Remove mapping: exit code {{code}}",
       "addExitCode": "Add exit code"
     },
     "availability": {
@@ -1062,14 +1027,15 @@
       "exitCodeSeverity": "Exit Code Severity"
     },
     "ai": {
-      "toggleTitle": "Toggle Breeze AI (⌘⇧I)",
+      "toggleTitle": "Toggle Breeze AI ({{shortcut}})",
       "button": "Breeze AI"
     },
     "parameters": {
       "emptyPrefix": "No parameters yet. Parameters let users supply values at runtime — reference them in your script as",
       "emptyMiddle": "(PowerShell/Bash) or",
       "emptySuffix": "(Python).",
-      "sourceAriaLabel": "Source for parameter {{index}}"
+      "sourceAriaLabel": "Source for parameter {{index}}",
+      "rowLabel": "Parameter {{index}}"
     },
     "execution": {
       "timeoutHint": "Script is killed after this duration. Default 300s (5 min) is suitable for most tasks. Maximum 3600s (1 hour).",
@@ -1194,8 +1160,7 @@
       "daysAgo": "{{count}}d ago"
     },
     "filters": {
-      "allCategories": "All Categories",
-      "allLanguages": "All Languages"
+      "allCategories": "All Categories"
     },
     "languages": {
       "powershell": "PowerShell",
@@ -1249,61 +1214,6 @@
       "deviceCustomField": "Supplied automatically from device custom field {{key}}",
       "builtin": "Supplied automatically from {{key}}",
       "tenantSecret": "Supplied securely from secret variable {{key}} as an environment variable"
-    }
-  },
-  "scriptTagManager": {
-    "errors": {
-      "fetch": "Failed to fetch scripts",
-      "generic": "An error occurred",
-      "add": "Failed to add tag",
-      "delete": "Failed to delete tag",
-      "assign": "Failed to assign tags"
-    },
-    "loading": "Loading tags...",
-    "title": "Script Tags",
-    "summary": "{{tagCount}} tags across {{scriptCount}} scripts",
-    "description": "Manage reusable labels",
-    "sections": {
-      "allTags": "All Tags",
-      "addNew": "Add New Tag",
-      "bulkAssign": "Bulk Assign Tags"
-    },
-    "empty": {
-      "tags": "No tags found. Create one below.",
-      "scripts": "No scripts found."
-    },
-    "usedOn": "Used on {{count}} scripts",
-    "actions": {
-      "deleteTag": "Delete tag",
-      "applyTags": "Apply tags to selected scripts"
-    },
-    "placeholders": {
-      "tagName": "Tag name"
-    },
-    "bulkDescription": "Select scripts, then choose tags to apply.",
-    "deleteDialog": {
-      "title": "Delete Tag",
-      "message": "Delete the tag \"{{name}}\"? This removes it from all scripts."
-    }
-  },
-  "scriptTemplateGallery": {
-    "errors": {
-      "fetch": "Failed to fetch templates",
-      "load": "Failed to load templates"
-    },
-    "title": "Template Gallery",
-    "description": "Browse reusable script templates.",
-    "searchPlaceholder": "Search templates",
-    "languages": {
-      "powershell": "PowerShell",
-      "bash": "Bash",
-      "python": "Python",
-      "cmd": "CMD"
-    },
-    "empty": "No templates found matching your criteria.",
-    "downloadCount": "{{count}} downloads",
-    "actions": {
-      "useTemplate": "Use Template"
     }
   },
   "scriptVersionHistory": {
@@ -1362,8 +1272,8 @@
       "title_other": "Delete {{formatted}} scripts",
       "question_one": "Delete “{{name}}”?",
       "question_other": "Delete these {{formatted}} scripts?",
-      "consequence_one": "Jobs and flows that use it can no longer run it. You can undo this for 5 seconds after you confirm.",
-      "consequence_other": "Jobs and flows that use them can no longer run them. You can undo this for 5 seconds after you confirm.",
+      "consequence_one": "Jobs and flows that use it can no longer run it. You can undo this for 20 seconds after you confirm.",
+      "consequence_other": "Jobs and flows that use them can no longer run them. You can undo this for 20 seconds after you confirm.",
       "skipped": "Scripts that cannot be deleted are skipped and named afterwards.",
       "waiting_one": "Deleting “{{name}}”…",
       "waiting_other": "Deleting {{formatted}} scripts…",

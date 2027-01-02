@@ -155,10 +155,17 @@ describe('Accept on behalf', () => {
     expect(screen.getByTestId('accept-on-behalf-submit').hasAttribute('disabled')).toBe(true);
   });
 
-  it('prefills the signer name from billToName and never from an email address', () => {
+  it('asks for the person and names the company only as a hint', () => {
     render(<QuoteActions detail={sent({ billToName: 'Acme Inc.' })} variant="header" onChanged={vi.fn()} />);
     fireEvent.click(screen.getByTestId('quote-accept-on-behalf'));
-    expect((screen.getByTestId('accept-on-behalf-signer-name') as HTMLInputElement).value).toBe('Acme Inc.');
+    const name = screen.getByTestId('accept-on-behalf-signer-name');
+    expect(name).toHaveValue('');
+    expect(name).toHaveAccessibleDescription('The name of the person at Acme Inc. who agreed.');
+    // A reference alone records nobody's agreement.
+    fireEvent.change(screen.getByTestId('accept-on-behalf-reference'), { target: { value: 'PO 1' } });
+    expect(screen.getByTestId('accept-on-behalf-submit')).toBeDisabled();
+    fireEvent.change(name, { target: { value: 'Dana Buyer' } });
+    expect(screen.getByTestId('accept-on-behalf-submit')).toBeEnabled();
   });
 
   // A company with no bill-to name leaves the field BLANK. Deriving "ap" from
@@ -167,7 +174,8 @@ describe('Accept on behalf', () => {
   it('leaves the signer name blank rather than deriving one from the recipient address', () => {
     render(<QuoteActions detail={sent({ billToName: null })} variant="header" onChanged={vi.fn()} />);
     fireEvent.click(screen.getByTestId('quote-accept-on-behalf'));
-    expect((screen.getByTestId('accept-on-behalf-signer-name') as HTMLInputElement).value).toBe('');
+    expect(screen.getByTestId('accept-on-behalf-signer-name')).toHaveValue('');
+    expect(screen.getByTestId('accept-on-behalf-signer-name')).not.toHaveAccessibleDescription();
     // …and with no name there is nothing to record, so submit stays closed.
     fireEvent.change(screen.getByTestId('accept-on-behalf-reference'), { target: { value: 'PO 1' } });
     expect(screen.getByTestId('accept-on-behalf-submit').hasAttribute('disabled')).toBe(true);
@@ -179,10 +187,11 @@ describe('Accept on behalf', () => {
     fireEvent.click(screen.getByTestId('quote-accept-on-behalf'));
     fireEvent.change(screen.getByTestId('accept-on-behalf-method'), { target: { value: 'purchase_order' } });
     fireEvent.change(screen.getByTestId('accept-on-behalf-reference'), { target: { value: 'PO 4471' } });
+    fireEvent.change(screen.getByTestId('accept-on-behalf-signer-name'), { target: { value: 'Dana Buyer' } });
     fireEvent.click(screen.getByTestId('accept-on-behalf-submit'));
     await waitFor(() => expect(api.acceptQuoteOnBehalf).toHaveBeenCalledWith('q-1', {
       method: 'purchase_order', reference: 'PO 4471',
-      signerName: 'Acme Inc.', signerEmail: 'ap@customer.example',
+      signerName: 'Dana Buyer', signerEmail: 'ap@customer.example',
     }));
     expect(runAction).toHaveBeenCalled();
     await waitFor(() => expect(refresh).toHaveBeenCalled());
@@ -251,6 +260,7 @@ describe('Accept on behalf', () => {
     render(<QuoteActions detail={sent({}, { autoEmailInvoiceOnAccept: true, recipients: [] })} variant="header" onChanged={vi.fn()} />);
     fireEvent.click(screen.getByTestId('quote-accept-on-behalf'));
     fireEvent.change(screen.getByTestId('accept-on-behalf-reference'), { target: { value: 'PO 4471' } });
+    fireEvent.change(screen.getByTestId('accept-on-behalf-signer-name'), { target: { value: 'Dana Buyer' } });
     fireEvent.click(screen.getByTestId('accept-on-behalf-submit'));
     await waitFor(() => expect(runAction).toHaveBeenCalled());
     const opts = runAction.mock.calls.at(-1)?.[0] as unknown as {
@@ -289,6 +299,7 @@ describe('Accept on behalf', () => {
       render(<QuoteActions detail={sent()} variant="header" onChanged={vi.fn()} />);
       fireEvent.click(screen.getByTestId('quote-accept-on-behalf'));
       fireEvent.change(screen.getByTestId('accept-on-behalf-reference'), { target: { value: 'PO 4471' } });
+    fireEvent.change(screen.getByTestId('accept-on-behalf-signer-name'), { target: { value: 'Dana Buyer' } });
       fireEvent.click(screen.getByTestId('accept-on-behalf-submit'));
       await waitFor(() => expect(runAction).toHaveBeenCalled());
     }
@@ -314,6 +325,7 @@ describe('Accept on behalf', () => {
     render(<QuoteActions detail={sent()} variant="header" onChanged={vi.fn()} />);
     fireEvent.click(screen.getByTestId('quote-accept-on-behalf'));
     fireEvent.change(screen.getByTestId('accept-on-behalf-reference'), { target: { value: 'PO 4471' } });
+    fireEvent.change(screen.getByTestId('accept-on-behalf-signer-name'), { target: { value: 'Dana Buyer' } });
     fireEvent.click(screen.getByTestId('accept-on-behalf-submit'));
     await waitFor(() => expect(screen.queryByTestId('accept-on-behalf-submit')).toBeNull());
   });
@@ -328,6 +340,7 @@ describe('Accept on behalf', () => {
     render(<QuoteActions detail={sent()} variant="header" onChanged={refresh} />);
     fireEvent.click(screen.getByTestId('quote-accept-on-behalf'));
     fireEvent.change(screen.getByTestId('accept-on-behalf-reference'), { target: { value: 'PO 4471' } });
+    fireEvent.change(screen.getByTestId('accept-on-behalf-signer-name'), { target: { value: 'Dana Buyer' } });
     fireEvent.click(screen.getByTestId('accept-on-behalf-submit'));
     await waitFor(() => expect(runAction).toHaveBeenCalled());
     expect(showToast).not.toHaveBeenCalled();
@@ -344,6 +357,7 @@ describe('Accept on behalf', () => {
     render(<QuoteActions detail={sent()} variant="header" onChanged={refresh} />);
     fireEvent.click(screen.getByTestId('quote-accept-on-behalf'));
     fireEvent.change(screen.getByTestId('accept-on-behalf-reference'), { target: { value: 'PO 4471' } });
+    fireEvent.change(screen.getByTestId('accept-on-behalf-signer-name'), { target: { value: 'Dana Buyer' } });
     fireEvent.click(screen.getByTestId('accept-on-behalf-submit'));
     await waitFor(() => expect(runAction).toHaveBeenCalled());
     expect(refresh).not.toHaveBeenCalled();
@@ -359,6 +373,7 @@ describe('Accept on behalf', () => {
       render(<QuoteActions detail={sent()} variant="header" onChanged={refresh} />);
       fireEvent.click(screen.getByTestId('quote-accept-on-behalf'));
       fireEvent.change(screen.getByTestId('accept-on-behalf-reference'), { target: { value: 'PO 4471' } });
+    fireEvent.change(screen.getByTestId('accept-on-behalf-signer-name'), { target: { value: 'Dana Buyer' } });
       fireEvent.click(screen.getByTestId('accept-on-behalf-submit'));
       await waitFor(() => expect(api.acceptQuoteOnBehalf).toHaveBeenCalled());
       await waitFor(() => expect(refresh).toHaveBeenCalled());
@@ -370,6 +385,7 @@ describe('Accept on behalf', () => {
       render(<QuoteActions detail={sent()} variant="header" onChanged={refresh} />);
       fireEvent.click(screen.getByTestId('quote-accept-on-behalf'));
       fireEvent.change(screen.getByTestId('accept-on-behalf-reference'), { target: { value: 'PO 4471' } });
+    fireEvent.change(screen.getByTestId('accept-on-behalf-signer-name'), { target: { value: 'Dana Buyer' } });
       const file = pdfFile();
       fireEvent.change(screen.getByTestId('accept-on-behalf-evidence'), { target: { files: [file] } });
       fireEvent.click(screen.getByTestId('accept-on-behalf-submit'));
@@ -385,6 +401,7 @@ describe('Accept on behalf', () => {
       render(<QuoteActions detail={sent()} variant="header" onChanged={refresh} />);
       fireEvent.click(screen.getByTestId('quote-accept-on-behalf'));
       fireEvent.change(screen.getByTestId('accept-on-behalf-reference'), { target: { value: 'PO 4471' } });
+    fireEvent.change(screen.getByTestId('accept-on-behalf-signer-name'), { target: { value: 'Dana Buyer' } });
       fireEvent.change(screen.getByTestId('accept-on-behalf-evidence'), { target: { files: [pdfFile()] } });
       fireEvent.click(screen.getByTestId('accept-on-behalf-submit'));
       await waitFor(() => expect(api.uploadQuoteAcceptanceEvidence).toHaveBeenCalled());
@@ -398,6 +415,7 @@ describe('Accept on behalf', () => {
       render(<QuoteActions detail={sent()} variant="header" onChanged={refresh} />);
       fireEvent.click(screen.getByTestId('quote-accept-on-behalf'));
       fireEvent.change(screen.getByTestId('accept-on-behalf-reference'), { target: { value: 'PO 4471' } });
+    fireEvent.change(screen.getByTestId('accept-on-behalf-signer-name'), { target: { value: 'Dana Buyer' } });
       fireEvent.change(screen.getByTestId('accept-on-behalf-evidence'), { target: { files: [pdfFile()] } });
       fireEvent.click(screen.getByTestId('accept-on-behalf-submit'));
       await waitFor(() => expect(runAction).toHaveBeenCalled());
@@ -409,6 +427,7 @@ describe('Accept on behalf', () => {
       render(<QuoteActions detail={sent()} variant="header" onChanged={vi.fn()} />);
       fireEvent.click(screen.getByTestId('quote-accept-on-behalf'));
       fireEvent.change(screen.getByTestId('accept-on-behalf-reference'), { target: { value: 'PO 4471' } });
+    fireEvent.change(screen.getByTestId('accept-on-behalf-signer-name'), { target: { value: 'Dana Buyer' } });
       const bigFile = pdfFile('big.pdf', 11 * 1024 * 1024);
       fireEvent.change(screen.getByTestId('accept-on-behalf-evidence'), { target: { files: [bigFile] } });
       expect(screen.getByTestId('accept-on-behalf-evidence-error')).toBeTruthy();
@@ -422,6 +441,7 @@ describe('Accept on behalf and work that is not saved', () => {
   const fill = () => {
     fireEvent.click(screen.getByTestId('quote-accept-on-behalf'));
     fireEvent.change(screen.getByTestId('accept-on-behalf-reference'), { target: { value: 'PO 4711' } });
+    fireEvent.change(screen.getByTestId('accept-on-behalf-signer-name'), { target: { value: 'Dana Buyer' } });
   };
   const cases = [
     ['a save is under way', { savePending: true }, 'quote-send-saving-hint', /Saving changes/],

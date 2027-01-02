@@ -62,7 +62,10 @@
     "builtInHint": "Provisioned by Breeze. Edit thresholds, disable it, or delete it — it will not come back.",
     "recommended": {
       "title": "Recommended",
-      "description": "Attach the built-in monitors to a configuration policy."
+      "description": "Attach the built-in monitors to a configuration policy.",
+      "notAttachedFor": "Not attached for: {{names}}",
+      "notAttachedForMore_one": "Not attached for: {{names}} and {{formatted}} more",
+      "notAttachedForMore_other": "Not attached for: {{names}} and {{formatted}} more"
     },
     "attachedOne_one": "It is attached to {{formatted}} configuration policy: its alerts stop on the devices of that policy.",
     "attachedOne_other": "It is attached to {{formatted}} configuration policies: its alerts stop on the devices of those policies.",
@@ -503,7 +506,10 @@
       "loadPolicies": "Couldn't load configuration policies."
     },
     "partnerWideGroups": "All orgs (partner-wide)",
-    "organizationGroups": "Organization groups"
+    "organizationGroups": "Organization groups",
+    "inactiveOption": "{{name}} ({{owner}}, inactive)",
+    "inactivePolicy": "This configuration policy is inactive. Nothing is watched until it is active.",
+    "openPolicy": "Open the configuration policy"
   },
   "policyTab": {
     "title": "Monitors",

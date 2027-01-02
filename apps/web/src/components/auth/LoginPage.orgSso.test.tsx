@@ -120,6 +120,26 @@ describe('LoginPage org-level SSO discovery (#3229)', () => {
     expect(await screen.findByTestId('org-sso-button')).toHaveTextContent(/Keycloak/);
   });
 
+  it('says where the address signs in only while that address is in the field', async () => {
+    vi.mocked(discoverOrgSso).mockResolvedValue(AUTHENTIK);
+    render(<LoginPage />);
+    const password = await screen.findByTestId('login-password-input');
+    const field = await enterEmail('tech@acme.example');
+    password.focus();
+    const line = await screen.findByText(/^This address signs in with Authentik\./);
+    const region = line.closest('[role="status"]')!;
+    fireEvent.change(field, { target: { value: 'tec@acme.example' } });
+    expect(region).toBeEmptyDOMElement();
+    // The same address, written otherwise: it was asked for in this form.
+    fireEvent.change(field, { target: { value: ' Tech@ACME.example' } });
+    expect(region).toHaveTextContent('This address signs in with Authentik.');
+    fireEvent.change(field, { target: { value: 'tech@other.example' } });
+    vi.mocked(discoverOrgSso).mockResolvedValue({ ...AUTHENTIK, providerName: 'Keycloak' });
+    fireEvent.blur(field);
+    expect(region).toBeEmptyDOMElement();
+    await waitFor(() => expect(region).toHaveTextContent('This address signs in with Keycloak.'));
+  });
+
   describe('starting the SSO flow', () => {
     it('bootstraps the browser binding, then navigates to the org entry route with the redirect', async () => {
       vi.mocked(discoverOrgSso).mockResolvedValue(AUTHENTIK);
@@ -243,11 +263,11 @@ describe('LoginPage org-level SSO discovery (#3229)', () => {
       const button = await screen.findByTestId('org-sso-button');
       fireEvent.click(button);
 
-      expect(button).toBeDisabled();
+      expect(button).toHaveAttribute('aria-disabled', 'true');
       resolveBootstrap(new Response(JSON.stringify({ error: 'unavailable' }), { status: 503 }));
 
       expect(await screen.findByText('Authentication bootstrap failed')).toBeInTheDocument();
-      expect(button).not.toBeDisabled();
+      expect(button).not.toHaveAttribute('aria-disabled');
     });
   });
 

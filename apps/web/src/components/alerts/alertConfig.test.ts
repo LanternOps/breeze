@@ -1,7 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { i18n, loadLocale } from '@/lib/i18n';
 
-import { formatRelativeTime } from './alertConfig';
+import { formatRelativeTime, severityConfig, statusConfig } from './alertConfig';
+import { expectReadable, PANE_BASES, QUEUE_BASES } from '../../testUtils/themeContrast';
+
+describe('the status marks can be read', () => {
+  it.each(Object.entries(statusConfig))('%s, in both themes and in a hovered or selected row', (status, { color }) => {
+    expectReadable(status, color, [], [...new Set([...PANE_BASES, ...QUEUE_BASES])]);
+  });
+});
+
+describe('the severity chips can be read', () => {
+  it.each(Object.entries(severityConfig))('%s, in both themes and in a hovered or selected row', (severity, { bg, border, color }) => {
+    expectReadable(severity, `${bg} ${border} ${color}`, [], [...new Set([...PANE_BASES, ...QUEUE_BASES])]);
+  });
+});
 
 describe('formatRelativeTime', () => {
   beforeEach(async () => {

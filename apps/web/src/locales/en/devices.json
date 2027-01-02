@@ -238,7 +238,8 @@
       "noExpected": "Skipped — no expected timezone",
       "otherOrganization": "Not sent: the device is no longer in the organization of this report.",
       "outcomes": "Command outcomes",
-      "checking": "Checking current expected timezone"
+      "checking": "Checking current expected timezone",
+      "needsPermission": "You need permission to run commands on devices to synchronize the clock or set the timezone here."
     },
     "enforcement": {
       "title": "Latest time policy result",
@@ -276,8 +277,6 @@
     "empty": "No changes recorded yet.",
     "emptyFiltered": "No changes match your filters.",
     "loadMore": "Load more",
-    "filterType": "Change Type",
-    "filterAction": "Change Action",
     "allTypes": "All Types",
     "allActions": "All Actions",
     "type_software": "Installed Software",
@@ -293,10 +292,34 @@
     "action_modified": "Modified",
     "action_updated": "Updated",
     "colWhen": "When",
-    "colType": "Category",
-    "colAction": "Operation",
+    "colType": "Type",
+    "colAction": "Action",
     "colSubject": "Subject",
-    "colChange": "Change"
+    "colChange": "Change",
+    "fieldPair": "{{field}}: {{value}}",
+    "fieldName": "Name",
+    "fieldVersion": "Version",
+    "fieldVendor": "Vendor",
+    "fieldInstallLocation": "Install location",
+    "fieldState": "State",
+    "fieldStartupType": "Startup type",
+    "fieldAccount": "Account",
+    "fieldType": "Type",
+    "fieldPath": "Path",
+    "fieldEnabled": "Enabled",
+    "fieldIpAddress": "IP address",
+    "fieldMacAddress": "MAC address",
+    "fieldIpType": "IP version",
+    "fieldIsPrimary": "Primary adapter",
+    "fieldStatus": "Status",
+    "fieldSchedule": "Schedule",
+    "fieldCommand": "Command",
+    "fieldFullName": "Full name",
+    "fieldDisabled": "Disabled",
+    "fieldLocked": "Locked",
+    "fieldModel": "Model",
+    "fieldCores": "Cores",
+    "fieldBuild": "Build"
   },
   "addDeviceModal": {
     "cli": "cli",
@@ -440,6 +463,22 @@
   },
   "deviceActions": {
     "lockUnavailable": "Cannot be locked: {{reasons}}",
+    "errors": {
+      "command": "Failed to send device command",
+      "wake": "Failed to send wake command",
+      "bulkCommand": "Failed to send bulk command",
+      "script": "Failed to execute script",
+      "remove": "Failed to remove device",
+      "removalSettings": "Failed to load removal settings",
+      "link": "Failed to link devices",
+      "clearSessions": "Failed to clear sessions",
+      "listSessions": "Failed to list sessions",
+      "maintenance": "Failed to update maintenance mode",
+      "restore": "Failed to restore devices",
+      "purgeStart": "Failed to start the permanent delete",
+      "purgeRead": "Failed to read the permanent-delete run",
+      "forceReboot": "Failed to force reboot the device"
+    },
     "moreActions": "More actions",
     "unavailable": {
       "offline": "Device is offline",
@@ -663,6 +702,7 @@
     "anomalyDetectionIsDisabledForThis": "Anomaly detection is disabled for this organization.",
     "anomalyDetectionDisabled": "Anomaly detection disabled",
     "anomalyDetectionDisabledHint": "Turn it on in <orgLink>organization settings</orgLink> → AI.",
+    "anomalyDetectionDisabledOther": "Only somebody who may change the organization settings can turn it on.",
     "showingTheLinkedAnomalyAndRecent": "Showing the linked anomaly and recent anomaly history",
     "openSignalsDetectedFromMetricRollups": "Open signals detected from metric rollups",
     "refreshAnomalies": "Refresh anomalies",
@@ -755,14 +795,11 @@
     }
   },
   "deviceBootPerformanceTab": {
-    "bootMetricsCollectionTriggeredDataWill": "Boot metrics collection triggered. Data will appear after next boot or collection cycle.",
-    "failedToTriggerCollection": "Failed to trigger collection",
     "desc": "desc",
     "asc": "asc",
     "loadFailed": "The boot performance data could not be loaded",
     "noBootPerformanceData": "No Boot Performance Data",
-    "bootMetricsWillAppearAfterThe": "Boot metrics will appear after the agent collects them during a reboot cycle.",
-    "collectNow": "Collect Now",
+    "nextRecord": "The agent records each boot once, 2 to 10 minutes after it. After that, the next record comes with the next restart of the device.",
     "bootPerformance": "Boot Performance",
     "bootTimeTrendsPhaseBreakdownAnd": "Boot time trends, phase breakdown, and startup item analysis.",
     "refresh": "Refresh",
@@ -1400,7 +1437,17 @@
       "removes_recovery_points": "Local snapshots are deleted. If the Time Machine disk is not connected, this device has no other restore points."
     },
     "confirmMessage_one": "{{count}} action will run on this device. It can take up to 90 minutes and cannot be undone.",
-    "confirmMessage_other": "{{count}} actions will run on this device. Some can take up to 90 minutes and cannot be undone."
+    "confirmMessage_other": "{{count}} actions will run on this device. Some can take up to 90 minutes and cannot be undone.",
+    "cancel": {
+      "action": "Cancel cleanup",
+      "waiting": "Being cancelled. A step the device has started can still finish; this stays here until the device answers.",
+      "before_start": "Cancelled before the device started. Nothing was cleaned up.",
+      "answered": "Cancelled. The device had started already and reported what it still did:",
+      "unreadable": "Cancelled. The device answered, but its answer could not be read.",
+      "no_answer": "Cancelled, but the device did not report what it still did.",
+      "requestFailed": "The cancel request was not confirmed. If it arrived, this panel shows it shortly.",
+      "failed": "Cancelled. The device reported an error, so what it still did is not known."
+    }
   },
   "deviceFilesystemTab": {
     "deviceIsOfflineScansRequireAConnectedAgent": "Device is offline. Scans require a connected agent.",
@@ -1527,7 +1574,25 @@
     "filesystemScanFinished": "Filesystem scan finished",
     "storageHistoryLink": "Storage history",
     "confirmMessage_one": "Delete {{count}} item totalling {{size}} from {{volume}}? This bypasses the recycle bin and cannot be undone.",
-    "confirmMessage_other": "Delete {{count}} items totalling {{size}} from {{volume}}? This bypasses the recycle bin and cannot be undone."
+    "confirmMessage_other": "Delete {{count}} items totalling {{size}} from {{volume}}? This bypasses the recycle bin and cannot be undone.",
+    "needsPermission": "You need permission to run commands on devices to scan or clean up this disk.",
+    "noSnapshotYet": "No snapshot for this volume yet.",
+    "coverage": {
+      "fullScan": "Full scan",
+      "nextWhole": "Analyze Now reads the whole of {{volume}}.",
+      "nextResumes": "{{volume}} was read in part so far. Analyze Now continues the full scan.",
+      "nextFolders_one": "Analyze Now reads only the largest folder found earlier on {{volume}}, and its result replaces what is shown here. Full scan reads the whole volume.",
+      "nextFolders_other": "Analyze Now reads only the {{count}} largest folders found earlier on {{volume}}, and its result replaces what is shown here. Full scan reads the whole volume.",
+      "runningWhole": "The whole of {{volume}} is read.",
+      "runningFolders": "Only the largest folders of {{volume}} are read.",
+      "runningOther": "A scan of {{volume}} was running already, so no new one was started.",
+      "pictureWhole": "Scanned {{when}}: the whole of {{volume}}.",
+      "pictureIncomplete": "Scanned {{when}}: {{volume}}, but not everything could be read.",
+      "pictureFolders": "Scanned {{when}}: only the largest folders of {{volume}}, not the whole volume. Cleanup Preview covers only these folders.",
+      "pictureUnknown": "Scanned {{when}}: {{volume}}.",
+      "lastFull": "Last full scan: {{when}}.",
+      "pictureSoFar": "Scanned {{when}}: {{volume}} was read in part so far."
+    }
   },
   "deviceFilterToolbar": {
     "searchDevices": "Search devices"
@@ -2089,6 +2154,12 @@
       "added_one": "Added {{count}} device to the group.",
       "added_other": "Added {{count}} devices to the group.",
       "addFailed": "Could not add devices to this group"
+    },
+    "groupName": {
+      "edit": "Edit group name",
+      "label": "Group name",
+      "saved": "Group name saved.",
+      "failed": "The group name could not be saved."
     }
   },
   "deviceList": {
@@ -2648,6 +2719,11 @@
     }
   },
   "devicePlaybookHistory": {
+    "chat": {
+      "started": "Started in a chat",
+      "endNotRecorded": "Breeze does not record when a run in a chat is finished.",
+      "openConversation": "Open the conversation"
+    },
     "duration": "Duration: {{duration}}",
     "empty": "No playbook executions found for this device.",
     "newestShown": "The newest {{count}} playbook runs are shown. There are more.",
@@ -3424,6 +3500,9 @@
       "warranty": {
         "status": "Warranty Status"
       }
+    },
+    "descriptions": {
+      "groupId": "Group membership. Excluding a dynamic group uses its last evaluated membership."
     }
   },
   "filterPreviewFooter": {
@@ -4504,6 +4583,14 @@
       "tagsPlaceholder": "Comma-separated",
       "notes": "Notes",
       "purchaseDate": "Purchase date"
+    },
+    "created": {
+      "title": "{{name}} was created.",
+      "duplicate": "Another asset in this organization already has this serial number.",
+      "duplicateNamed": "Another asset already has this serial number:",
+      "open": "Open it",
+      "openFailed": "{{name}} could not be opened. Try again.",
+      "unknown": "No answer came back, so {{name}} may have been created or not. Look for it in the list before you choose Create again."
     }
   },
   "addNetworkAssetModal": {
@@ -6198,6 +6285,11 @@
       "error": "Could not load the review list: {{message}}",
       "retry": "Retry",
       "selectAllOrgs": "Select all organizations to review this group's devices."
+    },
+    "errors": {
+      "group": "Could not load the group ({{status}})",
+      "list": "Could not load the review list ({{status}})",
+      "changed": "The group changed while its review list was loading. Reload it."
     }
   },
   "restartBitLockerChoice": {
@@ -6516,5 +6608,18 @@
       "drift": "Drift",
       "overLimit": "Unknown: the device reported more than is stored."
     }
+  },
+  "unknownOs": "Unknown OS",
+  "linkVmHostModal": {
+    "title": "Link as VM host + guests",
+    "description_one": "Pick the host server. The other device becomes a guest VM nested under it in the device list — it stays a fully managed endpoint with its own inventory and history.",
+    "description_other": "Pick the host server. The other {{count}} devices become guest VMs nested under it in the device list — each stays a fully managed endpoint with its own inventory and history.",
+    "link": "Link devices"
+  },
+  "deviceRowBadges": {
+    "agentSilent": "Main agent has been silent for {{duration}}. Watchdog is still reporting in, so the box is alive but the agent has wedged.",
+    "reliability": "Reliability {{score}}/100",
+    "reliabilityTrend": "Reliability {{score}}/100 · {{trend}}",
+    "reliabilityProvisional": "Reliability {{score}}/100 · provisional (recent fix or reimage)"
   }
 }

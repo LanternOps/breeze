@@ -227,8 +227,8 @@ describe('ScriptExecutionModal device option paging', () => {
       />
     );
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Unable to load devices.');
-    expect(screen.getByRole('button', { name: 'Execute' })).toBeDisabled();
+    await waitFor(() => expect(screen.getAllByRole('alert').map((alert) => alert.textContent)).toContainEqual(expect.stringContaining('Unable to load devices.')));
+    expect(screen.getByRole('button', { name: 'Execute' })).toHaveAttribute('aria-disabled', 'true');
   });
 });
 
@@ -822,7 +822,7 @@ describe('ScriptExecutionModal device-org pinning (#7479)', () => {
     renderPinned();
     const reason = await screen.findByTestId('script-execute-blocked-reason');
     expect(reason).toHaveTextContent(/cannot run/i);
-    expect(screen.getByText('Execute').closest('button')).toBeDisabled();
+    expect(screen.getByText('Execute').closest('button')).toHaveAttribute('aria-disabled', 'true');
   });
 });
 
@@ -840,7 +840,7 @@ describe('ScriptExecutionModal device limit (#14910)', () => {
     expect(alert).toHaveAttribute('role', 'alert');
     expect(alert).toHaveTextContent('501 devices are selected');
     expect(alert).toHaveTextContent('limit of 500');
-    expect(screen.getByRole('button', { name: 'Execute' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Execute' })).toHaveAttribute('aria-disabled', 'true');
     fireEvent.click(screen.getByRole('button', { name: 'Execute' }));
     expect(onExecute).not.toHaveBeenCalled();
 
@@ -866,7 +866,7 @@ describe('a run that the server refused', () => {
     await execute();
     expect(await screen.findByTestId('script-execute-error')).toHaveTextContent('too large');
     const again = screen.getByRole('button', { name: 'Execute' });
-    expect(again).toBeEnabled();
+    expect(again).not.toHaveAttribute('aria-disabled');
     fireEvent.click(again);
     expect(onExecute).toHaveBeenCalledTimes(1);
     expect(screen.queryByTestId('script-execute-error')).toBeNull();
@@ -886,7 +886,7 @@ describe('a run that the server refused', () => {
     await execute();
     await screen.findByTestId('script-execute-error');
     fireEvent.change(screen.getByLabelText(/^days/), { target: { value: '7' } });
-    expect(screen.getByRole('button', { name: 'Execute' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Execute' })).toHaveAttribute('aria-disabled', 'true');
     expect(screen.getByTestId('script-execute-error')).toBeInTheDocument();
   });
 });
@@ -905,7 +905,7 @@ it('a value that is emptied after the question is checked again before anything 
   fireEvent.change(screen.getByLabelText(/^days/), { target: { value: '7' } });
   fireEvent.click(screen.getByRole('checkbox'));
   fireEvent.click(screen.getByRole('button', { name: 'Execute' }));
-  expect(screen.getByRole('button', { name: 'Confirm Execute' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Confirm Execute' })).not.toHaveAttribute('aria-disabled');
 
   fireEvent.change(screen.getByLabelText(/^days/), { target: { value: '' } });
   expect(screen.queryByRole('button', { name: 'Confirm Execute' })).toBeNull();

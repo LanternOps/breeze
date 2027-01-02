@@ -1,4 +1,5 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { applyLocale } from '@/lib/i18n';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import DeviceManagementTab from './DeviceManagementTab';
@@ -151,4 +152,19 @@ describe('DeviceManagementTab identity card', () => {
     );
     expect(screen.queryByTestId('identity-detection-unsupported')).toBeNull();
   });
+});
+
+it('names the categories in the language that is applied after they were drawn', async () => {
+  const answer = postureResponse({ source: 'unsupported' });
+  fetchWithAuthMock.mockResolvedValue(makeJsonResponse({
+    ...answer,
+    posture: { ...answer.posture, categories: { remoteAccess: [{ name: 'Example Remote', status: 'active' }], backup: [{ name: 'Example Backup', status: 'active' }] } },
+  }));
+  render(<DeviceManagementTab deviceId="dev-1" />);
+  expect(await screen.findByRole('heading', { name: 'Remote Access' })).toBeInTheDocument();
+  try {
+    await act(async () => { await applyLocale('de-DE'); });
+    expect(screen.getByRole('heading', { name: 'Fernzugriff' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Remote Access' })).toBeNull();
+  } finally { await act(() => applyLocale('en')); }
 });

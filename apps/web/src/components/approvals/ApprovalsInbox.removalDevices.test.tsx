@@ -20,8 +20,9 @@ vi.mock('@/hooks/useEventStream', () => ({
 vi.mock('../../stores/featuresStore', () => ({
   useAiAgentsPolicyDecideGate: () => ({ enabled: true, loaded: true }),
 }));
+const h = vi.hoisted(() => ({ denied: new Set<string>() }));
 vi.mock('@/lib/permissions', () => ({
-  usePermissions: () => ({ permissions: [], can: () => true }),
+  usePermissions: () => ({ permissions: [], can: (r: string, a: string) => !h.denied.has(`${r}:${a}`) }),
 }));
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -53,6 +54,7 @@ let rows: unknown[] = [];
 
 beforeEach(() => {
   vi.clearAllMocks();
+  h.denied.clear();
   rows = [];
   fetchMock.mockImplementation((async (url: string) => {
     if (String(url).startsWith('/ai/agents/graduation')) return response({ error: 'not_found' }, false, 404);
@@ -103,6 +105,27 @@ describe('ApprovalsInbox: the devices of an assistant removal (#14795)', () => {
     expect(list).toHaveTextContent('host-02');
     expect(list).toHaveTextContent('and 2 devices you cannot view');
     expect(list).toHaveTextContent('1 device is no longer in this organization');
+  });
+
+  it('each name opens its device, also those that Show all adds, and stays whole', async () => {
+    rows = [removal('r1', { orgName: 'Acme Dental', devices: devices(12), total: 12, notViewable: 0, notFound: 0 })];
+    render(<ApprovalsInbox />);
+    const list = await screen.findByTestId('approval-device-list-r1');
+    expect(within(list).getAllByRole('link')).toHaveLength(10);
+    fireEvent.click(within(list).getByRole('button', { name: 'Show all' }));
+    expect(within(list).getAllByRole('link').map((link) => [link.textContent, link.getAttribute('href')]))
+      .toEqual(devices(12).map((d) => [d.displayName ?? d.hostname, `/devices/${d.id}`]));
+    expect(within(list).getByRole('link', { name: 'host-12' })).toHaveClass('[&>span]:whitespace-normal');
+    expect(list).toHaveTextContent('Front desk 01, host-02, Front desk 03');
+  });
+
+  it('names the devices as text for a person who may not open them', async () => {
+    h.denied.add('devices:read');
+    rows = [removal('r1', { orgName: 'Acme Dental', devices: devices(2), total: 2, notViewable: 0, notFound: 0 })];
+    render(<ApprovalsInbox />);
+    const list = await screen.findByTestId('approval-device-list-r1');
+    expect(list).toHaveTextContent('Front desk 01, host-02');
+    expect(within(list).queryByRole('link')).toBeNull();
   });
 
   it('shows no list for a row without one (another tool, or an older API)', async () => {

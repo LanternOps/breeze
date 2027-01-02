@@ -4,6 +4,7 @@ import { useState, useMemo, useEffect } from "react";
 import { ChevronDown, ChevronRight, Clock, Loader2, Search } from "lucide-react";
 import { formatToolName } from "../../lib/utils";
 import { fetchWithAuth } from "../../stores/auth";
+import AccessDenied from "../shared/AccessDenied";
 import { isToolHiddenForViewer, usePreviewFeatures } from "../../lib/featureMaturity";
 import { RATE_LIMIT_CONFIGS, TOOL_CATEGORY_LABEL_KEYS, groupByCategory } from "./tierConfig";
 import type { ToolCategory } from "./tierConfig";
@@ -47,11 +48,16 @@ export function RateLimitStatus() {
   const [data, setData] = useState<ToolRateLimitsResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
+  const [denied, setDenied] = useState(false);
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
         const res = await fetchWithAuth("/ai/tool-rate-limits");
+        if (res.status === 403) {
+          if (!cancelled) setDenied(true);
+          return;
+        }
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const body = (await res.json()) as ToolRateLimitsResponse;
         if (!cancelled) {
@@ -97,6 +103,7 @@ export function RateLimitStatus() {
       </div>
     );
   }
+  if (denied) return <AccessDenied testId="rate-limits-denied" />;
   if (loadFailed || !data) {
     return (
       <div
@@ -125,6 +132,7 @@ export function RateLimitStatus() {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder={t("aiRiskRateLimitStatus.filterRateLimits")}
+            aria-label={t("aiRiskRateLimitStatus.filterRateLimits")}
             className="h-8 w-56 rounded-lg border bg-card pl-8 pr-3 text-xs focus:outline-hidden focus:ring-1 focus:ring-primary"
           />
         </div>

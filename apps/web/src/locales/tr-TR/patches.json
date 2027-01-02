@@ -69,6 +69,7 @@
       "view": "Görüntüle"
     },
     "export": {
+      "noPermission": "Rolünüzün bunun için izni yok.",
       "selectOrganization": "Uyumluluk raporunu dışa aktarmak için bir kuruluş seçin",
       "generateFailed": "Rapor oluşturulamadı",
       "queued": "Uyumluluk raporu {{reportId}} sıraya alındı. İndirmeye hazırlanıyor...",
@@ -842,6 +843,10 @@
     "noMatches": "Eşleşme yok.",
     "orEnterAPackageIDManually": "Veya manuel olarak bir paket kimliği girin",
     "removeRuleFor": "{{application}} kuralını kaldır",
+    "ruleAdded": "{{application}} için kural eklendi. Uygulamak için halkayı kaydedin.",
+    "ruleExists": "{{application}} için zaten bir kural var.",
+    "ruleFor": "{{application}} kuralı",
+    "maxVersionFor": "{{application}} için en yüksek sürüm",
     "scopeNote": "Bu kurallar, yapılandırma ilkesi bu halkaya bağlı olan her cihaz için geçerlidir.",
     "linuxPackage": "Linux paketi",
     "appPackage": "Uygulama paketi",

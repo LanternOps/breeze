@@ -38,10 +38,10 @@ For a destination you set:
 |---|---|
 | **Enable / disable** | Forwarding only runs when turned on. When enabled, logs are forwarded on a recurring schedule (not real-time per event) |
 | **Log endpoint URL** | The base URL of the compatible log store, e.g. `https://logs.example.com:9200`. Must use HTTPS -- Breeze appends the bulk path itself |
-| **Index prefix** | Defaults to `breeze-logs`. Logs land in date-stamped indices named `<prefix>-YYYY.MM.DD` (one per day) |
+| **Index prefix** | Defaults to `breeze-logs`. Logs land in date-stamped indices named `<prefix>-YYYY.MM.DD` (one per day). A partner-wide destination has one index per organization and day: `<prefix>-org-<organization ID>-YYYY.MM.DD` |
 | **Authentication** | Either an **API key** or a **username / password** (basic auth) |
 
-Stored credentials are encrypted at rest and masked when the settings screen reloads. Outbound requests are also protected against being pointed at internal or private addresses.
+Stored credentials are encrypted at rest and masked when the settings screen reloads. If you change the endpoint to another server, enter the credentials again. Outbound requests are also protected against being pointed at internal or private addresses.
 
 <Aside type="tip">
   Which categories of event logs are collected (and therefore forwarded) is governed separately under **Configuration Policies**, where you choose the categories -- security, application, system, and hardware -- along with a minimum severity, collection interval, and retention. The forwarding screen links you to Configuration Policies for those collection-side controls.
@@ -53,7 +53,7 @@ Windows Application-log events at Error and Critical level are collected from ev
 
 ### Collect Warning and Information events from more Application providers
 
-Use **Configuration policy → Event Logs → Application providers** to add up to 20 provider names. Use the exact name from Event Viewer's **Source** column, or find registered providers on a Windows host with PowerShell:
+Use **Configuration policy → Event Logs → Application providers (Warning and Information)** to add up to 20 provider names. Use the exact name from Event Viewer's **Source** column, or find registered providers on a Windows host with PowerShell:
 
 ```powershell
 Get-WinEvent -ListProvider *UPS*
@@ -61,7 +61,7 @@ Get-WinEvent -ListProvider *UPS*
 
 Names must start with an ASCII letter or digit and may contain ASCII letters, digits, spaces, periods, underscores, dollar signs, parentheses and hyphens, up to 256 characters. Names are trimmed and duplicates are ignored regardless of case. For example, `MSSQL$SQLEXPRESS` is valid; `.NET Runtime` is not supported because it starts with a period. Quotes, brackets, slashes and other punctuation are not allowed.
 
-Only the single winning Event Logs policy for each device applies; lists are not combined across policies. Scope the policy by assignment, for example to a device group containing machines that run your UPS software. Keep the **Application** category selected. The minimum severity still applies: choose **Info** to collect both Information and Warning, or **Warning+** for Warning and higher. Selecting **Error+** or **Critical only** filters out the lower levels even when their provider is listed.
+Only the single winning Event Logs policy for each device applies; lists are not combined across policies. Scope the policy by assignment, for example to a device group containing machines that run your UPS software. Keep the **Application** category selected. The minimum severity still applies: choose **Info (all events)** to collect both Information and Warning, or **Warning+** for Warning and higher. Selecting **Error+** or **Critical only** filters out the lower levels even when their provider is listed.
 
 A newly added provider is collected from the next collection pass onward, without a history back-fill. This requires **agents released after this change**; older agents ignore the provider list. Update agents before relying on these events for monitoring or forwarding.
 
@@ -76,26 +76,26 @@ Configure forwarding for one organization in **Organizations → (organization) 
 <Steps>
 1. Open **Organizations**, choose the organization, select **Settings**, then open **Event Logs** (under Security & Access).
 
-2. Toggle forwarding on.
+2. Turn on **Forward event logs**.
 
-3. Enter the **endpoint URL** (HTTPS) and an **index prefix** (or keep the `breeze-logs` default).
+3. Enter the **Log endpoint URL** (HTTPS) and an **Index prefix** (or keep the `breeze-logs` default).
 
-4. Choose an authentication method and enter the **API key** or **username and password**.
+4. Under **Authentication**, choose **API Key** or **Username / Password** and enter the credentials.
 
-5. Save. Confirm the categories you want collected are enabled in Configuration Policies.
+5. Choose **Save settings**. Confirm the categories you want collected are enabled in Configuration Policies.
 </Steps>
 
 ---
 
 ## Partner-Wide Configuration
 
-At the partner level, a dedicated **Event Logs** tab lets the MSP configure forwarding once and apply it across all child organizations. The toggle is labeled **Forward the event logs of every organization**. When the partner enables it and fills in the endpoint URL, index prefix, and credentials, every child organization ships its event logs to that single configured destination.
+At the partner level, **Settings → Partner → Event Logs** (under **Devices & agents**) lets the MSP configure forwarding once and apply it across all child organizations. The toggle is labeled **Forward the event logs of every organization**. When the partner enables it and fills in the endpoint URL, index prefix, and credentials, every child organization ships its event logs to that single configured destination.
 
 How the two levels interact:
 
 | Partner setting | Effect on organizations |
 |---|---|
-| **Disabled** | Each organization configures its own destination individually. Partner fields show a "Not set -- orgs configure individually" placeholder |
+| **Disabled** | Each organization configures its own destination individually. Partner credential fields that are empty say "Not set — orgs configure individually" |
 | **Enabled and set** | Becomes a managed, locked setting. The organization's **Event Logs** tab shows forwarding as on, with the partner's endpoint and index prefix, read-only with a **"Managed by partner"** label. Nothing can be saved there, and the tab links to the partner setting. Users of the organization itself see only that their service provider forwards the logs |
 
 <Aside>
@@ -116,8 +116,8 @@ Logs are sent in **batches** using the standard bulk-ingest format. Each forward
 | **category** | security, application, system, or hardware |
 | **level** | Severity: info, warning, error, or critical |
 | **source** | The originating log source or provider |
-| **message** | The event text |
-| **raw data** | The original underlying event payload, when available |
+| **message** | The event text, cut after 4,096 characters |
+| **details** | The original underlying event payload, when available and not larger than 16 KB |
 
 Each document has the ID of the event in Breeze, or an ID derived from its content when the device sent no event ID with it, and the date of its index is the day Breeze received the event, so re-sending a batch overwrites rather than duplicating.
 
@@ -173,7 +173,7 @@ Instead of `timeRange` you can send `lastHours` (1 to 8760) for the last hours u
 | Trends | `GET /api/v1/logs/trends` | Top error patterns and trending log sources |
 | Correlation detection | `POST /api/v1/logs/correlation/detect` | Find patterns appearing across multiple devices |
 | Correlation list | `GET /api/v1/logs/correlation` | List detected correlations with status |
-| Saved queries | `GET/POST/DELETE /api/v1/logs/queries` | Save and reuse common search filters |
+| Saved queries | `GET/POST /api/v1/logs/queries`, `GET/DELETE /api/v1/logs/queries/:id` | Save and reuse common search filters |
 
 <Aside type="note">
   This searches Breeze's own stored copy of the event logs, not the external SIEM destination -- it works whether or not forwarding is enabled. For per-device diagnostic logs from the agent itself (not managed-device event logs), see [Querying Diagnostic Logs](/features/log-shipping/#querying-diagnostic-logs) in the Log Shipping docs.
@@ -184,7 +184,7 @@ Instead of `timeRange` you can send `lastHours` (1 to 8760) for the last hours u
 ## Troubleshooting
 
 **No "test connection" button.**
-There is no pre-save connection test. Save the configuration, then confirm logs are arriving by searching for the day's index (`<prefix>-YYYY.MM.DD`) in your log store. Delivery failures are reported to operations through error tracking rather than shown at save time.
+There is no pre-save connection test. Save the configuration, then confirm logs are arriving by searching for the day's index (`<prefix>-YYYY.MM.DD`, or `<prefix>-org-<organization ID>-YYYY.MM.DD` with a partner-wide destination) in your log store. Delivery failures are reported to operations through error tracking rather than shown at save time.
 
 **Logs are not arriving in the destination.**
 Confirm forwarding is enabled, the endpoint URL is correct and uses HTTPS, and the credentials are valid. Confirm the relevant log categories are enabled in Configuration Policies -- if nothing is being collected, nothing will be forwarded. Check that the endpoint is publicly reachable and is not an internal or private address, which is blocked.
@@ -193,7 +193,7 @@ Confirm forwarding is enabled, the endpoint URL is correct and uses HTTPS, and t
 The partner forwards the event logs of every organization, so the partner's destination is used and these fields are locked. The organization's **Event Logs** tab says so. Change the configuration at the partner level instead.
 
 **Logs are delayed.**
-Devices collect their event logs every 15 minutes by default (**Collection interval** in the Event Logs policy). Breeze forwards them two to three minutes after it has received them. With the default interval, expect up to about 20 minutes between an event on a device and its arrival in the destination.
+Devices collect their event logs every 15 minutes by default (**Collection interval (minutes)** in the Event Logs policy). Breeze forwards them two to three minutes after it has received them. With the default interval, expect up to about 20 minutes between an event on a device and its arrival in the destination.
 
 **Am I sending agent diagnostics to my SIEM?**
 No. Event Log Forwarding sends managed-device event logs only. The agent's own diagnostic logs are handled separately by the Log Shipping feature and are sent to Breeze, not to your SIEM.

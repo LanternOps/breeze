@@ -14,6 +14,7 @@ import {
 import { navigateTo } from '@/lib/navigation';
 import { runAction, ActionError } from '../../lib/runAction';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { useListFocus } from '../shared/list/useListFocus';
 import ReadFailed from '../shared/ReadFailed';
 import { showToast } from '../shared/Toast';
 import { formatAbsolute, formatRelative } from '../account/relativeTime';
@@ -262,7 +263,7 @@ export default function ApproverDevicesSection({
       setLabel('');
       setReauthValue('');
       setDevices(unlessNoneActive);
-      await load();
+      void load();
     } catch (err) {
       if (err instanceof ActionError) {
         // 403 = stale proof tier or a grant that expired mid-ceremony (see
@@ -295,7 +296,7 @@ export default function ApproverDevicesSection({
       });
       setConfirm(null);
       setDevices((prev) => prev && prev.filter((d) => d.id !== id));
-      await load();
+      void load();
     } catch (err) {
       if (!(err instanceof ActionError)) {
         showToast({ type: 'error', message: err instanceof Error ? err.message : t('approverDevicesSection.failedToRevokeDevice') });
@@ -330,6 +331,9 @@ export default function ApproverDevicesSection({
     }
   };
 
+  const listRef = useRef<HTMLDivElement>(null);
+  useListFocus(listRef, t('approverDevicesSection.approvalSecurity'));
+
   const stepUpPrompt = (
     <StepUpPrompt
       tier={tier}
@@ -349,7 +353,7 @@ export default function ApproverDevicesSection({
           {t('approverDevicesSection.theseDevicesCanConfirmHighRiskApprovalsPrivilegedAccessA')}</p>
       </div>
 
-      <div className="space-y-3">
+      <div ref={listRef} className="space-y-3">
         {loadFailed && (
           <ReadFailed
             variant={devices ? 'warning' : 'inline'}
@@ -377,6 +381,7 @@ export default function ApproverDevicesSection({
             return (
               <div
                 key={device.id}
+                data-focus-row={device.id}
                 data-testid={`approver-device-${device.id}`}
                 className="rounded-md border bg-muted/30 p-4"
               >

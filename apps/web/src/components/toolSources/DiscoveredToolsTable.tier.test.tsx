@@ -1,0 +1,316 @@
+/**
+ * The risk tier of a tool, by keyboard: looking through the list sends nothing,
+ * "Save" beside it does, and the focus never falls out of the row.
+ */
+import { act, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const showToast = vi.hoisted(() => vi.fn());
+vi.mock('../shared/Toast', () => ({ showToast }));
+const patchSourceTool = vi.hoisted(() => vi.fn());
+vi.mock('./api', () => ({ patchSourceTool, bulkTools: vi.fn() }));
+vi.mock('../../stores/auth', () => ({ useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }), fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
+
+import { useState } from 'react';
+import { DiscoveredToolsTable } from './DiscoveredToolsTable';
+import { ActionError } from '../../lib/runAction';
+import type { ToolSourceToolDto } from './api';
+
+const tool = (id: string, overrides: Partial<ToolSourceToolDto> = {}): ToolSourceToolDto => ({
+  id, sourceId: 's-1', name: id, qualifiedName: `hudu__${id}`, description: '', inputSchema: {}, annotations: {}, proposedTier: 1, tier: 1,
+  enabled: false, reviewNeeded: false, revision: 'rev-1', discoveredAt: '2026-10-16T00:00:00.000Z', removedAt: null, lastError: null, ...overrides,
+});
+
+let setTools: (tools: ToolSourceToolDto[]) => void;
+function Page({ initial, canChange }: { initial: ToolSourceToolDto[]; canChange: boolean }) {
+  const [tools, set] = useState(initial);
+  setTools = set;
+  return <DiscoveredToolsTable sourceId="s-1" tools={tools} canChange={canChange} updateTools={set} onChanged={vi.fn()} onTest={vi.fn()} />;
+}
+const show = (tools: ToolSourceToolDto[], canChange = true) => render(<Page initial={tools} canChange={canChange} />);
+
+const tier = (id: string) => screen.getByTestId<HTMLSelectElement>(`tool-row-${id}-tier`);
+const save = (id: string) => screen.getByTestId(`tool-row-${id}-tier-save`);
+const discard = (id: string) => screen.getByTestId(`tool-row-${id}-tier-discard`);
+const noSave = (id: string) => expect(screen.queryByTestId(`tool-row-${id}-tier-save`)).toBeNull();
+
+function held() {
+  let answer!: (value: ToolSourceToolDto) => void;
+  let refuse!: (reason: unknown) => void;
+  patchSourceTool.mockImplementationOnce(() => new Promise((resolve, reject) => { answer = resolve; refuse = reject; }));
+  return { answer: (value: ToolSourceToolDto) => act(async () => answer(value)), refuse: (reason: unknown) => act(async () => refuse(reason)) };
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  patchSourceTool.mockImplementation(async (_f, _s, id, body) => tool(id, body));
+});
+
+describe('the risk tier of a tool', () => {
+  it('sends nothing while somebody looks through the list, nor on Enter in it', async () => {
+    const user = userEvent.setup();
+    show([tool('a')]);
+    await user.selectOptions(tier('a'), '2');
+    await user.selectOptions(tier('a'), '3');
+    tier('a').focus();
+    await user.keyboard('{Enter}');
+
+    expect(patchSourceTool).not.toHaveBeenCalled();
+    expect(tier('a')).toHaveValue('3');
+    expect(tier('a')).toHaveAccessibleDescription('Not saved');
+    expect(screen.getByTestId('tools-tier-status')).toHaveTextContent('hudu__a: the risk tier is not saved yet');
+  });
+
+  it('has the status region in the page before there is something to say', () => {
+    show([tool('a')]);
+    expect(screen.getByTestId('tools-tier-status')).toHaveAttribute('role', 'status');
+    expect(screen.getByTestId('tools-tier-status')).toBeEmptyDOMElement();
+    noSave('a');
+  });
+
+  it('Tab goes from the list to Save, and Enter there saves once and gives the focus back to the list', async () => {
+    const user = userEvent.setup();
+    const request = held();
+    show([tool('a')]);
+    await user.selectOptions(tier('a'), '3');
+    tier('a').focus();
+    await user.tab();
+    expect(save('a')).toHaveFocus();
+    await user.keyboard('{Enter}{Enter}');
+
+    expect(patchSourceTool).toHaveBeenCalledTimes(1);
+    expect(patchSourceTool.mock.calls[0]!.slice(1)).toEqual(['s-1', 'a', { tier: 3 }]);
+    expect(save('a')).toHaveAttribute('aria-disabled', 'true');
+    expect(save('a')).toBeEnabled();
+    expect(save('a')).toHaveFocus();
+
+    // What is being saved stays as it is until the answer.
+    await user.selectOptions(tier('a'), '2');
+    expect(tier('a')).toHaveValue('3');
+    save('a').focus();
+
+    await request.answer(tool('a', { tier: 3 }));
+    noSave('a');
+    expect(tier('a')).toHaveValue('3');
+    expect(tier('a')).toHaveFocus();
+    expect(screen.getByTestId('tools-tier-status')).toBeEmptyDOMElement();
+  });
+
+  it('leaves the focus alone when the person went on before the answer', async () => {
+    const user = userEvent.setup();
+    const request = held();
+    show([tool('a'), tool('b')]);
+    await user.selectOptions(tier('a'), '2');
+    await user.click(save('a'));
+    tier('b').focus();
+    await request.answer(tool('a', { tier: 2 }));
+    expect(tier('b')).toHaveFocus();
+  });
+
+  it('keeps the choice and the focus on Save when the server refuses, for another try', async () => {
+    const user = userEvent.setup();
+    const request = held();
+    show([tool('a')]);
+    await user.selectOptions(tier('a'), '2');
+    save('a').focus();
+    await user.keyboard('{Enter}');
+    await request.refuse(new ActionError('Forbidden', 403));
+
+    expect(tier('a')).toHaveValue('2');
+    expect(save('a')).toHaveFocus();
+    expect(save('a')).not.toHaveAttribute('aria-disabled', 'true');
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(patchSourceTool).toHaveBeenCalledTimes(2));
+  });
+
+  it('Discard takes the choice back, sends nothing, and the focus goes to the list', async () => {
+    const user = userEvent.setup();
+    show([tool('a')]);
+    await user.selectOptions(tier('a'), '2');
+    discard('a').focus();
+    await user.keyboard('{Enter}');
+
+    expect(tier('a')).toHaveValue('1');
+    expect(tier('a')).toHaveFocus();
+    noSave('a');
+    expect(patchSourceTool).not.toHaveBeenCalled();
+  });
+
+  it('two rows keep their own choice, and one answer does not free the other', async () => {
+    const user = userEvent.setup();
+    show([tool('a'), tool('b')]);
+    await user.selectOptions(tier('a'), '2');
+    await user.selectOptions(tier('b'), '3');
+    const first = held();
+    await user.click(save('a'));
+    const second = held();
+    await user.click(save('b'));
+    await first.answer(tool('a', { tier: 2 }));
+    noSave('a');
+    await user.click(save('b'));
+    expect(patchSourceTool).toHaveBeenCalledTimes(2);
+    await second.answer(tool('b', { tier: 3 }));
+    noSave('b');
+  });
+
+  it('does not turn a tool on while its new tier is not saved', async () => {
+    const user = userEvent.setup();
+    show([tool('a'), tool('on', { enabled: true })]);
+    await user.selectOptions(tier('a'), '3');
+    await user.selectOptions(tier('on'), '3');
+    expect(screen.getByTestId('tool-row-a-enabled')).toBeDisabled();
+    expect(screen.getByTestId('tool-row-a-enabled')).toHaveAttribute('title', 'Save or discard the risk tier first');
+    expect(screen.getByTestId('tool-row-on-enabled')).toBeEnabled();
+    await user.click(discard('a'));
+    expect(screen.getByTestId('tool-row-a-enabled')).toBeEnabled();
+  });
+
+  it('can confirm the same tier for a tool that needs review', async () => {
+    const user = userEvent.setup();
+    show([tool('a', { reviewNeeded: true })]);
+    await user.selectOptions(tier('a'), '2');
+    await user.selectOptions(tier('a'), '1');
+    await user.click(save('a'));
+    expect(patchSourceTool.mock.calls[0]!.slice(1)).toEqual(['s-1', 'a', { tier: 1 }]);
+  });
+
+  it('drops a choice that was made for an older definition of the tool', async () => {
+    const user = userEvent.setup();
+    show([tool('a')]);
+    await user.selectOptions(tier('a'), '2');
+    act(() => setTools([tool('a', { revision: 'rev-2', reviewNeeded: true })]));
+    expect(tier('a')).toHaveValue('1');
+    noSave('a');
+  });
+
+  it('says that a choice was dropped because the tool changed meanwhile, until the next choice', async () => {
+    const user = userEvent.setup();
+    show([tool('a')]);
+    await user.selectOptions(tier('a'), '2');
+    act(() => setTools([tool('a', { revision: 'rev-2', reviewNeeded: true })]));
+    expect(screen.getByTestId('tools-tier-status')).toHaveTextContent('Changed meanwhile, so your choice of risk tier was not kept: hudu__a');
+    expect(tier('a')).toHaveAccessibleDescription('Your choice was not kept: the tool has changed');
+    await user.selectOptions(tier('a'), '3');
+    expect(tier('a')).toHaveAccessibleDescription('Not saved');
+  });
+
+  it('does not put a choice over the tier that a colleague set meanwhile', async () => {
+    const user = userEvent.setup();
+    show([tool('a')]);
+    await user.selectOptions(tier('a'), '2');
+    act(() => setTools([tool('a', { tier: 3 })]));
+    expect(tier('a')).toHaveValue('3');
+    noSave('a');
+  });
+
+  it('forgets a choice that was taken back in the list', async () => {
+    const user = userEvent.setup();
+    show([tool('a')]);
+    await user.selectOptions(tier('a'), '2');
+    await user.selectOptions(tier('a'), '1');
+    noSave('a');
+    act(() => setTools([tool('a', { tier: 3 })]));
+    expect(tier('a')).toHaveValue('3');
+    noSave('a');
+    expect(screen.getByTestId('tools-tier-status')).toBeEmptyDOMElement();
+  });
+
+  it('keeps a tool with a tier that is not saved out of the bulk actions', async () => {
+    const user = userEvent.setup();
+    show([tool('a'), tool('b')]);
+    await user.click(screen.getByTestId('tool-row-a-select'));
+    await user.selectOptions(tier('a'), '3');
+    const box = screen.getByTestId('tool-row-a-select');
+    expect(box).toBeDisabled();
+    expect(box).not.toBeChecked();
+    expect(box).toHaveAttribute('title', 'Save or discard the risk tier first');
+    await user.click(screen.getByTestId('tools-select-all'));
+    expect(box).not.toBeChecked();
+    expect(screen.getByTestId('tool-row-b-select')).toBeChecked();
+
+    await user.click(screen.getByTestId('tools-enable-reads'));
+    expect(screen.getByTestId('tools-enable-reads-confirm')).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByTestId('tools-enable-reads-tier-first')).toHaveTextContent('Save or discard the risk tier first: hudu__a');
+  });
+
+  it('the switch of a tool waits while its tier is saved', async () => {
+    const user = userEvent.setup();
+    const request = held();
+    show([tool('a', { enabled: true })]);
+    await user.selectOptions(tier('a'), '2');
+    await user.click(save('a'));
+    expect(screen.getByTestId('tool-row-a-enabled')).toBeDisabled();
+    await request.answer(tool('a', { tier: 2, enabled: true }));
+    expect(screen.getByTestId('tool-row-a-enabled')).toBeEnabled();
+  });
+
+  it('offers no Save to a person who may only look', () => {
+    show([tool('a')], false);
+    expect(tier('a')).toBeDisabled();
+    noSave('a');
+  });
+
+  it('works the same in the card of a small screen', async () => {
+    const user = userEvent.setup();
+    show([tool('a')]);
+    await user.selectOptions(screen.getByTestId('tool-card-a-tier'), '2');
+    screen.getByTestId('tool-card-a-tier-save').focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(screen.queryByTestId('tool-card-a-tier-save')).toBeNull());
+    expect(screen.getByTestId('tool-card-a-tier')).toHaveFocus();
+  });
+
+  it('asks before the page is left with a tier that is not saved', async () => {
+    const user = userEvent.setup();
+    show([tool('a')]);
+    const leave = () => {
+      const event = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(leave()).toBe(false);
+    await user.selectOptions(tier('a'), '2');
+    expect(leave()).toBe(true);
+  });
+});
+
+describe('the controls of a row', () => {
+  it('say which tool they act on', async () => {
+    const user = userEvent.setup();
+    show([tool('a'), tool('b')]);
+    for (const id of ['a', 'b']) {
+      const row = within(screen.getByTestId(`tool-row-${id}`));
+      await user.selectOptions(tier(id), '2');
+      expect(row.getByRole('combobox', { name: `Risk tier: hudu__${id}` })).toBe(tier(id));
+      expect(row.getByRole('switch', { name: `Enabled: hudu__${id}` })).toBeTruthy();
+      expect(row.getByRole('button', { name: `Test: hudu__${id}` })).toBeTruthy();
+      expect(row.getByRole('button', { name: `Save: risk tier of hudu__${id}` })).toBe(save(id));
+      expect(row.getByRole('button', { name: `Discard: risk tier of hudu__${id}` })).toBe(discard(id));
+    }
+  });
+
+  it('the switch keeps the focus while it saves, and a second press sends nothing', async () => {
+    const user = userEvent.setup();
+    const request = held();
+    show([tool('a')]);
+    const box = screen.getByTestId('tool-row-a-enabled');
+    box.focus();
+    await user.keyboard('{Enter}{Enter}');
+    expect(patchSourceTool).toHaveBeenCalledTimes(1);
+    expect(box).toBeEnabled();
+    expect(box).toHaveFocus();
+    await request.answer(tool('a', { enabled: true }));
+    expect(box).toHaveFocus();
+  });
+
+  it('a tool that needs review cannot be turned on again: the focus goes from its switch to its tier', async () => {
+    const user = userEvent.setup();
+    patchSourceTool.mockResolvedValueOnce(tool('a', { reviewNeeded: true, enabled: false }));
+    show([tool('a', { reviewNeeded: true, enabled: true })]);
+    screen.getByTestId('tool-row-a-enabled').focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(screen.getByTestId('tool-row-a-enabled')).toBeDisabled());
+    expect(tier('a')).toHaveFocus();
+  });
+});

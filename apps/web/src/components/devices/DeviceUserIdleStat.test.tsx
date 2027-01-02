@@ -41,6 +41,18 @@ describe('selectIdleSession', () => {
     const b = session({ id: 'b', sessionType: 'ssh', idleMinutes: 5 });
     expect(selectIdleSession([a, b])?.id).toBe('b');
   });
+
+  it('does not let a disconnected console session stand for the user of an active RDP session', () => {
+    const console_ = session({ id: 'c', sessionType: 'console', activityState: 'disconnected', idleMinutes: 0 });
+    const rdp = session({ id: 'r', sessionType: 'rdp', idleMinutes: 12 });
+    expect(selectIdleSession([console_, rdp])?.id).toBe('r');
+    expect(selectIdleSession([rdp, console_])?.id).toBe('r');
+  });
+
+  it('still returns a disconnected session when there is no other', () => {
+    const console_ = session({ id: 'c', sessionType: 'console', activityState: 'disconnected' });
+    expect(selectIdleSession([console_])?.id).toBe('c');
+  });
 });
 
 describe('formatIdle', () => {

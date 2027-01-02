@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 
 // While a shared Drawer or Dialog is open, move the global toast stack to the
 // top right (#14316). The stack normally sits bottom-right and would cover the
-// footer's actions for its 5 s, or until it is dismissed. The placement rule lives in styles/globals.css
+// footer's actions for as long as it stays, or until it is dismissed. The placement rule lives in styles/globals.css
 // next to the dock rule (html[data-toast-drawer]). Same shape as
 // toastRailOffset.ts: a separate module from Toast.tsx so suites that mock the
 // toast bus wholesale are unaffected.

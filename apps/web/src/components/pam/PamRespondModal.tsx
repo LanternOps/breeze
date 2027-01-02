@@ -11,7 +11,7 @@ import { deviceLabelWithHostname } from '../../lib/deviceDisplayLabel';
 import { navigateTo } from '@/lib/navigation';
 import { type ElevationRequest, FLOW_ICONS, FLOW_LABELS, requestTarget } from './types';
 import RemediationApprovalSummary from './RemediationApprovalSummary';
-import { DialogHeader, ErrorAlert, btnGhostClass, inputClass } from './ui';
+import { DialogHeader, ErrorAlert, btnGhostClass, inputClass, requestName } from './ui';
 import { RegisterApproverDeviceLink } from '../approvals/RegisterApproverDeviceLink';
 
 /** `currentStatus` from the respond route's 409 body (`{ success, error, currentStatus }`). */
@@ -387,6 +387,7 @@ export default function PamRespondModal({
             type="button"
             onClick={() => setDecision('approve')}
             aria-pressed={decision === 'approve'}
+            aria-label={`${t('pamPamRespondModal.decisions.approve')}: ${requestName(request)}`}
             data-testid="pam-respond-approve-toggle"
             className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-md border px-3 py-2 text-sm font-medium transition-colors ${
               decision === 'approve'
@@ -401,6 +402,7 @@ export default function PamRespondModal({
             type="button"
             onClick={() => setDecision('deny')}
             aria-pressed={decision === 'deny'}
+            aria-label={`${t('pamPamRespondModal.decisions.deny')}: ${requestName(request)}`}
             data-testid="pam-respond-deny-toggle"
             className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-md border px-3 py-2 text-sm font-medium transition-colors ${
               decision === 'deny'

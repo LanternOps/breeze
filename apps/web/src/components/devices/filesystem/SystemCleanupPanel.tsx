@@ -45,14 +45,24 @@ const actionLabel = (action: RunnableAction) => action.label;
 
 type Catalog = { catalogVersion: number; actions: CatalogAction[]; volumesBefore: Array<{ mount: string; freeBytes: number }> };
 
-type RunProjection = {
-  cleanupRunId: string;
-  status: "running" | "executed" | "failed";
-  error: string | null;
+type RunOutcome = {
   freedBytes: number;
   actions: Array<{ id: string; status: string; exitCode?: number; error?: string }>;
   volumes: Array<{ mount: string; freeBefore: number; freeAfter: number }>;
 };
+
+type RunProjection = RunOutcome & {
+  cleanupRunId: string;
+  status: "running" | "executed" | "failed";
+  error: string | null;
+  /** What became of a run that was cancelled. */
+  cancellation?: "before_start" | "waiting" | "answered" | "unreadable" | "failed" | "no_answer" | null;
+  /** What the device reported after the cancel. */
+  lateResult?: RunOutcome | null;
+};
+
+/** The run is over, or its cancel is: nothing more will be reported. */
+const isOver = (run: RunProjection) => run.status !== "running" && run.cancellation !== "waiting";
 
 const POLL_INTERVAL_MS = 2_000;
 const LIST_POLL_TIMEOUT_MS = 6 * 60 * 1000;
@@ -78,6 +88,9 @@ export default function SystemCleanupPanel({ deviceId }: { deviceId: string }) {
   const [acknowledged, setAcknowledged] = useState(false);
   const [run, setRun] = useState<RunProjection | null>(null);
   const [elapsedMs, setElapsedMs] = useState(0);
+  const [cancelling, setCancelling] = useState(false);
+  const runningRef = useRef<HTMLParagraphElement>(null);
+  const resultRef = useRef<HTMLDivElement>(null);
 
   const runnable = useMemo<RunnableAction[]>(
     () => (catalog?.actions ?? []).flatMap((action): RunnableAction[] =>
@@ -107,6 +120,16 @@ export default function SystemCleanupPanel({ deviceId }: { deviceId: string }) {
   };
   // The question and the request both speak of these actions.
   const selectedActions = runnable.filter((action) => action.available && selection.isSelected(action.id));
+
+  /** The names of the list, for a result that knows only ids. */
+  const nameOf = useMemo(() => {
+    const names = new Map<string, string>();
+    for (const action of catalog?.actions ?? []) {
+      names.set(action.id, action.label);
+      for (const sub of action.subActions ?? []) names.set(sub.id, sub.label);
+    }
+    return (id: string) => names.get(id) ?? id;
+  }, [catalog]);
 
   const mounted = useRef(true);
   const abort = useRef<AbortController | null>(null);
@@ -238,6 +261,8 @@ export default function SystemCleanupPanel({ deviceId }: { deviceId: string }) {
     setBusy("run");
     setError(null);
     setElapsedMs(0);
+    setCancelling(false);
+    setRun(null);
     const startedAt = Date.now();
     try {
       const queued = await runAction<{ data: { cleanupRunId: string } }>({
@@ -257,7 +282,15 @@ export default function SystemCleanupPanel({ deviceId }: { deviceId: string }) {
         const response = await fetchWithAuth(
           `/devices/${deviceId}/filesystem/system-cleanup/run/${queued.data.cleanupRunId}`,
           { signal: controller.signal },
-        );
+        ).catch((err: unknown) => {
+          if (controller.signal.aborted) throw err;
+          return null;
+        });
+        // One lost answer says nothing about the run, which goes on: ask again.
+        if (!response || response.status >= 500) {
+          await sleep(POLL_INTERVAL_MS, controller.signal);
+          continue;
+        }
         const body = await response.json();
         if (response.status === 409) {
           setMinAgentVersion(body?.minAgentVersion ?? "");
@@ -267,10 +300,11 @@ export default function SystemCleanupPanel({ deviceId }: { deviceId: string }) {
 
         if (!mounted.current) return;
         setRun(body.data as RunProjection);
-        if (body.data.status === "failed") {
+        // A run that was cancelled says so in its result, not as an error.
+        if (body.data.status === "failed" && !body.data.cancellation) {
           setError(body.data.error || t("systemCleanupPanel.runFailed"));
         }
-        if (body.data.status !== "running") return;
+        if (isOver(body.data as RunProjection)) return;
         await sleep(POLL_INTERVAL_MS, controller.signal);
       }
       throw new Error(t("systemCleanupPanel.runTimedOut"));
@@ -282,6 +316,34 @@ export default function SystemCleanupPanel({ deviceId }: { deviceId: string }) {
       if (mounted.current) { setBusy(null); setAcknowledged(false); }
     }
   };
+
+  // Only ends the run: the poll above goes on and reads what the device still did.
+  const cancelRun = async () => {
+    if (!run || cancelling) return;
+    setCancelling(true);
+    try {
+      await runAction({
+        request: () => fetchWithAuth(`/devices/${deviceId}/filesystem/system-cleanup/run/${run.cleanupRunId}/cancel`, { method: "POST" }),
+        errorFallback: t("systemCleanupPanel.cancel.requestFailed"),
+        // The run was over before: the poll shows how it ended.
+        suppressErrorToast: (status) => status === 409,
+      });
+    } catch (err) {
+      if (mounted.current && !(err instanceof ActionError && err.status === 409)) setCancelling(false);
+    }
+  };
+  const beingCancelled = cancelling || run?.cancellation === "waiting";
+  // The button that had the focus is gone.
+  useEffect(() => {
+    if (cancelling) runningRef.current?.focus();
+  }, [cancelling]);
+  // And so is the line that took it, once the cancel is over.
+  const cancelIsOver = cancelling && run !== null && isOver(run);
+  useEffect(() => {
+    if (cancelIsOver && (document.activeElement === document.body || !document.activeElement)) resultRef.current?.focus();
+  }, [cancelIsOver]);
+
+  const outcome: RunOutcome | null = run?.cancellation ? run.lateResult ?? null : run;
 
   const estimateLabel = (action: { estimateKnown: boolean; estimateBytes?: number; estimateDetail?: string }) =>
     action.estimateKnown
@@ -414,31 +476,50 @@ export default function SystemCleanupPanel({ deviceId }: { deviceId: string }) {
         </div>
       )}
 
-      {busy === "run" && run?.status === "running" && (
-        <p data-testid="system-cleanup-running" className="mt-3 flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300" role="status">
-          <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-          {t("systemCleanupPanel.running", { minutes: Math.floor(elapsedMs / 60_000), seconds: Math.floor((elapsedMs % 60_000) / 1_000) })}
-        </p>
+      {busy === "run" && run && !isOver(run) && (
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+          <p ref={runningRef} tabIndex={-1} data-testid="system-cleanup-running" className="flex min-w-0 items-center gap-2 rounded-sm text-xs text-slate-600 outline-none focus-visible:ring-2 focus-visible:ring-ring dark:text-slate-300" role="status">
+            <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden="true" />
+            {beingCancelled
+              ? t("systemCleanupPanel.cancel.waiting")
+              : t("systemCleanupPanel.running", { minutes: Math.floor(elapsedMs / 60_000), seconds: Math.floor((elapsedMs % 60_000) / 1_000) })}
+          </p>
+          {!beingCancelled && (
+            <button
+              type="button"
+              data-testid="system-cleanup-cancel"
+              onClick={() => void cancelRun()}
+              className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium hover:bg-muted dark:border-slate-600"
+            >
+              {t("systemCleanupPanel.cancel.action")}
+            </button>
+          )}
+        </div>
       )}
 
-      {run && run.status !== "running" && (
-        <div data-testid="system-cleanup-result" className="mt-3 rounded-md border border-slate-200 p-3 text-xs dark:border-slate-700">
-          <p className="font-medium">{t("systemCleanupPanel.freed", { size: formatBytes(run.freedBytes) })}</p>
+      {run && isOver(run) && (
+        <div ref={resultRef} tabIndex={-1} data-testid="system-cleanup-result" className="mt-3 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring border border-slate-200 p-3 text-xs dark:border-slate-700">
+          {run.cancellation && (
+            <p role="status" className="font-medium">{t(/* i18n-dynamic */ `systemCleanupPanel.cancel.${run.cancellation}`)}</p>
+          )}
+          {outcome && <>
+          <p className="font-medium">{t("systemCleanupPanel.freed", { size: formatBytes(outcome.freedBytes) })}</p>
           <ul className="mt-1 space-y-0.5 text-slate-600 dark:text-slate-300">
-            {run.volumes.map((volume) => (
+            {outcome.volumes.map((volume) => (
               <li key={volume.mount} data-testid={`system-cleanup-volume-${volume.mount}`}>
                 {t("systemCleanupPanel.volumeFreed", { mount: volume.mount, size: formatBytes(Math.max(0, volume.freeAfter - volume.freeBefore)) })}
               </li>
             ))}
           </ul>
           <ul className="mt-2 space-y-0.5">
-            {run.actions.map((action) => (
+            {outcome.actions.map((action) => (
               <li key={action.id} data-testid={`system-cleanup-result-${action.id}`} className={action.status === "completed" ? "text-slate-600 dark:text-slate-300" : "text-amber-700 dark:text-amber-300"}>
-                {`${action.id}: ${t(/* i18n-dynamic */ `systemCleanupPanel.status.${action.status}`)}`}
+                {`${nameOf(action.id)}: ${t(/* i18n-dynamic */ `systemCleanupPanel.status.${action.status}`)}`}
                 {action.error ? ` — ${action.error}` : ""}
               </li>
             ))}
           </ul>
+          </>}
         </div>
       )}
 

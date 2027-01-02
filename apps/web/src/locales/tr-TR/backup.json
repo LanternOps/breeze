@@ -448,7 +448,12 @@
     "size": "Boyut",
     "simulated": "simüle edildi",
     "historyNotRead": "Doğrulama geçmişi okunamadı",
-    "readinessNotRead": "Kurtarma hazırlığı okunamadı"
+    "readinessNotRead": "Kurtarma hazırlığı okunamadı",
+    "severity": {
+      "high": "Yüksek risk:",
+      "medium": "Orta risk:",
+      "low": "Düşük risk:"
+    }
   },
   "deviceBackupTab": {
     "loadingBackupData": "Yedekleme verileri yükleniyor...",
@@ -653,7 +658,7 @@
     "hyperVBackup": "Hyper-V Yedekleme",
     "manageVmsCheckpointsRestoreAsVmAndInstant": "VM'leri, kontrol noktalarını, VM olarak geri yüklemeyi ve anında önyükleme işlemlerini yönetin.",
     "manageVmsCheckpointsAndRestoreAsVm": "VM'leri, kontrol noktalarını ve VM olarak geri yükleme işlemlerini yönetin.",
-    "discoverHyperVHost": "Hyper-V ana bilgisayarını keşfedin",
+    "discoverHyperVHost": "Keşfedilecek Hyper-V ana bilgisayarı",
     "selectProtectedHost": "Korumalı ana makineyi seçin",
     "noProtectedHyperVHosts": "Korumalı Hyper-V ana bilgisayarı yok",
     "noTargetsTitle": "Keşif için kullanılabilir Hyper-V ana bilgisayarı yok",
@@ -1274,7 +1279,20 @@
     "switchedOff": "\"{{name}}\" SLA yapılandırması devre dışı. Artık ölçülmüyor.",
     "configsObject": "SLA yapılandırmaları",
     "eventsObject": "ihlal olayları",
-    "earlyAccess": "Yedekleme SLA izleme erken erişimdedir. RPO/RTO uyumluluk takibi ve ihlal uyarıları çalışır, ancak eşiklerin ve algılama zamanlamasının ayarlanması gerekebilir."
+    "earlyAccess": "Yedekleme SLA izleme erken erişimdedir. RPO/RTO uyumluluk takibi ve ihlal uyarıları çalışır, ancak eşiklerin ve algılama zamanlamasının ayarlanması gerekebilir.",
+    "removal": {
+      "title": "\"{{name}}\" SLA yapılandırması kaldırılsın mı?",
+      "loses": "Bu yapılandırma artık şu hedeflerin yedeklerini ölçmez ve ihlallerini bildirmez:",
+      "noTargets": "Hedeflediği cihaz veya cihaz grubu yok.",
+      "events": "Etkin ve çözülmüş ihlal olayları da onunla birlikte silinir. Bu geri alınamaz.",
+      "stays": "Yedekler, cihazlar ve cihaz grupları kalır. Diğer SLA yapılandırmaları ölçmeye devam eder.",
+      "switchOffInstead": "Ölçmeyi durdurup olayları korumak için bunun yerine yapılandırmayı kapatın.",
+      "done": "\"{{name}}\" SLA yapılandırması kaldırıldı.",
+      "failed": "SLA yapılandırması kaldırılamadı. Lütfen yeniden deneyin.",
+      "gone": "SLA yapılandırması zaten kaldırılmıştı.",
+      "notKnown": "SLA yapılandırmasının kaldırılıp kaldırılmadığı bilinmiyor. Aşağıdaki liste yeniden okundu.",
+      "covers": "Kapsadıkları:"
+    }
   },
   "snapshotBrowser": {
     "loadingSnapshots": "Anlık görüntüler yükleniyor...",
@@ -1391,7 +1409,11 @@
     "diskGb": "Disk (GB)",
     "configureResourcesForTheVirtualMachine": "Sanal makinenin kaynaklarını yapılandırın.",
     "readingHardware": "Yedeklenen makinenin donanımı okunuyor…",
-    "suggestedNotMeasured": "Bellek, CPU ve disk yalnızca öneridir, yedeklenen makinenin ölçülmüş değerleri değildir. Başlamadan önce bunları kontrol edin."
+    "suggestedNotMeasured": "Bellek, CPU ve disk yalnızca öneridir, yedeklenen makinenin ölçülmüş değerleri değildir. Başlamadan önce bunları kontrol edin.",
+    "suggestedMemoryAndCpu": "Bellek ve CPU yalnızca öneridir, yedeklenen makinenin ölçülmüş değerleri değildir. Başlamadan önce bunları kontrol edin.",
+    "rebuiltDiskSize": "Yeni disk, yedeklenen makinenin sistem diskinin boyutunda olur.",
+    "noVmToSize": "Breeze bir disk görüntüsü yazar ve sanal makine oluşturmaz; bu nedenle ayarlanacak bellek veya CPU yoktur.",
+    "sizedWithVm": "Bir Windows ana bilgisayarına geri yükler ve {{step}} adımında bir VM adı girerseniz bunları burada ayarlarsınız."
   },
   "vMRestoreWizard": {
     "loadingVmRestoreOptions": "VM geri yükleme seçenekleri yükleniyor...",
@@ -1454,8 +1476,8 @@
     "waitingForEstimate": "Geri yükleme, yedeklenen makinenin boyutu okunduktan sonra başlayabilir.",
     "snapshotNotVmRestorable": "Bu yedek sanal makineye dönüştürülemez. Bir dosya veya sistem görüntüsü yedeği seçin.",
     "noSuitableBackup": "Buradaki hiçbir yedek sanal makine olarak geri yüklenemez.",
-    "unsuitableBackups_one": "{{formatted}} yedek listelenmiyor çünkü burada sanal makineye dönüştürülemez. SQL Server ve Hyper-V yedekleri kendi sekmelerinde geri yüklenir.",
-    "unsuitableBackups_other": "{{formatted}} yedek listelenmiyor çünkü burada sanal makineye dönüştürülemez. SQL Server ve Hyper-V yedekleri kendi sekmelerinde geri yüklenir.",
+    "unsuitableBackups_one": "{{formatted}} yedek listelenmiyor çünkü burada sanal makineye dönüştürülemez.",
+    "unsuitableBackups_other": "{{formatted}} yedek listelenmiyor çünkü burada sanal makineye dönüştürülemez.",
     "chooseASnapshotToContinue": "Devam etmek için bir anlık görüntü seçin.",
     "chooseATargetHostToContinue": "Devam etmek için bir hedef ana bilgisayar seçin.",
     "enterSpecsToContinue": "Devam etmek için tam sayı olarak en az 512 MB bellek ve 1 CPU girin.",
@@ -1467,7 +1489,9 @@
     "startFullRestore": "Tam geri yüklemeyi başlat",
     "startInstantBoot": "Anında önyüklemeyi başlat",
     "fullRestoreStarted": "VM geri yükleme başlatıldı.",
-    "instantBootStarted": "Anında önyükleme başlatıldı. VM kısa süre içinde kullanılabilir olacak."
+    "instantBootStarted": "Anında önyükleme başlatıldı. VM kısa süre içinde kullanılabilir olacak.",
+    "restoredByApi": "Bunun için henüz bir sayfa yok: SQL Server ve Hyper-V yedeklerini API üzerinden geri yükleyin.",
+    "apiDocumentation": "API belgeleri"
   },
   "vaultConfigDialog": {
     "device": "Cihaz",
@@ -1812,7 +1836,7 @@
       "vmInstantBoot": "Anında VM önyüklemesi",
       "hypervRestore": "Hyper-V geri yükleme",
       "mssqlRestore": "SQL Server geri yükleme",
-      "bmrRecover": "Bare-metal kurtarma (önyükleme ortamı)",
+      "bmrRecover": "Bare-metal kurtarma (çalışan cihazda)",
       "bareMetalRebuild": "Bare-metal yeniden oluşturma (yeniden oluşturma motoru)"
     },
     "rebuildHost": "Yeniden oluşturma ana bilgisayarı",
@@ -1970,7 +1994,30 @@
       "completed": "Tamamlandı"
     },
     "fileIndexFailed": "Bu anlık görüntünün dosya dizini oluşturulamadı. Dizin olmadan önceki yedeklerde tutulan dosyalar geri yüklenemez.",
-    "fileIndexNotMade": "Bu anlık görüntü için henüz doğrulanmış bir dosya dizini oluşturulmadı. Breeze, makine kurtarma ortamından başlatıldığında dizini ister."
+    "fileIndexNotMade": "Bu anlık görüntü için henüz doğrulanmış bir dosya dizini oluşturulmadı. Breeze, makine kurtarma ortamından başlatıldığında dizini ister.",
+    "unused": {
+      "validUntil": "Kodu henüz kimse kullanmadı. Kod şu zamana kadar geçerli: {{time}}. Bu süre içinde bu cihaz için yeni bir kurtarma başlatılamaz.",
+      "ranOut": "Kodun süresi doldu ({{time}}) ve kodu kimse kullanmadı. Kurtarma iptal edilene kadar bu cihaz için yeni bir kurtarma başlatılamaz.",
+      "cancel": "Kurtarmayı iptal et",
+      "cancelTitle": "Bu kurtarma iptal edilsin mi?",
+      "cancelEnds": "Kurtarma kalıcı olarak sona erer ve kodu bir daha çalışmaz. Ardından bu cihaz için yeni bir kod oluşturulabilir.",
+      "cancelKeeps": "Yedek ve cihaz olduğu gibi kalır.",
+      "keep": "Kurtarmayı koru",
+      "cancelNotAllowed": "Rolünüz kurtarmaları iptal etmeye izin vermiyor.",
+      "cancelled": "Kurtarma iptal edildi",
+      "cancelledToast": "{{name}} cihazının kurtarması iptal edildi. Artık yeni bir kod oluşturulabilir.",
+      "cancelFailed": "Kurtarma iptal edilemedi. Lütfen yeniden deneyin.",
+      "cancelNotKnown": "Kurtarmanın iptal edilip edilmediği bilinmiyor. Breeze yeniden okuyabildiğinde aşağıdaki durumu bunu gösterir.",
+      "changed": "Hiçbir şey iptal edilmedi: kurtarma bu arada değişti.",
+      "notRead": "Hiçbir şey iptal edilmedi: kurtarma okunamadı. Lütfen yeniden deneyin.",
+      "blocked": "Bu cihazın başka bir kurtarması sona ermedi, bu nedenle yenisi başlatılamaz.",
+      "blockedBelow": "Bu cihazın başka bir kurtarması sona ermedi, bu nedenle yenisi başlatılamaz. Aşağıda gösteriliyor.",
+      "blockedNotRead": "Bu cihazın başka bir kurtarması sona ermedi, bu nedenle yenisi başlatılamaz. Okunamadı. Görmek için kodu yeniden oluşturun.",
+      "cancelAfter": "Sonrasında bu kurtarma buradan iptal edilebilir.",
+      "startedByPlan": "Bu kurtarma, bir kurtarma planının çalıştırılmasına aittir. Yalnızca oradan iptal edilebilir.",
+      "startedByHost": "Bu kurtarma bir yeniden oluşturma ana bilgisayarında çalışıyor. Kod gerektirmez.",
+      "blockedEnded": "Bu cihazın başka bir kurtarması buna engel oluyordu ve az önce sona erdi. Kodu yeniden oluşturun."
+    }
   },
   "backupHealth": {
     "title": "Yedekleme durumu",
@@ -2184,7 +2231,7 @@
     },
     "storage": {
       "label": "Depolama sorunu",
-      "hint": "Breeze yedekleme hedefine yazamadı veya yükleme yetkisinin süresi doldu. Depolama yapılandırmasını test edin; kimlik bilgilerini ve boş alanı kontrol edin."
+      "hint": "Breeze yedekleme hedefine yazamadı veya yükleme yetkisinin süresi doldu. Hedefte “Bağlantıyı test et” düğmesini kullanın; kimlik bilgilerini ve boş alanı kontrol edin."
     },
     "device_disk_low": {
       "label": "Cihazda disk alanı yetersiz",
@@ -2222,7 +2269,7 @@
   },
   "failureCause": {
     "storage_access_denied": {
-      "hint": "Yedekleme hedefi isteği reddetti. Erişim anahtarının geçerli olduğunu ve yazma yetkisi bulunduğunu, bucket ilkesini ve depolama hesabının durumunu kontrol edin, ardından bağlantıyı test edin."
+      "hint": "Yedekleme hedefi isteği reddetti. Erişim anahtarının geçerli olduğunu ve yazma yetkisi bulunduğunu, bucket ilkesini ve depolama hesabının durumunu kontrol edin, ardından “Bağlantıyı test et” düğmesini kullanın."
     },
     "storage_cap_exceeded": {
       "hint": "Depolama sağlayıcısı, hesaptaki bir sınıra veya kotaya ulaşıldığı için isteği reddetti. Sağlayıcıda sınırı yükseltin veya yer açın. Günlük sınırlar kendiliğinden sıfırlanır."
@@ -2261,7 +2308,7 @@
     },
     "destination": {
       "title": "{{name}}: son yedekleme {{total}} cihazın {{failing}} tanesinde başarısız oldu",
-      "refusing": "Yedekleme hedefi istekleri reddediyor ya da bucket'ın veya nesnelerinin eksik olduğunu bildiriyor. Erişim anahtarının geçerli olduğunu ve yazabildiğini, bucket'ın hâlâ var olduğunu, ilkesini ve yaşam döngüsü kurallarını denetleyin. Ardından bağlantıyı test edin.",
+      "refusing": "Yedekleme hedefi istekleri reddediyor ya da bucket'ın veya nesnelerinin eksik olduğunu bildiriyor. Erişim anahtarının geçerli olduğunu ve yazabildiğini, bucket'ın hâlâ var olduğunu, ilkesini ve yaşam döngüsü kurallarını denetleyin. Ardından “Bağlantıyı test et” düğmesini kullanın.",
       "link": "Bağlantıyı test etmek için yedekleme profillerini açın"
     }
   },

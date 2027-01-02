@@ -188,7 +188,7 @@
       "notice": "{{name}} gets a notice by email. It does not contain your text.",
       "inPortal": "{{name}} can read your text in the portal.",
       "nothingSent": "Nothing is sent: no mail provider is set up.",
-      "mailboxOnly": "No mail provider is set up: {{name}} gets a notice only through a connected Microsoft 365 mailbox. It does not contain your text.",
+      "mailboxOnly": "No mail provider is set up: {{name}} gets a notice only if a Microsoft 365 mailbox is connected. It does not contain your text.",
       "wholeText": "{{name}} gets your text by email.",
       "someEmail": "{{name}} gets an email about your reply."
     }
@@ -295,6 +295,7 @@
     "partsCount_other": "Parts ({{count}})",
     "starting": "Starting…",
     "startTimer": "Start timer",
+    "stopTimer": "Stop timer",
     "logTime": "Log time",
     "minutes": "Minutes",
     "minutesMissing": "Enter the minutes worked, 1 or more.",
@@ -319,6 +320,8 @@
     "descriptionPlaceholder": "Description (optional)",
     "techFallback": "Tech",
     "running": "running",
+    "invoiced": "Invoiced",
+    "openOnTimesheet": "{{day}}: open this entry on the timesheet",
     "entryCount_one": "{{count}} entry",
     "entryCount_other": "{{count}} entries",
     "entriesShown": "Newest {{shown}} of {{total}} entries",
@@ -351,6 +354,17 @@
     },
     "deleteEntryWithDescription": "Delete {{duration}} time entry by {{tech}}: {{description}}",
     "noteInvoiceCue": "Customers see this note on their invoice unless your billing settings hide notes."
+  },
+  "timerActions": {
+    "noRunningTimer": "No timer is currently running.",
+    "ticketNotFound": "That ticket no longer exists.",
+    "approvedImmutable": "Approved entries can only be changed by an admin.",
+    "entryRunning": "A timer is already running — stop it first.",
+    "ticketWrongPartner": "That ticket belongs to a different partner.",
+    "started": "Timer started",
+    "stopFailed": "Failed to stop timer",
+    "entrySaved": "Time entry saved",
+    "heldForApproval": "It waits for the customer's approval before it can be invoiced."
   },
   "inboundReviewQueue": {
     "title": "Review queue",
@@ -388,7 +402,7 @@
       "noSender": "This email has no usable sender address, so it cannot become a ticket. Dismiss it or follow up out-of-band."
     },
     "reason": {
-      "unknownSender": "The sender does not match a customer, a portal user or a contact of exactly one organization.",
+      "unknownSender": "No customer could be determined for this sender.",
       "notVerified": "The sender could not be verified (SPF, DKIM, DMARC).",
       "checkFailed": "The sender check failed (DMARC). The address may be forged.",
       "otherDomain": "The sender check was for another domain than the one in the sender address.",
@@ -693,9 +707,7 @@
       "openDraft": "Open the draft",
       "allMissingRate": "Nothing could be invoiced: every billable time entry on this ticket is missing an hourly rate.",
       "missingRateHeading": "Time entries with no hourly rate (not invoiced — set a rate and create the invoice again):",
-      "missingRateEntry": "{{description}} — {{hours}} h",
-      "setRate": "Set a rate on the timesheet",
-      "setRateFor": "Set a rate on the timesheet for {{description}}",
+      "missingRateDraftExists": "The time entries below have no hourly rate, so they are not on the draft. Set a rate first. Then delete the draft and create the invoice again, or issue the draft and create a second invoice for the rest.",
       "heldForHourBlock_one": "{{count}} time entry ({{hours}} hours) is held for this organization's block hours and will be billed when the block period closes.",
       "heldForHourBlock_other": "{{count}} time entries ({{hours}} hours) are held for this organization's block hours and will be billed when the block period closes."
     },
@@ -823,6 +835,7 @@
     "aiDraft": {
       "kindReply": "AI-drafted reply",
       "kindResolutionNote": "AI-drafted resolution note",
+      "waiting": "AI draft waiting",
       "sendAsMe": "Send as me",
       "sending": "Sending…",
       "discard": "Discard",
@@ -978,7 +991,8 @@
     "minimum": "{{minutes}} min minimum",
     "missingRate": "Billable · rate not configured",
     "recalculated": "Billing is recalculated for this work type when saved.",
-    "unavailable": "Billing outcome unavailable"
+    "unavailable": "Billing outcome unavailable",
+    "setByHand": "Billing set by hand"
   },
   "ticketApproval": {
     "errors": {
@@ -1058,7 +1072,7 @@
       },
       "cancel": "Cancel request",
       "cancelConfirmTitle": "Cancel this approval request?",
-      "cancelConfirmMessage": "The customer will no longer be able to respond. Time already held stays held until you re-ask or write it off.",
+      "cancelConfirmMessage": "The customer can no longer answer this request. Held time is checked again at once: what fits the approval rules now is released for billing. The rest stays held, and the customer gets a new request for it.",
       "cancelled": "Approval request cancelled",
       "cancelFailed": "Failed to cancel the request",
       "reask": "Re-ask",
@@ -1093,7 +1107,8 @@
       "writeOffFailed": "Failed to write off the time"
     },
     "timer": {
-      "startNonBillable": "Start as non-billable"
+      "startNonBillable": "Start as non-billable",
+      "openApprovals": "Open Approvals"
     },
     "loadError": "Couldn't load customer approvals",
     "retry": "Retry"

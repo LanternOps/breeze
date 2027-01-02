@@ -1003,7 +1003,7 @@ export default function M365CustomerGraphActionsCard({
               disabled={!canWrite || !data.onboardingEnabled || action !== null}
               className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md border bg-background px-4 py-2 text-sm font-medium text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50"
             >
-              {connection ? t("m365CustomerGraphActions.actions.reconsent") : t("m365CustomerGraphActions.actions.grant")}
+              {connection?.tenantId ? t("m365CustomerGraphActions.actions.reconsent") : t("m365CustomerGraphActions.actions.grant")}
             </button>
             {connection && (
               <>

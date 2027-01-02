@@ -68,6 +68,7 @@ import { useUnsavedGuard } from './partnerSettings/useUnsavedGuard';
 import { usePageItemName } from '../layout/usePageItemName';
 import { EntityLink } from '../shared/EntityLink';
 import { useOpensRecords } from '@/hooks/useOpensRecords';
+import AccessDenied from '../shared/AccessDenied';
 import PermissionFieldset, { ReadOnlyNote, lockedFields, useMayChange, useMayChangeAgentRules, useMayChangeOrganization } from './PermissionFieldset';
 
 type TabKey =
@@ -326,6 +327,8 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
   const [aiApprovalTimeout, setAiApprovalTimeout] = useState<ResolvedAiApprovalTimeout | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
+  // The organization whose settings were refused.
+  const [deniedOrgId, setDeniedOrgId] = useState<string | null>(null);
   const [copiedOrgId, setCopiedOrgId] = useState(false);
   const [nameDraft, setNameDraft] = useState('');
   const [savingName, setSavingName] = useState(false);
@@ -401,6 +404,8 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
 
   const { currentOrgId, organizations } = useOrgStore();
   const effectiveOrgId = propOrgId || currentOrgId;
+  const shownOrgId = useRef(effectiveOrgId);
+  shownOrgId.current = effectiveOrgId;
 
   // Two settings tabs moved onto the organization record: contracts to its
   // Contracts & Billing tab (#5075 W03) and contacts to its Contacts tab
@@ -442,13 +447,20 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
     }
 
     try {
-      if (!silent) setLoading(true);
+      if (!silent) {
+        setLoading(true);
+        setDeniedOrgId(null);
+      }
       setError(undefined);
       setPartnerSettingsRead(known => known || undefined);
       const response = await fetchWithAuth(`/orgs/organizations/${effectiveOrgId}`);
       if (!response.ok) {
         if (response.status === 401) {
           void navigateTo('/login', { replace: true });
+          return;
+        }
+        if (response.status === 403 && !silent) {
+          if (shownOrgId.current === effectiveOrgId) setDeniedOrgId(effectiveOrgId);
           return;
         }
         throw new Error(stableT('orgSettingsPage.errors.fetchDetails'));
@@ -717,6 +729,8 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
     );
   }
 
+  if (deniedOrgId !== null && deniedOrgId === effectiveOrgId) return <AccessDenied testId="org-settings-denied" />;
+
   // No organization selected
   if (!effectiveOrgId || !displayOrg) {
     return (
@@ -789,7 +803,7 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
               onSaving={() => markSaving('sign-in')}
               onSave={() => markSaved('sign-in')}
             />
-            <OrgPortalUsersEditor orgId={effectiveOrgId} />
+            <OrgPortalUsersEditor orgId={effectiveOrgId} onDirty={handleDirty('portal-users')} />
           </>
         ) : null;
       case 'notifications':
@@ -888,7 +902,7 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
               />
             </PermissionFieldset>
             <PermissionFieldset allowed={mayChangeAiPolicy}>
-              <OrgAiDataPolicyCard orgId={effectiveOrgId} />
+              <OrgAiDataPolicyCard orgId={effectiveOrgId} onDirty={handleDirty('ai-data-policy')} />
             </PermissionFieldset>
           </>
         );

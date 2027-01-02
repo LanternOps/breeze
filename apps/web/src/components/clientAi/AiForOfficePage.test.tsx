@@ -1,4 +1,6 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { giveTabsRoom } from '@/testUtils/tabWidths';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Stub the five tab islands — each has its own test file; here we only test
@@ -47,6 +49,7 @@ it.each([
 });
 
 describe('AiForOfficePage', () => {
+  giveTabsRoom();
   beforeEach(() => {
     window.history.replaceState(null, '', '/ai-for-office');
     grants.current = [{ resource: 'client_ai_templates', action: 'read' }];
@@ -189,5 +192,42 @@ describe('AiForOfficePage', () => {
     fireEvent.click(await screen.findByTestId('ai-office-policy-discard-confirm'));
     expect(screen.getByTestId('stub-usage')).toBeInTheDocument();
     expect(window.location.hash).toBe('#usage');
+  });
+
+  it('says which tab is open, and the arrow keys go through them', async () => {
+    const user = userEvent.setup();
+    render(<AiForOfficePage />);
+    expect(screen.getByRole('tablist', { name: 'Breeze AI for Office' })).toBeInTheDocument();
+    const tab = (name: string) => screen.getByRole('tab', { name });
+    expect(tab('Organizations')).toHaveAttribute('aria-selected', 'true');
+    tab('Organizations').focus();
+    await user.keyboard('{ArrowRight}');
+    expect(tab('Sessions')).toHaveFocus();
+    expect(tab('Sessions')).toHaveAttribute('aria-selected', 'true');
+    expect(tab('Organizations')).toHaveAttribute('aria-selected', 'false');
+    expect(screen.getByRole('tabpanel', { name: 'Sessions' })).toContainElement(screen.getByTestId('stub-sessions'));
+    expect(window.location.hash).toBe('#sessions');
+  });
+
+  it('the policy of an organization stands under the tab Organizations', () => {
+    window.location.hash = '#policy/ORG-9';
+    render(<AiForOfficePage />);
+    expect(screen.getByRole('tab', { name: 'Organizations' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tabpanel', { name: 'Organizations' })).toContainElement(screen.getByTestId('stub-policy'));
+  });
+
+  it('the keys do not leave an edited policy either: the focus stays on its tab until the answer', async () => {
+    const user = userEvent.setup();
+    window.location.hash = '#policy/ORG-1';
+    render(<AiForOfficePage />);
+    fireEvent.click(screen.getByTestId('stub-policy-edit'));
+    screen.getByRole('tab', { name: 'Organizations' }).focus();
+    await user.keyboard('{ArrowRight}');
+    const discard = await screen.findByTestId('ai-office-policy-discard-confirm');
+    expect(screen.getByTestId('stub-policy')).toBeInTheDocument();
+    discard.focus();
+    await user.keyboard('{Enter}');
+    expect(screen.getByTestId('stub-sessions')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'Sessions' })).toHaveFocus());
   });
 });

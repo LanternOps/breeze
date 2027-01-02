@@ -294,6 +294,7 @@
         "defaultSeverity": "Sévérité par défaut",
         "breezeTested": "Breeze-testé",
         "homepageUrl": "Page d’accueil URL",
+        "osvEcosystem": "Écosystème OSV",
         "notes": "Notes"
       },
       "placeholders": {
@@ -309,6 +310,8 @@
         "low": "Faible",
         "unknown": "Inconnu"
       },
+      "osvEcosystemNone": "Aucun",
+      "osvEcosystemHint": "Où Breeze recherche les vulnérabilités connues (OSV.dev). Le paquet doit y porter cet ID de paquet, et un test de vérification doit avoir enregistré une version. Sans écosystème, rien n’est recherché.",
       "packageIdLocked": "Le paquet ID ne peut pas être modifié une fois enregistré.",
       "cancel": "Annuler",
       "saveChanges": "Enregistrer les modifications",
@@ -1029,6 +1032,7 @@
         },
         "reason": "Motif",
         "least": "Au moins {{least}} caractères.",
+        "reasonLost": "Vous devrez ensuite saisir le motif de nouveau.",
         "email": "Le courriel de votre propre compte",
         "emailWhy": "Le courriel avec lequel vous êtes connecté, pour confirmer la suspension.",
         "continue": "Continuer"
@@ -1736,6 +1740,7 @@
       "filters": "Filtres",
       "clear": "Effacer",
       "exportLogs": "Journaux d’exportation",
+      "exportNoPermission": "Votre rôle n’a pas l’autorisation nécessaire.",
       "empty": "Aucun journal d’audit trouvé.",
       "viewDetails": "Voir les détails",
       "errors": {

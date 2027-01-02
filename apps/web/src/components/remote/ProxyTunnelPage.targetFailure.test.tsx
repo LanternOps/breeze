@@ -8,7 +8,12 @@ import { fetchWithAuth } from '@/stores/auth';
 // The session is open, but its page did not open: GET /tunnels/:id carries a
 // `target_*` code in errorMessage (apps/api/src/routes/tunnelTargetFailure.ts).
 
-vi.mock('@/stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
+// A partner's person with every right; what others see is in the *.readers.test.tsx files.
+const signedIn = vi.hoisted(() => ({
+  user: { permissions: [{ resource: '*', action: '*' }] },
+  tokens: { accessToken: `x.${btoa('{"scope":"partner"}')}.x` },
+}));
+vi.mock('@/stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn(), useAuthStore: (select: (state: unknown) => unknown) => select(signedIn) }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
 const fetchMock = vi.mocked(fetchWithAuth);

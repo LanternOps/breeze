@@ -30,6 +30,8 @@ import { formatTime } from "@/lib/dateTimeFormat";
 import { approvalEntryHref } from "./approvalEntryLink";
 import { keepHashAcrossOrgSwitch } from "../../lib/orgSwitch";
 import { usePermissions } from "@/lib/permissions";
+import { permittedTabs } from "../shared/record/recordTabHash";
+import type { RecordTab } from "../shared/record/types";
 type TimeRange = "24h" | "7d" | "30d";
 interface ToolExecSummary {
   total: number;
@@ -115,10 +117,14 @@ interface ScriptMetricsData {
   organizationRequired?: boolean;
 }
 type Tab = "guardrails" | "analytics" | "approvals" | "rate-limits" | "denials" | "proposals" | "discovery";
+/** Every read of a tab with it asks for this, which technicians and viewers do not have. */
+const AI_AUDIT: RecordTab<never>["permission"] = [{ resource: "ai_sessions", action: "read_all" }];
 const TABS: Array<{
   id: Tab;
   labelKey: string;
   icon: typeof Shield;
+  /** What the reads of the tab ask for; none where it reads nothing. */
+  permission?: RecordTab<never>["permission"];
 }> = [
   {
     id: "guardrails",
@@ -129,37 +135,41 @@ const TABS: Array<{
     id: "analytics",
     labelKey: "aiRiskAiRiskDashboard.analytics",
     icon: BarChart3,
+    permission: AI_AUDIT,
   },
   {
     id: "approvals",
     labelKey: "aiRiskAiRiskDashboard.approvals",
     icon: CheckCircle2,
+    permission: AI_AUDIT,
   },
   {
     id: "rate-limits",
     labelKey: "aiRiskAiRiskDashboard.rateLimits",
     icon: Gauge,
+    permission: [{ resource: "ai_sessions", action: "use" }],
   },
   {
     id: "denials",
     labelKey: "aiRiskAiRiskDashboard.denials",
     icon: AlertTriangle,
+    permission: AI_AUDIT,
   },
   {
     id: "proposals",
     labelKey: "aiRiskAiRiskDashboard.proposals",
     icon: BrainCircuit,
+    permission: [{ resource: "organizations", action: "read" }],
   },
   {
     id: "discovery",
     labelKey: "aiRiskAiRiskDashboard.discovery",
     icon: Search,
+    permission: AI_AUDIT,
   },
 ];
 const TAB_IDS: readonly Tab[] = TABS.map((tab) => tab.id);
 const FIRST_TAB: Tab = "guardrails";
-/** Every read of these tabs asks for `ai_sessions:read_all`, which technicians and viewers do not have. */
-const AUDIT_TABS: readonly Tab[] = ["analytics", "approvals", "denials"];
 const TIME_RANGES: {
   labelKey: string;
   value: TimeRange;
@@ -219,9 +229,9 @@ export default function AiRiskDashboard() {
   // An address that names a tab the person cannot read shows the first one, and
   // says why. The address stays, so that it opens once the role allows it. While
   // the permissions are not known the named tab stays too: nothing jumps.
-  const { permissions, can } = usePermissions();
-  const mayAudit = can("ai_sessions", "read_all");
-  const refusedTab = permissions !== undefined && !mayAudit && AUDIT_TABS.includes(addressTab)
+  const { permissions } = usePermissions();
+  const permitted = permittedTabs(TABS, permissions);
+  const refusedTab = permissions !== undefined && !permitted.some((tab) => tab.id === addressTab)
     ? TABS.find((tab) => tab.id === addressTab)
     : undefined;
   const activeTab = refusedTab ? FIRST_TAB : addressTab;
@@ -230,7 +240,7 @@ export default function AiRiskDashboard() {
   useEffect(() => {
     if (refused) void fetchAndApplyPreferences();
   }, [refused]);
-  const visibleTabs = TABS.filter((tab) => mayAudit || !AUDIT_TABS.includes(tab.id) || tab.id === activeTab);
+  const visibleTabs = TABS.filter((tab) => permitted.includes(tab) || tab.id === activeTab);
   // Choosing an organization keeps the tab, and leaves an open conversation behind.
   const addressTabRef = useRef(addressTab);
   addressTabRef.current = addressTab;
@@ -505,8 +515,7 @@ export default function AiRiskDashboard() {
         )}
       </div>
 
-      {/* The guardrails and rate-limit tabs are static reference data and stay
-          available to anyone who can open the page. */}
+      {/* Static reference data, for anyone who can open the page. */}
       {activeTab === "guardrails" && <TierOverviewMatrix />}
 
       {activeTab === "rate-limits" && <RateLimitStatus />}

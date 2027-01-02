@@ -151,7 +151,7 @@ describe('the device of a ticket', () => {
     vi.useFakeTimers();
     try {
       fireEvent.click(screen.getByTestId('device-actions-remove-confirm'));
-      await act(async () => { await vi.advanceTimersByTimeAsync(6000); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(21_000); });
     } finally { vi.useRealTimers(); }
     expect(calls('DELETE')).toHaveLength(1);
     await waitFor(() => expect(reads('/devices/dev-1')).toBe(3));

@@ -10,7 +10,10 @@ import { fetchWithAuth } from '@/stores/auth';
 // hydration for every saved non-English locale) re-ran the list GET and
 // restarted the selected-session poll.
 vi.mock('@/stores/auth', () => ({
-  useAuthStore: () => undefined,
+  useAuthStore: (select: (state: unknown) => unknown) => select({
+    user: { permissions: [{ resource: '*', action: '*' }] },
+    tokens: { accessToken: `h.${btoa(JSON.stringify({ scope: 'partner', partnerId: 'partner-1' }))}.s` },
+  }),
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),
 }));

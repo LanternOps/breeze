@@ -44,7 +44,9 @@
       "hideCost": "Kosten ausblenden",
       "notStarted": "Nicht gestartet",
       "refreshFailed": "Die Liste konnte nicht aktualisiert werden. Sie zeigt die Läufe mit Stand {{time}}.",
-      "agentsFailed": "Die Agenten konnten nicht gelesen werden, daher ist dieser Filter unvollständig."
+      "agentsFailed": "Die Agenten konnten nicht gelesen werden, daher ist dieser Filter unvollständig.",
+      "openRun": "Lauf öffnen: {{agent}}, {{time}}",
+      "queuedAt": "in Warteschlange seit {{time}}"
     },
     "detail": {
       "object": "Agent-Lauf",
@@ -139,7 +141,7 @@
     },
     "stop": {
       "action": "Stoppen",
-      "ariaLabel": "Lauf von {{agent}} stoppen",
+      "ariaLabel": "Lauf stoppen: {{agent}}, {{time}}",
       "confirmTitle": "Diesen Lauf stoppen?",
       "confirmBody": "Der Lauf wird bei seinem nächsten Schritt angehalten, danach wird nichts mehr ausgeführt. Was bereits erledigt wurde, wird nicht rückgängig gemacht.",
       "confirmBodyAwaitingApproval": "Seine ausstehenden Genehmigungsschritte bleiben offen, bis ein Genehmigender entscheidet oder sie ablaufen.",
@@ -226,7 +228,9 @@
     "transcriptClientLink": "Aufbewahrungseinstellungen für Client-KI",
     "transcriptAboveCeiling": "Ihr Partner bewahrt Techniker-KI-Unterhaltungen höchstens {{days}} Tage auf.",
     "partnerTranscriptHelp": "Legen Sie fest, wie lange Techniker-KI-Unterhaltungen aufbewahrt werden, oder bewahren Sie sie unbegrenzt auf. Organisationen können den Zeitraum nur verkürzen. Sobald die Durchsetzung der Aufbewahrung aktiv ist, verlieren ältere Unterhaltungen beim nächtlichen Lauf Nachrichten, Titel und Tool-Details.",
-    "invalidDays": "Geben Sie eine ganze Zahl von Tagen ein."
+    "invalidDays": "Geben Sie eine ganze Zahl von Tagen ein.",
+    "save": "Datenrichtlinie speichern",
+    "discard": "Verwerfen"
   },
   "partnerServicePrincipals": {
     "title": "Dienstprinzipale",
@@ -1066,7 +1070,6 @@
     "seeBusinessReports": "Geschäftsberichte anzeigen"
   },
   "partnerSettingsCard": {
-    "title": "Partnereinstellungen",
     "description": "Konfigurieren Sie MSP-Standardeinstellungen und Kontaktinformationen."
   },
   "partnerCompany": {
@@ -1844,7 +1847,8 @@
     "deleteExpiredCountOne_other": "{{count}} abgelaufene Registrierungsschlüssel von {{organization}} löschen?",
     "deleteExpiredCountAll": "{{count}} abgelaufene Registrierungsschlüssel löschen?",
     "deleteExpiredCountAll_one": "{{count}} abgelaufenen Registrierungsschlüssel löschen?",
-    "deleteExpiredCountAll_other": "{{count}} abgelaufene Registrierungsschlüssel löschen?"
+    "deleteExpiredCountAll_other": "{{count}} abgelaufene Registrierungsschlüssel löschen?",
+    "newKeyLabel": "Neuer Schlüssel, wird nur einmal angezeigt"
   },
   "emailTemplates": {
     "title": "E-Mail-Vorlagen",
@@ -1874,6 +1878,7 @@
       "partner_name": "Firmenname",
       "portal_url": "Portal-URL",
       "email_only_hint": "Hinweis nur per E-Mail",
+      "reply_hint": "Hinweis zur Antwort per E-Mail",
       "resolution_note": "Lösungshinweis",
       "quote_number": "Angebotsnummer",
       "quote_title": "Angebotstitel",
@@ -2550,7 +2555,7 @@
         },
         "enableAssetCheckout": {
           "label": "Asset-Ausleihe",
-          "description": "Kunden können Geräte aus- und wieder einchecken."
+          "description": "Fügt eine schreibgeschützte Seite „Equipment“ hinzu, die die Geräte auflistet, die auf die angemeldete Person ausgeliehen sind. Aus- und Einchecken ist im Portal noch nicht möglich."
         },
         "enableSelfService": {
           "label": "Selbstbedienung",
@@ -2566,6 +2571,13 @@
       "title": "Sichtbarkeit",
       "description": "Wählen Sie aus, welche Servicedaten dieser Kunde im Portal sehen kann.",
       "enableAll": "Alle Sichtbarkeiten aktivieren",
+      "notes": {
+        "needsOff": "Benötigt „{{parent}}“, das ausgeschaltet ist. Schalten Sie dies zuerst ein.",
+        "needs": "Benötigt „{{parent}}“.",
+        "noEffect": "Eingeschaltet, aber ohne Wirkung, solange „{{parent}}“ ausgeschaltet ist.",
+        "alsoOff": "Ebenfalls ausgeschaltet, weil sie dies benötigen: {{names}}.",
+        "noPage": "Noch keine sichtbare Wirkung: Das Kundenportal hat dafür keine Seite. Solange der Schalter ein ist, können Portal-Anmeldungen diese Daten aber bereits über die Schnittstelle (API) des Portals lesen."
+      },
       "toggles": {
         "enableDevices": {
           "label": "Geräte",
@@ -2605,19 +2617,19 @@
         },
         "enableHardwareHealth": {
           "label": "Hardware-Zustand",
-          "description": "Zeigt Komponentenzustand, Ereignisse, Laufwerke und Akku der Geräte Ihres Kunden an."
+          "description": "Komponentenzustand, Ereignisse, Laufwerke und Akku der Geräte Ihres Kunden."
         },
         "enableHardwareInventory": {
           "label": "Hardware-Inventar",
-          "description": "Zeigt Hersteller, Modell, Prozessor, Arbeitsspeicher, Netzwerkadapter und Verbindungsanzahl der Geräte Ihres Kunden an."
+          "description": "Hersteller, Modell, Prozessor, Arbeitsspeicher, Netzwerkadapter und Verbindungsanzahl der Geräte Ihres Kunden."
         },
         "enablePerformanceMetrics": {
           "label": "Leistungsmetriken",
-          "description": "Zeigt schreibgeschützte Trends zur CPU-, Arbeitsspeicher-, Laufwerks- und Netzwerkleistung der Geräte Ihres Kunden an."
+          "description": "Schreibgeschützte Trends zur CPU-, Arbeitsspeicher-, Laufwerks- und Netzwerkleistung der Geräte Ihres Kunden."
         },
         "enableSoftwareInventory": {
           "label": "Software-Inventar",
-          "description": "Zeigt Name, Version, Anbieter, Installationsdatum und letzte Erfassung der Software auf den Geräten Ihres Kunden."
+          "description": "Name, Version, Anbieter, Installationsdatum und letzte Erfassung der Software auf den Geräten Ihres Kunden."
         },
         "enableNetworkVisibility": {
           "label": "Netzwerksichtbarkeit",
@@ -2629,15 +2641,15 @@
         },
         "enableNetworkAlerts": {
           "label": "Netzwerkwarnungen",
-          "description": "Zeigt im Kundenportal die Anzahl aktiver Warnungen und verknüpfter offener Tickets für Netzwerk-Assets an."
+          "description": "Anzahl aktiver Warnungen und verknüpfte offene Tickets der Netzwerk-Assets."
         },
         "enablePatchDetail": {
           "label": "Patch-Details",
-          "description": "Zeigt allen Portal-Anmeldungen dieser Organisation die ausstehenden, installierten und fehlgeschlagenen Patches jedes Geräts (Titel, Schweregrad, Version, KB-Link). Dadurch ist sichtbar, auf welchen Rechnern Patches fehlen. Wird durch „Gesamte Sichtbarkeit aktivieren“ nicht eingeschaltet."
+          "description": "Ausstehende, installierte und fehlgeschlagene Patches jedes Geräts (Titel, Schweregrad, Version, KB-Link) für alle Portal-Anmeldungen dieser Organisation. Dadurch ist erkennbar, auf welchen Rechnern Patches fehlen. Wird durch „Gesamte Sichtbarkeit aktivieren“ nicht eingeschaltet."
         },
         "enableVulnerabilityDetail": {
           "label": "Schwachstellen-Details",
-          "description": "Zeigt allen Portal-Anmeldungen dieser Organisation die CVE-Funde jedes Geräts und deren Schweregrad (CVE-ID, Beschreibung, Schweregrad, CVSS-Wert, Patch-Verfügbarkeit, Status). Dadurch ist sichtbar, welche Rechner angreifbar sind. Wird durch „Gesamte Sichtbarkeit aktivieren“ nicht eingeschaltet."
+          "description": "CVE-Funde jedes Geräts und deren Schweregrad (CVE-ID, Beschreibung, Schweregrad, CVSS-Wert, Patch-Verfügbarkeit, Status) für alle Portal-Anmeldungen dieser Organisation. Dadurch ist erkennbar, welche Rechner angreifbar sind. Wird durch „Gesamte Sichtbarkeit aktivieren“ nicht eingeschaltet."
         },
         "enablePhysicalPlacement": {
           "label": "Physische Platzierung",
@@ -2645,7 +2657,7 @@
         },
         "enableHourBlock": {
           "label": "Support-Stunden",
-          "description": "Zeigt im Bereich Support-Nutzung des Kunden die verbrauchten und verbleibenden Stunden des vorausbezahlten Stundenkontingents an. Erfordert Support-Nutzung. Wird durch „Alle Sichtbarkeiten aktivieren“ nicht eingeschaltet."
+          "description": "Zeigt im Bereich Support-Nutzung des Kunden die verbrauchten und verbleibenden Stunden des vorausbezahlten Stundenkontingents an. Wird durch „Alle Sichtbarkeiten aktivieren“ nicht eingeschaltet."
         }
       }
     },
@@ -5868,7 +5880,8 @@
       "expirationInvalid": "Geben Sie ein gültiges Ablaufdatum ein",
       "expirationPast": "Das Ablaufdatum muss heute oder später sein",
       "rateLimitInvalid": "Das Ratenlimit muss mindestens 1 sein",
-      "scopesRequired": "Wählen Sie mindestens eine Berechtigung"
+      "scopesRequired": "Wählen Sie mindestens eine Berechtigung",
+      "rateLimitWhole": "Geben Sie eine ganze Zahl ab 1 ein"
     },
     "readCustomFieldValues": "Werte benutzerdefinierter Felder von Geräten lesen",
     "writeCustomFieldValues": "Werte benutzerdefinierter Felder von Geräten ändern",
@@ -6271,8 +6284,6 @@
     "lastUsed": "Zuletzt verwendet",
     "never": "Nie",
     "requestFailed": "Anfrage fehlgeschlagen ({{status}})",
-    "notEnabledTitle": "Verbundene Apps sind auf diesem Server nicht aktiviert",
-    "notEnabledBody": "MCP OAuth ist auf diesem Server deaktiviert. Setzen Sie MCP_OAUTH_ENABLED=true und starten Sie die API neu, um verbundene Apps zuzulassen.",
     "revokeConfirm": "Zugriff für {{name}} entziehen? Ihr Zugriffstoken wird innerhalb von 10 Minuten nicht mehr funktionieren.",
     "revokeConfirmPeople_one": "Zugriff für {{name}} widerrufen? Die App wird verwendet von: {{people}}. Der Zugriff über diese App endet innerhalb von 10 Minuten. Zur weiteren Nutzung muss diese Person sie erneut autorisieren.",
     "revokeConfirmPeople_other": "Zugriff für {{name}} widerrufen? Die App wird verwendet von: {{people}}. Der Zugriff über diese App endet innerhalb von 10 Minuten. Zur weiteren Nutzung muss sie jede dieser Personen erneut autorisieren.",
@@ -7027,7 +7038,8 @@
     "lastTestSucceeded": "Letzter Test erfolgreich",
     "lastTestFailed": "Der letzte Test ist fehlgeschlagen",
     "configured": "Konfiguriert",
-    "notConfigured": "Nicht konfiguriert"
+    "notConfigured": "Nicht konfiguriert",
+    "belowCost": "{{summary}} – Verkauf unter Einkaufspreis"
   },
   "tdSynnexEcExpressPanel": {
     "marginUnavailableCostIn": "Kosten in {{currency}} — Marge nicht verfügbar",
@@ -7435,7 +7447,7 @@
       "notifications": "Benachrichtigungen",
       "notificationsDescription": "E-Mail, Slack, Webhooks",
       "ticketing": "Ticketverkauf",
-      "ticketingDescription": "SLA und Abrechnungsüberschreibungen",
+      "ticketingDescription": "SLA, Geschäftszeiten und Kundenfreigabe",
       "ai": "KI",
       "aiDescription": "Budget, Ratenlimits und Genehmigungsmodus für Breeze AI"
     },
@@ -7642,7 +7654,7 @@
       "editProvisioning": "Bereitstellungsdetails",
       "saveDetails": "Details speichern",
       "cancelEdit": "Abbrechen",
-      "reviewSubmit": "Vorprüfung und senden",
+      "reviewSubmit": "Prüfen und senden",
       "reconcile": "Abgleichen",
       "completed": "Bestellung abgeschlossen"
     },
@@ -7661,7 +7673,6 @@
       "lineAdded": "Produkt zur Bestellung hinzugefügt",
       "lineUpdated": "Bereitstellungsdetails gespeichert",
       "lineRemoved": "Bestellposition entfernt",
-      "preflightPassed": "Pax8-Vorprüfung bestanden",
       "submitted": "Pax8-Bestellung gesendet",
       "submitNeedsAttention": "Einige Positionen benötigen Aufmerksamkeit",
       "reconciled": "Pax8-Bestellung abgeglichen"
@@ -7680,7 +7691,30 @@
       "removeLine": "Die Bestellposition konnte nicht entfernt werden.",
       "preflight": "Pax8-Vorprüfung fehlgeschlagen.",
       "submit": "Die Pax8-Bestellung konnte nicht gesendet werden.",
-      "reconcile": "Die Pax8-Bestellung konnte nicht abgeglichen werden."
+      "reconcile": "Die Pax8-Bestellung konnte nicht abgeglichen werden.",
+      "submitNotKnown": "Es ist nicht bekannt, ob Pax8 diese Bestellung angenommen hat. Sehen Sie sich diese Bestellung und die Bestellungen in Pax8 an, bevor Sie sie erneut senden.",
+      "orderChanged": "Diese Bestellung wurde geändert, seit Sie sie geöffnet haben. Sehen Sie sie noch einmal an, bevor Sie sie senden. Es wurde nichts bestellt.",
+      "notOrdered": "Die Bestellung konnte nicht noch einmal gelesen werden. Es wurde nichts bestellt. Versuchen Sie es erneut.",
+      "nothingOrdered": "Es wurde nichts bestellt.",
+      "submitRefused": {
+        "restage": "Eine Mengenänderung passt nicht mehr zum Vertrag in Breeze. Entfernen Sie sie aus der Bestellung und merken Sie sie erneut vor.",
+        "contractLineChanged": "Ein Abonnement in dieser Bestellung ist jetzt mit einer anderen Vertragsposition verknüpft. Entfernen Sie es aus der Bestellung und merken Sie es erneut vor.",
+        "contractLineMissing": "Die Vertragsposition eines Postens in dieser Bestellung gibt es nicht mehr.",
+        "baseline": "Die Menge im Vertrag konnte vor der Bestellung nicht festgehalten werden. Versuchen Sie es erneut.",
+        "running": "Diese Bestellung wird bereits gesendet, oder ein früheres Senden wurde nicht beendet."
+      }
+    },
+    "submitQuestion": {
+      "title": "Diese Bestellung bei Pax8 aufgeben?",
+      "message": "Die Bestellung für {{customer}} geht an Pax8, sobald Sie bestätigen. Von hier aus können Sie sie nicht zurücknehmen.",
+      "messageNoName": "Die Bestellung für diese Organisation geht an Pax8, sobald Sie bestätigen. Von hier aus können Sie sie nicht zurücknehmen.",
+      "confirm": "Bestellung aufgeben",
+      "quantity": "Menge: {{quantity}}",
+      "checked": "Pax8 hat die neuen Abonnements geprüft und keine Fehler gefunden.",
+      "notChecked": "Pax8 prüft vor einer Bestellung nur neue Abonnements. Geänderte Mengen und Kündigungen wurden nicht geprüft.",
+      "noPrice": "Diese Seite weiß nicht, was die ganze Bestellung kostet. Sie sehen es in Pax8.",
+      "namesMissing": "Ein Abonnement, dessen Name nicht bekannt ist, steht mit seiner Pax8-ID in der Liste.",
+      "quantityChange": "Menge: {{quantity}} (vorher: {{before}})"
     }
   },
   "orgTicketSettingsEditor": {
@@ -9377,7 +9411,7 @@
   },
   "characterKeyShortcuts": {
     "title": "Einzeltasten-Kürzel",
-    "description": "Kürzel mit einer einzelnen Taste wie g dann d, c dann c, /, ? und die Tasten der Ticketwarteschlange. Deaktivieren, wenn sie mit einem Screenreader oder der Spracheingabe kollidieren. Strg/Cmd+K ist nicht betroffen.",
+    "description": "Kürzel mit einer einzelnen Taste wie g dann d, c dann c, /, ? und die Tasten der Ticketwarteschlange. Deaktivieren, wenn sie mit einem Screenreader oder der Spracheingabe kollidieren. Strg/Cmd+K, die Pfeiltasten, Pos1, Ende und die Eingabetaste sind nicht betroffen.",
     "label": "Einzeltasten-Kürzel aktivieren",
     "enabledToast": "Einzeltasten-Kürzel aktiviert",
     "disabledToast": "Einzeltasten-Kürzel deaktiviert",
@@ -9642,6 +9676,8 @@
       "addTags": "Tags hinzufügen",
       "noChange": "Keine Änderung",
       "unavailableUser": "Nicht verfügbarer Benutzer",
+      "userNotRead": "Gespeicherter Techniker, der Name konnte nicht gelesen werden",
+      "usersDenied": "Sie haben keinen Zugriff auf die Liste der Benutzer und können hier deshalb keinen Techniker auswählen.",
       "unavailableStatus": "Nicht verfügbarer Status",
       "unavailableCategory": "Nicht verfügbare Kategorie",
       "categoryOff": "{{name}} (ausgeschaltet)",

@@ -145,3 +145,21 @@ describe('MFASettings — text messages as the second factor', () => {
     expect(screen.queryByText('SMS codes')).toBeNull();
   });
 });
+
+describe('MFASettings: names', () => {
+  it('names the phone number and each digit of the code', async () => {
+    render(<MFASettings enabled={false} smsAllowed phoneVerified={false} onVerifyPhone={async () => ({ success: true })} />);
+    fireEvent.click(screen.getByRole('button', { name: /verify phone/i }));
+    fireEvent.change(screen.getByLabelText('Phone number'), { target: { value: '+14155550100' } });
+    fireEvent.change(screen.getByLabelText('Current password'), { target: { value: 'pw' } });
+    fireEvent.click(screen.getByRole('button', { name: /send code/i }));
+    const digits = await screen.findAllByRole('textbox', { name: /^Digit \d of 6$/ });
+    expect(digits.map((d) => d.getAttribute('aria-label'))).toEqual([1, 2, 3, 4, 5, 6].map((n) => `Digit ${n} of 6`));
+  });
+
+  it('names each digit of the code of the authenticator app', () => {
+    render(<MFASettings enabled={false} ssoSetupReady qrCodeDataUrl="data:," onEnable={vi.fn()} />);
+    expect(screen.getByRole('textbox', { name: 'Digit 1 of 6' })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Digit 6 of 6' })).toBeInTheDocument();
+  });
+});

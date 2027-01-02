@@ -169,7 +169,7 @@
       "cronExpression": "Cron-Ausdruck",
       "eventType": "Ereignistyp",
       "webhookUrl": "Webhook URL",
-      "webhookSecret": "Webhook-Geheimnis (optional)",
+      "webhookSecret": "Webhook-Geheimnis",
       "mode": "Modus",
       "script": "Skript",
       "runAs": "Ausführen als",
@@ -195,7 +195,6 @@
     "placeholders": {
       "name": "Tägliche Wartungskontrolle",
       "description": "Beschreiben Sie, was diese Automatisierung bewirkt ...",
-      "webhookSecret": "Für die automatische Generierung leer lassen",
       "value": "Wert",
       "selectScript": "Wählen Sie ein Skript aus...",
       "selectChannel": "Wählen Sie einen Kanal...",
@@ -212,7 +211,13 @@
     },
     "webhook": {
       "generatedAfterSaving": "Nach dem Speichern wird ein Webhook URL generiert.",
-      "postHint": "Senden Sie eine POST-Anfrage an diesen URL, um die Automatisierung auszulösen"
+      "postHint": "Senden Sie eine POST-Anfrage an diesen URL, um die Automatisierung auszulösen",
+      "secretNeeded": "Ein Webhook-Auftrag braucht ein Geheimnis. Geben Sie eines ein oder wählen Sie „Erzeugen“.",
+      "makeSecret": "Erzeugen",
+      "copySecret": "Geheimnis kopieren",
+      "copyFailed": "Das Geheimnis konnte nicht kopiert werden. Markieren Sie es und kopieren Sie es von Hand.",
+      "newSecretHint": "Erforderlich. Der Absender signiert damit jeden Aufruf. Kopieren Sie es vor dem Speichern: Es wird nicht noch einmal angezeigt.",
+      "storedSecretHint": "Lassen Sie das Feld leer, um das jetzige Geheimnis zu behalten. Ein neues ersetzt es, und der Absender braucht dann ebenfalls das neue."
     },
     "manual": {
       "hint": "Diese Automatisierung wird nur ausgeführt, wenn sie manuell über die Benutzeroberfläche oder API ausgelöst wird."
@@ -696,49 +701,6 @@
       "dismiss": "Schließen"
     }
   },
-  "scriptCategoryTree": {
-    "errors": {
-      "fetch": "Skripte konnten nicht abgerufen werden",
-      "generic": "Es ist ein Fehler aufgetreten",
-      "rename": "Kategorie konnte nicht umbenannt werden"
-    },
-    "allScripts": "Alle Skripte",
-    "selectedCategory": "Ausgewählte Kategorie",
-    "loading": "Kategorien werden geladen...",
-    "title": "Skriptkategorien",
-    "description": "Organisieren Sie Skripte in verschachtelten Ordnern.",
-    "actions": {
-      "newCategory": "Neue Kategorie",
-      "rename": "Umbenennen",
-      "addSubcategory": "Unterkategorie hinzufügen"
-    },
-    "empty": {
-      "categories": "Keine Kategorien gefunden. Erstellen Sie zunächst eine Kategorie.",
-      "scripts": "Keine Skripte gefunden."
-    },
-    "highlightDescription": "Skripte, die unter {{category}} und seinen Unterkategorien getaggt sind",
-    "selectDescription": "Wählen Sie eine Kategorie aus, um deren Skripte hervorzuheben.",
-    "idLabel": "ID: {{id}}",
-    "renameDialog": {
-      "title": "Kategorie umbenennen",
-      "description": "Aktualisieren Sie den Kategorietitel."
-    },
-    "newDialog": {
-      "title": "Neue Kategorie",
-      "subcategoryTitle": "Unterkategorie hinzufügen",
-      "description": "Erstellen Sie eine neue Kategorie der obersten Ebene.",
-      "subcategoryDescription": "Benennen Sie die neue Unterkategorie."
-    },
-    "deleteDialog": {
-      "title": "Kategorie löschen",
-      "message": "„{{name}}“ und die Unterkategorien löschen? Die Skripte bleiben bestehen, haben dann aber keine Kategorie mehr."
-    },
-    "status": {
-      "active": "Aktiv",
-      "draft": "Entwurf",
-      "archived": "Archiviert"
-    }
-  },
   "scriptEditPage": {
     "errors": {
       "fetch": "Das Skript konnte nicht abgerufen werden",
@@ -1001,14 +963,17 @@
     "editor": {
       "loadError": "Der Code-Editor konnte nicht geladen werden. Versuchen Sie, die Seite zu aktualisieren.",
       "refreshPage": "Seite aktualisieren",
+      "leaveHint": "Im Editor rückt Tab ein. Drücken Sie {{shortcut}}, damit Tab den Editor verlässt, und noch einmal, damit es wieder einrückt.",
       "loading": "Editor wird geladen..."
     },
     "unsavedConfirm": "Sie haben nicht gespeicherte Änderungen. Diese Seite verlassen?",
     "actions": {
       "saveScript": "Skript speichern",
       "removeParameter": "Parameter entfernen",
+      "removeParameterNamed": "Parameter entfernen: {{name}}",
       "addParameter": "Parameter hinzufügen",
       "removeMapping": "Zuordnung entfernen",
+      "removeMappingNamed": "Zuordnung entfernen: Exit-Code {{code}}",
       "addExitCode": "Exit-Code hinzufügen"
     },
     "availability": {
@@ -1062,14 +1027,15 @@
       "exitCodeSeverity": "Schweregrad des Exit-Codes"
     },
     "ai": {
-      "toggleTitle": "Breeze AI umschalten (⌘⇧I)",
+      "toggleTitle": "Breeze AI umschalten ({{shortcut}})",
       "button": "Breeze AI"
     },
     "parameters": {
       "emptyPrefix": "Noch keine Parameter. Mit Parametern können Benutzer zur Laufzeit Werte angeben – verweisen Sie sie in Ihrem Skript als",
       "emptyMiddle": "(PowerShell/Bash) oder",
       "emptySuffix": "(Python).",
-      "sourceAriaLabel": "Quelle für Parameter {{index}}"
+      "sourceAriaLabel": "Quelle für Parameter {{index}}",
+      "rowLabel": "Parameter {{index}}"
     },
     "execution": {
       "timeoutHint": "Das Skript wird nach dieser Dauer beendet. Die Standardeinstellung von 300 Sekunden (5 Minuten) ist für die meisten Aufgaben geeignet. Maximal 3600 Sekunden (1 Stunde).",
@@ -1194,8 +1160,7 @@
       "daysAgo": "Vor {{count}}d"
     },
     "filters": {
-      "allCategories": "Alle Kategorien",
-      "allLanguages": "Alle Sprachen"
+      "allCategories": "Alle Kategorien"
     },
     "languages": {
       "powershell": "PowerShell",
@@ -1249,61 +1214,6 @@
       "deviceCustomField": "Wird automatisch aus dem benutzerdefinierten Gerätefeld {{key}} übernommen",
       "builtin": "Wird automatisch aus {{key}} übernommen",
       "tenantSecret": "Wird sicher aus der geheimen Variablen {{key}} als Umgebungsvariable übergeben"
-    }
-  },
-  "scriptTagManager": {
-    "errors": {
-      "fetch": "Skripte konnten nicht abgerufen werden",
-      "generic": "Es ist ein Fehler aufgetreten",
-      "add": "Tag konnte nicht hinzugefügt werden",
-      "delete": "Tag konnte nicht gelöscht werden",
-      "assign": "Tags konnten nicht zugewiesen werden"
-    },
-    "loading": "Tags werden geladen...",
-    "title": "Skript-Tags",
-    "summary": "{{tagCount}} Tags in {{scriptCount}} Skripten",
-    "description": "Verwalten Sie wiederverwendbare Etiketten",
-    "sections": {
-      "allTags": "Alle Tags",
-      "addNew": "Neues Tag hinzufügen",
-      "bulkAssign": "Massenweise Zuweisung von Tags"
-    },
-    "empty": {
-      "tags": "Keine Tags gefunden. Erstellen Sie unten eines.",
-      "scripts": "Keine Skripte gefunden."
-    },
-    "usedOn": "Wird für {{count}}-Skripte verwendet",
-    "actions": {
-      "deleteTag": "Tag löschen",
-      "applyTags": "Wenden Sie Tags auf ausgewählte Skripte an"
-    },
-    "placeholders": {
-      "tagName": "Tag-Name"
-    },
-    "bulkDescription": "Wählen Sie Skripte und dann die anzuwendenden Tags aus.",
-    "deleteDialog": {
-      "title": "Tag löschen",
-      "message": "Das Tag „{{name}}“ löschen? Es wird aus allen Skripten entfernt."
-    }
-  },
-  "scriptTemplateGallery": {
-    "errors": {
-      "fetch": "Vorlagen konnten nicht abgerufen werden",
-      "load": "Vorlagen konnten nicht geladen werden"
-    },
-    "title": "Vorlagengalerie",
-    "description": "Durchsuchen Sie wiederverwendbare Skriptvorlagen.",
-    "searchPlaceholder": "Vorlagen suchen",
-    "languages": {
-      "powershell": "PowerShell",
-      "bash": "Bash",
-      "python": "Python",
-      "cmd": "CMD"
-    },
-    "empty": "Es wurden keine Vorlagen gefunden, die Ihren Kriterien entsprechen.",
-    "downloadCount": "{{count}} Downloads",
-    "actions": {
-      "useTemplate": "Vorlage verwenden"
     }
   },
   "scriptVersionHistory": {
@@ -1362,8 +1272,8 @@
       "title_other": "{{formatted}} Skripte löschen",
       "question_one": "„{{name}}“ löschen?",
       "question_other": "Diese {{formatted}} Skripte löschen?",
-      "consequence_one": "Aufträge und Abläufe, die es verwenden, können es nicht mehr ausführen. Nach der Bestätigung können Sie dies 5 Sekunden lang rückgängig machen.",
-      "consequence_other": "Aufträge und Abläufe, die sie verwenden, können sie nicht mehr ausführen. Nach der Bestätigung können Sie dies 5 Sekunden lang rückgängig machen.",
+      "consequence_one": "Aufträge und Abläufe, die es verwenden, können es nicht mehr ausführen. Nach der Bestätigung können Sie dies 20 Sekunden lang rückgängig machen.",
+      "consequence_other": "Aufträge und Abläufe, die sie verwenden, können sie nicht mehr ausführen. Nach der Bestätigung können Sie dies 20 Sekunden lang rückgängig machen.",
       "skipped": "Skripte, die nicht gelöscht werden können, werden übersprungen und anschließend genannt.",
       "waiting_one": "„{{name}}“ wird gelöscht…",
       "waiting_other": "{{formatted}} Skripte werden gelöscht…",

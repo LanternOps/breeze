@@ -124,6 +124,51 @@ describe('TicketQueueList non-default chips', () => {
   });
 });
 
+describe('TicketQueueList on a tablet', () => {
+  const row = (over = {}) => render(
+    <TicketQueueList
+      tickets={[makeTicket({ id: 'tk-t', subject: 'Cannot print', ...over })]}
+      selectedId={null} onSelect={vi.fn()} loading={false} bulkSelectedIds={new Set()} onToggleSelect={vi.fn()}
+    />
+  );
+
+  it('keeps the two lines of the phone until the list is about 900px wide', () => {
+    row();
+    const option = screen.getByTestId('ticket-row-tk-t');
+    expect(option).toHaveClass('flex-wrap', '@4xl:flex-nowrap');
+    expect(option).not.toHaveClass('@xl:flex-nowrap');
+    expect(option.firstElementChild).toHaveClass('basis-full', '@4xl:basis-0');
+  });
+
+  it('gives the subject a width of its own: the marks go to the next line before it is cut to nothing', () => {
+    row({ ticketType: 'service_request' });
+    const subject = screen.getByText('Cannot print');
+    expect(subject).toHaveClass('basis-40', 'truncate');
+    // At every width: a line that may not wrap pushes the marks under the owner.
+    expect(subject.parentElement).toHaveClass('flex-wrap');
+    expect(subject.parentElement!.className).not.toContain('flex-nowrap');
+  });
+
+  it('shows the tick box where there is no pointer to hover with, with room for a finger', () => {
+    row();
+    const box = screen.getByTestId('ticket-select-tk-t');
+    expect(box).toHaveClass('opacity-0', '[@media(hover:none)]:opacity-100');
+    // The whole gutter takes the tap; with a mouse it still opens the ticket.
+    expect(box.parentElement!.tagName).toBe('LABEL');
+    expect(box.parentElement).toHaveClass('w-9', 'inset-y-0', 'pointer-events-none', '[@media(hover:none)]:pointer-events-auto');
+  });
+
+  it('a tap beside the tick box, in its gutter, ticks the ticket and does not open it', () => {
+    const onSelect = vi.fn();
+    const onToggleSelect = vi.fn();
+    render(<TicketQueueList tickets={[makeTicket({ id: 'tk-t' })]} selectedId={null} onSelect={onSelect} loading={false} bulkSelectedIds={new Set()} onToggleSelect={onToggleSelect} />);
+    fireEvent.click(screen.getByTestId('ticket-select-tk-t').parentElement!);
+    expect(onToggleSelect).toHaveBeenCalledTimes(1);
+    expect(onToggleSelect).toHaveBeenCalledWith('tk-t');
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+});
+
 describe('TicketQueueList two-line row', () => {
   it('second line carries org, requester and device; the right cluster carries owner, SLA and age', () => {
     render(

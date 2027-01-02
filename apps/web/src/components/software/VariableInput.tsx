@@ -1,18 +1,11 @@
-import {
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
-import { createPortal } from "react-dom";
+import { useId, useMemo, useRef } from "react";
 import { Braces, AlertTriangle } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
   BUILTIN_INSTALLER_VARIABLES,
   customFieldToken,
   findUnknownTokens,
+  installerGroupLabel,
   type InstallerVariable,
   type InstallerVariableGroup,
 } from "@/lib/installerVariables";
@@ -20,6 +13,7 @@ import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
 import { findVariableTokens, variableToken } from "@breeze/shared";
 import type { TenantVariableEntry } from "@/lib/tenantVariableTokens";
+import { VariableMenu } from "../scripts/TenantVariableMenu";
 export interface DeviceCustomField {
   fieldKey: string;
   name: string;
@@ -57,9 +51,8 @@ const GROUP_ORDER: InstallerVariableGroup[] = [
 ];
 /**
  * A single-line text input for installer URLs / silent args that accepts
- * `{{...}}` deploy-time variables. Adds an "Insert variable" menu (rendered in a
- * portal with fixed positioning so it never clips inside a scrollable modal) and
- * a live warning when the string contains a token the resolver won't recognize.
+ * `{{...}}` deploy-time variables. Adds an "Insert variable" menu
+ * (`VariableMenu`) and a live warning when the string contains a token the resolver won't recognize.
  */
 export default function VariableInput({
   value,
@@ -74,14 +67,10 @@ export default function VariableInput({
 }: VariableInputProps) {
   useTranslation("policies");
   const inputRef = useRef<HTMLInputElement>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
-  const [open, setOpen] = useState(false);
-  const [coords, setCoords] = useState<{
-    top: number;
-    left: number;
-    width: number;
-  }>();
+  // Tab into a field selects all of its text. A variable then goes after the
+  // text: only a selection that the person made is replaced.
+  const selectedByTab = useRef(false);
+  const pressed = useRef(false);
   const warnId = useId();
   // Its own id so a template carrying BOTH an unknown token and a secret one
   // announces both — a single shared id would drop whichever paragraph lost.
@@ -155,59 +144,16 @@ export default function VariableInput({
     [value, knownKeys, knownVariableKeys],
   );
   const hasTokenWarning = unknownTokens.length > 0 || secretTokens.length > 0;
-  const positionMenu = () => {
-    const rect = triggerRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    const width = 288;
-    // Right-align the menu to the trigger, clamped to the viewport.
-    const left = Math.max(
-      8,
-      Math.min(rect.right - width, window.innerWidth - width - 8),
-    );
-    setCoords({ top: rect.bottom + 4, left, width });
-  };
-  useLayoutEffect(() => {
-    if (open) positionMenu();
-  }, [open]);
-  useEffect(() => {
-    if (!open) return;
-    const onScroll = () => positionMenu();
-    const onPointer = (e: PointerEvent) => {
-      if (
-        !menuRef.current?.contains(e.target as Node) &&
-        !triggerRef.current?.contains(e.target as Node)
-      ) {
-        setOpen(false);
-      }
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.stopPropagation();
-        setOpen(false);
-        triggerRef.current?.focus();
-      }
-    };
-    window.addEventListener("scroll", onScroll, true);
-    window.addEventListener("resize", onScroll);
-    document.addEventListener("pointerdown", onPointer, true);
-    document.addEventListener("keydown", onKey, true);
-    return () => {
-      window.removeEventListener("scroll", onScroll, true);
-      window.removeEventListener("resize", onScroll);
-      document.removeEventListener("pointerdown", onPointer, true);
-      document.removeEventListener("keydown", onKey, true);
-    };
-  }, [open]);
   const insert = (token: string) => {
     const el = inputRef.current;
-    const start = el?.selectionStart ?? value.length;
+    let start = el?.selectionStart ?? value.length;
     const end = el?.selectionEnd ?? value.length;
+    if (selectedByTab.current && start === 0 && end === value.length) start = end;
     const next = value.slice(0, start) + token + value.slice(end);
     onChange(next);
-    setOpen(false);
-    // Restore focus + place caret after the inserted token.
+    el?.focus();
+    // The caret goes behind the token once the field holds the new text.
     requestAnimationFrame(() => {
-      el?.focus();
       const caret = start + token.length;
       el?.setSelectionRange(caret, caret);
     });
@@ -221,6 +167,21 @@ export default function VariableInput({
           type="text"
           value={value}
           onChange={(e) => onChange(e.target.value)}
+          onFocus={() => {
+            selectedByTab.current = !pressed.current;
+          }}
+          onBlur={() => {
+            pressed.current = false;
+          }}
+          onPointerDown={() => {
+            pressed.current = true;
+            selectedByTab.current = false;
+          }}
+          onKeyDown={(e) => {
+            // The Enter that chose a variable, still held, must not submit the form.
+            if (e.key === "Enter" && e.repeat) e.preventDefault();
+            if (e.key !== "Tab" && e.key !== "Shift") selectedByTab.current = false;
+          }}
           placeholder={placeholder}
           aria-invalid={hasTokenWarning || invalid || undefined}
           aria-describedby={
@@ -237,22 +198,32 @@ export default function VariableInput({
             className,
           )}
         />
-        <button
-          ref={triggerRef}
-          type="button"
-          onClick={() => setOpen((o) => !o)}
-          aria-haspopup="menu"
-          aria-expanded={open}
-          title={i18n.t(
+        <VariableMenu
+          groups={grouped.map(([group, list]) => ({
+            id: group.replace(" ", "-"),
+            label: installerGroupLabel(group),
+            rows: list.map((v) => ({
+              id: v.token,
+              label: v.label,
+              detail: v.token,
+              disabled: v.disabled,
+              reason: v.hint,
+            })),
+          }))}
+          onSelect={insert}
+          trigger={
+            <>
+              <Braces className="h-4 w-4" />
+              <span className="hidden sm:inline">
+                {i18n.t("policies:software.variableInput.insertVariable")}
+              </span>
+            </>
+          }
+          triggerTitle={i18n.t(
             "policies:software.variableInput.insertADeployTimeVariable",
           )}
-          className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-md border bg-background px-3 text-xs font-medium text-muted-foreground hover:bg-muted focus:outline-hidden focus:ring-2 focus:ring-ring"
-        >
-          <Braces className="h-4 w-4" />
-          <span className="hidden sm:inline">
-            {i18n.t("policies:software.variableInput.insertVariable")}
-          </span>
-        </button>
+          triggerClassName="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-md border bg-background px-3 text-xs font-medium text-muted-foreground hover:bg-muted focus:outline-hidden focus:ring-2 focus:ring-ring"
+        />
       </div>
 
       {secretTokens.length > 0 && (
@@ -284,52 +255,6 @@ export default function VariableInput({
           </span>
         </p>
       )}
-
-      {open &&
-        coords &&
-        typeof document !== "undefined" &&
-        createPortal(
-          <div
-            ref={menuRef}
-            role="menu"
-            className="fixed z-[60] max-h-80 overflow-y-auto rounded-md border bg-card p-1 shadow-lg"
-            style={{ top: coords.top, left: coords.left, width: coords.width }}
-          >
-            {grouped.map(([group, list]) => (
-              <div key={group} className="py-1">
-                <p className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                  {group}
-                </p>
-                {list.map((v) => (
-                  <button
-                    key={v.token}
-                    type="button"
-                    role="menuitem"
-                    disabled={v.disabled}
-                    aria-disabled={v.disabled || undefined}
-                    onClick={() => insert(v.token)}
-                    className="flex w-full items-baseline justify-between gap-3 rounded px-2 py-1.5 text-left hover:bg-muted focus:bg-muted focus:outline-hidden disabled:cursor-not-allowed disabled:opacity-70 disabled:hover:bg-transparent"
-                  >
-                    <span className="min-w-0">
-                      <span className="block truncate text-sm text-foreground">
-                        {v.label}
-                      </span>
-                      <span className="block truncate font-mono text-[11px] text-muted-foreground">
-                        {v.token}
-                      </span>
-                      {v.hint && (
-                        <span className="mt-0.5 block text-[11px] text-amber-600 dark:text-amber-500">
-                          {v.hint}
-                        </span>
-                      )}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            ))}
-          </div>,
-          document.body,
-        )}
     </div>
   );
 }

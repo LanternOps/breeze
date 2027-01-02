@@ -91,7 +91,17 @@
     "checklistTemplate": "Kontrol listesi şablonu",
     "checklistTemplateNone": "Yok",
     "checklistTemplateAllOrgs": "Tüm kuruluşlar",
-    "checklistTemplateManage": "Kontrol listesi şablonlarını yönet"
+    "checklistTemplateManage": "Kontrol listesi şablonlarını yönet",
+    "ownerNone": "Sorumlu yok",
+    "ownerHelp": "Her oluşumun bileti, bu kuruluşa erişimi varsa bu kişiye atanır.",
+    "ownersFailed": "Kişi listesi yüklenemedi. Sorumlu olduğu gibi kalır.",
+    "ticketCategoryNone": "Kategori yok",
+    "ticketCategoryHelp": "Her oluşumun bileti bu kategoriyi alır.",
+    "ticketCategoriesFailed": "Bilet kategorileri yüklenemedi. Kategori olduğu gibi kalır.",
+    "choicesLoading": "Yükleniyor…",
+    "choiceInactive": "{{name}} (etkin değil)",
+    "choiceUnlisted": "Geçerli seçim (ad bilinmiyor)",
+    "ownerUnusable": "{{name}} (oturum açamaz)"
   },
   "drawer": {
     "title": "Oluşumlar",
@@ -124,13 +134,17 @@
     "linkAgreementLoading": "İmzalı anlaşmalar yükleniyor…",
     "linkAgreementPlaceholder": "İmzalı anlaşma seçin…",
     "linkAgreementEmpty": "Bu kuruluş için henüz imzalı anlaşma yok.",
-    "link": "Bağla"
+    "link": "Bağla",
+    "reportRunNone": "Rapor çalıştırması yok",
+    "reportRunsLoading": "Rapor çalıştırmaları yükleniyor…",
+    "reportRunsEmpty": "Bu kuruluşun kanıt olabilecek tamamlanmış bir rapor çalıştırması yok.",
+    "reportRunsCut": "Listede yalnızca en yeni çalıştırmalar var.",
+    "reportRunsOlder": "Daha eski çalıştırmaları yükle"
   },
   "evidence": {
     "reportRun": "Rapor çalıştırması",
     "document": "Belge",
-    "signedAgreement": "İmzalı anlaşma",
-    "reportRunId": "Rapor çalıştırma kimliği"
+    "signedAgreement": "İmzalı anlaşma"
   },
   "upcoming": {
     "title": "Önümüzdeki 90 gün",
@@ -152,7 +166,9 @@
     "linkFailed": "Belge bağlanamadı.",
     "libraryLoadFailed": "Belge kitaplığı yüklenemedi.",
     "agreementsLoadFailed": "İmzalı anlaşmalar yüklenemedi.",
-    "agreementsForbidden": "İmzalı anlaşmaları görüntüleme izniniz yok."
+    "agreementsForbidden": "İmzalı anlaşmaları görüntüleme izniniz yok.",
+    "reportRunsLoadFailed": "Rapor çalıştırmaları yüklenemedi.",
+    "reportRunsForbidden": "Rapor çalıştırmalarını görüntüleme izniniz yok."
   },
   "confirm": {
     "deactivate": "{{name}} devre dışı bırakılsın mı? Açık oluşumlar kapatılır ve yenileri planlanmaz.",

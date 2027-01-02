@@ -1,12 +1,13 @@
 import { i18n } from '@/lib/i18n';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
-import { useMemo } from 'react';
+import { useId, useMemo } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { meetsPasswordRule } from '@/lib/passwordRule';
 import { cn, widthPercentClass } from '@/lib/utils';
+import { FieldError, FormError, fieldState } from '../auth/FormMessage';
 import { useUnsavedForm } from './unsavedForms';
 
 const createChangePasswordSchema = (t: TFunction) => z
@@ -95,6 +96,10 @@ export default function ChangePasswordForm({
     }
   });
 
+  const currentErrorId = useId();
+  const newErrorId = useId();
+  const confirmErrorId = useId();
+
   const isLoading = useMemo(() => loading ?? isSubmitting, [loading, isSubmitting]);
   const newPasswordValue = watch('newPassword');
   // Not the current password: the browser may fill that in by itself.
@@ -130,7 +135,11 @@ export default function ChangePasswordForm({
 
   return (
     <form
-      onSubmit={handleSubmit(handleFormSubmit)}
+      onSubmit={(event) => {
+        // The button stays focusable while it waits, so Enter still gets here.
+        if (isLoading || isSubmitting) event.preventDefault();
+        else void handleSubmit(handleFormSubmit)(event);
+      }}
       className="space-y-6 rounded-lg border bg-card p-6 shadow-xs"
     >
       <div className="space-y-1">
@@ -142,17 +151,18 @@ export default function ChangePasswordForm({
       <div className="space-y-2">
         <label htmlFor="currentPassword" className="text-sm font-medium">
           {t('changePasswordForm.currentPassword')}</label>
-        <input
-          id="currentPassword"
-          type="password"
-          autoComplete="current-password"
-          placeholder={t('changePasswordForm.enterYourCurrentPassword')}
-          className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-          {...register('currentPassword')}
-        />
-        {errors.currentPassword && (
-          <p className="text-sm text-destructive">{errors.currentPassword.message}</p>
-        )}
+        <div>
+          <input
+            id="currentPassword"
+            type="password"
+            autoComplete="current-password"
+            placeholder={t('changePasswordForm.enterYourCurrentPassword')}
+            className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+            {...register('currentPassword')}
+            {...fieldState(currentErrorId, errors.currentPassword)}
+          />
+          <FieldError id={currentErrorId}>{errors.currentPassword?.message}</FieldError>
+        </div>
       </div>
 
       <div className="space-y-2">
@@ -164,14 +174,13 @@ export default function ChangePasswordForm({
           autoComplete="new-password"
           placeholder={t('changePasswordForm.createANewPassword')}
           className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-          aria-invalid={errors.newPassword ? true : undefined}
-          aria-describedby="newPasswordRule"
+          {...fieldState(newErrorId, errors.newPassword, 'newPasswordRule')}
           {...register('newPassword')}
         />
-        <p id="newPasswordRule" className="text-xs text-muted-foreground">{t('changePasswordForm.passwordRule')}</p>
-        {errors.newPassword && (
-          <p className="text-sm text-destructive">{errors.newPassword.message}</p>
-        )}
+        <div>
+          <p id="newPasswordRule" className="text-xs text-muted-foreground">{t('changePasswordForm.passwordRule')}</p>
+          <FieldError id={newErrorId}>{errors.newPassword?.message}</FieldError>
+        </div>
         <div className="space-y-2">
           <div className="flex items-center justify-between text-xs text-muted-foreground">
             <span>{t('changePasswordForm.passwordStrength')}</span>
@@ -189,35 +198,34 @@ export default function ChangePasswordForm({
       <div className="space-y-2">
         <label htmlFor="confirmPassword" className="text-sm font-medium">
           {t('changePasswordForm.confirmNewPassword')}</label>
-        <input
-          id="confirmPassword"
-          type="password"
-          autoComplete="new-password"
-          placeholder={t('changePasswordForm.reEnterYourNewPassword')}
-          className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-          {...register('confirmPassword')}
-        />
-        {errors.confirmPassword && (
-          <p className="text-sm text-destructive">{errors.confirmPassword.message}</p>
-        )}
+        <div>
+          <input
+            id="confirmPassword"
+            type="password"
+            autoComplete="new-password"
+            placeholder={t('changePasswordForm.reEnterYourNewPassword')}
+            className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+            {...register('confirmPassword')}
+            {...fieldState(confirmErrorId, errors.confirmPassword)}
+          />
+          <FieldError id={confirmErrorId}>{errors.confirmPassword?.message}</FieldError>
+        </div>
       </div>
 
-      {errorMessage && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-          {errorMessage}
-        </div>
-      )}
+      <FormError>{errorMessage}</FormError>
 
-      {successMessage && (
-        <div className="rounded-md border border-success/40 bg-success/10 px-3 py-2 text-sm text-success-ink">
-          {successMessage}
-        </div>
-      )}
+      <div role="status" className="empty:sr-only">
+        {successMessage ? (
+          <div className="rounded-md border border-success/40 bg-success/10 px-3 py-2 text-sm text-success-ink">
+            {successMessage}
+          </div>
+        ) : null}
+      </div>
 
       <button
         type="submit"
-        disabled={isLoading}
-        className="flex h-11 w-full items-center justify-center rounded-md bg-primary text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+        aria-disabled={isLoading || undefined}
+        className="flex h-11 w-full items-center justify-center rounded-md bg-primary text-sm font-medium text-primary-foreground transition hover:opacity-90 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
       >
         {isLoading ? t('changePasswordForm.changingPassword') : (submitLabel ?? t('changePasswordForm.changePassword'))}
       </button>

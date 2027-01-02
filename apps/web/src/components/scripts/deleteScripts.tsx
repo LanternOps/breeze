@@ -1,6 +1,6 @@
 /**
  * Deleting scripts, the same from the row, from ticked rows and from the page
- * of a script: one question, and five seconds in which Undo stops it. The
+ * of a script: one question, and 20 seconds in which Undo stops it. The
  * server has no way to bring a deleted script back, so the request waits.
  */
 import type { ReactNode } from 'react';
@@ -14,7 +14,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { showToast } from '../shared/Toast';
 import { showBulkResult } from '../shared/list/bulkResultToast';
-import { sendAfterUndo, UNDO_MS } from './sendAfterUndo';
+import { sendAfterUndo } from './sendAfterUndo';
 
 /** Said on `window` after a delete, for a list of scripts that is on screen: the page that asked can be gone by then. */
 export const SCRIPTS_DELETED_EVENT = 'breeze:scripts-deleted';
@@ -97,7 +97,7 @@ export function deleteScriptsAfterUndo(scripts: readonly ScriptToDelete[], { t, 
   showToast({
     type: 'undo',
     message: t('scripts:scriptsPage.deletion.waiting', { ...words, count: mine.length }),
-    duration: UNDO_MS,
+    clock: undo.clock,
     onUndo: () => {
       if (!undo()) {
         showToast({ type: 'warning', message: t('scripts:scriptsPage.deletion.tooLate', { ...words, count: mine.length }) });

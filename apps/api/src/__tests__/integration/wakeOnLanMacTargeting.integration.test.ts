@@ -150,4 +150,55 @@ describe('Wake-on-LAN MAC targeting (real Postgres)', () => {
     expect(await wake()).toMatchObject({ ok: true, macs: [29, 30, 31, 32].map(mac) });
   });
 
+  // One report writes every row with the same last_seen, tunnels included.
+  describe('VPN tunnels in the IP history', () => {
+    type Row = typeof deviceIpHistory.$inferInsert;
+    const at = new Date();
+    const lan = (ip: string): Partial<Row> => ({ interfaceName: 'Ethernet', ipAddress: ip, subnetMask: '255.255.255.0', assignmentType: 'dhcp' });
+    const tunnel = (ip: string, over: Partial<Row> = {}): Partial<Row> => ({ interfaceName: 'Tailscale', ipAddress: ip, assignmentType: 'vpn', ...over });
+    // One insert per row, so the rows are stored in this order.
+    async function report(deviceId: string, rows: Partial<Row>[]) {
+      for (const row of rows) {
+        await getTestDb().insert(deviceIpHistory).values({ deviceId, orgId, lastSeen: at, ...row } as Row);
+      }
+    }
+    const wakeAnyRelay = () => withSystemDbAccessContext(() => dispatchWake(target, userId));
+
+    beforeEach(() => network(target, mac(1), 0, true));
+
+    // Postgres may read equal times in the order of storage or of an index,
+    // so both the insertion and the names go each way.
+    it.each([['tunnel first', 'CompanyVPN'], ['LAN first', 'Tailscale']])('finds a relay that has a tunnel and a LAN address of the same time (%s)', async (order, interfaceName) => {
+      await report(target, [lan('192.0.2.20')]);
+      const rows = [tunnel('100.64.0.5', { interfaceName }), lan('192.0.2.30')];
+      await report(rival, order === 'LAN first' ? rows.reverse() : rows);
+      expect(await wakeAnyRelay()).toMatchObject({ ok: true, relayDeviceId: rival, network: '192.0.2.0', broadcast: '192.0.2.255' });
+    });
+
+    it.each(['tunnel first', 'LAN first'])('takes the network to wake from the LAN of the target only (%s)', async order => {
+      // The mask would put the tunnel before the LAN row that has none.
+      const rows = [tunnel('100.64.0.5', { subnetMask: '255.255.255.0' }), { ...lan('192.0.2.20'), subnetMask: null }];
+      await report(target, order === 'LAN first' ? rows.reverse() : rows);
+      expect(await wake()).toMatchObject({ ok: true, network: '192.0.2.0', maskSource: 'fallback_24' });
+    });
+
+    it('does not look for a relay on the tunnel network of the target', async () => {
+      await report(target, [lan('192.0.2.20'), tunnel('100.64.0.5')]);
+      await report(rival, [lan('100.64.0.6')]);
+      expect(await wakeAnyRelay()).toMatchObject({ ok: false, code: 'NO_RELAY', message: expect.stringContaining('any of the 1 candidate') });
+    });
+
+    it('answers for a target with nothing but a tunnel as for one without an address', async () => {
+      const withoutAddress = await wakeAnyRelay();
+      expect(withoutAddress).toMatchObject({ ok: false, code: 'NO_SUBNET' });
+      await report(target, [tunnel('100.64.0.5'), tunnel('fd7a:115c:a1e0::5', { ipType: 'ipv6' })]);
+      expect(await wakeAnyRelay()).toEqual(withoutAddress);
+    });
+
+    it('does not use a relay with nothing but a tunnel', async () => {
+      await report(target, [lan('192.0.2.20')]);
+      await report(rival, [tunnel('192.0.2.30')]);
+      expect(await wakeAnyRelay()).toMatchObject({ ok: false, code: 'NO_RELAY' });
+    });
+  });
 });

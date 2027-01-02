@@ -14,6 +14,7 @@
     "lastDiscovered": "Dernière découverte",
     "never": "Jamais",
     "toolCount": "{{enabled}} sur {{total}} activés",
+    "toolMissing": "Outil manquant",
     "actionsFor": "Autres actions pour {{name}}",
     "deleteTitle": "Supprimer la source d’outils « {{name}} » ?",
     "loadFailed": "Impossible de charger les sources d’outils."
@@ -95,7 +96,14 @@
       "disabled": "Désactivée"
     },
     "stillDiscovering": "La découverte prend plus d’une minute et se poursuit en arrière-plan.",
-    "checkAgain": "Vérifier à nouveau"
+    "checkAgain": "Vérifier à nouveau",
+    "looking": "Recherche d’outils…",
+    "unfinished": "Pas encore terminé.",
+    "lookAgain": "Regarder à nouveau",
+    "found_one": "{{count}} outil trouvé.",
+    "found_other": "{{count}} outils trouvés.",
+    "removedTools_one": "{{count}} outil activé n’est plus proposé par le fournisseur et a été désactivé. La source elle-même fonctionne toujours.",
+    "removedTools_other": "{{count}} outils activés ne sont plus proposés par le fournisseur et ont été désactivés. La source elle-même fonctionne toujours."
   },
   "tools": {
     "heading": "Outils découverts",
@@ -146,7 +154,20 @@
     "test": "Tester",
     "tier1": "Niveau 1 — Lectures",
     "tier2": "Niveau 2 — Agit et journalise (approbation selon la politique)",
-    "tier3": "Niveau 3 — Demande d’abord"
+    "tier3": "Niveau 3 — Demande d’abord",
+    "tierFor": "Niveau de risque : {{name}}",
+    "tierNotSaved": "Non enregistré",
+    "tierNotSavedStatus": "{{name}} : le niveau de risque n'est pas encore enregistré",
+    "tierSave": "Enregistrer",
+    "tierSaveFor": "Enregistrer : niveau de risque de {{name}}",
+    "tierDiscard": "Abandonner",
+    "tierDiscardFor": "Abandonner : niveau de risque de {{name}}",
+    "tierFirst": "Enregistrez ou abandonnez d'abord le niveau de risque",
+    "tierLeave": "Un niveau de risque choisi n'est pas enregistré. Quitter cette page et l'abandonner ?",
+    "enabledFor": "Activé : {{name}}",
+    "testFor": "Tester : {{name}}",
+    "tierDropped": "Votre choix n'a pas été conservé : l'outil a changé",
+    "tierDroppedStatus": "Modifié entre-temps, votre choix de niveau de risque n'a donc pas été conservé : {{names}}"
   },
   "test": {
     "title": "Tester {{tool}}",

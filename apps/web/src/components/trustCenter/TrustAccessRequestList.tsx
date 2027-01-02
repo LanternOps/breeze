@@ -76,7 +76,7 @@ function requestColumns(t: TFunction): ListColumn<TrustAccessRequestItem>[] {
           <span className={`inline-flex rounded-full border px-2 py-0.5 text-xs font-medium ${STATUS_TONE[r.status]}`}>
             {t(/* i18n-dynamic */ `orgRecord.trust.access.status.${r.status}`)}
           </span>
-          {r.expired && <div className="text-xs text-warning" data-testid={`trust-access-expired-${r.id}`}>{t('orgRecord.trust.access.expired')}</div>}
+          {r.expired && <div className="text-xs text-warning-ink" data-testid={`trust-access-expired-${r.id}`}>{t('orgRecord.trust.access.expired')}</div>}
           {r.status === 'approved' && <div className="text-xs text-muted-foreground">{t('orgRecord.trust.access.downloads', { count: r.downloadCount })}</div>}
         </div>
       ),

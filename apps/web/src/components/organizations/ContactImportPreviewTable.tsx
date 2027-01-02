@@ -277,6 +277,7 @@ export default function ContactImportPreviewTable({
                 <input
                   type="checkbox"
                   data-testid={`${testIdPrefix}-select-${r.index}`}
+                  aria-label={t('common:list.selection.selectRow', { name: r.name || r.email || r.index + 1 })}
                   checked={selected.has(r.index)}
                   disabled={!isContactRowSelectable(r)}
                   onChange={() => toggleRow(r)}

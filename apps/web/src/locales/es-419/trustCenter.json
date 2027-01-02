@@ -6,5 +6,23 @@
     "unpublishedNote": "Publica tu página para habilitar la exportación.",
     "failed": "No se pudo descargar la exportación. Inténtalo de nuevo.",
     "publishedOnlyNote": "Exporta lo que muestra tu página pública."
-  }
+  },
+  "conflict": {
+    "title": "“{{field}}” se cambió en otro lugar mientras tanto. Elija qué valor conservar.",
+    "saved": "Guardado ahora",
+    "own": "Su valor",
+    "useSaved": "Usar el valor guardado",
+    "keepMine": "Conservar el mío",
+    "takenOver": "Cambiado en otro lugar mientras tanto y actualizado aquí: {{fields}}.",
+    "empty": "Vacío",
+    "unread": "La página se cambió mientras tanto y no se pudo volver a leer. No se guardó nada y su texto se conserva. Guarde de nuevo en un momento.",
+    "changedAgain": "La página cambió otra vez mientras guardaba. No se guardó nada y su texto se conserva. Guarde de nuevo.",
+    "switchSetBack": "Esta configuración se cambió en otro lugar mientras tanto, por lo que su interruptor volvió a su posición anterior. Revise el estado actual y vuelva a cambiarlo.",
+    "declarationChanged": "Esta declaración se cambió en otro lugar mientras tanto y no se retiró. Revise primero la actual.",
+    "switchUnread": "La página se cambió mientras tanto y no se pudo volver a leer, por lo que su interruptor volvió a su posición anterior. Inténtelo de nuevo en un momento.",
+    "switchChangedAgain": "La página cambió otra vez mientras se guardaba su interruptor, por lo que volvió a su posición anterior. Cámbielo de nuevo.",
+    "pageChanged": "La página se cambió en otro lugar mientras tanto, por lo que no se guardó nada. Revise el estado actual e inténtelo de nuevo.",
+    "notSavedAway": "{{section}}: no se guardó. La página del Centro de confianza se cambió en otro lugar mientras tanto. Abra el Centro de confianza e ingrese su cambio de nuevo."
+  },
+  "rereadFailed": "No se pudo volver a leer la página. Lo que ve puede estar desactualizado; su texto sin guardar se conserva."
 }

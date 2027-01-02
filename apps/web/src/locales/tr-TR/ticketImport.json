@@ -3,7 +3,7 @@
     "title": "Biletleri içe aktar",
     "subtitle": "Başka bir yardım masasındaki biletleri Breeze'e, her seferinde bir kaynaktan aktarın.",
     "loading": "Yükleniyor…",
-    "denied": "Bilet içe aktarma, tüm kuruluşlara erişimi olan iş ortağı yöneticilerine açıktır.",
+    "denied": "Biletleri içe aktarmak için kuruluşları görüntüleme ve düzenleme izni ve tüm kuruluşlara erişim gerekir.",
     "back": "Biletlere dön",
     "allSources": "Tüm kaynaklar",
     "currentSource": "Kaynak: {{label}}",
@@ -406,7 +406,7 @@
   },
   "close": {
     "title": "Pencereyi kapat",
-    "intro": "E-posta Breeze'e yönlendirildiğinde pencereyi kapatın. Her kuruluş ardından aktarım özetini alır.",
+    "intro": "E-posta Breeze'e yönlendirildiğinde pencereyi kapatın. Bu sayfa ardından her kuruluş için nelerin aktarıldığını gösterir. Müşterilerinize hiçbir şey gönderilmez.",
     "noWindow": "Bu kaynağın taşıma penceresi yok.",
     "runActive": "Hâlâ bir çalıştırma sürüyor: pencere kapanınca durur.",
     "liveCounts": "Şu ana kadar aktarılan (pencere {{ends}} tarihinde biter):",

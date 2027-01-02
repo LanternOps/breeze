@@ -5,8 +5,10 @@ import NotificationChannelList, { type NotificationChannel } from '../Notificati
 import NotificationChannelForm, { type NotificationChannelFormValues } from '../NotificationChannelForm';
 import { ActionError } from '../../../lib/runAction';
 import { useCloseWhenSiteLimited } from '../../../lib/siteLimit';
-import { fetchChannelRoutingImpact, runChannelDelete, runChannelSave, runChannelTest, type ChannelRoutingImpact } from './deliveryActions';
+import { fetchChannelRoutingImpact, runChannelDelete, runChannelSave, runChannelTest, type ChannelRoutingImpact, type EscalationPolicy, type RoutingRule } from './deliveryActions';
 import { formSecretValue, isRedactedSecret } from '../../../lib/redactedSecret';
+import { scrollWithinNearest } from '../../../lib/scrollWithin';
+import { borrow } from '../../shared/states/StateRegion';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import { Drawer } from '../../shared/Drawer';
 import { DiscardQuestion, LinkFailed } from './RecordFormParts';
@@ -49,8 +51,21 @@ function settingsWithoutField({ type, config }: NotificationChannel): Record<str
     name !== 'headers' && !FORM_SETTINGS[type].includes(name) && !isRedactedSecret(value)));
 }
 
-export default function ChannelsSection({ channels, siteLimited = false, currentOrgId, isPartnerScope, defaultOwnerScope, onChanged, onUnauthorized }: {
+/** The `id` of the page's routing section. */
+const ROUTING_SECTION = 'delivery-routing';
+function goToRouting(): void {
+  const section = document.getElementById(ROUTING_SECTION);
+  const target = section?.querySelector<HTMLElement>('h2') ?? section;
+  if (!target) return;
+  scrollWithinNearest(target, { block: 'start' });
+  borrow(target, { tabindex: '-1' });
+  target.focus({ preventScroll: true });
+}
+
+export default function ChannelsSection({ channels, routing, siteLimited = false, currentOrgId, isPartnerScope, defaultOwnerScope, onChanged, onUnauthorized }: {
   channels: NotificationChannel[];
+  /** Every routing row and escalation policy that the person can see. Absent while one of the lists is not known, or may be incomplete. */
+  routing?: { rules: readonly RoutingRule[]; policies: readonly EscalationPolicy[] };
   /** The person is limited to some sites: they see the channels, and change and test none. */
   siteLimited?: boolean;
   currentOrgId: string | null;
@@ -74,6 +89,16 @@ export default function ChannelsSection({ channels, siteLimited = false, current
   // 'pending' and 'failed' keep the dialog from deleting silently before the routing check has answered (#12002).
   const [impact, setImpact] = useState<{ channelId: string; result: ChannelUse | 'pending' | 'failed' } | null>(null);
   const asked = useRef(0);
+  // Only for a channel of an organization: a row of any organization can select one of the whole partner,
+  // and the lists do not hold the rows of every organization.
+  const selected = routing && new Set([
+    ...routing.rules.flatMap((rule) => (rule.enabled ? rule.channelIds : [])),
+    // Not proof that it gets alerts, but then it is not for us to say that it gets none.
+    ...routing.policies.flatMap((policy) => (policy.inherited !== true && Array.isArray(policy.steps) ? policy.steps.flatMap((step) => step?.channelIds ?? []) : [])),
+  ]);
+  const getsNoAlerts = selected && !siteLimited
+    ? (channel: NotificationChannel) => channel.enabled && !selected.has(channel.id) && channel.orgId !== null
+    : undefined;
   const handleCreate = () => {
     setChannelOwnerScope(defaultOwnerScope);
     setError(undefined);
@@ -380,7 +405,7 @@ export default function ChannelsSection({ channels, siteLimited = false, current
       )}
       {/* The notice of the page says why a link opens no form for a person limited to some sites. */}
       {form.missing && !creating && !siteLimited && <LinkFailed testId="channel-link-failed" message={t('deliveryPage.channelLinkFailed')} />}
-      <NotificationChannelList channels={channels}
+      <NotificationChannelList channels={channels} getsNoAlerts={getsNoAlerts} onGoToRouting={goToRouting}
         {...(siteLimited ? {} : { onEdit: handleEdit, onDelete: handleDelete, onTest: handleTest, onCreate: handleCreate })} />
       <Drawer
         open={formOpen} onClose={requestClose} closeDisabled={submitting} width="max-w-3xl" dataTestId="channel-drawer"
@@ -446,6 +471,11 @@ export default function ChannelsSection({ channels, siteLimited = false, current
               {t('notificationChannelsPage.deleteReducesRoutingRules', { count: shownImpact.reduced.length, names: names(shownImpact.reduced) })}
             </p>
           )}
+          {shownImpact?.hiddenRules ? (
+            <p data-testid="channel-delete-hidden-rules" className="text-muted-foreground">
+              {t('notificationChannelsPage.deleteHiddenRules', { count: shownImpact.hiddenRules })}
+            </p>
+          ) : null}
           {stopped.length > 0 && (
             <p data-testid="channel-delete-policies" className="font-medium text-warning-ink">
               {t('notificationChannelsPage.deleteStopsPolicies', { count: stopped.length, names: names(stopped) })}

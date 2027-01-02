@@ -71,7 +71,7 @@ beforeEach(() => {
 });
 
 const signIn = (grants: readonly string[], canManagePartnerWide = true) => {
-  authState.user = { id: 'u-1', canManagePartnerWide, permissions: grants.map((g) => ({ resource: g.split(':')[0], action: g.split(':')[1] })) };
+  authState.user = { id: 'u-1', canManagePartnerWide, permissions: ['organizations:read', ...grants].map((g) => ({ resource: g.split(':')[0], action: g.split(':')[1] })) };
 };
 
 // What explains a setting, can be copied, shows a typed password or pages a list changes nothing.
@@ -200,5 +200,23 @@ describe('the fields of a partner settings tab go by the right to save that tab'
     expect(screen.getByTestId('partner-settings-save')).toBeEnabled();
     fireEvent.click(screen.getByTestId('partner-settings-save'));
     await waitFor(() => expect(writes()).toEqual(['PATCH /orgs/partners/me']));
+  });
+});
+
+describe('a person who may not read the partner settings', () => {
+  it('gets "no access" without "Try again", and nothing is asked', async () => {
+    authState.user = { id: 'u-1', canManagePartnerWide: true, permissions: [{ resource: 'billing', action: 'manage' }] };
+    render(<PartnerSettingsPage />);
+    expect(screen.getByTestId('partner-settings-denied')).toBeInTheDocument();
+    expect(screen.queryByText(/retry|try again/i)).toBeNull();
+    await new Promise((resolve) => { setTimeout(resolve, 0); });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('is not told so while the permissions are not known', async () => {
+    authState.user = { id: 'u-1', canManagePartnerWide: true, permissions: undefined };
+    render(<PartnerSettingsPage />);
+    expect(screen.queryByTestId('partner-settings-denied')).toBeNull();
+    expect(await screen.findByTestId('partner-settings-header')).toBeInTheDocument();
   });
 });

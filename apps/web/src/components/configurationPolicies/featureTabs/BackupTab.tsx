@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo, useRef, useId } from "react";
+import { useState, useEffect, useCallback, useId, useMemo, useRef } from "react";
 import {
   HardDrive,
   Plus,
@@ -14,6 +14,7 @@ import type { FeatureTabProps } from "./types";
 import { FEATURE_META } from "./types";
 import { useFeatureLink } from "./useFeatureLink";
 import FeatureTabShell from "./FeatureTabShell";
+import { scheduledTimeOutsideWindow } from "./backupScheduleWindow";
 import { CommaListInput, NumberInput } from "./DraftInputs";
 import { useChangeForPolicy } from "./useChangeForPolicy";
 import { featureEditProps } from "./featureEditAction";
@@ -743,6 +744,22 @@ export default function BackupTab({
   const [advancedOpen, setAdvancedOpen] = useState(() =>
     hasAdvancedValues(settings),
   );
+
+  const scheduleId = useId();
+  const outsideWindow = scheduledTimeOutsideWindow(
+    settings.scheduleTime,
+    settings.backupWindowStart,
+    settings.backupWindowEnd,
+  );
+  const outsideWindowText =
+    outsideWindow &&
+    i18n.t(
+      "policies:configurationPolicies.featureTabs.backupTab.timeOutsideWindow",
+      outsideWindow,
+    );
+  const outsideWindowDescription = outsideWindow
+    ? `${scheduleId}-outside`
+    : undefined;
 
   // Backup mode and targets
   const [backupMode, setBackupMode] = useState<string>(
@@ -2073,6 +2090,9 @@ export default function BackupTab({
                     }
                     pendingValue={pendingPath}
                     onPendingChange={setPendingPath}
+                    inputLabel={i18n.t(
+                      "policies:configurationPolicies.featureTabs.backupTab.backupPaths",
+                    )}
                     placeholder={i18n.t(
                       "policies:configurationPolicies.featureTabs.backupTab.cUsersOrHomeOrEtc",
                     )}
@@ -2165,6 +2185,9 @@ export default function BackupTab({
                         settings.excludePatterns.filter((p) => p !== v),
                       )
                     }
+                    inputLabel={i18n.t(
+                      "policies:configurationPolicies.featureTabs.backupTab.exclusionPatterns",
+                    )}
                     placeholder={i18n.t(
                       "policies:configurationPolicies.featureTabs.backupTab.tmpOrLogs",
                     )}
@@ -2307,13 +2330,17 @@ export default function BackupTab({
                 </select>
               </div>
               <div>
-                <label htmlFor={`${fieldId}-time`} className="text-xs text-muted-foreground">
+                <label
+                  htmlFor={`${scheduleId}-time`}
+                  className="text-xs text-muted-foreground"
+                >
                   {i18n.t(
                     "policies:configurationPolicies.featureTabs.backupTab.time",
                   )}
                 </label>
                 <input
-                  id={`${fieldId}-time`}
+                  id={`${scheduleId}-time`}
+                  aria-describedby={outsideWindowDescription}
                   type="time"
                   value={settings.scheduleTime}
                   onChange={(e) => update("scheduleTime", e.target.value)}
@@ -2363,6 +2390,17 @@ export default function BackupTab({
             <p className="mt-2 text-xs text-muted-foreground">
               {scheduleDescription(settings)}
             </p>
+            {/* Always there, so that a screen reader hears the warning when it comes. */}
+            <div role="status" data-testid="backup-window-status">
+              {outsideWindowText && (
+                <p
+                  id={outsideWindowDescription}
+                  className="mt-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning-ink"
+                >
+                  {outsideWindowText}
+                </p>
+              )}
+            </div>
           </div>
 
           <div>
@@ -2603,13 +2641,17 @@ export default function BackupTab({
                   </p>
                   <div className="mt-3 grid gap-4 sm:grid-cols-2">
                     <div>
-                      <label htmlFor={`${fieldId}-startTime`} className="text-xs text-muted-foreground">
+                      <label
+                        htmlFor={`${scheduleId}-startTime`}
+                        className="text-xs text-muted-foreground"
+                      >
                         {i18n.t(
                           "policies:configurationPolicies.featureTabs.backupTab.startTime",
                         )}
                       </label>
                       <input
-                        id={`${fieldId}-startTime`}
+                        id={`${scheduleId}-startTime`}
+                        aria-describedby={outsideWindowDescription}
                         type="time"
                         value={settings.backupWindowStart}
                         onChange={(e) =>
@@ -2619,13 +2661,17 @@ export default function BackupTab({
                       />
                     </div>
                     <div>
-                      <label htmlFor={`${fieldId}-endTime`} className="text-xs text-muted-foreground">
+                      <label
+                        htmlFor={`${scheduleId}-endTime`}
+                        className="text-xs text-muted-foreground"
+                      >
                         {i18n.t(
                           "policies:configurationPolicies.featureTabs.backupTab.endTime",
                         )}
                       </label>
                       <input
-                        id={`${fieldId}-endTime`}
+                        id={`${scheduleId}-endTime`}
+                        aria-describedby={outsideWindowDescription}
                         type="time"
                         value={settings.backupWindowEnd}
                         onChange={(e) =>
@@ -2635,6 +2681,14 @@ export default function BackupTab({
                       />
                     </div>
                   </div>
+                  {outsideWindowText && (
+                    <p
+                      data-testid="backup-window-warning"
+                      className="mt-3 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning-ink"
+                    >
+                      {outsideWindowText}
+                    </p>
+                  )}
                 </div>
               </div>
             )}

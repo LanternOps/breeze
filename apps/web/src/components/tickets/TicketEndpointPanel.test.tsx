@@ -38,6 +38,7 @@ const json = (payload: unknown, ok = true, status = ok ? 200 : 500): Response =>
   ({ ok, status, json: vi.fn().mockResolvedValue(payload) }) as unknown as Response;
 
 const READ = { resource: 'devices', action: 'read' };
+const ALERTS = { resource: 'alerts', action: 'read' };
 const REMOTE = { resource: 'remote', action: 'access' };
 
 const twoHoursAgo = () => new Date(Date.now() - 2 * 60 * 60_000).toISOString();
@@ -82,7 +83,7 @@ const baseProps = {
 beforeEach(() => {
   vi.clearAllMocks();
   remoteProps.last = null;
-  authState.permissions = [READ, REMOTE];
+  authState.permissions = [READ, REMOTE, ALERTS];
 });
 
 describe('TicketEndpointPanel', () => {
@@ -126,6 +127,20 @@ describe('TicketEndpointPanel', () => {
     });
   });
 
+  it('names the user of the active RDP session, not the one whose console session is disconnected', async () => {
+    const base = { loginAt: null, idleMinutes: 0, lastActivityAt: null, updatedAt: null };
+    mockDevice(ONLINE, {
+      sessions: [
+        { ...base, id: 's-1', username: 'jdoe', sessionType: 'console', osSessionId: '1', activityState: 'disconnected' },
+        { ...base, id: 's-2', username: 'asmith', sessionType: 'rdp', osSessionId: '2', activityState: 'active' },
+      ],
+    });
+    render(<TicketEndpointPanel {...baseProps} />);
+
+    await waitFor(() => expect(screen.getByTestId('ticket-endpoint-user')).toHaveTextContent('asmith'));
+    expect(screen.getByTestId('ticket-endpoint-user')).not.toHaveTextContent('jdoe');
+  });
+
   it('online with no one signed in and no alerts says so quietly', async () => {
     mockDevice({ ...ONLINE, pendingReboot: false });
     render(<TicketEndpointPanel {...baseProps} />);
@@ -155,7 +170,7 @@ describe('TicketEndpointPanel', () => {
     mockDevice(403);
     render(<TicketEndpointPanel {...baseProps} />);
     await waitFor(() => expect(screen.queryByTestId('ticket-endpoint-loading')).toBeNull());
-    expect(screen.getByTestId('ticket-workbench-device-link')).toHaveTextContent('e2e-windows.local');
+    expect(screen.getByText('e2e-windows.local')).toBeInTheDocument();
     expect(screen.queryByTestId('ticket-endpoint-status')).toBeNull();
     expect(screen.queryByTestId('connect-desktop-mock')).toBeNull();
     const urls = fetchMock.mock.calls.map((c) => String(c[0]));
@@ -167,7 +182,7 @@ describe('TicketEndpointPanel', () => {
     authState.permissions = [];
     mockDevice(ONLINE);
     render(<TicketEndpointPanel {...baseProps} />);
-    expect(screen.getByTestId('ticket-workbench-device-link')).toHaveTextContent('e2e-windows.local');
+    expect(screen.getByText('e2e-windows.local')).toBeInTheDocument();
     expect(screen.queryByTestId('ticket-endpoint-loading')).toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -262,4 +277,58 @@ describe('TicketEndpointPanel', () => {
     expect(await screen.findByTestId('ticket-endpoint-status')).toHaveTextContent('Online');
     expect(screen.queryByTestId('ticket-endpoint-failed')).toBeNull();
   });
+});
+
+describe('TicketEndpointPanel for a person who may not read devices (#14905)', () => {
+  beforeEach(() => { authState.permissions = []; });
+
+  it('offers no device to link, and says that there is none', () => {
+    render(<TicketEndpointPanel {...baseProps} deviceId={null} deviceHostname={null} />);
+    expect(screen.getByTestId('ticket-endpoint-none')).toBeInTheDocument();
+    expect(screen.queryByTestId('ticket-workbench-device-edit')).toBeNull();
+    expect(screen.queryByTestId('ticket-workbench-device-unlink')).toBeNull();
+  });
+
+  it('offers no other device, but the linked one can still be taken off', () => {
+    render(<TicketEndpointPanel {...baseProps} />);
+    expect(screen.queryByTestId('ticket-workbench-device-edit')).toBeNull();
+    fireEvent.click(screen.getByTestId('ticket-workbench-device-unlink'));
+    expect(baseProps.onUnlinkDevice).toHaveBeenCalledTimes(1);
+  });
+
+  it('names the device as text, without a link to a refused page', () => {
+    render(<TicketEndpointPanel {...baseProps} />);
+    expect(screen.getByText('e2e-windows.local')).toBeInTheDocument();
+    expect(screen.queryByRole('link')).toBeNull();
+  });
+
+  it('offers nothing on a merged ticket', () => {
+    render(<TicketEndpointPanel {...baseProps} readOnly />);
+    expect(screen.queryByTestId('ticket-workbench-device-unlink')).toBeNull();
+  });
+
+  it('a person who may read devices keeps the editor', () => {
+    authState.permissions = [READ];
+    mockDevice(ONLINE);
+    render(<TicketEndpointPanel {...baseProps} />);
+    expect(screen.getByTestId('ticket-workbench-device-edit')).toBeInTheDocument();
+  });
+});
+
+it('TicketEndpointPanel names an alert as text for a person who may not read alerts (#14905)', async () => {
+  authState.permissions = [READ];
+  mockDevice(ONLINE, { alerts: [{ id: 'al-1', title: 'Disk C: below 5%', severity: 'critical' }] });
+  render(<TicketEndpointPanel {...baseProps} />);
+  const row = await screen.findByTestId('ticket-endpoint-alert-al-1');
+  expect(row).toHaveTextContent('Disk C: below 5%');
+  expect(row.querySelector('a')).toBeNull();
+  // The device, which they may read, stays a link.
+  expect(screen.getByTestId('ticket-workbench-device-link')).toHaveAttribute('href', '/devices/dev-1');
+});
+
+it('TicketEndpointPanel names the device as text once its page was refused', async () => {
+  mockDevice(403);
+  render(<TicketEndpointPanel {...baseProps} />);
+  await waitFor(() => expect(screen.queryByTestId('ticket-workbench-device-link')).toBeNull());
+  expect(screen.getByText('e2e-windows.local')).toBeInTheDocument();
 });

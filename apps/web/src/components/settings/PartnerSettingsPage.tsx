@@ -51,6 +51,8 @@ import { PartnerSettingsSaveContext } from './partnerSettings/partnerSettingsSav
 import { UnsavedFormsContext, useUnsavedForms } from './unsavedForms';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { PageHeader } from '../shared/PageHeader';
+import AccessDenied from '../shared/AccessDenied';
+import { usePermissions } from '../../lib/permissions';
 import { ReadOnlyNote, useMayChange } from './PermissionFieldset';
 import { useUnsavedGuard } from './partnerSettings/useUnsavedGuard';
 import BadgeLegend from './partnerSettings/BadgeLegend';
@@ -64,7 +66,14 @@ export { runPartnerSave } from './partnerSettings/usePartnersMeUnit';
 /** The cards of these units say by themselves that they can only be read. */
 const NOTES_OF_THEIR_OWN: ReadonlySet<SaveUnitId> = new Set(['callerVerification', 'trustCenter', 'aiFeatureDefaults', 'aiDataPolicy', 'portalAccessPolicy']);
 
+/** Every tab stands on GET /orgs/partners/me, which asks for organizations:read. */
 export default function PartnerSettingsPage() {
+  const { permissions, can } = usePermissions();
+  if (permissions && !can('organizations', 'read')) return <AccessDenied testId="partner-settings-denied" />;
+  return <PartnerSettings />;
+}
+
+function PartnerSettings() {
   usePageHistory();
   const { t } = useTranslation('settings');
   const { currentPartnerId, isLoading: contextLoading, adoptPartnerId } = useOrgStore();

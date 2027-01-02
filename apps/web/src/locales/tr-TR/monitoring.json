@@ -62,7 +62,10 @@
     "builtInHint": "Breeze tarafından sağlandı. Eşikleri düzenleyin, devre dışı bırakın veya silin; geri gelmez.",
     "recommended": {
       "title": "Önerilenler",
-      "description": "Yerleşik monitörleri bir yapılandırma politikasına ekleyin."
+      "description": "Yerleşik monitörleri bir yapılandırma politikasına ekleyin.",
+      "notAttachedFor": "Şunlar için eklenmedi: {{names}}",
+      "notAttachedForMore_one": "Şunlar için eklenmedi: {{names}} ve {{formatted}} kuruluş daha",
+      "notAttachedForMore_other": "Şunlar için eklenmedi: {{names}} ve {{formatted}} kuruluş daha"
     },
     "attachedOne_one": "{{formatted}} yapılandırma politikasına bağlı: uyarıları bu politikanın cihazlarında durur.",
     "attachedOne_other": "{{formatted}} yapılandırma politikasına bağlı: uyarıları bu politikaların cihazlarında durur.",
@@ -503,7 +506,10 @@
       "loadPolicies": "Yapılandırma politikaları yüklenemedi."
     },
     "partnerWideGroups": "Tüm kuruluşlar (iş ortağı genelinde)",
-    "organizationGroups": "Kuruluş grupları"
+    "organizationGroups": "Kuruluş grupları",
+    "inactiveOption": "{{name}} ({{owner}}, etkin değil)",
+    "inactivePolicy": "Bu yapılandırma politikası etkin değil. Etkinleşene kadar hiçbir şey izlenmez.",
+    "openPolicy": "Yapılandırma politikasını aç"
   },
   "policyTab": {
     "title": "Monitörler",

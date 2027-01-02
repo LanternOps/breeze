@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
+import { expectReady, expectWaiting, held } from '../../testUtils/waitingButton';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
@@ -10,6 +11,7 @@ vi.mock('../../stores/auth', () => ({
 import { fetchWithAuth } from '../../stores/auth';
 import { useFeaturesStore } from '../../stores/featuresStore';
 import C2CConnectionWizard from './C2CConnectionWizard';
+import { leavingAsks } from '@/__tests__/leavingAsks';
 
 const fetchMock = vi.mocked(fetchWithAuth);
 
@@ -242,6 +244,8 @@ describe('C2CConnectionWizard: what is sent, and answers that come late', () => 
     let resolve!: (r: Response) => void;
     consent = () => new Promise((r) => { resolve = r; });
     const { unmount } = await toGrant();
+    // What was entered goes with the person to Microsoft: the wizard's own next step.
+    expect(leavingAsks()).toBe(false);
     if (closed) unmount();
     await act(async () => resolve(reply({ url: '#to-microsoft' })));
     expect(window.location.hash).toBe(hash);
@@ -257,7 +261,7 @@ describe('C2CConnectionWizard: what is sent, and answers that come late', () => 
     await act(async () => resolve(reply({ url: '#to-microsoft' })));
     expect(window.location.hash).toBe('');
     next();
-    expect((screen.getByRole('button', { name: /Grant Access with Microsoft/ }) as HTMLButtonElement).disabled).toBe(false);
+    expectReady(screen.getByRole('button', { name: /Grant Access with Microsoft/ }));
   });
 
   it('shows no error of one provider in the steps of the other', async () => {
@@ -309,10 +313,49 @@ describe('C2CConnectionWizard: what is sent, and answers that come late', () => 
     fireEvent.click(screen.getAllByRole('checkbox')[0]!);
     next();
     pick(/Save/);
-    const back = () => screen.getByRole('button', { name: /Back/ }) as HTMLButtonElement;
-    expect(back().disabled).toBe(true);
+    const back = screen.getByRole('button', { name: /Back/ });
+    act(() => back.focus());
+    fireEvent.click(back);
+    expectWaiting(back);
+    expect(screen.getByRole('button', { name: /Save/ })).toBeTruthy();
     await act(async () => resolve(reply({ error: 'no' }, 400)));
-    expect(back().disabled).toBe(false);
+    expectReady(back);
+    expect(back).toHaveFocus();
+  });
+
+  it('Save keeps the focus while it works and after a refusal', async () => {
+    const { promise, answer } = held<Response>();
+    post = () => promise;
+    draw();
+    pick(/Google/);
+    next();
+    credentials();
+    next();
+    fireEvent.click(screen.getAllByRole('checkbox')[0]!);
+    next();
+    const save = screen.getByRole('button', { name: /Save/ });
+    act(() => save.focus());
+    fireEvent.click(save);
+    fireEvent.click(save);
+    expectWaiting(save);
+    await act(async () => answer(reply({ error: 'no' }, 400)));
+    expectReady(save);
+    expect(save).toHaveFocus();
+    expect(calls('/c2c/connections')).toHaveLength(1);
+  });
+
+  it('Grant Access asks once for two presses and keeps the focus, also after a refusal', async () => {
+    const { promise, answer } = held<Response>();
+    consent = () => promise;
+    await toGrant();
+    const grant = screen.getByRole('button', { name: /Microsoft/ });
+    act(() => grant.focus());
+    fireEvent.click(grant);
+    expectWaiting(grant);
+    expect(calls('/c2c/m365/consent-url')).toHaveLength(1);
+    await act(async () => answer(reply({ error: 'no consent today' }, 400)));
+    expectReady(grant);
+    expect(grant).toHaveFocus();
   });
 
   it.each([

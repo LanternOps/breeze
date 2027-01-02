@@ -3,7 +3,7 @@
     "title": "Importar tickets",
     "subtitle": "Traiga los tickets de otra mesa de ayuda a Breeze, un origen a la vez.",
     "loading": "Cargando…",
-    "denied": "La importación de tickets está disponible para los administradores del socio con acceso a todas las organizaciones.",
+    "denied": "Para importar tickets, necesita permiso para ver y editar organizaciones y acceso a todas las organizaciones.",
     "back": "Volver a los tickets",
     "allSources": "Todos los orígenes",
     "currentSource": "Origen: {{label}}",
@@ -406,7 +406,7 @@
   },
   "close": {
     "title": "Cerrar la ventana",
-    "intro": "Cuando el correo apunte a Breeze, cierre la ventana. Cada organización recibe entonces su resumen de importación.",
+    "intro": "Cuando el correo apunte a Breeze, cierre la ventana. Esta página muestra entonces lo que se importó para cada organización. No se envía nada a sus clientes.",
     "noWindow": "Este origen no tiene ventana de migración.",
     "runActive": "Todavía hay una ejecución en curso: se detiene cuando la ventana se cierra.",
     "liveCounts": "Importado hasta ahora (la ventana termina el {{ends}}):",

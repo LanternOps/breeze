@@ -98,7 +98,7 @@ Lists active and recent remote sessions, filterable by status, type, and device.
 
 ### create_remote_session
 
-Opens a new `terminal` or `file_transfer` session to an online device. `desktop` sessions are not created through this tool. Four-eyes approval, same reasoning as `computer_control`: an unattended session is surveillance-grade access. If the organization is not verified for remote control, the tool returns an error rather than opening a session.
+Opens a new `terminal` or `file_transfer` session to an online device. `desktop` sessions are not created through this tool. Four-eyes approval, same reasoning as `computer_control`: an unattended session is surveillance-grade access. If the organization is not verified for remote control, the tool returns an error rather than opening a session. It also returns an error when the device's remote access policy turns off **Remote System Tools**, or when the [session limits](/features/remote-access/#rate-limits) are reached.
 
 ```
 "Open a terminal session to SERVER-DB-02"
@@ -133,9 +133,9 @@ All three device-control tools use a 120-second timeout — the same budget as `
 |------|---------------------|
 | `take_screenshot` | `devices:execute` |
 | `analyze_screen` | `devices:execute` |
-| `computer_control` | `devices:execute` |
-| `list_remote_sessions` | `devices:read` |
-| `create_remote_session` | `devices:execute` |
+| `computer_control` | `devices:execute` and `remote:access` |
+| `list_remote_sessions` | `devices:read` and `remote:access` |
+| `create_remote_session` | `devices:execute` and `remote:access` |
 
 ### Production allowlist
 
@@ -164,7 +164,7 @@ The screen and input tools above can run inside an [AI task](/features/ai-tasks/
 `take_screenshot`, `analyze_screen`, and `computer_control` all use a 120-second timeout. If the device is under heavy load or has a slow connection, retry once it settles.
 
 **"Device not online" error.**
-All five tools on this page require the device to have an active WebSocket connection. Check the device's status in the dashboard; if it shows online but commands still fail, the agent may need to be restarted.
+Every tool on this page except `list_remote_sessions` needs the device to be online. Check the device's status in the dashboard; if it shows online but commands still fail, the agent may need to be restarted.
 
 **Approval request not appearing in the UI.**
 Tier 3 actions emit an `approval_required` event to the AI chat session. `computer_control` and `create_remote_session` requests don't show a self-approve option even for the requester — a different user has to approve from **Action approvals** or the mobile app. See [AI in Breeze → Pending approvals survive a restart](/features/ai/#pending-approvals-survive-a-restart).

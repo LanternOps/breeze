@@ -11,6 +11,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { runAction, ActionError } from '@/lib/runAction';
 import { parseDateOnly } from '@/lib/dateOnly';
 import { formatDate } from '@/lib/dateTimeFormat';
+import { usePermissions } from '@/lib/permissions';
 import { showToast } from '../shared/Toast';
 import { useListFocus } from '../shared/list/useListFocus';
 
@@ -26,6 +27,7 @@ export default function PurchaseDateRow({
   onSaved: (value: string | null) => void;
 }) {
   const { t } = useTranslation('devices');
+  const canWrite = usePermissions().can('devices', 'write');
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
   const [saving, setSaving] = useState(false);
@@ -131,20 +133,22 @@ export default function PurchaseDateRow({
               ) : (
                 <span className="italic text-muted-foreground">{t('deviceInfoTab.purchaseDateNotSet')}</span>
               )}
-              <button
-                type="button"
-                onClick={() => {
-                  setDraft(value ?? '');
-                  setError(null);
-                  setEditing(true);
-                }}
-                data-focus-first=""
-                aria-label={t('deviceInfoTab.editPurchaseDate')}
-                title={t('deviceInfoTab.editPurchaseDate')}
-                className="inline-flex h-7 w-7 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
-              >
-                <Pencil className="h-3.5 w-3.5" />
-              </button>
+              {canWrite && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDraft(value ?? '');
+                    setError(null);
+                    setEditing(true);
+                  }}
+                  data-focus-first=""
+                  aria-label={t('deviceInfoTab.editPurchaseDate')}
+                  title={t('deviceInfoTab.editPurchaseDate')}
+                  className="inline-flex h-7 w-7 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                </button>
+              )}
             </>
           )}
         </dd>

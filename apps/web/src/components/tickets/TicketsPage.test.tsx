@@ -322,13 +322,23 @@ describe('TicketsPage', () => {
     expect(screen.queryByTestId('ticket-row-unread-tk-healthy')).toBeNull();
   });
 
-  it('shows "Import tickets" only to a partner-scope, partner-wide admin (#8313)', async () => {
+  it('shows "Import tickets" only to a partner-scope, partner-wide admin who may edit organizations (#8313)', async () => {
     mockListApi([healthy]);
+    const permissionsBefore = authState.permissions;
+    authState.permissions = [{ resource: 'organizations', action: 'read' }, { resource: 'organizations', action: 'write' }];
     authState.canManagePartnerWide = true;
     const { unmount } = render(<TicketsPage />);
     await screen.findByTestId('ticket-row-tk-healthy');
     expect(screen.getByTestId('tickets-import-button')).toHaveAttribute('href', '/tickets/import');
     unmount();
+
+    // The import changes organizations: whoever only reads them has no button.
+    authState.permissions = [{ resource: 'organizations', action: 'read' }];
+    const reader = render(<TicketsPage />);
+    await screen.findAllByTestId('ticket-row-tk-healthy');
+    expect(screen.queryByTestId('tickets-import-button')).toBeNull();
+    reader.unmount();
+    authState.permissions = [{ resource: '*', action: '*' }];
 
     // A partner user with selected-org access: no button.
     authState.canManagePartnerWide = false;
@@ -347,6 +357,7 @@ describe('TicketsPage', () => {
       view.unmount();
     }
     authState.canManagePartnerWide = undefined;
+    authState.permissions = permissionsBefore;
   });
 
   it('breaching tab requests slaState=breaching from the API', async () => {

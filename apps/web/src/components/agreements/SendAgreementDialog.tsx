@@ -12,7 +12,13 @@ import { fetchAllOrganizationsFrom } from '../../lib/fetchAllOrganizations';
 import { listAllContracts } from '../../lib/listAllContracts';
 import { reportActionError } from '../../lib/reportActionError';
 import { isUnknownOutcome, requireApiAnswer } from '../../lib/unknownOutcome';
-import { listContractTemplates, type ContractTemplateWithLatest } from '../../lib/api/contractTemplates';
+import {
+  getContractTemplate,
+  listContractTemplates,
+  type ContractTemplateDetail,
+  type ContractTemplateWithLatest,
+  type TemplateVersionSummary,
+} from '../../lib/api/contractTemplates';
 import { getContract, type ContractSummary, type ContractDetail } from '../../lib/api/contracts';
 import { AGREEMENT_REQUEST_DEFAULT_EXPIRY_DAYS, type AgreementRequestDefaultsDto } from '@breeze/shared';
 import {
@@ -103,6 +109,9 @@ export default function SendAgreementDialog({ open, onClose, lockedOrgId, locked
   const [lockedContractName, setLockedContractName] = useState('');
   const [templates, setTemplates] = useState<ContractTemplateWithLatest[]>([]);
   const [templatesFailed, setTemplatesFailed] = useState(false);
+  /** Of templates whose newest version is a draft: the published one before it. Null: there is none. */
+  const [publishedBefore, setPublishedBefore] = useState<Record<string, TemplateVersionSummary | null>>({});
+  const [versionsFailed, setVersionsFailed] = useState(false);
   const [contracts, setContracts] = useState<ContractSummary[]>([]);
   const [templateId, setTemplateId] = useState('');
   const [contractId, setContractId] = useState('');
@@ -150,7 +159,7 @@ export default function SendAgreementDialog({ open, onClose, lockedOrgId, locked
     setRecipientsText(''); setCover(''); setExpiry(''); setLabel(''); setTouched(false); setRefused({});
     setDraftId(null); setPreview(null); setPreviewLoading(false); setPreviewError(null); setValues({});
     setLockedContractName(''); setOrgsFailed(false); setContractFailed(false); setContractsFailed(false);
-    setBusy(false); setSendCheck(null);
+    setBusy(false); setSendCheck(null); setPublishedBefore({});
     prefilled.current = '';
   }, [open, lockedContractId]);
 
@@ -291,13 +300,50 @@ export default function SendAgreementDialog({ open, onClose, lockedOrgId, locked
     return () => { cancelled = true; };
   }, [open, orgId]);
 
-  const usable = useMemo(
-    () => templates.filter((tpl) =>
-      tpl.status === 'active'
-      && tpl.latestVersion?.status === 'published'
-      && (tpl.ownerScope === 'partner' || tpl.orgId === orgId)),
+  const inReach = useMemo(
+    () => (orgId ? templates.filter((tpl) => tpl.status === 'active' && (tpl.ownerScope === 'partner' || tpl.orgId === orgId)) : []),
     [templates, orgId],
   );
+  // The list names only the newest version. The server sends the newest published one,
+  // which a template still has after someone started a further draft.
+  useEffect(() => {
+    setVersionsFailed(false);
+    if (!open) return;
+    let cancelled = false;
+    for (const tpl of inReach) {
+      const newest = tpl.latestVersion;
+      if (!newest || newest.status === 'published' || newest.versionNumber <= 1) continue;
+      void (async () => {
+        try {
+          const res = await getContractTemplate(tpl.id);
+          if (cancelled) return;
+          if (res.status === 401) return UNAUTHORIZED();
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const { versions } = ((await res.json()) as { data: ContractTemplateDetail }).data;
+          const published = versions.find((v) => v.status === 'published') ?? null;
+          if (!cancelled) setPublishedBefore((prev) => ({ ...prev, [tpl.id]: published }));
+        } catch (err) {
+          if (cancelled) return;
+          console.warn('[SendAgreementDialog] reading the versions of a template failed', err);
+          setVersionsFailed(true);
+        }
+      })();
+    }
+    return () => { cancelled = true; };
+  }, [open, inReach]);
+
+  const { usable, unpublished } = useMemo(() => {
+    const offered: { id: string; name: string; versionNumber: number }[] = [];
+    let without = 0;
+    for (const tpl of inReach) {
+      const newest = tpl.latestVersion;
+      const published = newest?.status === 'published' ? newest : publishedBefore[tpl.id];
+      if (published) offered.push({ id: tpl.id, name: tpl.name, versionNumber: published.versionNumber });
+      // Undefined: a later draft whose older versions are not read (yet).
+      else if (published === null || !newest || newest.versionNumber <= 1) without += 1;
+    }
+    return { usable: offered, unpublished: without };
+  }, [inReach, publishedBefore]);
   useEffect(() => {
     if (templateId && !usable.some((tpl) => tpl.id === templateId)) setTemplateId('');
   }, [templateId, usable]);
@@ -506,7 +552,7 @@ export default function SendAgreementDialog({ open, onClose, lockedOrgId, locked
   const { requestClose, discardDialog } = useDiscardGuard({
     // What Breeze filled in is not counted. While it is not known whether it was sent,
     // closing deletes nothing: it goes to the list.
-    dirty: sendCheck !== 'unknown' && (
+    dirty: open && sendCheck !== 'unknown' && (
       step2 || pickedOrgId !== '' || templateId !== '' || (!lockedContractId && contractId !== '')
       || cover !== '' || label !== ''
       || (recipientsText !== '' && recipientsText !== prefilled.current)
@@ -555,26 +601,37 @@ export default function SendAgreementDialog({ open, onClose, lockedOrgId, locked
                 )}
               </label>
 
-              <label className="block">
-                <span className="mb-1 block text-sm font-medium text-foreground">{t('agreements.recordSigned.template')}</span>
+              <div>
+                <label htmlFor="agreements-send-template" className="mb-1 block text-sm font-medium text-foreground">{t('agreements.recordSigned.template')}</label>
                 <select
+                  id="agreements-send-template"
                   value={templateId}
                   onChange={(e) => setTemplateId(e.target.value)}
                   disabled={busy || !orgId}
+                  aria-describedby="agreements-send-template-hints"
                   data-testid="agreements-send-template"
                   className={inputCls}
                 >
                   <option value="">{t('agreements.recordSigned.templatePlaceholder')}</option>
                   {usable.map((tpl) => (
                     <option key={tpl.id} value={tpl.id}>
-                      {t('contracts.contractDetail.documents.templateVersion', { name: tpl.name, number: tpl.latestVersion!.versionNumber })}
+                      {t('contracts.contractDetail.documents.templateVersion', { name: tpl.name, number: tpl.versionNumber })}
                     </option>
                   ))}
                 </select>
-                {templatesFailed && (
-                  <span className="mt-1 block text-xs text-destructive">{t('agreements.recordSigned.templatesError')}</span>
-                )}
-              </label>
+                <div id="agreements-send-template-hints">
+                  {(templatesFailed || versionsFailed) && (
+                    <span className="mt-1 block text-xs text-destructive" data-testid="agreements-send-templates-error">
+                      {t('agreements.recordSigned.templatesError')}
+                    </span>
+                  )}
+                  {unpublished > 0 && (
+                    <span className="mt-1 block text-xs text-muted-foreground" data-testid="agreements-send-templates-unpublished">
+                      {t('agreements.send.templatesUnpublished', { count: unpublished })}
+                    </span>
+                  )}
+                </div>
+              </div>
 
               <label className="block">
                 <span className="mb-1 block text-sm font-medium text-foreground">{t('agreements.send.contract')}</span>
@@ -703,7 +760,7 @@ export default function SendAgreementDialog({ open, onClose, lockedOrgId, locked
                 {[
                   selectedTemplate
                     ? t('contracts.contractDetail.documents.templateVersion', {
-                        name: selectedTemplate.name, number: selectedTemplate.latestVersion!.versionNumber,
+                        name: selectedTemplate.name, number: selectedTemplate.versionNumber,
                       })
                     : null,
                   orgName || null,

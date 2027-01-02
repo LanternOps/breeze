@@ -44,7 +44,9 @@
       "hideCost": "Masquer le coût",
       "notStarted": "Non démarré",
       "refreshFailed": "La liste n’a pas pu être mise à jour. Elle montre les exécutions telles qu’elles étaient le {{time}}.",
-      "agentsFailed": "Les agents n’ont pas pu être lus, ce filtre est donc incomplet."
+      "agentsFailed": "Les agents n’ont pas pu être lus, ce filtre est donc incomplet.",
+      "openRun": "Ouvrir l'exécution : {{agent}}, {{time}}",
+      "queuedAt": "en file d'attente depuis {{time}}"
     },
     "detail": {
       "object": "exécution de l'agent",
@@ -139,7 +141,7 @@
     },
     "stop": {
       "action": "Arrêter",
-      "ariaLabel": "Arrêter l'exécution de {{agent}}",
+      "ariaLabel": "Arrêter l'exécution : {{agent}}, {{time}}",
       "confirmTitle": "Arrêter cette exécution?",
       "confirmBody": "L'exécution s'arrête à sa prochaine étape et plus rien ne s'exécute ensuite. Ce qu'elle a déjà fait n'est pas annulé.",
       "confirmBodyAwaitingApproval": "Ses étapes d'approbation en attente sont laissées à un approbateur, qui peut trancher ou les laisser expirer.",
@@ -226,7 +228,9 @@
     "transcriptClientLink": "Paramètres de conservation de l’IA client",
     "transcriptAboveCeiling": "Votre partenaire conserve les conversations de l’IA des techniciens au plus {{days}} jours.",
     "partnerTranscriptHelp": "Choisissez combien de temps les conversations de l’IA des techniciens sont conservées, ou conservez-les indéfiniment. Les organisations peuvent seulement raccourcir cette durée. Une fois l’application de la conservation activée, les conversations plus anciennes perdent leurs messages, titres et détails d’outils lors de l’exécution nocturne.",
-    "invalidDays": "Saisissez un nombre entier de jours."
+    "invalidDays": "Saisissez un nombre entier de jours.",
+    "save": "Enregistrer la politique de données",
+    "discard": "Annuler les changements"
   },
   "partnerServicePrincipals": {
     "title": "Principaux de service",
@@ -1066,7 +1070,6 @@
     "seeBusinessReports": "Voir les rapports d’affaires"
   },
   "partnerSettingsCard": {
-    "title": "Paramètres partenaires",
     "description": "Configurez les valeurs par défaut MSP et les coordonnées."
   },
   "partnerCompany": {
@@ -1844,7 +1847,8 @@
     "deleteExpiredCountOne_other": "Supprimer {{count}} clés d’inscription expirées de {{organization}} ?",
     "deleteExpiredCountAll": "Supprimer {{count}} clés d’inscription expirées ?",
     "deleteExpiredCountAll_one": "Supprimer {{count}} clé d’inscription expirée ?",
-    "deleteExpiredCountAll_other": "Supprimer {{count}} clés d’inscription expirées ?"
+    "deleteExpiredCountAll_other": "Supprimer {{count}} clés d’inscription expirées ?",
+    "newKeyLabel": "Nouvelle clé, affichée une seule fois"
   },
   "emailTemplates": {
     "title": "Modèles de courriel",
@@ -1874,6 +1878,7 @@
       "partner_name": "Nom de l'entreprise",
       "portal_url": "URL du portail",
       "email_only_hint": "Indication courriel uniquement",
+      "reply_hint": "Indication de réponse par courriel",
       "resolution_note": "Note de résolution",
       "quote_number": "Numéro de soumission",
       "quote_title": "Titre de la proposition",
@@ -2550,7 +2555,7 @@
         },
         "enableAssetCheckout": {
           "label": "Vérification des actifs",
-          "description": "Les clients peuvent emprunter et réinstaller les appareils."
+          "description": "Ajoute une page « Equipment » en lecture seule qui énumère les appareils prêtés à la personne connectée. Il n'est pas encore possible d'emprunter ou de retourner des appareils dans le portail."
         },
         "enableSelfService": {
           "label": "Libre-service",
@@ -2566,6 +2571,13 @@
       "title": "Visibilité",
       "description": "Choisissez les renseignements de service que ce client peut voir dans le portail.",
       "enableAll": "Activer toute la visibilité",
+      "notes": {
+        "needsOff": "Nécessite « {{parent}} », qui est désactivé. Activez-le d'abord.",
+        "needs": "Nécessite « {{parent}} ».",
+        "noEffect": "Activé, mais sans effet tant que « {{parent}} » est désactivé.",
+        "alsoOff": "Également désactivés, car ils en ont besoin : {{names}}.",
+        "noPage": "Aucun effet visible pour l'instant : le portail client n'a pas de page pour cela. Tant que l'option est activée, les connexions au portail peuvent déjà lire ces données par l'interface (API) du portail."
+      },
       "toggles": {
         "enableDevices": {
           "label": "Appareils",
@@ -2605,19 +2617,19 @@
         },
         "enableHardwareHealth": {
           "label": "État du matériel",
-          "description": "Affiche l'état des composants, les événements, les disques et la batterie des appareils de votre client."
+          "description": "État des composants, événements, disques et batterie des appareils de votre client."
         },
         "enableHardwareInventory": {
           "label": "Inventaire matériel",
-          "description": "Affiche le fabricant, le modèle, le processeur, la mémoire, les cartes réseau et le nombre de connexions des machines de votre client."
+          "description": "Fabricant, modèle, processeur, mémoire, cartes réseau et nombre de connexions des appareils de votre client."
         },
         "enablePerformanceMetrics": {
           "label": "Mesures de performance",
-          "description": "Affiche en lecture seule les tendances de performance du processeur, de la mémoire, des disques et du réseau des machines de votre client."
+          "description": "Tendances en lecture seule de la performance du processeur, de la mémoire, des disques et du réseau des appareils de votre client."
         },
         "enableSoftwareInventory": {
           "label": "Inventaire logiciel",
-          "description": "Affiche le nom, la version, le fournisseur, la date d'installation et la dernière observation des logiciels sur les appareils du client."
+          "description": "Nom, version, fournisseur, date d'installation et dernière observation des logiciels sur les appareils du client."
         },
         "enableNetworkVisibility": {
           "label": "Visibilité réseau",
@@ -2629,15 +2641,15 @@
         },
         "enableNetworkAlerts": {
           "label": "Alertes réseau",
-          "description": "Affiche dans le portail client le nombre d'alertes actives et les tickets ouverts liés aux actifs réseau."
+          "description": "Nombre d'alertes actives et billets ouverts liés aux actifs réseau."
         },
         "enablePatchDetail": {
           "label": "Détail des correctifs",
-          "description": "Affiche à toutes les connexions au portail de cette organisation les correctifs en attente, installés et en échec de chaque appareil (titre, gravité, version, lien KB). Cela révèle quels postes n'ont pas leurs correctifs. Non activé lorsque vous activez toute la visibilité."
+          "description": "Correctifs en attente, installés et en échec de chaque appareil (titre, gravité, version, lien KB), pour toutes les connexions au portail de cette organisation. Cela révèle quels postes n'ont pas leurs correctifs. Non activé lorsque vous activez toute la visibilité."
         },
         "enableVulnerabilityDetail": {
           "label": "Détail des vulnérabilités",
-          "description": "Affiche à chaque connexion au portail de cette organisation les constats CVE de chaque appareil et leur gravité (ID CVE, description, gravité, score CVSS, disponibilité d’un correctif, statut). Cela révèle quelles machines sont vulnérables. N’est pas activé par Activer toute la visibilité."
+          "description": "Constats CVE de chaque appareil et leur gravité (ID CVE, description, gravité, score CVSS, disponibilité d'un correctif, statut), pour toutes les connexions au portail de cette organisation. Cela révèle quels postes sont vulnérables. Non activé lorsque vous activez toute la visibilité."
         },
         "enablePhysicalPlacement": {
           "label": "Emplacement physique",
@@ -2645,7 +2657,7 @@
         },
         "enableHourBlock": {
           "label": "Heures de soutien",
-          "description": "Affiche les heures prépayées du forfait utilisées et restantes dans la section Utilisation du soutien du client. Nécessite Utilisation du soutien. Non activé lorsque vous activez toute la visibilité."
+          "description": "Affiche les heures prépayées du forfait utilisées et restantes dans la section Utilisation du soutien du client. Non activé lorsque vous activez toute la visibilité."
         }
       }
     },
@@ -5868,7 +5880,8 @@
       "expirationInvalid": "Entrez une date d’expiration valide",
       "expirationPast": "La date d’expiration doit être aujourd’hui ou plus tard",
       "rateLimitInvalid": "La limite de requêtes doit être de 1 ou plus",
-      "scopesRequired": "Sélectionnez au moins un champ d’action"
+      "scopesRequired": "Sélectionnez au moins un champ d’action",
+      "rateLimitWhole": "Saisissez un nombre entier, 1 ou plus"
     },
     "readCustomFieldValues": "Lire les valeurs des champs personnalisés des appareils",
     "writeCustomFieldValues": "Modifier les valeurs des champs personnalisés des appareils",
@@ -6261,8 +6274,6 @@
     "lastUsed": "Dernière utilisation",
     "never": "Jamais",
     "requestFailed": "Demande échouée ({{status}})",
-    "notEnabledTitle": "Les applications connectées ne sont pas activées sur ce serveur",
-    "notEnabledBody": "MCP OAuth est désactivé sur ce serveur. Définissez MCP_OAUTH_ENABLED=true et redémarrez l'API pour autoriser les applications connectées.",
     "revokeConfirm": "Révoquer l’accès pour {{name}} ? Leur jeton d’accès cessera de fonctionner dans les 10 minutes.",
     "revokeConfirmPeople_one": "Révoquer l’accès pour {{name}} ? Elle est utilisée par : {{people}}. L’accès au moyen de cette application cessera dans les 10 minutes, et cette personne devra l’autoriser de nouveau pour continuer.",
     "revokeConfirmPeople_other": "Révoquer l’accès pour {{name}} ? Elle est utilisée par : {{people}}. L’accès au moyen de cette application cessera dans les 10 minutes, et chaque personne devra l’autoriser de nouveau pour continuer.",
@@ -7017,7 +7028,8 @@
     "lastTestSucceeded": "Dernier test réussi",
     "lastTestFailed": "Dernier test échoué",
     "configured": "Configuré",
-    "notConfigured": "Non configuré"
+    "notConfigured": "Non configuré",
+    "belowCost": "{{summary}} — vente à perte"
   },
   "tdSynnexEcExpressPanel": {
     "marginUnavailableCostIn": "Coût en {{currency}} — marge indisponible",
@@ -7491,7 +7503,7 @@
       "notifications": "Notifications",
       "notificationsDescription": "Courriel, Slack, webhooks",
       "ticketing": "Billetterie",
-      "ticketingDescription": "SLA et les dérogations de facturation",
+      "ticketingDescription": "SLA, heures d'ouverture et approbation du client",
       "ai": "IA",
       "aiDescription": "Budget de Breeze AI, limites de fréquence et mode d’approbation"
     },
@@ -7698,7 +7710,7 @@
       "editProvisioning": "Détails de provisionnement",
       "saveDetails": "Enregistrer",
       "cancelEdit": "Annuler",
-      "reviewSubmit": "Prévalider et envoyer",
+      "reviewSubmit": "Vérifier et envoyer",
       "reconcile": "Rapprocher",
       "completed": "Commande terminée"
     },
@@ -7717,7 +7729,6 @@
       "lineAdded": "Produit ajouté à la commande",
       "lineUpdated": "Détails de provisionnement enregistrés",
       "lineRemoved": "Ligne de commande supprimée",
-      "preflightPassed": "Prévalidation Pax8 réussie",
       "submitted": "Commande Pax8 envoyée",
       "submitNeedsAttention": "Certains éléments nécessitent une intervention",
       "reconciled": "Commande Pax8 rapprochée"
@@ -7736,7 +7747,30 @@
       "removeLine": "Impossible de supprimer la ligne de commande.",
       "preflight": "La prévalidation Pax8 a échoué.",
       "submit": "Impossible d’envoyer la commande Pax8.",
-      "reconcile": "Impossible de rapprocher la commande Pax8."
+      "reconcile": "Impossible de rapprocher la commande Pax8.",
+      "submitNotKnown": "On ne sait pas si Pax8 a reçu cette commande. Consultez cette commande et les commandes dans Pax8 avant de l’envoyer de nouveau.",
+      "orderChanged": "Cette commande a changé depuis que vous l’avez ouverte. Consultez-la de nouveau avant de l’envoyer. Rien n’a été commandé.",
+      "notOrdered": "Impossible de relire la commande. Rien n’a été commandé. Réessayez.",
+      "nothingOrdered": "Rien n’a été commandé.",
+      "submitRefused": {
+        "restage": "Un changement de quantité ne correspond plus au contrat dans Breeze. Retirez-le de la commande et préparez-le de nouveau.",
+        "contractLineChanged": "Un abonnement de cette commande est maintenant lié à une autre ligne de contrat. Retirez-le de la commande et préparez-le de nouveau.",
+        "contractLineMissing": "La ligne de contrat d’un article de cette commande n’existe plus.",
+        "baseline": "La quantité du contrat n’a pas pu être notée avant la commande. Réessayez.",
+        "running": "Un autre envoi de cette commande est en cours ou ne s’est pas terminé."
+      }
+    },
+    "submitQuestion": {
+      "title": "Passer cette commande auprès de Pax8?",
+      "message": "La commande pour {{customer}} part chez Pax8 dès que vous confirmez. Vous ne pouvez pas la retirer d’ici.",
+      "messageNoName": "La commande pour cette organisation part chez Pax8 dès que vous confirmez. Vous ne pouvez pas la retirer d’ici.",
+      "confirm": "Passer la commande",
+      "quantity": "Quantité : {{quantity}}",
+      "checked": "Pax8 a vérifié les nouveaux abonnements et n’a trouvé aucune erreur.",
+      "notChecked": "Pax8 ne vérifie que les nouveaux abonnements avant une commande. Les quantités modifiées et les résiliations n’ont pas été vérifiées.",
+      "noPrice": "Cette page ne connaît pas le coût total de la commande. Vous le voyez dans Pax8.",
+      "namesMissing": "Un abonnement dont le nom n’est pas connu figure avec son identifiant Pax8.",
+      "quantityChange": "Quantité : {{quantity}} (avant : {{before}})"
     }
   },
   "orgTicketSettingsEditor": {
@@ -9377,7 +9411,7 @@
   },
   "characterKeyShortcuts": {
     "title": "Raccourcis à touche unique",
-    "description": "Raccourcis à une seule touche comme g puis d, c puis c, /, ? et les touches de la file de tickets. Désactivez-les s'ils entrent en conflit avec un lecteur d'écran ou la saisie vocale. Ctrl/Cmd+K n'est pas concerné.",
+    "description": "Raccourcis à une seule touche comme g puis d, c puis c, /, ? et les touches de la file de tickets. Désactivez-les s'ils entrent en conflit avec un lecteur d'écran ou la saisie vocale. Ctrl/Cmd+K, les flèches, Début, Fin et Entrée ne sont pas concernés.",
     "label": "Activer les raccourcis à touche unique",
     "enabledToast": "Raccourcis à touche unique activés",
     "disabledToast": "Raccourcis à touche unique désactivés",
@@ -9642,6 +9676,8 @@
       "addTags": "Ajouter des étiquettes",
       "noChange": "Aucun changement",
       "unavailableUser": "Utilisateur indisponible",
+      "userNotRead": "Technicien enregistré, le nom n’a pas pu être lu",
+      "usersDenied": "Vous n’avez pas accès à la liste des utilisateurs, vous ne pouvez donc pas choisir de technicien ici.",
       "unavailableStatus": "Statut indisponible",
       "unavailableCategory": "Catégorie indisponible",
       "categoryOff": "{{name}} (désactivée)",

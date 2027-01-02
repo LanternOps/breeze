@@ -13,6 +13,7 @@ import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { Dialog } from "../shared/Dialog";
 import { EntityLink } from "../shared/EntityLink";
 import { ObjectList } from "../shared/list/ObjectList";
+import { useListFocus } from "../shared/list/useListFocus";
 import type { ActionTargets, ListColumn, ObjectAction } from "../shared/list/types";
 import { ScopeBadge } from "../shared/ScopeBadge";
 import { BackupProfileEditor } from "./BackupProfileEditor";
@@ -115,6 +116,10 @@ export default function BackupProfilesTab() {
   const [deleteTarget, setDeleteTarget] = useState<BackupProfile | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteBlockedBy, setDeleteBlockedBy] = useState<ReferencingPolicy[] | null>(null);
+
+  // Here and not in the list alone, which goes with its last profile.
+  const focusRoot = useRef<HTMLDivElement>(null);
+  useListFocus(focusRoot, t("backup:profiles.title"));
 
   const latest = useRef(0);
   const fetchProfiles = useCallback(async () => {
@@ -301,7 +306,7 @@ export default function BackupProfilesTab() {
   ];
 
   return (
-    <div className="space-y-4">
+    <div ref={focusRoot} className="space-y-4">
       {linkProblem && (
         <LinkNotFound text={t("backup:profiles.linkNotFound")} onClose={dismissLinkProblem} testId="backup-profile-link-not-found" />
       )}

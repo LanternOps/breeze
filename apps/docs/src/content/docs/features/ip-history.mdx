@@ -58,7 +58,7 @@ Use **Clear filters** to reset all of the above, and **Refresh** to read the his
 | `ipAddress` | string (max 45) | The IP address |
 | `ipType` | string | `ipv4` or `ipv6` |
 | `assignmentType` | enum | One of `dhcp`, `static`, `vpn`, `link-local`, `unknown` |
-| `macAddress` | string (max 64) | MAC address of the interface (e.g., `00:1A:2B:3C:4D:5E`) -- widened to accommodate longer hardware address formats such as Teredo/ISATAP/InfiniBand |
+| `macAddress` | string (max 64) | MAC address of the interface (e.g., `00:1A:2B:3C:4D:5E`), `null` for a VPN tunnel that has none -- widened to accommodate longer hardware address formats such as Teredo/ISATAP/InfiniBand |
 | `subnetMask` | string (max 45) | Subnet mask or prefix length (the agent does not report it, so it is `null`) |
 | `gateway` | string (max 45) | Default gateway address (`null` when the agent does not know it) |
 | `dnsServers` | string[] | DNS server addresses (up to 8) |
@@ -77,7 +77,7 @@ Use **Clear filters** to reset all of the above, and **Refresh** to read the his
 
 1. **Agent collects current network state**
 
-   During each heartbeat, the agent's IP tracking subsystem calls the inventory collector to enumerate the network interfaces and their IP addresses. Loopback, `veth`, `docker`, and `br-` interfaces are skipped, and so are interfaces without a MAC address, which includes many VPN tunnels. Of each interface, the first IPv4 and the first IPv6 address are recorded. For each address, the agent records the interface name, IP address, IP type, MAC address, and inferred assignment type.
+   During each heartbeat, the agent's IP tracking subsystem calls the inventory collector to enumerate the network interfaces and their IP addresses. Loopback, `veth`, `docker`, and `br-` interfaces are skipped. An interface without a MAC address is skipped too, unless it is up and its name is that of a VPN tunnel (see **VPN Detection** below). Of each interface, the first IPv4 and the first IPv6 address are recorded; for a tunnel without a MAC address, link-local addresses do not count. At most 20 addresses of tunnels without a MAC address are recorded at a time, which matters only on a server with many dial-in clients. For each address, the agent records the interface name, IP address, IP type, MAC address, and inferred assignment type.
 
 2. **Assignment type is determined heuristically**
 
@@ -85,10 +85,10 @@ Use **Clear filters** to reset all of the above, and **Refresh** to read the his
 
    <Tabs>
    <TabItem label="VPN Detection">
-   The interface name is checked against known VPN interface prefixes and keywords. Only an interface that has a MAC address is recorded at all. They are: `tun`, `tap`, `wg`, `ppp`, `utun`, `vpn`, `tailscale`, `zerotier`, `wireguard`, `openvpn`, `anyconnect`, `globalprotect`, `fortinet`, `l2tp`, `pptp`, `ipsec`, `protonvpn`, `nordlynx`, `hamachi`.
+   The interface name is checked against known VPN names. It counts when it starts with `tun`, `tap`, `ppp` or `utun`, or contains `wg`, `vpn`, `tailscale`, `zerotier`, `wireguard`, `openvpn`, `anyconnect`, `globalprotect`, `fortinet`, `l2tp`, `pptp`, `ipsec`, `protonvpn`, `nordlynx`, `hamachi`.
    </TabItem>
    <TabItem label="Link-Local Detection">
-   IPv4 addresses in the `169.254.0.0/16` range are classified as `link-local`. IPv6 link-local addresses (`fe80:`) are not reported.
+   IPv4 addresses in the `169.254.0.0/16` range are classified as `link-local`. On a VPN tunnel without a MAC address they are not reported: a tunnel that is not connected can have one. IPv6 link-local addresses (`fe80:`) are not reported.
    </TabItem>
    <TabItem label="DHCP Detection">
    The agent checks for DHCP lease evidence using OS-specific methods:
@@ -290,7 +290,9 @@ The `device_ip_history` table has the following indexes for efficient querying:
 - Verify the agent is online and sending heartbeats. IP history data is included in the heartbeat payload.
 - Check that the `ipHistoryUpdate` field is present in the heartbeat body. If the agent detects no network interfaces with IP addresses, the field is omitted.
 - On the first heartbeat after enrollment, the agent reports all current addresses as new and the API records them. If there are none, no records are created.
-- An address on an interface without a MAC address, such as many VPN tunnels, is not reported.
+- An address on an interface without a MAC address is reported only when the interface name is that of a VPN tunnel. WireGuard for Windows names the interface after the tunnel, so a tunnel called `office` is not reported and one called `wg-office` is.
+- The address of a VPN tunnel without a MAC address is reported only while the tunnel is up.
+- VPN tunnels without a MAC address appear in the IP history only, not in the device's network inventory or change log.
 
 ### All IPs show as "static" when they should be "dhcp"
 

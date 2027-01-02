@@ -144,7 +144,7 @@
         "cpuUtilization": "Utilizzo CPU",
         "diskUsage": "Utilizzo disco",
         "memoryUtilization": "Utilizzo memoria",
-        "networkThroughput": "Throughput di rete, solo in entrata"
+        "networkThroughput": "Throughput di rete, solo in entrata (byte/s)"
       },
       "metricTypes": {
         "performance": "Prestazioni"

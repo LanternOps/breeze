@@ -1,4 +1,4 @@
-import { useRef, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
@@ -13,6 +13,9 @@ import { nameInitials, NEUTRAL_CHIP_TEXT, statusConfig, priorityConfig, ticketDi
 import { PRIORITY_OPTIONS, STATUS_OPTIONS, assignableUsers, translatedPriorityLabel, type TFunction, type UserOption } from './ticketWorkbenchTypes';
 
 const SELECT = 'h-8 min-w-0 rounded-md border bg-background px-2 py-1 text-xs font-medium leading-tight';
+
+/** The colours of a status and of Normal and Low have an edge of 1.2 to 1.9:1; a field needs 3:1, as the assignee select beside it has. */
+const FIELD_EDGE = 'border-muted-foreground';
 
 const VALUE = 'inline-flex h-8 items-center rounded-md border px-2 text-xs font-medium';
 
@@ -77,7 +80,7 @@ type PlainAction = Pick<RecordAction<TicketDetail>, 'id' | 'label' | 'testId' | 
 
 interface HeaderOptions {
   t: TFunction;
-  /** null = picker hidden (no USERS_READ); the assignee is a label, and More offers Unassign. */
+  /** null = picker hidden (no USERS_READ); the assignee is a label, "Assign to me" stands beside it, and More offers Unassign. */
   assignees: UserOption[] | null;
   merged: boolean;
   canEdit: boolean;
@@ -199,10 +202,12 @@ interface ControlsProps {
   onCustomStatusChange: (statusId: string) => void;
   onPriorityChange: (priority: TicketPriority) => void;
   onAssign: (assigneeId: string | null) => void;
+  /** Given to a person who may not pick from the list of users and does not have the ticket. */
+  onAssignToMe?: () => void;
 }
 
 /** Status, SLA, priority and assignee. Each select shows the ticket's own value: one the server refused never stands here. */
-export function TicketTriageControls({ ticket, config, assignees, merged, canWrite, statusValue, statusColor, onStatusChange, onCustomStatusChange, onPriorityChange, onAssign }: ControlsProps) {
+export function TicketTriageControls({ ticket, config, assignees, merged, canWrite, statusValue, statusColor, onStatusChange, onCustomStatusChange, onPriorityChange, onAssign, onAssignToMe }: ControlsProps) {
   const { t } = useTranslation('tickets');
   // Offer only moves the server accepts (TICKET_STATUS_TRANSITIONS, else 409):
   // the current core status (same-core custom statuses short-circuit the
@@ -210,6 +215,15 @@ export function TicketTriageControls({ ticket, config, assignees, merged, canWri
   // and each allowed target.
   const reachable = (core: TicketStatus) => core === ticket.status || (TICKET_STATUS_TRANSITIONS[ticket.status]?.includes(core) ?? false);
   const assigneeLabel = assigneeName(ticket, assignees, t);
+  // "Assign to me" goes away once it worked. Focus that went with it moves to who has the ticket now.
+  const nameRef = useRef<HTMLSpanElement>(null);
+  const pressedFor = useRef<string | null>(null);
+  const offersMe = onAssignToMe !== undefined;
+  useEffect(() => {
+    if (offersMe || pressedFor.current === null) return;
+    if (pressedFor.current === ticket.id && document.activeElement === document.body) nameRef.current?.focus();
+    pressedFor.current = null;
+  }, [offersMe, ticket.id]);
   return (
     <>
       {/* Status and its live SLA lead. On a phone the native selects size
@@ -233,7 +247,7 @@ export function TicketTriageControls({ ticket, config, assignees, merged, canWri
             value={statusValue}
             onChange={(e) => onCustomStatusChange(e.target.value)}
             disabled={merged}
-            className={cn(SELECT, 'max-sm:[field-sizing:content]', statusConfig[ticket.status].color)}
+            className={cn(SELECT, 'max-sm:[field-sizing:content]', statusConfig[ticket.status].color, FIELD_EDGE)}
             data-testid="ticket-workbench-status"
             aria-label={t('common:labels.status')}
           >
@@ -251,7 +265,7 @@ export function TicketTriageControls({ ticket, config, assignees, merged, canWri
             value={statusValue}
             onChange={(e) => onStatusChange(e.target.value as TicketStatus)}
             disabled={merged}
-            className={cn(SELECT, 'max-sm:[field-sizing:content]', statusConfig[ticket.status].color)}
+            className={cn(SELECT, 'max-sm:[field-sizing:content]', statusConfig[ticket.status].color, FIELD_EDGE)}
             data-testid="ticket-workbench-status"
             aria-label={t('common:labels.status')}
           >
@@ -264,7 +278,7 @@ export function TicketTriageControls({ ticket, config, assignees, merged, canWri
       {canWrite ? <select
         value={ticket.priority}
         onChange={(e) => onPriorityChange(e.target.value as TicketPriority)}
-        className={cn(SELECT, 'max-sm:[field-sizing:content]', priorityConfig[ticket.priority].color)}
+        className={cn(SELECT, 'max-sm:[field-sizing:content]', priorityConfig[ticket.priority].color, (ticket.priority === 'normal' || ticket.priority === 'low') && FIELD_EDGE)}
         disabled={merged}
         data-testid="ticket-workbench-priority"
         aria-label={t('ticketWorkbench.priorityLabel')}
@@ -310,11 +324,21 @@ export function TicketTriageControls({ ticket, config, assignees, merged, canWri
         </select>
         </span>
       ) : ticket.assignedTo ? (
-        <span className="inline-flex h-8 items-center rounded-md border px-2 text-xs" data-testid="ticket-workbench-assignee-name">
+        <span ref={nameRef} tabIndex={-1} className="inline-flex min-h-8 min-w-0 items-center break-words rounded-md border px-2 text-xs" data-testid="ticket-workbench-assignee-name">
           {t('ticketWorkbench.assigneeValue', { assignee: assigneeLabel })}
         </span>
       ) : (
         <span className="inline-flex h-8 items-center rounded-md border px-2 text-xs text-muted-foreground" data-testid="ticket-workbench-unassigned">{t('ticketWorkbench.unassigned')}</span>
+      )}
+      {onAssignToMe && (
+        <button
+          type="button"
+          onClick={() => { pressedFor.current = ticket.id; onAssignToMe(); }}
+          className="inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-md border px-2 text-xs font-medium hover:bg-muted"
+          data-testid="ticket-workbench-assign-me"
+        >
+          {t('ticketQueueList.menu.assignToMe')}
+        </button>
       )}
     </>
   );

@@ -70,6 +70,7 @@ export default function CatalogEnrichButton({
           type="text"
           value={query}
           placeholder={t('longTail.catalog.CatalogEnrichButton.placeholder')}
+          aria-label={t('longTail.catalog.CatalogEnrichButton.placeholder')}
           disabled={disabled || busy}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void run(); } }}

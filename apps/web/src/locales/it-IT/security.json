@@ -154,12 +154,16 @@
     "tempPasswordAlreadyRevealed": "La password temporanea è già stata rivelata.",
     "tempPasswordCopied": "Copiato",
     "tempPasswordCopy": "Copia",
+    "tempPasswordCopyFailed": "La password non è stata copiata. Selezionala qui sopra e copiala a mano prima di chiudere questa finestra.",
     "tempPasswordExpired": "La password temporanea è scaduta senza essere rivelata.",
     "tempPasswordForbidden": "Solo il tecnico che ha richiesto questo reset può rivelare la password.",
+    "tempPasswordLeave": "La password temporanea è ancora aperta e non verrà mostrata di nuovo. Uscire da questa pagina?",
     "tempPasswordReveal": "Rivela password temporanea",
     "tempPasswordRevealFailed": "Rivelazione della password temporanea non riuscita",
+    "tempPasswordRevealing": "Recupero della password temporanea…",
     "tempPasswordShownOnce": "Salvala ora — non verrà mostrata di nuovo. L'utente dovrà cambiarla al prossimo accesso.",
-    "tempPasswordTitle": "Password temporanea"
+    "tempPasswordTitle": "Password temporanea",
+    "tempPasswordUnavailable": "Questa password temporanea non è più disponibile. Reimposta di nuovo la password per ottenerne una nuova."
   },
   "aiRiskRateLimitStatus": {
     "defaultLimit": "(predefinito {{limit}})",
@@ -578,7 +582,6 @@
     "reopen": "Riapri",
     "reopenDone": "\"{{title}}\" è di nuovo aperto per {{org}}.",
     "reopensOnReading": "Un consiglio completato si riapre quando una lettura successiva mostra ancora il problema. Uno ignorato resta tale finché non lo riapri.",
-    "next": "Avanti",
     "loadFailed": "Impossibile caricare le raccomandazioni",
     "urgentCountFailed": "Impossibile contare i consigli critici e alti aperti.",
     "notMeasuredTitle": "Ancora nessun dato",
@@ -602,10 +605,8 @@
       "defaultAccounts": "Account amministratore predefiniti",
       "criticalPatches": "Dispositivi a cui ora mancano patch critiche"
     },
-    "pageOf": "Pagina {{page}} di {{totalPages}}",
     "passwordPolicy": "Criterio password",
     "patchCompliance": "Conformità patch",
-    "previous": "Indietro",
     "prioritizedRemediationGuidance": "Indicazioni di remediation con priorità",
     "securityRecommendations": "Raccomandazioni di sicurezza",
     "total": "Totale",
@@ -879,7 +880,8 @@
     "oneDevice": "Un dispositivo",
     "stateActive": "In coda o in esecuzione",
     "stateAll": "Tutte le scansioni",
-    "stateEnded": "Terminate"
+    "stateEnded": "Terminate",
+    "selectionMode": "Numero di dispositivi"
   },
   "threatFilters": {
     "search": "Cerca minacce",
@@ -1167,6 +1169,11 @@
         "label": "Eventi di rischio recenti",
         "description": "Eventi di rischio registrati per questo utente negli ultimi giorni."
       }
+    },
+    "riskStart": {
+      "own": "Questa organizzazione considera un rischio un punteggio di {{score}} o superiore.",
+      "standard": "Sono mostrate tutte le organizzazioni. Qui conta come rischio un punteggio di {{score}} o superiore, la soglia standard. Un’organizzazione può avere la propria.",
+      "unread": "Impossibile leggere la soglia di rischio di questa organizzazione. Al suo posto si usa quella standard, {{score}}."
     }
   },
   "securityVulnerabilitiesPage": {
@@ -1587,6 +1594,7 @@
       "enabled": "abilitata"
     },
     "description": "I criteri software vengono valutati per primi: una corrispondenza in allowlist/blocklist decide prima di queste regole. Le regole vengono poi eseguite in ordine di priorità (prima la più bassa); la prima corrispondenza decide.",
+    "requiresManagePolicy": "Solo gli utenti con l’autorizzazione pam.manage_policy possono modificare le regole e il verdetto predefinito.",
     "actions": {
       "addRule": "Aggiungi regola",
       "reapprove": "Riapprova"
@@ -1596,6 +1604,7 @@
       "requireApproval": "Richiedi approvazione",
       "autoDeny": "Nega automaticamente",
       "help": "Verdetto quando un'elevazione non corrisponde ad alcun criterio o regola.",
+      "discard": "Scarta",
       "orgRequired": "Il verdetto predefinito è impostato per organizzazione. Selezionane una per vederlo e modificarlo."
     },
     "empty": {
@@ -1731,7 +1740,8 @@
         "descriptionOptional": "Descrizione (facoltativa)",
         "signers": "Firmatari",
         "signersHelp": "Un firmatario Authenticode (subject CN) per riga; corrispondenza senza distinzione tra maiuscole e minuscole.",
-        "signerPlaceholder": "es. Microsoft Corporation"
+        "signerPlaceholder": "es. Microsoft Corporation",
+        "signerNumber": "Firmatario {{number}}"
       },
       "actions": {
         "removeSigner": "Rimuovi firmatario",
@@ -2085,7 +2095,9 @@
       "httpBasicUsername": "Username HTTP Basic",
       "httpBasicPassword": "Password HTTP Basic",
       "piholeVersion": "Versione di Pi-hole",
-      "appPassword": "Password per app"
+      "appPassword": "Password per app",
+      "syncIntervalOptional": "Intervallo di sincronizzazione in minuti (facoltativo)",
+      "syncIntervalHint": "Da {{min}} a {{max}}. Vuoto: {{standard}}. Breeze controlla ogni {{check}} minuti quali integrazioni sono da sincronizzare, quindi una sincronizzazione può iniziare fino a {{check}} minuti dopo quanto indicato dall’intervallo. L’intervallo non può essere modificato dopo aver aggiunto l’integrazione."
     },
     "placeholders": {
       "displayName": "es. Acme HQ Gateway",
@@ -3350,7 +3362,10 @@
         "compileFailed": "Questo set non si compila con le regole attuali, quindi non è stato analizzato nulla:",
         "bodyTimeout": "Il caricamento ha richiesto troppo tempo. Riprova.",
         "unexpected": "Non è stato possibile completare il test. Riprova."
-      }
+      },
+      "matched": "{{count}} regole corrispondono.",
+      "matched_one": "{{count}} regola corrisponde.",
+      "matched_other": "{{count}} regole corrispondono."
     },
     "severity": {
       "low": "Bassa",
@@ -3577,6 +3592,15 @@
     "message": "Breeze crea un incidente di sicurezza in Risposta di sicurezza da questo rilevamento. Sul dispositivo non cambia nulla.",
     "confirm": "Crea incidente",
     "created": "L’incidente di sicurezza è stato creato.",
-    "open": "Apri incidente"
+    "open": "Apri incidente",
+    "promoteNamed": "Promuovi a incidente: {{target}}",
+    "openNamed": "Apri incidente: {{target}}"
+  },
+  "vulnExplanations": {
+    "risk": "Punteggio di priorità Breeze (0–100): il punteggio CVSS riportato su 100, più un aumento per la probabilità di sfruttamento (EPSS). Le CVE con sfruttamento noto (KEV) non scendono mai sotto 85. Più è alto, prima va corretta.",
+    "cvss": "Punteggio di gravità standard del settore (0–10): indica quanto sarebbe dannoso uno sfruttamento, non quanto è probabile.",
+    "epss": "Probabilità di sfruttamento nei prossimi 30 giorni (EPSS di FIRST.org).",
+    "kev": "Presente nel catalogo Known Exploited Vulnerabilities della CISA: sfruttata attivamente in attacchi reali.",
+    "patch": "Pronta: una patch gestita è in attesa sul dispositivo ed è approvata; Correggi la installa. Aggiorna all’ultima versione: il fornitore ha una soluzione, ma nessuna patch gestita approvata è in attesa; aggiorna direttamente il software. —: non si conosce ancora una soluzione."
   }
 }

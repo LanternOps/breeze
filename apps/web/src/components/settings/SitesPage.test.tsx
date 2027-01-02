@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import SitesPage from './SitesPage';
@@ -296,5 +297,104 @@ describe('SitesPage (#9794)', () => {
 
     expect(await screen.findByTestId('sites-load-error')).toBeInTheDocument();
     expect(screen.queryByText('No sites yet. Add a site to an organization to get started.')).toBeNull();
+  });
+
+  describe('the list while it is read again, and the focus', () => {
+    const SITES = [SITE_A, SITE_B].map((site) => ({ ...site, deviceCount: 0 }));
+    const row = (id: string) => screen.queryByTestId(`sites-list-table-row-${id}`);
+    const isRead = (url: unknown, init: unknown) => String(url).startsWith('/orgs/sites') && !(init as RequestInit | undefined)?.method;
+
+    /** The second read waits for `answer`; a change is accepted at once. */
+    function serve() {
+      granted.add('sites:write');
+      let reads = 0;
+      let answer!: (res: Response) => void;
+      const second = new Promise<Response>((resolve) => { answer = resolve; });
+      fetchMock.mockImplementation(async (url, init) => {
+        if (!isRead(url, init)) return jsonResponse({ success: true });
+        reads += 1;
+        return reads === 2 ? second : jsonResponse({ data: SITES });
+      });
+      return { answer: (res: Response) => answer(res), reads: () => reads };
+    }
+
+    async function tabTo(user: ReturnType<typeof userEvent.setup>, control: () => HTMLElement) {
+      for (let i = 0; i < 40 && document.activeElement !== control(); i += 1) await user.tab();
+      expect(control()).toHaveFocus();
+    }
+
+    async function deleteFirst(user: ReturnType<typeof userEvent.setup>) {
+      await tabTo(user, () => screen.getAllByTestId(`sites-list-menu-${SITE_A.id}`)[0]!);
+      await user.keyboard('{Enter}');
+      screen.getByRole('menuitem', { name: 'Delete' }).focus();
+      await user.keyboard('{Enter}');
+      await waitFor(() => expect(screen.getByRole('dialog')).toContainElement(document.activeElement as HTMLElement));
+      await tabTo(user, () => screen.getByTestId('site-delete-confirm'));
+      await user.keyboard('{Enter}');
+    }
+
+    it('keeps the rows after a delete, and the focus goes to the next site', async () => {
+      const api = serve();
+      const user = userEvent.setup();
+      render(<SitesPage />);
+      await screen.findByTestId(`sites-list-table-row-${SITE_A.id}`);
+      await deleteFirst(user);
+      await waitFor(() => expect(api.reads()).toBe(2));
+      expect(row(SITE_B.id)).toBeTruthy();
+      await act(async () => api.answer(jsonResponse({ data: [SITES[1]] })));
+      await waitFor(() => expect(row(SITE_A.id)).toBeNull());
+      await waitFor(() => expect(row(SITE_B.id)!.contains(document.activeElement)).toBe(true));
+    });
+
+    it('a list that cannot be read again after a delete says so once; the focus goes to the heading, also after Try again', async () => {
+      const api = serve();
+      const user = userEvent.setup();
+      render(<SitesPage />);
+      await screen.findByTestId(`sites-list-table-row-${SITE_A.id}`);
+      const alert = screen.getByTestId('sites-alert');
+      expect(alert).toHaveAttribute('role', 'alert');
+      expect(alert).toBeEmptyDOMElement();
+      await deleteFirst(user);
+      await waitFor(() => expect(api.reads()).toBe(2));
+      await act(async () => api.answer(jsonResponse({ error: 'boom' }, 500)));
+      await waitFor(() => expect(alert).toContainElement(screen.getByTestId('sites-load-error')));
+      await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveFocus());
+
+      await tabTo(user, () => screen.getByRole('button', { name: /try again/i }));
+      await user.keyboard('{Enter}');
+      await screen.findByTestId(`sites-list-table-row-${SITE_B.id}`);
+      await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveFocus());
+    });
+
+    it('Add site stays while the list is read again, and has the focus after a new site', async () => {
+      const api = serve();
+      useOrgStore.setState({ currentOrgId: ORG_A });
+      const user = userEvent.setup();
+      render(<SitesPage />);
+      await screen.findByTestId(`sites-list-table-row-${SITE_A.id}`);
+      const add = screen.getByTestId('sites-add-button');
+      await user.click(add);
+      await user.type(await screen.findByLabelText('Site name'), 'New Branch');
+      await user.click(screen.getByTestId('site-form-submit'));
+      await waitFor(() => expect(api.reads()).toBe(2));
+      expect(row(SITE_A.id)).toBeTruthy();
+      // The form stays until its save has ended, so a late answer closes no other one.
+      await user.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(screen.getByLabelText('Site name')).toHaveValue('New Branch');
+      await act(async () => api.answer(jsonResponse({ data: SITES })));
+      await waitFor(() => expect(screen.queryByLabelText('Site name')).toBeNull());
+      await waitFor(() => expect(add).toHaveFocus());
+    });
+
+    it('never shows the sites of one organization under another', async () => {
+      const api = serve();
+      useOrgStore.setState({ currentOrgId: ORG_A });
+      render(<SitesPage />);
+      await screen.findByTestId(`sites-list-table-row-${SITE_A.id}`);
+      act(() => useOrgStore.setState({ currentOrgId: ORG_B }));
+      expect(row(SITE_A.id)).toBeNull();
+      await act(async () => api.answer(jsonResponse({ data: [SITES[1]] })));
+      expect(row(SITE_B.id)).toBeTruthy();
+    });
   });
 });

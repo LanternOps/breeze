@@ -294,6 +294,7 @@
         "defaultSeverity": "Standardschweregrad",
         "breezeTested": "Von Breeze getestet",
         "homepageUrl": "Homepage-URL",
+        "osvEcosystem": "OSV-Ökosystem",
         "notes": "Anmerkungen"
       },
       "placeholders": {
@@ -309,6 +310,8 @@
         "low": "niedrig",
         "unknown": "unbekannt"
       },
+      "osvEcosystemNone": "Keines",
+      "osvEcosystemHint": "Wo Breeze nach bekannten Schwachstellen sucht (OSV.dev). Das Paket muss dort diese Paket-ID haben, und ein Smoke-Test muss eine Version aufgezeichnet haben. Ohne Ökosystem wird nichts gesucht.",
       "packageIdLocked": "Die Paket-ID kann nach dem Speichern nicht mehr geändert werden.",
       "cancel": "Abbrechen",
       "saveChanges": "Änderungen speichern",
@@ -1029,6 +1032,7 @@
         },
         "reason": "Grund",
         "least": "Mindestens {{least}} Zeichen.",
+        "reasonLost": "Den Grund müssen Sie danach noch einmal eingeben.",
         "email": "E-Mail-Adresse Ihres eigenen Kontos",
         "emailWhy": "Die E-Mail-Adresse, mit der Sie angemeldet sind, zur Bestätigung der Sperre.",
         "continue": "Weiter"
@@ -1736,6 +1740,7 @@
       "filters": "Filter",
       "clear": "Löschen",
       "exportLogs": "Protokolle exportieren",
+      "exportNoPermission": "Ihre Rolle hat dafür keine Berechtigung.",
       "empty": "Keine Auditprotokolle gefunden.",
       "viewDetails": "Details anzeigen",
       "errors": {

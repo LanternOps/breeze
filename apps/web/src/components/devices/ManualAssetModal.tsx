@@ -4,11 +4,13 @@ import '../../lib/i18n';
 import { Dialog } from '../shared/Dialog';
 import { showToast } from '../shared/Toast';
 import { fetchWithAuth, handleSessionExpired } from '../../stores/auth';
-import { runAction, ActionError } from '../../lib/runAction';
+import { runAction, ActionError, mayHaveHappened } from '../../lib/runAction';
 import { asList } from '@/lib/asList';
 import { DEVICE_ROLES, getDeviceRoleLabel, getDeviceRoleIcon, type DeviceRole } from '@/lib/deviceRoles';
 import type { Device } from './deviceTypes';
+import { ManualAssetCreated, type DuplicateSerial } from './ManualAssetCreated';
 import { ManualAssetLinkPicker } from './ManualAssetLinkPicker';
+import { manualAssetTags } from './manualAssetTags';
 
 export interface ManualAssetOrgOption {
   id: string;
@@ -86,6 +88,8 @@ const emptyForm = (orgId: string): FormState => ({
   notes: '',
 });
 
+type SavedAsset = Device & { warnings?: DuplicateSerial[] };
+
 /**
  * Add/edit modal for a manual (hand-entered, non-networked) inventory asset
  * (#4622 W04). Every mutation goes through `runAction` — the API gates every
@@ -104,16 +108,25 @@ export default function ManualAssetModal({
   organizationId,
   orgs,
   sites,
-  existing,
+  existing: given,
   linkableDevices,
   readOnly = false,
 }: ManualAssetModalProps) {
   const { t } = useTranslation('devices');
+  // An asset opened from the answer to "Create": the window goes on as its edit window.
+  const [opened, setOpened] = useState<Device | null>(null);
+  const existing = given ?? opened;
   const isEdit = existing != null;
 
   const [form, setForm] = useState<FormState>(() => emptyForm(organizationId ?? ''));
   const [submitting, setSubmitting] = useState(false);
-  const [duplicateWarning, setDuplicateWarning] = useState<string | null>(null);
+  const [created, setCreated] = useState<{ asset: Device; duplicate: DuplicateSerial } | null>(null);
+  /** No answer to "Create" came: the asset may exist or not. */
+  /** The name of an asset that was sent and may or may not have been made. */
+  const [outcomeUnknown, setOutcomeUnknown] = useState<string | null>(null);
+  /** Counts the openings, so that a late answer does not touch the next one. */
+  const opening = useRef(0);
+  const nameRef = useRef<HTMLInputElement>(null);
 
   const [contacts, setContacts] = useState<ManualAssetContact[]>([]);
   const [contactsLoadedForOrg, setContactsLoadedForOrg] = useState<string | null>(null);
@@ -123,6 +136,14 @@ export default function ManualAssetModal({
   const [linkBusy, setLinkBusy] = useState(false);
   const formId = useId();
   const contactRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    opening.current += 1;
+    setOpened(null);
+    setCreated(null);
+    setOutcomeUnknown(null);
+    setSubmitting(false);
+  }, [isOpen, given, organizationId]);
 
   // Seed the form whenever the modal opens (create) or the edited row changes.
   useEffect(() => {
@@ -147,7 +168,6 @@ export default function ManualAssetModal({
     } else {
       setForm(emptyForm(organizationId ?? ''));
     }
-    setDuplicateWarning(null);
   }, [isOpen, existing, organizationId]);
 
   const sitesForOrg = useMemo(
@@ -207,14 +227,24 @@ export default function ManualAssetModal({
 
   const mfaFriendly = (code: string) => (code === 'MFA_REQUIRED' ? t('manualAssetModal.errors.mfaRequired') : undefined);
 
+  const openAsset = (asset: Device) => {
+    setOpened(asset);
+    setCreated(null);
+  };
+  useEffect(() => {
+    if (opened) nameRef.current?.focus();
+  }, [opened]);
+
   const handleSubmit = async () => {
     if (!canSubmit || submitting) return;
+    const session = opening.current;
+    const current = () => opening.current === session;
     setSubmitting(true);
-    setDuplicateWarning(null);
-    const tags = form.tags.split(',').map((s) => s.trim()).filter(Boolean);
+    setOutcomeUnknown(null);
+    const name = form.name.trim();
     const body: Record<string, unknown> = {
       siteId: form.siteId,
-      name: form.name.trim(),
+      name,
       assetType: form.assetType,
       manufacturer: form.manufacturer.trim() || null,
       model: form.model.trim() || null,
@@ -224,7 +254,7 @@ export default function ManualAssetModal({
       purchaseDate: form.purchaseDate || null,
       assignedContactId: form.assignedContactId || null,
       notes: form.notes.trim() || null,
-      tags,
+      tags: manualAssetTags(form.tags, existing?.tags ?? []),
     };
     if (!isEdit) body.orgId = form.orgId;
 
@@ -232,9 +262,9 @@ export default function ManualAssetModal({
     // are deliberately NOT in the same try/catch: a throw from either side
     // effect must never be re-labeled as "create/update failed" when the
     // asset was in fact saved — runAction's own success toast already fired.
-    let result: { warnings?: { code: string; message: string }[] } | undefined;
+    let result: SavedAsset | null;
     try {
-      result = await runAction<{ warnings?: { code: string; message: string }[] }>({
+      result = await runAction<SavedAsset | null>({
         request: () =>
           fetchWithAuth(isEdit ? `/devices/manual/${existing!.id}` : '/devices/manual', {
             method: isEdit ? 'PATCH' : 'POST',
@@ -244,26 +274,33 @@ export default function ManualAssetModal({
         friendly: mfaFriendly,
         onUnauthorized: handleSessionExpired,
         successMessage: isEdit ? t('manualAssetModal.toasts.updated') : t('manualAssetModal.toasts.created'),
+        // Said in the window instead: "failed" would be a claim nobody can make.
+        suppressErrorToast: (status) => !isEdit && mayHaveHappened(new ActionError('', status)),
       });
     } catch (err) {
-      if (!(err instanceof ActionError)) {
+      if (!isEdit && mayHaveHappened(err)) {
+        // The list behind is read again, so that the person can look whether the asset is there.
+        onSaved();
+        if (current()) setOutcomeUnknown(name);
+        else showToast({ type: 'warning', message: t('manualAssetModal.created.unknown', { name }) });
+      } else if (!(err instanceof ActionError)) {
         showToast({ type: 'error', message: isEdit ? t('manualAssetModal.errors.updateFailed') : t('manualAssetModal.errors.createFailed') });
       }
-      setSubmitting(false);
+      if (current()) setSubmitting(false);
       return;
     }
-    setSubmitting(false);
-    // Non-blocking: the create succeeded either way (spec — duplicate serial
-    // is a soft hint, never a rejection). Surfaced as its own toast so it
-    // doesn't get lost inside the success message.
-    const dup = result.warnings?.find((w) => w.code === 'DUPLICATE_SERIAL');
-    if (dup) {
-      setDuplicateWarning(dup.message);
-      showToast({ type: 'warning', message: dup.message });
+    // The create succeeded either way (a duplicate serial is a soft hint, never
+    // a rejection). The window stays open only to say which asset has the number.
+    const duplicate = result?.warnings?.find((w) => w.code === 'DUPLICATE_SERIAL');
+    if (current()) {
+      setSubmitting(false);
+      if (result && duplicate) setCreated({ asset: result, duplicate });
+    } else if (duplicate) {
+      showToast({ type: 'warning', message: t('manualAssetModal.created.duplicate') });
     }
     try {
       onSaved();
-      if (!dup) onClose();
+      if (!duplicate && current()) onClose();
     } catch (err) {
       // The save genuinely succeeded — a bug in the caller's refresh/close
       // handler must not read back as a failed save. Logged, not silent.
@@ -392,14 +429,15 @@ export default function ManualAssetModal({
           </div>
         )}
 
-        {duplicateWarning && (
-          // No status of its own: the toast has said it.
-          <p data-testid="manual-asset-duplicate-warning" className="rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-sm text-warning">
-            {duplicateWarning}
+        {created && <ManualAssetCreated asset={created.asset} duplicate={created.duplicate} onOpen={openAsset} />}
+
+        {outcomeUnknown && (
+          <p data-testid="manual-asset-unknown" role="alert" className="rounded-md border border-warning/30 bg-warning/15 px-3 py-2 text-sm text-warning-ink">
+            {t('manualAssetModal.created.unknown', { name: outcomeUnknown })}
           </p>
         )}
 
-        <fieldset disabled={readOnly} data-testid="manual-asset-fields" className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
+        {!created && <fieldset disabled={readOnly} data-testid="manual-asset-fields" className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
             <label htmlFor={`${formId}-organization`} className="mb-1 block text-sm font-medium">{t('manualAssetModal.fields.organization')}</label>
             {isEdit || organizationId ? (
@@ -452,6 +490,7 @@ export default function ManualAssetModal({
             <label htmlFor={`${formId}-name`} className="mb-1 block text-sm font-medium">{t('manualAssetModal.fields.name')}</label>
             <input
               id={`${formId}-name`}
+              ref={nameRef}
               type="text"
               data-testid="manual-asset-name"
               value={form.name}
@@ -637,7 +676,7 @@ export default function ManualAssetModal({
               className="w-full rounded-md border bg-background px-3 py-2 text-sm"
             />
           </div>
-        </fieldset>
+        </fieldset>}
       </div>
 
       <div className="mt-4 flex justify-end gap-2 border-t pt-4">
@@ -647,9 +686,17 @@ export default function ManualAssetModal({
           aria-disabled={busy || undefined}
           className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
         >
-          {readOnly ? t('manualAssetModal.close') : t('manualAssetModal.cancel')}
+          {readOnly || created ? t('manualAssetModal.close') : t('manualAssetModal.cancel')}
         </button>
-        {!readOnly && <button
+        {created && <button
+          type="button"
+          data-testid="manual-asset-open-created"
+          onClick={() => openAsset(created.asset)}
+          className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
+        >
+          {t('manualAssetModal.created.open')}
+        </button>}
+        {!readOnly && !created && <button
           type="button"
           data-testid="manual-asset-submit"
           onClick={handleSubmit}

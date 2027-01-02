@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { applyLocale } from '@/lib/i18n';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ActionError } from '@/lib/runAction';
 
 const fetchWithAuth = vi.fn();
@@ -6,7 +7,7 @@ vi.mock('@/stores/auth', () => ({ fetchWithAuth: (...args: unknown[]) => fetchWi
 const showToast = vi.fn();
 vi.mock('../../shared/Toast', () => ({ showToast: (...args: unknown[]) => showToast(...args) }));
 
-import { PartialAdmissionDecisionError, decideAdmissions, AdmissionAccessDeniedError, fetchAdmissionPage, fetchAllAdmissions, summarizeOutcomes } from './admissionApi';
+import { PartialAdmissionDecisionError, decideAdmissions, AdmissionAccessDeniedError, fetchAdmissionPage, fetchAllAdmissions, fetchReviewGroupOrgId, summarizeOutcomes } from './admissionApi';
 
 const GROUP = '11111111-1111-4111-8111-111111111111';
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -148,5 +149,25 @@ describe('summarizeOutcomes', () => {
   it('counts each outcome', () => {
     expect(summarizeOutcomes([{ deviceId: 'a', outcome: 'no_access' }, { deviceId: 'b', outcome: 'no_access' }]))
       .toEqual({ ok: 0, not_member: 0, no_access: 2, not_admitted: 0, not_dismissed: 0 });
+  });
+});
+
+describe('what a failed read says', () => {
+  afterEach(async () => { await applyLocale('en'); });
+
+  it('is worded when it fails, in the language of the page then', async () => {
+    await applyLocale('de-DE');
+    fetchWithAuth.mockImplementation(async () => json(500, {}));
+    await expect(fetchAdmissionPage(GROUP)).rejects.toThrow('Die Prüfliste konnte nicht geladen werden (500)');
+    await expect(fetchReviewGroupOrgId(GROUP)).rejects.toThrow('Die Gruppe konnte nicht geladen werden (500)');
+    let revision = 0;
+    fetchWithAuth.mockImplementation(async () => json(200, { data: [device('a')], nextCursor: 'a', counts, groupRevision: (revision += 1) }));
+    await expect(fetchAllAdmissions(GROUP)).rejects.toThrow('Die Gruppe hat sich geändert, während ihre Prüfliste geladen wurde.');
+  });
+
+  it('keeps the reason of the server as it came', async () => {
+    await applyLocale('de-DE');
+    fetchWithAuth.mockImplementation(async () => json(403, { error: 'Organization users cannot review this group' }));
+    await expect(fetchAdmissionPage(GROUP)).rejects.toThrow('Organization users cannot review this group');
   });
 });

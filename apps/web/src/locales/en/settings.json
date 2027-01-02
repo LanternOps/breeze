@@ -44,7 +44,9 @@
       "hideCost": "Hide cost",
       "notStarted": "Not started",
       "refreshFailed": "The list could not be updated. It shows the runs as of {{time}}.",
-      "agentsFailed": "The agents could not be read, so this filter is not complete."
+      "agentsFailed": "The agents could not be read, so this filter is not complete.",
+      "openRun": "Open run: {{agent}}, {{time}}",
+      "queuedAt": "queued {{time}}"
     },
     "detail": {
       "object": "agent run",
@@ -139,7 +141,7 @@
     },
     "stop": {
       "action": "Stop",
-      "ariaLabel": "Stop the {{agent}} run",
+      "ariaLabel": "Stop the run: {{agent}}, {{time}}",
       "confirmTitle": "Stop this run?",
       "confirmBody": "The run stops at its next step and nothing further runs. Anything it has already done is not undone.",
       "confirmBodyAwaitingApproval": "Its pending approval steps are left for an approver to decide or let expire.",
@@ -226,7 +228,9 @@
     "transcriptClientLink": "Client AI retention settings",
     "transcriptAboveCeiling": "Your partner keeps technician AI conversations for at most {{days}} days.",
     "partnerTranscriptHelp": "Choose how long technician AI conversations are kept, or keep them forever. Organizations can only shorten this. Once retention enforcement is on, older conversations lose their messages, titles and tool details in the nightly run.",
-    "invalidDays": "Enter a whole number of days."
+    "invalidDays": "Enter a whole number of days.",
+    "save": "Save data policy",
+    "discard": "Discard"
   },
   "partnerServicePrincipals": {
     "title": "Service principals",
@@ -1066,7 +1070,6 @@
     "seeBusinessReports": "See business reports"
   },
   "partnerSettingsCard": {
-    "title": "Partner Settings",
     "description": "Configure MSP defaults and contact information."
   },
   "partnerCompany": {
@@ -1844,7 +1847,8 @@
     "deleteExpiredCountOne_other": "Delete {{count}} expired enrollment keys of {{organization}}?",
     "deleteExpiredCountAll": "Delete {{count}} expired enrollment keys?",
     "deleteExpiredCountAll_one": "Delete {{count}} expired enrollment key?",
-    "deleteExpiredCountAll_other": "Delete {{count}} expired enrollment keys?"
+    "deleteExpiredCountAll_other": "Delete {{count}} expired enrollment keys?",
+    "newKeyLabel": "New key, shown once"
   },
   "emailTemplates": {
     "title": "Email templates",
@@ -1874,6 +1878,7 @@
       "partner_name": "Company name",
       "portal_url": "Portal URL",
       "email_only_hint": "Email-only hint",
+      "reply_hint": "Reply-by-email hint",
       "resolution_note": "Resolution note",
       "quote_number": "Quote number",
       "quote_title": "Proposal title",
@@ -2550,7 +2555,7 @@
         },
         "enableAssetCheckout": {
           "label": "Asset checkout",
-          "description": "Customers can check devices out and back in."
+          "description": "Adds a read-only Equipment page that lists the devices checked out to the signed-in person. Checking devices out or in is not possible in the portal yet."
         },
         "enableSelfService": {
           "label": "Self-service",
@@ -2566,6 +2571,13 @@
       "title": "Visibility",
       "description": "Choose which service insights this customer can see in the portal.",
       "enableAll": "Enable all visibility",
+      "notes": {
+        "needsOff": "Needs {{parent}}, which is off. Turn that on first.",
+        "needs": "Needs {{parent}}.",
+        "noEffect": "On, but it has no effect while {{parent}} is off.",
+        "alsoOff": "Also turned off, because they need this: {{names}}.",
+        "noPage": "No visible effect yet: the customer portal has no page for this. While it is on, portal logins can already read this data through the portal's interface (API)."
+      },
       "toggles": {
         "enableDevices": {
           "label": "Devices",
@@ -2605,19 +2617,19 @@
         },
         "enableHardwareHealth": {
           "label": "Hardware health",
-          "description": "Show component health, events, disks and battery for your customer's machines."
+          "description": "Component health, events, disks and battery of your customer's machines."
         },
         "enableHardwareInventory": {
           "label": "Hardware inventory",
-          "description": "Show make, model, processor, memory, network adapters and connection counts for your customer's machines."
+          "description": "Make, model, processor, memory, network adapters and connection counts of your customer's machines."
         },
         "enablePerformanceMetrics": {
           "label": "Performance metrics",
-          "description": "Show read-only CPU, memory, disk and network performance trends for your customer's machines."
+          "description": "Read-only CPU, memory, disk and network performance trends of your customer's machines."
         },
         "enableSoftwareInventory": {
           "label": "Software inventory",
-          "description": "Show software name, version, vendor, installation date and last seen for your customer's devices."
+          "description": "Software name, version, vendor, installation date and last seen on your customer's devices."
         },
         "enableNetworkVisibility": {
           "label": "Network visibility",
@@ -2629,15 +2641,15 @@
         },
         "enableNetworkAlerts": {
           "label": "Network alerts",
-          "description": "Show active alert counts and linked open tickets on network assets in the customer portal."
+          "description": "Active alert counts and linked open tickets of network assets."
         },
         "enablePatchDetail": {
           "label": "Patch detail",
-          "description": "Show every portal login of this organization each device's pending, installed and failed patches (title, severity, version, KB link). This reveals which machines are missing patches. Not turned on by Enable all visibility."
+          "description": "Each device's pending, installed and failed patches (title, severity, version, KB link), for every portal login of this organization. This reveals which machines are missing patches. Not turned on by Enable all visibility."
         },
         "enableVulnerabilityDetail": {
           "label": "Vulnerability detail",
-          "description": "Show every portal login of this organization each device's CVE findings and their severity (CVE ID, description, severity, CVSS score, patch availability, status). This reveals which machines are vulnerable. Not turned on by Enable all visibility."
+          "description": "Each device's CVE findings and their severity (CVE ID, description, severity, CVSS score, patch availability, status), for every portal login of this organization. This reveals which machines are vulnerable. Not turned on by Enable all visibility."
         },
         "enablePhysicalPlacement": {
           "label": "Physical placement",
@@ -2645,7 +2657,7 @@
         },
         "enableHourBlock": {
           "label": "Support hours",
-          "description": "Show prepaid block hours used and remaining inside the customer's Support usage section. Requires Support usage. Not turned on by Enable all visibility."
+          "description": "Show prepaid block hours used and remaining inside the customer's Support usage section. Not turned on by Enable all visibility."
         }
       }
     },
@@ -5868,7 +5880,8 @@
       "expirationInvalid": "Enter a valid expiration date",
       "expirationPast": "Expiration date must be today or later",
       "rateLimitInvalid": "The rate limit must be 1 or more",
-      "scopesRequired": "Select at least one scope"
+      "scopesRequired": "Select at least one scope",
+      "rateLimitWhole": "Enter a whole number, 1 or more"
     },
     "readCustomFieldValues": "Read the custom field values of devices",
     "writeCustomFieldValues": "Change the custom field values of devices",
@@ -6271,8 +6284,6 @@
     "lastUsed": "Last used",
     "never": "Never",
     "requestFailed": "Request failed ({{status}})",
-    "notEnabledTitle": "Connected apps are not enabled on this server",
-    "notEnabledBody": "MCP OAuth is disabled on this server. Set MCP_OAUTH_ENABLED=true and restart the API to allow connected apps.",
     "revokeConfirm": "Revoke access for {{name}}? Their access token will stop working within 10 minutes.",
     "revokeConfirmPeople_one": "Revoke access for {{name}}? It is used by {{people}}. Access through this app stops within 10 minutes, and this person must authorize it again to go on.",
     "revokeConfirmPeople_other": "Revoke access for {{name}}? It is used by {{people}}. Access through this app stops within 10 minutes, and each of them must authorize it again to go on.",
@@ -7027,7 +7038,8 @@
     "lastTestSucceeded": "Last test succeeded",
     "lastTestFailed": "Last test failed",
     "configured": "Configured",
-    "notConfigured": "Not configured"
+    "notConfigured": "Not configured",
+    "belowCost": "{{summary}} — selling below cost"
   },
   "tdSynnexEcExpressPanel": {
     "marginUnavailableCostIn": "Cost in {{currency}} — margin unavailable",
@@ -7496,7 +7508,7 @@
       "notifications": "Notifications",
       "notificationsDescription": "Email, Slack, webhooks",
       "ticketing": "Ticketing",
-      "ticketingDescription": "SLA and billing overrides",
+      "ticketingDescription": "SLA, business hours and customer approval",
       "ai": "AI",
       "aiDescription": "Breeze AI budget, rate limits and approval mode"
     },
@@ -7703,7 +7715,7 @@
       "editProvisioning": "Provisioning details",
       "saveDetails": "Save details",
       "cancelEdit": "Cancel",
-      "reviewSubmit": "Preflight and submit",
+      "reviewSubmit": "Review and submit",
       "reconcile": "Reconcile",
       "completed": "Order completed"
     },
@@ -7722,7 +7734,6 @@
       "lineAdded": "Product added to the order",
       "lineUpdated": "Provisioning details saved",
       "lineRemoved": "Order line removed",
-      "preflightPassed": "Pax8 preflight passed",
       "submitted": "Pax8 order submitted",
       "submitNeedsAttention": "Pax8 order finished with items that need attention",
       "reconciled": "Pax8 order reconciled"
@@ -7741,7 +7752,30 @@
       "removeLine": "The order line could not be removed.",
       "preflight": "Pax8 preflight failed.",
       "submit": "The Pax8 order could not be submitted.",
-      "reconcile": "The Pax8 order could not be reconciled."
+      "reconcile": "The Pax8 order could not be reconciled.",
+      "submitNotKnown": "It is not known whether Pax8 took this order. Look at this order and at the orders in Pax8 before you submit it again.",
+      "orderChanged": "This order has changed since you opened it. Nothing was ordered. Look at it again before you submit it.",
+      "notOrdered": "The order could not be read again. Nothing was ordered. Try again.",
+      "nothingOrdered": "Nothing was ordered.",
+      "submitRefused": {
+        "restage": "A quantity change no longer fits the contract in Breeze. Remove it from the order and stage it again.",
+        "contractLineChanged": "A subscription in this order is linked to another contract line now. Remove it from the order and stage it again.",
+        "contractLineMissing": "The contract line of an item in this order no longer exists.",
+        "baseline": "The contract quantity could not be noted before the order. Try again.",
+        "running": "Another submit of this order is running or did not finish."
+      }
+    },
+    "submitQuestion": {
+      "title": "Place this order with Pax8?",
+      "message": "The order for {{customer}} goes to Pax8 as soon as you confirm. You cannot take it back from here.",
+      "messageNoName": "The order for this organization goes to Pax8 as soon as you confirm. You cannot take it back from here.",
+      "confirm": "Place order",
+      "quantity": "Quantity: {{quantity}}",
+      "checked": "Pax8 checked the new subscriptions and found no errors.",
+      "notChecked": "Pax8 checks only new subscriptions before an order. Changed quantities and cancellations were not checked.",
+      "noPrice": "This page does not know what the whole order costs. You see it in Pax8.",
+      "namesMissing": "A subscription whose name is not known is listed with its Pax8 ID.",
+      "quantityChange": "Quantity: {{quantity}} (before: {{before}})"
     }
   },
   "orgTicketSettingsEditor": {
@@ -9377,7 +9411,7 @@
   },
   "characterKeyShortcuts": {
     "title": "Character-key shortcuts",
-    "description": "Single-key shortcuts such as g then d, c then c, /, ? and the ticket queue keys. Turn off if they conflict with a screen reader or speech input. Ctrl/Cmd+K is not affected.",
+    "description": "Single-key shortcuts such as g then d, c then c, /, ? and the ticket queue keys. Turn off if they conflict with a screen reader or speech input. Ctrl/Cmd+K, the arrow keys, Home, End and Enter are not affected.",
     "label": "Enable character-key shortcuts",
     "enabledToast": "Character-key shortcuts turned on",
     "disabledToast": "Character-key shortcuts turned off",
@@ -9642,6 +9676,8 @@
       "addTags": "Add tags",
       "noChange": "No change",
       "unavailableUser": "Unavailable user",
+      "userNotRead": "Stored technician, the name could not be read",
+      "usersDenied": "You do not have access to the list of users, so you cannot choose a technician here.",
       "unavailableStatus": "Unavailable status",
       "unavailableCategory": "Unavailable category",
       "categoryOff": "{{name}} (switched off)",

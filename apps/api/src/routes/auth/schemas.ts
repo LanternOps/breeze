@@ -47,12 +47,15 @@ const ADDRESS_TOO_LONG = `Use an email address of at most ${MAX_ADDRESS_LENGTH} 
  * The zone of the browser at sign-up, or undefined when it says nothing. Never a
  * reason to refuse: an unknown value is ignored. `UTC` is ignored too. It is what
  * a browser without a zone reports, and the default the records have anyway.
- * `Intl` also takes offsets (`+05:30`), which are not zones: they know no
- * daylight saving, and Postgres reads their sign the other way round.
+ *
+ * `Intl` takes more than places: offsets (`+05:30`), short names (`PST`, `ECT`),
+ * `Etc/GMT+5`, `SystemV/AST4ADT`. PostgreSQL does not know all of them or reads
+ * them differently, and the company's zone is given to SQL. So only a name of the
+ * form `Area/Place` is taken.
  */
 function signupTimezone(value: unknown): string | undefined {
   const zone = canonicalizeTimezone(value);
-  return zone && zone !== 'UTC' && /^[a-z]/i.test(zone) ? zone : undefined;
+  return zone?.includes('/') && !/^(etc|systemv)\//i.test(zone) ? zone : undefined;
 }
 
 export const registerPartnerSchema = z.object({

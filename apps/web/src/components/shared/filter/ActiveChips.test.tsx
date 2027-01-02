@@ -121,4 +121,22 @@ describe('ActiveChips', () => {
     show(and({ ...PRINTER, value: '' }));
     expect(get('chip-subject')).toHaveTextContent('Subject: no value yet');
   });
+
+  it.each([
+    ['with a lock', {}],
+    ['that can be removed', { onRemove: () => {} }],
+  ])('a long preset %s is cut inside the page, and says its whole text', (_what, more) => {
+    show(and(PRINTER), { presetChip: { label: 'A long preset', ...more } });
+    const text = within(get('preset')).getByTitle('A long preset');
+    expect(text).toHaveClass('min-w-0', 'truncate');
+    expect(get('preset')).toHaveClass('max-w-full');
+    // The button, and what the lock means, are beside the text that is cut.
+    if ('onRemove' in more) expect(within(get('preset')).getByRole('button')).toHaveClass('shrink-0');
+    else expect(get('preset')).toHaveTextContent('cannot be removed');
+  });
+
+  it('a long name of an unknown field is cut inside the page', () => {
+    show(and({ field: 'x'.repeat(99), operator: 'contains', value: 'web' }));
+    expect(get(`chip-${'x'.repeat(99)}`)).toHaveClass('min-w-0', 'truncate');
+  });
 });

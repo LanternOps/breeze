@@ -58,6 +58,7 @@ async function open() {
   await waitFor(() => expect(within(screen.getByTestId("pax8-companies-table")).getAllByRole("option", { name: "Second org" }).length).toBeGreaterThan(0));
 }
 const organizationOf = async (name: string) => within(await rowOf(name)).getByRole("combobox");
+const saveOf = async (name: string) => fireEvent.click(within(await rowOf(name)).getByRole("button", { name: `Save: ${name}` }));
 
 beforeEach(() => {
   session.scope = "partner";
@@ -90,9 +91,11 @@ describe("the requests of the Pax8 companies", () => {
     expect(sent()).toEqual([]);
   });
 
-  it("maps the company of the row to the organization that is chosen, at once", async () => {
+  it("maps the company of the row to the organization that is chosen and saved", async () => {
     await open();
     fireEvent.change(await organizationOf("Company c1"), { target: { value: "org-2" } });
+    expect(sent()).toEqual([]);
+    await saveOf("Company c1");
     await waitFor(() => expect(sent()).toEqual([
       ["POST", "/pax8/companies/map", { integrationId: "int-1", pax8CompanyId: "c1", orgId: "org-2" }],
     ]));
@@ -101,6 +104,7 @@ describe("the requests of the Pax8 companies", () => {
   it("takes the mapping of the row away", async () => {
     await open();
     fireEvent.change(await organizationOf("Company c2"), { target: { value: "" } });
+    await saveOf("Company c2");
     fireEvent.click(await screen.findByTestId("pax8-company-move-confirm"));
     await waitFor(() => expect(sent()).toEqual([
       ["POST", "/pax8/companies/map", { integrationId: "int-1", pax8CompanyId: "c2", orgId: null }],

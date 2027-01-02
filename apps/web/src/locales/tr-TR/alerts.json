@@ -35,7 +35,7 @@
     "externalTicketsFailedToLoad": "Harici destek talepleri yüklenemedi.",
     "backToAlerts": "Uyarılara geri dön",
     "createTicket": "Bilet oluştur",
-    "acknowledge": "Teşekkür ederim",
+    "acknowledge": "Onayla",
     "resolve": "Çöz",
     "message": "Mesaj",
     "mlAnomalyEvidence": "ML Anomali Kanıtı",
@@ -85,7 +85,6 @@
     "psaTicketExists": "Bu uyarının zaten bir PSA bileti var: {{number}}.",
     "psaTicketNotRequested": "Yeni bir PSA bileti istenmedi. Bu uyarı için önceki isteğin durumu: {{state}}.",
     "failedToCreatePsaTicket": "PSA bileti istenemedi",
-    "psaTicketOnlyOpen": "PSA bileti yalnızca etkin veya onaylanmış bir uyarı için oluşturulabilir.",
     "lifecycleLine": {
       "text": "{{rearm}} · bekleme süresi {{minutes}} dk ({{source}})",
       "rearmNewEvidence": "Yeni kanıtla yeniden devreye girer",
@@ -129,7 +128,7 @@
     "suppress": "Bastır",
     "dismiss": "Kapat",
     "markAsSeenStopsEscalationButKeeps": "Görüldüğü gibi işaretle — yükseltmeyi durdurur ancak uyarıyı etkin tutar",
-    "acknowledge": "Teşekkür ederim",
+    "acknowledge": "Onayla",
     "resolve": "Çöz",
     "unknownMetric": "Bilinmeyen Metrik",
     "severity": {
@@ -196,7 +195,7 @@
     "of": "arasında",
     "selected": "seçildi",
     "bulkActions": "Toplu İşlemler",
-    "acknowledge": "Teşekkür ederim",
+    "acknowledge": "Onayla",
     "resolve": "Çöz",
     "suppress": "Bastır",
     "dismissPermanently": "Kalıcı olarak kapat",
@@ -229,10 +228,11 @@
     "noiseCut": "· {{percent}}% gürültü kesintisi",
     "mlAnomalySummary": "ML anormalliği: {{metric}} · {{type}} · {{confidence}}",
     "metricFallback": "metrik",
-    "acknowledgeAlert": "Teşekkür: {{title}}",
+    "acknowledgeAlert": "Onayla: {{title}}",
     "resolveAlert": "Çöz: {{title}}",
     "suppressAlert": "Bastır: {{title}}",
     "createTicketFor": "Bilet oluştur: {{title}}",
+    "createPsaTicketFor": "PSA bileti oluştur: {{title}}",
     "dismissAlert": "Kapat: {{title}}",
     "severityLabel": {
       "critical": "Kritik",
@@ -534,7 +534,8 @@
     "deviceStatusUnavailable": "Cihaz durumunuz yüklenemedi. Yeniden denemek için sayfayı yenileyin.",
     "subtitle": "Cihazlarınız genelinde uyarıları izleyin. Eşikler <monitors>İzleyiciler</monitors> bölümünde tanımlanır; bunları müşterilere <policies>Yapılandırma Politikaları</policies> ile dağıtın.",
     "failedToFetchSummary": "Uyarı sayısı okunamadı.",
-    "dismissedAlertsAreHiddenWarranty": "Kapatılan uyarılar listeden çıkar ve yeniden etkinleştirilemez. Görmek için Duruma göre filtreleyin. Garanti süresinin dolması aynı bitiş tarihi için yeniden uyarı vermez; diğer uyarılar, koşulları tekrarlanırsa yeni uyarı olarak gelebilir."
+    "dismissedAlertsAreHiddenWarranty": "Kapatılan uyarılar listeden çıkar ve yeniden etkinleştirilemez. Görmek için Duruma göre filtreleyin. Garanti süresinin dolması aynı bitiş tarihi için yeniden uyarı vermez; diğer uyarılar, koşulları tekrarlanırsa yeni uyarı olarak gelebilir.",
+    "noDevicesAskAdministrator": "Henüz görebileceğiniz bir cihaz yok. Bir yöneticiden cihaz eklemesini isteyin."
   },
   "alertsSummary": {
     "vsYesterday": "ve dün:",
@@ -998,8 +999,8 @@
     "sms": "SMS",
     "pushover": "Pushover",
     "noNotificationChannelsFoundTryAdjustingYour": "Bildirim kanalı bulunamadı. Aramanızı veya filtrelerinizi ayarlamayı deneyin.",
-    "noChannelsYet": "Henüz bildirim kanalı yok. E-posta, Slack, Teams veya bir webhook’a uyarı göndermek için bir tane oluşturun.",
-    "partnerWideChannelReceivesAlertsFromEvery": "İş ortağı çapındaki kanal — her kuruluştan uyarı alır",
+    "noChannelsYet": "Henüz bildirim kanalı yok. E-posta, Slack, Teams veya bir webhook için bir tane oluşturun, ardından onu bir yönlendirme kuralında seçin.",
+    "partnerWideChannelReceivesAlertsFromEvery": "İş ortağı çapındaki kanal: her kuruluş onu kullanabilir. Bir yönlendirme kuralında veya “Diğer her şey” satırında seçildiğinde uyarı iletir.",
     "testing": "Test ediliyor...",
     "test": "Testi",
     "editChannel": "Kanalı düzenle",
@@ -1039,7 +1040,9 @@
     "testNamed": "Testi: {{name}}",
     "testingNamed": "Test ediliyor: {{name}}",
     "editNamed": "Düzenle: {{name}}",
-    "deleteNamed": "Sil: {{name}}"
+    "deleteNamed": "Sil: {{name}}",
+    "noAlertsYet": "Onu doğrudan seçen bir monitör dışında henüz uyarı almıyor: hiçbir etkin yönlendirme satırı onu seçmiyor. Breeze içindeki bildirimler yine de ulaşır.",
+    "goToRouting": "Yönlendirmeye git"
   },
   "notificationChannelsPage": {
     "loadingNotificationChannels": "Bildirim kanalları yükleniyor...",
@@ -1051,7 +1054,7 @@
     "notificationRoutingRules": "Bildirim Yönlendirme Kuralları",
     "routeAlertsToSpecificChannelsBasedOn": "Uyarıları önem derecesine göre belirli kanallara yönlendirin. İlk eşleşen kural kazanır.",
     "rule": "kuralı",
-    "newChannelsRequireRouting": "Yeni kanallar, bir yönlendirme kuralında veya “Diğer tümü” satırında seçilene kadar uyarı iletmez.",
+    "newChannelsRequireRouting": "Yeni kanallar, bir yönlendirme kuralında veya “Diğer her şey” satırında seçilene kadar uyarı iletmez.",
     "addRoutingRule": "Yönlendirme Kuralı Ekle",
     "partnerWideRuleRoutesAlertsFromEvery": "İş ortağı çapında kural — her kuruluştan gelen uyarıları yönlendirir",
     "disabled": "Devre Dışı",
@@ -1101,6 +1104,8 @@
     "deleteEmptiesRoutingRules_other": "{{count}} yönlendirme kuralını kanalsız bırakır: {{names}}",
     "deleteReducesRoutingRules_one": "Ayrıca {{count}} yönlendirme kuralından kaldırılır: {{names}}",
     "deleteReducesRoutingRules_other": "Ayrıca {{count}} yönlendirme kuralından kaldırılır: {{names}}",
+    "deleteHiddenRules_one": "Göremediğiniz {{count}} yönlendirme kuralı bu kanalı kaybeder.",
+    "deleteHiddenRules_other": "Göremediğiniz {{count}} yönlendirme kuralı bu kanalı kaybeder.",
     "deleteStopsPolicies_one": "{{count}} yükseltme ilkesi artık bu kanaldan bildirim göndermez: {{names}}",
     "deleteStopsPolicies_other": "{{count}} yükseltme ilkesi artık bu kanaldan bildirim göndermez: {{names}}",
     "deleteHiddenPolicies_one": "Göremediğiniz {{count}} yükseltme ilkesinde de kullanılıyor.",
@@ -1174,5 +1179,14 @@
       "source_retired": "Monitör artık bu cihaz için geçerli değil.",
       "expired": "Uyarının süresi doldu."
     }
+  },
+  "monitorCoverage": {
+    "noneTitle": "Henüz hiçbir monitör bu cihazları izlemiyor",
+    "noneDescription": "Bir uyarı yalnızca bir monitör sorun bulduğunda görünür. İzlemeye başlamak için bir monitör ekleyin.",
+    "noneAskAdministrator": "Bir uyarı yalnızca bir monitör sorun bulduğunda görünür. Bir yöneticiden monitörleri ayarlamasını isteyin.",
+    "someTitle_one": "{{total}} kuruluştan {{without}} tanesinde monitör yok",
+    "someTitle_other": "{{total}} kuruluştan {{without}} tanesinde monitör yok",
+    "someDescription": "Etkin uyarı yok. Hiçbir monitörün izlemediği cihazlar uyarı oluşturmaz.",
+    "unknown": "Bu cihazların tümünü bir monitörün izleyip izlemediği bilinmiyor."
   }
 }

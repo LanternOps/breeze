@@ -1,8 +1,11 @@
-import { afterEach, describe, it, expect, vi } from 'vitest';
+import { beforeEach, afterEach, describe, it, expect, vi } from 'vitest';
+import { i18n, loadLocale } from '@/lib/i18n';
 import { fetchWithAuth } from './auth';
+import { showToast } from '@/components/shared/Toast';
 import { processScriptStreamEvent, useScriptAiStore } from './scriptAiStore';
 
 vi.mock('./auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('@/components/shared/Toast', () => ({ showToast: vi.fn() }));
 
 // processScriptStreamEvent takes set/get as params, so the apply pipeline can be
 // driven directly with a fake store + a mock editor bridge — no SSE plumbing.
@@ -213,5 +216,73 @@ describe('script builder with no model provider on the server', () => {
     expect(state.error).toMatch(/AI isn't configured on this server/);
     expect(state.messages).toEqual([]);
     expect(vi.mocked(fetchWithAuth).mock.calls.map(([url]) => String(url))).toEqual(['/ai/script-builder/sessions']);
+  });
+});
+
+describe('the script assistant, in another language', () => {
+  // The language changes after the module was loaded, as on a page that is already drawn.
+  beforeEach(async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+  });
+  afterEach(async () => { await i18n.changeLanguage('en'); });
+
+  beforeEach(() => {
+    vi.mocked(fetchWithAuth).mockReset();
+    useScriptAiStore.setState({ sessionId: 's1', messages: [], isStreaming: false, isLoading: false, error: null, _bridge: null });
+  });
+  const answer = (status: number, body: unknown = {}) =>
+    vi.mocked(fetchWithAuth).mockImplementation(async () => ({ ok: status < 400, status, json: async () => body, body: null }) as unknown as Response);
+  const store = () => useScriptAiStore.getState();
+
+  it.each([
+    ['a conversation that does not start', 500, () => { useScriptAiStore.setState({ sessionId: null }); return store().createSession(); }, 'Die Unterhaltung konnte nicht gestartet werden.'],
+    ['a message that is refused', 500, () => store().sendMessage('hi'), 'Die Nachricht konnte nicht gesendet werden.'],
+    ['a message while another is answered', 409, () => store().sendMessage('hi'), 'Eine andere Antwort ist noch in Arbeit.'],
+    ['an answer without content', 200, () => store().sendMessage('hi'), 'Die Antwort war leer'],
+    ['an answer that cannot be stopped', 500, () => store().interruptResponse(), 'Die Antwort konnte nicht unterbrochen werden.'],
+    ['a conversation that does not close', 500, () => store().closeSession(), 'Die Unterhaltung konnte nicht geschlossen werden'],
+  ])('%s', async (_name, status, act, text) => {
+    answer(status);
+    await act();
+    expect(store().error).toBe(text);
+  });
+
+  it.each([
+    ['create', () => { useScriptAiStore.setState({ sessionId: null }); return store().createSession(); }, 'Die Unterhaltung konnte nicht gestartet werden.'],
+    ['send', () => store().sendMessage('hi'), 'Die Nachricht konnte nicht gesendet werden. Bitte versuchen Sie es erneut.'],
+    ['stop', () => store().interruptResponse(), 'Die Antwort konnte nicht unterbrochen werden.'],
+    ['close', () => store().closeSession(), 'Die Unterhaltung konnte nicht geschlossen werden'],
+  ])('%s without any answer', async (_name, act, text) => {
+    vi.mocked(fetchWithAuth).mockRejectedValue('no error object');
+    await act();
+    expect(store().error).toBe(text);
+  });
+
+  it('an answer that arrives damaged', async () => {
+    const body = new ReadableStream<Uint8Array>({
+      start(c) { c.enqueue(new TextEncoder().encode('data: {broken\n'.repeat(5))); c.close(); },
+    });
+    vi.mocked(fetchWithAuth).mockResolvedValue({ ok: true, status: 200, body } as unknown as Response);
+    await store().sendMessage('hi');
+    expect(store().error).toBe('Die Antwort kam beschädigt an. Bitte versuchen Sie es erneut.');
+  });
+
+  it.each([
+    ['no editor', null, { code: 'x' }, /^Die Änderungen konnten nicht übernommen werden: Der Skripteditor ist nicht bereit/],
+    ['nothing to insert', makeBridge(), {}, /^Breeze AI wollte Änderungen übernehmen, hat aber keine geliefert/],
+    ['an editor that throws', makeBridge({ setFormValues: () => { throw new Error('x'); } }), { code: 'x' }, /^Die erzeugten Änderungen konnten nicht in den Editor/],
+  ])('changes with %s', (_name, bridge, output, text) => {
+    const { state, set, get } = harness({ _bridge: bridge, messages: [toolUseMsg('apply_script_code')] });
+    processScriptStreamEvent(applyEvent(output), set as any, get as any, null, false);
+    expect(state.error).toMatch(text);
+  });
+
+  it('an approval that cannot be processed', async () => {
+    answer(500);
+    await store().approveExecution('e1', true);
+    expect(showToast).toHaveBeenLastCalledWith(expect.objectContaining({
+      message: 'Die Genehmigung konnte nicht verarbeitet werden. Möglicherweise ist ihre Zeit abgelaufen.',
+    }));
   });
 });

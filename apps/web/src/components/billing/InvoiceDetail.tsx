@@ -7,6 +7,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 import { runAction, handleActionError, ActionError } from '../../lib/runAction';
 import { usePermissions } from '../../lib/permissions';
+import { useJwtClaims } from '../../lib/authScope';
 import { showToast } from '../shared/Toast';
 import { Dialog } from '../shared/Dialog';
 import { EntityLink } from '../shared/EntityLink';
@@ -74,11 +75,14 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
   // Where a push from the sync card goes when the invoice has no mapping row
   // yet: the partner's active connection, iff it can push invoices. Only asked
   // when a push could actually be made — the push route also requires
-  // accounting:manage (same gate as the InvoicesPage bulk push), and a mapped
-  // invoice already names its provider. `null` hides only the push action;
-  // the card itself (status + post-Issue watch) always mounts.
+  // accounting:manage and refuses an organization's own session (same gate as
+  // the InvoicesPage bulk push), and a mapped invoice already names its
+  // provider. `null` hides only the push action; the card itself (status +
+  // post-Issue watch) always mounts.
+  const claims = useJwtClaims();
+  const isOrgScoped = claims.status === 'resolved' && claims.claims.scope === 'organization';
   const pushProvider = useActivePushProvider(
-    canPushInvoices && can('accounting', 'manage') && !detail.accountingSync,
+    canPushInvoices && can('accounting', 'manage') && !isOrgScoped && !detail.accountingSync,
   );
   const syncProvider = detail.accountingSync?.provider ?? pushProvider;
   // Display name for the {{provider}} interpolation on payment-row sync
@@ -779,10 +783,10 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
             </div>
           )}
 
-          {/* Accounting push status (Phase C). Always mounted: with no mapping
-              row it renders nothing, but its post-Issue watch still polls until
-              the auto-push lands the row. `provider` null (no push-capable
-              connection known to this caller) hides only the push action. */}
+          {/* Accounting push status (Phase C). Always mounted: its post-Issue
+              watch polls until the auto-push lands the mapping row. With no row
+              it offers the first push, or renders nothing when `provider` is
+              null (no push-capable connection known to this caller). */}
           <AccountingSyncCard
             provider={syncProvider}
             invoiceId={invoice.id}
@@ -941,7 +945,7 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
               </p>
             )}
 
-            {canRecordPayment && !stripeConnected && (
+            {canRecordPayment && !stripeConnected && detail.stripeConnected !== null && (
               <p className="mt-3 text-xs text-muted-foreground" data-testid="invoice-stripe-nudge">
                 {t('invoiceDetail.payments.stripeNudge')}
                 {/* The connection's own routes ask for billing:manage. */}

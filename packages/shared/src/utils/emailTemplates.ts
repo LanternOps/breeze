@@ -40,6 +40,9 @@ export type EmailTemplateVarKey =
   | 'partner_name'
   | 'portal_url'
   | 'email_only_hint'
+  // The sentence that asks for an answer by email. Empty where no answer arrives
+  // (ticketNotifyWorker, replyRoute), so never written into a default text itself.
+  | 'reply_hint'
   | 'resolution_note'
   | 'quote_number'
   | 'quote_title'
@@ -143,10 +146,10 @@ const APPROVAL_SUMMARY_VARS = [
 ] as const satisfies readonly EmailTemplateVarKey[];
 
 const VARS_BY_ID: Record<EmailTemplateId, readonly EmailTemplateVarKey[]> = {
-  ticket_comment_notification: COMMENT_NOTIFICATION_VARS,
-  ticket_autoresponse: AUTORESPONSE_VARS,
+  ticket_comment_notification: [...COMMENT_NOTIFICATION_VARS, 'reply_hint'],
+  ticket_autoresponse: [...AUTORESPONSE_VARS, 'reply_hint'],
   ticket_resolved: [...COMMENT_NOTIFICATION_VARS, 'resolution_note'],
-  ticket_merged: [...COMMENT_NOTIFICATION_VARS, 'merged_into_number'],
+  ticket_merged: [...COMMENT_NOTIFICATION_VARS, 'merged_into_number', 'reply_hint'],
   quote_send: QUOTE_SEND_VARS,
   agreement_request_send: AGREEMENT_REQUEST_SEND_VARS,
   invoice_send: INVOICE_SEND_VARS,
@@ -253,7 +256,7 @@ const FIELD_DEFAULTS_BY_ID: Record<EmailTemplateId, EmailTemplateFieldDefaults> 
       `<p>Your ticket has a new reply. Sign in to the portal to view it.</p>
 <p>{{email_only_hint}}</p>
 <p>{{cta_button}}</p>
-<p>You can also reply to this email.</p>`,
+<p>{{reply_hint}}</p>`,
   },
   ticket_autoresponse: {
     subject: '[{{ticket_number}}] We received your request: {{ticket_subject}}',
@@ -261,7 +264,7 @@ const FIELD_DEFAULTS_BY_ID: Record<EmailTemplateId, EmailTemplateFieldDefaults> 
     buttonLabel: '',
     html:
       `<p>Thanks — we've received your request and opened ticket <strong>{{ticket_number}}</strong>.</p>
-<p>Reply to this email to add more detail; our team will follow up.</p>`,
+<p>{{reply_hint}}</p>`,
   },
   ticket_resolved: {
     subject: '[{{ticket_number}}] Resolved: {{ticket_subject}}',
@@ -279,7 +282,7 @@ const FIELD_DEFAULTS_BY_ID: Record<EmailTemplateId, EmailTemplateFieldDefaults> 
     buttonLabel: 'View ticket',
     html:
       `<p>Your request <strong>{{ticket_number}}</strong> was merged into <strong>{{merged_into_number}}</strong>, where our team is handling it.</p>
-<p>Reply to this email to add more detail; it goes to {{merged_into_number}}.</p>
+<p>{{reply_hint}}</p>
 <p>{{email_only_hint}}</p>
 <p>{{cta_button}}</p>`,
   },

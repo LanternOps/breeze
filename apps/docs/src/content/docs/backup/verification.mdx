@@ -114,7 +114,7 @@ Breeze then takes off 6 points for each failed verification, 20 points when no t
 
 ### Risk Factors
 
-The device's **Backup** tab lists its risk factors, colored by severity (high is red, medium and low are yellow):
+The device's **Backup** tab lists its risk factors, each with its severity in words and in the color of that severity (high is orange, medium is yellow, low is blue):
 
 | Risk factor | Severity | What to do |
 |-------------|----------|------------|
@@ -133,7 +133,7 @@ When a device has been through a real [bare-metal rebuild](/backup/bare-metal-re
 
 | Risk factor | Severity | When it appears |
 |-------------|----------|-----------------|
-| Latest bare-metal rebuild failed | High (red) | The most recent settled rebuild failed. The score also drops by 10 points. |
+| Latest bare-metal rebuild failed | High (orange) | The most recent settled rebuild failed. The score also drops by 10 points. |
 | Earlier bare-metal rebuilds failed | Medium (yellow) | A rebuild failed, but a later one succeeded. |
 | Last successful rebuild is old | Medium (yellow) | The last successful rebuild is more than 90 days old. |
 | Rebuild slower than 60 minutes | Medium (yellow) | The slowest recent successful rebuild exceeded 60 minutes. |

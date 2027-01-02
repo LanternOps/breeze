@@ -38,6 +38,7 @@ function route(rows: unknown[], listOverride?: () => Promise<Response>) {
     if (url === `/alerts/${ID}`) return Promise.resolve(json({ id: ID, notifications: [] }));
     if (url === `/alerts/${ID}/acknowledge`) return Promise.resolve(json({ success: true }));
     if (url.startsWith('/devices/options?')) return Promise.resolve(json({ data: [{ id: 'd1', label: 'SRV-01' }], page: { hasMore: false, total: 1 } }));
+    if (url.startsWith('/monitor-definitions/coverage')) return Promise.resolve(json({ data: [{ orgId: 'org-1', watched: 'yes' }] }));
     if (url === '/config/ml-feature-flags') return Promise.resolve(json({}));
     return Promise.resolve(json({ data: [] }));
   });

@@ -25,6 +25,7 @@ import UsersPage from './UsersPage';
 import { openMenu } from './settingsListTestKit';
 import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
+import { leavingAsks } from '@/__tests__/leavingAsks';
 
 const fetchMock = vi.mocked(fetchWithAuth);
 const json = (body: unknown, status = 200) =>
@@ -73,6 +74,18 @@ describe('UsersPage — invite', () => {
     session.scope = 'organization';
     await sendInvite();
     expect(await inviteBody()).toEqual({ email: 'noor@example.com', name: 'Noor', roleId: 'role-b' });
+  });
+
+  it('asks nothing about an invite that was just sent, while the list is read again', async () => {
+    let sent = false;
+    inviteAnswer = () => { sent = true; return json({ id: 'u-2', inviteEmailSent: true }, 201); };
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url, init) => (sent && url === '/users' ? new Promise(() => {}) : answer(url, init)));
+    await sendInvite();
+    expect(leavingAsks()).toBe(true);
+    await waitFor(() => expect(fetchMock.mock.calls.filter(([url]) => url === '/users')).toHaveLength(2));
+    await waitFor(() => expect(screen.queryByTestId('invite-email-input')).toBeNull());
+    expect(leavingAsks()).toBe(false);
   });
 
   it('a partner session sends it', async () => {

@@ -151,12 +151,16 @@
     "tempPasswordAlreadyRevealed": "Das temporäre Passwort wurde bereits angezeigt.",
     "tempPasswordCopied": "Kopiert",
     "tempPasswordCopy": "Kopieren",
+    "tempPasswordCopyFailed": "Das Passwort wurde nicht kopiert. Markieren Sie es oben und kopieren Sie es von Hand, bevor Sie dieses Fenster schließen.",
     "tempPasswordExpired": "Das temporäre Passwort ist abgelaufen, ohne angezeigt zu werden.",
     "tempPasswordForbidden": "Nur der Techniker, der dieses Zurücksetzen angefordert hat, kann das Passwort anzeigen.",
+    "tempPasswordLeave": "Das temporäre Passwort ist noch geöffnet und wird nicht erneut angezeigt. Diese Seite verlassen?",
     "tempPasswordReveal": "Temporäres Passwort anzeigen",
     "tempPasswordRevealFailed": "Temporäres Passwort konnte nicht angezeigt werden",
+    "tempPasswordRevealing": "Das temporäre Passwort wird abgerufen…",
     "tempPasswordShownOnce": "Jetzt speichern — es wird nicht erneut angezeigt. Der Benutzer muss es bei der nächsten Anmeldung ändern.",
     "tempPasswordTitle": "Temporäres Passwort",
+    "tempPasswordUnavailable": "Dieses temporäre Passwort ist nicht mehr verfügbar. Setzen Sie das Passwort erneut zurück, um ein neues zu erhalten.",
     "tier3ApprovalHistory": "Aktionen, die eine Genehmigung brauchen",
     "toolInput": "Werkzeugeingabe",
     "wait": "Warten Sie: {{duration}}"
@@ -578,7 +582,6 @@
     "reopen": "Wieder öffnen",
     "reopenDone": "„{{title}}“ ist für {{org}} wieder offen.",
     "reopensOnReading": "Eine erledigte Empfehlung wird wieder geöffnet, wenn ein späterer Messwert das Problem noch zeigt. Eine verworfene bleibt verworfen, bis Sie sie wieder öffnen.",
-    "next": "Als nächstes",
     "loadFailed": "Die Empfehlungen konnten nicht geladen werden",
     "urgentCountFailed": "Die offenen kritischen und hohen Empfehlungen konnten nicht gezählt werden.",
     "notMeasuredTitle": "Noch keine Daten",
@@ -602,10 +605,8 @@
       "defaultAccounts": "Standard-Administratorkonten",
       "criticalPatches": "Geräte, denen derzeit kritische Patches fehlen"
     },
-    "pageOf": "Seite {{page}} von {{totalPages}}",
     "passwordPolicy": "Passwortrichtlinie",
     "patchCompliance": "Patch-Konformität",
-    "previous": "Zurück",
     "prioritizedRemediationGuidance": "Priorisierte Anleitung zur Behebung",
     "securityRecommendations": "Sicherheitsempfehlungen",
     "total": "Insgesamt",
@@ -879,7 +880,8 @@
     "oneDevice": "Ein Gerät",
     "stateActive": "Wartend oder laufend",
     "stateAll": "Alle Scans",
-    "stateEnded": "Beendet"
+    "stateEnded": "Beendet",
+    "selectionMode": "Anzahl der Geräte"
   },
   "threatFilters": {
     "search": "Bedrohungen suchen",
@@ -1167,6 +1169,11 @@
         "label": "Aktuelle Risikoereignisse",
         "description": "Für diesen Benutzer in den letzten Tagen erfasste Risikoereignisse."
       }
+    },
+    "riskStart": {
+      "own": "Diese Organisation wertet einen Wert ab {{score}} als Risiko.",
+      "standard": "Alle Organisationen werden gezeigt. Als Risiko zählt hier ein Wert ab {{score}}, die Standardschwelle. Eine Organisation kann eine eigene haben.",
+      "unread": "Die Risikoschwelle dieser Organisation konnte nicht gelesen werden. Stattdessen gilt hier die Standardschwelle, {{score}}."
     }
   },
   "securityVulnerabilitiesPage": {
@@ -1587,6 +1594,7 @@
       "enabled": "aktiviert"
     },
     "description": "Softwarerichtlinien werden zuerst ausgewertet – vor diesen Regeln entscheidet eine Zulassungs-/Blockierlistenübereinstimmung. Die Regeln werden dann in der Reihenfolge ihrer Priorität ausgeführt (niedrigste zuerst); Das erste Spiel entscheidet.",
+    "requiresManagePolicy": "Nur Benutzer mit der Berechtigung pam.manage_policy können die Regeln und das Standardurteil ändern.",
     "actions": {
       "addRule": "Regel hinzufügen",
       "reapprove": "Erneut genehmigen"
@@ -1596,6 +1604,7 @@
       "requireApproval": "Genehmigung erforderlich",
       "autoDeny": "Automatische Ablehnung",
       "help": "Entscheidung, wenn eine Rechteerhöhung keiner Richtlinie oder Regel entspricht.",
+      "discard": "Verwerfen",
       "orgRequired": "Das Standardurteil wird pro Organisation festgelegt. Wählen Sie eine aus, um es anzuzeigen und zu ändern."
     },
     "empty": {
@@ -1731,7 +1740,8 @@
         "descriptionOptional": "Beschreibung (optional)",
         "signers": "Unterzeichner",
         "signersHelp": "Ein Authenticode-Unterzeichner (Betreff CN) pro Zeile; ohne Berücksichtigung der Groß- und Kleinschreibung abgeglichen.",
-        "signerPlaceholder": "z.B. Microsoft Corporation"
+        "signerPlaceholder": "z.B. Microsoft Corporation",
+        "signerNumber": "Unterzeichner {{number}}"
       },
       "actions": {
         "removeSigner": "Unterzeichner entfernen",
@@ -2085,7 +2095,9 @@
       "httpBasicUsername": "HTTP Einfacher Benutzername",
       "httpBasicPassword": "HTTP Basispasswort",
       "piholeVersion": "Pi-hole-Version",
-      "appPassword": "App-Passwort"
+      "appPassword": "App-Passwort",
+      "syncIntervalOptional": "Synchronisierungsintervall in Minuten (optional)",
+      "syncIntervalHint": "{{min}} bis {{max}}. Leer: {{standard}}. Breeze prüft alle {{check}} Minuten, welche Integrationen fällig sind; eine Synchronisierung kann daher bis zu {{check}} Minuten später beginnen, als das Intervall angibt. Nach dem Hinzufügen der Integration lässt sich das Intervall nicht mehr ändern."
     },
     "placeholders": {
       "displayName": "z.B. Acme-Hauptquartier-Gateway",
@@ -3350,7 +3362,10 @@
         "compileFailed": "Dieser Satz lässt sich mit seinen aktuellen Regeln nicht kompilieren, daher wurde nichts gescannt:",
         "bodyTimeout": "Der Upload hat zu lange gedauert. Versuchen Sie es erneut.",
         "unexpected": "Der Test konnte nicht abgeschlossen werden. Versuchen Sie es erneut."
-      }
+      },
+      "matched": "{{count}} Regeln haben angeschlagen.",
+      "matched_one": "{{count}} Regel hat angeschlagen.",
+      "matched_other": "{{count}} Regeln haben angeschlagen."
     },
     "severity": {
       "low": "Niedrig",
@@ -3577,6 +3592,15 @@
     "message": "Breeze erstellt aus diesem Fund einen Sicherheitsvorfall unter „Sicherheitsreaktion“. Auf dem Gerät ändert sich nichts.",
     "confirm": "Vorfall erstellen",
     "created": "Der Sicherheitsvorfall wurde erstellt.",
-    "open": "Vorfall öffnen"
+    "open": "Vorfall öffnen",
+    "promoteNamed": "Zum Vorfall hochstufen: {{target}}",
+    "openNamed": "Vorfall öffnen: {{target}}"
+  },
+  "vulnExplanations": {
+    "risk": "Breeze-Prioritätswert (0–100): der auf 100 hochgerechnete CVSS-Score plus ein Zuschlag für die Wahrscheinlichkeit einer Ausnutzung (EPSS). Bekanntermaßen ausgenutzte CVEs (KEV) liegen nie unter 85. Je höher der Wert, desto früher beheben.",
+    "cvss": "Branchenüblicher Schweregrad-Score (0–10): Er sagt, wie schädlich eine Ausnutzung wäre, nicht wie wahrscheinlich sie ist.",
+    "epss": "Wahrscheinlichkeit einer Ausnutzung in den nächsten 30 Tagen (EPSS von FIRST.org).",
+    "kev": "Steht im Katalog Known Exploited Vulnerabilities der CISA: wird in echten Angriffen aktiv ausgenutzt.",
+    "patch": "Bereit: Ein verwalteter Patch steht auf dem Gerät aus und ist freigegeben; „Abhilfe schaffen“ installiert ihn. Auf die neueste Version aktualisieren: Der Hersteller hat eine Lösung, aber es steht kein freigegebener verwalteter Patch aus; aktualisieren Sie die Software direkt. —: Es ist noch keine Lösung bekannt."
   }
 }

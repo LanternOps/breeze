@@ -3,11 +3,12 @@ import { render, screen, waitFor, fireEvent, act, within } from '@testing-librar
 
 const fetchWithAuth = vi.fn();
 const authToken = vi.hoisted(() => ({ value: null as string | null }));
+const grants = vi.hoisted(() => ({ value: [{ resource: 'catalog', action: 'read' }] as Array<{ resource: string; action: string }> | undefined }));
 const tokenFor = (scope: string) => `h.${btoa(JSON.stringify({ scope }))}.s`;
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
   useAuthStore: Object.assign(
-    (sel: (s: unknown) => unknown) => sel({ tokens: authToken.value ? { accessToken: authToken.value } : null }),
+    (sel: (s: unknown) => unknown) => sel({ user: { permissions: grants.value }, tokens: authToken.value ? { accessToken: authToken.value } : null }),
     { getState: () => ({ tokens: authToken.value ? { accessToken: authToken.value } : null }) },
   ),
 }));
@@ -20,6 +21,7 @@ const parts = [{ id: 'p-1', ticketId: 'tk-1', description: 'SSD 1TB', partNumber
 const jsonRes = (data: unknown, status = 200) => ({ ok: status < 400, status, json: async () => ({ data }) }) as Response;
 
 beforeEach(() => {
+  grants.value = [{ resource: 'catalog', action: 'read' }];
   fetchWithAuth.mockReset();
   fetchWithAuth.mockImplementation(async (url: string) =>
     url === '/tickets/tk-1/parts' ? jsonRes(parts) : jsonRes({}));
@@ -556,5 +558,42 @@ describe('TicketPartsCard failed reads', () => {
     expect(await screen.findByTestId('ticket-parts-error')).toHaveTextContent('could not be refreshed');
     expect(screen.getByTestId('ticket-part-p-2')).toBeInTheDocument();
     expect(screen.queryByTestId('ticket-part-p-1')).toBeNull();
+  });
+});
+
+describe('TicketPartsCard for a person who may not read the catalog (#14905)', () => {
+  const catalogCalls = () => fetchWithAuth.mock.calls.filter(([url]) => String(url).startsWith('/catalog'));
+  beforeEach(() => {
+    fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (String(url).startsWith('/catalog')) return jsonRes({ error: 'denied' }, 403);
+      if (init?.method) return jsonRes({});
+      return url === '/tickets/tk-1/parts' ? jsonRes(parts.map((p) => ({ ...p, catalogItemId: 'item-9' }))) : jsonRes({});
+    });
+  });
+
+  it.each([['lacks the permission', []], ['has permissions that are not known yet', undefined]])(
+    'who %s types the part by hand, without an error', async (_name, value) => {
+      grants.value = value;
+      render(<TicketPartsCard ticketId="tk-1" />);
+      fireEvent.click(await screen.findByTestId('ticket-parts-add-toggle'));
+      expect(screen.queryByTestId('ticket-parts-catalog-error')).toBeNull();
+      expect(screen.queryByTestId('ticket-parts-catalog-picker')).toBeNull();
+      fireEvent.change(screen.getByTestId('ticket-parts-form-description'), { target: { value: 'Cable' } });
+      fireEvent.change(screen.getByTestId('ticket-parts-form-quantity'), { target: { value: '1' } });
+      fireEvent.change(screen.getByTestId('ticket-parts-form-unit-price'), { target: { value: '5' } });
+      fireEvent.click(screen.getByTestId('ticket-parts-form-submit'));
+      await waitFor(() => expect(screen.queryByTestId('ticket-parts-form')).toBeNull());
+      expect(catalogCalls()).toHaveLength(0);
+    });
+
+  it('a stored link stays, is said, and can be removed', async () => {
+    grants.value = [];
+    render(<TicketPartsCard ticketId="tk-1" />);
+    fireEvent.click(await screen.findByTestId('ticket-part-edit-p-1'));
+    expect(screen.getByTestId('ticket-parts-form-linked')).toBeInTheDocument();
+    expect(catalogCalls()).toHaveLength(0);
+    fireEvent.click(screen.getByTestId('ticket-parts-form-unlink'));
+    expect(screen.queryByTestId('ticket-parts-form-linked')).toBeNull();
+    expect(screen.queryByTestId('ticket-parts-catalog-error')).toBeNull();
   });
 });

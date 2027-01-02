@@ -66,7 +66,7 @@ const showList = async () => {
   await press(await within(await screen.findByTestId('findings-table')).findByTestId(`finding-open-${ROW.key}`));
 };
 
-it('Show all opens after the drawer closed, and the focus goes to the list', async () => {
+it('Show all opens after the drawer closed, and the focus goes back to the row', async () => {
   await showList();
   await sendFromDrawer();
   await press(screen.getByTestId('finding-drawer-close'));
@@ -75,7 +75,7 @@ it('Show all opens after the drawer closed, and the focus goes to the list', asy
   expect(report()).toHaveTextContent('Not yours');
   await closeReport();
   expect(report()).toBeNull();
-  expect(screen.getByRole('group', { name: 'Threats' })).toHaveFocus();
+  expect(within(screen.getByTestId('findings-table')).getByTestId(`finding-open-${ROW.key}`)).toHaveFocus();
 });
 
 it('while the drawer is open, the focus goes back into it', async () => {

@@ -69,7 +69,7 @@ export function assertAccountingInvoicePushCurrency(
   const home = normalizeCode(connection.homeCurrency);
   if (!home) {
     throw new AccountingCurrencyContractError(
-      `${label} home currency is unavailable, so this invoice cannot be pushed safely. Reconnect ${label} to capture it, then retry.`,
+      `${label} home currency is unavailable, so this invoice cannot be pushed safely. Use "Refresh settings" on the ${label} connection page to read it, then retry.`,
       409,
       'ACCOUNTING_HOME_CURRENCY_UNKNOWN',
     );

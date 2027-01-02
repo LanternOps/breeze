@@ -275,6 +275,56 @@ describe('devices/manual — manual asset CRUD + link/unlink (#4622 W02)', () =>
     expect(body.warnings).toEqual([expect.objectContaining({ code: 'DUPLICATE_SERIAL' })]);
   });
 
+  describe('names the asset that has the serial number already', () => {
+    const twin = (over: Record<string, unknown> = {}) => ({
+      id: 'twin-1', name: 'Loaner laptop', siteId: SITE_A, retiredAt: null, linkedDeviceId: null, linkedDiscoveredAssetId: null, ...over,
+    });
+    const createWith = async (...selects: unknown[][]) => {
+      rigSelectSequence([[{ id: SITE_A }], ...selects]);
+      rigInsert(baseManualRow({ serialNumber: 'SN-123' }));
+      const res = await app.request('/devices/manual', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer t' },
+        body: JSON.stringify({ orgId: ORG_1, siteId: SITE_A, name: 'Spare laptop', serialNumber: 'SN-123' }),
+      });
+      expect(res.status).toBe(201);
+      return (await res.json()).warnings[0];
+    };
+
+    it('by its name and what opens it', async () => {
+      expect((await createWith([twin()])).existing).toEqual({ id: 'twin-1', name: 'Loaner laptop', siteId: SITE_A, opens: { kind: 'manual', id: 'twin-1' } });
+    });
+
+    it('not when it is at a site the caller may not see', async () => {
+      allowedSiteIds = [SITE_A];
+      const warning = await createWith([twin({ siteId: SITE_B })]);
+      expect(warning.code).toBe('DUPLICATE_SERIAL');
+      expect(warning).not.toHaveProperty('existing');
+    });
+
+    it('and takes one the caller may see before one they may not', async () => {
+      allowedSiteIds = [SITE_A];
+      const warning = await createWith([twin({ id: 'hidden', siteId: SITE_B }), twin({ id: 'retired', retiredAt: new Date() }), twin()]);
+      expect(warning.existing.id).toBe('twin-1');
+    });
+
+    it('opens the linked device, and nothing when that device is at a site the caller may not see', async () => {
+      const linked = twin({ linkedDeviceId: 'dev-9' });
+      expect((await createWith([linked], [{ siteId: SITE_A }])).existing.opens).toEqual({ kind: 'device', id: 'dev-9' });
+      allowedSiteIds = [SITE_A];
+      expect((await createWith([linked], [{ siteId: SITE_B }])).existing.opens).toBeNull();
+    });
+
+    it('opens the linked network asset', async () => {
+      expect((await createWith([twin({ linkedDiscoveredAssetId: DISC_ID })], [{ siteId: SITE_A }])).existing.opens)
+        .toEqual({ kind: 'networkDevice', id: DISC_ID });
+    });
+
+    it('opens nothing for a retired one: no list shows it', async () => {
+      expect((await createWith([twin({ retiredAt: new Date() })])).existing).toMatchObject({ name: 'Loaner laptop', opens: null });
+    });
+  });
+
   it('translates a cross-org assigned-contact FK violation (23503) into a clean 400', async () => {
     rigSelect([{ id: SITE_A }]); // site lookup succeeds
     rigInsertThrows(Object.assign(new Error('insert or update on table "manual_assets" violates foreign key constraint'), {

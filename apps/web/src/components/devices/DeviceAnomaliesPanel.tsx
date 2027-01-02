@@ -3,6 +3,10 @@ import { RefreshCw, TrendingUp } from 'lucide-react';
 import type { MetricAnomalyEpisodeDto, MetricAnomalyEpisodeListResponse } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
 import { useRecordOrgId } from '@/hooks/useRecordOrg';
+import { useOpensRecords } from '@/hooks/useOpensRecords';
+import { useJwtClaims } from '@/lib/authScope';
+import { usePermissions } from '@/lib/permissions';
+import { useMayChangeOrganization } from '../settings/PermissionFieldset';
 import { useMlFeatureFlags } from '../../hooks/useMlFeatureFlags';
 import { useOrgStore } from '../../stores/orgStore';
 import { Trans, useTranslation } from 'react-i18next';
@@ -54,6 +58,12 @@ export default function DeviceAnomaliesPanel({
   const headerOrgId = useOrgStore((state) => state.currentOrgId);
   // Where detection is switched on: the settings of the device's own organization.
   const settingsOrgId = recordOrgId ?? headerOrgId;
+  // Sent to the settings is who can open and change them. Until that is known, neither sentence stands there.
+  const settingsOpen = useOpensRecords().org;
+  const mayChangeSettings = useMayChangeOrganization();
+  const maySwitchOn = settingsOpen && mayChangeSettings;
+  const sessionKnown = useJwtClaims().status === 'resolved';
+  const accessKnown = usePermissions().permissions !== undefined && sessionKnown;
   const [filter, setFilter] = useState<Filter>('open');
   const [hasClosed, setHasClosed] = useState(false);
   const anomaliesDisabled = mlFlags.isDisabled('ml.anomalies.enabled');
@@ -172,7 +182,7 @@ export default function DeviceAnomaliesPanel({
         </div>
         <div className="mt-5 rounded-md border border-dashed p-6 text-center">
           <p className="text-sm font-medium">{t('deviceAnomaliesPanel.anomalyDetectionDisabled')}</p>
-          {settingsOrgId && (
+          {maySwitchOn && settingsOrgId && (
             <p className="mt-1 text-sm text-muted-foreground">
               <Trans
                 i18nKey="deviceAnomaliesPanel.anomalyDetectionDisabledHint"
@@ -187,6 +197,9 @@ export default function DeviceAnomaliesPanel({
                 }}
               />
             </p>
+          )}
+          {!maySwitchOn && accessKnown && (
+            <p className="mt-1 text-sm text-muted-foreground">{t('deviceAnomaliesPanel.anomalyDetectionDisabledOther')}</p>
           )}
         </div>
       </div>

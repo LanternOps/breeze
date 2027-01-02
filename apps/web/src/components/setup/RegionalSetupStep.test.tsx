@@ -65,6 +65,22 @@ describe('RegionalSetupStep (#3204)', () => {
     expect(screen.getByTestId('setup-timezone')).toHaveTextContent('Europe/Paris');
   });
 
+  it('saves the zone of the browser under its name of today', async () => {
+    const browser = vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions')
+      .mockReturnValue({ timeZone: 'Asia/Calcutta' } as Intl.ResolvedDateTimeFormatOptions);
+    try {
+      authMocks.fetchWithAuth.mockResolvedValue(jsonRes({ ...PARTNER, settings: { timezone: 'UTC', language: 'en' } }));
+      const user = userEvent.setup();
+      await renderLoaded();
+      await user.click(screen.getByRole('button', { name: /save/i }));
+
+      await waitFor(() => expect(patchBody('/orgs/sites/site-1')).toEqual({ timezone: 'Asia/Kolkata' }));
+      expect(patchBody('/orgs/partners/me')).toMatchObject({ settings: { timezone: 'Asia/Kolkata' } });
+    } finally {
+      browser.mockRestore();
+    }
+  });
+
   /**
    * The whole point of the step: the site created one step earlier defaults to
    * 'UTC' independently of the partner, so a partner-only write would leave the

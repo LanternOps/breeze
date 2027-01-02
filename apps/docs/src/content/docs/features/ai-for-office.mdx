@@ -28,8 +28,8 @@ Once your partner is entitled, **Breeze AI for Office** appears in the sidebar u
 |---------|------------------|
 | Assistant | Master on/off for this organization |
 | User access | Everyone in the customer's Microsoft tenant, or a selected list of users |
-| Workbook access (write mode) | Whether the assistant can edit documents (**Read & write**) or only read and inspect (**Read only**) |
-| Workbook writes (write approval) | Whether each edit must be approved by the user (**Ask every time**), or the user may switch the pane to apply edits automatically (**Allow auto-apply**). See [Write approval](#write-approval) for when a change takes effect and what it does and does not control |
+| Access to documents and emails (write mode) | Whether the assistant can edit documents (**Read & write**) or only read and inspect (**Read only**) |
+| Changes to documents and emails (write approval) | Whether each edit must be approved by the user (**Ask every time**), or the user may switch the pane to apply edits automatically (**Allow auto-apply**). See [Write approval](#write-approval) for when a change takes effect and what it does and does not control |
 | Data-loss protection | Redaction rules that strip sensitive data (such as PII) before it leaves the document |
 | Budgets | Optional daily and monthly spend caps |
 | Rate limits | **Messages/min per user** (default 10) and **Messages/hour per org** (default 500) |
@@ -57,8 +57,59 @@ Each customer organization must be mapped to its **Microsoft Entra tenant** so s
 2. Enter the customer's **Entra tenant ID** (Breeze fills it in if you already have a Microsoft 365 connection for that customer) and choose **Save & continue**.
 3. Send the consent link to a Microsoft 365 administrator of the customer (**Copy URL**), or open it yourself (**Open in new tab**). When consent is given, choose **I've granted consent**. The list shows **Consent pending** until the first user has signed in.
 4. Choose **Enable AI for Office**. This turns the policy on for all users, with read and write access and approval of every edit.
-5. Deploy the add-in from the customer's Microsoft 365 admin center as the wizard describes. It can take up to 24 hours to appear.
+5. Deploy the add-ins from the customer's Microsoft 365 admin center. See [Give the add-ins to the people](#give-the-add-ins-to-the-people).
 6. Choose **Open policy editor** to set access, write mode, data-loss protection and budgets, or **Done**.
+</Steps>
+
+### Give the add-ins to the people
+
+Excel, Word, PowerPoint, and Outlook each have their own add-in, and each add-in has its own file, the **manifest**. An administrator of the customer's Microsoft 365 tenant deploys the files in the Microsoft 365 admin center. The last step of **Set up**, **Deploy**, shows the address of each file with **Copy** and **Download**.
+
+| Program | File | Where people find it |
+|---------|------|----------------------|
+| Excel | `manifest.xml` at the address of the Excel add-in | **Breeze AI** on the **Home** tab |
+| Word | `manifest.xml` at the address of the Word add-in | **Breeze AI** on the **Home** tab |
+| PowerPoint | `manifest.xml` at the address of the PowerPoint add-in | **Breeze AI** on the **Home** tab |
+| Outlook | `manifest.xml` at the address of the Outlook add-in | **Breeze AI** on an open email |
+
+Do this once for each program that the customer's people use:
+
+<Steps>
+1. Sign in to the customer's **Microsoft 365 admin center** and open **Settings → Integrated apps**.
+2. Choose **Upload custom apps** and the app type **Office Add-in**.
+3. Choose **Provide link to manifest file** and paste the address from Breeze. If you downloaded the file, choose **Upload manifest file** instead.
+4. Assign the add-in to everyone, or to the people who may use it under the org policy, and finish the deployment.
+</Steps>
+
+It can take up to 24 hours until the add-in appears. The add-ins are in English only.
+
+#### If Breeze says that the address is not set
+
+The add-ins are websites of their own, outside the Breeze server, and the operator of the server tells Breeze where they are. On a self-hosted server that is you:
+
+<Steps>
+1. Choose a host name for each add-in, for example `excel.example.com`. Each needs its own, with `https`, because an add-in loads its files from the root of its host.
+2. In the Entra app registration whose client ID is in the server's `CLIENT_AI_ENTRA_CLIENT_ID`, add for each host:
+   - the Application ID URI `api://excel.example.com/<client-id>`
+   - the single-page application redirect URI `https://excel.example.com/taskpane.html`
+
+   And once for the registration: expose the delegated scope `access_as_user`, pre-authorize the Office client application `ea5a67f6-b6f3-4338-b240-c655ddc3cc8e` for it, and set `requestedAccessTokenVersion` to `2` in the manifest of the registration. Without the pre-authorization people see a Microsoft sign-in window.
+3. Build each add-in for its host. In the Breeze source, run `pnpm install`, then for Excel:
+
+   ```bash
+   cd apps/excel-addin
+   export ADDIN_NO_HTTPS=1   # no development certificate is needed for a build
+   export VITE_API_BASE_URL=https://breeze.example.com
+   export VITE_CLIENT_AI_ENTRA_CLIENT_ID=00000000-0000-0000-0000-000000000000
+   export ADDIN_BASE_URL=https://excel.example.com
+   pnpm run config
+   pnpm run build
+   ```
+
+   Do the same in `apps/word-addin`, `apps/powerpoint-addin`, and `apps/outlook-addin`, each with its own `ADDIN_BASE_URL`.
+4. Serve the contents of `dist/` at that address, and put the `manifest.xml` that the build wrote beside `dist/` there too, so that it answers at `https://excel.example.com/manifest.xml`. To have **Download** save the file rather than show it, send it with the header `Content-Disposition: attachment`.
+5. Add the address of each add-in to `CORS_ALLOWED_ORIGINS`.
+6. Set [`CLIENT_AI_ADDIN_URLS`](/deploy/environment/#breeze-ai-for-office-add-ins-optional) to the four addresses and restart the API.
 </Steps>
 
 ## How End-Users Sign In
@@ -99,7 +150,7 @@ On an open received message, the pane shows, top to bottom:
 ### Setting it up
 
 <Steps>
-1. Register the add-in in your own Microsoft Entra tenant and deploy it to your technicians through Microsoft 365 centralized deployment (sideload it first if you just want to try it).
+1. Register the add-in in your own Microsoft Entra tenant and deploy the Outlook file to your technicians as described in [Give the add-ins to the people](#give-the-add-ins-to-the-people) (sideload it first if you just want to try it).
 2. In Outlook, open the Breeze pane and choose **Technician sign-in**.
 3. Sign in with the technician's Breeze email, password, and MFA code. The account must have an **authenticator app (TOTP)** factor — SMS or passkey-only accounts are refused with an "MFA enrollment required" message and the technician is asked to enrol a TOTP factor in Breeze first.
 </Steps>

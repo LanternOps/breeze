@@ -333,3 +333,56 @@ describe('one name for event logs', () => {
     }
   });
 });
+
+describe('OrgEventLogSettings: every field has its label', () => {
+  beforeEach(() => { fetchMock.mockReset(); });
+
+  it('the connection and the API key', async () => {
+    loadWith({ enabled: true, elasticsearchUrl: 'https://logs.example.com:9200', elasticsearchApiKey: '********', indexPrefix: 'acme' });
+    render(<OrgEventLogSettings orgId={PAGE_ORG} />);
+    const url = await screen.findByRole('textbox', { name: 'Log endpoint URL' });
+    expect(url).toHaveValue('https://logs.example.com:9200');
+    expect(url).toHaveAccessibleDescription(/^Base URL of an Elasticsearch/);
+    const prefix = screen.getByRole('textbox', { name: 'Index prefix' });
+    expect(prefix).toHaveValue('acme');
+    expect(prefix).toHaveAccessibleDescription(/acme-YYYY\.MM\.DD/);
+    const key = screen.getByLabelText('API Key', { selector: 'input[type="password"]' });
+    expect(key).toHaveAttribute('placeholder', SAVED_PLACEHOLDER());
+    expect(screen.getByRole('radiogroup', { name: 'Authentication' })).toContainElement(screen.getByRole('radio', { name: 'API Key' }));
+  });
+
+  it('the user name and the password', async () => {
+    loadWith({ enabled: true, elasticsearchUrl: 'https://logs.example.com:9200', elasticsearchUsername: 'writer', elasticsearchPassword: '********', indexPrefix: 'acme' });
+    render(<OrgEventLogSettings orgId={PAGE_ORG} />);
+    expect(await screen.findByRole('textbox', { name: 'Username' })).toHaveValue('writer');
+    expect(screen.getByLabelText('Password')).toHaveAttribute('type', 'password');
+  });
+});
+
+describe('OrgEventLogSettings: Save and the keyboard', () => {
+  beforeEach(() => {
+    fetchMock.mockReset();
+  });
+
+  it('keeps the focus while it saves, sends once, and has the failure read out', async () => {
+    let answer!: (r: Response) => void;
+    fetchMock.mockImplementation((_url, init) => (init?.method === 'PATCH'
+      ? new Promise<Response>((resolve) => { answer = resolve; })
+      : Promise.resolve(jsonResponse({ settings: { logForwarding: { enabled: true, elasticsearchUrl: 'https://es.example.com:9200', indexPrefix: 'breeze-logs' } } }))));
+    render(<OrgEventLogSettings orgId={PAGE_ORG} />);
+    const save = await screen.findByRole('button', { name: /save/i });
+    expect(save).not.toHaveAttribute('aria-disabled');
+    save.focus();
+    fireEvent.click(save);
+    expect(save).toHaveTextContent('Saving');
+    expect(save).toHaveAttribute('aria-disabled', 'true');
+    expect(save).toHaveFocus();
+    fireEvent.click(save);
+    expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'PATCH')).toHaveLength(1);
+
+    answer({ ok: false, status: 400, json: async () => ({ error: 'The address is not allowed' }) } as unknown as Response);
+    expect(await screen.findByRole('alert')).toHaveTextContent('The address is not allowed');
+    expect(save).toHaveFocus();
+    expect(save).not.toHaveAttribute('aria-disabled');
+  });
+});

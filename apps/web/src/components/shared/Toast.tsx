@@ -1,10 +1,12 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useId, useLayoutEffect, useRef, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { AlertTriangle, CheckCircle, MessageSquare, X, Undo2, XCircle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 // Initializes the shared i18next singleton. Islands hydrate independently, so
 // an island that hydrates before whichever other island happens to pull i18n in
 // would otherwise render raw keys (and mismatch the SSR markup).
 import '../../lib/i18n';
+import { focusMain } from '../../lib/mainFocus';
+import { startUndoClock, UNDO_MS, type UndoClock } from '../../lib/undoClock';
 
 interface ToastData {
   id: string;
@@ -14,8 +16,18 @@ interface ToastData {
   onUndo?: () => void;
   /** One labelled action button (any type); the toast closes after it runs. */
   action?: { label: string; onClick: () => void };
-  /** Milliseconds before auto-dismiss (default 5000). `0` keeps the toast until dismissed. */
+  /**
+   * Milliseconds before auto-dismiss (default 5000). `0` keeps the toast until
+   * dismissed. With a button (Undo, an action, Copy) it is never less than
+   * `UNDO_MS`, and the time stands still while the focus or the mouse is on it.
+   */
   duration?: number;
+  /**
+   * The clock of the request that waits for this Undo (`sendAfterUndo`), in
+   * place of `duration`: the toast goes when the request does, and closing the
+   * toast sends it.
+   */
+  clock?: UndoClock;
   /** A value (e.g. a manual invite link) shown in a read-only field with a copy button. */
   copyValue?: string;
   copyLabel?: string;
@@ -99,6 +111,17 @@ export function _resetToastQueueForTests() {
   bus.emit = null;
 }
 
+/** Goes to the newest message with a button, and again to the one before it. */
+const TOAST_KEY = 'F8';
+const PLAIN_MS = 5000;
+
+/** A toast on the page. */
+interface ShownToast extends ToastData {
+}
+
+const hasButton = (toast: Omit<ToastData, 'id'>): boolean =>
+  Boolean((toast.type === 'undo' && toast.onUndo) || toast.action || toast.copyValue);
+
 function CopyField({ value, label = 'Copy', copiedLabel = 'Copied' }: { value: string; label?: string; copiedLabel?: string }) {
   const [copied, setCopied] = useState(false);
   return (
@@ -119,6 +142,8 @@ function CopyField({ value, label = 'Copy', copiedLabel = 'Copied' }: { value: s
             setTimeout(() => setCopied(false), 2000);
           } catch { /* clipboard not available */ }
         }}
+        data-toast-button
+        aria-keyshortcuts={TOAST_KEY}
         className="shrink-0 rounded bg-primary px-2 py-1 text-xs font-medium text-primary-foreground transition hover:opacity-90"
       >
         {copied ? copiedLabel : label}
@@ -127,18 +152,177 @@ function CopyField({ value, label = 'Copy', copiedLabel = 'Copied' }: { value: s
   );
 }
 
-export default function ToastContainer() {
+/** Holds the clock while the focus or the pointer is on the toast. */
+function useHold(clock: UndoClock | undefined): { start(): void; stop(): void } {
+  const release = useRef<(() => void) | null>(null);
+  const start = () => { release.current ??= clock?.hold() ?? null; };
+  const stop = () => {
+    release.current?.();
+    release.current = null;
+  };
+  // A toast that goes with its page must not hold its request for ever.
+  useEffect(() => () => release.current?.(), []);
+  return { start, stop };
+}
+
+interface ToastItemProps {
+  toast: ShownToast;
+  /** Its place in the stack: the toasts lie in two regions, but are seen in the order in which they came. */
+  order: number;
+  /** Closed without its button. */
+  onClose: () => void;
+  /** Its button was pressed. */
+  onPressed: () => void;
+  /** It goes while it has the focus. */
+  onLeaveWithFocus: () => void;
+}
+
+function ToastItem({ toast, order, onClose, onPressed, onLeaveWithFocus }: ToastItemProps) {
   const { t } = useTranslation('common');
-  const [toasts, setToasts] = useState<ToastData[]>([]);
+  const isError = toast.type === 'error';
+  const isWarning = toast.type === 'warning';
+  const withButton = hasButton(toast);
+  const messageId = useId();
+
+  const heldClock = withButton ? toast.clock : undefined;
+  const focusHold = useHold(heldClock);
+  const pointerHold = useHold(heldClock);
+
+  const ref = useRef<HTMLDivElement>(null);
+  const leaveWithFocus = useRef(onLeaveWithFocus);
+  leaveWithFocus.current = onLeaveWithFocus;
+  // The clean-up of a layout effect runs while the toast is still in the page.
+  useLayoutEffect(() => {
+    const node = ref.current;
+    return () => { if (node?.contains(document.activeElement)) leaveWithFocus.current(); };
+  }, []);
+
+  const keyHint: ReactNode = withButton && (
+    <span className="hidden shrink-0 md:inline">
+      <kbd aria-hidden="true" className="rounded border bg-muted px-1 font-mono text-[11px] text-muted-foreground">{TOAST_KEY}</kbd>
+      <span className="sr-only">{t('shared.toast.keyHint')}</span>
+    </span>
+  );
+  const actionButton = toast.action && (
+    <button
+      type="button"
+      data-testid="toast-action"
+      data-toast-button
+      aria-describedby={messageId}
+      aria-keyshortcuts={TOAST_KEY}
+      onClick={() => { toast.action?.onClick(); onPressed(); }}
+      className={`shrink-0 rounded px-2 py-1 text-xs font-medium transition-colors ${
+        isError ? 'text-destructive-foreground underline hover:bg-destructive-foreground/10' : 'text-primary hover:bg-muted'
+      }`}
+    >
+      {toast.action.label}
+    </button>
+  );
+  // Beside a detail the button would leave the text a narrow column.
+  const actionUnderText = Boolean(toast.detail);
+
+  return (
+    <div
+      ref={ref}
+      aria-atomic="true"
+      data-testid="toast"
+      data-toast-type={toast.type}
+      data-toast-order={order}
+      onFocus={focusHold.start}
+      onBlur={(event) => {
+        // Another window took the focus: the button is still the active element, and the person comes back to it.
+        if (focusStaysIn(event)) return;
+        focusHold.stop();
+      }}
+      // Not `onMouseEnter`: a browser makes one of a tap, and nothing ends it.
+      onPointerEnter={pointerHold.start}
+      onPointerLeave={pointerHold.stop}
+      className={`flex items-center gap-3 rounded-lg border px-4 py-3 shadow-lg animate-in ${
+        isError
+          ? 'bg-destructive text-destructive-foreground border-destructive/40'
+          : isWarning
+            ? 'bg-card border-warning/50'
+            : 'bg-card'
+      }`}
+      // 280px, or what the screen leaves beside the stack's right edge (a
+      // phone-width dock moves that edge in). Not a percentage: the
+      // shrink-wrapped stack would resolve it against itself.
+      style={{ minWidth: 'min(280px, calc(100vw - var(--breeze-toast-right, 1.5rem) - 1rem))', maxWidth: 400, order }}
+    >
+      {isError ? (
+        <XCircle className="h-4 w-4 shrink-0" />
+      ) : isWarning ? (
+        <AlertTriangle className="h-4 w-4 shrink-0 text-warning" />
+      ) : toast.type === 'info' ? (
+        <MessageSquare className="h-4 w-4 shrink-0 text-muted-foreground" />
+      ) : (
+        <CheckCircle className="h-4 w-4 shrink-0 text-success" />
+      )}
+      <span className={`flex-1 text-sm ${isError ? '' : 'text-foreground'}`}>
+        <span id={messageId}>
+          {toast.message}
+          {toast.detail && (
+            <span className="mt-0.5 block text-xs opacity-80">{toast.detail}</span>
+          )}
+        </span>
+        {toast.copyValue && (
+          <CopyField value={toast.copyValue} label={toast.copyLabel} copiedLabel={toast.copiedLabel} />
+        )}
+        {actionUnderText && actionButton && (
+          // -ml-2 takes back the button's own padding: its label lines up with the text.
+          <span className="-ml-2 mt-1 flex justify-start">{actionButton}</span>
+        )}
+      </span>
+      {toast.type === 'undo' && toast.onUndo && (
+        <button
+          type="button"
+          data-toast-button
+          aria-describedby={messageId}
+          aria-keyshortcuts={TOAST_KEY}
+          onClick={() => { toast.onUndo?.(); onPressed(); }}
+          className="flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-primary hover:bg-muted transition-colors"
+        >
+          <Undo2 className="h-3 w-3" />
+          {t('shared.toast.undo')}
+        </button>
+      )}
+      {!actionUnderText && actionButton}
+      {keyHint}
+      <button
+        type="button"
+        onClick={onClose}
+        aria-label={t('shared.toast.dismiss')}
+        aria-describedby={messageId}
+        className={`rounded p-0.5 transition-colors ${
+          isError
+            ? 'text-destructive-foreground/70 hover:text-destructive-foreground'
+            : 'text-muted-foreground hover:text-foreground'
+        }`}
+      >
+        <X className="h-3.5 w-3.5" />
+      </button>
+    </div>
+  );
+}
+
+const focusStaysIn = ({ currentTarget, relatedTarget }: FocusEvent<HTMLElement>): boolean =>
+  currentTarget.contains(relatedTarget) || currentTarget.contains(document.activeElement);
+
+export default function ToastContainer() {
+  const [toasts, setToasts] = useState<ShownToast[]>([]);
+
+  const remove = useCallback((id: string) => {
+    setToasts(prev => prev.filter(t => t.id !== id));
+  }, []);
 
   const addToast = useCallback((toast: Omit<ToastData, 'id'>) => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    setToasts(prev => [...prev, { ...toast, id }]);
-    if (toast.duration === 0) return; // sticky: stays until dismissed
-    setTimeout(() => {
-      setToasts(prev => prev.filter(t => t.id !== id));
-    }, toast.duration || 5000);
-  }, []);
+    const ms = hasButton(toast) ? Math.max(toast.duration ?? 0, UNDO_MS) : toast.duration || PLAIN_MS;
+    // `duration: 0` is sticky: it stays until dismissed.
+    const clock = toast.clock ?? (toast.duration === 0 ? undefined : startUndoClock(ms));
+    setToasts(prev => [...prev, { ...toast, id, clock }]);
+    clock?.onEnd(() => remove(id));
+  }, [remove]);
 
   useEffect(() => {
     const bus = toastBus();
@@ -148,11 +332,46 @@ export default function ToastContainer() {
     return () => { if (bus.emit === addToast) bus.emit = null; }; // don't clobber a newer registration
   }, [addToast]);
 
-  const dismiss = (id: string) => {
-    setToasts(prev => prev.filter(t => t.id !== id));
-  };
+  const stack = useRef<HTMLDivElement>(null);
+  /** Where the focus was before it came to the messages; undefined while it is not on one. */
+  const cameFrom = useRef<Element | null | undefined>(undefined);
+  const goBack = useCallback(() => {
+    const origin = cameFrom.current;
+    cameFrom.current = undefined;
+    if (origin instanceof HTMLElement && origin.isConnected) {
+      origin.focus({ preventScroll: true });
+      if (document.activeElement === origin) return;
+    }
+    focusMain();
+  }, []);
 
-  if (toasts.length === 0) return null;
+  useEffect(() => {
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== TOAST_KEY || event.repeat || event.defaultPrevented) return;
+      if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+      const buttons = [...(stack.current?.querySelectorAll<HTMLElement>('[data-toast-order]') ?? [])]
+        .sort((a, b) => Number(a.dataset.toastOrder) - Number(b.dataset.toastOrder))
+        .map((item) => item.querySelector<HTMLElement>('[data-toast-button]'))
+        .filter((button) => button !== null);
+      if (buttons.length === 0) return;
+      event.preventDefault();
+      const at = buttons.findIndex((button) => button.closest('[data-testid="toast"]')?.contains(document.activeElement));
+      buttons[at > 0 ? at - 1 : buttons.length - 1]!.focus();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  const item = (toast: ShownToast) => (
+    <ToastItem
+      key={toast.id}
+      toast={toast}
+      order={toasts.indexOf(toast)}
+      onClose={() => { if (toast.clock) toast.clock.finish(); else remove(toast.id); }}
+      onPressed={() => { toast.clock?.cancel(); remove(toast.id); }}
+      onLeaveWithFocus={goBack}
+    />
+  );
 
   return (
     // Bottom-right. The offset is a variable so a page with a sticky right rail
@@ -167,7 +386,9 @@ export default function ToastContainer() {
     // Every edge is a variable: with a dock tool open (data-toast-dock, #14085)
     // the stack moves clear of the dock's composer.
     <div
-      className="fixed z-70 flex flex-col gap-2"
+      ref={stack}
+      // Many that wait for Undo: the oldest stay within reach. Not for a few, whose shadow it would cut.
+      className={`fixed z-70 flex flex-col gap-2 ${toasts.length > 4 ? 'max-h-[calc(100dvh-8rem)] overflow-y-auto' : ''}`}
       style={{
         bottom: 'var(--breeze-toast-bottom, 1.5rem)',
         right: 'var(--breeze-toast-right, 1.5rem)',
@@ -175,90 +396,25 @@ export default function ToastContainer() {
         left: 'var(--breeze-toast-left, auto)',
       }}
       data-testid="toast-container"
+      onFocus={(event) => { if (cameFrom.current === undefined) cameFrom.current = event.relatedTarget; }}
+      onBlur={(event) => { if (!focusStaysIn(event)) cameFrom.current = undefined; }}
+      onKeyDown={(event: KeyboardEvent) => {
+        if (event.key !== 'Escape') return;
+        // Back to the page; what is open there does not hear this Escape.
+        event.preventDefault();
+        event.stopPropagation();
+        goBack();
+      }}
     >
-      {toasts.map(toast => {
-        const isError = toast.type === 'error';
-        const isWarning = toast.type === 'warning';
-        const actionButton = toast.action && (
-          <button
-            type="button"
-            data-testid="toast-action"
-            onClick={() => { toast.action?.onClick(); dismiss(toast.id); }}
-            className="shrink-0 rounded px-2 py-1 text-xs font-medium text-primary hover:bg-muted transition-colors"
-          >
-            {toast.action.label}
-          </button>
-        );
-        // Beside a detail the button would leave the text a narrow column.
-        const actionUnderText = Boolean(toast.detail);
-        return (
-          <div
-            key={toast.id}
-            role={isError ? 'alert' : 'status'}
-            aria-live={isError ? 'assertive' : 'polite'}
-            aria-atomic="true"
-            data-testid="toast"
-            data-toast-type={toast.type}
-            className={`flex items-center gap-3 rounded-lg border px-4 py-3 shadow-lg animate-in ${
-              isError
-                ? 'bg-destructive text-destructive-foreground border-destructive/40'
-                : isWarning
-                  ? 'bg-card border-warning/50'
-                  : 'bg-card'
-            }`}
-            // 280px, or what the screen leaves beside the stack's right edge (a
-            // phone-width dock moves that edge in). Not a percentage: the
-            // shrink-wrapped stack would resolve it against itself.
-            style={{ minWidth: 'min(280px, calc(100vw - var(--breeze-toast-right, 1.5rem) - 1rem))', maxWidth: 400 }}
-          >
-            {isError ? (
-              <XCircle className="h-4 w-4 shrink-0" />
-            ) : isWarning ? (
-              <AlertTriangle className="h-4 w-4 shrink-0 text-warning" />
-            ) : toast.type === 'info' ? (
-              <MessageSquare className="h-4 w-4 shrink-0 text-muted-foreground" />
-            ) : (
-              <CheckCircle className="h-4 w-4 shrink-0 text-success" />
-            )}
-            <span className={`flex-1 text-sm ${isError ? '' : 'text-foreground'}`}>
-              {toast.message}
-              {toast.detail && (
-                <span className="mt-0.5 block text-xs opacity-80">{toast.detail}</span>
-              )}
-              {toast.copyValue && (
-                <CopyField value={toast.copyValue} label={toast.copyLabel} copiedLabel={toast.copiedLabel} />
-              )}
-              {actionUnderText && actionButton && (
-                // -ml-2 takes back the button's own padding: its label lines up with the text.
-                <span className="-ml-2 mt-1 flex justify-start">{actionButton}</span>
-              )}
-            </span>
-            {toast.type === 'undo' && toast.onUndo && (
-              <button
-                type="button"
-                onClick={() => { toast.onUndo?.(); dismiss(toast.id); }}
-                className="flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-primary hover:bg-muted transition-colors"
-              >
-                <Undo2 className="h-3 w-3" />
-                {t('shared.toast.undo')}
-              </button>
-            )}
-            {!actionUnderText && actionButton}
-            <button
-              type="button"
-              onClick={() => dismiss(toast.id)}
-              aria-label={t('shared.toast.dismiss')}
-              className={`rounded p-0.5 transition-colors ${
-                isError
-                  ? 'text-destructive-foreground/70 hover:text-destructive-foreground'
-                  : 'text-muted-foreground hover:text-foreground'
-              }`}
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        );
-      })}
+      {/* A screen reader reads what is added to a region that was there before, so both stay
+          mounted while they are empty. They are `display: contents`, and `order` keeps the toasts
+          one stack. `aria-atomic` is on each toast: one is read whole, not the others with it. */}
+      <div role="alert" aria-live="assertive" aria-atomic="false" className="contents">
+        {toasts.filter((toast) => toast.type === 'error').map(item)}
+      </div>
+      <div role="status" aria-live="polite" aria-atomic="false" className="contents">
+        {toasts.filter((toast) => toast.type !== 'error').map(item)}
+      </div>
     </div>
   );
 }

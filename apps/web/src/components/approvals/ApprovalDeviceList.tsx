@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { AiApprovalDeviceList } from '@breeze/shared';
 import { deviceDisplayLabel } from '@/lib/deviceDisplayLabel';
 import { cn } from '@/lib/utils';
+import { DeviceName } from './ApprovalNames';
 
 /** How many names a card shows before "and N more" (#14795). */
 export const APPROVAL_DEVICE_LIST_CAP = 10;
@@ -12,7 +13,7 @@ export const APPROVAL_DEVICE_LIST_CAP = 10;
  * server named them for this reader (`AiApprovalDeviceList`): names for the
  * devices they may see, a count for the rest. Shown on the Action approvals
  * card and on the chat approval card. A short inline list of names, not a
- * device table: the approver reads it, nothing here is selectable.
+ * device table: nothing here is selectable, and each name opens its device.
  */
 export default function ApprovalDeviceList({
   list,
@@ -25,9 +26,9 @@ export default function ApprovalDeviceList({
 }) {
   const { t } = useTranslation('approvals');
   const [expanded, setExpanded] = useState(false);
-  const names = list.devices.map((d) => deviceDisplayLabel(d.displayName, d.hostname));
-  const overflow = names.length - APPROVAL_DEVICE_LIST_CAP;
-  const shown = expanded || overflow <= 0 ? names : names.slice(0, APPROVAL_DEVICE_LIST_CAP);
+  const { devices } = list;
+  const overflow = devices.length - APPROVAL_DEVICE_LIST_CAP;
+  const shown = expanded || overflow <= 0 ? devices : devices.slice(0, APPROVAL_DEVICE_LIST_CAP);
 
   return (
     <div className={cn('text-sm', className)} data-testid={testId}>
@@ -38,7 +39,12 @@ export default function ApprovalDeviceList({
       </p>
       {shown.length > 0 && (
         <p className="mt-0.5 break-words text-foreground/80">
-          {shown.join(', ')}
+          {shown.map((d, i) => (
+            <Fragment key={d.id}>
+              {i > 0 && ', '}
+              <DeviceName id={d.id} name={deviceDisplayLabel(d.displayName, d.hostname)} />
+            </Fragment>
+          ))}
           {!expanded && overflow > 0 && (
             <> {t('removalDevices.more', { count: overflow })}</>
           )}
@@ -59,7 +65,7 @@ export default function ApprovalDeviceList({
       )}
       {list.notViewable > 0 && (
         <p className="mt-0.5 text-muted-foreground">
-          {names.length > 0
+          {devices.length > 0
             ? t('removalDevices.notViewable', { count: list.notViewable })
             : t('removalDevices.notViewableNone', { count: list.notViewable })}
         </p>

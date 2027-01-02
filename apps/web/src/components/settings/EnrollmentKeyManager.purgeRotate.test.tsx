@@ -178,3 +178,76 @@ describe('Rotate', () => {
     expect(banner.textContent).toContain(`Valid until ${formatDateTime(NEW_END)}`);
   });
 });
+
+describe('a key that is shown once', () => {
+  const box = () => screen.findByTestId('new-enrollment-key');
+  async function rotate() {
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for Prod key' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Rotate' }));
+    fireEvent.click(await screen.findByTestId('confirm-rotate-key'));
+  }
+
+  it('takes the focus after a rotation, by name and without the key; Copy is the next stop', async () => {
+    render(<EnrollmentKeyManager />);
+    await screen.findByText('Prod key');
+    await rotate();
+    const shown = await box();
+    await waitFor(() => expect(shown).toHaveFocus());
+    expect(shown).toHaveAttribute('role', 'group');
+    expect(shown).toHaveAccessibleName('New key, shown once');
+    expect(shown).toHaveAccessibleDescription('Save this enrollment key now. It will not be shown again.');
+    // In no live region: nothing may read the key aloud by itself.
+    const key = within(shown).getByText('NEWKEY');
+    expect(key.closest('[aria-live], [role="status"], [role="alert"], [role="log"]')).toBeNull();
+    // Chromium makes a box that scrolls a Tab stop of its own.
+    expect(key.className).not.toMatch(/overflow-/);
+    expect(within(shown).getAllByRole('button')[0]).toHaveTextContent('Copy key');
+  });
+
+  it('takes the focus after a key was created, when the window has closed', async () => {
+    const answer = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation(async (url: string, opts: Opts = {}) => {
+      if (url === '/enrollment-keys' && opts.method === 'POST') return res({ id: 'k-2', key: 'MADEKEY', expiresAt: NEW_END });
+      if (url.startsWith('/orgs/sites')) return res({ data: [{ id: 's-1', orgId: 'org-1', name: 'Main' }], pagination: { total: 1, page: 1, limit: 100 } });
+      return answer(url, opts);
+    });
+    render(<EnrollmentKeyManager />);
+    await screen.findByText('Prod key');
+    const opener = screen.getByRole('button', { name: 'Create Key' });
+    opener.focus();
+    fireEvent.click(opener);
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText('Name'), { target: { value: 'New one' } });
+    const submit = within(dialog).getByRole('button', { name: 'Create Key' });
+    await waitFor(() => expect(submit).toBeEnabled());
+    fireEvent.click(submit);
+    const shown = await box();
+    expect(shown).toHaveTextContent('MADEKEY');
+    await waitFor(() => expect(shown).toHaveFocus());
+
+    fireEvent.click(within(shown).getByRole('button', { name: 'Dismiss' }));
+    expect(screen.queryByTestId('new-enrollment-key')).toBeNull();
+    expect(opener).toHaveFocus();
+  });
+
+  it('waits for a window that was opened meanwhile', async () => {
+    let answerRotation!: () => void;
+    const answer = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation((url: string, opts: Opts = {}) => (url.endsWith('/rotate')
+      ? new Promise((resolve) => { answerRotation = () => resolve(res({ ...key, key: 'NEWKEY', expiresAt: NEW_END })); })
+      : answer(url, opts)));
+    render(<EnrollmentKeyManager />);
+    await screen.findByText('Prod key');
+    await rotate();
+    await waitFor(() => expect(answerRotation).toBeDefined());
+    fireEvent.click(screen.getByRole('button', { name: 'Create Key' }));
+    const dialog = await screen.findByRole('dialog');
+    const name = within(dialog).getByLabelText('Name');
+    name.focus();
+    answerRotation();
+    const shown = await box();
+    expect(name).toHaveFocus();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(shown).toHaveFocus());
+  });
+});

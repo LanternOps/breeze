@@ -1163,15 +1163,15 @@ export default function RemoteToolsPage({
       {/* Header */}
       <div data-testid="remote-tools-header" className="flex flex-wrap items-center justify-between gap-3 border-b bg-card px-6 py-4">
         <div className="flex min-w-0 items-center gap-3">
-          <Monitor className="h-5 w-5 text-primary" />
-          <div>
+          <Monitor className="h-5 w-5 shrink-0 text-primary" />
+          <div className="min-w-0">
             <h1 className="text-lg font-semibold">{t('remoteToolsPage.title')}</h1>
             {deviceRecord ? (
               <RemoteDeviceLine deviceId={deviceId} {...deviceRecord} fallback={resolvedDeviceName}>
                 {deviceOsLabel && <span>({deviceOsLabel})</span>}
               </RemoteDeviceLine>
             ) : !deviceError && (
-              <p className="text-sm text-muted-foreground">{resolvedDeviceName}</p>
+              <p className="text-sm text-muted-foreground wrap-break-word">{resolvedDeviceName}</p>
             )}
           </div>
         </div>
@@ -1258,7 +1258,7 @@ export default function RemoteToolsPage({
       )}
 
       {/* Tool Content */}
-      <div className={`flex-1 min-h-0 flex flex-col p-6 ${activeTab === 'files' ? '' : 'overflow-auto'}`}>
+      <div data-testid="remote-tools-pane" className="flex min-h-0 flex-1 flex-col overflow-auto p-6">
         {activeTab === 'processes' && (
           <ProcessManager
             deviceId={deviceId}

@@ -69,6 +69,7 @@
       "view": "View"
     },
     "export": {
+      "noPermission": "Your role doesn't have the permission for this.",
       "selectOrganization": "Select an organization to export a compliance report",
       "generateFailed": "Failed to generate report",
       "queued": "Compliance report {{reportId}} queued. Preparing download...",
@@ -842,6 +843,10 @@
     "noMatches": "No matches.",
     "orEnterAPackageIDManually": "Or enter a package ID manually",
     "removeRuleFor": "Remove rule for {{application}}",
+    "ruleAdded": "Rule added for {{application}}. Save the ring to apply it.",
+    "ruleExists": "{{application}} already has a rule.",
+    "ruleFor": "Rule for {{application}}",
+    "maxVersionFor": "Max version for {{application}}",
     "scopeNote": "These rules apply to every device whose configuration policy links this ring.",
     "linuxPackage": "Linux package",
     "appPackage": "App package",

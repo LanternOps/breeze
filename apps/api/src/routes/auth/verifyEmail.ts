@@ -551,6 +551,7 @@ async function createRegistrationAccount(
     origin: { mcp: false, ip: rec.signupIp, userAgent: rec.signupUserAgent },
     status: rec.hostedExpectation ? 'pending' : 'active',
     purchaseSelection,
+    timezone: rec.timezone,
   }, { tx });
 
   const [partnerRow] = await tx

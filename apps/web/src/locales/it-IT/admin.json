@@ -294,6 +294,7 @@
         "defaultSeverity": "Severità predefinita",
         "breezeTested": "Testato da Breeze",
         "homepageUrl": "Homepage URL",
+        "osvEcosystem": "Ecosistema OSV",
         "notes": "Note"
       },
       "placeholders": {
@@ -309,6 +310,8 @@
         "low": "bassa",
         "unknown": "sconosciuta"
       },
+      "osvEcosystemNone": "Nessuno",
+      "osvEcosystemHint": "Dove Breeze cerca le vulnerabilità note (OSV.dev). Il pacchetto deve avere lì questo ID pacchetto e uno smoke test deve aver registrato una versione. Senza ecosistema non viene cercato nulla.",
       "packageIdLocked": "Il Package ID non può essere modificato dopo il salvataggio.",
       "cancel": "Annulla",
       "saveChanges": "Salva modifiche",
@@ -1029,6 +1032,7 @@
         },
         "reason": "Motivo",
         "least": "Almeno {{least}} caratteri.",
+        "reasonLost": "Poi dovrai scrivere di nuovo il motivo.",
         "email": "E-mail del tuo account",
         "emailWhy": "L’e-mail con cui hai effettuato l’accesso, per confermare la sospensione.",
         "continue": "Continua"
@@ -1736,6 +1740,7 @@
       "filters": "Filtri",
       "clear": "Cancella",
       "exportLogs": "Esporta log",
+      "exportNoPermission": "Il tuo ruolo non ha l'autorizzazione necessaria.",
       "empty": "Nessun log di audit trovato.",
       "viewDetails": "Visualizza dettagli",
       "errors": {

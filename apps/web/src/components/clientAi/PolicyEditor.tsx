@@ -867,9 +867,12 @@ export default function PolicyEditor({
           <div className="mt-3 space-y-3">
             {customRules.map((rule, idx) => {
               const result = ruleResults.get(rule.id);
+              const ruleLabel = rule.name.trim() || t("policyEditor.ruleNumber", { number: idx + 1 });
               return (
                 <div
                   key={rule.id}
+                  role="group"
+                  aria-label={ruleLabel}
                   className="rounded-md border p-3"
                   data-testid={`ai-office-policy-dlp-rule-${idx}`}
                 >
@@ -880,6 +883,7 @@ export default function PolicyEditor({
                       onChange={(e) =>
                         updateRule(rule.id, { name: e.target.value })
                       }
+                      aria-label={t("policyEditor.ruleName")}
                       placeholder={t("policyEditor.ruleName")}
                       className="rounded-md border bg-background px-3 py-2 text-sm"
                       disabled={readOnly}
@@ -891,6 +895,7 @@ export default function PolicyEditor({
                       onChange={(e) =>
                         updateRule(rule.id, { pattern: e.target.value })
                       }
+                      aria-label={t("policyEditor.rulePattern")}
                       placeholder={t("policyEditor.regexPlaceholder")}
                       className="rounded-md border bg-background px-3 py-2 font-mono text-sm"
                       disabled={readOnly}
@@ -903,6 +908,7 @@ export default function PolicyEditor({
                           action: e.target.value as DlpAction,
                         })
                       }
+                      aria-label={t("policyEditor.ruleActionOf", { rule: ruleLabel })}
                       className="rounded-md border bg-background px-3 py-2 text-sm"
                       disabled={readOnly}
                       data-testid={`ai-office-policy-dlp-rule-action-${idx}`}
@@ -918,6 +924,7 @@ export default function PolicyEditor({
                       type="button"
                       onClick={() => removeRule(rule.id)}
                       className="rounded-md border px-2 py-2 text-destructive hover:bg-destructive/10"
+                      aria-label={t("policyEditor.removeRuleOf", { rule: ruleLabel })}
                       title={t("policyEditor.removeRule")}
                       data-testid={`ai-office-policy-dlp-rule-remove-${idx}`}
                     >

@@ -49,7 +49,7 @@ describe('variables: the shared list', () => {
       expect(within(place).getByText('about 1')).toBeInTheDocument();
     }
     expect(container.innerHTML).not.toContain(HIDDEN);
-    expect(within(card).getByRole('button', { name: 'Edit' })).toBeInTheDocument();
+    expect(within(card).getByRole('button', { name: /^Edit: / })).toBeInTheDocument();
   });
 
   it('a delete keeps the page, the order and the search', async () => {

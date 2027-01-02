@@ -47,7 +47,7 @@ export interface ActiveChipsProps {
   idOf: PartId;
 }
 
-const CHIP = 'inline-flex items-center gap-1 rounded-full border pl-2.5 text-xs max-sm:min-h-10';
+const CHIP = 'inline-flex max-w-full items-center gap-1 rounded-full border pl-2.5 text-xs max-sm:min-h-10';
 const CHIP_BUTTON = 'min-w-0 truncate py-1 text-left hover:underline max-sm:min-h-10';
 const REMOVE = 'inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full hover:bg-muted hover:text-destructive max-sm:h-10 max-sm:w-10';
 
@@ -103,7 +103,7 @@ export function ActiveChips(props: ActiveChipsProps) {
       <div ref={rowRef} className="flex flex-wrap items-center gap-2" data-testid={idOf('active')}>
         {presetChip?.onRemove && (
           <span className={`${CHIP} bg-muted py-1 pr-1 font-medium`} data-testid={presetChip.testId ?? idOf('preset')}>
-            {presetChip.label}
+            <span className="min-w-0 truncate" title={presetChip.label}>{presetChip.label}</span>
             <button
               type="button"
               onClick={(event) => {
@@ -126,7 +126,7 @@ export function ActiveChips(props: ActiveChipsProps) {
             data-testid={presetChip.testId ?? idOf('preset')}
           >
             <Lock className="h-3 w-3 shrink-0" aria-hidden="true" />
-            {presetChip.label}
+            <span className="min-w-0 truncate" title={presetChip.label}>{presetChip.label}</span>
             <span className="sr-only">{t('list.preset.locked')}</span>
           </span>
         )}
@@ -380,7 +380,7 @@ function ConditionChip({ index, filterKey, condition, implied = false, field, la
 
   return (
     <span ref={ref} className="relative inline-block max-w-full">
-      <span className={`${CHIP} max-w-full pr-1 ${implied && reason === null ? 'bg-muted' : toneOf(reason, applied)}`} title={reason ?? (implied ? t('filterBar.implied') : undefined)}>
+      <span className={`${CHIP} pr-1 ${implied && reason === null ? 'bg-muted' : toneOf(reason, applied)}`} title={reason ?? (implied ? t('filterBar.implied') : undefined)}>
         <RefusedMark reason={reason} />
         {field ? (
           <button
@@ -397,7 +397,7 @@ function ConditionChip({ index, filterKey, condition, implied = false, field, la
             {shown}
           </button>
         ) : (
-          <span className="py-1" data-testid={idOf(part)}>{shown}</span>
+          <span className="min-w-0 truncate py-1" title={reason ? `${shown}. ${reason}` : shown} data-testid={idOf(part)}>{shown}</span>
         )}
         <button
           type="button"

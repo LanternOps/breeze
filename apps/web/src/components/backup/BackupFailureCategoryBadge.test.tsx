@@ -15,7 +15,7 @@ const EN_COPY: Record<BackupFailureCategory, { label: string; hint: string }> = 
   },
   storage: {
     label: 'Storage problem',
-    hint: 'Breeze could not write to the backup destination, or the upload authorization expired. Test the storage configuration and check its credentials and free space.',
+    hint: 'Breeze could not write to the backup destination, or the upload authorization expired. Run Test connection on the destination and check its credentials and free space.',
   },
   staging_volume_low: {
     label: 'Staging drive low on space',

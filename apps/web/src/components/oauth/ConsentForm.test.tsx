@@ -1,4 +1,5 @@
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { act, render, screen, waitFor, fireEvent } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import ConsentForm from './ConsentForm';
@@ -589,5 +590,26 @@ describe('ConsentForm — MCP tool list mode (#12429)', () => {
     render(<ConsentForm uid="uid-1" />);
     await screen.findByTestId('mcp-tool-list-mode');
     expect(select().value).toBe('inherit');
+  });
+});
+
+describe('ConsentForm by keyboard', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('keeps the focus while it sends, sends once, and then puts it on the error and says it', async () => {
+    const user = userEvent.setup();
+    fetchMock.mockResolvedValueOnce(jsonResponse(interactionFixture()));
+    render(<ConsentForm uid="uid-1" />);
+    const approve = await screen.findByRole('button', { name: /Approve/ });
+    const region = screen.getAllByRole('alert').find((el) => el.textContent === '')!;
+    let answer: (r: Response) => void = () => {};
+    fetchMock.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
+    approve.focus();
+    await user.keyboard('{Enter}{Enter}');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(approve).toHaveFocus();
+    await act(async () => answer(jsonResponse({ message: 'The request is over' }, 400)));
+    expect(screen.getByRole('heading', { name: 'Something went wrong' })).toHaveFocus();
+    expect(region).toHaveTextContent('The request is over');
   });
 });

@@ -77,7 +77,7 @@ Because the outcome is stamped, not linked:
 
 A technician can override what a profile would have priced an entry at -- typing a different rate or changing the billable flag (and, through the API, setting a minimum) -- but only with the **`time_entries:manage_billing`** permission. Without it, the rate field on a time entry is read-only. Partner Admins hold this permission by default (via their `*:*` role); grant it to other roles from **Settings → Roles** if your billing clerks or senior technicians need to price entries by hand.
 
-Breeze remembers that an entry was priced this way and does not price it again by itself when its work type or ticket changes.
+Breeze remembers that an entry was priced this way and does not price it again by itself when its work type or ticket changes. It is marked **Billing set by hand** on the timesheet, in the week view and in the list of unapproved time, so an approver can tell it apart from entries that a profile priced automatically.
 
 ## What moved from Categories and Org Ticket Settings
 

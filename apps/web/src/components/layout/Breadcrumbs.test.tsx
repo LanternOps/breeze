@@ -1,6 +1,6 @@
 import '../../lib/i18n';
 
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import Breadcrumbs from './Breadcrumbs';
@@ -100,5 +100,33 @@ describe('Breadcrumbs onClick', () => {
     link.dispatchEvent(event);
     expect(onClick).not.toHaveBeenCalled();
     expect(event.defaultPrevented).toBe(false);
+  });
+});
+
+describe('Breadcrumbs: a last part that is cut', () => {
+  const NAME = 'Reset the network adapter when the link drops';
+  const show = (title?: string) => {
+    render(<Breadcrumbs items={[{ label: 'Scripts', href: '/scripts' }, { label: NAME, title }]} />);
+    const last = screen.getByText(NAME);
+    // jsdom has no layout: what the browser would measure.
+    Object.defineProperty(last, 'scrollWidth', { configurable: true, value: 320 });
+    Object.defineProperty(last, 'clientWidth', { configurable: true, value: 200 });
+    return last;
+  };
+
+  it('can be read in full under the pointer, and only while it is cut', () => {
+    const last = show();
+    expect(last).not.toHaveAttribute('title');
+    fireEvent.pointerEnter(last);
+    expect(last).toHaveAttribute('title', NAME);
+    Object.defineProperty(last, 'clientWidth', { configurable: true, value: 320 });
+    fireEvent.pointerEnter(last);
+    expect(last).not.toHaveAttribute('title');
+  });
+
+  it('keeps a title that the page gives', () => {
+    const last = show('web-01.example.com');
+    fireEvent.pointerEnter(last);
+    expect(last).toHaveAttribute('title', 'web-01.example.com');
   });
 });

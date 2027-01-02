@@ -8,7 +8,7 @@ it('renders on the server, where there is no window, with the open tab tied to i
   const html = renderToString(
     <>
       <BackupTabStrip activeTab="overview" visibleTabs={['overview', 'profiles']} selectTab={vi.fn()} />
-      <BackupTabPanel activeTab="overview">content</BackupTabPanel>
+      <BackupTabPanel activeTab="overview" visibleTabs={['overview', 'profiles']}>content</BackupTabPanel>
     </>,
   );
   expect(html).toContain('role="tablist"');

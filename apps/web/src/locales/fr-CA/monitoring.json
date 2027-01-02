@@ -62,7 +62,10 @@
     "builtInHint": "Fourni par Breeze. Modifiez les seuils, désactivez-le ou supprimez-le – il ne reviendra pas.",
     "recommended": {
       "title": "Recommandés",
-      "description": "Joignez les moniteurs intégrés à une politique de configuration."
+      "description": "Joignez les moniteurs intégrés à une politique de configuration.",
+      "notAttachedFor": "Non joints pour : {{names}}",
+      "notAttachedForMore_one": "Non joints pour : {{names}} et {{formatted}} autre organisation",
+      "notAttachedForMore_other": "Non joints pour : {{names}} et {{formatted}} autres organisations"
     },
     "attachedOne_one": "Il est rattaché à {{formatted}} politique de configuration : ses alertes s'arrêtent sur les appareils de cette politique.",
     "attachedOne_other": "Il est rattaché à {{formatted}} politiques de configuration : ses alertes s'arrêtent sur les appareils de ces politiques.",
@@ -503,7 +506,10 @@
       "loadPolicies": "Impossible de charger les politiques de configuration."
     },
     "partnerWideGroups": "Toutes les org. (à l’échelle du partenaire)",
-    "organizationGroups": "Groupes d’organisation"
+    "organizationGroups": "Groupes d’organisation",
+    "inactiveOption": "{{name}} ({{owner}}, inactive)",
+    "inactivePolicy": "Cette politique de configuration est inactive. Rien n’est surveillé tant qu’elle n’est pas active.",
+    "openPolicy": "Ouvrir la politique de configuration"
   },
   "policyTab": {
     "title": "Moniteurs",

@@ -3,10 +3,12 @@ import { ArrowRight, History } from "lucide-react";
 import { formatDateTime as formatUserDateTime } from "@/lib/dateTimeFormat";
 import { useRecordFetch } from "@/hooks/useRecordOrg";
 import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import "../../lib/i18n";
 import { useStableT } from '@/lib/i18n/useStableT';
 import { HistoryTable, type HistoryColumn } from '@/components/shared/history/HistoryTable';
 import { MissingValue } from '@/components/shared/states/MissingValue';
+import { CHIP_TONE } from '@/components/shared/chipTones';
 import { useTabFilters } from './useTabFilters';
 
 type ChangeItem = {
@@ -101,99 +103,147 @@ function actionLabel(t: (key: string) => string, value: string): string {
   }
 }
 
-function badgeClassForType(value: string): string {
-  switch (value) {
-    case "software":
-      return "bg-blue-500/10 text-blue-600";
-    case "service":
-      return "bg-violet-500/10 text-violet-600";
-    case "startup":
-      return "bg-amber-500/10 text-amber-700";
-    case "network":
-      return "bg-cyan-500/10 text-cyan-600";
-    case "scheduled_task":
-      return "bg-indigo-500/10 text-indigo-600";
-    case "user_account":
-      return "bg-emerald-500/10 text-emerald-600";
-    case "hardware":
-      return "bg-orange-500/10 text-orange-600";
-    case "os_version":
-      return "bg-sky-500/10 text-sky-600";
-    default:
-      return "bg-muted text-muted-foreground";
-  }
-}
-
 function badgeClassForAction(value: string): string {
   switch (value) {
     case "added":
-      return "bg-emerald-500/10 text-emerald-600";
+      return CHIP_TONE.success;
     case "removed":
-      return "bg-red-500/10 text-red-600";
+      return CHIP_TONE.danger;
     case "modified":
     case "updated":
-      return "bg-amber-500/10 text-amber-700";
+      return CHIP_TONE.warning;
     default:
-      return "bg-muted text-muted-foreground";
+      return CHIP_TONE.neutral;
   }
+}
+
+// The fields of a before/after value, as the agent names them
+// (agent/internal/collectors/change_tracker.go). One it adds later keeps its own name.
+function fieldLabel(t: TFunction<"devices">, field: string): string {
+  switch (field) {
+    case "name":
+      return t("deviceChangeHistoryTab.fieldName");
+    case "version":
+      return t("deviceChangeHistoryTab.fieldVersion");
+    case "vendor":
+      return t("deviceChangeHistoryTab.fieldVendor");
+    case "installLocation":
+      return t("deviceChangeHistoryTab.fieldInstallLocation");
+    case "state":
+      return t("deviceChangeHistoryTab.fieldState");
+    case "startupType":
+      return t("deviceChangeHistoryTab.fieldStartupType");
+    case "account":
+      return t("deviceChangeHistoryTab.fieldAccount");
+    case "type":
+      return t("deviceChangeHistoryTab.fieldType");
+    case "path":
+      return t("deviceChangeHistoryTab.fieldPath");
+    case "enabled":
+      return t("deviceChangeHistoryTab.fieldEnabled");
+    case "ipAddress":
+      return t("deviceChangeHistoryTab.fieldIpAddress");
+    case "macAddress":
+      return t("deviceChangeHistoryTab.fieldMacAddress");
+    case "ipType":
+      return t("deviceChangeHistoryTab.fieldIpType");
+    case "isPrimary":
+      return t("deviceChangeHistoryTab.fieldIsPrimary");
+    case "status":
+      return t("deviceChangeHistoryTab.fieldStatus");
+    case "schedule":
+      return t("deviceChangeHistoryTab.fieldSchedule");
+    case "command":
+      return t("deviceChangeHistoryTab.fieldCommand");
+    case "fullName":
+      return t("deviceChangeHistoryTab.fieldFullName");
+    case "disabled":
+      return t("deviceChangeHistoryTab.fieldDisabled");
+    case "locked":
+      return t("deviceChangeHistoryTab.fieldLocked");
+    case "model":
+      return t("deviceChangeHistoryTab.fieldModel");
+    case "cores":
+      return t("deviceChangeHistoryTab.fieldCores");
+    case "build":
+      return t("deviceChangeHistoryTab.fieldBuild");
+    default:
+      return field;
+  }
+}
+
+function formatScalar(t: TFunction<"devices">, value: unknown): string {
+  if (typeof value === "boolean") {
+    return value ? t("common:labels.yes") : t("common:labels.no");
+  }
+  return value !== null && typeof value === "object"
+    ? JSON.stringify(value)
+    : String(value);
 }
 
 // Renders a single before/after value. Objects become compact `key: val` pairs;
 // scalars stringify directly. A single-key `{ value: … }` wrapper (how the agent
 // emits Memory/Storage/BIOS/etc.) renders as just the value — no `value:` prefix —
 // so a Memory record reads `4 GB → 8 GB`.
-function formatValue(value: unknown): string {
+function formatValue(t: TFunction<"devices">, value: unknown): string {
   if (value === null || value === undefined) return "—";
   if (typeof value === "object" && !Array.isArray(value)) {
     const entries = Object.entries(value as Record<string, unknown>);
     if (entries.length === 1 && entries[0][0] === "value") {
-      const val = entries[0][1];
-      return val !== null && typeof val === "object"
-        ? JSON.stringify(val)
-        : String(val);
+      return formatScalar(t, entries[0][1]);
     }
   }
   if (typeof value === "object") {
     return Object.entries(value as Record<string, unknown>)
       .map(([key, val]) =>
-        `${key}: ${val !== null && typeof val === "object" ? JSON.stringify(val) : String(val)}`,
+        t("deviceChangeHistoryTab.fieldPair", {
+          field: fieldLabel(t, key),
+          value: formatScalar(t, val),
+        }),
       )
       .join(", ");
   }
-  return String(value);
+  return formatScalar(t, value);
 }
 
 // A null `before` with an `after` reads as an add; a null `after` reads as a
-// removal; both present render as `old → new`.
-function ChangeCell({
-  before,
-  after,
-}: {
-  before: unknown;
-  after: unknown;
-}) {
+// removal; both present render as `old → new`. The agent sends a removed service
+// without values: its kind and name then stand for what went away.
+function ChangeCell({ item }: { item: ChangeItem }) {
+  const { t } = useTranslation("devices");
+  const { beforeValue: before, afterValue: after } = item;
   const hasBefore = before !== null && before !== undefined;
   const hasAfter = after !== null && after !== undefined;
   if (!hasBefore && !hasAfter) {
+    if (item.changeAction === "removed" && item.subject) {
+      return (
+        <span className="text-destructive line-through">
+          {t("deviceChangeHistoryTab.fieldPair", {
+            field: typeLabel(t, item.changeType),
+            value: item.subject,
+          })}
+        </span>
+      );
+    }
     return <MissingValue reason="notReported" />;
   }
   if (!hasBefore) {
     return (
-      <span className="text-emerald-600">+ {formatValue(after)}</span>
+      <span className="text-success-ink">+ {formatValue(t, after)}</span>
     );
   }
   if (!hasAfter) {
     return (
-      <span className="text-red-600 line-through">{formatValue(before)}</span>
+      <span className="text-destructive line-through">{formatValue(t, before)}</span>
     );
   }
   return (
     <span className="inline-flex flex-wrap items-center gap-1.5 max-sm:justify-end">
       <span className="text-muted-foreground line-through">
-        {formatValue(before)}
+        {formatValue(t, before)}
       </span>
       <ArrowRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-      <span className="text-foreground">{formatValue(after)}</span>
+      <span className="text-foreground">{formatValue(t, after)}</span>
     </span>
   );
 }
@@ -330,7 +380,7 @@ export default function DeviceChangeHistoryTab({
       label: t("deviceChangeHistoryTab.colType"),
       cell: (item) => (
         <span
-          className={`inline-flex rounded px-1.5 py-0.5 text-xs font-medium ${badgeClassForType(item.changeType)}`}
+          className={`inline-flex rounded px-1.5 py-0.5 text-xs font-medium ${CHIP_TONE.neutral}`}
         >
           {typeLabel(t, item.changeType)}
         </span>
@@ -363,7 +413,7 @@ export default function DeviceChangeHistoryTab({
       label: t("deviceChangeHistoryTab.colChange"),
       cell: (item) => (
         <span className="text-xs">
-          <ChangeCell before={item.beforeValue} after={item.afterValue} />
+          <ChangeCell item={item} />
         </span>
       ),
     },
@@ -411,7 +461,7 @@ export default function DeviceChangeHistoryTab({
           <h3 className="text-lg font-semibold">
             {t("deviceChangeHistoryTab.title")}
           </h3>
-          <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+          <span className={`rounded-full px-2 py-0.5 text-xs ${CHIP_TONE.neutral}`}>
             {items.length}
           </span>
         </div>
@@ -419,7 +469,7 @@ export default function DeviceChangeHistoryTab({
         <div className="flex flex-wrap items-center gap-3">
           <select
             data-testid="change-history-type-filter"
-            aria-label={t("deviceChangeHistoryTab.filterType")}
+            aria-label={t("deviceChangeHistoryTab.colType")}
             value={typeFilter}
             onChange={(event) => setFilters({ changeType: event.target.value })}
             className="rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-primary/20"
@@ -434,7 +484,7 @@ export default function DeviceChangeHistoryTab({
 
           <select
             data-testid="change-history-action-filter"
-            aria-label={t("deviceChangeHistoryTab.filterAction")}
+            aria-label={t("deviceChangeHistoryTab.colAction")}
             value={actionFilter}
             onChange={(event) => setFilters({ changeAction: event.target.value })}
             className="rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-primary/20"

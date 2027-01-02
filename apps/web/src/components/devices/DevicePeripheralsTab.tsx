@@ -7,6 +7,7 @@ import { fetchForOrg } from '@/lib/orgFetch';
 import { useJwtClaims } from '@/lib/authScope';
 import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 import { policyHash } from '../peripherals/peripheralView';
+import { CHIP_TONE } from '../shared/chipTones';
 import { ENTITY_LINK_CLASS } from '../shared/EntityLink';
 import { LoadErrorState } from '../shared/states/LoadErrorState';
 import { MissingValue } from '../shared/states/MissingValue';
@@ -52,18 +53,18 @@ type DevicePeripheralsTabProps = {
 };
 
 const eventTypeBadge: Record<string, string> = {
-  connected: 'bg-success/15 text-success border-success/30',
-  disconnected: 'bg-muted text-muted-foreground border-border',
-  blocked: 'bg-destructive/15 text-destructive border-destructive/30',
-  mounted_read_only: 'bg-warning/15 text-warning border-warning/30',
-  policy_override: 'bg-blue-500/20 text-blue-700 border-blue-500/40',
+  connected: CHIP_TONE.success,
+  disconnected: CHIP_TONE.neutral,
+  blocked: CHIP_TONE.danger,
+  mounted_read_only: CHIP_TONE.warning,
+  policy_override: CHIP_TONE.info,
 };
 
 const actionBadge: Record<string, string> = {
-  allow: 'bg-success/15 text-success border-success/30',
-  block: 'bg-destructive/15 text-destructive border-destructive/30',
-  read_only: 'bg-warning/15 text-warning border-warning/30',
-  alert: 'bg-warning/15 text-warning border-warning/30',
+  allow: CHIP_TONE.success,
+  block: CHIP_TONE.danger,
+  read_only: CHIP_TONE.warning,
+  alert: CHIP_TONE.warning,
 };
 
 function formatDateTime(value?: string, timezone?: string) {
@@ -229,7 +230,7 @@ export default function DevicePeripheralsTab({ deviceId, timezone }: DevicePerip
                       {formatDateTime(event.occurredAt, timezone)}
                     </td>
                     <td className="px-4 py-3">
-                      <span className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium ${eventTypeBadge[event.eventType] ?? 'bg-muted text-muted-foreground'}`}>
+                      <span className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium ${eventTypeBadge[event.eventType] ?? CHIP_TONE.neutral}`}>
                         {t(/* i18n-dynamic */ `devicePeripheralsTab.eventTypes.${event.eventType}`, { defaultValue: event.eventType.replace('_', ' ') })}
                       </span>
                     </td>
@@ -283,7 +284,7 @@ export default function DevicePeripheralsTab({ deviceId, timezone }: DevicePerip
                       </span>
                     </td>
                     <td className="px-4 py-3">
-                      <span className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium ${actionBadge[p.action] ?? 'bg-muted text-muted-foreground'}`}>
+                      <span className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium ${actionBadge[p.action] ?? CHIP_TONE.neutral}`}>
                         {t(/* i18n-dynamic */ `devicePeripheralsTab.actions.${p.action}`, { defaultValue: p.action.replace('_', ' ') })}
                       </span>
                     </td>

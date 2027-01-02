@@ -7,6 +7,7 @@ import { cn } from '@/lib/utils';
 import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { formatDateTime as formatUserDateTime } from '@/lib/dateTimeFormat';
 import { fetchWithAuth } from '../../stores/auth';
+import { HttpError } from '../../lib/httpError';
 import { friendlyFetchError } from '../../lib/utils';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
@@ -192,7 +193,7 @@ export default function BackupVerificationOverview() {
       let incomplete = false;
       const readChecks = async (query: string): Promise<{ rows: Verification[]; total: number | null }> => {
         const response = await fetchWithAuth(`/backup/verifications?${query}&limit=50`);
-        if (!response.ok) throw new Error('Failed to load verification history');
+        if (!response.ok) throw new HttpError(response.status);
         const payload = await response.json();
         if (payload?.readFailed === true) incomplete = true;
         const rows: Verification[] = (Array.isArray(payload?.data) ? payload.data : [])
@@ -207,8 +208,8 @@ export default function BackupVerificationOverview() {
         readChecks('status=passed'),
       ]);
 
-      if (!healthRes.ok) throw new Error('Failed to load fleet health data');
-      if (!readinessRes.ok) throw new Error('Failed to load readiness data');
+      if (!healthRes.ok) throw new HttpError(healthRes.status);
+      if (!readinessRes.ok) throw new HttpError(readinessRes.status);
 
       const healthPayload = await healthRes.json();
       const readinessPayload = await readinessRes.json();

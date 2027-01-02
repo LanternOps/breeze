@@ -100,6 +100,29 @@ describe('DeviceFilesystemTab', () => {
     expect(screen.getByTestId('system-cleanup-check')).toBeInTheDocument();
   });
 
+  it('offers no cleanup preview without devices:execute, and says why', async () => {
+    routeFetch((url) => (url.includes('/filesystem') ? jsonResponse({ data: SNAPSHOT }) : jsonResponse({ data: [] })));
+    perms.granted = new Set(['devices:read']);
+    const { unmount } = render(<DeviceFilesystemTab deviceId={DEVICE_ID} osType="linux" />);
+    await screen.findByTestId('filesystem-snapshot-panels');
+    expect(screen.queryByTestId('filesystem-preview-button')).toBeNull();
+    expect(screen.queryByText(/Run Cleanup Preview/)).toBeNull();
+    expect(screen.getByTestId('filesystem-needs-permission')).toHaveTextContent('You need permission to run commands on devices');
+    unmount();
+
+    perms.granted = new Set(['devices:read', 'devices:execute']);
+    render(<DeviceFilesystemTab deviceId={DEVICE_ID} osType="linux" />);
+    expect(await screen.findByTestId('filesystem-preview-button')).toBeInTheDocument();
+    expect(screen.queryByTestId('filesystem-needs-permission')).toBeNull();
+  });
+
+  it('does not tell a person without devices:execute to start a scan', async () => {
+    routeFetch(() => jsonResponse({ data: null }));
+    perms.granted = new Set(['devices:read']);
+    render(<DeviceFilesystemTab deviceId={DEVICE_ID} osType="linux" />);
+    expect(await screen.findByTestId('filesystem-empty-state')).toHaveTextContent(/^No snapshot for this volume yet\.$/);
+  });
+
   it('renders the failed read with role="alert" so a screen reader announces it', async () => {
     routeFetch((url) => {
       if (url.includes('/filesystem')) return jsonResponse({ success: false, error: 'boom' }, false, 500);

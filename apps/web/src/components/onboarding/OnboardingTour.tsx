@@ -40,12 +40,30 @@ const TOUR_STEPS: TourStep[] = [
   }
 ];
 
+/**
+ * The left edge of the card (`w-72`, 18rem) from the point at its target. It stays
+ * 8px inside the window on both sides: under the account button of a phone it would
+ * reach over the right edge, and "Got it" with it.
+ */
+function cardLeft(point: number, position: TourStep['position']): string {
+  const shift = { bottom: ' - 9rem', right: '', left: ' - 18rem' }[position];
+  return `clamp(8px, ${point}px${shift}, 100vw - (18rem + 8px))`;
+}
+
 const TOUR_STORAGE_KEY = 'breeze-onboarding-complete';
+
+/** What a step points at, or undefined when it is not drawn: a phone has no side menu. */
+const drawnTarget = (step: TourStep): Element | undefined =>
+  [...document.querySelectorAll(step.target)].find((target) => target.getClientRects().length > 0);
+const drawnAfter = (index: number): number[] =>
+  TOUR_STEPS.flatMap((step, i) => (i > index && drawnTarget(step) ? [i] : []));
 
 export default function OnboardingTour() {
   const { t } = useTranslation('common');
   const [currentStep, setCurrentStep] = useState(-1); // -1 = not started
-  const [tooltipPos, setTooltipPos] = useState({ top: 0, left: 0 });
+  /** Where the card is, and which of the steps that are shown it is; null until the first target is found. */
+  const [card, setCard] = useState<{ top: number; left: number; number: number; total: number } | null>(null);
+  const shownSteps = useRef(new Set<number>());
   const tooltipRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -67,6 +85,7 @@ export default function OnboardingTour() {
     // interactive; this listener ensures the first such interaction also
     // ends (and persists the dismissal of) the tour.
     const handleOutsidePointer = (e: MouseEvent) => {
+      if (!tooltipRef.current) return; // no card yet: nobody has seen the tour
       if (tooltipRef.current?.contains(e.target as Node)) return;
       handleDismiss();
     };
@@ -94,28 +113,37 @@ export default function OnboardingTour() {
           break;
       }
 
-      setTooltipPos(pos);
+      shownSteps.current.add(currentStep);
+      const number = shownSteps.current.size;
+      setCard({ ...pos, number, total: number + drawnAfter(currentStep).length });
       target.classList.add('tour-highlight');
     };
 
-    const target = document.querySelector(step.target);
+    const target = drawnTarget(step);
     if (target) {
       positionTooltip(target);
+      // An island can draw its target after this card: then there is one more step.
+      const recount = setTimeout(() => {
+        setCard((now) => now && { ...now, total: now.number + drawnAfter(currentStep).length });
+      }, 500);
       return () => {
+        clearTimeout(recount);
         document.removeEventListener('mousedown', handleOutsidePointer, true);
         target.classList.remove('tour-highlight');
       };
     }
 
-    // Target not found — retry once after 500ms (async-loaded islands)
+    // Target not drawn — retry once after 500ms (async-loaded islands)
     const retryTimer = setTimeout(() => {
       if (cancelled) return;
-      const retryTarget = document.querySelector(step.target);
+      const retryTarget = drawnTarget(step);
       if (retryTarget) {
         positionTooltip(retryTarget);
+      } else if (currentStep < TOUR_STEPS.length - 1) {
+        // Still not drawn, skip this step
+        setCurrentStep(currentStep + 1);
       } else {
-        // Still not found, skip this step
-        handleNext();
+        handleDismiss();
       }
     }, 500);
 
@@ -124,16 +152,14 @@ export default function OnboardingTour() {
       clearTimeout(retryTimer);
       document.removeEventListener('mousedown', handleOutsidePointer, true);
       // Clean up highlight from retry target if it was found
-      document.querySelector(step.target)?.classList.remove('tour-highlight');
+      document.querySelectorAll(step.target).forEach((el) => el.classList.remove('tour-highlight'));
     };
   }, [currentStep]);
 
   const handleNext = () => {
-    if (currentStep >= TOUR_STEPS.length - 1) {
-      handleDismiss();
-    } else {
-      setCurrentStep(s => s + 1);
-    }
+    const following = drawnAfter(currentStep)[0];
+    if (following === undefined || card?.number === card?.total) handleDismiss();
+    else setCurrentStep(following);
   };
 
   const handleDismiss = () => {
@@ -147,10 +173,10 @@ export default function OnboardingTour() {
     );
   };
 
-  if (currentStep < 0 || currentStep >= TOUR_STEPS.length) return null;
+  if (currentStep < 0 || currentStep >= TOUR_STEPS.length || !card) return null;
 
   const step = TOUR_STEPS[currentStep];
-  const isLast = currentStep === TOUR_STEPS.length - 1;
+  const isLast = card.number === card.total;
 
   return (
     <>
@@ -161,15 +187,12 @@ export default function OnboardingTour() {
       {/* Tooltip */}
       <div
         ref={tooltipRef}
-        className="fixed z-61 w-72 rounded-lg border bg-card p-4 shadow-xl"
+        data-testid="onboarding-tour-card"
+        className="fixed z-61 w-72 max-w-[calc(100vw-16px)] rounded-lg border bg-card p-4 shadow-xl"
         style={{
-          top: tooltipPos.top,
-          left: tooltipPos.left,
-          transform: step.position === 'bottom'
-            ? 'translateX(-50%)'
-            : step.position === 'right'
-              ? 'translateY(-50%)'
-              : 'translateX(-100%) translateY(-50%)'
+          top: card.top,
+          left: cardLeft(card.left, step.position),
+          transform: step.position === 'bottom' ? undefined : 'translateY(-50%)'
         }}
       >
         <div className="flex items-start justify-between mb-2">
@@ -186,7 +209,7 @@ export default function OnboardingTour() {
         <p className="text-xs text-muted-foreground leading-relaxed mb-3">{t(/* i18n-dynamic */ step.descriptionKey)}</p>
         <div className="flex items-center justify-between">
           <span className="text-xs text-muted-foreground/70">
-            {t('longTail.onboarding.OnboardingTour.progress', { current: currentStep + 1, total: TOUR_STEPS.length })}
+            {t('longTail.onboarding.OnboardingTour.progress', { current: card.number, total: card.total })}
           </span>
           <button
             onClick={handleNext}

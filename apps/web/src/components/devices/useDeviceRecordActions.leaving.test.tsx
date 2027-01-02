@@ -1,6 +1,8 @@
 import { act, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fetchWithAuth } from '../../stores/auth';
+import { runSignOutPressedHooks } from '../../stores/logoutHooks';
+import type { UndoClock } from '@/lib/undoClock';
 import { showToast } from '../shared/Toast';
 import type { Device } from './deviceTypes';
 import { useDeviceRecordActions } from './useDeviceRecordActions';
@@ -29,7 +31,7 @@ describe.each([
   const start = async () => {
     render(<Host device={device} action={action} />);
     await act(async () => { screen.getByRole('button').click(); });
-    return vi.mocked(showToast).mock.calls[0]![0] as { type: string; onUndo: () => void };
+    return vi.mocked(showToast).mock.calls[0]![0] as { type: string; onUndo: () => void; clock: UndoClock };
   };
   const leave = () => act(async () => { window.dispatchEvent(new Event('pagehide')); });
 
@@ -46,7 +48,23 @@ describe.each([
     expect(deletes()).toHaveLength(0);
     await leave();
     expect(deletes()).toEqual([[path(device.id), expect.objectContaining({ method: 'DELETE', keepalive: true })]]);
-    await act(async () => { await vi.advanceTimersByTimeAsync(6_000); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(21_000); });
+    expect(deletes()).toHaveLength(1);
+  });
+
+  it('is sent when a sign-out is pressed: after it the server would refuse', async () => {
+    await start();
+    await act(async () => { runSignOutPressedHooks(); });
+    expect(deletes()).toEqual([[path(device.id), expect.objectContaining({ method: 'DELETE', keepalive: true })]]);
+  });
+
+  it('waits exactly as long as its message: while that is held, nothing is sent', async () => {
+    const { clock } = await start();
+    const release = clock.hold();
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    expect(deletes()).toHaveLength(0);
+    release();
+    await act(async () => { await vi.advanceTimersByTimeAsync(20_100); });
     expect(deletes()).toHaveLength(1);
   });
 
@@ -54,7 +72,7 @@ describe.each([
     const undo = await start();
     act(() => undo.onUndo());
     await leave();
-    await act(async () => { await vi.advanceTimersByTimeAsync(6_000); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(21_000); });
     expect(deletes()).toHaveLength(0);
   });
 
@@ -67,7 +85,7 @@ describe.each([
 
   it('is sent once after the time for Undo, and leaving later sends nothing more', async () => {
     await start();
-    await act(async () => { await vi.advanceTimersByTimeAsync(5_100); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(20_100); });
     expect(deletes()).toHaveLength(1);
     await leave();
     expect(deletes()).toHaveLength(1);

@@ -42,6 +42,7 @@ export function useUnsavedForms(options: {
   const change = useRef<() => void>(() => {});
   const { requestClose, discardDialog } = useDiscardGuard({
     dirty: dirtyForms.length > 0,
+    holdsPage: false,
     onClose: () => change.current(),
     question: {
       title: t('discardChanges.title'),

@@ -1,5 +1,6 @@
 import { fetchWithAuth } from '@/stores/auth';
 import { extractApiError } from '@/lib/apiError';
+import { i18n } from '@/lib/i18n';
 import { ActionError, runAction } from '@/lib/runAction';
 
 // Mirrors apps/api/src/db/schema/fleetFindings.ts — kept as a local literal
@@ -245,27 +246,28 @@ export async function listFindings(
   // filter, offered only on "All organizations") is sent as given.
   return readJson<FleetFindingListResult>(
     `/fleet/findings${buildQuery(filters)}`,
-    'Failed to load fleet findings'
+    i18n.t('common:longTail.fleet.FindingsFeed.errors.loadFailed')
   );
 }
 
 export async function getFinding(id: string): Promise<FleetFindingDetail> {
   return readJson<FleetFindingDetail>(
     `/fleet/findings/${encodeURIComponent(id)}`,
-    'Failed to load finding'
+    i18n.t('common:longTail.fleet.FindingDrawer.errors.loadFailed')
   );
 }
 
-const LIFECYCLE_SUCCESS: Record<FleetFindingLifecycleAction, string> = {
-  acknowledge: 'Finding acknowledged',
-  dismiss: 'Finding dismissed',
-  reopen: 'Finding reopened',
+// Functions, so that each text is made in the language of the moment it is shown.
+const LIFECYCLE_SUCCESS: Record<FleetFindingLifecycleAction, () => string> = {
+  acknowledge: () => i18n.t('common:fleetFindings.acknowledged'),
+  dismiss: () => i18n.t('common:fleetFindings.dismissed'),
+  reopen: () => i18n.t('common:fleetFindings.reopened'),
 };
 
-const LIFECYCLE_FAILURE: Record<FleetFindingLifecycleAction, string> = {
-  acknowledge: 'Failed to acknowledge finding',
-  dismiss: 'Failed to dismiss finding',
-  reopen: 'Failed to reopen finding',
+const LIFECYCLE_FAILURE: Record<FleetFindingLifecycleAction, () => string> = {
+  acknowledge: () => i18n.t('common:fleetFindings.acknowledgeFailed'),
+  dismiss: () => i18n.t('common:fleetFindings.dismissFailed'),
+  reopen: () => i18n.t('common:fleetFindings.reopenFailed'),
 };
 
 /**
@@ -295,10 +297,10 @@ export async function remediateFinding(
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(req),
       }),
-    errorFallback: 'Failed to start remediation',
+    errorFallback: i18n.t('common:longTail.fleet.FixPicker.errors.dispatchFailed'),
     friendly: (code) =>
       code === 'MFA_REQUIRED'
-        ? 'Remediation requires multi-factor authentication. Enable MFA in your profile security settings, then try again.'
+        ? i18n.t('common:fleetFindings.mfaRequired')
         : undefined,
     onUnauthorized: () => {
       window.location.href = '/login';
@@ -311,7 +313,7 @@ export async function remediateFinding(
 export async function getRun(runId: string): Promise<FleetRemediationRunDetail> {
   return readJson<FleetRemediationRunDetail>(
     `/fleet/findings/runs/${encodeURIComponent(runId)}`,
-    'Failed to load remediation run'
+    i18n.t('common:longTail.fleet.RunProgress.errors.loadFailed')
   );
 }
 
@@ -329,8 +331,8 @@ export async function patchFinding(
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(notes ? { action, notes } : { action }),
       }),
-    errorFallback: batch?.errorFallback ?? LIFECYCLE_FAILURE[action],
-    successMessage: batch ? undefined : LIFECYCLE_SUCCESS[action],
+    errorFallback: batch?.errorFallback ?? LIFECYCLE_FAILURE[action](),
+    successMessage: batch ? undefined : LIFECYCLE_SUCCESS[action](),
     suppressErrorToast: batch ? () => true : undefined,
     onUnauthorized: () => {
       window.location.href = '/login';

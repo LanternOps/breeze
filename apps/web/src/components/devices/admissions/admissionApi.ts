@@ -24,6 +24,7 @@ import {
   type GroupAdmissionPage,
   type GroupAdmissionState,
 } from '@breeze/shared';
+import { i18n } from '@/lib/i18n';
 import { fetchWithAuth } from '@/stores/auth';
 import { ActionError, runAction } from '@/lib/runAction';
 
@@ -59,7 +60,7 @@ export async function fetchReviewGroupOrgId(groupId: string): Promise<string | n
     && 'orgId' in group && (group.orgId === null || (typeof group.orgId === 'string' && group.orgId))) {
     return group.orgId;
   }
-  throw new Error(typeof body?.error === 'string' ? body.error : `Could not load the group (${response.status})`);
+  throw new Error(typeof body?.error === 'string' ? body.error : i18n.t('devices:admissions.errors.group', { status: response.status }));
 }
 
 /** The review list answered 403: this caller may not read it. */
@@ -78,7 +79,7 @@ export async function fetchAdmissionPage(groupId: string, query: AdmissionPageQu
   const body = await readJson(response);
   if (response.status === 409 && body?.code === 'GROUP_NOT_REVIEWED') return null;
   if (!response.ok || !body || !Array.isArray(body.data) || typeof body.groupRevision !== 'number') {
-    const message = typeof body?.error === 'string' ? body.error : `Could not load the review list (${response.status})`;
+    const message = typeof body?.error === 'string' ? body.error : i18n.t('devices:admissions.errors.list', { status: response.status });
     // Only the API's own refusal; a 403 without its JSON reason is a failed load.
     if (response.status === 403 && typeof body?.error === 'string') throw new AdmissionAccessDeniedError(message);
     throw new Error(message);
@@ -140,7 +141,7 @@ export async function fetchAllAdmissions(
     }
     if (!restarted) break;
   }
-  throw new Error('The group changed while its review list was loading. Reload it.');
+  throw new Error(i18n.t('devices:admissions.errors.changed'));
 }
 
 export function summarizeOutcomes(results: ReadonlyArray<{ deviceId: string; outcome: GroupAdmissionOutcome }>): AdmissionOutcomeCounts {
@@ -166,7 +167,8 @@ interface DecisionResponse {
   groupRevision: number;
 }
 
-/** Throws on an answer without per-device results: runAction then reports the decision as failed. */
+/** Throws on an answer without per-device results: runAction then reports the decision as failed,
+ * in its own translated words, so the text of this error is never shown. */
 function parseDecision(data: unknown): DecisionResponse {
   const body = (data ?? {}) as Partial<DecisionResponse>;
   if (!Array.isArray(body.results)) throw new Error('The answer has no per-device results');

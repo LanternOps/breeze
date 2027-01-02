@@ -7,6 +7,7 @@ import { oneValuePerField, valueOfField } from "../patches/oneValueFilter";
 import { FilterBar, type QuickFilter } from "../shared/filter";
 import { ObjectList, type ListColumn, type ListQueryState, type ListSource } from "../shared/list";
 import { MissingValue, type LoadError } from "../shared/states";
+import { MappingOrgField, useMappingDrafts } from "./MappingOrgField";
 import { SuggestionChip } from "./matching/SuggestionChip";
 import type { Pax8CompanySuggestion } from "./matching/pax8Suggestions";
 import { useKeptRows } from "./useKeptRows";
@@ -95,6 +96,7 @@ export function Pax8CompanyList({ companies, loading, error, onRetry, onRead, or
     return onMap(company, orgId, source);
   };
   const byId = (id: string) => companies.find((company) => company.pax8CompanyId === id);
+  const mappingDrafts = useMappingDrafts(companies, asThing, organizations);
   const mappingMove = useMappingMove({
     current: (id) => {
       const company = byId(id);
@@ -105,7 +107,9 @@ export function Pax8CompanyList({ companies, loading, error, onRetry, onRead, or
     read: async () => (await onRead())?.map(asThing) ?? null,
     send: async (id, orgId, source) => {
       const company = byId(id);
-      return company ? map(company, orgId, source === "suggestion" ? source : undefined) : false;
+      const done = company ? await map(company, orgId, source === "suggestion" ? source : undefined) : false;
+      if (done) mappingDrafts.drop(id);
+      return done;
     },
     moveText: (names) => t("mappingMove.pax8Move", { ...names }),
     unmapText: (names) => t("mappingMove.pax8Unmap", { ...names }),
@@ -168,19 +172,16 @@ export function Pax8CompanyList({ companies, loading, error, onRetry, onRead, or
       cell: (company) => (
         <div>
           {chip(company)}
-          <select
-            value={company.mappedOrgId ?? ""}
-            disabled={mappingMove.busy(company.pax8CompanyId)}
-            onChange={(e) => mappingMove.ask(asThing(company), e.target.value || null)}
-            className="h-9 w-full rounded-md border bg-background px-2 text-sm outline-hidden focus:ring-2 focus:ring-primary/30 disabled:opacity-50"
-            data-testid={`pax8-company-map-${company.pax8CompanyId}`}
-            aria-label={t("pax8Integration.mapCompany", { company: nameOf(company) })}
-          >
-            <option value="">{t("pax8Integration.unmapped")}</option>
-            {optionsFor(company, organizations).map((org) => (
-              <option key={org.id} value={org.id}>{org.name}</option>
-            ))}
-          </select>
+          <MappingOrgField
+            thing={asThing(company)}
+            organizations={optionsFor(company, organizations)}
+            placeholder={t("pax8Integration.unmapped")}
+            drafts={mappingDrafts}
+            mayChange
+            busy={mappingMove.busy(company.pax8CompanyId)}
+            onSave={(orgId) => mappingMove.ask(asThing(company), orgId)}
+            testId={`pax8-company-map-${company.pax8CompanyId}`}
+          />
         </div>
       ),
     },

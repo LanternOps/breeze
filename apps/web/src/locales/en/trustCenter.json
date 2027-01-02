@@ -6,5 +6,23 @@
     "unpublishedNote": "Publish your page to enable export.",
     "failed": "Could not download the export. Try again.",
     "publishedOnlyNote": "Exports what your public page shows."
-  }
+  },
+  "conflict": {
+    "title": "“{{field}}” was changed elsewhere in the meantime. Choose which value to keep.",
+    "saved": "Saved now",
+    "own": "Yours",
+    "useSaved": "Use the saved value",
+    "keepMine": "Keep mine",
+    "takenOver": "Changed elsewhere in the meantime and updated here: {{fields}}.",
+    "empty": "Empty",
+    "unread": "The page was changed in the meantime and could not be read again. Nothing was saved and your text is kept. Save again in a moment.",
+    "changedAgain": "The page was changed once more while you were saving. Nothing was saved and your text is kept. Save again.",
+    "switchSetBack": "This setting was changed elsewhere in the meantime, so your switch was set back. Check the current state and switch again.",
+    "declarationChanged": "This declaration was changed elsewhere in the meantime and was not withdrawn. Check the current one first.",
+    "switchUnread": "The page was changed in the meantime and could not be read again, so your switch was set back. Try again in a moment.",
+    "switchChangedAgain": "The page was changed once more while your switch was being saved, so it was set back. Switch again.",
+    "pageChanged": "The page was changed elsewhere in the meantime, so nothing was saved. Check the current state and try again.",
+    "notSavedAway": "{{section}}: not saved. The Trust Center page was changed elsewhere in the meantime. Open Trust Center and enter your change again."
+  },
+  "rereadFailed": "The page could not be read again. What you see can be out of date; your unsaved text is kept."
 }

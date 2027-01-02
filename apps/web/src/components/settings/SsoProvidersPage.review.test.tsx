@@ -23,6 +23,7 @@ vi.mock('../../lib/authScope', () => ({ getJwtClaims: () => ({ scope: 'partner',
 
 import { useOrgStore, type Organization } from '../../stores/orgStore';
 import SsoProvidersPage from './SsoProvidersPage';
+import { leavingAsks } from '@/__tests__/leavingAsks';
 
 type Init = { method?: string; body?: string };
 const json = (body: unknown, status = 200) =>
@@ -256,6 +257,19 @@ describe('a write that ends after another organization was selected', () => {
     switchOrg(rerender);
     await answer({ error: 'Access denied' }, 403);
     expect(toasts()).toEqual([expect.stringMatching(/^error: .*Contoso Okta.*Access denied/)]);
+  });
+
+  it('asks nothing about a provider that was just saved, while the list is read again', async () => {
+    render(<SsoProvidersPage />);
+    await openEdit();
+    type('Provider name', 'Contoso New');
+    await waitFor(() => expect(leavingAsks()).toBe(true));
+    const list = pending('GET /sso/providers');
+    save();
+    await waitFor(() => expect(calls('GET /sso/providers')).toHaveLength(2));
+    await act(async () => {});
+    expect(leavingAsks()).toBe(false);
+    await list({ data: [row()] });
   });
 
   it('names the saved provider, and leaves the save of the next form alone', async () => {

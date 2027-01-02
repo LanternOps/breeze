@@ -177,6 +177,7 @@
     "newConversation": "Neue Unterhaltung",
     "unflagConversation": "Markierung der Unterhaltung aufheben",
     "flagConversation": "Unterhaltung zur Überprüfung markieren",
+    "flaggedLocked": "Zur Überprüfung markiert. Nur Ihr Dienstleister kann die Markierung aufheben.",
     "closeShortcut": "Schließen (Cmd+Shift+A)",
     "searchPlaceholder": "Unterhaltungen suchen…",
     "noResults": "Keine Ergebnisse gefunden",
@@ -255,7 +256,7 @@
   },
   "aiForOfficePage": {
     "title": "Breeze AI for Office",
-    "description": "Kontrollierter KI-Assistent in den Excel-Anwendungen Ihrer Kunden – Bereitstellung, Richtlinien, Audit, Nutzung und Vorlagen",
+    "description": "Kontrollierter KI-Assistent in Excel, Word, PowerPoint und Outlook Ihrer Kunden – Bereitstellung, Richtlinien, Audit, Nutzung und Vorlagen",
     "tabs": {
       "orgs": "Organisationen",
       "sessions": "Sitzungen",
@@ -275,20 +276,23 @@
       "saveMapping": "Mandantenzuordnung konnte nicht gespeichert werden",
       "copyConsent": "Kopieren nicht möglich – URL manuell auswählen",
       "enableAi": "AI for Office konnte nicht aktiviert werden",
-      "loadConsent": "Zustimmungs-URL konnte nicht geladen werden. Schließen und erneut versuchen."
+      "loadConsent": "Zustimmungs-URL konnte nicht geladen werden. Schließen und erneut versuchen.",
+      "loadAddins": "Die Adressen der Add-Ins konnten nicht geladen werden",
+      "copyAddin": "Kopieren nicht möglich – Adresse manuell auswählen"
     },
     "messages": {
       "mappingRemoved": "Mandantenzuordnung für {{orgName}} entfernt",
       "mappingSaved": "Mandantenzuordnung gespeichert",
       "consentCopied": "Zustimmungs-URL kopiert",
-      "aiEnabled": "AI for Office für {{orgName}} aktiviert"
+      "aiEnabled": "AI for Office für {{orgName}} aktiviert",
+      "addinCopied": "Adresse für {{app}} kopiert"
     },
     "notEnabled": {
       "title": "Breeze AI for Office ist auf dieser Instanz nicht aktiviert.",
       "description": "<code>CLIENT_AI_ENTRA_CLIENT_ID</code> (die Entra-App-Registrierung für das Add-In) in der API festlegen und neu laden."
     },
     "title": "Kundenorganisationen",
-    "description": "Breeze AI for Office pro Kundenorganisation bereitstellen: Entra-Mandanten zuordnen, Administratorzustimmung erteilen, Richtlinie aktivieren, Add-in verteilen.",
+    "description": "Breeze AI for Office pro Kundenorganisation bereitstellen: Entra-Mandanten zuordnen, Administratorzustimmung erteilen, Richtlinie aktivieren, Add-Ins verteilen.",
     "object": "Organisationen",
     "search": "Nach Organisation oder Entra-Mandanten-ID suchen",
     "columns": {
@@ -315,7 +319,7 @@
         "deploy": "Bereitstellen"
       },
       "title": "AI for Office einrichten – {{orgName}}",
-      "mapDescription": "Diese Organisation ihrem Microsoft Entra-Mandanten (Verzeichnis-ID) zuordnen. Die Zuordnung ist die Grundlage der Mandantenisolation – jede Excel-Anmeldung aus diesem Mandanten wird dieser Organisation zugeordnet.",
+      "mapDescription": "Diese Organisation ihrem Microsoft Entra-Mandanten (Verzeichnis-ID) zuordnen. Wer sich aus diesem Mandanten bei einem der Add-Ins anmeldet, wird dieser Organisation zugeordnet.",
       "prefilled": " Aus der bestehenden Microsoft 365-Verbindung der Organisation vorausgefüllt.",
       "entraTenantId": "Entra-Mandanten-ID",
       "guidError": "Muss eine GUID sein (Entra Admin Center → Übersicht → Mandanten-ID).",
@@ -324,18 +328,25 @@
       "loadingConsent": "Zustimmungs-URL wird geladen…",
       "copyUrl": "URL kopieren",
       "openNewTab": "In neuem Tab öffnen",
-      "afterConsent": "Nach der Erteilung leitet Microsoft auf eine Breeze-Bestätigungsseite weiter. Die Zustimmung wird hier als erteilt angezeigt, sobald sich der erste Benutzer über Excel anmeldet – es erfolgt keine Live-Abfrage bei Microsoft (Plan-4, Entscheidung 1).",
+      "afterConsent": "Nach der Erteilung leitet Microsoft auf eine Breeze-Bestätigungsseite weiter. Breeze fragt das Ergebnis nicht bei Microsoft ab: Die Zustimmung wird hier als erteilt angezeigt, sobald sich der erste Benutzer bei einem der Add-Ins angemeldet hat.",
       "consentGranted": "Zustimmung wurde erteilt",
       "enableDescription": "Breeze AI for Office für diese Organisation aktivieren. Dabei wird <code>enabled: true</code> mit sicheren Standardwerten in die Organisationsrichtlinie geschrieben (alle Benutzer, Lesen/Schreiben mit Genehmigung durch den Endbenutzer, DLP-Schwärzung für Finanz- und Zugangsdatentypen). Passen Sie anschließend alles im Richtlinien-Editor an.",
       "enabling": "Wird aktiviert…",
       "alreadyEnabled": "Bereits aktiviert – fortfahren",
       "enableAi": "AI for Office aktivieren",
-      "deployTitle": "Excel-Add-In über die zentrale Bereitstellung von Microsoft 365 bereitstellen",
+      "deployTitle": "Die Add-Ins im Microsoft 365 Admin Center bereitstellen",
+      "deployIntro": "Excel, Word, PowerPoint und Outlook benötigen jeweils eine eigene Datei. Stellen Sie die Add-Ins bereit, die in dieser Organisation verwendet werden.",
+      "addins": {
+        "label": "Dateien der Add-Ins",
+        "notSet": "Die Adresse ist auf diesem Server nicht festgelegt",
+        "docs": "So werden die Adressen festgelegt",
+        "downloadHint": "Wenn Ihr Browser die Datei anzeigt, statt sie zu speichern, speichern Sie diese Seite als .xml-Datei."
+      },
       "deploySteps": {
         "signIn": "Beim <strong>Microsoft 365 Admin Center</strong> des Kundenmandanten anmelden → Einstellungen → Integrierte Apps.",
-        "upload": "<strong>Benutzerdefinierte Apps hochladen</strong> → Office-Add-In auswählen → die Manifest-URL für Breeze AI for Office aus Ihrer Breeze-Instanz angeben.",
-        "assign": "Das Add-In allen Benutzern oder den Benutzergruppen zuweisen, die von der Zugriffsrichtlinie dieser Organisation erfasst werden.",
-        "wait": "Es kann bis zu 24 Stunden dauern, bis die Bereitstellung im Excel-Menüband der Benutzer angezeigt wird (Start → Add-Ins).",
+        "upload": "<strong>Benutzerdefinierte Apps hochladen</strong> → Office-Add-In → <strong>Link zur Manifestdatei angeben</strong> auswählen und die Adresse eines Programms einfügen. Für eine heruntergeladene Datei stattdessen <strong>Manifestdatei hochladen</strong> auswählen. Für jedes Programm wiederholen.",
+        "assign": "Jedes Add-In allen Benutzern oder den Personen zuweisen, die es nach der Zugriffsrichtlinie dieser Organisation verwenden dürfen.",
+        "wait": "Es kann bis zu 24 Stunden dauern, bis Breeze AI erscheint: in Excel, Word und PowerPoint auf der Registerkarte „Start“, in Outlook bei einer geöffneten E-Mail.",
         "signInAutomatically": "Benutzer werden automatisch mit ihrem Microsoft-Geschäftskonto angemeldet – keine zusätzlichen Anmeldedaten erforderlich."
       },
       "openPolicyEditor": "Richtlinieneditor öffnen"
@@ -366,12 +377,12 @@
       "dlp": "Verhinderung von Datenverlust"
     },
     "assistant": "Assistent",
-    "workbookAccess": "Arbeitsmappenzugriff",
+    "workbookAccess": "Zugriff auf Dokumente und E-Mails",
     "workbookAccessOptions": {
-      "readWrite": "Lesen und Schreiben (Schreibvorgänge müssen vom Endbenutzer genehmigt werden)",
+      "readWrite": "Lesen und Schreiben (wie Änderungen genehmigt werden, wird unten festgelegt)",
       "readOnly": "Nur Lesen (Schreib-Tools werden aus dem Modell entfernt)"
     },
-    "workbookWrites": "Schreibzugriffe auf Arbeitsmappen",
+    "workbookWrites": "Änderungen an Dokumenten und E-Mails",
     "writeOptions": {
       "ask": "Jedes Mal nachfragen (Endbenutzer genehmigt jeden Schreibvorgang)",
       "allowAuto": "Automatische Anwendung zulassen (Endbenutzer kann sie aktivieren)"
@@ -383,7 +394,7 @@
       "all": "Alle Benutzer im zugeordneten Mandanten",
       "selected": "Nur ausgewählte Benutzer"
     },
-    "noUsersHint": "Noch keine Benutzer haben sich über Excel angemeldet – Benutzer werden hier nach ihrer ersten Anmeldung angezeigt. Bis dahin den Zugriff auf „Alle Benutzer“ belassen.",
+    "noUsersHint": "Noch keine Benutzer haben sich bei einem Office-Add-In angemeldet – Benutzer werden hier nach ihrer ersten Anmeldung angezeigt. Bis dahin den Zugriff auf „Alle Benutzer“ belassen.",
     "dailyBudget": "Tagesbudget ($)",
     "monthlyBudget": "Monatsbudget ($)",
     "noLimit": "Kein Limit",
@@ -393,7 +404,7 @@
     "keepForever": "Unbegrenzt aufbewahren",
     "retentionScope": "Gilt für Client-KI-Unterhaltungen (AI for Office). Leer bewahrt sie unbegrenzt auf. Techniker-KI-Unterhaltungen haben einen eigenen Zeitraum.",
     "retentionTechnicianLink": "Aufbewahrungseinstellungen für Techniker-KI",
-    "brandingDescription": "Wird in der Fußzeile des Add-Ins angezeigt: „Verwaltet von Ihrem IT-Dienstleister“ – die White-Label-Option.",
+    "brandingDescription": "Wird unten in jedem Add-In als „Powered by“ mit dem unten eingetragenen Namen angezeigt. Ohne Namen steht dort „your IT provider“.",
     "displayName": "Anzeigename",
     "mspNamePlaceholder": "Name Ihres MSP",
     "logoUrl": "Logo-URL",
@@ -414,10 +425,14 @@
     },
     "customRules": "Benutzerdefinierte Regeln",
     "addRule": "Regel hinzufügen",
-    "testSample": "Testbeispiel (repräsentative Zelldaten einfügen – wird lokal ausgewertet und niemals versendet)",
+    "testSample": "Testbeispiel (Text einfügen, wie er in den Dateien und E-Mails Ihrer Kunden steht – wird lokal ausgewertet und niemals versendet)",
     "ruleName": "Regelname",
+    "ruleNumber": "Regel {{number}}",
+    "rulePattern": "Muster",
+    "ruleActionOf": "Aktion: {{rule}}",
     "regexPlaceholder": "Regulärer Ausdruck, z. B. PRJ-\\d{4}",
     "removeRule": "Regel entfernen",
+    "removeRuleOf": "Regel entfernen: {{rule}}",
     "matchCount": "{{count}} Treffer im Beispiel",
     "matchCount_one": "{{count}} Treffer im Beispiel",
     "matchCount_other": "{{count}} Treffer im Beispiel",
@@ -1390,6 +1405,22 @@
     "disconnected": "Die Verbindung wurde unterbrochen, bevor die Antwort abgeschlossen war.",
     "tryAgain": "Erneut versuchen",
     "conversationGone": "Diese Unterhaltung ist nicht mehr verfügbar. Starten Sie einen neuen Chat, um fortzufahren."
+  },
+  "errors": {
+    "noResponseBody": "Die Antwort war leer",
+    "approval": "Die Genehmigung konnte nicht verarbeitet werden. Möglicherweise ist ihre Zeit abgelaufen.",
+    "planApproval": "Die Genehmigung des Plans konnte nicht verarbeitet werden",
+    "closeSession": "Die Unterhaltung konnte nicht geschlossen werden"
+  },
+  "scriptAssistant": {
+    "errors": {
+      "busy": "Eine andere Antwort ist noch in Arbeit.",
+      "streamCorrupted": "Die Antwort kam beschädigt an. Bitte versuchen Sie es erneut.",
+      "send": "Die Nachricht konnte nicht gesendet werden. Bitte versuchen Sie es erneut.",
+      "editorNotReady": "Die Änderungen konnten nicht übernommen werden: Der Skripteditor ist nicht bereit. Bitte versuchen Sie es erneut.",
+      "nothingToApply": "Breeze AI wollte Änderungen übernehmen, hat aber keine geliefert. Bitte versuchen Sie es erneut.",
+      "applyFailed": "Die erzeugten Änderungen konnten nicht in den Editor übernommen werden."
+    }
   },
   "aiNotifications": {
     "responseReady": "Antwort bereit",

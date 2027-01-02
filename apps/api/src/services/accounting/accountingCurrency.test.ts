@@ -82,7 +82,9 @@ describe('assertAccountingInvoicePushCurrency', () => {
         const e = err as AccountingCurrencyContractError;
         expect(e.code).toBe('ACCOUNTING_HOME_CURRENCY_UNKNOWN');
         expect(e.status).toBe(409);
-        expect(e.message).toMatch(/reconnect/i);
+        // A connected page has no "Reconnect"; this button reads the currency again.
+        expect(e.message).toContain('Use "Refresh settings" on the QuickBooks connection page');
+        expect(e.message).not.toMatch(/reconnect/i);
       }
     }
   });

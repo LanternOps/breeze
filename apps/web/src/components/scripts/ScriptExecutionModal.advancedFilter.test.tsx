@@ -107,7 +107,7 @@ const box = (hostname: string) => (screen.queryByText(hostname)?.closest('label'
 const selectAll = () => screen.queryByRole('button', { name: 'Select all' });
 
 async function run() {
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Execute' })).toBeEnabled());
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Execute' })).not.toHaveAttribute('aria-disabled'));
   fireEvent.click(screen.getByRole('button', { name: 'Execute' }));
   const text = (await screen.findByTestId('device-confirm-text')).textContent;
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Confirm Execute' })); });
@@ -271,7 +271,7 @@ describe('ScriptExecutionModal advanced filter', () => {
     expect(selectAll()).toBeNull();
     expect(box('alpha-1')).toBeNull();
     expect(box('beta-1')).toBeChecked();
-    expect(screen.getByRole('button', { name: 'Execute' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Execute' })).toHaveAttribute('aria-disabled', 'true');
     expect(server.queries).toHaveLength(0);
 
     toggleFilter();
@@ -470,7 +470,7 @@ describe('ScriptExecutionModal advanced filter', () => {
     await waitFor(() => expect(screen.getByText('2 match')).toBeInTheDocument());
     expect(within(box('beta-1')!.closest('label')!).getByText('Outside the filters')).toBeInTheDocument();
     expect(screen.getByText(/could not be resolved/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Execute' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Execute' })).toHaveAttribute('aria-disabled', 'true');
   });
 
   it('reads every operating system the script runs on', async () => {

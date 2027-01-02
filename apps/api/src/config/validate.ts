@@ -10,6 +10,7 @@ import { validateM365CustomerGraphReadRuntimeConfigAtBoot } from '../services/m3
 import { validateM365CustomerGraphActionsRuntimeConfigAtBoot } from '../services/m365ControlPlane/writeActionRuntimeConfig';
 import { validateM365CommunicationsRuntimeConfigAtBoot } from '../services/m365ControlPlane/commsRuntimeConfig';
 import { getPortalEntraConfig } from './portalEntra';
+import { parseClientAiAddinUrls } from './clientAiAddins';
 import { getPortalGoogleConfig } from './portalGoogle';
 import { refuseOnTrustedProxyCidrFault, warnOnTrustedProxyCidrMismatch } from './proxyTrustBootCheck';
 import { parseEmailReplyTo } from '../services/emailReplyTo';
@@ -1214,6 +1215,10 @@ const envObjectSchema = z
     XERO_REDIRECT_URI: z.string().optional(),
     XERO_WEBHOOK_KEY: z.string().optional(),
     XERO_DAILY_CALL_LIMIT: z.string().optional(),
+
+    // Where the four AI for Office add-ins are served from. Parsed at call time by
+    // config/clientAiAddins.ts; checked at boot below.
+    CLIENT_AI_ADDIN_URLS: z.string().optional(),
 
     // Customer portal "Sign in with Microsoft" (portal registration W4). The
     // portal's own Entra app; off unless BOTH the id and the secret are set.
@@ -3034,6 +3039,16 @@ const envSchema = envObjectSchema
           message: `${knob} must be a positive integer when set.`,
         });
       }
+    }
+
+    // AI for Office add-in addresses: a bad one would be handed to administrators
+    // as the file to deploy.
+    for (const problem of parseClientAiAddinUrls(data.CLIENT_AI_ADDIN_URLS).problems) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['CLIENT_AI_ADDIN_URLS'],
+        message: `CLIENT_AI_ADDIN_URLS: ${problem}.`,
+      });
     }
 
     const xeroDailyRaw = (data.XERO_DAILY_CALL_LIMIT ?? '').trim();

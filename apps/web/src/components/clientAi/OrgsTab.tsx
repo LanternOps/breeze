@@ -29,6 +29,7 @@ import { useCloseWhenSiteLimited, useSiteLimit } from "@/lib/siteLimit";
 import { navigateTo } from "@/lib/navigation";
 import { formatCurrency, formatNumber } from "@/lib/i18n/format";
 import { Trans, useTranslation } from "react-i18next";
+import AddinManifestFiles from "./AddinManifestFiles";
 import "@/lib/i18n";
 
 /**
@@ -444,7 +445,7 @@ function OnboardingWizard({
       onClose={requestClose}
       title={t("orgsTab.wizard.title", { orgName: row.orgName })}
       maxWidth="2xl"
-      className="p-6"
+      className="max-h-[90vh] overflow-y-auto p-6"
     >
       <h2 className="text-lg font-semibold">
         {t("orgsTab.wizard.title", { orgName: row.orgName })}
@@ -628,6 +629,10 @@ function OnboardingWizard({
           <p className="text-sm font-medium">
             {t("orgsTab.wizard.deployTitle")}
           </p>
+          <p className="text-sm text-muted-foreground">
+            {t("orgsTab.wizard.deployIntro")}
+          </p>
+          <AddinManifestFiles />
           <ol className="list-decimal space-y-1.5 pl-5 text-sm text-muted-foreground">
             <li>
               <Trans

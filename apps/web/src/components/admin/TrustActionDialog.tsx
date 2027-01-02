@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { formatNumber } from '@/lib/i18n/format';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { useDiscardGuard } from '../settings/useDiscardGuard';
+import { needsSecondFactor, signInAgain } from './secondFactorNeeded';
 import { DialogError } from './useDialogAction';
 
 export type TrustAction = 'approve' | 'restrict' | 'suspend';
@@ -33,6 +34,8 @@ interface TrustActionDialogProps {
   initialReason: string;
   busy: boolean;
   error: string | null;
+  /** The server's code of `error`: a missing second factor gets a button to sign in again. */
+  errorCode?: string;
   onClose: () => void;
   /** Both as they were typed; no email for an action that does not ask for it. */
   onConfirm: (reason: string, confirmEmail: string | null) => void;
@@ -45,13 +48,17 @@ export function whatHappens(t: T, action: TrustAction, { name, deviceCount }: { 
   return asksAgain ? t('admin.trustQueue.dialog.happens.approveAsksAgain', { name }) : t('admin.trustQueue.dialog.happens.approve', { name });
 }
 
+/** Signing in again leaves the page, and a typed reason with it. Says so wherever `DialogError` offers the button. */
+export const withReasonLost = (t: T, error: string | null, code: string | undefined): string | null =>
+  error && needsSecondFactor(403, code) && signInAgain() ? `${error} ${t('admin.trustQueue.dialog.reasonLost')}` : error;
+
 /**
  * One window for each action on a partner of the trust queue: what it does, the
  * reason, and for Suspend the email of the administrator who signed in. There is
  * no form around the fields, so Enter in one of them sends nothing. Mount it per
  * question: what is typed lives in it.
  */
-export function TrustActionDialog({ action, partner, asksAgain, initialReason, busy, error, onClose, onConfirm }: TrustActionDialogProps) {
+export function TrustActionDialog({ action, partner, asksAgain, initialReason, busy, error, errorCode, onClose, onConfirm }: TrustActionDialogProps) {
   const { t } = useTranslation('admin');
   const id = useId();
   const [reason, setReason] = useState(initialReason);
@@ -121,7 +128,7 @@ export function TrustActionDialog({ action, partner, asksAgain, initialReason, b
               <p id={`${id}-why`} className="text-xs text-muted-foreground">{t('admin.trustQueue.dialog.emailWhy')}</p>
             </div>
           )}
-          <DialogError message={error} />
+          <DialogError message={withReasonLost(t, error, errorCode)} code={errorCode} />
         </div>
       </ConfirmDialog>
       {discardDialog}

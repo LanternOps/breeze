@@ -51,6 +51,9 @@ type NotificationChannelListProps = {
   /** Offered from the empty state, so a list with no rows has the create
    *  action in front of it rather than only in the page header. */
   onCreate?: () => void;
+  /** True for a channel that is known to be selected nowhere. Absent while that is not known. */
+  getsNoAlerts?: (channel: NotificationChannel) => boolean;
+  onGoToRouting?: () => void;
   pageSize?: number;
 };
 
@@ -172,6 +175,8 @@ export default function NotificationChannelList({
   onDelete,
   onTest,
   onCreate,
+  getsNoAlerts,
+  onGoToRouting,
   pageSize = 10
 }: NotificationChannelListProps) {
   const { t } = useTranslation('alerts');
@@ -320,6 +325,7 @@ export default function NotificationChannelList({
             return (
               <div
                 key={channel.id}
+                data-channel={channel.id}
                 className={cn(
                   'rounded-lg border p-4 transition',
                   channel.enabled ? 'bg-card' : 'bg-muted/40 opacity-75'
@@ -362,6 +368,17 @@ export default function NotificationChannelList({
                 <p className="mt-3 text-sm text-muted-foreground truncate">
                   {getChannelDescription(channel, t)}
                 </p>
+
+                {getsNoAlerts?.(channel) && (
+                  <p data-testid="channel-gets-no-alerts" className="mt-2 text-xs text-warning-ink">
+                    {t('notificationChannelList.noAlertsYet')}{' '}
+                    {onGoToRouting && (
+                      <button type="button" onClick={onGoToRouting} className="font-medium underline">
+                        {t('notificationChannelList.goToRouting')}
+                      </button>
+                    )}
+                  </p>
+                )}
 
                 {/* Last Test Status.
                     The verdict used to live ONLY in the icon: the text beside

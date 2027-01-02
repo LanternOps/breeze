@@ -244,6 +244,7 @@
     "title": "Offboard a person",
     "close": "Close",
     "notAllowed": "Your role does not allow you to start this recipe.",
+    "missingPermissions": "Missing permissions: {{permissions}}.",
     "unnamedContact": "Contact without a name",
     "unnamedSite": "Site without a name",
     "person": {

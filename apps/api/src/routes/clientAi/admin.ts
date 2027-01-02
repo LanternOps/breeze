@@ -25,6 +25,7 @@ import { auditPortalPasswordFallback } from '../../services/portalPasswordFallba
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from '../../services/siteCeilingAccess';
 import { putPolicySchema, putTenantMappingSchema } from './schemas';
 import { onlyRetryablePatternCheckIssues } from '@breeze/shared/validators';
+import { clientAiAdminAddinRoutes } from './adminAddins';
 import { clientAiAdminOrgRoutes } from './adminOrgs';
 import { clientAiAdminSessionRoutes } from './adminSessions';
 import { clientAiAdminUsageRoutes } from './adminUsage';
@@ -344,6 +345,7 @@ clientAiAdminRoutes.put(
 
 // ── Plan-4 dashboard sub-routers (inherit group auth + dark-gate above) ──────
 clientAiAdminRoutes.route('/', clientAiAdminOrgRoutes);
+clientAiAdminRoutes.route('/', clientAiAdminAddinRoutes);
 clientAiAdminRoutes.route('/', clientAiAdminSessionRoutes);
 clientAiAdminRoutes.route('/', clientAiAdminUsageRoutes);
 clientAiAdminRoutes.route('/', clientAiAdminTemplateRoutes);

@@ -77,6 +77,20 @@ describe('RemoteToolsPage on a narrow screen', () => {
     expect(tab.parentElement).toHaveClass('overflow-x-auto');
     expect(tab).toHaveClass('shrink-0');
     expect(screen.getByTestId('remote-tools-header')).toHaveClass('flex-wrap');
+    // Without it the line of names is as wide as its longest word, and the page with it.
+    expect(screen.getByRole('heading', { level: 1 }).parentElement).toHaveClass('min-w-0');
+  });
+
+  it('breaks a long name from the address too, until the device has been read', async () => {
+    renderPage();
+    expect(screen.getByRole('heading', { level: 1 }).parentElement?.querySelector('p')).toHaveClass('wrap-break-word');
+    await screen.findByTestId('remote-tools-device-error');
+  });
+
+  it('lets the pane of the file browser scroll like that of the other tools', async () => {
+    window.location.hash = '#files';
+    renderPage();
+    expect(await screen.findByTestId('remote-tools-pane')).toHaveClass('overflow-auto', 'min-h-0');
   });
 });
 

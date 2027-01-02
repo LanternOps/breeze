@@ -401,7 +401,7 @@ export default function OrgKeyDatesCard({ orgId, orgFetch }: { orgId: string; or
                       .filter(Boolean)
                       .join(' · ')}
                   </p>
-                  {row.notes && <p className="mt-0.5 whitespace-pre-wrap text-xs text-muted-foreground">{row.notes}</p>}
+                  {row.notes && <p className="mt-0.5 whitespace-pre-wrap text-xs text-muted-foreground [overflow-wrap:anywhere]">{row.notes}</p>}
                 </div>
                 {canWrite && !isContract && (
                   <div className="flex shrink-0 items-center gap-1">

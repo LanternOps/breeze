@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../../stores/auth';
 import { formatLastSeen } from '@/lib/formatTime';
+import { usePermissions } from '../../../lib/permissions';
 import type { DeviceTimeStatusView } from './types';
 import { findingCopy } from './timeSyncCopy';
 import TimeEventsList from './TimeEventsList';
@@ -24,6 +25,9 @@ export default function DeviceTimeSection({
   deviceName?: string;
 }) {
   const { t } = useTranslation('devices');
+  // Every action here is a command to the device (devices.execute on the API).
+  const { permissions, can } = usePermissions();
+  const canRunCommands = can('devices', 'execute');
   const [load, setLoad] = useState<Load>({ state: 'loading' });
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -218,9 +222,15 @@ export default function DeviceTimeSection({
               </div>
             ))}
           </dl>
-          <TimeSyncActions
-            targets={[{ deviceId: data.deviceId, name: deviceName ?? deviceId }]}
-          />
+          {canRunCommands ? (
+            <TimeSyncActions
+              targets={[{ deviceId: data.deviceId, name: deviceName ?? deviceId }]}
+            />
+          ) : permissions !== undefined && (
+            <p data-testid="time-needs-permission" className="text-sm text-muted-foreground">
+              {t('timeSync.actions.needsPermission')}
+            </p>
+          )}
           <TimeSyncEnforcement report={data.enforcement} />
           <TimeEventsList events={data.recentEvents} />
         </>

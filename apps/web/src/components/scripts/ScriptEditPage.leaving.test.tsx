@@ -6,6 +6,7 @@ import { navigateTo } from '@/lib/navigation';
 import { useAuthStore } from '../../stores/auth';
 import { useUnsavedGuard } from '../settings/partnerSettings/useUnsavedGuard';
 import ScriptEditPage from './ScriptEditPage';
+import { leavingAsks } from '@/__tests__/leavingAsks';
 
 const { fetchWithAuth } = vi.hoisted(() => ({ fetchWithAuth: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
@@ -63,9 +64,13 @@ describe('leaving the script editor through a link of the page', () => {
     expect(navigateTo).not.toHaveBeenCalled();
     expect(form.discarded).toBe(false);
 
+    // The page does not ask once more on the way.
+    const asked: boolean[] = [];
+    vi.mocked(navigateTo).mockImplementationOnce(async () => { asked.push(leavingAsks()); return 'soft'; });
     fireEvent.click(screen.getByRole('link', { name }));
     fireEvent.click(screen.getByTestId('settings-discard-confirm'));
     await waitFor(() => expect(navigateTo).toHaveBeenCalledWith(href));
+    expect(asked).toEqual([false]);
     expect(navigateTo).toHaveBeenCalledTimes(1);
     expect(form.discarded).toBe(true);
     expect(window.confirm).not.toHaveBeenCalled();

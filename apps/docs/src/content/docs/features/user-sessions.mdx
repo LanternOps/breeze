@@ -15,7 +15,7 @@ This feature is designed for security auditing, license compliance, and helpdesk
 
 Session data does not have a dedicated console page today; it surfaces in these places:
 
-- **Overview** tab of a device -- **User Idle**, next to **Logged-in User**, reads the device's active sessions and shows the console session's idle time (or the least-idle active session if there is no console login). It shows **Active** below one minute and a dash when the idle time is not known. Hover it to see every active session on the device and when the data was last updated.
+- **Overview** tab of a device -- **User Idle**, next to **Logged-in User**, reads the device's active sessions and shows the console session's idle time (or the least-idle session if there is no console login). A disconnected session counts only when there is no other. It shows **Active** below one minute and a dash when the idle time is not known. Hover it to see every active session on the device and when the data was last updated.
 - **Session choice on an RD Session Host** -- on a device whose Assist lifecycle is on demand, **Connect Desktop** asks you to **Select a session to view**, and **Run script** as the signed-in user offers the sessions to run in. Both lists come directly from the agent, not from the stored history. A disconnected session cannot be viewed, but a script can run in it.
 
 Full session history and the aggregate "experience" metrics (average duration, login performance, idle time across a date range) are available via the API below but are not yet rendered as a console report.
@@ -28,10 +28,12 @@ Full session history and the aggregate "experience" metrics (average duration, l
 
 | Type | Description |
 |---|---|
-| `console` | Local login at the console or display. Every Windows session is stored with this type, an RDP session too |
-| `rdp` | Remote graphical session on Linux |
+| `console` | Local login at the console or display |
+| `rdp` | RDP session on Windows, or a remote graphical session on Linux |
 | `ssh` | Remote session without a graphical display on Linux |
 | `other` | Accepted by the API; the agent does not send it |
+
+On Windows a session keeps the type it had when the agent first listed it until the user signs out. A session that was started at the console stays `console` when its user connects to it over RDP, and an RDP session stays `rdp` while it is disconnected. This keeps one sign-in in one history record.
 
 ### Activity States
 
@@ -85,7 +87,7 @@ Full session history and the aggregate "experience" metrics (average duration, l
 
    <Tabs>
    <TabItem label="Windows">
-   Uses the Windows Terminal Services API (WTS) to list the sessions. Reports the Windows session ID, username, connection state and idle time.
+   Uses the Windows Terminal Services API (WTS) to list the sessions. Reports the Windows session ID, username, connection state, idle time, and whether the session uses RDP.
    </TabItem>
    <TabItem label="macOS">
    Reports the one user at the console and the time since the last keyboard or mouse input. SSH sessions are not listed.
@@ -108,7 +110,10 @@ Full session history and the aggregate "experience" metrics (average duration, l
 
    - If Linux reports the session as remote and it has no graphical display, it is classified as `ssh`.
    - If Linux reports the session as remote with a graphical display, it is classified as `rdp`.
-   - All other sessions, and every session on Windows and macOS, are classified as `console`.
+   - If Windows reports that the session uses the RDP protocol, it is classified as `rdp`.
+   - All other sessions, and every session on macOS, are classified as `console`.
+
+   On Windows the agent remembers the type of each open session in `session_types.json` in its data directory, so that a restart of the agent does not change it.
 
 4. **Activity state mapping**
 
@@ -280,7 +285,9 @@ The `device_sessions` table has the following indexes for efficient querying:
 
 ### RDP sessions show as "console" or "ssh"
 
-- On Windows every session is stored as `console`. To see which sessions are RDP, use `GET /devices/:id/sessions/live`, whose `type` is `rdp` for them.
+- Agents from before this type was reported on Windows store every Windows session as `console`. Sessions that are open while such an agent is updated stay `console` until the user signs out. So do sessions that are open when the agent is installed.
+- A Windows session that was started at the console stays `console` when its user connects to it over RDP. To see how each session is connected now, use `GET /devices/:id/sessions/live`, whose `type` is `rdp` for a session that is connected over RDP.
+- An RDP session that was already disconnected when the agent first saw it is stored as `console`, because Windows no longer reports its protocol.
 - On Linux a remote session without a graphical display is classified as SSH regardless of the actual connection method.
 
 ### Windows Session 0 / service sessions appear

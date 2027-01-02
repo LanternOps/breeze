@@ -42,8 +42,24 @@ const PLATFORMS: readonly ViewerDownloadInfo[] = [
   },
 ];
 
+/**
+ * The viewer runs on computers only. An Android phone also says "Linux", an
+ * iPhone "like Mac OS X", and an iPad calls itself a Mac: only its touch screen
+ * tells it apart, which no Mac has.
+ */
+export function isPhoneOrTablet(): boolean {
+  const nav = navigator as Navigator & { userAgentData?: { platform?: string; mobile?: boolean } };
+  if (nav.userAgentData?.mobile) return true;
+  const platform = (nav.platform ?? '').toLowerCase();
+  const said = `${nav.userAgentData?.platform ?? ''} ${platform} ${nav.userAgent ?? ''}`;
+  return /android|iphone|ipad|ipod/i.test(said) || (platform.includes('mac') && nav.maxTouchPoints > 1);
+}
+
+/** The computer's system; null for a phone or a tablet and when it is not known. */
 export function detectOS(): OSType | null {
   try {
+    if (isPhoneOrTablet()) return null;
+
     // Modern API (Chromium 93+)
     const uaData = (navigator as any).userAgentData;
     if (uaData?.platform) {

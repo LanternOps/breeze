@@ -3,6 +3,7 @@ import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import DeviceDetails from './DeviceDetails';
 import type { Device } from './deviceTypes';
+import { useAuthStore } from '../../stores/auth';
 
 vi.mock('../../stores/auth', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../stores/auth')>();
@@ -45,6 +46,8 @@ const device: Device = {
 
 describe('DeviceDetails header links (ui-flow W03)', () => {
   it('links the org name before the site name', () => {
+    // A partner's person who may open both records; what others see is in deviceLinks.readers.test.tsx.
+    useAuthStore.setState({ user: { permissions: [{ resource: '*', action: '*' }] }, tokens: { accessToken: `x.${btoa('{"scope":"partner"}')}.x` } } as never);
     render(<DeviceDetails device={device} />);
     const org = screen.getByTestId('org-record-link');
     const site = screen.getByTestId('site-record-link');

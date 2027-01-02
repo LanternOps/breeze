@@ -8,6 +8,7 @@ import PartnerBillingSettingsPage from './PartnerBillingSettingsPage';
 import { fetchWithAuth } from '../../stores/auth';
 import { partnerCurrencyCache } from '@/lib/partnerCurrencyCache';
 import { asksBeforeLeaving } from '../settings/unsavedFormsFixture';
+import { expectReady, expectWaiting, held } from '@/testUtils/waitingButton';
 
 // canManagePartnerWide mirrors /users/me (API's canManagePartnerWidePolicies); undefined = not yet known.
 let canManagePartnerWide: boolean | undefined = true;
@@ -778,5 +779,79 @@ describe('PartnerBillingSettingsPage: unsaved edits', () => {
     await selectTab('defaults');
     fireEvent.click(await screen.findByTestId('settings-discard-confirm'));
     expect(await screen.findByDisplayValue('BILL')).toBeInTheDocument();
+  });
+});
+
+describe('PartnerBillingSettingsPage: a later read keeps the page', () => {
+  const stored = { currencyCode: 'USD', invoiceNumberPrefix: 'INV', invoiceTermsDays: 30 };
+  beforeEach(() => {
+    vi.clearAllMocks(); canWrite = true; canManagePartnerWide = true; window.location.hash = '';
+  });
+  const open = async () => {
+    fetchMock.mockResolvedValue(json(stored));
+    const user = userEvent.setup();
+    renderPage();
+    const prefix = await screen.findByTestId('partner-billing-prefix');
+    await user.clear(prefix);
+    await user.type(prefix, 'ACME');
+    const save = screen.getByTestId('partner-billing-save');
+    act(() => save.focus());
+    return { user, prefix, save };
+  };
+  /** The write is answered at once, the read after it when the test says so. */
+  const holdReadAfterWrite = () => {
+    const read = held<Response>();
+    let written = false;
+    fetchMock.mockImplementation(async (_url, init) => {
+      if (init?.method === 'PATCH') { written = true; return json({ data: {} }); }
+      return written ? read.promise : json(stored);
+    });
+    return read;
+  };
+  const patches = () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'PATCH');
+
+  it('after Save: the fields and the focus stay, and one press counts', async () => {
+    const { user, prefix, save } = await open();
+    const read = holdReadAfterWrite();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' })));
+    expect(prefix).toBeInTheDocument();
+    expectWaiting(save);
+    await user.keyboard('{Enter}');
+    await act(async () => { read.answer(json({ ...stored, invoiceNumberPrefix: 'ACME-2' })); });
+    await waitFor(() => expectReady(save));
+    expect(save).toHaveFocus();
+    expect(prefix).toBeInTheDocument();
+    // What the server made of it is shown, and is no change of this person.
+    expect(prefix).toHaveValue('ACME-2');
+    expect(asksBeforeLeaving()).toBe(false);
+    expect(patches()).toHaveLength(1);
+  });
+
+  it('keeps what was saved when that read fails', async () => {
+    const { user, prefix, save } = await open();
+    const read = holdReadAfterWrite();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(patches()).toHaveLength(1));
+    await act(async () => { read.answer(json({}, false)); });
+    await waitFor(() => expectReady(save));
+    expect(save).toHaveFocus();
+    expect(prefix).toHaveValue('ACME');
+    expect(asksBeforeLeaving()).toBe(false);
+  });
+
+  it('keeps the focus through Retry of the first read', async () => {
+    fetchMock.mockResolvedValue(json({}, false));
+    const user = userEvent.setup();
+    renderPage();
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    const read = held<Response>();
+    fetchMock.mockReturnValue(read.promise);
+    act(() => retry.focus());
+    await user.keyboard('{Enter}');
+    expectWaiting(retry);
+    await act(async () => { read.answer(json(stored)); });
+    await screen.findByTestId('partner-billing-prefix');
+    await waitFor(() => expect(document.activeElement).not.toBe(document.body));
   });
 });

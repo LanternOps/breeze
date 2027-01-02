@@ -37,6 +37,7 @@ const SAMPLE_VARS: Record<string, string> = {
   // Customer emails render the T-number (customerTicketNumber, #12865), so the
   // preview matches what customers receive.
   ticket_number: 'T-2026-0001',
+  merged_into_number: 'T-2026-0002',
   ticket_subject: 'Email not syncing',
   requester_name: 'Sample Requester',
   requester_email: 'user@example.com',
@@ -143,8 +144,15 @@ function storedFromForm(
   };
 }
 
-function previewSafeHtml(html: string): string {
-  const filled = renderTemplate(html, SAMPLE_VARS as TicketTemplateVars);
+// The sentence that asks for an answer differs by mail (the texts of ticketNotifyWorker.ts).
+const SAMPLE_REPLY_HINTS: Partial<Record<EmailTemplateId, string>> = {
+  ticket_comment_notification: 'You can also reply to this email.',
+  ticket_autoresponse: 'Reply to this email to add more detail; our team will follow up.',
+  ticket_merged: `Reply to this email to add more detail; it goes to ${SAMPLE_VARS.merged_into_number}.`,
+};
+
+function previewSafeHtml(templateId: EmailTemplateId, html: string): string {
+  const filled = renderTemplate(html, { ...SAMPLE_VARS, reply_hint: SAMPLE_REPLY_HINTS[templateId] } as TicketTemplateVars);
   if (typeof DOMParser === 'undefined') return filled;
   const doc = new DOMParser().parseFromString(filled, 'text/html');
   const sanitizeNode = (node: Node) => {
@@ -227,7 +235,7 @@ export default function EmailTemplateEditor({ templateId, value, onBack, onSaved
   useUnsavedForm(dirty);
   const { requestClose, discardDialog } = useDiscardGuard({ dirty, busy: saving, onClose: onBack });
 
-  const preview = useMemo(() => previewSafeHtml(html), [html]);
+  const preview = useMemo(() => previewSafeHtml(templateId, html), [templateId, html]);
 
   const persist = async (fields: EmailTemplateOverride) => {
     setSaving(true);

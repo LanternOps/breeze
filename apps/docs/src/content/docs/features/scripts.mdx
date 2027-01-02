@@ -109,13 +109,13 @@ Categories and tags travel by name and are created in the importing tenant when 
 
 2. **Enter script details.** Fill in the script name, select a category, choose the language (**PowerShell**, **Bash**, **Python**, or **CMD (Batch)**), and toggle the target operating systems (Windows, macOS, Linux).
 
-3. **Write the script.** Use the built-in Monaco code editor with syntax highlighting. The **Breeze AI** button (or Cmd+Shift+I / Ctrl+Shift+I) opens a side panel where the Breeze AI can help generate, explain, or refine your script.
+3. **Write the script.** Use the built-in Monaco code editor with syntax highlighting. The **Breeze AI** button (or Cmd+Shift+I / Ctrl+Shift+I) opens a side panel where the Breeze AI can help generate, explain, or refine your script. Tab indents in the editor. To leave it with the keyboard, press Ctrl+M (Ctrl+Shift+M on a Mac), then Tab.
 
 4. **Add parameters (optional).** Expand the **Parameters** section and click **Add parameter** to define runtime variables. Each parameter has a name, type (**Text**, **Number**, **Boolean**, or **Select**), source, default value, and required flag. See [Parameter sources](#parameter-sources). Reference parameters in your script as `{{paramName}}`.
 
 5. **Configure execution settings (optional).** Expand **Execution Settings** to set a custom timeout (default 300 seconds, at most 3600) and the run-as context (**System**, **Current User**, or **Elevated**). **Current User** is the context that the run dialogs call **Logged-in user**.
 
-6. **Save.** Click **Create Script**. The script is now available for execution. You can use keyboard shortcut Cmd+S (or Ctrl+S) to save quickly.
+6. **Save.** Click **Create Script**. The script is now available for execution. You can use keyboard shortcut Cmd+S (or Ctrl+S) to save quickly. If something is missing, the script is not saved and the cursor goes to the first field with an error.
 
 </Steps>
 
@@ -133,7 +133,7 @@ This is the way to adapt a script from the system library without waiting for pe
 
 When you change a script's content, parameters, language, timeout or run-as context, the version number increments automatically. The **Provenance** panel on the script's page shows the current version, when it was made and where it came from. **Show** with the number of **earlier versions** lists the ones before it with their date, origin, change note and approver, and says for each one whether its script text is the same as the current version. The text of an earlier version cannot be opened or restored from the console. Click **Execution History** to open the runs of the script.
 
-The page of a script also runs and deletes it. **Run on devices** opens the same dialog as the Scripts list; while you have unsaved changes it is off, because a run takes the saved version. **Delete** asks first and is not offered for system scripts. It asks the same question as **Delete** in the Scripts list, and after you confirm you have 5 seconds to press **Undo**. A deleted script can no longer be run by the jobs and flows that use it. After a save you stay on the script; **Cancel** and the **Scripts** link lead back to the list with the filter, sort and page you left. If a save is refused, the reason is shown beside the save button. **Duplicate** copies the saved version; with unsaved changes it asks before it makes the copy.
+The page of a script also runs and deletes it. **Run on devices** opens the same dialog as the Scripts list; while you have unsaved changes it is off, because a run takes the saved version. **Delete** asks first and is not offered for system scripts. It asks the same question as **Delete** in the Scripts list, and after you confirm you have 20 seconds to press **Undo**. A deleted script can no longer be run by the jobs and flows that use it. After a save you stay on the script; **Cancel** and the **Scripts** link lead back to the list with the filter, sort and page you left. If a save is refused, the reason is shown beside the save button. **Duplicate** copies the saved version; with unsaved changes it asks before it makes the copy.
 
 Each script's detail page also shows a **Provenance panel**: whether it was written by a person, by the AI assistant (as a reviewed proposal), imported, or shipped as a system script (**Built-in**), plus — for AI-authored scripts — the **Review summary**, **Approved by**, and a link **Open the proposal**. The risk tier is on the proposal's page. The scripts list has a matching **Origin** column and filter, with a **Reviewed**, **Edited since review** or **Not reviewed** badge; editing an AI-authored script by hand clears the review badge, since what was reviewed is no longer exactly what would run. See [AI Script Authoring & Review](/features/ai-script-authoring/).
 

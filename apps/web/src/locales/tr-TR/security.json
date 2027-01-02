@@ -151,12 +151,16 @@
     "tempPasswordAlreadyRevealed": "Geçici şifre zaten açıklandı.",
     "tempPasswordCopied": "Kopyalandı",
     "tempPasswordCopy": "Kopyala",
+    "tempPasswordCopyFailed": "Şifre kopyalanmadı. Bu pencereyi kapatmadan önce yukarıdan seçip elle kopyalayın.",
     "tempPasswordExpired": "Geçici şifrenin süresi açıklanmadan doldu.",
     "tempPasswordForbidden": "Yalnızca bu sıfırlamayı talep eden teknisyen şifreyi açığa çıkarabilir.",
+    "tempPasswordLeave": "Geçici şifre hâlâ açık ve bir daha gösterilmeyecek. Bu sayfadan ayrılmak istiyor musunuz?",
     "tempPasswordReveal": "Geçici şifreyi göster",
     "tempPasswordRevealFailed": "Geçici şifre ortaya çıkarılamadı",
+    "tempPasswordRevealing": "Geçici şifre alınıyor…",
     "tempPasswordShownOnce": "Şimdi kaydedin; bir daha gösterilmeyecektir. Kullanıcının bir sonraki oturum açma işleminde bunu değiştirmesi gerekir.",
     "tempPasswordTitle": "Geçici şifre",
+    "tempPasswordUnavailable": "Bu geçici şifre artık kullanılamıyor. Yeni bir tane almak için şifreyi yeniden sıfırlayın.",
     "tier3ApprovalHistory": "Onay gerektiren eylemler",
     "toolInput": "Araç Girişi",
     "wait": "Bekle: {{duration}}"
@@ -578,7 +582,6 @@
     "reopen": "Yeniden aç",
     "reopenDone": "\"{{title}}\", {{org}} için yeniden açık.",
     "reopensOnReading": "Tamamlanan bir öneri, sonraki bir okuma sorunu hâlâ gösterdiğinde yeniden açılır. Kapatılan öneri, siz yeniden açana kadar kapalı kalır.",
-    "next": "Sonraki",
     "loadFailed": "Öneriler yüklenemedi",
     "urgentCountFailed": "Açık kritik ve yüksek öneriler sayılamadı.",
     "notMeasuredTitle": "Henüz veri yok",
@@ -602,10 +605,8 @@
       "defaultAccounts": "Varsayılan yönetici hesapları",
       "criticalPatches": "Şu anda kritik yamaları eksik cihazlar"
     },
-    "pageOf": "Sayfa {{page}} / {{totalPages}}",
     "passwordPolicy": "Şifre Politikası",
     "patchCompliance": "Yama Uyumluluğu",
-    "previous": "Önceki",
     "prioritizedRemediationGuidance": "Öncelikli düzeltme kılavuzu",
     "securityRecommendations": "Güvenlik Önerileri",
     "total": "Toplam",
@@ -879,7 +880,8 @@
     "oneDevice": "Bir cihaz",
     "stateActive": "Kuyrukta veya çalışıyor",
     "stateAll": "Tüm taramalar",
-    "stateEnded": "Sona erenler"
+    "stateEnded": "Sona erenler",
+    "selectionMode": "Cihaz sayısı"
   },
   "threatFilters": {
     "search": "Tehditlerde ara",
@@ -1167,6 +1169,11 @@
         "label": "Son risk olayları",
         "description": "Bu kullanıcı için son günlerde kaydedilen risk olayları."
       }
+    },
+    "riskStart": {
+      "own": "Bu kuruluş {{score}} ve üzeri puanı risk sayar.",
+      "standard": "Tüm kuruluşlar gösteriliyor. Burada standart eşik olan {{score}} ve üzeri puan risk sayılır. Bir kuruluşun kendi eşiği olabilir.",
+      "unread": "Bu kuruluşun risk eşiği okunamadı. Bunun yerine standart eşik olan {{score}} kullanılıyor."
     }
   },
   "securityVulnerabilitiesPage": {
@@ -1587,6 +1594,7 @@
       "enabled": "etkin"
     },
     "description": "İlk önce yazılım politikaları değerlendirilir; izin verilenler listesi/engellenenler listesi eşleşmesi bu kurallardan önce karar verir. Daha sonra kurallar öncelik sırasına göre (önce en düşük) çalıştırılır; ilk maç belirler.",
+    "requiresManagePolicy": "Kuralları ve varsayılan kararı yalnızca pam.manage_policy iznine sahip kullanıcılar değiştirebilir.",
     "actions": {
       "addRule": "Kural ekle",
       "reapprove": "Yeniden onayla"
@@ -1596,6 +1604,7 @@
       "requireApproval": "Onay gerektir",
       "autoDeny": "Otomatik reddet",
       "help": "Bir yükseklik hiçbir politika veya kuralla eşleşmediğinde karar verin.",
+      "discard": "Vazgeç",
       "orgRequired": "Varsayılan karar kuruluş başına ayarlanır. Görmek ve değiştirmek için bir kuruluş seçin."
     },
     "empty": {
@@ -1731,7 +1740,8 @@
         "descriptionOptional": "Açıklama (isteğe bağlı)",
         "signers": "İmzalayanlar",
         "signersHelp": "Satır başına bir Authenticode imzalayan (konu CN); büyük/küçük harfe duyarlı olmadan eşleşir.",
-        "signerPlaceholder": "ör. Microsoft Şirketi"
+        "signerPlaceholder": "ör. Microsoft Şirketi",
+        "signerNumber": "İmzalayan {{number}}"
       },
       "actions": {
         "removeSigner": "İmzalayanı kaldır",
@@ -2085,7 +2095,9 @@
       "httpBasicUsername": "HTTP Temel kullanıcı adı",
       "httpBasicPassword": "HTTP Temel şifresi",
       "piholeVersion": "Pi-hole sürümü",
-      "appPassword": "Uygulama parolası"
+      "appPassword": "Uygulama parolası",
+      "syncIntervalOptional": "Dakika cinsinden eşitleme aralığı (isteğe bağlı)",
+      "syncIntervalHint": "{{min}} ile {{max}} arası. Boş: {{standard}}. Breeze, eşitleme zamanı gelen entegrasyonları {{check}} dakikada bir denetler; bu nedenle bir eşitleme, aralığın belirttiğinden en fazla {{check}} dakika sonra başlayabilir. Aralık, entegrasyon eklendikten sonra değiştirilemez."
     },
     "placeholders": {
       "displayName": "ör. Acme Genel Merkez Ağ Geçidi",
@@ -3350,7 +3362,10 @@
         "compileFailed": "Bu küme güncel kurallarıyla derlenmiyor, bu nedenle hiçbir şey taranmadı:",
         "bodyTimeout": "Yükleme çok uzun sürdü. Yeniden deneyin.",
         "unexpected": "Test tamamlanamadı. Yeniden deneyin."
-      }
+      },
+      "matched": "{{count}} kural eşleşti.",
+      "matched_one": "{{count}} kural eşleşti.",
+      "matched_other": "{{count}} kural eşleşti."
     },
     "severity": {
       "low": "Düşük",
@@ -3577,6 +3592,15 @@
     "message": "Breeze bu bulgudan Güvenlik Müdahalesi içinde bir güvenlik olayı oluşturur. Cihazda hiçbir şey değişmez.",
     "confirm": "Olay oluştur",
     "created": "Güvenlik olayı oluşturuldu.",
-    "open": "Olayı aç"
+    "open": "Olayı aç",
+    "promoteNamed": "Olaya yükselt: {{target}}",
+    "openNamed": "Olayı aç: {{target}}"
+  },
+  "vulnExplanations": {
+    "risk": "Breeze öncelik puanı (0–100): 100 ölçeğine çevrilmiş CVSS puanı ve istismar olasılığı (EPSS) için bir ek. İstismar edildiği bilinen (KEV) CVE’ler asla 85’in altında puan almaz. Puan ne kadar yüksekse o kadar erken düzeltin.",
+    "cvss": "Sektör standardı önem puanı (0–10): istismarın ne kadar zarar vereceğini gösterir, ne kadar olası olduğunu değil.",
+    "epss": "Önümüzdeki 30 gün içinde istismar edilme olasılığı (FIRST.org EPSS).",
+    "kev": "CISA’nın Known Exploited Vulnerabilities kataloğunda yer alıyor: gerçek saldırılarda etkin olarak istismar ediliyor.",
+    "patch": "Hazır: yönetilen bir yama cihazda bekliyor ve onaylandı; Düzelt bunu yükler. En son sürüme güncelle: üreticinin bir çözümü var ancak bekleyen onaylı bir yönetilen yama yok; yazılımı doğrudan güncelleyin. —: henüz bilinen bir çözüm yok."
   }
 }

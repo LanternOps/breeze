@@ -1,5 +1,6 @@
+import { applyLocale } from '@/lib/i18n';
 import '@/lib/i18n';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import CreateScanModal from './CreateScanModal';
@@ -114,4 +115,16 @@ describe('CreateScanModal device targets (#9683)', () => {
     expect(await screen.findByText('Select at least one device')).toBeInTheDocument();
     expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
   });
+});
+
+it('names the classes of a scan in the language that is applied after the window was drawn', async () => {
+  render(<CreateScanModal onClose={() => {}} onCreated={() => {}} />);
+  expect(await screen.findByRole('button', { name: 'Credentials' })).toBeInTheDocument();
+  try {
+    await act(async () => { await applyLocale('de-DE'); });
+    expect(screen.getByRole('button', { name: 'Anmeldedaten' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Finanzdaten' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'PCI' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Credentials' })).toBeNull();
+  } finally { await act(() => applyLocale('en')); }
 });

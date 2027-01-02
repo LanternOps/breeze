@@ -488,8 +488,9 @@ export default function AccessReviewPage() {
         successMessage: t('accessReviewPage.reviewCreated')
       });
 
+      handleCloseModal();
       if (values.notifyReviewer && values.reviewerId) {
-        await handleNotifyReviewers({
+        void handleNotifyReviewers({
           id: result.id,
           name: values.name,
           dueDate: values.dueDate,
@@ -498,8 +499,7 @@ export default function AccessReviewPage() {
         });
       }
 
-      await fetchReviews({ quiet: true });
-      handleCloseModal();
+      void fetchReviews({ quiet: true });
     } catch (err) {
       handleActionError(err, t('accessReviewPage.failedToCreateAccessReview'));
     } finally {

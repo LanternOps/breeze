@@ -420,6 +420,8 @@ Registration is two calls: `POST /auth/register-partner` requests the signup and
 
 `signupIntent` is optional and records what the signup is for: `intent` is `cloud` or `wisp`, and `offer` is an optional lowercase slug of up to 32 characters. When omitted, the signup is recorded as `{ "intent": "cloud" }`. A value that does not match this shape is rejected with a `400`.
 
+`timezone` is optional: the IANA time zone of the browser, such as `America/Denver`. It is written to the company and to the first site. Only names of the form `Area/Place` count. Any other value, such as `PST`, `UTC` or `Etc/GMT+5`, is ignored and never refuses the registration. Without a time zone, the site is on UTC.
+
 **Response (200)** -- identical for every accepted input, including an email that already has an account, so the response cannot be used to enumerate registered addresses:
 
 ```json

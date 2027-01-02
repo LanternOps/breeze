@@ -3,7 +3,7 @@
     "title": "Importar chamados",
     "subtitle": "Traga os chamados de outro help desk para o Breeze, uma origem por vez.",
     "loading": "Carregando…",
-    "denied": "A importação de chamados está disponível para administradores do parceiro com acesso a todas as organizações.",
+    "denied": "Para importar chamados, você precisa de permissão para visualizar e editar organizações e de acesso a todas as organizações.",
     "back": "Voltar aos chamados",
     "allSources": "Todas as origens",
     "currentSource": "Origem: {{label}}",
@@ -406,7 +406,7 @@
   },
   "close": {
     "title": "Fechar a janela",
-    "intro": "Assim que o e-mail estiver apontando para o Breeze, feche a janela. Cada organização recebe então o resumo da importação.",
+    "intro": "Assim que o e-mail estiver apontando para o Breeze, feche a janela. Esta página mostra então o que foi importado para cada organização. Nada é enviado aos seus clientes.",
     "noWindow": "Esta origem não tem janela de migração.",
     "runActive": "Ainda há uma execução em andamento: ela para quando a janela fechar.",
     "liveCounts": "Importado até agora (a janela termina em {{ends}}):",

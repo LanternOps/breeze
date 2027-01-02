@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useLayoutEffect, useMemo, useRef } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import '../../lib/i18n';
-import { CheckCircle, Settings2, HardDriveDownload } from 'lucide-react';
+import { CheckCircle, EyeOff, Settings2, HardDriveDownload } from 'lucide-react';
 import { isDeviceAlert } from './AlertSubjectChip';
 import AlertList, { type Alert } from './AlertList';
 import { AlertFilterBar } from './AlertFilterBar';
@@ -44,7 +44,9 @@ import { useMlFeatureFlags } from '../../hooks/useMlFeatureFlags';
 import { asList } from '@/lib/asList';
 import { useDeviceOptions } from '../../hooks/useDeviceOptions';
 import { useHashState } from '@/lib/useHashState';
+import { formatNumber } from '@/lib/i18n/format';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { coverageVerdict, useMonitorCoverage } from '../monitoring/useMonitorCoverage';
 import { useSiteFromHash, type SiteFromHashOptions, type SiteScope } from '@/hooks/useSiteFromHash';
 import SiteScopeChip from '../shared/SiteScopeChip';
 
@@ -216,6 +218,7 @@ export default function AlertsPage() {
   const { permissions, can } = usePermissions();
   const permissionsKnown = permissions !== undefined;
   const canReadDevices = can('devices', 'read');
+  const canAddDevice = can('organizations', 'write');
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
   // One rule for what the bar offers and what the list is asked for.
   const supports = useMemo(
@@ -712,16 +715,9 @@ export default function AlertsPage() {
     if (request !== newestRowTicket.current) return;
     setRowTicket({ alert, open: linked.find((ticket) => isOpenTicketStatus(ticket.status)) ?? null, checkFailed });
   };
-  // With tickets in the PSA the row does what the alert's own page does. The list
-  // offers it for every row, so an alert that the route refuses gets its reason here.
+  // With tickets in the PSA the row does what the alert's own page does.
   const psaTicket = usePsaTicket(serviceManagementMode);
-  const requestPsaTicket = (alert: Alert) => {
-    if (offersPsaTicket(serviceManagementMode, alert.status)) void psaTicket.create(alert.id);
-    else showToast({ type: 'warning', message: t('alertDetailPage.psaTicketOnlyOpen') });
-  };
-  const rowTicketAction = serviceManagementMode === 'native' && can('tickets', 'write')
-    ? (alert: Alert) => void requestRowTicket(alert)
-    : psaTicket.mayCreate ? requestPsaTicket : undefined;
+  const submittingIds = useMemo(() => new Set([...actions.submittingIds, ...psaTicket.pendingIds]), [actions.submittingIds, psaTicket.pendingIds]);
   // A form that waits for its answer named an alert of the previous scope.
   useLayoutEffect(() => {
     newestRowTicket.current += 1;
@@ -896,6 +892,20 @@ export default function AlertsPage() {
   const siteHeld = !readsAllowed || siteRefused !== null;
   const noDevicesKnown = deviceStatus === 'success' && fleetDeviceOptions.page?.total === 0;
   const noDevices = showEmptyState && noDevicesKnown;
+  // An empty list is "all clear" only where a monitor looks. Asked only when the list is empty.
+  const coverage = useMonitorCoverage({ enabled: showEmptyState && deviceStatus === 'success' && !noDevicesKnown });
+  const verdict = coverageVerdict(coverage);
+  const organizationsWithout = coverage.rows.filter((row) => row.watched === 'no').length;
+  const maySetUpMonitors = can('alerts', 'write');
+  const setUpMonitors = (primary: boolean) => (
+    <a
+      href="/alerts/monitors"
+      className={`inline-flex items-center gap-1.5 rounded-md px-4 py-2 text-sm font-medium transition ${primary ? 'bg-primary text-primary-foreground hover:opacity-90' : 'border text-muted-foreground hover:bg-muted hover:text-foreground'}`}
+    >
+      <Settings2 className="h-4 w-4" aria-hidden="true" />
+      {t('alertsPage.setUpMonitors')}
+    </a>
+  );
   // Nothing to show yet for this filter: not an empty list, and not the failure of the read before.
   const waitsForRows = loading || waitsForPermissions || (alerts.length === 0 && !rowsCurrent && !listFailed);
   const retryList = () => {
@@ -982,11 +992,12 @@ export default function AlertsPage() {
           // signal. Point the user at enrolling their first device instead.
           <EmptyState
             icon={<HardDriveDownload className="h-7 w-7" />}
-            title={t('alertsPage.noDevicesTitle')}
+            title={canAddDevice || !permissionsKnown ? t('alertsPage.noDevicesTitle') : t('alertsPage.noDevicesAskAdministrator')}
             headingLevel={2}
-            description={t('alertsPage.noDevicesInstallAgentToSeeAlerts')}
+            // The Add device dialog opens only with this permission. Until it is known, neither the button nor "ask an administrator".
+            description={canAddDevice ? t('alertsPage.noDevicesInstallAgentToSeeAlerts') : undefined}
             testId="alerts-empty-no-devices"
-            action={(
+            action={canAddDevice && (
               <a
                 href="/devices#add-device"
                 className="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 transition"
@@ -996,10 +1007,10 @@ export default function AlertsPage() {
               </a>
             )}
           />
-        ) : showEmptyState && deviceStatus === 'loading' ? (
-          // Device status not yet known — show a neutral spinner rather than
-          // flashing either "no devices" or "your fleet is healthy".
-          <div className="flex items-center justify-center py-16" data-testid="alerts-device-status-loading">
+        ) : showEmptyState && (deviceStatus === 'loading' || (deviceStatus === 'success' && verdict === null)) ? (
+          // Device status or monitors not yet known — show a neutral spinner rather than
+          // flashing "no devices", "nothing is watched" or "your fleet is healthy".
+          <div className="flex items-center justify-center py-16" role="status" aria-label={t('alertsPage.loadingAlerts')} data-state-loading="" data-testid="alerts-device-status-loading">
             <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
           </div>
         ) : showEmptyState && deviceStatus === 'error' ? (
@@ -1013,22 +1024,37 @@ export default function AlertsPage() {
             description={t('alertsPage.deviceStatusUnavailable')}
             testId="alerts-empty-device-status-unknown"
           />
-        ) : showEmptyState ? (
+        ) : showEmptyState && verdict === 'all' ? (
           <EmptyState
             icon={<CheckCircle className="h-7 w-7 text-success" />}
             title={t('alertsPage.allClear')}
             headingLevel={2}
             description={t('alertsPage.noActiveAlertsYourFleetIsHealthy')}
             testId="alerts-empty-all-clear"
-            action={(
-              <a
-                href="/alerts/monitors"
-                className="inline-flex items-center gap-1.5 rounded-md border px-4 py-2 text-sm font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition"
-              >
-                <Settings2 className="h-4 w-4" />
-                {t('alertsPage.setUpMonitors')}
-              </a>
-            )}
+            action={setUpMonitors(false)}
+          />
+        ) : showEmptyState && (verdict === 'none' || verdict === 'some') ? (
+          <EmptyState
+            icon={<EyeOff className="h-7 w-7" />}
+            title={verdict === 'none' ? t('monitorCoverage.noneTitle') : t('monitorCoverage.someTitle', {
+              count: organizationsWithout,
+              without: formatNumber(organizationsWithout),
+              total: formatNumber(coverage.rows.length),
+            })}
+            headingLevel={2}
+            description={verdict === 'some' ? t('monitorCoverage.someDescription')
+              : maySetUpMonitors ? t('monitorCoverage.noneDescription') : t('monitorCoverage.noneAskAdministrator')}
+            testId={verdict === 'none' ? 'alerts-empty-nothing-watched' : 'alerts-empty-partly-watched'}
+            action={maySetUpMonitors && setUpMonitors(true)}
+          />
+        ) : showEmptyState ? (
+          // Not known: neither "all clear" nor "nothing is watched".
+          <EmptyState
+            title={t('alertsPage.noActiveAlerts')}
+            headingLevel={2}
+            description={coverage.state === 'failed' ? undefined : t('monitorCoverage.unknown')}
+            intro={coverage.state === 'failed' && <ReadFailed message={t('monitorCoverage.unknown')} onRetry={coverage.retry} />}
+            testId="alerts-empty-coverage-unknown"
           />
         ) : (
           <AlertList
@@ -1039,7 +1065,13 @@ export default function AlertsPage() {
             onSuppress={actions.requestSuppress}
             onUnsuppress={alert => void actions.unsuppress(alert)}
             onDismiss={actions.requestDismiss}
-            onCreateTicket={rowTicketAction}
+            onCreateTicket={serviceManagementMode === 'native' && can('tickets', 'write')
+              ? alert => void requestRowTicket(alert)
+              : undefined}
+            psaTicket={psaTicket.mayCreate ? {
+              offered: alert => offersPsaTicket(serviceManagementMode, alert.status),
+              onCreate: alert => void psaTicket.create(alert.id),
+            } : undefined}
             onBulkAction={handleBulkAction}
             matching={matchingAlerts.matching}
             selectingMatching={matchingAlerts.reading}
@@ -1048,7 +1080,7 @@ export default function AlertsPage() {
             bulkSubmitting={bulkSubmitting}
             bulkDone={bulkDone}
             actionsBlocked={actionsBlocked}
-            submittingIds={actions.submittingIds}
+            submittingIds={submittingIds}
             alertCorrelationDisabled={alertCorrelationDisabled}
             showOrgColumn={isFleetView}
             total={totalOf === filterKey ? listTotal : null}

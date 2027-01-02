@@ -352,8 +352,8 @@ export default function LlmProviderCatalog() {
     setRevisionFormError(undefined);
   };
   const revisionGuard = useDiscardGuard({
-    dirty: revisionBaseUrl !== '' || revisionDataNote !== '' || revisionAuthMode !== 'x-api-key'
-      || Object.values(modelMapDraft).some((row) => row.included || row.providerModel !== '' || PRICE_FIELDS.some(({ key }) => row[key] !== '')),
+    dirty: revisionFormEntry !== null && !requiresPlatformAdmin && (revisionBaseUrl !== '' || revisionDataNote !== '' || revisionAuthMode !== 'x-api-key'
+      || Object.values(modelMapDraft).some((row) => row.included || row.providerModel !== '' || PRICE_FIELDS.some(({ key }) => row[key] !== ''))),
     busy: savingRevision,
     onClose: closeRevisionForm,
   });
@@ -418,6 +418,12 @@ export default function LlmProviderCatalog() {
     setExpandedId(entry.entryId);
     await fetchCatalog();
   };
+
+  /** The name of a button for a screen reader: its word, then what it is about. */
+  const named = (action: string, name: string) => t('settings:orgRecordControls.named', { action, name });
+  /** With the number of the revision when another one of the provider has the same. */
+  const inRevision = (entry: CatalogEntry, revision: CatalogRevision, name: string, hasIt: (other: CatalogRevision) => boolean) =>
+    (entry.revisions.filter(hasIt).length > 1 ? `${name} (${t('admin.llmProviderCatalog.verifyForm.revision')} ${revision.revision})` : name);
 
   const handleActivate = async (entry: CatalogEntry, revision: CatalogRevision) => {
     if (activatingRevisionId) return;
@@ -488,7 +494,7 @@ export default function LlmProviderCatalog() {
     setVerifyApiKey('');
     setVerifyResult(null);
   };
-  const verifyGuard = useDiscardGuard({ dirty: verifyApiKey !== '', busy: verifyRunning, onClose: closeVerifyForm });
+  const verifyGuard = useDiscardGuard({ dirty: verifyApiKey !== '' && !requiresPlatformAdmin, busy: verifyRunning, onClose: closeVerifyForm });
 
   const handleRunVerification = async () => {
     if (!verifyTarget || !verifyApiKey.trim() || verifyRunning) return;
@@ -713,6 +719,7 @@ export default function LlmProviderCatalog() {
                               data-testid={`llm-catalog-row-${entry.entryId}-list`}
                               onClick={() => void handleList(entry)}
                               disabled={!canList || statusChangingEntryId === entry.entryId}
+                              aria-label={named(t('admin.llmProviderCatalog.actions.list'), entry.name)}
                               title={canList ? undefined : t('admin.llmProviderCatalog.revision.listBlocked')}
                               className="px-2 py-1 text-xs border rounded hover:bg-muted disabled:opacity-50 disabled:cursor-not-allowed"
                             >
@@ -728,6 +735,7 @@ export default function LlmProviderCatalog() {
                                 setDelisting(entry);
                               }}
                               disabled={statusChangingEntryId === entry.entryId}
+                              aria-label={named(t('admin.llmProviderCatalog.actions.delist'), entry.name)}
                               className="px-2 py-1 text-xs border rounded hover:bg-muted disabled:opacity-50"
                             >
                               {t('admin.llmProviderCatalog.actions.delist')}
@@ -772,6 +780,10 @@ export default function LlmProviderCatalog() {
                                         data-testid={`llm-catalog-revision-${revision.revisionId}-activate`}
                                         onClick={() => handleActivate(entry, revision)}
                                         disabled={!allVerified || isActive || activatingRevisionId === revision.revisionId}
+                                        aria-label={named(
+                                          t('admin.llmProviderCatalog.actions.activate'),
+                                          inRevision(entry, revision, revision.baseUrl, (other) => other.baseUrl === revision.baseUrl),
+                                        )}
                                         title={allVerified ? undefined : t('admin.llmProviderCatalog.revision.activateBlocked')}
                                         className="px-2 py-1 text-xs bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
                                       >
@@ -807,7 +819,10 @@ export default function LlmProviderCatalog() {
                                                   data-testid={`llm-catalog-revision-${revision.revisionId}-${modelId}-verify`}
                                                   onClick={() => openVerifyForm(entry, revision, modelId)}
                                                   className="p-1 rounded hover:bg-muted"
-                                                  aria-label={t('admin.llmProviderCatalog.actions.verify')}
+                                                  aria-label={named(
+                                                    t('admin.llmProviderCatalog.actions.verify'),
+                                                    inRevision(entry, revision, modelId, (other) => modelId in other.modelMap),
+                                                  )}
                                                 >
                                                   <Play className="w-3 h-3 text-blue-600" />
                                                 </button>

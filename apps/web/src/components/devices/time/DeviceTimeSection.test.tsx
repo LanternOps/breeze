@@ -12,12 +12,32 @@ import { view } from './fixtures';
 import { findingCopy } from './timeSyncCopy';
 import en from '../../../locales/en/devices.json';
 vi.mock('../../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+const perms = vi.hoisted(() => ({ execute: true }));
+vi.mock('../../../lib/permissions', () => ({
+  usePermissions: () => ({ permissions: [], can: (r: string, a: string) => r !== 'devices' || a !== 'execute' || perms.execute }),
+}));
 const response = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
     status,
     headers: { 'content-type': 'application/json' },
   });
-beforeEach(() => vi.mocked(fetchWithAuth).mockReset());
+beforeEach(() => {
+  vi.mocked(fetchWithAuth).mockReset();
+  perms.execute = true;
+});
+it('offers the time actions only with devices:execute, and says why otherwise', async () => {
+  vi.mocked(fetchWithAuth).mockImplementation(async () => response(view()));
+  const { unmount } = render(<DeviceTimeSection deviceId="one" />);
+  expect(await screen.findByRole('button', { name: en.timeSync.actions.resync })).toBeInTheDocument();
+  expect(screen.queryByTestId('time-needs-permission')).toBeNull();
+  unmount();
+  perms.execute = false;
+  render(<DeviceTimeSection deviceId="one" />);
+  expect(await screen.findByTestId('time-needs-permission')).toHaveTextContent('You need permission to run commands on devices');
+  expect(screen.queryByRole('button', { name: en.timeSync.actions.resync })).toBeNull();
+  // What the device reported stays readable.
+  expect(screen.getByTestId('time-facts')).toBeInTheDocument();
+});
 it.each([
   [
     'not_reported',

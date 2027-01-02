@@ -102,7 +102,7 @@ it('renders workload list and drawer subjects without device links or filters', 
   const { container } = render(<AlertsPage />);
   fireEvent.click((await screen.findByText(`${workload.subjectName} failed`)).closest('tr')!);
   const dialog = await screen.findByRole('dialog');
-  expect(within(dialog).getByTestId('alert-subject-chip')).toHaveAttribute('href', '/backup');
+  expect(within(dialog).getByTestId('alert-subject-chip')).toHaveAttribute('href', '/backup#overview&health.source=provider');
   await waitFor(() => expect(screen.queryByTestId('device-group-menu-button')).toBeNull());
   fireEvent.click(screen.getByTestId('alert-filter-add'));
   expect(screen.getByTestId('alert-filter-field-status')).toBeInTheDocument();

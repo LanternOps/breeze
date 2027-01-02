@@ -7,6 +7,18 @@ import {
   resolveEffectiveExecutionStatus,
   resolveExecutionStatusDescription,
 } from './executionStatus';
+import { expectReadable, PANE_BASES, QUEUE_BASES } from '../../testUtils/themeContrast';
+
+describe('the status of a run can be read in both themes', () => {
+  it.each(EXECUTION_STATUSES)('the mark in a row: %s', (status) => {
+    expectReadable(status, executionRowStatusConfig[status].color, [], QUEUE_BASES);
+  });
+
+  it.each(EXECUTION_STATUSES)('the words on the banner of the details: %s', (status) => {
+    const { color, bgColor } = executionDetailStatusConfig[status];
+    expectReadable(status, color, [bgColor], PANE_BASES);
+  });
+});
 
 describe('every execution status resolves in both status maps', () => {
   it.each(EXECUTION_STATUSES)('row config has label, color and icon for %s', (status) => {

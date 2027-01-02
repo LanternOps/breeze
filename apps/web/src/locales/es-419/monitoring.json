@@ -62,7 +62,10 @@
     "builtInHint": "Aprovisionado por Breeze. Edita los umbrales, desactívalo o elimínalo; no volverá a aparecer.",
     "recommended": {
       "title": "Recomendados",
-      "description": "Adjunte los monitores integrados a una política de configuración."
+      "description": "Adjunte los monitores integrados a una política de configuración.",
+      "notAttachedFor": "Sin adjuntar para: {{names}}",
+      "notAttachedForMore_one": "Sin adjuntar para: {{names}} y {{formatted}} organización más",
+      "notAttachedForMore_other": "Sin adjuntar para: {{names}} y {{formatted}} organizaciones más"
     },
     "attachedOne_one": "Está adjunto a {{formatted}} política de configuración: sus alertas se detienen en los dispositivos de esa política.",
     "attachedOne_other": "Está adjunto a {{formatted}} políticas de configuración: sus alertas se detienen en los dispositivos de esas políticas.",
@@ -503,7 +506,10 @@
       "loadPolicies": "No se pudieron cargar las políticas de configuración."
     },
     "partnerWideGroups": "Todas las org. (de todo el socio)",
-    "organizationGroups": "Grupos de la organización"
+    "organizationGroups": "Grupos de la organización",
+    "inactiveOption": "{{name}} ({{owner}}, inactiva)",
+    "inactivePolicy": "Esta política de configuración está inactiva. No se vigila nada hasta que esté activa.",
+    "openPolicy": "Abrir la política de configuración"
   },
   "policyTab": {
     "title": "Monitores",

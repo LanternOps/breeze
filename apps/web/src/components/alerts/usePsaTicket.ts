@@ -2,8 +2,8 @@ import { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { navigateTo } from '@/lib/navigation';
 import { usePermissions } from '../../lib/permissions';
-import { handleActionError, runAction } from '../../lib/runAction';
-import { fetchWithAuth } from '../../stores/auth';
+import { ActionError, handleActionError, runAction } from '../../lib/runAction';
+import { useRecordFetch } from '@/hooks/useRecordOrg';
 import { showToast } from '../shared/Toast';
 
 /** What POST /alerts/:id/psa-ticket answers. It requests a ticket only with `admitted`; otherwise the alert had a request before. */
@@ -19,22 +19,25 @@ export const offersPsaTicket = (ticketMode: string | null | undefined, status: s
 export function usePsaTicket(ticketMode: string | null | undefined) {
   const { t } = useTranslation(['alerts', 'common']);
   const mayCreate = usePermissions().can('tickets', 'write') && ticketMode === 'external';
+  // On a device's record the request goes to the organization of the device.
+  const recordFetch = useRecordFetch();
   const sent = useRef(new Set<string>());
   const [pendingIds, setPendingIds] = useState<ReadonlySet<string>>(new Set());
 
-  const create = useCallback(async (alertId: string): Promise<void> => {
-    if (!mayCreate || sent.current.has(alertId)) return;
+  /** Says what came of it. True: the alert may have a ticket now that it did not show before, so read its tickets again. */
+  const create = useCallback(async (alertId: string): Promise<boolean> => {
+    if (!mayCreate || sent.current.has(alertId)) return false;
     sent.current.add(alertId);
     setPendingIds(new Set(sent.current));
     try {
       const { result, data } = await runAction<PsaTicketAnswer>({
-        request: () => fetchWithAuth(`/alerts/${alertId}/psa-ticket`, { method: 'POST' }),
+        request: () => recordFetch(`/alerts/${alertId}/psa-ticket`, { method: 'POST' }),
         errorFallback: t('alertDetailPage.failedToCreatePsaTicket'),
         onUnauthorized: () => void navigateTo('/login', { replace: true }),
       });
       if (result === 'admitted') {
         showToast({ type: 'success', message: t('alertDetailPage.psaTicketRequested') });
-        return;
+        return true;
       }
       const state = data?.createState;
       showToast({
@@ -47,13 +50,16 @@ export function usePsaTicket(ticketMode: string | null | undefined) {
               : t('common:states.unknown'),
           }),
       });
+      return true;
     } catch (err) {
       handleActionError(err, t('alertDetailPage.failedToCreatePsaTicket'));
+      // A 409 can follow a request that was taken: the PSA connection changed while it was.
+      return err instanceof ActionError && err.status === 409;
     } finally {
       sent.current.delete(alertId);
       setPendingIds(new Set(sent.current));
     }
-  }, [mayCreate, t]);
+  }, [mayCreate, recordFetch, t]);
 
   return { mayCreate, pendingIds, create };
 }

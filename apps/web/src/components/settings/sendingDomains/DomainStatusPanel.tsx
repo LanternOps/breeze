@@ -1,8 +1,10 @@
-import type { ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { SendingDomainDto } from '@breeze/shared';
+import { useListFocus } from '../../shared/list/useListFocus';
 import DnsRecordsTable from './DnsRecordsTable';
 import { failureCopySuffix, firstUnhealthyRecord, isInsideRetryWindow, isProvisioningSlow } from './domainView';
+import { ignoreHeldEnter, useOwnWork } from './useOwnWork';
 import '@/lib/i18n';
 
 export interface DomainStatusPanelProps {
@@ -51,6 +53,15 @@ export default function DomainStatusPanel({
   domain, verifiesByDns, busy, nowMs, onCheckNow, onRemove, children,
 }: DomainStatusPanelProps) {
   const { t } = useTranslation('settings');
+  const { start, state } = useOwnWork(busy);
+  const press = (run: () => void) => {
+    if (busy) return;
+    start();
+    run();
+  };
+  // "Try again" makes way for "Check now" once it has worked.
+  const root = useRef<HTMLElement>(null);
+  useListFocus(root, domain.domain);
 
   const removing = domain.status === 'removing';
   const suspended = domain.status === 'suspended';
@@ -68,6 +79,7 @@ export default function DomainStatusPanel({
 
   return (
     <section
+      ref={root}
       className={`rounded-lg border p-4 ${removing ? 'opacity-60' : ''}`}
       aria-busy={removing || undefined}
       data-testid={`sending-domain-row-${domain.id}`}
@@ -138,13 +150,13 @@ export default function DomainStatusPanel({
       {canTest && children}
 
       {(canCheck || canRetry || canRemove) && (
-        <div className="mt-3 flex flex-wrap items-center gap-2">
+        <div className="mt-3 flex flex-wrap items-center gap-2" onKeyDown={ignoreHeldEnter}>
           {canCheck && (
             <button
               type="button"
-              disabled={busy}
-              onClick={() => onCheckNow(domain.id)}
-              className="rounded-md border px-2.5 py-1.5 text-sm disabled:opacity-50"
+              {...state}
+              onClick={() => press(() => onCheckNow(domain.id))}
+              className="rounded-md border px-2.5 py-1.5 text-sm disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
               data-testid={`sending-domain-${domain.id}-check`}
             >
               {t('partnerSendingDomains.checkNow')}
@@ -153,9 +165,9 @@ export default function DomainStatusPanel({
           {canRetry && (
             <button
               type="button"
-              disabled={busy}
-              onClick={() => onCheckNow(domain.id)}
-              className="rounded-md border px-2.5 py-1.5 text-sm disabled:opacity-50"
+              {...state}
+              onClick={() => press(() => onCheckNow(domain.id))}
+              className="rounded-md border px-2.5 py-1.5 text-sm disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
               data-testid={`sending-domain-${domain.id}-retry`}
             >
               {t('partnerSendingDomains.retry')}
@@ -164,9 +176,9 @@ export default function DomainStatusPanel({
           {canRemove && (
             <button
               type="button"
-              disabled={busy}
-              onClick={() => onRemove(domain)}
-              className="rounded-md border px-2.5 py-1.5 text-sm text-destructive disabled:opacity-50"
+              {...state}
+              onClick={() => press(() => onRemove(domain))}
+              className="rounded-md border px-2.5 py-1.5 text-sm text-destructive disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
               data-testid={`sending-domain-${domain.id}-remove`}
             >
               {t('common:actions.remove')}

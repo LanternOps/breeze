@@ -358,11 +358,11 @@ describe('ConfigPolicyList action buttons (#2950)', () => {
     const { rerender } = render(
       <ConfigPolicyList policies={rowsOnPage} total={30} page={1} pageSize={25} />,
     );
-    expect(screen.getByTestId('config-policy-pager-prev')).toBeDisabled();
-    expect(screen.getByTestId('config-policy-pager-next')).toBeEnabled();
+    expect(screen.getByTestId('config-policy-pager-prev')).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByTestId('config-policy-pager-next')).not.toHaveAttribute('aria-disabled');
 
     rerender(<ConfigPolicyList policies={[rowsOnPage[0]!]} total={30} page={2} pageSize={25} />);
-    expect(screen.getByTestId('config-policy-pager-next')).toBeDisabled();
-    expect(screen.getByTestId('config-policy-pager-prev')).toBeEnabled();
+    expect(screen.getByTestId('config-policy-pager-next')).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByTestId('config-policy-pager-prev')).not.toHaveAttribute('aria-disabled');
   });
 });

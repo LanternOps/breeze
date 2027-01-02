@@ -81,3 +81,11 @@ describe('CatalogEnrichButton', () => {
     expect(onApply).not.toHaveBeenCalled();
   });
 });
+
+describe('CatalogEnrichButton: names', () => {
+  it('gives the product field the name that its placeholder shows', () => {
+    render(<CatalogEnrichButton idSuffix="drawer" hint="hardware" onApply={vi.fn()} />);
+    const input = screen.getByTestId('catalog-enrich-input-drawer') as HTMLInputElement;
+    expect(input).toHaveAccessibleName(input.placeholder);
+  });
+});

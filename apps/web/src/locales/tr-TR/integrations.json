@@ -447,7 +447,7 @@
     "discard": "Vazgeç",
     "saveFor": "Kaydet: {{name}}",
     "discardFor": "Vazgeç: {{name}}",
-    "unmapFor": "Haritayı kaldır: {{name}}",
+    "unmapFor": "Eşlemeyi kaldır: {{name}}",
     "leave": "Bir eşleme değişikliği kaydedilmedi. Bu sayfadan çıkılsın ve değişiklik atılsın mı?"
   },
   "webhookForm": {
@@ -531,7 +531,7 @@
     "incidents": "Olaylar",
     "breezeOrganization": "Breeze organizasyon",
     "selectOrganization": "Kuruluşu seçin",
-    "unmap": "Haritayı kaldır ",
+    "unmap": "Eşlemeyi kaldır ",
     "noHuntressOrganizationsDiscoveredYetSaveCredentialsAnd": "Henüz Huntress kuruluş keşfedilmedi. Kimlik bilgilerini kaydedin ve Şimdi Eşitle'yi çalıştırın. ",
     "noOrganizationsMatchTheCurrentFilter": "Mevcut filtreyle eşleşen kuruluş yok. ",
     "recentIncidents": "Son olaylar",

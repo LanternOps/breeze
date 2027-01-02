@@ -233,6 +233,49 @@ describe('BackupDestinationSection for a read-only viewer (#12469)', () => {
   });
 });
 
+describe('Test connection keeps its name', () => {
+  const config = { id: 'cfg-1', name: 'Primary', provider: 's3', enabled: true, details: { bucket: 'b', region: 'r' } } as never;
+  const section = (testStatus: 'idle' | 'testing' | 'success' | 'failed' | 'unsupported', onTest = vi.fn(), onSelect = vi.fn()) => (
+    <BackupDestinationSection
+      configs={[config]} configsLoading={false} selectedConfigId="cfg-1" onSelect={onSelect} mode="select"
+      onStartCreate={vi.fn()} onCancelForm={vi.fn()} onBeginEdit={vi.fn()} form={{ ...emptyConfigForm }}
+      onFormChange={vi.fn()} fieldErrors={{}} testStatus={testStatus} onTest={onTest}
+    />
+  );
+  const button = () => screen.getByRole('button', { name: 'Test connection' });
+
+  it.each([
+    ['success', 'Connected'],
+    ['failed', 'Failed'],
+    ['unsupported', 'Not tested here'],
+  ] as const)('after a test (%s) the result stands beside it, and it can be pressed again', (status, words) => {
+    const onTest = vi.fn();
+    const view = render(section('idle', onTest));
+    // There before the result, so that a screen reader hears the text arrive.
+    const result = screen.getByRole('status');
+    expect(result).toBeEmptyDOMElement();
+    view.rerender(section(status, onTest));
+    expect(result).toHaveTextContent(words);
+    expect(button()).toHaveTextContent(/^Test connection$/);
+    fireEvent.click(button());
+    expect(onTest).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the focus while it tests, and a second press does nothing', () => {
+    const onTest = vi.fn();
+    const onSelect = vi.fn();
+    const view = render(section('idle', onTest, onSelect));
+    button().focus();
+    view.rerender(section('testing', onTest, onSelect));
+    expect(screen.getByRole('status')).toHaveTextContent('Testing...');
+    expect(button()).toHaveAttribute('aria-disabled', 'true');
+    expect(button()).toHaveFocus();
+    fireEvent.click(button());
+    expect(onTest).not.toHaveBeenCalled();
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+});
+
 describe('the kind of a backup destination in another language', () => {
   beforeEach(async () => {
     await loadLocale('de-DE');

@@ -188,7 +188,7 @@
       "notice": "{{name}} riceve un avviso via email. Non contiene il testo della risposta.",
       "inPortal": "{{name}} può leggere la risposta nel portale.",
       "nothingSent": "Non viene inviato nulla: nessun provider di posta è configurato.",
-      "mailboxOnly": "Nessun provider di posta è configurato: {{name}} riceve un avviso solo tramite una casella di posta Microsoft 365 collegata. Non contiene il testo della risposta.",
+      "mailboxOnly": "Nessun provider di posta è configurato: {{name}} riceve un avviso solo se è collegata una casella di posta Microsoft 365. Non contiene il testo della risposta.",
       "wholeText": "{{name}} riceve il testo della risposta via email.",
       "someEmail": "{{name}} riceve un'email sulla risposta."
     }
@@ -295,6 +295,7 @@
     "partsCount_other": "Parti ({{count}})",
     "starting": "Avvio...",
     "startTimer": "Avvia timer",
+    "stopTimer": "Arresta timer",
     "logTime": "Registra tempo",
     "minutes": "Minuti",
     "minutesMissing": "Inserisci i minuti lavorati, almeno 1.",
@@ -319,6 +320,8 @@
     "descriptionPlaceholder": "Descrizione (facoltativa)",
     "techFallback": "Tecnico",
     "running": "in esecuzione",
+    "invoiced": "Fatturato",
+    "openOnTimesheet": "{{day}}: apri questa voce nella scheda attività",
     "entryCount_one": "{{count}} voce",
     "entryCount_other": "{{count}} voci",
     "entriesShown": "Le {{shown}} voci più recenti su {{total}}",
@@ -351,6 +354,17 @@
     },
     "deleteEntryWithDescription": "Elimina la voce di tempo di {{duration}} di {{tech}}: {{description}}",
     "noteInvoiceCue": "I clienti vedono questa nota nella fattura, a meno che le impostazioni di fatturazione non nascondano le note."
+  },
+  "timerActions": {
+    "noRunningTimer": "Nessun timer è in esecuzione.",
+    "ticketNotFound": "Questo ticket non esiste più.",
+    "approvedImmutable": "Le voci approvate possono essere modificate solo da un amministratore.",
+    "entryRunning": "Un timer è già in esecuzione: arrestalo prima.",
+    "ticketWrongPartner": "Questo ticket appartiene a un altro partner.",
+    "started": "Timer avviato",
+    "stopFailed": "Impossibile arrestare il timer",
+    "entrySaved": "Voce di tempo salvata",
+    "heldForApproval": "Questo tempo attende l'approvazione del cliente prima di poter essere fatturato."
   },
   "inboundReviewQueue": {
     "title": "Coda di revisione",
@@ -388,7 +402,7 @@
       "noSender": "Questa email non ha un indirizzo mittente utilizzabile, quindi non può diventare un ticket. Scartala o gestiscila fuori banda."
     },
     "reason": {
-      "unknownSender": "Il mittente non corrisponde a un cliente, a un utente del portale o a un contatto di una sola organizzazione.",
+      "unknownSender": "Non è stato possibile determinare un cliente per questo mittente.",
       "notVerified": "Non è stato possibile verificare il mittente (SPF, DKIM, DMARC).",
       "checkFailed": "Il controllo del mittente non è riuscito (DMARC). L'indirizzo potrebbe essere falsificato.",
       "otherDomain": "Il controllo del mittente riguardava un dominio diverso da quello dell'indirizzo del mittente.",
@@ -693,9 +707,7 @@
       "openDraft": "Apri la bozza",
       "allMissingRate": "Non è stato possibile fatturare nulla: a ogni voce di tempo fatturabile di questo ticket manca la tariffa oraria.",
       "missingRateHeading": "Voci di tempo senza tariffa oraria (non fatturate — imposta una tariffa e crea di nuovo la fattura):",
-      "missingRateEntry": "{{description}} — {{hours}} h",
-      "setRate": "Imposta una tariffa nel foglio ore",
-      "setRateFor": "Imposta una tariffa nel foglio ore per {{description}}",
+      "missingRateDraftExists": "Le voci di tempo seguenti non hanno una tariffa oraria, quindi non compaiono nella bozza. Imposta prima una tariffa. Poi elimina la bozza e crea di nuovo la fattura, oppure emetti la bozza e crea una seconda fattura per il resto.",
       "heldForHourBlock_one": "{{count}} registrazione di tempo ({{hours}} ore) è trattenuta per il monte ore di questa organizzazione e verrà fatturata alla chiusura del periodo del monte ore.",
       "heldForHourBlock_other": "{{count}} registrazioni di tempo ({{hours}} ore) sono trattenute per il monte ore di questa organizzazione e verranno fatturate alla chiusura del periodo del monte ore."
     },
@@ -823,6 +835,7 @@
     "aiDraft": {
       "kindReply": "Risposta redatta dall’IA",
       "kindResolutionNote": "Nota di risoluzione redatta dall’IA",
+      "waiting": "Bozza dell’IA in attesa",
       "sendAsMe": "Invia come me",
       "sending": "Invio in corso…",
       "discard": "Scarta",
@@ -978,7 +991,8 @@
     "minimum": "Minimo {{minutes}} min",
     "missingRate": "Fatturabile · tariffa non configurata",
     "recalculated": "La fatturazione viene ricalcolata per questo tipo di lavoro al salvataggio.",
-    "unavailable": "Esito della fatturazione non disponibile"
+    "unavailable": "Esito della fatturazione non disponibile",
+    "setByHand": "Fatturazione impostata a mano"
   },
   "ticketApproval": {
     "errors": {
@@ -1058,7 +1072,7 @@
       },
       "cancel": "Annulla richiesta",
       "cancelConfirmTitle": "Annullare questa richiesta di approvazione?",
-      "cancelConfirmMessage": "Il cliente non potrà più rispondere. Il tempo già trattenuto resta trattenuto finché non la richiedi di nuovo o lo storni.",
+      "cancelConfirmMessage": "Il cliente non potrà più rispondere a questa richiesta. Il tempo trattenuto viene ricontrollato subito: ciò che ora rispetta le regole di approvazione viene sbloccato per la fatturazione. Il resto rimane trattenuto e il cliente riceve una nuova richiesta.",
       "cancelled": "Richiesta di approvazione annullata",
       "cancelFailed": "Impossibile annullare la richiesta",
       "reask": "Richiedi di nuovo",
@@ -1093,7 +1107,8 @@
       "writeOffFailed": "Impossibile stornare il tempo"
     },
     "timer": {
-      "startNonBillable": "Avvia come non fatturabile"
+      "startNonBillable": "Avvia come non fatturabile",
+      "openApprovals": "Apri Approvazioni"
     },
     "loadError": "Impossibile caricare le approvazioni del cliente",
     "retry": "Riprova"

@@ -44,6 +44,12 @@ describe('web filter catalog mirrors the API built-in catalog', () => {
     expect(web?.enumValues).toEqual(['active', 'expiring', 'expired', 'unknown', 'subscription_active']);
   });
 
+  // The heartbeat writes `connected` or `failover` and nothing else; `offline` is
+  // in the database enum alone, so a filter on it finds no device.
+  it('offers only the watchdog states a device can have', () => {
+    expect(FILTER_FIELDS.find((f) => f.key === 'watchdogStatus')?.enumValues).toEqual(['connected', 'failover']);
+  });
+
   it('includes the log-shipping health filter (#8611)', () => {
     expect(apiCatalog().get('logShippingFailing')).toBe('boolean');
     expect(FILTER_FIELDS.find((f) => f.key === 'logShippingFailing')?.type).toBe('boolean');

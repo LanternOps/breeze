@@ -4,7 +4,7 @@ import { fetchWithAuth } from '../../stores/auth';
 /** Which mailboxes bring the mail in. `any` = not known: the list was not read, or may not be. */
 export type ConnectedMailboxKind = 'm365' | 'gmail' | 'both' | 'any';
 
-/** Reads the connections only while `wanted`: the config itself carries a count without the kind. */
+/** Reads the connections only while `wanted`: an older API's config carries a count without the kind. */
 export function useConnectedMailboxKind(wanted: boolean): ConnectedMailboxKind {
   const [kind, setKind] = useState<ConnectedMailboxKind>('any');
   useEffect(() => {

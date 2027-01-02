@@ -13,7 +13,8 @@ export function inboundReviewReason(
   { parseStatus, error }: { parseStatus: 'quarantined' | 'failed'; error: string | null },
 ): string {
   if (parseStatus === 'quarantined') {
-    // No text is stored for a sender that no rule could match.
+    // No text is stored when no rule gave a customer. That does not say that the sender
+    // is unknown: a contact does not count where the check did not prove the address.
     if (error === null) return t('tickets:inboundReviewQueue.reason.unknownSender');
     if (error.startsWith('unverified sender (SPF/DKIM/DMARC)')) {
       if (error.includes('dmarc=fail')) return t('tickets:inboundReviewQueue.reason.checkFailed');

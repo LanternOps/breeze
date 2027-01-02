@@ -16,7 +16,7 @@ This feature combines three related capabilities:
 - **Access reviews** -- periodic certification of user permissions with automated revocation
 
 <Aside>
-  User Risk scoring is part of the [AI Insights](/features/ml-insights/) suite and is **on by default**. If the User Risk page is empty, no users have yet crossed the risk threshold (the list shows medium-and-above by default). On self-hosted installs, the feature can be disabled per organization or via a global kill switch — see [Availability and enabling](/features/ml-insights/#availability-and-enabling). The page then says whether it is switched off on the server or in the settings of the organization.
+  User Risk scoring is part of the [AI Insights](/features/ml-insights/) suite and is **on by default**. If the User Risk page is empty, no users have yet reached the organization's medium threshold, where the list starts. Choose **Score 0 to 100** to see everyone who has a score. On self-hosted installs, the feature can be disabled per organization or via a global kill switch — see [Availability and enabling](/features/ml-insights/#availability-and-enabling). The page then says whether it is switched off on the server or in the settings of the organization.
 </Aside>
 
 ---
@@ -104,7 +104,11 @@ These thresholds are part of the risk policy. Policy configuration is API-only t
 
 ### Viewing Risk Scores
 
-Navigate to **Security → User Risk** to see the users with a score of 50 or above, ranked by their current risk score, 25 to a page. Three tiles count the users with a score of 85 to 100, 70 to 84 and 50 to 69; each opens the list of those users. Search the list by name or email. The search, the score range, the page and the open user are kept in the address.
+Navigate to **Security → User Risk** to see the users at risk, ranked by their current risk score, 25 to a page. With one organization chosen, the list starts at that organization's **Medium** threshold; with all organizations in view it starts at the default, 50, because each organization can have its own. The page says which score it starts at, and also says so when the organization's thresholds could not be read and the defaults are used.
+
+The tiles count the users at critical, high and medium risk (85 to 100, 70 to 84 and 50 to 69 with the default thresholds); each opens the list of those users. The **Score** menu has the same ranges, and **Score 0 to 100** for everyone, also below the medium threshold.
+
+Search the list by name or email. The search, the score range, the page and the open user are kept in the address.
 
 The API answer for the list includes summary statistics. They cover only the users on the returned page:
 

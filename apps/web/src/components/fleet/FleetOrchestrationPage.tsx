@@ -61,15 +61,16 @@ const GROUPS_HREF = '/devices/groups#owner=organization';
 
 // ─── Quick Actions ──────────────────────────────────────────────────────
 
+/** The prompt is what the person then reads in the conversation, so it is in their language too. */
 const quickActions = [
-  { label: 'Check compliance', labelKey: 'longTail.fleet.FleetOrchestrationPage.quickActions.checkCompliance', prompt: 'Show me a compliance summary for all configuration policies', icon: Shield },
-  { label: 'Active deployments', labelKey: 'longTail.fleet.FleetOrchestrationPage.quickActions.activeDeployments', prompt: 'List all active deployments and their progress', icon: Rocket },
-  { label: 'Critical patches', labelKey: 'longTail.fleet.FleetOrchestrationPage.quickActions.criticalPatches', prompt: 'What critical patches are pending approval?', icon: Package },
-  { label: 'Alert overview', labelKey: 'longTail.fleet.FleetOrchestrationPage.quickActions.alertOverview', prompt: 'Give me a summary of active alerts by severity', icon: Bell },
-  { label: 'Maintenance windows', labelKey: 'longTail.fleet.FleetOrchestrationPage.quickActions.maintenanceWindows', prompt: 'What maintenance windows are active right now?', icon: Clock },
-  { label: 'Run automations', labelKey: 'longTail.fleet.FleetOrchestrationPage.quickActions.runAutomations', prompt: 'List all enabled automations and their recent run history', icon: Zap },
-  { label: 'Device groups', labelKey: 'longTail.fleet.FleetOrchestrationPage.quickActions.deviceGroups', prompt: 'Show me all device groups and their member counts', icon: FolderTree },
-  { label: 'Generate report', labelKey: 'longTail.fleet.FleetOrchestrationPage.quickActions.generateReport', prompt: 'Generate an executive summary report for the fleet', icon: FileText },
+  { labelKey: 'longTail.fleet.FleetOrchestrationPage.quickActions.checkCompliance', promptKey: 'longTail.fleet.FleetOrchestrationPage.quickActionPrompts.checkCompliance', icon: Shield },
+  { labelKey: 'longTail.fleet.FleetOrchestrationPage.quickActions.activeDeployments', promptKey: 'longTail.fleet.FleetOrchestrationPage.quickActionPrompts.activeDeployments', icon: Rocket },
+  { labelKey: 'longTail.fleet.FleetOrchestrationPage.quickActions.criticalPatches', promptKey: 'longTail.fleet.FleetOrchestrationPage.quickActionPrompts.criticalPatches', icon: Package },
+  { labelKey: 'longTail.fleet.FleetOrchestrationPage.quickActions.alertOverview', promptKey: 'longTail.fleet.FleetOrchestrationPage.quickActionPrompts.alertOverview', icon: Bell },
+  { labelKey: 'longTail.fleet.FleetOrchestrationPage.quickActions.maintenanceWindows', promptKey: 'longTail.fleet.FleetOrchestrationPage.quickActionPrompts.maintenanceWindows', icon: Clock },
+  { labelKey: 'longTail.fleet.FleetOrchestrationPage.quickActions.runAutomations', promptKey: 'longTail.fleet.FleetOrchestrationPage.quickActionPrompts.runAutomations', icon: Zap },
+  { labelKey: 'longTail.fleet.FleetOrchestrationPage.quickActions.deviceGroups', promptKey: 'longTail.fleet.FleetOrchestrationPage.quickActionPrompts.deviceGroups', icon: FolderTree },
+  { labelKey: 'longTail.fleet.FleetOrchestrationPage.quickActions.generateReport', promptKey: 'longTail.fleet.FleetOrchestrationPage.quickActionPrompts.generateReport', icon: FileText },
 ];
 
 // ─── Data Fetching ──────────────────────────────────────────────────────
@@ -113,7 +114,7 @@ async function fetchFleetStats(): Promise<{ stats: FleetStats; failedEndpoints: 
     read('patchCompliance', '/patches/compliance'),
     read('alerts', '/alerts/summary'),
     read('automations', '/automations?limit=1'),
-    fleetView ? null : read('maintenance', '/maintenance/windows'),
+    fleetView ? null : read('maintenance', '/maintenance/active'),
     read('groups', '/groups'),
     read('reports', '/reports?limit=1'),
   ]);
@@ -126,7 +127,8 @@ async function fetchFleetStats(): Promise<{ stats: FleetStats; failedEndpoints: 
   /** A status with no deployments is not in the answer: that is a real 0. */
   const deploymentsIn = (...statuses: string[]): Figure =>
     byStatus && statuses.reduce((sum, status) => sum + (figure(byStatus[status]) ?? 0), 0);
-  const windows = maintenance?.data;
+  // What is open now is in the dates of a window, not in its stored status. One answer for each date of it.
+  const openDates = maintenance?.data;
 
   return { failedEndpoints, stats: {
     policies: {
@@ -156,8 +158,8 @@ async function fetchFleetStats(): Promise<{ stats: FleetStats; failedEndpoints: 
       active: figure(part(alerts, 'byStatus')?.active),
     } : null,
     automationCount: listTotal(automations),
-    maintenanceActive: Array.isArray(windows)
-      ? windows.filter((w: Record<string, unknown>) => w.status === 'active' || w.isActive).length
+    maintenanceActive: Array.isArray(openDates)
+      ? new Set(openDates.map((date: Record<string, unknown>) => date.windowId)).size
       : null,
     groupCount: listTotal(groups),
     reportCount: listTotal(reports),
@@ -483,8 +485,8 @@ export default function FleetOrchestrationPage() {
           <div className="flex flex-wrap gap-2">
             {quickActions.map((action) => (
               <button
-                key={action.label}
-                onClick={canUseAi ? () => handleQuickAction(action.prompt) : undefined}
+                key={action.labelKey}
+                onClick={canUseAi ? () => handleQuickAction(t(/* i18n-dynamic */ action.promptKey)) : undefined}
                 className="flex items-center gap-2 rounded-full border px-4 py-2 text-sm font-medium
                            hover:bg-primary hover:text-primary-foreground hover:border-primary
                            transition-colors cursor-pointer"

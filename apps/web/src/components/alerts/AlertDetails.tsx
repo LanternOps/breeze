@@ -87,6 +87,8 @@ export default function AlertDetails({
   // UX gate only — mirrors requirePermission on the /alerts/:id/* routes.
   const canAck = can('alerts', 'acknowledge');
   const canWrite = can('alerts', 'write');
+  // What POST /ai/agents/verdicts/:id/feedback asks for.
+  const canVote = can('ai_agents', 'read');
   // Same gate as the full alert page (#5075 W04): 'off' is refused by the API
   // (409) and 'external' must not strand a Breeze-side ticket outside the
   // partner's system of record.
@@ -147,7 +149,7 @@ export default function AlertDetails({
               {alert.aiVerdict && (
                 <AlertVerdictBadge
                   verdict={alert.aiVerdict}
-                  onFeedback={value => submitVerdictFeedback(alert.aiVerdict!.id, value)}
+                  onFeedback={canVote ? value => submitVerdictFeedback(alert.aiVerdict!.id, value) : undefined}
                 />
               )}
             </div>
@@ -195,11 +197,11 @@ export default function AlertDetails({
                 </div>
                 <div>
                   <p className="text-xs text-muted-foreground">{t('alertDetails.observed')}</p>
-                  <p className="text-sm font-medium tabular-nums">{formatAnomalyValue(alert.anomalyContext.observedValue)}</p>
+                  <p className="text-sm font-medium tabular-nums">{formatAnomalyValue(alert.anomalyContext.observedValue, alert.anomalyContext.metricName)}</p>
                 </div>
                 <div>
                   <p className="text-xs text-muted-foreground">{t('alertDetails.baseline')}</p>
-                  <p className="text-sm font-medium tabular-nums">{formatAnomalyValue(alert.anomalyContext.baselineValue)}</p>
+                  <p className="text-sm font-medium tabular-nums">{formatAnomalyValue(alert.anomalyContext.baselineValue, alert.anomalyContext.metricName)}</p>
                 </div>
                 <div>
                   <p className="text-xs text-muted-foreground">{t('alertDetails.confidence')}</p>

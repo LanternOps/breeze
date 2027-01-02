@@ -149,7 +149,7 @@ Authorization: Bearer <token>
 | `config.accountId` | string | Provider's account ID (required for Cloudflare Gateway) |
 | `config.apiEndpoint` | string | Custom API endpoint URL (required for Pi-hole and AdGuard Home) |
 | `config.piholeVersion` | string | Pi-hole API version: `v5` or `v6`. **Defaults to `v5` if unset.** Determines whether `apiKey` is treated as the legacy admin token (v5) or the app password (v6) |
-| `config.syncInterval` | integer | Event sync interval in minutes (5-1440, default 15). Can only be set when the integration is created, through the API |
+| `config.syncInterval` | integer | Event sync interval in minutes (5-1440, default 15 for every provider). See [Sync interval](#sync-interval) |
 | `config.retentionDays` | integer | Days to keep this integration's security events and daily statistics (1-365). Unset uses the deployment default, 90 days. See [Data retention](#data-retention) |
 | `config.storeAllowedTraffic` | boolean | Also store allowed queries. Unset or `false` (the default) stores blocked and redirected queries only. See [Stored traffic](#stored-traffic) |
 | `config.allowCarrierNatEgress` | boolean | Self-hosted only, for Pi-hole and AdGuard Home: also allow an endpoint in `100.64.0.0/10` (for example a Tailscale address) |
@@ -158,6 +158,14 @@ Authorization: Bearer <token>
 | `config.allowlistId` | string | Provider-specific allowlist identifier for policy sync |
 | `config.policyId` | string | DNSFilter only: the numeric DNSFilter policy whose block and allow lists DNS policies sync to |
 | `isActive` | boolean | Whether the integration is active (default `true`) |
+
+### Sync Interval
+
+**Add integration** has the field **Sync interval in minutes (optional)**, from 5 to 1440. Left empty, the integration syncs at the standard interval of 15 minutes.
+
+Breeze looks every 15 minutes for integrations whose interval has passed since their last sync, and starts a sync at the first of these checks after that. A sync can therefore start up to 15 minutes later than the interval says.
+
+The interval is set when the integration is added. Neither the **Integrations** tab nor `PATCH /dns-security/integrations/:id` can change it later: to get another interval, delete the integration and add it again. Deleting an integration also deletes its stored events and daily statistics.
 
 ### Triggering a Manual Sync
 

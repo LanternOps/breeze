@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { CheckCheck, CheckCircle, PencilLine, PlayCircle, ShieldAlert, ShieldCheck, ThumbsDown, ThumbsUp, XCircle } from 'lucide-react';
 
+import { usePermissions } from '../../lib/permissions';
 import { trackRecordText } from './suggestionGroups';
 import {
   canExecuteSuggestion,
@@ -82,6 +83,16 @@ export default function SuggestionRow(props: SuggestionRowProps) {
     savingReviewed, setSavingReviewed, savingReviewedBusy, canManagePartnerWide,
     onUpdate, onBeginEdit, onCancelEdit, onSaveEdit, onExecute, onVote, onMarkDone, onRequestApproval, onSaveReviewed, onDraftScript,
   } = props;
+    const { can } = usePermissions();
+    // PATCH, execute, elevation-request, vote and done.
+    const mayRun = can('scripts', 'execute');
+    // Running a built-in action, or asking for its approval, also takes devices:execute.
+    const mayRunTarget = mayRun && (suggestion.targetType !== 'builtin_action' || can('devices', 'execute'));
+    // The draft brief; keeping reviewed steps also asks for access to all organizations.
+    const mayWriteScripts = can('scripts', 'write');
+    const offersSaveReviewed = mayWriteScripts && canManagePartnerWide !== false
+      && suggestion.targetType === 'manual_steps' && suggestion.evidence?.aiWritten === true;
+    const offersDraft = mayWriteScripts && suggestion.targetType === 'script_draft';
       const approvalPending = requiresExecutionApproval(suggestion) && suggestion.elevationRequestId && approvalStatus === 'pending';
     const editing = editDraft;
     const executionPreview = suggestion.status === 'accepted' || suggestion.status === 'edited';
@@ -238,7 +249,9 @@ export default function SuggestionRow(props: SuggestionRowProps) {
                 </div>
               )}
             </div>
+            {(mayRun || offersSaveReviewed || offersDraft) && (
             <div data-testid={`suggestion-actions-${suggestion.id}`} className="flex flex-wrap items-center gap-2">
+            {mayRun && (<>
             <button
               type="button"
               disabled={busy.updatingId === suggestion.id || busy.executingId === suggestion.id || suggestion.status === 'accepted'}
@@ -272,7 +285,8 @@ export default function SuggestionRow(props: SuggestionRowProps) {
               <XCircle className="h-4 w-4" />
               {t('longTail.remediation.RemediationSuggestionsPanel.reject')}
             </button>
-            {canExecuteSuggestion(suggestion) && !approvalPending && (
+            </>)}
+            {mayRunTarget && canExecuteSuggestion(suggestion) && !approvalPending && (
               <button
                 type="button"
                 disabled={busy.executingId === suggestion.id || busy.requestingApprovalId === suggestion.id}
@@ -286,7 +300,7 @@ export default function SuggestionRow(props: SuggestionRowProps) {
               </button>
             )}
             {/* A cancelled attempt never counts (a vote on it changes nothing): no rating. */}
-            {suggestion.outcome && suggestion.outcome.state !== 'cancelled' && (
+            {mayRun && suggestion.outcome && suggestion.outcome.state !== 'cancelled' && (
               <>
                 <button
                   type="button"
@@ -312,7 +326,7 @@ export default function SuggestionRow(props: SuggestionRowProps) {
                 </button>
               </>
             )}
-            {canMarkDone(suggestion) && (
+            {mayRun && canMarkDone(suggestion) && (
               <>
                 <select
                   data-testid={`suggestion-done-reviewed-${suggestion.id}`}
@@ -336,7 +350,7 @@ export default function SuggestionRow(props: SuggestionRowProps) {
                 </button>
               </>
             )}
-            {suggestion.targetType === 'manual_steps' && suggestion.evidence?.aiWritten === true && canManagePartnerWide !== false && (
+            {offersSaveReviewed && (
               <button
                 type="button"
                 data-testid={`suggestion-save-reviewed-${suggestion.id}`}
@@ -351,7 +365,7 @@ export default function SuggestionRow(props: SuggestionRowProps) {
                 {t('longTail.remediation.RemediationSuggestionsPanel.reviewed.save')}
               </button>
             )}
-            {suggestion.targetType === 'script_draft' && (
+            {offersDraft && (
               <button
                 type="button"
                 onClick={() => void onDraftScript(suggestion)}
@@ -362,7 +376,7 @@ export default function SuggestionRow(props: SuggestionRowProps) {
                 {t('longTail.remediation.RemediationSuggestionsPanel.draftScript')}
               </button>
             )}
-            {canQueueSuggestion(suggestion) && requiresExecutionApproval(suggestion) && !suggestion.elevationRequestId && (
+            {mayRunTarget && canQueueSuggestion(suggestion) && requiresExecutionApproval(suggestion) && !suggestion.elevationRequestId && (
               <button
                 type="button"
                 disabled={busy.requestingApprovalId === suggestion.id || busy.updatingId === suggestion.id || busy.executingId === suggestion.id}
@@ -376,7 +390,7 @@ export default function SuggestionRow(props: SuggestionRowProps) {
                   : t('longTail.remediation.RemediationSuggestionsPanel.requestApproval')}
               </button>
             )}
-            {approvalPending && (
+            {mayRun && approvalPending && (
               <button
                 type="button"
                 disabled
@@ -388,6 +402,7 @@ export default function SuggestionRow(props: SuggestionRowProps) {
               </button>
             )}
             </div>
+            )}
           </div>
         )}
         {savingReviewed && (

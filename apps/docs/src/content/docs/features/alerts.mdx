@@ -21,8 +21,9 @@ time, then open an alert to see its context and history. Each row has these acti
 - **Dismiss**: takes the alert off the list for good. Breeze asks first. Dismissed
   alerts are hidden; filter by **Status** to see them.
 - **Create ticket**: opens a form for a ticket linked to the alert. When
-  tickets are kept in the PSA, it requests a PSA ticket at once, and only for an
-  active or acknowledged alert. Needs the `tickets:write` permission.
+  tickets are kept in the PSA, the action is **Create PSA ticket** instead: it
+  requests the ticket at once, and only active and acknowledged alerts have it.
+  Both need the `tickets:write` permission.
 
 To act on several alerts, select the rows and open **Bulk Actions**. One action
 takes at most 100 alerts.

@@ -1,7 +1,14 @@
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
+vi.mock('../../stores/auth', () => ({
+  fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
+  useAuthStore: (select: (state: unknown) => unknown) => select({
+    user: { canManagePartnerWide: true, permissions: [{ resource: '*', action: '*' }] },
+    tokens: { accessToken: `h.${btoa(JSON.stringify({ scope: 'partner', partnerId: 'partner-1' }))}.s` },
+  }),
+}));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
 import BuiltinPackagesPanel, { type BuiltinPackageRow } from './BuiltinPackagesPanel';

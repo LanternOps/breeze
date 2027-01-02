@@ -216,14 +216,30 @@ describe('PatchesPage approvals follow devices:execute (#14309)', () => {
     expect(screen.getByTestId('patch-bulk-approve')).toBeEnabled();
   });
 
-  it('gives a read-only organization user the same disabled controls, and the partner-level reason in the modal', async () => {
+  // The routes take no organization session at all, whatever its role grants.
+  it.each([
+    ['Org Admin, Org Technician', ['devices:read', 'devices:execute']],
+    ['Org Viewer', ['devices:read']],
+  ])('tells an organization user (%s) before the press that the partner decides', async (_role, grants) => {
+    const PARTNER_LEVEL = 'Patch approvals are managed at the partner level';
+    for (const grant of grants) h.granted.add(grant);
     h.scope = 'organization';
     await selectBoth();
-    expect(screen.getByTestId('patch-bulk-approve')).toBeDisabled();
-    expect(screen.getByTestId('patch-bulk-decline')).toBeDisabled();
+    for (const control of [
+      screen.getByTestId('patch-bulk-approve'),
+      screen.getByTestId('patch-bulk-decline'),
+      desktop().getByTestId('patch-row-patch-2-unapprove'),
+    ]) {
+      expect(control).toBeDisabled();
+      expect(control).toHaveAttribute('title', PARTNER_LEVEL);
+      fireEvent.click(control);
+    }
+    expect(screen.getByTestId('patches-partner-level-notice')).toHaveTextContent(PARTNER_LEVEL);
+    expect(screen.queryByTestId('patches-approval-permission-notice')).toBeNull();
+    // Installing what is approved stays theirs.
+    expect(screen.queryByTestId('patch-bulk-deploy') !== null).toBe(grants.includes('devices:execute'));
     fireEvent.click(desktop().getByTestId('patch-row-patch-1-review'));
-    expect(await screen.findByTestId('patch-approval-scope-notice')).toHaveTextContent(
-      'Patch approvals are managed at the partner level',
-    );
+    expect(await screen.findByTestId('patch-approval-scope-notice')).toHaveTextContent(PARTNER_LEVEL);
+    expect(mutations()).toEqual([]);
   });
 });

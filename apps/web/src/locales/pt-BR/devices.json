@@ -238,7 +238,8 @@
       "noExpected": "Ignorado — nenhum fuso horário esperado",
       "otherOrganization": "Não enviado: o dispositivo não está mais na organização deste relatório.",
       "outcomes": "Resultados dos comandos",
-      "checking": "Verificando o fuso horário esperado atual"
+      "checking": "Verificando o fuso horário esperado atual",
+      "needsPermission": "Você precisa de permissão para executar comandos em dispositivos para sincronizar o relógio ou definir o fuso horário aqui."
     },
     "enforcement": {
       "title": "Último resultado da política de horário",
@@ -276,8 +277,6 @@
     "empty": "Nenhuma alteração registrada ainda.",
     "emptyFiltered": "Nenhuma alteração corresponde aos filtros.",
     "loadMore": "Carregar mais",
-    "filterType": "Tipo de alteração",
-    "filterAction": "Ação de alteração",
     "allTypes": "Todos os tipos",
     "allActions": "Todas as ações",
     "type_software": "Software instalado",
@@ -293,10 +292,34 @@
     "action_modified": "Modificado",
     "action_updated": "Atualizado",
     "colWhen": "Quando",
-    "colType": "Categoria",
-    "colAction": "Operação",
+    "colType": "Tipo",
+    "colAction": "Ação",
     "colSubject": "Assunto",
-    "colChange": "Alteração"
+    "colChange": "Alteração",
+    "fieldPair": "{{field}}: {{value}}",
+    "fieldName": "Nome",
+    "fieldVersion": "Versão",
+    "fieldVendor": "Fornecedor",
+    "fieldInstallLocation": "Local de instalação",
+    "fieldState": "Estado",
+    "fieldStartupType": "Tipo de inicialização",
+    "fieldAccount": "Conta",
+    "fieldType": "Tipo",
+    "fieldPath": "Caminho",
+    "fieldEnabled": "Ativado",
+    "fieldIpAddress": "Endereço IP",
+    "fieldMacAddress": "Endereço MAC",
+    "fieldIpType": "Versão do IP",
+    "fieldIsPrimary": "Adaptador principal",
+    "fieldStatus": "Status",
+    "fieldSchedule": "Agendamento",
+    "fieldCommand": "Comando",
+    "fieldFullName": "Nome completo",
+    "fieldDisabled": "Desativado",
+    "fieldLocked": "Bloqueado",
+    "fieldModel": "Modelo",
+    "fieldCores": "Núcleos",
+    "fieldBuild": "Build"
   },
   "addDeviceModal": {
     "cli": "cli",
@@ -440,6 +463,22 @@
   },
   "deviceActions": {
     "lockUnavailable": "Não é possível bloquear: {{reasons}}",
+    "errors": {
+      "command": "Falha ao enviar o comando ao dispositivo",
+      "wake": "Falha ao enviar o comando de ativação (Wake)",
+      "bulkCommand": "Falha ao enviar o comando aos dispositivos",
+      "script": "Falha ao executar o script",
+      "remove": "Falha ao remover o dispositivo",
+      "removalSettings": "Falha ao carregar as configurações de remoção",
+      "link": "Falha ao vincular os dispositivos",
+      "clearSessions": "Falha ao limpar as sessões",
+      "listSessions": "Falha ao listar as sessões",
+      "maintenance": "Falha ao atualizar o modo de manutenção",
+      "restore": "Falha ao restaurar os dispositivos",
+      "purgeStart": "Falha ao iniciar a exclusão permanente",
+      "purgeRead": "Falha ao ler o andamento da exclusão permanente",
+      "forceReboot": "Falha ao forçar a reinicialização do dispositivo"
+    },
     "moreActions": "Mais ações",
     "unavailable": {
       "offline": "O dispositivo está offline",
@@ -663,6 +702,7 @@
     "anomalyDetectionIsDisabledForThis": "A detecção de anomalias está desativada para esta organização.",
     "anomalyDetectionDisabled": "Detecção de anomalias desativada",
     "anomalyDetectionDisabledHint": "Ative em <orgLink>configurações da organização</orgLink> → IA.",
+    "anomalyDetectionDisabledOther": "Só quem pode alterar as configurações da organização pode ativar.",
     "showingTheLinkedAnomalyAndRecent": "Exibindo a anomalia vinculada e o histórico recente de anomalias",
     "openSignalsDetectedFromMetricRollups": "Sinais abertos detectados nas agregações de métricas",
     "refreshAnomalies": "Atualizar anomalias",
@@ -755,14 +795,11 @@
     }
   },
   "deviceBootPerformanceTab": {
-    "bootMetricsCollectionTriggeredDataWill": "A coleta de métricas de inicialização foi acionada. Os dados aparecerão após a próxima inicialização ou ciclo de coleta.",
-    "failedToTriggerCollection": "Falha ao acionar a coleta",
     "desc": "desc",
     "asc": "asc",
     "loadFailed": "Não foi possível carregar os dados de desempenho de inicialização",
     "noBootPerformanceData": "Sem dados de desempenho de inicialização",
-    "bootMetricsWillAppearAfterThe": "As métricas de inicialização aparecerão depois que o agente as coletar durante um ciclo de reinicialização.",
-    "collectNow": "Coletar agora",
+    "nextRecord": "O agente registra cada inicialização uma única vez, de 2 a 10 minutos depois. O registro seguinte chega com a próxima reinicialização do dispositivo.",
     "bootPerformance": "Desempenho de inicialização",
     "bootTimeTrendsPhaseBreakdownAnd": "Tendências de tempo de inicialização, detalhamento por fase e análise de itens de inicialização.",
     "refresh": "Atualizar",
@@ -1400,7 +1437,17 @@
       "removes_recovery_points": "Os instantâneos locais são excluídos. Se o disco do Time Machine não estiver conectado, este dispositivo não terá outros pontos de restauração."
     },
     "confirmMessage_one": "{{count}} ação será executada neste dispositivo. Ela pode levar até 90 minutos e não pode ser desfeita.",
-    "confirmMessage_other": "{{count}} ações serão executadas neste dispositivo. Algumas podem levar até 90 minutos e não podem ser desfeitas."
+    "confirmMessage_other": "{{count}} ações serão executadas neste dispositivo. Algumas podem levar até 90 minutos e não podem ser desfeitas.",
+    "cancel": {
+      "action": "Cancelar a limpeza",
+      "waiting": "Cancelando. Uma etapa que o dispositivo já iniciou ainda pode terminar; este aviso fica aqui até o dispositivo responder.",
+      "before_start": "Cancelado antes de o dispositivo começar. Nada foi limpo.",
+      "answered": "Cancelado. O dispositivo já tinha começado e informou o que ainda fez:",
+      "unreadable": "Cancelado. O dispositivo respondeu, mas a resposta não pôde ser lida.",
+      "no_answer": "Cancelado, mas o dispositivo não informou o que ainda fez.",
+      "requestFailed": "O pedido de cancelamento não foi confirmado. Se ele chegou, este painel mostrará em breve.",
+      "failed": "Cancelado. O dispositivo informou um erro, então não se sabe o que ele ainda fez."
+    }
   },
   "deviceFilesystemTab": {
     "deviceIsOfflineScansRequireAConnectedAgent": "O dispositivo está offline. As varreduras exigem um agente conectado.",
@@ -1527,7 +1574,25 @@
     "filesystemScanFinished": "Análise do sistema de arquivos concluída",
     "storageHistoryLink": "Histórico de armazenamento",
     "confirmMessage_one": "Excluir {{count}} item somando {{size}} de {{volume}}? Isso ignora a lixeira e não pode ser desfeito.",
-    "confirmMessage_other": "Excluir {{count}} itens somando {{size}} de {{volume}}? Isso ignora a lixeira e não pode ser desfeito."
+    "confirmMessage_other": "Excluir {{count}} itens somando {{size}} de {{volume}}? Isso ignora a lixeira e não pode ser desfeito.",
+    "needsPermission": "Você precisa de permissão para executar comandos em dispositivos para verificar ou limpar este disco.",
+    "noSnapshotYet": "Ainda não há snapshot deste volume.",
+    "coverage": {
+      "fullScan": "Varredura completa",
+      "nextWhole": "Analisar agora lê {{volume}} por completo.",
+      "nextResumes": "{{volume}} foi lido em parte até agora. Analisar agora continua a varredura completa.",
+      "nextFolders_one": "Analisar agora lê apenas a maior pasta encontrada antes em {{volume}}, e o resultado substitui o que é mostrado aqui. Varredura completa lê o volume inteiro.",
+      "nextFolders_other": "Analisar agora lê apenas as {{count}} maiores pastas encontradas antes em {{volume}}, e o resultado substitui o que é mostrado aqui. Varredura completa lê o volume inteiro.",
+      "runningWhole": "{{volume}} é lido por completo.",
+      "runningFolders": "Somente as maiores pastas de {{volume}} são lidas.",
+      "runningOther": "Uma varredura de {{volume}} já estava em andamento, então nenhuma outra foi iniciada.",
+      "pictureWhole": "Verificado {{when}}: {{volume}} por completo.",
+      "pictureIncomplete": "Verificado {{when}}: {{volume}}, mas nem tudo pôde ser lido.",
+      "pictureFolders": "Verificado {{when}}: somente as maiores pastas de {{volume}}, não o volume inteiro. A prévia de limpeza abrange somente essas pastas.",
+      "pictureUnknown": "Verificado {{when}}: {{volume}}.",
+      "lastFull": "Última varredura completa: {{when}}.",
+      "pictureSoFar": "Verificado {{when}}: {{volume}} foi lido em parte até agora."
+    }
   },
   "deviceFilterToolbar": {
     "searchDevices": "Pesquisar dispositivos"
@@ -2089,6 +2154,12 @@
       "added_one": "{{count}} dispositivo adicionado ao grupo.",
       "added_other": "{{count}} dispositivos adicionados ao grupo.",
       "addFailed": "Não foi possível adicionar dispositivos a este grupo"
+    },
+    "groupName": {
+      "edit": "Editar o nome do grupo",
+      "label": "Nome do grupo",
+      "saved": "Nome do grupo salvo.",
+      "failed": "Não foi possível salvar o nome do grupo."
     }
   },
   "deviceList": {
@@ -2648,6 +2719,11 @@
     }
   },
   "devicePlaybookHistory": {
+    "chat": {
+      "started": "Iniciada em um chat",
+      "endNotRecorded": "O Breeze não registra quando uma execução em um chat termina.",
+      "openConversation": "Abrir a conversa"
+    },
     "duration": "Duração: {{duration}}",
     "empty": "Nenhuma execução de playbook encontrada para este dispositivo.",
     "newestShown": "São exibidas as {{count}} execuções de playbooks mais recentes. Há mais.",
@@ -3424,6 +3500,9 @@
       "warranty": {
         "status": "Status da garantia"
       }
+    },
+    "descriptions": {
+      "groupId": "Participação em grupos. Ao excluir um grupo dinâmico, vale a última avaliação de seus membros."
     }
   },
   "filterPreviewFooter": {
@@ -4504,6 +4583,14 @@
       "tagsPlaceholder": "Separadas por vírgula",
       "notes": "Notas",
       "purchaseDate": "Data de compra"
+    },
+    "created": {
+      "title": "{{name}} foi criado.",
+      "duplicate": "Outro ativo desta organização já tem este número de série.",
+      "duplicateNamed": "Outro ativo já tem este número de série:",
+      "open": "Abrir",
+      "openFailed": "Não foi possível abrir {{name}}. Tente novamente.",
+      "unknown": "Nenhuma resposta chegou: {{name}} pode ter sido criado ou não. Procure-o na lista antes de escolher Criar novamente."
     }
   },
   "addNetworkAssetModal": {
@@ -6198,6 +6285,11 @@
       "error": "Não foi possível carregar a lista de revisão: {{message}}",
       "retry": "Tentar novamente",
       "selectAllOrgs": "Selecione todas as organizações para revisar os dispositivos deste grupo."
+    },
+    "errors": {
+      "group": "Não foi possível carregar o grupo ({{status}})",
+      "list": "Não foi possível carregar a lista de revisão ({{status}})",
+      "changed": "O grupo mudou enquanto a lista de revisão era carregada. Recarregue-a."
     }
   },
   "restartBitLockerChoice": {
@@ -6516,5 +6608,18 @@
       "drift": "Desvios",
       "overLimit": "Desconhecido: o dispositivo informou mais do que é armazenado."
     }
+  },
+  "unknownOs": "Sistema operacional desconhecido",
+  "linkVmHostModal": {
+    "title": "Vincular como host de VM + convidadas",
+    "description_one": "Escolha o servidor host. O outro dispositivo passa a ser uma VM convidada sob ele na lista de dispositivos e continua sendo um endpoint totalmente gerenciado, com inventário e histórico próprios.",
+    "description_other": "Escolha o servidor host. Os outros {{count}} dispositivos passam a ser VMs convidadas sob ele na lista de dispositivos; cada um continua sendo um endpoint totalmente gerenciado, com inventário e histórico próprios.",
+    "link": "Vincular dispositivos"
+  },
+  "deviceRowBadges": {
+    "agentSilent": "O agente principal está sem comunicação há {{duration}}. O watchdog ainda envia relatos: o dispositivo está ativo, mas o agente travou.",
+    "reliability": "Confiabilidade {{score}}/100",
+    "reliabilityTrend": "Confiabilidade {{score}}/100 · {{trend}}",
+    "reliabilityProvisional": "Confiabilidade {{score}}/100 · provisória (correção ou reinstalação recente)"
   }
 }

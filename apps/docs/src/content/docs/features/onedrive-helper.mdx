@@ -46,7 +46,7 @@ Silently redirects the user's **Desktop**, **Documents**, and **Pictures** folde
 
 - **Redirected folders** — check any combination of Desktop, Documents, and Pictures to redirect (all three by default).
 - **Block opt-out** — prevents users from moving their known folders back out of OneDrive.
-- **Tenant association ID** — an optional tenant GUID that restricts KFM to accounts in that tenant. If you leave it blank, the agent uses the tenant of the first library under **SharePoint libraries**. With no tenant ID and no library, Known Folder Move is not applied.
+- **Tenant association ID** — an optional tenant GUID that restricts KFM to accounts in that tenant. If you leave it blank, the agent uses the tenant of the first enabled library under **SharePoint libraries**. With no tenant ID and no enabled library, Known Folder Move is not applied.
 
 ### Restart OneDrive on change
 Restarts the OneDrive client after applying policy changes so they take effect immediately. On by default.
@@ -64,11 +64,11 @@ Each mapped library row has:
 - **Enabled** — toggle the mapping on or off without removing it.
 - **Targeting** — who receives the mount:
   - **Everyone** — all users on devices in scope.
-  - **Entra (Graph) group** — members of an Entra group. Enter the **Group ID** (Entra group object ID). Membership is looked up by this ID through the organization's M365 connection. With only a **Group name**, the library is mounted for nobody.
+  - **Entra (Graph) group** — members of an Entra group. Enter the **Group ID** (Entra group object ID). Membership is looked up by this ID through the organization's M365 connection. The **Group name** beside it is a note for you.
   - **Local / AD group** — members of a local or Active Directory group. Requires a **Group name**.
 
 <Aside type="caution">
-  A library with a targeting group but no group ID or group name is invalid and blocks **Save** until you fill it in. For Entra (Graph) group targeting, **Save** also accepts a group name alone, but the library mounts only with a group ID. Local / AD group targeting needs a group name.
+  **Save** stays off until every targeted library names its group: an Entra (Graph) group by its **Group ID**, a local or AD group by its **Group name**. Earlier versions, and the API, accept an Entra group with a name alone. Such a library is mounted for nobody. The policy marks it **Without effect** and keeps it as it is until you enter the group ID or remove it.
 </Aside>
 
 ### When libraries appear

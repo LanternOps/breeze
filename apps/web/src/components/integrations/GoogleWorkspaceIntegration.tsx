@@ -17,6 +17,7 @@ import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import PermissionFieldset, { useMayChange } from "../settings/PermissionFieldset";
 import { ErrorState } from "../shared/states/ErrorState";
+import { LoadingState } from "../shared/states/LoadingState";
 import { StateRegion } from "../shared/states/StateRegion";
 import SiteLimitNotice from "../shared/SiteLimitNotice";
 import { useCloseWhenSiteLimited, useSiteLimit } from "@/lib/siteLimit";
@@ -220,11 +221,7 @@ function GoogleWorkspaceCard({ orgId }: { orgId: string | null }) {
   };
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center py-20" data-state-loading="">
-        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-      </div>
-    );
+    return <LoadingState layout="block" testId="google-workspace-loading" />;
   }
 
   if (notEnabled) {
@@ -283,7 +280,7 @@ function GoogleWorkspaceCard({ orgId }: { orgId: string | null }) {
             </span>
           ) : (
             <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs text-slate-600">
-              <Unplug className="h-3.5 w-3.5" /> {t("common:states.inactive")}
+              <Unplug className="h-3.5 w-3.5" /> {t("connectionCard.notConnected")}
             </span>
           )
         }

@@ -2,7 +2,7 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { cleanup, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import '@/lib/i18n';
-const pageApi = vi.hoisted(() => ({ updateTrustPage: vi.fn() }));
+const pageApi = vi.hoisted(() => ({ updateTrustPage: vi.fn(), getTrustPage: vi.fn() }));
 vi.mock('@/lib/api/trustPage', () => pageApi);
 const api = vi.hoisted(() => ({
   pageTrustAccessRequests: vi.fn(), approveTrustAccessRequest: vi.fn(), denyTrustAccessRequest: vi.fn(),
@@ -120,6 +120,63 @@ describe('TrustAccessSection', () => {
     fireEvent.change(screen.getByTestId('trust-access-nda'), { target: { value: '   ' } });
     fireEvent.click(screen.getByTestId('trust-access-save'));
     await waitFor(() => expect(pageApi.updateTrustPage).toHaveBeenCalledWith(orgFetch, 'o1', expect.objectContaining({ ndaText: null })));
+  });
+
+  describe('settings changed elsewhere are not written over', () => {
+    const el = (over: Record<string, unknown>) => (
+      <TrustAccessSection orgId="o1" orgFetch={orgFetch} canWrite onReload={async () => {}} state={{ page: page(over), documents: [gatedDoc] } as never} />
+    );
+    const old = { ndaText: 'Old terms' };
+    const nda = () => screen.getByTestId('trust-access-nda');
+    const typeNda = (value: string) => fireEvent.change(nda(), { target: { value } });
+    const save = () => fireEvent.click(screen.getByTestId('trust-access-save'));
+
+    it('terms saved by a colleague, seen through a reload, stay when only the ticket setting is saved', async () => {
+      const { rerender } = render(el(old));
+      fireEvent.click(screen.getByTestId('trust-access-ticket'));
+      rerender(el({ ndaText: 'Their terms', publicationRevision: 6 }));
+      expect(nda()).toHaveValue('Their terms');
+      expect(screen.getByTestId('trust-access-taken-over')).toHaveTextContent('Non-disclosure terms');
+      expect(screen.getByTestId('trust-access-ticket')).toBeChecked();
+      save();
+      await waitFor(() => expect(pageApi.updateTrustPage).toHaveBeenCalledWith(orgFetch, 'o1', { accessRequestCreatesTicket: true, expectedRevision: 6 }));
+    });
+
+    it('a 409 reads the page again and shows both terms; "keep mine" saves on the new revision', async () => {
+      pageApi.updateTrustPage.mockResolvedValueOnce(fail(409, 'REVISION_MISMATCH'));
+      pageApi.getTrustPage.mockResolvedValue({ page: page({ ndaText: 'Their terms', publicationRevision: 6 }), documents: [gatedDoc] });
+      render(el(old));
+      typeNda('My terms');
+      save();
+      expect(await screen.findByTestId('trust-access-conflict-nda-saved')).toHaveTextContent('Their terms');
+      expect(screen.getByTestId('trust-access-conflict-nda-own')).toHaveTextContent('My terms');
+      expect(screen.getByTestId('trust-access-save')).toBeDisabled();
+      await waitFor(() => expect(screen.getByTestId('trust-access-conflict-nda-keep')).toBeEnabled());
+      fireEvent.click(screen.getByTestId('trust-access-conflict-nda-keep'));
+      expect(nda()).toHaveFocus();
+      save();
+      await waitFor(() => expect(pageApi.updateTrustPage).toHaveBeenLastCalledWith(orgFetch, 'o1', { ndaText: 'My terms', expectedRevision: 6 }));
+    });
+
+    it('a 409 for a change to something else sends the terms again', async () => {
+      pageApi.updateTrustPage.mockResolvedValueOnce(fail(409, 'REVISION_MISMATCH'));
+      pageApi.getTrustPage.mockResolvedValue({ page: page({ ...old, publicationRevision: 8 }), documents: [gatedDoc] });
+      render(el(old));
+      typeNda('My terms');
+      save();
+      await waitFor(() => expect(pageApi.updateTrustPage).toHaveBeenLastCalledWith(orgFetch, 'o1', { ndaText: 'My terms', expectedRevision: 8 }));
+      expect(toast).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
+    });
+
+    it('untouched settings have nothing to save, and two quick clicks send one request', async () => {
+      render(el(old));
+      expect(screen.getByTestId('trust-access-save')).toBeDisabled();
+      typeNda('My terms');
+      save();
+      save();
+      await waitFor(() => expect(screen.getByTestId('trust-access-save')).toBeEnabled());
+      expect(pageApi.updateTrustPage).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('shows "Requests open once the page is published" for an unpublished page with gated documents', async () => {

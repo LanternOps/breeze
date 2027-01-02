@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import type { SendingDomainDto } from '@breeze/shared';
 import { i18n } from '@/lib/i18n';
+import { ignoreHeldEnter, useOwnWork } from './useOwnWork';
 import '@/lib/i18n';
 
 export interface TestSendControlProps {
@@ -18,6 +19,12 @@ export interface TestSendControlProps {
 export default function TestSendControl({ domain, busy, onSend }: TestSendControlProps) {
   const { t } = useTranslation('settings');
   const pending = domain.lastTestStatus === 'pending';
+  const { start, state } = useOwnWork(busy);
+  const send = () => {
+    if (busy || pending) return;
+    start();
+    void onSend(domain.id);
+  };
   // Resolved-locale formatting, not a hard-coded pattern
   // (apps/web/src/lib/i18n/extractionQuality.test.ts:189).
   const when = domain.lastTestAt ? new Date(domain.lastTestAt).toLocaleString(i18n.language) : '';
@@ -29,9 +36,11 @@ export default function TestSendControl({ domain, busy, onSend }: TestSendContro
 
       <button
         type="button"
-        disabled={busy || pending}
-        onClick={() => void onSend(domain.id)}
-        className="mt-2 rounded-md border px-2.5 py-1.5 text-sm disabled:opacity-50"
+        {...state}
+        aria-disabled={state['aria-disabled'] || pending || undefined}
+        onKeyDown={ignoreHeldEnter}
+        onClick={send}
+        className="mt-2 rounded-md border px-2.5 py-1.5 text-sm disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
         data-testid={`sending-domain-${domain.id}-test-submit`}
       >
         {t('partnerSendingDomains.testSubmit')}

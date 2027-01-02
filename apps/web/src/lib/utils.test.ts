@@ -1,6 +1,8 @@
-import { describe, it, expect } from 'vitest';
+import { applyLocale } from './i18n';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { formatToolName, plural } from './utils';
+import { HttpError } from './httpError';
+import { formatRelativeTime, formatToolName, friendlyFetchError, plural } from './utils';
 
 describe('plural', () => {
   it('uses the singular form for exactly 1', () => {
@@ -54,5 +56,68 @@ describe('formatToolName (#10197)', () => {
 
   it('maps whole words only, never a word that merely starts with an acronym', () => {
     expect(formatToolName('drive_aid_report')).toBe('Drive Aid Report');
+  });
+});
+
+describe('in another language', () => {
+  beforeEach(() => applyLocale('de-DE'));
+  afterEach(async () => { vi.useRealTimers(); await applyLocale('en'); });
+
+  it.each([
+    [undefined, 'Ein unerwarteter Fehler ist aufgetreten. Bitte versuchen Sie es erneut.'],
+    [new TypeError('Failed to fetch'), 'Netzwerkfehler – prüfen Sie Ihre Verbindung und versuchen Sie es erneut.'],
+    [new Error('401 Unauthorized'), 'Sitzung abgelaufen – bitte melden Sie sich erneut an.'],
+    [new Error('403 Forbidden'), 'Sie sind nicht berechtigt, diese Daten anzuzeigen.'],
+    [new Error('429'), 'Zu viele Anfragen – bitte warten Sie einen Moment und versuchen Sie es erneut.'],
+    [new Error('503 Unavailable'), 'Serverfehler – bitte versuchen Sie es später erneut.'],
+    [new Error('503'), 'Serverfehler – bitte versuchen Sie es später erneut.'],
+    [new Error('503 Service Unavailable'), 'Serverfehler – bitte versuchen Sie es später erneut.'],
+    [new Error('500 Internal Server Error'), 'Serverfehler – bitte versuchen Sie es später erneut.'],
+    [new HttpError(500, 'Internal Server Error'), 'Serverfehler – bitte versuchen Sie es später erneut.'],
+    [new HttpError(502, 'the proxy gave up on this one'), 'Serverfehler – bitte versuchen Sie es später erneut.'],
+    [new HttpError(403), 'Sie sind nicht berechtigt, diese Daten anzuzeigen.'],
+    [new HttpError(404, 'Not Found'), '404 Not Found'],
+    [new Error('500 devices could not be read'), '500 devices could not be read'],
+    [new Error('50 jobs are locked'), '50 jobs are locked'],
+    [new SyntaxError('Unexpected token <'), 'Vom Server wurde eine ungültige Antwort erhalten.'],
+    [new Error('The device group is locked'), 'The device group is locked'],
+  ])('a failed load (%s) says "%s"', (err, text) => {
+    expect(friendlyFetchError(err)).toBe(text);
+  });
+
+  it('an AI task has its translated name, also inside a list of actions', () => {
+    expect(formatToolName('operator_plan')).toBe('KI-Aufgabenplan');
+    expect(formatToolName('launch_specialist (operator_recipe/patch_plan)')).toBe('Launch Specialist (KI-Aufgabe/Patch Plan)');
+  });
+
+  it.each([
+    ['2027-01-01T11:59:30.000Z', 'jetzt'],
+    ['2027-01-01T12:00:20.000Z', 'jetzt'],
+    ['2027-01-01T13:00:00.000Z', 'jetzt'],
+    ['2027-01-01T11:55:00.000Z', 'vor 5 Minuten'],
+    ['2027-01-01T09:00:00.000Z', 'vor 3 Stunden'],
+    ['2026-12-28T12:00:00.000Z', 'vor 4 Tagen'],
+    ['2026-12-01T12:00:00.000Z', '1.12.2026'],
+  ])('%s reads as "%s"', (at, text) => {
+    vi.useFakeTimers({ now: new Date('2027-01-01T12:00:00.000Z') });
+    expect(formatRelativeTime(new Date(at))).toBe(text);
+  });
+
+  // The age is cut, not rounded: 1 h 40 min is not yet two hours.
+  it.each([
+    [59_999, 'jetzt'],
+    [59 * 60_000 + 40_000, 'vor 59 Minuten'],
+    [100 * 60_000, 'vor 1 Stunde'],
+    [23 * 3_600_000 + 40 * 60_000, 'vor 23 Stunden'],
+    [47 * 3_600_000, 'vor 1 Tag'],
+    [6 * 24 * 3_600_000 + 14 * 3_600_000, 'vor 6 Tagen'],
+  ])('an age of %i ms is %s', (ageMs, text) => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-08-20T12:00:00Z'));
+    try {
+      expect(formatRelativeTime(new Date(Date.now() - ageMs))).toBe(text);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

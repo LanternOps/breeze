@@ -28,8 +28,8 @@ export default function RuleEditorDialog({
   /** null = add a new rule. */
   rule: YaraRuleRow | null;
   onClose: () => void;
-  /** Resolves true when saved (the dialog closes), false to stay open. */
-  onSubmit: (input: RuleInput) => Promise<boolean>;
+  /** Resolves when the server has answered. Whoever saves closes the window, and leaves it open when the change was refused. */
+  onSubmit: (input: RuleInput) => Promise<void>;
 }) {
   const { t } = useTranslation("security");
   const [name, setName] = useState(rule?.name ?? "");
@@ -57,7 +57,7 @@ export default function RuleEditorDialog({
     const input: RuleInput = { name, source, severity, tags: tagList, enabled };
     setSaving(true);
     try {
-      if (await onSubmit(input)) onClose();
+      await onSubmit(input);
     } finally {
       setSaving(false);
     }

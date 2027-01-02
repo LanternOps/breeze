@@ -62,7 +62,10 @@
     "builtInHint": "Provisionado pelo Breeze. Edite os limites, desative ou exclua — ele não voltará.",
     "recommended": {
       "title": "Recomendados",
-      "description": "Anexe os monitores integrados a uma política de configuração."
+      "description": "Anexe os monitores integrados a uma política de configuração.",
+      "notAttachedFor": "Não anexados para: {{names}}",
+      "notAttachedForMore_one": "Não anexados para: {{names}} e {{formatted}} outra organização",
+      "notAttachedForMore_other": "Não anexados para: {{names}} e {{formatted}} outras organizações"
     },
     "attachedOne_one": "Está anexado a {{formatted}} política de configuração: os alertas dele param nos dispositivos dessa política.",
     "attachedOne_other": "Está anexado a {{formatted}} políticas de configuração: os alertas dele param nos dispositivos dessas políticas.",
@@ -503,7 +506,10 @@
       "loadPolicies": "Não foi possível carregar as políticas de configuração."
     },
     "partnerWideGroups": "Todas as org. (de todo o parceiro)",
-    "organizationGroups": "Grupos da organização"
+    "organizationGroups": "Grupos da organização",
+    "inactiveOption": "{{name}} ({{owner}}, inativa)",
+    "inactivePolicy": "Esta política de configuração está inativa. Nada é acompanhado até que ela esteja ativa.",
+    "openPolicy": "Abrir a política de configuração"
   },
   "policyTab": {
     "title": "Monitores",

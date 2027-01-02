@@ -1,3 +1,4 @@
+import { i18n } from '@/lib/i18n';
 import { formatDeviceOsVersion, formatDeviceSummaryOs } from './osDisplay';
 
 // Windows 11 kept the NT 10.0 version number; the build is what tells it apart.
@@ -76,6 +77,6 @@ export function formatOsLabel(
     case 'linux':
       return formatDeviceOsVersion('linux', version) || 'Linux';
     default:
-      return version || osType?.trim() || 'Unknown OS';
+      return version || osType?.trim() || i18n.t('devices:unknownOs');
   }
 }

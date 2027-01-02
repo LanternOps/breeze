@@ -37,7 +37,10 @@ vi.mock('./ExternalBackupCard', () => ({
   },
 }));
 
-const can = vi.hoisted(() => vi.fn(() => false));
+/** Devices only; a test about less or more rights says so, and sets this back. */
+const devicesOnly = vi.hoisted(() => (resource: string, action: string) => resource === 'devices' && action === 'execute');
+const can = vi.hoisted(() => vi.fn<(resource: string, action: string) => boolean>());
+beforeEach(() => { can.mockImplementation(devicesOnly); });
 vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ can }) }));
 vi.mock('./SeedSeriesRow', () => ({
   SeedSeriesRow: ({ series, canExecute }: { series: { id: string }; canExecute: boolean }) => (
@@ -1347,7 +1350,6 @@ describe('DeviceBackupTab', () => {
     });
     afterEach(() => {
       vi.useRealTimers();
-      can.mockReturnValue(false);
     });
 
     it.each([true, false])('polls open selections between jobs and forwards execute permission %s', async allowed => {

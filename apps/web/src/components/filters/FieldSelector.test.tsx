@@ -39,3 +39,10 @@ describe('FieldSelector', () => {
     expect(onChange).toHaveBeenCalledWith('requester');
   });
 });
+
+describe('FieldSelector: names', () => {
+  it('names the search', async () => {
+    await open([field('hostname', 'core')]);
+    expect(screen.getByRole('textbox', { name: 'Search fields…' })).toHaveFocus();
+  });
+});

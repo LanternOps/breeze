@@ -1,76 +1,48 @@
 import { AlertTriangle } from 'lucide-react';
 import { formatDate as formatUserDate, formatDateTime as formatUserDateTime } from '@/lib/dateTimeFormat';
 import { i18n } from '@/lib/i18n';
+import { CHIP_TONE, SEVERITY_CHIP } from '../shared/chipTones';
 
 export type AlertSeverity = 'critical' | 'high' | 'medium' | 'low' | 'info';
 export type AlertStatus = 'active' | 'acknowledged' | 'resolved' | 'suppressed' | 'dismissed';
+
+/** The parts of a chip's classes, for a mark that draws only some of them. */
+function severity(chip: string, dotColor: string) {
+  const [border, bg, ...color] = chip.split(' ') as [string, string, ...string[]];
+  return { border, bg, color: color.join(' '), dotColor, icon: AlertTriangle };
+}
 
 export const severityConfig: Record<
   AlertSeverity,
   { label: string; color: string; bg: string; border: string; dotColor: string; icon: typeof AlertTriangle }
 > = {
-  critical: {
-    label: 'Critical',
-    color: 'text-red-700 dark:text-red-400',
-    bg: 'bg-red-500/10',
-    border: 'border-red-500/30',
-    dotColor: 'bg-red-500',
-    icon: AlertTriangle,
-  },
-  high: {
-    label: 'High',
-    color: 'text-orange-700 dark:text-orange-400',
-    bg: 'bg-orange-500/10',
-    border: 'border-orange-500/30',
-    dotColor: 'bg-orange-500',
-    icon: AlertTriangle,
-  },
-  medium: {
-    label: 'Medium',
-    color: 'text-yellow-700 dark:text-yellow-400',
-    bg: 'bg-yellow-500/10',
-    border: 'border-yellow-500/30',
-    dotColor: 'bg-yellow-500',
-    icon: AlertTriangle,
-  },
-  low: {
-    label: 'Low',
-    color: 'text-blue-700 dark:text-blue-400',
-    bg: 'bg-blue-500/10',
-    border: 'border-blue-500/30',
-    dotColor: 'bg-blue-500',
-    icon: AlertTriangle,
-  },
-  info: {
-    label: 'Info',
-    color: 'text-gray-700 dark:text-gray-400',
-    bg: 'bg-gray-500/10',
-    border: 'border-gray-500/30',
-    dotColor: 'bg-gray-500',
-    icon: AlertTriangle,
-  },
+  critical: { label: 'Critical', ...severity(SEVERITY_CHIP.critical, 'bg-red-500') },
+  high: { label: 'High', ...severity(SEVERITY_CHIP.high, 'bg-orange-500') },
+  medium: { label: 'Medium', ...severity(SEVERITY_CHIP.medium, 'bg-yellow-500') },
+  low: { label: 'Low', ...severity(SEVERITY_CHIP.low, 'bg-sky-500') },
+  info: { label: 'Info', ...severity(SEVERITY_CHIP.info, 'bg-gray-500') },
 };
 
 export const statusConfig: Record<AlertStatus, { label: string; color: string }> = {
   active: {
     label: 'Active',
-    color: 'bg-destructive/15 text-destructive border-destructive/30 dark:bg-destructive/20 dark:border-destructive/30',
+    color: CHIP_TONE.danger,
   },
   acknowledged: {
     label: 'Acknowledged',
-    color: 'bg-warning/15 text-warning border-warning/30 dark:bg-warning/20 dark:border-warning/30',
+    color: CHIP_TONE.warning,
   },
   resolved: {
     label: 'Resolved',
-    color: 'bg-success/15 text-success border-success/30 dark:bg-success/20 dark:border-success/30',
+    color: CHIP_TONE.success,
   },
   suppressed: {
     label: 'Suppressed',
-    color: 'bg-muted text-muted-foreground border-border',
+    color: CHIP_TONE.neutral,
   },
   dismissed: {
     label: 'Dismissed',
-    color: 'bg-muted text-muted-foreground border-border',
+    color: CHIP_TONE.neutral,
   },
 };
 

@@ -16,6 +16,10 @@ vi.mock('../../stores/authenticator', () => ({
 vi.mock('../../stores/orgStore', () => ({
   useOrgStore: () => orgState,
 }));
+const grants = vi.hoisted(() => ({ current: new Set(['organizations:read']) }));
+vi.mock('../../lib/permissions', () => ({
+  usePermissions: () => ({ permissions: [], can: (r: string, a: string) => grants.current.has(`${r}:${a}`) }),
+}));
 const session = vi.hoisted(() => ({ current: { status: 'resolved', claims: { scope: 'partner' } } as unknown }));
 vi.mock('../../lib/authScope', () => ({ useJwtClaims: () => session.current }));
 
@@ -39,6 +43,7 @@ function state(defaultNotice: 'upcoming' | 'active' | null) {
 beforeEach(() => {
   vi.clearAllMocks();
   listDevicesMock.mockResolvedValue([]);
+  grants.current = new Set(['organizations:read']);
   orgState.currentOrgId = 'org-1';
   session.current = { status: 'resolved', claims: { scope: 'partner' } };
 });
@@ -117,9 +122,16 @@ describe('ApproverAssuranceNotice', () => {
     expect(await settingsLink()).toBe('/settings/partner#approval-security');
   });
 
-  it('links a user of an organization to the value in force for that organization', async () => {
+  it('sends a user of an organization to no settings: neither page opens for them', async () => {
     session.current = { status: 'resolved', claims: { scope: 'organization' } };
-    expect(await settingsLink()).toBe('/settings/organizations/org-1#approval-security');
+    grants.current = new Set(['organizations:read', 'organizations:write']);
+    expect(await settingsLink()).toBeNull();
+    expect(screen.getByTestId('approver-assurance-register-link')).toHaveAttribute('href', '/settings/profile');
+  });
+
+  it('has no link without organizations:read, which Partner settings ask for', async () => {
+    grants.current = new Set();
+    expect(await settingsLink()).toBeNull();
   });
 
   it('has no link while it is not known what the person can open', async () => {

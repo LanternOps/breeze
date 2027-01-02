@@ -9,7 +9,7 @@ import {
   getUserRiskEvaluation,
   getUserRiskDetail,
   getUserRiskOrgMembership,
-  getOrCreateUserRiskPolicy,
+  readUserRiskPolicy,
   listUserRiskEvents,
   listUserRiskScores,
   readLatestUserRiskJudgements,
@@ -502,7 +502,7 @@ userRiskRoutes.get('/policy', requirePermission('users', 'read'), zValidator('qu
     return c.json({ error: resolved.error ?? 'Organization resolution failed' }, resolved.status ?? 400);
   }
 
-  const policy = await getOrCreateUserRiskPolicy(resolved.orgId);
+  const policy = await readUserRiskPolicy(resolved.orgId);
   return c.json({ data: policy });
 });
 

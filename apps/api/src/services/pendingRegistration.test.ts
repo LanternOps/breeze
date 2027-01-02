@@ -68,6 +68,11 @@ describe('a new sign-up', () => {
     expect(fakeMailLinks[0]!.mail).not.toHaveProperty('purchaseSelection');
   });
 
+  it('keeps the time zone of the sign-up until the link is used', async () => {
+    const hash = link(await createPendingRegistration({ ...baseRecord, timezone: 'America/Denver' }), 'token');
+    expect(await consumePendingRegistration(hash)).toMatchObject({ timezone: 'America/Denver' });
+  });
+
   it.each([['unknown', { intent: 'nope' }], ['shapeless', 'wisp']])('rejects an %s intent', async (_name, signupIntent) => {
     await expect(createPendingRegistration({ ...baseRecord, signupIntent: signupIntent as never })).rejects.toThrow();
     expect(fakeMailLinks).toEqual([]);

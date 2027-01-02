@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { parseSignupIntentParams, signupIntentHandoffQuery, type SignupIntent } from '@breeze/shared';
 import { useTranslation } from 'react-i18next';
 import PartnerRegisterForm from './PartnerRegisterForm';
-import StatusIcon from './StatusIcon';
+import ResultCard from './ResultCard';
 import { apiRegisterPartner, restoreAccessTokenFromCookieDetailed, useAuthStore } from '../../stores/auth';
 import { useRegistrationGate } from '../../stores/featuresStore';
 import { navigateTo } from '../../lib/navigation';
@@ -151,26 +151,22 @@ export default function PartnerRegisterPage(_props: PartnerRegisterPageProps = {
 
   if (submitted) {
     return (
-      <div data-testid="register-check-email" className="space-y-6 rounded-lg border bg-card p-6 shadow-xs">
-        <div className="space-y-2 text-center">
-          <StatusIcon variant="success" />
-          <h2 className="text-lg font-semibold">
-            {t('register.checkEmail.title', { defaultValue: 'Check your email' })}
-          </h2>
-          <p className="text-sm text-muted-foreground">
-            {t('register.checkEmail.description', {
-              defaultValue:
-                "If registration can proceed, we've sent a confirmation link to that address. Click it to finish creating your account.",
-            })}
-          </p>
-        </div>
+      <ResultCard
+        testId="register-check-email"
+        variant="success"
+        title={t('register.checkEmail.title', { defaultValue: 'Check your email' })}
+        description={t('register.checkEmail.description', {
+          defaultValue:
+            "If registration can proceed, we've sent a confirmation link to that address. Click it to finish creating your account.",
+        })}
+      >
         <a
           href={`/login?next=${encodeURIComponent(billingPlansUrl)}`}
           className="flex h-11 w-full items-center justify-center rounded-md border text-sm font-medium transition hover:bg-muted"
         >
           {t('common.backToSignIn', { defaultValue: 'Back to sign in' })}
         </a>
-      </div>
+      </ResultCard>
     );
   }
 

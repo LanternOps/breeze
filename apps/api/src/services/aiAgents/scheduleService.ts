@@ -680,7 +680,9 @@ async function assertUpdateOnlyNarrows(
     if (input.cron !== undefined && input.cron !== locked.cron) refuseArmedWidening('cron');
     // A non-IANA value falls through to the update's own invalid_timezone.
     const timezone = input.timezone === undefined ? null : canonicalizeTimezone(input.timezone);
-    if (timezone !== null && timezone !== locked.timezone) refuseArmedWidening('timezone');
+    if (timezone !== null && timezone !== (canonicalizeTimezone(locked.timezone) ?? locked.timezone)) {
+      refuseArmedWidening('timezone');
+    }
   }
 }
 
@@ -730,7 +732,12 @@ async function applyScheduleUpdate(
       assertValidCron(input.cron, existing.kind);
       patch.cron = input.cron;
     }
-    if (input.timezone !== undefined) patch.timezone = canonicalTimezoneOrThrow(input.timezone);
+    if (input.timezone !== undefined) {
+      const timezone = canonicalTimezoneOrThrow(input.timezone);
+      // The same zone keeps the name it is stored under: the key of an occurrence
+      // ends in that name, and another one would run the last occurrence again.
+      if (timezone !== canonicalizeTimezone(existing.timezone)) patch.timezone = timezone;
+    }
     // Turning a schedule on checks the zone it already has.
     else if (input.enabled === true && !existing.enabled) canonicalTimezoneOrThrow(existing.timezone);
     if (input.sweepKinds !== undefined) {

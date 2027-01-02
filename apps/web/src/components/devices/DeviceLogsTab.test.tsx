@@ -163,6 +163,21 @@ describe('DeviceLogsTab', () => {
     });
 
     it.each([
+      ['the browser', 'Asia/Calcutta', 'Asia/Kolkata'],
+      ['the device', 'Asia/Kolkata', 'Asia/Calcutta'],
+    ])('names no other zone when only %s says the former name of the same one', (_name, browserZone, timezone) => {
+      const browser = vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions')
+        .mockReturnValue({ timeZone: browserZone } as Intl.ResolvedDateTimeFormatOptions);
+      try {
+        render(<DeviceLogsTab deviceId="device-1" timezone={timezone} />);
+        expect(screen.queryByText(/time zone of the device/)).toBeNull();
+        expect(field('Start Date')).not.toHaveAccessibleDescription();
+      } finally {
+        browser.mockRestore();
+      }
+    });
+
+    it.each([
       ['unknown', undefined],
       ['that of the browser', Intl.DateTimeFormat().resolvedOptions().timeZone],
       ['a name that is no time zone', 'Pacific Standard Time'],

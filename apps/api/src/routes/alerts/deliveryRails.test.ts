@@ -19,7 +19,8 @@ vi.mock('../../db', () => ({ db: { select: () => {
   const q: any = { from: () => q, where: () => q, orderBy: () => q, limit: () => q,
     leftJoin: () => q, $dynamic: () => q,
     then: (ok: any, bad: any) => Promise.resolve(state.rows.shift() ?? []).then(ok, bad) }; return q;
-} } }));
+} },
+runOutsideDbContext: (fn: () => unknown) => fn(), withSystemDbAccessContext: (fn: () => unknown) => fn() }));
 vi.mock('../../services/delivery/escalationExecution', () => ({ listEscalationUsers: vi.fn(async () => []) }));
 import { listEscalationUsers } from '../../services/delivery/escalationExecution';
 import { deliveryRailsRoutes } from './deliveryRails';
@@ -54,4 +55,20 @@ it.each(['organization', 'partner', 'system'])('passes caller scope to the users
   expect(res.status).toBe(200);
   expect(listEscalationUsers).toHaveBeenCalledWith({ orgId: ORG, partnerId: null }, undefined,
     { includePartnerUsers: scope !== 'organization' });
+});
+
+it('says for each routing rule which of its channels do not exist, and names no others', async () => {
+  const live = '30000000-0000-4000-8000-000000000001', gone = '30000000-0000-4000-8000-000000000002';
+  const rule = (id: string, channelIds: unknown) => ({ id, name: id, orgId: ORG, partnerId: null, priority: 1, enabled: true, isDefault: false,
+    conditions: {}, channelIds, escalationPolicyId: null });
+  state.rows.push([{ partnerId: PARTNER }],
+    [rule('mixed', [gone, live, gone]), rule('whole', [live]), rule('empty', []), rule('old form', { length: 1 }), rule('not an id', ['x'])],
+    [rule('of the partner', [live, gone])], [], [{ id: live }]);
+  const res = await app.request('/alerts/delivery/rails?rail=routing');
+  expect(res.status).toBe(200);
+  const { data } = await res.json() as { data: Array<{ name: string; inherited?: true; missingChannelIds: string[] }> };
+  expect(data.map(row => [row.name, row.inherited ?? false, row.missingChannelIds])).toEqual([
+    ['mixed', false, [gone]], ['whole', false, []], ['empty', false, []], ['old form', false, []], ['not an id', false, ['x']],
+    ['of the partner', true, [gone]],
+  ]);
 });

@@ -93,3 +93,35 @@ describe('InvoiceSendComposer — the due date in the subject preview', () => {
     await waitFor(() => expect(screen.getByTestId('invoice-send-subject')).toHaveAttribute('placeholder', expect.stringContaining('Due Oct 07, 2026')));
   });
 });
+
+describe('InvoiceSendComposer — what it says about paying online', () => {
+  const note = () => screen.getByTestId('invoice-send-paylink-note');
+
+  it('promises payment only when a provider is connected', () => {
+    render(<InvoiceSendComposer {...props} onlinePayment />);
+    expect(note()).toHaveTextContent('view, download, and pay this invoice');
+    expect(screen.queryByTestId('invoice-send-connect-payments')).toBeNull();
+  });
+
+  it('without a provider says view and download, with a link to connect one', () => {
+    render(<InvoiceSendComposer {...props} onlinePayment={false} canConnectPayments />);
+    expect(note()).toHaveTextContent('view and download this invoice');
+    expect(note()).not.toHaveTextContent('and pay this invoice');
+    expect(screen.getByRole('link', { name: /Integrations/ })).toHaveAttribute('href', '/integrations#stripe');
+    // The recipients, the subject and the message typed here must still be there afterwards.
+    expect(screen.getByRole('link', { name: /Integrations/ })).toHaveAttribute('target', '_blank');
+  });
+
+  it('without the right to connect one, says who can and shows no link', () => {
+    render(<InvoiceSendComposer {...props} onlinePayment={false} />);
+    expect(screen.getByTestId('invoice-send-connect-payments')).toHaveTextContent(/administrator/);
+    expect(screen.queryByRole('link', { name: /Integrations/ })).toBeNull();
+  });
+
+  it('promises nothing while it is not known', () => {
+    render(<InvoiceSendComposer {...props} canConnectPayments />);
+    expect(note()).toHaveTextContent('view and download this invoice');
+    expect(note()).not.toHaveTextContent('and pay this invoice');
+    expect(screen.queryByTestId('invoice-send-connect-payments')).toBeNull();
+  });
+});

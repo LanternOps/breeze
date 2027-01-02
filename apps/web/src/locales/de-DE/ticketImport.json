@@ -3,7 +3,7 @@
     "title": "Tickets importieren",
     "subtitle": "Übernehmen Sie Tickets aus einem anderen Helpdesk in Breeze, jeweils eine Quelle.",
     "loading": "Wird geladen…",
-    "denied": "Der Ticketimport steht Partneradministratoren mit Zugriff auf alle Organisationen zur Verfügung.",
+    "denied": "Zum Importieren von Tickets benötigen Sie die Berechtigung, Organisationen anzuzeigen und zu bearbeiten, und Zugriff auf alle Organisationen.",
     "back": "Zurück zu den Tickets",
     "allSources": "Alle Quellen",
     "currentSource": "Quelle: {{label}}",
@@ -406,7 +406,7 @@
   },
   "close": {
     "title": "Fenster schließen",
-    "intro": "Sobald die E-Mail auf Breeze zeigt, schließen Sie das Fenster. Jede Organisation erhält dann ihre Importzusammenfassung.",
+    "intro": "Sobald die E-Mail auf Breeze zeigt, schließen Sie das Fenster. Diese Seite zeigt dann, was für jede Organisation importiert wurde. An Ihre Kunden wird nichts gesendet.",
     "noWindow": "Diese Quelle hat kein Migrationsfenster.",
     "runActive": "Ein Lauf ist noch im Gange: Er stoppt, wenn das Fenster schließt.",
     "liveCounts": "Bisher importiert (das Fenster endet am {{ends}}):",

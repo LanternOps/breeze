@@ -143,6 +143,16 @@ export default function SLADashboard() {
     fetchData();
   }, [closeForm, fetchData, reloadEvents]);
 
+  const configsHeadingRef = useRef<HTMLHeadingElement>(null);
+  const [removals, setRemovals] = useState(0);
+  // After the question gave the focus back to the row, which is about to go.
+  useEffect(() => { if (removals > 0) configsHeadingRef.current?.focus(); }, [removals]);
+  const handleRemoved = useCallback((removed: boolean) => {
+    if (removed) setRemovals((count) => count + 1);
+    reloadEvents();
+    fetchData();
+  }, [fetchData, reloadEvents]);
+
   // null means "nothing measured": render that, never a 100% / 0 min figure (#12095).
   const compliance = !failed.figures && typeof dashboard.compliancePercent === 'number' ? dashboard.compliancePercent : null;
   const activeBreaches = dashboard.activeBreaches ?? 0;
@@ -262,7 +272,7 @@ export default function SLADashboard() {
       {/* SLA Configs */}
       <div className="rounded-lg border bg-card p-5 shadow-xs">
         <div className="flex items-center justify-between">
-          <h3 className="font-semibold">{t('sLADashboard.slaConfigurations')}</h3>
+          <h3 ref={configsHeadingRef} tabIndex={-1} className="font-semibold focus:outline-hidden">{t('sLADashboard.slaConfigurations')}</h3>
           {canWrite && !failed.configs && <button
             type="button"
             onClick={() => openForm(null)}
@@ -284,7 +294,7 @@ export default function SLADashboard() {
           <p className="mt-4 text-sm text-muted-foreground">{t('sLADashboard.noSlaConfigurationsDefined')}</p>
         ) : (
           <div className="mt-4">
-            <SlaConfigList configs={configs} canWrite={canWrite} togglingId={togglingId} onToggle={handleToggleActive} onEdit={openForm} />
+            <SlaConfigList configs={configs} canWrite={canWrite} togglingId={togglingId} onToggle={handleToggleActive} onEdit={openForm} onRemoved={handleRemoved} />
           </div>
         )}
       </div>

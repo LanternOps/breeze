@@ -56,7 +56,7 @@ describe('the pages of the deletion requests', () => {
     press('pager-next');
     await adminRow('Member 60');
     expect(range()).toHaveTextContent('51–60 of 60');
-    expect(screen.getByTestId('deletion-requests-pager-next')).toBeDisabled();
+    expect(screen.getByTestId('deletion-requests-pager-next')).toHaveAttribute('aria-disabled', 'true');
   });
 
   it('go back to the last one that has requests when the open page has none left', async () => {

@@ -25,12 +25,12 @@ A standalone maintenance window can also be created **partner-wide** so it cover
 
 | Status | Meaning |
 |--------|---------|
-| **`scheduled`** | The status of every new window and occurrence |
+| **`scheduled`** | The status of every new window and occurrence, until its end time |
 | **`active`** | An occurrence that someone [started by hand](#manual-start-and-end) |
-| **`completed`** | An occurrence that someone ended by hand |
+| **`completed`** | An occurrence whose end time has passed, or that someone ended by hand. A one-time window whose end time has passed, and a recurring window when none of its occurrences is open or still to come |
 | **`cancelled`** | The window was cancelled, with its future occurrences |
 
-These statuses belong to standalone windows. The clock does not change them: a window whose end time has passed stays `scheduled`. A configuration policy window has no status; it is open or not.
+These statuses belong to standalone windows. They are worked out from the times when a window or occurrence is read, so a window that is over reads `completed` and the `status` filters find it as that. A recurring window stays `scheduled` while one of its occurrences is still to come. A cancelled window stays `cancelled`. A configuration policy window has no status; it is open or not.
 
 ### Recurrence Types
 
@@ -440,7 +440,7 @@ Query parameters are all optional (except `orgId` for partner/system scope):
 
 Windows with `targetType: "all"` are always in the result. A window that covers a device through its site or group does not match `deviceId`; use the [per-device status](#per-device-status-check) for that.
 
-The endpoint finds occurrences that are either explicitly `active` or `scheduled` with their time range encompassing the current moment. Results include the parent window's stored suppression flags, which have no effect.
+The endpoint finds occurrences that are `scheduled` with their time range encompassing the current moment, and occurrences that were started by hand and whose end time has not passed. Results include the parent window's stored suppression flags, which have no effect.
 
 ---
 
@@ -496,13 +496,13 @@ Start an occurrence early or end one before its scheduled time:
 POST /maintenance/occurrences/:id/start
 ```
 
-Sets the occurrence status to `active` and records the `actualStartTime`. The occurrence must be in `scheduled` status.
+Sets the occurrence status to `active` and records the `actualStartTime`. The occurrence must be in `scheduled` status, so one whose end time has passed cannot be started.
 
 ```bash
 POST /maintenance/occurrences/:id/end
 ```
 
-Sets the occurrence status to `completed` and records the `actualEndTime`. The occurrence must be in `active` status.
+Sets the occurrence status to `completed` and records the `actualEndTime`. The occurrence must be in `active` status. One that was started by hand ends by itself at its end time.
 
 ---
 

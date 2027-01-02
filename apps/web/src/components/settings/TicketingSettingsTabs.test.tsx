@@ -2,7 +2,8 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { grantedActions, currentScope } = vi.hoisted(() => ({
+const { grantedActions, currentScope, permissionsKnown } = vi.hoisted(() => ({
+  permissionsKnown: { value: true },
   grantedActions: new Set<string>(),
   currentScope: { value: 'partner' as 'partner' | 'organization' },
 }));
@@ -21,6 +22,7 @@ vi.mock('../../lib/authScope', () => ({
 }));
 vi.mock('../../lib/permissions', () => ({
   usePermissions: () => ({
+    permissions: permissionsKnown.value ? [] : undefined,
     can: (resource: string, action: string) => grantedActions.has(`${resource}:${action}`),
   }),
 }));
@@ -82,6 +84,7 @@ function renderWithPartnerScope() {
 // jsdom has no layout: without a width the tab strip puts all tabs but one under More.
 beforeEach(() => {
   vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(1200);
+  permissionsKnown.value = true;
 });
 
 describe('TicketingSettingsTabs', () => {
@@ -89,6 +92,7 @@ describe('TicketingSettingsTabs', () => {
     await i18n.changeLanguage('en');
     window.location.hash = '';
     grantedActions.clear();
+    grantedActions.add('organizations:read');
     currentScope.value = 'partner';
   });
 
@@ -267,6 +271,7 @@ describe('TicketingSettingsTabs — org scope (dual-ownership Templates tab regr
 describe('TicketingSettingsTabs for a partner user limited to some organizations', () => {
   beforeEach(() => {
     window.location.hash = '';
+    grantedActions.add('organizations:read');
     currentScope.value = 'partner';
     useAuthStore.setState({ user: { canManagePartnerWide: false } as User });
   });
@@ -290,5 +295,42 @@ describe('TicketingSettingsTabs for a partner user limited to some organizations
     render(<TicketingSettingsTabs />);
     expect(screen.getByTestId('stub-ticket-checklist-templates-page')).toBeInTheDocument();
     expect(screen.queryByTestId('stub-canned-responses-card')).not.toBeInTheDocument();
+  });
+});
+
+// Both reads of Time capture ask for organizations:read (#14905).
+describe('TicketingSettingsTabs for a partner user who may not read organizations', () => {
+  beforeEach(() => {
+    window.location.hash = '';
+    grantedActions.clear();
+    currentScope.value = 'partner';
+  });
+  afterEach(() => { window.location.hash = ''; });
+
+  it('has no Time capture tab, and keeps the others', () => {
+    render(<TicketingSettingsTabs />);
+    expect(screen.queryByTestId('ticketing-tab-timeTracking')).not.toBeInTheDocument();
+    expect(screen.getByTestId('ticketing-tab-forms')).toBeInTheDocument();
+    expect(screen.getByTestId('ticketing-tab-email')).toBeInTheDocument();
+  });
+
+  it('a link to it says that there is no access', () => {
+    window.location.hash = '#timeTracking';
+    render(<TicketingSettingsTabs />);
+    expect(screen.getByTestId('access-denied')).toBeInTheDocument();
+    expect(screen.queryByTestId('stub-time-tracking-card')).not.toBeInTheDocument();
+  });
+
+  it('a link to it says neither that nor shows the form while the permissions are not known', () => {
+    permissionsKnown.value = false;
+    window.location.hash = '#timeTracking';
+    const { rerender } = render(<TicketingSettingsTabs />);
+    expect(screen.getByTestId('ticketing-tab-panel-pending')).toBeInTheDocument();
+    expect(screen.queryByTestId('access-denied')).not.toBeInTheDocument();
+    permissionsKnown.value = true;
+    grantedActions.add('organizations:read');
+    rerender(<TicketingSettingsTabs />);
+    expect(screen.getByTestId('stub-time-tracking-card')).toBeInTheDocument();
+    expect(screen.getByTestId('ticketing-tab-timeTracking')).toBeInTheDocument();
   });
 });

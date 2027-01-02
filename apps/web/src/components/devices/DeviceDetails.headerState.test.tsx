@@ -4,7 +4,7 @@ import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import DeviceDetails, { METRIC_SAMPLE_FRESH_MS, metricsAreCurrent } from './DeviceDetails';
 import type { Device } from './deviceTypes';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 
 vi.mock('../../stores/auth', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../stores/auth')>();
@@ -170,6 +170,7 @@ describe('DeviceDetails header state (#9026)', () => {
   });
 
   it('renders the org and site links in the foreground colour with a resting underline', () => {
+    useAuthStore.setState({ user: { permissions: [{ resource: '*', action: '*' }] }, tokens: { accessToken: `x.${btoa('{"scope":"partner"}')}.x` } } as never);
     render(<DeviceDetails device={base} />);
     for (const id of ['org-record-link', 'site-record-link']) {
       const link = screen.getByTestId(id);

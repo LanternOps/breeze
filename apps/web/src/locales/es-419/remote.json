@@ -58,7 +58,13 @@
       "linuxFirstRun": "En Linux, haz que el archivo descargado sea ejecutable (chmod +x) y ábrelo una vez. Eso registra el visor y, a partir de entonces, las sesiones se abren automáticamente.",
       "linuxFuse": "Si se cierra sin abrir ninguna ventana, necesita FUSE 2: instala libfuse2t64 (Debian 13 / Ubuntu 24.04+) o libfuse2 en versiones anteriores, o ejecútalo con --appimage-extract-and-run.",
       "title": "¿No se abrió el visor?",
-      "viewerDescription": "Si el visor se abrió, puedes descartar esto. Si no, descárgalo abajo.",
+      "viewerDescription": "Si el visor se abrió, puedes descartar esto. Si no, instálalo en esta computadora:",
+      "installWindows": "Abre el archivo descargado y sigue las instrucciones del instalador.",
+      "installMacos": "Abre el archivo descargado, arrastra Breeze Viewer a Aplicaciones y ábrelo una vez.",
+      "installOther": "En Windows y macOS, abre el archivo descargado e instala el visor.",
+      "connectAgain": "Presiona “{{action}}” de nuevo.",
+      "chooseAgain": "Elige “{{choice}}” de nuevo.",
+      "attemptEnded": "Este intento de conexión terminó. El último paso inicia uno nuevo.",
       "vncDescription": "Abre la sesión VNC en tu navegador."
     },
     "launcherSkip": {
@@ -125,27 +131,6 @@
       "menuLabel": "Elige cómo conectarte",
       "opensInBrowser": "Se abre en una pestaña nueva del navegador"
     }
-  },
-  "connectVncButton": {
-    "creatingTunnel": "Creando túnel...",
-    "errors": {
-      "connectionFailed": "La conexión falló",
-      "createTunnel": "No se pudo crear el túnel",
-      "createVncTunnel": "No se pudo crear el túnel VNC",
-      "issueConnectCode": "No se pudo emitir el código de conexión VNC",
-      "tunnelFailed": "El túnel no se pudo abrir"
-    },
-    "fallback": {
-      "description": "Abre la sesión VNC en tu navegador.",
-      "title": "¿No se abrió el visor?"
-    },
-    "launching": "Iniciando...",
-    "openInBrowser": "Abrir en el navegador",
-    "policyDisabled": "El relay VNC está deshabilitado por la política",
-    "policyDisabledNamed": "El relay VNC está deshabilitado por la política «{{name}}»",
-    "unavailable": "VNC no disponible",
-    "vncDesktop": "Escritorio VNC",
-    "vncRemote": "VNC remoto"
   },
   "deleteConfirmDialog": {
     "deletePermanently": "Eliminar permanentemente",

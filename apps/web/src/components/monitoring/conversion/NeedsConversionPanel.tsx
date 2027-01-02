@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../../stores/auth';
+import { usePermissions } from '@/lib/permissions';
 import { ActionError, runAction } from '@/lib/runAction';
 import { showToast } from '../../shared/Toast';
 import {
@@ -23,6 +24,8 @@ type Load = { status: 'idle' | 'loading' | 'ready' | 'error'; error?: string };
 
 export default function NeedsConversionPanel({ policyId, hasLegacyRows, onChanged }: NeedsConversionPanelProps) {
   const { t } = useTranslation(['monitoring', 'common']);
+  // Convert and Retire; what would be converted is for readers too.
+  const mayConvert = usePermissions().can('alerts', 'write');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [preview, setPreview] = useState<PolicyConversionPreview | null>(null);
   const [load, setLoad] = useState<Load>({ status: 'idle' });
@@ -165,7 +168,7 @@ export default function NeedsConversionPanel({ policyId, hasLegacyRows, onChange
                       {item.openAlerts > 0 && <> · {t('monitoring:conversion.openAlerts', { count: item.openAlerts })}</>}
                     </p>
                   </div>
-                  {item.outcome === 'unconvertible' && (
+                  {mayConvert && item.outcome === 'unconvertible' && (
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
@@ -201,7 +204,7 @@ export default function NeedsConversionPanel({ policyId, hasLegacyRows, onChange
             ))}
           </ul>
 
-          <div className="mt-3 flex justify-end">
+          {mayConvert && <div className="mt-3 flex justify-end">
             <button
               type="button"
               data-testid="conversion-convert-all"
@@ -211,7 +214,7 @@ export default function NeedsConversionPanel({ policyId, hasLegacyRows, onChange
             >
               {t('monitoring:conversion.convertAll', { count: convertible.length })}
             </button>
-          </div>
+          </div>}
         </>
       )}
     </section>

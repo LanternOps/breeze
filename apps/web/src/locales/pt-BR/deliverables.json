@@ -91,7 +91,17 @@
     "checklistTemplate": "Modelo de checklist",
     "checklistTemplateNone": "Nenhum",
     "checklistTemplateAllOrgs": "Todas as orgs",
-    "checklistTemplateManage": "Gerenciar modelos de checklist"
+    "checklistTemplateManage": "Gerenciar modelos de checklist",
+    "ownerNone": "Sem responsável",
+    "ownerHelp": "O chamado de cada ocorrência é atribuído a esta pessoa, se ela tiver acesso a esta organização.",
+    "ownersFailed": "Não foi possível carregar a lista de pessoas. O responsável não muda.",
+    "ticketCategoryNone": "Sem categoria",
+    "ticketCategoryHelp": "O chamado de cada ocorrência recebe esta categoria.",
+    "ticketCategoriesFailed": "Não foi possível carregar as categorias de chamados. A categoria não muda.",
+    "choicesLoading": "Carregando…",
+    "choiceInactive": "{{name}} (sem uso)",
+    "choiceUnlisted": "Escolha atual (nome desconhecido)",
+    "ownerUnusable": "{{name}} (não pode entrar)"
   },
   "drawer": {
     "title": "Ocorrências",
@@ -124,13 +134,17 @@
     "linkAgreementLoading": "Carregando acordos assinados…",
     "linkAgreementPlaceholder": "Escolha um acordo assinado…",
     "linkAgreementEmpty": "Ainda não há acordos assinados para esta organização.",
-    "link": "Vincular"
+    "link": "Vincular",
+    "reportRunNone": "Nenhuma execução de relatório",
+    "reportRunsLoading": "Carregando execuções de relatório…",
+    "reportRunsEmpty": "Esta organização não tem execução de relatório concluída que possa servir de evidência.",
+    "reportRunsCut": "Somente as execuções mais recentes estão na lista.",
+    "reportRunsOlder": "Carregar execuções mais antigas"
   },
   "evidence": {
     "reportRun": "Execução de relatório",
     "document": "Documento",
-    "signedAgreement": "Acordo assinado",
-    "reportRunId": "ID da execução de relatório"
+    "signedAgreement": "Acordo assinado"
   },
   "upcoming": {
     "title": "Próximos 90 dias",
@@ -152,7 +166,9 @@
     "linkFailed": "Não foi possível vincular o documento.",
     "libraryLoadFailed": "Não foi possível carregar a biblioteca de documentos.",
     "agreementsLoadFailed": "Não foi possível carregar os acordos assinados.",
-    "agreementsForbidden": "Você não tem permissão para ver os acordos assinados."
+    "agreementsForbidden": "Você não tem permissão para ver os acordos assinados.",
+    "reportRunsLoadFailed": "Não foi possível carregar as execuções de relatório.",
+    "reportRunsForbidden": "Você não tem permissão para ver as execuções de relatório."
   },
   "confirm": {
     "deactivate": "Desativar {{name}}? As ocorrências abertas serão encerradas e nenhuma nova será agendada.",

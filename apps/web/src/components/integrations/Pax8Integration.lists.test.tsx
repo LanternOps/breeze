@@ -93,6 +93,12 @@ beforeEach(() => {
   });
 });
 
+/** Chooses an organization and saves it. */
+const mapTo = (id: string, orgId: string) => {
+  fireEvent.change(within(table()).getByTestId(`pax8-company-map-${id}`), { target: { value: orgId } });
+  fireEvent.click(within(table()).getByTestId(`pax8-company-map-${id}-save`));
+};
+
 describe("the list of Pax8 companies", () => {
   it("counts all of them, and searches, sorts and pages without saving anything", async () => {
     companies[110] = company(111, { mappedOrgId: "org-2", mappedOrgName: "Second org" });
@@ -127,11 +133,25 @@ describe("the list of Pax8 companies", () => {
     filterBy("Unmapped");
     fireEvent.click(screen.getByTestId("pax8-companies-pager-next"));
     const before = names();
-    fireEvent.change(within(table()).getByTestId("pax8-company-map-c60"), { target: { value: "org-2" } });
+    mapTo("c60", "org-2");
     await waitFor(() => expect(within(table()).getByTestId("pax8-company-map-c60")).toHaveValue("org-2"));
     expect(names()).toEqual(before);
     search("company 060");
     expect(within(screen.getByTestId("pax8-companies")).queryByTestId("pax8-company-map-c60")).toBeNull();
+  });
+
+  it("a choice that is not saved stays through a search, and a suggestion that is taken ends it", async () => {
+    companies = [company(1, { suggestion: { status: "match", orgId: "org-2", orgName: "Second org", matchKey: "name" } }), company(2)];
+    await open();
+    fireEvent.change(within(table()).getByTestId("pax8-company-map-c1"), { target: { value: "org-1" } });
+    expect(saved()).toEqual([]);
+    search("company 002");
+    search("");
+    expect(within(table()).getByTestId("pax8-company-map-c1")).toHaveValue("org-1");
+    fireEvent.click(within(table()).getByTestId("pax8-company-suggestion-c1-accept"));
+    await waitFor(() => expect(within(table()).queryByTestId("pax8-company-map-c1-save")).toBeNull());
+    expect(within(table()).getByTestId("pax8-company-map-c1")).toHaveValue("org-2");
+    expect(saved()).toHaveLength(1);
   });
 
   it("does not say that there are no companies while they are still read", async () => {
@@ -162,18 +182,18 @@ describe("the list of Pax8 companies", () => {
     fetchWithAuthMock.mockImplementation((url: string, init?: RequestInit) =>
       (url === "/pax8/companies/map" ? new Promise<Response>((resolve) => { saves.push(resolve); }) : answer(url, init)));
     const field = (id: string) => within(table()).getByTestId(`pax8-company-map-${id}`);
-    fireEvent.change(field("c1"), { target: { value: "org-1" } });
-    fireEvent.change(field("c2"), { target: { value: "org-2" } });
+    mapTo("c1", "org-1");
+    mapTo("c2", "org-2");
     await waitFor(() => expect(saves).toHaveLength(2));
     await act(async () => { saves[0]!(await json({ data: {} })); });
-    await waitFor(() => expect(field("c1")).toBeEnabled());
-    expect(field("c2")).toBeDisabled();
+    await waitFor(() => expect(field("c1")).not.toHaveAttribute("aria-disabled"));
+    expect(field("c2")).toHaveAttribute("aria-disabled", "true");
   });
 
   it("names the organization a company is mapped to also when it is not among the ones read", async () => {
     companies = [company(1, { mappedOrgId: "org-9", mappedOrgName: "Elsewhere" })];
     await open();
-    expect(within(table()).getByRole("combobox", { name: "Map Company 001 to a Breeze organization" })).toHaveDisplayValue("Elsewhere");
+    expect(within(table()).getByRole("combobox", { name: "Breeze organization of Company 001" })).toHaveDisplayValue("Elsewhere");
   });
 
   it("says that the companies could not be read, not that there are none, and reads them again", async () => {
@@ -190,7 +210,7 @@ describe("the list of Pax8 companies", () => {
   it("keeps the rows, and says so, when they cannot be read again", async () => {
     await open();
     companiesStatus = 500;
-    fireEvent.change(within(table()).getByTestId("pax8-company-map-c1"), { target: { value: "org-2" } });
+    mapTo("c1", "org-2");
     expect(await screen.findByTestId("pax8-companies-refresh-failed")).toBeInTheDocument();
     expect(names()).toHaveLength(50);
   });

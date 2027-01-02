@@ -282,7 +282,7 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
         enumLabels: Object.fromEntries(options.map((g) => [g.id, g.name])),
       };
     });
-  }, [isPartnerForm, filterFields, orgGroups, orgSites, group?.id, formOrgId, mode]);
+  }, [isPartnerForm, filterFields, orgGroups, orgSites, group?.id, formOrgId, mode, t]);
 
   const asksForSite = mode === "create" && !isPartnerForm && limitedToSites;
   // The group takes in devices of its site only, so the preview counts only those.

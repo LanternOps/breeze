@@ -14,7 +14,9 @@ import BackupProviderCustomerMapping, { type BackupProviderCustomer } from "./Ba
 import { BACKUP_PROVIDER_FORMS, canSubmitCreate, createCredentials, getBackupProviderForm } from "./backupProviderForms";
 import { Dialog } from "../shared/Dialog";
 import { ErrorState } from "../shared/states/ErrorState";
+import { ReadRegion } from "../shared/states/ReadRegion";
 import { StateRegion } from "../shared/states/StateRegion";
+import { useRead } from "../shared/states/useRead";
 import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from "../shared/states/loadError";
 import "@/lib/i18n";
 import { ReadOnlyNote, useMayChange } from "../settings/PermissionFieldset";
@@ -30,12 +32,9 @@ export default function BackupProvidersIntegration() {
   const jwt = useJwtClaims();
   const isOrgScoped = jwt.status === "resolved" && jwt.claims.scope === "organization";
 
-  const [connections, setConnections] = useState<BackupProviderConnection[]>([]);
   const [customers, setCustomers] = useState<Record<string, BackupProviderCustomer[]>>({});
   const [customerErrors, setCustomerErrors] = useState<Record<string, LoadError | null>>({});
   const [retrying, setRetrying] = useState<Record<string, boolean>>({});
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
   const [testResult, setTestResult] = useState<(BackupProviderTestResult & { provider: string }) | null>(null);
 
   const [adding, setAdding] = useState(false);
@@ -44,7 +43,6 @@ export default function BackupProvidersIntegration() {
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
-  const loadSeq = useRef(0);
   const customerSeq = useRef<Record<string, number>>({});
 
   // A failed read is never an empty list: an empty grid reads as "nothing to
@@ -73,37 +71,24 @@ export default function BackupProvidersIntegration() {
     setRetrying((r) => ({ ...r, [connectionId]: false }));
   }, []);
 
-  // The spinner is for the first read only (`loading` starts true): a later one
-  // keeps the cards mounted, and with them what was typed into them.
-  const load = useCallback(async () => {
-    if (isOrgScoped) return;
-    const seq = ++loadSeq.current;
-    try {
-      const response = await fetchWithAuth("/backup/providers/connections");
-      if (!response.ok) throw new Error(`${response.status}`);
-      const payload = await response.json();
-      if (seq !== loadSeq.current) return;
-      const rows: BackupProviderConnection[] = Array.isArray(payload?.data) ? payload.data : [];
-      setConnections(rows);
-      setLoadError(null);
+  // A later read keeps the cards mounted, and with them what was typed into them.
+  const connections = useRead(
+    isOrgScoped ? null : "/backup/providers/connections",
+    async (url, signal) => {
+      const res = await fetchWithAuth(url, { signal });
+      const body = await res.json().catch(() => null);
+      // An answer without a list is not "no provider connected".
+      if (!res.ok || !Array.isArray(body?.data)) throw loadErrorFromStatus(res.ok ? 500 : res.status, body);
+      return body.data as BackupProviderConnection[];
+    },
+    { keepOnFailure: (rows) => rows.length > 0 },
+  );
+  const reload = connections.reload;
 
-      // Each connection answers for itself: one that fails keeps its own error.
-      await Promise.all(rows.map((row) => loadCustomers(row.id)));
-    } catch (err) {
-      if (seq !== loadSeq.current) return;
-      console.error("[BackupProvidersIntegration] load:", err);
-      // Never fall through to the empty state: "no provider connected" and
-      // "we could not ask" are different facts, and only one of them is an
-      // all-clear.
-      setLoadError(t("backupProviders.errorLoad"));
-    } finally {
-      if (seq === loadSeq.current) setLoading(false);
-    }
-  }, [isOrgScoped, loadCustomers, t]);
-
+  // Each connection answers for itself: one that fails keeps its own error.
   useEffect(() => {
-    void load();
-  }, [load]);
+    connections.data?.forEach((row) => void loadCustomers(row.id));
+  }, [connections.data, loadCustomers]);
 
   const handleCreate = async () => {
     setSubmitting(true);
@@ -126,7 +111,7 @@ export default function BackupProvidersIntegration() {
       });
       setAdding(false);
       setForm(emptyForm);
-      await load();
+      reload();
     } catch (err) {
       handleActionError(err, t("backupProviders.errorSave"));
     } finally {
@@ -154,7 +139,8 @@ export default function BackupProvidersIntegration() {
           </h2>
           <p className="text-sm text-muted-foreground">{t("backupProviders.subtitle")}</p>
         </div>
-        {mayChange && <button
+        {/* Not before the list is known: a provider that is connected already would be added twice. */}
+        {mayChange && connections.data && <button
           type="button"
           data-testid="backup-providers-add"
           onClick={() => setAdding((v) => !v)}
@@ -237,46 +223,46 @@ export default function BackupProvidersIntegration() {
         </div>
       )}
 
-      {loadError && (
-        <div data-testid="backup-providers-error" className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
-          {loadError}
-        </div>
-      )}
-
-      {loading ? (
-        <div className="flex items-center gap-2 py-8 text-sm text-muted-foreground">
-          <Loader2 className="h-4 w-4 animate-spin" /> {t("common:states.loading")}
-        </div>
-      ) : !loadError && connections.length === 0 ? (
-        <p data-testid="backup-providers-empty" className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">
-          {t("backupProviders.empty")}
-        </p>
-      ) : (
-        connections.map((connection) => (
-          <div key={connection.id}>
-            <BackupProviderConnectionCard connection={connection} onChanged={() => void load()} onTestResult={(result) => setTestResult({ ...result, provider: connection.provider })} />
-            <StateRegion label={connection.name}>
-              {customerErrors[connection.id] ? (
-                <ErrorState
-                  size="sm"
-                  testId={`backup-customers-error-${connection.id}`}
-                  title={t("backupProviders.errorLoadCustomers")}
-                  message={customerErrors[connection.id]?.message}
-                  busy={retrying[connection.id]}
-                  onRetry={customerErrors[connection.id]?.retryable ? () => void loadCustomers(connection.id) : undefined}
-                />
-              ) : customers[connection.id] ? (
-                <BackupProviderCustomerMapping
-                  connectionId={connection.id}
-                  provider={connection.provider}
-                  customers={customers[connection.id] ?? []}
-                  onChanged={() => void load()}
-                />
-              ) : null}
-            </StateRegion>
+      <ReadRegion
+        read={connections}
+        label={t("backupProviders.title")}
+        errorTitle={t("backupProviders.errorLoad")}
+        layout="block"
+        testId="backup-providers"
+      >
+        {(rows) => rows.length === 0 ? (
+          <p data-testid="backup-providers-empty" className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">
+            {t("backupProviders.empty")}
+          </p>
+        ) : (
+          <div className="space-y-6">
+            {rows.map((connection) => (
+              <div key={connection.id}>
+                <BackupProviderConnectionCard connection={connection} onChanged={() => reload()} onTestResult={(result) => setTestResult({ ...result, provider: connection.provider })} />
+                <StateRegion label={connection.name}>
+                  {customerErrors[connection.id] ? (
+                    <ErrorState
+                      size="sm"
+                      testId={`backup-customers-error-${connection.id}`}
+                      title={t("backupProviders.errorLoadCustomers")}
+                      message={customerErrors[connection.id]?.message}
+                      busy={retrying[connection.id]}
+                      onRetry={customerErrors[connection.id]?.retryable ? () => void loadCustomers(connection.id) : undefined}
+                    />
+                  ) : customers[connection.id] ? (
+                    <BackupProviderCustomerMapping
+                      connectionId={connection.id}
+                      provider={connection.provider}
+                      customers={customers[connection.id] ?? []}
+                      onChanged={() => reload()}
+                    />
+                  ) : null}
+                </StateRegion>
+              </div>
+            ))}
           </div>
-        ))
-      )}
+        )}
+      </ReadRegion>
 
       {testResult && (
         <Dialog open onClose={() => setTestResult(null)} title={testTitle} labelledBy="backup-test-modal-title" className="p-6">

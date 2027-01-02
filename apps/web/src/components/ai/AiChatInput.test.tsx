@@ -296,3 +296,14 @@ describe('typing while a reply is on its way', () => {
     expect(screen.queryByTestId('ai-chat-armed')).toBeNull();
   });
 });
+
+describe('AiChatInput: the name of the box', () => {
+  it('keeps its name while a reply is on its way', () => {
+    const { rerender } = render(<AiChatInput onSend={vi.fn()} />);
+    expect(textbox()).toHaveAccessibleName('Ask about your devices...');
+    rerender(<AiChatInput onSend={vi.fn()} isStreaming />);
+    expect(textbox()).toHaveAccessibleName('Ask about your devices...');
+    rerender(<AiChatInput onSend={vi.fn()} placeholder="Ask about this ticket" />);
+    expect(textbox()).toHaveAccessibleName('Ask about this ticket');
+  });
+});

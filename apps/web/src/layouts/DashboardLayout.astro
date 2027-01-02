@@ -1,5 +1,6 @@
 ---
 import Layout from './Layout.astro';
+import SkipLink from '../components/layout/SkipLink';
 import Sidebar from '../components/layout/Sidebar';
 import Header from '../components/layout/Header';
 import ContextScopeLine from '../components/layout/ContextScopeLine';
@@ -15,6 +16,7 @@ import GlobalShortcuts from '../components/layout/GlobalShortcuts';
 import OnboardingTour from '../components/onboarding/OnboardingTour';
 import ToastContainer from '../components/shared/Toast';
 import WhatsNewSplash from '../components/whatsNew/WhatsNewSplash';
+import { MAIN_ID } from '../lib/mainFocus';
 
 interface Props {
   title?: string;
@@ -42,7 +44,9 @@ const getAccentClass = (path: string): string => {
 const accentClass = getAccentClass(currentPath);
 ---
 
-<Layout title={title} titleKey={titleKey}>
+<Layout title={title} titleKey={titleKey} ownMain>
+  {/* The first control of the page: nothing that takes the focus goes above it. */}
+  <SkipLink client:load transition:persist />
   <AuthOverlay client:load transition:persist />
   <AccountInactiveGuard client:load transition:persist />
   <AdminSessionManager client:load transition:persist />
@@ -56,7 +60,7 @@ const accentClass = getAccentClass(currentPath);
     <Sidebar currentPath={currentPath} client:load transition:persist />
     <div class="flex min-w-0 flex-1 flex-col overflow-hidden supports-[overflow:clip]:overflow-clip">
       <Header client:load transition:persist />
-      <main class="relative flex-1 overflow-y-auto p-4 md:p-6">
+      <main class="relative flex-1 overflow-y-auto p-4 focus:outline-hidden md:p-6" id={MAIN_ID}>
         {accentClass && <div class={`h-0.5 -mt-4 md:-mt-6 -mx-4 md:-mx-6 mb-4 md:mb-6 ${accentClass}`} aria-hidden="true" />}
         {/* Registry-driven page-scope statement — mounted here so every page
             gets it and none can forget it (see routeScope.ts). */}

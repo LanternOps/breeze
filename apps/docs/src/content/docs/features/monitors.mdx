@@ -47,6 +47,13 @@ different organizations separately. If some cannot be attached, the dialog names
 them with the reason, and you can try again with those that are left. **Cancel**
 during the run stops after the monitor that is being attached.
 
+Inactive policies are in the list and marked: a monitor in one watches nothing
+until you activate the policy.
+
+While no monitor is in force on the devices you can see, **Alerts** and the
+dashboard say "No monitor is watching these devices yet" instead of "All clear".
+If that is so for some of your organizations, they say for how many.
+
 The **Monitors** feature of a configuration policy also has a list to attach an
 existing monitor, **Create monitor**, and **Attach all built-in monitors** while none
 of the built-ins is attached to that policy. Creating a definition alone does not
@@ -58,8 +65,11 @@ attachments are refused rather than widening access.
 
 Breeze ships a set of built-in monitors with sensible defaults. They do
 nothing until you attach them to a configuration policy. **Alerts → Monitors**
-lists those that no policy uses under **Recommended**, and you can edit their
-thresholds at any time. All of them resolve their own alert automatically
+recommends them while an organization in view has none of them in force, and
+names the organizations. A policy's **Monitors**
+tab recommends them until you attach one of them, and names every monitor that
+**Attach all built-in monitors** attaches. You can edit their thresholds at any
+time. All of them resolve their own alert automatically
 when the condition clears. The current set (source of truth:
 `apps/api/src/services/monitors/builtInMonitors.ts`, `BUILT_IN_MONITOR_DEFAULTS`):
 
@@ -137,8 +147,8 @@ A few kinds have units or evidence rules worth knowing:
   for a new monitor of this kind (the API and the AI assistant leave it to inherit).
   An alert whose drive no longer has a forecast is retired regardless. It is checked once
   a day per organization after the nightly forecast, for offline devices too, never on the
-  heartbeat. It is not a built-in monitor, so nothing fires until you attach one. The
-  policy **Monitors** tab override field does not change its number of days, and
+  heartbeat. It is not a built-in monitor, so nothing fires until you attach one. A
+  policy's **Monitors** tab can override its number of days for that policy, and
   detaching it leaves an open alert open. See
   [Disk Space Over Time](/features/disk-space-over-time/#alerts-before-a-drive-fills).
 
@@ -193,6 +203,15 @@ asset binding, operational probes and retained history.
 alongside inherited monitors; the resolver chooses the effective attachment for
 each monitor using assignment scope and priority, including role and OS filters.
 A closer attachment can disable or override a monitor without editing its definition.
+
+The **Monitors** tab offers an override only for a monitor that has one it can change
+there, and leaves it empty for the monitor's own value:
+
+| Monitor | Field on the tab | Allowed |
+|---|---|---|
+| CPU, memory, disk, disk I/O, bandwidth, network errors, patch compliance, process resource | **Override value** | The range of the monitor's own threshold |
+| Disk projected to fill | **Projected to fill within (days)** | 1 to 365 |
+| Time synchronization | **Consecutive snapshots** | 1 to 10 |
 
 **Replace inherited monitors** preserves converted inline rules' replacement
 behavior. The policy tab shows inherited attachments being ignored. Conversion may

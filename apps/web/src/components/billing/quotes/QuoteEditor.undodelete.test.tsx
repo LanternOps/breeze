@@ -3,6 +3,8 @@ import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 
 import QuoteEditor from './QuoteEditor';
 import * as quotesApi from '../../../lib/api/quotes';
+import type { UndoClock } from '@/lib/undoClock';
+import { runSignOutPressedHooks } from '../../../stores/logoutHooks';
 import type { QuoteDetail as QuoteDetailData, QuoteLine } from './quoteTypes';
 
 // Writer permissions so the inline line editor + menus render.
@@ -123,8 +125,8 @@ describe('QuoteEditor — undo-able line deletion (grace window)', () => {
     expect(screen.getByTestId('quote-total-grand').textContent).toBe('$400.00');
     // …but the server has not been told yet.
     expect(removeLineMock).not.toHaveBeenCalled();
-    // The undo toast fired with the grace-window duration.
-    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'undo', duration: 6000 }));
+    // The undo toast has the clock that the DELETE waits for.
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'undo', clock: expect.any(Object) }));
   });
 
   it('undo restores the line at its exact position with zero DELETE calls', async () => {
@@ -146,7 +148,7 @@ describe('QuoteEditor — undo-able line deletion (grace window)', () => {
     await deleteLineViaMenu('l-2');
     expect(removeLineMock).not.toHaveBeenCalled();
 
-    await act(async () => { await vi.advanceTimersByTimeAsync(6000); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(21_000); });
 
     expect(removeLineMock).toHaveBeenCalledWith('q-1', 'l-2');
     // The existing delete path still refreshes so server totals resync.
@@ -162,7 +164,7 @@ describe('QuoteEditor — undo-able line deletion (grace window)', () => {
     await deleteLineViaMenu('l-2');
     expect(screen.queryByTestId('quote-line-l-2')).not.toBeInTheDocument();
 
-    await act(async () => { await vi.advanceTimersByTimeAsync(6000); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(21_000); });
 
     // Honest failure: the DELETE didn't land, so the line is really still
     // there — back on screen, error toasted by the existing path.
@@ -219,5 +221,30 @@ describe('QuoteEditor — undo-able line deletion (grace window)', () => {
     unmount();
 
     await waitFor(() => expect(removeLineMock).toHaveBeenCalledWith('q-1', 'l-2'));
+  });
+
+  const lastClock = () =>
+    (showToast.mock.calls.map((c) => c[0] as { type: string; clock: UndoClock }).findLast((c) => c.type === 'undo')!).clock;
+
+  it('waits exactly as long as its toast: while that is held, nothing is sent', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await renderEditor();
+    await deleteLineViaMenu('l-2');
+    const release = lastClock().hold();
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    expect(removeLineMock).not.toHaveBeenCalled();
+    release();
+    await act(async () => { await vi.advanceTimersByTimeAsync(21_000); });
+    expect(removeLineMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('a pressed sign-out sends it, once, and takes the toast away', async () => {
+    await renderEditor();
+    await deleteLineViaMenu('l-2');
+    const gone = vi.fn();
+    lastClock()?.onEnd(gone);
+    act(() => runSignOutPressedHooks());
+    await waitFor(() => expect(removeLineMock).toHaveBeenCalledTimes(1));
+    expect(gone).toHaveBeenCalledExactlyOnceWith(false);
   });
 });

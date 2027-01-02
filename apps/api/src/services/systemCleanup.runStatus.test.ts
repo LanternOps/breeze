@@ -129,6 +129,8 @@ describe('resolveSystemCleanupRunStatus', () => {
         volumes: [{ mount: '/', freeBefore: 1_000, freeAfter: 4_000 }],
         requestedAt: new Date('2026-09-19T10:00:00Z'),
         deadlineAt: '2026-09-19T10:20:00.000Z',
+        cancellation: null,
+        lateResult: null,
       },
     });
     // The command is scoped by id AND device AND type — device_commands has no
@@ -211,6 +213,56 @@ describe('resolveSystemCleanupRunStatus', () => {
     const result = await resolveSystemCleanupRunStatus({ device: DEVICE, cleanupRunId: RUN_ID });
     expect(result).toEqual({
       ok: false, status: 409, error: 'agent_update_required', minAgentVersion: MIN_AGENT_VERSION_SYSTEM_CLEANUP,
+    });
+  });
+
+  describe('what became of a cancelled run', () => {
+    const LATE = { receivedAt: '2026-09-19T10:05:00.000Z', commandStatus: 'completed', actions: [{ id: 'a', status: 'completed' }], volumes: [{ mount: '/' }], freedBytes: 7 };
+    const cancelled = async (command: Record<string, unknown>, over: Record<string, unknown> = {}) => {
+      seam.runRows = [{
+        id: RUN_ID, status: 'failed', error: 'cancelled_by_operator', commandId: COMMAND_ID, requestedAt: new Date(),
+        plan: { deadlineAt: new Date(Date.now() + 60_000).toISOString() }, executedActions: null, ...over,
+      }];
+      seam.commandRows = [command];
+      const result = await resolveSystemCleanupRunStatus({ device: DEVICE, cleanupRunId: RUN_ID });
+      return result.ok ? result.run : null;
+    };
+
+    it('nothing ran when the command was cancelled before the device took it', async () => {
+      expect((await cancelled({ status: 'cancelled' }))?.cancellation).toBe('before_start');
+    });
+
+    it('nothing ran when the command was never delivered and failed', async () => {
+      expect((await cancelled({ status: 'failed', executedAt: null }))?.cancellation).toBe('before_start');
+      // Also after the deadline of the run.
+      const past = { plan: { deadlineAt: new Date(Date.now() - 1).toISOString() } };
+      expect((await cancelled({ status: 'failed', executedAt: null }, past))?.cancellation).toBe('before_start');
+      // One that was delivered may have run.
+      expect((await cancelled({ status: 'failed', executedAt: new Date() }))?.cancellation).toBe('waiting');
+    });
+
+    it('waits for a device that had taken the command, until the deadline of the run', async () => {
+      expect((await cancelled({ status: 'sent' }))?.cancellation).toBe('waiting');
+      // Its answer is written down a moment after the command is closed.
+      expect((await cancelled({ status: 'completed' }))?.cancellation).toBe('waiting');
+      const past = { plan: { deadlineAt: new Date(Date.now() - 1).toISOString() } };
+      expect((await cancelled({ status: 'sent' }, past))?.cancellation).toBe('no_answer');
+    });
+
+    it('hands over what the device still did, apart from the outcome of the run', async () => {
+      const run = await cancelled({ status: 'completed' }, { executedActions: { lateResult: LATE } });
+      expect(run).toMatchObject({
+        status: 'failed', actions: [], freedBytes: 0, cancellation: 'answered',
+        lateResult: { actions: LATE.actions, volumes: LATE.volumes, freedBytes: 7 },
+      });
+      const unreadable = await cancelled({ status: 'failed' }, { executedActions: { lateResult: { receivedAt: LATE.receivedAt, commandStatus: 'completed', unreadable: true } } });
+      expect(unreadable).toMatchObject({ cancellation: 'unreadable', lateResult: null });
+      const failed = await cancelled({ status: 'failed' }, { executedActions: { lateResult: { receivedAt: LATE.receivedAt, commandStatus: 'failed', unreadable: true } } });
+      expect(failed).toMatchObject({ cancellation: 'failed', lateResult: null });
+    });
+
+    it('says nothing for a run that was not cancelled', async () => {
+      expect((await cancelled({ status: 'sent' }, { error: 'timed out' }))?.cancellation).toBeNull();
     });
   });
 

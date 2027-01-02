@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../../stores/auth';
+import { usePermissions } from '@/lib/permissions';
 import { ActionError, runAction } from '@/lib/runAction';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { showToast } from '../../shared/Toast';
@@ -13,6 +14,8 @@ export default function ConversionLedger({ orgId, policyId, sourceTable, revisio
   orgId?: string; policyId?: string; sourceTable?: ConversionLedgerEntry['sourceTable']; revision?: number; onChanged?: () => void;
 }) {
   const { t } = useTranslation(['monitoring', 'common']);
+  // What POST /conversion/:id/revert asks for.
+  const mayUndo = usePermissions().can('alerts', 'write');
   const [rows, setRows] = useState<ConversionLedgerEntry[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -73,8 +76,8 @@ export default function ConversionLedger({ orgId, policyId, sourceTable, revisio
       </li>)}</ul>
       {row.sourceTable !== 'network_monitors' && <p>{t('monitoring:conversion.ledger.deadline')}</p>}
       {row.revertedAt && <span data-testid={`ledger-reverted-${row.id}`}>{t('monitoring:conversion.ledger.reverted')}</span>}
-      <button data-testid={`ledger-undo-${row.id}`} disabled={loading || error || busy || !row.revertable || !!row.revertedAt}
-        onClick={() => void undo(row)}>{t('monitoring:conversion.ledger.undo')}</button>
+      {mayUndo && <button data-testid={`ledger-undo-${row.id}`} disabled={loading || error || busy || !row.revertable || !!row.revertedAt}
+        onClick={() => void undo(row)}>{t('monitoring:conversion.ledger.undo')}</button>}
     </li>)}</ul>
     {cursor && <button data-testid="ledger-more" disabled={loading} onClick={() => void load(cursor)}>{t('monitoring:conversion.ledger.more')}</button>}
     </StateRegion>

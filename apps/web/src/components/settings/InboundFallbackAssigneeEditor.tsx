@@ -9,6 +9,7 @@ import { loginPathWithNext } from '../../lib/authScope';
 import {
   fetchAssigneeCandidates,
   fetchInboundConfig,
+  inboundSaveRefusal,
   saveInboundConfig,
   type AssigneeOption,
   type InboundConfig,
@@ -72,8 +73,7 @@ export default function InboundFallbackAssigneeEditor() {
       await saveInboundConfig(next, {
         errorFallback: t('ticketRouting.fallback.saveFailed'),
         successMessage: t('ticketRouting.fallback.saved'),
-        friendly: (code) =>
-          code === 'DEFAULT_ASSIGNEE_NOT_ASSIGNABLE' ? t('inboundEmail.defaultAssigneeNotAssignable') : undefined,
+        friendly: inboundSaveRefusal(t),
         onUnauthorized: UNAUTHORIZED,
       });
       setCfg(next);

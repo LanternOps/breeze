@@ -169,7 +169,7 @@
       "cronExpression": "Cron İfadesi",
       "eventType": "Etkinlik Türü",
       "webhookUrl": "Web kancası URL'si",
-      "webhookSecret": "Webhook Sırrı (isteğe bağlı)",
+      "webhookSecret": "Webhook Sırrı",
       "mode": "Modu",
       "script": "Komut Dosyası",
       "runAs": "Farklı Çalıştır",
@@ -195,7 +195,6 @@
     "placeholders": {
       "name": "Günlük bakım kontrolü",
       "description": "Bu otomasyonun ne yaptığını açıklayın...",
-      "webhookSecret": "Otomatik olarak oluşturmak için boş bırakın",
       "value": "Değer",
       "selectScript": "Bir komut dosyası seçin...",
       "selectChannel": "Bir kanal seçin...",
@@ -212,7 +211,13 @@
     },
     "webhook": {
       "generatedAfterSaving": "Kaydedildikten sonra bir webhook URL'si oluşturulacaktır.",
-      "postHint": "Otomasyonu tetiklemek için bu URL'ye bir POST isteği gönderin"
+      "postHint": "Otomasyonu tetiklemek için bu URL'ye bir POST isteği gönderin",
+      "secretNeeded": "Webhook işi için bir sır gerekir. Bir sır yazın veya “Bir tane oluştur” seçeneğini kullanın.",
+      "makeSecret": "Bir tane oluştur",
+      "copySecret": "Sırrı kopyala",
+      "copyFailed": "Sır kopyalanamadı. Seçip elle kopyalayın.",
+      "newSecretHint": "Gerekli. Gönderen her çağrıyı bununla imzalar. Kaydetmeden önce kopyalayın: bir daha gösterilmez.",
+      "storedSecretHint": "Mevcut sırrı korumak için boş bırakın. Yeni bir sır onun yerini alır ve gönderenin de yenisini kullanması gerekir."
     },
     "manual": {
       "hint": "Bu otomasyon yalnızca kullanıcı arayüzünden veya API üzerinden manuel olarak tetiklendiğinde çalışacaktır."
@@ -696,49 +701,6 @@
       "dismiss": "Kapat"
     }
   },
-  "scriptCategoryTree": {
-    "errors": {
-      "fetch": "Komut dosyaları getirilemedi",
-      "generic": "Bir hata oluştu",
-      "rename": "Kategori yeniden adlandırılamadı"
-    },
-    "allScripts": "Tüm Komut Dosyaları",
-    "selectedCategory": "Seçilen Kategori",
-    "loading": "Kategoriler yükleniyor...",
-    "title": "Komut Dosyası Kategorileri",
-    "description": "Komut dosyalarını iç içe geçmiş klasörler halinde düzenleyin.",
-    "actions": {
-      "newCategory": "Yeni Kategori",
-      "rename": "Yeniden adlandır",
-      "addSubcategory": "Alt Kategori Ekle"
-    },
-    "empty": {
-      "categories": "Kategori bulunamadı. Başlamak için bir tane oluşturun.",
-      "scripts": "Komut dosyası bulunamadı."
-    },
-    "highlightDescription": "{{category}} ve alt kategorileri altında etiketlenen komut dosyaları",
-    "selectDescription": "Komut dosyalarını vurgulamak için bir kategori seçin.",
-    "idLabel": "Kimlik: {{id}}",
-    "renameDialog": {
-      "title": "Kategoriyi Yeniden Adlandır",
-      "description": "Kategori başlığını güncelleyin."
-    },
-    "newDialog": {
-      "title": "Yeni Kategori",
-      "subcategoryTitle": "Alt Kategori Ekle",
-      "description": "Yeni bir üst düzey kategori oluşturun.",
-      "subcategoryDescription": "Yeni alt kategoriyi adlandırın."
-    },
-    "deleteDialog": {
-      "title": "Kategoriyi Sil",
-      "message": "\"{{name}}\" ve alt kategorileri silinsin mi? Komut dosyaları kalır ancak kategorisiz olur."
-    },
-    "status": {
-      "active": "Aktif",
-      "draft": "Taslak",
-      "archived": "Arşivlendi"
-    }
-  },
   "scriptEditPage": {
     "errors": {
       "fetch": "Komut dosyası getirilemedi",
@@ -1001,14 +963,17 @@
     "editor": {
       "loadError": "Kod düzenleyici yüklenemedi. Sayfayı yenilemeyi deneyin.",
       "refreshPage": "Sayfayı yenile",
+      "leaveHint": "Düzenleyicide Tab girinti ekler. Tab ile düzenleyiciden çıkmak için {{shortcut}} tuşlarına basın, yeniden girinti eklemek için bir kez daha basın.",
       "loading": "Düzenleyici yükleniyor..."
     },
     "unsavedConfirm": "Kaydedilmemiş değişiklikleriniz var. Bu sayfadan ayrılmak mı istiyorsunuz?",
     "actions": {
       "saveScript": "Komut dosyasını kaydet",
       "removeParameter": "Parametreyi kaldır",
+      "removeParameterNamed": "Parametreyi kaldır: {{name}}",
       "addParameter": "Parametre ekle",
       "removeMapping": "Eşlemeyi kaldır",
+      "removeMappingNamed": "Eşlemeyi kaldır: çıkış kodu {{code}}",
       "addExitCode": "Çıkış kodunu ekleyin"
     },
     "availability": {
@@ -1062,14 +1027,15 @@
       "exitCodeSeverity": "Çıkış Kodu Önem Derecesi"
     },
     "ai": {
-      "toggleTitle": "Breeze AI'ı Aç/Kapat (⌘⇧I)",
+      "toggleTitle": "Breeze AI'ı Aç/Kapat ({{shortcut}})",
       "button": "Breeze AI"
     },
     "parameters": {
       "emptyPrefix": "Henüz parametre yok. Parametreler, kullanıcıların çalışma zamanında değerler sağlamasına olanak tanır; komut dosyanızda bunlara şu şekilde başvurun:",
       "emptyMiddle": "(PowerShell/Bash) veya",
       "emptySuffix": "(Python).",
-      "sourceAriaLabel": "{{index}} parametresinin kaynağı"
+      "sourceAriaLabel": "{{index}} parametresinin kaynağı",
+      "rowLabel": "Parametre {{index}}"
     },
     "parameterBinding": {
       "variableLabel": "Değişken anahtarı",
@@ -1194,8 +1160,7 @@
       "daysAgo": "{{count}}d önce"
     },
     "filters": {
-      "allCategories": "Tüm Kategoriler",
-      "allLanguages": "Tüm Diller"
+      "allCategories": "Tüm Kategoriler"
     },
     "languages": {
       "powershell": "PowerShell",
@@ -1249,61 +1214,6 @@
       "deviceCustomField": "{{key}} cihaz özel alanından otomatik sağlanır",
       "builtin": "{{key}} değerinden otomatik sağlanır",
       "tenantSecret": "{{key}} gizli değişkeninden ortam değişkeni olarak güvenli biçimde sağlanır"
-    }
-  },
-  "scriptTagManager": {
-    "errors": {
-      "fetch": "Komut dosyaları getirilemedi",
-      "generic": "Bir hata oluştu",
-      "add": "Etiket eklenemedi",
-      "delete": "Etiket silinemedi",
-      "assign": "Etiketler atanamadı"
-    },
-    "loading": "Etiketler yükleniyor...",
-    "title": "Komut Dosyası Etiketleri\n__BREEZE_TOKEN_1__ komut dosyalarında ",
-    "summary": "{{scriptCount}} betikte {{tagCount}} etiket",
-    "description": "Yeniden kullanılabilir etiketleri yönetin",
-    "sections": {
-      "allTags": "Tüm Etiketler",
-      "addNew": "Yeni Etiket Ekle",
-      "bulkAssign": "Etiketleri Toplu Ata"
-    },
-    "empty": {
-      "tags": "Etiket bulunamadı. Aşağıda bir tane oluşturun.",
-      "scripts": "Komut dosyası bulunamadı."
-    },
-    "usedOn": "{{count}} komut dosyalarında kullanılır",
-    "actions": {
-      "deleteTag": "Etiketi sil",
-      "applyTags": "Seçili komut dosyalarına etiket uygulama"
-    },
-    "placeholders": {
-      "tagName": "Etiket adı"
-    },
-    "bulkDescription": "Komut dosyalarını seçin, ardından uygulanacak etiketleri seçin.",
-    "deleteDialog": {
-      "title": "Etiketi Sil",
-      "message": "\"{{name}}\" etiketi silinsin mi? Tüm komut dosyalarından kaldırılır."
-    }
-  },
-  "scriptTemplateGallery": {
-    "errors": {
-      "fetch": "Şablonlar getirilemedi",
-      "load": "Şablonlar yüklenemedi"
-    },
-    "title": "Şablon Galerisi",
-    "description": "Yeniden kullanılabilir komut dosyası şablonlarına göz atın.",
-    "searchPlaceholder": "Arama şablonları",
-    "languages": {
-      "powershell": "PowerShell",
-      "bash": "Bash",
-      "python": "Python",
-      "cmd": "CMD"
-    },
-    "empty": "Kriterlerinizle eşleşen şablon bulunamadı.",
-    "downloadCount": "{{count}} indirmeler",
-    "actions": {
-      "useTemplate": "Şablonu Kullan"
     }
   },
   "scriptVersionHistory": {
@@ -1362,8 +1272,8 @@
       "title_other": "{{formatted}} komut dosyasını sil",
       "question_one": "“{{name}}” silinsin mi?",
       "question_other": "Bu {{formatted}} komut dosyası silinsin mi?",
-      "consequence_one": "Onu kullanan işler ve akışlar artık çalıştıramaz. Onayladıktan sonra 5 saniye boyunca geri alabilirsiniz.",
-      "consequence_other": "Onları kullanan işler ve akışlar artık çalıştıramaz. Onayladıktan sonra 5 saniye boyunca geri alabilirsiniz.",
+      "consequence_one": "Onu kullanan işler ve akışlar artık çalıştıramaz. Onayladıktan sonra 20 saniye boyunca geri alabilirsiniz.",
+      "consequence_other": "Onları kullanan işler ve akışlar artık çalıştıramaz. Onayladıktan sonra 20 saniye boyunca geri alabilirsiniz.",
       "skipped": "Silinemeyen komut dosyaları atlanır ve ardından adlarıyla bildirilir.",
       "waiting_one": "“{{name}}” siliniyor…",
       "waiting_other": "{{formatted}} komut dosyası siliniyor…",

@@ -322,8 +322,8 @@ export default function AiModels() {
           type="button"
           data-testid="ai-models-refresh"
           onClick={() => void handleRefresh()}
-          disabled={refreshing}
-          className="inline-flex items-center gap-2 rounded-md border px-3 py-2 text-sm disabled:opacity-50"
+          aria-disabled={refreshing || undefined}
+          className="inline-flex items-center gap-2 rounded-md border px-3 py-2 text-sm aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
         >
           {refreshing ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <RefreshCw className="h-4 w-4" aria-hidden="true" />}
           {t('admin.aiModels.refresh')}
@@ -402,6 +402,7 @@ export default function AiModels() {
                         type="button"
                         data-testid={`ai-models-row-${model.id}-edit`}
                         onClick={() => openEditor(model)}
+                        aria-label={t('settings:orgRecordControls.named', { action: t('admin.aiModels.edit'), name: model.displayName })}
                         className="inline-flex items-center gap-1 rounded border px-2 py-1 text-xs"
                       >
                         <Pencil className="h-3 w-3" aria-hidden="true" />

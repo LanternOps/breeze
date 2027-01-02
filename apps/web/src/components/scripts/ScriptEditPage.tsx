@@ -277,7 +277,7 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
     replaceUrl(`/scripts/${made.id}`);
   };
 
-  const cancel = useDiscardGuard({ dirty, busy: submitting || duplicating, onClose: () => setLeaving({ to: listAddress('scripts') }) });
+  const cancel = useDiscardGuard({ dirty, holdsPage: false, busy: submitting || duplicating, onClose: () => setLeaving({ to: listAddress('scripts') }) });
   const links = useAskedLinks(dirty, (to, saved) => (saved ? void navigateTo(to) : setLeaving({ to })));
 
   const duplicatingRef = useRef(false);
@@ -319,6 +319,7 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
   // Asked before the copy is made: the page goes to the copy, which takes the stored text.
   const duplicate = useDiscardGuard({
     dirty,
+    holdsPage: false,
     busy: submitting || duplicating,
     onClose: () => void handleDuplicate(),
     question: {

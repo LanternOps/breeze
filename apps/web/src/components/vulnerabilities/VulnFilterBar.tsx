@@ -74,6 +74,7 @@ export function VulnFilterBar({
         value={searchText}
         onChange={(e) => setSearchText(e.target.value)}
         placeholder={t(/* i18n-dynamic */ `vulnFilterBar.searchPlaceholder.${SEARCH_PLACEHOLDER_KEYS[searchScope]}`)}
+        aria-label={t(/* i18n-dynamic */ `vulnFilterBar.searchPlaceholder.${SEARCH_PLACEHOLDER_KEYS[searchScope]}`)}
         className="w-56 rounded-md border bg-background px-2 py-1 text-sm"
       />
       <label className="flex items-center gap-2 text-sm">

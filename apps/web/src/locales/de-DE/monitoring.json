@@ -62,7 +62,10 @@
     "builtInHint": "Von Breeze bereitgestellt. Schwellenwerte bearbeiten, deaktivieren oder löschen – er kommt nicht zurück.",
     "recommended": {
       "title": "Empfohlen",
-      "description": "Integrierte Monitore an eine Konfigurationsrichtlinie anhängen."
+      "description": "Integrierte Monitore an eine Konfigurationsrichtlinie anhängen.",
+      "notAttachedFor": "Nicht angehängt für: {{names}}",
+      "notAttachedForMore_one": "Nicht angehängt für: {{names}} und {{formatted}} weitere Organisation",
+      "notAttachedForMore_other": "Nicht angehängt für: {{names}} und {{formatted}} weitere Organisationen"
     },
     "attachedOne_one": "Er ist an {{formatted}} Konfigurationsrichtlinie angehängt: Seine Alarme enden auf den Geräten dieser Richtlinie.",
     "attachedOne_other": "Er ist an {{formatted}} Konfigurationsrichtlinien angehängt: Seine Alarme enden auf den Geräten dieser Richtlinien.",
@@ -503,7 +506,10 @@
       "loadPolicies": "Konfigurationsrichtlinien konnten nicht geladen werden."
     },
     "partnerWideGroups": "Alle Org. (partnerweit)",
-    "organizationGroups": "Organisationsgruppen"
+    "organizationGroups": "Organisationsgruppen",
+    "inactiveOption": "{{name}} ({{owner}}, inaktiv)",
+    "inactivePolicy": "Diese Konfigurationsrichtlinie ist inaktiv. Bis sie aktiv ist, wird nichts überwacht.",
+    "openPolicy": "Konfigurationsrichtlinie öffnen"
   },
   "policyTab": {
     "title": "Monitore",

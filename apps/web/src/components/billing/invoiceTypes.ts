@@ -239,8 +239,9 @@ export interface InvoiceDetail {
   source?: { contracts: { id: string; name: string }[]; quote: { id: string; quoteNumber: string | null } | null };
   branding?: InvoiceBranding;
   /** Whether the partner has an active Stripe Connect account (gates "Send
-   *  payment link"). Absent on older API responses → treated as not connected. */
-  stripeConnected?: boolean;
+   *  payment link"). `null` when it could not be read: then nobody is asked to
+   *  connect it. Absent on older API responses → treated as not connected. */
+  stripeConnected?: boolean | null;
   /** The connected Stripe account's cached settlement currency (ISO 4217,
    *  upper-case) — null when not connected or not cached yet. Read-only: the
    *  web never calls Stripe and never derives the warning below itself. */

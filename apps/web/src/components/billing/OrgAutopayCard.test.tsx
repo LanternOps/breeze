@@ -30,9 +30,9 @@ it('disables enrollment and names missing Stripe permissions even with a valid r
   }));
   render(<OrgAutopayCard orgId="11111111-1111-4111-8111-111111111111"/>);
   expect(await screen.findByTestId('autopay-request')).toBeDisabled();
-  expect(screen.getByTestId('autopay-request')).toHaveAccessibleDescription(/setup_intents_write/);
-  expect(screen.getByTestId('autopay-stripe-not-ready')).toHaveTextContent('setup_intents_write');
-  expect(screen.getByTestId('autopay-stripe-not-ready')).toHaveTextContent('mandates_read');
+  expect(screen.getByTestId('autopay-request')).toHaveAccessibleDescription(/SetupIntents \(write\), Mandates \(read\)/);
+  expect(screen.getByTestId('autopay-stripe-not-ready')).toHaveTextContent('SetupIntents (write), Mandates (read)');
+  expect(screen.getByTestId('autopay-stripe-not-ready')).not.toHaveTextContent(/_/);
 });
 
 it('uses the stored paused status when needs attention is projected over enrollment', async () => {

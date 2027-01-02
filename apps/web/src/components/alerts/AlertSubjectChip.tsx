@@ -1,6 +1,7 @@
 import { Cloud, Network } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
+import { NO_HEALTH_FILTERS, writeHealthFilters } from '../backup/backupHealthAddress';
 
 export type AlertSubjectFields = {
   ownerKind?: 'device' | 'topology_site' | 'backup_workload' | null;
@@ -16,9 +17,12 @@ export function isDeviceAlert<T extends AlertSubjectFields>(alert: T): alert is 
   return (!alert.ownerKind || alert.ownerKind === 'device') && typeof alert.deviceId === 'string' && alert.deviceId.length > 0;
 }
 
+/** Where a workload stands: the health list, among the rows that the backup providers report. */
+const WORKLOADS_HREF = `/backup${writeHealthFilters('#overview', { ...NO_HEALTH_FILTERS, source: 'provider' })}`;
+
 export function alertSubjectHref(alert: AlertSubjectFields): string | undefined {
   if (isDeviceAlert(alert)) return `/devices/${alert.deviceId}`;
-  if (alert.ownerKind === 'backup_workload') return '/backup';
+  if (alert.ownerKind === 'backup_workload') return WORKLOADS_HREF;
   if (alert.ownerKind === 'topology_site' && alert.topologySiteId) {
     return `/discovery#topology/site/${encodeURIComponent(alert.topologySiteId)}`;
   }

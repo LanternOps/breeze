@@ -1,5 +1,6 @@
 import '@/lib/i18n';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), handleSessionExpired: vi.fn(), registerOrgIdProvider: vi.fn() }));
@@ -56,9 +57,9 @@ describe('MyConnectedAppsPage — MCP tool list (#12429)', () => {
     routeFetch([row(id, uniform('full', 'full'))]);
     render(<MyConnectedAppsPage />);
     await screen.findByTestId(`connection-tool-list-${id}`);
-    expect(save(id)).toBeDisabled();
+    expect(save(id)).toHaveAttribute('aria-disabled', 'true');
     fireEvent.change(field(id), { target: { value: 'progressive' } });
-    expect(save(id)).not.toBeDisabled();
+    expect(save(id)).not.toHaveAttribute('aria-disabled');
     fireEvent.click(save(id));
     await waitFor(() => expect(patches()).toHaveLength(1));
     expect(patches()[0]![0]).toBe(`/me/oauth-clients/${encodeURIComponent(id)}/mcp-tool-list-mode`);
@@ -84,9 +85,9 @@ describe('MyConnectedAppsPage — MCP tool list (#12429)', () => {
     await screen.findByTestId('connection-tool-list-app-a');
     expect(field('app-a').value).toBe('mixed');
     expect(section('app-a').getByText(/have different values/)).toBeTruthy();
-    expect(save('app-a')).toBeDisabled();
+    expect(save('app-a')).toHaveAttribute('aria-disabled', 'true');
     fireEvent.change(field('app-a'), { target: { value: 'inherit' } });
-    expect(save('app-a')).not.toBeDisabled();
+    expect(save('app-a')).not.toHaveAttribute('aria-disabled');
     fireEvent.click(save('app-a'));
     await waitFor(() => expect(JSON.parse(String(patches()[0]![1]!.body))).toEqual({ mcp_tool_list_mode: null }));
   });
@@ -122,7 +123,7 @@ describe('MyConnectedAppsPage — MCP tool list (#12429)', () => {
     fireEvent.click(save('app-a'));
     await waitFor(() => expect(section('app-a').getByTestId('mcp-tool-list-effective').textContent).toBe('Shown now: Progressive — set on this connection'));
     expect(field('app-b').value).toBe('inherit');
-    expect(save('app-b')).not.toBeDisabled();
+    expect(save('app-b')).not.toHaveAttribute('aria-disabled');
 
     fireEvent.click(save('app-b'));
     expect(await screen.findByTestId('account-connected-apps-stale')).toBeInTheDocument();
@@ -153,11 +154,11 @@ describe('MyConnectedAppsPage — MCP tool list (#12429)', () => {
     fireEvent.change(field('app-a'), { target: { value: 'progressive' } });
     fireEvent.click(save('app-a'));
     await waitFor(() => expect(fetchMock.mock.calls.filter(([, init]) => !init?.method)).toHaveLength(2));
-    await waitFor(() => expect(field('app-a')).toBeEnabled());
+    await waitFor(() => expect(field('app-a')).not.toHaveAttribute('aria-disabled'));
     fireEvent.change(field('app-a'), { target: { value: 'full' } });
     await act(async () => finish(jsonResponse({ clients: [row('app-a', uniform('progressive', 'progressive'))], mcpToolListDefault: 'full' })));
     expect(field('app-a').value).toBe('full');
-    expect(save('app-a')).toBeEnabled();
+    expect(save('app-a')).not.toHaveAttribute('aria-disabled');
   });
 
   it('a saved choice can be changed back although the list could not be read again', async () => {
@@ -169,9 +170,9 @@ describe('MyConnectedAppsPage — MCP tool list (#12429)', () => {
     fireEvent.click(save('app-a'));
     await screen.findByTestId('account-connected-apps-stale');
     expect(field('app-a').value).toBe('progressive');
-    expect(save('app-a')).toBeDisabled();
+    expect(save('app-a')).toHaveAttribute('aria-disabled', 'true');
     fireEvent.change(field('app-a'), { target: { value: 'full' } });
-    expect(save('app-a')).toBeEnabled();
+    expect(save('app-a')).not.toHaveAttribute('aria-disabled');
     // The server has "progressive" now: "full" is chosen, not in effect.
     expect(section('app-a').queryByText('Shown now: Full — set on this connection')).toBeNull();
   });
@@ -197,7 +198,7 @@ describe('MyConnectedAppsPage: revoking an app', () => {
   it('names the app, sends the typed reason and says that it is done', async () => {
     routeFetch([row('App A', undefined)]);
     render(<MyConnectedAppsPage />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Revoke' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Revoke: App A' }));
     expect(await dialog()).toHaveTextContent('Revoke App A?');
     expect(await dialog()).toHaveTextContent('This is your only authorized app.');
     fireEvent.change(screen.getByLabelText('Reason (optional)'), { target: { value: ' not mine ' } });
@@ -210,7 +211,7 @@ describe('MyConnectedAppsPage: revoking an app', () => {
   it('asks before a typed reason is thrown away', async () => {
     routeFetch([row('App A', undefined)]);
     render(<MyConnectedAppsPage />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Revoke' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Revoke: App A' }));
     fireEvent.change(screen.getByLabelText('Reason (optional)'), { target: { value: 'not mine' } });
     fireEvent.keyDown(await dialog(), { key: 'Escape' });
     expect(await screen.findByTestId('settings-discard-dialog')).toBeInTheDocument();
@@ -222,7 +223,7 @@ describe('MyConnectedAppsPage: revoking an app', () => {
     render(<MyConnectedAppsPage />);
     await screen.findByTestId('connection-tool-list-app-b');
     fireEvent.change(field('app-b'), { target: { value: 'progressive' } });
-    fireEvent.click(screen.getAllByRole('button', { name: 'Revoke' })[0]!);
+    fireEvent.click(screen.getByRole('button', { name: 'Revoke: app-a' }));
     let finish: (r: Response) => void = () => {};
     fetchMock.mockImplementation(async (_input, init) =>
       (init?.method === 'POST' ? jsonResponse(null, 204) : new Promise<Response>((resolve) => { finish = resolve; })));
@@ -236,7 +237,7 @@ describe('MyConnectedAppsPage: revoking an app', () => {
   it.each(['late', 'not at all'])('takes a revoked app out at once when the list is read %s, and says that the next one is the last', async (when) => {
     routeFetch([row('App A', undefined), row('App B', undefined)]);
     render(<MyConnectedAppsPage />);
-    fireEvent.click((await screen.findAllByRole('button', { name: 'Revoke' }))[0]!);
+    fireEvent.click(await screen.findByRole('button', { name: 'Revoke: App A' }));
     fetchMock.mockImplementation((_input, init) => (init?.method === 'POST'
       ? Promise.resolve(jsonResponse(null, 204))
       : when === 'late' ? new Promise(() => {}) : Promise.resolve(jsonResponse({}, 500))));
@@ -244,14 +245,14 @@ describe('MyConnectedAppsPage: revoking an app', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     if (when !== 'late') await screen.findByTestId('account-connected-apps-stale');
     expect(screen.queryByText('App A')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Revoke' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Revoke: App B' }));
     expect(await dialog()).toHaveTextContent('This is your only authorized app.');
   });
 
   it('does not say that there is no app after the only one was revoked and the list could not be read again', async () => {
     routeFetch([row('App A', undefined)]);
     render(<MyConnectedAppsPage />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Revoke' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Revoke: App A' }));
     fetchMock.mockImplementation(async (_input, init) => (init?.method === 'POST' ? jsonResponse(null, 204) : jsonResponse({}, 500)));
     await confirm();
     await screen.findByTestId('account-connected-apps-stale');
@@ -263,7 +264,7 @@ describe('MyConnectedAppsPage: revoking an app', () => {
     fetchMock.mockImplementation(async (_input, init) =>
       (init?.method === 'POST' ? jsonResponse({ error: 'Try later' }, 429) : jsonResponse({ clients: [row('App A', undefined)] })));
     render(<MyConnectedAppsPage />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Revoke' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Revoke: App A' }));
     await confirm();
     await waitFor(() => expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'Try later' })));
     expect(await dialog()).toBeInTheDocument();
@@ -279,5 +280,41 @@ describe('MyConnectedAppsPage: revoking an app', () => {
     render(<MyConnectedAppsPage />);
     expect(await screen.findByText('Ihre verbundenen Apps konnten nicht geladen werden')).toBeInTheDocument();
     expect(document.body).not.toHaveTextContent('Request failed');
+  });
+});
+
+describe('MyConnectedAppsPage by keyboard', () => {
+  it('names the app on its buttons, and goes on at the next app after one was revoked', async () => {
+    const user = userEvent.setup();
+    let apps = ['App A', 'App B', 'App C'].map((id) => row(id, uniform('full', 'full')));
+    fetchMock.mockImplementation(async (_input, init) => {
+      if (init?.method !== 'POST') return jsonResponse({ clients: apps, mcpToolListDefault: 'full' });
+      apps = apps.filter((app) => app.clientId !== 'App B');
+      return jsonResponse(null, 204);
+    });
+    render(<MyConnectedAppsPage />);
+    (await screen.findByRole('button', { name: 'Revoke: App B' })).focus();
+    expect(screen.getByRole('button', { name: 'Save tool list: App C' })).toBeInTheDocument();
+    await user.keyboard('{Enter}');
+    (await screen.findByTestId('account-revoke-confirm')).focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(screen.queryByText('App B')).toBeNull());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Revoke: App C' })).toHaveFocus());
+  });
+
+  it('goes to the heading when the last app was revoked', async () => {
+    const user = userEvent.setup();
+    let apps = [row('App A', undefined)];
+    fetchMock.mockImplementation(async (_input, init) => {
+      if (init?.method !== 'POST') return jsonResponse({ clients: apps, mcpToolListDefault: 'full' });
+      apps = [];
+      return jsonResponse(null, 204);
+    });
+    render(<MyConnectedAppsPage />);
+    (await screen.findByRole('button', { name: 'Revoke: App A' })).focus();
+    await user.keyboard('{Enter}');
+    (await screen.findByTestId('account-revoke-confirm')).focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(screen.getByRole('heading', { level: 2 })).toHaveFocus());
   });
 });

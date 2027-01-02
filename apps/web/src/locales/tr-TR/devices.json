@@ -238,7 +238,8 @@
       "noExpected": "Atlandı — beklenen saat dilimi yok",
       "otherOrganization": "Gönderilmedi: cihaz artık bu raporun kuruluşunda değil.",
       "outcomes": "Komut sonuçları",
-      "checking": "Geçerli beklenen saat dilimi denetleniyor"
+      "checking": "Geçerli beklenen saat dilimi denetleniyor",
+      "needsPermission": "Burada saati eşitlemek veya saat dilimini ayarlamak için cihazlarda komut çalıştırma izniniz olmalıdır."
     },
     "enforcement": {
       "title": "En son saat ilkesi sonucu",
@@ -276,8 +277,6 @@
     "empty": "Henüz hiçbir değişiklik kaydedilmedi.",
     "emptyFiltered": "Filtrelerinizle eşleşen hiçbir değişiklik yok.",
     "loadMore": "Daha fazlasını yükle",
-    "filterType": "Türü Değiştir",
-    "filterAction": "Eylemi Değiştir",
     "allTypes": "Tüm Türler",
     "allActions": "Tüm Eylemler",
     "type_software": "Yüklü Yazılım",
@@ -293,10 +292,34 @@
     "action_modified": "Değiştirildi",
     "action_updated": "Güncellendi",
     "colWhen": "Ne zaman",
-    "colType": "Kategori",
-    "colAction": "Çalıştırma",
+    "colType": "Tür",
+    "colAction": "Eylem",
     "colSubject": "Konu",
-    "colChange": "Değiştir"
+    "colChange": "Değişiklik",
+    "fieldPair": "{{field}}: {{value}}",
+    "fieldName": "Ad",
+    "fieldVersion": "Sürüm",
+    "fieldVendor": "Yayıncı",
+    "fieldInstallLocation": "Yükleme konumu",
+    "fieldState": "Durum",
+    "fieldStartupType": "Başlangıç türü",
+    "fieldAccount": "Hesap",
+    "fieldType": "Tür",
+    "fieldPath": "Yol",
+    "fieldEnabled": "Etkin",
+    "fieldIpAddress": "IP adresi",
+    "fieldMacAddress": "MAC adresi",
+    "fieldIpType": "IP sürümü",
+    "fieldIsPrimary": "Birincil bağdaştırıcı",
+    "fieldStatus": "Durum",
+    "fieldSchedule": "Zamanlama",
+    "fieldCommand": "Komut",
+    "fieldFullName": "Tam ad",
+    "fieldDisabled": "Devre dışı",
+    "fieldLocked": "Kilitli",
+    "fieldModel": "Model",
+    "fieldCores": "Çekirdek",
+    "fieldBuild": "Derleme"
   },
   "addDeviceModal": {
     "cli": "cl",
@@ -440,6 +463,22 @@
   },
   "deviceActions": {
     "lockUnavailable": "Kilitlenemiyor: {{reasons}}",
+    "errors": {
+      "command": "Cihaz komutu gönderilemedi",
+      "wake": "Uyandırma komutu gönderilemedi",
+      "bulkCommand": "Toplu komut gönderilemedi",
+      "script": "Komut dosyası yürütülemedi",
+      "remove": "Cihaz çıkarılamadı",
+      "removalSettings": "Çıkarma ayarları yüklenemedi",
+      "link": "Cihazlar bağlanamadı",
+      "clearSessions": "Oturumlar temizlenemedi",
+      "listSessions": "Oturumlar listelenemedi",
+      "maintenance": "Bakım modu güncellenemedi",
+      "restore": "Cihazlar geri yüklenemedi",
+      "purgeStart": "Kalıcı silme başlatılamadı",
+      "purgeRead": "Kalıcı silme işleminin durumu okunamadı",
+      "forceReboot": "Cihaz zorla yeniden başlatılamadı"
+    },
     "moreActions": "Diğer işlemler",
     "unavailable": {
       "offline": "Cihaz çevrimdışı",
@@ -663,6 +702,7 @@
     "anomalyDetectionIsDisabledForThis": "Bu kuruluş için anormallik algılama devre dışı bırakıldı.",
     "anomalyDetectionDisabled": "Anormallik algılama devre dışı",
     "anomalyDetectionDisabledHint": "Bunu <orgLink>organizasyon ayarları</orgLink> → Yapay Zeka bölümünden açabilirsiniz.",
+    "anomalyDetectionDisabledOther": "Bunu yalnızca organizasyon ayarlarını değiştirebilen biri açabilir.",
     "showingTheLinkedAnomalyAndRecent": "Bağlantılı anormalliği ve yakın zamandaki anormallik geçmişini gösterme",
     "openSignalsDetectedFromMetricRollups": "Metrik toplamalardan açık sinyaller algılandı",
     "refreshAnomalies": "Anormallikleri yenile",
@@ -755,14 +795,11 @@
     }
   },
   "deviceBootPerformanceTab": {
-    "bootMetricsCollectionTriggeredDataWill": "Önyükleme ölçümleri koleksiyonu tetiklendi. Veriler bir sonraki önyükleme veya toplama döngüsünden sonra görünecektir.",
-    "failedToTriggerCollection": "Toplama tetiklenemedi",
     "desc": "açıklama",
     "asc": "artan",
     "loadFailed": "Önyükleme performansı verileri yüklenemedi",
     "noBootPerformanceData": "Önyükleme Performansı Verisi Yok",
-    "bootMetricsWillAppearAfterThe": "Önyükleme ölçümleri, aracı yeniden başlatma döngüsü sırasında bunları topladıktan sonra görünecektir.",
-    "collectNow": "Şimdi Topla",
+    "nextRecord": "Aracı her önyüklemeyi 2 ila 10 dakika sonra bir kez kaydeder. Bir sonraki kayıt, cihazın bir sonraki yeniden başlatılmasıyla gelir.",
     "bootPerformance": "Önyükleme Performansı",
     "bootTimeTrendsPhaseBreakdownAnd": "Önyükleme süresi eğilimleri, aşama dökümü ve başlangıç öğesi analizi.",
     "refresh": "Yenile",
@@ -1400,7 +1437,17 @@
       "removes_recovery_points": "Yerel anlık görüntüler silinir. Time Machine diski bağlı değilse bu cihazın başka geri yükleme noktası kalmaz."
     },
     "confirmMessage_one": "Bu cihazda {{count}} işlem çalıştırılacak. 90 dakikaya kadar sürebilir ve geri alınamaz.",
-    "confirmMessage_other": "Bu cihazda {{count}} işlem çalıştırılacak. Bazıları 90 dakikaya kadar sürebilir ve geri alınamaz."
+    "confirmMessage_other": "Bu cihazda {{count}} işlem çalıştırılacak. Bazıları 90 dakikaya kadar sürebilir ve geri alınamaz.",
+    "cancel": {
+      "action": "Temizliği iptal et",
+      "waiting": "İptal ediliyor. Cihazın başlattığı bir adım yine de tamamlanabilir; cihaz yanıt verene kadar bu ileti burada kalır.",
+      "before_start": "Cihaz başlamadan iptal edildi. Hiçbir şey temizlenmedi.",
+      "answered": "İptal edildi. Cihaz zaten başlamıştı ve yine de yaptıklarını bildirdi:",
+      "unreadable": "İptal edildi. Cihaz yanıt verdi ancak yanıtı okunamadı.",
+      "no_answer": "İptal edildi ancak cihaz yine de ne yaptığını bildirmedi.",
+      "requestFailed": "İptal isteği onaylanmadı. Ulaştıysa bu panel bunu birazdan gösterir.",
+      "failed": "İptal edildi. Cihaz bir hata bildirdi; bu nedenle yine de ne yaptığı bilinmiyor."
+    }
   },
   "deviceFilesystemTab": {
     "deviceIsOfflineScansRequireAConnectedAgent": "Cihaz çevrimdışı. Taramalar için bağlı bir aracı gerekir.",
@@ -1527,7 +1574,25 @@
     "filesystemScanFinished": "Dosya sistemi taraması tamamlandı",
     "storageHistoryLink": "Depolama geçmişi",
     "confirmMessage_one": "{{volume}} biriminden toplam {{size}} boyutundaki {{count}} öğe silinsin mi? Bu işlem çöp kutusunu atlar ve geri alınamaz.",
-    "confirmMessage_other": "{{volume}} biriminden toplam {{size}} boyutundaki {{count}} öğe silinsin mi? Bu işlem çöp kutusunu atlar ve geri alınamaz."
+    "confirmMessage_other": "{{volume}} biriminden toplam {{size}} boyutundaki {{count}} öğe silinsin mi? Bu işlem çöp kutusunu atlar ve geri alınamaz.",
+    "needsPermission": "Bu diski taramak veya temizlemek için cihazlarda komut çalıştırma izniniz olmalıdır.",
+    "noSnapshotYet": "Bu birim için henüz anlık görüntü yok.",
+    "coverage": {
+      "fullScan": "Tam Tarama",
+      "nextWhole": "Şimdi Analiz Edin, {{volume}} biriminin tamamını okur.",
+      "nextResumes": "{{volume}} şimdiye kadar kısmen okundu. Şimdi Analiz Edin tam taramayı sürdürür.",
+      "nextFolders_one": "Şimdi Analiz Edin yalnızca {{volume}} üzerinde daha önce bulunan en büyük klasörü okur ve sonucu burada gösterilenin yerini alır. Tam Tarama birimin tamamını okur.",
+      "nextFolders_other": "Şimdi Analiz Edin yalnızca {{volume}} üzerinde daha önce bulunan en büyük {{count}} klasörü okur ve sonucu burada gösterilenin yerini alır. Tam Tarama birimin tamamını okur.",
+      "runningWhole": "{{volume}} biriminin tamamı okunuyor.",
+      "runningFolders": "Yalnızca {{volume}} biriminin en büyük klasörleri okunuyor.",
+      "runningOther": "{{volume}} için zaten bir tarama çalışıyordu; yenisi başlatılmadı.",
+      "pictureWhole": "{{when}} tarandı: {{volume}} biriminin tamamı.",
+      "pictureIncomplete": "{{when}} tarandı: {{volume}}, ancak her şey okunamadı.",
+      "pictureFolders": "{{when}} tarandı: birimin tamamı değil, yalnızca {{volume}} biriminin en büyük klasörleri. Temizleme Önizlemesi de yalnızca bu klasörleri kapsar.",
+      "pictureUnknown": "{{when}} tarandı: {{volume}}.",
+      "lastFull": "Son tam tarama: {{when}}.",
+      "pictureSoFar": "{{when}} tarandı: {{volume}} şimdiye kadar kısmen okundu."
+    }
   },
   "deviceFilterToolbar": {
     "searchDevices": "Cihazları arayın"
@@ -2089,6 +2154,12 @@
       "added_one": "Gruba {{count}} cihaz eklendi.",
       "added_other": "Gruba {{count}} cihaz eklendi.",
       "addFailed": "Bu gruba cihaz eklenemedi"
+    },
+    "groupName": {
+      "edit": "Grup adını düzenle",
+      "label": "Grup adı",
+      "saved": "Grup adı kaydedildi.",
+      "failed": "Grup adı kaydedilemedi."
     }
   },
   "deviceList": {
@@ -2648,6 +2719,11 @@
     }
   },
   "devicePlaybookHistory": {
+    "chat": {
+      "started": "Bir sohbette başlatıldı",
+      "endNotRecorded": "Breeze, sohbetteki bir çalıştırmanın ne zaman bittiğini kaydetmez.",
+      "openConversation": "Konuşmayı aç"
+    },
     "duration": "Süre: {{duration}}",
     "empty": "Bu cihaz için oynatma kitabı yürütmesi bulunamadı.",
     "newestShown": "En yeni {{count}} oynatma kitabı çalıştırması gösteriliyor. Daha fazlası var.",
@@ -3424,6 +3500,9 @@
       "warranty": {
         "status": "Garanti Durumu"
       }
+    },
+    "descriptions": {
+      "groupId": "Grup üyeliği. Dinamik bir grup hariç tutulduğunda son değerlendirmedeki üyeleri kullanılır."
     }
   },
   "filterPreviewFooter": {
@@ -4504,6 +4583,14 @@
       "tagsPlaceholder": "Virgülle ayrılmış",
       "notes": "Notlar",
       "purchaseDate": "Satın alma tarihi"
+    },
+    "created": {
+      "title": "{{name}} oluşturuldu.",
+      "duplicate": "Bu kuruluştaki başka bir varlık zaten bu seri numarasına sahip.",
+      "duplicateNamed": "Başka bir varlık zaten bu seri numarasına sahip:",
+      "open": "Aç",
+      "openFailed": "{{name}} açılamadı. Tekrar deneyin.",
+      "unknown": "Yanıt gelmedi; {{name}} oluşturulmuş da olabilir, olmamış da. Yeniden Oluştur'u seçmeden önce listede arayın."
     }
   },
   "addNetworkAssetModal": {
@@ -6198,6 +6285,11 @@
       "error": "İnceleme listesi yüklenemedi: {{message}}",
       "retry": "Yeniden dene",
       "selectAllOrgs": "Bu grubun cihazlarını incelemek için tüm kuruluşları seçin."
+    },
+    "errors": {
+      "group": "Grup yüklenemedi ({{status}})",
+      "list": "İnceleme listesi yüklenemedi ({{status}})",
+      "changed": "İnceleme listesi yüklenirken grup değişti. Listeyi yeniden yükleyin."
     }
   },
   "restartBitLockerChoice": {
@@ -6516,5 +6608,18 @@
       "drift": "Sapmalar",
       "overLimit": "Bilinmiyor: cihaz saklanandan fazlasını bildirdi."
     }
+  },
+  "unknownOs": "Bilinmeyen işletim sistemi",
+  "linkVmHostModal": {
+    "title": "VM ana bilgisayarı + konuklar olarak bağla",
+    "description_one": "Ana sunucuyu seçin. Diğer cihaz, cihaz listesinde onun altında yer alan bir konuk VM olur; kendi envanteri ve geçmişiyle tam yönetilen bir uç nokta olarak kalır.",
+    "description_other": "Ana sunucuyu seçin. Diğer {{count}} cihaz, cihaz listesinde onun altında yer alan konuk VM’ler olur; her biri kendi envanteri ve geçmişiyle tam yönetilen bir uç nokta olarak kalır.",
+    "link": "Cihazları bağla"
+  },
+  "deviceRowBadges": {
+    "agentSilent": "Ana aracı {{duration}} süredir sessiz. Watchdog hâlâ bildirim gönderiyor: cihaz çalışıyor ancak aracı takılmış.",
+    "reliability": "Güvenilirlik {{score}}/100",
+    "reliabilityTrend": "Güvenilirlik {{score}}/100 · {{trend}}",
+    "reliabilityProvisional": "Güvenilirlik {{score}}/100 · geçici (yakın zamanda onarım veya yeniden kurulum)"
   }
 }

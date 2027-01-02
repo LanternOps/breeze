@@ -9,6 +9,7 @@ Moved verbatim from `CLAUDE.md` (2026-10-07). Read before running a scoped test,
 - **Shared**: Vitest — `packages/shared/vitest.config.ts`
 - **Two API processes**: Vitest against a running test-only stack, `apps/api/vitest.config.multi-api.ts` (`test:multi-api`), suite in `apps/api/src/__tests__/multiApi/`; see "Two API processes" below
 - **E2E**: Playwright Test (TypeScript), `data-testid` based — `e2e-tests/playwright.config.ts`, specs under `e2e-tests/tests/*.spec.ts`, Page Objects under `e2e-tests/pages/`. Tests query DOM via `data-testid` attributes only (not text/role/CSS) — see `e2e-tests/README.md` for the convention.
+- **No page wider than a phone**: `e2e-tests/playwright.narrow-windows.config.ts` opens 67 addresses of the built web application at 360 and 1280 px, with made-up API answers full of long names (`e2e-tests/narrow-windows/`), and fails when a page, or a dialog that is open, is wider than the window. Run it with `pnpm --filter @breeze/web build:prod && pnpm --dir e2e-tests exec playwright test --config=playwright.narrow-windows.config.ts`; no database or API is needed. `knownTooWide.ts` lists the pages that fail today and may only get shorter. A new page goes into `pages.ts` with words that only its own answer brings, and its answers into `answers/`
 
 ## Test File Placement
 - Place test files **alongside source files**, not in separate directories

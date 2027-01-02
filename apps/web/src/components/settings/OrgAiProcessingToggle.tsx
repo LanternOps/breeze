@@ -60,9 +60,10 @@ export default function OrgAiProcessingToggle({
         type="checkbox"
         data-testid="org-ai-external-processing"
         checked={checked}
-        disabled={busy}
+        // `toggle` takes no second change; `disabled` would drop the focus.
+        aria-disabled={busy || undefined}
         onChange={(e) => void toggle(e.target.checked)}
-        className="mt-0.5"
+        className="mt-0.5 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
       />
       <span>
         <span className="block text-sm font-medium">{t('orgSettingsPage.ai.externalProcessing')}</span>

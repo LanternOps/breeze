@@ -146,7 +146,7 @@ describe('RoutingSection (W05b)', () => {
   });
 
   it('labels a channel that no longer exists as a deleted channel instead of an id fragment (#12002)', () => {
-    renderSection([rule({ id: 'mixed', channelIds: ['ch-org', 'ch-gone-1234567'] })]);
+    renderSection([rule({ id: 'mixed', channelIds: ['ch-org', 'ch-gone-1234567'], missingChannelIds: ['ch-gone-1234567'] })]);
     const row = screen.getByTestId('routing-row-mixed');
     expect(row).toHaveTextContent('Org email');
     expect(within(row).getByTestId('routing-deleted-channel')).toHaveTextContent('Deleted channel');
@@ -155,7 +155,7 @@ describe('RoutingSection (W05b)', () => {
   });
 
   it('flags a rule whose channels are all deleted as having no live channels (#12002)', () => {
-    renderSection([rule({ id: 'gone', channelIds: ['ch-gone'] })]);
+    renderSection([rule({ id: 'gone', channelIds: ['ch-gone'], missingChannelIds: ['ch-gone'] })]);
     expect(within(screen.getByTestId('routing-row-gone')).getByTestId('routing-no-live-channels')).toHaveTextContent('No live channels');
     expect(within(screen.getByTestId('routing-row-gone')).queryByTestId('routing-no-channels')).toBeNull();
   });
@@ -170,7 +170,7 @@ describe('RoutingSection (W05b)', () => {
   });
 
   it('flags the Everything else row when every channel it names is deleted, but not when it is inbox only (#12002)', () => {
-    const { rerender } = renderSection([rule({ id: 'd-org', isDefault: true, channelIds: ['ch-gone'] })]);
+    const { rerender } = renderSection([rule({ id: 'd-org', isDefault: true, channelIds: ['ch-gone'], missingChannelIds: ['ch-gone'] })]);
     const def = screen.getByTestId('routing-row-default');
     expect(within(def).getByTestId('routing-deleted-channel')).toHaveTextContent('Deleted channel');
     expect(within(def).getByTestId('routing-no-live-channels')).toBeInTheDocument();
@@ -209,4 +209,67 @@ it('each button of a rule says what it does and to which rule', () => {
     expect(screen.getByRole('button', { name: `Delete: ${name}` })).toBeInTheDocument();
   }
   expect(within(screen.getByTestId('routing-row-default')).getByRole('button', { name: 'Edit: Everything else' })).toBeInTheDocument();
+});
+
+describe('RoutingSection: a channel that the list does not hold', () => {
+  const unlisted = (answer: () => Response | Promise<Response>) =>
+    fetchMock.mockImplementation(async (url: string) => (url.startsWith('/alerts/channels/') ? answer() : json({ data: [] })));
+  const partnerRule = (o: Partial<EditableRoutingRule>) => rule({ orgId: null, partnerId: 'p-1', missingChannelIds: [], ...o });
+  const all = { currentOrgId: null, isPartnerScope: true };
+
+  it('names the live channel of one organization, which the view of all organizations does not list', async () => {
+    unlisted(() => json({ id: 'ch-far', name: 'Northwind pager' }));
+    renderSection([partnerRule({ id: 'wide', channelIds: ['ch-partner', 'ch-far'] })], all);
+    const row = screen.getByTestId('routing-row-wide');
+    expect(within(row).queryByTestId('routing-deleted-channel')).toBeNull();
+    await waitFor(() => expect(row).toHaveTextContent('Send to: Partner NOC, Northwind pager'));
+    expect(fetchMock.mock.calls).toEqual([['/alerts/channels/ch-far']]);
+    // The page has no form to open for it.
+    expect(within(row).queryByRole('link', { name: 'Northwind pager' })).toBeNull();
+  });
+
+  it.each([404, 403, 500])('says that a channel is not known when it cannot be read (%s), and not that it is deleted', async (status) => {
+    // The names are drawn together, so the name of the other channel shows that this answer is in.
+    fetchMock.mockImplementation(async (url: string) => (url === '/alerts/channels/ch-named' ? json({ id: 'ch-named', name: 'Northwind pager' }) : json({ error: 'x' }, false, status)));
+    renderSection([partnerRule({ id: 'wide', channelIds: ['ch-far'] }), partnerRule({ id: 'second', channelIds: ['ch-named'] })], all);
+    await waitFor(() => expect(screen.getByTestId('routing-row-second')).toHaveTextContent('Northwind pager'));
+    const row = screen.getByTestId('routing-row-wide');
+    expect(row).toHaveTextContent('Send to: Unknown');
+    expect(row).not.toHaveTextContent('Deleted channel');
+    expect(within(row).queryByTestId('routing-no-live-channels')).toBeNull();
+  });
+
+  it('calls nothing deleted when an older server does not say what is', async () => {
+    fetchMock.mockImplementation(async (url: string) => (url === '/alerts/channels/ch-named' ? json({ id: 'ch-named', name: 'Northwind pager' }) : json({ error: 'x' }, false, 404)));
+    renderSection([rule({ id: 'old', channelIds: ['ch-far'] }), rule({ id: 'named', channelIds: ['ch-named'] }), rule({ id: 'd-org', isDefault: true, channelIds: ['ch-far'] })]);
+    await waitFor(() => expect(screen.getByTestId('routing-row-named')).toHaveTextContent('Northwind pager'));
+    expect(screen.getByTestId('routing-row-default')).toHaveTextContent('Send to: Unknown');
+    expect(screen.queryByTestId('routing-deleted-channel')).toBeNull();
+    expect(screen.queryByTestId('routing-no-live-channels')).toBeNull();
+  });
+
+  it('believes the answer about the rule over a list that still holds the channel, and asks for no deleted channel', () => {
+    renderSection([rule({ id: 'just', channelIds: ['ch-org', 'ch-gone'], missingChannelIds: ['ch-org', 'ch-gone'] })]);
+    const row = screen.getByTestId('routing-row-just');
+    expect(within(row).getAllByTestId('routing-deleted-channel')).toHaveLength(2);
+    expect(within(row).getByTestId('routing-no-live-channels')).toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('the question before the partner\'s default is used names each of its channels the same way', async () => {
+    fetchMock.mockImplementation(async (url: string) => (url === '/alerts/channels/ch-far' ? json({ id: 'ch-far', name: 'Northwind pager' }) : json({}, false, 404)));
+    renderSection([rule({ id: 'd-org', isDefault: true, missingChannelIds: [] }),
+      partnerRule({ id: 'd-partner', isDefault: true, channelIds: ['ch-partner', 'ch-far', 'ch-dark', 'ch-gone'], missingChannelIds: ['ch-gone'] })]);
+    fireEvent.click(screen.getByTestId('routing-default-use-partner'));
+    await waitFor(() => expect(screen.getByTestId('routing-delete-dialog')).toHaveTextContent('Send to: Partner NOC, Northwind pager, Unknown, Deleted channel'));
+  });
+
+  it('the search finds a rule by the name of such a channel', async () => {
+    unlisted(() => json({ id: 'ch-far', name: 'Northwind pager' }));
+    renderSection([partnerRule({ id: 'wide', name: 'Wide', channelIds: ['ch-far'] }), partnerRule({ id: 'near', name: 'Near', channelIds: ['ch-partner'] })], all);
+    await screen.findByText(/Northwind pager/);
+    fireEvent.change(screen.getByTestId('routing-search'), { target: { value: 'northwind' } });
+    await waitFor(() => expect(screen.queryByTestId('routing-row-near')).toBeNull());
+    expect(screen.getByTestId('routing-row-wide')).toBeInTheDocument();
+  });
 });

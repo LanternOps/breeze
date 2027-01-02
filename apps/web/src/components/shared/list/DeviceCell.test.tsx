@@ -127,15 +127,24 @@ describe('DeviceCell', () => {
     expect(screen.queryByTestId('device-cell-menu-dev-1')).toBeNull();
   });
 
-  it('a click on the cell does not reach the row', async () => {
+  // #14905: a stopped click never reached the page's router, and the whole page loaded anew.
+  it('a click on the menu reaches the document, and the row can tell it from its own', async () => {
     const user = userEvent.setup();
-    const onRow = vi.fn();
+    const openRecord = vi.fn();
+    const onDocument = vi.fn();
+    document.addEventListener('click', onDocument);
     render(
-      <div onClick={onRow}>
+      <div onClick={(e) => { if (!(e.target as Element).closest('[data-row-menu], [role="menu"]')) openRecord(); }}>
+        <span>elsewhere</span>
         <DeviceCell device={device} rowActions={{ row: ref, actions: [action('reboot')], permits: () => true }} />
       </div>,
     );
     await user.click(screen.getByTestId('device-cell-menu-dev-1'));
-    expect(onRow).not.toHaveBeenCalled();
+    await user.click(screen.getByTestId('device-cell-action-reboot-dev-1'));
+    document.removeEventListener('click', onDocument);
+    expect(onDocument).toHaveBeenCalledTimes(2);
+    expect(openRecord).not.toHaveBeenCalled();
+    await user.click(screen.getByText('elsewhere'));
+    expect(openRecord).toHaveBeenCalledTimes(1);
   });
 });

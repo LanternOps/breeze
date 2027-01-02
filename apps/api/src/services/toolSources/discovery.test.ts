@@ -289,7 +289,7 @@ describe('discoverSource', () => {
     expect(toolUpdateArgs.reviewNeeded).toBe(true);
   });
 
-  it('a listing missing a previously-enabled tool sets removedAt and puts the source in error', async () => {
+  it('a listing missing a previously-enabled tool turns that tool off and leaves the source usable, naming the tool', async () => {
     mockSourceLookup(makeSourceRow());
     mockExistingTools([
       {
@@ -310,7 +310,7 @@ describe('discoverSource', () => {
     const outcome = await discoverSource(SOURCE_ID, { clientFactory: () => fakeClient as any });
 
     expect(outcome.removed).toBe(1);
-    expect(outcome.status).toBe('error');
+    expect(outcome.status).toBe('active');
     expect(outcome.error).toContain('get_widget');
 
     const toolUpdateArgs = set.mock.calls[0]![0] as Record<string, unknown>;
@@ -318,9 +318,34 @@ describe('discoverSource', () => {
     expect(toolUpdateArgs.enabled).toBe(false);
 
     const sourceUpdateArgs = set.mock.calls[1]![0] as Record<string, unknown>;
-    expect(sourceUpdateArgs.status).toBe('error');
-    expect(sourceUpdateArgs.lastError).toContain('enabled tools removed by re-discovery');
-    expect(sourceUpdateArgs.lastError).toContain('get_widget');
+    // The resolver offers the tools of an 'active' source only: 'error' here took the others away as well.
+    expect(sourceUpdateArgs.status).toBe('active');
+    // The tool source page reads the names out of exactly this text.
+    expect(sourceUpdateArgs.lastError).toBe('enabled tools removed by re-discovery: get_widget');
+  });
+
+  it('a tool that was gone and is listed again stays off until a person enables it', async () => {
+    mockSourceLookup(makeSourceRow({ lastError: 'enabled tools removed by re-discovery: get_widget' }));
+    mockExistingTools([
+      {
+        id: 'tool-1', sourceId: SOURCE_ID, orgId: ORG_ID, partnerId: null,
+        name: 'get_widget', qualifiedName: 'acme__get_widget', description: 'fetch',
+        inputSchema: { type: 'object' }, outputSchema: null, annotations: {},
+        proposedTier: 3, tier: 3, enabled: false, reviewNeeded: false, revision: 'r1',
+        lastError: null, discoveredAt: new Date(), removedAt: new Date(), updatedAt: new Date(),
+      },
+    ]);
+    const { set } = mockUpdateCapture();
+    mockInsertCapture();
+    const fakeClient = {
+      initialize: vi.fn().mockResolvedValue({}),
+      listTools: vi.fn().mockResolvedValue([{ name: 'get_widget', inputSchema: { type: 'object' } }]),
+    };
+    await discoverSource(SOURCE_ID, { clientFactory: () => fakeClient as any });
+
+    expect(set.mock.calls[0]![0]).toMatchObject({ removedAt: null });
+    expect(set.mock.calls[0]![0]).not.toHaveProperty('enabled');
+    expect(set.mock.calls[1]![0]).toMatchObject({ status: 'active', lastError: null });
   });
 
   it('a bad tool name is upserted disabled, review-needed, and recorded as not addressable', async () => {
@@ -451,7 +476,7 @@ describe('discoverSource — openapi kind (W2)', () => {
     expect(outcome.skipped).toHaveLength(4);
   });
 
-  it('keeps a real error in last_error when the same run also has a server warning', async () => {
+  it('keeps the names of removed tools in last_error when the same run also has a server warning', async () => {
     mockSourceLookup(openapiRow());
     mockExistingTools([
       {
@@ -465,7 +490,7 @@ describe('discoverSource — openapi kind (W2)', () => {
     await discoverSource(SOURCE_ID, { specFetcher: vi.fn().mockResolvedValue(psaLike()) });
 
     const update = lastSourceUpdate(set);
-    expect(update.status).toBe('error');
+    expect(update.status).toBe('active');
     expect(update.lastError).toBe('enabled tools removed by re-discovery: vanished');
     expect(update.lastDiscoverySummary.warnings).toHaveLength(1);
   });

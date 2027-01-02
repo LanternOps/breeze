@@ -63,3 +63,21 @@ describe('RateLimitStatus — effective limits from the API (#6476)', () => {
     expect(queryByTestId('rate-limit-row-run_script')).toBeNull();
   });
 });
+
+describe('RateLimitStatus without the permission', () => {
+  it('says that there is no access, and not that it can be tried again', async () => {
+    fetchWithAuth.mockResolvedValue(jsonRes({ error: 'Permission denied' }, 403));
+    const { findByTestId, queryByTestId, queryByText } = renderIt();
+    expect(await findByTestId('rate-limits-denied')).toHaveTextContent('Access denied');
+    expect(queryByTestId('rate-limits-error')).toBeNull();
+    expect(queryByText(/try again/i)).toBeNull();
+  });
+});
+
+describe('RateLimitStatus: names', () => {
+  it('names the filter', async () => {
+    fetchWithAuth.mockResolvedValue(jsonRes({ orgId: 'org-1', multiplier: 1, limits: [{ toolName: 'run_script', baseLimit: 5, limit: 5, windowSeconds: 300 }] }));
+    const { findByRole } = renderIt();
+    expect(await findByRole('textbox')).toHaveAccessibleName('Filter rate limits...');
+  });
+});

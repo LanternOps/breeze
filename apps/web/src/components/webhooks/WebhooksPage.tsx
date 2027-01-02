@@ -9,12 +9,14 @@ import WebhookDeliveryHistory, { normalizeDelivery, type WebhookDelivery } from 
 import { fetchWithAuth, handleSessionExpired } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { ActionError, handleActionError, runAction } from '@/lib/runAction';
+import { showToast } from '../shared/Toast';
 import { formSecretValue, isMaskedSecret, MASKED_SECRET } from '@/lib/redactedSecret';
 import { Trans, useTranslation } from 'react-i18next';
 import { Dialog } from '../shared/Dialog';
 import { PageHeader } from '../shared/PageHeader';
 import { ErrorState, StateRegion } from '../shared/states';
 import { lastPage, ListPager } from '../shared/list/ListPager';
+import { useListFocus } from '../shared/list/useListFocus';
 import { parsePagedAnswer, shownPage, usePagedRead, type PagedAnswer } from '../shared/list/usePagedRead';
 import { fetchAllPages } from '@/lib/fetchAllPages';
 import { webhookEventLabel } from './webhookEventLabel';
@@ -101,6 +103,7 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
   // The newest request wins. A quiet one, after an action, keeps the list on
   // screen with its search and status filter.
   const listRequestRef = useRef(0);
+  const listReadingRef = useRef(false);
   // Read when a request starts: the filter may change while an action runs.
   const ownerScopeRef = useRef(ownerScope);
   ownerScopeRef.current = ownerScope;
@@ -109,6 +112,7 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
 
   const fetchWebhooks = useCallback(async ({ quiet = false }: { quiet?: boolean } = {}) => {
     const request = ++listRequestRef.current;
+    listReadingRef.current = true;
     try {
       if (!quiet) setLoading(true);
       setError(undefined);
@@ -129,7 +133,10 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
       if (request !== listRequestRef.current) return;
       setError(err instanceof Error ? err.message : stableT('longTail.webhooks.WebhooksPage.errors.generic'));
     } finally {
-      if (request === listRequestRef.current) setLoading(false);
+      if (request === listRequestRef.current) {
+        listReadingRef.current = false;
+        setLoading(false);
+      }
     }
   }, [stableT]);
 
@@ -285,6 +292,8 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
             : item
         )
       );
+      // A read that is still under way may hold the former status.
+      if (listReadingRef.current) void fetchWebhooks({ quiet: true });
     } catch (err) {
       handleActionError(err, errorFallback);
     }
@@ -363,8 +372,12 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
     };
   };
 
+  /** The window whose text is being sent: the form checks it first, so a second press can come before `submitting`. */
+  const sendingRef = useRef<number | null>(null);
   const handleSubmit = async (values: WebhookFormValues) => {
     const seq = openSeq.current;
+    if (sendingRef.current === seq) return;
+    sendingRef.current = seq;
     setSubmitting(true);
     setFormError(undefined);
 
@@ -387,9 +400,6 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
             body: JSON.stringify(requestPayload)
           }),
         errorFallback: t('longTail.webhooks.WebhooksPage.errors.saveWebhook'),
-        successMessage: modalMode === 'create'
-          ? t('longTail.webhooks.WebhooksPage.success.created')
-          : t('longTail.webhooks.WebhooksPage.success.updated'),
         onUnauthorized: handleSessionExpired,
       });
       const editedId = modalMode === 'edit' ? selectedWebhook?.id : undefined;
@@ -402,8 +412,15 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
         if (editedId) savesRef.current.delete(editedId);
       }
 
-      await fetchWebhooks({ quiet: true });
+      // The window first, then the message, then the list behind them.
       if (seq === openSeq.current) handleCloseModal();
+      showToast({
+        type: 'success',
+        message: modalMode === 'create'
+          ? t('longTail.webhooks.WebhooksPage.success.created')
+          : t('longTail.webhooks.WebhooksPage.success.updated'),
+      });
+      void fetchWebhooks({ quiet: true });
     } catch (err) {
       // runAction toasted the failure; also keep the inline message inside the
       // still-open form modal so it sits next to the fields being edited.
@@ -413,6 +430,7 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
         handleActionError(err, t('longTail.webhooks.WebhooksPage.errors.saveWebhook'));
       }
     } finally {
+      if (sendingRef.current === seq) sendingRef.current = null;
       if (seq === openSeq.current) setSubmitting(false);
     }
   };
@@ -421,6 +439,11 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
     if (!selectedWebhook) return;
 
     const seq = openSeq.current;
+    // The question and the row go at once; the list is read behind them.
+    const removeRow = () => {
+      if (seq === openSeq.current) handleCloseModal();
+      setWebhooks(prev => prev.filter(item => item.id !== selectedWebhook.id));
+    };
     setSubmitting(true);
     try {
       await runAction({
@@ -428,13 +451,13 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
           fetchWithAuth(`/webhooks/${selectedWebhook.id}`, {
             method: 'DELETE'
           }),
-        successMessage: t('longTail.webhooks.WebhooksPage.success.deleted', { name: selectedWebhook.name }),
         errorFallback: t('longTail.webhooks.WebhooksPage.errors.deleteWebhook'),
         onUnauthorized: handleSessionExpired,
       });
 
-      await fetchWebhooks({ quiet: true });
-      if (seq === openSeq.current) handleCloseModal();
+      removeRow();
+      showToast({ type: 'success', message: t('longTail.webhooks.WebhooksPage.success.deleted', { name: selectedWebhook.name }) });
+      void fetchWebhooks({ quiet: true });
     } catch (err) {
       // The page error banner is hidden while any modal is open (#3531), so
       // runAction's toast is the feedback; the delete modal stays open on a
@@ -442,8 +465,8 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
       // is already gone (deleted elsewhere) — retrying can't help, so close
       // the modal and refetch instead of leaving a stale row on screen (sweep A2).
       if (err instanceof ActionError && err.status === 404) {
-        await fetchWebhooks({ quiet: true });
-        if (seq === openSeq.current) handleCloseModal();
+        removeRow();
+        void fetchWebhooks({ quiet: true });
         return;
       }
       handleActionError(err, t('longTail.webhooks.WebhooksPage.errors.deleteWebhook'));
@@ -481,6 +504,9 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
       handleActionError(err, t('longTail.webhooks.WebhooksPage.errors.retryDelivery'));
     }
   };
+
+  const listRef = useRef<HTMLDivElement>(null);
+  useListFocus(listRef, t('longTail.webhooks.WebhooksPage.title'));
 
   if (loading) {
     return (
@@ -555,18 +581,20 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
         </div>
       )}
 
-      <WebhookList
-        webhooks={webhooks}
-        showTitle={!embedded}
-        ownerScope={ownerScope}
-        onOwnerScopeChange={changeOwnerScope}
-        onEdit={canManage ? handleEdit : undefined}
-        onDelete={canManage ? handleDelete : undefined}
-        onTest={canManage ? handleTest : undefined}
-        onToggle={canManage ? handleToggle : undefined}
-        onSelect={webhook => setActiveWebhookId(webhook.id)}
-        selectedWebhookId={activeWebhookId}
-      />
+      <div ref={listRef}>
+        <WebhookList
+          webhooks={webhooks}
+          showTitle={!embedded}
+          ownerScope={ownerScope}
+          onOwnerScopeChange={changeOwnerScope}
+          onEdit={canManage ? handleEdit : undefined}
+          onDelete={canManage ? handleDelete : undefined}
+          onTest={canManage ? handleTest : undefined}
+          onToggle={canManage ? handleToggle : undefined}
+          onSelect={webhook => setActiveWebhookId(webhook.id)}
+          selectedWebhookId={activeWebhookId}
+        />
+      </div>
 
       {activeWebhook ? (
         <div className="grid gap-6 2xl:grid-cols-[1.1fr_0.9fr]" data-testid="webhook-details-and-history">

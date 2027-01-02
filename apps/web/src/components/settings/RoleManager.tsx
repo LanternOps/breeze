@@ -709,13 +709,13 @@ export function RoleFormModal({
   }, [ownerOrgId]);
 
   const { requestClose, discardDialog } = useDiscardGuard({
-    dirty:
+    dirty: isOpen && (
       name !== (mode === 'clone' ? '' : role?.name || '') ||
       description !== initialDescription() ||
       permissionKeys(permissions) !== permissionKeys(role?.permissions || []) ||
       parentRoleId !== (role?.parentRoleId || null) ||
       forceMfa !== (role?.forceMfa === true) ||
-      (showOwnerScope && ownerScope !== 'partner'),
+      (showOwnerScope && ownerScope !== 'partner')),
     busy: loading,
     onClose: onCancel,
   });

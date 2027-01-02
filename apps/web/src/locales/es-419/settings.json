@@ -44,7 +44,9 @@
       "hideCost": "Ocultar costo",
       "notStarted": "Sin iniciar",
       "refreshFailed": "No se pudo actualizar la lista. Muestra las ejecuciones tal como estaban el {{time}}.",
-      "agentsFailed": "No se pudieron leer los agentes, por lo que este filtro no está completo."
+      "agentsFailed": "No se pudieron leer los agentes, por lo que este filtro no está completo.",
+      "openRun": "Abrir la ejecución: {{agent}}, {{time}}",
+      "queuedAt": "en cola desde {{time}}"
     },
     "detail": {
       "object": "ejecución del agente",
@@ -139,7 +141,7 @@
     },
     "stop": {
       "action": "Detener",
-      "ariaLabel": "Detener la ejecución de {{agent}}",
+      "ariaLabel": "Detener la ejecución: {{agent}}, {{time}}",
       "confirmTitle": "¿Detener esta ejecución?",
       "confirmBody": "La ejecución se detiene en su siguiente paso y no se ejecuta nada más. Lo que ya hizo no se deshace.",
       "confirmBodyAwaitingApproval": "Sus pasos de aprobación pendientes quedan para que un aprobador los resuelva o los deje vencer.",
@@ -226,7 +228,9 @@
     "transcriptClientLink": "Configuración de retención de IA de cliente",
     "transcriptAboveCeiling": "Su partner conserva las conversaciones de IA de técnicos durante un máximo de {{days}} días.",
     "partnerTranscriptHelp": "Elija cuánto tiempo se conservan las conversaciones de IA de técnicos, o consérvelas para siempre. Las organizaciones solo pueden acortarlo. Cuando la aplicación de la retención esté activada, las conversaciones más antiguas perderán sus mensajes, títulos y detalles de herramientas en la ejecución nocturna.",
-    "invalidDays": "Ingrese un número entero de días."
+    "invalidDays": "Ingrese un número entero de días.",
+    "save": "Guardar política de datos",
+    "discard": "Descartar"
   },
   "partnerServicePrincipals": {
     "title": "Principales de servicio",
@@ -1066,7 +1070,6 @@
     "seeBusinessReports": "Ver informes de negocio"
   },
   "partnerSettingsCard": {
-    "title": "Configuración de socios",
     "description": "Configure los valores predeterminados de MSP y la información de contacto."
   },
   "partnerCompany": {
@@ -1844,7 +1847,8 @@
     "deleteExpiredCountOne_other": "¿Eliminar {{count}} claves de inscripción caducadas de {{organization}}?",
     "deleteExpiredCountAll": "¿Eliminar {{count}} claves de inscripción caducadas?",
     "deleteExpiredCountAll_one": "¿Eliminar {{count}} clave de inscripción caducada?",
-    "deleteExpiredCountAll_other": "¿Eliminar {{count}} claves de inscripción caducadas?"
+    "deleteExpiredCountAll_other": "¿Eliminar {{count}} claves de inscripción caducadas?",
+    "newKeyLabel": "Clave nueva, se muestra una sola vez"
   },
   "emailTemplates": {
     "title": "Plantillas de correo",
@@ -1874,6 +1878,7 @@
       "partner_name": "Nombre de la empresa",
       "portal_url": "URL del portal",
       "email_only_hint": "Aviso solo por correo",
+      "reply_hint": "Aviso para responder por correo",
       "resolution_note": "Nota de resolución",
       "quote_number": "Número de cotización",
       "quote_title": "Título de la propuesta",
@@ -2549,8 +2554,8 @@
           "description": "Los clientes pueden abrir y realizar un seguimiento de los tickets de soporte desde el portal."
         },
         "enableAssetCheckout": {
-          "label": "Pago de activos",
-          "description": "Los clientes pueden retirar y volver a ingresar los dispositivos."
+          "label": "Préstamo de activos",
+          "description": "Agrega una página de solo lectura, “Equipment”, con los dispositivos prestados a la persona que inició sesión. Todavía no es posible retirar ni devolver dispositivos en el portal."
         },
         "enableSelfService": {
           "label": "Autoservicio",
@@ -2566,6 +2571,13 @@
       "title": "Visibilidad",
       "description": "Elija qué información de servicio puede ver este cliente en el portal.",
       "enableAll": "Habilitar toda la visibilidad",
+      "notes": {
+        "needsOff": "Requiere “{{parent}}”, que está desactivado. Actívelo primero.",
+        "needs": "Requiere “{{parent}}”.",
+        "noEffect": "Está activado, pero no tiene efecto mientras “{{parent}}” esté desactivado.",
+        "alsoOff": "También se desactivaron, porque lo requieren: {{names}}.",
+        "noPage": "Todavía sin efecto visible: el portal del cliente no tiene una página para esto. Mientras está activado, los inicios de sesión del portal ya pueden leer estos datos a través de la interfaz (API) del portal."
+      },
       "toggles": {
         "enableDevices": {
           "label": "Dispositivos",
@@ -2605,19 +2617,19 @@
         },
         "enableHardwareHealth": {
           "label": "Salud del hardware",
-          "description": "Muestra la salud de los componentes, los eventos, los discos y la batería de los equipos de su cliente."
+          "description": "Salud de los componentes, eventos, discos y batería de los equipos de su cliente."
         },
         "enableHardwareInventory": {
           "label": "Inventario de hardware",
-          "description": "Muestra fabricante, modelo, procesador, memoria, adaptadores de red y cantidad de conexiones de las máquinas de su cliente."
+          "description": "Fabricante, modelo, procesador, memoria, adaptadores de red y cantidad de conexiones de los equipos de su cliente."
         },
         "enablePerformanceMetrics": {
           "label": "Métricas de rendimiento",
-          "description": "Muestra tendencias de rendimiento de CPU, memoria, disco y red de solo lectura para los equipos de su cliente."
+          "description": "Tendencias de solo lectura del rendimiento de CPU, memoria, disco y red de los equipos de su cliente."
         },
         "enableSoftwareInventory": {
           "label": "Inventario de software",
-          "description": "Muestra nombre, versión, proveedor, fecha de instalación y última observación del software en los dispositivos de su cliente."
+          "description": "Nombre, versión, proveedor, fecha de instalación y última observación del software en los dispositivos de su cliente."
         },
         "enableNetworkVisibility": {
           "label": "Visibilidad de red",
@@ -2629,15 +2641,15 @@
         },
         "enableNetworkAlerts": {
           "label": "Alertas de red",
-          "description": "Muestra en el portal del cliente la cantidad de alertas activas y los tickets abiertos vinculados a los activos de red."
+          "description": "Cantidad de alertas activas y tickets abiertos vinculados de los activos de red."
         },
         "enablePatchDetail": {
           "label": "Detalle de parches",
-          "description": "Muestra a todos los inicios de sesión del portal de esta organización los parches pendientes, instalados y fallidos de cada dispositivo (título, gravedad, versión, enlace KB). Esto revela qué equipos no tienen parches. No se activa con Activar toda la visibilidad."
+          "description": "Parches pendientes, instalados y fallidos de cada dispositivo (título, gravedad, versión, enlace KB), para todos los inicios de sesión del portal de esta organización. Esto revela qué equipos no tienen parches. No se activa con Activar toda la visibilidad."
         },
         "enableVulnerabilityDetail": {
           "label": "Detalle de vulnerabilidades",
-          "description": "Muestra a cada inicio de sesión del portal de esta organización los hallazgos CVE de cada dispositivo y su gravedad (ID de CVE, descripción, gravedad, puntaje CVSS, disponibilidad de parche, estado). Esto revela qué equipos son vulnerables. No se activa con Activar toda la visibilidad."
+          "description": "Hallazgos CVE de cada dispositivo y su gravedad (ID de CVE, descripción, gravedad, puntaje CVSS, disponibilidad de parche, estado), para todos los inicios de sesión del portal de esta organización. Esto revela qué equipos son vulnerables. No se activa con Activar toda la visibilidad."
         },
         "enablePhysicalPlacement": {
           "label": "Ubicación física",
@@ -2645,7 +2657,7 @@
         },
         "enableHourBlock": {
           "label": "Horas de soporte",
-          "description": "Muestra las horas prepagadas del bloque usadas y restantes dentro de la sección de uso de soporte del cliente. Requiere Uso de soporte. No se activa al habilitar toda la visibilidad."
+          "description": "Muestra las horas prepagadas del bloque usadas y restantes dentro de la sección de uso de soporte del cliente. No se activa al habilitar toda la visibilidad."
         }
       }
     },
@@ -5449,8 +5461,8 @@
           "merge": "Combinar tickets",
           "merge_preview": "Previsualizar la combinación de tickets",
           "move_org": "Mover un ticket a otra organización",
-          "start_timer": "Iniciar el temporizador de un ticket",
-          "stop_timer": "Detener el temporizador de un ticket",
+          "start_timer": "Iniciar el cronómetro de un ticket",
+          "stop_timer": "Detener el cronómetro de un ticket",
           "unlink_alert": "Desvincular una alerta de un ticket",
           "unlink_ticket": "Desvincular tickets relacionados",
           "update_fields": "Actualizar los campos del ticket",
@@ -5868,7 +5880,8 @@
       "expirationInvalid": "Ingrese una fecha de vencimiento válida",
       "expirationPast": "La fecha de vencimiento debe ser hoy o posterior",
       "rateLimitInvalid": "El límite de solicitudes debe ser 1 o más",
-      "scopesRequired": "Seleccione al menos un alcance"
+      "scopesRequired": "Seleccione al menos un alcance",
+      "rateLimitWhole": "Ingrese un número entero, 1 o más"
     },
     "readCustomFieldValues": "Leer los valores de los campos personalizados de los dispositivos",
     "writeCustomFieldValues": "Cambiar los valores de los campos personalizados de los dispositivos",
@@ -6271,8 +6284,6 @@
     "lastUsed": "último usado",
     "never": "Nunca",
     "requestFailed": "Solicitud fallida ({{status}})",
-    "notEnabledTitle": "Las apps conectadas no están habilitadas en este servidor",
-    "notEnabledBody": "MCP OAuth está deshabilitado en este servidor. Configure MCP_OAUTH_ENABLED=true y reinicie la API para permitir apps conectadas.",
     "revokeConfirm": "¿Revocar el acceso a {{name}}? Su token de acceso dejará de funcionar en 10 minutos.",
     "revokeConfirmPeople_one": "¿Revocar el acceso de {{name}}? La usa: {{people}}. El acceso mediante esta aplicación terminará en un plazo de 10 minutos y esa persona deberá autorizarla de nuevo para seguir usándola.",
     "revokeConfirmPeople_other": "¿Revocar el acceso de {{name}}? La usan: {{people}}. El acceso mediante esta aplicación terminará en un plazo de 10 minutos y cada persona deberá autorizarla de nuevo para seguir usándola.",
@@ -7027,7 +7038,8 @@
     "lastTestSucceeded": "La última prueba fue exitosa",
     "lastTestFailed": "La última prueba falló",
     "configured": "Configurado",
-    "notConfigured": "No configurado"
+    "notConfigured": "No configurado",
+    "belowCost": "{{summary}} — venta por debajo del costo"
   },
   "tdSynnexEcExpressPanel": {
     "marginUnavailableCostIn": "Costo en {{currency}} — margen no disponible",
@@ -7435,7 +7447,7 @@
       "notifications": "Notificaciones",
       "notificationsDescription": "Correo electrónico, Slack, webhooks",
       "ticketing": "Gestión de tickets",
-      "ticketingDescription": "SLA y anulaciones de facturación",
+      "ticketingDescription": "SLA, horario laboral y aprobación del cliente",
       "ai": "IA",
       "aiDescription": "Presupuesto, límites de frecuencia y modo de aprobación de Breeze AI"
     },
@@ -7642,7 +7654,7 @@
       "editProvisioning": "Detalles de aprovisionamiento",
       "saveDetails": "Guardar detalles",
       "cancelEdit": "Cancelar",
-      "reviewSubmit": "Validar y enviar",
+      "reviewSubmit": "Revisar y enviar",
       "reconcile": "Conciliar",
       "completed": "Pedido completado"
     },
@@ -7661,7 +7673,6 @@
       "lineAdded": "Producto agregado al pedido",
       "lineUpdated": "Detalles de aprovisionamiento guardados",
       "lineRemoved": "Línea de pedido eliminada",
-      "preflightPassed": "Validación de Pax8 aprobada",
       "submitted": "Pedido de Pax8 enviado",
       "submitNeedsAttention": "Algunos elementos necesitan atención",
       "reconciled": "Pedido de Pax8 conciliado"
@@ -7680,7 +7691,30 @@
       "removeLine": "No se pudo quitar la línea del pedido.",
       "preflight": "Falló la validación de Pax8.",
       "submit": "No se pudo enviar el pedido de Pax8.",
-      "reconcile": "No se pudo conciliar el pedido de Pax8."
+      "reconcile": "No se pudo conciliar el pedido de Pax8.",
+      "submitNotKnown": "No se sabe si Pax8 recibió este pedido. Revisa este pedido y los pedidos en Pax8 antes de volver a enviarlo.",
+      "orderChanged": "Este pedido cambió desde que lo abriste. Revísalo de nuevo antes de enviarlo. No se pidió nada.",
+      "notOrdered": "No se pudo volver a leer el pedido. No se pidió nada. Inténtalo de nuevo.",
+      "nothingOrdered": "No se pidió nada.",
+      "submitRefused": {
+        "restage": "Un cambio de cantidad ya no coincide con el contrato en Breeze. Quítalo del pedido y vuelve a prepararlo.",
+        "contractLineChanged": "Una suscripción de este pedido ahora está vinculada a otra línea de contrato. Quítala del pedido y vuelve a prepararla.",
+        "contractLineMissing": "La línea de contrato de un elemento de este pedido ya no existe.",
+        "baseline": "No se pudo registrar la cantidad del contrato antes del pedido. Inténtalo de nuevo.",
+        "running": "Otro envío de este pedido está en curso o no terminó."
+      }
+    },
+    "submitQuestion": {
+      "title": "¿Hacer este pedido en Pax8?",
+      "message": "El pedido para {{customer}} se envía a Pax8 en cuanto confirmes. No puedes retirarlo desde aquí.",
+      "messageNoName": "El pedido para esta organización se envía a Pax8 en cuanto confirmes. No puedes retirarlo desde aquí.",
+      "confirm": "Hacer pedido",
+      "quantity": "Cantidad: {{quantity}}",
+      "checked": "Pax8 revisó las suscripciones nuevas y no encontró errores.",
+      "notChecked": "Pax8 solo revisa las suscripciones nuevas antes de un pedido. Los cambios de cantidad y las cancelaciones no se revisaron.",
+      "noPrice": "Esta página no sabe cuánto cuesta el pedido completo. Lo ves en Pax8.",
+      "namesMissing": "Una suscripción cuyo nombre no se conoce aparece con su ID de Pax8.",
+      "quantityChange": "Cantidad: {{quantity}} (antes: {{before}})"
     }
   },
   "orgTicketSettingsEditor": {
@@ -8897,7 +8931,7 @@
     "saveFailed": "No se pudo guardar la configuración de seguimiento de tiempo",
     "minSessionRange": "La duración mínima de la sesión debe estar entre {{min}} y {{max}} segundos",
     "mergeGapRange": "El intervalo de fusión debe estar entre {{min}} y {{max}} minutos",
-    "locationEnabledLabel": "Sugerir un temporizador cuando un técnico llega al sitio de un cliente",
+    "locationEnabledLabel": "Sugerir un cronómetro cuando un técnico llega al sitio de un cliente",
     "locationHelp": "Cada técnico también debe permitir la ubicación en su teléfono. La ubicación se verifica en el teléfono y nunca se envía a Breeze.",
     "radiusLabel": "Radio de llegada predeterminado (m)",
     "radiusRange": "El radio de llegada debe estar entre {{min}} y {{max}} metros",
@@ -9377,7 +9411,7 @@
   },
   "characterKeyShortcuts": {
     "title": "Atajos de una sola tecla",
-    "description": "Atajos de una sola tecla como g y luego d, c y luego c, /, ? y las teclas de la cola de tickets. Desactívalos si entran en conflicto con un lector de pantalla o la entrada por voz. Ctrl/Cmd+K no se ve afectado.",
+    "description": "Atajos de una sola tecla como g y luego d, c y luego c, /, ? y las teclas de la cola de tickets. Desactívalos si entran en conflicto con un lector de pantalla o la entrada por voz. Ctrl/Cmd+K, las flechas, Inicio, Fin y Entrar no se ven afectados.",
     "label": "Activar los atajos de una sola tecla",
     "enabledToast": "Atajos de una sola tecla activados",
     "disabledToast": "Atajos de una sola tecla desactivados",
@@ -9642,6 +9676,8 @@
       "addTags": "Agregar etiquetas",
       "noChange": "Sin cambios",
       "unavailableUser": "Usuario no disponible",
+      "userNotRead": "Técnico guardado; no se pudo leer el nombre",
+      "usersDenied": "No tienes acceso a la lista de usuarios, por lo que aquí no puedes elegir un técnico.",
       "unavailableStatus": "Estado no disponible",
       "unavailableCategory": "Categoría no disponible",
       "categoryOff": "{{name}} (desactivada)",

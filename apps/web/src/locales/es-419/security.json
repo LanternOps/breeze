@@ -151,12 +151,16 @@
     "tempPasswordAlreadyRevealed": "La contraseña temporal ya fue revelada.",
     "tempPasswordCopied": "Copiado",
     "tempPasswordCopy": "Copiar",
+    "tempPasswordCopyFailed": "La contraseña no se copió. Selecciónela arriba y cópiela a mano antes de cerrar esta ventana.",
     "tempPasswordExpired": "La contraseña temporal expiró sin ser revelada.",
     "tempPasswordForbidden": "Solo el técnico que solicitó este restablecimiento puede revelar la contraseña.",
+    "tempPasswordLeave": "La contraseña temporal sigue abierta y no se volverá a mostrar. ¿Salir de esta página?",
     "tempPasswordReveal": "Revelar contraseña temporal",
     "tempPasswordRevealFailed": "No se pudo revelar la contraseña temporal",
+    "tempPasswordRevealing": "Revelando la contraseña temporal…",
     "tempPasswordShownOnce": "Guárdala ahora — no se volverá a mostrar. El usuario deberá cambiarla en su próximo inicio de sesión.",
     "tempPasswordTitle": "Contraseña temporal",
+    "tempPasswordUnavailable": "Esta contraseña temporal ya no está disponible. Restablezca la contraseña otra vez para obtener una nueva.",
     "tier3ApprovalHistory": "Acciones que necesitan aprobación",
     "toolInput": "Entrada de herramienta",
     "wait": "Esperar: {{duration}}"
@@ -578,7 +582,6 @@
     "reopen": "Reabrir",
     "reopenDone": "«{{title}}» está abierta de nuevo para {{org}}.",
     "reopensOnReading": "Una recomendación completada se vuelve a abrir cuando una lectura posterior aún muestra el problema. Una descartada sigue así hasta que la reabra.",
-    "next": "Siguiente",
     "loadFailed": "No se pudieron cargar las recomendaciones",
     "urgentCountFailed": "No se pudieron contar las recomendaciones abiertas críticas y altas.",
     "notMeasuredTitle": "Aún no hay datos",
@@ -602,10 +605,8 @@
       "defaultAccounts": "Cuentas de administrador predeterminadas",
       "criticalPatches": "Dispositivos a los que ahora les faltan parches críticos"
     },
-    "pageOf": "Página {{page}} de {{totalPages}}",
     "passwordPolicy": "Política de contraseñas",
     "patchCompliance": "Cumplimiento de parches",
-    "previous": "Anterior",
     "prioritizedRemediationGuidance": "Orientación de remediación priorizada",
     "securityRecommendations": "Recomendaciones de seguridad",
     "total": "Total",
@@ -879,7 +880,8 @@
     "oneDevice": "Un dispositivo",
     "stateActive": "En cola o en ejecución",
     "stateAll": "Todos los escaneos",
-    "stateEnded": "Finalizados"
+    "stateEnded": "Finalizados",
+    "selectionMode": "Cantidad de dispositivos"
   },
   "threatFilters": {
     "search": "Buscar amenazas",
@@ -1167,6 +1169,11 @@
         "label": "Eventos de riesgo recientes",
         "description": "Eventos de riesgo registrados para este usuario en los últimos días."
       }
+    },
+    "riskStart": {
+      "own": "Esta organización considera un riesgo una puntuación de {{score}} o más.",
+      "standard": "Se muestran todas las organizaciones. Aquí se considera un riesgo una puntuación de {{score}} o más, el umbral estándar. Una organización puede tener el suyo.",
+      "unread": "No se pudo leer el umbral de riesgo de esta organización. En su lugar se usa el estándar, {{score}}."
     }
   },
   "securityVulnerabilitiesPage": {
@@ -1587,6 +1594,7 @@
       "enabled": "activado"
     },
     "description": "Las políticas de software se evalúan primero: una coincidencia entre la lista permitida y la lista bloqueada decide antes que estas reglas. Luego, las reglas se ejecutan en orden de prioridad (las más bajas primero); el primer partido decide.",
+    "requiresManagePolicy": "Solo los usuarios con el permiso pam.manage_policy pueden cambiar las reglas y el veredicto predeterminado.",
     "actions": {
       "addRule": "Agregar regla",
       "reapprove": "Volver a aprobar"
@@ -1596,6 +1604,7 @@
       "requireApproval": "Requerir aprobación",
       "autoDeny": "Denegación automática",
       "help": "Veredicto cuando una elevación no coincide con ninguna política o regla.",
+      "discard": "Descartar",
       "orgRequired": "El veredicto predeterminado se define por organización. Selecciona una para verlo y cambiarlo."
     },
     "empty": {
@@ -1731,7 +1740,8 @@
         "descriptionOptional": "Descripción (opcional)",
         "signers": "Firmantes",
         "signersHelp": "Un firmante de Authenticode (asunto CN) por fila; coincide sin distinguir entre mayúsculas y minúsculas.",
-        "signerPlaceholder": "p.ej. Corporación Microsoft"
+        "signerPlaceholder": "p.ej. Corporación Microsoft",
+        "signerNumber": "Firmante {{number}}"
       },
       "actions": {
         "removeSigner": "Quitar firmante",
@@ -2085,7 +2095,9 @@
       "httpBasicUsername": "HTTP Nombre de usuario básico",
       "httpBasicPassword": "HTTP Contraseña básica",
       "piholeVersion": "Versión de Pi-hole",
-      "appPassword": "Contraseña de aplicación"
+      "appPassword": "Contraseña de aplicación",
+      "syncIntervalOptional": "Intervalo de sincronización en minutos (opcional)",
+      "syncIntervalHint": "De {{min}} a {{max}}. Vacío: {{standard}}. Breeze revisa cada {{check}} minutos qué integraciones deben sincronizarse, por lo que una sincronización puede empezar hasta {{check}} minutos más tarde de lo que indica el intervalo. El intervalo no se puede cambiar después de agregar la integración."
     },
     "placeholders": {
       "displayName": "p.ej. Puerta de enlace Acme HQ",
@@ -3350,7 +3362,10 @@
         "compileFailed": "Este conjunto no compila con sus reglas actuales, así que no se escaneó nada:",
         "bodyTimeout": "La carga tardó demasiado. Inténtelo de nuevo.",
         "unexpected": "No se pudo completar la prueba. Inténtelo de nuevo."
-      }
+      },
+      "matched": "Coincidieron {{count}} reglas.",
+      "matched_one": "Coincidió {{count}} regla.",
+      "matched_other": "Coincidieron {{count}} reglas."
     },
     "severity": {
       "low": "Baja",
@@ -3577,6 +3592,15 @@
     "message": "Breeze crea un incidente de seguridad en Respuesta de seguridad a partir de este hallazgo. Nada cambia en el dispositivo.",
     "confirm": "Crear incidente",
     "created": "Se creó el incidente de seguridad.",
-    "open": "Abrir incidente"
+    "open": "Abrir incidente",
+    "promoteNamed": "Promover a incidente: {{target}}",
+    "openNamed": "Abrir incidente: {{target}}"
+  },
+  "vulnExplanations": {
+    "risk": "Puntuación de prioridad de Breeze (0–100): la puntuación CVSS llevada a una escala de 100, más un aumento por la probabilidad de explotación (EPSS). Las CVE con explotación conocida (KEV) nunca bajan de 85. Cuanto más alta, antes hay que corregir.",
+    "cvss": "Puntuación de gravedad estándar del sector (0–10): indica cuánto daño causaría una explotación, no qué tan probable es.",
+    "epss": "Probabilidad de explotación en los próximos 30 días (EPSS de FIRST.org).",
+    "kev": "Figura en el catálogo Known Exploited Vulnerabilities de CISA: se explota activamente en ataques reales.",
+    "patch": "Listo: hay un parche gestionado pendiente en el dispositivo y aprobado; Remediar lo instala. Actualizar a la última versión: el proveedor tiene una solución, pero no hay ningún parche gestionado aprobado pendiente; actualice el software directamente. —: todavía no se conoce ninguna solución."
   }
 }

@@ -244,6 +244,7 @@
     "title": "Desligar uma pessoa",
     "close": "Fechar",
     "notAllowed": "Sua função não permite iniciar esta receita.",
+    "missingPermissions": "Permissões ausentes: {{permissions}}.",
     "unnamedContact": "Contato sem nome",
     "unnamedSite": "Local sem nome",
     "person": {

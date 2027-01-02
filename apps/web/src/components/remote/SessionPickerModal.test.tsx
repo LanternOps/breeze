@@ -209,3 +209,12 @@ describe('SessionPickerModal', () => {
     await waitFor(() => expect(screen.getByTestId('session-picker-error')).toBeDefined());
   });
 });
+
+describe('SessionPickerModal: names', () => {
+  it('names the button that closes it', async () => {
+    const onClose = vi.fn();
+    render(<SessionPickerModal isOpen deviceId="dev-1" purpose="desktop" onSelect={vi.fn()} onClose={onClose} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Close' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});

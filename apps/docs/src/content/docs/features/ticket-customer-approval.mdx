@@ -18,7 +18,7 @@ This feature is **off until a partner turns it on**. Nothing about timers, time 
 1. A ticket has a **budget** (hours, an amount, or both) and/or a work type marked **after-hours**.
 2. When a billable time entry would cross the budget, or uses an after-hours work type that has no consent covering it, Breeze records the entry and marks it **Awaiting customer approval**.
 3. A **request** is created for the customer. Designated approvers decide it from the customer portal, or staff record the decision on the customer's behalf.
-4. On approval, the held entries are re-checked against the new ceiling and released to normal billing. On denial or expiry they stay held until staff resolve them. On cancellation they are checked again.
+4. On approval, the held entries are re-checked against the new ceiling and released to normal billing. On denial or expiry they stay held until staff resolve them. When staff cancel the request, they are checked again at once: what fits is released, and the customer is asked again about the rest.
 
 Breeze never refuses to *record* work that already happened. The hold applies to billing, and the server enforces it: a held entry cannot be invoiced.
 
@@ -54,7 +54,7 @@ Under **Settings → Billing → Rates**, in the **Work types** list, tick **Aft
 | Finished entry (manual log, timer stop, edit) crosses the line | Recorded as **Awaiting customer approval**, linked to a pending request | Same -- past work is never refused |
 | Billable timer **start** at or over the ceiling, while a budget request is pending, or on an uncovered after-hours work type | Allowed; held at stop | Refused with a message that customer approval is needed |
 
-When a hard-mode start is refused, the technician can click **Start as non-billable** or request approval. That button is there only with the same billing permission (`time_entries:manage_billing`) as any change to an entry's billable flag. Held entries stay editable; editing one re-runs the check and may release it.
+When a hard-mode start is refused, the technician can click **Start as non-billable** or request approval. That button is there only with the same billing permission (`time_entries:manage_billing`) as any change to an entry's billable flag. **Open Approvals** in the message opens the ticket's Approvals section, where you ask for approval. Held entries stay editable; editing one re-runs the check and may release it.
 
 One entry can need both kinds of consent. After-hours is evaluated first, and a release re-runs the budget check.
 
@@ -63,10 +63,10 @@ One entry can need both kinds of consent. After-hours is evaluated first, and a 
 In the ticket's **Approvals** section, **Customer approvals** lists every request with its status, what is asked, when it expires, the held entries, and who was asked. Staff with ticket edit permission can:
 
 - **Request approval** (under the budget) -- raise an ask yourself. Under **Reason**, choose **Over budget** and enter **Extra minutes**, **Extra amount** or both, or choose **After-hours work** and set **Covers from** and **Covers until**, at most 14 days apart. Add a message if you want, and click **Send request**. A ticket has at most one pending request per reason. A staff-raised amount is a floor: automatic recomputation never lowers it.
-- **Cancel request** -- withdraw a pending request. Linked entries re-run the check; those that fit are released and the rest stay held on a new request.
+- **Cancel request** -- withdraw a pending request. Linked entries re-run the check; those that fit are released and the rest stay held on a new request, which goes to the customer. The question before you cancel says so.
 - **Re-ask**, then **Send again** -- after a denial or expiry, create a fresh request and move the held entries onto it. The button is there while the request still has held entries.
 - **Record decision** -- capture the customer's decision when it came by another route. Choose **Approved** or **Denied**, answer **How was it given?** (verbal, email, signed document or other), and enter a **Reference** (required, for example an email subject or document number) and the **Customer name**. This needs the **Record Customer Approval** permission (`tickets:record_approval`) in addition to ticket edit permission.
-- **Write off** held time -- in the ticket's time list or the timesheet, once the request was denied or has expired. It sets the entry to no charge, audited. This needs the `time_entries:manage_billing` permission.
+- **Write off** held time -- in the ticket's time list or the timesheet, once the request was denied, has expired or was cancelled; while the customer can still answer, it is not offered. It sets the entry to no charge, audited. This needs the `time_entries:manage_billing` permission.
 
 Held entries show an **Awaiting customer approval** chip in the ticket time list and the timesheet. If no approver is on file, the panel says so and suggests adding a billing contact or recording the decision on behalf.
 

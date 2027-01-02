@@ -93,6 +93,7 @@ beforeEach(() => {
     ] }),
     "POST /s1/organizations/map": remap,
     "GET /pax8/integration": () => json({ data: pax8 }),
+    "POST /pax8/integration": () => json(pax8),
     "GET /pax8/companies": () => json({ data: [
       { pax8CompanyId: "v-1", pax8CompanyName: "Contoso", status: "Active", mappedOrgId: contoso, mappedOrgName: nameOf(contoso), ignored: false, lastSeenAt: null, updatedAt: null },
     ] }),
@@ -111,16 +112,16 @@ afterEach(() => {
 });
 
 const MAPPED = [
-  { vendor: "Huntress", draft: true, integration: "GET /huntress/integration", disconnect: "huntress-disconnect", Card: HuntressIntegration, map: "/huntress/organizations/map", list: "GET /huntress/organizations", question: "huntress-org-move", body: { huntressOrgId: "v-1" }, says: /From the next sync on.*go to Borealis/ },
-  { vendor: "SentinelOne", draft: true, integration: "GET /s1/integration", disconnect: "s1-disconnect", Card: SecurityIntegration, map: "/s1/organizations/map", list: "GET /s1/sites", question: "s1-site-move", body: { s1SiteId: "v-1" }, says: /next syncs put its agents and threats under Borealis/ },
-  { vendor: "Pax8", draft: false, integration: "GET /pax8/integration", disconnect: "pax8-disconnect", Card: Pax8Integration, map: "/pax8/companies/map", list: "GET /pax8/companies", question: "pax8-company-move", body: { pax8CompanyId: "v-1" }, says: /subscriptions go to Borealis right away/ },
+  { vendor: "Huntress", draft: true, integration: "GET /huntress/integration", disconnect: "huntress-disconnect", off: "DELETE /huntress/integration", Card: HuntressIntegration, map: "/huntress/organizations/map", list: "GET /huntress/organizations", question: "huntress-org-move", body: { huntressOrgId: "v-1" }, says: /From the next sync on.*go to Borealis/ },
+  { vendor: "SentinelOne", draft: true, integration: "GET /s1/integration", disconnect: "s1-disconnect", off: "DELETE /s1/integration", Card: SecurityIntegration, map: "/s1/organizations/map", list: "GET /s1/sites", question: "s1-site-move", body: { s1SiteId: "v-1" }, says: /next syncs put its agents and threats under Borealis/ },
+  { vendor: "Pax8", draft: true, integration: "GET /pax8/integration", disconnect: "pax8-disconnect", off: "POST /pax8/integration/disconnect", Card: Pax8Integration, map: "/pax8/companies/map", list: "GET /pax8/companies", question: "pax8-company-move", body: { pax8CompanyId: "v-1" }, says: /subscriptions go to Borealis right away/ },
 ] as const;
 
 describe.each(MAPPED)("$vendor: a mapping that exists asks before it changes", ({ draft, Card, map, list, question, body, says }) => {
   const field = async () => (await screen.findAllByRole("combobox", { name: /Contoso/ }))[0] as HTMLSelectElement;
   const choose = async (orgId: string) => {
     fireEvent.change(await field(), { target: { value: orgId } });
-    if (draft) fireEvent.click(screen.getByRole("button", { name: "Save: Contoso" }));
+    if (draft) fireEvent.click(screen.getAllByRole("button", { name: "Save: Contoso" })[0]!);
   };
   /** What the field shows while the change is not made: a draft stays, a field without one never left. */
   const unsent = draft ? "org-b" : "org-a";
@@ -266,9 +267,16 @@ describe.each(MAPPED)("$vendor: a mapping that exists asks before it changes", (
   });
 });
 
-describe.each(MAPPED.filter((card) => card.draft))("$vendor: looking through the organizations changes nothing", ({ Card, map, list, question, integration, disconnect }) => {
-  const field = () => screen.findByRole<HTMLSelectElement>("combobox", { name: "Breeze organization of Contoso" });
-  const button = (name: string) => screen.queryByRole("button", { name });
+describe.each(MAPPED.filter((card) => card.draft))("$vendor: looking through the organizations changes nothing", ({ Card, map, list, question, integration, disconnect, off }) => {
+  // A responsive list draws each row as a table row and as a card.
+  const field = async () => (await screen.findAllByRole<HTMLSelectElement>("combobox", { name: "Breeze organization of Contoso" }))[0]!;
+  const button = (name: string) => screen.queryAllByRole("button", { name })[0] ?? null;
+  /** The dialog takes the focus a frame after it opens: no key is pressed before that. */
+  const dialogWithFocus = async () => {
+    const dialog = await screen.findByTestId(question);
+    await waitFor(() => expect(dialog.closest('[role="dialog"]')).toContainElement(document.activeElement as HTMLElement));
+    return dialog;
+  };
 
   it("marks the row, and Save asks with the keyboard alone; afterwards the focus is on the list of that row", async () => {
     const user = userEvent.setup();
@@ -281,13 +289,13 @@ describe.each(MAPPED.filter((card) => card.draft))("$vendor: looking through the
     expect(sent("POST", map)).toHaveLength(0);
     expect(screen.queryByTestId(question)).toBeNull();
     expect(list).toHaveFocus();
-    expect(screen.getByText("Not saved")).toHaveAttribute("role", "status");
+    expect(screen.getAllByText("Not saved")[0]).toHaveAttribute("role", "status");
     expect(list).toHaveAccessibleDescription("Not saved");
 
     await user.tab();
     expect(button("Save: Contoso")).toHaveFocus();
     await user.keyboard("{Enter}");
-    const dialog = await screen.findByTestId(question);
+    const dialog = await dialogWithFocus();
     expect(dialog).toHaveTextContent("Change the organization of Contoso?");
     while (document.activeElement !== screen.getByTestId(`${question}-confirm`)) await user.tab();
     await user.keyboard("{Enter}");
@@ -329,7 +337,7 @@ describe.each(MAPPED.filter((card) => card.draft))("$vendor: looking through the
     await user.selectOptions(await field(), "org-b");
     await user.tab();
     await user.keyboard("{Enter}");
-    await screen.findByTestId(question);
+    await dialogWithFocus();
     await user.keyboard("{Escape}");
     await waitFor(() => expect(button("Save: Contoso")).toHaveFocus());
     expect((await field()).value).toBe("org-b");
@@ -384,7 +392,7 @@ describe.each(MAPPED.filter((card) => card.draft))("$vendor: looking through the
 
   it("disconnected, nothing is left to save, also when nothing can be read after it", async () => {
     const user = userEvent.setup();
-    server[integration.replace("GET", "DELETE")] = () => {
+    server[off] = () => {
       server[integration] = () => json({ error: "busy" }, 500);
       return json({ success: true, data: {} });
     };
@@ -392,7 +400,7 @@ describe.each(MAPPED.filter((card) => card.draft))("$vendor: looking through the
     await user.selectOptions(await field(), "org-b");
     await user.click(screen.getByTestId(disconnect));
     await user.click(await screen.findByTestId(`${disconnect}-confirm`));
-    await waitFor(() => expect(screen.queryByRole("combobox", { name: /Contoso/ })).toBeNull());
+    await waitFor(() => expect(screen.queryAllByRole("combobox", { name: /Contoso/ })).toHaveLength(0));
     await waitFor(() => expect(asksBeforeLeaving()).toBe(false));
   });
 
@@ -402,7 +410,7 @@ describe.each(MAPPED.filter((card) => card.draft))("$vendor: looking through the
     render(<Card />);
     await user.selectOptions(await field(), "org-b");
     server["GET /orgs/organizations"] = () => json({ data: ORGS.filter((org) => org.id !== "org-b") });
-    await user.click(screen.getByRole("button", { name: /^Update$/ }));
+    await user.click(screen.getByRole("button", { name: /^Update/ }));
     await waitFor(() => expect(button("Save: Contoso")).toBeNull());
     expect((await field()).value).toBe("");
   });

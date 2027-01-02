@@ -151,12 +151,16 @@
     "tempPasswordAlreadyRevealed": "Le mot de passe temporaire a déjà été révélé.",
     "tempPasswordCopied": "Copié",
     "tempPasswordCopy": "Copier",
+    "tempPasswordCopyFailed": "Le mot de passe n’a pas été copié. Sélectionnez-le ci-dessus et copiez-le à la main avant de fermer cette fenêtre.",
     "tempPasswordExpired": "Le mot de passe temporaire a expiré sans avoir été révélé.",
     "tempPasswordForbidden": "Seul le technicien ayant demandé cette réinitialisation peut révéler le mot de passe.",
+    "tempPasswordLeave": "Le mot de passe temporaire est encore affiché et ne le sera plus ensuite. Quitter cette page ?",
     "tempPasswordReveal": "Révéler le mot de passe temporaire",
     "tempPasswordRevealFailed": "Échec de la révélation du mot de passe temporaire",
+    "tempPasswordRevealing": "Affichage du mot de passe temporaire…",
     "tempPasswordShownOnce": "Enregistrez-le maintenant — il ne sera plus affiché. L'utilisateur devra le changer à sa prochaine connexion.",
     "tempPasswordTitle": "Mot de passe temporaire",
+    "tempPasswordUnavailable": "Ce mot de passe temporaire n’est plus disponible. Réinitialisez de nouveau le mot de passe pour en obtenir un autre.",
     "tier3ApprovalHistory": "Actions nécessitant une approbation",
     "toolInput": "Entrée d’outil",
     "wait": "Attends : {{duration}}"
@@ -578,7 +582,6 @@
     "reopen": "Rouvrir",
     "reopenDone": "« {{title}} » est de nouveau ouverte pour {{org}}.",
     "reopensOnReading": "Une recommandation terminée se rouvre lorsqu’un relevé ultérieur montre encore le problème. Une recommandation ignorée le reste jusqu’à ce que vous la rouvriez.",
-    "next": "Suivant",
     "loadFailed": "Impossible de charger les recommandations",
     "urgentCountFailed": "Les recommandations critiques et élevées ouvertes n’ont pas pu être comptées.",
     "notMeasuredTitle": "Pas encore de données",
@@ -602,10 +605,8 @@
       "defaultAccounts": "Comptes administrateur par défaut",
       "criticalPatches": "Appareils auxquels il manque actuellement des correctifs critiques"
     },
-    "pageOf": "Page {{page}} de {{totalPages}}",
     "passwordPolicy": "Politique des mots de passe",
     "patchCompliance": "Conformité aux correctifs",
-    "previous": "Précédent",
     "prioritizedRemediationGuidance": "Directives prioritaires pour la remédiation",
     "securityRecommendations": "Recommandations de sécurité",
     "total": "Total",
@@ -879,7 +880,8 @@
     "oneDevice": "Un appareil",
     "stateActive": "En attente ou en cours",
     "stateAll": "Toutes les analyses",
-    "stateEnded": "Terminées"
+    "stateEnded": "Terminées",
+    "selectionMode": "Nombre d’appareils"
   },
   "threatFilters": {
     "search": "Rechercher des menaces",
@@ -1167,6 +1169,11 @@
         "label": "Événements de risque récents",
         "description": "Événements de risque enregistrés pour cet utilisateur ces derniers jours."
       }
+    },
+    "riskStart": {
+      "own": "Cette organisation considère un score de {{score}} ou plus comme un risque.",
+      "standard": "Toutes les organisations sont affichées. Un score de {{score}} ou plus compte ici comme un risque, le seuil standard. Une organisation peut avoir le sien.",
+      "unread": "Le seuil de risque de cette organisation n’a pas pu être lu. Le seuil standard, {{score}}, est utilisé à la place."
     }
   },
   "securityVulnerabilitiesPage": {
@@ -1587,6 +1594,7 @@
       "enabled": "activé"
     },
     "description": "Les politiques logicielles sont d’abord évaluées — une correspondance par liste de permis ou de blocage décide avant ces règles. Les règles s’exécutent ensuite dans l’ordre de priorité (le plus bas en premier) ; Le premier match décide.",
+    "requiresManagePolicy": "Seuls les utilisateurs disposant de l’autorisation pam.manage_policy peuvent modifier les règles et le verdict par défaut.",
     "actions": {
       "addRule": "Ajouter une règle",
       "reapprove": "Réapprouver"
@@ -1596,6 +1604,7 @@
       "requireApproval": "Besoin d’approbation",
       "autoDeny": "Refus automatique",
       "help": "Verdict lorsqu’une élévation ne correspond à aucune politique ou règle.",
+      "discard": "Abandonner",
       "orgRequired": "Le verdict par défaut est défini par organisation. Sélectionnez-en une pour le voir et le modifier."
     },
     "empty": {
@@ -1731,7 +1740,8 @@
         "descriptionOptional": "Description (optionnelle)",
         "signers": "Signataires",
         "signersHelp": "Un signataire Authenticode (sujet CN) par rangée ; correspondu à la casserie.",
-        "signerPlaceholder": "par exemple Microsoft Corporation"
+        "signerPlaceholder": "par exemple Microsoft Corporation",
+        "signerNumber": "Signataire {{number}}"
       },
       "actions": {
         "removeSigner": "Supprimer le signataire",
@@ -2085,7 +2095,9 @@
       "httpBasicUsername": "Nom d’utilisateur HTTP Basic",
       "httpBasicPassword": "HTTP Mot de passe de base",
       "piholeVersion": "Version de Pi-hole",
-      "appPassword": "Mot de passe d’application"
+      "appPassword": "Mot de passe d’application",
+      "syncIntervalOptional": "Intervalle de synchronisation en minutes (facultatif)",
+      "syncIntervalHint": "De {{min}} à {{max}}. Vide : {{standard}}. Breeze vérifie toutes les {{check}} minutes quelles intégrations sont à synchroniser ; une synchronisation peut donc commencer jusqu’à {{check}} minutes plus tard que ne l’indique l’intervalle. L’intervalle ne peut plus être modifié une fois l’intégration ajoutée."
     },
     "placeholders": {
       "displayName": "par exemple Acme HQ Gateway",
@@ -3350,7 +3362,10 @@
         "compileFailed": "Cet ensemble ne compile pas avec ses règles actuelles : rien n’a été analysé :",
         "bodyTimeout": "L’envoi a pris trop de temps. Réessayez.",
         "unexpected": "Le test n’a pas pu aboutir. Réessayez."
-      }
+      },
+      "matched": "{{count}} règles correspondent.",
+      "matched_one": "{{count}} règle correspond.",
+      "matched_other": "{{count}} règles correspondent."
     },
     "severity": {
       "low": "Faible",
@@ -3577,6 +3592,15 @@
     "message": "Breeze crée un incident de sécurité dans Réponse de sécurité à partir de ce résultat. Rien ne change sur l’appareil.",
     "confirm": "Créer l’incident",
     "created": "L’incident de sécurité a été créé.",
-    "open": "Ouvrir l’incident"
+    "open": "Ouvrir l’incident",
+    "promoteNamed": "Promouvoir en incident : {{target}}",
+    "openNamed": "Ouvrir l’incident : {{target}}"
+  },
+  "vulnExplanations": {
+    "risk": "Score de priorité Breeze (0–100) : le score CVSS ramené sur 100, plus un supplément selon la probabilité d’exploitation (EPSS). Les CVE dont l’exploitation est connue (KEV) ne descendent jamais sous 85. Plus le score est élevé, plus il faut corriger tôt.",
+    "cvss": "Score de gravité standard du secteur (0–10) : il indique les dégâts qu’une exploitation causerait, pas sa probabilité.",
+    "epss": "Probabilité d’exploitation dans les 30 prochains jours (EPSS de FIRST.org).",
+    "kev": "Figure au catalogue Known Exploited Vulnerabilities de la CISA : activement exploitée dans des attaques réelles.",
+    "patch": "Prêt : un correctif géré est en attente sur l’appareil et approuvé ; Corriger l’installe. Mettre à jour vers la dernière version : l’éditeur propose une solution, mais aucun correctif géré approuvé n’est en attente ; mettez le logiciel à jour directement. — : aucune solution n’est encore connue."
   }
 }

@@ -78,12 +78,3 @@ export function getDeviceRoleSourceLabel(source: string): string {
     ? i18n.t(/* i18n-dynamic */ `devices:recordWords.roleSource.${source}`)
     : source;
 }
-
-export function getDeviceRoleSourceColor(source: string): string {
-  switch (source) {
-    case 'auto': return 'bg-blue-500/20 text-blue-700 border-blue-500/40';
-    case 'manual': return 'bg-purple-500/20 text-purple-700 border-purple-500/40';
-    case 'discovery': return 'bg-teal-500/20 text-teal-700 border-teal-500/40';
-    default: return 'bg-muted/40 text-muted-foreground border-muted';
-  }
-}

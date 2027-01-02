@@ -3,12 +3,19 @@ import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { useEmailConfigured } from '@/lib/useEmailConfigured';
 import { useAuthStore } from '@/stores/auth';
-import { fetchInboundConfig } from '../settings/inboundEmailConfig';
+import { fetchInboundConfig, type InboundConfig } from '../settings/inboundEmailConfig';
 
 interface ReplyMail {
   /** The email carries the whole reply. Settable through the API only. */
   wholeText: boolean;
-  mailboxes: number;
+  /** A Microsoft 365 mailbox sends the email, and only ever a notice. Undefined = not known. */
+  fromMailbox: boolean | undefined;
+}
+
+function sentFromMailbox(inbound: InboundConfig & { connectedM365MailboxCount?: number }): boolean | undefined {
+  if (inbound.connectedM365MailboxCount !== undefined) return inbound.connectedM365MailboxCount > 0;
+  // An older API counts the mailboxes without their kind.
+  return (inbound.connectedMailboxCount ?? 0) > 0 ? undefined : false;
 }
 
 // One read for several tickets, also when the answer is no: a technician without the
@@ -21,7 +28,7 @@ function loadReplyMail(): Promise<ReplyMail | undefined> {
   const account = useAuthStore.getState().user?.id;
   if (!cached || cached.account !== account || Date.now() - cached.at > KEPT_MS) {
     const answer: Promise<ReplyMail | undefined> = fetchInboundConfig().then(
-      (inbound) => ({ wholeText: inbound.fullMessageReply === true, mailboxes: inbound.connectedMailboxCount ?? 0 }),
+      (inbound) => ({ wholeText: inbound.fullMessageReply === true, fromMailbox: sentFromMailbox(inbound) }),
       (err: unknown) => {
         if ((err as { status?: number }).status !== 403 && cached?.answer === answer) cached = null;
         return undefined;
@@ -53,15 +60,16 @@ export default function ReplyMailLine({ name, hasPortalLogin = false }: { name: 
     return () => { gone = true; };
   }, []);
 
-  const told = emailConfigured === false
-    ? mail?.mailboxes === 0
-      ? t('ticketComposer.replyMail.nothingSent')
-      : t('ticketComposer.replyMail.mailboxOnly', { name })
-    : mail?.wholeText
-      // The count does not say the kind: a Microsoft 365 mailbox sends the notice, a Google one the text.
-      ? mail.mailboxes === 0
-        ? t('ticketComposer.replyMail.wholeText', { name })
-        : t('ticketComposer.replyMail.someEmail', { name })
-      : t('ticketComposer.replyMail.notice', { name });
+  const told = mail?.fromMailbox
+    ? t('ticketComposer.replyMail.notice', { name })
+    : emailConfigured === false
+      ? mail?.fromMailbox === false
+        ? t('ticketComposer.replyMail.nothingSent')
+        : t('ticketComposer.replyMail.mailboxOnly', { name })
+      : mail?.wholeText
+        ? mail.fromMailbox === false
+          ? t('ticketComposer.replyMail.wholeText', { name })
+          : t('ticketComposer.replyMail.someEmail', { name })
+        : t('ticketComposer.replyMail.notice', { name });
   return <>{told}{hasPortalLogin && ` ${t('ticketComposer.replyMail.inPortal', { name })}`}</>;
 }

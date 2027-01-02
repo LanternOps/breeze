@@ -169,6 +169,8 @@ const withReports = vi.hoisted(() => (id: string) => async (importOriginal: () =
 });
 vi.mock('./OrgPortalSettingsEditor', (original) => withReports('portal')(original));
 vi.mock('./portalAccess/OrgSignInRegistrationCard', (original) => withReports('sign-in')(original));
+vi.mock('./OrgPortalUsersEditor', (original) => withReports('portal-users')(original));
+vi.mock('./OrgAiDataPolicyCard', (original) => withReports('data-policy')(original));
 vi.mock('./orgDomains/OrgDomainsTab', () => ({
   default: ({ orgId }: { orgId: string }) => <div data-testid="org-domains-tab-stub">{orgId}</div>,
 }));
@@ -1254,6 +1256,16 @@ describe('OrgSettingsPage portal tab layout', () => {
     expect(screen.getAllByText('Unsaved changes').length).toBeGreaterThan(0);
     await user.click(screen.getByTestId('portal-save'));
     expect(screen.queryByText('Unsaved changes')).toBeNull();
+  });
+
+  it.each([['#portal', 'portal-users-dirty'], ['#ai', 'data-policy-dirty']])('%s: an edit in %s is unsaved, and leaving asks first', async (hash, edit) => {
+    window.location.hash = hash;
+    render(<OrgSettingsPage orgId="org-1" />);
+    const button = await screen.findByTestId(edit);
+    expect(asksBeforeLeaving()).toBe(false);
+    await userEvent.click(button);
+    expect(screen.getAllByText('Unsaved changes').length).toBeGreaterThan(0);
+    expect(asksBeforeLeaving()).toBe(true);
   });
 
   it('renders the Sign-in & registration card between the portal settings and the portal users list', async () => {

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 const fetchWithAuth = vi.fn();
 vi.mock('../../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
@@ -160,5 +160,18 @@ describe('CombineDialog (series W04)', () => {
     fireEvent.click(screen.getByTestId('combine-cc-drop-extra@msp.test'));
     fireEvent.click(screen.getByTestId('combine-confirm'));
     await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+  });
+
+  it('the two choices for an address stand in a group that says which address', () => {
+    render(<CombineDialog open timezone="UTC" onClose={vi.fn()} onChanged={vi.fn()} groups={[{
+      ...group,
+      conflictingCc: [{ email: 'extra@msp.test', reportIds: ['rep-a1'] }, { email: 'second@msp.test', reportIds: ['rep-b1'] }],
+    }]} />);
+    const first = screen.getByRole('group', { name: 'extra@msp.test' });
+    expect(within(first).getAllByRole('radio')).toHaveLength(2);
+    expect(first).toHaveAccessibleDescription("Currently CC'd on: Acme — Weekly alerts");
+    fireEvent.click(within(screen.getByRole('group', { name: 'second@msp.test' })).getByRole('radio', { name: 'Stop CC-ing' }));
+    expect(screen.getByTestId('combine-cc-drop-second@msp.test')).toBeChecked();
+    expect(screen.getByTestId('combine-cc-drop-extra@msp.test')).not.toBeChecked();
   });
 });

@@ -72,7 +72,8 @@ const card = (id: string, field: 'title' | 'description') => `pages:settingsInde
 
 export const SETTINGS_CATALOG: SettingsCatalogEntry[] = [
   // Account & Access
-  { id: 'partner', name: 'Partner', labelKey: 'nav.partner', descriptionKey: 'settings:partnerSettingsCard.description', href: '/settings/partner', icon: Building, group: 'account', partnerScopeOnly: true },
+  // The page, whichever tab is open, reads GET /orgs/partners/me (organizations:read).
+  { id: 'partner', name: 'Partner', labelKey: 'nav.partner', descriptionKey: 'settings:partnerSettingsCard.description', href: '/settings/partner', icon: Building, group: 'account', partnerScopeOnly: true, requiredPermission: { resource: 'organizations', action: 'read' } },
   { id: 'organizations', name: 'Organizations', labelKey: 'nav.organizations', descriptionKey: card('organizations', 'description'), href: '/organizations', icon: Building2, group: 'account', partnerScopeOnly: true, requiredPermission: { resource: 'organizations', action: 'read' } },
   // #9794: the Sites list (site records, not a setting) — its nav home is
   // Fleet Management; listed here so /settings still finds it. Same gate as
@@ -114,7 +115,7 @@ export const SETTINGS_CATALOG: SettingsCatalogEntry[] = [
   { id: 'ai', name: 'AI', labelKey: 'nav.sectionAi', href: '/settings/ai', icon: BrainCircuit, group: 'ai', sidebarOnly: true },
   { id: 'ai-agents', name: 'AI Agents', labelKey: 'nav.aiAgents', descriptionKey: card('aiAgents', 'description'), href: '/settings/ai-agents', icon: Bot, group: 'ai', requiredPermission: { resource: 'ai_agents', action: 'read' } },
   { id: 'ai-usage', name: 'AI Usage', labelKey: 'nav.aiUsage', descriptionKey: card('aiUsage', 'description'), href: '/settings/ai-usage', icon: BrainCircuit, group: 'ai', partnerScopeOnly: true, requiredPermission: { resource: 'ai_sessions', action: 'use' } },
-  { id: 'ai-models', name: 'AI Providers & Models', labelKey: 'nav.aiProvidersModels', descriptionKey: card('aiModels', 'description'), href: '/settings/partner#ai-provider', icon: Cpu, group: 'ai', refusesLimitedPartnerUser: true, partnerScopeOnly: true, requiredPermission: { resource: 'billing', action: 'manage' } },
+  { id: 'ai-models', name: 'AI Providers & Models', labelKey: 'nav.aiProvidersModels', descriptionKey: card('aiModels', 'description'), href: '/settings/partner#ai-provider', icon: Cpu, group: 'ai', refusesLimitedPartnerUser: true, partnerScopeOnly: true, requiredPermission: { resource: 'billing', action: 'manage' }, alsoRequiredPermissions: [{ resource: 'organizations', action: 'read' }] },
   { id: 'ai-script-authoring', name: 'Script authoring', labelKey: 'nav.scriptAuthoring', descriptionKey: card('aiScriptAuthoring', 'description'), href: '/settings/ai-script-authoring', icon: FileCode, group: 'ai', requiredPermission: { resource: 'ai_agents', action: 'read' }, feature: 'script_ai' },
   { id: 'wisp-memory', name: 'Wisp memory', labelKey: card('wispMemory', 'title'), descriptionKey: card('wispMemory', 'description'), href: '/settings/wisp-memory', icon: BrainCircuit, group: 'ai', requiresWisp: true, requiredPermission: { resource: 'ai_sessions', action: 'use' }, feature: 'wisp' },
   { id: 'tool-sources', name: 'Tool Sources', labelKey: 'nav.toolSources', descriptionKey: card('toolSources', 'description'), href: '/settings/tool-sources', icon: Plug, group: 'ai', requiresToolSources: true, requiredPermission: { resource: 'tool_sources', action: 'read' } },

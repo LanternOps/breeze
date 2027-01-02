@@ -85,7 +85,6 @@
     "psaTicketExists": "Für diesen Alarm gibt es bereits ein PSA-Ticket: {{number}}.",
     "psaTicketNotRequested": "Es wurde kein neues PSA-Ticket angefordert. Status der früheren Anforderung für diesen Alarm: {{state}}.",
     "failedToCreatePsaTicket": "PSA-Ticket konnte nicht angefordert werden",
-    "psaTicketOnlyOpen": "Ein PSA-Ticket kann nur für einen aktiven oder anerkannten Alarm erstellt werden.",
     "lifecycleLine": {
       "text": "{{rearm}} · Abklingzeit {{minutes}} Min. ({{source}})",
       "rearmNewEvidence": "Wird bei neuen Nachweisen wieder scharf",
@@ -233,6 +232,7 @@
     "resolveAlert": "Lösen: {{title}}",
     "suppressAlert": "Unterdrücken: {{title}}",
     "createTicketFor": "Ticket erstellen: {{title}}",
+    "createPsaTicketFor": "PSA-Ticket erstellen: {{title}}",
     "dismissAlert": "Verwerfen: {{title}}",
     "severityLabel": {
       "critical": "Kritisch",
@@ -534,7 +534,8 @@
     "bulkConfirmQuestion_other": "{{action}} {{count}} Alarme?",
     "subtitle": "Überwachen Sie Warnungen auf Ihren Geräten. Schwellenwerte werden unter <monitors>Monitore</monitors> festgelegt und über <policies>Konfigurationsrichtlinien</policies> an Kunden ausgerollt.",
     "failedToFetchSummary": "Die Anzahl der Warnungen konnte nicht gelesen werden.",
-    "dismissedAlertsAreHiddenWarranty": "Verworfene Warnungen verschwinden aus der Liste und können nicht wieder aktiviert werden. Um sie zu sehen, filtern Sie nach Status. Ein Garantieablauf löst für dasselbe Enddatum keine Warnung mehr aus; andere Warnungen können neu entstehen, wenn ihre Bedingung wieder eintritt."
+    "dismissedAlertsAreHiddenWarranty": "Verworfene Warnungen verschwinden aus der Liste und können nicht wieder aktiviert werden. Um sie zu sehen, filtern Sie nach Status. Ein Garantieablauf löst für dasselbe Enddatum keine Warnung mehr aus; andere Warnungen können neu entstehen, wenn ihre Bedingung wieder eintritt.",
+    "noDevicesAskAdministrator": "Noch keine Geräte, die Sie sehen können. Bitten Sie einen Administrator, eines hinzuzufügen."
   },
   "alertsSummary": {
     "vsYesterday": "vs. gestern:",
@@ -998,8 +999,8 @@
     "sms": "SMS",
     "pushover": "Pushover",
     "noNotificationChannelsFoundTryAdjustingYour": "Keine Benachrichtigungskanäle gefunden. Versuchen Sie, Ihre Suche oder Filter anzupassen.",
-    "noChannelsYet": "Noch keine Benachrichtigungskanäle. Erstellen Sie einen, um Benachrichtigungen per E-Mail, Slack, Teams oder Webhook zu senden.",
-    "partnerWideChannelReceivesAlertsFromEvery": "Partnerweiter Kanal – empfängt Benachrichtigungen von jeder Organisation",
+    "noChannelsYet": "Noch keine Benachrichtigungskanäle. Erstellen Sie einen für E-Mail, Slack, Teams oder einen Webhook und wählen Sie ihn danach in einer Routing-Regel aus.",
+    "partnerWideChannelReceivesAlertsFromEvery": "Partnerweiter Kanal: Jede Organisation kann ihn nutzen. Er stellt Warnungen zu, sobald er in einer Routing-Regel oder in der Zeile „Alles andere“ ausgewählt ist.",
     "testing": "Testen...",
     "test": "Testen",
     "editChannel": "Kanal bearbeiten",
@@ -1039,7 +1040,9 @@
     "testNamed": "Testen: {{name}}",
     "testingNamed": "Test läuft: {{name}}",
     "editNamed": "Bearbeiten: {{name}}",
-    "deleteNamed": "Löschen: {{name}}"
+    "deleteNamed": "Löschen: {{name}}",
+    "noAlertsYet": "Erhält noch keine Warnungen, außer von einem Monitor, der ihn selbst nennt: Keine aktive Routing-Zeile wählt ihn aus. Benachrichtigungen in Breeze kommen trotzdem an.",
+    "goToRouting": "Zur Weiterleitung"
   },
   "notificationChannelsPage": {
     "loadingNotificationChannels": "Benachrichtigungskanäle werden geladen...",
@@ -1101,6 +1104,8 @@
     "deleteEmptiesRoutingRules_other": "{{count}} Weiterleitungsregeln bleiben ohne Kanäle: {{names}}",
     "deleteReducesRoutingRules_one": "Außerdem aus {{count}} Weiterleitungsregel entfernt: {{names}}",
     "deleteReducesRoutingRules_other": "Außerdem aus {{count}} Weiterleitungsregeln entfernt: {{names}}",
+    "deleteHiddenRules_one": "{{count}} Weiterleitungsregel, die Sie nicht sehen können, verliert diesen Kanal.",
+    "deleteHiddenRules_other": "{{count}} Weiterleitungsregeln, die Sie nicht sehen können, verlieren diesen Kanal.",
     "deleteStopsPolicies_one": "{{count}} Eskalationsrichtlinie benachrichtigt nicht mehr darüber: {{names}}",
     "deleteStopsPolicies_other": "{{count}} Eskalationsrichtlinien benachrichtigen nicht mehr darüber: {{names}}",
     "deleteHiddenPolicies_one": "Wird auch in {{count}} Eskalationsrichtlinie verwendet, die Sie nicht sehen können.",
@@ -1174,5 +1179,14 @@
       "source_retired": "Der Monitor gilt für dieses Gerät nicht mehr.",
       "expired": "Die Warnung ist abgelaufen."
     }
+  },
+  "monitorCoverage": {
+    "noneTitle": "Noch überwacht kein Monitor diese Geräte",
+    "noneDescription": "Eine Warnung erscheint nur, wenn ein Monitor ein Problem findet. Hängen Sie einen Monitor an, um mit der Überwachung zu beginnen.",
+    "noneAskAdministrator": "Eine Warnung erscheint nur, wenn ein Monitor ein Problem findet. Bitten Sie einen Administrator, Monitore einzurichten.",
+    "someTitle_one": "{{without}} von {{total}} Organisationen hat keinen Monitor",
+    "someTitle_other": "{{without}} von {{total}} Organisationen haben keinen Monitor",
+    "someDescription": "Keine aktiven Warnungen. Geräte, die kein Monitor überwacht, lösen keine aus.",
+    "unknown": "Es ist nicht bekannt, ob ein Monitor alle diese Geräte überwacht."
   }
 }

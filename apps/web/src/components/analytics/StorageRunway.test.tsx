@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { StorageRunwayResponse } from '@breeze/shared';
 
+import { expectReady, expectWaiting, held } from '@/testUtils/waitingButton';
+import { orgScopeChanged } from '../../lib/orgScopeStamp';
 import StorageRunway from './StorageRunway';
 // The real serialised `GET /analytics/storage-runway` body, written by the API
 // integration test from a Postgres read. Never edit it by hand.
@@ -305,8 +307,8 @@ describe('StorageRunway', () => {
     await waitFor(() => expect(rows()).toHaveLength(25));
     const user = userEvent.setup();
 
-    expect(screen.getByTestId('storage-runway-prev')).toBeDisabled();
-    expect(screen.getByTestId('storage-runway-next')).toBeEnabled();
+    expect(screen.getByTestId('storage-runway-prev')).toHaveAttribute('aria-disabled', 'true');
+    expectReady(screen.getByTestId('storage-runway-next'));
     expect(screen.getByTestId('storage-runway-paging')).toHaveTextContent('1–25 of 60');
 
     await user.click(screen.getByTestId('storage-runway-next'));
@@ -317,15 +319,15 @@ describe('StorageRunway', () => {
     await waitFor(() => expect(screen.getByTestId('storage-runway-paging')).toHaveTextContent('51–60 of 60'));
     expect(rows()).toHaveLength(10);
     expect(rows()[0]).toHaveAttribute('data-volume-id', 'vol-p51');
-    expect(screen.getByTestId('storage-runway-next')).toBeDisabled();
-    expect(screen.getByTestId('storage-runway-prev')).toBeEnabled();
+    expect(screen.getByTestId('storage-runway-next')).toHaveAttribute('aria-disabled', 'true');
+    expectReady(screen.getByTestId('storage-runway-prev'));
 
     await user.click(screen.getByTestId('storage-runway-prev'));
     await waitFor(() => expect(screen.getByTestId('storage-runway-paging')).toHaveTextContent('26–50 of 60'));
     await user.click(screen.getByTestId('storage-runway-prev'));
     await waitFor(() => expect(screen.getByTestId('storage-runway-paging')).toHaveTextContent('1–25 of 60'));
     expect(requestedUrls().at(-1)).toBe(url('90', 1));
-    expect(screen.getByTestId('storage-runway-prev')).toBeDisabled();
+    expect(screen.getByTestId('storage-runway-prev')).toHaveAttribute('aria-disabled', 'true');
   });
 
   it('opens the window and page the address names, and keeps the choice there', async () => {
@@ -410,5 +412,125 @@ describe('StorageRunway', () => {
       expect(cell).toHaveClass('whitespace-nowrap');
       expect(cell).toHaveClass('tabular-nums');
     }
+  });
+
+  describe('turning the page keeps the list and the focus', () => {
+    const pageOf = (page: number, total = 60) => ({
+      ...fixture,
+      data: [{ ...VOL_1, volumeId: `vol-p${page}` }],
+      pagination: { page, limit: 25, total },
+    });
+    const shownRows = () => rows().map((r) => r.getAttribute('data-volume-id'));
+    const next = () => screen.getByTestId('storage-runway-next');
+
+    async function turnByKey(answerOf: Promise<Response>, total = 60) {
+      fetchWithAuth.mockResolvedValueOnce(okJson(pageOf(1, total))).mockReturnValueOnce(answerOf);
+      const view = render(<StorageRunway refreshToken={0} />);
+      await waitFor(() => expect(shownRows()).toEqual(['vol-p1']));
+      const user = userEvent.setup();
+      next().focus();
+      await user.keyboard('{Enter}');
+      return { user, view };
+    }
+
+    it('the rows and the button stay until the next ones are there, and the range is read out', async () => {
+      const slow = held<Response>();
+      const { user } = await turnByKey(slow.promise);
+      const range = screen.getByRole('status');
+      expect(range).toHaveTextContent('1–1 of 60');
+      expect(shownRows()).toEqual(['vol-p1']);
+      expect(screen.queryByTestId('storage-runway-loading')).toBeNull();
+      expectWaiting(next());
+      await user.keyboard('{Enter}');
+      expect(fetchWithAuth).toHaveBeenCalledTimes(2);
+      await act(async () => slow.answer(okJson(pageOf(2))));
+      expect(shownRows()).toEqual(['vol-p2']);
+      expect(screen.getByRole('status')).toBe(range);
+      expect(range).toHaveTextContent('26–26 of 60');
+      expect(next()).toHaveFocus();
+      expectReady(next());
+    });
+
+    it('on the last page the focus stays on Next, which says that it is off', async () => {
+      await turnByKey(Promise.resolve(okJson(pageOf(2, 30))), 30);
+      await waitFor(() => expect(shownRows()).toEqual(['vol-p2']));
+      expectWaiting(next());
+    });
+
+    it('a failed page is said above the rows, and Next asks for it again', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const { user } = await turnByKey(Promise.resolve(failed(500)));
+      expect(await screen.findByTestId('storage-runway-stale')).toHaveTextContent('Could not load the storage runway.');
+      expect(shownRows()).toEqual(['vol-p1']);
+      expect(next()).toHaveFocus();
+      fetchWithAuth.mockResolvedValueOnce(okJson(pageOf(2)));
+      await user.keyboard('{Enter}');
+      await waitFor(() => expect(shownRows()).toEqual(['vol-p2']));
+      expect(requestedUrls()).toEqual([url('90', 1), url('90', 2), url('90', 2)]);
+      expect(screen.queryByTestId('storage-runway-stale')).toBeNull();
+    });
+
+    it('a page that fails again is said again', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const { user } = await turnByKey(Promise.resolve(failed(500)));
+      const first = await screen.findByTestId('storage-runway-stale');
+      fetchWithAuth.mockResolvedValueOnce(failed(500));
+      await user.keyboard('{Enter}');
+      await waitFor(() => expect(screen.getByTestId('storage-runway-stale')).not.toBe(first));
+      // Its own Retry keeps the focus through that.
+      fetchWithAuth.mockResolvedValueOnce(failed(500));
+      screen.getByTestId('storage-runway-stale-retry').focus();
+      await user.keyboard('{Enter}');
+      await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledTimes(4));
+      await waitFor(() => expectReady(screen.getByTestId('storage-runway-stale-retry')));
+      await waitFor(() => expect(screen.getByTestId('storage-runway-stale-retry')).toHaveFocus());
+    });
+
+    it('a change of the organization alone does not leave a list that loads for ever', async () => {
+      const { user } = await turnByKey(Promise.resolve(okJson(pageOf(2))));
+      await waitFor(() => expect(shownRows()).toEqual(['vol-p2']));
+      // As the switcher does when it picks the first organization by itself; any render can follow.
+      orgScopeChanged();
+      fetchWithAuth.mockResolvedValue(okJson(pageOf(3)));
+      await user.click(next());
+      await waitFor(() => expect(shownRows()).toEqual(['vol-p3']));
+      orgScopeChanged();
+      await user.click(screen.getByTestId('storage-runway-window-30'));
+      await user.click(screen.getByTestId('storage-runway-window-90'));
+      await waitFor(() => expect(shownRows()).toEqual(['vol-p3']));
+    });
+
+    it('an answer that began before the organization was chosen is still shown', async () => {
+      const slow = held<Response>();
+      fetchWithAuth.mockReturnValueOnce(slow.promise);
+      render(<StorageRunway refreshToken={0} />);
+      orgScopeChanged();
+      await act(async () => slow.answer(okJson(pageOf(1))));
+      expect(shownRows()).toEqual(['vol-p1']);
+    });
+
+    it('a refusal takes the rows away', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      await turnByKey(Promise.resolve(failed(403)));
+      expect(await screen.findByTestId('storage-runway-error')).toHaveTextContent('Access denied');
+      expect(screen.queryByTestId('storage-runway-row')).toBeNull();
+    });
+
+    it('rows of another window or another organization are not shown as the new ones', async () => {
+      const { user, view } = await turnByKey(Promise.resolve(okJson(pageOf(2))));
+      await waitFor(() => expect(shownRows()).toEqual(['vol-p2']));
+      fetchWithAuth.mockReturnValue(new Promise(() => {}));
+      await user.click(screen.getByTestId('storage-runway-window-30'));
+      expect(screen.queryByTestId('storage-runway-row')).toBeNull();
+      expect(screen.getByTestId('storage-runway-loading')).toBeInTheDocument();
+
+      fetchWithAuth.mockResolvedValue(okJson(pageOf(1)));
+      await user.click(screen.getByTestId('storage-runway-window-90'));
+      await waitFor(() => expect(shownRows()).toEqual(['vol-p1']));
+      fetchWithAuth.mockReturnValue(new Promise(() => {}));
+      orgScopeChanged();
+      view.rerender(<StorageRunway refreshToken={1} />);
+      await waitFor(() => expect(screen.queryByTestId('storage-runway-row')).toBeNull());
+    });
   });
 });

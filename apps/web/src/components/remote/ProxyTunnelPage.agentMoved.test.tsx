@@ -9,7 +9,12 @@ import { fetchWithAuth } from '@/stores/auth';
 // poll reads. The page opens a new tunnel by itself on the schedule of
 // apps/web/src/lib/agentMoved.ts. Every other ending keeps its overlay.
 
-vi.mock('@/stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
+// A partner's person with every right; what others see is in the *.readers.test.tsx files.
+const signedIn = vi.hoisted(() => ({
+  user: { permissions: [{ resource: '*', action: '*' }] },
+  tokens: { accessToken: `x.${btoa('{"scope":"partner"}')}.x` },
+}));
+vi.mock('@/stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn(), useAuthStore: (select: (state: unknown) => unknown) => select(signedIn) }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
 const fetchMock = vi.mocked(fetchWithAuth);

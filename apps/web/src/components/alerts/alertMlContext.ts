@@ -50,8 +50,9 @@ export function formatAnomalyType(value: string | null): string {
   return value ? value.replace(/_/g, ' ') : 'anomaly';
 }
 
-export function formatAnomalyValue(value: number | null): string {
+export function formatAnomalyValue(value: number | null, metricName: string | null = null): string {
   if (value === null) return 'n/a';
+  if (metricName?.includes('_bps')) return formatMetricValue(metricName, value);
   return formatNumber(value, Number.isInteger(value) ? {} : { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
@@ -68,3 +69,4 @@ export function anomalyDeepLinkHash(context: MetricAnomalyAlertContext): string 
   return id ? `anomalies/${id}` : 'anomalies';
 }
 import { formatNumber, formatPercent } from '@/lib/i18n/format';
+import { formatMetricValue } from '../devices/anomalyEpisodeSentence';

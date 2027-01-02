@@ -14,6 +14,7 @@ import AiChatInput from '../ai/AiChatInput';
 import AiThinkingIndicator, { approvalWaitFromPending } from '../ai/AiThinkingIndicator';
 import AiContinuationPrompt from '../ai/AiContinuationPrompt';
 import AiModelPicker from '../ai/AiModelPicker';
+import { useMayFlagConversation } from '../ai/useMayFlagConversation';
 import BuyCreditsLink from '../ai/BuyCreditsLink';
 import { useWispInstructionCaptureStore } from '@/stores/wispInstructionCaptureStore';
 import WispCheckInChip from './WispCheckInChip';
@@ -457,7 +458,9 @@ export default function WispHomeThread({
     </>
   );
 
-  const flagLabel = isFlagged ? t('aiChatSidebar.unflagConversation') : t('aiChatSidebar.flagConversation');
+  const flagAccess = useMayFlagConversation(isFlagged);
+  const flagLabel = flagAccess === 'locked' ? t('aiChatSidebar.flaggedLocked')
+    : isFlagged ? t('aiChatSidebar.unflagConversation') : t('aiChatSidebar.flagConversation');
 
   return (
     <ChatMentionsProvider value={names}>
@@ -573,15 +576,19 @@ export default function WispHomeThread({
                     </button>
                   )}
                   {/* Flag this session for review: the docked panel's control, on the page that is the conversation. */}
-                  {storeSessionId && (
+                  {storeSessionId && flagAccess !== 'none' && (
                     <button
                       type="button"
                       data-testid="wisp-home-thread-flag"
                       aria-label={flagLabel}
                       aria-pressed={isFlagged}
                       title={flagLabel}
-                      onClick={() => void (isFlagged ? unflagSession() : flagSession())}
-                      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors hover:bg-muted ${
+                      // Not `disabled`: whoever just set the flag keeps the focus on it.
+                      aria-disabled={flagAccess === 'locked' || undefined}
+                      onClick={() => {
+                        if (flagAccess === 'open') void (isFlagged ? unflagSession() : flagSession());
+                      }}
+                      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors hover:bg-muted aria-disabled:cursor-not-allowed ${
                         isFlagged ? 'text-amber-600 dark:text-amber-400' : 'text-muted-foreground hover:text-foreground'
                       }`}
                     >

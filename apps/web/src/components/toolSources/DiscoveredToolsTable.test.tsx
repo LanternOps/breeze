@@ -62,10 +62,12 @@ describe('DiscoveredToolsTable', () => {
     expect(patchSourceTool.mock.calls[0]!.slice(1)).toEqual(['s-1', 't-1', { enabled: true }]);
   });
 
-  it('changing the risk tier PATCHes { tier }', async () => {
+  it('saving a changed risk tier PATCHes { tier }', async () => {
     const user = userEvent.setup();
     renderTable([tool()]);
     await user.selectOptions(screen.getByTestId('tool-row-t-1-tier'), '2');
+    expect(patchSourceTool).not.toHaveBeenCalled();
+    await user.click(screen.getByTestId('tool-row-t-1-tier-save'));
     await waitFor(() => expect(patchSourceTool).toHaveBeenCalled());
     expect(patchSourceTool.mock.calls[0]!.slice(1)).toEqual(['s-1', 't-1', { tier: 2 }]);
   });

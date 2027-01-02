@@ -20,8 +20,8 @@
  *   one the web exporter uses: every cell RFC 4180 quoted and a cell that a
  *   spreadsheet would read as a formula prefixed with `'`.
  *
- * The file is today's Devices export (`apps/web/src/components/devices/
- * deviceCsvExport.ts`, owner ruling 2026-12-13), so a spreadsheet built on it
+ * The file is the one of the former web exporter (owner ruling 2026-12-13), so
+ * a spreadsheet built on it
  * keeps working: the Device column first (the name the list shows) with the
  * Hostname beside it, then the requested columns in
  * request order; the header is the Column chooser's English label, with the

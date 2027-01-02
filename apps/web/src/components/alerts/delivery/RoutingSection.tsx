@@ -13,6 +13,7 @@ import { DeliverySearch, useDeliverySearch } from './DeliverySearch';
 import { DiscardQuestion, LinkFailed } from './RecordFormParts';
 import { deliveryRecordLink, useRecordForm } from './useDeliveryHash';
 import type { ChannelChoice } from './useDeliveryResource';
+import { useUnlistedChannels } from './useUnlistedChannels';
 import RoutingRuleDrawer, { type RoutingDrawerValues } from './RoutingRuleDrawer';
 import {
   orderRoutingRules, runDefaultRowSave, runRoutingRuleDelete, runRoutingRuleSave,
@@ -71,15 +72,32 @@ export default function RoutingSection({ rules, channels, policies, siteLimited 
   // Org view: the org row shadows the partner row. All-orgs view: the partner row.
   const orgView = currentOrgId !== null;
   const effectiveDefault = orgView ? (orgDefault ?? partnerDefault) : partnerDefault;
-  const channelName = (id: string) => channels.find((c) => c.id === id)?.name ?? t('deliveryPage.routing.deletedChannel');
-  const isLive = (id: string) => channels.some((c) => c.id === id);
-  const channelList = (ids: string[]) => ids.map((id, i) => <Fragment key={`${i}-${id}`}>{i > 0 && ', '}
-    {isLive(id) ? <RecordName hashKey="channel" id={id} name={channelName(id)} opens={!siteLimited && !channels.find((c) => c.id === id)?.inherited} /> : <span data-testid="routing-deleted-channel" className="font-medium text-warning">{channelName(id)}</span>}</Fragment>);
+  // Only the server says that a channel is deleted: the list may hold less than all the live ones.
+  const isDeleted = (rule: RoutingRule, id: string) => rule.missingChannelIds?.includes(id) === true;
+  const allDeleted = (rule: RoutingRule) => rule.channelIds.length > 0 && rule.channelIds.every((id) => isDeleted(rule, id));
+  const unlistedName = useUnlistedChannels(rules.flatMap((rule) => rule.channelIds.filter((id) => !isDeleted(rule, id) && !channels.some((c) => c.id === id))));
+  /** The name of a live channel; null when it cannot be known. */
+  const liveName = (id: string) => {
+    const listed = channels.find((c) => c.id === id);
+    if (listed) return listed.name;
+    const unlisted = unlistedName(id);
+    return unlisted === 'unknown' ? null : unlisted.name;
+  };
+  const channelNames = (rule: RoutingRule) => rule.channelIds.map((id) => (isDeleted(rule, id)
+    ? t('deliveryPage.routing.deletedChannel') : liveName(id) ?? t('common:stateParts.missing.unknown')));
+  const channelItem = (rule: RoutingRule, id: string) => {
+    if (isDeleted(rule, id)) return <span data-testid="routing-deleted-channel" className="font-medium text-warning">{t('deliveryPage.routing.deletedChannel')}</span>;
+    const name = liveName(id);
+    const listed = channels.find((c) => c.id === id);
+    return name === null ? <MissingValue reason="unknown" />
+      : <RecordName hashKey="channel" id={id} name={name} opens={!siteLimited && listed !== undefined && !listed.inherited} />;
+  };
+  const channelList = (rule: RoutingRule) => rule.channelIds.map((id, i) => <Fragment key={`${i}-${id}`}>{i > 0 && ', '}{channelItem(rule, id)}</Fragment>);
   const noLiveChannels = <span data-testid="routing-no-live-channels" className="inline-flex items-center rounded-full border border-warning/30 bg-warning/15 px-1.5 py-0.5 text-xs font-medium text-warning">{t('deliveryPage.routing.noLiveChannels')}</span>;
   const policyName = (id: string | null) => (id ? policies.find((p) => p.id === id)?.name ?? id.slice(0, 8) : null);
   const search = useDeliverySearch('ruleq', ordered, (rule) => [
     rule.name, ...matchTexts(rule, t), ...(rule.conditions.siteIds ?? []).map((id) => siteNames.sites?.get(id)),
-    ...rule.channelIds.map(channelName), policyName(rule.escalationPolicyId),
+    ...channelNames(rule), policyName(rule.escalationPolicyId),
   ]);
   const policyLink = (id: string) => {
     const policy = policies.find((p) => p.id === id);
@@ -129,7 +147,7 @@ export default function RoutingSection({ rules, channels, policies, siteLimited 
   const defaultIsPartnerRowInOrgView = orgView && !orgDefault && !!partnerDefault;
 
   return (
-    <section className="space-y-3" data-testid="delivery-routing">
+    <section id="delivery-routing" className="space-y-3" data-testid="delivery-routing">
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-lg font-semibold">{t('deliveryPage.sections.routing')}</h2>
@@ -158,13 +176,13 @@ export default function RoutingSection({ rules, channels, policies, siteLimited 
                 {!rule.enabled && <span className="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">{t('notificationChannelsPage.disabled')}</span>}
                 {rule.channelIds.length === 0
                   ? <span data-testid="routing-no-channels" className="inline-flex items-center rounded-full border border-warning/30 bg-warning/15 px-1.5 py-0.5 text-xs font-medium text-warning">{t('deliveryPage.routing.noChannels')}</span>
-                  : !rule.channelIds.some(isLive) && noLiveChannels}
+                  : allDeleted(rule) && noLiveChannels}
               </div>
               <div className="mt-0.5 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
                 <span>{t('notificationChannelsPage.priority')} {rule.priority}</span>
                 <span>{describeMatch(rule, t, siteNames)}</span>
                 {rule.channelIds.length > 0
-                  ? <span>{t('deliveryPage.routing.sendTo')}: {channelList(rule.channelIds)}</span>
+                  ? <span>{t('deliveryPage.routing.sendTo')}: {channelList(rule)}</span>
                   : <span data-testid="routing-no-channels-hint" className="text-warning">{t('deliveryPage.routing.noChannelsHint')}</span>}
                 {rule.escalationPolicyId && <span>{t('deliveryPage.routing.escalateVia')}: {policyLink(rule.escalationPolicyId)}</span>}
               </div>
@@ -184,14 +202,14 @@ export default function RoutingSection({ rules, channels, policies, siteLimited 
               {effectiveDefault && isPartnerRail(effectiveDefault) && (
                 <ScopeBadge orgId={null} partnerId="" isSystem={false} testId="routing-rule-partner-wide-badge" />
               )}
-              {effectiveDefault && effectiveDefault.channelIds.length > 0 && !effectiveDefault.channelIds.some(isLive) && noLiveChannels}
+              {effectiveDefault && allDeleted(effectiveDefault) && noLiveChannels}
             </div>
             <div className="mt-0.5 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
               <span>{t('deliveryPage.routing.matchAll')}</span>
               {/* The server does not send this rule to a person limited to some sites: no row is not "inbox only". */}
               {siteLimited && !effectiveDefault ? <span data-testid="routing-default-not-shown">{t('deliveryPage.routing.defaultNotShown')}</span> : <span>
                 {t('deliveryPage.routing.sendTo')}: {effectiveDefault && effectiveDefault.channelIds.length > 0
-                  ? channelList(effectiveDefault.channelIds)
+                  ? channelList(effectiveDefault)
                   : siteLimitUnknown && !effectiveDefault ? <MissingValue reason="unknown" /> : <span>{t('deliveryPage.routing.inboxOnly')}</span>}
               </span>}
               {effectiveDefault?.escalationPolicyId && <span>{t('deliveryPage.routing.escalateVia')}: {policyLink(effectiveDefault.escalationPolicyId)}</span>}
@@ -239,7 +257,7 @@ export default function RoutingSection({ rules, channels, policies, siteLimited 
         confirmLabel={deleting?.isDefault ? t('deliveryPage.routing.usePartnerDefault') : undefined}
         message={deleting?.isDefault
           ? partnerDefault
-            ? `${t('deliveryPage.routing.usePartnerDefaultConfirm')} ${t('deliveryPage.routing.sendTo')}: ${partnerDefault.channelIds.length ? partnerDefault.channelIds.map(channelName).join(', ') : t('deliveryPage.routing.inboxOnly')}${partnerDefault.escalationPolicyId ? `. ${t('deliveryPage.routing.escalateVia')}: ${policyName(partnerDefault.escalationPolicyId)}` : ''}`
+            ? `${t('deliveryPage.routing.usePartnerDefaultConfirm')} ${t('deliveryPage.routing.sendTo')}: ${partnerDefault.channelIds.length ? channelNames(partnerDefault).join(', ') : t('deliveryPage.routing.inboxOnly')}${partnerDefault.escalationPolicyId ? `. ${t('deliveryPage.routing.escalateVia')}: ${policyName(partnerDefault.escalationPolicyId)}` : ''}`
             : t('deliveryPage.routing.usePartnerDefaultInboxConfirm')
           : t('deliveryPage.routing.deleteConfirm', { name: deleting?.name ?? '' })}
         onConfirm={() => {

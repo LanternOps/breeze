@@ -3,6 +3,7 @@ import { ChevronDown, Search } from 'lucide-react';
 import type { FilterFieldDefinition, FilterFieldCategory } from '@breeze/shared';
 import { useClickOutside } from '../../hooks/useClickOutside';
 import { useTranslation } from 'react-i18next';
+import { i18n } from '@/lib/i18n';
 
 interface FieldSelectorProps {
   value: string;
@@ -10,20 +11,6 @@ interface FieldSelectorProps {
   fields: FilterFieldDefinition[];
   className?: string;
 }
-
-/** Headings for the device catalog's categories, for definitions that carry no `categoryLabel`. */
-const CATEGORY_LABELS: Record<FilterFieldCategory, string> = {
-  core: 'Device',
-  os: 'Operating System',
-  hardware: 'Hardware',
-  network: 'Network',
-  metrics: 'Metrics',
-  software: 'Software',
-  hierarchy: 'Hierarchy',
-  custom: 'Custom Fields',
-  computed: 'Computed',
-  patches: 'Patches'
-};
 
 const CATEGORY_ORDER: FilterFieldCategory[] = [
   'core',
@@ -54,7 +41,8 @@ export function groupFieldsByCategory(fields: readonly FilterFieldDefinition[]):
 
 /** A category's heading: the one its fields carry, else the device catalog's. */
 export function fieldCategoryHeading(category: string, members: readonly FilterFieldDefinition[]): string {
-  return members.find((f) => f.categoryLabel)?.categoryLabel ?? (isDeviceCategory(category) ? CATEGORY_LABELS[category] : category);
+  return members.find((f) => f.categoryLabel)?.categoryLabel
+    ?? (isDeviceCategory(category) ? i18n.t(/* i18n-dynamic */ `common:filters.categories.${category}`) : category);
 }
 
 export function FieldSelector({
@@ -82,7 +70,8 @@ export function FieldSelector({
       : fields;
 
     return groupFieldsByCategory(filtered);
-  }, [fields, searchQuery]);
+    // The names follow the language.
+  }, [fields, searchQuery, t]);
 
   // Close dropdown when clicking outside (shared hook).
   useClickOutside(isOpen, dropdownRef, () => {
@@ -125,8 +114,8 @@ export function FieldSelector({
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                aria-label={t('filters.searchFields')}
                 placeholder={t('filters.searchFields')}
+                aria-label={t('filters.searchFields')}
                 className="h-8 w-full rounded-md border bg-background pl-8 pr-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
               />
             </div>

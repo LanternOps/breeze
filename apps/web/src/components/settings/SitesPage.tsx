@@ -1,7 +1,8 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { PageHeader } from '../shared/PageHeader';
+import { useListFocus } from '../shared/list/useListFocus';
 import SiteList, { type Site } from './SiteList';
 import SiteModals from './SiteModals';
 import { useSiteCrud } from './useSiteCrud';
@@ -41,6 +42,8 @@ export default function SitesPage() {
 
   const siteCrud = useSiteCrud(currentOrgId, { onUnauthorized: handleSessionExpired, t, fleet: true });
   const { refresh } = siteCrud;
+  const pageRef = useRef<HTMLDivElement>(null);
+  useListFocus(pageRef, t('sites.page.title'));
 
   useEffect(() => {
     void refresh();
@@ -78,11 +81,11 @@ export default function SitesPage() {
       : undefined;
 
   return (
-    <div data-testid="sites-page" className="space-y-6">
+    <div ref={pageRef} data-testid="sites-page" className="space-y-6">
       <PageHeader
         title={t('sites.page.title')}
         description={t('sites.page.description')}
-        actions={canWrite && !siteCrud.sitesLoading && !siteCrud.sitesFailed && (
+        actions={canWrite && siteCrud.sitesListed && (
           <button
             type="button"
             onClick={openAdd}
@@ -94,35 +97,41 @@ export default function SitesPage() {
         )}
       />
 
-      {/* A spinner on every load, like the org record's Sites tab, so an org
-          switch never shows the previous org's rows under the new scope. */}
-      {siteCrud.sitesLoading ? (
-        <div className="flex items-center justify-center py-8">
-          <div className="h-6 w-6 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-          <span className="ml-3 text-sm text-muted-foreground">{t('organizationsPage.sites.loading')}</span>
+      <div>
+        {/* There before its text, so that the error is read out. */}
+        <div role="alert" data-testid="sites-alert">
+          {/* `sites` is reset to [] on failure too; a failed load must not read as "no sites". */}
+          {siteCrud.sitesFailed && (
+            <div data-testid="sites-load-error" className="rounded-lg border bg-card p-6 text-sm text-muted-foreground">
+              {t('organizationsPage.errors.loadSites')}{' '}
+              <button type="button" onClick={() => void refresh()} className="underline hover:text-foreground">
+                {t('organizationsPage.actions.tryAgain')}
+              </button>
+            </div>
+          )}
         </div>
-      ) : siteCrud.sitesFailed ? (
-        // `sites` is reset to [] on failure too; a failed load must not read as "no sites".
-        <div data-testid="sites-load-error" className="rounded-lg border bg-card p-6 text-sm text-muted-foreground">
-          {t('organizationsPage.errors.loadSites')}{' '}
-          <button type="button" onClick={() => void refresh()} className="underline hover:text-foreground">
-            {t('organizationsPage.actions.tryAgain')}
-          </button>
-        </div>
-      ) : (
-        <SiteList
-          listId="settings.sites"
-          sites={sites}
-          heading={false}
-          editHref={canWrite ? (site) => siteRecordHref(site.id, 'details') ?? `/sites/${site.id}#details` : undefined}
-          onDelete={canWrite ? siteCrud.openDelete : undefined}
-          showOrgColumn={showOrgColumn}
-          deviceCountHref={(site) => (site.orgId ? siteDevicesHref(site.orgId, site.id) : null)}
-          removedDevicesHref={(site) => (canReadDevices && site.orgId ? siteRemovedDevicesHref(site.orgId, site.id) : null)}
-          linkOrg={canOpenOrg}
-          emptyMessage={t('sites.page.empty')}
-        />
-      )}
+        {/* The rows stay while they are read again after a change. After an org
+            switch `sitesListed` is false: no rows of the previous org. */}
+        {siteCrud.sitesListed ? (
+          <SiteList
+            listId="settings.sites"
+            sites={sites}
+            heading={false}
+            editHref={canWrite ? (site) => siteRecordHref(site.id, 'details') ?? `/sites/${site.id}#details` : undefined}
+            onDelete={canWrite ? siteCrud.openDelete : undefined}
+            showOrgColumn={showOrgColumn}
+            deviceCountHref={(site) => (site.orgId ? siteDevicesHref(site.orgId, site.id) : null)}
+            removedDevicesHref={(site) => (canReadDevices && site.orgId ? siteRemovedDevicesHref(site.orgId, site.id) : null)}
+            linkOrg={canOpenOrg}
+            emptyMessage={t('sites.page.empty')}
+          />
+        ) : !siteCrud.sitesFailed && (
+          <div className="flex items-center justify-center py-8">
+            <div className="h-6 w-6 animate-spin rounded-full border-4 border-primary border-t-transparent" />
+            <span className="ml-3 text-sm text-muted-foreground">{t('organizationsPage.sites.loading')}</span>
+          </div>
+        )}
+      </div>
 
       <SiteModals
         mode={siteCrud.siteModalMode}
@@ -131,7 +140,8 @@ export default function SitesPage() {
         orgName={siteCrud.writeOrgId ? orgNameById.get(siteCrud.writeOrgId) : undefined}
         submitting={siteCrud.siteSubmitting}
         onSubmit={siteCrud.submit}
-        onClose={siteCrud.close}
+        // The list stays usable while a save runs: closing now would let its answer close the next dialog.
+        onClose={siteCrud.siteSubmitting ? () => {} : siteCrud.close}
         onConfirmDelete={siteCrud.confirmDelete}
         getSiteFormDefaults={siteCrud.getSiteFormDefaults}
         orgPicker={orgPicker}

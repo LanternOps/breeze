@@ -26,7 +26,7 @@ vi.mock('../services/userRiskScoring', () => ({
   listUserRiskEvents: vi.fn(),
   readLatestUserRiskJudgements: vi.fn(async () => new Map()),
   userRiskPersonKey: (person: { orgId: string; userId: string }) => `${person.orgId}:${person.userId}`,
-  getOrCreateUserRiskPolicy: vi.fn(),
+  readUserRiskPolicy: vi.fn(),
   updateUserRiskPolicy: vi.fn(),
   assignSecurityTraining: vi.fn(),
   UserRiskSubjectNotMemberError: class UserRiskSubjectNotMemberError extends Error {}
@@ -39,7 +39,7 @@ vi.mock('../services/mlFeedbackEmitters', () => ({
 import { userRiskRoutes } from './userRisk';
 import {
   assignSecurityTraining,
-  getOrCreateUserRiskPolicy,
+  readUserRiskPolicy,
   getUserRiskEvaluation,
   getUserRiskDetail,
   getUserRiskOrgMembership,
@@ -500,7 +500,7 @@ describe('userRiskRoutes', () => {
   });
 
   it('GET /policy returns org policy', async () => {
-    vi.mocked(getOrCreateUserRiskPolicy).mockResolvedValue({
+    vi.mocked(readUserRiskPolicy).mockResolvedValue({
       orgId: ORG_ID,
       weights: {},
       thresholds: {},

@@ -348,7 +348,7 @@ export default function ExecutionDetails({
                   : execution.status}
               </p>
               {known && (
-                <p className="text-sm text-muted-foreground">
+                <p className="text-sm text-foreground/80">
                   {t(/* i18n-dynamic */ `executionDetails.${resolveExecutionStatusDescription(execution.status, execution.deviceStatus, execution.cancelPrevStatus, execution.deliverBy)}`)}
                 </p>
               )}

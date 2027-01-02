@@ -112,7 +112,7 @@ describe('QuoteEditor — block removal', () => {
       expect(screen.queryByTestId('quote-line-l-1')).not.toBeInTheDocument();
       expect(deleteBlock).not.toHaveBeenCalled();
 
-      await act(async () => { await vi.advanceTimersByTimeAsync(6000); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(21_000); });
       expect(deleteBlock).toHaveBeenCalledWith('q-1', 'blk-1');
     } finally {
       vi.useRealTimers();

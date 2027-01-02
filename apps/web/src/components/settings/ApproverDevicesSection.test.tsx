@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApproverDevice } from '../../stores/authenticator';
 
@@ -642,6 +642,49 @@ describe('ApproverDevicesSection: revoking and reading again', () => {
     registerApproverDeviceMock.mockResolvedValue(undefined);
   });
   afterEach(() => applyLocale('en'));
+
+  it('closes with the answer: the list is still being read, the next device can be revoked, and the focus is in its row', async () => {
+    const both = [deviceFixture(), deviceFixture({ id: 'dev-2', label: 'Shop tablet' })];
+    const ends: Array<(rows: ApproverDevice[]) => void> = [];
+    listApproverDevicesMock.mockReset();
+    listApproverDevicesMock.mockResolvedValueOnce(both);
+    listApproverDevicesMock.mockImplementation(() => new Promise((resolve) => { ends.push(resolve); }));
+    render(<ApproverDevicesSection passkeyCount={0} mfaMethod={null} />);
+    const first = await screen.findByTestId('approver-device-revoke-dev-1');
+    first.focus();
+    fireEvent.click(first);
+    const confirm = await screen.findByTestId('approver-device-revoke-confirm');
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.queryByTestId('approver-device-dev-1')).toBeNull();
+    expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
+    expect(revokeApproverDeviceMock).toHaveBeenCalledTimes(1);
+    expect(ends).toHaveLength(1);
+    const next = screen.getByTestId('approver-device-revoke-dev-2');
+    await waitFor(() => expect(next).toBeEnabled());
+    await waitFor(() => expect(screen.getByTestId('approver-device-dev-2')).toContainElement(document.activeElement as HTMLElement));
+
+    fireEvent.click(next);
+    fireEvent.click(await screen.findByTestId('approver-device-revoke-confirm'));
+    await waitFor(() => expect(ends).toHaveLength(2));
+    await act(async () => ends[1]!([]));
+    await act(async () => ends[0]!([both[1]!]));
+    expect(screen.queryByTestId('approver-device-dev-2')).toBeNull();
+  });
+
+  it('the form for this device is free with the answer, while the list is still being read', async () => {
+    let end!: (rows: ApproverDevice[]) => void;
+    render(<ApproverDevicesSection passkeyCount={1} mfaMethod={null} />);
+    await screen.findByTestId('approver-device-dev-1');
+    listApproverDevicesMock.mockImplementation(() => new Promise((resolve) => { end = resolve; }));
+    const register = screen.getByTestId('approver-device-register');
+    fireEvent.click(register);
+    await waitFor(() => expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' })));
+    await waitFor(() => expect(register).toBeEnabled());
+    await act(async () => end([deviceFixture(), deviceFixture({ id: 'dev-2' })]));
+    expect(screen.getByTestId('approver-device-dev-2')).toBeInTheDocument();
+  });
 
   it('asks in a window that names the device and that Escape closes', async () => {
     render(<ApproverDevicesSection passkeyCount={0} mfaMethod={null} />);

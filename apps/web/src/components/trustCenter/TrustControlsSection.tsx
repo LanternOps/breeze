@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   FRAMEWORK_META,
@@ -8,11 +8,13 @@ import {
   type TrustSettingValues,
 } from '@breeze/shared';
 import StatusPill from '@/components/billing/shared/StatusPill';
+import { showToast } from '@/components/shared/Toast';
 import type { OrgFetch } from '@/components/organizations/record/orgRecordFetch';
-import { updateTrustPage, type TrustControlsState, type TrustPageState } from '@/lib/api/trustPage';
+import { getTrustPage, updateTrustPage, type TrustControlsState, type TrustPageDraft, type TrustPageState } from '@/lib/api/trustPage';
 import { handleActionError, runAction } from '@/lib/runAction';
 import { controlStatusPill } from './trustCenterPill';
 import { useTrustControlCopy } from './trustControlCopy';
+import { isStaleRevision, quietWhenStale } from './trustDraft';
 import { InheritanceBadge, ResetToInheritedButton, resetToInherited, sourceAfterLocalEdit } from './trustInheritance';
 
 type ControlValues = Pick<TrustSettingValues, 'showPercentages' | 'showDeviceCount' | 'showManagedBy' | 'searchIndexable' | 'hiddenControlIds'>;
@@ -58,36 +60,82 @@ export default function TrustControlsSection({ orgId, orgFetch, state, controls,
     [t],
   );
   const copy = useTrustControlCopy();
-  // Optimistic overlay on top of the EFFECTIVE values (page → template → default: what publish would
-  // freeze); cleared per key once the save settles (success: after the reload lands; failure: revert).
+  const { t: tc } = useTranslation('trustCenter');
+  // Optimistic overlay on top of the EFFECTIVE values (page → template → default: what publish would freeze).
   // Saves write explicit page values; "Reset to inherited" sends null so the value inherits again (W02g).
-  const [local, setLocal] = useState<Partial<ControlValues>>({});
+  const [pending, setPending] = useState<Partial<ControlValues>>({});
+  // Our own saves the page props do not show yet (the reload is under way, or failed), with the revision they made.
+  // `complete`: nothing but them lies between the shown page and that revision, so the next save may build on it.
+  const [ahead, setAhead] = useState<{ revision: number; values: Partial<ControlValues>; complete: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
+  const saving = useRef(false);
+  const shownRevision = state.page.publicationRevision;
+  const ownAhead = ahead && ahead.revision > shownRevision ? ahead : null;
+  const baseRevision = ownAhead?.complete ? ownAhead.revision : shownRevision;
+  const local: Partial<ControlValues> = { ...ownAhead?.values, ...pending };
   const values: ControlValues = { ...state.effective.values, ...local };
   const published = state.page.publishedAt !== null;
   const sourceOf = (key: keyof ControlValues) => sourceAfterLocalEdit(state.effective.sources[key], key in local);
 
-  const save = async (patch: TrustPageUpdateInput, optimistic: Partial<ControlValues>) => {
-    if (!canWrite) return;
-    setLocal((prev) => ({ ...prev, ...optimistic }));
+  /** Is `key` on the re-read page still what the person saw when they switched it? */
+  const unchangedElsewhere = (key: keyof ControlValues, fresh: TrustPageState) => {
+    const seenOwn = ownAhead && key in ownAhead.values ? ownAhead.values[key] : state.page[key];
+    const seen = { ...state.effective.values, ...ownAhead?.values }[key];
+    return JSON.stringify([seenOwn, seen]) === JSON.stringify([fresh.page[key], fresh.effective.values[key]]);
+  };
+
+  /** One switch per request, with the revision the shown values come from: a list changed elsewhere is never replaced unseen. */
+  const save = async (key: keyof ControlValues, value: ControlValues[keyof ControlValues] | null) => {
+    if (!canWrite || saving.current) return;
+    saving.current = true;
     setBusy(true);
-    const clear = () => setLocal((prev) => {
-      const next = { ...prev };
-      for (const k of Object.keys(optimistic)) delete (next as Record<string, unknown>)[k];
-      return next;
+    // No optimistic value for a reset: the inherited one is only known once the reload resolves it.
+    if (value !== null) setPending({ [key]: value });
+    const patch: TrustPageUpdateInput = value === null ? resetToInherited(key) : { [key]: value };
+    const send = (expectedRevision: number) => runAction({
+      request: () => updateTrustPage(orgFetch, orgId, { ...patch, expectedRevision }),
+      parseSuccess: (d) => (d as { data?: { page?: TrustPageDraft } } | null)?.data?.page,
+      errorFallback: tr('controls.saveFailed'),
+      suppressErrorToast: quietWhenStale,
     });
+    const setBack = async (message: string) => {
+      setPending({});
+      showToast({ type: 'error', message });
+      await onReload();
+    };
     try {
-      await runAction({
-        request: () => updateTrustPage(orgFetch, orgId, patch),
-        errorFallback: tr('controls.saveFailed'),
-      });
+      let saved: TrustPageDraft | undefined;
+      let retried = false;
+      try {
+        saved = await send(baseRevision);
+      } catch (err) {
+        if (!isStaleRevision(err)) throw err;
+        const fresh = await getTrustPage(orgFetch, orgId).catch((readErr: unknown) => {
+          console.error('[TrustControlsSection] re-read after a stale save failed', readErr);
+          return null;
+        });
+        if (!fresh) return await setBack(tc('conflict.switchUnread'));
+        if (!unchangedElsewhere(key, fresh)) return await setBack(tc('conflict.switchSetBack'));
+        // Something else on the page changed, not this value: the switch stands.
+        retried = true;
+        saved = await send(fresh.page.publicationRevision);
+      }
+      // After a retry the other shown values can be old: the switch shows what was saved, but the next one is checked
+      // against the server again. After a reset the inherited value is not known here, so nothing moves ahead.
+      if (saved && value !== null) {
+        setAhead({ revision: saved.publicationRevision, values: { ...ownAhead?.values, [key]: value }, complete: !retried && saved.publicationRevision === baseRevision + 1 });
+      }
       // Refresh so publicationRevision is current before the next publish.
       await onReload();
-      clear();
     } catch (err) {
-      clear();
-      handleActionError(err, tr('controls.saveFailed'));
+      if (isStaleRevision(err)) {
+        await setBack(tc('conflict.switchChangedAgain'));
+      } else {
+        handleActionError(err, tr('controls.saveFailed'));
+      }
     } finally {
+      setPending({});
+      saving.current = false;
       setBusy(false);
     }
   };
@@ -95,11 +143,10 @@ export default function TrustControlsSection({ orgId, orgFetch, state, controls,
   const toggleControl = (id: TelemetryControlId) => {
     const hidden = values.hiddenControlIds;
     const next = hidden.includes(id) ? hidden.filter((h) => h !== id) : [...hidden, id];
-    void save({ hiddenControlIds: next }, { hiddenControlIds: next });
+    void save('hiddenControlIds', next);
   };
-  const toggleFlag = (key: ToggleKey) => void save({ [key]: !values[key] }, { [key]: !values[key] });
-  // No optimistic value: the inherited one is only known once the reload resolves it.
-  const reset = (key: keyof ControlValues) => void save(resetToInherited(key), {});
+  const toggleFlag = (key: ToggleKey) => void save(key, !values[key]);
+  const reset = (key: keyof ControlValues) => void save(key, null);
 
   const grouped = useMemo(() => {
     if (!controls) return [];

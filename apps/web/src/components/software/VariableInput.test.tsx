@@ -1,5 +1,6 @@
+import { applyLocale } from '@/lib/i18n';
 import { useState } from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import VariableInput, { type DeviceCustomField } from './VariableInput';
 import type { TenantVariableEntry } from '@/lib/tenantVariableTokens';
@@ -149,4 +150,18 @@ describe('VariableInput tenant variables', () => {
     expect(screen.queryByText(/environment variable/i)).not.toBeInTheDocument();
     expect(screen.getByPlaceholderText('url')).not.toHaveAttribute('aria-invalid');
   });
+});
+
+it('names the groups and the variables in the language that is applied after the menu was opened', async () => {
+  render(<Harness customFields={[{ fieldKey: 'asset_tag', name: 'Asset tag' }]} tenantVariables={[{ key: 'region', isSecret: false } as TenantVariableEntry]} />);
+  openMenu();
+  const headings = () => [...screen.getByRole('menu').querySelectorAll('p')].map((p) => p.textContent);
+  expect(headings()).toEqual(['Organization', 'Site', 'Device', 'Custom fields', 'Variables']);
+  try {
+    await act(async () => { await applyLocale('de-DE'); });
+    expect(headings()).toEqual(['Organisation', 'Standort', 'Gerät', 'Benutzerdefinierte Felder', 'Variablen']);
+    expect(screen.getByRole('menuitem', { name: /Asset tag/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('menuitem', { name: /Name der Organisation/ }));
+    expect(screen.getByTestId('value')).toHaveTextContent('{{org.name}}');
+  } finally { await act(() => applyLocale('en')); }
 });

@@ -238,7 +238,8 @@
       "noExpected": "Ignorée — aucun fuseau horaire attendu",
       "otherOrganization": "Non envoyée : l’appareil ne fait plus partie de l’organisation de ce rapport.",
       "outcomes": "Résultats des commandes",
-      "checking": "Vérification du fuseau horaire attendu actuel"
+      "checking": "Vérification du fuseau horaire attendu actuel",
+      "needsPermission": "Vous devez être autorisé à exécuter des commandes sur les appareils pour synchroniser l'horloge ou définir le fuseau horaire ici."
     },
     "enforcement": {
       "title": "Dernier résultat de la stratégie d’heure",
@@ -276,8 +277,6 @@
     "empty": "Aucune modification enregistrée pour le moment.",
     "emptyFiltered": "Aucune modification ne correspond aux filtres.",
     "loadMore": "Charger plus",
-    "filterType": "Type de modification",
-    "filterAction": "Action de modification",
     "allTypes": "Tous les types",
     "allActions": "Toutes les actions",
     "type_software": "Logiciels installés",
@@ -293,10 +292,34 @@
     "action_modified": "Modifié",
     "action_updated": "Mis à jour",
     "colWhen": "Quand",
-    "colType": "Catégorie",
-    "colAction": "Opération",
+    "colType": "Type",
+    "colAction": "Action",
     "colSubject": "Sujet",
-    "colChange": "Modification"
+    "colChange": "Modification",
+    "fieldPair": "{{field}} : {{value}}",
+    "fieldName": "Nom",
+    "fieldVersion": "Version",
+    "fieldVendor": "Éditeur",
+    "fieldInstallLocation": "Emplacement d’installation",
+    "fieldState": "État",
+    "fieldStartupType": "Type de démarrage",
+    "fieldAccount": "Compte",
+    "fieldType": "Type",
+    "fieldPath": "Chemin",
+    "fieldEnabled": "Activé",
+    "fieldIpAddress": "Adresse IP",
+    "fieldMacAddress": "Adresse MAC",
+    "fieldIpType": "Version IP",
+    "fieldIsPrimary": "Carte principale",
+    "fieldStatus": "Statut",
+    "fieldSchedule": "Planification",
+    "fieldCommand": "Commande",
+    "fieldFullName": "Nom complet",
+    "fieldDisabled": "Désactivé",
+    "fieldLocked": "Verrouillé",
+    "fieldModel": "Modèle",
+    "fieldCores": "Cœurs",
+    "fieldBuild": "Build"
   },
   "addDeviceModal": {
     "cli": "CLI",
@@ -440,6 +463,22 @@
   },
   "deviceActions": {
     "lockUnavailable": "Verrouillage impossible : {{reasons}}",
+    "errors": {
+      "command": "Impossible d’envoyer la commande à l’appareil",
+      "wake": "Impossible d’envoyer la commande de réveil",
+      "bulkCommand": "Impossible d’envoyer la commande aux appareils",
+      "script": "Impossible d’exécuter le script",
+      "remove": "Impossible de retirer l’appareil",
+      "removalSettings": "Impossible de charger les paramètres de retrait",
+      "link": "Impossible d’associer les appareils",
+      "clearSessions": "Impossible d’effacer les sessions",
+      "listSessions": "Impossible de lister les sessions",
+      "maintenance": "Impossible de mettre à jour le mode maintenance",
+      "restore": "Impossible de restaurer les appareils",
+      "purgeStart": "Impossible de lancer la suppression définitive",
+      "purgeRead": "Impossible de lire l’état de la suppression définitive",
+      "forceReboot": "Impossible de forcer le redémarrage de l’appareil"
+    },
     "moreActions": "Plus d'actions",
     "unavailable": {
       "offline": "L’appareil est hors ligne",
@@ -663,6 +702,7 @@
     "anomalyDetectionIsDisabledForThis": "La détection d’anomalies est désactivée pour cette organisation.",
     "anomalyDetectionDisabled": "Détection d’anomalie désactivée",
     "anomalyDetectionDisabledHint": "Activez-la dans les <orgLink>paramètres de l’organisation</orgLink> → IA.",
+    "anomalyDetectionDisabledOther": "Seule une personne autorisée à modifier les paramètres de l’organisation peut l’activer.",
     "showingTheLinkedAnomalyAndRecent": "Affichage de l’anomalie associée et de l’historique récent des anomalies",
     "openSignalsDetectedFromMetricRollups": "Signaux ouverts détectés à partir des rollups métriques",
     "refreshAnomalies": "Actualiser les anomalies",
@@ -755,14 +795,11 @@
     }
   },
   "deviceBootPerformanceTab": {
-    "bootMetricsCollectionTriggeredDataWill": "Collecte des métriques de démarrage déclenchée. Les données apparaîtront après le prochain démarrage ou le prochain cycle de collecte.",
-    "failedToTriggerCollection": "Impossible de déclencher la collecte",
     "desc": "desc",
     "asc": "ASC",
     "loadFailed": "Impossible de charger les données de performance de démarrage",
     "noBootPerformanceData": "Aucune donnée de performance de démarrage",
-    "bootMetricsWillAppearAfterThe": "Les métriques de démarrage apparaîtront après que l’agent les ait collectées lors d’un cycle de redémarrage.",
-    "collectNow": "Collectez maintenant",
+    "nextRecord": "L’agent enregistre chaque démarrage une seule fois, 2 à 10 minutes après celui-ci. L’enregistrement suivant arrive après le prochain redémarrage de l’appareil.",
     "bootPerformance": "Performance du démarrage",
     "bootTimeTrendsPhaseBreakdownAnd": "Tendances du temps de démarrage, décomposition de phase et analyse des éléments de démarrage.",
     "refresh": "Actualiser",
@@ -1400,7 +1437,17 @@
       "removes_recovery_points": "Les instantanés locaux sont supprimés. Si le disque Time Machine n'est pas branché, cet appareil n'a aucun autre point de restauration."
     },
     "confirmMessage_one": "{{count}} action va s’exécuter sur cet appareil. Elle peut durer jusqu’à 90 minutes et est irréversible.",
-    "confirmMessage_other": "{{count}} actions vont s’exécuter sur cet appareil. Certaines peuvent durer jusqu’à 90 minutes et sont irréversibles."
+    "confirmMessage_other": "{{count}} actions vont s’exécuter sur cet appareil. Certaines peuvent durer jusqu’à 90 minutes et sont irréversibles.",
+    "cancel": {
+      "action": "Annuler le nettoyage",
+      "waiting": "Annulation en cours. Une étape déjà commencée par l'appareil peut encore se terminer ; ce message reste affiché jusqu'à la réponse de l'appareil.",
+      "before_start": "Annulé avant que l'appareil ne commence. Rien n'a été nettoyé.",
+      "answered": "Annulé. L'appareil avait déjà commencé et a indiqué ce qu'il a encore fait :",
+      "unreadable": "Annulé. L'appareil a répondu, mais sa réponse n'a pas pu être lue.",
+      "no_answer": "Annulé, mais l'appareil n'a pas indiqué ce qu'il a encore fait.",
+      "requestFailed": "La demande d'annulation n'a pas été confirmée. Si elle est arrivée, ce panneau l'indiquera sous peu.",
+      "failed": "Annulé. L'appareil a signalé une erreur ; on ne sait donc pas ce qu'il a encore fait."
+    }
   },
   "deviceFilesystemTab": {
     "deviceIsOfflineScansRequireAConnectedAgent": "L'appareil est hors ligne. Les analyses nécessitent un agent connecté.",
@@ -1527,7 +1574,25 @@
     "filesystemScanFinished": "Analyse du système de fichiers terminée",
     "storageHistoryLink": "Historique de stockage",
     "confirmMessage_one": "Supprimer {{count}} élément totalisant {{size}} depuis {{volume}} ? Cette action contourne la corbeille et est irréversible.",
-    "confirmMessage_other": "Supprimer {{count}} éléments totalisant {{size}} depuis {{volume}} ? Cette action contourne la corbeille et est irréversible."
+    "confirmMessage_other": "Supprimer {{count}} éléments totalisant {{size}} depuis {{volume}} ? Cette action contourne la corbeille et est irréversible.",
+    "needsPermission": "Vous devez être autorisé à exécuter des commandes sur les appareils pour analyser ou nettoyer ce disque.",
+    "noSnapshotYet": "Aucun instantané pour ce volume.",
+    "coverage": {
+      "fullScan": "Scan complet",
+      "nextWhole": "« Analysez maintenant » lit la totalité de {{volume}}.",
+      "nextResumes": "{{volume}} a été lu en partie jusqu'ici. « Analysez maintenant » poursuit le scan complet.",
+      "nextFolders_one": "« Analysez maintenant » lit seulement le plus gros dossier trouvé auparavant sur {{volume}}, et son résultat remplace ce qui est affiché ici. « Scan complet » lit tout le volume.",
+      "nextFolders_other": "« Analysez maintenant » lit seulement les {{count}} plus gros dossiers trouvés auparavant sur {{volume}}, et son résultat remplace ce qui est affiché ici. « Scan complet » lit tout le volume.",
+      "runningWhole": "La totalité de {{volume}} est lue.",
+      "runningFolders": "Seuls les plus gros dossiers de {{volume}} sont lus.",
+      "runningOther": "Un scan de {{volume}} était déjà en cours ; aucun autre n'a été lancé.",
+      "pictureWhole": "Analysé {{when}} : la totalité de {{volume}}.",
+      "pictureIncomplete": "Analysé {{when}} : {{volume}}, mais tout n'a pas pu être lu.",
+      "pictureFolders": "Analysé {{when}} : seulement les plus gros dossiers de {{volume}}, pas tout le volume. L'aperçu du nettoyage ne couvre que ces dossiers.",
+      "pictureUnknown": "Analysé {{when}} : {{volume}}.",
+      "lastFull": "Dernier scan complet : {{when}}.",
+      "pictureSoFar": "Analysé {{when}} : {{volume}} a été lu en partie jusqu'ici."
+    }
   },
   "deviceFilterToolbar": {
     "searchDevices": "Rechercher des appareils"
@@ -2089,6 +2154,12 @@
       "added_one": "{{count}} appareil ajouté au groupe.",
       "added_other": "{{count}} appareils ajoutés au groupe.",
       "addFailed": "Impossible d’ajouter des appareils à ce groupe"
+    },
+    "groupName": {
+      "edit": "Modifier le nom du groupe",
+      "label": "Nom du groupe",
+      "saved": "Nom du groupe enregistré.",
+      "failed": "Impossible d'enregistrer le nom du groupe."
     }
   },
   "deviceList": {
@@ -2648,6 +2719,11 @@
     }
   },
   "devicePlaybookHistory": {
+    "chat": {
+      "started": "Lancée dans un clavardage",
+      "endNotRecorded": "Breeze n’enregistre pas le moment où une exécution dans un clavardage est terminée.",
+      "openConversation": "Ouvrir la conversation"
+    },
     "duration": "Durée : {{duration}}",
     "empty": "Aucune exécution de procédure automatisée n’a été trouvée pour cet appareil.",
     "newestShown": "Les {{count}} exécutions de procédures automatisées les plus récentes sont affichées. Il y en a d’autres.",
@@ -3424,6 +3500,9 @@
       "warranty": {
         "status": "État de la garantie"
       }
+    },
+    "descriptions": {
+      "groupId": "Appartenance à un groupe. L’exclusion d’un groupe dynamique utilise ses membres lors de la dernière évaluation."
     }
   },
   "filterPreviewFooter": {
@@ -4504,6 +4583,14 @@
       "tagsPlaceholder": "Séparées par des virgules",
       "notes": "Notes",
       "purchaseDate": "Date d’achat"
+    },
+    "created": {
+      "title": "{{name}} a été créé.",
+      "duplicate": "Un autre actif de cette organisation porte déjà ce numéro de série.",
+      "duplicateNamed": "Un autre actif porte déjà ce numéro de série :",
+      "open": "L'ouvrir",
+      "openFailed": "Impossible d'ouvrir {{name}}. Réessayez.",
+      "unknown": "Aucune réponse n'est arrivée : {{name}} a peut-être été créé, ou non. Cherchez-le dans la liste avant de choisir à nouveau Créer."
     }
   },
   "addNetworkAssetModal": {
@@ -6198,6 +6285,11 @@
       "error": "Impossible de charger la liste de révision : {{message}}",
       "retry": "Réessayer",
       "selectAllOrgs": "Sélectionnez toutes les organisations pour examiner les appareils de ce groupe."
+    },
+    "errors": {
+      "group": "Impossible de charger le groupe ({{status}})",
+      "list": "Impossible de charger la liste de révision ({{status}})",
+      "changed": "Le groupe a changé pendant le chargement de sa liste de révision. Rechargez-la."
     }
   },
   "restartBitLockerChoice": {
@@ -6516,5 +6608,18 @@
       "drift": "Écarts",
       "overLimit": "Inconnu : l’appareil a signalé plus que ce qui est conservé."
     }
+  },
+  "unknownOs": "Système d’exploitation inconnu",
+  "linkVmHostModal": {
+    "title": "Lier comme hôte de VM + invités",
+    "description_one": "Choisissez le serveur hôte. L’autre appareil devient une VM invitée placée sous celui-ci dans la liste des appareils et reste un terminal entièrement géré, avec son propre inventaire et son propre historique.",
+    "description_other": "Choisissez le serveur hôte. Les {{count}} autres appareils deviennent des VM invitées placées sous celui-ci dans la liste des appareils; chacun reste un terminal entièrement géré, avec son propre inventaire et son propre historique.",
+    "link": "Lier les appareils"
+  },
+  "deviceRowBadges": {
+    "agentSilent": "L’agent principal est silencieux depuis {{duration}}. Le watchdog envoie toujours des signaux : l’appareil fonctionne, mais l’agent est bloqué.",
+    "reliability": "Fiabilité {{score}}/100",
+    "reliabilityTrend": "Fiabilité {{score}}/100 · {{trend}}",
+    "reliabilityProvisional": "Fiabilité {{score}}/100 · provisoire (réparation ou réinstallation récente)"
   }
 }

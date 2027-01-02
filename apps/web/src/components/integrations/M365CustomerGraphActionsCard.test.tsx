@@ -1065,6 +1065,32 @@ describe("M365CustomerGraphActionsCard — identity-first consent (W03)", () => 
   });
 });
 
+describe("M365CustomerGraphActionsCard — the name of the consent button", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    state.currentOrgId = ORG_A;
+    state.jwtScope = "partner";
+    state.jwtOrgId = null;
+    state.canWrite = true;
+  });
+  // What the server answers while no tenant was bound: a row is there from the first attempt on.
+  const unbound = {
+    tenantId: null, displayName: null, status: "pending-consent", observedGrants: [], missingGrants: [],
+    grantHealth: "degraded", grantsVerifiedAt: null, lastVerifiedAt: null,
+  };
+
+  it.each([
+    ["was cancelled", { ...unbound, lastErrorCode: "consent_cancelled" }, "Grant admin actions…"],
+    ["was never finished", unbound, "Grant admin actions…"],
+    ["is stored, also when renewing it was cancelled", { status: "pending-consent", lastErrorCode: "consent_cancelled" }, "Re-consent"],
+  ])("a consent that %s", async (_what, row, name) => {
+    fetchWithAuthMock.mockResolvedValue(makeResponse(envelope({ connection: connection(row) })));
+    render(<M365CustomerGraphActionsCard />);
+    expect(await screen.findByRole("button", { name })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: name === "Re-consent" ? "Grant admin actions…" : "Re-consent" })).toBeNull();
+  });
+});
+
 describe("M365CustomerGraphActionsCard — executor_unavailable copy (#9323)", () => {
   const PENDING_COPY = "Couldn't finish connecting. Try Connect again; if it keeps failing, contact support.";
   const RETEST_COPY = "The verification service is unavailable. Retest later.";

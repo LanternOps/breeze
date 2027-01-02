@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, useRef, type RefObject } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import type { McpGrantableDomain, McpToolListMode, ResolvedMcpToolListMode } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
@@ -187,8 +187,16 @@ export default function ConsentForm({ uid }: ConsentFormProps) {
     return () => { cancelled = true; };
   }, [uid]);
 
+  // The refusal takes the place of the button that was pressed, so its title takes the focus.
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const decided = useRef(false);
+  useEffect(() => {
+    if (state.kind === 'error' && decided.current) titleRef.current?.focus();
+  }, [state.kind]);
+
   const submit = async (approve: boolean) => {
     if (state.kind !== 'ready') return;
+    decided.current = true;
     setState({ kind: 'submitting', details: state.details });
     try {
       const res = await fetchWithAuth(`/oauth/interaction/${encodeURIComponent(uid)}/consent`, {
@@ -274,9 +282,7 @@ export default function ConsentForm({ uid }: ConsentFormProps) {
 
   if (state.kind === 'error') {
     return (
-      <ConsentShell title={t('common:states.error')}>
-        <p className="text-sm text-red-600">{state.message}</p>
-      </ConsentShell>
+      <ConsentShell title={t('common:states.error')} titleRef={titleRef} error={state.message} />
     );
   }
 
@@ -303,11 +309,10 @@ export default function ConsentForm({ uid }: ConsentFormProps) {
   const redirectOrigin = details.client.redirect_origin?.trim() ?? '';
   if (!redirectUri || !redirectOrigin) {
     return (
-      <ConsentShell title={t('longTail.oauth.ConsentForm.missingRedirectTitle')}>
-        <p className="text-sm text-red-600">
-          {t('longTail.oauth.ConsentForm.missingRedirectDescription')}
-        </p>
-      </ConsentShell>
+      <ConsentShell
+        title={t('longTail.oauth.ConsentForm.missingRedirectTitle')}
+        error={t('longTail.oauth.ConsentForm.missingRedirectDescription')}
+      />
     );
   }
 
@@ -387,16 +392,17 @@ export default function ConsentForm({ uid }: ConsentFormProps) {
         <button
           type="button"
           onClick={() => submit(true)}
-          disabled={submitting || !partnerId || !isMcpDomainSelectionValid(mcpDomains)}
-          className="inline-flex h-10 flex-1 items-center justify-center rounded-md bg-emerald-600 px-4 text-sm font-medium text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
+          aria-disabled={submitting || undefined}
+          disabled={!partnerId || !isMcpDomainSelectionValid(mcpDomains)}
+          className="inline-flex h-10 flex-1 items-center justify-center rounded-md bg-emerald-600 px-4 text-sm font-medium text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
         >
           {submitting ? t('longTail.oauth.ConsentForm.approving') : t('longTail.oauth.ConsentForm.approve')}
         </button>
         <button
           type="button"
           onClick={() => submit(false)}
-          disabled={submitting}
-          className="inline-flex h-10 items-center justify-center rounded-md border border-input bg-transparent px-4 text-sm font-medium transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
+          aria-disabled={submitting || undefined}
+          className="inline-flex h-10 items-center justify-center rounded-md border border-input bg-transparent px-4 text-sm font-medium transition hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
         >
           {t('longTail.oauth.ConsentForm.deny')}
         </button>
@@ -420,19 +426,25 @@ export default function ConsentForm({ uid }: ConsentFormProps) {
 function ConsentShell({
   title,
   subtitle,
+  error,
+  titleRef,
   children,
 }: {
   title?: string;
   subtitle?: string;
-  children: React.ReactNode;
+  error?: string;
+  titleRef?: RefObject<HTMLHeadingElement | null>;
+  children?: React.ReactNode;
 }) {
   return (
     <div className="rounded-lg border bg-card p-6 shadow-xs">
-      {title && <h2 className="text-base font-semibold tracking-tight">{title}</h2>}
+      {title && <h2 ref={titleRef} tabIndex={-1} className="text-base font-semibold tracking-tight focus:outline-hidden">{title}</h2>}
       {subtitle && (
         <p className="mt-1 font-mono text-xs text-muted-foreground break-all">{subtitle}</p>
       )}
-      <div className={`mt-4 space-y-4 ${title ? '' : 'mt-0'}`}>{children}</div>
+      {/* In the page from the first state on: a region that comes with its text is not read everywhere. */}
+      <div role="alert" className="text-sm text-red-600 not-empty:mt-4">{error}</div>
+      {children && <div className={`mt-4 space-y-4 ${title ? '' : 'mt-0'}`}>{children}</div>}
     </div>
   );
 }

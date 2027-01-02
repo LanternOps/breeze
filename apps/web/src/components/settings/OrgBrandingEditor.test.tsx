@@ -44,6 +44,13 @@ function saveOtherChange() {
   fireEvent.click(screen.getByTestId('branding-save'));
 }
 
+/** Save keeps the focus: it is never `disabled`, only said to be. */
+function expectSave(state: 'on' | 'off') {
+  const save = screen.getByTestId('branding-save');
+  expect(save).toBeEnabled();
+  expect(save.getAttribute('aria-disabled')).toBe(state === 'off' ? 'true' : null);
+}
+
 describe('OrgBrandingEditor', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -103,16 +110,16 @@ describe('OrgBrandingEditor', () => {
     fetchMock.mockImplementation(async () => makeJsonResponse({ data: { customCss: null } }, true));
     render(<OrgBrandingEditor organizationName="Acme Systems" orgId={ORG_ID} />);
     const save = await screen.findByTestId('branding-save');
-    expect(save).toBeDisabled();
+    expectSave('off');
     fireEvent.click(save);
     expect(screen.queryByText('Branding settings saved.')).toBeNull();
     expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(false);
 
     saveOtherChange();
     await screen.findByText('Branding settings saved.');
-    expect(screen.getByTestId('branding-save')).toBeDisabled();
+    expectSave('off');
     fireEvent.change(getCustomCssTextarea(), { target: { value: '.again{}' } });
-    expect(screen.getByTestId('branding-save')).toBeEnabled();
+    expectSave('on');
   });
 
   it('a space behind the stored colour is no unsaved change', async () => {
@@ -122,7 +129,7 @@ describe('OrgBrandingEditor', () => {
     const save = await screen.findByTestId('branding-save');
     const field = screen.getByTestId('branding-primary-color') as HTMLInputElement;
     fireEvent.change(field, { target: { value: `${field.value} ` } });
-    expect(save).toBeDisabled();
+    expectSave('off');
     expect(onDirty).not.toHaveBeenCalled();
     saveOtherChange();
     await waitFor(() => expect(onDirty).toHaveBeenCalledWith(true));
@@ -225,7 +232,7 @@ describe('OrgBrandingEditor', () => {
       expect(await screen.findByTestId('branding-custom-css')).toHaveValue('.a{}');
       expect(screen.getByTestId('branding-primary-color')).toHaveValue('#c2410c');
       // The offered legacy logo is a change Save can apply.
-      expect(screen.getByTestId('branding-save')).toBeEnabled();
+      expectSave('on');
     });
 
     it.each([
@@ -291,7 +298,7 @@ describe('OrgBrandingEditor coordinated save (#6030)', () => {
     saveOtherChange();
     await waitFor(() => expect(onSave).toHaveBeenCalledOnce());
     expect(showToast).not.toHaveBeenCalled();
-    expect(screen.getByTestId('branding-save')).toBeDisabled();
+    expectSave('off');
     finish();
     await waitFor(() => expect(showToast).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: 'success' })));
     expect(screen.getByTestId('branding-save-status')).toHaveTextContent('Branding settings saved.');
@@ -303,7 +310,7 @@ describe('OrgBrandingEditor coordinated save (#6030)', () => {
     await waitFor(() => expect(screen.getByTestId('branding-custom-css')).toHaveValue('body{}'));
     saveOtherChange();
     await waitFor(() => expect(onSave).toHaveBeenCalledOnce());
-    await waitFor(() => expect(screen.getByTestId('branding-save')).not.toBeDisabled());
+    await waitFor(() => expectSave('on'));
     expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
     expect(screen.queryByTestId('branding-save-status')).toBeNull();
   });
@@ -384,6 +391,7 @@ describe('OrgBrandingEditor logo (#9673)', () => {
       // The input itself cannot be seen, so its label shows where the focus is.
       expect(input.closest('label')).toHaveClass('focus-within:ring-2', 'focus-within:ring-ring');
       await waitFor(() => expect(preview()?.getAttribute('src')).toBe(DATA_URL));
+      expect(input).toHaveAccessibleDescription(/Selected: logo\.png Overrides Partner logo$/);
     } finally {
       unloadHiddenClass();
     }
@@ -444,7 +452,7 @@ describe('OrgBrandingEditor logo (#9673)', () => {
     await waitFor(() => expect(preview()?.getAttribute('src')).toBe(DATA_URL));
     fireEvent.click(screen.getByTestId('branding-save'));
     await screen.findByText('Branding settings saved.');
-    expect(screen.getByTestId('branding-save')).toBeDisabled();
+    expectSave('off');
 
     fetchMock.mockClear();
     saveOtherChange();
@@ -562,7 +570,7 @@ describe('OrgBrandingEditor logo (#9673)', () => {
       fireEvent.click(screen.getByTestId('branding-save'));
       await screen.findByText('Branding settings saved.');
       expect(patchBody()).toEqual({ logoUrl: null });
-      await waitFor(() => expect(screen.getByTestId('branding-save')).toBeDisabled());
+      await waitFor(() => expectSave('off'));
       expect(screen.queryByTestId('branding-logo-legacy-notice')).toBeNull();
     });
 
@@ -821,7 +829,7 @@ describe('OrgBrandingEditor: tells the page what is unsaved', () => {
       expect(onDirty).toHaveBeenLastCalledWith(true);
       fireEvent.change(screen.getByTestId(testId), { target: { value: before } });
       expect(onDirty).toHaveBeenLastCalledWith(false);
-      expect(screen.getByTestId('branding-save')).toBeDisabled();
+      expectSave('off');
     }
   });
 
@@ -831,9 +839,51 @@ describe('OrgBrandingEditor: tells the page what is unsaved', () => {
     await screen.findByTestId('branding-custom-css');
     fetchMock.mockImplementationOnce(async () => makeJsonResponse({ error: 'x' }, false, 500));
     saveOtherChange();
-    await waitFor(() => expect(screen.getByTestId('branding-save')).toBeEnabled());
+    await waitFor(() => expectSave('on'));
     expect(onDirty).toHaveBeenLastCalledWith(true);
     fireEvent.click(screen.getByTestId('branding-save'));
     await waitFor(() => expect(onDirty).toHaveBeenLastCalledWith(false));
+  });
+});
+
+describe('OrgBrandingEditor: the focus stays in the form', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('on Save while it saves and after, and a second press sends nothing', async () => {
+    let answer!: (r: Response) => void;
+    fetchMock.mockImplementation((_input, init) => (init?.method === 'PATCH'
+      ? new Promise<Response>((resolve) => { answer = resolve; })
+      : Promise.resolve(makeJsonResponse({ data: { customCss: 'body{}' } }))));
+    render(<OrgBrandingEditor organizationName="Acme" orgId={ORG_ID} />);
+    fireEvent.change(await screen.findByTestId('branding-custom-css'), { target: { value: '.a{}' } });
+    const save = screen.getByTestId('branding-save');
+    save.focus();
+    fireEvent.click(save);
+    expectSave('off');
+    expect(save).toHaveFocus();
+    fireEvent.click(save);
+    answer(makeJsonResponse({ success: true }));
+    await screen.findByText('Branding settings saved.');
+    expect(save).toHaveFocus();
+    expectSave('off');
+    fireEvent.click(save);
+    expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'PATCH')).toHaveLength(1);
+    expect(screen.getByText('Branding settings saved.')).toBeInTheDocument();
+  });
+
+  it('goes from Remove logo, which goes away, to the upload beside it', async () => {
+    fetchMock.mockImplementation(async () => makeJsonResponse({ data: { logoUrl: 'data:image/png;base64,iVBORw0KGgo=' } }));
+    render(<OrgBrandingEditor organizationName="Acme" orgId={ORG_ID} />);
+    const remove = await screen.findByTestId('branding-logo-remove');
+    remove.focus();
+    fireEvent.click(remove);
+    expect(screen.queryByTestId('branding-logo-remove')).toBeNull();
+    expect(screen.getByTestId('branding-logo-upload')).toHaveFocus();
+  });
+
+  it('a person who may only look still gets a disabled Save', async () => {
+    fetchMock.mockImplementation(async () => makeJsonResponse({ data: { customCss: 'body{}' } }));
+    render(<OrgBrandingEditor organizationName="Acme" orgId={ORG_ID} allowed={false} />);
+    expect(await screen.findByTestId('branding-save')).toBeDisabled();
   });
 });

@@ -274,6 +274,8 @@ filesystemSystemCleanupRoutes.get(
         actions: run.actions,
         volumes: run.volumes,
         requestedAt: run.requestedAt,
+        cancellation: run.cancellation,
+        lateResult: run.lateResult,
       },
     });
   },

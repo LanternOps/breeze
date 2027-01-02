@@ -177,6 +177,7 @@
     "newConversation": "Nuova conversazione",
     "unflagConversation": "Rimuovi segnalazione conversazione",
     "flagConversation": "Segnala conversazione per revisione",
+    "flaggedLocked": "Segnalata per la revisione. Solo il fornitore di servizi può rimuovere la segnalazione.",
     "closeShortcut": "Chiudi (Cmd+Shift+A)",
     "searchPlaceholder": "Cerca conversazioni...",
     "noResults": "Nessun risultato trovato",
@@ -255,7 +256,7 @@
   },
   "aiForOfficePage": {
     "title": "Breeze AI for Office",
-    "description": "Assistente AI governato in Excel per i tuoi clienti — provisioning, criteri, audit, utilizzo e template",
+    "description": "Assistente AI governato in Excel, Word, PowerPoint e Outlook per i tuoi clienti — provisioning, criteri, audit, utilizzo e template",
     "tabs": {
       "orgs": "Organizzazioni",
       "sessions": "Sessioni",
@@ -275,20 +276,23 @@
       "saveMapping": "Impossibile salvare la mappatura tenant",
       "copyConsent": "Impossibile copiare — seleziona manualmente l'URL",
       "enableAi": "Impossibile abilitare AI per Office",
-      "loadConsent": "Impossibile caricare l'URL di consenso. Chiudi e riprova."
+      "loadConsent": "Impossibile caricare l'URL di consenso. Chiudi e riprova.",
+      "loadAddins": "Impossibile caricare gli indirizzi degli add-in",
+      "copyAddin": "Impossibile copiare — seleziona manualmente l'indirizzo"
     },
     "messages": {
       "mappingRemoved": "Mappatura tenant rimossa per {{orgName}}",
       "mappingSaved": "Mappatura tenant salvata",
       "consentCopied": "URL di consenso copiato",
-      "aiEnabled": "AI per Office abilitato per {{orgName}}"
+      "aiEnabled": "AI per Office abilitato per {{orgName}}",
+      "addinCopied": "Indirizzo di {{app}} copiato"
     },
     "notEnabled": {
       "title": "Breeze AI for Office non è abilitato su questa istanza.",
       "description": "Imposta <code>CLIENT_AI_ENTRA_CLIENT_ID</code> (la registrazione app Entra dell'add-in) sull'API e ricarica."
     },
     "title": "Organizzazioni clienti",
-    "description": "Provisiona Breeze AI for Office per ogni organizzazione cliente: mappa il tenant Entra, concedi il consenso amministratore, abilita il criterio e distribuisci l'add-in.",
+    "description": "Provisiona Breeze AI for Office per ogni organizzazione cliente: mappa il tenant Entra, concedi il consenso amministratore, abilita il criterio e distribuisci gli add-in.",
     "object": "organizzazioni",
     "search": "Cerca per organizzazione o ID tenant Entra",
     "columns": {
@@ -315,7 +319,7 @@
         "deploy": "Distribuisci"
       },
       "title": "Configura AI per Office — {{orgName}}",
-      "mapDescription": "Mappa questa organizzazione al suo tenant Microsoft Entra (Directory ID). La mappatura è il perno dell'isolamento tenant — ogni accesso a Excel da questo tenant arriva in questa organizzazione.",
+      "mapDescription": "Mappa questa organizzazione al suo tenant Microsoft Entra (Directory ID). Chiunque acceda a uno degli add-in da questo tenant rientra in questa organizzazione.",
       "prefilled": " Precompilato dalla connessione Microsoft 365 esistente dell'organizzazione.",
       "entraTenantId": "ID tenant Entra",
       "guidError": "Deve essere un GUID (Entra admin center → Overview → Tenant ID).",
@@ -324,18 +328,25 @@
       "loadingConsent": "Caricamento URL di consenso…",
       "copyUrl": "Copia URL",
       "openNewTab": "Apri in una nuova scheda",
-      "afterConsent": "Dopo la concessione, Microsoft reindirizza a una pagina di conferma Breeze. Il consenso risulta concesso qui dopo il primo accesso da Excel — non viene eseguito polling in tempo reale verso Microsoft (decisione Plan-4 1).",
+      "afterConsent": "Dopo la concessione, Microsoft reindirizza a una pagina di conferma Breeze. Breeze non chiede il risultato a Microsoft: il consenso risulta concesso qui quando il primo utente ha effettuato l'accesso a uno degli add-in.",
       "consentGranted": "Ho concesso il consenso",
       "enableDescription": "Abilita Breeze AI for Office per questa organizzazione. Questo scrive <code>enabled: true</code> nel criterio dell'organizzazione con impostazioni predefinite sicure (tutti gli utenti, read/write con approvazione dell'utente finale, redazione DLP per dati finanziari/credenziali). Potrai poi regolare tutto nell'editor criteri.",
       "enabling": "Abilitazione…",
       "alreadyEnabled": "Già abilitato — continua",
       "enableAi": "Abilita AI per Office",
-      "deployTitle": "Distribuisci l'add-in Excel tramite distribuzione centralizzata Microsoft 365",
+      "deployTitle": "Distribuisci gli add-in nel Microsoft 365 admin center",
+      "deployIntro": "Excel, Word, PowerPoint e Outlook richiedono ciascuno il proprio file. Distribuisci quelli usati dalle persone di questa organizzazione.",
+      "addins": {
+        "label": "File degli add-in",
+        "notSet": "L'indirizzo non è impostato su questo server",
+        "docs": "Come impostare gli indirizzi",
+        "downloadHint": "Se il browser mostra il file invece di salvarlo, salva quella pagina come file .xml."
+      },
       "deploySteps": {
         "signIn": "Accedi al <strong>Microsoft 365 admin center</strong> del tenant cliente → Settings → Integrated apps.",
-        "upload": "Scegli <strong>Upload custom apps</strong> → Office add-in → fornisci l'URL del manifest Breeze AI for Office dalla tua istanza Breeze.",
-        "assign": "Assegna l'add-in a tutti o ai gruppi di utenti coperti dal criterio di accesso di questa organizzazione.",
-        "wait": "La distribuzione può richiedere fino a 24 ore per comparire nella barra multifunzione di Excel degli utenti (Home → Add-ins).",
+        "upload": "Scegli <strong>Upload custom apps</strong> → Office Add-in → <strong>Provide link to manifest file</strong> e incolla l'indirizzo di un programma. Per un file scaricato scegli invece <strong>Upload manifest file</strong>. Ripeti per ogni programma.",
+        "assign": "Assegna ogni add-in a tutti o alle persone che possono usarlo secondo il criterio di accesso di questa organizzazione.",
+        "wait": "Possono servire fino a 24 ore prima che Breeze AI compaia: nella scheda Home di Excel, Word e PowerPoint e in un'email aperta in Outlook.",
         "signInAutomatically": "Gli utenti accedono automaticamente con il loro account di lavoro Microsoft — nessuna credenziale aggiuntiva."
       },
       "openPolicyEditor": "Apri editor criteri"
@@ -366,12 +377,12 @@
       "dlp": "Prevenzione della perdita di dati"
     },
     "assistant": "Assistente",
-    "workbookAccess": "Accesso alla cartella di lavoro",
+    "workbookAccess": "Accesso a documenti ed email",
     "workbookAccessOptions": {
-      "readWrite": "Lettura e scrittura (scritture soggette ad approvazione dell'utente finale)",
+      "readWrite": "Lettura e scrittura (come approvare le modifiche si imposta qui sotto)",
       "readOnly": "Sola lettura (strumenti di scrittura rimossi dal modello)"
     },
-    "workbookWrites": "Scritture nella cartella di lavoro",
+    "workbookWrites": "Modifiche a documenti ed email",
     "writeOptions": {
       "ask": "Chiedi ogni volta (l'utente finale approva ogni scrittura)",
       "allowAuto": "Consenti auto-apply (l'utente finale può scegliere l'applicazione automatica)"
@@ -383,7 +394,7 @@
       "all": "Tutti gli utenti nel tenant mappato",
       "selected": "Solo utenti selezionati"
     },
-    "noUsersHint": "Nessun utente ha ancora eseguito l'accesso da Excel — gli utenti compariranno qui dopo il primo accesso. Fino ad allora, lascia l'accesso su \"Tutti gli utenti\".",
+    "noUsersHint": "Nessun utente ha ancora eseguito l'accesso a un add-in di Office — gli utenti compariranno qui dopo il primo accesso. Fino ad allora, lascia l'accesso su \"Tutti gli utenti\".",
     "dailyBudget": "Budget giornaliero ($)",
     "monthlyBudget": "Budget mensile ($)",
     "noLimit": "Nessun limite",
@@ -393,7 +404,7 @@
     "keepForever": "Conserva per sempre",
     "retentionScope": "Si applica alle conversazioni IA client (AI for Office). Vuoto le conserva per sempre. Le conversazioni IA dei tecnici hanno un proprio periodo.",
     "retentionTechnicianLink": "Impostazioni di conservazione IA dei tecnici",
-    "brandingDescription": "Mostrato nel piè di pagina del componente aggiuntivo: \"Gestito dal tuo fornitore IT\" — punto di personalizzazione white-label.",
+    "brandingDescription": "Mostrato in fondo a ogni add-in come \"Powered by\" seguito dal nome qui sotto. Senza un nome, vi si legge \"your IT provider\".",
     "displayName": "Nome visualizzato",
     "mspNamePlaceholder": "Nome del tuo MSP",
     "logoUrl": "Logo URL",
@@ -414,10 +425,14 @@
     },
     "customRules": "Regole personalizzate",
     "addRule": "Aggiungi regola",
-    "testSample": "Campione di test (incolla dati di celle rappresentativi — valutati localmente, mai inviati altrove)",
+    "testSample": "Campione di test (incolla un testo simile a quello dei file e delle email dei tuoi clienti — valutato localmente, mai inviato altrove)",
     "ruleName": "Nome regola",
+    "ruleNumber": "Regola {{number}}",
+    "rulePattern": "Pattern della regola",
+    "ruleActionOf": "Azione: {{rule}}",
     "regexPlaceholder": "Espressione regolare, ad es. PRJ-\\d{4}",
     "removeRule": "Rimuovi regola",
+    "removeRuleOf": "Rimuovi regola: {{rule}}",
     "matchCount": "{{count}} corrispondenze nel campione",
     "matchCount_one": "{{count}} corrispondenza nel campione",
     "matchCount_other": "{{count}} corrispondenze nel campione",
@@ -1390,6 +1405,22 @@
     "disconnected": "La connessione è stata interrotta prima che la risposta fosse completata.",
     "tryAgain": "Riprova",
     "conversationGone": "Questa conversazione non è più disponibile. Avvia una nuova chat per continuare."
+  },
+  "errors": {
+    "noResponseBody": "La risposta era vuota",
+    "approval": "Impossibile elaborare l’approvazione. Potrebbe essere scaduta.",
+    "planApproval": "Impossibile elaborare l’approvazione del piano",
+    "closeSession": "Impossibile chiudere la conversazione"
+  },
+  "scriptAssistant": {
+    "errors": {
+      "busy": "Un’altra risposta è ancora in corso.",
+      "streamCorrupted": "La risposta è arrivata danneggiata. Riprova.",
+      "send": "Impossibile inviare il messaggio. Riprova.",
+      "editorNotReady": "Impossibile applicare le modifiche: l’editor di script non è pronto. Riprova.",
+      "nothingToApply": "Breeze AI ha avviato l’applicazione delle modifiche ma non ne ha prodotta nessuna. Riprova.",
+      "applyFailed": "Impossibile applicare all’editor le modifiche generate."
+    }
   },
   "aiNotifications": {
     "responseReady": "Risposta pronta",

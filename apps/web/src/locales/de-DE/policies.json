@@ -407,7 +407,7 @@
         "optional2": "(optional)",
         "httpsS3UsWest002Backblazeb2Com": "https://s3.us-west-002.backblazeb2.com",
         "forMinIOWasabiBackblazeB2Etc": "Für MinIO, Wasabi, Backblaze B2 usw.",
-        "backupPath": "Sicherungspfad",
+        "backupPath": "Lokaler Pfad",
         "localPathExample": "/var/backups/breeze oder D:\\BreezeBackups",
         "localPathAttachedDiskHelp": "Ein eigenes Verzeichnis auf einem am Gerät angeschlossenen Datenträger, das nur dem Dienstkonto des Agenten zugänglich ist. Netzwerkfreigaben (SMB- oder NAS-Freigaben, auch verbundene Netzlaufwerke) werden nicht unterstützt; verwenden Sie für Kopien außerhalb des Geräts ein S3-Ziel.",
         "backupPaths": "Sicherungspfade",
@@ -454,7 +454,7 @@
         "snapshotProtection": "Snapshot-Schutz",
         "legalHoldCoversExistingAndFutureSnapshots": "Eine rechtliche Aufbewahrungssperre gilt für alle bestehenden und künftigen Snapshots der Geräte, für die diese Richtlinie gilt, und wird über alle anwendbaren Backup-Richtlinien hinweg konservativ zusammengeführt. Snapshots, die während einer Sperre erstellt wurden, behalten sie auch nach deren Aufhebung. Jeder neue Snapshot erhält sein Unveränderlichkeitsfenster bei der Erstellung; das längste Fenster hat Vorrang. Der Schutz auf Anwendungsebene wird durch Breeze-Bereinigungsaufgaben erzwungen, sofern nicht ausdrücklich eine vom Speicheranbieter erzwungene WORM-Sperre verifiziert wurde.",
         "providerImmutabilityIsConfiguredButTheSelected": "Vom Speicheranbieter erzwungene Unveränderlichkeit ist konfiguriert, aber die ausgewählte Speicherkonfiguration unterstützt derzeit keine verifizierte Objektsperre.",
-        "retestConfig": "Konfiguration erneut testen",
+        "retestConfig": "Verbindung jetzt testen",
         "saveWithApplicationProtection": "Mit Schutz auf Anwendungsebene speichern",
         "legalHoldReason": "Grund der rechtlichen Aufbewahrungssperre",
         "legalHoldReasonPlaceholder": "Warum diese Snapshots aufbewahrt werden",
@@ -471,9 +471,9 @@
         "connectionTestFailed": "Verbindungstest fehlgeschlagen.",
         "configNameIsRequired": "Konfigurationsname ist erforderlich",
         "s3BucketNameIsRequired": "Der Name des S3-Buckets ist erforderlich",
-        "backupPathIsRequired": "Sicherungspfad ist erforderlich",
+        "backupPathIsRequired": "Lokaler Pfad ist erforderlich",
         "pleaseSelectOrCreateABackupConfiguration": "Bitte wählen Sie eine Backup-Konfiguration aus oder erstellen Sie eine",
-        "providerImmutabilityCannotBeSavedUntilObject": "Vom Speicheranbieter erzwungene Unveränderlichkeit kann erst gespeichert werden, wenn die Unterstützung für Objektsperren verifiziert wurde. Testen Sie die Konfiguration erneut oder speichern Sie sie mit Schutz auf Anwendungsebene.",
+        "providerImmutabilityCannotBeSavedUntilObject": "Vom Speicheranbieter erzwungene Unveränderlichkeit kann erst gespeichert werden, wenn die Unterstützung für Objektsperren verifiziert wurde. Führen Sie „Verbindung testen“ aus oder speichern Sie mit Schutz auf Anwendungsebene.",
         "file": "Datei",
         "hyperv": "hyperv",
         "mssql": "mssql",
@@ -496,7 +496,7 @@
         "connected": "Verbunden",
         "failed2": "Fehlgeschlagen",
         "notTestedHere": "Hier nicht getestet",
-        "test": "Testen",
+        "test": "Verbindung testen",
         "off": "aus",
         "s3Prefix": "s3Präfix",
         "excludePatterns": "Ausschlussmuster",
@@ -575,7 +575,7 @@
         "encryptedBadge": "Verschlüsselt",
         "capabilitySelectConfig": "Wählen Sie eine Speicherkonfiguration aus, um die vom Speicheranbieter erzwungene Unveränderlichkeit zu prüfen.",
         "capabilityS3Only": "Vom Speicheranbieter erzwungene WORM-Sperren sind nur für S3-basierte Konfigurationen verfügbar.",
-        "capabilityRunTest": "Führen Sie „Testen“ aus, um zu prüfen, ob für den ausgewählten Bucket die Objektsperre aktiviert ist.",
+        "capabilityRunTest": "Führen Sie „Verbindung testen“ aus, um zu prüfen, ob für den ausgewählten Bucket die Objektsperre aktiviert ist.",
         "capabilityVerifiedOn": "Objektsperre am {{date}} verifiziert.",
         "capabilityUnavailable": "Für diese Konfiguration ist keine Objektsperre verfügbar.",
         "scheduleDaily": "Täglich um {{time}} in der für das Gerät gültigen Zeitzone.",
@@ -641,7 +641,8 @@
           "access_denied": "Der Speicher hat den Zugriffsschlüssel abgelehnt. Prüfen Sie den Schlüssel, das Geheimnis und die Rechte für den Bucket.",
           "bucket_not_found": "Der Bucket wurde nicht gefunden. Prüfen Sie Name und Region."
         },
-        "pathCovered": "{{path}} liegt in {{outer}}, daher werden die Dateien darin für jeden der beiden Pfade einmal gelesen und hochgeladen. Behalten Sie beide nur, wenn {{outer}} einige davon auslässt."
+        "pathCovered": "{{path}} liegt in {{outer}}, daher werden die Dateien darin für jeden der beiden Pfade einmal gelesen und hochgeladen. Behalten Sie beide nur, wenn {{outer}} einige davon auslässt.",
+        "timeOutsideWindow": "Geplante Backups starten nicht: {{time}} liegt nicht im Backup-Fenster von {{start}} bis {{end}}. Ein Backup muss vor dem Ende des Fensters starten. Ändern Sie die Zeit oder das Fenster."
       },
       "complianceTab": {
         "requiredSoftware": "Erforderliche Software",
@@ -944,7 +945,7 @@
         "monitorDeleted": "Monitor gelöscht",
         "recommended": {
           "title": "Empfohlene Monitore",
-          "body": "Breeze liefert integrierte Monitore für CPU, Arbeitsspeicher, Datenträger und Patch-Compliance. Keiner ist dieser Richtlinie bisher zugeordnet.",
+          "body": "Breeze liefert integrierte Monitore. Keiner ist dieser Richtlinie bisher zugeordnet. Die Schaltfläche hängt alle diese an: {{names}}.",
           "action": "Alle integrierten Monitore anhängen"
         },
         "inheritanceTitle": "Vererbte Monitore",
@@ -955,7 +956,8 @@
           "replaceHint": "Nur die Monitore dieser Richtlinie gelten; übergeordnete Zuordnungen werden ignoriert. Wird bei der Konvertierung gesetzt, um das Verhalten von Inline-Regeln zu erhalten."
         },
         "ignoredInherited_one": "{{count}} vererbter Monitor wird beim Ersetzen ignoriert:",
-        "ignoredInherited_other": "{{count}} vererbte Monitore werden beim Ersetzen ignoriert:"
+        "ignoredInherited_other": "{{count}} vererbte Monitore werden beim Ersetzen ignoriert:",
+        "overrideOwnHint": "Leer: der eigene Wert des Monitors, {{value}}. Erlaubt: {{min}} bis {{max}}."
       },
       "oneDriveHelperTab": {
         "silentTitle": "Automatische Kontokonfiguration",
@@ -974,7 +976,7 @@
         "blockOptOutDescription": "Verhindert, dass Benutzer ihre bekannten Ordner wieder aus OneDrive heraus verschieben.",
         "tenantLabel": "Mandantenzuordnungs-ID",
         "tenantPlaceholder": "Mandanten-GUID (optional, beschränkt KFM auf Ihren Mandanten)",
-        "tenantHint": "Beschränkt KFM auf Konten dieses Mandanten. Leer lassen, um alle zuzulassen.",
+        "tenantHint": "KFM gilt für Konten dieses Mandanten. Bleibt das Feld leer, verwendet der Agent den Mandanten der ersten aktivierten Bibliothek unten. Ohne Mandanten-ID und ohne Bibliothek wird kein Ordner verschoben.",
         "restartTitle": "OneDrive bei Änderungen neu starten",
         "restartDescription": "Startet den OneDrive-Client nach Richtlinienänderungen neu, damit sie sofort wirken.",
         "libraries": "SharePoint-Bibliotheken",
@@ -993,8 +995,11 @@
         "groupName": "Gruppenname",
         "localGroupPlaceholder": "Name der AD- oder lokalen Gruppe",
         "entraGroupPlaceholder": "Anzeigename der Entra-Gruppe",
-        "graphGroupRequired": "Für eine Graph-Gruppe ist eine Gruppen-ID oder ein Gruppenname erforderlich.",
-        "localGroupRequired": "Für eine lokale oder AD-Gruppe ist ein Gruppenname erforderlich."
+        "graphGroupRequired": "Für diese Gruppe fehlt die Objekt-ID der Gruppe aus Entra. Breeze findet eine Gruppe nicht über ihren Namen.",
+        "localGroupRequired": "Für eine lokale oder AD-Gruppe ist ein Gruppenname erforderlich.",
+        "graphGroupIdInvalid": "Das ist keine Objekt-ID. Kopieren Sie die Objekt-ID der Gruppe aus Entra, zum Beispiel {{example}}.",
+        "graphGroupNoEffect": "Ohne Wirkung: Diese Bibliothek wird für niemanden eingebunden, weil die Objekt-ID der Gruppe fehlt oder ungültig ist. Geben Sie die Objekt-ID aus Entra ein.",
+        "graphGroupNameHint": "Eine Notiz für Sie. Mitglieder werden über die Gruppen-ID ermittelt."
       },
       "pamTab": {
         "captureWindowsUACElevationPrompts": "Windows-UAC-Aufforderungen zur Rechteerhöhung erfassen",
@@ -1601,11 +1606,6 @@
         "hpCmslTermsChangedSaveAgain": "HP hat seine Lizenzbedingungen seit dieser Zustimmung geändert. Speichern Sie erneut, um erneut zuzustimmen.",
         "hpCmslInheritanceReplacesTheWholeLink": "Diese Richtlinie ersetzt die geerbten Garantieeinstellungen vollständig, ohne feldweise Zusammenführung. Wird sie mit deaktivierter Erfassung gespeichert, endet die HP-Garantieerfassung auf jedem Gerät, das diese Richtlinie erreicht."
       },
-      "legacyFreeze": {
-        "title": "Neue Regeln werden als Monitore erstellt",
-        "body": "Bestehende Regeln bleiben hier bearbeitbar und werden im nächsten Release in Monitore umgewandelt.",
-        "link": "Monitore-Tab öffnen"
-      },
       "duplicate": {
         "title": "Geräte in dieser Richtlinie melden doppelt",
         "body": "Diese Bedingungen existieren sowohl als angehängter Monitor als auch als Alt-Regel oder -Überwachung: {{names}}"
@@ -2052,6 +2052,15 @@
       "stepComplete": "Upload wird abgeschlossen",
       "failedHttp": "{{step}} fehlgeschlagen (HTTP {{status}})",
       "failedReason": "{{step}} fehlgeschlagen: {{reason}}"
+    },
+    "upload": {
+      "errors": {
+        "chunkAnswer": "Ein Teil der Datei wurde mit einer unerwarteten Antwort bestätigt (erwartet: bytesReceived). Der Upload kann nicht fortgesetzt werden",
+        "otherInstance": "Der Upload kann nicht fortgesetzt werden: Er wurde auf einer anderen Instanz des API-Servers gestartet (die API wurde neu gestartet, oder Anfragen werden ohne Sitzungsaffinität auf mehrere Replikate verteilt). Aktivieren Sie Sticky Sessions für die API oder betreiben Sie nur ein Replikat, und starten Sie den Upload dann erneut.",
+        "noUploadId": "Der Server hat für den Upload keine uploadId zurückgegeben",
+        "stalledResyncs": "Der Upload kam auch nach mehreren Abgleichen mit dem Server nicht voran. Bitte versuchen Sie es erneut",
+        "stalled": "Der Upload kam nicht voran. Bitte versuchen Sie es erneut"
+      }
     },
     "addPackageModal": {
       "failedToCreatePackage": "Paket konnte nicht erstellt werden",
@@ -2548,6 +2557,7 @@
       "upToDevices_other": "Derzeit bis zu {{count}} Geräte",
       "startsWhenWindowOpens": "Wählen Sie ein Fenster aus; die Bereitstellung beginnt, wenn es sich öffnet.",
       "windowStartNote": "Ist das Fenster bereits geöffnet, beginnt die Bereitstellung kurz nach dem Erstellen. Sie läuft im hier angezeigten Zeitraum, nicht in späteren Wiederholungen.",
+      "offlineDevicesNote": "Geräte, die dann ausgeschaltet sind, installieren, sobald sie wieder online sind, bis zu 7 Tage später.",
       "chooseWindow": "Wartungsfenster auswählen",
       "windowOption": "{{name}}: {{start}} bis {{end}}",
       "loadingWindows": "Wartungsfenster werden geladen …",
@@ -2640,7 +2650,12 @@
       "serviceName": "Dienstname",
       "serviceNamePlaceholder": "z. B. ctrld",
       "serviceNameHint": "Windows-Dienstname, macOS-launchd-Label oder Linux-systemd-Unit. Wird vor und nach der Installation geprüft.",
-      "serviceNameInvalid": "Geben Sie einen Dienstnamen ohne Steuerzeichen und ohne führendes „-“ ein (höchstens 256 Byte)."
+      "serviceNameInvalid": "Geben Sie einen Dienstnamen ohne Steuerzeichen und ohne führendes „-“ ein (höchstens 256 Byte).",
+      "kinds": {
+        "registry": "Registrierungsschlüssel/-wert",
+        "file_exists": "Datei oder Ordner vorhanden",
+        "file_version": "Dateiversion (Windows)"
+      }
     },
     "deviceDrawer": {
       "devicesWith": "Geräte mit {{name}}",
@@ -3119,7 +3134,18 @@
       "pickOneFromInsertVariable": "– Wählen Sie eine unter Variable einfügen aus.",
       "menu": "Menü",
       "undefined": "undefined",
-      "secretUnavailable": "Geheim – wird erst in einer späteren Version als Umgebungsvariable übergeben."
+      "secretUnavailable": "Geheim – wird erst in einer späteren Version als Umgebungsvariable übergeben.",
+      "groups": {
+        "customFields": "Benutzerdefinierte Felder",
+        "variables": "Variablen"
+      },
+      "variables": {
+        "orgName": "Name der Organisation",
+        "orgId": "Organisations-ID",
+        "siteName": "Name des Standorts",
+        "siteId": "Standort-ID",
+        "deviceHostname": "Hostname des Geräts"
+      }
     },
     "remediateConfirm": {
       "title": "Abhilfe für „{{name}}“ schaffen?",
@@ -3366,6 +3392,19 @@
       "deviceNotEligible": "Das Gerät konnte keine Installationen mehr annehmen, als es an der Reihe war, daher wurde ihm nichts gesendet.",
       "movedOrganization": "Das Gerät wurde in eine andere Organisation verschoben, daher wurde ihm nichts gesendet.",
       "requesterInactive": "Das Benutzerkonto, das die Bereitstellung erstellt hat, ist nicht mehr aktiv, daher wurde dem Gerät nichts gesendet."
+    },
+    "edrReadiness": {
+      "connected": "Integration verbunden",
+      "accountKey": "Kontoschlüssel konfiguriert",
+      "accountKeyMissing": "Fügen Sie Ihren Huntress-Kontoschlüssel unter „Integrationen“ hinzu",
+      "orgsMapped": "Organisationen zugeordnet",
+      "orgsMappedCount_one": "{{count}} Organisation zugeordnet",
+      "orgsMappedCount_other": "{{count}} Organisationen zugeordnet",
+      "installerUploaded": "Installationsprogramm hochgeladen",
+      "installerMissing": "Installationsprogramm hochladen",
+      "installerMissingHint": "Laden Sie das SentinelOne-Installationsprogramm hoch (Registerkarte „Versionen“)",
+      "siteToken": "Site-Token konfiguriert",
+      "siteTokenMissing": "Verbinden Sie SentinelOne, damit das Site-Token synchronisiert wird"
     }
   },
   "inventoryFilters": {

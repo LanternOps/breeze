@@ -7,8 +7,7 @@ import {
   type EffectiveAuthenticatorPolicy,
 } from '../../stores/authenticatorPolicy';
 import { listApproverDevices } from '../../stores/authenticator';
-import { useOrgStore } from '../../stores/orgStore';
-import { useJwtClaims } from '../../lib/authScope';
+import { useOpensRecords } from '../../hooks/useOpensRecords';
 
 /** Long, UTC-pinned date: the platform date is a UTC instant, and a local
  * rendering could show the day before for viewers west of UTC. */
@@ -90,8 +89,7 @@ export function ApproverAssuranceDefaultNotice({
  * lookup keeps the notice.
  */
 export function ApproverAssuranceNotice() {
-  const { currentOrgId } = useOrgStore();
-  const session = useJwtClaims();
+  const opens = useOpensRecords();
   const [effective, setEffective] = useState<EffectiveAuthenticatorPolicy | null>(null);
   // null until the lookup settles, so the notice never flashes for a registered viewer.
   const [hasDevice, setHasDevice] = useState<boolean | null>(null);
@@ -119,14 +117,9 @@ export function ApproverAssuranceNotice() {
 
   if (!effective || hasDevice !== false) return null;
   // The rule is the partner's and is edited there, whichever organization is
-  // chosen. A user of an organization cannot open that page: the settings of the
-  // organization show the value in force.
-  const scope = session.status === 'resolved' ? session.claims.scope : null;
-  const settingsHref = scope === 'partner' || scope === 'system'
-    ? '/settings/partner#approval-security'
-    : scope === 'organization' && currentOrgId
-      ? `/settings/organizations/${currentOrgId}#approval-security`
-      : null;
+  // chosen. A user of an organization can open neither that page nor the settings
+  // of the organization; both ask for what an organization's record asks for.
+  const settingsHref = opens.org ? '/settings/partner#approval-security' : null;
   return (
     <ApproverAssuranceDefaultNotice
       effective={effective}

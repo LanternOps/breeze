@@ -279,6 +279,11 @@ describe('OrgKeyDatesCard with the keyboard', () => {
     return { ...api, user: userEvent.setup() };
   }
 
+  it('one long word of the notes breaks inside the card', async () => {
+    await show([keyDate({ notes: 'x'.repeat(200) })]);
+    expect(screen.getByText('x'.repeat(200))).toHaveClass('[overflow-wrap:anywhere]');
+  });
+
   it('names the date in its buttons', async () => {
     await show([keyDate(), SECOND]);
     expect(at('key-date-edit-kd-1')).toHaveAccessibleName('Edit key date: Cyber insurance renewal');

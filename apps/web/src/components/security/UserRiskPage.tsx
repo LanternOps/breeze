@@ -102,16 +102,26 @@ type Evaluation = {
   repeatSignalUsers: number;
   repeatSignalRate: number | null;
 };
-const scoreTextClass = (score: number): string => {
-  if (score >= 85) return "text-destructive-ink";
-  if (score >= 70) return "text-orange-800 dark:text-orange-300";
-  if (score >= 50) return "text-warning-ink";
+/** Where the risk levels of an organization begin. A server sends them in this order, each at or above the one before. */
+type Thresholds = { medium: number; high: number; critical: number };
+/** DEFAULT_USER_RISK_THRESHOLDS in apps/api/src/services/userRiskScoring.ts. */
+const STANDARD_THRESHOLDS: Thresholds = { medium: 50, high: 70, critical: 85 };
+const thresholdsFrom = (value: unknown): Thresholds | null => {
+  const { medium, high, critical } = (value ?? {}) as Partial<Record<keyof Thresholds, unknown>>;
+  return typeof medium === "number" && typeof high === "number" && typeof critical === "number"
+    ? { medium, high, critical }
+    : null;
+};
+const scoreTextClass = (score: number, { medium, high, critical }: Thresholds): string => {
+  if (score >= critical) return "text-destructive-ink";
+  if (score >= high) return "text-orange-800 dark:text-orange-300";
+  if (score >= medium) return "text-warning-ink";
   return "text-success-ink";
 };
-const scoreBarClass = (score: number): string => {
-  if (score >= 85) return "bg-red-500";
-  if (score >= 70) return "bg-orange-500";
-  if (score >= 50) return "bg-amber-500";
+const scoreBarClass = (score: number, { medium, high, critical }: Thresholds): string => {
+  if (score >= critical) return "bg-red-500";
+  if (score >= high) return "bg-orange-500";
+  if (score >= medium) return "bg-amber-500";
   return "bg-emerald-500";
 };
 // Risk-factor (driver) bars represent how much a factor *contributes* to risk,
@@ -167,15 +177,20 @@ const EVENTS_MAX = 100;
 const PAGE_SIZE = 25;
 /** What the server takes; a longer search is refused. */
 const SEARCH_MAX = 255;
-/** The list starts at this score. */
-const LOWEST_SCORE = 50;
-/** The bands of the list by their lowest score, as the numbers are coloured. */
-const BANDS = [
-  { id: "85", max: null, variant: "danger" },
-  { id: "70", max: 84, variant: "warning" },
-  { id: "50", max: 69, variant: "default" },
-] as const;
-type BandId = (typeof BANDS)[number]["id"];
+type Band = { id: string; from: number; max: number | null; variant: "danger" | "warning" | "default" };
+/** The bands of the list, as the numbers are coloured; a level that begins where the next one does has none. */
+const bandsOf = ({ medium, high, critical }: Thresholds): Band[] =>
+  [
+    { id: String(critical), from: critical, max: null, variant: "danger" } as const,
+    { id: String(high), from: high, max: critical - 1, variant: "warning" } as const,
+    { id: String(medium), from: medium, max: high - 1, variant: "default" } as const,
+  ].filter(({ from, max }) => max === null || max >= from);
+/** Every score, also below the lowest level of risk. */
+const ALL_SCORES: Band = { id: "all", from: 0, max: null, variant: "default" };
+const bandQuery = ({ from, max }: Pick<Band, "from" | "max">): Record<string, string> =>
+  max === null ? { minScore: String(from) } : { minScore: String(from), maxScore: String(max) };
+/** What was counted: two organizations can have a band that begins at the same score. */
+const bandKey = ({ from, max }: Band): string => `${from}-${max ?? 100}`;
 const ADDRESS_KEYS = ["q", "band", "page", "user"] as const;
 /** The words for the events the server records; another one is shown as it came. */
 const EVENT_KEYS: Record<string, string> = {
@@ -207,7 +222,20 @@ export default function UserRiskPage() {
   const [loadedDetail, setLoadedDetail] = useState<LoadedDetail | null>(null);
   const [evaluation, setEvaluation] = useState<Evaluation | null>(null);
   const [address, setAddress] = useAddressKeys(ADDRESS_KEYS);
-  const band = BANDS.find((b) => b.id === address.band) ?? null;
+  const currentOrgId = useOrgStore((s) => s.currentOrgId);
+  const session = useJwtClaims();
+  /** Whose thresholds count. Null: several organizations are in view, and each can have its own. */
+  const policyOrg = currentOrgId ?? (session.status === "resolved" && session.claims.scope === "organization" ? "own" : null);
+  /** The thresholds read last, with the organization they are of; null thresholds: they could not be read. */
+  const [policy, setPolicy] = useState<{ org: string; thresholds: Thresholds | null } | null>(null);
+  const ownPolicy = policy && policy.org === policyOrg ? policy : null;
+  /** False until the one organization in view has answered: where the list starts is not known before. */
+  const startKnown = policyOrg === null || ownPolicy !== null;
+  const thresholds = ownPolicy?.thresholds ?? STANDARD_THRESHOLDS;
+  const lowest = thresholds.medium;
+  const bands = useMemo(() => bandsOf(thresholds), [thresholds]);
+  const choices = lowest > 0 ? [...bands, ALL_SCORES] : bands;
+  const band = choices.find((b) => b.id === address.band) ?? null;
   const page = pageFrom(address.page);
   const search = address.q.slice(0, SEARCH_MAX);
   const filtered = band !== null || search !== "";
@@ -223,16 +251,14 @@ export default function UserRiskPage() {
   const kept = picked && personKey(picked) === address.user ? picked : null;
   const selected = linked ? chosen ?? kept ?? linked : first;
   const [total, setTotal] = useState<number | null>(null);
-  const [bandTotals, setBandTotals] = useState<Partial<Record<BandId, number>>>({});
+  const [bandTotals, setBandTotals] = useState<Record<string, number | undefined>>({});
   const [allEvents, setAllEvents] = useState<string | null>(null);
   // Only the last question's answer is shown.
   const asked = useRef(0);
   const shownList = useRef<string | null>(null);
   const organizations = useOrgStore((s) => s.organizations);
-  const currentOrgId = useOrgStore((s) => s.currentOrgId);
   const allOrgsInView = currentOrgId === null;
   const { can } = usePermissions();
-  const session = useJwtClaims();
   const fullPartnerAccess = useFullPartnerAccess();
   /** Where this person is listed: the Users page holds the caller's own colleagues, so a partner finds them in the organization. */
   const userHref = ({ orgId, userId }: UserRiskScore): string | null => {
@@ -279,11 +305,11 @@ export default function UserRiskPage() {
   const [refreshing, setRefreshing] = useState(false);
   // `background` refreshes (after a label save) keep the current data on screen
   // and show an inline spinner instead of swapping in the full-page one (#9684).
-  const params = new URLSearchParams({ limit: String(PAGE_SIZE), minScore: band?.id ?? String(LOWEST_SCORE) });
-  if (band?.max) params.set("maxScore", String(band.max));
+  const params = new URLSearchParams({ limit: String(PAGE_SIZE), ...bandQuery(band ?? { from: lowest, max: null }) });
   if (search) params.set("search", search);
   if (page > 1) params.set("page", String(page));
   const listUrl = `/user-risk/scores?${params}`;
+  const listKey = `${policyOrg} ${listUrl}`;
   const loadScores = useCallback(async (background = false) => {
     const mine = ++asked.current;
     if (!mlFlags.loaded || userRiskDisabled) {
@@ -324,8 +350,8 @@ export default function UserRiskPage() {
         : [];
       if (mine !== asked.current) return;
       const pagination = scoresJson?.pagination as { total?: number; totalPages?: number } | undefined;
-      const sameList = shownList.current === listUrl;
-      shownList.current = listUrl;
+      const sameList = shownList.current === listKey;
+      shownList.current = listKey;
       setScores(rows);
       setTotal(typeof pagination?.total === "number" ? pagination.total : null);
       setEvaluation(evaluationJson?.data ?? null);
@@ -346,7 +372,7 @@ export default function UserRiskPage() {
       const kind = errorKindOf(err);
       // A failed background refresh must not discard the data already on screen;
       // surface it as a toast instead of the full-page error panel (#9684).
-      if (background && kind === "other" && shownList.current === listUrl) {
+      if (background && kind === "other" && shownList.current === listKey) {
         showToast({
           type: "error",
           message:
@@ -370,25 +396,51 @@ export default function UserRiskPage() {
         setRefreshing(false);
       }
     }
-  }, [mlFlags.loaded, userRiskDisabled, listUrl]);
+  }, [mlFlags.loaded, userRiskDisabled, listUrl, listKey]);
+  const policyAsked = useRef(0);
+  const loadPolicy = useCallback(async () => {
+    const mine = ++policyAsked.current;
+    if (!mlFlags.loaded || userRiskDisabled || policyOrg === null) return;
+    let read: Thresholds | null = null;
+    try {
+      const res = await fetchWithAuth("/user-risk/policy");
+      if (!res.ok) throw new HttpError(res.status, res.statusText);
+      read = thresholdsFrom(((await res.json()) as { data?: { thresholds?: unknown } } | null)?.data?.thresholds);
+      if (!read) throw new Error("user risk policy: no thresholds in the answer");
+    } catch (err) {
+      console.error("[UserRiskPage] failed to read where the risk levels begin:", err);
+    }
+    if (mine !== policyAsked.current) return;
+    // A failed read says nothing new: what this organization answered before stays, and so does the list.
+    setPolicy((before) => {
+      if (before?.org !== policyOrg) return { org: policyOrg, thresholds: read };
+      const same = !read || (before.thresholds !== null && JSON.stringify(before.thresholds) === JSON.stringify(read));
+      return same ? before : { org: policyOrg, thresholds: read };
+    });
+  }, [mlFlags.loaded, userRiskDisabled, policyOrg]);
+  useEffect(() => {
+    void loadPolicy();
+  }, [loadPolicy]);
   // How many people stand in each band, whatever the list shows; one that could not be read stays a dash.
   const loadBands = useCallback(async () => {
-    if (!mlFlags.loaded || userRiskDisabled) return;
-    await Promise.all(BANDS.map(async ({ id, max }) => {
+    if (!mlFlags.loaded || userRiskDisabled || !startKnown) return;
+    await Promise.all(bands.map(async (counted) => {
+      const key = `${policyOrg} ${bandKey(counted)}`;
       try {
-        const res = await fetchWithAuth(`/user-risk/scores?limit=1&minScore=${id}${max ? `&maxScore=${max}` : ""}`);
+        const res = await fetchWithAuth(`/user-risk/scores?${new URLSearchParams({ limit: "1", ...bandQuery(counted) })}`);
         const count = res.ok ? ((await res.json()) as { pagination?: { total?: number } }).pagination?.total : undefined;
-        setBandTotals((prev) => ({ ...prev, [id]: count }));
+        setBandTotals((prev) => ({ ...prev, [key]: count }));
       } catch (err) {
         console.error("[UserRiskPage] failed to count a score band:", err);
-        setBandTotals((prev) => ({ ...prev, [id]: undefined }));
+        setBandTotals((prev) => ({ ...prev, [key]: undefined }));
       }
     }));
-  }, [mlFlags.loaded, userRiskDisabled]);
+  }, [mlFlags.loaded, userRiskDisabled, startKnown, policyOrg, bands]);
   useEffect(() => {
     void loadBands();
   }, [loadBands]);
   const refresh = () => {
+    void loadPolicy();
     void loadBands();
     setDetailReloadKey((key) => key + 1);
     return loadScores(true);
@@ -407,9 +459,10 @@ export default function UserRiskPage() {
       setLoading(false);
       return;
     }
+    if (!startKnown) return;
     // After the first answer another filter keeps the page, and the search box, on screen.
     void loadScores(shownList.current !== null);
-  }, [loadScores, mlFlags.loaded, userRiskDisabled]);
+  }, [loadScores, mlFlags.loaded, userRiskDisabled, startKnown]);
   /** Whose evidence is on screen. */
   const detailOf = useRef<string | null>(null);
   useEffect(() => {
@@ -577,7 +630,7 @@ export default function UserRiskPage() {
       <StateRegion label={t("securityUserRiskPage.userRisk")}>{body}</StateRegion>
     </div>
   );
-  if (loading) return framed(<LoadingState layout="cards" testId="user-risk-loading" />);
+  if (loading || (!startKnown && !userRiskDisabled)) return framed(<LoadingState layout="cards" testId="user-risk-loading" />);
   if (userRiskDisabled) {
     return framed(
       <section className="rounded-lg border bg-card p-6" data-testid="user-risk-disabled">
@@ -605,18 +658,21 @@ export default function UserRiskPage() {
   return framed(
     <div className="space-y-5" data-testid="user-risk-page">
       <section className="grid gap-3 sm:grid-cols-3">
-        {BANDS.map(({ id, max, variant }) => (
-          <SecurityStatCard
-            key={id}
-            icon={ShieldAlert}
-            testId={`user-risk-band-${id}`}
-            label={t("securityUserRiskPage.scoreBand", { from: id, to: max ?? 100 })}
-            value={bandTotals[id] === undefined ? "—" : formatNumber(bandTotals[id])}
-            variant={bandTotals[id] ? variant : "default"}
-            active={band?.id === id}
-            href={bandTotals[id] === undefined ? undefined : addressWithKeys("/security/user-risk", { band: id, q: "", page: "", user: linked ? address.user : "" })}
-          />
-        ))}
+        {bands.map((tile) => {
+          const count = bandTotals[`${policyOrg} ${bandKey(tile)}`];
+          return (
+            <SecurityStatCard
+              key={tile.id}
+              icon={ShieldAlert}
+              testId={`user-risk-band-${tile.id}`}
+              label={t("securityUserRiskPage.scoreBand", { from: tile.from, to: tile.max ?? 100 })}
+              value={count === undefined ? "—" : formatNumber(count)}
+              variant={count ? tile.variant : "default"}
+              active={band?.id === tile.id}
+              href={count === undefined ? undefined : addressWithKeys("/security/user-risk", { band: tile.id, q: "", page: "", user: linked ? address.user : "" })}
+            />
+          );
+        })}
       </section>
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.35fr)]">
@@ -625,6 +681,16 @@ export default function UserRiskPage() {
             <h2 className="text-sm font-semibold">
               {t("securityUserRiskPage.atRiskUsers")}
             </h2>
+            <p
+              className={`mt-1 text-xs ${policyOrg !== null && !ownPolicy?.thresholds ? "text-warning-ink" : "text-muted-foreground"}`}
+              data-testid="user-risk-start"
+            >
+              {policyOrg === null
+                ? t("securityUserRiskPage.riskStart.standard", { score: lowest })
+                : ownPolicy?.thresholds
+                  ? t("securityUserRiskPage.riskStart.own", { score: lowest })
+                  : t("securityUserRiskPage.riskStart.unread", { score: lowest })}
+            </p>
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <SearchBox
                 value={search}
@@ -640,9 +706,9 @@ export default function UserRiskPage() {
                 onChange={(e) => setAddress({ band: e.target.value, page: "" })}
                 className="h-10"
               >
-                <option value="">{t("securityUserRiskPage.scoreBand", { from: LOWEST_SCORE, to: 100 })}</option>
-                {BANDS.map(({ id, max }) => (
-                  <option key={id} value={id}>{t("securityUserRiskPage.scoreBand", { from: id, to: max ?? 100 })}</option>
+                <option value="">{t("securityUserRiskPage.scoreBand", { from: lowest, to: 100 })}</option>
+                {choices.map(({ id, from, max }) => (
+                  <option key={id} value={id}>{t("securityUserRiskPage.scoreBand", { from, to: max ?? 100 })}</option>
                 ))}
               </FilterSelect>
             </div>
@@ -688,14 +754,14 @@ export default function UserRiskPage() {
                       )}
                     </div>
                     <div
-                      className={`text-xl font-semibold ${scoreTextClass(score.score)}`}
+                      className={`text-xl font-semibold ${scoreTextClass(score.score, thresholds)}`}
                     >
                       {score.score}
                     </div>
                   </div>
                   <div className="mt-3 h-2 rounded-full bg-muted">
                     <div
-                      className={`h-2 rounded-full ${scoreBarClass(score.score)}`}
+                      className={`h-2 rounded-full ${scoreBarClass(score.score, thresholds)}`}
                       style={{ width: `${score.score}%` }}
                     />
                   </div>

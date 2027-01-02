@@ -18,6 +18,7 @@ import { runAction, handleActionError } from "@/lib/runAction";
 import { FilterBar } from "../shared/filter/FilterBar";
 import { UnreadableFilterState } from "../shared/filter/UnreadableFilterState";
 import { useListFilterHash } from "../shared/filter/useListFilterHash";
+import { ListPager } from "../shared/list";
 import ReadFailed from "../shared/ReadFailed";
 import {
   AccessDenied,
@@ -96,6 +97,8 @@ const impactColor: Record<string, string> = {
   low: "text-primary-ink",
 };
 const ADDRESS_KEYS = ["page"] as const;
+const PAGE_SIZE = 50;
+const PAGE_SIZES = [PAGE_SIZE] as const;
 const ACTION_DONE = { complete: "completeDone", dismiss: "dismissDone", reopen: "reopenDone" } as const;
 type RecommendationsAnswer = { recs: Recommendation[]; pagination: Pagination | null; summary: Summary | null };
 export default function RecommendationsPage() {
@@ -157,7 +160,7 @@ export default function RecommendationsPage() {
   const lastSummary = useRef<{ orgId: string | null; summary: Summary | null }>({ orgId: null, summary: null });
   // Nothing is asked for before the address is read, nor for a filter that cannot be sent.
   const answer = useRead(ready && !held ? `${listKey}|${page}` : null, async (_key, signal) => {
-    const params = new URLSearchParams({ page: String(page), limit: "50" });
+    const params = new URLSearchParams({ page: String(page), limit: String(PAGE_SIZE) });
     filters.forEach((value, name) => params.set(name, value));
     const json = await readBody<{ data?: Recommendation[]; pagination?: Pagination; summary?: Summary }>(
       await fetchWithAuth(`/security/recommendations?${params}`, { signal }),
@@ -167,7 +170,7 @@ export default function RecommendationsPage() {
     if (!signal.aborted) lastSummary.current = { orgId: currentOrgId, summary: json.summary ?? null };
     return { recs: json.data, pagination: json.pagination ?? null, summary: json.summary ?? null };
   }, { keepOnFailure: (data) => data.recs.length > 0 });
-  const { read, totalPages } = useListPaging(answer, {
+  const { read, totalPages, known } = useListPaging(answer, {
     listKey,
     page,
     goToPage,
@@ -175,6 +178,7 @@ export default function RecommendationsPage() {
     pagesOf: (page: RecommendationsAnswer) => page.pagination?.totalPages ?? 1,
   });
   const { data, error, loading, reload: reloadList } = read;
+  const total = known?.pagination?.total ?? null;
   // The answer's own count of critical and high holds completed and dismissed
   // ones too, so the open ones are counted from their list.
   const urgent = useRead(ready ? `${currentOrgId ?? ""}|open-urgent` : null, async (_key, signal) => {
@@ -540,33 +544,20 @@ export default function RecommendationsPage() {
         )}
       </StateRegion>
 
-      {totalPages > 1 && (
-        <div className="flex items-center justify-between">
-          <p className="text-sm text-muted-foreground">
-            {t("securityRecommendationsPage.pageOf", {
-              page,
-              totalPages,
-            })}
-          </p>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              disabled={page <= 1}
-              onClick={() => goToPage(page - 1)}
-              className="rounded-md border px-3 py-1.5 text-sm disabled:opacity-50"
-            >
-              {t("securityRecommendationsPage.previous")}
-            </button>
-            <button
-              type="button"
-              disabled={page >= totalPages}
-              onClick={() => goToPage(page + 1)}
-              className="rounded-md border px-3 py-1.5 text-sm disabled:opacity-50"
-            >
-              {t("securityRecommendationsPage.next")}
-            </button>
-          </div>
-        </div>
+      {totalPages > 1 && total !== null && (
+        <ListPager
+          page={page}
+          pageSize={PAGE_SIZE}
+          total={total}
+          pageRowCount={recs.length}
+          // As in every list, the range is the one of the page asked for; one that could not be read has none.
+          rowsShown={data !== null || loading}
+          onPageChange={goToPage}
+          onPageSizeChange={() => {}}
+          pageSizes={PAGE_SIZES}
+          busy={data === null && loading}
+          testId="recommendations-pager"
+        />
       )}
     </div>
   );

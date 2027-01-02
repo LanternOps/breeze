@@ -37,6 +37,7 @@ import {
   useAuditCorrectionText,
   type AuditCorrectionFields,
 } from "../audit/AuditCorrectionMark";
+import { CHIP_TONE } from "../shared/chipTones";
 import { formatNumber } from "@/lib/i18n/format";
 import { fetchWithAuth } from "../../stores/auth";
 import { useTranslation } from "react-i18next";
@@ -108,88 +109,41 @@ type DeviceEventLogViewerProps = {
   timezone?: string;
 };
 
-const categoryConfig: Record<
-  string,
-  { icon: typeof Monitor; color: string }
-> = {
-  device: {
-    icon: Monitor,
-    color: "border-blue-500/30 bg-blue-500/10 text-blue-600",
-  },
-  agent: {
-    icon: Wifi,
-    color: "border-teal-500/30 bg-teal-500/10 text-teal-600",
-  },
-  script: {
-    icon: Terminal,
-    color: "border-violet-500/30 bg-violet-500/10 text-violet-600",
-  },
-  patch: {
-    icon: Package,
-    color: "border-amber-500/30 bg-amber-500/10 text-amber-600",
-  },
-  alert: {
-    icon: AlertTriangle,
-    color: "border-red-500/30 bg-red-500/10 text-red-600",
-  },
-  policy: {
-    icon: Shield,
-    color: "border-indigo-500/30 bg-indigo-500/10 text-indigo-600",
-  },
-  deployment: {
-    icon: Package,
-    color: "border-cyan-500/30 bg-cyan-500/10 text-cyan-600",
-  },
-  software: {
-    icon: Package,
-    color: "border-emerald-500/30 bg-emerald-500/10 text-emerald-600",
-  },
-  backup: {
-    icon: HardDrive,
-    color: "border-slate-500/30 bg-slate-500/10 text-slate-600",
-  },
-  discovery: {
-    icon: Wifi,
-    color: "border-sky-500/30 bg-sky-500/10 text-sky-600",
-  },
-  automation: {
-    icon: Activity,
-    color: "border-fuchsia-500/30 bg-fuchsia-500/10 text-fuchsia-600",
-  },
-  maintenance: {
-    icon: Wrench,
-    color: "border-orange-500/30 bg-orange-500/10 text-orange-600",
-  },
-  monitoring: {
-    icon: Activity,
-    color: "border-lime-500/30 bg-lime-500/10 text-lime-600",
-  },
-  ai: {
-    icon: Bot,
-    color: "border-purple-500/30 bg-purple-500/10 text-purple-600",
-  },
-  system: {
-    icon: Monitor,
-    color: "border-gray-500/30 bg-gray-500/10 text-gray-600",
-  },
+// A category and a source are no state, so their chips are neutral (DESIGN.md) and told apart by icon and word.
+const categoryIcon: Record<string, typeof Monitor> = {
+  device: Monitor,
+  agent: Wifi,
+  script: Terminal,
+  patch: Package,
+  alert: AlertTriangle,
+  policy: Shield,
+  deployment: Package,
+  software: Package,
+  backup: HardDrive,
+  discovery: Wifi,
+  automation: Activity,
+  maintenance: Wrench,
+  monitoring: Activity,
+  ai: Bot,
+  system: Monitor,
 };
 
 const resultConfig: Record<string, { dot: string; badge: string }> = {
   success: {
-    dot: "bg-green-500",
-    badge: "border-green-500/30 bg-green-500/10 text-green-600",
+    dot: "bg-success",
+    badge: CHIP_TONE.success,
   },
   failure: {
-    dot: "bg-red-500",
-    badge: "border-red-500/30 bg-red-500/10 text-red-600",
+    dot: "bg-destructive",
+    badge: CHIP_TONE.danger,
   },
   denied: {
-    dot: "bg-yellow-500",
-    badge: "border-yellow-500/30 bg-yellow-500/10 text-yellow-600",
+    dot: "bg-warning",
+    badge: CHIP_TONE.warning,
   },
   dispatched: {
-    dot: "bg-blue-500",
-    badge: "border-blue-500/30 bg-blue-500/10 text-blue-600",
+    dot: "bg-primary",
+    badge: CHIP_TONE.info,
   },
 };
 
@@ -197,46 +151,22 @@ const resultConfig: Record<string, { dot: string; badge: string }> = {
 // web client catches up) must never silently render as "Success" — that's
 // the #4223 bug class. Render the raw value with neutral styling instead.
 const unknownResultConfig = {
-  dot: "bg-gray-400",
-  badge: "border-gray-400/30 bg-gray-400/10 text-gray-600",
+  dot: "bg-muted-foreground",
+  badge: CHIP_TONE.neutral,
 };
 
 // A correcting entry carries the result `failure`, which is about the entry it
 // corrects. It has no result badge, no failure colours and no word "Failed".
 const correctingResultConfig = { dot: "bg-warning-strong", badge: "" };
 
-const initiatedByConfig: Record<
-  string,
-  { icon: typeof User; color: string }
-> = {
-  manual: {
-    icon: User,
-    color: "border-gray-400/30 bg-gray-400/10 text-gray-500",
-  },
-  ai: {
-    icon: Bot,
-    color: "border-purple-500/30 bg-purple-500/10 text-purple-600",
-  },
-  automation: {
-    icon: Activity,
-    color: "border-fuchsia-500/30 bg-fuchsia-500/10 text-fuchsia-600",
-  },
-  policy: {
-    icon: Shield,
-    color: "border-indigo-500/30 bg-indigo-500/10 text-indigo-600",
-  },
-  schedule: {
-    icon: Clock,
-    color: "border-orange-500/30 bg-orange-500/10 text-orange-600",
-  },
-  agent: {
-    icon: Wifi,
-    color: "border-teal-500/30 bg-teal-500/10 text-teal-600",
-  },
-  integration: {
-    icon: Plug,
-    color: "border-cyan-500/30 bg-cyan-500/10 text-cyan-600",
-  },
+const initiatedByIcon: Record<string, typeof User> = {
+  manual: User,
+  ai: Bot,
+  automation: Activity,
+  policy: Shield,
+  schedule: Clock,
+  agent: Wifi,
+  integration: Plug,
 };
 
 const INITIATED_BY_OPTIONS = ["", "manual", "ai", "automation", "policy", "schedule", "agent", "integration"];
@@ -427,7 +357,7 @@ export default function DeviceEventLogViewer({
                   onClick={() => setFilter({ actResult: opt.value })}
                   className={`px-2.5 py-1 text-xs font-medium transition first:rounded-l-md last:rounded-r-md ${
                     resultFilter === opt.value
-                      ? "bg-primary/10 text-primary"
+                      ? "bg-primary/15 text-primary-ink"
                       : "text-muted-foreground hover:text-foreground"
                   }`}
                 >
@@ -477,10 +407,9 @@ export default function DeviceEventLogViewer({
               const resultLabel = corrects
                 ? correctionText.label(corrects.outcome)
                 : t(/* i18n-dynamic */ `recordWords.result.${activity.result}`, { defaultValue: activity.result });
-              const cc =
-                categoryConfig[activity.category] ?? categoryConfig.system;
-              const categoryLabel = t(/* i18n-dynamic */ `recordWords.category.${categoryConfig[activity.category] ? activity.category : "system"}`);
-              const CatIcon = cc.icon;
+              const category = categoryIcon[activity.category] ? activity.category : "system";
+              const categoryLabel = t(/* i18n-dynamic */ `recordWords.category.${category}`);
+              const CatIcon = categoryIcon[category];
 
               return (
                 <div key={activity.id} data-testid="event-log-row" className="group">
@@ -519,7 +448,7 @@ export default function DeviceEventLogViewer({
                                   effectiveTimezone,
                                 ) ?? t("recordWords.unknown")}
                                 {relTime && (
-                                  <span className="text-muted-foreground/60">
+                                  <span>
                                     ({relTime})
                                   </span>
                                 )}
@@ -533,7 +462,7 @@ export default function DeviceEventLogViewer({
                               {!corrects &&
                                 activity.result === "failure" &&
                                 activity.errorMessage && (
-                                  <span className="flex items-center gap-1 text-red-600">
+                                  <span className="flex items-center gap-1 text-destructive-ink">
                                     <XCircle className="h-3 w-3" />
                                     {activity.errorMessage.length > 60
                                       ? `${activity.errorMessage.slice(0, 60)}...`
@@ -547,15 +476,14 @@ export default function DeviceEventLogViewer({
                           <div className="flex shrink-0 items-center gap-2">
                             {/* Initiated by badge */}
                             {activity.initiatedBy &&
-                              initiatedByConfig[activity.initiatedBy] &&
+                              initiatedByIcon[activity.initiatedBy] &&
                               (() => {
-                                const ib =
-                                  initiatedByConfig[activity.initiatedBy!];
-                                const IbIcon = ib.icon;
+                                const IbIcon =
+                                  initiatedByIcon[activity.initiatedBy!];
                                 return (
                                   <span
                                     data-testid={`event-initiated-by-${activity.initiatedBy}`}
-                                    className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium ${ib.color}`}
+                                    className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium ${CHIP_TONE.neutral}`}
                                   >
                                     <IbIcon className="h-2.5 w-2.5" />
                                     {t(/* i18n-dynamic */ `recordWords.source.${activity.initiatedBy}`)}
@@ -566,7 +494,7 @@ export default function DeviceEventLogViewer({
                             {/* Category badge */}
                             <span
                               data-testid={`event-category-${activity.category}`}
-                              className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium ${cc.color}`}
+                              className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium ${CHIP_TONE.neutral}`}
                             >
                               <CatIcon className="h-2.5 w-2.5" />
                               {categoryLabel}
@@ -705,10 +633,10 @@ export default function DeviceEventLogViewer({
 
                         {!corrects && activity.errorMessage && (
                           <div>
-                            <span className="text-xs font-medium text-red-600">
+                            <span className="text-xs font-medium text-destructive-ink">
                               {t("deviceEventLogViewer.error")}
                             </span>
-                            <p className="mt-1 rounded-md border border-red-200 bg-red-50 p-2 text-xs text-red-700 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-400">
+                            <p className="mt-1 rounded-md border border-destructive/30 bg-destructive/15 p-2 text-xs text-destructive-ink">
                               {activity.errorMessage}
                             </p>
                           </div>

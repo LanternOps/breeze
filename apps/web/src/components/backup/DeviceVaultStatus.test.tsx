@@ -147,6 +147,12 @@ describe('DeviceVaultStatus — failures are surfaced (#3531)', () => {
     expect(screen.getByText('Local disk')).toBeTruthy();
   });
 
+  it('gives the vault path, which can be cut short, its full text as a title', async () => {
+    fetchMock.mockResolvedValue(json({ data: [vault] }));
+    render(<DeviceVaultStatus deviceId="dev-1" />);
+    expect(await screen.findByText('/srv/vault')).toHaveAttribute('title', '/srv/vault');
+  });
+
   it('normalizes a failed lastSyncStatus to the Failed badge', async () => {
     fetchMock.mockResolvedValue(json({ data: [{ ...vault, lastSyncStatus: 'failed' }] }));
     render(<DeviceVaultStatus deviceId="dev-1" />);

@@ -481,11 +481,13 @@ describe('PatchesPage', () => {
 
     await screen.findAllByText('Critical Security Update');
     fireEvent.click(desktop().getByRole('button', { name: 'Select Critical Security Update' }));
-    // Wait for selection state to commit before clicking the conditionally-rendered Approve button.
-    fireEvent.click(await screen.findByRole('button', { name: 'Approve 1' }));
-    fireEvent.click(await screen.findByTestId('confirm-bulk-approve'));
+    const approve = await screen.findByRole('button', { name: 'Approve 1' });
+    expect(approve).toBeDisabled();
+    fireEvent.click(approve);
 
-    await screen.findByText(/patch approvals are managed at the partner level/i);
+    // Said above the list, before anybody presses.
+    expect(screen.getByText(/patch approvals are managed at the partner level/i)).toBeInTheDocument();
+    expect(screen.queryByTestId('confirm-bulk-approve')).toBeNull();
     expect(fetchMock).not.toHaveBeenCalledWith('/patches/bulk-approve', expect.anything());
   });
 

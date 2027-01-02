@@ -26,7 +26,12 @@ import { SEARCH_MAX_LENGTH } from './usePagedBillingList';
 export interface OrgComboboxOption {
   id: string;
   name: string;
+  /** What tells two entries of one name apart: a line of its own in the list, in brackets in the closed field. */
+  detail?: string;
 }
+
+/** An entry as the closed field shows it. */
+export const inOneLine = ({ name, detail }: OrgComboboxOption) => (detail ? `${name} (${detail})` : name);
 
 interface Props {
   options: OrgComboboxOption[];
@@ -189,7 +194,7 @@ export function OrgCombobox({ options, value, onSelect, disabled, label, variant
         aria-expanded={open}
         aria-haspopup="listbox"
         aria-label={label}
-        title={selected?.name}
+        title={selected && inOneLine(selected)}
         disabled={disabled}
         onClick={() => setOpen((v) => !v)}
         onKeyDown={(e) => {
@@ -201,7 +206,7 @@ export function OrgCombobox({ options, value, onSelect, disabled, label, variant
         {/* Falling back to the raw id is deliberately ugly: a blank trigger is
             indistinguishable from "no customer", so a violated `value ∈ options`
             invariant should look broken rather than look empty. */}
-        <span className="min-w-0 flex-1 truncate text-left">{selected?.name ?? value}</span>
+        <span className="min-w-0 flex-1 truncate text-left">{selected ? inOneLine(selected) : value}</span>
         <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
       </button>
       {open && (
@@ -263,11 +268,16 @@ export function OrgCombobox({ options, value, onSelect, disabled, label, variant
                     tabIndex={-1}
                     onMouseEnter={() => setActive(idx)}
                     onClick={() => choose(o.id)}
-                    title={o.name}
+                    title={inOneLine(o)}
                     data-testid={`${testId}-option-${o.id}`}
-                    className={`block w-full truncate px-3 py-1.5 text-left text-sm ${idx === active ? 'bg-muted' : ''} ${o.id === value ? 'font-medium' : ''}`}
+                    className={`block w-full ${o.detail ? '' : 'truncate'} px-3 py-1.5 text-left text-sm ${idx === active ? 'bg-muted' : ''} ${o.id === value ? 'font-medium' : ''}`}
                   >
-                    {o.name}
+                    {o.detail ? (
+                      <>
+                        <span className="block wrap-anywhere">{o.name}</span>{' '}
+                        <span className="block text-xs text-muted-foreground wrap-anywhere">{o.detail}</span>
+                      </>
+                    ) : o.name}
                   </button>
                 </li>
               ))}

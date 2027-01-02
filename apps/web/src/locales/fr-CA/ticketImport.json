@@ -3,7 +3,7 @@
     "title": "Importer des billets",
     "subtitle": "Rapatriez dans Breeze les billets d'un autre outil d'assistance, une source à la fois.",
     "loading": "Chargement…",
-    "denied": "L'import de billets est réservé aux administrateurs du partenaire ayant accès à toutes les organisations.",
+    "denied": "Pour importer des billets, vous devez avoir l'autorisation de consulter et de modifier les organisations et l'accès à toutes les organisations.",
     "back": "Retour aux billets",
     "allSources": "Toutes les sources",
     "currentSource": "Source : {{label}}",
@@ -406,7 +406,7 @@
   },
   "close": {
     "title": "Fermer la fenêtre",
-    "intro": "Une fois le courrier redirigé vers Breeze, fermez la fenêtre. Chaque organisation reçoit alors son récapitulatif d'import.",
+    "intro": "Une fois le courrier redirigé vers Breeze, fermez la fenêtre. Cette page affiche alors ce qui a été importé pour chaque organisation. Rien n'est envoyé à vos clients.",
     "noWindow": "Cette source n'a aucune fenêtre de migration.",
     "runActive": "Une exécution est encore en cours : elle s'arrête à la fermeture de la fenêtre.",
     "liveCounts": "Importé jusqu'ici (la fenêtre se termine le {{ends}}) :",

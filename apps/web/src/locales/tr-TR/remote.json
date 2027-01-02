@@ -58,7 +58,13 @@
       "linuxFirstRun": "Linux'ta indirmeyi yürütülebilir hale getirin (chmod +x) ve bir kez çalıştırın. Bu, izleyiciyi kaydeder, böylece oturumlar bundan sonra otomatik olarak açılır.",
       "linuxFuse": "Pencere açmadan kapanırsa FUSE 2 gerekir: Debian 13 / Ubuntu 24.04+ için libfuse2t64, eski sürümler için libfuse2 yükleyin ya da --appimage-extract-and-run ile çalıştırın.",
       "title": "Görüntüleyici açılmadı mı?",
-      "viewerDescription": "Görüntüleyici açıldıysa bunu kapatabilirsiniz. Aksi takdirde aşağıdan indirin.",
+      "viewerDescription": "Görüntüleyici açıldıysa bunu kapatabilirsiniz. Açılmadıysa bu bilgisayara yükleyin:",
+      "installWindows": "İndirilen dosyayı açın ve yükleyicideki adımları izleyin.",
+      "installMacos": "İndirilen dosyayı açın, Breeze Viewer'ı Uygulamalar klasörüne sürükleyin ve bir kez açın.",
+      "installOther": "Windows ve macOS'ta indirilen dosyayı açın ve görüntüleyiciyi yükleyin.",
+      "connectAgain": "Yeniden “{{action}}” düğmesine basın.",
+      "chooseAgain": "Yeniden “{{choice}}” seçeneğini seçin.",
+      "attemptEnded": "Bu bağlantı denemesi sona erdi. Son adım yeni bir deneme başlatır.",
       "vncDescription": "Bunun yerine tarayıcınızda VNC oturumunu açın."
     },
     "launcherSkip": {
@@ -125,27 +131,6 @@
       "menuLabel": "Bağlantı yöntemini seçin",
       "opensInBrowser": "Yeni bir tarayıcı sekmesinde açılır"
     }
-  },
-  "connectVncButton": {
-    "creatingTunnel": "Tünel oluşturuluyor...",
-    "errors": {
-      "connectionFailed": "Bağlantı başarısız oldu",
-      "createTunnel": "Tünel oluşturulamadı",
-      "createVncTunnel": "VNC tüneli oluşturulamadı",
-      "issueConnectCode": "VNC bağlantı kodu verilemedi",
-      "tunnelFailed": "Tünel açılamadı"
-    },
-    "fallback": {
-      "description": "Bunun yerine tarayıcınızda VNC oturumunu açın.",
-      "title": "Görüntüleyici açılmadı mı?"
-    },
-    "launching": "Başlatılıyor...",
-    "openInBrowser": "Tarayıcıda Aç",
-    "policyDisabled": "VNC geçişi politika tarafından devre dışı bırakıldı",
-    "policyDisabledNamed": "VNC geçişi \"{{name}}\" politikası tarafından devre dışı bırakıldı",
-    "unavailable": "VNC Kullanılamıyor",
-    "vncDesktop": "VNC Masaüstü",
-    "vncRemote": "VNC Uzaktan Kumanda"
   },
   "deleteConfirmDialog": {
     "deletePermanently": "Kalıcı Olarak Sil",

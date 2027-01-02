@@ -89,6 +89,15 @@ function respondBody(): Record<string, unknown> {
   return JSON.parse((call[1] as RequestInit).body as string);
 }
 
+describe('PamRespondModal names', () => {
+  it('Approve and Deny say which request they are for', () => {
+    render(<PamRespondModal request={requestFixture({ targetExecutablePath: 'C:\\setup.exe' })} onClose={() => {}} onActioned={() => {}} />);
+    const about = 'ACME\\jdoe, C:\\setup.exe, WS-001';
+    expect(screen.getByRole('button', { name: `Approve: ${about}` })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: `Deny: ${about}` })).toHaveAttribute('aria-pressed', 'false');
+  });
+});
+
 describe('PamRespondModal Windows Hello step-up', () => {
   beforeEach(() => {
     vi.clearAllMocks();

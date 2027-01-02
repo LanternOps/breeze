@@ -239,7 +239,14 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   // Ticket config (custom statuses + priority labels). null = not loaded / fetch
   // failed; chips and bulk-status options fall back to the static core config.
   const [config, setConfig] = useState<TicketConfig | null>(null);
-  const bulkLists = useMemo<BulkLists>(() => ({ assignees, categories: activeCategories, config }), [assignees, activeCategories, config]);
+  const myId = useAuthStore((s) => s.user?.id);
+  const myName = useAuthStore((s) => s.user?.name || s.user?.email);
+  // Without the list of users, oneself is the one person a ticket can go to.
+  const onlyMe = assignees === null && permissions !== undefined && !can('users', 'read');
+  const bulkLists = useMemo<BulkLists>(
+    () => ({ assignees, me: onlyMe && myId ? { id: myId, name: myName } : null, categories: activeCategories, config }),
+    [assignees, onlyMe, myId, myName, activeCategories, config],
+  );
   // After a resolve in focus: the next ticket, offered (never opened for you).
   const [nextOffer, setNextOffer] = useState<{ fromId: string; ticket: TicketSummary } | null>(null);
   const fetchSeq = useRef(0);

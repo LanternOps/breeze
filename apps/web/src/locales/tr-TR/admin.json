@@ -201,7 +201,7 @@
       },
       "denyDialog": {
         "title": "Cihazı Reddet",
-        "descriptionPrefix": "Reddetmek istediğinizden emin misiniz?",
+        "descriptionPrefix": "Bu cihazı reddetmek istediğinizden emin misiniz:",
         "descriptionSuffix": "Bu, cihazın kullanımdan kalıcı olarak çıkarılmasına ve sertifikasının iptal edilmesine neden olacaktır. Temsilci raporlamayı durduracak ve cihaz artık yönetilmeyecek.",
         "cancel": "İptal",
         "confirm": "Reddet ve Hizmetten Çıkarma"
@@ -294,6 +294,7 @@
         "defaultSeverity": "Varsayılan önem derecesi",
         "breezeTested": "Breeze-test edildi",
         "homepageUrl": "Ana Sayfa URL'si",
+        "osvEcosystem": "OSV ekosistemi",
         "notes": "Notlar"
       },
       "placeholders": {
@@ -309,6 +310,8 @@
         "low": "düşük",
         "unknown": "bilinmiyor"
       },
+      "osvEcosystemNone": "Yok",
+      "osvEcosystemHint": "Breeze’in bilinen güvenlik açıklarını aradığı yer (OSV.dev). Paketin orada bu paket kimliğine sahip olması ve bir duman testinin bir sürüm kaydetmiş olması gerekir. Ekosistem yoksa hiçbir şey aranmaz.",
       "packageIdLocked": "Paket Kimliği kaydedildikten sonra değiştirilemez.",
       "cancel": "İptal",
       "saveChanges": "Değişiklikleri kaydet",
@@ -1029,6 +1032,7 @@
         },
         "reason": "Neden",
         "least": "En az {{least}} karakter.",
+        "reasonLost": "Ardından nedeni yeniden yazmanız gerekir.",
         "email": "Kendi hesabınızın e-postası",
         "emailWhy": "Oturum açtığınız e-posta adresi; askıya almayı onaylamak için istenir.",
         "continue": "Devam"
@@ -1736,6 +1740,7 @@
       "filters": "Filtreler",
       "clear": "Temizle",
       "exportLogs": "Günlükleri Dışa Aktar",
+      "exportNoPermission": "Rolünüzün bunun için izni yok.",
       "empty": "Denetim günlüğü bulunamadı.",
       "viewDetails": "Ayrıntıları görüntüle",
       "errors": {

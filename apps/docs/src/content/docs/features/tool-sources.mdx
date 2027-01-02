@@ -29,9 +29,9 @@ Every tool is addressed as `<slug>__<name>`, where the slug is yours (`hudu__get
 
 4. Pick an authentication method — none, bearer token, API key header, username and password, or OAuth2 client credentials. Credentials are encrypted at rest and never returned by the API.
 
-5. Set **Calls per minute** (default 120, at most 6,000), choose the availability (see below), then save. Discovery is queued immediately and the source's page opens. Reload that page after a moment to see the tools.
+5. Set **Calls per minute** (default 120, at most 6,000), choose the availability (see below), then save. Discovery is queued immediately and the source's page opens. It says **Looking for tools…** and shows the tools as soon as the discovery finishes. If that takes longer than a few minutes, it says **Not finished yet** and offers **Look again**.
 
-6. Enable the tools you want. Each new tool is marked **Review needed** and stays off until you set its tier (see [Enabling tools](#enabling-tools)).
+6. Enable the tools you want. Each new tool is marked **Review needed** and stays off until you set its tier and save it (see [Enabling tools](#enabling-tools)).
 
 </Steps>
 
@@ -43,7 +43,7 @@ Partner-wide is the right default for a tool your team uses the same way for eve
 
 ## Tiers and what they mean for approvals
 
-Discovery proposes a tier for each tool from the server's own annotations; you can change it, and your choice sticks across re-discovery. The one exception: if the proposed tier itself changes to Tier 3, the tool is set to Tier 3.
+Discovery proposes a tier for each tool from the server's own annotations; you can choose another one and press **Save** beside it, and your choice sticks across re-discovery. Until you save, nothing changes, and the tool cannot be enabled. The one exception: if the proposed tier itself changes to Tier 3, the tool is set to Tier 3.
 
 | Tier | Behaviour |
 | --- | --- |
@@ -61,10 +61,10 @@ A Tier-3 external call is **pinned to the tool definition the approver saw**. If
 
 On a source's detail page each tool shows its proposed tier, its effective tier, an enable switch, and any flags:
 
-- **Review needed** — the upstream definition changed since you last looked. An enabled tool keeps working, and the flag clears when you set its tier again (confirming the definition is still worth that approval bar). Toggling it off and on does not clear it. Every newly discovered tool starts with this flag too, and cannot be enabled until you set its tier. To keep the tier that is already shown, pick another tier and then pick the first one again.
+- **Review needed** — the upstream definition changed since you last looked. An enabled tool keeps working, and the flag clears when you save its tier again (confirming the definition is still worth that approval bar). Toggling it off and on does not clear it. Every newly discovered tool starts with this flag too, and cannot be enabled until you save its tier. To keep the tier that is already shown, pick another tier, pick the first one again and press **Save**.
 - **Name not usable** — the tool's name cannot be addressed as `<slug>__<name>` (too long, or characters Breeze cannot route). It can never resolve, so it cannot be enabled.
 
-A tool the server stops listing leaves the list and is turned off. If the server offers it again, it comes back turned off. If the tool was enabled, the source goes to **Error** and names it, and the source's other tools are not offered to the assistant until the next **Re-discover tools** succeeds.
+A tool the server stops listing leaves the list and is turned off. If the server offers it again, it comes back turned off. If the tool was enabled, the source stays **Active** with the mark **Tool missing** in the list, its page names the tool, and the source's other tools go on working.
 
 To enable several tools, tick them and choose **Enable selected**. Breeze asks once: how many tools you are enabling, which of them can change something in the connected system, and which are set to read-only in Breeze. Read-only here is the tier someone set. Breeze does not check what a call does at the provider, so for an OpenAPI source the question also shows each tool's method and path. If a colleague changes one of the tools while the question is open, Breeze enables nothing, says what changed and asks again. A tool that is already enabled, or that needs review, cannot be ticked.
 
@@ -120,6 +120,7 @@ Breeze does not poll the document. After the vendor changes their API, choose **
 
 A source in **Error** state carries the reason on its detail page.
 
+- **A source is still in Error because one tool is gone** — earlier versions did that. Click **Re-discover tools** once, and the source becomes Active.
 - **Connection refused / timeout** — the endpoint is unreachable from the Breeze API host. Private-network endpoints need `TOOL_SOURCES_ALLOW_PRIVATE_EGRESS=true` on a self-hosted deployment; hosted Breeze refuses them outright.
 - **401 / 403 from the server** — the stored credential was rejected. Edit the source and re-enter it. Leaving the field blank keeps the stored credential, which is only allowed while the authentication method itself is unchanged; switching methods requires entering the new credential.
 - **No tools discovered** — the server answered but listed nothing. Confirm it speaks streamable-HTTP MCP and that the credential's grants cover tool listing.

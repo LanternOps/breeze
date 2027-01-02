@@ -463,6 +463,18 @@ describe('AutomationEditPage — what the form does not show survives a save', (
     expect(sentBody('PUT').trigger).toEqual({ type: 'webhook', webhookUrl: 'https://hooks.example.com/job' });
   });
 
+  it('an old webhook job without a secret says that it needs one before it is saved', async () => {
+    mockEndpoints({ ...fullJob, trigger: { type: 'webhook', webhookUrl: 'https://hooks.example.com/job' } });
+    render(<AutomationEditPage automationId="automation-1" />);
+    expect(await screen.findByLabelText(/Webhook Secret/)).toBeRequired();
+  });
+
+  it('a webhook job with a stored secret does not ask for it again', async () => {
+    mockEndpoints({ ...fullJob, trigger: { type: 'webhook', webhookUrl: 'https://hooks.example.com/job', secret: { redacted: true, hasSecret: true, masked: '********' } } });
+    render(<AutomationEditPage automationId="automation-1" />);
+    expect(await screen.findByLabelText(/Webhook Secret/)).not.toBeRequired();
+  });
+
   it('removing an action leaves each other action with its own fields', async () => {
     mockEndpoints({ ...fullJob, actions: [runScript, notification, { ...notification, title: 'Second', message: 'Other text' }, command] });
     render(<AutomationEditPage automationId="automation-1" />);

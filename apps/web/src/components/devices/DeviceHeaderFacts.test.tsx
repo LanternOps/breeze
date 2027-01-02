@@ -279,6 +279,14 @@ describe('DeviceHeaderFacts', () => {
       render(<DeviceHeaderFacts device={device()} />);
       const failed = await screen.findByTestId('device-fact-load-failed');
       expect(failed).toHaveTextContent("Some details didn't load");
+      // On a narrow screen the sentence is cut, not the page pushed wide; Retry stays whole beside it.
+      const sentence = within(failed).getByTitle("Some details didn't load");
+      expect(sentence).toHaveClass('min-w-0', 'truncate');
+      expect(failed).toHaveClass('min-w-0');
+      // There is another fact, so "N more" may need its place.
+      expect(failed.closest('li')).toHaveClass('max-w-[calc(100%-7.5rem)]');
+      expect(sentence).not.toContainElement(within(failed).getByRole('button'));
+      expect(within(failed).getByRole('button')).toHaveClass('shrink-0');
       // The facts that did load are still shown.
       expect(screen.getByTestId('device-fact-placement')).toBeInTheDocument();
       expect(screen.getByTestId('device-header-facts')).not.toHaveAttribute('aria-busy', 'true');

@@ -33,10 +33,17 @@ type MetricPoint = {
   diskWriteBps: number;
   diskReadOps: number;
   diskWriteOps: number;
-  bandwidthInBps: number;
-  bandwidthOutBps: number;
+  bandwidthInBits: number;
+  bandwidthOutBits: number;
 };
 
+// `bandwidthInBps` / `bandwidthOutBps` of the API are BYTES per second, whatever
+// the name suggests (agent/internal/collectors/metrics.go: bytes / elapsed). This
+// chart speaks of Kbps and Mbps, like the bandwidth monitor, so the value is
+// turned into bits here, once, as it arrives. Everything below reads bits.
+const bytesToBits = (bytesPerSec: unknown): number => Number(bytesPerSec ?? 0) * 8;
+
+/** Takes bits per second. */
 function formatBandwidth(bps: number): string {
   if (bps >= 1_000_000_000) return `${formatNumber(bps / 1_000_000_000, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} Gbps`;
   if (bps >= 1_000_000) return `${formatNumber(bps / 1_000_000, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} Mbps`;
@@ -163,8 +170,8 @@ export default function DevicePerformanceGraphs({ deviceId, compact = false, off
             diskWriteBps: Number(point.diskWriteBps ?? 0),
             diskReadOps: Number(point.diskReadOps ?? 0),
             diskWriteOps: Number(point.diskWriteOps ?? 0),
-            bandwidthInBps: Number(point.bandwidthInBps ?? 0),
-            bandwidthOutBps: Number(point.bandwidthOutBps ?? 0)
+            bandwidthInBits: bytesToBits(point.bandwidthInBps),
+            bandwidthOutBits: bytesToBits(point.bandwidthOutBps)
           }))
         : [];
       if (request.cancelled) return;
@@ -199,7 +206,7 @@ export default function DevicePerformanceGraphs({ deviceId, compact = false, off
   const moment = chosenMoment !== null && moments.includes(chosenMoment) ? chosenMoment : moments[0];
 
   const latest = useMemo(() => data[data.length - 1], [data]);
-  const hasBandwidth = useMemo(() => data.some(d => d.bandwidthInBps > 0 || d.bandwidthOutBps > 0), [data]);
+  const hasBandwidth = useMemo(() => data.some(d => d.bandwidthInBits > 0 || d.bandwidthOutBits > 0), [data]);
   const hasDiskActivity = useMemo(
     () => data.some(d => d.diskActivityAvailable || d.diskReadBps > 0 || d.diskWriteBps > 0 || d.diskReadOps > 0 || d.diskWriteOps > 0),
     [data]
@@ -208,7 +215,7 @@ export default function DevicePerformanceGraphs({ deviceId, compact = false, off
   const bandwidthDomain = useMemo(() => {
     if (!hasBandwidth) return [0, 1000];
     const maxVal = Math.max(
-      ...data.map(d => Math.max(d.bandwidthInBps, d.bandwidthOutBps))
+      ...data.map(d => Math.max(d.bandwidthInBits, d.bandwidthOutBits))
     );
     return [0, Math.ceil(maxVal * 1.1)];
   }, [data, hasBandwidth]);
@@ -407,7 +414,7 @@ export default function DevicePerformanceGraphs({ deviceId, compact = false, off
                 {!compact && <Legend />}
                 <Area
                   type="monotone"
-                  dataKey="bandwidthInBps"
+                  dataKey="bandwidthInBits"
                   stroke="#06b6d4"
                   strokeWidth={2}
                   fill="url(#bandwidthInGrad)"
@@ -415,7 +422,7 @@ export default function DevicePerformanceGraphs({ deviceId, compact = false, off
                 />
                 <Area
                   type="monotone"
-                  dataKey="bandwidthOutBps"
+                  dataKey="bandwidthOutBits"
                   stroke="#f97316"
                   strokeWidth={2}
                   fill="url(#bandwidthOutGrad)"
@@ -432,14 +439,14 @@ export default function DevicePerformanceGraphs({ deviceId, compact = false, off
                   <ArrowDown className="h-3.5 w-3.5 text-cyan-500" />
                   <span className="text-sm font-medium">{t('devicePerformanceGraphs.latest.download')}</span>
                 </div>
-                <div className="mt-1 text-2xl font-bold">{formatBandwidth(latest.bandwidthInBps)}</div>
+                <div className="mt-1 text-2xl font-bold">{formatBandwidth(latest.bandwidthInBits)}</div>
               </div>
               <div className="rounded-md border p-4">
                 <div className="flex items-center gap-2">
                   <ArrowUp className="h-3.5 w-3.5 text-orange-500" />
                   <span className="text-sm font-medium">{t('devicePerformanceGraphs.latest.upload')}</span>
                 </div>
-                <div className="mt-1 text-2xl font-bold">{formatBandwidth(latest.bandwidthOutBps)}</div>
+                <div className="mt-1 text-2xl font-bold">{formatBandwidth(latest.bandwidthOutBits)}</div>
               </div>
             </div>
           )}

@@ -358,7 +358,7 @@ export function bodyLimitForPath(path: string): BodyLimitPolicy {
   if (path.match(/^\/api\/v1\/agents\/[^/]+\/unifi-telemetry$/)) {
     return { rule: 'agent-unifi-telemetry', maxSize: 9 * 1024 * 1024, error: 'UniFi telemetry too large (max 8 MiB topology + 1 MiB telemetry)' };
   }
-  if (path.match(/^\/api\/v1\/agents\/[^/]+\/(hardware|software|disks|network|connections|heartbeat)$/)) {
+  if (path.match(/^\/api\/v1\/agents\/[^/]+\/(hardware|software|disks|network|connections|changes|heartbeat)$/)) {
     return { rule: 'agent-ingest', maxSize: 5 * 1024 * 1024, error: 'Request body too large' };
   }
   return { rule: 'default', maxSize: 1024 * 1024, error: 'Request body too large' };

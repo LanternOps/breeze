@@ -12,8 +12,8 @@
  * projecting its OpenAPI document (`openapiSpec.ts`, `openapiProjection.ts`)
  * instead of `tools/list`; everything after the listing — reconcile, tiers,
  * revisions, removal/review flags — is shared. Each completed run writes
- * `last_discovery_summary` (skips + warnings); `last_error` stays reserved
- * for real failures.
+ * `last_discovery_summary` (skips + warnings); `last_error` holds a real
+ * failure, or on an active source the enabled tools that are gone.
  *
  * Runs as a background job (`jobs/toolSourceDiscoveryWorker.ts`) — DB access
  * uses `withSystemDbAccessContext` directly (never `runOutsideDbContext`
@@ -47,6 +47,7 @@ export interface DiscoveryOutcome {
   /** Non-fatal findings of a completed run (W2): never a failure, never `last_error`. */
   warnings?: ToolSourceDiscoveryWarning[];
   status: 'active' | 'error';
+  /** What was written to `last_error`: a failure, or with `active` the enabled tools that are gone. */
   error?: string;
 }
 
@@ -117,6 +118,9 @@ function isAddressable(sourceSlug: string, name: string): boolean {
 }
 
 const NOT_ADDRESSABLE_ERROR = 'name_not_addressable';
+
+/** `last_error` of a source whose discovery worked, before the names of the enabled tools it no longer lists. */
+const REMOVED_TOOLS_NOTE = 'enabled tools removed by re-discovery: ';
 
 /**
  * Runs discovery for one tool source: fetches its remote MCP tool listing
@@ -376,14 +380,18 @@ export async function discoverSource(sourceId: string, deps?: DiscoveryDeps): Pr
       if (existing.enabled) removedEnabledNames.push(name);
     }
 
-    // `status`/`last_error` keep their W01 meaning exactly: a warning (e.g. a
-    // servers[] origin mismatch) is NOT a failure and never touches
-    // `last_error`, so it can never overwrite the removed-tools error below.
-    // Warnings and skip reasons live in `last_discovery_summary` (D17/D18).
-    const status: 'active' | 'error' = removedEnabledNames.length > 0 ? 'error' : 'active';
+    // A tool that is gone is off (above), and only that tool: the source
+    // answered, so it stays 'active' — the resolver offers the tools of an
+    // active source only, and 'error' took the others away as well. The names
+    // go into `last_error` of the active source, the nearest saved state there
+    // is, and stay until the next completed run; the tool source page reads
+    // them back (`toolSources/ToolSourceDetail.tsx`), so the text is a contract.
+    // Warnings (e.g. a servers[] origin mismatch) and skip reasons never touch
+    // `last_error`: they live in `last_discovery_summary` (D17/D18).
+    const status = 'active' as const;
     const lastError =
       removedEnabledNames.length > 0
-        ? `enabled tools removed by re-discovery: ${removedEnabledNames.join(', ')}`
+        ? `${REMOVED_TOOLS_NOTE}${removedEnabledNames.join(', ')}`
         : null;
     const lastDiscoverySummary = buildDiscoverySummary(now, remote.operationCount, summarySkipped, remote.warnings);
 

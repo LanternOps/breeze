@@ -2,13 +2,16 @@
 import '../styles/globals.css';
 import { ClientRouter } from 'astro:transitions';
 import { tServer } from '../lib/i18n/server';
+import { MAIN_ID } from '../lib/mainFocus';
 
 interface Props {
   title?: string;
   titleKey?: string;
+  /** What stands in the slot draws the <main> itself. There is one on a page. */
+  ownMain?: boolean;
 }
 
-const { title, titleKey } = Astro.props;
+const { title, titleKey, ownMain = false } = Astro.props;
 const pageTitle = titleKey ? tServer(Astro.locals.locale, titleKey) : title;
 const metaDescription = tServer(Astro.locals.locale, 'layout.metaDescription');
 ---
@@ -47,6 +50,6 @@ const metaDescription = tServer(Astro.locals.locale, 'layout.metaDescription');
     <ClientRouter />
   </head>
   <body class="min-h-screen bg-background antialiased">
-    <slot />
+    {ownMain ? <slot /> : <main id={MAIN_ID} class="focus:outline-hidden"><slot /></main>}
   </body>
 </html>

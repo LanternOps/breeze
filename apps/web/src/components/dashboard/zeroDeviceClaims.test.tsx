@@ -8,6 +8,12 @@ vi.mock('@/lib/i18n/format', async (importOriginal) => ({
   formatNumber: (n: number) => String(n),
 }));
 
+const watched = vi.hoisted(() => ({ rows: [{ orgId: 'o1', watched: 'yes' }] }));
+vi.mock('../monitoring/useMonitorCoverage', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../monitoring/useMonitorCoverage')>()),
+  useMonitorCoverage: () => ({ state: 'ready', rows: watched.rows, retry: () => {} }),
+}));
+
 import AlertsFeed from './AlertsFeed';
 import FleetStatusCard from './FleetStatusCard';
 import VulnerabilitiesCard from './VulnerabilitiesCard';
@@ -136,7 +142,7 @@ describe('AlertsFeed empty state (#3613)', () => {
     expect(screen.getByText('dashboard.alerts.deviceStatusUnavailable')).toBeInTheDocument();
   });
 
-  it('still claims "all clear" when devices are reporting and no alerts are open', () => {
+  it('still claims "all clear" when devices are reporting, a monitor watches them and no alerts are open', () => {
     renderFeed(loaded(stats(12)));
     expect(screen.getByTestId('dashboard-alerts-all-clear')).toBeInTheDocument();
     expect(screen.getByText('dashboard.alerts.allClear')).toBeInTheDocument();

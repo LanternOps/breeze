@@ -450,8 +450,12 @@ describe('registerPartnerSchema: the time zone of the browser', () => {
 
   // Asia/Kolkata, Europe/Kyiv: names that some browsers report and that
   // Intl.supportedValuesOf() does not list.
-  it.each(['America/Denver', 'Asia/Kolkata', 'Asia/Calcutta', 'Europe/Kyiv'])('keeps %s', (timezone) => {
+  it.each(['America/Denver', 'Asia/Kolkata', 'Europe/Kyiv'])('keeps %s', (timezone) => {
     expect(registerPartnerSchema.parse({ ...body, timezone }).timezone).toBe(timezone);
+  });
+
+  it('takes a former name under the name of today', () => {
+    expect(registerPartnerSchema.parse({ ...body, timezone: 'Asia/Calcutta' }).timezone).toBe('Asia/Kolkata');
   });
 
   it.each([
@@ -461,6 +465,16 @@ describe('registerPartnerSchema: the time zone of the browser', () => {
     ['an empty text', ''],
     ['UTC, which is what a browser without a zone says', 'UTC'],
     ['utc in small letters', 'utc'],
+    // Intl takes all of these. PostgreSQL does not know some of them, and the
+    // company's zone is given to SQL.
+    ['an abbreviation', 'PST'],
+    ['GMT', 'GMT'],
+    ['an old short name', 'ECT'],
+    ['a name without a place', 'PST8PDT'],
+    ['a SystemV zone', 'SystemV/AST4ADT'],
+    ['a SystemV zone in small letters', 'systemv/ast4adt'],
+    ['a fixed Etc zone', 'Etc/GMT+5'],
+    ['a fixed Etc zone in small letters', 'etc/gmt+5'],
     ['null', null],
     ['a number', 7],
     ['an object', { zone: 'America/Denver' }],

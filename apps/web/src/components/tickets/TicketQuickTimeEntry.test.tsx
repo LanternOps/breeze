@@ -558,3 +558,25 @@ describe('Log time: what was typed', () => {
     await waitFor(() => expect(typed()).toBe(false));
   });
 });
+
+describe('Log time that waits for the approval of the customer', () => {
+  const HELD = "It waits for the customer's approval before it can be invoiced.";
+  const log = async (hold: unknown, savedMessage?: () => string) => {
+    post = async (init) => json({ data: { id: 'te-1', startedAt: JSON.parse(init.body as string).startedAt, ...(hold === undefined ? {} : { approvalHold: hold }) } }, 201);
+    render(<TicketQuickTimeEntry ticketId="tk-1" defaults={defaults} onLogged={vi.fn()} savedMessage={savedMessage} />);
+    type('minutes', '45');
+    save();
+    await waitFor(() => expect(showToast).toHaveBeenCalled());
+    return (showToast.mock.calls.at(-1)![0] as { message: string }).message;
+  };
+
+  it('says so', async () => {
+    expect(await log({ requestId: 'r-1', trigger: 'budget' })).toBe(`Time logged. ${HELD}`);
+  });
+  it('says so behind the message of the host, too', async () => {
+    expect(await log({ requestId: 'r-1', trigger: 'budget' }, () => 'It is under Monday.')).toBe(`It is under Monday. ${HELD}`);
+  });
+  it.each([['not held', null], ['an older API', undefined]])('says what it said before: %s', async (_name, hold) => {
+    expect(await log(hold)).toBe('Time logged');
+  });
+});

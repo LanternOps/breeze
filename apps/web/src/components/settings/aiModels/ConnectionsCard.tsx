@@ -4,6 +4,7 @@ import type { TFunction } from 'i18next';
 import type { AiConnectionDto, AiModelsSnapshotDto } from '@breeze/shared';
 import ConnectionDrawer from './ConnectionDrawer';
 import { jobFingerprint, useJobPoll } from './useJobPoll';
+import { useOpenAfterRead } from '../useOpenAfterRead';
 import ResidencySwitch from './ResidencySwitch';
 import { ADDABLE_CONNECTION_KINDS, ADD_KIND_LABEL_KEYS, ADD_KIND_TEST_IDS, type AddableConnectionKind } from './connectionForms/connectionKinds';
 import { resolvedFormattingLocale } from '../../../lib/i18n/format';
@@ -74,13 +75,16 @@ export default function ConnectionsCard({
   onPoll,
 }: {
   snapshot: AiModelsSnapshotDto;
-  onChanged: () => void | Promise<void>;
+  /** Reads the snapshot again. `false`: it failed, which the page says. */
+  onChanged: () => void | Promise<void | boolean>;
   /** Quiet re-read used while a queued job is pending (never replaces the tab with an error). Defaults to onChanged. */
   onPoll?: () => void | Promise<void>;
 }) {
   const { t } = useTranslation('settings');
-  const pollForJob = useJobPoll(jobFingerprint(snapshot), onPoll ?? onChanged);
+  const readAgain = async () => { await onChanged(); };
+  const pollForJob = useJobPoll(jobFingerprint(snapshot), onPoll ?? readAgain);
   const [drawer, setDrawer] = useState<DrawerState>({ mode: 'closed' });
+  const { savedThenRead, openAfterRead } = useOpenAfterRead();
   const [chooserOpen, setChooserOpen] = useState(false);
   const modelCount = (id: string | null) => snapshot.offerings.filter((o) => o.connectionId === id).length;
   const editing = drawer.mode === 'edit' ? snapshot.connections.find((c) => c.id === drawer.id) ?? null : null;
@@ -93,7 +97,7 @@ export default function ConnectionsCard({
           <p className="text-xs text-muted-foreground">{t('aiModels.connections.subtitle')}</p>
         </div>
         <div className="flex flex-col items-end gap-2">
-          <ResidencySwitch required={snapshot.partner.residencyRequired} onSaved={onChanged} />
+          <ResidencySwitch required={snapshot.partner.residencyRequired} onSaved={readAgain} />
           <div className="relative">
             <button
               type="button"
@@ -111,7 +115,7 @@ export default function ConnectionsCard({
                     key={k}
                     type="button"
                     data-testid={ADD_KIND_TEST_IDS[k]}
-                    onClick={() => { setChooserOpen(false); setDrawer({ mode: 'create', kind: k }); }}
+                    onClick={() => { setChooserOpen(false); openAfterRead(null, () => setDrawer({ mode: 'create', kind: k })); }}
                     className="block w-full rounded-md px-3 py-2 text-left text-sm transition-colors hover:bg-muted"
                   >
                     <span className="block font-medium">{t(/* i18n-dynamic */ ADD_KIND_LABEL_KEYS[k])}</span>
@@ -190,7 +194,7 @@ export default function ConnectionsCard({
                     <button
                       type="button"
                       data-testid={`ai-connection-edit-${c.id}`}
-                      onClick={() => setDrawer({ mode: 'edit', id: c.id as string })}
+                      onClick={() => openAfterRead(c.id, () => setDrawer({ mode: 'edit', id: c.id as string }))}
                       className="rounded-md border px-3 py-1 text-xs font-medium transition-colors hover:bg-muted"
                     >
                       {t('aiModels.connections.edit')}
@@ -205,11 +209,11 @@ export default function ConnectionsCard({
 
       {drawer.mode === 'create' && (
         <ConnectionDrawer connection={null} initialKind={drawer.kind} catalog={snapshot.catalog} catalogEnabled={snapshot.catalogEnabled}
-          onClose={() => setDrawer({ mode: 'closed' })} onSaved={onChanged} onJobQueued={pollForJob} />
+          onClose={() => setDrawer({ mode: 'closed' })} onSaved={() => savedThenRead(null, onChanged())} onJobQueued={pollForJob} />
       )}
       {drawer.mode === 'edit' && editing && (
         <ConnectionDrawer key={editing.id} connection={editing} catalog={snapshot.catalog} catalogEnabled={snapshot.catalogEnabled}
-          onClose={() => setDrawer({ mode: 'closed' })} onSaved={onChanged} onJobQueued={pollForJob} />
+          onClose={() => setDrawer({ mode: 'closed' })} onSaved={() => savedThenRead(editing.id, onChanged())} onJobQueued={pollForJob} />
       )}
     </section>
   );

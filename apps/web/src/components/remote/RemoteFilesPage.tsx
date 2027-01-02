@@ -136,6 +136,7 @@ export default function RemoteFilesPage({ deviceId }: RemoteFilesPageProps) {
           <button
             type="button"
             onClick={handleBack}
+            aria-label={t('common:actions.back')}
             className="flex h-10 w-10 items-center justify-center rounded-md border hover:bg-muted"
           >
             <ArrowLeft className="h-5 w-5" />
@@ -175,6 +176,7 @@ export default function RemoteFilesPage({ deviceId }: RemoteFilesPageProps) {
         <button
           type="button"
           onClick={handleBack}
+          aria-label={t('common:actions.back')}
           className="flex h-10 w-10 items-center justify-center rounded-md border hover:bg-muted"
         >
           <ArrowLeft className="h-5 w-5" />

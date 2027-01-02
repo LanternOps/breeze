@@ -4,7 +4,8 @@ import '../../../lib/i18n';
 import ReadFailed from '../../shared/ReadFailed';
 import { pax8Search, pax8Pricing, type Pax8Product, type Pax8PriceOption } from '../../../lib/api/distributors';
 import { computeMarginBreakdown, formatMarginSummary, feedCurrencyCode, feedMatchesCurrency, startPrice } from '../../settings/marginMath';
-import { moneyError } from './QuoteLineRows';
+import { FieldRefusal, moneyError } from './QuoteLineRows';
+import { SearchOutcome } from './DistributorLookup';
 
 function toMoney(value: string): number | null {
   if (!value.trim()) return null;
@@ -47,6 +48,8 @@ export default function Pax8ProductLookup({ blockId, busy, currencyCode, default
   // Products whose prices could not be read. Never stored as "no prices": that
   // would leave Import & add disabled with nothing to say why.
   const [pricingFailed, setPricingFailed] = useState<Record<string, boolean>>({});
+  /** How many products the last search brought; null while one runs and after a failure. */
+  const [found, setFound] = useState<number | null>(null);
   /** The query that was answered with nothing; another query was not searched yet. */
   const [noResultsFor, setNoResultsFor] = useState<string | null>(null);
 
@@ -110,6 +113,7 @@ export default function Pax8ProductLookup({ blockId, busy, currencyCode, default
     setSearching(true);
     setError(null);
     setNoResultsFor(null);
+    setFound(null);
     try {
       // One more than is shown: only that tells "exactly the limit" from "cut off".
       const res = await pax8Search(q, undefined, SEARCH_LIMIT + 1);
@@ -124,6 +128,7 @@ export default function Pax8ProductLookup({ blockId, busy, currencyCode, default
       const results = body.data.slice(0, SEARCH_LIMIT);
       setLimited(body.data.length > SEARCH_LIMIT);
       setProducts(results);
+      setFound(results.length);
       setNoResultsFor(results.length === 0 ? q : null);
       await Promise.all(results.map((p) => loadPricing(p.pax8ProductId)));
     } catch {
@@ -141,6 +146,7 @@ export default function Pax8ProductLookup({ blockId, busy, currencyCode, default
           type="text"
           value={query}
           placeholder={t('quotes.pax8ProductLookup.placeholder')}
+          aria-label={t('quotes.pax8ProductLookup.placeholder')}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void search(); } }}
           data-testid={`pax8-product-search-${blockId}`}
@@ -149,22 +155,24 @@ export default function Pax8ProductLookup({ blockId, busy, currencyCode, default
         <button
           type="button"
           onClick={() => void search()}
-          disabled={searching || !query.trim()}
+          aria-disabled={searching}
+          disabled={!query.trim()}
           data-testid={`pax8-product-search-btn-${blockId}`}
-          className="inline-flex h-9 items-center rounded-md border px-3 text-sm font-medium hover:bg-muted disabled:opacity-50"
+          className="inline-flex h-9 items-center rounded-md border px-3 text-sm font-medium hover:bg-muted disabled:opacity-50 aria-disabled:opacity-50"
         >
           {searching ? t('quotes.pax8ProductLookup.searching') : t('common:actions.search')}
         </button>
       </div>
 
-      {error && <p className="text-xs text-destructive" data-testid={`pax8-product-error-${blockId}`}>{error}</p>}
-      {noResultsFor !== null && noResultsFor === query.trim() && <p role="status" className="text-xs text-muted-foreground" data-testid={`pax8-product-no-results-${blockId}`}>{t('quotes.pax8ProductLookup.noResults')}</p>}
-
-      {limited && products.length > 0 && (
-        <p role="status" className="text-xs text-muted-foreground" data-testid={`pax8-product-limit-${blockId}`}>
-          {t('quotes.distributorLookup.limitReached', { shown: products.length })}
-        </p>
-      )}
+      <SearchOutcome
+        error={error ? { testId: `pax8-product-error-${blockId}`, text: error } : null}
+        note={noResultsFor !== null && noResultsFor === query.trim()
+          ? { testId: `pax8-product-no-results-${blockId}`, text: t('quotes.pax8ProductLookup.noResults') }
+          : limited && found
+            ? { testId: `pax8-product-limit-${blockId}`, text: t('quotes.distributorLookup.limitReached', { shown: found }) }
+            : null}
+        found={found ? t('quotes.distributorLookup.found', { count: found }) : null}
+      />
 
       {products.map((p) => {
         const options = pricing[p.pax8ProductId] ?? [];
@@ -176,6 +184,7 @@ export default function Pax8ProductLookup({ blockId, busy, currencyCode, default
         const priceProblem = priceVal.trim()
           ? moneyError(priceVal, t('quotes.editor.errors.unitPriceZeroOrMore'), t('quotes.editor.errors.atMostTwoDecimals'))
           : null;
+        const priceErrorId = `pax8-product-price-error-${p.pax8ProductId}`;
         const sameCurrency = term ? feedMatchesCurrency(term.currencyCode, currencyCode) : true;
         const margin = sameCurrency ? computeMarginBreakdown(cost, parsed) : null;
         const feedCurrency = feedCurrencyCode(term?.currencyCode);
@@ -199,9 +208,10 @@ export default function Pax8ProductLookup({ blockId, busy, currencyCode, default
             )}
             {options.length > 0 && (
               <div className="mt-2 flex items-center gap-2">
-                <label className="text-xs text-muted-foreground">{t('quotes.pax8ProductLookup.term')}</label>
+                <span aria-hidden="true" className="text-xs text-muted-foreground">{t('quotes.pax8ProductLookup.term')}</span>
                 <select
                   value={idx}
+                  aria-label={t('quotes.pax8ProductLookup.termNamed', { item: p.name })}
                   data-testid={`pax8-product-term-${p.pax8ProductId}`}
                   onChange={(e) => {
                     const next = Number(e.target.value);
@@ -221,26 +231,30 @@ export default function Pax8ProductLookup({ blockId, busy, currencyCode, default
               </div>
             )}
             <div className="mt-2 flex items-center gap-2">
-              <label className="text-xs text-muted-foreground">{t('quotes.pax8ProductLookup.sellPrice')}</label>
+              <span aria-hidden="true" className="text-xs text-muted-foreground">{t('quotes.pax8ProductLookup.sellPrice')}</span>
               <input
                 type="number" min="0" step="0.01"
                 value={priceVal}
                 onChange={(e) => setPrices((s) => ({ ...s, [p.pax8ProductId]: e.target.value }))}
                 data-testid={`pax8-product-price-${p.pax8ProductId}`}
+                aria-label={t('quotes.distributorLookup.sellPriceNamed', { item: p.name })}
                 aria-invalid={priceProblem ? true : undefined}
+                aria-describedby={priceProblem ? priceErrorId : undefined}
                 className="h-9 w-28 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
               />
               <button
                 type="button"
-                onClick={() => { if (parsed != null && term) onImportAdd(p, term, parsed); }}
-                disabled={busy || parsed == null || !term}
+                onClick={() => { if (!busy && parsed != null && term) onImportAdd(p, term, parsed); }}
+                aria-disabled={busy}
+                disabled={parsed == null || !term}
+                aria-label={t('quotes.distributorLookup.importAndAddNamed', { item: p.name })}
                 data-testid={`pax8-product-add-${p.pax8ProductId}`}
-                className="inline-flex h-9 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                className="inline-flex h-9 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50 aria-disabled:opacity-50"
               >
                 {t('quotes.pax8ProductLookup.importAndAdd')}
               </button>
             </div>
-            {priceProblem && <p role="alert" className="mt-1.5 text-xs text-destructive">{priceProblem}</p>}
+            <FieldRefusal id={priceErrorId} text={priceProblem} className="mt-1.5" />
             {term && !sameCurrency && (
               <p className="mt-1.5 text-xs text-muted-foreground" data-testid={`pax8-product-currency-note-${p.pax8ProductId}`}>
                 {feedCurrency

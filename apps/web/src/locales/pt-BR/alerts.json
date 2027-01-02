@@ -85,7 +85,6 @@
     "psaTicketExists": "Este alerta já tem um ticket PSA: {{number}}.",
     "psaTicketNotRequested": "Nenhum novo ticket PSA foi solicitado. Estado da solicitação anterior deste alerta: {{state}}.",
     "failedToCreatePsaTicket": "Não foi possível solicitar o ticket PSA",
-    "psaTicketOnlyOpen": "Um ticket PSA só pode ser criado para um alerta ativo ou reconhecido.",
     "lifecycleLine": {
       "text": "{{rearm}} · resfriamento {{minutes}} min ({{source}})",
       "rearmNewEvidence": "Rearma com novas evidências",
@@ -233,6 +232,7 @@
     "resolveAlert": "Resolver: {{title}}",
     "suppressAlert": "Suprimir: {{title}}",
     "createTicketFor": "Criar chamado: {{title}}",
+    "createPsaTicketFor": "Criar ticket PSA: {{title}}",
     "dismissAlert": "Dispensar: {{title}}",
     "severityLabel": {
       "critical": "Crítico",
@@ -534,7 +534,8 @@
     "bulkConfirmQuestion_other": "{{action}} {{count}} alertas?",
     "subtitle": "Monitore alertas em seus dispositivos. Os limites ficam em <monitors>Monitores</monitors>; implante-os nos clientes com <policies>Políticas de configuração</policies>.",
     "failedToFetchSummary": "Não foi possível ler o número de alertas.",
-    "dismissedAlertsAreHiddenWarranty": "Os alertas dispensados saem da lista e não podem ser reativados. Para vê-los, filtre por Status. O vencimento da garantia não gera outro alerta para a mesma data final; outros alertas podem voltar como novos se a condição ocorrer novamente."
+    "dismissedAlertsAreHiddenWarranty": "Os alertas dispensados saem da lista e não podem ser reativados. Para vê-los, filtre por Status. O vencimento da garantia não gera outro alerta para a mesma data final; outros alertas podem voltar como novos se a condição ocorrer novamente.",
+    "noDevicesAskAdministrator": "Ainda não há dispositivos que você possa ver. Peça a um administrador para adicionar um."
   },
   "alertsSummary": {
     "vsYesterday": "em relação a ontem:",
@@ -998,8 +999,8 @@
     "sms": "SMS",
     "pushover": "Pushover",
     "noNotificationChannelsFoundTryAdjustingYour": "Nenhum canal de notificação encontrado. Tente ajustar a pesquisa ou os filtros.",
-    "noChannelsYet": "Ainda não há canais de notificação. Crie um para enviar alertas por e-mail, Slack, Teams ou webhook.",
-    "partnerWideChannelReceivesAlertsFromEvery": "Canal de todo o parceiro — recebe alertas de todas as organizações",
+    "noChannelsYet": "Ainda não há canais de notificação. Crie um para e-mail, Slack, Teams ou webhook e depois selecione-o em uma regra de roteamento.",
+    "partnerWideChannelReceivesAlertsFromEvery": "Canal de todo o parceiro: todas as organizações podem usá-lo. Ele entrega alertas quando é selecionado em uma regra de roteamento ou na linha “Todo o resto”.",
     "testing": "Testando...",
     "test": "Testar",
     "editChannel": "Editar canal",
@@ -1039,7 +1040,9 @@
     "testNamed": "Testar: {{name}}",
     "testingNamed": "Testando: {{name}}",
     "editNamed": "Editar: {{name}}",
-    "deleteNamed": "Excluir: {{name}}"
+    "deleteNamed": "Excluir: {{name}}",
+    "noAlertsYet": "Ainda não recebe alertas, exceto de um monitor que o indique diretamente: nenhuma linha de roteamento ativa o seleciona. As notificações dentro do Breeze chegam mesmo assim.",
+    "goToRouting": "Ir para o roteamento"
   },
   "notificationChannelsPage": {
     "loadingNotificationChannels": "Carregando canais de notificação...",
@@ -1051,7 +1054,7 @@
     "notificationRoutingRules": "Regras de roteamento de notificações",
     "routeAlertsToSpecificChannelsBasedOn": "Encaminhe alertas para canais específicos com base na gravidade. A primeira regra correspondente vence.",
     "rule": "regra",
-    "newChannelsRequireRouting": "Novos canais não entregam alertas até serem selecionados em uma regra de roteamento ou na linha “Todo o restante”.",
+    "newChannelsRequireRouting": "Novos canais não entregam alertas até serem selecionados em uma regra de roteamento ou na linha “Todo o resto”.",
     "addRoutingRule": "Adicionar regra de roteamento",
     "partnerWideRuleRoutesAlertsFromEvery": "Regra de todo o parceiro — encaminha alertas de todas as organizações",
     "disabled": "Desativado",
@@ -1101,6 +1104,8 @@
     "deleteEmptiesRoutingRules_other": "Deixa {{count}} regras de roteamento sem canais: {{names}}",
     "deleteReducesRoutingRules_one": "Também removido de {{count}} regra de roteamento: {{names}}",
     "deleteReducesRoutingRules_other": "Também removido de {{count}} regras de roteamento: {{names}}",
+    "deleteHiddenRules_one": "{{count}} regra de roteamento que você não pode ver perde este canal.",
+    "deleteHiddenRules_other": "{{count}} regras de roteamento que você não pode ver perdem este canal.",
     "deleteStopsPolicies_one": "{{count}} política de escalonamento deixa de notificar por ele: {{names}}",
     "deleteStopsPolicies_other": "{{count}} políticas de escalonamento deixam de notificar por ele: {{names}}",
     "deleteHiddenPolicies_one": "Também usado em {{count}} política de escalonamento que você não pode ver.",
@@ -1174,5 +1179,14 @@
       "source_retired": "O monitor não se aplica mais a este dispositivo.",
       "expired": "O alerta expirou."
     }
+  },
+  "monitorCoverage": {
+    "noneTitle": "Nenhum monitor acompanha estes dispositivos ainda",
+    "noneDescription": "Um alerta só aparece quando um monitor encontra um problema. Anexe um monitor para começar o acompanhamento.",
+    "noneAskAdministrator": "Um alerta só aparece quando um monitor encontra um problema. Peça a um administrador para configurar os monitores.",
+    "someTitle_one": "{{without}} de {{total}} organizações não tem nenhum monitor",
+    "someTitle_other": "{{without}} de {{total}} organizações não têm nenhum monitor",
+    "someDescription": "Nenhum alerta ativo. Dispositivos que nenhum monitor acompanha não geram alertas.",
+    "unknown": "Não sabemos se um monitor acompanha todos estes dispositivos."
   }
 }

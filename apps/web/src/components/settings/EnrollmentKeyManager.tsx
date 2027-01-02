@@ -449,6 +449,30 @@ export default function EnrollmentKeyManager() {
   const asksDelete = modalMode === 'delete' && selectedKey !== null;
   const notePressed = useDialogReturnFocus(asksDelete, asksDelete);
 
+  // A new key takes the focus: it is shown once. A window that is open keeps it until it closes.
+  const newKeyBox = useRef<HTMLDivElement>(null);
+  const createButton = useRef<HTMLButtonElement>(null);
+  /** What had the focus before; it gets it back. */
+  const beforeNewKey = useRef<HTMLElement | null>(null);
+  const focusedKey = useRef<string | null>(null);
+  const windowOpen = modalMode !== 'closed' || rotateTarget !== null || installerTarget !== null || purgeConfirmOpen;
+  const shownKey = newlyCreatedKey?.key ?? null;
+  useEffect(() => {
+    if (shownKey === null) focusedKey.current = null;
+    if (shownKey === null || windowOpen || focusedKey.current === shownKey) return;
+    focusedKey.current = shownKey;
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && !newKeyBox.current?.contains(active)) beforeNewKey.current = active;
+    newKeyBox.current?.focus();
+  }, [shownKey, windowOpen]);
+
+  const dismissNewKey = () => {
+    setNewlyCreatedKey(null);
+    const before = beforeNewKey.current;
+    beforeNewKey.current = null;
+    (before?.isConnected && before !== document.body ? before : createButton.current)?.focus();
+  };
+
   const handleConfirmPurgeExpired = async (target: DeleteExpiredTarget & { expiredBefore: string }) => {
     setPurgeConfirmOpen(false);
     setSubmitting(true);
@@ -528,13 +552,20 @@ export default function EnrollmentKeyManager() {
   // is dismissed.
   const newKeyBanner = newlyCreatedKey && (
     <div
+      ref={newKeyBox}
+      // Read out by name and warning. The key is in no live region: it is not said aloud by itself.
+      role="group"
+      tabIndex={-1}
+      aria-label={t('enrollmentKeys.newKeyLabel')}
+      aria-describedby={`${formId}-new-key-warning`}
       data-testid="new-enrollment-key"
       className="rounded-md border border-warning/40 bg-warning/10 px-4 py-3 text-sm"
     >
-      <p className="font-medium text-warning-ink">
+      <p id={`${formId}-new-key-warning`} className="font-medium text-warning-ink">
         {t('enrollmentKeys.saveNow')}
       </p>
-      <code className="mt-2 block overflow-x-auto rounded bg-background px-2 py-1 font-mono text-xs">
+      {/* Wrapped, not scrolled: a box that scrolls is a Tab stop of its own, before Copy. */}
+      <code className="mt-2 block break-all rounded bg-background px-2 py-1 font-mono text-xs">
         {newlyCreatedKey.key}
       </code>
       {newlyCreatedKey.expiresAt && (
@@ -555,7 +586,7 @@ export default function EnrollmentKeyManager() {
         </button>
         <button
           type="button"
-          onClick={() => setNewlyCreatedKey(null)}
+          onClick={dismissNewKey}
           className="rounded-md border px-2 py-1 text-xs hover:bg-muted"
         >
           {t('enrollmentKeys.dismiss')}
@@ -627,6 +658,7 @@ export default function EnrollmentKeyManager() {
         }
         actions={canWrite && !accessDenied && (
         <button
+          ref={createButton}
           type="button"
           onClick={handleOpenCreate}
           className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90"

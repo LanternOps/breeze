@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import AccountingSyncCard from './AccountingSyncCard';
@@ -31,12 +32,88 @@ describe('AccountingSyncCard', () => {
     fetchMock.mockResolvedValue(json({ syncStatus: 'synced', docNumber: 'INV-0007', taxVarianceCents: null }));
   });
 
-  it('renders nothing when there is no accounting sync row (no connection, or RLS-hidden)', () => {
+  it('renders nothing when there is no accounting sync row and no connection to push to', () => {
     const { container } = render(
-      <AccountingSyncCard provider="quickbooks" invoiceId="inv-1" sync={null} invoiceStatus="sent" canPush onChanged={vi.fn()} />,
+      <AccountingSyncCard provider={null} invoiceId="inv-1" sync={null} invoiceStatus="sent" canPush onChanged={vi.fn()} />,
     );
     expect(screen.queryByTestId('invoice-detail-accounting-sync')).not.toBeInTheDocument();
     expect(container).toBeEmptyDOMElement();
+  });
+
+  // "Invoice push" on "Manual": an invoice that was never pushed has no row at all.
+  describe('an invoice that was never pushed', () => {
+    const card = (over: Partial<ComponentProps<typeof AccountingSyncCard>> = {}) => (
+      <AccountingSyncCard provider="quickbooks" invoiceId="inv-1" sync={null} invoiceStatus="sent" canPush onChanged={vi.fn()} {...over} />
+    );
+
+    it.each(['sent', 'partially_paid', 'overdue', 'paid'] as const)('has the button of the list when it is %s', (invoiceStatus) => {
+      render(card({ invoiceStatus }));
+      expect(screen.getByTestId('invoice-accounting-sync-status')).toHaveTextContent('Not pushed yet');
+      expect(screen.getByTestId('invoice-accounting-sync-push')).toHaveTextContent('Push to QuickBooks');
+    });
+
+    it.each(['draft', 'void'] as const)('has none while it is %s: the server refuses it', (invoiceStatus) => {
+      const { container } = render(card({ invoiceStatus }));
+      expect(container).toBeEmptyDOMElement();
+    });
+
+    it('has none without the permission, nor when an older API says nothing about it', () => {
+      const { container, rerender } = render(card({ canPush: false }));
+      expect(container).toBeEmptyDOMElement();
+      rerender(card({ sync: undefined }));
+      expect(container).toBeEmptyDOMElement();
+    });
+
+    it('is pushed once for two clicks, and stays busy until the invoice is read again', async () => {
+      let read: () => void = () => {};
+      const onChanged = vi.fn(() => new Promise<void>((resolve) => { read = resolve; }));
+      render(card({ onChanged }));
+      const button = screen.getByTestId('invoice-accounting-sync-push');
+      fireEvent.click(button);
+      fireEvent.click(button);
+      await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+      expect(button).toBeDisabled();
+      fireEvent.click(button);
+      expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/accounting/quickbooks/invoices/inv-1/push']);
+      expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: 'Invoice pushed to QuickBooks.' }));
+      await act(async () => { read(); });
+      expect(button).toBeEnabled();
+    });
+
+    it('is read again after a failed push, which leaves a row with the reason', async () => {
+      fetchMock.mockResolvedValue(json({ error: 'QuickBooks rejected the invoice' }, false, 502));
+      const onChanged = vi.fn();
+      render(card({ onChanged }));
+      fireEvent.click(screen.getByTestId('invoice-accounting-sync-push'));
+      await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+      expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
+    });
+
+    it('asks about an invoice that the books seem to have already', async () => {
+      const question = { id: 'q-1', kind: 'absent', number: 'INV-0007', found: [] } as unknown as AccountingPushQuestion;
+      fetchMock.mockResolvedValue(json({ error: 'needs_decision', question }, false, 409));
+      render(card());
+      fireEvent.click(screen.getByTestId('invoice-accounting-sync-push'));
+      expect(await screen.findByRole('dialog')).toHaveTextContent('Is this invoice in QuickBooks already?');
+    });
+
+    it('has the button at once after Issue when pushes are made by hand', async () => {
+      fetchMock.mockResolvedValue(json({ status: 'connected', pushMode: 'manual' }));
+      render(card({ invoiceTouchedAt: new Date().toISOString() }));
+      expect(await screen.findByTestId('invoice-accounting-sync-push')).toBeInTheDocument();
+      expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/accounting/quickbooks']);
+    });
+
+    it.each([
+      ['automatic', () => Promise.resolve(json({ status: 'connected', pushMode: 'auto' }))],
+      ['not known', () => Promise.resolve(json({ error: 'x' }, false, 500))],
+    ])('offers no second push while the push after Issue may be under way: %s', async (_name, read) => {
+      fetchMock.mockImplementation(read as never);
+      const { container } = render(card({ invoiceTouchedAt: new Date().toISOString() }));
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+      await act(async () => { await Promise.resolve(); });
+      expect(container).toBeEmptyDOMElement();
+    });
   });
 
   it('renders the pending state with a Push affordance', () => {

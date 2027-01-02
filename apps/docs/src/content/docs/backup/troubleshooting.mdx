@@ -22,7 +22,7 @@ A run that the agent stopped on purpose shows **Cancelled**, even when its statu
 |----------|---------------|----------------------|
 | **Device offline** | The device lost its connection to Breeze, or was not connected when the backup was due. | Keep the device powered on and online through the backup window. See [Job stuck in Queued status](#job-stuck-in-queued-status). |
 | **Stalled or timed out** | The backup stopped making progress, ran past its time limit, or never finished starting. | The device's load and the size of the selection. See [Multi-terabyte selection does not finish in one run](#multi-terabyte-selection-does-not-finish-in-one-run). |
-| **Storage problem** | Breeze or the agent could not write to the backup destination (including a local or network path the agent cannot write to), or the storage session for the upload expired. | Test the storage configuration, then check its credentials and free space. See [Job fails immediately](#job-fails-immediately). |
+| **Storage problem** | Breeze or the agent could not write to the backup destination (including a local or network path the agent cannot write to), or the storage session for the upload expired. | Run **Test connection** on the destination, then check its credentials and free space. See [Job fails immediately](#job-fails-immediately). |
 | **Device low on disk space** | The device ran out of disk space for the backup's working files. | Free up space on the drive named in the message. The next backup resumes. See [File backup fails with `disk_full:`](#file-backup-fails-with-disk_full). |
 | **Staging drive low on space** | A Hyper-V backup or restore was refused, or stopped, because the volume holding the host's temporary copy of the VM is too small or ran low on free space. The message names the volume, how much was free and how much was needed. | Free up space on that volume, or set `backup_staging_dir` to a directory on a volume with more room, then run it again. See [Where the export is staged](/backup/hyperv/#where-the-export-is-staged). |
 | **Agent problem** | The backup component on the device stopped unexpectedly, or has not reported what it supports. | Update the agent and run the backup again. See [Backup job fails with "backup helper exited unexpectedly"](#backup-job-fails-with-backup-helper-exited-unexpectedly) and [Backup waits for the backup component to report](#backup-waits-for-the-backup-component-to-report). |
@@ -38,7 +38,7 @@ When the message says more than the category, Breeze also names a specific cause
 
 | Cause | What Breeze can tell from the message | What to do |
 |---|---|---|
-| **Destination refused access** | The storage destination answered the request with an authorization failure (HTTP 401 or 403, or an error code such as `AccessDenied`, `InvalidAccessKeyId` or `SignatureDoesNotMatch`). | Check that the access key is valid and can write, the bucket policy and the storage account's standing, then click **Test** on the destination. |
+| **Destination refused access** | The storage destination answered the request with an authorization failure (HTTP 401 or 403, or an error code such as `AccessDenied`, `InvalidAccessKeyId` or `SignatureDoesNotMatch`). | Check that the access key is valid and can write, the bucket policy and the storage account's standing, then click **Test connection** on the destination. |
 | **Storage provider cap or quota reached** | The destination refused the request (HTTP 403) and said that an account cap or quota was reached, for example a Backblaze B2 daily download or transaction cap. Some providers send this under the code `AccessDenied`, so without this cause it looks like a permission problem. Needs a Breeze agent that reports this cause. With an older agent, the failure shows as **Destination refused access**. | Raise the cap or free space at the provider. Daily caps reset on their own. |
 | **Destination reports missing data** | The destination answered that the bucket or objects do not exist (HTTP 404, `NoSuchBucket`, `NoSuchKey`). | Check that the bucket still exists and that no lifecycle rule deletes backup data. |
 | **Destination rejected the request time** | The destination answered `RequestTimeTooSkewed`. | Check the date and time on the device. |
@@ -57,7 +57,7 @@ Refusals from Breeze itself, such as an upload session that Breeze would not iss
 
 When the devices that back up to one destination fail for a reason Breeze can tie to the destination (it refused access, reached an account cap or quota, reports missing data, rejected the request time, or kept failing storage operations), Breeze treats it as one problem with the destination, not one per device:
 
-- The backup overview's attention list leads with a single critical item for the destination. It names the destination, how many of its devices are failing (for example "3 of 4"), the cause when most of the failing devices agree on it, and links to the backup profiles. Profiles have no destination test: use **Test** on the destination in the **Backup** settings of the configuration policy. The per-device items stay below it.
+- The backup overview's attention list leads with a single critical item for the destination. It names the destination, how many of its devices are failing (for example "3 of 4"), the cause when most of the failing devices agree on it, and links to the backup profiles. Profiles have no destination test: use **Test connection** on the destination in the **Backup** settings of the configuration policy. The per-device items stay below it.
 - The users who can manage backups for that organization get one in-app notice, and the destination appears in the **Connection health** panel on **Settings → Integrations** and in the daily connection health digest (see [Connection health checks](/features/notifications/#connection-health-checks)).
 
 Both decide "failing" with the same rule:
@@ -69,7 +69,7 @@ Both decide "failing" with the same rule:
 
 The two differ in timing. The attention item shows exactly while the rule says "failing": it appears at once and disappears as soon as fewer than two devices are failing. The notice waits for a second check before opening a **Destination failing** incident (a refusal or missing bucket opens at once, also when some devices get the one answer and the rest the other), and once open it stays open until two checks in a row find no device still failing and successful backups from two devices (or the only device with recent results) since the last destination failure, or the destination is disabled or deleted.
 
-**What to do:** go to **Fleet > Config Policies**, open a policy that uses the destination, choose **Backup**, select the destination under **Destination** and click **Test**. For a refusal, check that the access key is valid and can write, the bucket policy, and the storage account's standing (a suspended or unpaid account refuses every request). For an account cap or quota, raise it or free space at the provider. For missing data, check that the bucket still exists and that no lifecycle rule deletes backup data. When the next backups succeed, the item and the incident clear on their own.
+**What to do:** go to **Fleet > Config Policies**, open a policy that uses the destination, choose **Backup**, select the destination under **Destination** and click **Test connection**. For a refusal, check that the access key is valid and can write, the bucket policy, and the storage account's standing (a suspended or unpaid account refuses every request). For an account cap or quota, raise it or free space at the provider. For missing data, check that the bucket still exists and that no lifecycle rule deletes backup data. When the next backups succeed, the item and the incident clear on their own.
 
 ---
 
@@ -112,7 +112,7 @@ A manual backup only starts when the device is **Online**. Otherwise it is refus
 
 **Fix:**
 1. Open the failed job to read the error message.
-2. Test the destination: in the configuration policy, choose **Backup**, select the destination and click **Test**.
+2. Test the destination: in the configuration policy, choose **Backup**, select the destination and click **Test connection**.
 3. Verify storage credentials haven't expired or been rotated.
 4. Check that the agent has network access to the storage target.
 

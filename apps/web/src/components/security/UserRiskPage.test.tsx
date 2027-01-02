@@ -1097,3 +1097,117 @@ describe('UserRiskPage keeps the judgement', () => {
     expect(screen.queryByTestId(`user-risk-judgement-${ALICE.userId}`)).toBeNull();
   });
 });
+
+describe('UserRiskPage starts where the organization sees a risk', () => {
+  const thresholds = (medium: number, high: number, critical: number) => ({ medium, high, critical, spikeDelta: 15, autoAssignTrainingAtOrAbove: 80 });
+  const lists = () => fetchWithAuthMock.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith('/user-risk/scores?limit=25'));
+  const counts = () => fetchWithAuthMock.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith('/user-risk/scores?limit=1&'));
+  const policyReads = () => fetchWithAuthMock.mock.calls.filter(([url]) => url === '/user-risk/policy').length;
+  const menu = () => screen.getByRole<HTMLSelectElement>('combobox', { name: 'Score' });
+  const options = () => [...menu().options].map((o) => o.textContent);
+  let policy: () => Promise<Response>;
+  const answer = (t: ReturnType<typeof thresholds>) => Promise.resolve(response({ data: { orgId: 'org-1', thresholds: t } }));
+
+  beforeEach(() => {
+    fetchWithAuthMock.mockReset();
+    showToast.mockReset();
+    routeFetch({ bands: { 90: 1, 60: 2, 30: 7 } });
+    const routed = fetchWithAuthMock.getMockImplementation()!;
+    fetchWithAuthMock.mockImplementation((...args: Parameters<typeof fetchWithAuth>) =>
+      args[0] === '/user-risk/policy' ? policy() : routed(...args));
+    useOrgStore.setState({ currentOrgId: 'org-1' });
+  });
+
+  it('the list, the menu, the tiles and the sentence use the thresholds of the organization', async () => {
+    policy = () => answer(thresholds(30, 60, 90));
+    render(<UserRiskPage />);
+    await screen.findByTestId('user-risk-page');
+    expect(lists()).toEqual(['/user-risk/scores?limit=25&minScore=30']);
+    expect(options()).toEqual(['Score 30 to 100', 'Score 90 to 100', 'Score 60 to 89', 'Score 30 to 59', 'Score 0 to 100']);
+    expect(screen.getByTestId('user-risk-start')).toHaveTextContent('This organization counts a score of 30 or more as a risk.');
+    await waitFor(() => expect(screen.getByTestId('user-risk-band-30')).toHaveTextContent('Score 30 to 597'));
+    expect([...counts()].sort()).toEqual([
+      '/user-risk/scores?limit=1&minScore=30&maxScore=59',
+      '/user-risk/scores?limit=1&minScore=60&maxScore=89',
+      '/user-risk/scores?limit=1&minScore=90',
+    ]);
+  });
+
+  it('a person can still choose lower, and comes back with Clear', async () => {
+    policy = () => answer(thresholds(70, 80, 90));
+    render(<UserRiskPage />);
+    await screen.findByTestId('user-risk-page');
+    fireEvent.change(menu(), { target: { value: 'all' } });
+    await waitFor(() => expect(lists().at(-1)).toBe('/user-risk/scores?limit=25&minScore=0'));
+    expect(window.location.hash).toBe('#band=all');
+    expect(menu()).toHaveDisplayValue('Score 0 to 100');
+  });
+
+  it('levels that begin at the same score are one band, and nothing lower is offered than 0', async () => {
+    policy = () => answer(thresholds(0, 80, 80));
+    render(<UserRiskPage />);
+    await screen.findByTestId('user-risk-page');
+    expect(options()).toEqual(['Score 0 to 100', 'Score 80 to 100', 'Score 0 to 79']);
+    expect(lists()).toEqual(['/user-risk/scores?limit=25&minScore=0']);
+  });
+
+  it('a band of the address that this organization does not have is the whole list', async () => {
+    window.history.replaceState(null, '', '/security/user-risk#band=70');
+    policy = () => answer(thresholds(30, 60, 90));
+    render(<UserRiskPage />);
+    await screen.findByTestId('user-risk-page');
+    expect(lists()).toEqual(['/user-risk/scores?limit=25&minScore=30']);
+    expect(menu()).toHaveDisplayValue('Score 30 to 100');
+  });
+
+  it.each([
+    ['a server fault', () => Promise.resolve(response({ error: 'down' }, false, 500))],
+    ['a network error', () => Promise.reject(new TypeError('Failed to fetch'))],
+    ['an answer without thresholds', () => Promise.resolve(response({ data: {} }))],
+  ])('%s: the standard threshold, and the page says so; Refresh reads it again', async (_name, failure) => {
+    policy = failure;
+    render(<UserRiskPage />);
+    await screen.findByTestId('user-risk-page');
+    expect(lists()).toEqual(['/user-risk/scores?limit=25&minScore=50']);
+    expect(screen.getByTestId('user-risk-start')).toHaveTextContent('risk threshold could not be read. The standard one, 50, is used instead.');
+    policy = () => answer(thresholds(30, 60, 90));
+    fireEvent.click(screen.getByRole('button', { name: /^refresh$/i }));
+    await waitFor(() => expect(screen.getByTestId('user-risk-start')).toHaveTextContent('a score of 30 or more'));
+    await waitFor(() => expect(lists().at(-1)).toBe('/user-risk/scores?limit=25&minScore=30'));
+  });
+
+  it('a Refresh that cannot read the threshold keeps the one that was read', async () => {
+    policy = () => answer(thresholds(30, 60, 90));
+    render(<UserRiskPage />);
+    await screen.findByTestId('user-risk-page');
+    policy = () => Promise.resolve(response({ error: 'down' }, false, 500));
+    fireEvent.click(screen.getByRole('button', { name: /^refresh$/i }));
+    await waitFor(() => expect(policyReads()).toBe(2));
+    await waitFor(() => expect(lists()).toHaveLength(2));
+    expect(screen.getByTestId('user-risk-start')).toHaveTextContent('a score of 30 or more');
+  });
+
+  it('all organizations: the standard threshold, without asking for one', async () => {
+    useOrgStore.setState({ currentOrgId: null });
+    policy = () => answer(thresholds(30, 60, 90));
+    render(<UserRiskPage />);
+    await screen.findByTestId('user-risk-page');
+    expect(policyReads()).toBe(0);
+    expect(lists()).toEqual(['/user-risk/scores?limit=25&minScore=50']);
+    expect(screen.getByTestId('user-risk-start')).toHaveTextContent('All organizations are shown. A score of 50 or more counts as a risk here');
+  });
+
+  it('a late answer for the organization before is not used for the next one', async () => {
+    let late!: (r: Response) => void;
+    policy = () => new Promise((resolve) => { late = resolve; });
+    render(<UserRiskPage />);
+    await waitFor(() => expect(policyReads()).toBe(1));
+    expect(lists()).toEqual([]);
+    policy = () => answer(thresholds(40, 60, 90));
+    act(() => useOrgStore.setState({ currentOrgId: 'org-2' }));
+    await screen.findByTestId('user-risk-page');
+    await act(async () => late(response({ data: { thresholds: thresholds(10, 60, 90) } })));
+    expect(screen.getByTestId('user-risk-start')).toHaveTextContent('a score of 40 or more');
+    expect(lists().every((url) => url.endsWith('minScore=40'))).toBe(true);
+  });
+});

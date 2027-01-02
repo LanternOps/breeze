@@ -5,9 +5,9 @@ description: Continuous network monitoring with per-subnet baselines, device cha
 
 import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
 
-Network Intelligence extends Breeze's discovery engine with continuous monitoring of your network environment. While discovery answers "what is on this network right now?", Network Intelligence answers "what has changed, what is normal, and what is suspicious?" It tracks network baselines per subnet, detects when devices appear, disappear, or change characteristics, manages known guest devices that should not trigger alerts, records the full IP assignment history of every enrolled device, and fires anomaly alerts when deviations from established patterns occur.
+Network Intelligence extends Breeze's discovery engine with continuous monitoring of your network environment. While discovery answers "what is on this network right now?", Network Intelligence answers "what has changed, what is normal, and what is suspicious?" It tracks network baselines per subnet, detects when devices appear, disappear, or change characteristics, manages known guest devices that discovery scans approve without an alert, records the full IP assignment history of every enrolled device, and fires anomaly alerts when deviations from established patterns occur.
 
-The system operates on three interconnected pillars: **baselines** that define what normal looks like for a given subnet, **change events** that record every deviation from those baselines, and **known guests** that whitelist expected transient devices so they do not generate noise.
+The system operates on three interconnected pillars: **baselines** that define what normal looks like for a given subnet, **change events** that record every deviation from those baselines, and **known guests** that list expected transient devices, which discovery scans approve without an alert.
 
 ---
 
@@ -16,9 +16,9 @@ The system operates on three interconnected pillars: **baselines** that define w
 All three pillars have a console UI today:
 
 - **Baselines** -- open the **Network Discovery** page and select the **Baselines** tab (`/discovery#baselines`). Create a baseline for a site and subnet, edit its schedule and alert settings, trigger **Run now**, or delete it.
-- **Change Events** -- from the same **Network Discovery** page, the **Changes** tab (`/discovery#changes`) lists change events, with filters by site, profile, event type, and acknowledgement status, plus per-event and bulk acknowledge and device-linking actions. The Baselines tab links out to it to review the events a baseline's scans have recorded.
-- **Known Guests** -- Settings > Partner > Devices & agents > Known guests (`/settings/partner#known-guests`). Lists guest MAC addresses, with a form to add one (MAC, label, optional notes) and a remove action per row. This is partner-level and applies across every managed organization.
-- **IP History** -- open a device's detail page and select the **IP History** tab. Shows every IP address ever assigned to that device (interface, IP, assignment type, MAC, first/last seen, active status), with search and paging.
+- **Change Events** -- from the same **Network Discovery** page, the **Network changes** tab (`/discovery#changes`) lists change events, with filters by site, profile, event type, acknowledgement status, and start time, plus per-event and bulk acknowledge and device-linking actions. **Changes** on a baseline's row opens it to review the events a baseline's scans have recorded.
+- **Known Guests** -- Settings > Partner > Devices & agents > Known guests (`/settings/partner#known-guests`). Lists guest MAC addresses, with a form to add one (MAC, label, optional notes) and a remove action per row that asks you to confirm. This is partner-level and applies across every managed organization.
+- **IP History** -- open a device's detail page and choose **More → IP History**. Shows the IP addresses assigned to that device, up to the most recent 500 (interface, IP address, type, assignment, first/last seen, status), with search, filters and paging.
 
 Everything the console does maps directly to the API calls documented under "Network Baselines" and "Change Detection" below, so scripting the same workflow is fully supported.
 
@@ -128,7 +128,7 @@ POST /network/baselines/:id/scan
 Authorization: Bearer <token>
 ```
 
-This immediately enqueues a baseline comparison scan through BullMQ. The response includes the baseline ID and the BullMQ job ID for tracking. Redis must be available; if not, the endpoint returns `503`.
+This immediately starts a discovery job for the baseline's subnet; the comparison runs on its results. The response includes `baselineId` and `discoveryJobId` for tracking. Redis must be available; if not, the endpoint returns `503`.
 
 ---
 
@@ -194,7 +194,7 @@ Both policies can be set simultaneously. A device that matches either condition 
 
 ### Viewing Change Events
 
-In the **Changes** tab, the name of a change opens its network asset. The name stays plain text when no single asset has the address of the change today.
+In the **Network changes** tab, the name of a change opens its network asset. The name stays plain text when no single asset has the address of the change today.
 
 List change events with filters:
 
@@ -204,9 +204,10 @@ GET /network/changes?orgId=uuid&eventType=new_device&acknowledged=false
 
 | Parameter | Description |
 |-----------|-------------|
-| `orgId` | Filter by organization (required for system scope, auto-resolved for org scope) |
+| `orgId` | Filter by organization (auto-resolved for org scope) |
 | `siteId` | Filter by site |
 | `baselineId` | Filter to a specific baseline |
+| `profileId` | Filter to a specific discovery profile |
 | `eventType` | Filter by event type |
 | `acknowledged` | `true` or `false` |
 | `since` | ISO 8601 datetime -- only return events detected after this time |
@@ -214,7 +215,7 @@ GET /network/changes?orgId=uuid&eventType=new_device&acknowledged=false
 | `offset` | Pagination offset |
 
 <Aside>
-  At least one filter (orgId, siteId, or baselineId) is required to prevent unbounded full-table scans.
+  With system scope, at least one filter is required to prevent unbounded full-table scans.
 </Aside>
 
 The response includes `baselineSubnet` from the joined baseline record for context.
@@ -267,13 +268,13 @@ The device must belong to the same organization as the change event. If the chan
 GET /network/baselines/:id/changes?eventType=rogue_device&acknowledged=false&limit=50
 ```
 
-This endpoint returns change events scoped to a single baseline, with the same filter options as the global changes endpoint.
+This endpoint returns change events scoped to a single baseline, with the filters `eventType`, `acknowledged`, `limit` (default 50, max 200) and `offset`.
 
 ---
 
 ## Known Guests
 
-Known guests are MAC addresses that represent expected transient devices — contractor laptops, vendor equipment, conference room displays, etc. When a known guest's MAC is seen during a baseline scan, the system can suppress `new_device` and `rogue_device` alerts for that address.
+Known guests are MAC addresses that represent expected transient devices — contractor laptops, vendor equipment, conference room displays, etc. When a discovery scan finds a known guest's MAC, the asset is approved automatically and raises no alert for a new asset. A baseline comparison does not read the list: it still records the change and alerts on it.
 
 Known guests are managed at the **partner** level, meaning they apply across all organizations managed by the MSP. This is useful for MSP technicians who bring their own equipment to multiple client sites.
 
@@ -323,7 +324,7 @@ Authorization: Bearer <partner-token>
 Returns `404` if the entry does not exist or belongs to a different partner.
 
 <Aside type="tip">
-  Known guests are particularly valuable for reducing false positive alerts in environments with frequent visitor traffic, such as co-working spaces or offices with regular vendor visits.
+  Known guests are particularly valuable for reducing false positive discovery alerts in environments with frequent visitor traffic, such as co-working spaces or offices with regular vendor visits.
 </Aside>
 
 ---
@@ -416,7 +417,7 @@ When the baseline comparison engine detects a change event and the corresponding
 | `device_changed` | Medium | `network.device_changed` |
 | `rogue_device` | High | `network.rogue_device` |
 
-Severity can be overridden by configuring a custom alert template with the corresponding template key.
+The engine uses the built-in template of each key. A custom alert template does not change the severity.
 
 ### Template Variables
 
@@ -446,7 +447,7 @@ Alert templates support `{{ variable }}` interpolation with the following contex
 | `POST` | `/network/baselines` | Create a new baseline |
 | `GET` | `/network/baselines/:id` | Get baseline by ID |
 | `PATCH` | `/network/baselines/:id` | Update scan schedule or alert settings |
-| `DELETE` | `/network/baselines/:id` | Delete baseline (`?deleteChanges=true` to cascade) |
+| `DELETE` | `/network/baselines/:id` | Delete baseline and its change events (with `?deleteChanges=false`, `409` if it has any) |
 | `POST` | `/network/baselines/:id/scan` | Trigger a manual baseline scan |
 | `GET` | `/network/baselines/:id/changes` | List change events for a baseline |
 
@@ -469,7 +470,7 @@ Alert templates support `{{ variable }}` interpolation with the following contex
 | `DELETE` | `/partner/known-guests/:id` | Remove a known guest |
 
 <Aside>
-  Baseline and change endpoints require authentication with `organization`, `partner`, or `system` scope. Known guest endpoints require `partner` or `system` scope. All write operations on baselines require the `devices:write` permission. Acknowledging changes requires the `alerts:acknowledge` permission.
+  Baseline and change endpoints require authentication with `organization`, `partner`, or `system` scope. Known guest endpoints require `partner` or `system` scope. All write operations on baselines require the `devices:write` permission. Acknowledging changes requires the `alerts:acknowledge` permission. Linking a change to a device requires `devices:write` and MFA. Known guests need access to all of the partner's organizations, with `organizations:read` to list them, and `organizations:write` and MFA to add or remove one.
 </Aside>
 
 ---
@@ -489,7 +490,7 @@ Rogue device alerting requires two things: (1) the baseline's `alertSettings.rog
 Device resolution uses a five-strategy cascade. If none of the strategies can match the change event's IP or MAC to an enrolled device, the link remains null. This commonly happens when the discovered device is not enrolled in Breeze (e.g., a printer or switch). You can manually link it using `POST /network/changes/:id/link-device`.
 
 **Known guest MAC is not suppressing alerts.**
-Known guests are managed at the partner level, but baselines operate at the organization/site level. Verify that the known guest entry exists with the correct MAC address (normalized to lowercase colon-separated format). Also note that the known guest list must be checked during the baseline comparison process -- if the comparison does not consult the known guest list, the MAC will not be suppressed.
+Known guests are managed at the partner level, but baselines operate at the organization/site level. Verify that the known guest entry exists with the correct MAC address (normalized to lowercase colon-separated format). The list applies to discovery scans only. A baseline comparison does not read it, so baseline alerts still fire for a known guest; turn off the alert type in the baseline's alert settings if you do not want them.
 
 **IP history records are not being created for a device.**
 IP history is populated from agent heartbeat data. The agent must report `currentIPs`, `changedIPs`, or `removedIPs` in its heartbeat payload. If the agent is running an older version that does not report IP changes, no history will be recorded. Check the agent version and verify that the heartbeat handler is processing IP history updates by looking for `[IPHistory]` or `[DeviceIpHistory]` log messages.

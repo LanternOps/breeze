@@ -530,6 +530,20 @@ describe('Pax8 order route handlers', () => {
     }));
   });
 
+  it.each(['RESTAGE_REQUIRED', 'CONTRACT_LINE_CHANGED', 'CONTRACT_LINE_MISSING', 'BASELINE_NOT_CAPTURED', 'SUBMIT_RUNNING', 'NOT_PENDING', 'CLAIM_LOST'])('passes on the code %s of a refused submit', async (code) => {
+    mocks.submitOrder.mockRejectedValueOnce(Object.assign(new Pax8OrderError('Refused.', 409), { phase: 'claim', code }));
+    const res = await request(`/orders/${ORDER_ID}/submit`, { method: 'POST' });
+    expect(res.status).toBe(409);
+    await expect(res.json()).resolves.toEqual({ error: 'Refused.', code });
+  });
+
+  // A page reads some codes as proof that nothing was sent.
+  it.each(['execute', 'persist'])('gives no code once Pax8 may have been called (%s)', async (phase) => {
+    mocks.submitOrder.mockRejectedValueOnce(Object.assign(new Pax8OrderError('Refused.', 409), { phase, code: 'RESTAGE_REQUIRED' }));
+    const res = await request(`/orders/${ORDER_ID}/submit`, { method: 'POST' });
+    await expect(res.json()).resolves.toEqual({ error: 'Refused.' });
+  });
+
   it('uses the same bounded failure audit for every authorized order operation', async () => {
     const cases: Array<{
       service: typeof mocks.addOrderLine;

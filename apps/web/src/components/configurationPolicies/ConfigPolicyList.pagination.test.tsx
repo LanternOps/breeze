@@ -36,8 +36,8 @@ describe('ConfigPolicyList server paging', () => {
     expect(rowNames()).toHaveLength(25);
     expect(screen.getByTestId('config-policy-range-summary')).toHaveTextContent('1-25 of 137 policies');
     expect(screen.getByRole('button', { name: /page 6/i })).toBeInTheDocument();
-    expect(screen.getByTestId('config-policy-pager-prev')).toBeDisabled();
-    expect(screen.getByTestId('config-policy-pager-next')).toBeEnabled();
+    expect(screen.getByTestId('config-policy-pager-prev')).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByTestId('config-policy-pager-next')).not.toHaveAttribute('aria-disabled');
   });
 
   it('reports the requested page and does not change rows by itself', async () => {
@@ -57,8 +57,8 @@ describe('ConfigPolicyList server paging', () => {
   it('disables Next on the last server page', () => {
     render(<ConfigPolicyList policies={policies(10)} total={60} page={3} pageSize={25} />);
 
-    expect(screen.getByTestId('config-policy-pager-next')).toBeDisabled();
-    expect(screen.getByTestId('config-policy-pager-prev')).toBeEnabled();
+    expect(screen.getByTestId('config-policy-pager-next')).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByTestId('config-policy-pager-prev')).not.toHaveAttribute('aria-disabled');
     expect(screen.getByTestId('config-policy-range-summary')).toHaveTextContent('51-60 of 60 policies');
   });
 

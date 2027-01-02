@@ -85,7 +85,6 @@
     "psaTicketExists": "Cette alerte a déjà un billet PSA : {{number}}.",
     "psaTicketNotRequested": "Aucun nouveau billet PSA n’a été demandé. État de la demande précédente pour cette alerte : {{state}}.",
     "failedToCreatePsaTicket": "Impossible de demander le billet PSA",
-    "psaTicketOnlyOpen": "Un billet PSA ne peut être créé que pour une alerte active ou acquittée.",
     "lifecycleLine": {
       "text": "{{rearm}} · temps de récupération {{minutes}} min ({{source}})",
       "rearmNewEvidence": "Se réarme sur de nouvelles preuves",
@@ -233,6 +232,7 @@
     "resolveAlert": "Résoudre : {{title}}",
     "suppressAlert": "Masquer : {{title}}",
     "createTicketFor": "Créer un ticket : {{title}}",
+    "createPsaTicketFor": "Créer un billet PSA : {{title}}",
     "dismissAlert": "Ignorer : {{title}}",
     "severityLabel": {
       "critical": "Critique",
@@ -534,7 +534,8 @@
     "bulkConfirmQuestion_other": "{{action}} {{count}} alertes ?",
     "subtitle": "Surveillez les alertes sur tous vos appareils. Les seuils se définissent dans <monitors>Moniteurs</monitors> ; déployez-les chez les clients avec <policies>Politiques de configuration</policies>.",
     "failedToFetchSummary": "Le nombre d’alertes n’a pas pu être lu.",
-    "dismissedAlertsAreHiddenWarranty": "Les alertes ignorées quittent la liste et ne peuvent pas être réactivées. Pour les voir, filtrez par statut. L’expiration de la garantie n’alerte plus pour la même date de fin; les autres alertes peuvent réapparaître comme nouvelles si leur condition se reproduit."
+    "dismissedAlertsAreHiddenWarranty": "Les alertes ignorées quittent la liste et ne peuvent pas être réactivées. Pour les voir, filtrez par statut. L’expiration de la garantie n’alerte plus pour la même date de fin; les autres alertes peuvent réapparaître comme nouvelles si leur condition se reproduit.",
+    "noDevicesAskAdministrator": "Aucun appareil que vous pouvez voir pour le moment. Demandez à un administrateur d’en ajouter un."
   },
   "alertsSummary": {
     "vsYesterday": "contre hier :",
@@ -998,8 +999,8 @@
     "sms": "SMS",
     "pushover": "Pushover",
     "noNotificationChannelsFoundTryAdjustingYour": "Aucun canal de notification trouvé. Essayez d’ajuster votre recherche ou vos filtres.",
-    "noChannelsYet": "Aucun canal de notification pour l’instant. Créez-en un pour envoyer des alertes par courriel, Slack, Teams ou un webhook.",
-    "partnerWideChannelReceivesAlertsFromEvery": "Canal à l’échelle des partenaires — reçoit des alertes de chaque organisation",
+    "noChannelsYet": "Aucun canal de notification pour l’instant. Créez-en un pour le courriel, Slack, Teams ou un webhook, puis sélectionnez-le dans une règle de routage.",
+    "partnerWideChannelReceivesAlertsFromEvery": "Canal à l’échelle du partenaire : chaque organisation peut l’utiliser. Il transmet des alertes dès qu’il est sélectionné dans une règle de routage ou dans la ligne « Tout le reste ».",
     "testing": "Test...",
     "test": "Tester",
     "editChannel": "Modifier le canal",
@@ -1039,7 +1040,9 @@
     "testNamed": "Tester : {{name}}",
     "testingNamed": "Test en cours : {{name}}",
     "editNamed": "Modifier : {{name}}",
-    "deleteNamed": "Supprimer : {{name}}"
+    "deleteNamed": "Supprimer : {{name}}",
+    "noAlertsYet": "Ne reçoit encore aucune alerte, sauf d’un moniteur qui le désigne lui-même : aucune ligne de routage active ne le sélectionne. Les notifications dans Breeze arrivent quand même.",
+    "goToRouting": "Aller au routage"
   },
   "notificationChannelsPage": {
     "loadingNotificationChannels": "Chargement des canaux de notification...",
@@ -1101,6 +1104,8 @@
     "deleteEmptiesRoutingRules_other": "Laisse {{count}} règles de routage sans canal : {{names}}",
     "deleteReducesRoutingRules_one": "Également retiré de {{count}} règle de routage : {{names}}",
     "deleteReducesRoutingRules_other": "Également retiré de {{count}} règles de routage : {{names}}",
+    "deleteHiddenRules_one": "{{count}} règle de routage que vous ne pouvez pas voir perd ce canal.",
+    "deleteHiddenRules_other": "{{count}} règles de routage que vous ne pouvez pas voir perdent ce canal.",
     "deleteStopsPolicies_one": "{{count}} politique d'escalade n'envoie plus de notifications par ce canal : {{names}}",
     "deleteStopsPolicies_other": "{{count}} politiques d'escalade n'envoient plus de notifications par ce canal : {{names}}",
     "deleteHiddenPolicies_one": "Également utilisé dans {{count}} politique d'escalade que vous ne pouvez pas voir.",
@@ -1174,5 +1179,14 @@
       "source_retired": "Le moniteur ne s'applique plus à cet appareil.",
       "expired": "L’alerte a expiré."
     }
+  },
+  "monitorCoverage": {
+    "noneTitle": "Aucun moniteur ne surveille encore ces appareils",
+    "noneDescription": "Une alerte apparaît seulement lorsqu’un moniteur trouve un problème. Joignez un moniteur pour commencer la surveillance.",
+    "noneAskAdministrator": "Une alerte apparaît seulement lorsqu’un moniteur trouve un problème. Demandez à un administrateur de configurer les moniteurs.",
+    "someTitle_one": "{{without}} organisation sur {{total}} n’a aucun moniteur",
+    "someTitle_other": "{{without}} organisations sur {{total}} n’ont aucun moniteur",
+    "someDescription": "Aucune alerte active. Les appareils qu’aucun moniteur ne surveille n’en déclenchent pas.",
+    "unknown": "Nous ne savons pas si un moniteur surveille tous ces appareils."
   }
 }

@@ -424,7 +424,7 @@ describe('Integrations', () => {
 
   it('asks before a delete, names the integration, and only then deletes it', async () => {
     open('#integrations');
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete integration' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete integration: Main Umbrella' }));
     const dialog = await screen.findByRole('dialog');
     expect(dialog).toHaveTextContent('Main Umbrella');
     expect(sent('DELETE')).toEqual([]);
@@ -436,7 +436,7 @@ describe('Integrations', () => {
     useAuthStore.setState({ user: { id: 'u', permissions: [{ resource: 'devices', action: 'read' }] } as unknown as User });
     open('#integrations');
     await screen.findByText('Main Umbrella');
-    for (const name of ['Add integration', 'Sync now', 'Delete integration', 'Stored data']) expect(screen.queryByRole('button', { name })).toBeNull();
+    for (const name of ['Add integration', 'Sync now', 'Delete integration', 'Stored data']) expect(screen.queryByRole('button', { name: new RegExp(`^${name}`) })).toBeNull();
   });
 });
 

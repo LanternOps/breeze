@@ -13,6 +13,7 @@ import { listRowSelection } from '../shared/list/rowSelection';
 import { SelectPageBox, SelectRowBox } from '../shared/list/SelectBoxes';
 import { useListFocus } from '../shared/list/useListFocus';
 import { useListSelection } from '../shared/list/useListSelection';
+import { CHIP_TONE } from '../shared/chipTones';
 import { StateRegion } from '../shared/states/StateRegion';
 import { loadErrorFromThrown } from '../shared/states/loadError';
 import { readBody } from '../shared/states/useRead';
@@ -29,6 +30,7 @@ import { ApproximateMoneyLine } from '../billing/shared/ApproximateMoneyLine';
 import { onTimerChanged, deleteTimeEntryAction } from '../../lib/timerActions';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { EntityLink } from '../shared/EntityLink';
+import { useOpensRecords } from '@/hooks/useOpensRecords';
 import { formatDate } from '../../lib/dateTimeFormat';
 import { watchOutcome } from '../../lib/billingWrite';
 import { isTrustDenial } from '../../lib/trustProbation';
@@ -43,7 +45,7 @@ import { replaceUrl } from '../../lib/replaceUrl';
 import { AwaitingApprovalChip, WriteOffHeldButton, isAwaitingApproval } from './HeldEntryControls';
 import { laborBreakdown } from './laborBreakdown';
 import UnapprovedEntries from './UnapprovedEntries';
-import { FRIENDLY, MAX_APPROVE, billedVsWorked, entryName, isSameEntry, useApproveEntries, useTechnicians, type TsEntry } from './timesheetShared';
+import { BillingByHandMark, FRIENDLY, MAX_APPROVE, billedVsWorked, entryName, isSameEntry, useApproveEntries, useTechnicians, type TsEntry } from './timesheetShared';
 import { CalendarDays, ClipboardCheck } from 'lucide-react';
 import { OverflowTabs } from '../shared/OverflowTabs';
 import { parseHashGrammar, writeHashKeys } from '../../lib/hashParams';
@@ -215,6 +217,7 @@ export default function TimesheetPage() {
 function WeekTimesheet({ active }: { active: boolean }) {
   const { t, i18n } = useTranslation('common');
   const { can } = usePermissions();
+  const opens = useOpensRecords();
   const canManageBilling = can('time_entries', 'manage_billing');
   // #8133: Delete is offered to anyone who can write time entries; the server
   // still decides per entry (own + unapproved, or a manage-all admin) and its
@@ -770,7 +773,7 @@ function WeekTimesheet({ active }: { active: boolean }) {
     {closeLogDialog}
     <div className={active ? 'flex flex-col gap-4' : 'hidden'} data-testid="timesheet-week">
       <div className="flex flex-wrap items-center gap-2">
-        <StateRegion label={t('longTail.time.TimesheetPage.selectTechnician')} className="empty:hidden">
+        <StateRegion label={t('longTail.time.TimesheetPage.selectTechnician')} className="max-w-full empty:hidden">
         {usersFailed && (
           <ReadFailed message={t('longTail.time.TimesheetPage.techniciansFailed')} onRetry={loadUsers} testId="timesheet-technicians-failed" retryTestId="timesheet-technicians-retry" />
         )}
@@ -780,7 +783,7 @@ function WeekTimesheet({ active }: { active: boolean }) {
             onChange={(e) => handleTechChange(e.target.value)}
             aria-label={t('longTail.time.TimesheetPage.selectTechnician')}
             data-testid="timesheet-tech-select"
-            className="h-8 rounded-md border bg-background py-0 pl-2 pr-8 text-sm"
+            className="h-8 max-w-full rounded-md border bg-background py-0 pl-2 pr-8 text-sm"
           >
             <option value="">{t('longTail.time.TimesheetPage.myTimesheet')}</option>
             {users.map((u) => (
@@ -851,7 +854,7 @@ function WeekTimesheet({ active }: { active: boolean }) {
       {adminDenied && (
         <div
           data-testid="timesheet-admin-notice"
-          className="rounded-md border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800"
+          className={`rounded-md border px-4 py-2 text-sm ${CHIP_TONE.warning}`}
         >
           {t('longTail.time.TimesheetPage.adminNotice')}
         </div>
@@ -1042,48 +1045,52 @@ function WeekTimesheet({ active }: { active: boolean }) {
                           </button>
                         </div>
                       ) : (
-                        // Normal row
+                        // Normal row. Below `lg` the ticket, organization and note have a full line beside the
+                        // tick, and the work type, marks, figures and actions follow on the next. From `lg` all
+                        // stand side by side: the work type gives way first, and the figures go to a line of
+                        // their own before the middle is narrower than its minimum.
                         <>
-                          <span className="w-32 shrink-0 break-words text-sm text-muted-foreground" data-testid={`timesheet-work-type-${entry.id}`}>
+                          <span className="order-2 max-w-full self-center break-words text-sm text-muted-foreground lg:order-none lg:max-w-32 lg:shrink-0 lg:grow-[99] lg:basis-20 lg:self-auto" data-testid={`timesheet-work-type-${entry.id}`}>
                             {entry.workType ? t('tickets:timesheet.workTypeOf', { name: entry.workType.name }) : t('tickets:workType.none')}
                           </span>
                           {canApprove && <SelectRowBox row={entry} id={entry.id} selection={entry.isApproved ? approvedTicks : openTicks} testId={`timesheet-select-${entry.id}`} />}
-                          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                            <div className="flex flex-wrap items-center gap-2">
+                          <div className="contents lg:flex lg:min-w-48 lg:flex-1 lg:flex-wrap lg:items-center lg:gap-2">
+                            <div className="order-1 flex min-w-0 flex-1 basis-[calc(100%-2.25rem)] flex-wrap items-center gap-2 lg:contents" data-testid={`timesheet-what-${entry.id}`}>
                               {entry.ticketId && (
                                 <EntityLink kind="ticket" id={entry.ticketId} name={[entry.ticketNumber, entry.ticketSubject].filter(Boolean).join(' ')} className="text-sm font-medium" />
                               )}
                               {entry.orgId && entry.orgName && (
-                                <EntityLink kind="org" id={entry.orgId} name={entry.orgName} tone="muted" className="text-xs" />
+                                <EntityLink kind="org" id={opens.org ? entry.orgId : ''} name={entry.orgName} tone="muted" className="text-xs" />
                               )}
                               {entry.description ? (
-                                <span className="text-sm">{entry.description}</span>
+                                <span className="min-w-0 break-words text-sm">{entry.description}</span>
                               ) : (
                                 <span className="text-sm text-muted-foreground">{t('longTail.time.TimesheetPage.noDescription')}</span>
                               )}
-                              {sourceBadgeLabelKey(entry.source) && (
-                                <span
-                                  data-testid={`time-entry-source-${entry.id}`}
-                                  className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground"
-                                >
-                                  {t(/* i18n-dynamic */ sourceBadgeLabelKey(entry.source)!)}
-                                </span>
-                              )}
-                              {entry.isApproved && (
-                                <span
-                                  data-testid={`timesheet-approved-${entry.id}`}
-                                  className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-700"
-                                >
-                                  {t('longTail.time.TimesheetPage.approved')}
-                                </span>
-                              )}
-                              {isAwaitingApproval(entry) && <AwaitingApprovalChip entryId={entry.id} />}
-                              {!entry.isBillable && (
-                                <span className="text-xs text-muted-foreground">{t('longTail.time.TimesheetPage.nonBillable')}</span>
-                              )}
                             </div>
+                            {sourceBadgeLabelKey(entry.source) && (
+                              <span
+                                data-testid={`time-entry-source-${entry.id}`}
+                                className={`order-2 self-center rounded-full border px-2 py-0.5 text-xs lg:order-none ${CHIP_TONE.neutral}`}
+                              >
+                                {t(/* i18n-dynamic */ sourceBadgeLabelKey(entry.source)!)}
+                              </span>
+                            )}
+                            {entry.isApproved && (
+                              <span
+                                data-testid={`timesheet-approved-${entry.id}`}
+                                className={`order-2 self-center rounded-full border px-2 py-0.5 text-xs font-medium lg:order-none ${CHIP_TONE.success}`}
+                              >
+                                {t('longTail.time.TimesheetPage.approved')}
+                              </span>
+                            )}
+                            {isAwaitingApproval(entry) && <AwaitingApprovalChip entryId={entry.id} className="order-2 self-center lg:order-none" />}
+                            {!entry.isBillable && (
+                              <span className="order-2 self-center text-xs text-muted-foreground lg:order-none">{t('longTail.time.TimesheetPage.nonBillable')}</span>
+                            )}
+                            <BillingByHandMark entry={entry} className="order-2 self-center lg:order-none" />
                           </div>
-                          <div className="flex flex-wrap items-center gap-2">
+                          <div className="order-3 flex flex-wrap items-center gap-2 lg:order-none lg:ml-auto lg:justify-end">
                             <BillingOutcome stamp={entry} testId={`timesheet-outcome-${entry.id}`} />
                             <span className="text-right text-sm tabular-nums text-muted-foreground">
                               {entry.endedAt ? formatMinutes(entry.durationMinutes) : t('longTail.time.TimesheetPage.running')}
@@ -1109,12 +1116,12 @@ function WeekTimesheet({ active }: { active: boolean }) {
                               data-focus-first=""
                               data-testid={`timesheet-edit-${entry.id}`}
                               aria-label={t('longTail.time.TimesheetPage.editEntry', { entry: entryName(t, entry) })}
-                              className="rounded-md border px-2 py-1 text-xs hover:bg-muted disabled:opacity-50"
+                              className="rounded-md border px-2 py-1 text-xs hover:bg-muted disabled:opacity-50 max-lg:min-h-9 max-lg:px-3"
                             >
                               {t('common:actions.edit')}
                             </button>
                             {isAwaitingApproval(entry) && (
-                              <WriteOffHeldButton entryId={entry.id} onDone={() => void loadSheet(week, tech)} />
+                              <WriteOffHeldButton entry={entry} className="max-lg:min-h-9 max-lg:px-3" onDone={() => void loadSheet(week, tech)} />
                             )}
                             {canWriteTime && entry.billingStatus !== 'billed' && (
                               <button
@@ -1122,7 +1129,7 @@ function WeekTimesheet({ active }: { active: boolean }) {
                                 onClick={() => setPendingDelete(entry)}
                                 data-testid={`timesheet-delete-${entry.id}`}
                                 aria-label={t('longTail.time.TimesheetPage.deleteEntry', { entry: entryName(t, entry) })}
-                                className="rounded-md border px-2 py-1 text-xs text-destructive hover:bg-destructive/10"
+                                className="rounded-md border px-2 py-1 text-xs text-destructive hover:bg-destructive/10 max-lg:min-h-9 max-lg:px-3"
                               >
                                 {t('common:actions.delete')}
                               </button>

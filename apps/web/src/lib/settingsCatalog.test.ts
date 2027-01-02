@@ -45,6 +45,24 @@ describe('settings catalogue (#6220)', () => {
     });
   });
 
+  // GET /orgs/partners/me, which the whole page reads, asks for organizations:read.
+  it('lists the partner settings, and the tab of the AI providers, only to those who may read them', () => {
+    const visible = (id: string, ...grants: string[]) => isNavGateVisible(SETTINGS_CATALOG.find((e) => e.id === id)!, {
+      isPlatformAdmin: false,
+      permissions: grants.map((g) => ({ resource: g.split(':')[0], action: g.split(':')[1] })) as never,
+      getScope: () => 'partner',
+      toolSourcesEnabled: false,
+      aiForOfficeEnabled: false,
+      serviceManagementMode: 'native',
+      canManagePartnerWide: true,
+    });
+    expect(visible('partner', 'organizations:read')).toBe(true);
+    expect(visible('partner', 'users:read')).toBe(false);
+    expect(visible('ai-models', 'billing:manage', 'organizations:read')).toBe(true);
+    expect(visible('ai-models', 'billing:manage')).toBe(false);
+    expect(visible('ai-models', 'organizations:read')).toBe(false);
+  });
+
   it('has unique ids and hrefs, and only known groups', () => {
     const ids = SETTINGS_CATALOG.map((e) => e.id);
     expect(new Set(ids).size).toBe(ids.length);

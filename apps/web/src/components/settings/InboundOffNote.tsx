@@ -4,7 +4,7 @@ import '@/lib/i18n';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
 import { handleActionError } from '../../lib/runAction';
-import { turnOnInbound, useInboundSwitch } from './inboundEmailConfig';
+import { inboundSaveRefusal, turnOnInbound, useInboundSwitch } from './inboundEmailConfig';
 import { useMayChange } from './PermissionFieldset';
 
 /**
@@ -28,6 +28,7 @@ export default function InboundOffNote({ where, className = '' }: {
       const sent = await turnOnInbound({
         errorFallback: t('inboundEmail.saveError'),
         successMessage: t('inboundEmail.off.turnedOn'),
+        friendly: inboundSaveRefusal(t),
         onUnauthorized: () => void navigateTo(loginPathWithNext(), { replace: true }),
       });
       if (!sent || !place) return;

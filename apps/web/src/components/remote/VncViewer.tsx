@@ -483,6 +483,7 @@ export default function VncViewer({ wsUrl, tunnelId, onDisconnect, className }: 
                   value={usernameInput}
                   onChange={(e) => setUsernameInput(e.target.value)}
                   placeholder={t('vncViewer.credentials.macUsername')}
+                  aria-label={t('vncViewer.credentials.macUsername')}
                   className="mb-3 w-full rounded-md border border-gray-700 bg-gray-950 px-3 py-2 text-sm text-gray-100 focus:border-amber-500 focus:outline-hidden focus:ring-1 focus:ring-amber-500"
                 />
               )}
@@ -493,6 +494,7 @@ export default function VncViewer({ wsUrl, tunnelId, onDisconnect, className }: 
                 value={passwordInput}
                 onChange={(e) => setPasswordInput(e.target.value)}
                 placeholder={needsUsername ? t('vncViewer.credentials.macPassword') : t('vncViewer.credentials.password')}
+                aria-label={needsUsername ? t('vncViewer.credentials.macPassword') : t('vncViewer.credentials.password')}
                 className="mb-4 w-full rounded-md border border-gray-700 bg-gray-950 px-3 py-2 text-sm text-gray-100 focus:border-amber-500 focus:outline-hidden focus:ring-1 focus:ring-amber-500"
               />
               <div className="flex justify-end gap-2">

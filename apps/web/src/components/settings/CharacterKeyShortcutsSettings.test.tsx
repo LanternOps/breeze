@@ -28,6 +28,11 @@ describe('CharacterKeyShortcutsSettings', () => {
     await waitFor(() => expect(saveMock).toHaveBeenCalledWith({ characterKeyShortcuts: true }, expect.any(String)));
   });
 
+  it('says which keys it leaves alone', () => {
+    render(<CharacterKeyShortcutsSettings preferences={{}} />);
+    expect(screen.getByText(/Ctrl\/Cmd\+K, the arrow keys, Home, End and Enter are not affected\./)).toBeInTheDocument();
+  });
+
   it('reflects a stored false', () => {
     render(<CharacterKeyShortcutsSettings preferences={{ characterKeyShortcuts: false }} />);
     expect((screen.getByRole('checkbox') as HTMLInputElement).checked).toBe(false);

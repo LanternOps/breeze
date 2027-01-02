@@ -71,7 +71,10 @@ export default function AuthPage({ next }: AuthPageProps) {
       {!wantsSignup ? (
         <LoginPage next={next} />
       ) : registrationEnabled ? (
-        <PartnerRegisterPage next={next} />
+        <>
+          <h1 className="sr-only">{t('partnerRegister.createCompanyAccount', { defaultValue: 'Create company account' })}</h1>
+          <PartnerRegisterPage next={next} />
+        </>
       ) : gateLoaded ? (
         // Hash points at #signup but registration is disabled. Show a closed
         // notice instead of the form (which would otherwise mount and redirect

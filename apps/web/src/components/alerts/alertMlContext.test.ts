@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { anomalyDeepLinkHash, normalizeMetricAnomalyContext } from './alertMlContext';
+import { formatMetricValue } from '../devices/anomalyEpisodeSentence';
+import { anomalyDeepLinkHash, formatAnomalyValue, normalizeMetricAnomalyContext } from './alertMlContext';
 
 describe('normalizeMetricAnomalyContext', () => {
   it('returns null for a non-metric_anomaly context', () => {
@@ -36,6 +37,17 @@ describe('normalizeMetricAnomalyContext', () => {
   it('rejects a non-string episodeId', () => {
     const result = normalizeMetricAnomalyContext({ source: 'metric_anomaly', episodeId: 42 });
     expect(result?.episodeId).toBeNull();
+  });
+});
+
+describe('formatAnomalyValue', () => {
+  it('gives a rate its unit, since the metric holds bytes and its name says bps', () => {
+    expect(formatAnomalyValue(12_500_000, 'bandwidth_in_bps')).toBe(formatMetricValue('bandwidth_in_bps', 12_500_000));
+    expect(formatAnomalyValue(12_500_000, 'bandwidth_in_bps')).toMatch(/B\/s$/);
+  });
+  it('leaves other values and a missing one as they are', () => {
+    expect(formatAnomalyValue(88.5, 'cpu_percent')).toBe('88.50');
+    expect(formatAnomalyValue(null, 'bandwidth_in_bps')).toBe('n/a');
   });
 });
 

@@ -150,6 +150,16 @@ Under **Advanced retention & timing** you can limit the **Backup Window** with a
   The scheduled **Time** must lie inside the window. If it does not, the scheduled backup does not start at all.
 </Aside>
 
+### The backup window
+
+Under **Advanced retention & timing**, a configuration policy's **Backup** tab can limit scheduled backups to a **Backup Window** with a **Start time** and an **End time**:
+
+- With one of the two left blank there is no window. With both the same, the window is the whole day.
+- A start after the end means a window across midnight, such as `22:00` to `02:00`.
+- The end is outside the window: a backup at `02:00` does not fit a window that ends at `02:00`.
+
+The scheduled **Time** has to be inside the window. When it is not, scheduled backups do not start at all. The tab shows a warning with both times as soon as they do not fit. You can still save.
+
 ### Devices that are off at the scheduled time
 
 A scheduled backup whose device is offline does not fail straight away. The job stays pending and runs when the agent next connects, for up to 20 hours after the scheduled time or until the policy's next run, whichever comes first.

@@ -22,7 +22,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { isValidIanaTimezone, listIanaTimezones } from '@breeze/shared';
+import { canonicalizeTimezone, CURRENT_ZONE_NAMES, isValidIanaTimezone, listIanaTimezones } from '@breeze/shared';
 import { useClickOutside } from '@/hooks/useClickOutside';
 import '@/lib/i18n';
 
@@ -74,7 +74,19 @@ function searchable(timezone: string): string {
   return timezone.toLowerCase().replace(/_/g, ' ');
 }
 
-export default function TimezoneSelect({ value, onChange, label, id, testId }: Props) {
+// A zone that was renamed is listed under its name of today and still found by
+// the former one.
+const formerNames = new Map(Object.entries(CURRENT_ZONE_NAMES).map(([former, current]) => [current, former]));
+
+function searchableNames(timezone: string): string[] {
+  const former = formerNames.get(timezone);
+  return former ? [searchable(timezone), searchable(former)] : [searchable(timezone)];
+}
+
+export default function TimezoneSelect({ value: stored, onChange, label, id, testId }: Props) {
+  // A stored former name is shown, and is selected, as the name of today. Nothing
+  // is reported to the parent for that: every read translates the stored name.
+  const value = canonicalizeTimezone(stored) ?? stored;
   const { t } = useTranslation('common');
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -97,7 +109,7 @@ export default function TimezoneSelect({ value, onChange, label, id, testId }: P
   const results = useMemo(() => {
     const q = query.trim().toLowerCase().replace(/_/g, ' ');
     if (!q) return zones;
-    return zones.filter((zone) => searchable(zone).includes(q));
+    return zones.filter((zone) => searchableNames(zone).some((name) => name.includes(q)));
   }, [zones, query]);
 
   // `active` has exactly ONE writer per user action, deliberately. An earlier
@@ -163,7 +175,7 @@ export default function TimezoneSelect({ value, onChange, label, id, testId }: P
     if (typed) {
       const normalized = typed.toLowerCase().replace(/_/g, ' ');
       const chosen =
-        results.find((zone) => searchable(zone) === normalized) ??
+        results.find((zone) => searchableNames(zone).includes(normalized)) ??
         (results.length === 1 ? results[0] : undefined);
       if (chosen && chosen !== value) {
         setOpen(false);

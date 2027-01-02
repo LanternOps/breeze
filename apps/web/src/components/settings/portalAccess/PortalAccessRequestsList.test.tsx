@@ -217,6 +217,17 @@ describe('PortalAccessRequestsList', () => {
     expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: 'Denied the request from r1@acme.test.' }));
   });
 
+  it('an open question to deny goes with the list of its organization (#14905)', async () => {
+    mockApi([[req('r1')], [req('r2')]]);
+    const { rerender } = render(<PortalAccessRequestsList orgId={ORG} />);
+    fireEvent.click(await screen.findByTestId('portal-access-request-deny-r1'));
+    await screen.findByTestId('portal-access-request-deny-confirm');
+    rerender(<PortalAccessRequestsList orgId="org-2" />);
+    expect(await screen.findByText('r2@acme.test')).toBeInTheDocument();
+    expect(screen.queryByTestId('portal-access-request-deny-confirm')).toBeNull();
+    expect(posts()).toHaveLength(0);
+  });
+
   it('W4: a bulk row refused because the tenant is no longer proven gets its own label', async () => {
     mockApi([[req('r1')], [req('r1')]], () => res({ data: [
       { requestId: 'r1', result: 'PORTAL_ACCESS_REQUEST_ENTRA_TENANT_NOT_PROVEN' },

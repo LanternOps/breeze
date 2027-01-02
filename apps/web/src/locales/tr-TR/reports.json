@@ -144,7 +144,7 @@
         "cpuUtilization": "CPU Kullanımı",
         "diskUsage": "Disk Kullanımı",
         "memoryUtilization": "Bellek Kullanımı",
-        "networkThroughput": "Ağ verimi, yalnızca gelen"
+        "networkThroughput": "Ağ verimi, yalnızca gelen (bayt/sn)"
       },
       "metricTypes": {
         "performance": "Performans"

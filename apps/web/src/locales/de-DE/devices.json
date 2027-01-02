@@ -238,7 +238,8 @@
       "noExpected": "Übersprungen — keine erwartete Zeitzone",
       "otherOrganization": "Nicht gesendet: Das Gerät gehört nicht mehr zur Organisation dieses Berichts.",
       "outcomes": "Befehlsergebnisse",
-      "checking": "Aktuell erwartete Zeitzone wird geprüft"
+      "checking": "Aktuell erwartete Zeitzone wird geprüft",
+      "needsPermission": "Um hier die Uhr abzugleichen oder die Zeitzone zu setzen, benötigen Sie die Berechtigung, Befehle auf Geräten auszuführen."
     },
     "enforcement": {
       "title": "Letztes Ergebnis der Zeitrichtlinie",
@@ -276,8 +277,6 @@
     "empty": "Noch keine Änderungen aufgezeichnet.",
     "emptyFiltered": "Keine Änderungen entsprechen den Filtern.",
     "loadMore": "Mehr laden",
-    "filterType": "Änderungstyp",
-    "filterAction": "Änderungsaktion",
     "allTypes": "Alle Typen",
     "allActions": "Alle Aktionen",
     "type_software": "Installierte Software",
@@ -293,10 +292,34 @@
     "action_modified": "Geändert",
     "action_updated": "Aktualisiert",
     "colWhen": "Wann",
-    "colType": "Kategorie",
-    "colAction": "Vorgang",
+    "colType": "Typ",
+    "colAction": "Aktion",
     "colSubject": "Betreff",
-    "colChange": "Änderung"
+    "colChange": "Änderung",
+    "fieldPair": "{{field}}: {{value}}",
+    "fieldName": "Name",
+    "fieldVersion": "Version",
+    "fieldVendor": "Hersteller",
+    "fieldInstallLocation": "Installationsort",
+    "fieldState": "Zustand",
+    "fieldStartupType": "Starttyp",
+    "fieldAccount": "Konto",
+    "fieldType": "Typ",
+    "fieldPath": "Pfad",
+    "fieldEnabled": "Aktiviert",
+    "fieldIpAddress": "IP-Adresse",
+    "fieldMacAddress": "MAC-Adresse",
+    "fieldIpType": "IP-Version",
+    "fieldIsPrimary": "Primärer Adapter",
+    "fieldStatus": "Status",
+    "fieldSchedule": "Zeitplan",
+    "fieldCommand": "Befehl",
+    "fieldFullName": "Vollständiger Name",
+    "fieldDisabled": "Deaktiviert",
+    "fieldLocked": "Gesperrt",
+    "fieldModel": "Modell",
+    "fieldCores": "Kerne",
+    "fieldBuild": "Build"
   },
   "addDeviceModal": {
     "cli": "CLI",
@@ -440,6 +463,22 @@
   },
   "deviceActions": {
     "lockUnavailable": "Kann nicht gesperrt werden: {{reasons}}",
+    "errors": {
+      "command": "Der Gerätebefehl konnte nicht gesendet werden",
+      "wake": "Der Aufweckbefehl konnte nicht gesendet werden",
+      "bulkCommand": "Der Befehl konnte nicht an die Geräte gesendet werden",
+      "script": "Das Skript konnte nicht ausgeführt werden",
+      "remove": "Das Gerät konnte nicht entfernt werden",
+      "removalSettings": "Die Einstellungen zum Entfernen konnten nicht geladen werden",
+      "link": "Die Geräte konnten nicht verknüpft werden",
+      "clearSessions": "Die Sitzungen konnten nicht beendet werden",
+      "listSessions": "Die Sitzungen konnten nicht aufgelistet werden",
+      "maintenance": "Der Wartungsmodus konnte nicht aktualisiert werden",
+      "restore": "Die Geräte konnten nicht wiederhergestellt werden",
+      "purgeStart": "Das endgültige Löschen konnte nicht gestartet werden",
+      "purgeRead": "Der Stand des endgültigen Löschens konnte nicht gelesen werden",
+      "forceReboot": "Der Neustart des Geräts konnte nicht erzwungen werden"
+    },
     "moreActions": "Weitere Aktionen",
     "unavailable": {
       "offline": "Gerät ist offline",
@@ -663,6 +702,7 @@
     "anomalyDetectionIsDisabledForThis": "Die Anomalieerkennung ist für diese Organisation deaktiviert.",
     "anomalyDetectionDisabled": "Anomalieerkennung deaktiviert",
     "anomalyDetectionDisabledHint": "Aktiviere sie in den <orgLink>Organisationseinstellungen</orgLink> → KI.",
+    "anomalyDetectionDisabledOther": "Nur wer die Organisationseinstellungen ändern darf, kann sie aktivieren.",
     "showingTheLinkedAnomalyAndRecent": "Zeigt die verknüpfte Anomalie und den aktuellen Anomalieverlauf an",
     "openSignalsDetectedFromMetricRollups": "Aus Metrik-Rollups erkannte offene Signale",
     "refreshAnomalies": "Anomalien aktualisieren",
@@ -755,14 +795,11 @@
     }
   },
   "deviceBootPerformanceTab": {
-    "bootMetricsCollectionTriggeredDataWill": "Die Erfassung der Boot-Metriken wurde ausgelöst. Die Daten werden nach dem nächsten Start- oder Erfassungszyklus angezeigt.",
-    "failedToTriggerCollection": "Die Erfassung konnte nicht ausgelöst werden",
     "desc": "absteigend",
     "asc": "aufsteigend",
     "loadFailed": "Die Boot-Leistungsdaten konnten nicht geladen werden",
     "noBootPerformanceData": "Keine Boot-Leistungsdaten",
-    "bootMetricsWillAppearAfterThe": "Startmetriken werden angezeigt, nachdem der Agent sie während eines Neustartzyklus erfasst hat.",
-    "collectNow": "Jetzt sammeln",
+    "nextRecord": "Der Agent erfasst jeden Start einmal, 2 bis 10 Minuten danach. Der nächste Eintrag kommt dann mit dem nächsten Neustart des Geräts.",
     "bootPerformance": "Boot-Leistung",
     "bootTimeTrendsPhaseBreakdownAnd": "Startzeittrends, Phasenaufschlüsselung und Analyse von Startelementen.",
     "refresh": "Aktualisieren",
@@ -1400,7 +1437,17 @@
       "removes_recovery_points": "Lokale Snapshots werden gelöscht. Ohne angeschlossene Time-Machine-Festplatte hat dieses Gerät keine weiteren Wiederherstellungspunkte."
     },
     "confirmMessage_one": "{{count}} Aktion wird auf diesem Gerät ausgeführt. Sie kann bis zu 90 Minuten dauern und lässt sich nicht rückgängig machen.",
-    "confirmMessage_other": "{{count}} Aktionen werden auf diesem Gerät ausgeführt. Einige dauern bis zu 90 Minuten und lassen sich nicht rückgängig machen."
+    "confirmMessage_other": "{{count}} Aktionen werden auf diesem Gerät ausgeführt. Einige dauern bis zu 90 Minuten und lassen sich nicht rückgängig machen.",
+    "cancel": {
+      "action": "Bereinigung abbrechen",
+      "waiting": "Wird abgebrochen. Ein Schritt, den das Gerät begonnen hat, kann noch zu Ende laufen; diese Meldung bleibt, bis das Gerät antwortet.",
+      "before_start": "Abgebrochen, bevor das Gerät begann. Es wurde nichts bereinigt.",
+      "answered": "Abgebrochen. Das Gerät hatte schon begonnen und meldete, was es noch getan hat:",
+      "unreadable": "Abgebrochen. Das Gerät hat geantwortet, aber die Antwort war nicht lesbar.",
+      "no_answer": "Abgebrochen, aber das Gerät hat nicht gemeldet, was es noch getan hat.",
+      "requestFailed": "Der Abbruch wurde nicht bestätigt. Falls die Anfrage angekommen ist, zeigt dieser Bereich es gleich.",
+      "failed": "Abgebrochen. Das Gerät hat einen Fehler gemeldet; was es noch getan hat, ist nicht bekannt."
+    }
   },
   "deviceFilesystemTab": {
     "deviceIsOfflineScansRequireAConnectedAgent": "Gerät ist offline. Scans erfordern einen verbundenen Agenten.",
@@ -1527,7 +1574,25 @@
     "filesystemScanFinished": "Dateisystem-Scan abgeschlossen",
     "storageHistoryLink": "Speicherverlauf",
     "confirmMessage_one": "{{count}} Element mit insgesamt {{size}} aus {{volume}} löschen? Dies umgeht den Papierkorb und kann nicht rückgängig gemacht werden.",
-    "confirmMessage_other": "{{count}} Elemente mit insgesamt {{size}} aus {{volume}} löschen? Dies umgeht den Papierkorb und kann nicht rückgängig gemacht werden."
+    "confirmMessage_other": "{{count}} Elemente mit insgesamt {{size}} aus {{volume}} löschen? Dies umgeht den Papierkorb und kann nicht rückgängig gemacht werden.",
+    "needsPermission": "Um diesen Datenträger zu scannen oder zu bereinigen, benötigen Sie die Berechtigung, Befehle auf Geräten auszuführen.",
+    "noSnapshotYet": "Noch kein Snapshot für diesen Datenträger.",
+    "coverage": {
+      "fullScan": "Vollständiger Scan",
+      "nextWhole": "„Jetzt analysieren“ liest {{volume}} ganz.",
+      "nextResumes": "{{volume}} ist bisher zum Teil gelesen. „Jetzt analysieren“ setzt den vollständigen Scan fort.",
+      "nextFolders_one": "„Jetzt analysieren“ liest nur den größten früher gefundenen Ordner auf {{volume}}; das Ergebnis ersetzt die Anzeige hier. „Vollständiger Scan“ liest den ganzen Datenträger.",
+      "nextFolders_other": "„Jetzt analysieren“ liest nur die {{count}} größten früher gefundenen Ordner auf {{volume}}; das Ergebnis ersetzt die Anzeige hier. „Vollständiger Scan“ liest den ganzen Datenträger.",
+      "runningWhole": "{{volume}} wird ganz gelesen.",
+      "runningFolders": "Nur die größten Ordner von {{volume}} werden gelesen.",
+      "runningOther": "Es lief schon ein Scan von {{volume}}; es wurde kein neuer gestartet.",
+      "pictureWhole": "Gescannt {{when}}: {{volume}} ganz.",
+      "pictureIncomplete": "Gescannt {{when}}: {{volume}}, aber nicht alles konnte gelesen werden.",
+      "pictureFolders": "Gescannt {{when}}: nur die größten Ordner von {{volume}}, nicht der ganze Datenträger. Auch die Bereinigungsvorschau umfasst nur diese Ordner.",
+      "pictureUnknown": "Gescannt {{when}}: {{volume}}.",
+      "lastFull": "Letzter vollständiger Scan: {{when}}.",
+      "pictureSoFar": "Gescannt {{when}}: {{volume}} ist bisher zum Teil gelesen."
+    }
   },
   "deviceFilterToolbar": {
     "searchDevices": "Geräte suchen"
@@ -2089,6 +2154,12 @@
       "added_one": "{{count}} Gerät zur Gruppe hinzugefügt.",
       "added_other": "{{count}} Geräte zur Gruppe hinzugefügt.",
       "addFailed": "Geräte konnten dieser Gruppe nicht hinzugefügt werden"
+    },
+    "groupName": {
+      "edit": "Gruppennamen bearbeiten",
+      "label": "Gruppenname",
+      "saved": "Gruppenname gespeichert.",
+      "failed": "Der Gruppenname konnte nicht gespeichert werden."
     }
   },
   "deviceList": {
@@ -2648,6 +2719,11 @@
     }
   },
   "devicePlaybookHistory": {
+    "chat": {
+      "started": "In einem Chat gestartet",
+      "endNotRecorded": "Breeze zeichnet nicht auf, wann eine Ausführung in einem Chat beendet ist.",
+      "openConversation": "Unterhaltung öffnen"
+    },
     "duration": "Dauer: {{duration}}",
     "empty": "Für dieses Gerät wurden keine Playbook-Ausführungen gefunden.",
     "newestShown": "Die neuesten {{count}} Playbook-Ausführungen werden angezeigt. Es gibt weitere.",
@@ -3424,6 +3500,9 @@
       "warranty": {
         "status": "Garantiestatus"
       }
+    },
+    "descriptions": {
+      "groupId": "Gruppenmitgliedschaft. Beim Ausschließen einer dynamischen Gruppe gelten ihre Mitglieder aus der letzten Auswertung."
     }
   },
   "filterPreviewFooter": {
@@ -4504,6 +4583,14 @@
       "tagsPlaceholder": "Durch Kommas getrennt",
       "notes": "Notizen",
       "purchaseDate": "Kaufdatum"
+    },
+    "created": {
+      "title": "{{name}} wurde angelegt.",
+      "duplicate": "Ein anderes Asset in dieser Organisation hat diese Seriennummer bereits.",
+      "duplicateNamed": "Ein anderes Asset hat diese Seriennummer bereits:",
+      "open": "Öffnen",
+      "openFailed": "{{name}} konnte nicht geöffnet werden. Versuchen Sie es noch einmal.",
+      "unknown": "Es kam keine Antwort. {{name}} wurde vielleicht angelegt, vielleicht nicht. Sehen Sie in der Liste nach, bevor Sie noch einmal auf „Erstellen“ klicken."
     }
   },
   "addNetworkAssetModal": {
@@ -6198,6 +6285,11 @@
       "error": "Die Prüfliste konnte nicht geladen werden: {{message}}",
       "retry": "Erneut versuchen",
       "selectAllOrgs": "Wählen Sie alle Organisationen aus, um die Geräte dieser Gruppe zu prüfen."
+    },
+    "errors": {
+      "group": "Die Gruppe konnte nicht geladen werden ({{status}})",
+      "list": "Die Prüfliste konnte nicht geladen werden ({{status}})",
+      "changed": "Die Gruppe hat sich geändert, während ihre Prüfliste geladen wurde. Laden Sie sie neu."
     }
   },
   "restartBitLockerChoice": {
@@ -6516,5 +6608,18 @@
       "drift": "Abweichungen",
       "overLimit": "Unbekannt: Das Gerät hat mehr gemeldet, als gespeichert wird."
     }
+  },
+  "unknownOs": "Unbekanntes Betriebssystem",
+  "linkVmHostModal": {
+    "title": "Als VM-Host + Gäste verknüpfen",
+    "description_one": "Wählen Sie den Hostserver. Das andere Gerät wird zur Gast-VM und steht in der Geräteliste darunter. Es bleibt ein vollständig verwalteter Endpoint mit eigenem Inventar und eigenem Verlauf.",
+    "description_other": "Wählen Sie den Hostserver. Die anderen {{count}} Geräte werden zu Gast-VMs und stehen in der Geräteliste darunter. Jedes bleibt ein vollständig verwalteter Endpoint mit eigenem Inventar und eigenem Verlauf.",
+    "link": "Geräte verknüpfen"
+  },
+  "deviceRowBadges": {
+    "agentSilent": "Der Hauptagent meldet sich seit {{duration}} nicht. Der Watchdog meldet sich noch: Das Gerät läuft also, aber der Agent hängt.",
+    "reliability": "Zuverlässigkeit {{score}}/100",
+    "reliabilityTrend": "Zuverlässigkeit {{score}}/100 · {{trend}}",
+    "reliabilityProvisional": "Zuverlässigkeit {{score}}/100 · vorläufig (kürzlich repariert oder neu aufgesetzt)"
   }
 }

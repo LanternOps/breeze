@@ -180,6 +180,44 @@ describe('FleetPostureReport', () => {
     expect(callout.textContent).not.toMatch(/orphan/i);
   });
 
+  // The agent files ScreenConnect under RMM (agent/internal/mgmtdetect/signatures.go),
+  // Splashtop under remote access: the box reads both.
+  const found = (category: string, product: string) => ({
+    data: {
+      category, stalenessDays: 7, totals: { ...emptyTotals, totalDevices: 4, detectedDevices: 1, freshDetectedDevices: 1 },
+      orgs: [{
+        orgId: 'org-2', totalDevices: 4, neverScanned: 0, stale: 0, scannedNoneDetected: 3, detectedDevices: 1, freshDetectedDevices: 1,
+        products: [{ product, status: 'active', deviceCount: 1, freshDeviceCount: 1 }],
+      }],
+    },
+  });
+  const byCategory = (answers: Record<string, unknown>) => fetchWithAuthMock.mockImplementation(async (url: string) => {
+    const answer = answers[new URL(url, 'https://x.example.com').searchParams.get('category')!];
+    if (answer === undefined) throw new Error('network down');
+    return makeJsonResponse(answer);
+  });
+
+  it.each([['rmm', 2], ['mdm', 3]])('finds ScreenConnect, which the agent reports as an RMM, on the %s view', async (category, requests) => {
+    window.location.hash = `#${category}`;
+    byCategory({ mdm: summaryPayload(), rmm: found('rmm', 'ScreenConnect'), remoteAccess: found('remoteAccess', 'Splashtop') });
+    render(<FleetPostureReport />);
+    const callout = await screen.findByTestId('posture-orphan-callout');
+    expect(callout).toHaveTextContent('ScreenConnect');
+    expect(callout).toHaveTextContent('Splashtop');
+    // The page starts on the RMM view and then reads the address: count from the view asked for.
+    const urls = fetchWithAuthMock.mock.calls.map(([url]) => String(url));
+    const first = urls.findIndex((url) => url.includes(`category=${category}`));
+    expect(urls.slice(first)).toHaveLength(requests as number);
+  });
+
+  it('shows what one answer holds and says that the other is missing', async () => {
+    window.location.hash = '#mdm';
+    byCategory({ mdm: summaryPayload(), remoteAccess: found('remoteAccess', 'Splashtop') });
+    render(<FleetPostureReport />);
+    expect(await screen.findByTestId('posture-orphan-callout')).toHaveTextContent('Splashtop');
+    expect(screen.getByText('Remote-access security findings could not be loaded for this view.')).toBeInTheDocument();
+  });
+
   // The drill-down behind a count is the shared device list: FleetPostureReport.list.test.tsx.
 
   it('keeps the main report when the best-effort remote-access fetch rejects, with an explicit unavailable note', async () => {

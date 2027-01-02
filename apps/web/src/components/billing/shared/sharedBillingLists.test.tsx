@@ -122,7 +122,7 @@ describe.each(PAGES)('$name list', ({ name, Page, sort, card, row }) => {
     await open();
     fireEvent.click(screen.getByTestId(`${name}-table-sort-${sort}`));
     await waitFor(() => expect(Object.fromEntries(listCalls().at(-1)!)).toMatchObject({ sort, dir: 'asc' }));
-    await waitFor(() => expect(screen.getByTestId(`${name}-pager-next`)).toBeEnabled());
+    await waitFor(() => expect(screen.getByTestId(`${name}-pager-next`)).not.toHaveAttribute('aria-disabled'));
     next();
     await waitFor(() => expect(range()).toMatch(/51.*100.*120/));
     expect(Object.fromEntries(listCalls().at(-1)!)).toMatchObject({ sort, dir: 'asc', cursor: 'r49' });

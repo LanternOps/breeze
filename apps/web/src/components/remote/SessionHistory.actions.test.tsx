@@ -46,6 +46,7 @@ function answer({ session = {}, device = {}, deviceStatus = 200 }: { session?: o
 
 function grant(...permissions: string[]) {
   useAuthStore.setState({
+    tokens: { accessToken: `x.${btoa('{"scope":"partner"}')}.x`, expiresInSeconds: 900 },
     user: {
       id: 'u', email: 'u@example.com', name: 'U',
       permissions: permissions.map((p) => ({ resource: p.split(':')[0], action: p.split(':')[1] })),

@@ -448,7 +448,12 @@
     "size": "Größe",
     "simulated": "simuliert",
     "historyNotRead": "Der Prüfverlauf konnte nicht gelesen werden",
-    "readinessNotRead": "Die Wiederherstellungsbereitschaft konnte nicht gelesen werden"
+    "readinessNotRead": "Die Wiederherstellungsbereitschaft konnte nicht gelesen werden",
+    "severity": {
+      "high": "Hohes Risiko:",
+      "medium": "Mittleres Risiko:",
+      "low": "Geringes Risiko:"
+    }
   },
   "deviceBackupTab": {
     "loadingBackupData": "Sicherungsdaten werden geladen...",
@@ -653,7 +658,7 @@
     "hyperVBackup": "Hyper-V-Backup",
     "manageVmsCheckpointsRestoreAsVmAndInstant": "Verwalten Sie VMs, Prüfpunkte, Wiederherstellung als VM und Instant-Boot-Vorgänge.",
     "manageVmsCheckpointsAndRestoreAsVm": "Verwalten Sie VMs, Prüfpunkte und Wiederherstellungen als VM.",
-    "discoverHyperVHost": "Entdecken Sie den Hyper-V-Host",
+    "discoverHyperVHost": "Hyper-V-Host für die Ermittlung",
     "selectProtectedHost": "Wählen Sie den geschützten Host aus",
     "noProtectedHyperVHosts": "Keine geschützten Hyper-V-Hosts",
     "noTargetsTitle": "Keine Hyper-V-Hosts für die Erkennung verfügbar",
@@ -1274,7 +1279,20 @@
     "switchedOff": "Die SLA-Konfiguration „{{name}}“ ist inaktiv. Sie wird nicht mehr gemessen.",
     "configsObject": "SLA-Konfigurationen",
     "eventsObject": "Verstöße",
-    "earlyAccess": "Die Backup-SLA-Überwachung ist im frühen Zugriff. Die Verfolgung der RPO-/RTO-Einhaltung und Warnungen bei Verstößen funktionieren, Schwellenwerte und Erkennungszeiten müssen aber möglicherweise angepasst werden."
+    "earlyAccess": "Die Backup-SLA-Überwachung ist im frühen Zugriff. Die Verfolgung der RPO-/RTO-Einhaltung und Warnungen bei Verstößen funktionieren, Schwellenwerte und Erkennungszeiten müssen aber möglicherweise angepasst werden.",
+    "removal": {
+      "title": "SLA-Konfiguration „{{name}}“ entfernen?",
+      "loses": "Diese Konfiguration misst die Sicherungen dieser Ziele nicht mehr und meldet ihre Verstöße nicht mehr:",
+      "noTargets": "Sie hat keine Geräte und keine Gerätegruppen als Ziel.",
+      "events": "Ihre Verstoßereignisse, aktive und behobene, werden mit ihr gelöscht. Das lässt sich nicht rückgängig machen.",
+      "stays": "Die Sicherungen, die Geräte und die Gerätegruppen bleiben. Andere SLA-Konfigurationen messen weiter.",
+      "switchOffInstead": "Um nicht mehr zu messen und die Ereignisse zu behalten, schalten Sie die Konfiguration stattdessen aus.",
+      "done": "Die SLA-Konfiguration „{{name}}“ wurde entfernt.",
+      "failed": "Die SLA-Konfiguration konnte nicht entfernt werden. Versuchen Sie es erneut.",
+      "gone": "Die SLA-Konfiguration war bereits entfernt.",
+      "notKnown": "Es ist nicht bekannt, ob die SLA-Konfiguration entfernt wurde. Die Liste unten wurde neu gelesen.",
+      "covers": "Sie umfasst:"
+    }
   },
   "snapshotBrowser": {
     "loadingSnapshots": "Snapshots werden geladen...",
@@ -1391,7 +1409,11 @@
     "diskGb": "Festplatte (GB)",
     "configureResourcesForTheVirtualMachine": "Konfigurieren Sie die Ressourcen der virtuellen Maschine.",
     "readingHardware": "Die Hardware des gesicherten Computers wird gelesen …",
-    "suggestedNotMeasured": "Arbeitsspeicher, CPU und Datenträger sind nur ein Vorschlag, nicht die gemessenen Werte des gesicherten Computers. Prüfen Sie sie vor dem Start."
+    "suggestedNotMeasured": "Arbeitsspeicher, CPU und Datenträger sind nur ein Vorschlag, nicht die gemessenen Werte des gesicherten Computers. Prüfen Sie sie vor dem Start.",
+    "suggestedMemoryAndCpu": "Arbeitsspeicher und CPU sind nur ein Vorschlag, nicht die gemessenen Werte des gesicherten Computers. Prüfen Sie sie vor dem Start.",
+    "rebuiltDiskSize": "Der neue Datenträger erhält die Größe des Systemdatenträgers des gesicherten Computers.",
+    "noVmToSize": "Breeze schreibt ein Datenträgerabbild und erstellt keine virtuelle Maschine. Arbeitsspeicher und CPU sind deshalb nicht einzustellen.",
+    "sizedWithVm": "Wenn Sie auf einem Windows-Host wiederherstellen und im Schritt {{step}} einen VM-Namen eingeben, stellen Sie sie hier ein."
   },
   "vMRestoreWizard": {
     "loadingVmRestoreOptions": "VM-Wiederherstellungsoptionen werden geladen...",
@@ -1454,8 +1476,8 @@
     "waitingForEstimate": "Die Wiederherstellung kann starten, sobald die Größe der gesicherten Maschine gelesen wurde.",
     "snapshotNotVmRestorable": "Aus dieser Sicherung kann keine virtuelle Maschine werden. Wählen Sie eine Datei- oder Systemabbildsicherung.",
     "noSuitableBackup": "Keine dieser Sicherungen kann als virtuelle Maschine wiederhergestellt werden.",
-    "unsuitableBackups_one": "{{formatted}} Sicherung ist nicht aufgeführt, weil aus ihr hier keine virtuelle Maschine werden kann. SQL-Server- und Hyper-V-Sicherungen werden auf ihren eigenen Registerkarten wiederhergestellt.",
-    "unsuitableBackups_other": "{{formatted}} Sicherungen sind nicht aufgeführt, weil aus ihnen hier keine virtuelle Maschine werden kann. SQL-Server- und Hyper-V-Sicherungen werden auf ihren eigenen Registerkarten wiederhergestellt.",
+    "unsuitableBackups_one": "{{formatted}} Sicherung ist nicht aufgeführt, weil aus ihr hier keine virtuelle Maschine werden kann.",
+    "unsuitableBackups_other": "{{formatted}} Sicherungen sind nicht aufgeführt, weil aus ihnen hier keine virtuelle Maschine werden kann.",
     "chooseASnapshotToContinue": "Wählen Sie einen Snapshot, um fortzufahren.",
     "chooseATargetHostToContinue": "Wählen Sie einen Zielhost, um fortzufahren.",
     "enterSpecsToContinue": "Geben Sie mindestens 512 MB Arbeitsspeicher und 1 CPU als ganze Zahlen ein, um fortzufahren.",
@@ -1467,7 +1489,9 @@
     "startFullRestore": "Vollständige Wiederherstellung starten",
     "startInstantBoot": "Sofortigen Start ausführen",
     "fullRestoreStarted": "Die VM-Wiederherstellung wurde gestartet.",
-    "instantBootStarted": "Der sofortige Start wurde angestoßen. Die VM ist in Kürze verfügbar."
+    "instantBootStarted": "Der sofortige Start wurde angestoßen. Die VM ist in Kürze verfügbar.",
+    "restoredByApi": "Dafür gibt es noch keine Seite: Stellen Sie SQL-Server- und Hyper-V-Sicherungen über die API wieder her.",
+    "apiDocumentation": "API-Dokumentation"
   },
   "vaultConfigDialog": {
     "device": "Gerät",
@@ -1812,7 +1836,7 @@
       "vmInstantBoot": "VM-Sofortstart",
       "hypervRestore": "Hyper-V-Wiederherstellung",
       "mssqlRestore": "SQL-Server-Wiederherstellung",
-      "bmrRecover": "Bare-Metal-Wiederherstellung (Startmedium)",
+      "bmrRecover": "Bare-Metal-Wiederherstellung (auf dem laufenden Gerät)",
       "bareMetalRebuild": "Bare-Metal-Neuaufbau (Rebuild-Engine)"
     },
     "rebuildHost": "Rebuild-Host",
@@ -1970,7 +1994,30 @@
       "completed": "Abgeschlossen"
     },
     "fileIndexFailed": "Der Dateiindex für diesen Snapshot konnte nicht erstellt werden. Dateien, die in früheren Sicherungen liegen, können ohne ihn nicht wiederhergestellt werden.",
-    "fileIndexNotMade": "Für diesen Snapshot wurde noch kein geprüfter Dateiindex erstellt. Breeze fordert ihn an, wenn der Computer vom Wiederherstellungsmedium startet."
+    "fileIndexNotMade": "Für diesen Snapshot wurde noch kein geprüfter Dateiindex erstellt. Breeze fordert ihn an, wenn der Computer vom Wiederherstellungsmedium startet.",
+    "unused": {
+      "validUntil": "Noch niemand hat den Code verwendet. Er ist gültig bis {{time}}; so lange kann keine neue Wiederherstellung dieses Geräts beginnen.",
+      "ranOut": "Der Code ist abgelaufen ({{time}}), und niemand hat ihn verwendet. Bis die Wiederherstellung abgebrochen ist, kann keine neue für dieses Gerät beginnen.",
+      "cancel": "Wiederherstellung abbrechen",
+      "cancelTitle": "Diese Wiederherstellung abbrechen?",
+      "cancelEnds": "Die Wiederherstellung endet endgültig, und ihr Code funktioniert nie wieder. Danach kann für dieses Gerät ein neuer Code erstellt werden.",
+      "cancelKeeps": "Die Sicherung und das Gerät bleiben, wie sie sind.",
+      "keep": "Wiederherstellung behalten",
+      "cancelNotAllowed": "Ihre Rolle erlaubt es nicht, Wiederherstellungen abzubrechen.",
+      "cancelled": "Wiederherstellung abgebrochen",
+      "cancelledToast": "Die Wiederherstellung von {{name}} wurde abgebrochen. Jetzt kann ein neuer Code erstellt werden.",
+      "cancelFailed": "Die Wiederherstellung konnte nicht abgebrochen werden. Versuchen Sie es erneut.",
+      "cancelNotKnown": "Es ist nicht bekannt, ob die Wiederherstellung abgebrochen wurde. Ihr Status unten zeigt es, sobald Breeze sie wieder lesen kann.",
+      "changed": "Es wurde nichts abgebrochen: Die Wiederherstellung hat sich inzwischen geändert.",
+      "notRead": "Es wurde nichts abgebrochen: Die Wiederherstellung konnte nicht gelesen werden. Versuchen Sie es erneut.",
+      "blocked": "Eine andere Wiederherstellung dieses Geräts ist nicht beendet, deshalb kann keine neue beginnen.",
+      "blockedBelow": "Eine andere Wiederherstellung dieses Geräts ist nicht beendet, deshalb kann keine neue beginnen. Sie wird unten angezeigt.",
+      "blockedNotRead": "Eine andere Wiederherstellung dieses Geräts ist nicht beendet, deshalb kann keine neue beginnen. Sie konnte nicht gelesen werden. Erstellen Sie den Code erneut, um sie zu sehen.",
+      "cancelAfter": "Danach lässt sich diese Wiederherstellung hier abbrechen.",
+      "startedByPlan": "Diese Wiederherstellung gehört zum Lauf eines Wiederherstellungsplans. Nur dort lässt sie sich abbrechen.",
+      "startedByHost": "Diese Wiederherstellung läuft auf einem Rebuild-Host. Sie braucht keinen Code.",
+      "blockedEnded": "Eine andere Wiederherstellung dieses Geräts stand im Weg und ist gerade zu Ende gegangen. Erstellen Sie den Code erneut."
+    }
   },
   "backupHealth": {
     "title": "Backup-Zustand",
@@ -2184,7 +2231,7 @@
     },
     "storage": {
       "label": "Speicherproblem",
-      "hint": "Breeze konnte nicht in das Sicherungsziel schreiben, oder die Upload-Berechtigung ist abgelaufen. Testen Sie die Speicherkonfiguration und prüfen Sie deren Anmeldedaten und freien Speicherplatz."
+      "hint": "Breeze konnte nicht in das Sicherungsziel schreiben, oder die Upload-Berechtigung ist abgelaufen. Führen Sie „Verbindung testen“ für das Ziel aus und prüfen Sie dessen Anmeldedaten und freien Speicherplatz."
     },
     "device_disk_low": {
       "label": "Zu wenig Speicherplatz auf dem Gerät",
@@ -2261,7 +2308,7 @@
     },
     "destination": {
       "title": "{{name}}: Die letzte Sicherung ist auf {{failing}} von {{total}} Geräten fehlgeschlagen",
-      "refusing": "Das Sicherungsziel verweigert Anfragen oder meldet, dass der Bucket oder seine Objekte fehlen. Prüfen Sie, ob der Zugriffsschlüssel gültig ist und schreiben darf, ob der Bucket noch existiert, sowie seine Richtlinie und Lebenszyklusregeln. Führen Sie dann den Verbindungstest aus.",
+      "refusing": "Das Sicherungsziel verweigert Anfragen oder meldet, dass der Bucket oder seine Objekte fehlen. Prüfen Sie, ob der Zugriffsschlüssel gültig ist und schreiben darf, ob der Bucket noch existiert, sowie seine Richtlinie und Lebenszyklusregeln. Führen Sie dann „Verbindung testen“ aus.",
       "link": "Sicherungsprofile öffnen, um die Verbindung zu testen"
     }
   },

@@ -448,7 +448,12 @@
     "size": "Dimensione",
     "simulated": "simulato",
     "historyNotRead": "Impossibile leggere la cronologia delle verifiche",
-    "readinessNotRead": "Impossibile leggere la preparazione al ripristino"
+    "readinessNotRead": "Impossibile leggere la preparazione al ripristino",
+    "severity": {
+      "high": "Rischio alto:",
+      "medium": "Rischio medio:",
+      "low": "Rischio basso:"
+    }
   },
   "deviceBackupTab": {
     "loadingBackupData": "Caricamento dati di backup...",
@@ -653,7 +658,7 @@
     "hyperVBackup": "Backup Hyper-V",
     "manageVmsCheckpointsRestoreAsVmAndInstant": "Gestisci VM, checkpoint, ripristino come VM e operazioni di avvio istantaneo.",
     "manageVmsCheckpointsAndRestoreAsVm": "Gestisci VM, checkpoint e operazioni di ripristino come VM.",
-    "discoverHyperVHost": "Rileva host Hyper-V",
+    "discoverHyperVHost": "Host Hyper-V da rilevare",
     "selectProtectedHost": "Seleziona host protetto",
     "noProtectedHyperVHosts": "Nessun host Hyper-V protetto",
     "noTargetsTitle": "Nessun host Hyper-V disponibile per il rilevamento",
@@ -1274,7 +1279,20 @@
     "switchedOff": "La configurazione SLA \"{{name}}\" non è attiva. Non viene più misurata.",
     "configsObject": "configurazioni SLA",
     "eventsObject": "violazioni",
-    "earlyAccess": "Il monitoraggio degli SLA di backup è in accesso anticipato. Il controllo della conformità RPO/RTO e gli avvisi di violazione funzionano, ma le soglie e i tempi di rilevamento potrebbero richiedere una regolazione."
+    "earlyAccess": "Il monitoraggio degli SLA di backup è in accesso anticipato. Il controllo della conformità RPO/RTO e gli avvisi di violazione funzionano, ma le soglie e i tempi di rilevamento potrebbero richiedere una regolazione.",
+    "removal": {
+      "title": "Rimuovere la configurazione SLA \"{{name}}\"?",
+      "loses": "Questa configurazione non misura più i backup di queste destinazioni e non ne segnala più le violazioni:",
+      "noTargets": "Non ha dispositivi né gruppi di dispositivi come destinazione.",
+      "events": "I suoi eventi di violazione, attivi e risolti, vengono eliminati con essa. Questa azione non può essere annullata.",
+      "stays": "I backup, i dispositivi e i gruppi di dispositivi restano. Le altre configurazioni SLA continuano a misurare.",
+      "switchOffInstead": "Per non misurare più e conservare gli eventi, disattiva invece la configurazione.",
+      "done": "La configurazione SLA \"{{name}}\" è stata rimossa.",
+      "failed": "Impossibile rimuovere la configurazione SLA. Riprova.",
+      "gone": "La configurazione SLA era già stata rimossa.",
+      "notKnown": "Non si sa se la configurazione SLA sia stata rimossa. L’elenco qui sotto è stato riletto.",
+      "covers": "Comprende:"
+    }
   },
   "snapshotBrowser": {
     "loadingSnapshots": "Caricamento snapshot...",
@@ -1391,7 +1409,11 @@
     "diskGb": "Disco (GB)",
     "configureResourcesForTheVirtualMachine": "Configura le risorse della macchina virtuale.",
     "readingHardware": "Lettura dell'hardware del computer sottoposto a backup…",
-    "suggestedNotMeasured": "Memoria, CPU e disco sono solo un suggerimento, non i valori misurati del computer sottoposto a backup. Controllali prima di iniziare."
+    "suggestedNotMeasured": "Memoria, CPU e disco sono solo un suggerimento, non i valori misurati del computer sottoposto a backup. Controllali prima di iniziare.",
+    "suggestedMemoryAndCpu": "Memoria e CPU sono solo un suggerimento, non i valori misurati del computer sottoposto a backup. Controllali prima di iniziare.",
+    "rebuiltDiskSize": "Il nuovo disco avrà la dimensione del disco di sistema del computer sottoposto a backup.",
+    "noVmToSize": "Breeze scrive un’immagine disco e non crea alcuna macchina virtuale, quindi non ci sono memoria o CPU da impostare.",
+    "sizedWithVm": "Se ripristini su un host Windows e inserisci un nome VM nel passaggio {{step}}, le imposti qui."
   },
   "vMRestoreWizard": {
     "loadingVmRestoreOptions": "Caricamento opzioni di ripristino VM...",
@@ -1454,8 +1476,8 @@
     "waitingForEstimate": "Il ripristino può iniziare dopo la lettura delle dimensioni della macchina sottoposta a backup.",
     "snapshotNotVmRestorable": "Questo backup non può diventare una macchina virtuale. Scegli un backup di file o di immagine del sistema.",
     "noSuitableBackup": "Nessuno di questi backup può essere ripristinato come macchina virtuale.",
-    "unsuitableBackups_one": "{{formatted}} backup non è elencato perché qui non può diventare una macchina virtuale. I backup di SQL Server e Hyper-V si ripristinano nelle rispettive schede.",
-    "unsuitableBackups_other": "{{formatted}} backup non sono elencati perché qui non possono diventare una macchina virtuale. I backup di SQL Server e Hyper-V si ripristinano nelle rispettive schede.",
+    "unsuitableBackups_one": "{{formatted}} backup non è elencato perché qui non può diventare una macchina virtuale.",
+    "unsuitableBackups_other": "{{formatted}} backup non sono elencati perché qui non possono diventare una macchina virtuale.",
     "chooseASnapshotToContinue": "Scegli uno snapshot per continuare.",
     "chooseATargetHostToContinue": "Scegli un host di destinazione per continuare.",
     "enterSpecsToContinue": "Inserisci almeno 512 MB di memoria e 1 CPU, in numeri interi, per continuare.",
@@ -1467,7 +1489,9 @@
     "startFullRestore": "Avvia ripristino completo",
     "startInstantBoot": "Avvia l'avvio istantaneo",
     "fullRestoreStarted": "Ripristino della VM avviato.",
-    "instantBootStarted": "Avvio istantaneo in corso. La VM sarà disponibile a breve."
+    "instantBootStarted": "Avvio istantaneo in corso. La VM sarà disponibile a breve.",
+    "restoredByApi": "Non c’è ancora una pagina per questo: ripristina i backup di SQL Server e Hyper-V tramite l’API.",
+    "apiDocumentation": "Documentazione dell’API"
   },
   "vaultConfigDialog": {
     "device": "Dispositivo",
@@ -1812,7 +1836,7 @@
       "vmInstantBoot": "Avvio istantaneo VM",
       "hypervRestore": "Ripristino Hyper-V",
       "mssqlRestore": "Ripristino SQL Server",
-      "bmrRecover": "Ripristino bare-metal (supporto di avvio)",
+      "bmrRecover": "Ripristino bare-metal (sul dispositivo acceso)",
       "bareMetalRebuild": "Ricostruzione bare-metal (motore di ricostruzione)"
     },
     "rebuildHost": "Host di ricostruzione",
@@ -1970,7 +1994,30 @@
       "completed": "Completato"
     },
     "fileIndexFailed": "Impossibile creare l'indice dei file di questo snapshot. Senza di esso non è possibile ripristinare i file conservati nei backup precedenti.",
-    "fileIndexNotMade": "Per questo snapshot non è ancora stato creato un indice dei file verificato. Breeze lo richiede quando il computer si avvia dal supporto di ripristino."
+    "fileIndexNotMade": "Per questo snapshot non è ancora stato creato un indice dei file verificato. Breeze lo richiede quando il computer si avvia dal supporto di ripristino.",
+    "unused": {
+      "validUntil": "Nessuno ha ancora usato il codice. È valido fino a {{time}} e nel frattempo non può iniziare un nuovo ripristino di questo dispositivo.",
+      "ranOut": "Il codice è scaduto ({{time}}) e nessuno lo ha usato. Finché il ripristino non viene annullato, non può iniziarne uno nuovo per questo dispositivo.",
+      "cancel": "Annulla ripristino",
+      "cancelTitle": "Annullare questo ripristino?",
+      "cancelEnds": "Il ripristino termina definitivamente e il suo codice non funzionerà più. Dopo si può creare un nuovo codice per questo dispositivo.",
+      "cancelKeeps": "Il backup e il dispositivo restano come sono.",
+      "keep": "Mantieni il ripristino",
+      "cancelNotAllowed": "Il tuo ruolo non consente di annullare ripristini.",
+      "cancelled": "Ripristino annullato",
+      "cancelledToast": "Il ripristino di {{name}} è stato annullato. Ora si può creare un nuovo codice.",
+      "cancelFailed": "Impossibile annullare il ripristino. Riprova.",
+      "cancelNotKnown": "Non si sa se il ripristino sia stato annullato. Il suo stato qui sotto lo mostrerà appena Breeze potrà leggerlo di nuovo.",
+      "changed": "Non è stato annullato nulla: nel frattempo il ripristino è cambiato.",
+      "notRead": "Non è stato annullato nulla: impossibile leggere il ripristino. Riprova.",
+      "blocked": "Un altro ripristino di questo dispositivo non è terminato, quindi non può iniziarne uno nuovo.",
+      "blockedBelow": "Un altro ripristino di questo dispositivo non è terminato, quindi non può iniziarne uno nuovo. È mostrato qui sotto.",
+      "blockedNotRead": "Un altro ripristino di questo dispositivo non è terminato, quindi non può iniziarne uno nuovo. Non è stato possibile leggerlo. Crea di nuovo il codice per vederlo.",
+      "cancelAfter": "Dopo, questo ripristino si potrà annullare qui.",
+      "startedByPlan": "Questo ripristino fa parte dell’esecuzione di un piano di ripristino. Si può annullare solo lì.",
+      "startedByHost": "Questo ripristino viene eseguito su un host di ricostruzione. Non richiede alcun codice.",
+      "blockedEnded": "Un altro ripristino di questo dispositivo lo impediva ed è appena terminato. Crea di nuovo il codice."
+    }
   },
   "backupHealth": {
     "title": "Stato dei backup",
@@ -2184,7 +2231,7 @@
     },
     "storage": {
       "label": "Problema di archiviazione",
-      "hint": "Breeze non è riuscito a scrivere nella destinazione del backup, oppure l’autorizzazione al caricamento è scaduta. Verifica la configurazione dell’archiviazione, le credenziali e lo spazio libero."
+      "hint": "Breeze non è riuscito a scrivere nella destinazione del backup, oppure l’autorizzazione al caricamento è scaduta. Esegui Testa connessione sulla destinazione e verifica le credenziali e lo spazio libero."
     },
     "device_disk_low": {
       "label": "Spazio su disco insufficiente sul dispositivo",
@@ -2261,7 +2308,7 @@
     },
     "destination": {
       "title": "{{name}}: l’ultimo backup non è riuscito su {{failing}} dispositivi su {{total}}",
-      "refusing": "La destinazione di backup rifiuta le richieste o segnala che il bucket o i suoi oggetti mancano. Verifica che la chiave di accesso sia valida e possa scrivere, che il bucket esista ancora, e la sua policy e le regole del ciclo di vita. Poi testa la connessione.",
+      "refusing": "La destinazione di backup rifiuta le richieste o segnala che il bucket o i suoi oggetti mancano. Verifica che la chiave di accesso sia valida e possa scrivere, che il bucket esista ancora, e la sua policy e le regole del ciclo di vita. Poi esegui Testa connessione.",
       "link": "Apri i profili di backup per testare la connessione"
     }
   },

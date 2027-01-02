@@ -2,10 +2,12 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { act, render, screen } from '@testing-library/react';
 import { i18n, loadLocale } from '@/lib/i18n';
 
+import { useAuthStore } from '@/stores/auth';
 import RemoteAccessPage from './RemoteAccessPage';
 
 describe('RemoteAccessPage', () => {
   beforeEach(async () => {
+    useAuthStore.setState({ user: { id: 'u1', email: 'user@example.com', name: 'User', permissions: [{ resource: '*', action: '*' }] } } as never);
     await i18n.changeLanguage('en');
   });
 

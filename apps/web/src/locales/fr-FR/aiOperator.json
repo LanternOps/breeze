@@ -244,6 +244,7 @@
     "title": "Gérer le départ d'une personne",
     "close": "Fermer",
     "notAllowed": "Votre rôle ne permet pas de lancer cette recette.",
+    "missingPermissions": "Autorisations manquantes : {{permissions}}.",
     "unnamedContact": "Contact sans nom",
     "unnamedSite": "Site sans nom",
     "person": {

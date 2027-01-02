@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchWithAuth } from "../../stores/auth";
 import { navigateTo } from "@/lib/navigation";
 import { runAction, handleActionError } from "../../lib/runAction";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
+import { useListFocus } from "../shared/list/useListFocus";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 
@@ -63,8 +64,13 @@ export default function StripePaymentsIntegration() {
   const [apiKey, setApiKey] = useState("");
   const [confirmingDisconnect, setConfirmingDisconnect] = useState(false);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  // The form and the connection take each other's place: the button that did it goes with them.
+  const cardRef = useRef<HTMLElement>(null);
+  useListFocus(cardRef, t("stripePaymentsIntegration.onlinePayments"));
+
+  // `quiet` reads again behind the card, which stays with the button that was pressed.
+  const load = useCallback(async (quiet = false) => {
+    if (!quiet) setLoading(true);
     setLoadError(false);
     try {
       const res = await fetchWithAuth("/partner/stripe-connect");
@@ -108,7 +114,7 @@ export default function StripePaymentsIntegration() {
         onUnauthorized: UNAUTHORIZED,
       });
       setApiKey("");
-      await load();
+      await load(true);
     } catch (err) {
       handleActionError(
         err,
@@ -130,7 +136,7 @@ export default function StripePaymentsIntegration() {
         successMessage: t("stripePaymentsIntegration.refreshed"),
         onUnauthorized: UNAUTHORIZED,
       });
-      await load();
+      await load(true);
     } catch (err) {
       handleActionError(err, t("stripePaymentsIntegration.couldNotRefresh"));
     } finally {
@@ -149,7 +155,7 @@ export default function StripePaymentsIntegration() {
         successMessage: t("stripePaymentsIntegration.stripeDisconnected"),
         onUnauthorized: UNAUTHORIZED,
       });
-      await load();
+      await load(true);
     } catch (err) {
       handleActionError(
         err,
@@ -169,9 +175,9 @@ export default function StripePaymentsIntegration() {
       <button
         type="button"
         onClick={() => void refreshAccount()}
-        disabled={busy}
+        aria-disabled={busy || undefined}
         data-testid="stripe-connect-refresh-button"
-        className="inline-flex items-center justify-center rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
+        className="inline-flex items-center justify-center rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
       >
         {busy
           ? t("stripePaymentsIntegration.refreshing")
@@ -179,10 +185,12 @@ export default function StripePaymentsIntegration() {
       </button>
       <button
         type="button"
-        onClick={() => setConfirmingDisconnect(true)}
-        disabled={busy}
+        onClick={() => {
+          if (!busy) setConfirmingDisconnect(true);
+        }}
+        aria-disabled={busy || undefined}
         data-testid="stripe-disconnect-button"
-        className="inline-flex items-center justify-center rounded-md border border-destructive/40 px-4 py-2 text-sm font-medium text-destructive hover:bg-destructive/10 disabled:opacity-50"
+        className="inline-flex items-center justify-center rounded-md border border-destructive/40 px-4 py-2 text-sm font-medium text-destructive hover:bg-destructive/10 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
       >
         {busy
           ? t("stripePaymentsIntegration.working")
@@ -205,6 +213,7 @@ export default function StripePaymentsIntegration() {
 
   return (
     <section
+      ref={cardRef}
       className="rounded-lg border bg-card p-6 shadow-xs"
       data-testid="stripe-connect-card"
     >
@@ -405,9 +414,10 @@ export default function StripePaymentsIntegration() {
               />
               <button
                 type="submit"
-                disabled={busy || !apiKey.trim()}
+                disabled={!busy && !apiKey.trim()}
+                aria-disabled={busy || undefined}
                 data-testid="stripe-key-save-button"
-                className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
+                className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
               >
                 {busy
                   ? t("stripePaymentsIntegration.saving")

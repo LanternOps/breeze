@@ -144,7 +144,7 @@ describe('ScriptList on the shared list', () => {
       fireEvent.click(screen.getByTestId('script-bulk-delete-confirm'));
     });
     expect(fetchMock).not.toHaveBeenCalled();
-    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
     vi.useRealTimers();
     expect(JSON.parse(fetchMock.mock.calls[0]![1].body)).toEqual({ action: 'delete', ids: ['script-1', 'script-2'] });
   });

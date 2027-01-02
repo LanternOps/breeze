@@ -18,6 +18,7 @@ vi.mock('../shared/Toast', () => ({ showToast: mocks.showToast }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 
 import PartnerServicePrincipalsPage from './PartnerServicePrincipalsPage';
+import { leavingAsks } from '@/__tests__/leavingAsks';
 
 const PAST = '2020-03-04T12:00:00.000Z';
 const FUTURE = '2090-03-04T12:00:00.000Z';
@@ -209,9 +210,11 @@ describe('expiry and rate limit of a new key', () => {
   it('sends neither when both are left empty', async () => {
     await openIssue();
     type('Key name', 'Nightly');
+    expect(leavingAsks()).toBe(true);
     issue();
     await screen.findByText(ONE_TIME);
     expect(posted()).toEqual([{ name: 'Nightly' }]);
+    expect(leavingAsks()).toBe(false);
   });
 
   it('sends the instant picked and the number typed', async () => {

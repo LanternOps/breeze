@@ -652,7 +652,7 @@ describe('CorrelatedAlertGroups', () => {
 
 it.each([
   ['topology_site', 'Branch', '/discovery#topology/site/site-1'],
-  ['backup_workload', 'Microsoft 365 mail backup · Customer', '/backup'],
+  ['backup_workload', 'Microsoft 365 mail backup · Customer', '/backup#overview&health.source=provider'],
 ] as const)('links a %s correlation to its subject and omits device remediation', async (ownerKind, subjectName, href) => {
   vi.clearAllMocks();
   useOrgStore.setState({ serviceManagementMode: 'native', currentOrgId: 'org-1' });

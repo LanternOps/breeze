@@ -30,7 +30,7 @@ import {
 import { type LineUpdate, SrSaved, UnsavedOnBorder, fieldRing, pendingKey, seamless } from './quoteEditorShared';
 import { useHeldEdits } from '../shared/useHeldEdits';
 import { hasText, isTyped, useShownField, useUnsavedForm } from '../shared/draftWork';
-import { GhostRow, EditableLineRow, ReadonlyLineRow, moneyError, type LineRevealRequest } from './QuoteLineRows';
+import { GhostRow, EditableLineRow, ReadonlyLineRow, moneyError, FieldRefusal, type LineRevealRequest } from './QuoteLineRows';
 import { ContractBlockEditor } from './QuoteContractBlockEditor';
 import { TableBlockEditor, CalloutBlockEditor } from './QuoteStructuredBlockEditor';
 import { BILLABLE_DEVICE_ROLES, getDeviceRoleLabel, type DeviceRole } from '@/lib/deviceRoles';
@@ -385,7 +385,11 @@ export function BlockCard({
   const clearManualError = (field: 'qty' | 'price' | 'cost') =>
     setManualErrors((e) => { if (!(field in e)) return e; const n = { ...e }; delete n[field]; return n; });
 
+  const manualField = (field: 'name' | 'qty' | 'price' | 'cost') =>
+    sectionRef.current?.querySelector<HTMLInputElement>(`[data-testid="quote-manual-${field}-${block.id}"]`);
+
   const submitManual = async () => {
+    if (addLineBusy) return;
     const errs: { qty?: string; price?: string; cost?: string } = {};
     const qtyNum = Number(qty);
     if (!deviceSetOn && (!Number.isFinite(qtyNum) || qtyNum <= 0 || !Number.isInteger(qtyNum))) errs.qty = t('quotes.editor.errors.quantityWholeGreaterThanZero');
@@ -395,8 +399,10 @@ export function BlockCard({
     const costProblem = moneyError(cost, t('quotes.editor.errors.costZeroOrMore'), tooManyDecimals);
     if (costProblem) errs.cost = costProblem;
     setManualErrors(errs);
-    if (Object.keys(errs).length > 0) return;
+    const wrong = (['qty', 'price', 'cost'] as const).find((field) => errs[field]);
+    if (wrong) { manualField(wrong)?.focus(); return; }
     if (descriptorIncomplete) return;
+    const from = document.activeElement;
     const ok = await onAddManual(block.id, {
       name, description: desc, ...(deviceSetOn ? {} : { quantity: qty }), unitPrice: price, cost, sku, partNumber, taxable, recurrence, saveToCatalog,
       ...(deviceSetOn ? {
@@ -417,6 +423,9 @@ export function BlockCard({
       setTaxable(false); setRecurrence('one_time'); setSaveToCatalog(false); setAutoFilled(null);
       clearDeviceSet();
       priceAuthority.current = 'price';
+      // The button has nothing to add now; go on with the next line.
+      const at = document.activeElement;
+      if (!at || at === document.body || at === from) manualField('name')?.focus();
     }
   };
 
@@ -909,38 +918,34 @@ export function BlockCard({
                         className="min-h-9 w-full resize-y rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                       />
                     </label>
-                    {!deviceSetOn && <label className="block">
-                      <span className="mb-1 block text-xs text-muted-foreground">{t('quotes.editor.table.qty')}</span>
-                      <input
-                        type="number" min="1" step="1" value={qty}
-                        onChange={(e) => { setQty(e.target.value); clearManualError('qty'); }}
-                        aria-invalid={manualErrors.qty ? true : undefined}
-                        aria-describedby={manualErrors.qty ? `quote-manual-qty-error-${block.id}` : undefined}
-                        data-testid={`quote-manual-qty-${block.id}`}
-                        className={`h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring ${manualErrors.qty ? 'border-destructive' : ''}`}
-                      />
-                      {manualErrors.qty && (
-                        <span id={`quote-manual-qty-error-${block.id}`} className="mt-0.5 block text-xs text-destructive" data-testid={`quote-manual-qty-error-${block.id}`}>
-                          {manualErrors.qty}
-                        </span>
-                      )}
-                    </label>}
-                    <label className="block">
-                      <span className="mb-1 block text-xs text-muted-foreground">{t('quotes.editor.table.unitPrice')}</span>
-                      <input
-                        type="number" min="0" step="0.01" value={price}
-                        onChange={(e) => { onPriceChange(e.target.value); clearManualError('price'); }}
-                        aria-invalid={manualErrors.price ? true : undefined}
-                        aria-describedby={manualErrors.price ? `quote-manual-price-error-${block.id}` : undefined}
-                        data-testid={`quote-manual-price-${block.id}`}
-                        className={`h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring ${manualErrors.price ? 'border-destructive' : ''}`}
-                      />
-                      {manualErrors.price && (
-                        <span id={`quote-manual-price-error-${block.id}`} className="mt-0.5 block text-xs text-destructive" data-testid={`quote-manual-price-error-${block.id}`}>
-                          {manualErrors.price}
-                        </span>
-                      )}
-                    </label>
+                    {!deviceSetOn && <div>
+                      <label className="block">
+                        <span className="mb-1 block text-xs text-muted-foreground">{t('quotes.editor.table.qty')}</span>
+                        <input
+                          type="number" min="1" step="1" value={qty}
+                          onChange={(e) => { setQty(e.target.value); clearManualError('qty'); }}
+                          aria-invalid={manualErrors.qty ? true : undefined}
+                          aria-describedby={manualErrors.qty ? `quote-manual-qty-error-${block.id}` : undefined}
+                          data-testid={`quote-manual-qty-${block.id}`}
+                          className={`h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring ${manualErrors.qty ? 'border-destructive' : ''}`}
+                        />
+                      </label>
+                      <FieldRefusal id={`quote-manual-qty-error-${block.id}`} text={manualErrors.qty} className="mt-0.5" />
+                    </div>}
+                    <div>
+                      <label className="block">
+                        <span className="mb-1 block text-xs text-muted-foreground">{t('quotes.editor.table.unitPrice')}</span>
+                        <input
+                          type="number" min="0" step="0.01" value={price}
+                          onChange={(e) => { onPriceChange(e.target.value); clearManualError('price'); }}
+                          aria-invalid={manualErrors.price ? true : undefined}
+                          aria-describedby={manualErrors.price ? `quote-manual-price-error-${block.id}` : undefined}
+                          data-testid={`quote-manual-price-${block.id}`}
+                          className={`h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring ${manualErrors.price ? 'border-destructive' : ''}`}
+                        />
+                      </label>
+                      <FieldRefusal id={`quote-manual-price-error-${block.id}`} text={manualErrors.price} className="mt-0.5" />
+                    </div>
                     <label className="block">
                       <span className="mb-1 block text-xs text-muted-foreground">{t('quotes.editor.line.billing')}</span>
                       <select
@@ -1059,22 +1064,20 @@ export function BlockCard({
                         </span>
                       )}
                     </label>
-                    <label className="block">
-                      <span className="mb-1 block text-xs text-muted-foreground">{t('quotes.editor.line.unitCost')}</span>
-                      <input
-                        type="number" min="0" step="0.01" value={cost}
-                        onChange={(e) => { onCostChange(e.target.value); clearManualError('cost'); }}
-                        aria-invalid={manualErrors.cost ? true : undefined}
-                        aria-describedby={manualErrors.cost ? `quote-manual-cost-error-${block.id}` : undefined}
-                        data-testid={`quote-manual-cost-${block.id}`}
-                        className={`h-9 w-full rounded-md border bg-background px-3 text-right text-sm tabular-nums focus:outline-hidden focus:ring-2 focus:ring-ring ${manualErrors.cost ? 'border-destructive' : ''}`}
-                      />
-                      {manualErrors.cost && (
-                        <span id={`quote-manual-cost-error-${block.id}`} className="mt-0.5 block text-xs text-destructive" data-testid={`quote-manual-cost-error-${block.id}`}>
-                          {manualErrors.cost}
-                        </span>
-                      )}
-                    </label>
+                    <div>
+                      <label className="block">
+                        <span className="mb-1 block text-xs text-muted-foreground">{t('quotes.editor.line.unitCost')}</span>
+                        <input
+                          type="number" min="0" step="0.01" value={cost}
+                          onChange={(e) => { onCostChange(e.target.value); clearManualError('cost'); }}
+                          aria-invalid={manualErrors.cost ? true : undefined}
+                          aria-describedby={manualErrors.cost ? `quote-manual-cost-error-${block.id}` : undefined}
+                          data-testid={`quote-manual-cost-${block.id}`}
+                          className={`h-9 w-full rounded-md border bg-background px-3 text-right text-sm tabular-nums focus:outline-hidden focus:ring-2 focus:ring-ring ${manualErrors.cost ? 'border-destructive' : ''}`}
+                        />
+                      </label>
+                      <FieldRefusal id={`quote-manual-cost-error-${block.id}`} text={manualErrors.cost} className="mt-0.5" />
+                    </div>
                     <label className="block">
                       <span className="mb-1 block text-xs text-muted-foreground">{t('quotes.editor.line.markupPercent')}</span>
                       <input
@@ -1110,10 +1113,11 @@ export function BlockCard({
                       // A line needs a name OR a description (mirrors the API + addManual
                       // refine). Gating on description alone silently blocked valid
                       // name-only lines like a titled SKU with no prose.
-                      disabled={addLineBusy || (!name.trim() && !desc.trim()) || descriptorIncomplete}
+                      disabled={(!name.trim() && !desc.trim()) || descriptorIncomplete}
+                      aria-disabled={addLineBusy}
                       aria-busy={addLineBusy}
                       data-testid={`quote-manual-add-${block.id}`}
-                      className="inline-flex h-9 items-center justify-center gap-1.5 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                      className="inline-flex h-9 items-center justify-center gap-1.5 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50 aria-disabled:opacity-50"
                     >
                       {addLineBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
                       {addLineBusy ? t('quotes.editor.actions.adding') : t('quotes.editor.actions.addLine')}

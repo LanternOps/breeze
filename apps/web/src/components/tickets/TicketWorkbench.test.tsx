@@ -222,6 +222,7 @@ describe('TicketWorkbench — organization record link', () => {
   // The device moved from the header meta line to the situation column's
   // endpoint panel (focus layout); the hostname still links to the device.
   it('links the endpoint panel hostname to /devices/:id (ui-flow W03)', async () => {
+    authState.permissions = [...TECHNICIAN, { resource: 'devices', action: 'read' }];
     mockTicketApi({ 'tk-1': makeTicket({ deviceId: 'dev-1', deviceHostname: 'DESKTOP-123' }) });
     render(<TicketWorkbench ticketId="tk-1" />);
     await screen.findByTestId('ticket-workbench');
@@ -2793,7 +2794,7 @@ describe('TicketWorkbench device link/unlink', () => {
 });
 
 describe('TicketWorkbench device link/change (#8962)', () => {
-  beforeEach(() => { vi.clearAllMocks(); });
+  beforeEach(() => { vi.clearAllMocks(); authState.permissions = [...TECHNICIAN, { resource: 'devices', action: 'read' }]; });
 
   const DEVICES = [
     { id: 'dev-7', hostname: 'DESK-7', displayName: null, osType: 'windows', status: 'online' },
@@ -2899,6 +2900,7 @@ describe('TicketWorkbench requester editing + device link', () => {
   }
 
   it('renders the device hostname as a link to the device page', async () => {
+    authState.permissions = [...TECHNICIAN, { resource: 'devices', action: 'read' }];
     mockTicketApi({ 'tk-1': makeTicket({ deviceId: 'dev-1', deviceHostname: 'DESKTOP-123' }) });
     render(<TicketWorkbench ticketId="tk-1" assignees={[]} />);
 
@@ -3388,6 +3390,7 @@ describe('TicketWorkbench create-invoice blocked by currency (#3776)', () => {
   // Review #1 (#3776): rate-less entries are never billed at zero; the response
   // lists them under missingRate so the tech can set a rate and try again.
   it('lists missingRate entries from a partial success with a link to set a rate', async () => {
+    authState.permissions = [{ resource: '*', action: '*' }];
     const ticket = makeTicket({ id: 'tk-1' });
     fetchMock.mockImplementation(async (input, init) => {
       const url = String(input);
@@ -3407,13 +3410,22 @@ describe('TicketWorkbench create-invoice blocked by currency (#3776)', () => {
     await clickCreateInvoice();
     const row = await screen.findByTestId('ticket-invoice-missing-rate-te-9');
     expect(row.textContent).toContain('Unrated work');
-    expect(row.textContent).toContain('1.50');
+    expect(row).toHaveTextContent('Hours: 1.5');
     expect(navigateTo).not.toHaveBeenCalled();
-    expect(screen.getByTestId('ticket-invoice-set-rate').getAttribute('href')).toBe('/timesheet');
+    expect(screen.getByTestId('ticket-invoice-set-rate-te-9').getAttribute('href')).toBe('/timesheet');
     expect(screen.getByTestId('ticket-invoice-open-draft').getAttribute('href')).toBe('/billing/invoices/inv-1');
+    // The draft exists: creating the invoice again alone would put the same work on a second one.
+    const dialog = screen.getByTestId('ticket-invoice-blocked');
+    expect(dialog).toHaveTextContent(/delete the draft and create the invoice again, or issue the draft and create a second invoice/);
+    expect(dialog).not.toHaveTextContent(/set a rate and create the invoice again/);
+    // A press beside it keeps the list: reading it again would make a second draft.
+    fireEvent.mouseDown(screen.getByRole('dialog').parentElement!);
+    fireEvent.click(screen.getByRole('dialog').parentElement!);
+    expect(screen.getByTestId('ticket-invoice-blocked')).toBeInTheDocument();
   });
 
   it('on 409 ALL_MISSING_RATE leads from each entry to the week and technician it stands on (F4)', async () => {
+    authState.permissions = [{ resource: '*', action: '*' }];
     const ticket = makeTicket({ id: 'tk-1' });
     fetchMock.mockImplementation(async (input, init) => {
       const url = String(input);
@@ -3431,12 +3443,13 @@ describe('TicketWorkbench create-invoice blocked by currency (#3776)', () => {
     await screen.findByTestId('ticket-workbench');
     await clickCreateInvoice();
     await screen.findByTestId('ticket-invoice-missing-rate-te-9');
-    expect(screen.getByTestId('ticket-invoice-set-rate-te-9').getAttribute('href')).toBe('/timesheet#week=2026-06-08&tech=u-4');
-    expect(screen.queryByTestId('ticket-invoice-set-rate')).toBeNull();
+    expect(screen.getByTestId('ticket-invoice-set-rate-te-9').getAttribute('href')).toBe('/timesheet#week=2026-06-08&tech=u-4&entry=te-9');
+    // Several entries need a rate, and the list stands only here.
+    expect(screen.getByTestId('ticket-invoice-set-rate-te-9')).toHaveAttribute('target', '_blank');
     expect(navigateTo).not.toHaveBeenCalled();
   });
 
-  it('on 409 ALL_MISSING_RATE lists the entries with the set-rate link and no draft link', async () => {
+  it('on 409 ALL_MISSING_RATE says who can set the rate to a person who may not, and links to no draft', async () => {
     const ticket = makeTicket({ id: 'tk-1' });
     fetchMock.mockImplementation(async (input, init) => {
       const url = String(input);
@@ -3454,7 +3467,10 @@ describe('TicketWorkbench create-invoice blocked by currency (#3776)', () => {
     await screen.findByTestId('ticket-workbench');
     await clickCreateInvoice();
     await screen.findByTestId('ticket-invoice-missing-rate-te-9');
-    expect(screen.getByTestId('ticket-invoice-set-rate')).toBeTruthy();
+    expect(screen.queryByTestId('ticket-invoice-set-rate-te-9')).toBeNull();
+    expect(screen.getByTestId('ticket-invoice-rate-rights')).toBeInTheDocument();
+    expect(screen.getByTestId('ticket-invoice-blocked')).toHaveTextContent(/set a rate and create the invoice again/);
+    expect(screen.getByTestId('ticket-invoice-blocked')).not.toHaveTextContent(/delete the draft/);
     expect(screen.queryByTestId('ticket-invoice-open-draft')).toBeNull();
     expect(screen.queryByTestId(/^ticket-assemble-in-/)).toBeNull();
     expect(navigateTo).not.toHaveBeenCalled();

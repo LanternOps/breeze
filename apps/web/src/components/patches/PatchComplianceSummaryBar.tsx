@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import { AlertTriangle, FileText, Loader2, RefreshCw, RotateCcw, Shield } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
@@ -84,14 +85,20 @@ export interface PatchComplianceSummaryBarProps {
   exporting: boolean;
   /** False in the all-organizations view with no ring: the report needs one organization. */
   canExport: boolean;
+  /** True once it is known that the role does not grant reports:export, which the report's routes ask for. */
+  exportDenied?: boolean;
   onExport(): void;
   onRefresh(): void;
 }
 
 /** The compliance tab's summary strip: the totals of every device in scope, the report export and Refresh. */
-export function PatchComplianceSummaryBar({ summary, loading, exporting, canExport, onExport, onRefresh }: PatchComplianceSummaryBarProps) {
+export function PatchComplianceSummaryBar({ summary, loading, exporting, canExport, exportDenied = false, onExport, onRefresh }: PatchComplianceSummaryBarProps) {
   const { t } = useTranslation('patches');
   const { notScanned } = summary.counts;
+  const exportReasonId = useId();
+  const exportReason = exportDenied
+    ? t('patchComplianceView.export.noPermission')
+    : canExport ? undefined : t('patchComplianceView.export.selectOrganization');
   const measuredDevices = summary.totalDevices - notScanned;
   const nonCompliantCount = measuredDevices - summary.compliantDevices;
   return (
@@ -148,13 +155,17 @@ export function PatchComplianceSummaryBar({ summary, loading, exporting, canExpo
           </span>
         )}
       </div>
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        {exportDenied && <span id={exportReasonId} className="text-xs text-muted-foreground">{exportReason}</span>}
         <button
           type="button"
-          onClick={onExport}
-          disabled={exporting || !canExport}
-          title={!canExport ? t('patchComplianceView.export.selectOrganization') : undefined}
-          className="inline-flex h-8 items-center gap-1.5 rounded-md border bg-background px-3 text-xs font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+          onClick={exportDenied ? undefined : onExport}
+          disabled={exporting || (!canExport && !exportDenied)}
+          // Not `disabled`: the reason must be found with the keyboard too.
+          aria-disabled={exportDenied || undefined}
+          aria-describedby={exportDenied ? exportReasonId : undefined}
+          title={exportReason}
+          className="inline-flex h-8 items-center gap-1.5 rounded-md border bg-background px-3 text-xs font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-background"
         >
           {exporting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileText className="h-3.5 w-3.5" />}
           {t('patchComplianceView.actions.export')}

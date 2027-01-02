@@ -3,7 +3,7 @@
     "title": "Importa ticket",
     "subtitle": "Porta in Breeze i ticket di un altro help desk, una sorgente alla volta.",
     "loading": "Caricamento…",
-    "denied": "L'importazione dei ticket è disponibile per gli amministratori del partner con accesso a tutte le organizzazioni.",
+    "denied": "Per importare i ticket servono l'autorizzazione a visualizzare e modificare le organizzazioni e l'accesso a tutte le organizzazioni.",
     "back": "Torna ai ticket",
     "allSources": "Tutte le sorgenti",
     "currentSource": "Sorgente: {{label}}",
@@ -406,7 +406,7 @@
   },
   "close": {
     "title": "Chiudi la finestra",
-    "intro": "Quando la posta punta a Breeze, chiudi la finestra. Ogni organizzazione riceve allora il riepilogo dell'importazione.",
+    "intro": "Quando la posta punta a Breeze, chiudi la finestra. Questa pagina mostra allora ciò che è stato importato per ogni organizzazione. Ai clienti non viene inviato nulla.",
     "noWindow": "Questa sorgente non ha alcuna finestra di migrazione.",
     "runActive": "Un'esecuzione è ancora in corso: si ferma alla chiusura della finestra.",
     "liveCounts": "Importato finora (la finestra termina il {{ends}}):",

@@ -149,6 +149,9 @@ export default function DeviceLifecycleTab({
             type="button"
             role="switch"
             aria-checked={enabled}
+            aria-label={i18n.t(
+              "policies:configurationPolicies.featureTabs.deviceLifecycleTab.permanentlyDeleteRemovedDevices",
+            )}
             data-testid="device-lifecycle-tab-enabled-toggle"
             onClick={() => setEnabled((prev) => !prev)}
             className={`relative inline-flex h-6 w-11 items-center rounded-full border transition ${enabled ? "bg-red-500/80" : "bg-muted"}`}

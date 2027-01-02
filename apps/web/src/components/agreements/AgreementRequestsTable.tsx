@@ -296,7 +296,7 @@ export default function AgreementRequestsTable({
     return needle === '' || [templateLabel(row), row.label, orgNames[row.orgId]].some((text) => text?.toLowerCase().includes(needle));
   }, [templateLabel, orgNames]);
 
-  const { requestClose, discardDialog } = useDiscardGuard({ dirty: voidReason.trim() !== '', busy: voidBusy, onClose: () => setVoiding(null) });
+  const { requestClose, discardDialog } = useDiscardGuard({ dirty: voiding !== null && voidReason.trim() !== '', busy: voidBusy, onClose: () => setVoiding(null) });
 
   return (
     <>

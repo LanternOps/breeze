@@ -83,6 +83,7 @@ export default function ScriptAiPanel({ bridge }: ScriptAiPanelProps) {
           <button
             type="button"
             onClick={closePanel}
+            aria-label={t('common:actions.close')}
             className="flex h-7 w-7 items-center justify-center rounded-md hover:bg-muted"
           >
             <X className="h-4 w-4" />

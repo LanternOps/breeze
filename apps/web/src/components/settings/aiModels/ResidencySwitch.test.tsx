@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { jsonRes } from './testFixtures';
 
 const fetchWithAuth = vi.fn();
@@ -30,6 +30,26 @@ describe('ResidencySwitch', () => {
     })));
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' })));
     expect(onSaved).toHaveBeenCalled();
+  });
+
+  it('the question closes with the answer; the switch has its new position and is free once the list was read', async () => {
+    fetchWithAuth
+      .mockResolvedValueOnce(jsonRes({ unavailableSurfaces: ['chat'], affectedOrgOverrides: [] }))
+      .mockResolvedValueOnce(jsonRes({ residencyRequired: true, impact: { unavailableSurfaces: ['chat'] } }));
+    let end!: () => void;
+    render(<ResidencySwitch required={false} onSaved={() => new Promise<void>((resolve) => { end = resolve; })} />);
+    const control = screen.getByTestId('ai-residency-switch');
+    fireEvent.click(control);
+    const submit = await screen.findByTestId('ai-residency-confirm-submit');
+    fireEvent.click(submit);
+    fireEvent.click(submit);
+    await waitFor(() => expect(screen.queryByTestId('ai-residency-confirm')).toBeNull());
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
+    expect(fetchWithAuth).toHaveBeenCalledTimes(2);
+    expect(control).toBeChecked();
+    expect(control).toBeDisabled();
+    await act(async () => end());
+    expect(control).toBeEnabled();
   });
 
   it('turning on with no impact PUTs directly without acknowledgeImpact', async () => {

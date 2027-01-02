@@ -188,7 +188,7 @@
       "notice": "{{name}} recebe um aviso por e-mail. Ele não contém o seu texto.",
       "inPortal": "{{name}} pode ler o seu texto no portal.",
       "nothingSent": "Nada é enviado: nenhum provedor de e-mail está configurado.",
-      "mailboxOnly": "Nenhum provedor de e-mail está configurado: {{name}} recebe um aviso somente por uma caixa de correio do Microsoft 365 conectada. Ele não contém o seu texto.",
+      "mailboxOnly": "Nenhum provedor de e-mail está configurado: {{name}} recebe um aviso somente se uma caixa de correio do Microsoft 365 estiver conectada. Ele não contém o seu texto.",
       "wholeText": "{{name}} recebe o seu texto por e-mail.",
       "someEmail": "{{name}} recebe um e-mail sobre a sua resposta."
     }
@@ -294,7 +294,8 @@
     "partsCount_one": "Peças ({{count}})",
     "partsCount_other": "Peças ({{count}})",
     "starting": "Iniciando…",
-    "startTimer": "Iniciar timer",
+    "startTimer": "Iniciar cronômetro",
+    "stopTimer": "Parar cronômetro",
     "logTime": "Registrar tempo",
     "minutes": "Minutos",
     "minutesMissing": "Informe os minutos trabalhados, 1 ou mais.",
@@ -319,12 +320,14 @@
     "descriptionPlaceholder": "Descrição (opcional)",
     "techFallback": "Técnico",
     "running": "em execução",
+    "invoiced": "Faturado",
+    "openOnTimesheet": "{{day}}: abrir esta entrada na folha de ponto",
     "entryCount_one": "{{count}} entrada",
     "entryCount_other": "{{count}} entradas",
     "entriesShown": "As {{shown}} entradas mais recentes de {{total}}",
     "showMoreEntries": "Mostrar mais entradas",
     "toast": {
-      "startTimerFailed": "Falha ao iniciar timer.",
+      "startTimerFailed": "Falha ao iniciar o cronômetro.",
       "logFailed": "Falha ao registrar tempo",
       "logged": "Tempo registrado",
       "logFailedSentence": "Falha ao registrar tempo.",
@@ -351,6 +354,17 @@
     },
     "deleteEntryWithDescription": "Excluir a entrada de tempo de {{duration}} de {{tech}}: {{description}}",
     "noteInvoiceCue": "Os clientes veem esta observação na fatura, a menos que suas configurações de faturamento ocultem observações."
+  },
+  "timerActions": {
+    "noRunningTimer": "Nenhum cronômetro está em andamento.",
+    "ticketNotFound": "Esse chamado não existe mais.",
+    "approvedImmutable": "Entradas aprovadas só podem ser alteradas por um administrador.",
+    "entryRunning": "Já há um cronômetro em andamento. Pare-o primeiro.",
+    "ticketWrongPartner": "Esse chamado pertence a outro parceiro.",
+    "started": "Cronômetro iniciado",
+    "stopFailed": "Falha ao parar o cronômetro",
+    "entrySaved": "Entrada de tempo salva",
+    "heldForApproval": "Este tempo aguarda a aprovação do cliente antes de poder ser faturado."
   },
   "inboundReviewQueue": {
     "title": "Fila de revisão",
@@ -388,7 +402,7 @@
       "noSender": "Este e-mail não tem um endereço de remetente utilizável, então não pode virar chamado. Dispense-o ou acompanhe fora do sistema."
     },
     "reason": {
-      "unknownSender": "O remetente não corresponde a um cliente, a um usuário do portal nem a um contato de exatamente uma organização.",
+      "unknownSender": "Não foi possível determinar um cliente para este remetente.",
       "notVerified": "Não foi possível verificar o remetente (SPF, DKIM, DMARC).",
       "checkFailed": "A verificação do remetente falhou (DMARC). O endereço pode ser falso.",
       "otherDomain": "A verificação do remetente era de um domínio diferente do que está no endereço do remetente.",
@@ -693,9 +707,7 @@
       "openDraft": "Abrir o rascunho",
       "allMissingRate": "Nada pôde ser faturado: todos os lançamentos de tempo faturáveis deste ticket estão sem valor por hora.",
       "missingRateHeading": "Lançamentos de tempo sem valor por hora (não faturados — defina um valor e crie a fatura novamente):",
-      "missingRateEntry": "{{description}} — {{hours}} h",
-      "setRate": "Definir um valor na folha de horas",
-      "setRateFor": "Definir um valor na folha de horas para {{description}}",
+      "missingRateDraftExists": "Os lançamentos de tempo abaixo não têm valor por hora, por isso não estão no rascunho. Primeiro defina um valor. Depois exclua o rascunho e crie a fatura novamente, ou emita o rascunho e crie uma segunda fatura para o restante.",
       "heldForHourBlock_one": "{{count}} lançamento de tempo ({{hours}} horas) está retido para o banco de horas desta organização e será cobrado quando o período do banco for encerrado.",
       "heldForHourBlock_other": "{{count}} lançamentos de tempo ({{hours}} horas) estão retidos para o banco de horas desta organização e serão cobrados quando o período do banco for encerrado."
     },
@@ -823,6 +835,7 @@
     "aiDraft": {
       "kindReply": "Resposta gerada por IA",
       "kindResolutionNote": "Nota de resolução gerada por IA",
+      "waiting": "Rascunho de IA pendente",
       "sendAsMe": "Enviar como eu",
       "sending": "Enviando…",
       "discard": "Descartar",
@@ -978,7 +991,8 @@
     "minimum": "Mínimo de {{minutes}} min",
     "missingRate": "Faturável · tarifa não configurada",
     "recalculated": "O faturamento é recalculado para este tipo de trabalho ao salvar.",
-    "unavailable": "Resultado do faturamento indisponível"
+    "unavailable": "Resultado do faturamento indisponível",
+    "setByHand": "Cobrança definida manualmente"
   },
   "ticketApproval": {
     "errors": {
@@ -1058,7 +1072,7 @@
       },
       "cancel": "Cancelar solicitação",
       "cancelConfirmTitle": "Cancelar esta solicitação de aprovação?",
-      "cancelConfirmMessage": "O cliente não poderá mais responder. O tempo já retido continua retido até que você solicite novamente ou dê baixa nele.",
+      "cancelConfirmMessage": "O cliente não poderá mais responder a esta solicitação. O tempo retido é verificado novamente na hora: o que agora atende às regras de aprovação é liberado para faturamento. O restante continua retido, e o cliente recebe uma nova solicitação para ele.",
       "cancelled": "Solicitação de aprovação cancelada",
       "cancelFailed": "Não foi possível cancelar a solicitação",
       "reask": "Solicitar novamente",
@@ -1093,7 +1107,8 @@
       "writeOffFailed": "Não foi possível dar baixa no tempo"
     },
     "timer": {
-      "startNonBillable": "Iniciar como não faturável"
+      "startNonBillable": "Iniciar como não faturável",
+      "openApprovals": "Abrir Aprovações"
     },
     "loadError": "Não foi possível carregar as aprovações do cliente",
     "retry": "Tentar novamente"

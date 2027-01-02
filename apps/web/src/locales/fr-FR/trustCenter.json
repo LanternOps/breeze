@@ -6,5 +6,23 @@
     "unpublishedNote": "Publiez votre page pour activer l’exportation.",
     "failed": "Impossible de télécharger l’exportation. Réessayez.",
     "publishedOnlyNote": "Exporte ce que montre votre page publique."
-  }
+  },
+  "conflict": {
+    "title": "« {{field}} » a été modifié ailleurs entre-temps. Choisissez la valeur à conserver.",
+    "saved": "Enregistré actuellement",
+    "own": "Votre saisie",
+    "useSaved": "Utiliser la valeur enregistrée",
+    "keepMine": "Conserver la mienne",
+    "takenOver": "Modifié ailleurs entre-temps et mis à jour ici : {{fields}}.",
+    "empty": "Vide",
+    "unread": "La page a été modifiée entre-temps et n'a pas pu être relue. Rien n'a été enregistré et votre texte est conservé. Enregistrez à nouveau dans un instant.",
+    "changedAgain": "La page a encore été modifiée pendant l'enregistrement. Rien n'a été enregistré et votre texte est conservé. Enregistrez à nouveau.",
+    "switchSetBack": "Ce réglage a été modifié ailleurs entre-temps ; votre interrupteur a donc été remis à sa position précédente. Vérifiez l'état actuel, puis recommencez.",
+    "declarationChanged": "Cette déclaration a été modifiée ailleurs entre-temps et n'a pas été retirée. Vérifiez d'abord la déclaration actuelle.",
+    "switchUnread": "La page a été modifiée entre-temps et n'a pas pu être relue ; votre interrupteur a donc été remis à sa position précédente. Réessayez dans un instant.",
+    "switchChangedAgain": "La page a encore été modifiée pendant l'enregistrement de votre interrupteur ; il a donc été remis à sa position précédente. Recommencez.",
+    "pageChanged": "La page a été modifiée ailleurs entre-temps ; rien n'a donc été enregistré. Vérifiez l'état actuel, puis réessayez.",
+    "notSavedAway": "{{section}} : non enregistré. La page du Centre de confiance a été modifiée ailleurs entre-temps. Ouvrez le Centre de confiance et saisissez à nouveau votre modification."
+  },
+  "rereadFailed": "La page n'a pas pu être relue. L'affichage peut être obsolète ; votre texte non enregistré est conservé."
 }

@@ -3,6 +3,7 @@ import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import { useIsOrganizationScope } from '../../lib/partnerOnlyFeatures';
+import { usePermissions } from '../../lib/permissions';
 import { ActionError, handleActionError } from '../../lib/runAction';
 import { useTicketAction, useTicketMessageText } from './ticketActionContext';
 import { broadcastBillingChanged } from '../../lib/timerActions';
@@ -59,6 +60,8 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
   // Parts and the catalog are partner-only on the API; skip both for an
   // organization-scope token (#13578) and render nothing.
   const orgScope = useIsOrganizationScope();
+  // The catalog has a permission of its own: without it a part is typed by hand.
+  const mayReadCatalog = usePermissions().can('catalog', 'read');
   const [parts, setParts] = useState<PartRow[]>([]);
   // True only after a read of THIS ticket's list succeeded: until then an empty
   // `parts` means "not read", never "no parts" (#14905).
@@ -99,8 +102,7 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
   const [pendingDelete, setPendingDelete] = useState<PartRow | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   // Optional catalog link (#1368): pick an item to prefill description/price/cost
-  // and record ticket_parts.catalog_item_id. Catalog + ticket parts share the
-  // partner/system scope gate, so anyone who can edit parts can read the catalog.
+  // and record ticket_parts.catalog_item_id.
   const [catalog, setCatalog] = useState<CatalogItem[]>([]);
   const [catalogItemId, setCatalogItemId] = useState<string | null>(null);
   // The picker searches the whole catalog, so a pick need not be in `catalog`.
@@ -135,7 +137,7 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
     setCatalog(body.data as CatalogItem[]);
     setCatalogFailed(false);
   }, []);
-  useEffect(() => { if (!orgScope) void loadCatalog(); }, [orgScope, loadCatalog]);
+  useEffect(() => { if (!orgScope && mayReadCatalog) void loadCatalog(); }, [orgScope, mayReadCatalog, loadCatalog]);
 
   // A form left open when the ticket turns read-only (merged while editing)
   // stops rendering; nothing on it could save.
@@ -146,7 +148,7 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
     : null;
   // A stored link beyond the loaded items: read its name. The link is shown, and
   // can be removed, also while the name is unknown.
-  const unnamedLink = showForm && catalogItemId && !linkedItem ? catalogItemId : null;
+  const unnamedLink = showForm && mayReadCatalog && catalogItemId && !linkedItem ? catalogItemId : null;
   useEffect(() => {
     if (!unnamedLink) return;
     let current = true;
@@ -453,7 +455,7 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
                   {t('ticketPartsCard.unlink')}
                 </button>
               </div>
-            ) : catalogFailed ? (
+            ) : !mayReadCatalog ? null : catalogFailed ? (
               <ReadFailed testId="ticket-parts-catalog-error" message={t('ticketPartsCard.catalogUnread')} onRetry={() => loadCatalog()} />
             ) : catalog.length > 0 && (
               <CatalogItemPicker

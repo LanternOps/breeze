@@ -3,8 +3,9 @@ import { useEffect, useLayoutEffect, type RefObject } from 'react';
 const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
 /**
- * Below 640px the whole ticket workbench scrolls, with the tab bar pinned to
- * its top and the composer zone pinned to its bottom. Mirrors their heights
+ * Below 640px and in a low window the whole ticket workbench scrolls, the AI
+ * cards with the conversation that they end. Only the tab bar stays pinned to its
+ * top and the composer to its bottom. Mirrors their heights
  * into the workbench's `scroll-padding`, so a message brought into view (a
  * `&comment=` link, scrollWithinNearest) or a focused control lands in the
  * band between them instead of under the composer (#14081). Where the

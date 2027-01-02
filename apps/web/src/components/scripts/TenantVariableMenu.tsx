@@ -1,9 +1,251 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { Braces } from 'lucide-react';
 import { variableToken } from '@breeze/shared';
 import { useTranslation } from 'react-i18next';
+import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { cn } from '@/lib/utils';
 import type { TenantVariableEntry } from '@/lib/tenantVariableTokens';
+import { useMenuKeyboard } from '../billing/shared/menuKeyboard';
+import { armGestureTailGuard, armTouchTailGuard } from '../shared/Dialog';
+
+export interface VariableMenuRow {
+  /** What `onSelect` gets. */
+  id: string;
+  label: string;
+  /** Second line, e.g. the token. */
+  detail: string;
+  disabled?: boolean;
+  /** Why the row is as it is, in amber. */
+  reason?: string;
+}
+
+export interface VariableMenuGroup {
+  id: string;
+  /** Heading above the rows; without one the rows stand alone. */
+  label?: string;
+  rows: VariableMenuRow[];
+}
+
+const MENU_WIDTH_PX = 288;
+const MENU_MAX_HEIGHT_PX = 320;
+const MENU_GAP_PX = 4;
+const EDGE_PX = 8;
+
+/**
+ * The menu of variables, for scripts and for software: a button, and a list of
+ * rows in groups. Its keys are those of `ActionMenu` (which has no groups and
+ * no empty state): focus goes into the menu when it opens, the arrows, Home and
+ * End move between the rows that can be picked, Tab and Escape close it and go
+ * back to the button, and ArrowDown on the button opens it. After a choice the
+ * focus is on the button when `onSelect` runs; a caller with a field moves it on.
+ *
+ * It is drawn at the end of the page, so a dialog that scrolls cannot cut it off,
+ * and never past the edge of the window.
+ */
+export function VariableMenu({
+  groups,
+  onSelect,
+  emptyText,
+  trigger,
+  triggerTitle,
+  triggerClassName,
+}: {
+  groups: VariableMenuGroup[];
+  onSelect: (id: string) => void;
+  /** Shown in the menu when there is no row. */
+  emptyText?: string;
+  trigger: ReactNode;
+  /** Tooltip of the button, and the name of the menu. */
+  triggerTitle: string;
+  triggerClassName?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const menuId = useId();
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const close = () => setOpen(false);
+  const { listRef, onKeyDown: onMenuKeyDown } = useMenuKeyboard(open, close);
+  const shown = groups.filter((group) => group.rows.length > 0);
+  const nothingToPick = !shown.some((group) => group.rows.some((row) => !row.disabled));
+  const pressedBy = useRef('mouse');
+
+  // With nothing to pick the menu itself has the focus, so that the reason is
+  // read and its keys work. Rows that are read while it is open can come or go.
+  useEffect(() => {
+    const menu = listRef.current;
+    if (!open || !menu) return;
+    const active = document.activeElement;
+    if (active !== menu && menu.contains(active)) return;
+    (menu.querySelector<HTMLElement>('[role="menuitem"]:not([disabled])') ?? menu).focus();
+  }, [open, groups, listRef]);
+
+  const [style, setStyle] = useState<CSSProperties>({ top: 0, left: 0 });
+  // The focus can come before the height is known: its row must not stay below the edge.
+  useLayoutEffect(() => {
+    const active = document.activeElement;
+    if (open && active instanceof HTMLElement && active !== listRef.current && listRef.current?.contains(active)) scrollWithinNearest(active);
+  }, [open, style.maxHeight, listRef]);
+  useLayoutEffect(() => {
+    if (!open) return;
+    const place = () => {
+      const rect = triggerRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      const width = Math.min(MENU_WIDTH_PX, window.innerWidth - 2 * EDGE_PX);
+      const wanted = Math.min(MENU_MAX_HEIGHT_PX, listRef.current?.scrollHeight ?? 0);
+      const below = window.innerHeight - rect.bottom - MENU_GAP_PX - EDGE_PX;
+      const above = rect.top - MENU_GAP_PX - EDGE_PX;
+      const flip = wanted > below && above > below;
+      setStyle({
+        width,
+        left: Math.max(EDGE_PX, Math.min(rect.right - width, window.innerWidth - width - EDGE_PX)),
+        maxHeight: Math.min(MENU_MAX_HEIGHT_PX, Math.max(0, flip ? above : below)),
+        ...(flip ? { bottom: window.innerHeight - rect.top + MENU_GAP_PX } : { top: rect.bottom + MENU_GAP_PX }),
+      });
+    };
+    place();
+    window.addEventListener('scroll', place, true);
+    window.addEventListener('resize', place);
+    return () => {
+      window.removeEventListener('scroll', place, true);
+      window.removeEventListener('resize', place);
+    };
+  }, [open, listRef]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointer = (e: PointerEvent) => {
+      if (!listRef.current?.contains(e.target as Node) && !triggerRef.current?.contains(e.target as Node)) setOpen(false);
+    };
+    // Ahead of the dialog around it, which would close too.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      setOpen(false);
+      triggerRef.current?.focus();
+    };
+    document.addEventListener('pointerdown', onPointer, true);
+    document.addEventListener('keydown', onKey, true);
+    return () => {
+      document.removeEventListener('pointerdown', onPointer, true);
+      document.removeEventListener('keydown', onKey, true);
+    };
+  }, [open, listRef]);
+
+  /** The Enter that opened the menu, still held, must not pick, and the one that picked must not open. */
+  const isHeldEnter = (event: ReactKeyboardEvent) => {
+    if (event.key !== 'Enter' || !event.repeat) return false;
+    event.preventDefault();
+    return true;
+  };
+
+  const onKeyDown = (event: ReactKeyboardEvent) => {
+    if (isHeldEnter(event)) return;
+    if (event.key === 'Tab') {
+      // The menu stands at the end of the page: Tab goes on from the button.
+      triggerRef.current?.focus();
+      setOpen(false);
+      return;
+    }
+    onMenuKeyDown(event);
+  };
+
+  const choose = (row: VariableMenuRow, event: ReactMouseEvent) => {
+    // The rest of a double click or double tap must not press what lies under the menu.
+    if (event.detail > 0) {
+      armGestureTailGuard();
+      if (pressedBy.current !== 'mouse') armTouchTailGuard(event);
+    }
+    triggerRef.current?.focus();
+    setOpen(false);
+    onSelect(row.id);
+  };
+
+  return (
+    <div className="shrink-0">
+      <button
+        ref={triggerRef}
+        type="button"
+        onClick={() => {
+          // Safari does not focus a button that is clicked, and the menu that closes takes the focus along.
+          triggerRef.current?.focus();
+          setOpen((o) => !o);
+        }}
+        onKeyDown={(event) => {
+          if (isHeldEnter(event) || event.key !== 'ArrowDown' || open) return;
+          event.preventDefault();
+          setOpen(true);
+        }}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        title={triggerTitle}
+        className={triggerClassName}
+      >
+        {trigger}
+      </button>
+
+      {open &&
+        createPortal(
+          <div
+            ref={listRef}
+            role="menu"
+            aria-label={triggerTitle}
+            aria-describedby={nothingToPick ? `${menuId}-reason` : undefined}
+            tabIndex={-1}
+            onKeyDown={onKeyDown}
+            onPointerDownCapture={(event) => { pressedBy.current = event.pointerType || 'mouse'; }}
+            className="fixed z-50 overflow-y-auto overscroll-contain rounded-md border bg-card p-1 shadow-lg focus:outline-hidden"
+            style={style}
+          >
+            {shown.length === 0 && (
+              <p id={`${menuId}-reason`} className="px-2 py-2 text-xs text-muted-foreground">
+                {emptyText}
+              </p>
+            )}
+            {shown.map((group) => (
+              <div
+                key={group.id}
+                {...(group.label ? { role: 'group', 'aria-labelledby': `${menuId}-${group.id}`, className: 'py-1' } : {})}
+              >
+                {group.label && (
+                  <p
+                    id={`${menuId}-${group.id}`}
+                    className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground"
+                  >
+                    {group.label}
+                  </p>
+                )}
+                {group.rows.map((row) => (
+                  <button
+                    key={row.id}
+                    type="button"
+                    role="menuitem"
+                    tabIndex={-1}
+                    disabled={row.disabled}
+                    aria-disabled={row.disabled || undefined}
+                    onClick={(event) => choose(row, event)}
+                    className="block w-full rounded px-2 py-1.5 text-left hover:bg-muted focus:bg-muted focus:outline-hidden disabled:cursor-not-allowed disabled:opacity-70 disabled:hover:bg-transparent"
+                  >
+                    <span className="block truncate text-sm text-foreground">{row.label}</span>
+                    <span className="block truncate font-mono text-[11px] text-muted-foreground">{row.detail}</span>
+                    {row.reason && (
+                      <span
+                        id={nothingToPick && row === shown[0]?.rows[0] ? `${menuId}-reason` : undefined}
+                        className="mt-0.5 block text-[11px] text-amber-600 dark:text-amber-500"
+                      >
+                        {row.reason}
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            ))}
+          </div>,
+          document.body,
+        )}
+    </div>
+  );
+}
 
 export interface TenantVariableMenuProps {
   /** Offerable variables. Selectability is decided by {@link selectable}. */
@@ -46,9 +288,9 @@ export interface TenantVariableMenuProps {
  * two surfaces need the SAME menu — same ordering, same disabled-secret row
  * with its amber reason — but different payloads (a `{{var.x}}` token at the
  * caret vs. a bare key stored on a parameter definition). Only the payload and
- * the trigger chrome are parameterised; the row rendering and the
- * outside-click / Escape behaviour are shared so a secret can never become
- * selectable on one surface but not the other.
+ * the trigger chrome are parameterised; the rows and the keys are those of
+ * `VariableMenu`, so a secret can never become selectable on one surface but
+ * not the other.
  */
 export default function TenantVariableMenu({
   variables,
@@ -61,105 +303,40 @@ export default function TenantVariableMenu({
   triggerClassName,
 }: TenantVariableMenuProps) {
   const { t } = useTranslation('scripts');
-  const [open, setOpen] = useState(false);
   const reasonFor =
     disabledReason ??
     ((variable: TenantVariableEntry) =>
       variable.isSecret ? t('scriptForm.variables.secretUnavailable') : undefined);
-  const menuRef = useRef<HTMLDivElement>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const onPointer = (e: PointerEvent) => {
-      if (
-        !menuRef.current?.contains(e.target as Node) &&
-        !triggerRef.current?.contains(e.target as Node)
-      ) {
-        setOpen(false);
-      }
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        setOpen(false);
-        triggerRef.current?.focus();
-      }
-    };
-    document.addEventListener('pointerdown', onPointer, true);
-    document.addEventListener('keydown', onKey, true);
-    return () => {
-      document.removeEventListener('pointerdown', onPointer, true);
-      document.removeEventListener('keydown', onKey, true);
-    };
-  }, [open]);
 
   return (
-    <div className="relative">
-      <button
-        ref={triggerRef}
-        type="button"
-        onClick={() => setOpen(o => !o)}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        title={triggerTitle ?? t('scriptForm.variables.insertTitle')}
-        className={cn(
-          'inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition hover:bg-muted',
-          triggerClassName
-        )}
-      >
-        {trigger ?? (
+    <VariableMenu
+      groups={[
+        {
+          id: 'variables',
+          rows: variables.map(v => ({
+            id: v.key,
+            label: v.description || v.key,
+            detail: formatDetail(v.key),
+            disabled: !selectable(v),
+            reason: reasonFor(v),
+          })),
+        },
+      ]}
+      onSelect={onSelect}
+      emptyText={t('scriptForm.variables.empty')}
+      trigger={
+        trigger ?? (
           <>
             <Braces className="h-3.5 w-3.5" />
             {t('scriptForm.variables.button')}
           </>
-        )}
-      </button>
-
-      {open && (
-        <div
-          ref={menuRef}
-          role="menu"
-          className="absolute right-0 z-50 mt-1 max-h-72 w-72 overflow-y-auto rounded-md border bg-card p-1 shadow-lg"
-        >
-          {variables.length === 0 ? (
-            <p className="px-2 py-2 text-xs text-muted-foreground">
-              {t('scriptForm.variables.empty')}
-            </p>
-          ) : (
-            variables.map(v => {
-              const canSelect = selectable(v);
-              const reason = reasonFor(v);
-              return (
-                <button
-                  key={v.key}
-                  type="button"
-                  role="menuitem"
-                  disabled={!canSelect}
-                  aria-disabled={!canSelect || undefined}
-                  onClick={() => {
-                    setOpen(false);
-                    onSelect(v.key);
-                  }}
-                  className="w-full rounded px-2 py-1.5 text-left hover:bg-muted focus:bg-muted focus:outline-hidden disabled:cursor-not-allowed disabled:opacity-70 disabled:hover:bg-transparent"
-                >
-                  <span className="block truncate text-sm text-foreground">
-                    {v.description || v.key}
-                  </span>
-                  <span className="block truncate font-mono text-[11px] text-muted-foreground">
-                    {formatDetail(v.key)}
-                  </span>
-                  {reason && (
-                    <span className="mt-0.5 block text-[11px] text-amber-600 dark:text-amber-500">
-                      {reason}
-                    </span>
-                  )}
-                </button>
-              );
-            })
-          )}
-        </div>
+        )
+      }
+      triggerTitle={triggerTitle ?? t('scriptForm.variables.insertTitle')}
+      triggerClassName={cn(
+        'inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition hover:bg-muted',
+        triggerClassName
       )}
-    </div>
+    />
   );
 }

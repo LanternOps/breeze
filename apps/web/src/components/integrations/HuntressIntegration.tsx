@@ -256,6 +256,8 @@ export default function HuntressIntegration() {
   const [generatedSecretNotice, setGeneratedSecretNotice] = useState(false);
 
   const [saveState, setSaveState] = useState<SaveState>({ status: "idle" });
+  /** Until the connection was read again: before that, the emptied credentials would switch the button off. */
+  const [saving, setSaving] = useState(false);
   const [syncState, setSyncState] = useState<SyncState>({ status: "idle" });
   const [disconnectOpen, setDisconnectOpen] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
@@ -499,7 +501,8 @@ export default function HuntressIntegration() {
   }, [load, orgDependency, isPartnerAdmin]);
 
   const handleSave = async () => {
-    if (!isPartnerAdmin) return;
+    if (!isPartnerAdmin || saving) return;
+    setSaving(true);
     setSaveState({ status: "saving" });
     try {
       if (credentialPairError) {
@@ -551,6 +554,8 @@ export default function HuntressIntegration() {
             ? err.message
             : t("huntressIntegration.networkError"),
       });
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -593,7 +598,7 @@ export default function HuntressIntegration() {
   };
 
   const handleSync = async () => {
-    if (!isPartnerAdmin) return;
+    if (!isPartnerAdmin || syncState.status === "syncing") return;
     // updatedAt is bumped by every status write, so "row changed since we started"
     // detects this run's terminal write regardless of whether the best-effort
     // 'running' write landed and without waiting on lastSyncAt (success-only).
@@ -1008,10 +1013,11 @@ export default function HuntressIntegration() {
             <button
               type="button"
               onClick={handleSave}
-              disabled={!canSave || saveState.status === "saving"}
-              className="inline-flex h-10 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
+              disabled={!canSave && !saving}
+              aria-disabled={saving || undefined}
+              className="inline-flex h-10 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
             >
-              {saveState.status === "saving" ? (
+              {saving ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
               ) : (
                 <Save className="h-4 w-4" />
@@ -1024,8 +1030,8 @@ export default function HuntressIntegration() {
               <button
                 type="button"
                 onClick={handleSync}
-                disabled={syncState.status === "syncing"}
-                className="inline-flex h-10 items-center gap-2 rounded-md border px-3 text-sm font-medium hover:bg-muted disabled:opacity-50"
+                aria-disabled={syncState.status === "syncing" || undefined}
+                className="inline-flex h-10 items-center gap-2 rounded-md border px-3 text-sm font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
               >
                 {syncState.status === "syncing" ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -1046,20 +1052,21 @@ export default function HuntressIntegration() {
                 {t("huntressIntegration.disconnect")}
               </button>
             )}
-            {saveState.message && (
-              <span
-                className={`text-sm ${saveState.status === "error" ? "text-red-600" : "text-emerald-600"}`}
-              >
-                {saveState.message}
-              </span>
-            )}
-            {syncState.message && (
-              <span
-                className={`text-sm ${syncState.status === "error" ? "text-red-600" : syncState.status === "warning" ? "text-amber-600" : "text-emerald-600"}`}
-              >
-                {syncState.message}
-              </span>
-            )}
+            {/* There before its text, or a screen reader may miss it. */}
+            <span
+              role="status"
+              className={`text-sm empty:sr-only ${saveState.status === "error" ? "text-red-600" : "text-emerald-600"}`}
+              data-testid="huntress-save-message"
+            >
+              {saveState.message}
+            </span>
+            <span
+              role="status"
+              className={`text-sm empty:sr-only ${syncState.status === "error" ? "text-red-600" : syncState.status === "warning" ? "text-amber-600" : "text-emerald-600"}`}
+              data-testid="huntress-sync-message"
+            >
+              {syncState.message}
+            </span>
           </div>
           </fieldset>
         </div>

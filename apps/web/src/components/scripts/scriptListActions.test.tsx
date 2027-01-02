@@ -67,7 +67,7 @@ async function confirmDelete() {
   vi.useFakeTimers();
   act(() => { fireEvent.click(screen.getByTestId('script-bulk-delete-confirm')); });
   expect(fetchMock).not.toHaveBeenCalled();
-  await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
 }
 const deleted = vi.fn();
 window.addEventListener('breeze:scripts-deleted', deleted);
@@ -125,7 +125,7 @@ describe('useScriptListActions', () => {
     const question = screen.getByTestId('script-bulk-delete-dialog');
     expect(question).toHaveTextContent('Delete these 2 scripts?');
     expect(question).toHaveTextContent('Cleanup, Other');
-    expect(question).toHaveTextContent('Jobs and flows that use them can no longer run them. You can undo this for 5 seconds after you confirm.');
+    expect(question).toHaveTextContent('Jobs and flows that use them can no longer run them. You can undo this for 20 seconds after you confirm.');
   });
 
   it('one ticked script is asked about in the words of its row', async () => {
@@ -144,7 +144,7 @@ describe('useScriptListActions', () => {
     const undo = showToastMock.mock.calls.map(([toast]) => toast).find((toast) => toast.type === 'undo');
     expect(undo.message).toBe('Deleting 2 scripts…');
     act(() => undo.onUndo());
-    await act(async () => { await vi.advanceTimersByTimeAsync(6000); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(21_000); });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

@@ -9,6 +9,7 @@ vi.mock('../shared/Toast', () => ({ showToast: (...a: unknown[]) => showToast(..
 
 // Deliberately NOT mocking runAction: the real wrapper must surface the API's error text.
 import AiModels, { type AdminPlatformModel } from './AiModels';
+import { expectReady, expectWaiting, held } from '../../testUtils/waitingButton';
 
 function jsonRes(body: unknown, status = 200) {
   return { ok: status >= 200 && status < 300, status, json: async () => body } as unknown as Response;
@@ -351,6 +352,32 @@ describe('AiModels admin page', () => {
     await screen.findByTestId('ai-models-table');
     fireEvent.click(screen.getByTestId('ai-models-refresh'));
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: 'Model refresh queued.' })));
+  });
+
+  it.each([
+    ['queued', () => jsonRes({ queued: true, jobId: 'j' }, 202)],
+    ['refused', () => jsonRes({ error: 'Busy' }, 503)],
+  ])('Refresh keeps the focus while it works and once it was %s, and two presses ask once', async (_name, result) => {
+    const { promise, answer } = held<Response>();
+    fetchWithAuth.mockImplementation((_url: string, options?: RequestInit) => (options?.method === 'POST' ? promise : Promise.resolve(jsonRes(LIST))));
+    render(<AiModels />);
+    await screen.findByTestId('ai-models-table');
+    const refresh = screen.getByTestId('ai-models-refresh');
+    act(() => refresh.focus());
+    fireEvent.click(refresh);
+    fireEvent.click(refresh);
+    expectWaiting(refresh);
+    await act(async () => answer(result()));
+    await waitFor(() => expectReady(refresh));
+    expect(refresh).toHaveFocus();
+    expect(fetchWithAuth.mock.calls.filter(([, options]) => options?.method === 'POST')).toHaveLength(1);
+  });
+
+  it('names each Edit button with its model', async () => {
+    mockApi();
+    render(<AiModels />);
+    expect(await screen.findByRole('button', { name: 'Edit: Claude Opus 5.5' })).toBe(screen.getByTestId('ai-models-row-id-opus-edit'));
+    expect(screen.getByRole('button', { name: 'Edit: New model' })).toBe(screen.getByTestId('ai-models-row-id-new-edit'));
   });
 
   it('locks the offered and default toggles on the current platform default', async () => {

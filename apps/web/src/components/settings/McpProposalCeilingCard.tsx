@@ -39,7 +39,8 @@ export default function McpProposalCeilingCard({
     open: () => void,
     onBlocked: (message: string, reason: 'noFactor' | 'discoveryFailed') => void,
   ) => Promise<void>;
-  onSaved: () => Promise<void>;
+  /** With the value that is stored now. The card is free at once; the page reads behind it. */
+  onSaved: (ceiling: McpUnattendedProposalCeiling) => void;
 }) {
   const { t } = useTranslation('settings');
   const [draft, setDraft] = useState<McpUnattendedProposalCeiling>(value);
@@ -85,7 +86,7 @@ export default function McpProposalCeilingCard({
       });
       setCode('');
       setStepUpOpen(false);
-      await onSaved();
+      onSaved(draft);
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       if (!stepUpGrant && !stepUpOpen && err instanceof ActionError && err.status === 403 && err.code === 'STEP_UP_REQUIRED') {

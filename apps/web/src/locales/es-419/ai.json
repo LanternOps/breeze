@@ -177,6 +177,7 @@
     "newConversation": "Nueva conversación",
     "unflagConversation": "Desmarcar conversación",
     "flagConversation": "Marcar conversación para revisión",
+    "flaggedLocked": "Marcada para revisión. Solo su proveedor de servicios puede quitar la marca.",
     "closeShortcut": "Cerrar (Cmd+Mayús+A)",
     "searchPlaceholder": "Buscar conversaciones...",
     "noResults": "No se encontraron resultados",
@@ -255,7 +256,7 @@
   },
   "aiForOfficePage": {
     "title": "Breeze AI for Office",
-    "description": "Asistente AI gobernado en el Excel de sus clientes: aprovisionamiento, políticas, auditoría, uso y plantillas",
+    "description": "Asistente AI gobernado en Excel, Word, PowerPoint y Outlook de sus clientes: aprovisionamiento, políticas, auditoría, uso y plantillas",
     "tabs": {
       "orgs": "Organizaciones",
       "sessions": "Sesiones",
@@ -275,20 +276,23 @@
       "saveMapping": "No se pudo guardar la asignación de inquilinos",
       "copyConsent": "No se pudo copiar: seleccione URL manualmente",
       "enableAi": "No se pudo habilitar AI para Office",
-      "loadConsent": "No se pudo cargar el consentimiento URL. Cierre y vuelva a intentarlo."
+      "loadConsent": "No se pudo cargar el consentimiento URL. Cierre y vuelva a intentarlo.",
+      "loadAddins": "No se pudieron cargar las direcciones de los complementos",
+      "copyAddin": "No se pudo copiar: seleccione la dirección manualmente"
     },
     "messages": {
       "mappingRemoved": "Se eliminó la asignación de inquilinos para {{orgName}}",
       "mappingSaved": "Mapeo de inquilinos guardado",
       "consentCopied": "Consentimiento URL copiado",
-      "aiEnabled": "AI para Office habilitado para {{orgName}}"
+      "aiEnabled": "AI para Office habilitado para {{orgName}}",
+      "addinCopied": "Dirección de {{app}} copiada"
     },
     "notEnabled": {
       "title": "Breeze AI for Office no está habilitado en esta instancia.",
       "description": "Configure <code>CLIENT_AI_ENTRA_CLIENT_ID</code> (el registro de la aplicación complementaria Entra) en API y vuelva a cargar."
     },
     "title": "Organizaciones clientes",
-    "description": "Aprovisiona Breeze AI for Office por organización cliente: asigna el tenant de Entra, otorga el consentimiento del administrador, habilita la política e implementa el complemento.",
+    "description": "Aprovisiona Breeze AI for Office por organización cliente: asigna el tenant de Entra, otorga el consentimiento del administrador, habilita la política e implementa los complementos.",
     "object": "organizaciones",
     "search": "Buscar por organización o ID del inquilino de Entra",
     "columns": {
@@ -315,7 +319,7 @@
         "deploy": "Desplegar"
       },
       "title": "Configurar AI para Office - {{orgName}}",
-      "mapDescription": "Asigne esta organización a su inquilino Microsoft Entra (directorio ID). El mapeo es el eje del aislamiento del inquilino: cada inicio de sesión de Excel de este inquilino llega a esta organización.",
+      "mapDescription": "Asigne esta organización a su inquilino de Microsoft Entra (ID de directorio). Toda persona que inicie sesión en uno de los complementos desde este inquilino queda en esta organización.",
       "prefilled": "Precargado desde la conexión Microsoft 365 existente de la organización.",
       "entraTenantId": "ID del inquilino de Entra",
       "guidError": "Debe ser un GUID (Centro de administración de Entra → Información general → ID del inquilino).",
@@ -324,18 +328,25 @@
       "loadingConsent": "Cargando consentimiento URL…",
       "copyUrl": "Copiar URL",
       "openNewTab": "Abrir en nueva pestaña",
-      "afterConsent": "Después de otorgar, Microsoft redirige a una página de confirmación de Breeze. El consentimiento se muestra otorgado aquí una vez que el primer usuario inicia sesión desde Excel; no hay ninguna encuesta en vivo contra Microsoft (decisión 1 del Plan-4).",
+      "afterConsent": "Después de otorgarlo, Microsoft redirige a una página de confirmación de Breeze. Breeze no consulta el resultado a Microsoft: el consentimiento aparece aquí como otorgado cuando el primer usuario ha iniciado sesión en uno de los complementos.",
       "consentGranted": "he dado consentimiento",
       "enableDescription": "Habilita Breeze AI for Office para esta organización. Esto escribe <code>enabled: true</code> en la política de la organización con valores predeterminados seguros (todos los usuarios, lectura/escritura con aprobación del usuario final, redacción DLP para tipos financieros y de credenciales). Después, ajusta todo en el editor de políticas.",
       "enabling": "Habilitando…",
       "alreadyEnabled": "Ya habilitado - continuar",
       "enableAi": "Habilite AI para Office",
-      "deployTitle": "Implemente el complemento de Excel mediante la implementación centralizada de Microsoft 365",
+      "deployTitle": "Implemente los complementos en el centro de administración de Microsoft 365",
+      "deployIntro": "Excel, Word, PowerPoint y Outlook necesitan cada uno su propio archivo. Implemente los que usan las personas de esta organización.",
+      "addins": {
+        "label": "Archivos de los complementos",
+        "notSet": "La dirección no está configurada en este servidor",
+        "docs": "Cómo configurar las direcciones",
+        "downloadHint": "Si el navegador muestra el archivo en lugar de guardarlo, guarde esa página como archivo .xml."
+      },
       "deploySteps": {
         "signIn": "Inicie sesión en el <strong>centro de administración de Microsoft 365 del inquilino del cliente</strong> → Configuración → Aplicaciones integradas.",
-        "upload": "Elija <strong>Cargar aplicaciones personalizadas</strong> → Complemento de Office → proporcione la URL del manifiesto de Breeze AI for Office desde su instancia de Breeze.",
-        "assign": "Asigne el complemento a todos o a los grupos de usuarios cubiertos por la política de acceso de esta organización.",
-        "wait": "La implementación puede tardar hasta 24 horas en aparecer en la cinta de Excel de los usuarios (Inicio → Complementos).",
+        "upload": "Elija <strong>Cargar aplicaciones personalizadas</strong> → Complemento de Office → <strong>Proporcionar vínculo al archivo de manifiesto</strong> y pegue la dirección de un programa. Para un archivo descargado, elija <strong>Cargar archivo de manifiesto</strong>. Repita esto para cada programa.",
+        "assign": "Asigne cada complemento a todos o a las personas que pueden usarlo según la política de acceso de esta organización.",
+        "wait": "Breeze AI puede tardar hasta 24 horas en aparecer: en la pestaña Inicio de Excel, Word y PowerPoint, y en un correo abierto en Outlook.",
         "signInAutomatically": "Los usuarios inician sesión automáticamente con su cuenta de trabajo Microsoft, sin credenciales adicionales."
       },
       "openPolicyEditor": "Abrir editor de políticas"
@@ -361,17 +372,17 @@
     "sections": {
       "general": "General",
       "userAccess": "Acceso de usuario",
-      "budgets": "Presupuestos y límites de tarifas",
+      "budgets": "Presupuestos y límites de frecuencia",
       "branding": "Marca",
       "dlp": "Prevención de pérdida de datos"
     },
     "assistant": "Asistente",
-    "workbookAccess": "Acceso al libro de trabajo",
+    "workbookAccess": "Acceso a documentos y correos",
     "workbookAccessOptions": {
-      "readWrite": "Leer y escribir (escribe con aprobación del usuario final)",
+      "readWrite": "Leer y escribir (abajo se define cómo se aprueban los cambios)",
       "readOnly": "Sólo lectura (herramientas de escritura eliminadas del modelo)"
     },
-    "workbookWrites": "Libro de trabajo escribe",
+    "workbookWrites": "Cambios en documentos y correos",
     "writeOptions": {
       "ask": "Preguntar siempre (el usuario final aprueba cada escritura)",
       "allowAuto": "Permitir la aplicación automática (el usuario final puede optar por la aplicación automática)"
@@ -383,7 +394,7 @@
       "all": "Todos los usuarios del inquilino asignado",
       "selected": "Sólo usuarios seleccionados"
     },
-    "noUsersHint": "Ningún usuario ha iniciado sesión desde Excel todavía; los usuarios aparecen aquí después de iniciar sesión por primera vez. Hasta entonces, deja el acceso en \"Todos los usuarios\".",
+    "noUsersHint": "Ningún usuario ha iniciado sesión en un complemento de Office todavía; los usuarios aparecen aquí después de iniciar sesión por primera vez. Hasta entonces, deja el acceso en \"Todos los usuarios\".",
     "dailyBudget": "Presupuesto diario ($)",
     "monthlyBudget": "Presupuesto mensual ($)",
     "noLimit": "Sin límite",
@@ -393,7 +404,7 @@
     "keepForever": "Mantener para siempre",
     "retentionScope": "Se aplica a las conversaciones de IA de cliente (AI for Office). En blanco se conservan para siempre. Las conversaciones de IA de técnicos tienen su propio período.",
     "retentionTechnicianLink": "Configuración de retención de IA de técnicos",
-    "brandingDescription": "Se muestra en el pie de página del complemento: \"Regido por su proveedor IT\": el gancho de marca blanca.",
+    "brandingDescription": "Se muestra en la parte inferior de cada complemento como \"Powered by\" y el nombre de abajo. Sin nombre, dice \"your IT provider\".",
     "displayName": "Nombre para mostrar",
     "mspNamePlaceholder": "Su nombre MSP",
     "logoUrl": "Logotipo URL",
@@ -407,17 +418,21 @@
       "phone": "Números de teléfono"
     },
     "actions": {
-      "redact": "Redactar",
-      "block": "Solicitud de bloqueo",
-      "log": "Sólo iniciar sesión",
+      "redact": "Ocultar",
+      "block": "Bloquear solicitud",
+      "log": "Solo registrar",
       "off": "Apagado"
     },
     "customRules": "Reglas personalizadas",
     "addRule": "Agregar regla",
-    "testSample": "Muestra de prueba (pegue datos de celda representativos: evaluados localmente, nunca enviados a ninguna parte)",
+    "testSample": "Muestra de prueba (pegue texto como el de los archivos y correos de sus clientes: se evalúa localmente, nunca se envía a ninguna parte)",
     "ruleName": "Nombre de la regla",
+    "ruleNumber": "Regla {{number}}",
+    "rulePattern": "Patrón",
+    "ruleActionOf": "Acción: {{rule}}",
     "regexPlaceholder": "Expresión regular, p.e. PRJ-\\d{4}",
     "removeRule": "Eliminar regla",
+    "removeRuleOf": "Eliminar regla: {{rule}}",
     "matchCount": "{{count}} coincide en la muestra",
     "matchCount_one": "{{count}} coincide en la muestra",
     "matchCount_other": "{{count}} coincide en la muestra",
@@ -1390,6 +1405,22 @@
     "disconnected": "La conexión se interrumpió antes de que terminara la respuesta.",
     "tryAgain": "Intentar de nuevo",
     "conversationGone": "Esta conversación ya no está disponible. Inicia un chat nuevo para continuar."
+  },
+  "errors": {
+    "noResponseBody": "La respuesta estaba vacía",
+    "approval": "No se pudo procesar la aprobación. Es posible que haya caducado.",
+    "planApproval": "No se pudo procesar la aprobación del plan",
+    "closeSession": "No se pudo cerrar la conversación"
+  },
+  "scriptAssistant": {
+    "errors": {
+      "busy": "Otra respuesta aún está en curso.",
+      "streamCorrupted": "La respuesta llegó dañada. Vuelva a intentarlo.",
+      "send": "No se pudo enviar el mensaje. Vuelva a intentarlo.",
+      "editorNotReady": "No se pudieron aplicar los cambios: el editor de scripts no está listo. Vuelva a intentarlo.",
+      "nothingToApply": "Breeze AI ejecutó el paso para aplicar cambios, pero no produjo ninguno. Vuelva a intentarlo.",
+      "applyFailed": "No se pudieron aplicar en el editor los cambios generados."
+    }
   },
   "aiNotifications": {
     "responseReady": "Respuesta lista",

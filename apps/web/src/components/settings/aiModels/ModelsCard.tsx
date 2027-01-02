@@ -10,6 +10,7 @@ import { navigateTo } from '@/lib/navigation';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import OfferingDrawer from './OfferingDrawer';
 import { jobFingerprint, useJobPoll } from './useJobPoll';
+import { useOpenAfterRead } from '../useOpenAfterRead';
 import OrgNameList from './OrgNameList';
 import { SortedList } from '../SortedList';
 import ManualModelForm from './ManualModelForm';
@@ -90,23 +91,33 @@ export default function ModelsCard({
   snapshot,
   onChanged,
   onPoll,
+  opening,
 }: {
   snapshot: AiModelsSnapshotDto;
-  onChanged: () => void | Promise<void>;
+  /** Reads the snapshot again. `false`: it failed, which the page says. */
+  onChanged: () => void | Promise<void | boolean>;
   /** Quiet re-read used while a queued job is pending (never replaces the tab with an error). Defaults to onChanged. */
   onPoll?: () => void | Promise<void>;
+  /** What the tab's Retry goes through as well, so that a saved row waits for it. Its own without one. */
+  opening?: ReturnType<typeof useOpenAfterRead>;
 }) {
   const { t } = useTranslation('settings');
-  const pollForJob = useJobPoll(jobFingerprint(snapshot), onPoll ?? onChanged);
-  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const readAgain = async () => { await onChanged(); };
+  const pollForJob = useJobPoll(jobFingerprint(snapshot), onPoll ?? readAgain);
+  // By row. `sending`: no answer yet. `reading`: the switch still has the old position, so it is not free before the read ends.
+  const [busy, setBusy] = useState<Record<string, 'sending' | 'reading'>>({});
   const [confirm, setConfirm] = useState<{ offering: AiOfferingDto; inUse: DefaultFor } | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [addingManualTo, setAddingManualTo] = useState<string | null>(null);
+  const own = useOpenAfterRead();
+  const { savedThenRead, openAfterRead } = opening ?? own;
   const editing = editingId ? snapshot.offerings.find((o) => o.id === editingId) ?? null : null;
   const baseFriendly = registryFriendly(t);
 
   const sendEnable = async (o: AiOfferingDto, enabled: boolean, force: boolean) => {
-    setBusyKey(rowKey(o));
+    const key = rowKey(o);
+    const isAsked = (c: typeof confirm) => c !== null && rowKey(c.offering) === key;
+    setBusy((rows) => ({ ...rows, [key]: 'sending' }));
     try {
       await runAction({
         request: () => (o.id === null
@@ -122,14 +133,16 @@ export default function ModelsCard({
         friendly: (code) => (code === 'offering_in_use' ? t('aiModels.models.inUseFriendly') : baseFriendly(code)),
         onUnauthorized,
       });
-      setConfirm(null);
-      await onChanged();
+      setConfirm((c) => (isAsked(c) ? null : c));
+      setBusy((rows) => ({ ...rows, [key]: 'reading' }));
+      await savedThenRead(o.id, onChanged());
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       if (err instanceof ActionError && err.code === 'offering_in_use') {
         // The snapshot was stale: open the same confirm from the server's own list.
         const inUse = (err.body as { details?: { inUse?: DefaultFor } } | undefined)?.details?.inUse ?? [];
-        setConfirm({ offering: o, inUse });
+        // Not over a question about another model; the refusal had its message.
+        setConfirm((c) => (c === null || isAsked(c) ? { offering: o, inUse } : c));
         // Read it again, quietly, so that the question can name the organizations in it.
         void (onPoll ?? onChanged)();
         return;
@@ -137,16 +150,18 @@ export default function ModelsCard({
       if (!(err instanceof ActionError)) showToast({ type: 'error', message: t('aiModels.models.toggleFailed') });
       // other ActionErrors already toasted by runAction
     } finally {
-      setBusyKey(null);
+      setBusy(({ [key]: _done, ...rows }) => rows);
     }
   };
 
   const onToggle = (o: AiOfferingDto, next: boolean) => {
+    openAfterRead(null, () => {}); // a drawer that waits to open gives way to this
     if (!next && o.defaultFor.length > 0) { setConfirm({ offering: o, inUse: o.defaultFor }); return; }
     void sendEnable(o, next, false);
   };
 
   const groups = groupOfferings(snapshot, t('aiModels.models.otherGroup'));
+  const asking = confirm !== null && busy[rowKey(confirm.offering)] === 'sending';
   const summary = confirm ? inUseSummary(confirm.inUse, snapshot, t) : null;
 
   return (
@@ -164,7 +179,7 @@ export default function ModelsCard({
             <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{g.name}</h4>
             {g.manualConnectionId !== null && (
               <button type="button" data-testid={`ai-models-add-manual-${g.manualConnectionId}`}
-                onClick={() => setAddingManualTo(g.manualConnectionId)}
+                onClick={() => openAfterRead(null, () => setAddingManualTo(g.manualConnectionId))}
                 className="rounded-md border px-3 py-1 text-xs font-medium transition-colors hover:bg-muted">
                 {t('aiModels.models.manual.add')}
               </button>
@@ -177,7 +192,7 @@ export default function ModelsCard({
             {rows.map((o) => {
               const key = rowKey(o);
               const blocked = o.enableBlocker !== null && o.enableBlocker !== 'connection_unavailable';
-              const switchDisabled = busyKey === key || (blocked && !o.enabled);
+              const switchDisabled = key in busy || (blocked && !o.enabled);
               return (
                 <li key={key} data-testid={`ai-offering-row-${key}`} className="flex flex-wrap items-start justify-between gap-3 p-3">
                   <div className="min-w-0 space-y-1">
@@ -222,7 +237,7 @@ export default function ModelsCard({
                       data-testid={`ai-offering-edit-${key}`}
                       disabled={o.id === null}
                       title={o.id === null ? t('aiModels.models.enableFirst') : undefined}
-                      onClick={() => setEditingId(o.id)}
+                      onClick={() => openAfterRead(o.id, () => setEditingId(o.id))}
                       className="rounded-md border px-3 py-1 text-xs font-medium transition-colors hover:bg-muted disabled:opacity-50"
                     >
                       {t('aiModels.models.details')}
@@ -250,23 +265,23 @@ export default function ModelsCard({
       {editing && (
         <OfferingDrawer key={editing.id} offering={editing} offerings={snapshot.offerings}
           envManaged={snapshot.connections.some((c) => c.id !== null && c.id === editing.connectionId && c.managedBy === 'env')}
-          onClose={() => setEditingId(null)} onSaved={onChanged} onJobQueued={pollForJob} />
+          onClose={() => setEditingId(null)} onSaved={() => savedThenRead(editing.id, onChanged())} onJobQueued={pollForJob} />
       )}
 
       {addingManualTo !== null && (
-        <ManualModelForm connectionId={addingManualTo} onClose={() => setAddingManualTo(null)} onSaved={onChanged} />
+        <ManualModelForm connectionId={addingManualTo} onClose={() => setAddingManualTo(null)} onSaved={() => savedThenRead(null, onChanged())} />
       )}
 
       <ConfirmDialog
         open={confirm !== null}
-        onClose={() => { if (busyKey === null) setConfirm(null); }}
+        onClose={() => { if (!asking) setConfirm(null); }}
         onConfirm={() => { if (confirm) void sendEnable(confirm.offering, false, true); }}
         title={t('aiModels.models.disableTitle', { name: confirm?.offering.displayName ?? '' })}
         message={t('aiModels.models.disableMessage')}
         confirmLabel={t('aiModels.models.disableAnyway')}
         confirmTestId="ai-offering-disable-confirm-submit"
         dialogTestId="ai-offering-disable-confirm"
-        isLoading={busyKey !== null}
+        isLoading={asking}
       >
         {summary && (
           <div data-testid="ai-offering-disable-confirm-surfaces" className="mt-2 space-y-1 text-sm">

@@ -1,5 +1,5 @@
 import '@/lib/i18n';
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { Plus, ShieldCheck, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
@@ -12,6 +12,7 @@ import { Dialog } from '../shared/Dialog';
 import ReadFailed from '../shared/ReadFailed';
 import SiteLimitNotice from '../shared/SiteLimitNotice';
 import { ReadRegion } from '../shared/states';
+import { useListFocus } from '../shared/list/useListFocus';
 import { readListBody, rowsIn } from '../security/readListBody';
 import DeleteSignerGroupDialog from './DeleteSignerGroupDialog';
 import { useLiveRead, type OnRead } from './useLiveRead';
@@ -71,6 +72,8 @@ export default function PamSignerGroupsTab({ liveTick = 0, onRead }: { liveTick?
     liveTick,
     onRead,
   );
+  const listRef = useRef<HTMLDivElement>(null);
+  useListFocus(listRef, t('pamPamPage.tabs.signerGroups'));
 
   return (
     <div className="space-y-4">
@@ -95,6 +98,7 @@ export default function PamSignerGroupsTab({ liveTick = 0, onRead }: { liveTick?
       </div>
 
       {siteLimited && <SiteLimitNotice about="signerGroups" />}
+      <div ref={listRef}>
       <ReadRegion
         read={read}
         label={t('pamPamPage.tabs.signerGroups')}
@@ -139,6 +143,7 @@ export default function PamSignerGroupsTab({ liveTick = 0, onRead }: { liveTick?
                 <tr
                   key={group.id}
                   className={rowClass}
+                  data-focus-row={group.id}
                   data-testid={`pam-signer-group-row-${group.id}`}
                 >
                   <td className={tdClass}>
@@ -176,6 +181,7 @@ export default function PamSignerGroupsTab({ liveTick = 0, onRead }: { liveTick?
                           type="button"
                           onClick={() => setEditing(group)}
                           data-testid={`pam-signer-group-edit-${group.id}`}
+                          aria-label={`${t('common:actions.edit')}: ${group.name}`}
                           className={btnOutlineClass}
                         >
                           {t('common:actions.edit', { defaultValue: 'Edit' })}
@@ -186,6 +192,7 @@ export default function PamSignerGroupsTab({ liveTick = 0, onRead }: { liveTick?
                           type="button"
                           onClick={() => setDeleteTarget(group)}
                           data-testid={`pam-signer-group-delete-${group.id}`}
+                          aria-label={`${t('common:actions.delete')}: ${group.name}`}
                           className={btnOutlineDestructiveClass}
                         >
                           {t('common:actions.delete', { defaultValue: 'Delete' })}
@@ -202,6 +209,7 @@ export default function PamSignerGroupsTab({ liveTick = 0, onRead }: { liveTick?
       </div>
         )}
       </ReadRegion>
+      </div>
 
       {canManage && deleteTarget && (
         <DeleteSignerGroupDialog
@@ -256,6 +264,9 @@ function PamSignerGroupModal({
   const nameId = useId();
   const descId = useId();
   const titleId = useId();
+  const signersId = useId();
+  const signersHelpId = useId();
+  const signerNumber = (i: number) => t('pamPamSignerGroupsTab.modal.form.signerNumber', { number: i + 1 });
 
   const modalTitle = isEdit
     ? t('pamPamSignerGroupsTab.modal.title.edit', { defaultValue: 'Edit signer group' })
@@ -371,11 +382,11 @@ function PamSignerGroupModal({
           />
         </div>
 
-        <div>
-          <span className="mb-1 block text-sm font-medium">
+        <div role="group" aria-labelledby={signersId} aria-describedby={signersHelpId}>
+          <span id={signersId} className="mb-1 block text-sm font-medium">
             {t('pamPamSignerGroupsTab.modal.form.signers', { defaultValue: 'Signers' })}
           </span>
-          <p className="mb-2 text-xs text-muted-foreground">
+          <p id={signersHelpId} className="mb-2 text-xs text-muted-foreground">
             {t('pamPamSignerGroupsTab.modal.form.signersHelp', {
               defaultValue:
                 'One Authenticode signer (subject CN) per row; matched case-insensitively.',
@@ -386,6 +397,7 @@ function PamSignerGroupModal({
               <div key={i} className="flex items-center gap-2">
                 <input
                   value={signer}
+                  aria-label={signerNumber(i)}
                   onChange={(e) => updateSigner(i, e.target.value)}
                   placeholder={t('pamPamSignerGroupsTab.modal.form.signerPlaceholder', {
                     defaultValue: 'e.g. Microsoft Corporation',
@@ -397,9 +409,7 @@ function PamSignerGroupModal({
                 <button
                   type="button"
                   onClick={() => removeSigner(i)}
-                  aria-label={t('pamPamSignerGroupsTab.modal.actions.removeSigner', {
-                    defaultValue: 'Remove signer',
-                  })}
+                  aria-label={`${t('pamPamSignerGroupsTab.modal.actions.removeSigner')}: ${signer.trim() || signerNumber(i)}`}
                   data-testid={`pam-signer-group-remove-signer-${i}`}
                   className="rounded-md border border-destructive/40 p-2 text-destructive shadow-xs transition-colors hover:bg-destructive/10"
                 >

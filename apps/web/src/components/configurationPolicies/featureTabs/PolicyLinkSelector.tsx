@@ -136,6 +136,9 @@ export default function PolicyLinkSelector({
         <div className="flex items-center gap-2">
           <select
             data-testid="policy-link-selector"
+            aria-label={i18n.t(
+              "policies:configurationPolicies.featureTabs.policyLinkSelector.selectAPolicy",
+            )}
             value={selectedId ?? ""}
             onChange={(e) => {
               markDirty();

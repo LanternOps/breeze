@@ -163,11 +163,14 @@ describe('AuditFilters (#9672)', () => {
 
     it('has the email on a line of its own in the list, which is never cut, so that one name for two people is no riddle', async () => {
       await type('sam');
-      expect(screen.getAllByRole('option').slice(0, 2).map((option) => option.textContent!.split('\n'))).toEqual([
-        ['Sam Lee', '(sam@example.com)'], ['Sam Lee', '(sam.lee@example.com)'],
-      ]);
-      // The list itself cuts an entry after one line.
-      expect(screen.getByRole('group', { name: 'User' })).toHaveClass('[&_[role=option]>button]:whitespace-pre-line', '[&_[role=option]>button]:wrap-anywhere');
+      const lines = screen.getAllByRole('option').slice(0, 2).map((option) => [...option.querySelectorAll('button > span')]);
+      expect(lines.map((spans) => spans.map((span) => span.textContent))).toEqual([['Sam Lee', 'sam@example.com'], ['Sam Lee', 'sam.lee@example.com']]);
+      for (const span of lines.flat()) {
+        expect(span).toHaveClass('block', 'wrap-anywhere');
+        expect(span).not.toHaveClass('truncate');
+      }
+      // No reaching into the list from outside.
+      expect(screen.getByRole('group', { name: 'User' }).className).toBe('');
     });
 
     it('stays as it was when Escape closes the list', async () => {

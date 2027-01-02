@@ -244,6 +244,7 @@
     "title": "Offboarding für eine Person",
     "close": "Schließen",
     "notAllowed": "Ihre Rolle erlaubt es nicht, dieses Rezept zu starten.",
+    "missingPermissions": "Fehlende Berechtigungen: {{permissions}}.",
     "unnamedContact": "Kontakt ohne Namen",
     "unnamedSite": "Standort ohne Namen",
     "person": {

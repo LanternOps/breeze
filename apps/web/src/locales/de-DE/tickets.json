@@ -188,7 +188,7 @@
       "notice": "{{name}} bekommt eine Benachrichtigung per E-Mail. Ihr Text steht nicht darin.",
       "inPortal": "{{name}} kann Ihren Text im Portal lesen.",
       "nothingSent": "Es wird nichts gesendet: Es ist kein E-Mail-Anbieter eingerichtet.",
-      "mailboxOnly": "Es ist kein E-Mail-Anbieter eingerichtet: {{name}} bekommt nur über ein verbundenes Microsoft 365-Postfach eine Benachrichtigung. Ihr Text steht nicht darin.",
+      "mailboxOnly": "Es ist kein E-Mail-Anbieter eingerichtet: {{name}} bekommt nur dann eine Benachrichtigung, wenn ein Microsoft 365-Postfach verbunden ist. Ihr Text steht nicht darin.",
       "wholeText": "{{name}} bekommt Ihren Text per E-Mail.",
       "someEmail": "{{name}} bekommt eine E-Mail zu Ihrer Antwort."
     }
@@ -295,6 +295,7 @@
     "partsCount_other": "Teile ({{count}})",
     "starting": "Beginnend mit …",
     "startTimer": "Timer starten",
+    "stopTimer": "Timer stoppen",
     "logTime": "Zeit erfassen",
     "minutes": "Minuten",
     "minutesMissing": "Geben Sie die gearbeiteten Minuten ein, mindestens 1.",
@@ -319,6 +320,8 @@
     "descriptionPlaceholder": "Beschreibung (optional)",
     "techFallback": "Techn",
     "running": "läuft",
+    "invoiced": "In Rechnung gestellt",
+    "openOnTimesheet": "{{day}}: diesen Eintrag im Stundenzettel öffnen",
     "entryCount_one": "{{count}} Eintrag",
     "entryCount_other": "{{count}} Einträge",
     "entriesShown": "Neueste {{shown}} von {{total}} Einträgen",
@@ -351,6 +354,17 @@
     },
     "deleteEntryWithDescription": "Zeiteintrag über {{duration}} von {{tech}} löschen: {{description}}",
     "noteInvoiceCue": "Kunden sehen diese Notiz auf ihrer Rechnung, sofern Ihre Abrechnungseinstellungen Notizen nicht ausblenden."
+  },
+  "timerActions": {
+    "noRunningTimer": "Derzeit läuft kein Timer.",
+    "ticketNotFound": "Dieses Ticket existiert nicht mehr.",
+    "approvedImmutable": "Genehmigte Einträge können nur von einem Administrator geändert werden.",
+    "entryRunning": "Es läuft bereits ein Timer. Stoppen Sie ihn zuerst.",
+    "ticketWrongPartner": "Dieses Ticket gehört zu einem anderen Partner.",
+    "started": "Timer gestartet",
+    "stopFailed": "Der Timer konnte nicht gestoppt werden",
+    "entrySaved": "Zeiteintrag gespeichert",
+    "heldForApproval": "Die Zeit wartet auf die Freigabe des Kunden und kann erst danach in Rechnung gestellt werden."
   },
   "inboundReviewQueue": {
     "title": "Prüfwarteschlange",
@@ -388,7 +402,7 @@
       "noSender": "Diese E-Mail hat keine verwendbare Absenderadresse und kann daher nicht zu einem Ticket werden. Verwerfen Sie es oder verfolgen Sie es außerhalb des Bandes."
     },
     "reason": {
-      "unknownSender": "Der Absender passt zu keinem Kunden, keinem Portalbenutzer und keinem Kontakt genau einer Organisation.",
+      "unknownSender": "Für diesen Absender konnte kein Kunde ermittelt werden.",
       "notVerified": "Der Absender konnte nicht überprüft werden (SPF, DKIM, DMARC).",
       "checkFailed": "Die Prüfung des Absenders ist fehlgeschlagen (DMARC). Die Adresse ist möglicherweise gefälscht.",
       "otherDomain": "Die Prüfung des Absenders galt einer anderen Domäne als der in der Absenderadresse.",
@@ -693,9 +707,7 @@
       "openDraft": "Entwurf öffnen",
       "allMissingRate": "Es konnte nichts abgerechnet werden: Bei jedem abrechenbaren Zeiteintrag dieses Tickets fehlt der Stundensatz.",
       "missingRateHeading": "Zeiteinträge ohne Stundensatz (nicht abgerechnet — Satz festlegen und Rechnung erneut erstellen):",
-      "missingRateEntry": "{{description}} — {{hours}} h",
-      "setRate": "Satz im Stundenzettel festlegen",
-      "setRateFor": "Satz für {{description}} im Stundenzettel festlegen",
+      "missingRateDraftExists": "Für die folgenden Zeiteinträge fehlt der Stundensatz, daher stehen sie nicht im Entwurf. Legen Sie zuerst einen Satz fest. Löschen Sie dann den Entwurf und erstellen Sie die Rechnung erneut, oder stellen Sie den Entwurf als Rechnung aus und erstellen Sie für den Rest eine zweite Rechnung.",
       "heldForHourBlock_one": "{{count}} Zeiteintrag ({{hours}} Stunden) wird für das Stundenkontingent dieser Organisation zurückgehalten und abgerechnet, sobald der Kontingentzeitraum abgeschlossen ist.",
       "heldForHourBlock_other": "{{count}} Zeiteinträge ({{hours}} Stunden) werden für das Stundenkontingent dieser Organisation zurückgehalten und abgerechnet, sobald der Kontingentzeitraum abgeschlossen ist."
     },
@@ -823,6 +835,7 @@
     "aiDraft": {
       "kindReply": "KI-Antwortentwurf",
       "kindResolutionNote": "KI-Entwurf des Lösungsvermerks",
+      "waiting": "KI-Entwurf wartet",
       "sendAsMe": "Als ich senden",
       "sending": "Wird gesendet…",
       "discard": "Verwerfen",
@@ -978,7 +991,8 @@
     "minimum": "Mindestens {{minutes}} Min.",
     "missingRate": "Abrechenbar · Stundensatz nicht konfiguriert",
     "recalculated": "Die Abrechnung wird beim Speichern für diese Tätigkeitsart neu berechnet.",
-    "unavailable": "Abrechnungsergebnis nicht verfügbar"
+    "unavailable": "Abrechnungsergebnis nicht verfügbar",
+    "setByHand": "Abrechnung von Hand gesetzt"
   },
   "ticketApproval": {
     "errors": {
@@ -992,7 +1006,7 @@
       "entryNotResolvable": "Diese Zeit kann erst abgeschrieben werden, nachdem die Freigabeanfrage abgelehnt wurde, abgelaufen ist oder storniert wurde.",
       "approvalRequestPending": "Für dieses Ticket wartet eine Freigabeanfrage auf den Kunden, daher kann es nicht verschoben werden. Stornieren oder klären Sie zuerst die Anfrage.",
       "sourceAwaitingApproval": "Ein Teil der Zeit auf dieser Rechnung wartet auf die Freigabe des Kunden. Lassen Sie sie freigeben oder schreiben Sie sie ab, bevor Sie die Rechnung ausstellen.",
-      "approvalRequired": "Für abrechenbare Zeit auf diesem Ticket ist zuerst die Freigabe des Kunden nötig. Fordern Sie die Freigabe im Bereich „Freigaben“ des Tickets an."
+      "approvalRequired": "Für abrechenbare Zeit auf diesem Ticket ist zuerst die Freigabe des Kunden nötig. Fordern Sie die Freigabe im Bereich „Genehmigungen“ des Tickets an."
     },
     "budget": {
       "title": "Budget und Freigabe",
@@ -1058,7 +1072,7 @@
       },
       "cancel": "Anfrage stornieren",
       "cancelConfirmTitle": "Diese Freigabeanfrage stornieren?",
-      "cancelConfirmMessage": "Der Kunde kann nicht mehr antworten. Bereits zurückgehaltene Zeit bleibt zurückgehalten, bis Sie erneut anfragen oder sie abschreiben.",
+      "cancelConfirmMessage": "Der Kunde kann diese Anfrage nicht mehr beantworten. Zurückgehaltene Zeit wird sofort neu geprüft: Was jetzt den Freigaberegeln entspricht, wird zur Abrechnung freigegeben. Der Rest bleibt zurückgehalten, und der Kunde erhält dafür eine neue Anfrage.",
       "cancelled": "Freigabeanfrage storniert",
       "cancelFailed": "Die Anfrage konnte nicht storniert werden",
       "reask": "Erneut anfragen",
@@ -1093,7 +1107,8 @@
       "writeOffFailed": "Die Zeit konnte nicht abgeschrieben werden"
     },
     "timer": {
-      "startNonBillable": "Als nicht abrechenbar starten"
+      "startNonBillable": "Als nicht abrechenbar starten",
+      "openApprovals": "Genehmigungen öffnen"
     },
     "loadError": "Kundenfreigaben konnten nicht geladen werden",
     "retry": "Erneut versuchen"

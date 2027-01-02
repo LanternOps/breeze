@@ -1138,6 +1138,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
   // The editor of a draft goes when the contract is active, and its text with it.
   const { requestClose: askToActivate, discardDialog: activateDialog } = useDiscardGuard({
     dirty: unsaved,
+    holdsPage: false,
     busy,
     onClose: startActivation,
     question: {

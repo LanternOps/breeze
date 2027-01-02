@@ -331,6 +331,27 @@ describe("M365Integration", () => {
     });
   });
 
+  it("says Not connected for a connection that was never made and for one that was removed", async () => {
+    fetchWithAuthMock.mockResolvedValue(makeResponse({ connected: false }));
+    const { unmount } = render(<M365Integration />);
+    expect(await screen.findByText("Not connected")).toBeInTheDocument();
+    expect(screen.queryByText("Inactive")).toBeNull();
+    unmount();
+
+    fetchWithAuthMock.mockResolvedValue(makeResponse({
+      connected: true, tenantId: "44444444-4444-4444-8444-444444444444", clientId: "55555555-5555-4555-8555-555555555555",
+      displayName: "Northwind Traders", status: "active", lastVerifiedAt: null,
+    }));
+    render(<M365Integration />);
+    fireEvent.click(await screen.findByRole("button", { name: /disconnect/i }));
+    expect(screen.queryByText("Not connected")).toBeNull();
+    fetchWithAuthMock.mockResolvedValue(makeResponse({ connected: false }));
+    const buttons = screen.getAllByRole("button", { name: /disconnect/i });
+    fireEvent.click(buttons[buttons.length - 1]!);
+    expect(await screen.findByText("Not connected")).toBeInTheDocument();
+    expect(screen.queryByText("Inactive")).toBeNull();
+  });
+
   describe("legacy card strings are localized", () => {
     const KEYS = {
       "m365Integration.savingRequiresMfa": "SENTINEL_MFA",

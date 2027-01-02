@@ -204,15 +204,19 @@ export default function OrgServiceTab({ orgId, orgFetch }: { orgId: string; orgF
         ) : (
           <ul className="divide-y">
             {upcoming.map((d) => (
-              <li key={d.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
+              <li
+                key={d.id}
+                // Below `sm` the contract stands under the name: beside it, a long one leaves the name no width.
+                className="flex flex-col px-4 py-2.5 text-sm sm:flex-row sm:items-center sm:justify-between sm:gap-3"
+              >
                 <button
                   type="button"
-                  className="truncate text-left font-medium hover:underline"
+                  className="min-h-9 min-w-0 text-left font-medium [overflow-wrap:anywhere] hover:underline sm:-my-0.5 sm:min-h-6"
                   onClick={() => setSelected(d)}
                 >
                   {d.name}
                 </button>
-                <span className="shrink-0 text-xs text-muted-foreground">
+                <span className="min-w-0 text-xs text-muted-foreground [overflow-wrap:anywhere] sm:max-w-[50%] sm:flex-none sm:text-right">
                   {[d.contractName ?? t('group.noContract'), formatDate(d.nextDue)].join(' · ')}
                 </span>
               </li>

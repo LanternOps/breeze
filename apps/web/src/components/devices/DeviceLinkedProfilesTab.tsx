@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link2, Link2Off, Plus } from "lucide-react";
 import { useDialogReturnFocus } from "@/hooks/useDialogReturnFocus";
 import { useRecordFetch } from "@/hooks/useRecordOrg";
+import { usePermissions } from "../../lib/permissions";
 import { runAction, handleActionError } from "../../lib/runAction";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
 import LinkGroupAddMemberDialog from "./LinkGroupAddMemberDialog";
@@ -13,6 +14,7 @@ import {
 import { useTranslation } from "react-i18next";
 import "../../lib/i18n";
 import { LinkedProfilesList } from "./LinkedProfilesList";
+import { LinkGroupName } from "./LinkGroupName";
 import {
   linkedProfileRow,
   orderedMembers,
@@ -34,6 +36,10 @@ export default function DeviceLinkedProfilesTab({
 }) {
   const fetchWithAuth = useRecordFetch();
   const { t } = useTranslation("devices");
+  // PATCH of a link group (add, unlink) asks for devices:write, DELETE for devices:delete.
+  const { can } = usePermissions();
+  const canWrite = can("devices", "write");
+  const canDelete = can("devices", "delete");
   const [data, setData] = useState<LinkGroupResponse | null>(null);
   const [loading, setLoading] = useState(true);
   // 'none' = ok, 'denied' = 403 (a Retry can never succeed), 'other' = a
@@ -127,6 +133,10 @@ export default function DeviceLinkedProfilesTab({
     // reload problem must never read as "add failed" after a PATCH succeeded.
     await load();
   };
+
+  // A late answer names only the group it was for.
+  const renamed = (groupId: string, name: string | null) =>
+    setData((current) => (current?.group?.id === groupId ? { ...current, group: { ...current.group, name } } : current));
 
   // This device is in no group now: shown at once, and read again behind that.
   const showUnlinked = () => {
@@ -253,57 +263,66 @@ export default function DeviceLinkedProfilesTab({
   return (
     <div className="space-y-4" data-testid="linked-profiles-tab" onClickCapture={notePressed}>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <Link2 className="h-4 w-4 text-muted-foreground" />
-          <h3 className="text-sm font-semibold">
-            {group.name ||
-              (isVmHost
-                ? t("deviceLinkedProfilesTab.vmHostTitle")
-                : t("deviceLinkedProfilesTab.multibootTitle"))}
-          </h3>
-          <span className="rounded-full border px-2 py-0.5 text-xs text-muted-foreground">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <Link2 className="h-4 w-4 shrink-0 text-muted-foreground" />
+          <LinkGroupName
+            key={group.id}
+            groupId={group.id}
+            name={group.name ?? null}
+            fallback={isVmHost
+              ? t("deviceLinkedProfilesTab.vmHostTitle")
+              : t("deviceLinkedProfilesTab.multibootTitle")}
+            onRenamed={renamed}
+          />
+          <span className="shrink-0 rounded-full border px-2 py-0.5 text-xs text-muted-foreground">
             {isVmHost
               ? t("deviceLinkedProfilesTab.guests", { count: members.filter((m) => m.role === "guest").length })
               : `${members.length} ${t("deviceLinkedProfilesTab.profiles")}`}
           </span>
         </div>
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            disabled={busy || addRoom === 0}
-            onClick={() => setAddOpen(true)}
-            data-testid="linked-profiles-add"
-            title={
-              addRoom === 0
-                ? t("deviceLinkedProfilesTab.addMember.groupFull", { max: MAX_LINK_GROUP_SIZE })
-                : undefined
-            }
-            className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm hover:bg-muted disabled:opacity-50"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            {isVmHost
-              ? t("deviceLinkedProfilesTab.addMember.addGuest")
-              : t("deviceLinkedProfilesTab.addMember.addProfile")}
-          </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => setConfirmUnlink(true)}
-            data-testid="linked-profiles-unlink-self"
-            className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm hover:bg-muted disabled:opacity-50"
-          >
-            <Link2Off className="h-3.5 w-3.5" />
-            {t("deviceLinkedProfilesTab.unlinkThisDevice")}{" "}
-          </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => setConfirmDissolve(true)}
-            data-testid="linked-profiles-dissolve"
-            className="inline-flex items-center gap-1.5 rounded-md border border-destructive/40 px-3 py-1.5 text-sm text-destructive hover:bg-destructive/10 disabled:opacity-50"
-          >
-            {t("deviceLinkedProfilesTab.removeLink")}{" "}
-          </button>
+          {canWrite && (
+            <button
+              type="button"
+              disabled={busy || addRoom === 0}
+              onClick={() => setAddOpen(true)}
+              data-testid="linked-profiles-add"
+              title={
+                addRoom === 0
+                  ? t("deviceLinkedProfilesTab.addMember.groupFull", { max: MAX_LINK_GROUP_SIZE })
+                  : undefined
+              }
+              className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm hover:bg-muted disabled:opacity-50"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              {isVmHost
+                ? t("deviceLinkedProfilesTab.addMember.addGuest")
+                : t("deviceLinkedProfilesTab.addMember.addProfile")}
+            </button>
+          )}
+          {canWrite && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setConfirmUnlink(true)}
+              data-testid="linked-profiles-unlink-self"
+              className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm hover:bg-muted disabled:opacity-50"
+            >
+              <Link2Off className="h-3.5 w-3.5" />
+              {t("deviceLinkedProfilesTab.unlinkThisDevice")}{" "}
+            </button>
+          )}
+          {canDelete && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setConfirmDissolve(true)}
+              data-testid="linked-profiles-dissolve"
+              className="inline-flex items-center gap-1.5 rounded-md border border-destructive/40 px-3 py-1.5 text-sm text-destructive hover:bg-destructive/10 disabled:opacity-50"
+            >
+              {t("deviceLinkedProfilesTab.removeLink")}{" "}
+            </button>
+          )}
         </div>
       </div>
 

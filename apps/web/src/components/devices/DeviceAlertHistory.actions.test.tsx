@@ -72,7 +72,7 @@ describe('DeviceAlertHistory — severity and the tab', () => {
     rows = [{ ...row('a1', 'active'), severity: 'high' }];
     const onChanged = vi.fn();
     render(<DeviceAlertHistory deviceId="dev-1" timezone="UTC" onChanged={onChanged} />);
-    expect(within(await screen.findByTestId('device-alert-row-a1')).getByText('High')).toHaveClass('text-orange-700');
+    expect(within(await screen.findByTestId('device-alert-row-a1')).getByText('High')).toHaveClass('text-orange-800');
     expect(onChanged).not.toHaveBeenCalled();
     fireEvent.click(btn('ack', 'a1')!);
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
@@ -351,9 +351,9 @@ describe('DeviceAlertHistory — suppressed until, and Dismiss', () => {
 describe('DeviceAlertHistory — what the Alerts list shows of an alert too', () => {
   it('colours the status as the Alerts list does', async () => {
     await renderIt();
-    expect(screen.getByTestId('device-alert-status-a1')).toHaveClass('text-destructive');
-    expect(screen.getByTestId('device-alert-status-a2')).toHaveClass('text-warning');
-    expect(screen.getByTestId('device-alert-status-a3')).toHaveClass('text-success');
+    expect(screen.getByTestId('device-alert-status-a1')).toHaveClass('text-destructive-ink');
+    expect(screen.getByTestId('device-alert-status-a2')).toHaveClass('text-warning-ink');
+    expect(screen.getByTestId('device-alert-status-a3')).toHaveClass('text-success-ink');
   });
 
   it('shows the message under the title, but not when it only repeats the title', async () => {
@@ -466,6 +466,24 @@ describe('DeviceAlertHistory — a ticket from an alert', () => {
     expect(btn('create-ticket', 'a1')).toBeNull();
   });
 
+  it('waits disabled between the press and the dialog', async () => {
+    h.granted.add('tickets:write');
+    let answer!: () => void;
+    const list = h.fetch.getMockImplementation()!;
+    h.fetch.mockImplementation((url: string, init?: RequestInit) =>
+      (url === '/alerts/a1/tickets' ? new Promise((done) => { answer = () => done(json({ data: [] })); }) : list(url, init)));
+    await renderIt();
+    const button = btn('create-ticket', 'a1')!;
+    fireEvent.click(button);
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(button);
+    expect(h.fetch.mock.calls.filter(([url]) => url === '/alerts/a1/tickets')).toHaveLength(1);
+    expect(btn('create-ticket', 'a2')).not.toHaveAttribute('aria-disabled');
+    await act(async () => answer());
+    expect(await screen.findByTestId('alert-ticket-dialog')).toBeInTheDocument();
+    expect(button).not.toHaveAttribute('aria-disabled');
+  });
+
   it('opens the dialog of the Alerts list for this alert, warns of an open ticket, and creates one', async () => {
     h.granted.add('tickets:write');
     linked([{ id: 't0', internalNumber: 'T-8', subject: 'Old', status: 'closed' }, { id: 't1', internalNumber: 'T-9', subject: 'Same', status: 'open' }]);
@@ -486,5 +504,60 @@ describe('DeviceAlertHistory — a ticket from an alert', () => {
     await renderIt();
     fireEvent.click(btn('create-ticket', 'a1')!);
     expect(await screen.findByTestId('alert-ticket-duplicate-check-failed')).toBeInTheDocument();
+  });
+});
+
+describe('DeviceAlertHistory — a ticket in the PSA', () => {
+  beforeEach(() => useOrgStore.setState({ serviceManagementMode: 'external' }));
+  const posts = () => h.fetch.mock.calls.filter(([, init]) => init?.method === 'POST');
+
+  it('is offered for the open alerts only, in place of the ticket in Breeze', async () => {
+    h.granted.add('tickets:write');
+    rows = [...rows, row('a5', 'dismissed')];
+    await renderIt();
+    expect(rows.filter(({ id }) => btn('create-psa-ticket', id)).map(({ id }) => id)).toEqual(['a1', 'a2']);
+    expect(rows.filter(({ id }) => btn('create-ticket', id))).toEqual([]);
+    expect(btn('create-psa-ticket', 'a1')).toHaveTextContent('Create PSA ticket');
+    expect(screen.getByRole('button', { name: 'Create PSA ticket: Alert a1' })).toBe(btn('create-psa-ticket', 'a1'));
+  });
+
+  it.each(['native', 'off'] as const)('is not offered when tickets are %s', async (mode) => {
+    h.granted.add('tickets:write');
+    useOrgStore.setState({ serviceManagementMode: mode });
+    await renderIt();
+    expect(btn('create-psa-ticket', 'a1')).toBeNull();
+  });
+
+  it('is not offered without the permission to write tickets', async () => {
+    h.granted.add('alerts:write');
+    await renderIt();
+    expect(btn('create-psa-ticket', 'a1')).toBeNull();
+  });
+
+  it('requests it once, for the organization of the device, and waits disabled for the answer', async () => {
+    h.granted.add('tickets:write');
+    let answer!: () => void;
+    const list = h.fetch.getMockImplementation()!;
+    h.fetch.mockImplementation((url: string, init?: RequestInit) => (url.endsWith('/psa-ticket')
+      ? new Promise((done) => { answer = () => done(json({ result: 'admitted', data: { createState: 'never_attempted' } }, true, 202)); })
+      : list(url, init)));
+    render(<RecordOrgProvider value="org-device"><DeviceAlertHistory deviceId="dev-1" timezone="UTC" /></RecordOrgProvider>);
+    const button = await screen.findByTestId('device-alert-create-psa-ticket-a2');
+    fireEvent.click(button);
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(button);
+    expect(posts()).toEqual([['/alerts/a2/psa-ticket', expect.objectContaining({ method: 'POST', orgIdOverride: 'org-device' })]]);
+    await act(async () => answer());
+    expect(h.toast).toHaveBeenCalledExactlyOnceWith({ type: 'success', message: 'PSA ticket requested' });
+    expect(button).not.toHaveAttribute('aria-disabled');
+    expect(screen.queryByTestId('alert-ticket-dialog')).toBeNull();
+  });
+
+  it('says when the PSA has a ticket for the alert already', async () => {
+    h.granted.add('tickets:write');
+    actionResponse = () => json({ result: 'exists', data: { createState: 'created', externalTicketNumber: '4711' } });
+    await renderIt();
+    fireEvent.click(btn('create-psa-ticket', 'a1')!);
+    await waitFor(() => expect(h.toast).toHaveBeenCalledWith({ type: 'info', message: 'This alert already has a PSA ticket: 4711.' }));
   });
 });

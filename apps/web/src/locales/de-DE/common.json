@@ -273,7 +273,10 @@
     "mcp": {
       "connecting": "Möchten Sie einen KI-Agenten verbinden?",
       "title": "KI-Agenten hierher weiterleiten",
-      "description": "Fügen Sie diese URL in Ihren MCP-Client (Claude.ai, ChatGPT, Cursor, …) ein. Sie werden hierher zurückgeleitet, um die Verbindung über OAuth zu autorisieren. Bevorzugen Sie einen API-Schlüssel? Senden Sie einen X-API-Key-Header mit dem Bereich ai:read/ai:write."
+      "description": "Fügen Sie diese URL in Ihren MCP-Client (Claude.ai, ChatGPT, Cursor, …) ein. Sie werden hierher zurückgeleitet, um die Verbindung über OAuth zu autorisieren. Bevorzugen Sie einen API-Schlüssel? Senden Sie einen X-API-Key-Header mit dem Bereich ai:read/ai:write.",
+      "oauthOff": "KI-Programme können sich hier noch nicht anmelden: Die OAuth-Anmeldung ist auf diesem Server ausgeschaltet. Bitten Sie Ihren Serveradministrator, sie einzuschalten.",
+      "oauthOffAdmin": "KI-Programme können sich hier noch nicht anmelden: Die OAuth-Anmeldung ist auf diesem Server ausgeschaltet. Setzen Sie <code>{{setting}}</code> auf dem API-Server, um sie einzuschalten; die Seite „MCP Server“ der Dokumentation nennt, was sonst noch nötig ist.",
+      "checkFailed": "Es konnte nicht geprüft werden, ob sich KI-Programme bei diesem Server anmelden können"
     },
     "progress": {
       "count": "{{current}} von {{total}}",
@@ -294,7 +297,8 @@
     },
     "toast": {
       "undo": "Rückgängig",
-      "dismiss": "Schließen"
+      "dismiss": "Schließen",
+      "keyHint": "Mit F8 gelangen Sie zu dieser Meldung"
     },
     "timezoneSelect": {
       "searchPlaceholder": "Zeitzonen suchen…",
@@ -376,7 +380,9 @@
     },
     "noCards": {
       "title": "Für Ihre Rolle gibt es auf dem Dashboard nichts",
-      "description": "Die Karten erfordern Berechtigungen, die Ihre Rolle nicht hat. Diese Seiten können Sie öffnen:"
+      "description": "Die Karten erfordern Berechtigungen, die Ihre Rolle nicht hat. Diese Seiten können Sie öffnen:",
+      "titleBesideTickets": "Sonst gibt es für Ihre Rolle auf dem Dashboard nichts",
+      "descriptionBesideTickets": "Die übrigen Karten erfordern Berechtigungen, die Ihre Rolle nicht hat. Diese Seiten können Sie öffnen:"
     },
     "fleetStatus": {
       "title": "Status des Gerätebestands",
@@ -431,64 +437,6 @@
       "noActiveAlerts": "Keine aktiven Warnungen",
       "deviceStatusUnavailable": "Gerätestatus nicht verfügbar — Flottenabdeckung kann nicht bestätigt werden.",
       "shownOfTotal": "{{shown}} von {{total}}"
-    },
-    "customizer": {
-      "title": "Dashboard-Anpassung",
-      "newName": "Neuer Dashboard-Name",
-      "widgetLibrary": "Widget-Bibliothek",
-      "widgetLibraryHint": "Ziehen Sie Widgets auf das Raster oder tippen Sie zum Hinzufügen darauf.",
-      "emailPlaceholder": "email@company.com",
-      "noSharedUsers": "Noch keine freigegebenen Benutzer.",
-      "grid": "Dashboard-Raster",
-      "gridHint": "Zum Verschieben ziehen. Die Größe lässt sich über den Eckgriff ändern.",
-      "emptyGrid": "Ziehen Sie Widgets hierher, um Ihr Dashboard zu erstellen.",
-      "trendChart": "Trenddiagramm",
-      "revertLayout": "Layout zurücksetzen",
-      "saveDashboards": "Dashboards speichern",
-      "saveFailed": "Speichern fehlgeschlagen",
-      "shareDashboard": "Dashboard freigeben",
-      "widgetsPlaced": "{{count}} Widgets platziert",
-      "widgetsPlaced_one": "{{count}} Widget platziert",
-      "widgetsPlaced_other": "{{count}} Widgets platziert",
-      "dashboardSettings": "Dashboard-Einstellungen",
-      "layout": "Layout",
-      "dashboardName": "Dashboard-Name",
-      "widgetSettings": "Widget-Einstellungen",
-      "widgetTitle": "Titel",
-      "refreshInterval": "Aktualisierungsintervall (Minuten)",
-      "severityFilter": "Schweregradfilter",
-      "chartType": "Diagrammtyp",
-      "timeRange": "Zeitraum",
-      "showTrend": "Gerätetrendlinie anzeigen",
-      "showLegend": "Legende anzeigen",
-      "removeWidget": "Widget entfernen",
-      "selectWidget": "Wählen Sie ein Widget aus, um seine Einstellungen zu konfigurieren.",
-      "summary": "Widgets: {{widgets}} · Freigegeben für: {{shared}}",
-      "preview": {
-        "devices": "{{count}} Geräte",
-        "online": "{{percent}}% online",
-        "activeAlerts": "{{count}} aktive Warnmeldungen",
-        "filter": "Filter: {{filter}}",
-        "lastRefresh": "Zuletzt vor {{minutes}} Min. aktualisiert"
-      },
-      "severity": {
-        "all": "Alle Schweregrade",
-        "critical": "Nur kritisch",
-        "high": "Nur hoch",
-        "medium": "Nur mittel",
-        "low": "Nur niedrig"
-      },
-      "chart": {
-        "line": "Linie",
-        "bar": "Balken",
-        "area": "Fläche"
-      },
-      "ranges": {
-        "24h": "Letzte 24 Stunden",
-        "7d": "Letzte 7 Tage",
-        "30d": "Letzte 30 Tage"
-      },
-      "defaultPerRole": "Standard-Dashboard je Rolle"
     },
     "attention": {
       "title": "Erfordert Aufmerksamkeit"
@@ -732,6 +680,18 @@
         "proposed_other": "{{count}} Vorschläge sind nicht zugelassen.",
         "review": "Prüfen"
       }
+    },
+    "categories": {
+      "core": "Gerät",
+      "os": "Betriebssystem",
+      "hardware": "Hardware",
+      "network": "Netzwerk",
+      "metrics": "Metriken",
+      "software": "Software",
+      "hierarchy": "Hierarchie",
+      "custom": "Benutzerdefinierte Felder",
+      "computed": "Berechnet",
+      "patches": "Patches"
     }
   },
   "account": {
@@ -839,10 +799,13 @@
       "onlyAppTitle": "Dies ist Ihre einzige autorisierte App.",
       "onlyAppDescription": "Nach dem Widerrufen müssen Sie erneut autorisieren, bevor ein KI-Client in Ihrem Mandanten handeln kann.",
       "reasonPlaceholder": "Nicht mehr benötigt, verdächtige Aktivität, …",
-      "revokeAction": "Zugriff widerrufen"
+      "revokeAction": "Zugriff widerrufen",
+      "revokeNamed": "Widerrufen: {{app}}",
+      "saveNamed": "Werkzeugliste speichern: {{app}}"
     }
   },
   "layout": {
+    "skipToContent": "Zum Inhalt springen",
     "logoAlt": "Logo von {{brand}}",
     "breadcrumb": "Brotkrümelnavigation",
     "scope": {
@@ -1077,6 +1040,7 @@
       "cycleSidebar": "Seitenleisten-Modus wechseln",
       "help": "Hilfebereich öffnen",
       "showThis": "Diese Karte anzeigen",
+      "message": "Zur neuesten Meldung mit einer Schaltfläche springen",
       "orgSwitcher": "Organisationsauswahl öffnen",
       "aiSidebar": "Breeze AI ein- oder ausblenden",
       "close": "Dialog oder Menü schließen",
@@ -1092,7 +1056,7 @@
         "script": "Neues Skript"
       },
       "charKeysOn": "Einzeltasten-Kürzel sind aktiviert.",
-      "charKeysOff": "Einzeltasten-Kürzel sind deaktiviert. Nur Strg/Cmd-Kürzel funktionieren.",
+      "charKeysOff": "Einzeltasten-Kürzel sind deaktiviert. Strg/Cmd-Kürzel, die Pfeiltasten, Pos1, Ende und die Eingabetaste funktionieren weiterhin.",
       "charKeysManage": "In den Profileinstellungen ändern",
       "queueTitle": "Ticketwarteschlange",
       "queueHint": "Auf der Ticketseite, außerhalb eines Textfelds.",
@@ -2167,6 +2131,7 @@
           "stopFailed": "Timer konnte nicht gestoppt werden."
         },
         "ticketFallback": "Ticket",
+        "running": "Timer läuft, {{duration}}",
         "stopTimer": "Stoppen Sie den Timer",
         "stoppedElsewhere": "Dieser Timer wurde bereits gestoppt, daher wurde dieser Text nicht gespeichert. Kopieren Sie ihn, wenn Sie ihn für den Zeiteintrag brauchen.",
         "stoppedUnanswered": "Der Timer ist gestoppt. Dieser Text ist möglicherweise schon gespeichert: Prüfen Sie zuerst den Zeiteintrag und kopieren Sie den Text, falls er dort fehlt.",
@@ -2463,6 +2428,16 @@
           "high": "Hoch",
           "medium": "Mittel",
           "low": "Niedrig"
+        },
+        "quickActionPrompts": {
+          "checkCompliance": "Zeige mir eine Übersicht über die Einhaltung aller Konfigurationsrichtlinien",
+          "activeDeployments": "Liste alle aktiven Bereitstellungen und ihren Fortschritt auf",
+          "criticalPatches": "Welche kritischen Patches warten auf Freigabe?",
+          "alertOverview": "Gib mir eine Übersicht über die aktiven Warnungen nach Schweregrad",
+          "maintenanceWindows": "Welche Wartungsfenster sind gerade aktiv?",
+          "runAutomations": "Liste alle aktivierten Automatisierungen und ihre letzten Ausführungen auf",
+          "deviceGroups": "Zeige mir alle Gerätegruppen und die Anzahl ihrer Mitglieder",
+          "generateReport": "Erstelle einen zusammenfassenden Managementbericht für die Flotte"
         }
       },
       "FindingsFeed": {
@@ -2619,7 +2594,8 @@
           "timeout": "Nach 30 Minuten abgelaufen",
           "dispatchEnqueueFailed": "Nie gesendet – Einreihen in die Warteschlange fehlgeschlagen",
           "notSentInTime": "Nicht rechtzeitig gesendet – bei Bedarf erneut starten",
-          "maintenanceWindow": "Gerät befindet sich in einem Wartungsfenster"
+          "maintenanceWindow": "Gerät befindet sich in einem Wartungsfenster",
+          "unreachable": "Gerät war nicht online"
         },
         "viewProgress": "Fortschritt anzeigen",
         "errors": {
@@ -3775,6 +3751,15 @@
       "failed": "konnte nicht verworfen werden"
     }
   },
+  "fleetFindings": {
+    "acknowledged": "Befund bestätigt",
+    "dismissed": "Befund verworfen",
+    "reopened": "Befund wieder geöffnet",
+    "acknowledgeFailed": "Der Befund konnte nicht bestätigt werden",
+    "dismissFailed": "Der Befund konnte nicht verworfen werden",
+    "reopenFailed": "Der Befund konnte nicht wieder geöffnet werden",
+    "mfaRequired": "Die Behebung erfordert Multi-Faktor-Authentifizierung. Aktivieren Sie MFA in Ihren Profil-Sicherheitseinstellungen und versuchen Sie es erneut."
+  },
   "recordPage": {
     "moreActions": "Weitere Aktionen",
     "tabsLabel": "Bereiche dieses Datensatzes",
@@ -3790,12 +3775,34 @@
     "siteObject": "Standort"
   },
   "stepUp": {
-    "codeWrong": "Dieser Code ist falsch. Jeder Code gilt nur einmal. Warten Sie auf den nächsten in Ihrer Authenticator-App und versuchen Sie es erneut."
+    "codeWrong": "Dieser Code ist falsch. Jeder Code gilt nur einmal. Warten Sie auf den nächsten in Ihrer Authenticator-App und versuchen Sie es erneut.",
+    "errors": {
+      "unexpectedResponse": "Unerwartete Antwort des Servers.",
+      "passkeyStart": "Die Passkey-Verifizierung konnte nicht gestartet werden.",
+      "failed": "Die Prüfung ist fehlgeschlagen.",
+      "codeSend": "Es konnte kein Code gesendet werden."
+    }
   },
   "deviceConditionPicker": {
     "search": "Geräte suchen",
     "none": "Keine passenden Geräte",
     "failed": "Geräte konnten nicht geladen werden",
     "label": "Gerät"
+  },
+  "loadErrors": {
+    "unexpected": "Ein unerwarteter Fehler ist aufgetreten. Bitte versuchen Sie es erneut.",
+    "network": "Netzwerkfehler – prüfen Sie Ihre Verbindung und versuchen Sie es erneut.",
+    "sessionExpired": "Sitzung abgelaufen – bitte melden Sie sich erneut an.",
+    "forbidden": "Sie sind nicht berechtigt, diese Daten anzuzeigen.",
+    "tooManyRequests": "Zu viele Anfragen – bitte warten Sie einen Moment und versuchen Sie es erneut.",
+    "server": "Serverfehler – bitte versuchen Sie es später erneut.",
+    "invalidResponse": "Vom Server wurde eine ungültige Antwort erhalten."
+  },
+  "aiToolNames": {
+    "operator_plan": "KI-Aufgabenplan",
+    "list_operator_tasks": "KI-Aufgaben auflisten",
+    "get_operator_task": "KI-Aufgabe abrufen",
+    "create_operator_task": "KI-Aufgabe erstellen",
+    "operator_recipe": "KI-Aufgabe"
   }
 }

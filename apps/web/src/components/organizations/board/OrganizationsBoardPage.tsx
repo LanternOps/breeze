@@ -608,7 +608,14 @@ export default function OrganizationsBoardPage() {
         <BulkOrgImport onImported={() => void refreshOrgs()} onClose={() => setShowBulkImport(false)} onUnauthorized={handleSessionExpired} />
       )}
 
-      {error && <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</div>}
+      {error && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+          <span>{error}</span>
+          <button type="button" onClick={() => void fetchOrganizations()} className="font-medium underline">
+            {t('orgBoard.actions.tryAgain')}
+          </button>
+        </div>
+      )}
 
       {mergeNotice && (
         <MergeNotice

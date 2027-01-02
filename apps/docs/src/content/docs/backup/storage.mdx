@@ -28,10 +28,10 @@ You set up a storage configuration in the backup settings of a configuration pol
        - **Path Prefix** — optional key prefix within the bucket (e.g., `breeze-backups`). New snapshots are stored under `<prefix>/snapshots/`; see [Key prefix](#key-prefix) below
        - **Access Key ID** and **Secret Access Key** — IAM credentials with `s3:PutObject`, `s3:GetObject`, `s3:ListBucket`, and `s3:DeleteObject` permissions (scoped to `<prefix>/*` when you set a prefix)
 
-       Also works with S3-compatible services like MinIO, Wasabi, and Backblaze B2 — just set **Custom Endpoint** accordingly. Enter the endpoint as a host (`s3.example.com`) or host and port (`minio.local:9000`), optionally prefixed with `https://`; a scheme-less endpoint is treated as `https://`. An `http://` endpoint can be saved, but backups, restores and verifies refuse it, and **Test** fails on it with "Backups to S3 storage require the storage endpoint to use HTTPS. Change the backup destination endpoint to HTTPS." Other schemes (such as `s3://` or `ftp://`) are rejected with a validation error rather than failing later at backup time.
+       Also works with S3-compatible services like MinIO, Wasabi, and Backblaze B2 — just set **Custom Endpoint** accordingly. Enter the endpoint as a host (`s3.example.com`) or host and port (`minio.local:9000`), optionally prefixed with `https://`; a scheme-less endpoint is treated as `https://`. An `http://` endpoint can be saved, but backups, restores and verifies refuse it, and **Test connection** fails on it with "Backups to S3 storage require the storage endpoint to use HTTPS. Change the backup destination endpoint to HTTPS." Other schemes (such as `s3://` or `ftp://`) are rejected with a validation error rather than failing later at backup time.
      </TabItem>
      <TabItem label="Local Disk">
-       - **Backup Path** — a dedicated directory on a disk attached to the device (e.g., `/var/backups/breeze` or `D:\BreezeBackups`). Network shares (SMB and NAS shares, UNC paths and mapped network drives) are not supported; see [Network shares](#network-shares).
+       - **Local Path** — a dedicated directory on a disk attached to the device (e.g., `/var/backups/breeze` or `D:\BreezeBackups`). Network shares (SMB and NAS shares, UNC paths and mapped network drives) are not supported; see [Network shares](#network-shares).
        - Use a dedicated directory for backup data. New roots, written directories and new or replaced objects are private to the agent service account. Existing roots must already restrict access to that account; otherwise local backup operations pause with a migration diagnostic, without changing the root permissions. Before upgrading, verify the path is dedicated to backup data and migrate it to a new private directory or harden it explicitly; see [Local destination permissions](#local-destination-permissions). Review all existing object permissions as well, especially Windows ACLs. The filesystem must support these permissions.
      </TabItem>
    </Tabs>
@@ -152,9 +152,9 @@ Each snapshot records the location it was written to, and Breeze reads, verifies
 - **Existing snapshots are never moved.** Snapshots taken before you set or changed the prefix stay where they are and keep restoring normally.
 - **Changing the prefix makes the next backup a full backup.** An incremental never builds on a snapshot stored under a different prefix, so the first run scheduled after a change uploads everything again (see [When a run uploads everything again](/backup/incremental-backups/#when-a-run-uploads-everything-again)). An incremental run that was already scheduled against a base under the old prefix when you changed it fails with a message saying so; the next scheduled run takes the full backup.
 - **Several organizations can share one bucket** with a prefix each. The storage cleanup sweep lists and deletes under one prefix at a time and never touches another prefix's objects.
-- **Scope IAM policies to the prefix.** A policy that only allows `bucket/snapshots/*` stops working once a prefix is set; allow `bucket/<prefix>/*` instead. **Test** writes a probe object under the prefix, so it catches this before the first backup fails.
+- **Scope IAM policies to the prefix.** A policy that only allows `bucket/snapshots/*` stops working once a prefix is set; allow `bucket/<prefix>/*` instead. **Test connection** writes a probe object under the prefix, so it catches this before the first backup fails.
 
-A valid prefix is at most 256 characters, made of `/`-separated segments that use only letters, digits and `! _ . * ' ( ) -`. Leading and trailing slashes are ignored. Empty segments (`a//b`), `.` and `..` are not allowed, and no segment may be `snapshots` (in any letter case), so one prefix can never contain another prefix's snapshots. The form flags an invalid prefix as you type and the API rejects it on save. A destination saved with an invalid prefix by an older version is not backed up to the bucket root instead: its backups fail with a message asking you to correct the prefix, and **Test** fails naming the rule the prefix breaks.
+A valid prefix is at most 256 characters, made of `/`-separated segments that use only letters, digits and `! _ . * ' ( ) -`. Leading and trailing slashes are ignored. Empty segments (`a//b`), `.` and `..` are not allowed, and no segment may be `snapshots` (in any letter case), so one prefix can never contain another prefix's snapshots. The form flags an invalid prefix as you type and the API rejects it on save. A destination saved with an invalid prefix by an older version is not backed up to the bucket root instead: its backups fail with a message asking you to correct the prefix, and **Test connection** fails naming the rule the prefix breaks.
 
 Bare-metal recovery of a snapshot stored under a prefix always downloads through Breeze (token-mode download), which is the default for recovery media. Agent-side tools that read a bucket directly with a hand-supplied configuration take the prefix as their own option, and never read it from a pasted `providerConfig.prefix`:
 
@@ -227,7 +227,7 @@ Breeze CI runs an S3-compatibility suite against the RustFS release that the dev
 - Multipart uploads, both server-side (8 MiB parts) and presigned per part, with a completion that refuses to overwrite, abort, and listing of unfinished uploads
 - Paginated listing, and batch deletes of more than 1,000 keys
 
-A RustFS backup destination must be served over HTTPS, for example behind a reverse proxy. Breeze refuses to back up to an `http://` endpoint, and **Test** fails on one.
+A RustFS backup destination must be served over HTTPS, for example behind a reverse proxy. Breeze refuses to back up to an `http://` endpoint, and **Test connection** fails on one.
 
 Not verified against RustFS, so test them yourself before relying on them:
 
@@ -280,7 +280,7 @@ This applies if you run your own MinIO, either as the platform object store (`S3
 
 5. **Switch Breeze over.**
    - **Platform store:** set `S3_ENDPOINT`, `S3_ACCESS_KEY` and `S3_SECRET_KEY` in `.env` to the RustFS values and restart the API. Download links issued before the restart still point at MinIO. They keep working while MinIO runs read-only, and expire after `S3_PRESIGN_TTL`.
-   - **Backup targets:** edit each destination's **Custom Endpoint**, **Access Key ID** and **Secret Access Key**, save the policy, then click **Test** on the destination. You must enter both keys again when you change the endpoint. It writes and deletes a test object and reads the bucket's Object Lock configuration. It does not check that the store refuses overwrites, which backups depend on: Breeze checks that when the next backup starts.
+   - **Backup targets:** edit each destination's **Custom Endpoint**, **Access Key ID** and **Secret Access Key**, save the policy, then click **Test connection** on the destination. You must enter both keys again when you change the endpoint. It writes and deletes a test object and reads the bucket's Object Lock configuration. It does not check that the store refuses overwrites, which backups depend on: Breeze checks that when the next backup starts.
 
 6. **Prove that restores work before you retire MinIO.** Resume backups. Restore a file from the oldest restore point you must keep and from the newest one, and run integrity verification. Keep MinIO running read-only and untouched until those restores pass, and ideally until RustFS has served a full retention cycle. If anything fails, point Breeze back at MinIO: nothing there has changed, but restore points taken after the switch exist only in RustFS, so copy them back the same way first.
 </Steps>
@@ -336,7 +336,7 @@ After creating a destination, test that Breeze can reach it:
 
 <Steps>
 1. In the configuration policy, choose **Backup** and find the destination under **Destination**.
-2. Select its card and click **Test**. The button only shows on the selected card, and only to users with the **backup:write** permission.
+2. Select its card and click **Test connection**. The button only shows on the selected card, and only to users with the **backup:write** permission.
 3. The button shows **Connected**, **Failed** or **Not tested here**. After a failed test the card shows **Last test failed** until the next test or until you change the destination. Point at the card's status to see when the last test ran.
 </Steps>
 
@@ -348,9 +348,9 @@ After creating a destination, test that Breeze can reach it:
 
 ## Local Destinations on the API Server
 
-A local destination's **Backup Path** is the path the agent uses on the device. The API server never uses that path for its own file access.
+A local destination's **Local Path** is the path the agent uses on the device. The API server never uses that path for its own file access.
 
-Some features read a local destination from the API server: the connectivity test, file-level browsing of a snapshot (index hydration), server-side integrity verification, the storage sweep and reconciliation, token-based recovery downloads, and bare-metal recovery media. These work only when the self-hosting operator sets [`BACKUP_LOCAL_ROOT`](/deploy/environment/#backup-enterprise-agent-backup) and provides one directory per destination:
+Some features read a local destination from the API server: **Test connection**, file-level browsing of a snapshot (index hydration), server-side integrity verification, the storage sweep and reconciliation, token-based recovery downloads, and bare-metal recovery media. These work only when the self-hosting operator sets [`BACKUP_LOCAL_ROOT`](/deploy/environment/#backup-enterprise-agent-backup) and provides one directory per destination:
 
 ```text
 <BACKUP_LOCAL_ROOT>/<organization ID>/<storage configuration ID>/
@@ -364,9 +364,9 @@ Some features read a local destination from the API server: the connectivity tes
 - Keep each organization's storage separate at the storage level (its own share, volume or dataset). Never mount one organization's storage in another organization's directory. Breeze reads whatever file is in a destination's directory as that organization's data, including a hard link to a file stored elsewhere on the same filesystem.
 - Linux API servers (the shipped containers) are supported. macOS works for development only. On Windows the API refuses server-side local access.
 
-Without `BACKUP_LOCAL_ROOT` (the default, and always the case on the hosted service), these features are off for local destinations. The connectivity test reports the destination as **Not tested here** rather than as a failure, because only the agent uses its Backup Path. Server-side integrity verification stays pending. The storage sweep skips the destination, keeps its objects and deletes nothing. Agents keep writing backups to the device's local path.
+Without `BACKUP_LOCAL_ROOT` (the default, and always the case on the hosted service), these features are off for local destinations. **Test connection** reports the destination as **Not tested here** rather than as a failure, because only the agent uses its Local Path. Server-side integrity verification stays pending. The storage sweep skips the destination, keeps its objects and deletes nothing. Agents keep writing backups to the device's local path.
 
-With `BACKUP_LOCAL_ROOT` set, the connectivity test checks that the destination's directory exists and that the API can read and write it. It creates no files or directories, and it does not test whether the device can reach its Backup Path. It fails with one of two messages:
+With `BACKUP_LOCAL_ROOT` set, **Test connection** checks that the destination's directory exists and that the API can read and write it. It creates no files or directories, and it does not test whether the device can reach its Local Path. It fails with one of two messages:
 
 - **The API-side directory for this destination does not exist**: create `<BACKUP_LOCAL_ROOT>/<organization ID>/<configuration ID>/` on every `api` and `worker` server.
 - **The API-side directory for this destination cannot be used**: it is a symbolic link (or sits below one), is not a directory, or the API cannot read and write it.
@@ -375,19 +375,19 @@ The other server-side features stop for that destination with the message *API l
 
 ### Upgrading an install that uses API-side local storage
 
-Earlier versions read local destinations on the API server from the **Backup Path** setting. After upgrading, those reads stop until the directories above exist. Breeze does not move data or rewrite settings for you:
+Earlier versions read local destinations on the API server from the **Local Path** setting. After upgrading, those reads stop until the directories above exist. Breeze does not move data or rewrite settings for you:
 
 <Steps>
 1. List the local configurations whose API-side features you use (configuration ID, organization ID and current path).
 2. For each one, create `<BACKUP_LOCAL_ROOT>/<organization ID>/<configuration ID>/` and bind-mount the existing storage there, in every `api` and `worker` container. The data stays where it is.
 3. Set `BACKUP_LOCAL_ROOT` and restart the `api` and `worker` containers.
-4. Run the connectivity test for each configuration. Then check a file-level browse, a recovery download and the next storage sweep in the `worker` log. Each local destination is reported as `Identity local::<path> config <configuration ID>`, followed by one of:
+4. Run **Test connection** for each configuration. Then check a file-level browse, a recovery download and the next storage sweep in the `worker` log. Each local destination is reported as `Identity local::<path> config <configuration ID>`, followed by one of:
    - the number of objects deleted (a debug line when it is zero);
    - `skipped — no API-side local storage directory for this destination` while its directory has not been created, or `skipped — API-side local storage is not configured` while `BACKUP_LOCAL_ROOT` is unset. Nothing is read or deleted;
    - `listing failed` (an error, also sent to error tracking) when the directory exists but cannot be used, for example because it is a symbolic link. Fix the directory; nothing is deleted until then.
 </Steps>
 
-Leave the **Backup Path** setting unchanged; agents still use it. Do not delete objects or edit storage settings to make a test pass.
+Leave the **Local Path** setting unchanged; agents still use it. Do not delete objects or edit storage settings to make a test pass.
 
 A snapshot whose storage configuration was deleted, or that was recorded without a configuration, has no destination directory. It stays unavailable for API-side local reads until its configuration link is restored.
 

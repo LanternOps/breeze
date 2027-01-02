@@ -96,8 +96,9 @@ export function DeviceCell<Row = unknown, Q = unknown>({ device, rowActions, sho
         )}
       </div>
       {rowActions && (
-        // The menu and its button belong to the device, not the row: a click there never opens the row.
-        <span role="presentation" onClick={(e) => e.stopPropagation()}>
+        // The menu and its button belong to the device, not the row: a row that opens on a click leaves
+        // out `[data-row-menu], [role="menu"]`. The click itself goes on, for the page's router.
+        <span data-row-menu="">
           <RowActions
             row={rowActions.row}
             rowId={device.id}

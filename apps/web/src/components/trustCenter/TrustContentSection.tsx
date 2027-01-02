@@ -1,9 +1,13 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { TRUST_INTRO_MAX_CHARS } from '@breeze/shared';
 import RichTextEditor from '@/components/common/RichTextEditor';
-import { updateTrustPage, type TrustSectionProps } from '@/lib/api/trustPage';
+import { getTrustPage, updateTrustPage, type TrustPageDraft, type TrustSectionProps } from '@/lib/api/trustPage';
 import { handleActionError, runAction } from '@/lib/runAction';
+import {
+  changedFields, htmlAsText, openConflicts, quietWhenStale, saveTrustDraft, useTrustDraft, type SameField,
+} from './trustDraft';
+import { TrustConflictChoice, TrustTakenOver, useSaveOutcomeToast } from './TrustDraftNotices';
 import { InheritanceBadge } from './trustInheritance';
 
 /** Where the page's intro comes from: inherited (null), explicitly none (''), or its own HTML. */
@@ -30,6 +34,38 @@ function isEmptyHtml(html: string): boolean {
   return html.replace(/<[^>]*>/g, '').trim() === '' && !/<(img|table|hr)\b/i.test(html);
 }
 
+interface ContentValues {
+  /** `html` is null while the page has no text of its own: "Custom" then starts from the inherited intro. */
+  intro: { mode: IntroMode; html: string | null };
+  email: string;
+  website: string;
+}
+type ContentField = keyof ContentValues;
+const FIELDS: ContentField[] = ['intro', 'email', 'website'];
+
+const contentOf = (page: TrustPageDraft): ContentValues => ({
+  intro: { mode: introModeOf(page.introHtml), html: page.introHtml },
+  email: page.securityContactEmail ?? '',
+  website: page.websiteUrl ?? '',
+});
+
+const blankToNull = (v: string): string | null => (v.trim() === '' ? null : v.trim());
+
+/**
+ * "Use the partner template intro" = null (inherit). "No intro" and an emptied custom editor are the page's
+ * explicit '' — never null, which would let a template intro reappear on a page that cleared it.
+ */
+const introPayload = ({ mode, html }: ContentValues['intro']): string | null =>
+  mode === 'template' ? null : mode === 'none' || isEmptyHtml(html ?? '') ? '' : html;
+
+/** What one field looks like in the PUT body. */
+const wire = {
+  intro: (v: ContentValues) => introPayload(v.intro),
+  email: (v: ContentValues) => blankToNull(v.email),
+  website: (v: ContentValues) => blankToNull(v.website),
+};
+const sameContent: SameField<ContentValues> = (key, a, b) => wire[key](a) === wire[key](b);
+
 export default function TrustContentSection({ orgId, orgFetch, state, canWrite, onReload }: TrustSectionProps) {
   const page = state.page;
   const { t } = useTranslation('organizations');
@@ -37,16 +73,21 @@ export default function TrustContentSection({ orgId, orgFetch, state, canWrite, 
     (key: string, vars?: Record<string, unknown>) => t(/* i18n-dynamic */ `orgRecord.trust.${key}`, vars ?? {}),
     [t],
   );
-  // Seeded once from the server page: other sections bump the revision and
-  // reload, which must not clobber unsaved edits here. The mode follows the page's OWN column (null = inherit,
-  // '' = no intro); "Custom" starts from the effective intro so a publisher can edit the inherited one (W02g).
-  const [mode, setMode] = useState<IntroMode>(introModeOf(page.introHtml));
-  const [intro, setIntro] = useState(state.effective.values.introHtml ?? '');
+  const { t: tc } = useTranslation('trustCenter');
+  // The mode follows the page's OWN column (null = inherit, '' = no intro); "Custom" starts from the effective
+  // intro so a publisher can edit the inherited one (W02g).
+  const draft = useTrustDraft(sameContent, () => ({ values: contentOf(page), revision: page.publicationRevision }));
+  useEffect(() => { draft.merge(contentOf(page), page.publicationRevision); }, [draft, page]);
+  const current = draft.get()!;
+  const { intro: { mode, html: introHtml }, email, website } = current.values;
   const introSource = state.effective.sources.introHtml;
   const inheritedIntro = introSource === 'page' ? null : state.effective.values.introHtml;
-  const [email, setEmail] = useState(page.securityContactEmail ?? '');
-  const [website, setWebsite] = useState(page.websiteUrl ?? '');
+  const intro = introHtml ?? '';
   const [busy, setBusy] = useState(false);
+  const saving = useRef(false);
+  const [askedBySave, setAskedBySave] = useState(false);
+  const tellOutcome = useSaveOutcomeToast(tr('sections.contentHeading'));
+  const section = useRef<HTMLElement>(null);
 
   const emailTrim = email.trim();
   const websiteTrim = website.trim();
@@ -55,34 +96,85 @@ export default function TrustContentSection({ orgId, orgFetch, state, canWrite, 
   const introLength = intro.length;
   const introTooLong = mode === 'custom' && introLength > TRUST_INTRO_MAX_CHARS;
   const invalid = emailInvalid || websiteInvalid || introTooLong;
+  const changed = changedFields(current, sameContent);
+  const conflicts = openConflicts(current, sameContent);
+  const fieldLabel: Record<ContentField, string> = {
+    intro: tr('content.introLabel'), email: tr('content.contactLabel'), website: tr('content.websiteLabel'),
+  };
 
   const save = async () => {
-    if (!canWrite || invalid) return;
+    if (!canWrite || invalid || changed.length === 0 || conflicts.length > 0 || saving.current) return;
+    saving.current = true;
     setBusy(true);
+    setAskedBySave(false);
     try {
-      await runAction({
-        request: () => updateTrustPage(orgFetch, orgId, {
-          // "Use the partner template intro" = null (inherit). "No intro" and an emptied custom editor are the
-          // page's explicit '' — never null, which would let a template intro reappear on a page that cleared it.
-          introHtml: mode === 'template' ? null : mode === 'none' || isEmptyHtml(intro) ? '' : intro,
-          securityContactEmail: emailTrim === '' ? null : emailTrim,
-          websiteUrl: websiteTrim === '' ? null : websiteTrim,
-        }),
-        successMessage: tr('content.saved'),
-        errorFallback: tr('content.saveFailed'),
-        friendly: (code) => ({ INTRO_TOO_LONG: tr('errors.introTooLong') } as Record<string, string>)[code],
+      const outcome = await saveTrustDraft<ContentValues>({
+        draft,
+        same: sameContent,
+        keys: changed,
+        send: async (sent, expectedRevision) => {
+          const all = { ...current.values, ...sent };
+          const saved = await runAction({
+            request: () => updateTrustPage(orgFetch, orgId, {
+              ...('intro' in sent ? { introHtml: wire.intro(all) } : {}),
+              ...('email' in sent ? { securityContactEmail: wire.email(all) } : {}),
+              ...('website' in sent ? { websiteUrl: wire.website(all) } : {}),
+              expectedRevision,
+            }),
+            parseSuccess: (d) => (d as { data?: { page?: TrustPageDraft } } | null)?.data?.page,
+            successMessage: tr('content.saved'),
+            errorFallback: tr('content.saveFailed'),
+            friendly: (code) => ({ INTRO_TOO_LONG: tr('errors.introTooLong') } as Record<string, string>)[code],
+            suppressErrorToast: quietWhenStale,
+          });
+          return saved ? { values: contentOf(saved), revision: saved.publicationRevision } : null;
+        },
+        reread: async () => {
+          const fresh = (await getTrustPage(orgFetch, orgId)).page;
+          return { values: contentOf(fresh), revision: fresh.publicationRevision };
+        },
       });
-      await onReload();
+      if (outcome === 'conflict') setAskedBySave(true);
+      tellOutcome(outcome, tr('content.saved'));
+      if (outcome !== 'unread') await onReload();
     } catch (err) {
       handleActionError(err, tr('content.saveFailed'));
     } finally {
+      saving.current = false;
       setBusy(false);
     }
   };
 
+  /** After a choice the box is gone: the focus goes to the field it was about. */
+  const choose = (field: ContentField, take: 'useSaved' | 'keepMine') => {
+    draft[take](field);
+    section.current?.querySelector<HTMLElement>(
+      field === 'intro' ? 'input[name="trust-content-intro-mode"]:checked' : `[data-field="${field}"]`,
+    )?.focus();
+  };
+  const describe = (field: ContentField, v: ContentValues): string => {
+    if (field !== 'intro') return wire[field](v) ?? tc('conflict.empty');
+    const payload = wire.intro(v);
+    if (payload === null) return tr('inheritance.intro.template');
+    return payload === '' ? tr('inheritance.intro.none') : htmlAsText(payload) || tr('inheritance.intro.custom');
+  };
+  const conflictBox = (field: ContentField) => conflicts.includes(field) && (
+    <TrustConflictChoice
+      field={fieldLabel[field]}
+      saved={describe(field, current.base)}
+      own={describe(field, current.values)}
+      onUseSaved={() => choose(field, 'useSaved')}
+      onKeepMine={() => choose(field, 'keepMine')}
+      disabled={!canWrite || busy}
+      focus={askedBySave && conflicts[0] === field}
+      testId={`trust-content-conflict-${field}`}
+    />
+  );
+
   return (
-    <section className="space-y-4 rounded-lg border bg-card p-4" data-testid="trust-content-section">
+    <section ref={section} className="space-y-4 rounded-lg border bg-card p-4" data-testid="trust-content-section">
       <h3 className="text-base font-semibold">{tr('sections.contentHeading')}</h3>
+      <TrustTakenOver fields={FIELDS.filter((f) => current.takenOver.includes(f)).map((f) => fieldLabel[f])} testId="trust-content-taken-over" />
 
       {/* `inert` removes the editor from focus/typing; pointer-events alone would not. */}
       <div className={canWrite ? '' : 'opacity-60'} aria-disabled={!canWrite} inert={!canWrite} data-testid="trust-content-intro-wrap">
@@ -99,7 +191,7 @@ export default function TrustContentSection({ orgId, orgFetch, state, canWrite, 
                 value={m}
                 checked={mode === m}
                 disabled={!canWrite}
-                onChange={() => setMode(m)}
+                onChange={() => draft.edit((v) => ({ intro: { mode: m, html: v.intro.html ?? (m === 'custom' ? state.effective.values.introHtml ?? '' : null) } }))}
                 data-testid={`trust-content-intro-mode-${m}`}
               />
               {tr(`inheritance.intro.${m}`)}
@@ -119,7 +211,7 @@ export default function TrustContentSection({ orgId, orgFetch, state, canWrite, 
         ))}
         {mode === 'custom' && (
           <>
-            <RichTextEditor value={intro} onChange={setIntro} ariaLabel={tr('content.introLabel')} testId="trust-content-intro" />
+            <RichTextEditor value={intro} onChange={(html) => draft.edit({ intro: { mode: 'custom', html } })} ariaLabel={tr('content.introLabel')} testId="trust-content-intro" />
             <div
               className={`mt-1 text-xs ${introLength > TRUST_INTRO_MAX_CHARS ? 'text-destructive' : 'text-muted-foreground'}`}
               data-testid="trust-content-counter"
@@ -130,6 +222,7 @@ export default function TrustContentSection({ orgId, orgFetch, state, canWrite, 
           </>
         )}
       </div>
+      {conflictBox('intro')}
 
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="block text-sm">
@@ -138,7 +231,8 @@ export default function TrustContentSection({ orgId, orgFetch, state, canWrite, 
             type="email"
             value={email}
             disabled={!canWrite}
-            onChange={(e) => setEmail(e.target.value)}
+            data-field="email"
+            onChange={(e) => draft.edit({ email: e.target.value })}
             className="mt-1 w-full rounded-md border bg-background px-3 py-2 disabled:opacity-60"
             data-testid="trust-content-contact"
           />
@@ -151,17 +245,20 @@ export default function TrustContentSection({ orgId, orgFetch, state, canWrite, 
             value={website}
             disabled={!canWrite}
             placeholder="https://"
-            onChange={(e) => setWebsite(e.target.value)}
+            data-field="website"
+            onChange={(e) => draft.edit({ website: e.target.value })}
             className="mt-1 w-full rounded-md border bg-background px-3 py-2 disabled:opacity-60"
             data-testid="trust-content-website"
           />
           {websiteInvalid && <span className="text-xs text-destructive" data-testid="trust-content-website-error">{tr('content.websiteInvalid')}</span>}
         </label>
       </div>
+      {conflictBox('email')}
+      {conflictBox('website')}
 
       <button
         type="button"
-        disabled={!canWrite || invalid || busy}
+        disabled={!canWrite || invalid || busy || changed.length === 0 || conflicts.length > 0}
         onClick={() => void save()}
         className="rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50"
         data-testid="trust-content-save"

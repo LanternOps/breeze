@@ -398,7 +398,9 @@ describe("M365CustomerGraphReadCard", () => {
     render(<M365CustomerGraphReadCard />);
 
     expect(await screen.findByText("Revoked")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Re-consent" })).toBeEnabled();
+    // Disconnecting cleared the consent: there is none to renew.
+    expect(screen.getByRole("button", { name: "Connect tenant" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Re-consent" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Retest" })).not.toBeInTheDocument();
   });
 
@@ -1627,6 +1629,33 @@ describe("M365CustomerGraphReadCard — identity-first consent (W03)", () => {
     expect(navigateToMicrosoftLoginMock).not.toHaveBeenCalled();
     const listCalls = fetchWithAuthMock.mock.calls.filter(([url]) => String(url).startsWith("/m365/connections?orgId="));
     expect(listCalls.length).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe("M365CustomerGraphReadCard — the name of the consent button", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    state.currentOrgId = ORG_A;
+    state.jwtScope = "partner";
+    state.jwtOrgId = null;
+    state.canWrite = true;
+  });
+  // What the server answers while no tenant was bound: a row is there from the first attempt on.
+  const unbound = {
+    tenantId: null, displayName: null, status: "pending-consent", observedGrants: [], missingGrants: [],
+    grantHealth: "degraded", grantsVerifiedAt: null, lastVerifiedAt: null,
+  };
+
+  it.each([
+    ["was cancelled as the wrong tenant", { ...unbound, lastErrorCode: "consent_cancelled" }, "Connect tenant"],
+    ["was never finished", unbound, "Connect tenant"],
+    ["is being verified for the first time", { ...unbound, status: "verifying" }, "Connect tenant"],
+    ["is stored, also when renewing it was cancelled", { status: "pending-consent", lastErrorCode: "consent_cancelled" }, "Re-consent"],
+  ])("a consent that %s", async (_what, row, name) => {
+    fetchWithAuthMock.mockResolvedValue(makeResponse(envelope({ connection: connection(row) })));
+    render(<M365CustomerGraphReadCard />);
+    expect(await screen.findByRole("button", { name })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: name === "Re-consent" ? "Connect tenant" : "Re-consent" })).toBeNull();
   });
 });
 

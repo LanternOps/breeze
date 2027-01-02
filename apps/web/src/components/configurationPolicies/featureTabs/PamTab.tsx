@@ -8,6 +8,7 @@ import { useChangeForPolicy } from "./useChangeForPolicy";
 import { featureEditProps } from "./featureEditAction";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
+import { Switch } from "@/components/shared/Switch";
 import { hasPermission } from "@/lib/permissions";
 import { useAuthStore } from "../../../stores/auth";
 import { FeatureReadOnlyContext, useFeatureReadOnly } from "./featureEditing";
@@ -106,22 +107,13 @@ export default function PamTab({
               )}
             </p>
           </div>
-          <button
-            type="button"
-            data-testid="pam-tab-capture-toggle"
+          <Switch
+            checked={settings.uacInterceptionEnabled}
+            testId="pam-tab-capture-toggle"
+            ariaLabel={i18n.t("policies:configurationPolicies.featureTabs.pamTab.captureWindowsUACElevationPrompts")}
             disabled={readOnly}
-            onClick={() =>
-              setSettings((prev) => ({
-                ...prev,
-                uacInterceptionEnabled: !prev.uacInterceptionEnabled,
-              }))
-            }
-            className={`relative inline-flex h-6 w-11 items-center rounded-full border transition ${settings.uacInterceptionEnabled ? "bg-emerald-500/80" : "bg-muted"}`}
-          >
-            <span
-              className={`inline-block h-5 w-5 rounded-full bg-white transition ${settings.uacInterceptionEnabled ? "translate-x-5" : "translate-x-1"}`}
-            />
-          </button>
+            onToggle={() => setSettings((prev) => ({ ...prev, uacInterceptionEnabled: !prev.uacInterceptionEnabled }))}
+          />
         </div>
 
         {/* Pointer to the PAM control plane */}

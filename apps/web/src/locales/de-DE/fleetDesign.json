@@ -126,6 +126,7 @@
     "displaces": "Verdrängt",
     "displacesCount": "{{count}} Geräte",
     "acceptDisplacement": "Verdrängung akzeptieren",
+    "acceptDisplacementOf": "Verdrängung akzeptieren: {{name}}",
     "roleCorrections": "Rollenkorrekturen",
     "billingWarning": "Rollenänderungen können sich auf die Abrechnung auswirken.",
     "alreadyApplied": "Bereits angewendet",

@@ -8,6 +8,7 @@ import { friendlyFetchError } from "@/lib/utils";
 import { usePermissions } from "@/lib/permissions";
 import { useCloseWhenSiteLimited, useSiteLimit } from "@/lib/siteLimit";
 import { useAuthStore } from "@/stores/auth";
+import { useOpenAfterRead } from "../../settings/useOpenAfterRead";
 import AccessDenied from "../../shared/AccessDenied";
 import { NotFoundState } from "../../shared/states";
 import { ConfirmDialog } from "../../shared/ConfirmDialog";
@@ -81,7 +82,8 @@ export default function RuleSetEditor({
   const managesPartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide ?? true);
   const [set, setSet] = useState<YaraRuleSetDetail | null>(null);
   const [errorKind, setErrorKind] = useState<LoadErrorKind | "notFound">("none");
-  const [loadError, setLoadError] = useState<string>();
+  // The error itself: its sentence is made when it is drawn, in the language of that moment.
+  const [loadError, setLoadError] = useState<unknown>();
   const [lastOutcome, setLastOutcome] = useState<PublishOutcome | null>(null);
   const [dialogRule, setDialogRule] = useState<YaraRuleRow | null | undefined>(undefined);
   const [confirm, setConfirm] = useState<{ kind: "set" } | { kind: "rule"; rule: YaraRuleRow } | null>(null);
@@ -103,31 +105,38 @@ export default function RuleSetEditor({
 
   // Only the newest read may change what is shown.
   const readSeq = useRef(0);
-  const load = useCallback(async () => {
+  // As last read: a click that waited for the read still holds the row from before it.
+  const latestSet = useRef<YaraRuleSetDetail | null>(null);
+  const { savedThenRead, openAfterRead } = useOpenAfterRead();
+  /** False when it failed: the page says so. */
+  const load = useCallback(async (): Promise<boolean> => {
     const seq = ++readSeq.current;
     try {
       const read = await getRuleSet(setId);
-      if (seq !== readSeq.current) return;
+      if (seq !== readSeq.current) return true;
+      latestSet.current = read;
       setSet(read);
       loadedRef.current = true;
       setErrorKind("none");
       setLoadError(undefined);
       setRefreshFailed(false);
+      return true;
     } catch (err) {
-      if (seq !== readSeq.current) return;
+      if (seq !== readSeq.current) return true;
       console.error("[RuleSetEditor] load:", err);
       // Deleted, or an address that names no set: also when it was on screen before.
       if (err instanceof HttpError && err.status === 404) {
         setErrorKind("notFound");
-        return;
+        return false;
       }
       if (loadedRef.current && errorKindOf(err) === "other") {
         setRefreshFailed(true);
-        return;
+        return false;
       }
       const kind = errorKindOf(err);
       setErrorKind(kind);
-      if (kind === "other") setLoadError(friendlyFetchError(err));
+      if (kind === "other") setLoadError(err);
+      return false;
     }
   }, [setId]);
 
@@ -141,15 +150,18 @@ export default function RuleSetEditor({
   useEffect(() => {
     if (!imported.current) setEditing(false);
     imported.current = false;
-  }, [tab]);
+    // A window that still waits to open belongs to the tab that was left.
+    openAfterRead(null, () => {});
+  }, [tab, openAfterRead]);
 
   /**
    * After a mutation that may have republished: a warning outcome gets one
    * warning toast plus the persistent banner and per-rule errors; a success
-   * outcome was already toasted by runAction's successMessage.
+   * outcome was already toasted. `savedId`: the rule, or the set for its name,
+   * whose window opens again only after this read.
    */
   const applyOutcome = useCallback(
-    async (outcome: PublishOutcome) => {
+    async (outcome: PublishOutcome, savedId: string | null = null) => {
       if (outcome.tone === "warning") {
         const { message, detail } = formatPublishOutcome(outcome);
         showToast({ type: "warning", message, ...(detail ? { detail } : {}) });
@@ -158,15 +170,15 @@ export default function RuleSetEditor({
         setLastOutcome(null);
       }
       // Re-fetch so stale / currentVersion / stored compileError reflect the server.
-      await load();
+      await savedThenRead(savedId, load());
       onChanged();
     },
-    [load, onChanged],
+    [load, onChanged, savedThenRead],
   );
 
   const afterRuleMutation = useCallback(
-    (body: PublishCarryingBody, current: YaraRuleSetSummary) =>
-      applyOutcome(describePublishOutcome(body?.publish, current, { expectPublish: true })),
+    (body: PublishCarryingBody, current: YaraRuleSetSummary, savedId: string | null = null) =>
+      applyOutcome(describePublishOutcome(body?.publish, current, { expectPublish: true }), savedId),
     [applyOutcome],
   );
 
@@ -186,7 +198,7 @@ export default function RuleSetEditor({
       <div data-testid="rule-set-editor" className="py-10">
         {errorKind === "other" ? (
           <div role="alert" className="flex items-center justify-between gap-3 rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive-ink">
-            <span>{loadError}</span>
+            <span>{friendlyFetchError(loadError)}</span>
             <button
               type="button"
               data-testid="rule-set-editor-retry"
@@ -222,22 +234,30 @@ export default function RuleSetEditor({
   const limitReason = readOnlyReason ?? (mayChangeRules ? null : t("detectionRules.editor.rulesNeedExecute"));
   const ruleSuccess = (body: unknown) => publishSuccessMessage(body, set);
 
-  const patchSet = async (patch: UpdateRuleSetInput) => {
+  /** '' when the outcome is a warning: `applyOutcome` says that one. */
+  const saySaved = (message: string) => {
+    if (message) showToast({ type: "success", message });
+  };
+
+  /** `closeForm`: the patch comes from the form of the name, which closes before the message and the read. */
+  const patchSet = async (patch: UpdateRuleSetInput, closeForm?: () => void) => {
     setBusy(true);
     try {
-      const body = await updateRuleSet(set.id, patch, ruleSetPatchSuccessMessage);
+      const body = await updateRuleSet(set.id, patch, () => "");
+      closeForm?.();
+      saySaved(ruleSetPatchSuccessMessage(body));
       const enabled = body.data?.enabled ?? set.enabled;
-      await applyOutcome(describePublishOutcome(body.publish, { enabled }));
-      return true;
+      const read = applyOutcome(describePublishOutcome(body.publish, { enabled }), closeForm ? set.id : null);
+      // A switch stays busy until it shows what was saved; the form is closed and holds nothing up.
+      if (!closeForm) await read;
     } catch (err) {
       handleMutationError(err, t("common:states.error"));
-      return false;
     } finally {
       setBusy(false);
     }
   };
 
-  const submitRule = async (input: RuleInput): Promise<boolean> => {
+  const submitRule = async (input: RuleInput): Promise<void> => {
     try {
       let body: PublishCarryingBody;
       if (dialogRule) {
@@ -247,16 +267,19 @@ export default function RuleSetEditor({
         if (input.severity !== dialogRule.severity) patch.severity = input.severity;
         if (JSON.stringify(input.tags ?? []) !== JSON.stringify(dialogRule.tags)) patch.tags = input.tags;
         if (input.enabled !== dialogRule.enabled) patch.enabled = input.enabled;
-        if (Object.keys(patch).length === 0) return true;
-        body = await updateRule(dialogRule.id, patch, ruleSuccess);
+        if (Object.keys(patch).length === 0) {
+          setDialogRule(undefined);
+          return;
+        }
+        body = await updateRule(dialogRule.id, patch, () => "");
       } else {
-        body = await createRule(set.id, input, ruleSuccess);
+        body = await createRule(set.id, input, () => "");
       }
-      await afterRuleMutation(body, set);
-      return true;
+      setDialogRule(undefined);
+      saySaved(ruleSuccess(body));
+      void afterRuleMutation(body, set, dialogRule?.id ?? null);
     } catch (err) {
       handleMutationError(err, t("common:states.error"));
-      return false;
     }
   };
 
@@ -308,7 +331,7 @@ export default function RuleSetEditor({
               <RuleSetDetailsForm
                 set={set}
                 busy={busy}
-                onSave={(patch) => void patchSet(patch).then((ok) => ok && setEditing(false))}
+                onSave={(patch) => void patchSet(patch, () => setEditing(false))}
                 onClose={() => setEditing(false)}
               />
             ) : (
@@ -319,7 +342,7 @@ export default function RuleSetEditor({
                   <button
                     type="button"
                     data-testid="rule-set-edit-details"
-                    onClick={() => setEditing(true)}
+                    onClick={() => openAfterRead(set.id, () => setEditing(true))}
                     aria-label={t("detectionRules.editor.editDetails")}
                     title={t("detectionRules.editor.editDetails")}
                     className="rounded-md p-1 text-muted-foreground hover:bg-muted"
@@ -356,7 +379,7 @@ export default function RuleSetEditor({
                 data-testid="rule-set-sweep-now"
                 disabled={sweepDisabledReason !== null}
                 aria-describedby={sweepDisabledReason ? SWEEP_DISABLED_REASON_ID : undefined}
-                onClick={() => setSweeping(true)}
+                onClick={() => openAfterRead(null, () => setSweeping(true))}
                 className="inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {t("sweeps.sweepNow")}
@@ -401,7 +424,7 @@ export default function RuleSetEditor({
               <button
                 type="button"
                 data-testid="rule-set-delete"
-                onClick={() => setConfirm({ kind: "set" })}
+                onClick={() => openAfterRead(null, () => setConfirm({ kind: "set" }))}
                 className="inline-flex items-center gap-1 rounded-md border border-destructive/40 px-3 py-1.5 text-sm text-destructive hover:bg-destructive/10"
               >
                 <Trash2 className="h-4 w-4" />
@@ -426,7 +449,7 @@ export default function RuleSetEditor({
           <button
             type="button"
             data-testid="rule-set-refresh-retry"
-            onClick={() => void load()}
+            onClick={() => void savedThenRead(null, load())}
             className="rounded-md border border-destructive/40 bg-background px-3 py-1 text-xs font-medium"
           >
             {t("common:actions.retry")}
@@ -472,7 +495,7 @@ export default function RuleSetEditor({
                 <button
                   type="button"
                   data-testid="rule-add"
-                  onClick={() => setDialogRule(null)}
+                  onClick={() => openAfterRead(null, () => setDialogRule(null))}
                   className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
                 >
                   <Plus className="h-4 w-4" />
@@ -484,8 +507,13 @@ export default function RuleSetEditor({
               rules={set.rules}
               readOnly={!mayChangeRules}
               lastRuleErrors={lastOutcome?.ruleErrors ?? null}
-              onEdit={(rule) => setDialogRule(rule)}
-              onDelete={(rule) => setConfirm({ kind: "rule", rule })}
+              onEdit={(rule) =>
+                openAfterRead(rule.id, () => {
+                  const read = latestSet.current?.rules.find((r) => r.id === rule.id);
+                  if (read) setDialogRule(read);
+                })
+              }
+              onDelete={(rule) => openAfterRead(null, () => setConfirm({ kind: "rule", rule }))}
             />
           </div>
         )}

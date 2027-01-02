@@ -14,6 +14,7 @@
     "lastDiscovered": "Ultimo rilevamento",
     "never": "Mai",
     "toolCount": "{{enabled}} di {{total}} abilitati",
+    "toolMissing": "Strumento mancante",
     "actionsFor": "Altre azioni per {{name}}",
     "deleteTitle": "Eliminare la fonte di strumenti “{{name}}”?",
     "loadFailed": "Impossibile caricare le fonti di strumenti."
@@ -95,7 +96,14 @@
       "disabled": "Disabilitata"
     },
     "stillDiscovering": "Il rilevamento richiede più di un minuto e prosegue in background.",
-    "checkAgain": "Controlla di nuovo"
+    "checkAgain": "Controlla di nuovo",
+    "looking": "Ricerca degli strumenti…",
+    "unfinished": "Non ancora completato.",
+    "lookAgain": "Guarda di nuovo",
+    "found_one": "{{count}} strumento trovato.",
+    "found_other": "{{count}} strumenti trovati.",
+    "removedTools_one": "{{count}} strumento abilitato non è più offerto dal fornitore ed è stato disattivato. La fonte in sé funziona ancora.",
+    "removedTools_other": "{{count}} strumenti abilitati non sono più offerti dal fornitore e sono stati disattivati. La fonte in sé funziona ancora."
   },
   "tools": {
     "heading": "Strumenti rilevati",
@@ -146,7 +154,20 @@
     "test": "Prova",
     "tier1": "Livello 1 — Letture",
     "tier2": "Livello 2 — Agisce e registra (approvazione da policy)",
-    "tier3": "Livello 3 — Chiede prima"
+    "tier3": "Livello 3 — Chiede prima",
+    "tierFor": "Livello di rischio: {{name}}",
+    "tierNotSaved": "Non salvato",
+    "tierNotSavedStatus": "{{name}}: il livello di rischio non è ancora salvato",
+    "tierSave": "Salva",
+    "tierSaveFor": "Salva: livello di rischio di {{name}}",
+    "tierDiscard": "Scarta",
+    "tierDiscardFor": "Scarta: livello di rischio di {{name}}",
+    "tierFirst": "Prima salva o scarta il livello di rischio",
+    "tierLeave": "Un livello di rischio scelto non è salvato. Uscire dalla pagina e scartarlo?",
+    "enabledFor": "Abilitato: {{name}}",
+    "testFor": "Prova: {{name}}",
+    "tierDropped": "La tua scelta non è stata mantenuta: lo strumento è cambiato",
+    "tierDroppedStatus": "Modificato nel frattempo, quindi la tua scelta del livello di rischio non è stata mantenuta: {{names}}"
   },
   "test": {
     "title": "Testa {{tool}}",

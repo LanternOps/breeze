@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 
-import { KEV_EXPLANATION } from './vulnExplanations';
+import { kevExplanation } from './vulnExplanations';
 
 /**
  * CISA Known Exploited Vulnerability marker. One shared component so the
@@ -18,7 +18,7 @@ export function KevBadge() {
   return (
     <span
       className="inline-flex items-center rounded-full border border-red-200 bg-red-50 px-2 py-0.5 text-[11px] font-semibold text-red-700 dark:border-red-900/40 dark:bg-red-900/20 dark:text-red-300"
-      title={t('kevBadge.title', { defaultValue: KEV_EXPLANATION })}
+      title={t('kevBadge.title', { defaultValue: kevExplanation() })}
     >
       {t('kevBadge.label')}
     </span>

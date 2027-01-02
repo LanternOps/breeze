@@ -62,7 +62,10 @@
     "builtInHint": "Fornito da Breeze. Modifica le soglie, disattivalo o eliminalo: non tornerà.",
     "recommended": {
       "title": "Consigliati",
-      "description": "Collega i monitor integrati a un criterio di configurazione."
+      "description": "Collega i monitor integrati a un criterio di configurazione.",
+      "notAttachedFor": "Non collegati per: {{names}}",
+      "notAttachedForMore_one": "Non collegati per: {{names}} e {{formatted}} altra organizzazione",
+      "notAttachedForMore_other": "Non collegati per: {{names}} e {{formatted}} altre organizzazioni"
     },
     "attachedOne_one": "È associato a {{formatted}} criterio di configurazione: i suoi avvisi si interrompono sui dispositivi di quel criterio.",
     "attachedOne_other": "È associato a {{formatted}} criteri di configurazione: i suoi avvisi si interrompono sui dispositivi di quei criteri.",
@@ -503,7 +506,10 @@
       "loadPolicies": "Impossibile caricare i criteri di configurazione."
     },
     "partnerWideGroups": "Tutte le org. (a livello di partner)",
-    "organizationGroups": "Gruppi dell’organizzazione"
+    "organizationGroups": "Gruppi dell’organizzazione",
+    "inactiveOption": "{{name}} ({{owner}}, inattivo)",
+    "inactivePolicy": "Questo criterio di configurazione è inattivo. Nulla viene controllato finché non è attivo.",
+    "openPolicy": "Apri il criterio di configurazione"
   },
   "policyTab": {
     "title": "Monitor",

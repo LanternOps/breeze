@@ -448,7 +448,12 @@
     "size": "Size",
     "simulated": "simulated",
     "historyNotRead": "The verification history could not be read",
-    "readinessNotRead": "The recovery readiness could not be read"
+    "readinessNotRead": "The recovery readiness could not be read",
+    "severity": {
+      "high": "High risk:",
+      "medium": "Medium risk:",
+      "low": "Low risk:"
+    }
   },
   "deviceBackupTab": {
     "loadingBackupData": "Loading backup data...",
@@ -653,7 +658,7 @@
     "hyperVBackup": "Hyper-V Backup",
     "manageVmsCheckpointsRestoreAsVmAndInstant": "Manage VMs, checkpoints, restore-as-VM, and instant boot operations.",
     "manageVmsCheckpointsAndRestoreAsVm": "Manage VMs, checkpoints, and restore-as-VM operations.",
-    "discoverHyperVHost": "Discover Hyper-V host",
+    "discoverHyperVHost": "Hyper-V host to discover",
     "selectProtectedHost": "Select protected host",
     "noProtectedHyperVHosts": "No protected Hyper-V hosts",
     "noTargetsTitle": "No Hyper-V discovery targets available",
@@ -1274,7 +1279,20 @@
     "switchedOff": "SLA configuration \"{{name}}\" is inactive. It is no longer measured.",
     "configsObject": "SLA configurations",
     "eventsObject": "breach events",
-    "earlyAccess": "Backup SLA monitoring is in early access. RPO/RTO compliance tracking and breach alerts are functional but thresholds and detection timing may need tuning."
+    "earlyAccess": "Backup SLA monitoring is in early access. RPO/RTO compliance tracking and breach alerts are functional but thresholds and detection timing may need tuning.",
+    "removal": {
+      "title": "Remove the SLA configuration \"{{name}}\"?",
+      "loses": "This configuration no longer measures the backups of these targets, and no longer reports their breaches:",
+      "noTargets": "It targets no devices and no device groups.",
+      "events": "Its breach events, active and resolved, are deleted with it. This cannot be undone.",
+      "stays": "The backups, the devices and the device groups stay. Other SLA configurations go on measuring.",
+      "switchOffInstead": "To stop measuring and keep the events, switch the configuration off instead.",
+      "done": "SLA configuration \"{{name}}\" was removed.",
+      "failed": "Could not remove the SLA configuration. Please try again.",
+      "gone": "The SLA configuration was already removed.",
+      "notKnown": "It is not known whether the SLA configuration was removed. The list below was read again.",
+      "covers": "It covers:"
+    }
   },
   "snapshotBrowser": {
     "loadingSnapshots": "Loading snapshots...",
@@ -1391,7 +1409,11 @@
     "diskGb": "Disk (GB)",
     "configureResourcesForTheVirtualMachine": "Configure resources for the virtual machine.",
     "readingHardware": "Reading the hardware of the backed-up machine…",
-    "suggestedNotMeasured": "Memory, CPU and disk are only a suggestion, not the measured values of the backed-up machine. Check them before you start."
+    "suggestedNotMeasured": "Memory, CPU and disk are only a suggestion, not the measured values of the backed-up machine. Check them before you start.",
+    "suggestedMemoryAndCpu": "Memory and CPU are only a suggestion, not the measured values of the backed-up machine. Check them before you start.",
+    "rebuiltDiskSize": "The new disk gets the size of the system disk of the backed-up machine.",
+    "noVmToSize": "Breeze writes a disk image and creates no virtual machine, so there is no memory or CPU to set.",
+    "sizedWithVm": "When you restore on a Windows host and enter a VM name in the {{step}} step, you set them here."
   },
   "vMRestoreWizard": {
     "loadingVmRestoreOptions": "Loading VM restore options...",
@@ -1454,8 +1476,8 @@
     "waitingForEstimate": "The restore can start once the size of the backed-up machine was read.",
     "snapshotNotVmRestorable": "This backup cannot become a virtual machine. Choose a file or system image backup.",
     "noSuitableBackup": "No backup here can be restored as a virtual machine.",
-    "unsuitableBackups_one": "{{formatted}} backup is not listed because it cannot become a virtual machine here. SQL Server and Hyper-V backups are restored on their own tabs.",
-    "unsuitableBackups_other": "{{formatted}} backups are not listed because they cannot become a virtual machine here. SQL Server and Hyper-V backups are restored on their own tabs.",
+    "unsuitableBackups_one": "{{formatted}} backup is not listed because it cannot become a virtual machine here.",
+    "unsuitableBackups_other": "{{formatted}} backups are not listed because they cannot become a virtual machine here.",
     "chooseASnapshotToContinue": "Choose a snapshot to continue.",
     "chooseATargetHostToContinue": "Choose a target host to continue.",
     "enterSpecsToContinue": "Enter at least 512 MB of memory and 1 CPU, in whole numbers, to continue.",
@@ -1467,7 +1489,9 @@
     "startFullRestore": "Start Full Restore",
     "startInstantBoot": "Start Instant Boot",
     "fullRestoreStarted": "VM restore started successfully.",
-    "instantBootStarted": "Instant boot initiated. The VM will be available shortly."
+    "instantBootStarted": "Instant boot initiated. The VM will be available shortly.",
+    "restoredByApi": "There is no page for that yet: restore SQL Server and Hyper-V backups through the API.",
+    "apiDocumentation": "API documentation"
   },
   "vaultConfigDialog": {
     "device": "Device",
@@ -1812,7 +1836,7 @@
       "vmInstantBoot": "VM instant boot",
       "hypervRestore": "Hyper-V restore",
       "mssqlRestore": "SQL Server restore",
-      "bmrRecover": "Bare-metal recover (boot media)",
+      "bmrRecover": "Bare-metal recover (on the running device)",
       "bareMetalRebuild": "Bare-metal rebuild (rebuild engine)"
     },
     "rebuildHost": "Rebuild host",
@@ -1970,7 +1994,30 @@
       "completed": "Completed"
     },
     "fileIndexFailed": "The file index for this snapshot could not be made. Files kept in earlier backups cannot be restored without it.",
-    "fileIndexNotMade": "No verified file index has been made for this snapshot yet. Breeze asks for it when the machine starts from the recovery media."
+    "fileIndexNotMade": "No verified file index has been made for this snapshot yet. Breeze asks for it when the machine starts from the recovery media.",
+    "unused": {
+      "validUntil": "Nobody has used the code yet. It is valid until {{time}}, and while it is, no new recovery of this device can start.",
+      "ranOut": "The code ran out on {{time}} and nobody used it. Until the recovery is cancelled, no new recovery of this device can start.",
+      "cancel": "Cancel recovery",
+      "cancelTitle": "Cancel this recovery?",
+      "cancelEnds": "The recovery ends for good, and its code never works again. After that, a new code can be created for this device.",
+      "cancelKeeps": "The backup and the device stay as they are.",
+      "keep": "Keep recovery",
+      "cancelNotAllowed": "Your role does not allow you to cancel recoveries.",
+      "cancelled": "Recovery cancelled",
+      "cancelledToast": "The recovery of {{name}} was cancelled. A new code can be created now.",
+      "cancelFailed": "Could not cancel the recovery. Please try again.",
+      "cancelNotKnown": "It is not known whether the recovery was cancelled. Its status below shows it as soon as Breeze can read it again.",
+      "changed": "Nothing was cancelled: the recovery has changed meanwhile.",
+      "notRead": "Nothing was cancelled: the recovery could not be read. Please try again.",
+      "blocked": "Another recovery of this device has not ended, so no new one can start.",
+      "blockedBelow": "Another recovery of this device has not ended, so no new one can start. It is shown below.",
+      "blockedNotRead": "Another recovery of this device has not ended, so no new one can start. It could not be read. Create the code again to see it.",
+      "cancelAfter": "After that, this recovery can be cancelled here.",
+      "startedByPlan": "This recovery belongs to the run of a recovery plan. It can be cancelled only there.",
+      "startedByHost": "This recovery runs on a rebuild host. It needs no code.",
+      "blockedEnded": "Another recovery of this device was in the way and has just ended. Create the code again."
+    }
   },
   "backupHealth": {
     "title": "Backup health",
@@ -2184,7 +2231,7 @@
     },
     "storage": {
       "label": "Storage problem",
-      "hint": "Breeze could not write to the backup destination, or the upload authorization expired. Test the storage configuration and check its credentials and free space."
+      "hint": "Breeze could not write to the backup destination, or the upload authorization expired. Run Test connection on the destination and check its credentials and free space."
     },
     "device_disk_low": {
       "label": "Device low on disk space",

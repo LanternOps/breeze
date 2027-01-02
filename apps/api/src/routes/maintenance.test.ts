@@ -730,6 +730,28 @@ describe('maintenance routes', () => {
     expect(endBody.status).toBe('completed');
   });
 
+  it('does not start an occurrence whose time is over', async () => {
+    vi.mocked(db.select).mockReturnValueOnce({
+      from: vi.fn().mockReturnValue({
+        innerJoin: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([{
+              occurrence: { id: 'occ-1', status: 'scheduled', endTime: new Date(Date.now() - 1000) },
+              window: { id: 'win-1', orgId: 'org-123' }
+            }])
+          })
+        })
+      })
+    } as any);
+
+    const res = await app.request('/maintenance/occurrences/occ-1/start', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer valid-token' }
+    });
+    expect(res.status).toBe(400);
+    expect(db.update).not.toHaveBeenCalled();
+  });
+
   it('should return active windows for a device', async () => {
     const DEVICE_ID = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
     const OTHER_DEVICE_ID = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';

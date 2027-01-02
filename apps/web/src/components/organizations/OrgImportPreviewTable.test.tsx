@@ -287,3 +287,11 @@ describe('toCommitRow', () => {
     expect(toCommitRow(row, { includeExternalSystem: false })).toMatchObject({ timezone: 'UTC' });
   });
 });
+
+describe('OrgImportPreviewTable: names', () => {
+  it('names the box of a row after its organization and site', () => {
+    renderTable({ rows: [{ ...ROWS[0]!, index: 0, organization: 'Acme', site: 'HQ' }, { ...ROWS[0]!, index: 1, organization: 'Acme', site: undefined }] });
+    expect(screen.getByTestId('x-import-select-0')).toHaveAccessibleName('Select Acme, HQ');
+    expect(screen.getByTestId('x-import-select-1')).toHaveAccessibleName('Select Acme');
+  });
+});

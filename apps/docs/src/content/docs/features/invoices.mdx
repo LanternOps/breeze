@@ -35,7 +35,7 @@ The list shows every invoice with its number, organization, status, issue and du
 <Steps>
 1. Go to **Service & Billing → Invoices** and click **New invoice**.
 2. Choose **Assemble from work** to pull in tracked time and parts, or **Blank invoice** to start empty.
-3. Select the **Organization** the invoice is for, and a **Site** if it has more than one.
+3. Select the **Organization** the invoice is for, and the **Site on the invoice** if it has any. The site is stored with the invoice; it does not choose the work. An invoice assembled from work takes the work of all sites.
 4. When assembling from work, set the **From** and **To** dates (the last 30 days by default) and choose the draft's **Currency**. **Organization default** uses the currency the organization bills in today; pick an explicit currency only when you need to bill work that was priced in a currency the organization no longer uses.
 5. Click **Assemble**, or **Create draft** for a blank invoice. The invoice opens as a **draft** for editing.
 </Steps>
@@ -49,6 +49,24 @@ To change the currency of a draft, open its **Detail** tab and click **Change cu
 ### Assembling across currencies
 
 Tracked time and parts keep the currency they were priced in when they were logged. Assembling only pulls in work whose currency matches the draft's currency; nothing is ever converted. If some unbilled work in the range is priced in another currency, the draft is still created and a notice tells you how many items were left out and in which currency -- assemble a separate draft in that currency to bill them. If *all* the unbilled work is in another currency, nothing is assembled and the dialog offers an **Assemble in …** button for each currency found (with the item count and total); clicking it creates a draft in that currency containing exactly those items. The same **Assemble in** shortcut appears on a ticket's **Create invoice** action when its unbilled work is in a different currency than the organization now bills in.
+
+Time entries without an hourly rate are never billed at zero. They stay off the draft, and Breeze lists them with a link to set the rate. Afterwards, delete the draft and assemble again, or issue it and assemble the rest as a second invoice.
+
+### Work that is left out
+
+After assembling, Breeze counts the time entries that are not on the draft, and names those you may open:
+
+- **Older than the chosen period**: unbilled entries from before the **From** date that are not on a draft either. Assemble an invoice for their dates to bill them.
+- **Waiting for the customer's approval**: they can be billed once the customer has approved them.
+- **Timer still running**: they can be billed once the timer is stopped.
+
+Nothing of this is billed or changed by the message. Entries that you may not open are only counted. **Create invoice** on a ticket shows the waiting and running entries of that ticket in the same way.
+
+### Work that is on a draft already
+
+Work can be on more than one draft until one of them is issued. When you assemble work that is on a draft already, Breeze asks first: **Open the draft** takes you to it, and **Make another one** creates a second draft. Of the drafts with the same work only one can be issued. When only part of the work is on a draft, the question says how many items that are; the others are not billed by issuing that draft. If somebody else creates a draft while the question is open, Breeze asks again.
+
+A ticket names the drafts and invoices that hold its work, above **Create invoice**, for everybody who may read invoices and create one.
 
 Once an invoice is issued, the time entries and parts it billed are locked: their hours, rates, quantities, and prices can no longer be edited (descriptions and notes still can). Void and reissue the invoice if an amount needs to change.
 
@@ -101,7 +119,7 @@ On a draft, group headings show the ticket's current subject and category. From 
 3. On an issued invoice, click **Send invoice** to email it to the customer.
 </Steps>
 
-**Issue & Send** and **Send invoice** open a message with the organization's billing contact filled in under **To**. You can also set **Cc**, **Subject**, **Message (optional)**, and **Attach the invoice PDF**. After issue only the due date can still be changed, by clicking it on the **Detail** tab. When you accept online payments, the email button reads **View & pay invoice** and the PDF carries a **Pay online** link. Otherwise the button reads **View invoice** and the PDF has no link.
+**Issue & Send** and **Send invoice** open a message with the organization's billing contact filled in under **To**. You can also set **Cc**, **Subject**, **Message (optional)**, and **Attach the invoice PDF**. After issue only the due date can still be changed, by clicking it on the **Detail** tab. The email carries a secure link to the invoice, where your customer can view and download it without signing in. Once you have connected Stripe under **Settings → Integrations**, they can also pay there, the email button reads **View & pay invoice** instead of **View invoice**, and the PDF carries a **Pay online** link. Until then the dialog shows where to connect it.
 
 Partners edit the invoice email under **Settings → Partner → Email templates** (Invoice) -- subject, heading, button label, and HTML body. Merge variables: `{{invoice_number}}`, `{{partner_name}}`, `{{total}}`, `{{due_date}}`, `{{portal_url}}`, and `{{cta_button}}` (places the button). The pay/view button always uses the server invoice link; partners cannot point it somewhere else. A personal message, the PDF note, amount due, and your email signature still appear around that body. Leave it on the default to keep the built-in wording. This does not change the email card's accent bar or pull colors from the Branding tab.
 
@@ -197,7 +215,7 @@ Select invoices using the checkboxes in the invoice list to reveal a bulk action
 | **Issue** | Invoice send; also Invoice write to use the timesheet hours | Issues the selected draft invoices, and asks first about [hours corrected after a draft was created](#hours-corrected-after-the-draft-was-created) |
 | **Void** | Invoice send | Prompts for a void reason; applies to all selected issued invoices |
 | **Push to QuickBooks** or **Push to Xero** | Invoice write and accounting manage | Queues the selected invoices for your connected accounting system; shown only with a connection that accepts invoices |
-| **Delete drafts** | Invoice write | Deletes all selected draft invoices |
+| **Delete drafts** | Invoice write | Deletes all selected draft invoices. If one of them bills a contract, the question says so: the contract's billing period stays billed and no new invoice is made for it, so correct such a draft instead of deleting it |
 
 Actions run per-item in isolation, so partial success is possible -- a message reports how many succeeded, were skipped, and failed.
 

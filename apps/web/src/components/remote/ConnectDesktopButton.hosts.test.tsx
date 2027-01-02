@@ -20,7 +20,10 @@ import { fetchWithAuth } from '@/stores/auth';
 vi.mock('@/stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),
-  useAuthStore: (select: (state: { tokens: null; user: undefined }) => unknown) => select({ tokens: null, user: undefined }),
+  useAuthStore: (select: (state: unknown) => unknown) => select({
+    user: undefined,
+    tokens: { accessToken: `h.${btoa(JSON.stringify({ scope: 'partner', partnerId: 'partner-1' }))}.s` },
+  }),
 }));
 vi.mock('@/hooks/useEventStream', () => ({ useEventStream: () => ({ subscribe: vi.fn() }) }));
 vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));

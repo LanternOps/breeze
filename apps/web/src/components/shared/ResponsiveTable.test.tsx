@@ -69,6 +69,14 @@ describe('CardField', () => {
     expect(screen.getByText('Type')).toBeInTheDocument();
     expect(screen.getByText('Router')).toBeInTheDocument();
   });
+
+  // jsdom has no layout: what these classes do at 360 px was measured in a browser.
+  it('a long word of a value or a title breaks', () => {
+    render(<DataCard><p>A title</p><CardField label="Type">Router</CardField></DataCard>);
+    expect(screen.getByText('A title').parentElement).toHaveClass('[overflow-wrap:anywhere]', '[&_:where(button[class*=px-],.rounded-full,.tabular-nums)]:[overflow-wrap:normal]');
+    expect(screen.getByText('Type')).toHaveClass('min-w-min', 'max-w-3/5', '[overflow-wrap:normal]');
+    expect(screen.getByText('Router')).toHaveClass('min-w-0', '[overflow-wrap:anywhere]');
+  });
 });
 
 describe('CardActions', () => {

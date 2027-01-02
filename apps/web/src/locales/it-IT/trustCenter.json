@@ -6,5 +6,23 @@
     "unpublishedNote": "Pubblica la pagina per attivare l’esportazione.",
     "failed": "Impossibile scaricare l’esportazione. Riprova.",
     "publishedOnlyNote": "Esporta ciò che mostra la tua pagina pubblica."
-  }
+  },
+  "conflict": {
+    "title": "“{{field}}” è stato modificato altrove nel frattempo. Scegli quale valore mantenere.",
+    "saved": "Salvato ora",
+    "own": "Il tuo valore",
+    "useSaved": "Usa il valore salvato",
+    "keepMine": "Mantieni il mio",
+    "takenOver": "Modificato altrove nel frattempo e aggiornato qui: {{fields}}.",
+    "empty": "Vuoto",
+    "unread": "La pagina è stata modificata nel frattempo e non è stato possibile rileggerla. Non è stato salvato nulla e il tuo testo è conservato. Salva di nuovo tra poco.",
+    "changedAgain": "La pagina è stata modificata ancora durante il salvataggio. Non è stato salvato nulla e il tuo testo è conservato. Salva di nuovo.",
+    "switchSetBack": "Questa impostazione è stata modificata altrove nel frattempo, quindi l'interruttore è tornato com'era. Controlla lo stato attuale e riprova.",
+    "declarationChanged": "Questa dichiarazione è stata modificata altrove nel frattempo e non è stata ritirata. Controlla prima quella attuale.",
+    "switchUnread": "La pagina è stata modificata nel frattempo e non è stato possibile rileggerla, quindi l'interruttore è tornato com'era. Riprova tra poco.",
+    "switchChangedAgain": "La pagina è stata modificata ancora durante il salvataggio dell'interruttore, che quindi è tornato com'era. Riprova.",
+    "pageChanged": "La pagina è stata modificata altrove nel frattempo, quindi non è stato salvato nulla. Controlla lo stato attuale e riprova.",
+    "notSavedAway": "{{section}}: non salvato. La pagina del Centro di fiducia è stata modificata altrove nel frattempo. Apri il Centro di fiducia e inserisci di nuovo la modifica."
+  },
+  "rereadFailed": "Non è stato possibile rileggere la pagina. Ciò che vedi può non essere aggiornato; il testo non salvato è conservato."
 }

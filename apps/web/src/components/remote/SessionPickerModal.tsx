@@ -89,6 +89,7 @@ export default function SessionPickerModal({ isOpen, deviceId, purpose, onSelect
         <button
           type="button"
           onClick={onClose}
+          aria-label={t('common:actions.close')}
           className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted"
         >
           <X className="h-5 w-5" />

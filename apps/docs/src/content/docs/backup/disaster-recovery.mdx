@@ -60,7 +60,7 @@ Every recovery group has one step type, which determines how its devices are res
 |---|---|
 | Hyper-V restore | Restores a virtual machine on each device of the group, which is its Hyper-V host. Needs a source, see below. |
 | SQL Server restore | Restores a database on each device of the group and replaces a database of the same name. Needs a source, see below. |
-| Bare-metal recover (boot media) | Sends a restore to the running agent of each device, which replaces the device's system and data with those of the backup. It does not wait for recovery media. Needs a source, see below. To recover with recovery media and a code, use **Bare-metal rebuild (rebuild engine)**. |
+| Bare-metal recover (on the running device) | Sends a restore to the running agent of each device, which replaces the device's system and data with those of the backup. It does not wait for recovery media. Needs a source, see below. To recover with recovery media and a code, use **Bare-metal rebuild (rebuild engine)**. |
 | Bare-metal rebuild (rebuild engine) | In a rehearsal, runs the [rebuild engine](/backup/bare-metal-recovery/#rebuilding-a-linux-disk-from-scratch-breeze-backup-rebuild) on a rebuild host. In a failover or failback, waits until each device is booted from [Breeze recovery media](/backup/bare-metal-recovery/#recover-from-breeze-recovery-media) and its code is entered. See [Bare-metal rebuild step](#bare-metal-rebuild-step) below. |
 
 Only the bare-metal rebuild step can run in a rehearsal. See [What can be rehearsed](#what-can-be-rehearsed).
@@ -220,7 +220,7 @@ When an execution ends early, a group that was under way reads **Stopped** and a
 
 - **Rehearse quarterly** at minimum. Real disasters are not the time to discover your plan doesn't work.
 - **Start with a rehearsal** before relying on a plan for production failover.
-- **Test the other step types separately.** A plan with a Hyper-V, SQL Server or boot-media step cannot be rehearsed. Try those restores on a test machine instead.
+- **Test the other step types separately.** A plan with a Hyper-V, SQL Server or **Bare-metal recover (on the running device)** step cannot be rehearsed. Try those restores on a test machine instead.
 - **Review after each rehearsal** — update device assignments, sequence orders, and targets based on what you learned.
 - **Keep plans current** — when you add or decommission servers, update the recovery groups.
 - **Combine with SLA monitoring** — your [SLA policies](/backup/sla/) track whether RPO/RTO targets are achievable day-to-day, giving you confidence before a DR event.

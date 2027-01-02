@@ -511,6 +511,7 @@ export default function CapabilityPicker({
               if (el) el.indeterminate = state.checked === 'some';
             }}
             type="checkbox"
+            aria-label={capabilityLabel(capabilityId)}
             className="mt-1 h-4 w-4 shrink-0 rounded border focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
             checked={state.checked === 'all'}
             aria-checked={state.checked === 'some' ? 'mixed' : state.checked === 'all'}

@@ -210,6 +210,52 @@ describe("BackupProvidersIntegration", () => {
     expect(screen.queryByTestId("backup-providers-empty")).toBeNull();
   });
 
+  it("offers Add only when the list was read, and reads again on Retry", async () => {
+    let answer: (r: Response) => void = () => undefined;
+    fetchMock.mockImplementationOnce(() => new Promise<Response>((resolve) => { answer = resolve; }));
+    render(<BackupProvidersIntegration />);
+    expect(screen.queryByTestId("backup-providers-add")).toBeNull();
+    await act(async () => answer(res({ error: "nope" }, false, 500)));
+    expect(screen.getByTestId("backup-providers-error")).toHaveTextContent("Could not load backup connections");
+    expect(screen.queryByTestId("backup-providers-add")).toBeNull();
+
+    fireEvent.click(screen.getByTestId("backup-providers-error-retry"));
+    expect(await screen.findByTestId("backup-connection-conn-1")).toBeInTheDocument();
+    expect(screen.queryByTestId("backup-providers-error")).toBeNull();
+    expect(screen.getByTestId("backup-providers-add")).toBeInTheDocument();
+  });
+
+  it("offers Add on a list that was read and is empty", async () => {
+    routeFetch([]);
+    render(<BackupProvidersIntegration />);
+    await screen.findByTestId("backup-providers-empty");
+    expect(screen.getByTestId("backup-providers-add")).toBeInTheDocument();
+  });
+
+  it("draws a refusal as no access, without Retry and without Add", async () => {
+    fetchMock.mockResolvedValue(res({ error: "no" }, false, 403));
+    render(<BackupProvidersIntegration />);
+    expect(await screen.findByTestId("backup-providers-denied")).toBeInTheDocument();
+    expect(screen.queryByTestId("backup-providers-error-retry")).toBeNull();
+    expect(screen.queryByTestId("backup-providers-add")).toBeNull();
+  });
+
+  it("keeps the connections, and what was typed, when reading them again fails, with one Retry", async () => {
+    render(<BackupProvidersIntegration />);
+    fireEvent.change(await screen.findByTestId("backup-connection-name"), { target: { value: "Typed name" } });
+    fetchMock.mockImplementation(async (input) =>
+      String(input) === "/backup/providers/connections" ? res({ error: "down" }, false, 500) : res({ success: true, data: [] }));
+    fireEvent.click(screen.getByTestId("backup-connection-sync"));
+    const retry = await screen.findByTestId("backup-providers-stale-retry");
+    expect(screen.getAllByRole("button", { name: "Retry" })).toHaveLength(1);
+    expect(screen.getByTestId("backup-connection-name")).toHaveValue("Typed name");
+    expect(screen.getByTestId("backup-providers-add")).toBeInTheDocument();
+    routeFetch();
+    fireEvent.click(retry);
+    await waitFor(() => expect(screen.queryByTestId("backup-providers-stale")).toBeNull());
+    expect(screen.getByTestId("backup-connection-name")).toHaveValue("Typed name");
+  });
+
   it("surfaces a load failure when a per-connection customer fetch fails, instead of a silently-empty mapping grid", async () => {
     fetchMock.mockImplementation(async (input, init) => {
       const url = String(input);

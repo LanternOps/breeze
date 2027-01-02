@@ -1,6 +1,6 @@
 import { and, eq, ne, gte, lte, sql } from 'drizzle-orm';
 import { db } from '../db';
-import { aiUsageCharges, timeEntries, ticketParts } from '../db/schema';
+import { aiUsageCharges, timeEntries, ticketParts, users } from '../db/schema';
 import { computeLineTotal } from './invoiceMath';
 import type { InvoiceLineSourceType } from './invoiceTypes';
 import { billedLaborMinutes, laborHours, roundToCurrency, type BillingStatus } from '@breeze/shared';
@@ -44,12 +44,15 @@ export interface MissingRateSpec {
   /** Hours, 2dp (the numeric(10,2) quantity schema). */
   quantity: string;
   currencyCode: string | null;
+  /** An approved entry is changed only by a person who may change every entry. */
+  isApproved: boolean;
   /** `YYYY-MM-DD`, the day the timesheet lists the entry under: the UTC day of
    *  `started_at`, as `getTimesheet` buckets it. Not the partner-local work
    *  date, so a link built from it opens the week that holds the entry. */
   day?: string;
   /** Whose timesheet the entry is on. */
   technicianId?: string;
+  technicianName?: string;
 }
 
 /** Result of gathering billables for a draft in `headerCurrency`. */
@@ -123,8 +126,9 @@ type TimeEntryRow = {
   /** #8603: source of `workDate`. Optional so callers that never select it
    *  (and pre-existing fixtures) produce a NULL date, never a fabricated one. */
   startedAt?: Date | null;
-  /** Source of `MissingRateSpec.technicianId`. */
+  /** Sources of `MissingRateSpec.technicianId` and `technicianName`. */
   userId?: string | null;
+  technicianName?: string | null;
 };
 
 /** Billed quantity (§3.5): COALESCE(billable_minutes, duration_minutes), hours to 2 dp —
@@ -181,8 +185,10 @@ export function partitionTimeEntries(rows: TimeEntryRow[], headerCurrency: strin
       missingRate.push({
         sourceType: 'time_entry', sourceId: r.id, ticketId: r.ticketId,
         description: entryDescription(r), quantity: entryHours(r), currencyCode: r.currencyCode ?? null,
+        isApproved: r.isApproved,
         ...(r.startedAt ? { day: r.startedAt.toISOString().slice(0, 10) } : {}),
-        ...(r.userId ? { technicianId: r.userId } : {})
+        ...(r.userId ? { technicianId: r.userId } : {}),
+        ...(r.technicianName ? { technicianName: r.technicianName } : {})
       });
     } else {
       rated.push(r);
@@ -221,8 +227,8 @@ export async function gatherOrgTimeEntries(
     id: timeEntries.id, ticketId: timeEntries.ticketId, description: timeEntries.description,
     durationMinutes: timeEntries.durationMinutes, billableMinutes: timeEntries.billableMinutes, hourlyRate: timeEntries.hourlyRate, isApproved: timeEntries.isApproved,
     currencyCode: timeEntries.currencyCode, orgId: timeEntries.orgId, endedAt: timeEntries.endedAt,
-    startedAt: timeEntries.startedAt, userId: timeEntries.userId
-  }).from(timeEntries).where(and(
+    startedAt: timeEntries.startedAt, userId: timeEntries.userId, technicianName: users.name
+  }).from(timeEntries).leftJoin(users, eq(users.id, timeEntries.userId)).where(and(
     eq(timeEntries.orgId, orgId),
     eq(timeEntries.isBillable, true),
     eq(timeEntries.billingStatus, 'not_billed'),
@@ -288,8 +294,8 @@ export async function gatherTicketBillables(
     id: timeEntries.id, ticketId: timeEntries.ticketId, description: timeEntries.description,
     durationMinutes: timeEntries.durationMinutes, billableMinutes: timeEntries.billableMinutes, hourlyRate: timeEntries.hourlyRate, isApproved: timeEntries.isApproved,
     currencyCode: timeEntries.currencyCode, orgId: timeEntries.orgId, endedAt: timeEntries.endedAt,
-    startedAt: timeEntries.startedAt, userId: timeEntries.userId
-  }).from(timeEntries).where(and(
+    startedAt: timeEntries.startedAt, userId: timeEntries.userId, technicianName: users.name
+  }).from(timeEntries).leftJoin(users, eq(users.id, timeEntries.userId)).where(and(
     eq(timeEntries.ticketId, ticketId), eq(timeEntries.isBillable, true), eq(timeEntries.billingStatus, 'not_billed'),
     // Explicit exclusions (redundant with = 'not_billed', kept for intent/future-proofing).
     ne(timeEntries.billingStatus, 'contract'), ne(timeEntries.billingStatus, 'no_charge'),

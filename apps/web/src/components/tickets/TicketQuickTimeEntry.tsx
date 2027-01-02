@@ -7,7 +7,7 @@ import { useIsOrganizationScope } from '../../lib/partnerOnlyFeatures';
 import { usePermissions } from '../../lib/permissions';
 import { handleActionError } from '../../lib/runAction';
 import { useTicketAction, useTicketMessageText } from './ticketActionContext';
-import { broadcastBillingChanged } from '../../lib/timerActions';
+import { broadcastBillingChanged, withApprovalHold } from '../../lib/timerActions';
 import { watchOutcome } from '../../lib/billingWrite';
 import { requireApiAnswer } from '../../lib/unknownOutcome';
 import { formatDate, formatTime } from '../../lib/dateTimeFormat';
@@ -232,9 +232,9 @@ export default function TicketQuickTimeEntry({ ticketId: fixedTicketId, chooseTi
             }),
           }),
         errorFallback: t('ticketTimeBilling.toast.logFailed'),
-        successMessage: (answer: { data?: { startedAt?: string } }) =>
-          savedMessage?.({ startedAt: answer.data?.startedAt ?? start.toISOString() }) ?? t('ticketTimeBilling.toast.logged'),
-        parseSuccess: (data) => requireApiAnswer(data) as { data?: { startedAt?: string } },
+        successMessage: (answer: { data?: { startedAt?: string; approvalHold?: unknown } }) =>
+          withApprovalHold(savedMessage?.({ startedAt: answer.data?.startedAt ?? start.toISOString() }) ?? t('ticketTimeBilling.toast.logged'), answer.data),
+        parseSuccess: (data) => requireApiAnswer(data) as { data?: { startedAt?: string; approvalHold?: unknown } },
         suppressErrorToast: outcome.suppressErrorToast,
       });
       setWorkTypeId(undefined);

@@ -1,3 +1,4 @@
+import { applyLocale } from '@/lib/i18n';
 import { describe, expect, it } from 'vitest';
 import { formatOsBuild, formatOsLabel } from './formatOsLabel';
 
@@ -65,4 +66,13 @@ describe('formatOsLabel (#9026)', () => {
     expect(formatOsLabel('freebsd', '14.1-RELEASE')).toBe('14.1-RELEASE');
     expect(formatOsLabel('', '')).toBe('Unknown OS');
   });
+});
+
+it('names an unknown system in the language of the page, and a known one as before', async () => {
+  try {
+    await applyLocale('de-DE');
+    expect(formatOsLabel(undefined, undefined)).toBe('Unbekanntes Betriebssystem');
+    expect(formatOsLabel('freebsd', '')).toBe('freebsd');
+    expect(formatOsLabel('windows', '11.0.22631')).toBe('Windows 11 (build 22631)');
+  } finally { await applyLocale('en'); }
 });

@@ -273,7 +273,10 @@
     "mcp": {
       "connecting": "Connecting an AI agent?",
       "title": "Direct your AI agent here",
-      "description": "Paste this URL into your MCP client (Claude.ai, ChatGPT, Cursor, …). You'll be sent back here to authorize the connection via OAuth. Prefer an API key instead? Send an X-API-Key header with ai:read/ai:write scope."
+      "description": "Paste this URL into your MCP client (Claude.ai, ChatGPT, Cursor, …). You'll be sent back here to authorize the connection via OAuth. Prefer an API key instead? Send an X-API-Key header with ai:read/ai:write scope.",
+      "oauthOff": "AI programs cannot sign in here yet: OAuth sign-in is switched off on this server. Ask your server administrator to switch it on.",
+      "oauthOffAdmin": "AI programs cannot sign in here yet: OAuth sign-in is switched off on this server. Set <code>{{setting}}</code> on the API server to switch it on; the MCP Server page of the documentation lists what else it needs.",
+      "checkFailed": "Could not check whether AI programs can sign in to this server"
     },
     "progress": {
       "count": "{{current}} of {{total}}",
@@ -294,7 +297,8 @@
     },
     "toast": {
       "undo": "Undo",
-      "dismiss": "Dismiss"
+      "dismiss": "Dismiss",
+      "keyHint": "Press F8 to go to this message"
     },
     "timezoneSelect": {
       "searchPlaceholder": "Search time zones…",
@@ -376,7 +380,9 @@
     },
     "noCards": {
       "title": "Nothing on the dashboard for your role",
-      "description": "Its cards need permissions that your role does not have. You can open these pages:"
+      "description": "Its cards need permissions that your role does not have. You can open these pages:",
+      "titleBesideTickets": "Nothing else on the dashboard for your role",
+      "descriptionBesideTickets": "The other cards need permissions that your role does not have. You can open these pages:"
     },
     "fleetStatus": {
       "title": "Fleet Status",
@@ -431,64 +437,6 @@
       "noActiveAlerts": "No active alerts",
       "deviceStatusUnavailable": "Device status unavailable — fleet coverage can't be confirmed.",
       "shownOfTotal": "{{shown}} of {{total}}"
-    },
-    "customizer": {
-      "title": "Dashboard Customizer",
-      "newName": "New dashboard name",
-      "widgetLibrary": "Widget Library",
-      "widgetLibraryHint": "Drag widgets onto the grid or tap to add.",
-      "emailPlaceholder": "email@company.com",
-      "noSharedUsers": "No shared users yet.",
-      "grid": "Dashboard Grid",
-      "gridHint": "Drag to move. Resize from the corner handle.",
-      "emptyGrid": "Drag widgets here to start building your dashboard.",
-      "trendChart": "Trend chart",
-      "revertLayout": "Revert layout",
-      "saveDashboards": "Save dashboards",
-      "saveFailed": "Save failed",
-      "shareDashboard": "Share dashboard",
-      "widgetsPlaced": "{{count}} widgets placed",
-      "widgetsPlaced_one": "{{count}} widget placed",
-      "widgetsPlaced_other": "{{count}} widgets placed",
-      "dashboardSettings": "Dashboard Settings",
-      "layout": "Layout",
-      "dashboardName": "Dashboard name",
-      "widgetSettings": "Widget Settings",
-      "widgetTitle": "Title",
-      "refreshInterval": "Refresh interval (minutes)",
-      "severityFilter": "Severity filter",
-      "chartType": "Chart type",
-      "timeRange": "Time range",
-      "showTrend": "Show device trend line",
-      "showLegend": "Show legend",
-      "removeWidget": "Remove widget",
-      "selectWidget": "Select a widget to configure its settings.",
-      "summary": "Widgets: {{widgets}} · Shared with: {{shared}}",
-      "preview": {
-        "devices": "{{count}} devices",
-        "online": "{{percent}}% online",
-        "activeAlerts": "{{count}} active alerts",
-        "filter": "Filter: {{filter}}",
-        "lastRefresh": "Last refresh {{minutes}}m"
-      },
-      "severity": {
-        "all": "All severities",
-        "critical": "Critical only",
-        "high": "High only",
-        "medium": "Medium only",
-        "low": "Low only"
-      },
-      "chart": {
-        "line": "Line",
-        "bar": "Bar",
-        "area": "Area"
-      },
-      "ranges": {
-        "24h": "Last 24 hours",
-        "7d": "Last 7 days",
-        "30d": "Last 30 days"
-      },
-      "defaultPerRole": "Default dashboard per role"
     },
     "attention": {
       "title": "Needs attention"
@@ -732,6 +680,18 @@
         "proposed_other": "{{count}} proposals are not admitted.",
         "review": "Review"
       }
+    },
+    "categories": {
+      "core": "Device",
+      "os": "Operating System",
+      "hardware": "Hardware",
+      "network": "Network",
+      "metrics": "Metrics",
+      "software": "Software",
+      "hierarchy": "Hierarchy",
+      "custom": "Custom Fields",
+      "computed": "Computed",
+      "patches": "Patches"
     }
   },
   "account": {
@@ -839,10 +799,13 @@
       "onlyAppTitle": "This is your only authorized app.",
       "onlyAppDescription": "After revoking, you'll need to re-authorize before any AI client can act on your tenant.",
       "reasonPlaceholder": "No longer needed, suspicious activity, …",
-      "revokeAction": "Revoke access"
+      "revokeAction": "Revoke access",
+      "revokeNamed": "Revoke: {{app}}",
+      "saveNamed": "Save tool list: {{app}}"
     }
   },
   "layout": {
+    "skipToContent": "Skip to content",
     "logoAlt": "{{brand}} logo",
     "breadcrumb": "Breadcrumb",
     "scope": {
@@ -1077,6 +1040,7 @@
       "cycleSidebar": "Cycle the sidebar mode",
       "help": "Open the help panel",
       "showThis": "Show this card",
+      "message": "Go to the latest message with a button",
       "orgSwitcher": "Open the organization switcher",
       "aiSidebar": "Toggle Breeze AI",
       "close": "Close a dialog or menu",
@@ -1092,7 +1056,7 @@
         "script": "New script"
       },
       "charKeysOn": "Character-key shortcuts are on.",
-      "charKeysOff": "Character-key shortcuts are off. Only Ctrl/Cmd shortcuts work.",
+      "charKeysOff": "Character-key shortcuts are off. Ctrl/Cmd shortcuts, the arrow keys, Home, End and Enter still work.",
       "charKeysManage": "Change in profile settings",
       "queueTitle": "Tickets queue",
       "queueHint": "On the Tickets page, outside a text field.",
@@ -2167,6 +2131,7 @@
           "stopFailed": "Failed to stop timer."
         },
         "ticketFallback": "ticket",
+        "running": "Timer running, {{duration}}",
         "stopTimer": "Stop timer",
         "stoppedElsewhere": "This timer has already been stopped, so this text was not saved. Copy it if you need it for the time entry.",
         "stoppedUnanswered": "The timer has stopped. This text may already be saved: check the time entry first, and copy the text if it is missing there.",
@@ -2463,6 +2428,16 @@
           "high": "High",
           "medium": "Medium",
           "low": "Low"
+        },
+        "quickActionPrompts": {
+          "checkCompliance": "Show me a compliance summary for all configuration policies",
+          "activeDeployments": "List all active deployments and their progress",
+          "criticalPatches": "What critical patches are pending approval?",
+          "alertOverview": "Give me a summary of active alerts by severity",
+          "maintenanceWindows": "What maintenance windows are active right now?",
+          "runAutomations": "List all enabled automations and their recent run history",
+          "deviceGroups": "Show me all device groups and their member counts",
+          "generateReport": "Generate an executive summary report for the fleet"
         }
       },
       "FindingsFeed": {
@@ -2619,7 +2594,8 @@
           "timeout": "Timed out after 30 minutes",
           "dispatchEnqueueFailed": "Never dispatched — queueing failed",
           "notSentInTime": "Not sent in time — start it again if it is still needed",
-          "maintenanceWindow": "Device is in a maintenance window"
+          "maintenanceWindow": "Device is in a maintenance window",
+          "unreachable": "Device was not online"
         },
         "viewProgress": "View progress",
         "errors": {
@@ -3775,6 +3751,15 @@
       "failed": "it could not be dismissed"
     }
   },
+  "fleetFindings": {
+    "acknowledged": "Finding acknowledged",
+    "dismissed": "Finding dismissed",
+    "reopened": "Finding reopened",
+    "acknowledgeFailed": "Failed to acknowledge finding",
+    "dismissFailed": "Failed to dismiss finding",
+    "reopenFailed": "Failed to reopen finding",
+    "mfaRequired": "Remediation requires multi-factor authentication. Enable MFA in your profile security settings, then try again."
+  },
   "recordPage": {
     "moreActions": "More actions",
     "tabsLabel": "Sections of this record",
@@ -3790,12 +3775,34 @@
     "siteObject": "site"
   },
   "stepUp": {
-    "codeWrong": "This code is wrong. Each code works once, so wait for the next one in your authenticator app and try again."
+    "codeWrong": "This code is wrong. Each code works once, so wait for the next one in your authenticator app and try again.",
+    "errors": {
+      "unexpectedResponse": "Unexpected server response.",
+      "passkeyStart": "Could not start passkey verification.",
+      "failed": "Verification failed.",
+      "codeSend": "Could not send a code."
+    }
   },
   "deviceConditionPicker": {
     "search": "Search devices",
     "none": "No devices match",
     "failed": "Devices could not be loaded",
     "label": "Device"
+  },
+  "loadErrors": {
+    "unexpected": "An unexpected error occurred. Please try again.",
+    "network": "Network error — check your connection and try again.",
+    "sessionExpired": "Session expired — please log in again.",
+    "forbidden": "You do not have permission to view this data.",
+    "tooManyRequests": "Too many requests — please wait a moment and retry.",
+    "server": "Server error — please try again later.",
+    "invalidResponse": "Received an invalid response from the server."
+  },
+  "aiToolNames": {
+    "operator_plan": "AI Task Plan",
+    "list_operator_tasks": "List AI Tasks",
+    "get_operator_task": "Get AI Task",
+    "create_operator_task": "Create AI Task",
+    "operator_recipe": "AI Task"
   }
 }

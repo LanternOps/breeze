@@ -204,6 +204,8 @@ curl -X POST -H "Authorization: Bearer $TOKEN" \
   https://breeze.yourdomain.com/api/v1/agents/:id/deny
 ```
 
+In the console, open the device's record: a notice says that it is quarantined, and a user who can edit devices can choose **Approve** or **Deny** there. **Quarantined Devices** lists all of them.
+
 Approving returns no certificate or key. It sets the device back to `online`
 and asks the device to replace its expired certificate: the agent renews on its
 next heartbeat through `/renew-cert`, proving possession of its current key,

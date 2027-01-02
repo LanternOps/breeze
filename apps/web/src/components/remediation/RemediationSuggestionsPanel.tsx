@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { RefreshCw, Sparkles } from 'lucide-react';
 
 import { ActionError, handleActionError, runAction } from '../../lib/runAction';
+import { usePermissions } from '../../lib/permissions';
 import { useAuthStore } from '../../stores/auth';
 import { useRecordFetch, useRecordOrgId } from '@/hooks/useRecordOrg';
 import { showToast } from '../shared/Toast';
@@ -36,7 +37,16 @@ type RemediationSuggestionsPanelProps = {
   deviceId?: string;
 };
 
-export default function RemediationSuggestionsPanel({ sourceType, sourceId, orgId, deviceId }: RemediationSuggestionsPanelProps) {
+/**
+ * Every read of the panel, and Generate, asks for devices:read: without it there is no panel. Until the
+ * permissions are known there is none either, so nothing appears that goes away again.
+ */
+export default function RemediationSuggestionsPanel(props: RemediationSuggestionsPanelProps) {
+  const { can } = usePermissions();
+  return can('devices', 'read') ? <SuggestionsPanel {...props} /> : null;
+}
+
+function SuggestionsPanel({ sourceType, sourceId, orgId, deviceId }: RemediationSuggestionsPanelProps) {
   const fetchWithAuth = useRecordFetch();
   const { t } = useTranslation('common');
   const mlFlags = useMlFeatureFlags(useRecordOrgId());
@@ -346,7 +356,9 @@ export default function RemediationSuggestionsPanel({ sourceType, sourceId, orgI
     }
   }, []);
 
-  const needsReviewedList = suggestions.some(canMarkDone);
+  // Only for the choice beside Done.
+  const mayRun = usePermissions().can('scripts', 'execute');
+  const needsReviewedList = mayRun && suggestions.some(canMarkDone);
   useEffect(() => {
     if (needsReviewedList && reviewed === null) void loadReviewed();
   }, [needsReviewedList, reviewed, loadReviewed]);

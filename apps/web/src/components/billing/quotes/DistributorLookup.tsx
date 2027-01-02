@@ -10,7 +10,7 @@ import {
   type SftpProduct,
 } from '../../../lib/api/distributors';
 import { computeMarginBreakdown, formatMarginSummary, feedCurrencyCode, feedMatchesCurrency } from '../../settings/marginMath';
-import { moneyError } from './QuoteLineRows';
+import { FieldRefusal, moneyError } from './QuoteLineRows';
 import { formatNumber } from '@/lib/i18n/format';
 import {
   freshnessOf,
@@ -56,6 +56,29 @@ interface DistributorLookupProps {
   /** Partner default markup over cost (%). Null: none set, so the list price is the start price. */
   defaultMarkupPct: number | null;
   onImportAdd: (product: EcProduct, sellPrice: number) => void;
+}
+
+/** What a supplier search came to. Both regions stay in the page, so that the text
+ *  that comes into them is read out; empty they take no room in the `space-y-3` list. */
+export function SearchOutcome({ error, note, found }: {
+  error: { testId: string; text: string } | null;
+  /** Shown: nothing matches, or there are more products than the list holds. */
+  note: { testId: string; text: string } | null;
+  /** Only read out: the list itself shows it. */
+  found: string | null;
+}) {
+  return (
+    <div className={`relative ${error || note ? '' : 'last:-mt-3'}`}>
+      <div role="alert">
+        {error && <p className="text-xs text-destructive" data-testid={error.testId}>{error.text}</p>}
+      </div>
+      <div role="status">
+        {note
+          ? <p className="text-xs text-muted-foreground" data-testid={note.testId}>{note.text}</p>
+          : found && <span className="sr-only">{found}</span>}
+      </div>
+    </div>
+  );
 }
 
 export default function DistributorLookup({ blockId, busy, currencyCode, defaultMarkupPct, onImportAdd }: DistributorLookupProps) {
@@ -201,7 +224,13 @@ export default function DistributorLookup({ blockId, busy, currencyCode, default
   };
 
   const nightly = source === 'nightly';
+  // Nothing while a search runs: the same answer a second time has to be read out again.
+  const answered = searched && !searching && !error;
   const tooShort = nightly && query.trim().length > 0 && query.trim().length < NIGHTLY_MIN_CHARS;
+
+  const searchLabel = nightly
+    ? t('quotes.distributorLookup.nightlyPlaceholder')
+    : t('quotes.distributorLookup.placeholder');
 
   const freshnessLabel = (freshness: Freshness): string => {
     switch (freshness.unit) {
@@ -246,9 +275,8 @@ export default function DistributorLookup({ blockId, busy, currencyCode, default
         <input
           type="text"
           value={query}
-          placeholder={nightly
-            ? t('quotes.distributorLookup.nightlyPlaceholder')
-            : t('quotes.distributorLookup.placeholder')}
+          placeholder={searchLabel}
+          aria-label={searchLabel}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void runSearch(query, source, inStockOnly); } }}
           data-testid={`quote-distributor-search-${blockId}`}
@@ -256,10 +284,11 @@ export default function DistributorLookup({ blockId, busy, currencyCode, default
         />
         <button
           type="button"
-          onClick={() => void runSearch(query, source, inStockOnly)}
-          disabled={searching || !query.trim() || tooShort}
+          onClick={() => { if (!searching) void runSearch(query, source, inStockOnly); }}
+          aria-disabled={searching}
+          disabled={!query.trim() || tooShort}
           data-testid={`quote-distributor-search-btn-${blockId}`}
-          className="inline-flex h-9 items-center rounded-md border px-3 text-sm font-medium hover:bg-muted disabled:opacity-50"
+          className="inline-flex h-9 items-center rounded-md border px-3 text-sm font-medium hover:bg-muted disabled:opacity-50 aria-disabled:opacity-50"
         >
           {searching ? t('quotes.distributorLookup.searching') : t('common:actions.search')}
         </button>
@@ -271,21 +300,14 @@ export default function DistributorLookup({ blockId, busy, currencyCode, default
         </p>
       )}
 
-      {error && (
-        <p className="text-xs text-destructive" data-testid={`quote-distributor-error-${blockId}`}>{error}</p>
-      )}
-
-      {!error && !searching && searched && results.length === 0 && (
-        <p className="text-xs text-muted-foreground" data-testid={`quote-distributor-empty-${blockId}`}>
-          {t('quotes.distributorLookup.noResults')}
-        </p>
-      )}
-
-      {limited && results.length > 0 && (
-        <p role="status" className="text-xs text-muted-foreground" data-testid={`quote-distributor-limit-${blockId}`}>
-          {t('quotes.distributorLookup.limitReached', { shown: results.length })}
-        </p>
-      )}
+      <SearchOutcome
+        error={error ? { testId: `quote-distributor-error-${blockId}`, text: error } : null}
+        note={!answered ? null
+          : results.length === 0 ? { testId: `quote-distributor-empty-${blockId}`, text: t('quotes.distributorLookup.noResults') }
+            : limited ? { testId: `quote-distributor-limit-${blockId}`, text: t('quotes.distributorLookup.limitReached', { shown: results.length }) }
+              : null}
+        found={answered ? t('quotes.distributorLookup.found', { count: results.length }) : null}
+      />
 
       {results.map(({ product: p, nightly: row }) => {
         const priceVal = prices[p.synnexSku] ?? '';
@@ -293,6 +315,7 @@ export default function DistributorLookup({ blockId, busy, currencyCode, default
         const priceProblem = priceVal.trim()
           ? moneyError(priceVal, t('quotes.editor.errors.unitPriceZeroOrMore'), t('quotes.editor.errors.atMostTwoDecimals'))
           : null;
+        const priceErrorId = `quote-distributor-price-error-${p.synnexSku}`;
         const sameCurrency = feedMatchesCurrency(p.currency, currencyCode);
         const margin = sameCurrency ? computeMarginBreakdown(p.cost ?? null, parsed) : null;
         const feedCurrency = feedCurrencyCode(p.currency);
@@ -347,26 +370,30 @@ export default function DistributorLookup({ blockId, busy, currencyCode, default
               </div>
             )}
             <div className="mt-2 flex items-center gap-2">
-              <label className="text-xs text-muted-foreground">{t('quotes.distributorLookup.sellPrice')}</label>
+              <span aria-hidden="true" className="text-xs text-muted-foreground">{t('quotes.distributorLookup.sellPrice')}</span>
               <input
                 type="number" min="0" step="0.01"
                 value={priceVal}
                 onChange={(e) => setPrices((s) => ({ ...s, [p.synnexSku]: e.target.value }))}
                 data-testid={`quote-distributor-price-${p.synnexSku}`}
+                aria-label={t('quotes.distributorLookup.sellPriceNamed', { item: p.name })}
                 aria-invalid={priceProblem ? true : undefined}
+                aria-describedby={priceProblem ? priceErrorId : undefined}
                 className="h-9 w-28 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
               />
               <button
                 type="button"
-                onClick={() => { if (parsed != null) onImportAdd(p, parsed); }}
-                disabled={busy || parsed == null}
+                onClick={() => { if (!busy && parsed != null) onImportAdd(p, parsed); }}
+                aria-disabled={busy}
+                disabled={parsed == null}
+                aria-label={t('quotes.distributorLookup.importAndAddNamed', { item: p.name })}
                 data-testid={`quote-distributor-add-${p.synnexSku}`}
-                className="inline-flex h-9 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                className="inline-flex h-9 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50 aria-disabled:opacity-50"
               >
                 {t('quotes.distributorLookup.importAndAdd')}
               </button>
             </div>
-            {priceProblem && <p role="alert" className="mt-1.5 text-xs text-destructive">{priceProblem}</p>}
+            <FieldRefusal id={priceErrorId} text={priceProblem} className="mt-1.5" />
             {!sameCurrency && (
               <p className="mt-1.5 text-xs text-muted-foreground" data-testid={`quote-distributor-currency-note-${p.synnexSku}`}>
                 {feedCurrency

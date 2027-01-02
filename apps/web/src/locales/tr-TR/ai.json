@@ -177,6 +177,7 @@
     "newConversation": "Yeni görüşme",
     "unflagConversation": "Konuşmanın işaretini kaldır",
     "flagConversation": "Konuşmayı incelenmek üzere işaretle",
+    "flaggedLocked": "İncelenmek üzere işaretlendi. İşareti yalnızca hizmet sağlayıcınız kaldırabilir.",
     "closeShortcut": "Kapat (Cmd+Shift+A)",
     "searchPlaceholder": "Konuşmaları arayın...",
     "noResults": "Sonuç bulunamadı",
@@ -255,7 +256,7 @@
   },
   "aiForOfficePage": {
     "title": "Breeze AI for Office",
-    "description": "Müşterilerinizin Excel'inde yönetilen yapay zeka asistanı — sağlama, politika, denetim, kullanım ve şablonlar",
+    "description": "Müşterilerinizin Excel, Word, PowerPoint ve Outlook uygulamalarında yönetilen yapay zeka asistanı — sağlama, politika, denetim, kullanım ve şablonlar",
     "tabs": {
       "orgs": "Organizasyonlar",
       "sessions": "Oturumlar",
@@ -275,20 +276,23 @@
       "saveMapping": "Kiracı eşlemesi kaydedilemedi",
       "copyConsent": "Kopyalanamadı — URL'yi manuel olarak seçin",
       "enableAi": "Office için AI etkinleştirilemedi",
-      "loadConsent": "İzin URL'si yüklenemedi. Kapatıp yeniden deneyin."
+      "loadConsent": "İzin URL'si yüklenemedi. Kapatıp yeniden deneyin.",
+      "loadAddins": "Eklentilerin adresleri yüklenemedi",
+      "copyAddin": "Kopyalanamadı — adresi elle seçin"
     },
     "messages": {
       "mappingRemoved": "Kiracı eşlemesi {{orgName}} için kaldırıldı",
       "mappingSaved": "Kiracı eşlemesi kaydedildi",
       "consentCopied": "İzin URL'si kopyalandı",
-      "aiEnabled": "Office için AI {{orgName}} için etkinleştirildi"
+      "aiEnabled": "Office için AI {{orgName}} için etkinleştirildi",
+      "addinCopied": "{{app}} adresi kopyalandı"
     },
     "notEnabled": {
       "title": "Breeze AI for Office bu örnekte etkin değil.",
       "description": "<code>CLIENT_AI_ENTRA_CLIENT_ID</code> (Entra eklenti uygulaması kaydı) API üzerinde ayarlayın ve yeniden yükleyin."
     },
     "title": "Müşteri kuruluşları",
-    "description": "Müşteri kuruluşu başına Breeze AI for Office'i sağlayın: Entra kiracısını eşleyin, yönetici onayı verin, politikayı etkinleştirin, eklentiyi dağıtın.",
+    "description": "Müşteri kuruluşu başına Breeze AI for Office'i sağlayın: Entra kiracısını eşleyin, yönetici onayı verin, politikayı etkinleştirin, eklentileri dağıtın.",
     "object": "kuruluş",
     "search": "Kuruluşa veya Entra kiracı kimliğine göre arayın",
     "columns": {
@@ -315,7 +319,7 @@
         "deploy": "Dağıt"
       },
       "title": "Office için AI kurulumu — {{orgName}}",
-      "mapDescription": "Bu kuruluşu Microsoft Entra kiracısıyla (Dizin Kimliği) eşleyin. Eşleme, kiracı izolasyonunun temel taşıdır; bu kiracının her Excel oturum açma işlemi bu kuruluşa ulaşır.",
+      "mapDescription": "Bu kuruluşu Microsoft Entra kiracısıyla (Dizin Kimliği) eşleyin. Bu kiracıdan eklentilerden birinde oturum açan herkes bu kuruluşa bağlanır.",
       "prefilled": "Kuruluşun mevcut Microsoft 365 bağlantısından önceden doldurulmuş.",
       "entraTenantId": "Entra kiracı kimliği",
       "guidError": "Bir GUID olmalıdır (Entra yönetim merkezi → Genel Bakış → Kiracı Kimliği).",
@@ -324,18 +328,25 @@
       "loadingConsent": "İzin URL'si yükleniyor…",
       "copyUrl": "URL'yi kopyala",
       "openNewTab": "Yeni sekmede aç",
-      "afterConsent": "Verdikten sonra Microsoft, Breeze onay sayfasına yönlendirir. Onay, ilk kullanıcı Excel'den oturum açtığında burada verildiği gibi görünür - Microsoft'a karşı canlı bir anket yoktur (Plan-4 karar 1).",
+      "afterConsent": "İzin verildikten sonra Microsoft, Breeze onay sayfasına yönlendirir. Breeze sonucu Microsoft'a sormaz: ilk kullanıcı eklentilerden birinde oturum açtığında izin burada verilmiş olarak görünür.",
       "consentGranted": "İzin verdim",
       "enableDescription": "Bu kuruluş için Breeze AI for Office'i etkinleştirin. Bu, güvenli varsayılanlarla (tüm kullanıcılar, son kullanıcı onayıyla okuma/yazma, finansal/kimlik bilgisi türleri için DLP düzenlemesi) kuruluş politikasına <code>enabled: true</code> yazar. Daha sonra politika düzenleyicide her şeyi ayarlayın.",
       "enabling": "Etkinleştiriliyor…",
       "alreadyEnabled": "Zaten etkin — devam et",
       "enableAi": "Office için AI'yı etkinleştirin",
-      "deployTitle": "Excel eklentisini Microsoft 365 merkezi dağıtım yoluyla dağıtın",
+      "deployTitle": "Eklentileri Microsoft 365 yönetici merkezinde dağıtın",
+      "deployIntro": "Excel, Word, PowerPoint ve Outlook'un her biri için ayrı bir dosya gerekir. Bu kuruluştaki kişilerin kullandıklarını dağıtın.",
+      "addins": {
+        "label": "Eklenti dosyaları",
+        "notSet": "Adres bu sunucuda ayarlanmamış",
+        "docs": "Adresler nasıl ayarlanır",
+        "downloadHint": "Tarayıcınız dosyayı kaydetmek yerine gösterirse o sayfayı .xml dosyası olarak kaydedin."
+      },
       "deploySteps": {
         "signIn": "Müşteri kiracısının <strong>Microsoft 365 yönetici merkezinde</strong> → Ayarlar → Tümleşik uygulamalarda oturum açın.",
-        "upload": "<strong>Özel uygulamalar yükle</strong> → Office eklentisini seçin → Breeze örneğinizden Breeze AI for Office bildirim URL'sini sağlayın.",
-        "assign": "Eklentiyi herkese veya bu kuruluşun erişim politikası kapsamındaki kullanıcı gruplarına atayın.",
-        "wait": "Dağıtımın kullanıcıların Excel şeridinde (Ana Sayfa → Eklentiler) görünmesi 24 saat kadar sürebilir.",
+        "upload": "<strong>Özel uygulamalar yükle</strong> → Office eklentisi → <strong>Bildirim dosyasının bağlantısını sağla</strong> seçeneğini belirleyin ve bir programın adresini yapıştırın. İndirilmiş bir dosya için bunun yerine <strong>Bildirim dosyasını yükle</strong> seçeneğini belirleyin. Bunu her program için yineleyin.",
+        "assign": "Her eklentiyi herkese veya bu kuruluşun erişim politikasına göre onu kullanabilecek kişilere atayın.",
+        "wait": "Breeze AI'ın görünmesi 24 saati bulabilir: Excel, Word ve PowerPoint'te Giriş sekmesinde, Outlook'ta açık bir e-postada.",
         "signInAutomatically": "Kullanıcılar Microsoft iş hesaplarıyla otomatik olarak oturum açar; ekstra kimlik bilgileri gerekmez."
       },
       "openPolicyEditor": "Politika düzenleyiciyi aç"
@@ -361,17 +372,17 @@
     "sections": {
       "general": "Genel",
       "userAccess": "Kullanıcı erişimi",
-      "budgets": "Bütçeler ve ücret sınırları",
+      "budgets": "Bütçeler ve hız sınırları",
       "branding": "Markalama",
       "dlp": "Veri kaybını önleme"
     },
     "assistant": "Asistan",
-    "workbookAccess": "Çalışma kitabına erişim",
+    "workbookAccess": "Belgelere ve e-postalara erişim",
     "workbookAccessOptions": {
-      "readWrite": "Okuma ve yazma (son kullanıcı tarafından onaylanarak yazar)",
+      "readWrite": "Okuma ve yazma (değişikliklerin nasıl onaylanacağı aşağıda ayarlanır)",
       "readOnly": "Salt okunur (yazma araçları modelden kaldırıldı)"
     },
-    "workbookWrites": "Çalışma kitabı yazıyor",
+    "workbookWrites": "Belgelerde ve e-postalarda değişiklikler",
     "writeOptions": {
       "ask": "Her zaman sor (son kullanıcı her yazmayı onaylar)",
       "allowAuto": "Otomatik uygulamaya izin ver (son kullanıcı otomatik uygulamayı tercih edebilir)"
@@ -383,7 +394,7 @@
       "all": "Eşlenen kiracıdaki tüm kullanıcılar",
       "selected": "Yalnızca seçilen kullanıcılar"
     },
-    "noUsersHint": "Henüz hiçbir kullanıcı Excel'den oturum açmadı; kullanıcılar ilk oturum açtıktan sonra burada görünür. O zamana kadar erişimi \"Tüm kullanıcılar\"da bırakın.",
+    "noUsersHint": "Henüz hiçbir kullanıcı bir Office eklentisinde oturum açmadı; kullanıcılar ilk oturum açtıktan sonra burada görünür. O zamana kadar erişimi \"Tüm kullanıcılar\"da bırakın.",
     "dailyBudget": "Günlük bütçe ($)",
     "monthlyBudget": "Aylık bütçe ($)",
     "noLimit": "Sınır yok",
@@ -393,7 +404,7 @@
     "keepForever": "Sonsuza kadar sakla",
     "retentionScope": "İstemci yapay zeka (AI for Office) görüşmelerine uygulanır. Boş bırakılırsa süresiz saklanır. Teknisyen yapay zeka görüşmelerinin kendi süresi vardır.",
     "retentionTechnicianLink": "Teknisyen yapay zeka saklama ayarları",
-    "brandingDescription": "Eklenti altbilgisinde gösterilir: \"BT sağlayıcınız tarafından yönetilir\" — beyaz etiket kancası.",
+    "brandingDescription": "Her eklentinin altında \"Powered by\" ve aşağıdaki ad olarak gösterilir. Ad yoksa \"your IT provider\" yazar.",
     "displayName": "Görünen ad",
     "mspNamePlaceholder": "MSP adınız",
     "logoUrl": "Logo URL'si",
@@ -407,17 +418,21 @@
       "phone": "Telefon numaraları"
     },
     "actions": {
-      "redact": "Düzelt",
+      "redact": "Gizle",
       "block": "İsteği engelle",
-      "log": "Yalnızca oturum aç",
+      "log": "Yalnızca günlüğe kaydet",
       "off": "Kapalı"
     },
     "customRules": "Özel kurallar",
     "addRule": "Kural ekle",
-    "testSample": "Test örneği (temsili hücre verilerini yapıştırın — yerel olarak değerlendirilir, hiçbir zaman hiçbir yere gönderilmez)",
+    "testSample": "Test örneği (müşterilerinizin dosyalarındakine ve e-postalarındakine benzer bir metin yapıştırın — yerel olarak değerlendirilir, hiçbir yere gönderilmez)",
     "ruleName": "Kural adı",
+    "ruleNumber": "Kural {{number}}",
+    "rulePattern": "Desen",
+    "ruleActionOf": "Eylem: {{rule}}",
     "regexPlaceholder": "Normal ifade, ör. PRJ-\\d{4}",
     "removeRule": "Kuralı kaldır",
+    "removeRuleOf": "Kuralı kaldır: {{rule}}",
     "matchCount": "{{count}} örnekte eşleşiyor",
     "matchCount_one": "{{count}} örnekte eşleşiyor",
     "matchCount_other": "{{count}} örnekte eşleşiyor",
@@ -1390,6 +1405,22 @@
     "disconnected": "Yanıt tamamlanmadan bağlantı kesildi.",
     "tryAgain": "Tekrar dene",
     "conversationGone": "Bu konuşma artık kullanılamıyor. Devam etmek için yeni bir sohbet başlatın."
+  },
+  "errors": {
+    "noResponseBody": "Yanıt boştu",
+    "approval": "Onay işlenemedi. Süresi dolmuş olabilir.",
+    "planApproval": "Plan onayı işlenemedi",
+    "closeSession": "Konuşma kapatılamadı"
+  },
+  "scriptAssistant": {
+    "errors": {
+      "busy": "Başka bir yanıt hâlâ sürüyor.",
+      "streamCorrupted": "Yanıt bozuk geldi. Lütfen tekrar deneyin.",
+      "send": "Mesaj gönderilemedi. Lütfen tekrar deneyin.",
+      "editorNotReady": "Değişiklikler uygulanamadı: komut dosyası düzenleyicisi hazır değil. Lütfen tekrar deneyin.",
+      "nothingToApply": "Breeze AI uygulama adımını çalıştırdı ancak eklenecek bir değişiklik üretmedi. Lütfen tekrar deneyin.",
+      "applyFailed": "Oluşturulan değişiklikler düzenleyiciye uygulanamadı."
+    }
   },
   "aiNotifications": {
     "responseReady": "Yanıt hazır",

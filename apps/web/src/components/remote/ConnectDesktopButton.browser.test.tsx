@@ -163,6 +163,34 @@ describe('Open in browser: the main click', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  // The viewer runs on computers only, so a phone is never sent there first.
+  describe.each([
+    ['Android', 'Linux armv81', 'Mozilla/5.0 (Linux; Android 14; Pixel 8) Chrome/125.0.0.0 Mobile Safari/537.36'],
+    ['iPhone', 'iPhone', 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) Mobile/15E148 Safari/604.1'],
+  ])('on a phone (%s)', (_, value, userAgent) => {
+    beforeEach(() => {
+      platform(value);
+      vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(userAgent);
+    });
+
+    it('opens the browser when that is allowed', () => {
+      render(<ConnectDesktopButton deviceId="dev-1" noDefaultTool />);
+      expect(main()).toHaveAttribute('title', 'Connect in the browser');
+      fireEvent.click(main());
+      expect(openSpy.mock.calls).toEqual([['/remote/desktop/dev-1', ...TAB]]);
+    });
+
+    it('otherwise the card lists every download', async () => {
+      vi.useFakeTimers();
+      flag('off');
+      render(<ConnectDesktopButton deviceId="dev-1" noDefaultTool />);
+      fireEvent.click(main());
+      await act(async () => { await vi.advanceTimersByTimeAsync(8000); });
+      expect(screen.getAllByRole('link').map((a) => a.textContent)).toEqual(['Download for macOS', 'Download for Windows', 'Download for Linux']);
+      expect(openSpy).not.toHaveBeenCalled();
+    });
+  });
+
   it.each([
     ['the main button', {}, 'Connect in the browser'],
     ['the main compact button', { compact: true }, 'Connect in the browser'],
@@ -275,10 +303,11 @@ describe('Open in browser: a host with several sessions', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
     log = [];
     fireEvent.click(screen.getByText('pick session 3'));
-    expect(log).toEqual(['/remote/sessions/sess-1/end', 'open /remote/desktop/dev-1#ws=3']);
+    await act(async () => {});
+    expect(log).toEqual(['/remote/sessions/sess-1', 'open /remote/desktop/dev-1#ws=3', '/remote/sessions/sess-1/end']);
   });
 
-  it('the card closes by itself again once the picker is cancelled', async () => {
+  it('the card still stays once the picker is cancelled', async () => {
     vi.useFakeTimers();
     open();
     fireEvent.click(main());
@@ -287,10 +316,8 @@ describe('Open in browser: a host with several sessions', () => {
     fireEvent.click(openMenu().getByTestId('connect-desktop-tool-browser'));
     await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
     fireEvent.click(screen.getByText('cancel'));
-    await act(async () => { await vi.advanceTimersByTimeAsync(19_000); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
     expect(screen.getByText("Viewer didn't open?")).toBeInTheDocument();
-    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
-    expect(screen.queryByText("Viewer didn't open?")).not.toBeInTheDocument();
   });
 
   it('the card stays where the owner lets the person close it, and a tab is no connect to wait for', async () => {
@@ -336,21 +363,39 @@ describe('Open in browser: the viewer did not open', () => {
   }
   const card = () => screen.queryByTestId('connect-desktop-fallback-browser');
 
-  it('fallback card Open in browser ends the pending session then opens the tab', async () => {
+  it('fallback card Open in browser opens the tab and ends the session that still waits', async () => {
     await failHandOff();
     fireEvent.click(card()!);
-    // In this order and in the same click.
-    expect(log).toEqual(['/remote/sessions/sess-1/end', 'open /remote/desktop/dev-1']);
+    // The tab opens in the same click; the session ends once it was read that it still waits.
+    expect(log).toEqual(['/remote/sessions/sess-1', 'open /remote/desktop/dev-1']);
+    await act(async () => {});
+    expect(log.slice(2)).toEqual(['/remote/sessions/sess-1/end']);
     expect(openSpy.mock.calls).toEqual([['/remote/desktop/dev-1', ...TAB]]);
     expect(screen.queryByText("Viewer didn't open?")).not.toBeInTheDocument();
   });
 
+  it.each([
+    ['cannot be read', () => res({ error: 'x' }, 500)],
+    ['says that the viewer has started', () => res({ status: 'active' })],
+  ])('opens the tab and ends nothing when the state %s', async (_case, answer) => {
+    await failHandOff();
+    fetchMock.mockImplementation(async (path) => { log.push(String(path)); return answer(); });
+    fireEvent.click(card()!);
+    await act(async () => {});
+    expect(log).toEqual(['/remote/sessions/sess-1', 'open /remote/desktop/dev-1']);
+  });
+
   it('opens the tab also when ending fails', async () => {
     await failHandOff();
-    fetchMock.mockRejectedValue(new Error('offline'));
+    fetchMock.mockImplementation(async (path) => {
+      log.push(String(path));
+      if (String(path).endsWith('/end')) throw new Error('offline');
+      return res({ status: 'pending' });
+    });
     fireEvent.click(card()!);
     expect(openSpy).toHaveBeenCalledTimes(1);
     await act(async () => {});
+    expect(log).toContain('/remote/sessions/sess-1/end');
     expect(showToast).not.toHaveBeenCalled();
   });
 
@@ -363,9 +408,11 @@ describe('Open in browser: the viewer did not open', () => {
   it('the menu ends the pending session too, once', async () => {
     await failHandOff();
     fireEvent.click(openMenu().getByTestId('connect-desktop-tool-browser'));
-    expect(log).toEqual(['/remote/sessions/sess-1/end', 'open /remote/desktop/dev-1']);
+    await act(async () => {});
+    expect(log).toEqual(['/remote/sessions/sess-1', 'open /remote/desktop/dev-1', '/remote/sessions/sess-1/end']);
     fireEvent.click(openMenu().getByTestId('connect-desktop-tool-browser'));
-    expect(log).toHaveLength(3);
+    await act(async () => {});
+    expect(log.slice(3)).toEqual(['open /remote/desktop/dev-1']);
   });
 
   it('never ends a session the viewer took over', async () => {
@@ -417,15 +464,26 @@ describe('Open in browser: the viewer did not open', () => {
     it('Open in browser never ends the earlier live session', async () => {
       await failVncHandOff();
       fireEvent.click(openMenu().getByTestId('connect-desktop-tool-browser'));
+      await act(async () => {});
       expect(log).toEqual(['open /remote/desktop/dev-1']);
-      // The VNC tunnel still waits, so its card stays.
-      expect(screen.getByText("Viewer didn't open?")).toBeInTheDocument();
+      // The tab is a new start: the card of the earlier one goes.
+      expect(screen.queryByText("Viewer didn't open?")).not.toBeInTheDocument();
     });
 
-    it.each(['cancel', 'pick session 3'])('closes by itself after "%s" in the picker', async (answer) => {
+    it('goes with the pick of a session for the browser', async () => {
       await failVncHandOff({ helperLifecycleMode: 'on-demand' });
       fireEvent.click(openMenu().getByTestId('connect-desktop-tool-browser'));
-      fireEvent.click(screen.getByText(answer));
+      await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+      expect(screen.getByText("Viewer didn't open?")).toBeInTheDocument();
+      fireEvent.click(screen.getByText('pick session 3'));
+      expect(openSpy).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText("Viewer didn't open?")).not.toBeInTheDocument();
+    });
+
+    it('closes by itself after "cancel" in the picker', async () => {
+      await failVncHandOff({ helperLifecycleMode: 'on-demand' });
+      fireEvent.click(openMenu().getByTestId('connect-desktop-tool-browser'));
+      fireEvent.click(screen.getByText('cancel'));
       await act(async () => { await vi.advanceTimersByTimeAsync(29_000); });
       expect(screen.getByText("Viewer didn't open?")).toBeInTheDocument();
       await act(async () => { await vi.advanceTimersByTimeAsync(1000); });

@@ -187,6 +187,20 @@ describe('BackupVerificationTab', () => {
     expect(screen.queryByText('restore test missing')).toBeNull();
   });
 
+  it('says how high each risk is in a word, and gives each level its own hue (V3)', async () => {
+    const risk = (severity: string) => ({ code: `risk_${severity}`, severity, message: `Sentence of ${severity}.` });
+    fetchMock.mockImplementation(async (input) => makeJsonResponse(String(input).includes('recovery-readiness')
+      ? { data: { devices: [{ deviceId, readinessScore: 20, riskFactors: ['high', 'medium', 'low', 'toString'].map(risk) }] } }
+      : { data: [] }));
+    render(<BackupVerificationTab deviceId={deviceId} />);
+    const items = within(await screen.findByTestId('backup-risk-factors')).getAllByRole('listitem');
+    expect(items.map((item) => item.textContent)).toEqual([
+      'High risk: Sentence of high.', 'Medium risk: Sentence of medium.', 'Low risk: Sentence of low.', 'Sentence of toString.',
+    ]);
+    // The severity colours of the product: one hue for each level, not two strengths of one.
+    expect(items.slice(0, 3).map((item) => /bg-([a-z]+)-500/.exec(item.className)?.[1])).toEqual(['orange', 'yellow', 'sky']);
+  });
+
   it('says each known risk in the language of the person, and the sentence of the server for another one', async () => {
     const known = [
       'no_verification_history', 'recent_verification_failure', 'stale_verification', 'rto_above_target', 'restore_test_missing',

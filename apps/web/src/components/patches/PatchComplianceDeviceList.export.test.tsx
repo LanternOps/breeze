@@ -26,7 +26,15 @@ vi.mock('../../stores/orgStore', () => {
 
 import en from '../../locales/en/patches.json';
 import { PatchComplianceDeviceList } from './PatchComplianceDeviceList';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
+
+const signIn = (grants: string[] | undefined) =>
+  useAuthStore.setState({
+    user: {
+      id: 'u-1', email: 'reader@example.com', name: 'Reader',
+      permissions: grants?.map((grant) => ({ resource: grant.split(':')[0]!, action: grant.split(':')[1]! })),
+    } as never,
+  });
 
 const fetchMock = vi.mocked(fetchWithAuth);
 
@@ -49,6 +57,36 @@ describe('PatchComplianceDeviceList report export', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     orgState.currentOrgId = 'org-1';
+    signIn(['devices:read', 'reports:read', 'reports:export']);
+  });
+
+  it.each([['one organization', 'org-1'], ['all organizations', null]])('is off without reports:export and says so (%s)', async (_name, orgId) => {
+    signIn(['devices:read', 'reports:read', 'reports:write']);
+    orgState.currentOrgId = orgId;
+    fetchMock.mockImplementation(emptyComplianceImpl(() => null));
+    render(<PatchComplianceDeviceList ringId={null} />);
+    const exportBtn = await screen.findByRole('button', { name: /Export/i });
+    expect(exportBtn).toHaveAttribute('aria-disabled', 'true');
+    expect(exportBtn).toHaveAccessibleDescription(en.patchComplianceView.export.noPermission);
+    expect(screen.getByText(en.patchComplianceView.export.noPermission)).toBeVisible();
+    fireEvent.click(exportBtn);
+    await act(async () => {});
+    expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/patches/compliance/report'))).toBe(false);
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
+  it('is off without reports:read, which the state of the report asks for', async () => {
+    signIn(['devices:read', 'reports:export']);
+    fetchMock.mockImplementation(emptyComplianceImpl(() => null));
+    render(<PatchComplianceDeviceList ringId={null} />);
+    expect(await screen.findByRole('button', { name: /Export/i })).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('claims no missing permission while the permissions are not known', async () => {
+    signIn(undefined);
+    fetchMock.mockImplementation(emptyComplianceImpl(() => null));
+    render(<PatchComplianceDeviceList ringId={null} />);
+    expect(await screen.findByRole('button', { name: /Export/i })).not.toHaveAttribute('aria-disabled');
   });
 
   it('disables Export in All-orgs mode (no org, no ring) with a select-an-org hint', async () => {

@@ -11,7 +11,7 @@ import { canManagePartnerWidePolicies } from '../../services/partnerWideAccess';
 import { canMutateOrgWideGovernance } from '../../services/siteCeilingAccess';
 import { missingPolicyChannels } from '../../services/delivery/missingPolicyChannels';
 import { partnerIdForOrg } from '../../services/delivery/railOwnership';
-import { readInheritedRails } from '../../services/delivery/inheritedRails';
+import { missingRuleChannels, readInheritedRails } from '../../services/delivery/inheritedRails';
 import { listEscalationUsers } from '../../services/delivery/escalationExecution';
 import { redactNotificationChannelConfig } from '../../services/notificationChannelSecrets';
 import { selectNotificationChannelsWithConfig } from '../../services/notificationChannelConfig';
@@ -47,7 +47,9 @@ deliveryRailsRoutes.get('/delivery/rails', requireScope('organization','partner'
         const visible = await Promise.all(rows.map(async row =>
           await canAccessRoutingSites(auth, { orgId: row.orgId, partnerId: row.partnerId }, routingSiteIds(row.conditions), false)
             ? row : null));
-        return c.json({ data: [...visible.filter(row => row !== null), ...await inherited()] });
+        const rules = [...visible.filter(row => row !== null), ...await inherited()];
+        const missing = await missingRuleChannels(rules);
+        return c.json({ data: rules.map(rule => ({ ...rule, missingChannelIds: missing(rule) })) });
       }
       if (query.rail === 'escalation') {
         const editable = await db.select().from(escalationPolicies).where(axis(escalationPolicies)).orderBy(asc(escalationPolicies.name));

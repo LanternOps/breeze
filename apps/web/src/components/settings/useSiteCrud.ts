@@ -147,11 +147,17 @@ export function useSiteCrud(orgId: string | null, opts: UseSiteCrudOptions): Use
   // new listing while the previous (possibly multi-page) one is in flight, and
   // that older response must not land under the new scope.
   const refreshSeq = useRef(0);
+  const boundOrgId = useRef(orgId);
+  boundOrgId.current = orgId;
 
   const refresh = useCallback(
     async (orgIdOverride?: string): Promise<Site[] | null> => {
       const targetOrgId = orgIdOverride ?? orgId;
       if (!targetOrgId && !fleet) return null;
+      // A save that ends after an org switch still holds the `refresh` of the
+      // org before: reading that one now would push out the new org's list.
+      const isBound = () => orgIdOverride !== undefined || orgId === boundOrgId.current;
+      if (!isBound()) return null;
       const seq = ++refreshSeq.current;
       const isLatest = () => seq === refreshSeq.current;
       setSitesLoading(true);
@@ -168,14 +174,14 @@ export function useSiteCrud(orgId: string | null, opts: UseSiteCrudOptions): Use
               { strictShape: true },
             )
           : await fetchAllSites<Site>('/orgs/sites', { orgIdOverride: null }, { strictShape: true });
-        if (isLatest()) {
+        if (isLatest() && isBound()) {
           setSites(siteList);
           setListedOrgId(targetOrgId ?? null);
         }
         return siteList;
       } catch (err) {
         console.warn('[useSiteCrud] failed to fetch sites', targetOrgId ?? '(fleet)', err);
-        if (isLatest()) {
+        if (isLatest() && isBound()) {
           setSites([]);
           setSitesFailed(true);
           setListedOrgId(undefined);

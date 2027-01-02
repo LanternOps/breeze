@@ -23,6 +23,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import HashLink from '../shared/HashLink';
 import { buildRestoreHash } from './restoreHash';
 import { ErrorState } from '../shared/states/ErrorState';
+import ReadFailed from '../shared/ReadFailed';
 import SnapshotIntegrityBadge, { snapshotIntegrityTone } from './SnapshotIntegrityBadge';
 import {
   LARGE_FOLDER_SELECTION_THRESHOLD,
@@ -37,6 +38,7 @@ import { useStableT } from '@/lib/i18n/useStableT';
 import { useHashParam } from '@/lib/useHashParam';
 import { DeviceNameLink } from './DeviceNameLink';
 import { LinkNotFound, useLinkNotFound } from './LinkNotFound';
+import { useKeptFocus } from './useKeptFocus';
 import { foldersDownTo } from './snapshotAddress';
 import {
   SnapshotProtectionQuestion,
@@ -200,6 +202,15 @@ export default function SnapshotBrowser() {
   }, [setLinkedSnapshot]);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [selectedFolder, showFolder] = useState(ROOT_DIR);
+  // The table and its pressed button make way for the folder: the focus goes to the path above it.
+  const pathRef = useRef<HTMLHeadingElement>(null);
+  const openedInTable = useRef<{ byKeyboard: boolean } | null>(null);
+  useEffect(() => {
+    if (!openedInTable.current) return;
+    // After a press with the mouse the page stays where the person scrolled it.
+    pathRef.current?.focus({ preventScroll: !openedInTable.current.byKeyboard });
+    openedInTable.current = null;
+  }, [selectedFolder]);
   const setSelectedFolder = (dir: string) => {
     showFolder(dir);
     if (dir !== ROOT_DIR) nameSnapshot();
@@ -211,12 +222,23 @@ export default function SnapshotBrowser() {
   const browseEpoch = useRef(0);
   const [selectedFiles, setSelectedFiles] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
+  /** The list was read at least once: a later read keeps the page, and the button that asked for it. */
+  const [listRead, setListRead] = useState(false);
   const [error, setError] = useState<string>();
+  /** The last read of the list failed. Stays until one succeeds, so that Retry keeps the focus. */
+  const [readFailed, setReadFailed] = useState(false);
   const [reason, setReason] = useState('');
   const [pendingProtection, setPendingProtection] = useState<AskedProtection | null>(null);
   const [immutableDays, setImmutableDays] = useState(30);
   const [immutabilityMode, setImmutabilityMode] = useState<'application' | 'provider'>('application');
   const [actionLoading, setActionLoading] = useState(false);
+  const actionInFlight = useRef(false);
+  /** A change was under way at the last render. */
+  const changed = useRef(false);
+  const { hold: holdChange, land: landChange } = useKeptFocus();
+  const { hold: holdRead, land: landRead } = useKeptFocus();
+  const readButton = useRef<HTMLButtonElement>(null);
+  const reasonField = useRef<HTMLInputElement>(null);
   const [actionMessage, setActionMessage] = useState<string>();
   const [actionError, setActionError] = useState<string>();
   // #11026 search. `searchInput` is what is typed; `searchQuery` is the debounced
@@ -257,13 +279,15 @@ export default function SnapshotBrowser() {
       const data = payload?.data ?? payload ?? {};
       const snapshotList = Array.isArray(data) ? data : data.snapshots ?? [];
       setSnapshots(Array.isArray(snapshotList) ? snapshotList : []);
+      setListRead(true);
+      setReadFailed(false);
     } catch (err) {
       console.error('Failed to fetch snapshots', err);
-      setError(stableT('snapshotBrowser.loadFailed'));
+      setReadFailed(true);
     } finally {
       setLoading(false);
     }
-  }, [stableT]);
+  }, []);
 
   useEffect(() => {
     fetchSnapshots();
@@ -277,7 +301,7 @@ export default function SnapshotBrowser() {
   const [linkNotFound, dismissLinkNotFound] = useLinkNotFound({
     id: linkedSnapshot,
     found: linked !== undefined,
-    listed: !loading && !error,
+    listed: !loading && !error && !readFailed,
     clear: forgetLink,
   });
   // Nothing is chosen across devices: a snapshot opens by itself only when all are of one device.
@@ -472,7 +496,8 @@ export default function SnapshotBrowser() {
   };
 
   /** Checks the form, then asks first about everything but adding a hold. */
-  const requestProtectionAction = (action: ProtectionAction) => {
+  const requestProtectionAction = (action: ProtectionAction, button: HTMLElement) => {
+    if (actionInFlight.current) return;
     if (!reason.trim()) {
       setActionError(t('deviceBackupTab.protectionWords.reasonRequired'));
       return;
@@ -482,12 +507,15 @@ export default function SnapshotBrowser() {
       return;
     }
     setActionError(undefined);
+    holdChange(button);
     if (action === 'apply-hold') void handleProtectionAction(action);
     else setPendingProtection(action);
   };
 
   const handleProtectionAction = useCallback(async (action: ProtectionAction) => {
-    if (!selectedSnapshotId) return;
+    // Read at the press: a second press can come before the next render.
+    if (!selectedSnapshotId || actionInFlight.current) return;
+    actionInFlight.current = true;
     const trimmedReason = reason.trim();
 
     const path = (() => {
@@ -547,9 +575,19 @@ export default function SnapshotBrowser() {
     } catch (err) {
       handleActionError(err, t('snapshotBrowser.protectionChangeFailed'));
     } finally {
+      actionInFlight.current = false;
       setActionLoading(false);
     }
   }, [immutableDays, immutabilityMode, reason, selectedSnapshotId, snapshots, t]);
+  // A hold that is set cannot be set again: the focus goes to the reason, where the next change begins.
+  useEffect(() => {
+    if (!actionLoading && changed.current) landChange(() => reasonField.current);
+    changed.current = actionLoading;
+  }, [actionLoading, landChange]);
+  // A read that fails with nothing to show replaces the page, and the next one brings it back.
+  useEffect(() => {
+    if (!loading) landRead(() => readButton.current);
+  }, [loading, landRead]);
 
   const selectedSnapshot = useMemo(
     () => snapshots.find((snapshot) => snapshot.id === selectedSnapshotId),
@@ -778,7 +816,7 @@ export default function SnapshotBrowser() {
   );
   const breadcrumbs = selectedFolder.split('/').filter(Boolean);
 
-  if (loading && snapshots.length === 0) {
+  if (loading && !listRead) {
     return (
       <div className="flex items-center justify-center py-16">
         <div className="text-center">
@@ -789,13 +827,18 @@ export default function SnapshotBrowser() {
     );
   }
 
-  if (error && snapshots.length === 0) {
+  const pageError = error ?? (readFailed && !loading ? t('snapshotBrowser.loadFailed') : undefined);
+  if (pageError && snapshots.length === 0) {
     return (
       <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-        <p className="text-sm text-destructive">{error}</p>
+        <p role="alert" className="text-sm text-destructive">{pageError}</p>
         <button
           type="button"
-          onClick={fetchSnapshots}
+          ref={readButton}
+          onClick={(event) => {
+            holdRead(event.currentTarget);
+            void fetchSnapshots();
+          }}
           className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
         >
           {t('snapshotBrowser.tryAgain')} </button>
@@ -835,16 +878,32 @@ export default function SnapshotBrowser() {
       </div>
 
       <div className="rounded-lg border bg-card p-5 shadow-xs space-y-4">
-        {(error || actionError) && (
-          <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
-            {actionError ?? error}
-          </div>
+        {readFailed && snapshots.length > 0 && (
+          <ReadFailed
+            variant="warning"
+            message={t('common:stateParts.error.refreshFailed')}
+            retrying={loading}
+            onRetry={() => {
+              if (document.activeElement instanceof HTMLElement) holdRead(document.activeElement);
+              return fetchSnapshots();
+            }}
+            testId="snapshot-refresh-failed"
+            retryTestId="snapshot-refresh-retry"
+          />
         )}
-        {actionMessage && (
-          <div className="rounded-md border border-success/40 bg-success/10 px-3 py-2 text-sm text-success-ink">
-            {actionMessage}
-          </div>
-        )}
+        {/* There before its text, or a screen reader may miss it. */}
+        <div role="status" className="space-y-4 empty:sr-only" data-testid="snapshot-results">
+          {(error || actionError) && (
+            <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
+              {actionError ?? error}
+            </div>
+          )}
+          {actionMessage && (
+            <div className="rounded-md border border-success/40 bg-success/10 px-3 py-2 text-sm text-success-ink">
+              {actionMessage}
+            </div>
+          )}
+        </div>
         <div className="flex flex-wrap items-end justify-between gap-3">
           {snapshots.length > 0 && (
             <SnapshotPicker
@@ -867,9 +926,15 @@ export default function SnapshotBrowser() {
             />
           )}
           <button
-            disabled={loading}
-            onClick={fetchSnapshots}
-            className="inline-flex items-center gap-2 rounded-md border px-3 py-2 text-sm font-medium text-muted-foreground hover:bg-accent"
+            type="button"
+            ref={readButton}
+            aria-disabled={loading || undefined}
+            onClick={(event) => {
+              if (loading) return;
+              holdRead(event.currentTarget);
+              void fetchSnapshots();
+            }}
+            className="inline-flex items-center gap-2 rounded-md border px-3 py-2 text-sm font-medium text-muted-foreground hover:bg-accent aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
           >
             <RefreshCw className="h-4 w-4" />
             {t('snapshotBrowser.refresh')} </button>
@@ -999,6 +1064,7 @@ export default function SnapshotBrowser() {
               <div>
                 <label className="text-xs font-medium text-muted-foreground">{t('snapshotBrowser.reason2')}</label>
                 <input
+                  ref={reasonField}
                   aria-label={t('snapshotBrowser.reason2')}
                   value={reason}
                   onChange={(event) => setReason(event.target.value)}
@@ -1050,36 +1116,35 @@ export default function SnapshotBrowser() {
               <div className="grid gap-2 sm:grid-cols-2">
                 <button
                   type="button"
-                  disabled={actionLoading || selectedSnapshot.legalHold}
-                  onClick={() => requestProtectionAction('apply-hold')}
-                  className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm font-medium text-warning-ink disabled:opacity-50"
+                  disabled={selectedSnapshot.legalHold}
+                  aria-disabled={actionLoading || undefined}
+                  onClick={(event) => requestProtectionAction('apply-hold', event.currentTarget)}
+                  className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm font-medium text-warning-ink disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                 >
                   {actionLoading ? t('deviceBackupTab.protectionWords.working') : t('deviceBackupTab.protectionWords.applyHold')}
                 </button>
                 <button
                   type="button"
-                  disabled={actionLoading || !selectedSnapshot.legalHold}
-                  onClick={() => requestProtectionAction('release-hold')}
-                  className="rounded-md border px-3 py-2 text-sm font-medium text-foreground disabled:opacity-50"
+                  disabled={!selectedSnapshot.legalHold}
+                  aria-disabled={actionLoading || undefined}
+                  onClick={(event) => requestProtectionAction('release-hold', event.currentTarget)}
+                  className="rounded-md border px-3 py-2 text-sm font-medium text-foreground disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                 >
                   {t('snapshotBrowser.releaseLegalHold')} </button>
                 <button
                   type="button"
-                  disabled={actionLoading}
-                  onClick={() => requestProtectionAction('apply-immutability')}
-                  className="rounded-md border border-primary/40 bg-primary/10 px-3 py-2 text-sm font-medium text-primary-ink disabled:opacity-50"
+                  aria-disabled={actionLoading || undefined}
+                  onClick={(event) => requestProtectionAction('apply-immutability', event.currentTarget)}
+                  className="rounded-md border border-primary/40 bg-primary/10 px-3 py-2 text-sm font-medium text-primary-ink disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                 >
                   {selectedSnapshot.isImmutable ? t('deviceBackupTab.protectionWords.extend') : t('deviceBackupTab.protectionWords.apply')}
                 </button>
                 <button
                   type="button"
-                  disabled={
-                    actionLoading ||
-                    !selectedSnapshot.isImmutable ||
-                    selectedSnapshot.immutabilityEnforcement === 'provider'
-                  }
-                  onClick={() => requestProtectionAction('release-immutability')}
-                  className="rounded-md border px-3 py-2 text-sm font-medium text-foreground disabled:opacity-50"
+                  disabled={!selectedSnapshot.isImmutable || selectedSnapshot.immutabilityEnforcement === 'provider'}
+                  aria-disabled={actionLoading || undefined}
+                  onClick={(event) => requestProtectionAction('release-immutability', event.currentTarget)}
+                  className="rounded-md border px-3 py-2 text-sm font-medium text-foreground disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                 >
                   {t('snapshotBrowser.releaseAppImmutability')} </button>
               </div>
@@ -1227,7 +1292,7 @@ export default function SnapshotBrowser() {
             ) : (
             <>
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="text-sm text-muted-foreground">
+              <h3 ref={pathRef} tabIndex={-1} data-testid="snapshot-path" className="min-w-0 break-words text-sm font-normal text-muted-foreground">
                 <span className="font-semibold text-foreground">{t('snapshotBrowser.path')}</span>
                 <span className="ml-2 text-muted-foreground">/</span>
                 {breadcrumbs.map((crumb, index) => (
@@ -1236,7 +1301,7 @@ export default function SnapshotBrowser() {
                     {index < breadcrumbs.length - 1 && <span className="mx-1">/</span>}
                   </span>
                 ))}
-              </div>
+              </h3>
               {/* #6349: this sentence used to be dead copy — the restore
                   workflow it points at was never mounted. It is now the
                   Restore tab on this same dashboard, so the pointer is a real
@@ -1282,7 +1347,8 @@ export default function SnapshotBrowser() {
                       <td className="px-4 py-3">
                         <button
                           type="button"
-                          onClick={() => {
+                          onClick={(event) => {
+                            openedInTable.current = { byKeyboard: event.detail === 0 };
                             ensureDirLoaded(folder.path);
                             setSelectedFolder(folder.path);
                           }}

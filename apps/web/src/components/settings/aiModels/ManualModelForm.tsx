@@ -27,6 +27,7 @@ export default function ManualModelForm({
   onClose,
 }: {
   connectionId: string;
+  /** Reads the list again. Called when the window is closed; says itself on the page that it failed. */
   onSaved: () => void | Promise<void>;
   onClose: () => void;
 }) {
@@ -59,13 +60,13 @@ export default function ManualModelForm({
       if (parsedPrices !== null) body.prices = parsedPrices;
       await runAction({
         request: () => fetchWithAuth(`/ai/models/connections/${connectionId}/offerings`, { method: 'POST', body: JSON.stringify(body) }),
-        successMessage: t('aiModels.models.manual.added'),
         errorFallback: t('aiModels.models.manual.failed'),
         friendly,
         onUnauthorized,
       });
-      await onSaved();
       onClose();
+      showToast({ type: 'success', message: t('aiModels.models.manual.added') });
+      void onSaved();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       if (!(err instanceof ActionError)) showToast({ type: 'error', message: t('aiModels.models.manual.failed') });

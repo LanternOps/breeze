@@ -4,7 +4,8 @@ import { X } from 'lucide-react';
 import { Dialog } from '../shared/Dialog';
 import { useUiStore } from '../../stores/uiStore';
 import { useAuthStore } from '../../stores/auth';
-import { CREATE_SHORTCUTS, GO_TO_SHORTCUTS, type CreateShortcut, type GoToShortcut } from '../../lib/keyboard/goToShortcuts';
+import type { CreateShortcut, GoToShortcut } from '../../lib/keyboard/goToShortcuts';
+import { useOfferedShortcuts } from '../../lib/keyboard/shortcutAccess';
 import { QUEUE_SHORTCUTS, queueKeyLabel } from '../tickets/queueShortcuts';
 import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 
@@ -26,6 +27,7 @@ function ChordSection({ id, prefix, title, hint, then, rows, testId, label }: {
   testId: string;
   label: (row: GoToShortcut | CreateShortcut) => string;
 }) {
+  if (rows.length === 0) return null;
   return (
     <section aria-labelledby={id}>
       <h3 id={id} className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
@@ -50,16 +52,17 @@ function ChordSection({ id, prefix, title, hint, then, rows, testId, label }: {
 
 /**
  * The "?" cheat sheet. Open state lives in the ui store so the global shortcut
- * hook and the command palette's quick action can both open it. The go-to,
- * create and ticket-queue rows are generated from the same tables their key
- * handlers dispatch from, so the card can never advertise a key that does
- * nothing.
+ * hook and the command palette's quick action can both open it. The go-to and
+ * create rows come from the list their key handler reads and follow the menu;
+ * the ticket-queue rows from the table of the queue, for those who have it. So
+ * the card never advertises a key that does nothing.
  */
 export default function KeyboardShortcutsHelp() {
   const { t } = useTranslation('common');
   const open = useUiStore((s) => s.isShortcutsHelpOpen);
   const close = useUiStore((s) => s.closeShortcutsHelp);
   const charKeysOn = useAuthStore((s) => s.user?.preferences?.characterKeyShortcuts !== false);
+  const offered = useOfferedShortcuts();
   const [mod, setMod] = useState('Ctrl');
 
   useEffect(() => {
@@ -75,6 +78,7 @@ export default function KeyboardShortcutsHelp() {
     { keys: [`${mod}+Shift+A`], label: t('layout.shortcuts.aiSidebar') },
     { keys: [`${mod}+Shift+H`], label: t('layout.shortcuts.help') },
     { keys: ['?'], label: t('layout.shortcuts.showThis') },
+    { keys: ['F8'], label: t('layout.shortcuts.message') },
     { keys: ['Esc'], label: t('layout.shortcuts.close') },
   ];
 
@@ -119,7 +123,7 @@ export default function KeyboardShortcutsHelp() {
             </dl>
           </section>
 
-          <section aria-labelledby="keyboard-shortcuts-queue">
+          {offered.ticketQueue && <section aria-labelledby="keyboard-shortcuts-queue">
             <h3 id="keyboard-shortcuts-queue" className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
               {t('layout.shortcuts.queueTitle')}
             </h3>
@@ -134,7 +138,7 @@ export default function KeyboardShortcutsHelp() {
                 </div>
               ))}
             </dl>
-          </section>
+          </section>}
         </div>
 
         <div className="space-y-6">
@@ -144,7 +148,7 @@ export default function KeyboardShortcutsHelp() {
             title={t('layout.shortcuts.goTo')}
             hint={t('layout.shortcuts.goToHint')}
             then={t('layout.shortcuts.then')}
-            rows={GO_TO_SHORTCUTS}
+            rows={offered.goTo}
             testId="shortcut-goto"
             label={(s) => t(/* i18n-dynamic */ s.labelKey)}
           />
@@ -154,7 +158,7 @@ export default function KeyboardShortcutsHelp() {
             title={t('layout.shortcuts.create')}
             hint={t('layout.shortcuts.createHint')}
             then={t('layout.shortcuts.then')}
-            rows={CREATE_SHORTCUTS}
+            rows={offered.create}
             testId="shortcut-create"
             label={(s) => t(/* i18n-dynamic */ s.labelKey)}
           />

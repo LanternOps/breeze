@@ -113,30 +113,7 @@ func determineAssignmentType(ifaceName, ipAddress string) string {
 
 // isVPNInterface checks whether an interface name likely represents a VPN interface.
 func isVPNInterface(ifaceName string) bool {
-	name := strings.ToLower(strings.TrimSpace(ifaceName))
-	if name == "" {
-		return false
-	}
-
-	prefixes := []string{"tun", "tap", "wg", "ppp", "utun"}
-	for _, prefix := range prefixes {
-		if strings.HasPrefix(name, prefix) {
-			return true
-		}
-	}
-
-	contains := []string{
-		"vpn", "tailscale", "zerotier", "wireguard", "openvpn",
-		"anyconnect", "globalprotect", "fortinet", "l2tp", "pptp",
-		"ipsec", "protonvpn", "nordlynx", "hamachi", "wg",
-	}
-	for _, token := range contains {
-		if strings.Contains(name, token) {
-			return true
-		}
-	}
-
-	return false
+	return collectors.IsVPNTunnelName(ifaceName)
 }
 
 // hasDHCPLease uses lightweight interface/IP heuristics to infer DHCP assignment.
@@ -405,7 +382,7 @@ func (h *Heartbeat) collectIPHistory() (*IPHistoryUpdate, error) {
 		inventory = collectors.NewInventoryCollector()
 	}
 
-	adapters, err := inventory.CollectNetworkAdapters()
+	adapters, err := inventory.CollectHistoryAdapters()
 	if err != nil {
 		return nil, fmt.Errorf("failed to collect network adapters for ip history: %w", err)
 	}

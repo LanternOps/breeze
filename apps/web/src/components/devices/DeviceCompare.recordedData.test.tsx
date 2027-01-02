@@ -692,7 +692,7 @@ describe('the menu of a compared device', () => {
         fireEvent.click(within(menu).getByRole('menuitem', { name: 'Delete permanently' }));
         fireEvent.click(await screen.findByTestId('detail-permanent-delete-confirm'));
       }
-      await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
       expect(screen.getAllByRole('dialog')).toHaveLength(1);
       expect(screen.getByRole('dialog')).toHaveTextContent('Deleting alpha (pc-1, Customer a) now');
       fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));

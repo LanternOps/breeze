@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { jsonRes, CONN, GW, GATEWAY_CONNECTION } from './testFixtures';
 import { NO_SURFACE_TURNS, OFF, PM, RATES, offeringRow as row, synthRow, snapWith as snap } from './offeringFixtures';
 
@@ -221,5 +221,89 @@ describe('ModelsCard', () => {
       render(<ModelsCard snapshot={gwSnap([gw()], 'env')} onChanged={vi.fn()} />);
       expect(screen.queryByTestId(`ai-models-add-manual-${GW}`)).toBeNull();
     });
+  });
+});
+
+describe('a saved model, before the list was read again', () => {
+  const gateway = (over = {}) => row({ id: OFF, connectionId: GW, funding: 'partner_key', updatedAt: '2026-10-01T00:00:00.000Z', ...over });
+  const snapshot = (over = {}) => ({ ...snap([gateway(over)]), connections: [GATEWAY_CONNECTION] });
+  const type = (id: string, value: string) => fireEvent.change(screen.getByTestId(id), { target: { value } });
+
+  it('opened again, its drawer waits for the read and shows what was saved', async () => {
+    fetchWithAuth.mockResolvedValue(jsonRes({ id: OFF }));
+    let finish!: () => void;
+    const onChanged = vi.fn(() => new Promise<void>((resolve) => { finish = resolve; }));
+    const view = render(<ModelsCard snapshot={snapshot()} onChanged={onChanged} />);
+    fireEvent.click(screen.getByTestId(`ai-offering-edit-${OFF}`));
+    type('ai-offering-display-name', 'New name');
+    fireEvent.click(screen.getByTestId('ai-offering-save'));
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    expect(screen.queryByTestId('ai-offering-drawer')).toBeNull();
+
+    fireEvent.click(screen.getByTestId(`ai-offering-edit-${OFF}`));
+    await act(async () => {});
+    expect(screen.queryByTestId('ai-offering-drawer')).toBeNull();
+    view.rerender(<ModelsCard snapshot={snapshot({ displayNameOverride: 'New name', updatedAt: '2026-10-02T00:00:00.000Z' })} onChanged={onChanged} />);
+    await act(async () => finish());
+    expect(screen.getByTestId('ai-offering-display-name')).toHaveValue('New name');
+    expect(screen.getByTestId('ai-offering-save')).toBeDisabled();
+  });
+
+  it('a second model can be added while the list is still being read', async () => {
+    fetchWithAuth.mockResolvedValue(jsonRes({ id: OFF }, 201));
+    const onChanged = vi.fn(() => new Promise<void>(() => {}));
+    render(<ModelsCard snapshot={snapshot()} onChanged={onChanged} />);
+    fireEvent.click(screen.getByTestId(`ai-models-add-manual-${GW}`));
+    type('ai-manual-model-id', 'm1');
+    fireEvent.click(screen.getByTestId('ai-manual-model-save'));
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    expect(screen.queryByTestId('ai-manual-model-drawer')).toBeNull();
+    fireEvent.click(screen.getByTestId(`ai-models-add-manual-${GW}`));
+    expect(screen.getByTestId('ai-manual-model-id')).toHaveValue('');
+  });
+  it('a question about a model closes with the answer, and the next one can be answered while the first read still runs', async () => {
+    const SECOND = '99999999-9999-4999-8999-999999999999';
+    const chat = [{ surface: 'chat' as const, level: 'partner' as const, orgId: null }];
+    const rows = (first: boolean) => snap([
+      row({ id: OFF, enabled: first, defaultFor: chat }), row({ id: SECOND, enabled: true, defaultFor: chat, displayName: 'Second model' }),
+    ]);
+    fetchWithAuth.mockImplementation(async () => jsonRes({ id: OFF, enabled: false, inUse: [] }));
+    const ends: Array<() => void> = [];
+    const onChanged = vi.fn(() => new Promise<void>((resolve) => { ends.push(resolve); }));
+    const view = render(<ModelsCard snapshot={rows(true)} onChanged={onChanged} />);
+    fireEvent.click(screen.getByTestId(`ai-offering-enable-${OFF}`));
+    const confirm = await screen.findByTestId('ai-offering-disable-confirm-submit');
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
+    await waitFor(() => expect(screen.queryByTestId('ai-offering-disable-confirm')).toBeNull());
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
+    expect(ends).toHaveLength(1);
+    expect(fetchWithAuth).toHaveBeenCalledTimes(1);
+    // The switch still has the old position, so it is not free to click.
+    expect(screen.getByTestId(`ai-offering-enable-${OFF}`)).toBeDisabled();
+
+    fireEvent.click(screen.getByTestId(`ai-offering-enable-${SECOND}`));
+    const next = await screen.findByTestId('ai-offering-disable-confirm-submit');
+    expect(next).not.toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(next);
+    await waitFor(() => expect(ends).toHaveLength(2));
+    expect(screen.queryByTestId('ai-offering-disable-confirm')).toBeNull();
+    // The end of the first read frees its own switch only.
+    view.rerender(<ModelsCard snapshot={rows(false)} onChanged={onChanged} />);
+    await act(async () => ends[0]!());
+    expect(screen.getByTestId(`ai-offering-enable-${OFF}`)).toBeEnabled();
+    expect(screen.getByTestId(`ai-offering-enable-${SECOND}`)).toBeDisabled();
+  });
+
+  it('a refused change keeps the question', async () => {
+    fetchWithAuth.mockResolvedValue(jsonRes({ error: 'x' }, 500));
+    const onChanged = vi.fn();
+    render(<ModelsCard snapshot={snap([row({ id: OFF, enabled: true, defaultFor: [{ surface: 'chat', level: 'partner', orgId: null }] })])} onChanged={onChanged} />);
+    fireEvent.click(screen.getByTestId(`ai-offering-enable-${OFF}`));
+    fireEvent.click(await screen.findByTestId('ai-offering-disable-confirm-submit'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
+    expect(screen.getByTestId('ai-offering-disable-confirm')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('ai-offering-disable-confirm-submit')).toHaveAttribute('aria-disabled', 'false'));
+    expect(onChanged).not.toHaveBeenCalled();
   });
 });

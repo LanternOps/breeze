@@ -8,6 +8,7 @@ vi.mock('./filesystemAnalysis', () => ({
   getFilesystemScanState: vi.fn(),
   getLatestFilesystemCleanupSnapshot: vi.fn(),
   readCheckpointPendingDirectories: vi.fn(() => []),
+  readHotDirectories: vi.fn((value: unknown) => (Array.isArray(value) ? value : [])),
   buildCleanupPreview: vi.fn(() => ({ estimatedBytes: 0 })),
 }));
 
@@ -170,6 +171,8 @@ describe('listFilesystemVolumes (spec §5.1)', () => {
       hasCheckpoint: true,
     });
     expect(volumes[0]!.latestSnapshot).toBeNull();
+    expect(volumes[0]!.nextScan).toEqual({ mode: 'baseline', resumes: true, directories: null });
+    expect(volumes[1]!.nextScan).toEqual({ mode: 'baseline', resumes: false, directories: null });
     expect(volumes[1]!.scanState).toBeNull();
     expect(volumes[1]!.latestSnapshot).toEqual({
       id: 'snap-d',
@@ -177,6 +180,17 @@ describe('listFilesystemVolumes (spec §5.1)', () => {
       partial: true,
       cleanupEstimateBytes: 4096,
     });
+  });
+
+  it('says before a scan starts that it will read only some folders', async () => {
+    mockDisks([{ mountPoint: 'C:\\', fsType: 'NTFS', totalGb: 500, usedGb: 400, freeGb: 100, usedPercent: 80 }]);
+    vi.mocked(getFilesystemScanState).mockResolvedValue({
+      lastRunMode: 'baseline', lastBaselineCompletedAt: new Date('2026-09-18T10:00:00Z'), lastDiskUsedPercent: 79,
+      checkpoint: {}, hotDirectories: ['C:\\Users', 'C:\\Windows'],
+    } as never);
+
+    const [volume] = await listFilesystemVolumes(DEVICE_ID, 'windows');
+    expect(volume!.nextScan).toEqual({ mode: 'incremental', resumes: false, directories: 2 });
   });
 
   it('caps the list so a pathological mount table cannot fan out unbounded queries', async () => {

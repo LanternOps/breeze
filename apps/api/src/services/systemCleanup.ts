@@ -570,7 +570,21 @@ export interface SystemCleanupRunStatus {
   requestedAt: Date;
   /** The per-selection deadline STORED on the row at claim time, or null for a row written before it existed. */
   deadlineAt: string | null;
+  /** What became of a run that an operator cancelled; null for every other run. */
+  cancellation: SystemCleanupCancellation | null;
+  /** What the device reported after the cancel. It is not the outcome of the run. */
+  lateResult: { freedBytes: number; actions: unknown[]; volumes: unknown[] } | null;
 }
+
+/**
+ * `before_start`: the device never got the command. `waiting`: it had taken the
+ * command and has not answered. `answered` / `unreadable` / `failed`: it did, in
+ * the last case only that the command failed.
+ * `no_answer`: the deadline of the run is over without an answer.
+ */
+export type SystemCleanupCancellation = 'before_start' | 'waiting' | 'answered' | 'unreadable' | 'failed' | 'no_answer';
+
+const CANCELLED_BY_OPERATOR = 'cancelled_by_operator';
 
 export type SystemCleanupRunStatusResult =
   | { ok: true; run: SystemCleanupRunStatus }
@@ -634,12 +648,17 @@ export async function resolveSystemCleanupRunStatus(args: {
     ok: false, status: 409, error: AGENT_UPDATE_REQUIRED_ERROR, minAgentVersion: MIN_AGENT_VERSION_SYSTEM_CLEANUP,
   };
   if (isUnknownCommandTypeError(run.error)) return agentUpdateRequired;
+  let commandStatus: string | null = null;
+  let neverDelivered = false;
   if (run.commandId) {
     const [command] = await db.select().from(deviceCommands).where(and(
       eq(deviceCommands.id, run.commandId), eq(deviceCommands.deviceId, device.id),
       eq(deviceCommands.type, CommandTypes.SYSTEM_CLEANUP_RUN),
     )).limit(1);
     if (isUnknownCommandTypeError(readCommandResult(command?.result).error)) return agentUpdateRequired;
+    commandStatus = command?.status ?? null;
+    // The claim sets `executedAt`, and a delivery that failed takes it back.
+    neverDelivered = command?.status === 'failed' && command.executedAt === null;
   }
 
   let status = run.status;
@@ -663,7 +682,22 @@ export async function resolveSystemCleanupRunStatus(args: {
     }
   }
 
-  const executed = (run.executedActions ?? {}) as { actions?: unknown[]; volumes?: unknown[] };
+  const executed = (run.executedActions ?? {}) as { actions?: unknown[]; volumes?: unknown[]; lateResult?: unknown };
+  const late = (executed.lateResult ?? null) as { actions?: unknown; volumes?: unknown; freedBytes?: unknown; commandStatus?: unknown } | null;
+  const lateResult = Array.isArray(late?.actions)
+    ? {
+        freedBytes: typeof late.freedBytes === 'number' ? late.freedBytes : 0,
+        actions: late.actions as unknown[],
+        volumes: Array.isArray(late.volumes) ? late.volumes as unknown[] : [],
+      }
+    : null;
+  let cancellation: SystemCleanupCancellation | null = null;
+  if (status === 'failed' && error === CANCELLED_BY_OPERATOR) {
+    if (lateResult) cancellation = 'answered';
+    else if (late) cancellation = late.commandStatus === 'completed' ? 'unreadable' : 'failed';
+    else if (!run.commandId || commandStatus === 'cancelled' || neverDelivered) cancellation = 'before_start';
+    else cancellation = Number.isFinite(deadlineAt) && Date.now() <= deadlineAt ? 'waiting' : 'no_answer';
+  }
   return {
     ok: true,
     run: {
@@ -676,6 +710,8 @@ export async function resolveSystemCleanupRunStatus(args: {
       volumes: Array.isArray(executed.volumes) ? executed.volumes : [],
       requestedAt: run.requestedAt,
       deadlineAt: storedDeadline,
+      cancellation,
+      lateResult,
     },
   };
 }
@@ -717,7 +753,7 @@ export async function cancelSystemCleanupRun(args: {
   if (run.status !== 'running') return { ok: false, status: 409, error: 'not_running', runStatus: run.status };
 
   const finalised = await failSystemCleanupRunAndCancelCommandDetailed({
-    runId: cleanupRunId, deviceId: device.id, orgId: device.orgId, error: 'cancelled_by_operator',
+    runId: cleanupRunId, deviceId: device.id, orgId: device.orgId, error: CANCELLED_BY_OPERATOR,
   });
   if (finalised === null) {
     // Lost the CAS: a real result (or another cancel) landed between the read

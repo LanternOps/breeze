@@ -273,7 +273,10 @@
     "mcp": {
       "connecting": "Bir yapay zeka temsilcisine mi bağlanıyorsunuz?",
       "title": "AI temsilcinizi buraya yönlendirin",
-      "description": "Bu URL'yi MCP istemcinize (Claude.ai, ChatGPT, Cursor,…) yapıştırın. Bağlantıyı OAuth aracılığıyla yetkilendirmek için buraya geri gönderileceksiniz. Bir API anahtarını mı tercih edersiniz? ai:read/ai:write kapsamıyla bir X-API-Key başlığı gönderin."
+      "description": "Bu URL'yi MCP istemcinize (Claude.ai, ChatGPT, Cursor,…) yapıştırın. Bağlantıyı OAuth aracılığıyla yetkilendirmek için buraya geri gönderileceksiniz. Bir API anahtarını mı tercih edersiniz? ai:read/ai:write kapsamıyla bir X-API-Key başlığı gönderin.",
+      "oauthOff": "Yapay zekâ programları burada henüz oturum açamıyor: bu sunucuda OAuth ile oturum açma kapalı. Sunucu yöneticinizden açmasını isteyin.",
+      "oauthOffAdmin": "Yapay zekâ programları burada henüz oturum açamıyor: bu sunucuda OAuth ile oturum açma kapalı. Açmak için API sunucusunda <code>{{setting}}</code> ayarlayın; başka nelerin gerektiği belgelerin “MCP Server” sayfasında yazar.",
+      "checkFailed": "Yapay zekâ programlarının bu sunucuda oturum açıp açamadığı kontrol edilemedi"
     },
     "progress": {
       "count": "{{current}} / {{total}}",
@@ -294,7 +297,8 @@
     },
     "toast": {
       "undo": "Geri al",
-      "dismiss": "Kapat"
+      "dismiss": "Kapat",
+      "keyHint": "Bu iletiye gitmek için F8 tuşuna basın"
     },
     "timezoneSelect": {
       "searchPlaceholder": "Saat dilimlerini arayın…",
@@ -376,7 +380,9 @@
     },
     "noCards": {
       "title": "Kontrol panelinde rolünüze uygun bir şey yok",
-      "description": "Buradaki kartlar, rolünüzde olmayan izinler gerektirir. Şu sayfaları açabilirsiniz:"
+      "description": "Buradaki kartlar, rolünüzde olmayan izinler gerektirir. Şu sayfaları açabilirsiniz:",
+      "titleBesideTickets": "Kontrol panelinde rolünüze uygun başka bir şey yok",
+      "descriptionBesideTickets": "Diğer kartlar, rolünüzde olmayan izinler gerektirir. Şu sayfaları açabilirsiniz:"
     },
     "fleetStatus": {
       "title": "Filo Durumu",
@@ -431,64 +437,6 @@
       "noActiveAlerts": "Etkin uyarı yok",
       "deviceStatusUnavailable": "Cihaz durumu kullanılamıyor: filo kapsamı doğrulanamıyor.",
       "shownOfTotal": "{{shown}} / {{total}}"
-    },
-    "customizer": {
-      "title": "Kontrol Paneli Özelleştirici",
-      "newName": "Yeni kontrol paneli adı",
-      "widgetLibrary": "Widget Kitaplığı",
-      "widgetLibraryHint": "Widget'ları ızgaraya sürükleyin veya eklemek için dokunun.",
-      "emailPlaceholder": "e-posta@şirket.com",
-      "noSharedUsers": "Henüz paylaşılan kullanıcı yok.",
-      "grid": "Kontrol Paneli Izgarası",
-      "gridHint": "Taşımak için sürükleyin. Köşe tutamacından yeniden boyutlandırın.",
-      "emptyGrid": "Kontrol panelinizi oluşturmaya başlamak için widget'ları buraya sürükleyin.",
-      "trendChart": "Trend tablosu",
-      "revertLayout": "Düzeni geri al",
-      "saveDashboards": "Gösterge tablolarını kaydet",
-      "saveFailed": "Kaydetme başarısız oldu",
-      "shareDashboard": "Kontrol panelini paylaş",
-      "widgetsPlaced": "{{count}} widget'lar yerleştirildi",
-      "widgetsPlaced_one": "{{count}} widget'ı yerleştirildi",
-      "widgetsPlaced_other": "{{count}} widget'lar yerleştirildi",
-      "dashboardSettings": "Kontrol Paneli Ayarları",
-      "layout": "Düzen",
-      "dashboardName": "Kontrol paneli adı",
-      "widgetSettings": "Widget Ayarları",
-      "widgetTitle": "Başlık",
-      "refreshInterval": "Yenileme aralığı (dakika)",
-      "severityFilter": "Önem filtresi",
-      "chartType": "Grafik türü",
-      "timeRange": "Zaman aralığı",
-      "showTrend": "Cihaz trend çizgisini göster",
-      "showLegend": "Göstergeyi göster",
-      "removeWidget": "Widget'ı kaldır",
-      "selectWidget": "Ayarlarını yapılandırmak için bir widget seçin.",
-      "summary": "Widget'lar: {{widgets}} · Paylaşılanlar: {{shared}}",
-      "preview": {
-        "devices": "{{count}} cihazlar",
-        "online": "{{percent}}% çevrimiçi",
-        "activeAlerts": "{{count}} aktif uyarılar",
-        "filter": "Filtre: {{filter}}",
-        "lastRefresh": "Son yenileme {{minutes}}m"
-      },
-      "severity": {
-        "all": "Tüm önem dereceleri",
-        "critical": "Yalnızca kritik",
-        "high": "Yalnızca Yüksek",
-        "medium": "Yalnızca orta",
-        "low": "Yalnızca düşük"
-      },
-      "chart": {
-        "line": "Hat",
-        "bar": "Bar",
-        "area": "Alan"
-      },
-      "ranges": {
-        "24h": "Son 24 saat",
-        "7d": "Son 7 gün",
-        "30d": "Son 30 gün"
-      },
-      "defaultPerRole": "Rol başına varsayılan kontrol paneli"
     },
     "attention": {
       "title": "İlgilenmesi gerekiyor"
@@ -732,6 +680,18 @@
         "proposed_other": "{{count}} öneri kabul edilmedi.",
         "review": "İncele"
       }
+    },
+    "categories": {
+      "core": "Cihaz",
+      "os": "İşletim Sistemi",
+      "hardware": "Donanım",
+      "network": "Ağ",
+      "metrics": "Metrikler",
+      "software": "Yazılım",
+      "hierarchy": "Hiyerarşi",
+      "custom": "Özel Alanlar",
+      "computed": "Hesaplanan",
+      "patches": "Yamalar"
     }
   },
   "account": {
@@ -839,10 +799,13 @@
       "onlyAppTitle": "Bu sizin tek yetkili uygulamanızdır.",
       "onlyAppDescription": "İptal ettikten sonra, herhangi bir AI istemcisinin kiracınız üzerinde işlem yapabilmesi için yeniden yetkilendirme yapmanız gerekecektir.",
       "reasonPlaceholder": "Artık gerekmiyor, şüpheli etkinlik, …",
-      "revokeAction": "Erişimi iptal et"
+      "revokeAction": "Erişimi iptal et",
+      "revokeNamed": "İptal Et: {{app}}",
+      "saveNamed": "Araç listesini kaydet: {{app}}"
     }
   },
   "layout": {
+    "skipToContent": "İçeriğe geç",
     "logoAlt": "{{brand}} logosu",
     "breadcrumb": "Ekmek kırıntısı",
     "scope": {
@@ -1077,6 +1040,7 @@
       "cycleSidebar": "Kenar çubuğu modunu değiştir",
       "help": "Yardım panelini aç",
       "showThis": "Bu kartı göster",
+      "message": "Düğmesi olan en son iletiye git",
       "orgSwitcher": "Kuruluş seçiciyi aç",
       "aiSidebar": "Breeze AI’ı aç veya kapat",
       "close": "Bir iletişim kutusunu veya menüyü kapat",
@@ -1092,7 +1056,7 @@
         "script": "Yeni betik"
       },
       "charKeysOn": "Tek tuşlu kısayollar açık.",
-      "charKeysOff": "Tek tuşlu kısayollar kapalı. Yalnızca Ctrl/Cmd kısayolları çalışır.",
+      "charKeysOff": "Tek tuşlu kısayollar kapalı. Ctrl/Cmd kısayolları, ok tuşları, Home, End ve Enter çalışmaya devam eder.",
       "charKeysManage": "Profil ayarlarından değiştir",
       "queueTitle": "Bilet kuyruğu",
       "queueHint": "Biletler sayfasında, bir metin alanının dışında.",
@@ -2167,6 +2131,7 @@
           "stopFailed": "Zamanlayıcı durdurulamadı."
         },
         "ticketFallback": "bilet",
+        "running": "Zamanlayıcı çalışıyor, {{duration}}",
         "stopTimer": "Zamanlayıcıyı durdur",
         "stoppedElsewhere": "Bu zamanlayıcı zaten durdurulmuş, bu yüzden metin kaydedilmedi. Zaman girişi için gerekiyorsa kopyalayın.",
         "stoppedUnanswered": "Zamanlayıcı durdu. Bu metin zaten kaydedilmiş olabilir: önce zaman girişini kontrol edin, metin orada yoksa kopyalayın.",
@@ -2463,6 +2428,16 @@
           "high": "Yüksek",
           "medium": "Orta",
           "low": "Düşük"
+        },
+        "quickActionPrompts": {
+          "checkCompliance": "Tüm yapılandırma politikaları için bir uyumluluk özeti göster",
+          "activeDeployments": "Tüm etkin dağıtımları ve ilerleme durumlarını listele",
+          "criticalPatches": "Hangi kritik yamalar onay bekliyor?",
+          "alertOverview": "Etkin uyarıların önem derecesine göre bir özetini ver",
+          "maintenanceWindows": "Şu anda hangi bakım aralıkları etkin?",
+          "runAutomations": "Etkin tüm otomasyonları ve son çalıştırma geçmişlerini listele",
+          "deviceGroups": "Tüm cihaz gruplarını ve üye sayılarını göster",
+          "generateReport": "Filo için bir yönetici özeti raporu oluştur"
         }
       },
       "FindingsFeed": {
@@ -2546,7 +2521,7 @@
           "remediate_one": "{{count}} cihazında düzeltme yapın",
           "remediate_other": "{{count}} cihazlarda düzeltme yapın",
           "remediateDisabledReason": "Bu bulguda düzeltilecek cihaz kalmadı.",
-          "acknowledge": "Teşekkür ederim",
+          "acknowledge": "Onayla",
           "dismiss": "Reddet",
           "reopen": "Yeniden aç"
         },
@@ -2619,7 +2594,8 @@
           "timeout": "30 dakika sonra zaman aşımına uğradı",
           "dispatchEnqueueFailed": "Hiçbir zaman gönderilmedi — sıraya alma işlemi başarısız oldu",
           "notSentInTime": "Zamanında gönderilmedi — hâlâ gerekiyorsa yeniden başlatın",
-          "maintenanceWindow": "Cihaz bir bakım penceresinde"
+          "maintenanceWindow": "Cihaz bir bakım penceresinde",
+          "unreachable": "Cihaz çevrimiçi değildi"
         },
         "viewProgress": "İlerlemeyi görüntüle",
         "errors": {
@@ -3775,6 +3751,15 @@
       "failed": "reddedilemedi"
     }
   },
+  "fleetFindings": {
+    "acknowledged": "Bulgu onaylandı",
+    "dismissed": "Bulgu reddedildi",
+    "reopened": "Bulgu yeniden açıldı",
+    "acknowledgeFailed": "Bulgu onaylanamadı",
+    "dismissFailed": "Bulgu reddedilemedi",
+    "reopenFailed": "Bulgu yeniden açılamadı",
+    "mfaRequired": "Düzeltme, çok faktörlü kimlik doğrulama gerektirir. Profil güvenlik ayarlarınızda MFA’yı etkinleştirin ve tekrar deneyin."
+  },
   "recordPage": {
     "moreActions": "Diğer işlemler",
     "tabsLabel": "Bu kaydın bölümleri",
@@ -3790,12 +3775,34 @@
     "siteObject": "site"
   },
   "stepUp": {
-    "codeWrong": "Bu kod yanlış. Her kod yalnızca bir kez geçerlidir; kimlik doğrulama uygulamanızdaki sonraki kodu bekleyip yeniden deneyin."
+    "codeWrong": "Bu kod yanlış. Her kod yalnızca bir kez geçerlidir; kimlik doğrulama uygulamanızdaki sonraki kodu bekleyip yeniden deneyin.",
+    "errors": {
+      "unexpectedResponse": "Sunucudan beklenmeyen yanıt.",
+      "passkeyStart": "Geçiş anahtarı doğrulaması başlatılamadı.",
+      "failed": "Doğrulama başarısız oldu.",
+      "codeSend": "Kod gönderilemedi."
+    }
   },
   "deviceConditionPicker": {
     "search": "Cihaz ara",
     "none": "Eşleşen cihaz yok",
     "failed": "Cihazlar yüklenemedi",
     "label": "Cihaz"
+  },
+  "loadErrors": {
+    "unexpected": "Beklenmeyen bir hata oluştu. Lütfen tekrar deneyin.",
+    "network": "Ağ hatası — bağlantınızı kontrol edip tekrar deneyin.",
+    "sessionExpired": "Oturumun süresi doldu — lütfen yeniden oturum açın.",
+    "forbidden": "Bu verileri görüntüleme izniniz yok.",
+    "tooManyRequests": "Çok fazla istek — lütfen biraz bekleyip tekrar deneyin.",
+    "server": "Sunucu hatası — lütfen daha sonra tekrar deneyin.",
+    "invalidResponse": "Sunucudan geçersiz bir yanıt alındı."
+  },
+  "aiToolNames": {
+    "operator_plan": "Yapay Zekâ Görev Planı",
+    "list_operator_tasks": "Yapay Zekâ Görevlerini Listele",
+    "get_operator_task": "Yapay Zekâ Görevini Al",
+    "create_operator_task": "Yapay Zekâ Görevi Oluştur",
+    "operator_recipe": "Yapay Zekâ Görevi"
   }
 }

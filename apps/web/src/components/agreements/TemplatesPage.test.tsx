@@ -33,6 +33,7 @@ vi.mock('../../lib/api/contractTemplates', async (importOriginal) => {
 import { useAuthStore } from '../../stores/auth';
 import { rowOffers, tableRow } from '@/__tests__/listRowKit';
 import TemplatesPage from './TemplatesPage';
+import { leavingAsks } from '@/__tests__/leavingAsks';
 
 /** The rows of the table; the phone cards beside it hold the same templates. */
 const tableRows = async () => (await screen.findAllByTestId('contract-template-row'))
@@ -210,9 +211,15 @@ describe('TemplatesPage — agreement template library', () => {
     await screen.findByTestId('contract-template-create-dialog');
     fireEvent.change(screen.getByTestId('contract-template-name'), { target: { value: 'Partner MSA' } });
     fireEvent.click(screen.getByTestId('contract-template-owner-partner'));
+    expect(leavingAsks()).toBe(true);
+    const asked: boolean[] = [];
+    navigateTo.mockImplementationOnce(() => { asked.push(leavingAsks()); });
     fireEvent.click(screen.getByTestId('contract-template-create-submit'));
 
     await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/agreements/templates/tpl-new'));
+    expect(asked).toEqual([false]);
+    await waitFor(() => expect(screen.queryByTestId('contract-template-create-dialog')).toBeNull());
+    expect(leavingAsks()).toBe(false);
   });
 
   it('opens the /new dialog once the scope is known, with the partner as the owner', async () => {

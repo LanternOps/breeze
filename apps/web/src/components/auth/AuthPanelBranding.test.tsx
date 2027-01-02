@@ -30,6 +30,8 @@ describe('AuthPanelBranding', () => {
     expect(screen.getByText('Breeze')).toBeInTheDocument();
     expect(screen.getByText(/Effortless endpoint/i)).toBeInTheDocument();
     expect(screen.getByText('10,000+ endpoints')).toBeInTheDocument();
+    // It stands before the h1 of the page.
+    expect(screen.queryByRole('heading')).toBeNull();
 
     // Give the (null) effect a chance to run; content must stay stock.
     await Promise.resolve();

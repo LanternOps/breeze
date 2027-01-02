@@ -69,6 +69,7 @@
       "view": "Afficher"
     },
     "export": {
+      "noPermission": "Votre rôle n’a pas l’autorisation nécessaire.",
       "selectOrganization": "Sélectionnez une organisation pour exporter un rapport de conformité",
       "generateFailed": "Impossible de générer un rapport",
       "queued": "Rapport de conformité {{reportId}} en file d’attente. Préparation du téléchargement...",
@@ -842,6 +843,10 @@
     "noMatches": "Pas d’allumettes.",
     "orEnterAPackageIDManually": "Ou entrer un colis ID manuellement",
     "removeRuleFor": "Supprimer la règle pour {{application}}",
+    "ruleAdded": "Règle ajoutée pour {{application}}. Enregistrez l’anneau pour l’appliquer.",
+    "ruleExists": "{{application}} a déjà une règle.",
+    "ruleFor": "Règle pour {{application}}",
+    "maxVersionFor": "Version maximale de {{application}}",
     "scopeNote": "Ces règles s'appliquent à chaque appareil dont la stratégie de configuration est liée à cet anneau.",
     "linuxPackage": "Paquet Linux",
     "appPackage": "Paquet d’application",

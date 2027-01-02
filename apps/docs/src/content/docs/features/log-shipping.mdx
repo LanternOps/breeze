@@ -28,7 +28,7 @@ This is distinct from the fleet event log system (which collects Windows Event L
 |---|---|---|---|
 | `timestamp` | ISO 8601 datetime | -- | When the log entry was created on the agent |
 | `level` | enum | -- | One of: `debug`, `info`, `warn`, `error` |
-| `component` | string | 100 chars | Which agent subsystem produced the entry (e.g., `heartbeat`, `commands`, `patching`) |
+| `component` | string | 100 chars | Which agent subsystem produced the entry (e.g., `heartbeat`, `executor`, `patching`) |
 | `message` | string | 10,000 chars | Human-readable log message |
 | `fields` | JSON | 32 KB | Structured key-value data (command IDs, durations, error details, etc.) |
 | `agentVersion` | string | 50 chars | Version of the agent that produced the entry |
@@ -56,7 +56,7 @@ The agent's logging subsystem has three layers:
 
 ### 1. Local Logging
 
-The agent writes logs to stdout (or a file via `RotatingWriter`) using Go's `slog` package. The format is configurable as `text` (default) or `json`.
+The agent writes its logs to a file, through `RotatingWriter` and Go's `slog` package. When it runs in a console it also writes them to stdout. `log_format` in `agent.yaml` is `text` (default) or `json`.
 
 ```go
 // Create a component logger
@@ -66,12 +66,12 @@ logger.Info("heartbeat sent", "statusCode", 200, "durationMs", 45)
 
 ### 2. Log File Rotation
 
-When file logging is enabled, the `RotatingWriter` handles size-based rotation:
+The `RotatingWriter` handles size-based rotation:
 
 | Setting | Default | Description |
 |---|---|---|
-| Max file size | 50 MB | Rotates when the log file exceeds this size |
-| Max backups | 3 | Keeps up to 3 rotated files (`.1`, `.2`, `.3`) |
+| Max file size (`log_max_size_mb`) | 50 MB | Rotates when the log file exceeds this size |
+| Max backups (`log_max_backups`) | 3 | Keeps up to 3 rotated files (`.1`, `.2`, `.3`) |
 | File permissions | `0600` | Owner read/write only |
 | Directory permissions | `0700` | Owner read/write/execute only |
 
@@ -91,14 +91,14 @@ The `Shipper` intercepts all log entries via a custom `slog.Handler` wrapper (`s
 
 4. **The compressed batch is POSTed** to `POST /api/v1/agents/:agentId/logs` with `Content-Encoding: gzip` and `Authorization: Bearer` headers.
 
-5. **On failure**, the shipper retries up to 2 additional times with 1-second backoff plus random jitter. Server errors (5xx) and network errors trigger retries. Client errors (4xx) do not.
+5. **On failure**, the shipper retries up to 2 additional times with 1-second backoff plus random jitter. Server errors (5xx), `429` and network errors trigger retries. Other client errors (4xx) do not. Entries that still cannot be delivered are dropped and counted.
 
 6. **On graceful shutdown**, the shipper drains remaining buffered entries and ships them before exiting.
 
 </Steps>
 
 <Aside type="note">
-  The minimum shipping level is configurable at runtime via `SetShipperLevel()`. By default, it ships entries at `warn` level and above. You can dynamically lower it to `debug` or `info` for a specific device to capture verbose diagnostics without restarting the agent.
+  By default, the agent ships entries at `warn` level and above (`log_shipping_level` in `agent.yaml`). You can lower the level to `debug` or `info` for one device for a limited time, without restarting the agent: see [Agent Diagnostics](/features/agent-diagnostics/). The change ends by itself, after 60 minutes unless you set another duration (at most 24 hours).
 </Aside>
 
 ---
@@ -145,8 +145,12 @@ Authorization: Bearer AGENT_TOKEN
 | Max component length | 100 characters |
 | Max fields JSON size | 32 KB |
 | Batch insert size | 100 rows per database insert |
+| Daily budget per device | 2,000,000 entries or 500 MB (`AGENT_LOG_MAX_ROWS_PER_DEVICE_PER_DAY`, `AGENT_LOG_MAX_BYTES_PER_DEVICE_PER_DAY`) |
+| Daily budget per organization | 20,000,000 entries or 5 GB (`AGENT_LOG_MAX_ROWS_PER_ORG_PER_DAY`, `AGENT_LOG_MAX_BYTES_PER_ORG_PER_DAY`) |
 
-If the API returns `429` (per-agent or per-org rate limit) or `503`, the agent honors the server's `Retry-After` header and waits the requested duration before retrying — capped at 300 seconds so a misconfigured server can't park agents indefinitely. When the header is absent, the agent falls back to its normal exponential backoff schedule.
+`AGENT_LOG_RETENTION_DAYS` (1 to 365) on the server sets how long Breeze keeps uploaded entries, counted from the time it received them.
+
+If the API returns `429` (per-agent or per-org rate limit) or `503`, the agent honors the server's `Retry-After` header and waits the requested duration before retrying — capped at 300 seconds so a misconfigured server can't park agents indefinitely. When the header is absent, the agent retries after 1 second plus random jitter.
 
 ### Response Codes
 
@@ -157,6 +161,8 @@ If the API returns `429` (per-agent or per-org rate limit) or `503`, the agent h
 | `207` | Partial success -- some logs stored, some failed |
 | `400` | Invalid request body, decompression failure, or validation error |
 | `404` | Agent/device not found |
+| `413` | Request body larger than 256 KB |
+| `429` | Rate limit or daily budget reached |
 | `500` | All logs failed to insert |
 
 ---
@@ -180,7 +186,7 @@ curl "/api/v1/devices/:deviceId/diagnostic-logs?level=warn,error&component=patch
 | `until` | ISO 8601 datetime | Only logs at or before this time |
 | `search` | string | Case-insensitive text search across message and fields |
 | `page` | integer | Page number (default 1) |
-| `limit` | integer | Results per page (default 1000) |
+| `limit` | integer | Results per page (default 50, max 1000) |
 
 ### Response Format
 
@@ -205,7 +211,7 @@ curl "/api/v1/devices/:deviceId/diagnostic-logs?level=warn,error&component=patch
     }
   ],
   "total": 47,
-  "limit": 1000,
+  "limit": 50,
   "offset": 0
 }
 ```
@@ -228,7 +234,7 @@ From v0.123.0 the agent reports in each heartbeat whether its log uploads are wo
 | **Quiet** | The agent has no recent upload attempt to report (an attempt's result is reported for 15 minutes). This is not a fault. |
 | **Failing** | The last upload failed, logs were dropped since the last good report, or the agent's upload queue is nearly full. The tooltip gives the time it started and the reason, for example *The server returned HTTP 503*, *The request timed out*, *The secure connection failed* or *The server rejected the agent credentials*. |
 
-**After raising the log level.** If you raised a device's log level to `debug` or `info` more than five minutes ago and no logs have arrived since, the Info tab adds *No logs received since the log level was raised (…)*. It is shown only while the device is online and the raised level is still in effect.
+**After raising the log level.** If you raised a device's log level to `debug` or `info` more than five minutes ago and no logs have arrived since, the **Details** tab adds *No logs received since the log level was raised (…)*. It is shown only while the device is online and the raised level is still in effect.
 
 **Fleet view.** On the Devices page, the **Log Shipping Failing** quick-filter chip (or the `logShippingFailing` filter field) lists online devices whose uploads have been failing for at least 30 minutes. The same count is returned as `logShippingFailingCount` by `GET /devices/stats`. Because the field comes from the agent's own report, it cannot be used to target scripts, automations, policies or dynamic groups. See [Filters and Search](/reference/filters-and-search/).
 
@@ -238,13 +244,13 @@ From v0.123.0 the agent reports in each heartbeat whether its log uploads are wo
 
 When the agent's buffer is full (500 entries), new log entries are dropped. The agent tracks dropped entries and reports the count in each heartbeat. After a successful heartbeat, the counter resets to zero.
 
-You can monitor this by checking the heartbeat data for a device. A non-zero dropped log count indicates the agent is producing logs faster than it can ship them. Common causes:
+While a device reports dropped entries, its **Log shipping** line shows **Failing** (see [Log-Shipping Health](#log-shipping-health)). Dropped entries mean that the agent produces logs faster than it can ship them, or that an upload failed. Common causes:
 
 - **Network latency** to the API server is high
 - **Debug-level logging** is enabled, producing high volume
 - **Agent is under heavy load** (e.g., running many concurrent commands)
 
-To mitigate, increase the shipping level to `warn` or `error`, or investigate the root cause of the high log volume.
+To mitigate, raise the shipping level to `warn` or `error`, or investigate the root cause of the high log volume.
 
 ---
 
@@ -271,10 +277,10 @@ To mitigate, increase the shipping level to `warn` or `error`, or investigate th
 ## Troubleshooting
 
 **Logs not appearing for a device**
-Verify the agent is enrolled and the log shipper is initialized. The shipper starts after enrollment when the agent has a valid server URL, agent ID, and auth token. Check the agent's local stdout for `[log-shipper]` messages indicating shipping errors.
+Verify the agent is enrolled and the log shipper is initialized. The shipper starts after enrollment when the agent has a valid server URL, agent ID, and auth token. Check the agent's local log file for entries of the component `log-shipper`, which name shipping errors.
 
 **Only seeing warn-level and above**
-The default minimum shipping level is `warn`. To capture `info` or `debug` entries, dynamically adjust the shipping level via the agent's configuration or use `SetShipperLevel("debug")`. Note that debug-level logging significantly increases volume and may cause buffer drops.
+The default minimum shipping level is `warn`. To capture `info` or `debug` entries, lower the level of the device for a limited time (see [Agent Diagnostics](/features/agent-diagnostics/)), or set `log_shipping_level` in its `agent.yaml` and restart the agent. Note that debug-level logging significantly increases volume and may cause buffer drops.
 
 **Logs delayed by up to 60 seconds**
 This is expected. The shipper flushes every 60 seconds or when the buffer reaches 500 entries, whichever comes first. For time-critical debugging, lower the minimum level to produce more entries and trigger faster flushes.
@@ -283,7 +289,7 @@ This is expected. The shipper flushes every 60 seconds or when the buffer reache
 The ingest endpoint looks up the device by `agentId` (the `:id` path parameter). If the agent was recently re-enrolled with a new agent ID, the old ID will return 404. Verify the agent's configuration file has the correct agent ID.
 
 **Search returns no results despite logs existing**
-The `search` parameter on the diagnostic logs endpoint uses PostgreSQL `ILIKE` against the `message` column and the `fields` JSON cast to text. Ensure your search term does not contain special SQL characters. Also verify the `since`/`until` time range includes the logs you are looking for.
+The `search` parameter on the diagnostic logs endpoint uses PostgreSQL `ILIKE` against the `message` column and the `fields` JSON cast to text. The term is matched as plain text, so `%` and `_` are not wildcards. Verify that the `since`/`until` time range includes the logs you are looking for, and that they are not older than the retention period.
 
 **High dropped log count in heartbeat**
 The agent's buffer holds 500 entries. If the shipper cannot deliver batches fast enough (network issues, API downtime), entries are dropped. The dropped count resets after each successful heartbeat. Investigate network connectivity between the agent and API, or raise the minimum shipping level to reduce volume.

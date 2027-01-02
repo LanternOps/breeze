@@ -52,8 +52,8 @@ Every playbook execution is recorded and visible on the device's **Playbooks** t
 
 Each execution row shows:
 - **Playbook name and category** -- with a color-coded category badge (disk, service, memory, patch, security).
-- **Status** -- Pending, Running, Waiting, Completed, Failed, Rolled Back, or Cancelled, each with a distinct icon and color.
-- **Triggered by** -- always `ai` for now, also for a run started through the API.
+- **Status** -- Pending, Running, Waiting, Completed, Failed, Rolled Back, or Cancelled, each with a distinct icon and color. A run that Breeze AI started in a chat shows **Started in a chat** instead, because Breeze does not record when it is finished.
+- **Triggered by** -- `ai` for a run that Breeze AI started, `manual` for a run started through the API. Runs made through the API before this change also say `ai`.
 - **Duration** -- total execution time from start to completion.
 
 Click an execution to expand it and view:
@@ -89,7 +89,7 @@ Each step in a playbook has a `type` that determines its role in the workflow:
 | `completed` | All steps finished successfully and verification passed |
 | `failed` | A step failed and the failure policy stopped execution |
 | `rolled_back` | A step failed and the rollback sequence was executed |
-| `cancelled` | Execution was cancelled through the API, or by Breeze after 2 hours without an update |
+| `cancelled` | Execution was cancelled through the API, or by Breeze after 2 hours without an update. For a run that Breeze AI started in a chat this only means that its end was not recorded |
 
 ### Step Result Statuses
 
@@ -251,7 +251,7 @@ The `variables` object provides runtime values for `{{variable}}` placeholders i
 
 ### Runs started by Breeze AI
 
-Breeze AI starts a playbook with its `execute_playbook` tool, after you approve. An AI agent in Act mode runs the steps of a built-in playbook itself and writes the result of each step to the run.
+Breeze AI starts a playbook with its `execute_playbook` tool, after you approve, and then carries out the steps in the conversation. Their results stand in the conversation, not in the playbook history. An AI agent in Act mode runs the steps of a built-in playbook itself and writes the result of each step to the run.
 
 ---
 
@@ -271,7 +271,7 @@ Every playbook run creates an execution record. Execution records include:
 | `context` | Execution context: the variables and whatever the caller sent in `context` |
 | `errorMessage` | Error description if the execution failed |
 | `rollbackExecuted` | Whether a rollback sequence was triggered |
-| `triggeredBy` | How the execution was initiated (always `ai` for now) |
+| `triggeredBy` | How the execution was initiated (`ai`, or `manual` for a run started through the API) |
 | `triggeredByUserId` | UUID of the user who triggered the execution (if applicable) |
 | `startedAt` | Timestamp when the first step began |
 | `completedAt` | Timestamp when the execution finished |

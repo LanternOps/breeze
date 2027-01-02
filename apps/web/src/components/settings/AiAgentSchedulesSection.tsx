@@ -54,6 +54,7 @@ import {
   wallClockNow,
   isWeeklyLiteralCron,
   listIanaTimezones,
+  canonicalizeTimezone,
   type AiAgentEffectiveScheduleDto,
   type AiAgentKind,
   type AiAgentScheduleKind,
@@ -536,7 +537,8 @@ export default function AiAgentSchedulesSection({
       id: schedule.id,
       kind: kindOf(schedule),
       cron: schedule.cron,
-      timezone: schedule.timezone,
+      // A former name would stand in the list beside the name of today.
+      timezone: canonicalizeTimezone(schedule.timezone) ?? schedule.timezone,
       sweepKinds: orderKinds(schedule.sweepKinds),
       enabled: schedule.enabled,
       actMode: schedule.actMode === true,

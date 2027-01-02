@@ -201,7 +201,7 @@
       },
       "denyDialog": {
         "title": "Denegar dispositivo",
-        "descriptionPrefix": "¿Está seguro de que desea negarlo?",
+        "descriptionPrefix": "¿Está seguro de que desea denegar",
         "descriptionSuffix": "Esto desmantelará permanentemente el dispositivo y revocará su certificado. El agente dejará de informar y el dispositivo ya no será administrado.",
         "cancel": "Cancelar",
         "confirm": "Denegar y desmantelar"
@@ -294,6 +294,7 @@
         "defaultSeverity": "Gravedad predeterminada",
         "breezeTested": "Probado por Breeze",
         "homepageUrl": "Página de inicio URL",
+        "osvEcosystem": "Ecosistema de OSV",
         "notes": "Notas"
       },
       "placeholders": {
@@ -309,6 +310,8 @@
         "low": "bajo",
         "unknown": "desconocido"
       },
+      "osvEcosystemNone": "Ninguno",
+      "osvEcosystemHint": "Dónde busca Breeze las vulnerabilidades conocidas (OSV.dev). El paquete debe tener allí este ID de paquete, y una prueba de verificación debe haber registrado una versión. Sin ecosistema, no se busca nada.",
       "packageIdLocked": "El paquete ID no se puede cambiar una vez guardado.",
       "cancel": "Cancelar",
       "saveChanges": "Guardar cambios",
@@ -1029,6 +1032,7 @@
         },
         "reason": "Motivo",
         "least": "Al menos {{least}} caracteres.",
+        "reasonLost": "Después tendrá que escribir el motivo de nuevo.",
         "email": "Correo de su propia cuenta",
         "emailWhy": "El correo con el que inició sesión, para confirmar la suspensión.",
         "continue": "Continuar"
@@ -1736,6 +1740,7 @@
       "filters": "Filtros",
       "clear": "Limpiar",
       "exportLogs": "Exportar registros",
+      "exportNoPermission": "Su rol no tiene el permiso necesario.",
       "empty": "No se encontraron registros de auditoría.",
       "viewDetails": "Ver detalles",
       "errors": {

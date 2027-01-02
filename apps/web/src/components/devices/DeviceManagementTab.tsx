@@ -21,7 +21,6 @@ import { useTranslation } from "react-i18next";
 import "../../lib/i18n";
 
 import {
-  CATEGORY_LABELS,
   STATUS_BADGE,
   type CategoryKey,
   type DetectionStatus,
@@ -364,7 +363,7 @@ function PostureReport({
                   className="rounded-md border bg-background p-4"
                 >
                   <h4 className="text-sm font-semibold mb-3">
-                    {CATEGORY_LABELS[catKey]}
+                    {t(/* i18n-dynamic */ `fleetPosture.categories.${catKey}`)}
                   </h4>
                   <div className="space-y-2">
                     {detections.map((det) => (
@@ -402,13 +401,13 @@ function PostureReport({
 
       {/* ── Scan Errors ───────────────────────────────────────────── */}
       {posture.errors && posture.errors.length > 0 && (
-        <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-4">
-          <h4 className="text-sm font-semibold text-amber-800 mb-2">
+        <div className="rounded-lg border border-warning/40 bg-warning/10 p-4">
+          <h4 className="text-sm font-semibold text-warning-ink mb-2">
             {t("deviceManagementTab.scanWarnings")}
           </h4>
           <ul className="list-disc list-inside space-y-1">
             {posture.errors.map((err) => (
-              <li key={err} className="text-xs text-amber-700">
+              <li key={err} className="text-xs text-warning-ink">
                 {err}
               </li>
             ))}

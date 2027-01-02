@@ -18,10 +18,10 @@ Open the device page and choose **More → History & Network → Change History*
 Each row shows:
 
 - **When** the change was detected.
-- **Category** -- a colored badge for one of the eight change categories (Installed Software, System Service, Startup, Network, Scheduled Task, User Account, Hardware, OS Version).
-- **Operation** -- Added, Removed, Modified, or Updated.
+- **Type** -- a colored badge for one of the eight change categories (Installed Software, System Service, Startup, Network, Scheduled Task, User Account, Hardware, OS Version).
+- **Action** -- Added, Removed, Modified, or Updated.
 - **Subject** -- what changed (e.g. "Google Chrome").
-- **Change** -- the previous and new values side by side; an addition shows only the new value, a removal shows the old value struck through.
+- **Change** -- the previous and new values side by side; an addition shows only the new value, a removal shows the old value struck through. Where the agent sends no old value, as for a removed service, it shows what kind of item went away and its name.
 
 Use the **All Types** and **All Actions** lists above the table to narrow it, and **Load more** to page through older changes beyond the initial 100.
 
@@ -76,7 +76,7 @@ Use the **All Types** and **All Actions** lists above the table to narrow it, an
 
 1. **Agent detects a change.** About every 15 minutes, the agent takes a snapshot of the system state (installed software, services, startup items, etc.) and compares it with the previous one. Differences become change records. The first snapshot of a device records every existing item as `added`, except hardware and OS version.
 
-2. **Agent ships changes in a batch.** Changes are sent as JSON to the API via `PUT /api/v1/agents/:id/changes`. A request holds up to 50,000 changes by default (configurable via `CHANGE_INGEST_MAX_ITEMS`, up to a hard ceiling of 200,000) and up to 1 MB. If the upload fails, the agent sends the same changes again at the next cycle.
+2. **Agent ships changes in a batch.** Changes are sent as JSON to the API via `PUT /api/v1/agents/:id/changes`. A request holds up to 50,000 changes by default (configurable via `CHANGE_INGEST_MAX_ITEMS`, up to a hard ceiling of 200,000) and up to 5 MB. If the upload fails, the agent sends the same changes again at the next cycle.
 
 3. **API deduplicates and stores.** Each change is fingerprinted by hashing the combination of timestamp, change type, action, subject, before/after values, and details. A unique constraint on `(deviceId, fingerprint)` prevents the same change from being inserted twice. Changes are inserted in batches of 200.
 
@@ -192,7 +192,7 @@ The endpoint also accepts a gzip-compressed body with `Content-Encoding: gzip`.
 | `400` | Invalid request body, decompression failure, or more than 10 MB after decompression |
 | `401` | Agent unknown or its token is not valid |
 | `404` | The device was removed or moved while the request ran |
-| `413` | Request body exceeds 1 MB |
+| `413` | Request body exceeds 5 MB |
 | `429` | Daily change budget of the device or organization used up (`AGENT_CHANGES_MAX_*`) |
 | `500` | A database error stopped the insert; the agent sends the changes again |
 
@@ -263,4 +263,4 @@ This is expected. Mass deployments (e.g., pushing a new application to 500 devic
 A 207 means some changes in the batch were not stored: they were stored before, or their values cannot be saved (`dropped` is above 0). The agent does not send the batch again. For dropped changes, check the server logs. A database failure gives a 500 instead, and the agent sends the changes again.
 
 **Request body too large (413)**
-The API refuses a request body above 1 MB on this endpoint. This limit cannot be raised with an environment variable. `CHANGE_INGEST_MAX_BODY_BYTES` can only lower it, and `CHANGE_INGEST_MAX_DECOMPRESSED_BYTES` (10 MB) applies to gzip-compressed bodies.
+The API refuses a request body above 5 MB on this endpoint. This limit cannot be raised with an environment variable. `CHANGE_INGEST_MAX_BODY_BYTES` can only lower it, and `CHANGE_INGEST_MAX_DECOMPRESSED_BYTES` (10 MB) applies to gzip-compressed bodies.

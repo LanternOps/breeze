@@ -123,8 +123,11 @@ function writeAddress(owned: Record<string, string[] | null>): void {
  * MSP's own sanctioned TeamViewer/AnyDesk on every visit would train users to
  * ignore the banner. The callout says "found", never "orphaned": whether the
  * parent RMM is gone needs a server-side cross-category query (#3244).
+ * The agent files ScreenConnect under `rmm` and Splashtop under `remoteAccess`
+ * (agent/internal/mgmtdetect/signatures.go), so the box reads both categories.
  */
 const SEPARATE_REMOTE_ACCESS = new Set(["ScreenConnect", "Splashtop"]);
+const SEPARATE_REMOTE_ACCESS_CATEGORIES: CategoryKey[] = ["rmm", "remoteAccess"];
 
 function statusBadgeClass(status: string): string {
   return STATUS_BADGE[(status as keyof typeof STATUS_BADGE)] ?? STATUS_BADGE.unknown;
@@ -158,7 +161,7 @@ export default function FleetPostureReport() {
   }), []);
   const [stalenessDays, setStalenessDays] = useHashState<number>(DEFAULT_WINDOW, readWindow);
   const [summary, setSummary] = useState<Summary>();
-  const [remoteAccess, setRemoteAccess] = useState<Summary>();
+  const [boxSummaries, setBoxSummaries] = useState<Summary[]>([]);
   const [raUnavailable, setRaUnavailable] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<LoadError | null>(null);
@@ -190,22 +193,31 @@ export default function FleetPostureReport() {
       // The remote-access callout is best-effort; the main report
       // must not fail because of it — so its rejection is swallowed here and
       // surfaced as an explicit "findings unavailable" note instead.
-      const [main, ra] = await Promise.all([
+      const readForBox = async (cat: CategoryKey): Promise<Summary | undefined> => {
+        try {
+          const response = await fetchWithAuth(query(cat));
+          return response.ok ? (await response.json()).data : undefined;
+        } catch {
+          return undefined;
+        }
+      };
+      // The remote-access view lists these products itself and has no box. The
+      // view that is open is not read a second time.
+      const boxCategories = category === "remoteAccess" ? [] : SEPARATE_REMOTE_ACCESS_CATEGORIES;
+      const [main, ...others] = await Promise.all([
         fetchWithAuth(query(category)),
-        category === "remoteAccess"
-          ? Promise.resolve(undefined)
-          : fetchWithAuth(query("remoteAccess")).catch(() => undefined),
+        ...boxCategories.filter((cat) => cat !== category).map(readForBox),
       ]);
       if (seq !== requestSeq.current) return;
       throwIfNotOk(main);
       const mainData = (await main.json()).data;
-      const raData = ra && ra.ok ? (await ra.json()).data : undefined;
       if (seq !== requestSeq.current) return;
       setSummary(mainData);
-      setRemoteAccess(raData);
+      const read = others.filter((other) => other !== undefined);
+      setBoxSummaries(boxCategories.includes(category) ? [mainData, ...read] : read);
       // Missing security findings must be visible, not silent — this report
       // is the only place these agents surface.
-      setRaUnavailable(category !== "remoteAccess" && raData === undefined);
+      setRaUnavailable(read.length < others.length);
     } catch (err) {
       if (seq !== requestSeq.current) return;
       setError(loadErrorFromThrown(err));
@@ -264,11 +276,11 @@ export default function FleetPostureReport() {
   };
 
   const foundRemoteAccess =
-    remoteAccess?.orgs.flatMap((o) =>
+    boxSummaries.flatMap((s) => s.orgs.flatMap((o) =>
       o.products
         .filter((p) => SEPARATE_REMOTE_ACCESS.has(p.product))
-        .map((p) => ({ orgId: o.orgId, ...p }))
-    ) ?? [];
+        .map((p) => ({ orgId: o.orgId, category: s.category, ...p }))
+    ));
 
   const competing = competesWithBreeze(category);
   const noneIsRisk = noneDetectedIsRisk(category);
@@ -461,7 +473,7 @@ export default function FleetPostureReport() {
               </p>
               <ul className="mt-2 space-y-1 text-sm">
                 {foundRemoteAccess.map((p) => (
-                  <li key={`${p.orgId}-${p.product}-${p.status}`} className="flex flex-wrap items-center gap-2">
+                  <li key={`${p.orgId}-${p.category}-${p.product}-${p.status}`} className="flex flex-wrap items-center gap-2">
                     <span className={`rounded border px-1.5 py-0.5 text-xs ${statusBadgeClass(p.status)}`}>
                       {postureStatusLabel(t, p.status)}
                     </span>

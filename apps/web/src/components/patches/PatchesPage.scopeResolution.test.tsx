@@ -269,7 +269,7 @@ describe('PatchApprovalModal opened after a cold load of PatchesPage (#4013)', (
     // affordance opens the same modal.
     fireEvent.click((await screen.findAllByTestId('patch-row-patch-1-review'))[0]);
 
-    expect(await screen.findByText(/patch approvals are managed at the partner level/i)).toBeInTheDocument();
+    expect(await screen.findByTestId('patch-approval-scope-notice')).toHaveTextContent(/patch approvals are managed at the partner level/i);
     expect(screen.getByTestId('patch-approval-submit')).toBeDisabled();
   });
 

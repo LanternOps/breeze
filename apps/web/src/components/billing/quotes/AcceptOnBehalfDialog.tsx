@@ -92,9 +92,9 @@ export default function AcceptOnBehalfDialog({ open, onClose, quote, lines, reci
   const { t } = useTranslation('billing');
   const [method, setMethod] = useState<QuoteAcceptOnBehalfMethod>('verbal');
   const [reference, setReference] = useState('');
-  // Prefilled from the quote's bill-to name — the company the proposal is
-  // addressed to. Deliberately NOT derived from recipients[0]: a mailbox prefix
-  // ("ap", "accounts") is not a person, and this field is evidence.
+  // Starts empty: the quote knows the company it is addressed to and a mailbox
+  // prefix ("ap", "accounts"), and neither is the person who agreed. This field
+  // is evidence, so somebody types the name; the company stands below as a hint.
   const [signerName, setSignerName] = useState('');
   const [signerEmail, setSignerEmail] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -118,20 +118,21 @@ export default function AcceptOnBehalfDialog({ open, onClose, quote, lines, reci
   // Reset to the quote's own values each time the dialog opens, so a cancelled
   // attempt doesn't leave last time's reference sitting in the field. Only then:
   // a read of the quote behind the open dialog must not take what was typed.
-  const initial = useRef({ signerName: '', signerEmail: '' });
-  initial.current = { signerName: quote.billToName ?? '', signerEmail: recipients[0] ?? '' };
+  const initialEmail = useRef('');
+  initialEmail.current = recipients[0] ?? '';
   useEffect(() => {
     if (!open) return;
     setMethod('verbal');
     setReference('');
-    setSignerName(initial.current.signerName);
-    setSignerEmail(initial.current.signerEmail);
+    setSignerName('');
+    setSignerEmail(initialEmail.current);
     setSubmitting(false);
     setEvidenceFile(null);
     setEvidenceError(null);
     setOverlapNotice(null);
   }, [open]);
 
+  const company = quote.billToName?.trim() ?? '';
   const currency = quote.currencyCode ?? 'USD';
   const invoiceAmount = formatMoney(quote.dueOnAcceptanceTotal ?? quote.oneTimeTotal, currency);
   const hasRecurring = lines.some((l) => l.recurrence !== 'one_time');
@@ -351,8 +352,14 @@ export default function AcceptOnBehalfDialog({ open, onClose, quote, lines, reci
             onChange={(e) => setSignerName(e.target.value)}
             disabled={submitting}
             data-testid="accept-on-behalf-signer-name"
+            aria-describedby={company ? 'accept-on-behalf-signer-name-help' : undefined}
             className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring disabled:opacity-60"
           />
+          {company && (
+            <span id="accept-on-behalf-signer-name-help" className="mt-1 block text-xs text-muted-foreground">
+              {t('quotes.actions.acceptOnBehalf.signerNameHelp', { company })}
+            </span>
+          )}
         </label>
 
         <label className="block">

@@ -126,13 +126,13 @@ On the not-yet-connected screen, choose a connection type -- **Cloud (Site Manag
   | Field | Required | Description |
   |---|---|---|
   | Controller URL | Yes | The controller's local address, for example `https://192.168.1.1`. |
-  | Site this controller serves | Yes | The Breeze site (grouped by organization) the controller primarily serves. |
+  | Collector agent location | Yes | The Breeze site (grouped by organization) where the agent that polls this controller lives. |
   | Collector agent | Yes | An enrolled Breeze agent at that site that can reach the controller over the LAN. |
   | Local API key | Yes | The controller's local Network Integration API key. Stored encrypted and pushed to the chosen agent. |
 
   <Steps>
 
-  1. Open **Settings → Integrations → UniFi**, choose **Self-hosted controller**, optionally give it an **account label** (for example, "Acme HQ controllers"), and click **Connect**. This just creates the self-hosted integration -- there is nothing to validate yet, since no controller has been registered.
+  1. Open **Settings → Integrations → UniFi**, choose **Self-hosted controller**, optionally give it an **account label** (for example, "Acme HQ controllers"), and click **Set up self-hosted UniFi**. This just creates the self-hosted integration -- there is nothing to validate yet, since no controller has been registered.
 
   2. In the **Controllers** card, register each controller: enter the **Controller URL**, pick the **Collector agent location** (the site where the agent that polls this controller lives, often your own internal organization; you match the controller's sites to customers after you register it), choose a **collector agent** (only agents at the selected site are offered), enter the controller's **local API key**, and click **Register controller**.
 
@@ -147,7 +147,7 @@ On the not-yet-connected screen, choose a connection type -- **Cloud (Site Manag
   </Aside>
 
   <Aside type="note">
-    Sites are mapped individually rather than per controller, so **one self-hosted controller can feed many UniFi sites across several different Breeze organizations**. In this mode the collector agent isn't optional -- it is the only way Breeze reaches your controller. If the assigned agent goes offline, polling for that controller stops until it reconnects or you point the registration at a different agent.
+    Sites are mapped individually rather than per controller, so **one self-hosted controller can feed many UniFi sites across several different Breeze organizations**. In this mode the collector agent isn't optional -- it is the only way Breeze reaches your controller. If the assigned agent goes offline, polling for that controller stops until it reconnects or you register the same **Controller URL** again with a different agent and the local API key.
   </Aside>
 
   </TabItem>
@@ -159,9 +159,9 @@ A cloud Site Manager key is deliberately shallow -- it can't see per-port PoE, t
 
 <Steps>
 
-1. In the **Deep telemetry collectors** card, for each console set the **Breeze site** it serves, a **collector agent** (only online agents at that site can be selected), the **Controller URL** (for example `https://192.168.1.1`), and the console's **local Network Integration API key**.
+1. In the **Deep telemetry collectors** card, for each console set **Breeze site this console serves**, **Collector agent** (the agents at that site; one that is not online shows its status after its name), **Controller URL** (for example `https://192.168.1.1`) and **Local API key** (the console's local Network Integration API key).
 
-2. Click **Enable deep telemetry**. Breeze encrypts the local key, pushes the configuration to the chosen agent, and the agent begins polling on schedule (about once a minute). To change an existing collector, edit the fields and click **Update collector** -- leave the key blank to keep the stored one.
+2. Click **Enable deep telemetry**. Breeze encrypts the local key, pushes the configuration to the chosen agent, and the agent begins polling on schedule (about once a minute). To change an existing collector, edit the fields, enter the **Local API key** again and click **Update collector**. An update without the key is not saved.
 
    To stop deep telemetry for one console, click **Remove collector** and confirm. The agent stops polling that controller, the network map data that comes from it stops, and Breeze deletes its stored key and the telemetry read from it. The cloud sync of the console goes on.
 
@@ -169,15 +169,15 @@ A cloud Site Manager key is deliberately shallow -- it can't see per-port PoE, t
 
 </Steps>
 
-Each collector shows a status badge reflecting reachability: `pending`, `connected`, `unreachable`, `error`, or `firmware_too_old`. The local Network Integration API requires controller firmware **9.3 or newer**, and deep telemetry requires an agent build that includes the UniFi collector -- promote your fleet to a current agent version before relying on it.
+Each collector shows a status badge reflecting reachability: **Pending**, **Connected**, **Unreachable**, **Error** or **Firmware too old**. The local Network Integration API requires controller firmware **9.3 or newer**, and deep telemetry requires an agent build that includes the UniFi collector -- promote your fleet to a current agent version before relying on it.
 
 <Aside>
-  Self-hosted controllers use this same telemetry pipeline: once a controller is registered and its sites are mapped, its devices and clients are collected with the same per-port PoE, throughput, uptime, and connected-client detail.
+  Self-hosted controllers use this same telemetry pipeline: once a controller is registered and its sites are mapped, its devices and clients are collected with the same per-port PoE, throughput, uptime, and connected-client detail. The **Deep telemetry** card itself is shown only on cloud connections.
 </Aside>
 
 ## Wi-Fi monitoring
 
-For access points, the **Deep telemetry** card shows per-AP Wi-Fi detail next to the existing device table. It is available on cloud connections with a collector and on self-hosted controllers, because both use the same agent collector.
+For access points, the **Deep telemetry** card shows per-AP Wi-Fi detail next to the existing device table. The card is shown on cloud connections, for consoles with a collector.
 
 **What appears for each access point**
 
@@ -223,18 +223,18 @@ UniFi devices and connected clients flow into Breeze's discovered-assets view, m
 
 ## Connection status and sync history
 
-Once connected, the panel shows the account label, last sync time, and last sync status, with a status badge on the header (**Active**, **Sync error**, or **Reconnect required**). If every enabled key is rejected, UniFi enters a **reauth required** state with a prominent banner and a **Review API keys** button that takes you to the keys card to replace or remove the rejected keys (when only some keys fail, the connection stays active and the sync is **partial**; see **Several API keys per connection**); a failed sync surfaces the backend's error message rather than failing silently.
+Once connected, the panel shows the account label, last sync time, and last sync status, with a status badge on the header (**Connected**, **Sync error**, or **Reconnect required**). If every enabled key is rejected, UniFi enters a **reauth required** state with a prominent banner and a **Review API keys** button that takes you to the keys card to replace or remove the rejected keys (when only some keys fail, the connection stays active and the sync is **partial**; see **Several API keys per connection**); a failed sync surfaces the backend's error message rather than failing silently.
 
-On **cloud** connections, the **Sync history** table lists the most recent sync runs (newest first) with each run's trigger, status (`success`, `partial`, `failed`, or a transient `running`), hosts seen, devices created / updated / unchanged / removed, and **Unmapped sites**: how many UniFi sites the key can see that have no Breeze site mapped (from v0.128.0; shows **—** when the run did not count them, for example a failed run or one with no mappings yet).
+On **cloud** connections, the **Sync history** table lists the most recent sync runs (newest first) with each run's trigger, status (**Succeeded**, **Partial**, **Failed**, **Skipped**, or **Running** while it runs), hosts seen, devices created / updated / unchanged / removed, and **Unmapped sites**: how many UniFi sites the key can see that have no Breeze site mapped (from v0.128.0; shows **—** when the run did not count them, for example a failed run or one with no mappings yet).
 
-Every site mapping change and every controller registration or removal is written to the [audit log](/reference/audit-logs/). A controller is named by its host only; the API key is never recorded.
+Every site mapping change and every controller registration and collector removal is written to the [audit log](/reference/audit-logs/). A controller is named by its host only; the API key is never recorded.
 
 <Aside type="caution">
-  Connecting, mapping sites, registering controllers, and managing collectors are sensitive partner actions. Use **Disconnect** to remove the integration; on a reauth-required connection, disconnecting is also how you clear the stale key before reconnecting.
+  Connecting, mapping sites, registering controllers, and managing collectors are sensitive partner actions. They need access to all organizations of the partner, the `billing:manage` permission and MFA. If a key is rejected, use **Replace key** on the keys card. **Disconnect** removes the integration; the question before it names what is deleted.
 </Aside>
 
 ## Related
 
 - [Discovery](/features/discovery/) -- how Breeze finds and inventories assets on each network.
-- [Network Monitors](/features/network-monitors/) -- custom ping, port, HTTP, and DNS checks against network targets.
+- [Network Checks](/features/network-monitors/) -- custom ping, port, HTTP, and DNS checks against network targets.
 - [Integrations](/features/integrations/) -- the full integrations catalog, including the UniFi Network overview.

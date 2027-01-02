@@ -17,7 +17,7 @@ const NOTICE = 'Pat gets a notice by email. It does not contain your text.';
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
-function server(emailConfigured: boolean | 'fails', inbound: { connectedMailboxCount?: number; fullMessageReply?: boolean } | 'refused') {
+function server(emailConfigured: boolean | 'fails', inbound: { connectedMailboxCount?: number; connectedM365MailboxCount?: number; fullMessageReply?: boolean } | 'refused') {
   fetchWithAuth.mockImplementation(async (url: string) => {
     if (url === '/partner/me') return emailConfigured === 'fails' ? json({}, 500) : json({ emailConfigured });
     if (url === '/ticket-config') return inbound === 'refused' ? json({ error: 'no' }, 403) : json({ data: { inbound: { enabled: true, ...inbound } } });
@@ -39,10 +39,15 @@ describe('how the customer is told about a reply', () => {
     ['the usual case', true, { connectedMailboxCount: 0 }, NOTICE],
     ['what is set up cannot be read', 'fails', 'refused', NOTICE],
     ['no provider and no mailbox', false, { connectedMailboxCount: 0 }, 'Nothing is sent: no mail provider is set up.'],
-    ['no provider, but a mailbox', false, { connectedMailboxCount: 1 }, 'No mail provider is set up: Pat gets a notice only through a connected Microsoft 365 mailbox. It does not contain your text.'],
-    ['no provider, mailboxes not known', false, 'refused', 'No mail provider is set up: Pat gets a notice only through a connected Microsoft 365 mailbox. It does not contain your text.'],
+    ['no provider, but a mailbox', false, { connectedMailboxCount: 1 }, 'No mail provider is set up: Pat gets a notice only if a Microsoft 365 mailbox is connected. It does not contain your text.'],
+    ['no provider, mailboxes not known', false, 'refused', 'No mail provider is set up: Pat gets a notice only if a Microsoft 365 mailbox is connected. It does not contain your text.'],
     ['the whole text goes by email', true, { connectedMailboxCount: 0, fullMessageReply: true }, 'Pat gets your text by email.'],
     ['the whole text, but a mailbox of a kind not known may send a notice only', true, { connectedMailboxCount: 1, fullMessageReply: true }, 'Pat gets an email about your reply.'],
+    // A server that says the kind (connectedM365MailboxCount).
+    ['no provider and only a Google mailbox', false, { connectedMailboxCount: 1, connectedM365MailboxCount: 0 }, 'Nothing is sent: no mail provider is set up.'],
+    ['no provider, but a Microsoft 365 mailbox', false, { connectedMailboxCount: 1, connectedM365MailboxCount: 1 }, NOTICE],
+    ['the whole text, with a Google mailbox', true, { connectedMailboxCount: 1, connectedM365MailboxCount: 0, fullMessageReply: true }, 'Pat gets your text by email.'],
+    ['the whole text, but a Microsoft 365 mailbox sends a notice only', true, { connectedMailboxCount: 2, connectedM365MailboxCount: 1, fullMessageReply: true }, NOTICE],
   ] as const)('%s', async (_name, configured, inbound, words) => {
     server(configured, inbound);
     open();

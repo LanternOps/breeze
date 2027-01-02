@@ -62,7 +62,7 @@ An open ticket has the status, priority and assignee at the top. The details col
 - **Priority** -- change between Low, Normal, High, and Urgent.
 - **Assignee** -- assign or unassign the ticket. Press `a` to grab the selected ticket for yourself.
 - **Subject and description** -- click the pencil (**Edit subject**) beside the subject to rename the ticket; the description has an **Edit** (or **Add description**) control. Changes save instantly and are recorded in the ticket's activity.
-- **Category, due date, and tags** -- under **Properties**, set the category from a dropdown (including **No category**), pick or clear a due date, and add or remove tags directly on the ticket. Every change is logged in the activity feed.
+- **Category, due date, and tags** -- under **Properties**, set the category from a dropdown (including **No category**), pick or clear a due date, and add or remove tags directly on the ticket. A due date is saved when you leave the field or press Enter; Escape takes the old one back. Every change is logged in the activity feed.
 - **Requester** -- use **Edit** beside the requester to select or change who the ticket is for, so a ticket that came in under the wrong contact (or with none) can be corrected without recreating it. See [Choosing the requester](#choosing-the-requester).
 - **Device** -- links straight to the device's page. Use **Link device** to attach one to an existing ticket, **Change device** to swap it, or **Unlink** to remove it (v0.124.0+).
 - **Linked alerts** -- each opens the alert itself.
@@ -202,15 +202,28 @@ The composer at the bottom of every ticket has two modes:
 
 Portal users only ever see public replies. Internal notes, status changes, and assignment history stay inside the dashboard.
 
-Press `Cmd+Enter` (or `Ctrl+Enter`) to send without leaving the keyboard.
+Press `Cmd+Enter` (or `Ctrl+Enter`) to send without leaving the keyboard. The box is free for your next text while the reply is being sent. If the sending fails, the reply comes back in front of what you wrote since.
 
 ### Public-reply email notice
 
-A public technician reply emails the requester a laid-out transactional notice (subject, heading, and a **View ticket** button). **The reply text is never in the email.** The customer reads the reply in the [customer portal](/features/portal/). They respond by replying to the email. Email-only requesters (no portal login) never see the technician's words. Inbound comments (the customer writing in) also send no requester email, so they don't bounce in a loop.
+A public technician reply emails the requester a laid-out transactional notice (subject, heading, and a **View ticket** button). **The reply text is never in the email.** The customer reads the reply in the [customer portal](/features/portal/). They respond by replying to the email, where [an answer by email arrives](#when-a-mail-asks-for-an-answer). Email-only requesters (no portal login) never see the technician's words. Inbound comments (the customer writing in) also send no requester email, so they don't bounce in a loop.
 
 Partners edit this notice, the ticket-received acknowledgement, and the resolved-ticket mail under **Settings → Partner → Email templates**. The same tab also holds quote, invoice, and portal-invite mail. The **View ticket** button always goes to `/portal/tickets/:id` on your portal origin; partners cannot point it somewhere else. Self-hosted: set [`PUBLIC_PORTAL_URL`](/deploy/environment/#server) (or `PUBLIC_APP_URL`) so that button is reachable.
 
 Which path sends the mail is unchanged. A connected Microsoft 365 support mailbox still sends via Graph from that mailbox; otherwise the platform email service (EmailService) sends. `EMAIL_PROVIDER=auto` with no SMTP, Resend, or Mailgun host is a no-op on the EmailService path -- nothing is sent that way. Graph still sends if a mailbox is connected.
+
+### When a mail asks for an answer
+
+The built-in text of the public-reply, resolved-ticket, merged-ticket and ticket-received mails asks the customer to answer by email only where the answer reaches Breeze:
+
+- **Enable email-to-ticket** is off: no mail asks for an answer, because an answer would not reach the ticket.
+- It is on and a [Microsoft 365 mailbox](#connecting-a-microsoft-365-support-mailbox) is connected: the mails leave from that mailbox and ask, and the answer goes to it. The merged-ticket mail never leaves from the mailbox, so it asks only if you also have an inbound address.
+- It is on, no Microsoft 365 mailbox is connected, and you have an [inbound address](#your-inbound-address): the mails ask, and the answer goes to that address.
+- It is on, and there is neither: no mail asks. A [Google Workspace mailbox](#connecting-a-google-workspace-support-mailbox) alone does not change that, because the mails don't leave from it.
+
+The resolved-ticket mail asks only requesters without a portal login; the others get the button to the ticket in the portal.
+
+If you wrote the text of a mail yourself under **Settings → Partner → Email templates**, your words stay as they are, also where they ask for an answer. Use `{{reply_hint}}` in place of your own sentence to get the built-in one, which is left out where no answer arrives. It is available in the public-reply, merged-ticket and ticket-received mails. In the public-reply, resolved-ticket and merged-ticket mails, `{{email_only_hint}}` follows the same rule and is for requesters without a portal login.
 
 ### AI reply disclosure
 
@@ -279,6 +292,7 @@ The queue is built to be worked without a mouse:
 | Key | Action |
 |---|---|
 | `j` / `k`, or the down / up arrow | Next / previous ticket |
+| `Home` / `End`, on a ticket in the list | Go to the first / last ticket of the list |
 | `Enter` or `o` | Open the selected ticket |
 | `x` | Add the ticket to the bulk selection, or remove it |
 | `a` | Assign the selected ticket to me |
@@ -286,6 +300,8 @@ The queue is built to be worked without a mouse:
 | `n` | Focus the internal note composer |
 | `e` | Open the resolve form (resolution note) |
 | `Esc` | Leave the composer / go back to the list |
+
+The arrow keys, Home, End and Enter also work with the character-key shortcuts switched off in your profile.
 
 ## Bulk Actions
 
@@ -358,13 +374,13 @@ Breeze can turn customer emails into tickets automatically, so your help desk wo
 
 ### Turning it on and off
 
-**Enable email-to-ticket** on the Inbound email card is the master switch for the whole feature. With it off, mail addressed to your partner is discarded — no ticket, no review-queue entry, no autoresponse — and each discarded message is still recorded in the inbound log for audit. It applies to both delivery paths: the native inbound address and a connected Microsoft 365 shared mailbox.
+**Enable email-to-ticket** on the Inbound email card is the master switch for the whole feature. With it off, mail addressed to your partner is discarded — no ticket, no review-queue entry, no autoresponse — and each discarded message is still recorded in the inbound log for audit. It applies to every delivery path: the native inbound address and connected Microsoft 365 and Google Workspace mailboxes. While it is off, the Email tab shows a warning beside the address and on each connected Microsoft 365 and Google Workspace mailbox, with a button that turns it on for people who may change this setting.
 
 Two things to know:
 
 - **New partners start with it off.** If you signed up from v0.109.0 onward, turn this on before publishing your support address — until you do, mail is discarded rather than queued.
 - Existing partners are **on** by default. The switch had no effect before v0.106.0, so ingestion has always been running; leaving it alone keeps today's behavior.
-- Switching it off **discards** mail rather than pausing it. Messages that arrive while it's off are not queued for replay when you switch it back on.
+- Switching it off **discards** mail rather than pausing it. Messages that arrive while it's off are not queued for replay when you switch it back on. New mail in a connected Microsoft 365 mailbox is still marked as read while the switch is off.
 
 ### Your inbound address
 
@@ -380,13 +396,13 @@ The address's local part (the bit before the `@`) is editable on the Inbound ema
 
 - **New tickets.** An email from a recognized customer creates a new ticket, with the subject as the ticket subject and the body as the first message.
 - **Threading.** Replies are matched back to their original ticket using the email's reply headers or the ticket number in the subject (for example `T-2026-0042`), so an ongoing conversation stays on one ticket. Replies to emails sent before customers saw T-numbers, which carry the old 10-character code in square brackets, still thread onto the ticket. A reply to a resolved ticket reopens it.
-- **Public replies thread back.** When a technician sends a public reply, the requester gets a laid-out email notice (the reply text is not in that mail), and their response threads back into the same ticket.
+- **Public replies thread back.** When a technician sends a public reply, the requester gets a laid-out email notice (the reply text is not in that mail), and their response threads back into the same ticket. The reply box says so before you send, and says when no mail provider is set up. See [when a mail asks for an answer](#when-a-mail-asks-for-an-answer).
 
 ### Autoresponder
 
 An optional **autoresponder** sends customers a one-time acknowledgement when their email is received, so they know the ticket was created. It's rate-limited to avoid mail loops and is switched per partner with **Send an autoresponse acknowledging new email tickets** on the Inbound email card.
 
-Edit the acknowledgement under **Settings → Partner → Email templates** (Ticket received acknowledgement) -- subject, heading, and HTML body. Merge variables: `{{ticket_number}}` (the T-number), `{{ticket_subject}}`, `{{requester_name}}`, `{{requester_email}}`, `{{org_name}}`, and `{{partner_name}}`. Leave it on the default to keep the built-in wording. This mail has no portal button; the customer replies to the email. Plain-text subject and body previously saved on the Inbound email card still apply until you save a template here.
+Edit the acknowledgement under **Settings → Partner → Email templates** (Ticket received acknowledgement) -- subject, heading, and HTML body. Merge variables: `{{ticket_number}}` (the T-number), `{{ticket_subject}}`, `{{requester_name}}`, `{{requester_email}}`, `{{org_name}}`, `{{partner_name}}`, and `{{reply_hint}}` (the sentence that [asks for an answer](#when-a-mail-asks-for-an-answer)). Leave it on the default to keep the built-in wording. This mail has no portal button; the customer answers by email. Plain-text subject and body previously saved on the Inbound email card still apply until you save a template here.
 
 ### Review queue
 
@@ -415,7 +431,7 @@ Pick the **Default triage organization** from the dropdown above the Unknown sen
 
 A separate checkbox on the same card, **Drop mail that fails sender authentication (SPF/DKIM/DMARC)**, controls mail that fails those checks -- independently of the Unknown senders setting above. When it's off (the default), unverified mail is quarantined for review. When it's on, unverified mail is dropped silently instead -- no ticket, no review-queue entry, no autoresponse. This applies to **all** unverified senders, including a message from an otherwise-recognized customer that individually fails the check, and takes priority over whatever you've chosen for unknown senders.
 
-Breeze identifies the sender by the message's **From** address, the address its DMARC check covers, and only that address is matched to a portal user, a customer domain or an existing ticket. The SMTP envelope sender (bounce or return-path address) is never used as the sender. A passing verdict counts only when it is for the From address's own domain: mail with more than one From header, an `@` anywhere in the From header that is not followed by the sender's domain (including in the display name, such as `"help@example.com" <jane@customer.com>`), or a passing verdict that names a different domain is handled as unverified, and the review queue shows `unverified sender (SPF/DKIM/DMARC): verdict is not for the From domain`. (On a Microsoft 365 mailbox, mail Exchange marks as sent from inside your own tenant is still verified for the From address it carries; see below.) A message whose envelope sender (return-path) contains `(`, `)`, `"`, `;` or `\` is also handled as unverified, because mail servers copy that address into the authentication results in a way that cannot be read reliably; the review queue shows `unverified sender (SPF/DKIM/DMARC): envelope sender cannot be read unambiguously`. The same applies when Mailgun or Gmail delivers a message with no envelope sender at all, and, with the reason `signature identity cannot be read unambiguously`, when a DKIM signature's identity (`i=`) contains any of those characters or a space.
+Breeze identifies the sender by the message's **From** address, the address its DMARC check covers, and only that address is matched to a portal user, a customer domain or an existing ticket. The SMTP envelope sender (bounce or return-path address) is never used as the sender. A passing verdict counts only when it is for the From address's own domain: mail with more than one From header, an `@` anywhere in the From header that is not followed by the sender's domain (including in the display name, such as `"help@example.com" <jane@customer.com>`), or a passing verdict that names a different domain is handled as unverified, and the review queue says that the check was for another domain. (On a Microsoft 365 mailbox, mail Exchange marks as sent from inside your own tenant is still verified for the From address it carries; see below.) A message whose envelope sender (return-path) contains `(`, `)`, `"`, `;` or `\` is also handled as unverified, because mail servers copy that address into the authentication results in a way that cannot be read reliably; the review queue says that the sender could not be verified. The same applies when Mailgun or Gmail delivers a message with no envelope sender at all, and when a DKIM signature's identity (`i=`) contains any of those characters or a space.
 
 #### Filing staff forwards under the original sender's customer
 
@@ -494,7 +510,7 @@ Unverified external mail goes to the review queue (or is dropped, if you turned 
 - **Exchange Online's own check.** Mail counts as verified when Exchange marks it as external mail not attributed to a connector, it carries exactly one `Authentication-Results` header with Exchange's authserv-id (`mx.microsoft.com` or a `*.mail.protection.outlook.com` host), and that header says `dmarc=pass` for the From domain. Mail from a domain with no DMARC record (`dmarc=none`) stays in review. A second `Authentication-Results` header also sends a message to review, since Breeze can't tell which one Exchange wrote. Mail Exchange attributes to a partner connector isn't verified from this header.
 - **A trusted mail gateway, if you list one.** With an inline gateway that adds an ARC seal, Exchange checks the gateway instead of the sender and may fail legitimate mail. Under **Mail gateway** on the mailbox, list the gateway's ARC sealing domain: the `d=` value in the gateway's `ARC-Seal` header on a message it delivered (not `microsoft.com`, which is Exchange's own seal). Breeze then verifies the seal and the gateway's signature over the From header, and uses the gateway's verdict, which must be for the From domain. A seal more than 6 hours older than the message's arrival isn't used. The list is empty by default. If the gateway's key can't be fetched, Breeze retries for up to an hour before the message goes to review. A gateway that doesn't add an ARC seal isn't used; Breeze falls back to Exchange's own check, and never reads `Authentication-Results-Original`, because a sender can write that header.
 
-The review queue shows which of these Breeze checked and why the message didn't pass, for example `unverified sender (SPF/DKIM/DMARC): Exchange Online stamp: dmarc=fail`.
+The review queue says why each message is held: the sender matches no customer, the sender check failed, the check was for another domain, or the sender could not be verified. For an email that failed to process, it names the cause where Breeze knows it, such as an email that was not processed in time. Otherwise it reads "The email could not be processed."
 
 <Aside type="caution">
   Only list a gateway that all of the tenant's inbound mail is forced through: first restrict inbound delivery in Exchange to the gateway with a connector. Without that restriction, Breeze can't tell a message the gateway delivered from one sent directly to Exchange.
@@ -592,7 +608,7 @@ The work-type picker appears everywhere technicians log time: the ticket's **Log
 
 Time entries are priced automatically from the organization's assigned (or partner-default) billing profile -- see [Rates](/features/rates/) for the full picture of profiles, coverage, minimums and rounding. While logging time, the quick-add form, the timer stop popover, and the **/timesheet** row editor all show the resolved outcome next to the work-type picker -- for example *Included in Silver* or *$225/h · 1 h minimum*.
 
-The rate field is **read-only** there unless you hold the **`time_entries:manage_billing`** permission (Partner Admins have it by default via `*:*`); with it, you can type a different rate or flip the billable flag -- or, through the API, set a minimum for that one entry -- which flags it **overridden** for the billing approval queue.
+The rate field is **read-only** there unless you hold the **`time_entries:manage_billing`** permission (Partner Admins have it by default via `*:*`); with it, you can type a different rate or flip the billable flag -- or, through the API, set a minimum for that one entry -- which marks it **Billing set by hand** on the timesheet and in the list of entries that wait for approval.
 
 <Aside type="caution">
   **Upgrading from a release before Rates.** Your existing category rates and per-organization rates are converted into billing profiles automatically on upgrade: one *Standard rates* card per currency, one work type per priced category (set as that category's default work type), and a per-organization card for each organization that had its own rate or billable default. Existing time entries are not touched. Two things change for *new* entries: (1) an entry on an **uncategorised** ticket in an organization that had a rate but never set a billable default used to be silently non-billable and is now billable at that rate; (2) non-billable entries no longer carry a rate. Self-hosters should run `pnpm --filter @breeze/api dry-run:labour-pricing` **before** upgrading and read its *WILL START BILLING* section -- it names every organization affected by (1).
@@ -602,7 +618,7 @@ The rate field is **read-only** there unless you hold the **`time_entries:manage
 
 When you are working a ticket, open **Time & Billing** in the ticket's details and click **Start timer** to begin tracking. A live clock appears in the top navigation bar, anchored to the ticket number, so the timer follows you across the queue. Only one timer can run per technician at a time -- starting a new timer automatically stops the previous one.
 
-Click the stop icon in the header widget to open the stop popover, add a description, and click **Stop & save**. **Billable** can be changed only with the `time_entries:manage_billing` permission.
+Click the stop icon in the header widget to open the stop popover, add a description, and click **Stop & save**. In a narrow window, such as on a phone, the widget is one button with the clock: tap it to open the popover, which then also shows the link to the ticket. **Billable** can be changed only with the `time_entries:manage_billing` permission.
 
 ### Manual time entry
 

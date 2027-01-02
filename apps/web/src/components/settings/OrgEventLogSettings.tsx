@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { Database, Save, Key, Link, ScrollText, Info } from 'lucide-react';
@@ -52,6 +52,7 @@ export default function OrgEventLogSettings({ orgId, onDirty, onSaving, onSaved,
   // Effects use the stable translator so a locale change does not re-run them
   // (#3632); JSX keeps the plain `t` so rendered text still re-translates.
   const stableT = useStableT(t);
+  const id = useId();
   // A destination is used as a whole: while the partner's is in force, nothing of
   // the organization's own is, so no field can be changed here.
   const partnerManaged = locked?.includes('eventLogs.enabled') ?? false;
@@ -136,6 +137,7 @@ export default function OrgEventLogSettings({ orgId, onDirty, onSaving, onSaved,
   };
 
   const handleSave = async () => {
+    if (saving) return;
     setSaving(true);
     onSaving?.();
     setError(undefined);
@@ -269,8 +271,10 @@ export default function OrgEventLogSettings({ orgId, onDirty, onSaving, onSaved,
           <button
             type="button"
             onClick={handleSave}
-            disabled={saving || partnerManaged}
-            className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:opacity-50"
+            disabled={partnerManaged}
+            // `disabled` would drop the focus while it saves.
+            aria-disabled={saving || undefined}
+            className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
           >
             <Save className="h-4 w-4" />
             {saving ? t('common:states.saving') : t('orgEventLogSettings.save')}
@@ -278,7 +282,7 @@ export default function OrgEventLogSettings({ orgId, onDirty, onSaving, onSaved,
         </div>
 
         {error ? (
-          <div className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+          <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
             {error}
           </div>
         ) : null}
@@ -324,10 +328,12 @@ export default function OrgEventLogSettings({ orgId, onDirty, onSaving, onSaved,
                 {t('orgEventLogSettings.connection.title')}
               </div>
               <div className="space-y-2">
-                <label className="text-sm font-medium">{t('orgEventLogSettings.connection.endpointUrl')}</label>
+                <label htmlFor={`${id}-url`} className="text-sm font-medium">{t('orgEventLogSettings.connection.endpointUrl')}</label>
                 <input
                   type="text"
                   value={shown.elasticsearchUrl}
+                  id={`${id}-url`}
+                  aria-describedby={`${id}-url-help`}
                   disabled={partnerManaged}
                   onChange={event => {
                     setElasticsearchUrl(event.target.value);
@@ -336,16 +342,18 @@ export default function OrgEventLogSettings({ orgId, onDirty, onSaving, onSaved,
                   placeholder={t('orgEventLogSettings.connection.endpointPlaceholder')}
                   className={`h-10 w-full rounded-md border bg-background px-3 text-sm ${partnerManaged ? 'opacity-60' : ''}`}
                 />
-                <p className="text-xs text-muted-foreground">
+                <p id={`${id}-url-help`} className="text-xs text-muted-foreground">
                   {t('orgEventLogSettings.connection.endpointDescription')}
                 </p>
               </div>
 
               <div className="space-y-2">
-                <label className="text-sm font-medium">{t('orgEventLogSettings.connection.indexPrefix')}</label>
+                <label htmlFor={`${id}-index`} className="text-sm font-medium">{t('orgEventLogSettings.connection.indexPrefix')}</label>
                 <input
                   type="text"
                   value={shown.indexPrefix}
+                  id={`${id}-index`}
+                  aria-describedby={`${id}-index-help`}
                   disabled={partnerManaged}
                   onChange={event => {
                     setIndexPrefix(event.target.value);
@@ -354,7 +362,7 @@ export default function OrgEventLogSettings({ orgId, onDirty, onSaving, onSaved,
                   placeholder={t('orgEventLogSettings.connection.indexPlaceholder')}
                   className={`h-10 w-full rounded-md border bg-background px-3 text-sm ${partnerManaged ? 'opacity-60' : ''}`}
                 />
-                <p className="text-xs text-muted-foreground">
+                <p id={`${id}-index-help`} className="text-xs text-muted-foreground">
                   {t('orgEventLogSettings.connection.indexDescription', {
                     index: `${indexName}-YYYY.MM.DD`,
                   })}
@@ -365,10 +373,10 @@ export default function OrgEventLogSettings({ orgId, onDirty, onSaving, onSaved,
             <div className="space-y-4 rounded-lg border bg-muted/40 p-4">
               <div className="flex items-center gap-2 text-sm font-medium">
                 <Key className="h-4 w-4" />
-                {t('orgEventLogSettings.authentication.title')}
+                <span id={`${id}-authentication`}>{t('orgEventLogSettings.authentication.title')}</span>
               </div>
 
-              <div className="flex gap-4">
+              <div role="radiogroup" aria-labelledby={`${id}-authentication`} className="flex gap-4">
                 <label className="flex items-center gap-2 text-sm">
                   <input
                     type="radio"
@@ -401,10 +409,11 @@ export default function OrgEventLogSettings({ orgId, onDirty, onSaving, onSaved,
 
               {shown.authMethod === 'apiKey' ? (
                 <div className="space-y-2">
-                  <label className="text-sm font-medium">{t('orgEventLogSettings.authentication.apiKey')}</label>
+                  <label htmlFor={`${id}-api-key`} className="text-sm font-medium">{t('orgEventLogSettings.authentication.apiKey')}</label>
                   <input
                     type="password"
                     value={shown.elasticsearchApiKey}
+                    id={`${id}-api-key`}
                     disabled={partnerManaged}
                     onChange={event => {
                       setElasticsearchApiKey(event.target.value);
@@ -418,10 +427,11 @@ export default function OrgEventLogSettings({ orgId, onDirty, onSaving, onSaved,
               ) : (
                 <div className="grid gap-4 md:grid-cols-2">
                   <div className="space-y-2">
-                    <label className="text-sm font-medium">{t('orgEventLogSettings.authentication.username')}</label>
+                    <label htmlFor={`${id}-username`} className="text-sm font-medium">{t('orgEventLogSettings.authentication.username')}</label>
                     <input
                       type="text"
                       value={shown.elasticsearchUsername}
+                      id={`${id}-username`}
                       disabled={partnerManaged}
                       onChange={event => {
                         setElasticsearchUsername(event.target.value);
@@ -432,10 +442,11 @@ export default function OrgEventLogSettings({ orgId, onDirty, onSaving, onSaved,
                     />
                   </div>
                   <div className="space-y-2">
-                    <label className="text-sm font-medium">{t('orgEventLogSettings.authentication.password')}</label>
+                    <label htmlFor={`${id}-password`} className="text-sm font-medium">{t('orgEventLogSettings.authentication.password')}</label>
                     <input
                       type="password"
                       value={shown.elasticsearchPassword}
+                      id={`${id}-password`}
                       disabled={partnerManaged}
                       onChange={event => {
                         setElasticsearchPassword(event.target.value);

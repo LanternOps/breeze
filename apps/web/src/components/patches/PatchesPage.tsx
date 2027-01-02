@@ -161,11 +161,16 @@ export default function PatchesPage() {
   // enforces the grant regardless.
   const approvalPermissionDenied = permissions !== undefined && !can('devices', 'execute');
   const APPROVALS_PERMISSION_HINT = t('patchesPage.approvalsPermissionRequired');
-  const approvalDisabledReason = partnerWideDenied
-    ? APPROVALS_ACCESS_HINT
-    : approvalPermissionDenied
-      ? APPROVALS_PERMISSION_HINT
-      : undefined;
+  // The approval routes take no organization session, whatever its role grants: no permission would help.
+  const approvalScopeDenied = ringAccess === 'denied';
+  const PARTNER_LEVEL_HINT = t('patchesPage.errors.partnerLevel');
+  const approvalDisabledReason = approvalScopeDenied
+    ? PARTNER_LEVEL_HINT
+    : partnerWideDenied
+      ? APPROVALS_ACCESS_HINT
+      : approvalPermissionDenied
+        ? APPROVALS_PERMISSION_HINT
+        : undefined;
 
   // The Update Rings tab is gated on the client-only JWT scope (canManageRings),
   // which is absent during SSR, so the server renders two tabs and the client
@@ -1074,6 +1079,14 @@ export default function PatchesPage() {
       {/* Patches tab */}
       {activeTab === 'patches' && (
         <>
+          {approvalScopeDenied && (
+            <div
+              data-testid="patches-partner-level-notice"
+              className="mt-4 rounded-md border border-border bg-muted/40 px-4 py-2 text-sm text-muted-foreground"
+            >
+              {PARTNER_LEVEL_HINT}
+            </div>
+          )}
           {partnerWideDenied && (
             <div
               data-testid="patches-partner-wide-notice"
@@ -1082,7 +1095,7 @@ export default function PatchesPage() {
               {APPROVALS_ACCESS_HINT}
             </div>
           )}
-          {!partnerWideDenied && approvalPermissionDenied && (
+          {!approvalScopeDenied && !partnerWideDenied && approvalPermissionDenied && (
             <div
               data-testid="patches-approval-permission-notice"
               className="mt-4 rounded-md border border-border bg-muted/40 px-4 py-2 text-sm text-muted-foreground"

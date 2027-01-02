@@ -6,5 +6,23 @@
     "unpublishedNote": "Publique a página para ativar a exportação.",
     "failed": "Não foi possível baixar a exportação. Tente novamente.",
     "publishedOnlyNote": "Exporte o que a página pública exibe."
-  }
+  },
+  "conflict": {
+    "title": "“{{field}}” foi alterado em outro lugar nesse meio-tempo. Escolha qual valor manter.",
+    "saved": "Salvo agora",
+    "own": "Seu valor",
+    "useSaved": "Usar o valor salvo",
+    "keepMine": "Manter o meu",
+    "takenOver": "Alterado em outro lugar nesse meio-tempo e atualizado aqui: {{fields}}.",
+    "empty": "Vazio",
+    "unread": "A página foi alterada nesse meio-tempo e não pôde ser lida novamente. Nada foi salvo e seu texto foi mantido. Salve de novo em instantes.",
+    "changedAgain": "A página foi alterada mais uma vez enquanto você salvava. Nada foi salvo e seu texto foi mantido. Salve de novo.",
+    "switchSetBack": "Esta configuração foi alterada em outro lugar nesse meio-tempo, então seu botão voltou à posição anterior. Confira o estado atual e altere de novo.",
+    "declarationChanged": "Esta declaração foi alterada em outro lugar nesse meio-tempo e não foi retirada. Confira primeiro a atual.",
+    "switchUnread": "A página foi alterada nesse meio-tempo e não pôde ser lida novamente, então seu botão voltou à posição anterior. Tente de novo em instantes.",
+    "switchChangedAgain": "A página foi alterada mais uma vez enquanto seu botão era salvo, então ele voltou à posição anterior. Altere de novo.",
+    "pageChanged": "A página foi alterada em outro lugar nesse meio-tempo, então nada foi salvo. Confira o estado atual e tente de novo.",
+    "notSavedAway": "{{section}}: não foi salvo. A página da Central de Confiança foi alterada em outro lugar nesse meio-tempo. Abra a Central de Confiança e insira sua alteração de novo."
+  },
+  "rereadFailed": "Não foi possível ler a página novamente. O que você vê pode estar desatualizado; seu texto não salvo foi mantido."
 }

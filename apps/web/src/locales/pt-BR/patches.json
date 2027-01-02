@@ -69,6 +69,7 @@
       "view": "Ver"
     },
     "export": {
+      "noPermission": "Sua função não tem a permissão necessária.",
       "selectOrganization": "Selecione uma organização para exportar um relatório de conformidade",
       "generateFailed": "Falha ao gerar relatório",
       "queued": "Relatório de conformidade {{reportId}} enfileirado. Preparando download...",
@@ -842,6 +843,10 @@
     "noMatches": "Nenhuma correspondência.",
     "orEnterAPackageIDManually": "Ou insira manualmente um ID de pacote",
     "removeRuleFor": "Remover regra de {{application}}",
+    "ruleAdded": "Regra adicionada para {{application}}. Salve o anel para aplicá-la.",
+    "ruleExists": "{{application}} já tem uma regra.",
+    "ruleFor": "Regra de {{application}}",
+    "maxVersionFor": "Versão máxima de {{application}}",
     "scopeNote": "Estas regras se aplicam a todos os dispositivos cuja política de configuração vincula este anel.",
     "linuxPackage": "Pacote Linux",
     "appPackage": "Pacote de app",

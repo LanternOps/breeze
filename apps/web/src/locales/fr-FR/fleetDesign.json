@@ -126,6 +126,7 @@
     "displaces": "Déplace",
     "displacesCount": "{{count}} appareils",
     "acceptDisplacement": "Accepter le déplacement",
+    "acceptDisplacementOf": "Accepter le déplacement : {{name}}",
     "roleCorrections": "Corrections de rôle",
     "billingWarning": "Les changements de rôle peuvent affecter la facturation.",
     "alreadyApplied": "Déjà appliqué",

@@ -480,7 +480,7 @@ export default function TenantVariablesPage() {
     id: string,
     label: string,
     act: (variable: TenantVariable) => void,
-    more: Pick<ObjectAction<TenantVariable, never>, 'primary' | 'confirm'>,
+    more: Pick<ObjectAction<TenantVariable, never>, 'primary' | 'confirm' | 'accessibleName'>,
   ): ObjectAction<TenantVariable, never> => ({
     id,
     label,
@@ -494,7 +494,10 @@ export default function TenantVariablesPage() {
     ...more,
   });
   const actions = [
-    action('edit', t('common:actions.edit'), openEdit, { primary: true }),
+    action('edit', t('common:actions.edit'), openEdit, {
+      primary: true,
+      accessibleName: (variable) => `${t('common:actions.edit')}: ${variable.key}`,
+    }),
     action('delete', t('common:actions.delete'), askDelete, { confirm: 'destructive' }),
   ];
 

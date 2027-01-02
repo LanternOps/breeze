@@ -13,12 +13,6 @@ export type { ScriptExecution, ExecutionStatus } from './scriptRun';
 
 export { default as ExecutionDetails } from './ExecutionDetails';
 
-// Library Components
-export { default as ScriptCategoryTree } from './ScriptCategoryTree';
-export { default as ScriptTagManager } from './ScriptTagManager';
-export { default as ScriptTemplateGallery } from './ScriptTemplateGallery';
-export type { ScriptTemplate } from './ScriptTemplateGallery';
-
 // Page Components
 export { default as ScriptsPage } from './ScriptsPage';
 export { default as ScriptEditPage } from './ScriptEditPage';

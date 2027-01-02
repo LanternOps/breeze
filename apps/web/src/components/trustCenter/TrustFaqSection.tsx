@@ -7,10 +7,19 @@ import RichTextEditor from '@/components/common/RichTextEditor';
 import type { TrustSectionProps } from '@/lib/api/trustPage';
 import { getTrustFaq, putTrustFaq, type TrustFaqRow } from '@/lib/api/trustPageContent';
 import { handleActionError, runAction } from '@/lib/runAction';
+import { htmlAsText, openConflicts, changedFields, quietWhenStale, saveTrustDraft, useTrustDraft, type SameField } from './trustDraft';
+import { TrustConflictChoice, TrustTakenOver, useSaveOutcomeToast } from './TrustDraftNotices';
 
 type Row = TrustFaqRow & { key: number };
 const QUESTION_MIN = 5;
 const ANSWER_RAW_MAX = 2000;
+
+/** The list as the PUT body carries it; a list without its row keys is what "the same" compares. */
+const toBody = (rows: Row[]): TrustFaqRow[] => rows.map((r) => ({ question: r.question.trim(), answerHtml: r.answerHtml }));
+// Replace-all on the server, so the whole list is ONE field: two different lists cannot be joined by guessing.
+interface FaqValues { rows: Row[] }
+const sameFaq: SameField<FaqValues> = (_key, a, b) => JSON.stringify(toBody(a.rows)) === JSON.stringify(toBody(b.rows));
+const faqAsText = (rows: Row[]) => rows.map((r, i) => `${i + 1}. ${r.question.trim()}\n${htmlAsText(r.answerHtml)}`).join('\n');
 
 export default function TrustFaqSection({ orgId, orgFetch, state, canWrite, onReload }: TrustSectionProps) {
   const { t } = useTranslation('organizations');
@@ -20,24 +29,34 @@ export default function TrustFaqSection({ orgId, orgFetch, state, canWrite, onRe
   );
   const revision = state.page.publicationRevision;
   const nextKey = useRef(0);
-  const dirty = useRef(false);
-  // The revision the visible list was loaded at: Save sends THIS, so a change made elsewhere meanwhile is a 409.
-  const loadedRevision = useRef(revision);
-  const [rows, setRows] = useState<Row[] | null>(null);
+  const { t: tc } = useTranslation('trustCenter');
+  // Save sends the revision the visible list comes from, so a change made elsewhere meanwhile is a 409.
+  const draft = useTrustDraft<FaqValues>(sameFaq);
+  const current = draft.get();
+  const rows = current?.values.rows ?? null;
+  const conflict = current !== null && openConflicts(current, sameFaq).length > 0;
+  const changed = current !== null && changedFields(current, sameFaq).length > 0;
+  const saving = useRef(false);
+  const [askedBySave, setAskedBySave] = useState(false);
+  const tellOutcome = useSaveOutcomeToast(tr('title'));
+  const addButton = useRef<HTMLButtonElement>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const withKey = useCallback((r: TrustFaqRow): Row => ({ ...r, key: nextKey.current++ }), []);
 
   // Only the newest load may apply: a retry, a revision move or unmount bumps the sequence and orphans older ones.
   const loadSeq = useRef(0);
-  // Never over unsaved edits: a reload would replace the rows the user is editing.
-  const load = useCallback(() => {
-    if (dirty.current) return;
-    const seq = ++loadSeq.current;
-    getTrustFaq(orgFetch, orgId)
-      .then((d) => { if (seq === loadSeq.current && !dirty.current) { setRows(d.items.map((i) => withKey({ question: i.question, answerHtml: i.answerHtml }))); loadedRevision.current = d.publicationRevision; setLoadFailed(false); } })
-      .catch((err: unknown) => { console.error('[TrustFaqSection] load failed', err); if (seq === loadSeq.current) setLoadFailed(true); });
+  const read = useCallback(async () => {
+    const d = await getTrustFaq(orgFetch, orgId);
+    return { values: { rows: d.items.map((i) => withKey({ question: i.question, answerHtml: i.answerHtml })) }, revision: d.publicationRevision };
   }, [orgFetch, orgId, withKey]);
+  // Unsaved edits survive a reload: the draft merges it, and asks only when the saved list itself changed.
+  const load = useCallback(() => {
+    const seq = ++loadSeq.current;
+    read()
+      .then((d) => { if (seq === loadSeq.current) { draft.merge(d.values, d.revision); setLoadFailed(false); } })
+      .catch((err: unknown) => { console.error('[TrustFaqSection] load failed', err); if (seq === loadSeq.current) setLoadFailed(true); });
+  }, [draft, read]);
 
   // (Re)load whenever the page revision moves.
   useEffect(() => {
@@ -45,7 +64,7 @@ export default function TrustFaqSection({ orgId, orgFetch, state, canWrite, onRe
     return () => { loadSeq.current++; };
   }, [load, revision]);
 
-  const edit = (fn: (prev: Row[]) => Row[]) => { dirty.current = true; setRows((prev) => fn(prev ?? [])); };
+  const edit = (fn: (prev: Row[]) => Row[]) => draft.edit((v) => ({ rows: fn(v.rows) }));
   const patch = (i: number, p: Partial<TrustFaqRow>) => edit((prev) => prev.map((r, n) => (n === i ? { ...r, ...p } : r)));
   const move = (i: number, d: -1 | 1) => edit((prev) => {
     const j = i + d;
@@ -61,23 +80,42 @@ export default function TrustFaqSection({ orgId, orgFetch, state, canWrite, onRe
   const invalid = list.some((r) => questionInvalid(r) || answerTooLong(r));
 
   const save = async () => {
-    if (!canWrite || invalid || busy || rows === null) return;
+    if (!canWrite || invalid || conflict || !changed || rows === null || saving.current) return;
+    saving.current = true;
     setBusy(true);
+    setAskedBySave(false);
     try {
-      await runAction({
-        request: () => putTrustFaq(orgFetch, orgId, loadedRevision.current, list.map((r) => ({ question: r.question.trim(), answerHtml: r.answerHtml }))),
-        successMessage: tr('saved'),
-        errorFallback: tr('saveFailed'),
-        friendly: (code) => ({ ANSWER_TOO_LONG: tr('answerTooLong') } as Record<string, string>)[code],
+      const outcome = await saveTrustDraft<FaqValues>({
+        draft,
+        same: sameFaq,
+        keys: ['rows'],
+        send: async (sent, expectedRevision) => {
+          const saved = await runAction({
+            request: () => putTrustFaq(orgFetch, orgId, expectedRevision, toBody(sent.rows ?? rows)),
+            parseSuccess: (d) => (d as { data?: { items?: TrustFaqRow[]; publicationRevision?: number } } | null)?.data,
+            successMessage: tr('saved'),
+            errorFallback: tr('saveFailed'),
+            friendly: (code) => ({ ANSWER_TOO_LONG: tr('answerTooLong') } as Record<string, string>)[code],
+            suppressErrorToast: quietWhenStale,
+          });
+          return saved?.items && saved.publicationRevision !== undefined
+            ? { values: { rows: saved.items.map((i) => withKey({ question: i.question, answerHtml: i.answerHtml })) }, revision: saved.publicationRevision }
+            : null;
+        },
+        reread: read,
       });
-      dirty.current = false;
-      await onReload();
+      if (outcome === 'conflict') setAskedBySave(true);
+      tellOutcome(outcome, tr('saved'));
+      if (outcome !== 'unread') await onReload();
     } catch (err) {
       handleActionError(err, tr('saveFailed'));
     } finally {
+      saving.current = false;
       setBusy(false);
     }
   };
+  /** After the choice its box is gone: the focus goes on to the list's first control. */
+  const choose = (take: 'useSaved' | 'keepMine') => { draft[take]('rows'); addButton.current?.focus(); };
 
   return (
     <section className="space-y-4 rounded-lg border bg-card p-4" data-testid="trust-faq-section">
@@ -86,13 +124,23 @@ export default function TrustFaqSection({ orgId, orgFetch, state, canWrite, onRe
       {loadFailed && (
         <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
           <p data-testid="trust-faq-load-error">{tr('loadFailed')}</p>
-          {/* Every edit re-renders (setRows), so this ref read is current; a retry over unsaved edits would do nothing. */}
-          {!dirty.current && (
-            <button type="button" onClick={load} className="rounded-md border px-2 py-1 text-xs text-foreground hover:bg-muted" data-testid="trust-faq-retry">
-              {t('orgRecord.trust.retry')}
-            </button>
-          )}
+          <button type="button" onClick={load} className="rounded-md border px-2 py-1 text-xs text-foreground hover:bg-muted" data-testid="trust-faq-retry">
+            {t('orgRecord.trust.retry')}
+          </button>
         </div>
+      )}
+      <TrustTakenOver fields={current && current.takenOver.length > 0 ? [tr('title')] : []} testId="trust-faq-taken-over" />
+      {conflict && current && (
+        <TrustConflictChoice
+          field={tr('title')}
+          saved={faqAsText(current.base.rows) || tc('conflict.empty')}
+          own={faqAsText(current.values.rows) || tc('conflict.empty')}
+          onUseSaved={() => choose('useSaved')}
+          onKeepMine={() => choose('keepMine')}
+          disabled={!canWrite || busy}
+          focus={askedBySave}
+          testId="trust-faq-conflict"
+        />
       )}
       {rows !== null && list.length === 0 && <p className="text-sm text-muted-foreground" data-testid="trust-faq-empty">{tr('empty')}</p>}
 
@@ -125,11 +173,11 @@ export default function TrustFaqSection({ orgId, orgFetch, state, canWrite, onRe
       </ul>
 
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" disabled={!canWrite || rows === null || list.length >= TRUST_FAQ_MAX} onClick={() => edit((prev) => [...prev, withKey({ question: '', answerHtml: '' })])} className="rounded-md border px-3 py-1.5 text-sm disabled:opacity-50" data-testid="trust-faq-add">
+        <button ref={addButton} type="button" disabled={!canWrite || rows === null || list.length >= TRUST_FAQ_MAX} onClick={() => edit((prev) => [...prev, withKey({ question: '', answerHtml: '' })])} className="rounded-md border px-3 py-1.5 text-sm disabled:opacity-50" data-testid="trust-faq-add">
           {tr('add')}
         </button>
         {list.length >= TRUST_FAQ_MAX && <span className="text-xs text-muted-foreground">{tr('limit', { max: TRUST_FAQ_MAX })}</span>}
-        <button type="button" disabled={!canWrite || invalid || busy || rows === null} onClick={() => void save()} className="rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50" data-testid="trust-faq-save">
+        <button type="button" disabled={!canWrite || invalid || busy || !changed || conflict} onClick={() => void save()} className="rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50" data-testid="trust-faq-save">
           {tr('save')}
         </button>
       </div>

@@ -12,7 +12,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
 import type { DeviceSummary } from '@breeze/shared';
 
-import { i18n } from '../../../lib/i18n';
+import { i18n, loadLocale } from '../../../lib/i18n';
 import { buildDeviceColumns, type DeviceColumnOptions } from './deviceColumns';
 
 vi.mock('../../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
@@ -452,5 +452,26 @@ describe('Reliability cell provisional score and trend glyph (#5876, #1720)', ()
     expect(c.textContent).toContain('60');
     expect(c.textContent).toContain(glyph);
     expect(screen.getByLabelText(label)).toBeInTheDocument();
+  });
+});
+
+describe('the titles in another language', () => {
+  const german = i18n.getFixedT('de-DE', 'devices');
+  const titleOf = (id: string, suffix: string, over: Partial<DeviceSummary>) => {
+    document.body.innerHTML = '';
+    const r = row({ id: uid(7), ...over });
+    cell(id, r, { t: german });
+    const at = tid(r, suffix);
+    return (at.title ? at : at.querySelector('[title]'))?.getAttribute('title');
+  };
+
+  it('the silent main agent and the reliability score', async () => {
+    await loadLocale('de-DE');
+    expect(titleOf('status', 'agent-silent-badge', { mainAgentSilentSince: ago(2 * H), watchdogStatus: 'connected' }))
+      .toBe('Der Hauptagent meldet sich seit 2h nicht. Der Watchdog meldet sich noch: Das Gerät läuft also, aber der Agent hängt.');
+    expect(titleOf('reliability', 'reliability', { reliabilityScore: 80 })).toBe('Zuverlässigkeit 80/100');
+    expect(titleOf('reliability', 'reliability', { reliabilityScore: 80, reliabilityTrend: 'stable' })).toBe('Zuverlässigkeit 80/100 · Stabil');
+    expect(titleOf('reliability', 'reliability', { reliabilityScore: 80, reliabilityProvisional: true }))
+      .toBe('Zuverlässigkeit 80/100 · vorläufig (kürzlich repariert oder neu aufgesetzt)');
   });
 });

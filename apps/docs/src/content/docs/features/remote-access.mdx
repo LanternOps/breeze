@@ -1,12 +1,12 @@
 ---
 title: Remote Access
-description: Remote Desktop and Remote Terminal for managed devices over WebRTC, with TURN relay support, WebSocket fallback, and MFA-gated session permissions.
+description: Remote Desktop over WebRTC and Remote Terminal over WebSocket for managed devices, with TURN relay support, WebSocket fallback, and MFA-gated session permissions.
 ---
 
 import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
 import BetaNote from '../../../components/BetaNote.astro';
 
-Breeze provides two real-time access capabilities for managed devices: **Remote Desktop** (interactive screen viewing and control) and **Remote Terminal** (browser-based interactive shell). Each is a separate session type created through the same `/remote/sessions` API. File movement between the technician and the device is handled by the device Files tab (the system-tools file browser), not by a remote session.
+Breeze provides two real-time access capabilities for managed devices: **Remote Desktop** (interactive screen viewing and control) and **Remote Terminal** (browser-based interactive shell). Each is a separate session type created through the same `/remote/sessions` API. File movement between the technician and the device is handled by the **File Browser** tab of **Remote Tools** on the device page, not by a remote session.
 
 Remote desktop sessions use WebRTC as the primary transport. The Breeze server acts as a signaling relay during connection setup — it brokers the initial SDP offer/answer exchange and ICE candidate negotiation between the native viewer app and the device agent. Once the peer-to-peer connection is established, video, audio, and input data flow directly between the viewer and the agent and do not transit the Breeze server.
 
@@ -22,7 +22,7 @@ If WebRTC negotiation fails even with TURN (e.g., TURN is misconfigured or unrea
 
 ## Remote Desktop
 
-Remote Desktop streams the device's screen to your browser and forwards your mouse and keyboard input back to the device in real time, giving you full interactive control as if you were physically present at the machine.
+Remote Desktop streams the device's screen to the Breeze Viewer app on your computer and forwards your mouse and keyboard input back to the device in real time, giving you full interactive control as if you were physically present at the machine.
 
 ### Starting a desktop session
 
@@ -30,31 +30,52 @@ Remote Desktop streams the device's screen to your browser and forwards your mou
 
 1. Navigate to **Devices & Assets**, locate the target device, and open its detail page.
 
-2. Click **Connect** and select **Desktop**.
+2. Click **Connect Desktop**. In the **Devices & Assets** list, the same action is **Connect** on the device's row.
 
-3. A fullscreen viewer opens once the WebRTC connection is active.
+3. The session opens in the Breeze Viewer app. If the viewer does not open, the page shows **Viewer didn't open?** with a download button for your computer.
 
    The first time the Breeze Viewer on a computer connects to a Breeze server, it asks first. The dialog shows the server's address (for example `https://breeze.example.com`) and says it is the first connection from this computer. Choose **Connect** only if that is your Breeze address and you just started the session; **Cancel** is the default and sends nothing. The viewer remembers the server for your user account on that computer, so later sessions open without asking. After upgrading the viewer, expect this question once for each server you use.
 
 4. Mouse movement and clicks are captured and relayed to the device in real time.
 
-5. Keyboard input is forwarded directly — use the **Release Input** button or press **Escape** (if configured) to return control to your browser.
+5. Keyboard input goes to the device while the viewer window has focus. To watch without sending input, turn on **More options → View only**.
 
 </Steps>
 
+### Installing the Breeze Viewer the first time
+
+**Connect Desktop** opens the session in the Breeze Viewer, an app on your own computer. If the viewer does not open within about 8 seconds, the console shows the card **Viewer didn't open?** with the steps for your system:
+
+<Steps>
+
+1. Download the viewer from the card. This ends the waiting connection attempt, and the card says so. The card stays open with the steps.
+
+2. Install it:
+
+   - **Windows:** open the downloaded file and follow the installer.
+   - **macOS:** open the downloaded file, drag Breeze Viewer to Applications and open it once.
+   - **Linux:** make the download executable and run it once. See [Linux viewer (AppImage)](#linux-viewer-appimage).
+
+3. Press **Connect Desktop** again. If you had picked **Built-in viewer** from the menu beside the button, pick it again.
+
+</Steps>
+
+The card stays until you close it or the session starts. If the viewer did open, for example with its question about a first connection, you can close the card; the session is not affected.
+
 ### Connection flow
 
-The browser and device negotiate a WebRTC peer-to-peer connection through the Breeze server:
+The Breeze Viewer and the device negotiate a WebRTC peer-to-peer connection through the Breeze server:
 
 1. `POST /remote/sessions` with `type: "desktop"` — creates the session record.
-2. `GET /remote/ice-servers` — retrieve STUN/TURN server configuration.
-3. `POST /remote/sessions/:id/offer` — send the SDP offer from the browser.
-4. The authenticated device agent returns its answer and any endpoint consent verdict over its command-result channel.
-5. `POST /remote/sessions/:id/ice` — exchange ICE candidates.
-6. `POST /remote/sessions/:id/ws-ticket` — mint a one-time WebSocket ticket.
-7. Connect via WebSocket using the ticket.
+2. `POST /remote/sessions/:id/desktop-connect-code` — mints a one-time code. The console passes it to the viewer in a `breeze://` link.
+3. `POST /desktop-ws/connect/exchange` — the viewer exchanges the code for its own access to the session.
+4. `GET /desktop-ws/:id/viewer/ice-servers` — retrieve STUN/TURN server configuration.
+5. `POST /desktop-ws/:id/viewer/offer` — send the SDP offer from the viewer.
+6. The authenticated device agent returns its answer and any endpoint consent verdict over its command-result channel.
+7. `POST /desktop-ws/:id/viewer/ice` — exchange ICE candidates.
+8. For the WebSocket fallback only: `POST /desktop-ws/:id/viewer/ws-ticket` mints a one-time ticket, and the viewer connects to `/desktop-ws/:id/ws` with it.
 
-Once the P2P connection is active, screen data flows directly between the browser and the agent.
+Once the P2P connection is active, screen data flows directly between the viewer and the agent.
 
 ### Session lease and revocation
 
@@ -72,7 +93,7 @@ The agent holds a short lease and renews it about every 25 seconds over its exis
 
 The MFA check evaluates the role's *actual, effective* MFA policy, not just its raw flag — a Partner Admin who hasn't enrolled an MFA factor no longer has their desktop sessions revoked when MFA isn't actually required by policy.
 
-If any of those checks fails, the session ends within about half a minute: the agent stops capture and input, the viewer shows **Session ended: access revoked**, and the session record is marked disconnected. Removing a technician's membership or changing their role now ends their live sessions immediately as well, rather than only blocking the next one.
+If any of those checks fails, the session ends within about half a minute: the agent stops capture and input, the viewer shows **Session ended** with the reason (for example *Your access to this session was revoked.*), and the session record is marked disconnected. Removing a technician's membership or changing their role now ends their live sessions immediately as well, rather than only blocking the next one.
 
 **Signing out.** When a technician signs out of the Breeze console, their remote sessions end on every device: a direct (WebRTC) desktop at once or at the next lease renewal, and the viewer shows **You signed out, so the session ended.** When the console signs them out for inactivity, a direct desktop in the viewer app goes on, because they may be working in it while the console is idle; sessions that run through the server (terminal, the WebSocket fallback, VNC and web tunnels) end. If the connection of that desktop drops, sign in and connect again. A script that signs a person out has to send `"trigger": "user_request"` to `POST /auth/logout` for this. Signing out of the phone app ends the sessions of that phone only.
 
@@ -81,18 +102,18 @@ With agents from this release on, the WebSocket (JPEG) fallback keeps the same l
 If the server is briefly unreachable, the session is **not** dropped — the agent tolerates about 90 seconds of failed renewals before ending the session on its own. That way a short API or network hiccup does not disconnect anyone, while a device that genuinely cannot reach Breeze cannot hold a remote-control session open indefinitely.
 
 <Aside type="caution">
-  **Agent update required.** Only agents that support session leases and the session start fence (v0.114.0 and later) can start a remote desktop session. If you click **Connect → Desktop** and see *"Remote desktop needs an agent update on this device"*, the agent has not yet reported lease support — agents update themselves automatically, so this normally clears within one heartbeat interval (about a minute). If you pin agent versions in a self-hosted deployment, update the pinned build before your technicians will be able to start desktop sessions again. Remote Terminal, the Files tab, and every other remote tool are unaffected.
+  **Agent update required.** Only agents that support session leases and the session start fence (v0.114.0 and later) can start a remote desktop session. If you click **Connect Desktop** and see *"Remote desktop needs an agent update on this device"*, the agent has not yet reported lease support — agents update themselves automatically, so this normally clears within one heartbeat interval (about a minute). If you pin agent versions in a self-hosted deployment, update the pinned build before your technicians will be able to start desktop sessions again. Remote Terminal, the **File Browser** tab, and every other remote tool are unaffected.
 </Aside>
 
 ### Session time limits
 
-Every remote desktop session has a hard limit of **12 hours**, enforced both by the server and independently by the agent. A remote-access configuration policy can shorten it through **Max session duration**, but nothing can extend it past 12 hours.
+Every remote desktop session has a hard limit of **12 hours**, enforced both by the server and independently by the agent. A remote-access configuration policy sets it through **Max Session Duration (hours)** (1, 2, 4, 8 or 12), but nothing can extend it past 12 hours. A device with no remote-access policy has a limit of 8 hours.
 
 <Aside type="note">
   "Unlimited" is no longer a valid setting. A policy that stored `0` (formerly "no maximum") or a value above 12 hours now behaves as 12 hours, and saving a new value outside the 1–12 hour range is rejected. Existing policies keep working — they are simply capped.
 </Aside>
 
-The separate **Idle timeout** ends a desktop session after that many minutes with no mouse or keyboard input from the viewer. A device with no remote-access policy uses the Breeze Defaults value of **30 minutes**, and so does a policy that does not set an idle timeout. The policy editor offers 1, 2, 5, 10, 15 or 30 minutes. A policy written through the API or the AI tools accepts 1 to 1,440 minutes, and `0` means "no idle timeout". If the policy lookup itself fails when a session starts (for example, a database error), the session gets a restrictive fallback instead: clipboard off in both directions and a 5-minute idle timeout.
+The separate **Idle Timeout (minutes)** setting ends a desktop session after that many minutes with no mouse or keyboard input from the viewer. A device with no remote-access policy uses the Breeze Defaults value of **30 minutes**, and so does a policy that does not set an idle timeout. The policy editor offers 1, 2, 5, 10, 15 or 30 minutes. A policy written through the API or the AI tools accepts 1 to 1,440 minutes, and `0` means "no idle timeout". If the policy lookup itself fails when a session starts (for example, a database error), the session gets a restrictive fallback instead: clipboard off in both directions and a 5-minute idle timeout.
 
 ### Windows Session 0 Support
 
@@ -132,7 +153,7 @@ The same session broker architecture extends to macOS and Linux. When the agent 
 In headless mode, all desktop and screenshot commands are routed through IPC to the Breeze Assist process running in the user's desktop session, rather than attempting direct screen capture which would silently fail. The Helper handles screen capture using platform-native APIs (Core Graphics on macOS, X11 on Linux).
 
 <Aside type="caution" title="Wayland sessions are not supported yet">
-  Remote desktop and screenshots on Linux require an X11 session. Wayland-only sessions -- the default GNOME and KDE sessions on current Ubuntu and Fedora releases, and wlroots compositors such as Hyprland and Sway -- cannot be captured. When the device has no X11 display at all, the device page reports **Wayland Unsupported** and the **Connect Desktop** button is disabled. On compositors that run XWayland for legacy apps, the agent may attach to that XWayland display instead, so a session can connect but shows only X11 application windows rather than the desktop. Terminal, scripts, and monitoring are unaffected either way. Where the login screen offers an X11 session, selecting it restores remote desktop. See [Supported Linux Distributions](/agents/installation/#supported-linux-distributions).
+  Remote desktop and screenshots on Linux require an X11 session. Wayland-only sessions -- the default GNOME and KDE sessions on current Ubuntu and Fedora releases, and wlroots compositors such as Hyprland and Sway -- cannot be captured. When the device has no X11 display at all, the **Details** tab of the device page reports **Wayland Unsupported**, and the desktop button is disabled and reads **Desktop Unavailable**. On compositors that run XWayland for legacy apps, the agent may attach to that XWayland display instead, so a session can connect but shows only X11 application windows rather than the desktop. Terminal, scripts, and monitoring are unaffected either way. Where the login screen offers an X11 session, selecting it restores remote desktop. See [Supported Linux Distributions](/agents/installation/#supported-linux-distributions).
 </Aside>
 
 <Aside>
@@ -175,9 +196,9 @@ By default, when a technician starts a remote desktop session the person sitting
 
 | Mode | What the end user experiences |
 |------|-------------------------------|
-| **Off** | Nothing is shown. The session starts silently. |
-| **Notify** *(default)* | A desktop notification appears — "*Jordan Lee connected to your computer*" — and the session begins immediately. No approval is required. |
-| **Consent** | A dialog asks the user to **Allow** or **Deny** before the technician can see the screen. The technician's view does not start until the user allows it. |
+| **Off — connect silently** | Nothing is shown. The session starts silently. |
+| **Notify — show a connection notice** *(default)* | A desktop notification appears — "*Jordan Lee connected to your computer*" — and the session begins immediately. No approval is required. |
+| **Require consent — the user must approve** | A dialog asks the user to **Allow** or **Deny** before the technician can see the screen. The technician's view does not start until the user allows it. |
 
 When a session is active, a small indicator ("*Jordan Lee is connected*" with a live timer) is shown at the top of the user's screen for the duration of the session, and a "*Remote session ended*" notice appears when the technician disconnects. Both can be turned off per policy. The on-screen indicator is drawn on Windows, and by Breeze Assist on macOS (Assist does not connect to the agent on Linux yet, see [#13233](https://github.com/LanternOps/breeze/issues/13233)). **Without Breeze Assist, macOS and Linux have no indicator at all**: the user sees the start and end notices only.
 
@@ -185,7 +206,7 @@ With the `remote.session` prompt kind enabled (see [What End Users See](/feature
 
 **What the end user sees in Consent mode**
 
-The prompt asks the user to allow or deny the remote session, naming the technician (to the level set by *Technician identity shown*) and their organization. It is drawn by one of two renderers, and which one appears depends on whether Breeze Assist is running in the user's session:
+The prompt asks the user to allow or deny the remote session, naming the technician (to the level set by **Technician identity**) and their organization. It is drawn by one of two renderers, and which one appears depends on whether Breeze Assist is running in the user's session:
 
 | Renderer | When it is used | What it looks like |
 |----------|-----------------|--------------------|
@@ -194,7 +215,7 @@ The prompt asks the user to allow or deny the remote session, naming the technic
 
 Consent mode therefore works without Breeze Assist. Both renderers show a **30-second countdown** (the API ships the length with the session start). The countdown starts only once the prompt is confirmed on screen, and the technician's view does not start until the user answers.
 
-**Deny is the default button on both renderers**, so a stray Enter keypress never grants access. (Native dialogs defaulted to Yes / Allow on agents released before this was changed in [#10187](https://github.com/LanternOps/breeze/issues/10187); update the agent to get the Deny default.) If the user doesn't answer in time, the dialog closes itself and Breeze applies the policy's fallback on Windows (see *When consent can't be asked* below); on macOS and Linux an unanswered prompt is refused, because they can't tell whether the screen was locked. A prompt that expired while the session was locked or disconnected counts as "could not be shown", not as unanswered.
+**Deny is the default button on both renderers**, so a stray Enter keypress never grants access. (Native dialogs defaulted to Yes / Allow on agents released before this was changed in [#10187](https://github.com/LanternOps/breeze/issues/10187); update the agent to get the Deny default.) If the user doesn't answer in time, the dialog closes itself and Breeze applies the policy's fallback on Windows (see **If no one can respond** below); on macOS and Linux an unanswered prompt is refused, because they can't tell whether the screen was locked. A prompt that expired while the session was locked or disconnected counts as "could not be shown", not as unanswered.
 
 A session is refused most commonly when someone is signed in and **neither** renderer can reach them: Breeze Assist is not running and the user helper cannot draw a native dialog (for example a Linux session with no display or without `zenity`).
 
@@ -202,12 +223,12 @@ A session is refused most commonly when someone is signed in and **neither** ren
 
 | Setting | Options | Default | Effect |
 |---------|---------|---------|--------|
-| Session prompt mode | Off / Notify / Consent | **Notify** | Whether the user is notified and/or must consent. |
-| When consent can't be asked | Proceed / Block | **Block** | What happens when **no one is signed in** to the session being viewed, or when the signed-in user doesn't respond in time. **Block** refuses the session; **Proceed** connects anyway and must be chosen explicitly. Policies saved before Block became the default keep the value they stored, including **Proceed**; check them if you want the new behaviour. An explicit **Deny** always blocks regardless of this setting. With current agents, a session where someone **is** signed in but the prompt can't be shown to them (neither Breeze Assist nor the native dialog can reach them) is always refused, whatever this is set to. |
-| Notify on session end | On / Off | **On** | Whether the "session ended" notice is shown. |
-| Show active-session indicator | On / Off | **On** | Whether the top-of-screen indicator appears during the session. |
-| Let the user end the session | On / Off | **On** | Whether the person at the device can end the session from the active-session indicator, after a confirmation. Unavailable while **Show active-session indicator** is off. See *Ending a session from the device* below. |
-| Technician identity shown | Name & email / Name only / Generic | **Name & email** | How much of the technician's identity is revealed to the end user, in the prompt and the notices. **Name & email** shows both, **Name only** omits the address, and **Generic** shows "*A technician*" with no name or email. |
+| **Session prompt** | Off — connect silently / Notify — show a connection notice / Require consent — the user must approve | **Notify** | Whether the user is notified and/or must consent. |
+| **If no one can respond** | Proceed with the session / Block the session | **Block the session** | What happens when **no one is signed in** to the session being viewed, or when the signed-in user doesn't respond in time. **Block** refuses the session; **Proceed** connects anyway and must be chosen explicitly. Policies saved before Block became the default keep the value they stored, including **Proceed**; check them if you want the new behaviour. An explicit **Deny** always blocks regardless of this setting. With current agents, a session where someone **is** signed in but the prompt can't be shown to them (neither Breeze Assist nor the native dialog can reach them) is always refused, whatever this is set to. |
+| **Session-ended notice** | On / Off | **On** | Whether the "session ended" notice is shown. |
+| **Active-session indicator** | On / Off | **On** | Whether the top-of-screen indicator appears during the session. |
+| **Let the user end the session** | On / Off | **On** | Whether the person at the device can end the session from the active-session indicator, after a confirmation. Unavailable while **Active-session indicator** is off. See *Ending a session from the device* below. |
+| **Technician identity** | Name and email / Name only / Generic ("A technician") | **Name and email** | How much of the technician's identity is revealed to the end user, in the prompt and the notices. **Name and email** shows both, **Name only** omits the address, and **Generic ("A technician")** shows no name or email. Your MSP's name is always shown. |
 
 **Assigned through a dynamic group keyed on device-reported fields**
 
@@ -220,11 +241,11 @@ With **Let the user end the session** on, the active-session indicator offers **
 The policy field is `allow_user_end_session` (default on) on the Remote Access feature. This button is part of the newer on-device session indicator, which is opt-in: it appears only once your administrator enables the `remote.session` prompt kind with [`PROMPT_HOST_ENABLED_KINDS`](/deploy/environment/#agent-connection-switches). Nothing is enabled by default, so until then the setting has no effect on devices.
 
 <Aside>
-  These surfaces are drawn in the signed-in user's desktop session by Breeze Assist or, when Assist isn't running, by the Breeze user helper's native dialogs. On an unattended machine (no user signed in), there is no one to notify or ask — in **Consent** mode, Breeze then applies the *"When consent can't be asked"* fallback. With **Block** (the default), a Consent-mode session to an unattended or headless machine is refused; choose **Proceed** on the policy for machines that must accept sessions with nobody there to answer. If a user is signed in but neither can show them the prompt, current agents refuse the session instead of connecting without asking. Only Windows reports whether the screen is locked, so on macOS and Linux a prompt that times out is refused.
+  These surfaces are drawn in the signed-in user's desktop session by Breeze Assist or, when Assist isn't running, by the Breeze user helper's native dialogs. On an unattended machine (no user signed in), there is no one to notify or ask — with **Require consent**, Breeze then applies the **If no one can respond** fallback. With **Block** (the default), a Consent-mode session to an unattended or headless machine is refused; choose **Proceed** on the policy for machines that must accept sessions with nobody there to answer. If a user is signed in but neither can show them the prompt, current agents refuse the session instead of connecting without asking. Only Windows reports whether the screen is locked, so on macOS and Linux a prompt that times out is refused.
 </Aside>
 
 <Aside type="note">
-  **Upgrade behavior:** Because the default prompt mode is **Notify**, devices with Breeze Assist installed begin showing a start notice for remote sessions after upgrade. To restore silent behavior, set the **Remote Access** feature on a Configuration Policy to prompt mode **Off**.
+  **Upgrade behavior:** Because the default prompt mode is **Notify**, devices with Breeze Assist installed begin showing a start notice for remote sessions after upgrade. To restore silent behavior, set the **Remote Access** feature on a Configuration Policy to **Session prompt: Off — connect silently**.
 </Aside>
 
 Every consent outcome is audit logged — granted, denied, blocked, or bypassed — with the reason (for example `no_user_session` when nobody is signed in, or `helper_unreachable` when a signed-in user could not be asked) and, from current agents, whether the prompt was shown (`consentOutcome`) whether anyone was signed in (`consentOccupancy`), and which renderer was asked to show the prompt (`consentRenderer`: `assist` or `native`, recorded even when the prompt could not be shown). The renderer needs an agent and server that both include it; an older server never receives it. Each consent audit entry also records `consentProtocol`: `2` for current agents, `1` for older agents that do not report these fields.
@@ -249,27 +270,27 @@ From the 0.128.0 agent, a Windows device with no hardware encoder where the Open
 
 Some macOS devices and scenarios — older releases, certain hardware configurations, or sessions started at the login screen — cannot use WebRTC remote desktop. Breeze auto-detects these situations and falls back to VNC via the built-in macOS Screen Sharing service.
 
-In the **Breeze Viewer** desktop app, you can switch between WebRTC and VNC transports inside the same session window. If WebRTC degrades or fails, the viewer hands off to VNC without closing the window or losing your place. When conditions improve, you can switch back. From the web app, the **Remote Desktop** button hands off to the viewer via a deep link when VNC is the right transport, so the experience is consistent whether you start from the browser or the app.
+In the **Breeze Viewer** desktop app, you can switch between WebRTC and VNC transports inside the same session window. If WebRTC degrades or fails, the viewer hands off to VNC without closing the window or losing your place. When conditions improve, you can switch back. From the web app, the **Connect Desktop** button hands off to the viewer via a deep link when VNC is the right transport, so the experience is consistent whether you start from the browser or the app.
 
 When the fallback activates, the system tunnels VNC through the agent connection. When you disconnect, the VNC password is cleared — no credentials persist on the device.
 
 <Aside type="note">
-  The agent no longer disables Apple Remote Management on startup. If you use Screen Sharing alongside Breeze, it stays enabled. VNC fallback behavior is controlled by the `manageRemoteManagement` Configuration Policy flag (off by default). When VNC is needed and Screen Sharing is not already enabled, the agent returns an informative error asking you to enable the policy or enable Screen Sharing manually on the device.
+  The agent no longer disables Apple Remote Management on startup. If you use Screen Sharing alongside Breeze, it stays enabled. VNC fallback behavior is controlled by **VNC Relay (macOS)** on the **Remote Access** feature of a configuration policy. It is on for devices with no remote-access policy, and off when you first configure the feature on a policy. When VNC is needed and Screen Sharing is not already enabled, the agent returns an informative error asking you to enable the policy or enable Screen Sharing manually on the device.
 </Aside>
 
 ### Session Switcher
 
-A dropdown in the remote desktop toolbar shows all active user sessions on the target device. Click a session to switch to it — there is no need to disconnect and reconnect.
+When the target device has two or more user sessions, a dropdown in the remote desktop toolbar shows them. It is offered on WebRTC sessions only. Click a session to switch to it — there is no need to disconnect and reconnect.
 
 This is particularly useful on multi-user Windows servers and macOS machines with multiple logged-in users. If the switch fails for any reason, the viewer automatically recovers the previous session.
 
 ### OS Keyboard Shortcuts
 
-The viewer toolbar includes a keyboard shortcut menu that adapts to the target device's operating system:
+The **Send Keys** menu in the viewer toolbar adapts to the target device's operating system:
 
 - **Windows**: Ctrl+Alt+Del, Win+L, Win+R, and other system shortcuts
 - **macOS**: Cmd+Option+Esc, Cmd+Q, and other macOS shortcuts
-- **Linux**: Ctrl+Alt+Backspace and other Linux shortcuts
+- **Linux**: Ctrl+Alt+Del, Ctrl+Alt+T, Alt+Tab, Alt+F4, Super+L and Super+E
 
 Select a shortcut from the menu to inject it into the remote session. This avoids the problem of your local operating system intercepting the key combination before it reaches the viewer.
 
@@ -310,6 +331,9 @@ The toolbar's **More options** menu (v0.123.0+) adds:
 | **Stats overlay** | Shows round-trip time, frame rate, bitrate, packet loss, codec and connection path. Off by default. |
 | **Copy screenshot** / **Save screenshot** | Captures the current frame to your clipboard, or saves it as a PNG in your Pictures folder (Downloads if there is none). Screenshots stay on your machine and are never uploaded. |
 | **Fit to window** / **100% (scroll)** | Scales the remote screen to the window, or shows it at one remote pixel per screen point with scrollbars. |
+| **Release stuck keys** | Releases keys and mouse buttons that seem stuck down on the remote. |
+| **Remote audio** | Turns the device's sound on or off. Shown only when the session has an audio track. |
+| **Remote cursor** | Shows the remote mouse pointer. WebRTC sessions only. |
 
 Scaling and audio are remembered per device, along with keyboard mode. These preferences are stored by the Breeze Viewer on your computer and are never sent to Breeze.
 
@@ -350,7 +374,7 @@ On Windows the desktop session runs as SYSTEM, which cannot read the image forma
 
 WebRTC remote desktop cannot control a Mac at the login window. macOS blocks remote keyboard and mouse input there for third-party agents, so a session would show the login screen while ignoring every click and keystroke. The agent therefore refuses to start a WebRTC session while the Mac is at the login window:
 
-- If **VNC Relay** is enabled in the device's configuration policy, **Connect Desktop** opens VNC Relay instead. VNC Relay drives the login screen through macOS Screen Sharing, so you can sign in remotely.
+- If **VNC Relay (macOS)** is enabled in the device's configuration policy, **Connect Desktop** opens VNC Relay instead. VNC Relay drives the login screen through macOS Screen Sharing, so you can sign in remotely.
 - If VNC Relay is not enabled, Connect Desktop explains that the Mac is at the login window and how to enable VNC Relay. The Breeze Viewer shows the same reason if it was already open.
 - If a user signs out during a session, the session ends with the same explanation instead of continuing as video only. Reconnect with VNC Relay, or connect again after a user signs in.
 
@@ -368,7 +392,7 @@ Network Proxy lets you access web-based admin UIs on an agent's local network wi
 
 3. In the **Proxy to `ip:port`** popover, check the port and protocol, for example **443 · HTTPS**. If the device has more than one page, choose one. A port that the scan has not checked for a web page says so, and there you can change the protocol. Then pick the agent to proxy **through**. This defaults to the agent that discovered the device on its network — not any device you've linked to this asset for identity purposes, since bridging traffic through the identity-linked device would be a loopback. Choose a different online agent if needed. If the scan could not verify the certificate of the device for this address, the popover says so. This is common for printers, iLO/IPMI, and switches: the certificate can be self-signed, or name a host instead of the IP address. Check **Allow self-signed certificate** to connect; the box is never checked for you, and closing the popover clears it. If the device was last seen more than a day ago, the popover shows when.
 
-4. Click **Connect**. The LAN device's web UI opens in a new tab.
+4. Click **Connect**. The LAN device's web UI opens in a new tab. The agent you connect through must be at the same site as the device. If a configuration policy sets **Remote Access** for that agent, **Enable proxy through managed devices** must be on; it is off when you first configure the feature.
 
 </Steps>
 
@@ -388,7 +412,7 @@ If your administrator has set up a dedicated tunnel domain, a partner can turn o
 
 **Session lifetime:**
 
-A proxy session stays alive as long as it's actively used: each request slides the session's expiry forward, so there's no fixed cutoff while you're working — up to an absolute cap of 12 hours from when the session started. If the session sits idle for 10 minutes with no requests, it stops sliding and the page shows a **Session expired — Reconnect** state instead of silently failing behind the scenes. Clicking **Reconnect** reloads the embedded page from scratch, so any in-progress form state on the target device's own web UI (for example, a partially filled-out printer configuration page) is lost — save your work on the target's UI before stepping away for a while.
+A proxy session stays alive as long as it's actively used: each request slides the session's expiry forward, so there's no fixed cutoff while you're working — up to an absolute cap of 12 hours from when the session started. If the session sits idle for about 5½ minutes with no requests, the page shows **Session expired** with a **Reconnect** button. After 10 idle minutes the session itself ends. Clicking **Reconnect** reloads the embedded page from scratch, so any in-progress form state on the target device's own web UI (for example, a partially filled-out printer configuration page) is lost — save your work on the target's UI before stepping away for a while.
 
 #### When a page does not open
 
@@ -410,7 +434,7 @@ If the agent on the bridge computer itself does not answer, or reports an error 
 
 **Security model:**
 
-- **Default-deny allowlists** control which destinations agents can proxy to. Configure allowlists per-site in **Organizations → (organization) → Settings → Remote Access**. Connecting through the popover automatically allowlists the single `ip:port` you connected to — it does not open the whole host.
+- **Default-deny allowlists** control which destinations agents can proxy to. Configure allowlists per-site in **Organizations → (organization) → Settings → Remote Access**: open the site, then click **Add Rule** under **Destination Allowlist**. Connecting through the popover automatically allowlists the single `ip:port` you connected to — it does not open the whole host.
 - **Source IP restrictions** limit which users or networks can open proxy sessions.
 - Idle timeout and an absolute 12-hour session cap apply to prevent long-lived, unattended sessions.
 - A built-in SSRF-safe blocklist prevents proxying to internal metadata endpoints and loopback addresses.
@@ -443,9 +467,9 @@ Wake-on-LAN powers on an offline device from the Breeze dashboard without visiti
 
 1. Go to **Devices & Assets** and open the offline device's detail page.
 
-2. Click **Actions** and select **Wake**.
+2. Click **Wake** at the top of the page. In the **Devices & Assets** list, **Wake** is in the row's menu.
 
-3. Breeze automatically chooses an online relay agent at the target's site and subnet, sends the magic packet, and reports the relay device and MAC addresses attempted.
+3. Breeze automatically chooses an online relay agent at the target's site and subnet, sends the magic packet, and reports the relay device and the broadcast address. The page then watches for the device for 4 minutes and says if it did not come online.
 
 </Steps>
 
@@ -482,35 +506,34 @@ The **Device status** panel on the tab counts the devices the policy governs by 
 
 ### Pluggable Remote-Desktop Launcher
 
-By default, **Connect → Desktop** opens the built-in Breeze WebRTC desktop session. MSPs that standardise on a third-party tool (RustDesk, ScreenConnect, TeamViewer, AnyDesk, and similar) can configure Breeze to hand off to that tool instead, per partner.
+By default, **Connect Desktop** opens the built-in Breeze WebRTC desktop session. MSPs that standardise on a third-party tool (RustDesk, ScreenConnect, TeamViewer, AnyDesk, and similar) can configure Breeze to hand off to that tool instead, per partner.
 
 **Configuring a provider:**
 
 <Steps>
 
-1. Go to **Organizations**, open the organization, select **Settings**, then open **Remote Access** (under Security & Access; partner-level access required).
+1. Go to **Settings → Partner → Remote Access** and find **Remote-Tool Providers** (partner-level access required).
 
 2. Keep the built-in WebRTC desktop session (the default, which cannot be deleted), or click **Add provider**.
 
-3. Give the provider a name and a launch-URL template. The template supports placeholders that Breeze substitutes at click time:
+3. Enter a **Display name** and a **URL template**. The template must contain `{id}`. It supports placeholders that Breeze substitutes at click time:
    - `{id}` — the device's per-tool identifier, read from a device custom field
    - `{password}` — an optional preset password (URL-encoded automatically)
-   - `{customFieldKey}` — the value of any device custom field by key
 
    Example: `rustdesk://{id}?password={password}` or `https://acme.screenconnect.com/Host#Access///{id}/Join`.
 
-4. Specify the custom-field key that holds each device's identifier (for example `rustdesk_id`), and optionally a preset password. Mark the provider **Enabled**, and **Default** if it should replace the built-in launcher.
+4. In **Custom field key**, enter the key that holds each device's identifier (for example `rustdesk_id`), and optionally a **Preset password**. Mark the provider **Enabled**, and **Default** if it should replace the built-in launcher.
 
 </Steps>
 
-Each device then needs that custom field populated with its identifier for the tool. When a user clicks **Connect → Desktop**, Breeze substitutes the values and either opens the URL in a new browser tab (`http`/`https`) or hands it to the operating system's protocol handler (any other scheme, e.g. `rustdesk://`). If the launcher can't issue a URL — provider disabled, no provider configured, device is missing the required custom field, or the resolved URL fails the scheme check — the UI surfaces the specific reason instead of silently falling back to WebRTC, so you can fix the configuration rather than guess why a click did nothing.
+Each device then needs that custom field populated with its identifier for the tool. When a user clicks **Connect Desktop**, Breeze substitutes the values and either opens the URL in a new browser tab (`http`/`https`) or hands it to the operating system's protocol handler (any other scheme, e.g. `rustdesk://`). If the default provider is disabled, has no URL template, or the device is missing the required custom field, Breeze shows the specific reason and opens the built-in desktop session instead. If the resolved URL fails the scheme check, Breeze shows an error and opens nothing. With no provider configured, the built-in session opens without a message.
 
 **Security:**
 
 - Launch URLs are validated against an allowed-scheme list both when the template is saved and again when the URL is issued. Dangerous schemes (`javascript:`, `data:`, `vbscript:`, `file:`, `about:`, `chrome:`, `jar:`, `blob:`, `view-source:`, `filesystem:`) are rejected.
 - Preset passwords are stored server-side only and are never embedded in the web bundle or earlier API responses. The launch URL is issued one-shot in response to an explicit user click and each issuance is audit logged.
 
-**Per-technician preference.** Each technician can pick their own remote tool from the tenant's enabled providers under **Settings → Profile → Preferred remote tool**. The preference only selects among providers the partner has already configured — it can never add one — and only affects that user's own **Connect → Desktop** clicks. If the chosen provider is later disabled or deleted, launches fall back to the tenant default. The chooser is hidden from users without remote-access permission.
+**Per-technician preference.** Each technician can pick their own remote tool from the tenant's enabled providers under **Settings → My profile → Preferred remote tool**. The preference only selects among providers the partner has already configured — it can never add one — and only affects that user's own **Connect Desktop** clicks. If the chosen provider is later disabled or deleted, launches fall back to the tenant default. The chooser is hidden from users without remote-access permission.
 
 **Choosing a tool per click.** When a device can be opened with more than one tool, the **Connect Desktop** button on the device page and on Remote Tools becomes a split button. The main part does what it always did: it launches your preferred tool, or the tenant default, or the built-in viewer when neither applies (hover it to see which). The arrow next to it lists the other tools this device can use plus **Built-in viewer**, so you can pick AnyDesk for one session and the built-in viewer for the next without changing any setting. A tool appears in the list only when it is enabled and the device has its identifier custom field filled in. As with the preference, a pick only selects among the tools the partner has configured. If the tool was disabled after the page loaded, Breeze tells you it is no longer available and does not launch a different tool instead. The list appears only for users with remote-access permission, and only on the full-size button. On a phone, **Connect Desktop** is in the device page's **More actions** menu, whose button reads **Actions** there, and opens the preferred tool.
 
@@ -528,9 +551,9 @@ On Windows, terminal sessions use the modern **ConPTY** pseudo-console API, so c
 
 1. Navigate to **Devices & Assets**, locate the target device, and open its detail page.
 
-2. Click **Connect** and select **Terminal**.
+2. Click **Remote Tools** and open the **Terminal** tab. In the **Devices & Assets** list, you can also choose **Remote Terminal** in the row's menu.
 
-3. A browser terminal window opens. Wait for the **connected** indicator in the toolbar before typing — the terminal is ready only after the WebRTC P2P connection is fully established and the agent confirms the PTY is open. Until the device's shell answers, the toolbar says **Waiting for the device...**.
+3. The terminal opens in the page. Wait for **Connected** in the toolbar before typing — the terminal is ready only after the agent confirms the PTY is open. Until the device's shell answers, the toolbar says **Waiting for the device...**.
 
 4. Resizing the browser window (or the terminal pane) automatically adjusts the PTY dimensions on the device.
 
@@ -538,13 +561,11 @@ On Windows, terminal sessions use the modern **ConPTY** pseudo-console API, so c
 
 ### Connection flow
 
-The connection flow is identical to Remote Desktop:
+Terminal data goes through the Breeze server over a WebSocket, not over WebRTC:
 
 1. `POST /remote/sessions` with `type: "terminal"` — creates the session record.
-2. `GET /remote/ice-servers` — retrieve STUN/TURN configuration.
-3. `POST /remote/sessions/:id/offer` — send the SDP offer.
-4. `POST /remote/sessions/:id/ws-ticket` — mint the WebSocket ticket.
-5. Connect via WebSocket using the ticket.
+2. `POST /remote/sessions/:id/ws-ticket` — mint the one-time WebSocket ticket.
+3. Connect to `/remote/sessions/:id/ws` with the ticket.
 
 ---
 
@@ -554,21 +575,21 @@ Quick Support connects you to a machine that runs **no permanently enrolled agen
 
 <Steps>
 
-1. On **Fleet → Remote Access → Quick Support**, create a session. Optionally attribute it to a customer organization and add a label (e.g. "Contoso — CFO laptop"). Attribution is for reporting only; it does not grant or change access to that customer's data.
+1. On **Fleet → Remote Access → Quick Support**, click **New support session**. Optionally choose an **Organization** and enter a **Reference label** (e.g. "Contoso — CFO laptop"), then click **Generate code**. Attribution is for reporting only; it does not grant or change access to that customer's data.
 
 2. Breeze returns a one-time code (`234-567-892`) and a link. Codes are digits only (2–9, with no 0 or 1) and displayed in groups of three so they read cleanly over the phone. The code works once and expires in 15 minutes; a countdown shows the time left. Codes issued before v0.105.0 that contain letters remain redeemable.
 
 3. Send the link or read the code out. The end user opens the link, downloads the client, and runs it. The code is embedded in the download's filename, so they normally never type it — the landing page also accepts manual code entry if they arrive without one.
 
-4. When the client connects, the session becomes **Ready** and a Connect button appears. From there it is an ordinary remote desktop session.
+4. When the client connects, the session shows **Ready to connect** and the **Connect Desktop** button appears. From there it is an ordinary remote desktop session.
 
-5. **End session** revokes the client's credentials, tells it to remove itself, and drops its connection.
+5. **End session** asks **End this live session?** once the client has joined. It revokes the client's credentials, tells it to remove itself, and drops its connection.
 
 </Steps>
 
-The search, the filters and the page of the session history are part of the address, so you can bookmark or share a filtered list.
+**Recent support sessions** lists the newest sessions. Click **Show more** for older ones.
 
-Clicking a row in the session history re-opens a live detail panel for that session — you can connect to (or end) a still-active session from history.
+Clicking a row in **Recent support sessions** re-opens a live detail panel for that session — you can connect to (or end) a still-active session from there.
 
 **The code stays visible while the session waits.** Until the end user redeems it, the code stays on the session's row in the Quick Support list, and the detail panel shows it with the link and copy buttons for both, so reloading or leaving the page no longer means starting over. The code disappears as soon as the end user redeems it, you end the session, or it expires. Only technicians who can create Quick Support sessions for your partner see it (the `remote:access` permission, with partner scope).
 
@@ -611,11 +632,11 @@ pending → connecting → active → disconnected / failed / denied
 | State | Description |
 |-------|-------------|
 | `pending` | Session record created; device agent has not yet acknowledged the request |
-| `connecting` | Device acknowledged; SDP offer/answer exchange and ICE negotiation in progress |
-| `active` | WebRTC P2P connection established; data flowing between browser and device |
+| `connecting` | Connection setup in progress. For a desktop session, this is the SDP offer/answer exchange and ICE negotiation |
+| `active` | Connection established; data flowing between the technician and the device |
 | `disconnected` | Session ended normally — user closed it or the agent reported a clean disconnect |
 | `failed` | Connection could not be established, or an active connection dropped unexpectedly |
-| `denied` | The end user declined the connection at the consent prompt (or the policy's *"When consent can't be asked"* fallback was set to **Block**). The technician sees that the user denied the remote connection. |
+| `denied` | The end user declined the connection at the consent prompt (or the policy's **If no one can respond** fallback was set to **Block the session**). The technician sees that the user denied the remote connection. |
 
 A session ended by the lease recheck (see [Session lease and revocation](#session-lease-and-revocation)) becomes `disconnected` with a recorded reason such as `revoked:membership_removed`, `revoked:permissions_changed`, `revoked:signed_out`, `revoked:site_scope_lost` or `revoked:hard_deadline`, which appears in the session's history entry.
 
@@ -625,7 +646,7 @@ When a session ends (`disconnected` or `failed`), the platform records `duration
 
 ## Why a session ended
 
-Every remote session that ends records a reason, shown under its status in **Fleet → Remote Access → Session History** and in the session's details panel (which also shows the recorded error text, when there is one). The reason is part of the CSV export (`End Reason`) and of `GET /remote/sessions/history` (`endReason`, `errorMessage`).
+Every remote session that ends records a reason, shown under its status in **Fleet → Remote Access → Session History** and in the session's details panel (which also shows the recorded error text, when there is one). The list holds your own ended sessions. The search, the filters and the page are part of the address, so you can bookmark or share a filtered list. The reason is part of the CSV export (`End Reason`) and of `GET /remote/sessions/history` (`endReason`, `errorMessage`).
 
 | Reason | What happened |
 |--------|---------------|
@@ -638,7 +659,6 @@ Every remote session that ends records a reason, shown under its status in **Fle
 | Replaced by a newer session | A new session to the same device replaced it. |
 | Screen capture stopped | The device stopped producing video mid-session and ended it; the details panel shows the device's reason. |
 | Failed to start | The device or the API could not start the session; the details panel shows the error. |
-| Consent declined | The person at the device declined the consent prompt. |
 | Access revoked | The technician's access ended: a live access check failed (role, membership, MFA or the remote access policy changed), their account was changed (password or MFA reset, deactivation), or they signed out. |
 | Maximum session duration reached | The session reached the policy's maximum duration, or the 24-hour server limit. |
 | Device removed or reinstalled | The device was decommissioned, reinstalled, or had its credentials revoked. |
@@ -671,7 +691,7 @@ Each terminal session has an abuse ceiling on keyboard/paste input, measured ove
 | `TERMINAL_INPUT_MAX_MESSAGES_PER_MIN` | 6000 |
 | `TERMINAL_INPUT_MAX_BYTES_PER_MIN` | 8388608 (8 MiB) |
 
-To free session capacity, close active sessions from the Active Sessions list on the device detail page, or call `DELETE /remote/sessions/stale` — this marks `pending`, `connecting`, and `active` sessions as `disconnected`. Be aware this terminates any currently active sessions, not just stale ones.
+To free session capacity, end active sessions in the Breeze Viewer or with the terminal's **Disconnect** button. To clear your own sessions that never connected, open the device page and choose **More actions → Clear Sessions**, or call `DELETE /remote/sessions/stale` (optional `?deviceId=`). This ends your sessions that stayed `pending` for more than 5 minutes or `connecting` for more than 2 minutes. It never ends an active session.
 
 ---
 
@@ -679,7 +699,7 @@ To free session capacity, close active sessions from the Active Sessions list on
 
 **MFA required for all remote access.** Every session creation request is gated by MFA verification at the route level. A valid MFA check must be present before a remote session can be created.
 
-**Server is a signaling relay for WebRTC.** The Breeze server brokers WebRTC negotiation (SDP offer/answer and ICE candidates). Once the P2P connection is established, device data does not transit the server. If the WebSocket fallback is active, frame data is relayed through the server but is not persisted.
+**Server is a signaling relay for WebRTC.** The Breeze server brokers WebRTC negotiation (SDP offer/answer and ICE candidates). Once the P2P connection is established, device data does not transit the server. If the WebSocket fallback is active, frame data is relayed through the server but is not persisted. Remote Terminal always goes through the server.
 
 **All sessions are audit logged.** Every session creation, state transition, and termination is recorded with the actor identity, device identifier, start time, end time, duration in seconds, and bytes transferred. Audit records are immutable.
 
@@ -687,7 +707,7 @@ To free session capacity, close active sessions from the Active Sessions list on
 
 **Consent is audit logged.** When session consent or notification is enabled by policy, each session records whether the end user granted, denied, or had consent bypassed (with the reason — for example, no user logged in), alongside the technician identity disclosed.
 
-**Remote access requires the `remote:access` permission.** This permission is not granted by default on all roles. Navigate to **Settings → Roles** if a user receives "Access denied" when creating a session.
+**Remote access requires the `remote:access` permission.** This permission is not granted by default on all roles. If a user receives "Access denied" when creating a session, open their role in **Settings → Roles** and turn on **Access** for **Remote Access**.
 
 ---
 
@@ -701,24 +721,26 @@ To free session capacity, close active sessions from the Active Sessions list on
 | GET | `/remote/sessions` | List sessions (`?deviceId=&status=&type=&includeEnded=`) |
 | GET | `/remote/sessions/:id` | Get session details |
 | GET | `/remote/sessions/history` | Your ended sessions (`?page=&limit=&orgId=&deviceId=&userId=&type=&startDate=&endDate=&search=`; `orgId` is one of your organizations, by default all of them; `search` is part of a device name), with the totals of every session that matches: count, total and average duration, bytes transferred |
-| DELETE | `/remote/sessions/stale` | Terminate all pending, connecting, and active sessions |
+| DELETE | `/remote/sessions/stale` | End your own sessions stuck in `pending` (over 5 minutes) or `connecting` (over 2 minutes); optional `?deviceId=` |
 | GET | `/remote/devices/:deviceId/active-sessions` | Live sessions on a device (all users), for the [Who's Connected](#whos-connected) banner |
-| GET | `/remote/ice-servers` | Get ICE/TURN server configuration for WebRTC |
-| POST | `/remote/sessions/:id/offer` | Send SDP offer from browser to device |
+| GET | `/remote/ice-servers` | Get ICE/TURN server configuration for a desktop session (`?sessionId=`, required) |
+| POST | `/remote/sessions/:id/offer` | Send an SDP offer to the device (desktop sessions only) |
 | POST | `/remote/sessions/:id/ice` | Exchange ICE candidates between browser and device |
 | POST | `/remote/sessions/:id/ws-ticket` | Mint a one-time WebSocket ticket (required for terminal and desktop) |
+| POST | `/remote/sessions/:id/desktop-connect-code` | Mint the one-time code that hands a desktop session to the Breeze Viewer |
 | POST | `/remote/sessions/:id/end` | End a session (optional body: `bytesTransferred`) |
 
 ### Network Proxy Tunnels
 
 | Method | Path | Description |
 |--------|------|-------------|
-| POST | `/remote/tunnels` | Create a tunnel session (body: `deviceId`, `targetHost`, `targetPort`) |
-| GET | `/remote/tunnels` | List active tunnel sessions (`?deviceId=&status=`) |
-| DELETE | `/remote/tunnels/:id` | Close a tunnel session |
-| GET | `/remote/tunnels/allowlists` | List proxy allowlists for a site |
-| POST | `/remote/tunnels/allowlists` | Create or update a proxy allowlist entry |
-| DELETE | `/remote/tunnels/allowlists/:id` | Remove a proxy allowlist entry |
+| POST | `/tunnels` | Create a tunnel session (body: `type` `proxy` with `deviceId`, `targetHost`, `targetPort` and optional `scheme`, `skipTlsVerify`; or `type` `vnc` with `deviceId`) |
+| GET | `/tunnels` | List the newest 100 tunnel sessions, ended ones included (`?status=`) |
+| DELETE | `/tunnels/:id` | Close a tunnel session |
+| GET | `/tunnels/allowlist` | List allowlist rules (`?siteId=&orgId=`) |
+| POST | `/tunnels/allowlist` | Create an allowlist rule |
+| PUT | `/tunnels/allowlist/:id` | Change, enable or disable an allowlist rule |
+| DELETE | `/tunnels/allowlist/:id` | Remove an allowlist rule |
 
 ### Wake-on-LAN & Remote-Desktop Launcher
 
@@ -734,7 +756,7 @@ Remote-access providers are configured per partner under **Settings → Partner 
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/events/ws` | Real-time event WebSocket — streams device status changes, alert triggers, and session lifecycle events |
+| GET | `/events/ws` | Real-time event WebSocket — streams events such as device status changes and alert triggers |
 
 ---
 
@@ -770,6 +792,8 @@ The Linux build of the Breeze Viewer ships as a single AppImage, `breeze-viewer-
    ```
 
    Do not check with `xdg-mime query default`. It also names an entry that is only present and not registered, which GNOME and Firefox do not open.
+
+4. Press **Connect Desktop** in the console again.
 
 </Steps>
 
@@ -899,6 +923,9 @@ To make either choice permanent, export the variable from your shell profile or 
 
 ## Troubleshooting
 
+**The viewer says "Breeze links aren't registered".**
+The viewer could not register itself for `breeze://` links on this computer, so **Connect Desktop** cannot open it. It tries again each time it starts: close the window and open Breeze Viewer again. If the message comes back, download the viewer from the console, install it again and open it once, then press **Connect Desktop** again. If it still comes back, send the small text at the bottom of the window, which is the technical reason, to your administrator. A development build does not register itself, and its text says so.
+
 **Linux viewer does nothing when run.**
 The AppImage needs FUSE 2 to mount itself. On Debian 13 / Ubuntu 24.04+ the package is `libfuse2t64`, not `libfuse2`. See [Linux viewer (AppImage)](#linux-viewer-appimage) for the per-distribution package names and the `--appimage-extract-and-run` fallback.
 
@@ -928,7 +955,7 @@ WebRTC signalling has not completed. Confirm the device is online and the agent 
 The viewer falls back to the WebSocket transport only when WebRTC signalling itself fails (no answer from the agent). Once the agent has answered, a session that has never connected reports a failure to find a network path as the error below rather than retrying indefinitely. A session that connected at least once and then lost its path keeps reconnecting as before. A device whose agent runs as a service (the normal Windows install) refuses the WebSocket transport, so WebRTC is its only path.
 
 **"Remote desktop could not connect. This viewer received only local network addresses from the device…"**
-The agent answered, but every address the viewer received from it was on the device's own network: no server-reflexive or relay candidate arrived. The likely cause is that the device reached neither the STUN server nor the TURN relay, typically because a firewall on the device's network drops outbound UDP and does not allow TCP to the relay port. A candidate lost on the way can look the same, which is why this is a likely cause and not a certainty. The viewer retries once (about 20 seconds per attempt) and then stops with this message instead of re-offering indefinitely. On a macOS device it hands off to VNC instead, as it does when a reconnect times out. Allow outbound UDP, and TCP to `TURN_PORT` (3478 by default), from the device to the TURN server, or offer [TURN over TLS](/deploy/turn-server/) (`TURN_TLS_HOST`, `TURN_TLS_PORT`) on a port the site allows. The agent logs `ICE gathering complete with no relay candidates` in **Agent Logs** for the same session.
+The agent answered, but every address the viewer received from it was on the device's own network: no server-reflexive or relay candidate arrived. The likely cause is that the device reached neither the STUN server nor the TURN relay, typically because a firewall on the device's network drops outbound UDP and does not allow TCP to the relay port. A candidate lost on the way can look the same, which is why this is a likely cause and not a certainty. The viewer retries once (about 20 seconds per attempt) and then stops with this message instead of re-offering indefinitely. On a macOS device it hands off to VNC instead, as it does when a reconnect times out. Allow outbound UDP, and TCP to `TURN_PORT` (3478 by default), from the device to the TURN server, or offer [TURN over TLS](/deploy/turn-server/) (`TURN_TLS_HOST`, `TURN_TLS_PORT`) on a port the site allows. The agent logs `ICE gathering complete with no relay candidates` for the same session; read it with `GET /devices/:id/diagnostic-logs`.
 
 If the message names **this computer's network** instead, the viewer received a non-local address from the device but gathered only local ones itself: check the firewall on the technician's side. If it says **no connection between them worked**, both sides had non-local addresses and at least one had a TURN relay address, and still no connection worked; check the firewalls on both networks.
 
@@ -939,15 +966,15 @@ Both sides reached the STUN server, but the server offered no TURN relay, so onl
 A TURN relay was offered, but neither side got a relay address from it. Check that coturn is running (`docker compose logs coturn`), that `TURN_HOST` is its public IP, that `TURN_SECRET` matches, and that TCP and UDP 3478 plus the UDP relay range (49152–65535 by default) are open to it. The **Setup guide** button opens [TURN Server](/deploy/turn-server/). For the other connection errors, it opens this troubleshooting section.
 
 **Poor video quality, high latency, or stalls — where are the WebRTC diagnostics?**
-While a desktop session is live, the device emits two periodic diagnostic lines: `Viewer WebRTC stats` (RTT, jitter, packet loss, frame drops as reported by the viewer) and `Desktop WebRTC metrics` (`captureMs`, `convertMs`, `encodeMs`, frames captured/encoded/sent, bandwidth). Both are shipped to **Devices & Assets → Select Device → Agent Logs** for the duration of the session regardless of `log_shipping_level`, so you do not need to lower the level to see them. Read `captureMs` against `encodeMs`: a high `captureMs` with a low `encodeMs` means the screen capturer is the bottleneck, not the encoder.
+While a desktop session is live, the device emits two periodic diagnostic lines: `Viewer WebRTC stats` (RTT, jitter, packet loss, frame drops as reported by the viewer) and `Desktop WebRTC metrics` (`captureMs`, `convertMs`, `encodeMs`, frames captured/encoded/sent, bandwidth). Both are shipped to the device's agent logs (`GET /devices/:id/diagnostic-logs`) for the duration of the session regardless of `log_shipping_level`, so you do not need to lower the level to see them. Read `captureMs` against `encodeMs`: a high `captureMs` with a low `encodeMs` means the screen capturer is the bottleneck, not the encoder.
 
-On macOS with `isService=true` the desktop-helper writes the same lines locally to `/Library/Application Support/Breeze/logs/desktop-helper.log`; on Windows they are in `C:\ProgramData\Breeze\logs\user-helper.log`. The Windows user-role helper (toasts, chat, user-context scripts) runs as the logged-in user and writes `%LOCALAPPDATA%\Breeze\logs\user-helper.log` in that user's profile instead. Windows helpers have no log-shipping credentials of their own, so they relay their warning and error lines to the agent, which records them in Agent Logs under component `helper` with `helperRole` and `helperSessionId` (capped at about 20 lines a minute per helper). If the helper logs `Log shipping disabled: helper config is missing required keys` at startup, the listed `agent.yaml` keys are absent and nothing from that process reaches Agent Logs — re-enrol or repair the config, then restart the helper.
+On macOS with `isService=true` the desktop-helper writes the same lines locally to `/Library/Application Support/Breeze/logs/desktop-helper.log`; on Windows they are in `C:\ProgramData\Breeze\logs\user-helper.log`. The Windows user-role helper (toasts, chat, user-context scripts) runs as the logged-in user and writes `%LOCALAPPDATA%\Breeze\logs\user-helper.log` in that user's profile instead. Windows helpers have no log-shipping credentials of their own, so they relay their warning and error lines to the agent, which records them in the device's agent logs under component `helper` with `helperRole` and `helperSessionId` (capped at about 20 lines a minute per helper). If the helper logs `Log shipping disabled: helper config is missing required keys` at startup, the listed `agent.yaml` keys are absent and nothing from that process reaches the device's agent logs — re-enrol or repair the config, then restart the helper.
 
 **Session limit hit (429).**
-The organisation or user limit on concurrent sessions has been reached. Call `DELETE /remote/sessions/stale` to free capacity, or navigate to the Active Sessions list and close sessions that are no longer needed.
+The organisation or user limit on concurrent sessions has been reached. End sessions that are no longer needed in the Breeze Viewer or the terminal. To clear your own sessions that never connected, choose **More actions → Clear Sessions** on the device page, or call `DELETE /remote/sessions/stale`.
 
 **Terminal garbled after resize.**
 This was a race condition in older builds where the browser sent a PTY resize message before the server `connected` acknowledgement was received. Current builds wait for the `connected` message before sending any data, including resize events. Update the agent to a current release.
 
 **"Access denied" when creating a session.**
-The user account does not have the `remote:access` permission. Navigate to **Settings → Roles**, locate the role assigned to the user, and enable `remote:access`. Changes take effect immediately without requiring re-login.
+The user account does not have the `remote:access` permission. Navigate to **Settings → Roles**, open the role assigned to the user, and turn on **Access** for **Remote Access**. Changes take effect immediately without requiring re-login.

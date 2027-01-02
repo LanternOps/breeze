@@ -271,6 +271,39 @@ export async function listManualAssets(params: {
   return ok({ data, pagination });
 }
 
+/** How many assets with one serial number are looked through for one the caller may see. */
+const DUPLICATE_SERIAL_LOOKUP = 50;
+
+export interface DuplicateSerialWarning {
+  code: 'DUPLICATE_SERIAL';
+  message: string;
+  /** The asset that has the number; absent when the caller may not see it. */
+  existing?: {
+    id: string;
+    name: string;
+    siteId: string;
+    /** The record that shows it. `null`: none does, or the caller may not see that record. */
+    opens: { kind: 'manual' | 'device' | 'networkDevice'; id: string } | null;
+  };
+}
+
+/** A linked asset is shown by the record it is linked with, a retired one by nothing. */
+async function whatOpens(
+  asset: Pick<typeof manualAssets.$inferSelect, 'id' | 'retiredAt' | 'linkedDeviceId' | 'linkedDiscoveredAssetId'>,
+  siteAllowed: SiteAllowed,
+): Promise<NonNullable<DuplicateSerialWarning['existing']>['opens']> {
+  // A device can have moved to another site since it was linked.
+  if (asset.linkedDeviceId) {
+    const [target] = await db.select({ siteId: devices.siteId }).from(devices).where(eq(devices.id, asset.linkedDeviceId)).limit(1);
+    return target && siteAllowed(target.siteId) ? { kind: 'device', id: asset.linkedDeviceId } : null;
+  }
+  if (asset.linkedDiscoveredAssetId) {
+    const [target] = await db.select({ siteId: discoveredAssets.siteId }).from(discoveredAssets).where(eq(discoveredAssets.id, asset.linkedDiscoveredAssetId)).limit(1);
+    return target && siteAllowed(target.siteId) ? { kind: 'networkDevice', id: asset.linkedDiscoveredAssetId } : null;
+  }
+  return asset.retiredAt ? null : { kind: 'manual', id: asset.id };
+}
+
 // POST /devices/manual — create a manual (non-networked) inventory asset.
 export async function createManualAsset(params: {
   auth: Pick<AuthContext, 'canAccessOrg'>;
@@ -305,20 +338,32 @@ export async function createManualAsset(params: {
   // globally unique across manufacturers, and a hard constraint would
   // block legitimate re-entry (spec, Data model). Checked BEFORE insert so
   // the warning can ride alongside the created row in one response.
-  let duplicateWarning: { code: string; message: string } | undefined;
+  let duplicateWarning: DuplicateSerialWarning | undefined;
   if (data.serialNumber) {
-    const [dupe] = await db
-      .select({ id: manualAssets.id })
+    const twins = await db
+      .select({
+        id: manualAssets.id,
+        name: manualAssets.name,
+        siteId: manualAssets.siteId,
+        retiredAt: manualAssets.retiredAt,
+        linkedDeviceId: manualAssets.linkedDeviceId,
+        linkedDiscoveredAssetId: manualAssets.linkedDiscoveredAssetId,
+      })
       .from(manualAssets)
       .where(and(
         eq(manualAssets.orgId, data.orgId),
         sql`upper(${manualAssets.serialNumber}) = upper(${data.serialNumber})`,
       ))
-      .limit(1);
-    if (dupe) {
+      .limit(DUPLICATE_SERIAL_LOOKUP);
+    if (twins.length > 0) {
+      const visible = twins.filter((twin) => siteAllowed(twin.siteId));
+      const twin = visible.find((candidate) => !candidate.retiredAt) ?? visible[0];
       duplicateWarning = {
         code: 'DUPLICATE_SERIAL',
         message: 'An asset with this serial number already exists in this organization',
+        ...(twin ? {
+          existing: { id: twin.id, name: twin.name, siteId: twin.siteId, opens: await whatOpens(twin, siteAllowed) },
+        } : {}),
       };
     }
   }

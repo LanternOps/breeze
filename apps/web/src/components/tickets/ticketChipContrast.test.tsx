@@ -10,10 +10,10 @@ import { SlaTimers } from './SlaTimers';
 import TicketQueueList from './TicketQueueList';
 import TicketComposer from './TicketComposer';
 import TicketFeed from './TicketFeed';
-import { ticketHeader } from './TicketFocusHeader';
+import { TicketTriageControls, ticketHeader } from './TicketFocusHeader';
 import { priorityConfig, statusConfig, type TicketComment, type TicketDetail, type TicketSummary } from './ticketConfig';
 import { TICKET_TYPE_CHIP_CLASS } from './ticketType';
-import { expectReadable, palette, PANE_BASES, QUEUE_BASES } from '../../testUtils/themeContrast';
+import { expectReadable, palette, PANE_BASES, QUEUE_BASES, worstContrast } from '../../testUtils/themeContrast';
 
 /*
  * Ticket workspace text contrast. Every chip and label here is text-xs, so the
@@ -63,6 +63,30 @@ describe('ticket queue chips clear 4.5:1 in both themes', () => {
   ] as const)('SLA chip: %s', (state, overrides) => {
     render(<SlaChip ticket={{ ...baseTicket, ...overrides }} />);
     expectReadable(`SLA ${state}`, screen.getByTestId('ticket-sla-tk-1').className, [], QUEUE_BASES);
+  });
+});
+
+// WCAG 1.4.11: the edge of a field is what says that it can be changed.
+describe('the border of the status and of the priority field clears 3:1 in both themes', () => {
+  it.each([
+    ...Object.keys(statusConfig).map((value) => ['status', value]),
+    ...Object.keys(priorityConfig).map((value) => ['priority', value]),
+  ])('%s %s', (field, value) => {
+    const ticket = { ...baseTicket, [field]: value } as TicketDetail;
+    render(
+      <TicketTriageControls
+        ticket={ticket} config={null} assignees={null} merged={false} canWrite
+        statusValue={ticket.status} statusColor={null} onStatusChange={vi.fn()} onCustomStatusChange={vi.fn()} onPriorityChange={vi.fn()} onAssign={vi.fn()}
+      />
+    );
+    const classes = screen.getByTestId(`ticket-workbench-${field}`).className.split(/\s+/);
+    const edge = classes.filter((c) => /^border-[a-z]/.test(c)).map((c) => c.replace('border-', 'text-')).join(' ');
+    const fill = classes.filter((c) => c.startsWith('bg-')).join(' ');
+    for (const theme of ['light', 'dark'] as const) {
+      expect(worstContrast(theme, edge, [], PANE_BASES).ratio, `${theme}, against the page`).toBeGreaterThanOrEqual(3);
+      // Urgent is filled with the colour of its own edge: there the fill is the edge.
+      if (value !== 'urgent') expect(worstContrast(theme, `${edge} ${fill}`, [], PANE_BASES).ratio, `${theme}, against its fill`).toBeGreaterThanOrEqual(3);
+    }
   });
 });
 
