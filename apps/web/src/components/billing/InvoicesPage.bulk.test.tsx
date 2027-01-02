@@ -546,6 +546,42 @@ describe('InvoicesPage bulk actions', () => {
     });
   });
 
+  it('asks before a typed reason for voiding is lost, stays while it runs, and asks nothing afterwards', async () => {
+    render(<InvoicesPage />);
+    await screen.findByTestId(`invoices-table-row-${I1}`);
+    fireEvent.click(screen.getByTestId(`invoices-table-select-${I1}`));
+    const open = () => fireEvent.click(screen.getByTestId('invoices-bulk-action-void'));
+    const escape = () => fireEvent.keyDown(screen.getByTestId('invoices-bulk-void-dialog').closest('[role="dialog"]')!, { key: 'Escape' });
+    const asks = () => screen.queryByTestId('settings-discard-dialog') !== null;
+    open();
+    escape();
+    expect(asks()).toBe(false);
+    expect(screen.queryByTestId('invoices-bulk-void-dialog')).toBeNull();
+
+    open();
+    fireEvent.change(screen.getByTestId('invoices-bulk-void-reason'), { target: { value: 'duplicate' } });
+    escape();
+    expect(asks()).toBe(true);
+    fireEvent.keyDown(screen.getByTestId('settings-discard-dialog'), { key: 'Escape' });
+    await waitFor(() => expect(asks()).toBe(false));
+    expect(screen.getByTestId('invoices-bulk-void-reason')).toHaveValue('duplicate');
+
+    let answer!: (r: Response) => void;
+    const before = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation((url: string) => String(url).includes('/bulk-void')
+      ? new Promise<Response>((r) => { answer = r; }) : before(url));
+    fireEvent.click(screen.getByTestId('invoices-bulk-void-submit'));
+    await act(async () => {});
+    fireEvent.click(screen.getByTestId('invoices-bulk-void-submit'));
+    escape();
+    expect(asks()).toBe(false);
+    expect(screen.getByTestId('invoices-bulk-void-dialog')).toBeInTheDocument();
+    expect(fetchWithAuth.mock.calls.filter((c) => String(c[0]).includes('/bulk-void'))).toHaveLength(1);
+    await act(async () => answer(json({ data: { total: 1, succeeded: 1, skipped: 0, failed: 0, skippedReasons: {} } })));
+    await waitFor(() => expect(screen.queryByTestId('invoices-bulk-void-dialog')).toBeNull());
+    expect(asks()).toBe(false);
+  });
+
   it('keeps void dialog open and preserves reason when the server refuses bulk-void', async () => {
     render(<InvoicesPage />);
     await screen.findByTestId(`invoices-table-row-${I1}`);

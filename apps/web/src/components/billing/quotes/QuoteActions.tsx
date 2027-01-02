@@ -19,6 +19,7 @@ import { fetchWithAuth } from '../../../stores/auth';
 import { getJwtClaims } from '../../../lib/authScope';
 import { cloneQuote, reviseQuote, deleteQuote, sendQuote, resendQuote, getQuoteShareLink, type SendQuoteOptions, type QuoteSendEmailReason, type QuoteAcceptUrlOrigin } from '../../../lib/api/quotes';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
+import { useDiscardGuard } from '../../settings/useDiscardGuard';
 import { Dialog } from '../../shared/Dialog';
 import AcceptOnBehalfDialog from './AcceptOnBehalfDialog';
 import DeclineOnBehalfDialog from './DeclineOnBehalfDialog';
@@ -287,6 +288,8 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
   // (parseAddressList splits on comma / semicolon / newline); Subject left blank
   // means "use the server default".
   const [sendTo, setSendTo] = useState('');
+  /** The address the window filled in itself: not lost when it closes. */
+  const [prefilledTo, setPrefilledTo] = useState('');
   const [sendCc, setSendCc] = useState('');
   const [ccOpen, setCcOpen] = useState(false);
   const [sendSubject, setSendSubject] = useState('');
@@ -316,6 +319,8 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
   const [declineOpen, setDeclineOpen] = useState(false);
   const [cloneOrgId, setCloneOrgId] = useState(quote.orgId);
   const [cloneTitle, setCloneTitle] = useState('');
+  /** What the window filled in itself: not lost when it closes. */
+  const [openedCloneTitle, setOpenedCloneTitle] = useState('');
   // Header-variant overflow menu (Clone / Delete) so the header cluster stays a
   // stable two-buttons-plus-kebab instead of a wrapping four-button row.
   const [menuOpen, setMenuOpen] = useState(false);
@@ -433,6 +438,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
     const seq = ++composerSeq.current;
     setResendMode(opts.resend);
     setSendTo(opts.prefillTo.join(', '));
+    setPrefilledTo(opts.prefillTo.join(', '));
     setSendCc('');
     setCcOpen(false);
     setSendSubject('');
@@ -450,7 +456,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
           if (seq !== composerSeq.current) return;
           const email = org.billingContact?.email?.trim();
           // Functional update so a slow response never clobbers a typed address.
-          if (email) setSendTo((cur) => cur || email);
+          if (email) { setSendTo((cur) => cur || email); setPrefilledTo(email); }
           // A CONFIRMED absence (the fetch succeeded and there is no contact)
           // earns an explanation under the To field — at 9pm an empty To with no
           // "why" forces the owner to recall an address from memory. A failed
@@ -500,11 +506,14 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
     openComposer({ resend: true, prefillTo: recipients });
   }, [openComposer, recipients]);
 
-  const closeSend = useCallback(() => {
-    if (sending) return;
-    setSendOpen(false);
-    setSendMessage('');
-  }, [sending]);
+  const sendGuard = useDiscardGuard({
+    dirty: sendOpen && (sendTo !== prefilledTo || sendCc !== '' || sendSubject !== '' || sendMessage !== '' || !includePdf),
+    busy: sending,
+    onClose: () => {
+      setSendOpen(false);
+      setSendMessage('');
+    },
+  });
 
   // Refuse a click (or a queued click reaching quiescence) for a field that
   // already failed to save — waiting can never clear it, so name the field.
@@ -783,11 +792,11 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
   const openClone = useCallback(() => {
     setMenuOpen(false);
     setCloneOrgId(quote.orgId);
-    setCloneTitle(
-      t('quotes.actions.cloneDialog.defaultTitle', {
-        name: quote.title?.trim() || quote.quoteNumber || '',
-      }).slice(0, 200),
-    );
+    const title = t('quotes.actions.cloneDialog.defaultTitle', {
+      name: quote.title?.trim() || quote.quoteNumber || '',
+    }).slice(0, 200);
+    setCloneTitle(title);
+    setOpenedCloneTitle(title);
     setCloneOpen(true);
   }, [quote.orgId, quote.title, quote.quoteNumber, t]);
 
@@ -859,6 +868,13 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
     openOnceSaved('clone');
   };
 
+  const cloneGuard = useDiscardGuard({
+    dirty: cloneOpen && (cloneTitle !== openedCloneTitle || cloneOrgId !== quote.orgId),
+    busy: cloning,
+    onClose: () => setCloneOpen(false),
+  });
+  const releaseClone = cloneGuard.release;
+
   const clone = useCallback(async () => {
     if (cloning || savePending) return;
     setCloning(true);
@@ -877,13 +893,14 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
         'retarget',
       );
       setCloneOpen(false);
+      releaseClone(); // saved: going to the copy asks nothing
       if (result?.data?.id) void navigateTo(`/billing/quotes/${result.data.id}`);
     } catch (err) {
       handleActionError(err, t('quotes.actions.cloneError'));
     } finally {
       setCloning(false);
     }
-  }, [cloning, quote.id, cloneOrgId, cloneTitle, savePending, t]);
+  }, [cloning, quote.id, cloneOrgId, cloneTitle, savePending, releaseClone, t]);
 
   // Revise: create a linked draft that will REPLACE this quote when sent.
   // Distinct from Clone, which starts an unrelated quote and leaves this one
@@ -1432,7 +1449,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
           partner-scoped session (not because the endpoints reject org tokens). */}
       <Dialog
         open={sendOpen}
-        onClose={closeSend}
+        onClose={sendGuard.requestClose}
         title={resendMode ? t('quotes.actions.resendConfirm.title') : t('quotes.actions.sendConfirm.title')}
         labelledBy="quote-send-dialog-title"
         maxWidth="xl"
@@ -1706,7 +1723,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
         <div className="mt-6 flex justify-end gap-3">
           <button
             type="button"
-            onClick={closeSend}
+            onClick={sendGuard.requestClose}
             disabled={sending}
             className="rounded-md border px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-50"
           >
@@ -1767,7 +1784,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
           source quote's company) and a title (defaults to "Clone of …"). */}
       <Dialog
         open={cloneOpen}
-        onClose={() => { if (!cloning) setCloneOpen(false); }}
+        onClose={cloneGuard.requestClose}
         title={t('quotes.actions.cloneDialog.title')}
         labelledBy="quote-clone-dialog-title"
         maxWidth="md"
@@ -1822,7 +1839,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
         <div className="mt-6 flex justify-end gap-3">
           <button
             type="button"
-            onClick={() => setCloneOpen(false)}
+            onClick={cloneGuard.requestClose}
             disabled={cloning}
             className="rounded-md border px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-50"
           >
@@ -1839,6 +1856,8 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
           </button>
         </div>
       </Dialog>
+      {cloneGuard.discardDialog}
+      {sendGuard.discardDialog}
     </>
   );
 }

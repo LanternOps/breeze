@@ -12,6 +12,7 @@ import { showToast } from '../shared/Toast';
 import { Dialog } from '../shared/Dialog';
 import { EntityLink, WHOLE_ENTITY_NAME } from '../shared/EntityLink';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { useDiscardGuard } from '../settings/useDiscardGuard';
 import ReadFailed from '../shared/ReadFailed';
 import { ErrorState } from '../shared/states/ErrorState';
 import { LoadingState } from '../shared/states/LoadingState';
@@ -463,6 +464,11 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
     }
   }, [busy, invoice.id, t]);
 
+  const voidGuard = useDiscardGuard({
+    dirty: voidOpen && (voidReason !== '' || voidReissue), busy, onClose: () => setVoidOpen(false),
+  });
+  const releaseVoid = voidGuard.release;
+
   const submitVoid = useCallback(async () => {
     if (busy || !voidReason.trim()) return;
     setBusy(true);
@@ -477,6 +483,7 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
         onUnauthorized: UNAUTHORIZED,
       });
       setVoidOpen(false);
+      releaseVoid(); // voided: going to the new draft asks nothing
       const newId = result?.data?.invoice?.id;
       if (voidReissue && newId && newId !== invoice.id) {
         void navigateTo(`/billing/invoices/${newId}`);
@@ -488,7 +495,7 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
     } finally {
       setBusy(false);
     }
-  }, [busy, voidReason, voidReissue, invoice.id, refresh, t]);
+  }, [busy, voidReason, voidReissue, invoice.id, refresh, releaseVoid, t]);
 
   const openCurrencyDialog = useCallback(() => {
     setTargetCurrency(currency);
@@ -1163,7 +1170,7 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
       </Dialog>
 
       {/* Void dialog */}
-      <Dialog open={voidOpen} onClose={() => setVoidOpen(false)} title={t('invoiceDetail.void.title')} labelledBy="invoice-void-title" maxWidth="md" className="p-6">
+      <Dialog open={voidOpen} onClose={voidGuard.requestClose} title={t('invoiceDetail.void.title')} labelledBy="invoice-void-title" maxWidth="md" className="p-6">
         <div className="space-y-4" data-testid="invoice-void-dialog">
           <div>
             <h2 id="invoice-void-title" className="text-lg font-semibold">{t('invoiceDetail.void.title')}</h2>
@@ -1190,7 +1197,7 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
             {t('invoiceDetail.void.reissue')}
           </label>
           <div className="flex justify-end gap-2">
-            <button type="button" onClick={() => setVoidOpen(false)} className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted">{t('common:actions.cancel')}</button>
+            <button type="button" onClick={voidGuard.requestClose} className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted">{t('common:actions.cancel')}</button>
             {can('invoices', 'send') && (
               <button
                 type="button" onClick={() => void submitVoid()} disabled={busy || !voidReason.trim()}
@@ -1203,6 +1210,7 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
           </div>
         </div>
       </Dialog>
+      {voidGuard.discardDialog}
 
       <ChangeCurrencyDialog
         open={currencyOpen}

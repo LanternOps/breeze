@@ -13,6 +13,7 @@ import { isUnknownOutcome, requireApiAnswer } from '../../lib/unknownOutcome';
 import { usePermissions } from '../../lib/permissions';
 import { useJwtClaims } from '../../lib/authScope';
 import { Dialog } from '../shared/Dialog';
+import { useDiscardGuard } from '../settings/useDiscardGuard';
 import { showToast } from '../shared/Toast';
 import { useLegacyOrgIdHashNotice } from '@/hooks/useLegacyOrgIdHashNotice';
 import BillablesExportCard from './BillablesExportCard';
@@ -205,6 +206,7 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
 
   // Bulk void dialog state
   const [voidReason, setVoidReason] = useState('');
+  const voidGuard = useDiscardGuard({ dirty: asked?.kind === 'void' && voidReason !== '', busy: bulkBusy, onClose: close });
 
   // New-invoice dialog state
   const [assembleOpen, setAssembleOpen] = useState(false);
@@ -717,7 +719,7 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
       />
 
       {/* Bulk void dialog */}
-      <Dialog open={asked?.kind === 'void'} onClose={close} title={t('invoicesPage.bulkVoid.title')} labelledBy="invoices-bulk-void-title" maxWidth="md" className="p-6">
+      <Dialog open={asked?.kind === 'void'} onClose={voidGuard.requestClose} title={t('invoicesPage.bulkVoid.title')} labelledBy="invoices-bulk-void-title" maxWidth="md" className="p-6">
         <div className="space-y-4" data-testid="invoices-bulk-void-dialog">
           <div>
             <h2 id="invoices-bulk-void-title" className="text-lg font-semibold">{t('invoicesPage.bulkVoid.title')}</h2>
@@ -745,7 +747,7 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
           <div className="flex justify-end gap-2">
             <button
               type="button"
-              onClick={close}
+              onClick={voidGuard.requestClose}
               className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted"
             >
               {t('common:actions.cancel')}
@@ -762,6 +764,7 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
           </div>
         </div>
       </Dialog>
+      {voidGuard.discardDialog}
 
       <BulkIssueQuestion
         asked={asked?.kind === 'issue' ? asked : null}

@@ -62,9 +62,6 @@ const NO_HOOK: Record<string, string> = {
   'configurationPolicies/featureTabs/PatchTab.tsx': 'the ring editor asks itself; the text fields stand on the page',
 
   // Not repaired yet: each loses what was typed on at least one way out.
-  'billing/InvoiceDetail.tsx': 'to do: the reason for voiding an invoice',
-  'billing/InvoicesPage.tsx': 'to do: the reason for voiding several invoices',
-  'billing/quotes/QuoteActions.tsx': 'to do: the e-mail of a quote and the title of a copy',
   'configurationPolicies/featureTabs/OneDriveLibraryPicker.tsx': 'to do: the library id and name typed by hand',
   'configurationPolicies/page/CopyPolicyDialog.tsx': 'to do: the name of the copy',
   'deliverables/OccurrenceDrawer.tsx': 'to do: the note and the reason',
