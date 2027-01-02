@@ -148,6 +148,8 @@ export default function PartnerServicePrincipalsPage() {
     | { action: 'rotate' | 'revoke'; principal: Principal; key: PrincipalKey }
     | null
   >(null);
+  // The question stays until the server has answered, and after a refusal.
+  const [answering, setAnswering] = useState(false);
   const [newKey, setNewKey] = useState<string | null>(null);
   // One one-time key at a time: a second would replace the first on screen.
   const keyBusy = issuing || rotatingKeyId !== null || newKey !== null;
@@ -307,10 +309,10 @@ export default function PartnerServicePrincipalsPage() {
   };
 
   // Enable is on the page and has no question: a second press must not send it again.
-  const changingStatus = useRef(false);
+  const changingStatus = useRef(new Set<string>());
   const setPrincipalStatus = async (principal: Principal, status: 'active' | 'disabled') => {
-    if (changingStatus.current) return;
-    changingStatus.current = true;
+    if (changingStatus.current.has(principal.id)) return;
+    changingStatus.current.add(principal.id);
     const failed = status === 'active' ? t('partnerServicePrincipals.enableFailed') : t('partnerServicePrincipals.disableFailed');
     try {
       await runAction({
@@ -318,15 +320,16 @@ export default function PartnerServicePrincipalsPage() {
           method: 'PATCH', body: JSON.stringify({ status }),
         }),
         errorFallback: failed,
-        successMessage: status === 'active' ? t('partnerServicePrincipals.enabled') : t('partnerServicePrincipals.disabled'),
         onUnauthorized: UNAUTHORIZED,
       });
+      if (status === 'disabled') setQuestion(null);
       showSaved(principal.id, { status });
+      showToast({ type: 'success', message: status === 'active' ? t('partnerServicePrincipals.enabled') : t('partnerServicePrincipals.disabled') });
       readAgain();
     } catch (error) {
       handleActionError(error, failed);
     } finally {
-      changingStatus.current = false;
+      changingStatus.current.delete(principal.id);
     }
   };
 
@@ -379,11 +382,12 @@ export default function PartnerServicePrincipalsPage() {
       const rotated = await runAction<{ key: string }>({
         request: () => fetchWithAuth(`/partner-service-principals/${principal.id}/keys/${key.id}/rotate`, { method: 'POST' }),
         errorFallback: t('partnerServicePrincipals.rotateFailed'),
-        successMessage: t('partnerServicePrincipals.rotated'),
         onUnauthorized: UNAUTHORIZED,
       });
+      setQuestion(null);
       setNewKey(rotated.key);
       showRevoked(principal.id, key.id);
+      showToast({ type: 'success', message: t('partnerServicePrincipals.rotated') });
       readAgain(principal.id);
     } catch (error) {
       handleActionError(error, t('partnerServicePrincipals.rotateFailed'));
@@ -397,22 +401,24 @@ export default function PartnerServicePrincipalsPage() {
       await runAction({
         request: () => fetchWithAuth(`/partner-service-principals/${principal.id}/keys/${key.id}`, { method: 'DELETE' }),
         errorFallback: t('partnerServicePrincipals.revokeFailed'),
-        successMessage: t('partnerServicePrincipals.revoked'),
         onUnauthorized: UNAUTHORIZED,
       });
+      setQuestion(null);
       showRevoked(principal.id, key.id);
+      showToast({ type: 'success', message: t('partnerServicePrincipals.revoked') });
       readAgain();
     } catch (error) {
       handleActionError(error, t('partnerServicePrincipals.revokeFailed'));
     }
   };
 
-  const answerQuestion = () => {
-    if (!question) return;
-    setQuestion(null);
-    if (question.action === 'disable') void setPrincipalStatus(question.principal, 'disabled');
-    else if (question.action === 'rotate') void rotateKey(question.principal, question.key);
-    else void revokeKey(question.principal, question.key);
+  const answerQuestion = async () => {
+    if (!question || answering) return;
+    setAnswering(true);
+    if (question.action === 'disable') await setPrincipalStatus(question.principal, 'disabled');
+    else if (question.action === 'rotate') await rotateKey(question.principal, question.key);
+    else await revokeKey(question.principal, question.key);
+    setAnswering(false);
   };
 
   // The question names every key that stops, also one that was just made.
@@ -552,7 +558,8 @@ export default function PartnerServicePrincipalsPage() {
     <ConfirmDialog
       open={question !== null}
       onClose={() => setQuestion(null)}
-      onConfirm={answerQuestion}
+      onConfirm={() => void answerQuestion()}
+      isLoading={answering}
       title={question?.action === 'disable'
         ? t('partnerServicePrincipals.disableTitle')
         : question?.action === 'rotate'

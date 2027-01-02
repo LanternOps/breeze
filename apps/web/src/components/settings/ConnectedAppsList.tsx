@@ -184,7 +184,7 @@ export default function ConnectedAppsList() {
       });
       void load();
     } catch (err) {
-      setRevokeTarget(null);
+      // The question stays, so that it can be answered again.
       if (err instanceof ActionError && err.status === 401) return; // auth redirect handles it
       if (!(err instanceof ActionError)) {
         showToast({

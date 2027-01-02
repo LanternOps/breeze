@@ -278,6 +278,24 @@ const CASES: Record<string, Case> = {
     typed: () => expect(screen.getByDisplayValue('Archive')).toBeInTheDocument(),
     again: () => byId('edit-principal-s1'), focus: () => byId('edit-principal-s1'),
   },
+  'a service principal that is disabled': {
+    page: <PartnerServicePrincipalsPage />, list: SPS, rows: { data: [principal('s1', 'Backup')] },
+    change: ['PATCH', `${SPS}/s1`], answer: { data: { id: 's1', status: 'disabled' } },
+    ready: () => screen.findByTestId('disable-principal-s1'),
+    open: async (user) => press(user, byId('disable-principal-s1')),
+    submit: () => byId('confirm-principal-action'), message: /disabled/i,
+    shown: () => expect(byId('enable-principal-s1')).toBeEnabled(),
+    focus: () => screen.getByRole('heading', { name: 'Backup' }).closest<HTMLElement>('[data-focus-row]')!,
+  },
+  'a key that is revoked': {
+    page: <PartnerServicePrincipalsPage />, list: SPS, rows: { data: [principal('s1', 'Backup')] },
+    change: ['DELETE', `${SPS}/s1/keys/s1-k1`],
+    ready: () => screen.findByTestId('revoke-key-s1-k1'),
+    open: async (user) => press(user, byId('revoke-key-s1-k1')),
+    submit: () => byId('confirm-principal-action'), message: /revoked/i,
+    shown: () => expect(screen.queryByTestId('revoke-key-s1-k1')).toBeNull(),
+    focus: () => screen.getByRole('heading', { name: 'Backup' }).closest<HTMLElement>('[data-focus-row]')!,
+  },
   'a guest that is removed': {
     page: <KnownGuestsSettings />, list: '/partner/known-guests', rows: { data: [guest('g1', 'Laptop'), guest('g2', 'Tablet')] },
     change: ['DELETE', '/partner/known-guests/g1'],
@@ -417,6 +435,29 @@ describe.each(Object.entries(CASES))('%s', (_name, it_) => {
     expect(reads).toBe(2);
     expect(document.querySelector('[data-state-loading], .animate-spin')).toBeNull();
     expect(document.querySelectorAll('[aria-busy="true"]')).toHaveLength(0);
+  });
+});
+
+describe.each(Object.entries(CASES))('%s', (_name, it_) => {
+  it('keeps the window, its text and the reason when the server refuses, and sends a second press nothing', async () => {
+    const user = await open(it_);
+    // Its name can change while it is on its way.
+    const submit = it_.submit();
+    await press(user, submit);
+    await user.keyboard('{Enter}');
+    await user.click(submit);
+    expect(changes(it_)).toHaveLength(1);
+    await answerChange(json({ error: 'Refused by the server' }, 409));
+
+    expect(windows()).toHaveLength(1);
+    it_.typed?.();
+    expect(messages('success')).toHaveLength(0);
+    const inWindow = screen.queryByText('Refused by the server') !== null;
+    expect(inWindow || messages('error').length === 1).toBe(true);
+    expect(reads).toBe(1);
+    // It can be sent again.
+    await press(user, it_.submit());
+    expect(changes(it_)).toHaveLength(2);
   });
 });
 
@@ -618,5 +659,44 @@ describe('a service principal that just got a new key', () => {
     await readAgain(json({ error: 'down' }, 500));
     expect(windows()).toHaveLength(0);
     expect(byId('service-principals-error')).toBeInTheDocument();
+  });
+});
+
+describe('a key that cannot be rotated', () => {
+  it('keeps the question, and shows no key', async () => {
+    const served: Served = { list: SPS, rows: { data: [principal('s1', 'Backup')] }, change: ['POST', `${SPS}/s1/keys/s1-k1/rotate`] };
+    serve(served);
+    const user = userEvent.setup();
+    render(<PartnerServicePrincipalsPage />);
+    await press(user, await screen.findByTestId('rotate-key-s1-k1'));
+    const confirm = byId('confirm-principal-action');
+    await press(user, confirm);
+    await user.click(confirm);
+    expect(changes(served)).toHaveLength(1);
+    await answerChange(json({ error: 'Refused by the server' }, 409));
+    expect(byId('principal-action-dialog')).toHaveTextContent('First');
+    expect(screen.queryByTestId('close-key-reveal')).toBeNull();
+    expect(messages('error')).toHaveLength(1);
+    await press(user, byId('confirm-principal-action'));
+    expect(changes(served)).toHaveLength(2);
+  });
+});
+
+describe('a user of whom only the role could be changed', () => {
+  it('keeps the window, says both, and the row has the new role', async () => {
+    const served: Served = { list: '/users', rows: { data: [member('u1', 'Tessa')] }, change: ['POST', '/users/u1/org-access'] };
+    serve(served);
+    const user = userEvent.setup();
+    render(<UsersPage />);
+    await press(user, await screen.findByTestId('user-edit-u1'));
+    await screen.findByRole('option', { name: 'Viewer' });
+    await user.selectOptions(inDialog().getAllByRole('combobox')[0]!, 'role-b');
+    await user.selectOptions(inDialog().getAllByRole('combobox')[1]!, 'none');
+    await press(user, button('Save changes'));
+    await answerChange(json({ error: 'Refused by the server' }, 409));
+    expect(windows()).toHaveLength(1);
+    expect(messages('success')).toHaveLength(1);
+    expect(messages('error')).toHaveLength(1);
+    expect(byId('users-table-row-u1')).toHaveTextContent('Viewer');
   });
 });
