@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 let canManageBilling = true;
 vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ can: () => canManageBilling }) }));
@@ -21,7 +21,18 @@ const button = (id = 'te-1') => screen.queryByTestId(`time-entry-write-off-${id}
 /** The read is answered and drawn. */
 const settled = () => act(async () => { await new Promise((done) => setTimeout(done, 5)); });
 
-beforeEach(() => { canManageBilling = true; fetchWithAuth.mockReset(); });
+/** Time goes on for what asks the clock; the timers of the test run as they do. */
+let later = 0;
+const realNow = Date.now.bind(Date);
+const HALF_A_MINUTE = 30_000;
+
+beforeEach(() => {
+  canManageBilling = true;
+  fetchWithAuth.mockReset();
+  later = 0;
+  vi.spyOn(Date, 'now').mockImplementation(() => realNow() + later);
+});
+afterEach(() => { vi.restoreAllMocks(); });
 
 describe('WriteOffHeldButton', () => {
   it.each(['denied', 'expired', 'cancelled'])('is offered once the request is %s', async (status) => {
@@ -218,6 +229,7 @@ describe('AwaitingApprovalChip', () => {
     </>);
     await settled();
     fetchWithAuth.mockResolvedValue(summaryOf(['rq-1', 'denied']));
+    later += HALF_A_MINUTE;
     // The browser says it twice, and not in the same moment.
     act(() => { document.dispatchEvent(new Event('visibilitychange')); });
     act(() => { window.dispatchEvent(new Event('focus')); });
@@ -228,11 +240,45 @@ describe('AwaitingApprovalChip', () => {
     expect(reads()).toBe(2);
     // A read that fails takes nothing away.
     fetchWithAuth.mockRejectedValue(new Error('offline'));
+    later += HALF_A_MINUTE;
     act(() => { window.dispatchEvent(new Event('focus')); });
     await settled();
     expect(reads()).toBe(3);
     expect(chip()).toHaveTextContent('Not approved');
     expect(button()).toBeInTheDocument();
+  });
+
+  it.each([
+    ['an answer', () => Promise.resolve(summaryOf(['rq-1', 'pending']))],
+    ['a refusal', () => Promise.resolve(answer(403, {}))],
+  ])('asks nothing when the person is back within half a minute of %s', async (_name, read) => {
+    fetchWithAuth.mockImplementation(read);
+    render(<AwaitingApprovalChip entry={entry()} />);
+    await settled();
+    later += HALF_A_MINUTE - 5_000;
+    act(() => { window.dispatchEvent(new Event('focus')); });
+    await settled();
+    expect(reads()).toBe(1);
+    later += 5_000;
+    act(() => { window.dispatchEvent(new Event('focus')); });
+    await settled();
+    expect(reads()).toBe(2);
+  });
+
+  it.each([
+    ['no answer', () => Promise.reject(new Error('offline'))],
+    ['a server error', () => Promise.resolve(answer(500, {}))],
+  ])('asks at once when the read before ended with %s', async (_name, read) => {
+    fetchWithAuth.mockResolvedValue(summaryOf(['rq-1', 'pending']));
+    render(<AwaitingApprovalChip entry={entry()} />);
+    await settled();
+    fetchWithAuth.mockImplementation(read);
+    act(() => broadcastBillingChanged());
+    await settled();
+    expect(reads()).toBe(2);
+    fetchWithAuth.mockResolvedValue(summaryOf(['rq-1', 'denied']));
+    act(() => { window.dispatchEvent(new Event('focus')); });
+    await waitFor(() => expect(chip()).toHaveTextContent('Not approved'));
   });
 
   it('asks anew for another request: what the old one said is not for it', async () => {

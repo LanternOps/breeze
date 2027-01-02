@@ -6,7 +6,7 @@ import { usePermissions } from '../../lib/permissions';
 import { runAction, handleActionError } from '../../lib/runAction';
 import { approvalFriendly, readApprovalSummary, type ApprovalRequest, type ApprovalStatus } from '../../lib/ticketApproval';
 import { broadcastBillingChanged, onBillingChanged, onTimerChanged } from '../../lib/timerActions';
-import { useOnWindowReturn } from '../../hooks/useOnWindowReturn';
+import { useReadOnReturn } from '../../hooks/useReadOnReturn';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { CHIP_TONE } from '../shared/chipTones';
 
@@ -20,13 +20,17 @@ export interface HeldEntry {
   approvalRequestId?: string | null;
 }
 
-/** The approval requests of a ticket, or null when they could not be read. */
-async function readRequests(ticketId: string, onReturn: boolean): Promise<ApprovalRequest[] | null> {
+/**
+ * The approval requests of a ticket, or null when they could not be read.
+ * `answered`: also a refusal, which would say the same at every return.
+ */
+async function readRequests(ticketId: string, onReturn: boolean): Promise<{ requests: ApprovalRequest[] | null; answered: boolean }> {
   try {
-    const { data } = await readApprovalSummary(ticketId, { onReturn });
-    return Array.isArray(data?.requests) ? data.requests : null;
+    const { status, data } = await readApprovalSummary(ticketId, { onReturn });
+    const requests = Array.isArray(data?.requests) ? data.requests : null;
+    return { requests, answered: requests !== null || status === 403 || status === 404 };
   } catch {
-    return null;
+    return { requests: null, answered: false };
   }
 }
 
@@ -38,24 +42,27 @@ async function readRequests(ticketId: string, onReturn: boolean): Promise<Approv
 function useRequestOf({ ticketId, approvalRequestId }: HeldEntry): { named: boolean; read: boolean; status?: ApprovalStatus } {
   const key = ticketId && approvalRequestId ? `${ticketId}/${approvalRequestId}` : null;
   const [known, setKnown] = useState<{ key: string; status?: ApprovalStatus } | null>(null);
-  const readAgain = useRef<((onReturn: boolean) => void) | null>(null);
+  const readAgain = useRef<((onReturn: boolean) => Promise<void>) | null>(null);
+  /** When the last answer came; 0: the newest read has none. */
+  const readAt = useRef(0);
   // The customer answers elsewhere.
-  useOnWindowReturn(() => readAgain.current?.(true));
+  useReadOnReturn(async () => { await readAgain.current?.(true); }, readAt);
   useEffect(() => {
     if (key === null) return undefined;
     let newest = 0;
-    const read = (onReturn = false) => {
+    const read = async (onReturn = false) => {
       const mine = ++newest;
-      void readRequests(ticketId!, onReturn).then((requests) => {
-        if (mine !== newest) return;
-        const status = requests?.find((r) => r.id === approvalRequestId)?.status;
-        setKnown((prev) => (requests === null && prev?.key === key ? prev : { key, status }));
-      });
+      if (!onReturn) readAt.current = 0;
+      const { requests, answered } = await readRequests(ticketId!, onReturn);
+      if (mine !== newest) return;
+      if (answered) readAt.current = Date.now();
+      const status = requests?.find((r) => r.id === approvalRequestId)?.status;
+      setKnown((prev) => (requests === null && prev?.key === key ? prev : { key, status }));
     };
-    read();
+    void read();
     readAgain.current = read;
     // The approvals of the ticket are read again on the same two.
-    const offs = [onBillingChanged(() => read()), onTimerChanged(() => read())];
+    const offs = [onBillingChanged(() => void read()), onTimerChanged(() => void read())];
     return () => { newest = -1; readAgain.current = null; offs.forEach((off) => off()); };
   }, [key, ticketId, approvalRequestId]);
   const read = key !== null && known?.key === key;
