@@ -143,14 +143,14 @@ export default function AlertsSummary({
             >
               <span className={cn(
                 'font-bold tabular-nums',
-                hasAlerts ? config.color : 'text-muted-foreground/50',
+                hasAlerts ? config.color : 'text-foreground/70',
                 isUrgent ? 'text-2xl' : 'text-xl'
               )}>
                 {alert.count}
               </span>
               <span className={cn(
-                'chart-legend-xs mt-0.5',
-                hasAlerts ? 'text-muted-foreground font-medium' : 'text-muted-foreground/50'
+                'chart-legend-xs mt-0.5 text-foreground/70',
+                hasAlerts && 'font-medium'
               )}>
                 {t(/* i18n-dynamic */ `alertsSummary.severity.${alert.severity}`)}
               </span>
