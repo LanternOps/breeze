@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../../stores/auth';
+import { withRequestLimit } from '@/hooks/requestLimit';
 import { formatLastSeen } from '@/lib/formatTime';
 import { usePermissions } from '../../../lib/permissions';
 import type { DeviceTimeStatusView } from './types';
@@ -36,12 +37,11 @@ export default function DeviceTimeSection({
     setLoad({ state: 'loading' });
     void (async () => {
       try {
-        const response = await fetchWithAuth(
-          `/devices/${deviceId}/time-status`,
-          { signal: controller.signal },
-        );
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        const view: DeviceTimeStatusView = await response.json();
+        const view = await withRequestLimit(controller.signal, async (signal): Promise<DeviceTimeStatusView> => {
+          const response = await fetchWithAuth(`/devices/${deviceId}/time-status`, { signal });
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          return response.json();
+        });
         if (active) setLoad({ state: 'ready', view });
       } catch {
         if (active) setLoad({ state: 'error' });
