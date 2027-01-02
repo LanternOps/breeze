@@ -100,12 +100,16 @@ function isDefinitiveNo(err: unknown): boolean {
  * The caller's active Wisp grant for the header org: the org's own grant
  * first, then a partner-wide one (the order the side panel restores a
  * session's grant in). An org-scoped (or tokenless) caller is not asked —
- * grants are partner-staff only.
+ * grants are partner-staff only. Nor is a server that says it has Wisp off: its
+ * thread route answers a bare 404. When it does not say, the thread is asked.
  */
 export async function findActiveWispGrant(orgId: string | null): Promise<WispGrantLookup> {
   try {
     const { getJwtClaims } = await import('./authScope');
     if (getJwtClaims().scope !== 'partner') return { kind: 'none' };
+    const { getPartnersMe } = await import('./api/partnersMe');
+    const me = await getPartnersMe().catch(() => null);
+    if (me?.ok && (me.data as { wispEnabled?: unknown } | null)?.wispEnabled !== true) return { kind: 'none' };
     const { fetchWispThread } = await import('./wispGrant');
     for (const scope of orgId ? [orgId, null] : [null]) {
       try {

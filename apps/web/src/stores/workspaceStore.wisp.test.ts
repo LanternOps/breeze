@@ -31,6 +31,7 @@ vi.mock('../components/shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('../lib/authScope', () => ({
   getJwtClaims: () => ({ scope: h.scope, orgId: null, partnerId: 'p-1' }),
 }));
+vi.mock('../lib/api/partnersMe', () => ({ getPartnersMe: async () => ({ kind: 'ok', partner: { wispEnabled: true } }) }));
 vi.mock('../lib/wispGrant', () => ({ fetchWispThread: h.fetchWispThread }));
 vi.mock('./orgStore', () => ({ useOrgStore: { getState: () => ({ currentOrgId: h.currentOrgId }) } }));
 
