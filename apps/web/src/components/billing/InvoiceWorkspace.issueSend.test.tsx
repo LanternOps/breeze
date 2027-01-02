@@ -48,15 +48,17 @@ const invoice = (over: Record<string, unknown> = {}) => ({
 const issued = () => invoice({ status: 'sent', invoiceNumber: 'INV-1', issueDate: '2026-06-02' });
 const emailed = () => invoice({ status: 'sent', invoiceNumber: 'INV-1', issueDate: '2026-06-02', sentAt: '2026-06-02T00:00:00Z' });
 
+let unread: boolean;
 let doc: ReturnType<typeof invoice>;
 let send: () => Promise<Response> | Response;
 beforeEach(() => {
   vi.clearAllMocks();
   window.location.hash = '';
   doc = invoice();
+  unread = false;
   fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
     if (init?.method === 'POST') return send();
-    if (url === '/invoices/inv-1') return json({ data: doc });
+    if (url === '/invoices/inv-1') return unread ? lost() : json({ data: doc });
     if (url === '/invoices/inv-1/payments' || url.startsWith('/catalog')) return json({ data: [] });
     return json({ data: {} });
   });
@@ -165,5 +167,78 @@ describe('a copy of an invoice that was emailed before', () => {
     send = () => json({ error: 'The customer is blocked' }, 409);
     await copy();
     await waitFor(() => expect(messages()).toEqual(['The customer is blocked']));
+  });
+});
+
+describe('"Issue & send", and the mail server refuses: the invoice is issued, the e-mail is not out', () => {
+  const REFUSED = 'The mail server refused the email. Nothing was sent.';
+  const bodies = () => fetchMock.mock.calls.filter(([, i]) => i?.method === 'POST').map(([, i]) => JSON.parse(String(i!.body)) as Record<string, unknown>);
+  const refuse = (code: string) => { send = () => { doc = issued(); return json({ error: REFUSED, code }, 409); }; };
+
+  it.each(['EMAIL_REFUSED', 'EMAIL_REFUSED_RETRYING'])('%s: the window stays with everything in it and the reason, and its button sends without issuing', async (code) => {
+    refuse(code);
+    render(<InvoiceWorkspace id="inv-1" />);
+    fireEvent.click(await screen.findByTestId('invoice-issue-send'));
+    fireEvent.change(await screen.findByTestId('invoice-send-to'), { target: { value: 'typed@example.com' } });
+    fireEvent.change(screen.getByTestId('invoice-send-subject'), { target: { value: 'Our invoice' } });
+    fireEvent.change(screen.getByTestId('invoice-send-message'), { target: { value: 'As discussed' } });
+    fireEvent.click(screen.getByTestId('invoice-send-include-pdf'));
+    fireEvent.click(confirm());
+    const again = await screen.findByTestId('invoice-send-confirm');
+    await waitFor(() => expect(again).toBeEnabled());
+    expect(again).toHaveTextContent('Send invoice');
+    expect(screen.queryByTestId('invoice-issue-send-confirm')).toBeNull();
+    expect(screen.getByTestId('invoice-send-problem')).toHaveTextContent(REFUSED);
+    expect(messages()).toEqual([]);
+    expect(screen.getByTestId('invoice-send-to')).toHaveValue('typed@example.com');
+    expect(screen.getByTestId('invoice-send-subject')).toHaveValue('Our invoice');
+    expect(screen.getByTestId('invoice-send-message')).toHaveValue('As discussed');
+    expect(screen.getByTestId('invoice-send-include-pdf')).not.toBeChecked();
+
+    send = () => { doc = emailed(); return json({ data: { emailed: true } }); };
+    fireEvent.click(again);
+    await waitFor(() => expect(screen.queryByTestId('invoice-send-to')).toBeNull());
+    // For an issued invoice that was never emailed, /send only emails it.
+    expect(posts()).toEqual(['/invoices/inv-1/send', '/invoices/inv-1/send']);
+    expect(bodies()[1]).toMatchObject({ to: ['typed@example.com'], subject: 'Our invoice', message: 'As discussed', includePdf: false });
+    expect(bodies()[1]).not.toHaveProperty('sourceChanges');
+  });
+
+  it('closed with a yes to "discard": the next window is empty and has no old reason', async () => {
+    refuse('EMAIL_REFUSED');
+    await press();
+    await waitFor(() => expect(screen.getByTestId('invoice-send-confirm')).toBeEnabled());
+    fireEvent.keyDown(screen.getByTestId('invoice-send-to').closest('[role="dialog"]')!, { key: 'Escape' });
+    fireEvent.click(await screen.findByTestId('settings-discard-confirm'));
+    await waitFor(() => expect(screen.queryByTestId('invoice-send-to')).toBeNull());
+    fireEvent.click(screen.getByTestId('invoice-resend'));
+    expect(await screen.findByTestId('invoice-send-message')).toHaveValue('');
+    expect(screen.queryByTestId('invoice-send-problem')).toBeNull();
+  });
+
+  it('closed while the page could not read: the read that works later opens nothing', async () => {
+    send = () => { unread = true; doc = issued(); return json({ error: REFUSED, code: 'EMAIL_REFUSED' }, 409); };
+    await press();
+    await waitFor(() => expect(screen.getByTestId('invoice-send-problem')).toBeInTheDocument());
+    await act(async () => {});
+    fireEvent.keyDown(screen.getByTestId('invoice-send-to').closest('[role="dialog"]')!, { key: 'Escape' });
+    fireEvent.click(await screen.findByTestId('settings-discard-confirm'));
+    unread = false;
+    await act(async () => { window.dispatchEvent(new Event('online')); });
+    expect(await screen.findByTestId('invoice-resend')).toBeInTheDocument();
+    expect(screen.queryByTestId('invoice-send-to')).toBeNull();
+  });
+
+  it('the read fails too: the button is held, so nothing can issue it again, and the text stays', async () => {
+    send = () => { unread = true; doc = issued(); return json({ error: REFUSED, code: 'EMAIL_REFUSED' }, 409); };
+    await press();
+    await waitFor(() => expect(screen.getByTestId('invoice-send-problem')).toBeInTheDocument());
+    fireEvent.click(confirm());
+    await act(async () => {});
+    expect(posts()).toHaveLength(1);
+    unread = false;
+    await act(async () => { window.dispatchEvent(new Event('online')); });
+    expect(await screen.findByTestId('invoice-send-confirm')).toBeInTheDocument();
+    expect(screen.getByTestId('invoice-send-message')).toHaveValue('As discussed');
   });
 });

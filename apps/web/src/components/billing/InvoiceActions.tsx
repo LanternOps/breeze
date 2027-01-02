@@ -23,6 +23,9 @@ import { type InvoiceDetail as InvoiceDetailData, type InvoiceReload, formatMone
 import { invoiceTotalsAtRate } from './invoiceTotals';
 import { useStableT } from '@/lib/i18n/useStableT';
 
+/** "Issue & send": the invoice was issued, and then the mail server said no. */
+const issuedButRefused = (code?: string) => code === 'EMAIL_REFUSED' || code === 'EMAIL_REFUSED_RETRYING';
+
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
 
 /** An Issue click parked until the editor goes quiet. `atFailureNonce` is the
@@ -124,6 +127,8 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
   // composer IS the confirmation.
   const [resendOpen, setResendOpen] = useState(false);
   const [resending, setResending] = useState(false);
+  /** The invoice was issued, and the mail server refused the e-mail: the reason, in the window that stays. */
+  const [mailRefused, setMailRefused] = useState<string | null>(null);
   const [copyingLink, setCopyingLink] = useState(false);
   // Null until read, and when it could not be read: the composer says so.
   const [partnerDeviceAppendix, setPartnerDeviceAppendix] = useState<boolean | null>(null);
@@ -174,9 +179,11 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
       : code === 'SOURCE_NOT_FOUND' ? stableT('invoiceActions.refused.notFound')
       : approval(code));
     // A refusal that names lines opens a dialog with them, so it is not toasted as well.
-    const quiet = (status: number, code?: string, body?: unknown) => isUnknownOutcome(status, code, body) || refusedLines(invoice.id, lines, code, body) !== null;
+    const quiet = (status: number, code?: string, body?: unknown) => isUnknownOutcome(status, code, body) || (alsoSend && issuedButRefused(code)) || refusedLines(invoice.id, lines, code, body) !== null;
     const answer = sourceAnswer.current;
     setIssuing(true);
+    setMailRefused(null);
+    setResendOpen(false);
     let done = false;
     let askAgain = false;
     let turnedDown = false;
@@ -226,6 +233,12 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
         askAgain = err.code === 'TIME_ENTRY_CHANGED';
         turnedDown = err.status >= 400 && err.status < 500;
         setRefused(refusedLines(invoice.id, lines, err.code, err.body));
+        if (alsoSend && issuedButRefused(err.code)) {
+          // The server issues first. The read below makes this an issued invoice, and the
+          // same window then belongs to "Send": what was typed stays, and nothing is issued again.
+          setMailRefused(err.message);
+          setResendOpen(true);
+        }
       }
     } finally {
       // Always refresh: if issue succeeded but send threw, we still need to leave
@@ -355,6 +368,7 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
   const resend = useCallback(async (opts: ComposedInvoiceEmail) => {
     if (resending) return;
     setResending(true);
+    setMailRefused(null);
     try {
       // Suppress runAction's success toast: a 200 does NOT mean an email went
       // out. Both routes swallow delivery failures into `reason`, so the
@@ -745,7 +759,8 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
 
       <InvoiceSendComposer
         open={isDraft ? issueSendOpen : resendOpen}
-        onClose={() => isDraft ? setIssueSendOpen(false) : setResendOpen(false)}
+        onClose={() => { setMailRefused(null); setIssueSendOpen(false); setResendOpen(false); }}
+        problem={mailRefused}
         sending={isDraft ? issuing : resending}
         onSend={(opts) => isDraft ? void issue(true, opts) : void resend(opts)}
         orgId={invoice.orgId}
