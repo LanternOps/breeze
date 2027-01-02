@@ -116,19 +116,26 @@ describe('a channel of the rule that the list does not hold', () => {
     boxes[0]!.focus();
     fireEvent.click(boxes[0]!);
     expect(screen.queryByRole('checkbox', { name: 'Deleted channel' })).toBeNull();
-    expect(screen.getByTestId('routing-rule-channel-ch-1')).toHaveFocus();
+    // Not on another channel: a second press of the space bar would change that one.
+    expect(screen.getByTestId('routing-rule-escalation')).toHaveFocus();
     fireEvent.click(screen.getByTestId('routing-rule-drawer-save'));
     expect(onSave).toHaveBeenLastCalledWith(expect.objectContaining({ channelIds: ['ch-1', 'far', 'dark'] }));
+    // The second click of a double click meets the channel that moved up.
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Branch pager' }), { detail: 2 });
+    fireEvent.click(screen.getByText('Branch pager'), { detail: 2 });
+    expect(screen.getByRole('checkbox', { name: 'Branch pager' })).toBeChecked();
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
   });
 
   it('as the only channel there is: the focus goes on to the next field, and Save says what is missing', async () => {
     renderDrawer({ rule: { ...stored, channelIds: ['gone'] }, channels: [], unlisted });
     const box = screen.getByTestId('routing-rule-unlisted-channel');
+    expect(screen.queryByText('No channels configured yet.')).toBeNull();
     box.focus();
     fireEvent.click(box);
     expect(screen.queryByTestId('routing-rule-unlisted-channel')).toBeNull();
     expect(screen.getByTestId('routing-rule-escalation')).toHaveFocus();
+    expect(screen.getByText('No channels configured yet.')).toBeInTheDocument();
     expect(screen.getByTestId('routing-rule-drawer-save')).toHaveAccessibleDescription('Choose at least one channel.');
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
   });

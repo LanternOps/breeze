@@ -143,7 +143,7 @@ export default function RoutingRuleDrawer({ open, mode, rule, initialChannelIds,
         <div>
           <p className="text-xs font-medium text-muted-foreground">{t('deliveryPage.routing.sendTo')}</p>
           {mode === 'default' && <p className="mb-2 text-xs text-muted-foreground">{t('deliveryPage.routing.everythingElseHint')}</p>}
-          <div className="mt-2 space-y-1" data-channels="">
+          <div className="mt-2 space-y-1">
             {channels.map((ch) => (
               <label key={ch.id} className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 hover:bg-muted">
                 <input type="checkbox" aria-label={ch.name} data-testid={`routing-rule-channel-${ch.id}`} checked={values.channelIds.includes(ch.id)} onChange={() => toggle('channelIds', ch.id)} className="h-4 w-4 rounded border-muted" />
@@ -153,13 +153,13 @@ export default function RoutingRuleDrawer({ open, mode, rule, initialChannelIds,
             {values.channelIds.filter((id) => !channels.some((ch) => ch.id === id)).map((id) => {
               const channel = unlisted(id);
               // It stays ticked until the person takes it out: the rule is saved as they see it.
-              return <label key={id} className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 hover:bg-muted">
+              // The next one moves up when it goes: the second click of a double click is not for that one.
+              return <label key={id} onClick={(e) => { if (e.detail > 1 && !(e.target instanceof HTMLInputElement)) e.preventDefault(); }} className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 hover:bg-muted">
                 <input type="checkbox" data-testid="routing-rule-unlisted-channel" checked className="h-4 w-4 rounded border-muted"
                   onChange={(e) => {
-                    // The box goes with the channel, so the focus moves on before.
-                    const box = e.currentTarget;
-                    const boxes = [...box.closest('[data-channels]')?.querySelectorAll('input') ?? []];
-                    (boxes.find((other) => other !== box) ?? escalationRef.current)?.focus();
+                    if ((e.nativeEvent as MouseEvent).detail > 1) return;
+                    // The box goes with the channel, so the focus moves on before, and to no other channel.
+                    escalationRef.current?.focus();
                     toggle('channelIds', id);
                   }} />
                 {channel === 'deleted'
@@ -167,7 +167,7 @@ export default function RoutingRuleDrawer({ open, mode, rule, initialChannelIds,
                   : <span className="text-sm">{channel === 'unknown' ? <MissingValue reason="unknown" /> : channel.name}</span>}
               </label>;
             })}
-            {channels.length === 0 && <p className="text-xs text-muted-foreground">{t('notificationChannelsPage.noChannelsConfiguredYet')}</p>}
+            {channels.length === 0 && values.channelIds.length === 0 && <p className="text-xs text-muted-foreground">{t('notificationChannelsPage.noChannelsConfiguredYet')}</p>}
           </div>
         </div>
         <label className="block text-xs font-medium text-muted-foreground">{t('deliveryPage.routing.escalateVia')}
