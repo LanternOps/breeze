@@ -11,6 +11,7 @@ import { usePaymentSettings } from './PaymentsSettingsTab';
 import OrgPaymentsSettingsSection from './OrgPaymentsSettingsSection';
 import OrgAutopayCard from './OrgAutopayCard';
 import { usePermissions } from '../../lib/permissions';
+import { readOrganizationsAgain } from '../../lib/readOrganizationsAgain';
 import PermissionFieldset, { ReadOnlyNote, useMayChange } from '../settings/PermissionFieldset';
 import InheritedField from '../shared/InheritedField';
 import { useReportDirty } from '../settings/useReportDirty';
@@ -264,6 +265,8 @@ export default function OrgBillingSettings({ orgId, onDirty }: Props) {
       });
       closeCurrencyPanel();
       void load();
+      // Prices elsewhere follow the currency in the list of the organization switcher.
+      void readOrganizationsAgain();
     } catch (err) {
       const stale = staleCurrencyDetails(err);
       if (stale) {

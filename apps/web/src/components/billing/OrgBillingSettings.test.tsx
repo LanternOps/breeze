@@ -3,9 +3,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import OrgBillingSettings from './OrgBillingSettings';
 import { fetchWithAuth } from '../../stores/auth';
+import { useOrgStore, type Organization } from '../../stores/orgStore';
 import { leavingAsks } from '@/__tests__/leavingAsks';
 
-vi.mock('../../stores/auth', () => ({ useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }), fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', () => ({ useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }), fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 const showToast = vi.fn();
 vi.mock('../shared/Toast', () => ({ showToast: (a: unknown) => showToast(a) }));
@@ -260,6 +261,25 @@ describe('OrgBillingSettings — currency selector and change flow', () => {
     });
     // The panel closes on success and the org is reloaded.
     await waitFor(() => expect(screen.queryByTestId('org-billing-currency-panel')).not.toBeInTheDocument());
+  });
+
+  it('the organizations of the switcher know the new currency, and the chosen one stays, also when it is gone', async () => {
+    mockCurrencyFlow();
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url, init) => String(url).startsWith('/orgs/organizations')
+      ? Promise.resolve(json({ data: [{ id: 'org-1', name: 'Acme', currencyCode: 'EUR' }] }))
+      : answer(url, init));
+    useOrgStore.setState({
+      currentOrgId: 'org-gone', allOrgs: false,
+      organizations: [{ id: 'org-gone', name: 'Gone' }, { id: 'org-1', name: 'Acme', currencyCode: 'USD' }] as Organization[],
+    });
+    render(<OrgBillingSettings orgId="org-1" />);
+    await screen.findByTestId('org-billing-settings');
+    selectCurrency('EUR');
+    await waitFor(() => expect(screen.getByTestId('org-billing-currency-confirm')).toBeEnabled());
+    fireEvent.click(screen.getByTestId('org-billing-currency-confirm'));
+    await waitFor(() => expect(useOrgStore.getState().organizations.find((o) => o.id === 'org-1')).toMatchObject({ currencyCode: 'EUR' }));
+    expect(useOrgStore.getState().currentOrgId).toBe('org-gone');
   });
 
   it('asks before the change of currency discards values that were typed and not saved', async () => {
