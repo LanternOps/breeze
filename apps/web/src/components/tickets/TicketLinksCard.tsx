@@ -145,7 +145,8 @@ export default function TicketLinksCard({ ticketId, orgId, ticketType, canWrite,
     setAddOpen(false);
     setRemoving(null);
     void load();
-  }, [load]);
+    // A move to another organization removes the links.
+  }, [load, orgId]);
 
   // Reset the add dialog whenever it opens.
   useEffect(() => {
