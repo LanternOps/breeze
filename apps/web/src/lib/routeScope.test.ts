@@ -100,6 +100,8 @@ describe('getRouteScope', () => {
     expect(getRouteScope('/sites/abc/')).toBe('org-or-all');
     expect(getRouteScope('/settings/users')).toBe('partner-settings');
     expect(getRouteScope('/integrations')).toBe('partner-settings');
+    expect(getRouteScope('/remote')).toBe('org-or-all');
+    expect(getRouteScope('/remote/quick-support')).toBe('device');
     expect(getRouteScope('/remote/terminal/dev-1')).toBe('device');
     expect(getRouteScope('/settings/profile')).toBe('self');
     expect(getRouteScope('/approvals')).toBe('self');

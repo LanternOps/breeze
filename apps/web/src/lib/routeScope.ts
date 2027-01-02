@@ -192,6 +192,8 @@ export const ROUTE_SCOPES: Array<{ pattern: RegExp; kind: RouteScopeKind }> = [
   { pattern: /^\/partner(\/.*)?$/, kind: 'partner-settings' },
 
   // --- device / self / auth / platform ---
+  // The start page of remote access names no device yet: the devices behind it are of the selected organization.
+  { pattern: /^\/remote$/, kind: 'org-or-all' },
   { pattern: /^\/remote(\/.*)?$/, kind: 'device' },
   { pattern: /^\/profile$/, kind: 'self' },
   { pattern: /^\/timesheet$/, kind: 'self' },

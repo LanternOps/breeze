@@ -74,7 +74,7 @@ export const NAV_KEYWORDS: Record<string, readonly string[]> = {
   '/audit-baselines': ['compliance', 'baseline', 'baselines', 'drift'],
   '/backup': ['backup', 'backups', 'recovery'],
   '/c2c': ['microsoft 365 backup', 'm365 backup', 'google workspace backup', 'cloud to cloud', 'saas backup'],
-  '/dr': ['dr', 'failover', 'business continuity'],
+  '/dr': ['dr', 'failover', 'business continuity', 'notfallwiederherstellung'],
   '/tickets': ['helpdesk', 'help desk', 'service desk', 'support', 'issues', 'cases', 'psa', 'sla'],
   '/timesheet': ['time tracking', 'hours', 'time entries', 'billable'],
   '/billing/quotes': ['proposals', 'estimates'],
