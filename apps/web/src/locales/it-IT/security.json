@@ -2605,7 +2605,9 @@
     "request": "Richiesta",
     "devices_one": "{{count}} dispositivo",
     "devices_other": "{{count}} dispositivi",
-    "noScored": "Nessun risultato con punteggio per questa baseline."
+    "noScored": "Nessun risultato con punteggio per questa baseline.",
+    "devicesAmongLowest_one": "{{count}} dispositivo tra i {{shown}} risultati più bassi",
+    "devicesAmongLowest_other": "{{count}} dispositivi tra i {{shown}} risultati più bassi"
   },
   "cisHardeningCisRemediationRequest": {
     "action": "Richiedi correzione",

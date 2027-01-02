@@ -2605,7 +2605,9 @@
     "request": "Request",
     "devices_one": "{{count}} device",
     "devices_other": "{{count}} devices",
-    "noScored": "No scored results for this baseline."
+    "noScored": "No scored results for this baseline.",
+    "devicesAmongLowest_one": "{{count}} device among the {{shown}} lowest results",
+    "devicesAmongLowest_other": "{{count}} devices among the {{shown}} lowest results"
   },
   "cisHardeningCisRemediationRequest": {
     "action": "Request remediation",

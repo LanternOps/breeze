@@ -2605,7 +2605,9 @@
     "request": "Solicitud",
     "devices_one": "{{count}} dispositivo",
     "devices_other": "{{count}} dispositivos",
-    "noScored": "No hay resultados con puntuación para esta línea base."
+    "noScored": "No hay resultados con puntuación para esta línea base.",
+    "devicesAmongLowest_one": "{{count}} dispositivo entre los {{shown}} resultados más bajos",
+    "devicesAmongLowest_other": "{{count}} dispositivos entre los {{shown}} resultados más bajos"
   },
   "cisHardeningCisRemediationRequest": {
     "action": "Solicitar corrección",

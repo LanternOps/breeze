@@ -2605,7 +2605,9 @@
     "request": "Demande",
     "devices_one": "{{count}} appareil",
     "devices_other": "{{count}} appareils",
-    "noScored": "Aucun résultat avec un score pour cette référence."
+    "noScored": "Aucun résultat avec un score pour cette référence.",
+    "devicesAmongLowest_one": "{{count}} appareil parmi les {{shown}} résultats les plus bas",
+    "devicesAmongLowest_other": "{{count}} appareils parmi les {{shown}} résultats les plus bas"
   },
   "cisHardeningCisRemediationRequest": {
     "action": "Demander la correction",

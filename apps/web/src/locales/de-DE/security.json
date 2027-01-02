@@ -2605,7 +2605,9 @@
     "request": "Anforderung",
     "devices_one": "{{count}} Gerät",
     "devices_other": "{{count}} Geräte",
-    "noScored": "Keine bewerteten Ergebnisse für diese Baseline."
+    "noScored": "Keine bewerteten Ergebnisse für diese Baseline.",
+    "devicesAmongLowest_one": "{{count}} Gerät unter den {{shown}} niedrigsten Ergebnissen",
+    "devicesAmongLowest_other": "{{count}} Geräte unter den {{shown}} niedrigsten Ergebnissen"
   },
   "cisHardeningCisRemediationRequest": {
     "action": "Behebung anfordern",

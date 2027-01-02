@@ -2605,7 +2605,9 @@
     "request": "İstek",
     "devices_one": "{{count}} cihaz",
     "devices_other": "{{count}} cihaz",
-    "noScored": "Bu temel çizgi için puanlı sonuç yok."
+    "noScored": "Bu temel çizgi için puanlı sonuç yok.",
+    "devicesAmongLowest_one": "En düşük {{shown}} sonuç içinde {{count}} cihaz",
+    "devicesAmongLowest_other": "En düşük {{shown}} sonuç içinde {{count}} cihaz"
   },
   "cisHardeningCisRemediationRequest": {
     "action": "Düzeltme iste",
