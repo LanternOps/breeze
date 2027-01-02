@@ -17,8 +17,9 @@ vi.mock("../../lib/authScope", () => ({
   useJwtClaims: () => ({ status: "resolved", claims: { scope: "partner", orgId: null, partnerId: "partner-1" } }),
   loginPathWithNext: () => "/login",
 }));
-vi.mock("../../lib/permissions", () => ({
-  usePermissions: () => ({ permissions: [], can: () => true }),
+vi.mock("../../lib/permissions", async (importActual) => ({
+  ...(await importActual<typeof import("../../lib/permissions")>()),
+  usePermissions: () => ({ permissions: [{ resource: "*", action: "*" }], can: () => true }),
 }));
 vi.mock("./ConnectionHealthPanel", () => ({
   default: () => <div data-testid="stub-overview" />,

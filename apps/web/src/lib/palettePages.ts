@@ -41,6 +41,28 @@ const topologyRead = { resource: 'topology', action: 'read' } as const;
 const auditRead = { resource: 'audit', action: 'read' } as const;
 const catalogRead = { resource: 'catalog', action: 'read' } as const;
 
+/**
+ * Who can open each entry of /integrations, by its hash: what the routes behind
+ * its panel ask for. The page reads it for its own list and panels.
+ */
+export const INTEGRATION_GATES = {
+  overview: { partnerScopeOnly: true, requiredPermission: orgsRead },
+  psa: { requiredPermission: orgsRead },
+  sentinelone: { requiredPermission: devicesRead },
+  huntress: { refusesLimitedPartnerUser: true },
+  edr: { feature: 'edr_framework', requiredPermission: orgsRead, partnerScopeOnly: true },
+  google: { feature: 'google_workspace', requiredPermission: orgsRead },
+  m365: { feature: 'm365', requiredPermission: orgsRead },
+  backup: { partnerScopeOnly: true, requiredPermission: { resource: 'backup', action: 'read' } },
+  unifi: { partnerScopeOnly: true, requiredPermission: billingManage, refusesLimitedPartnerUser: true },
+  pax8: { partnerScopeOnly: true, requiredPermission: billingManage, refusesLimitedPartnerUser: true },
+  'tdsynnex-ec': { partnerScopeOnly: true, requiredPermission: catalogRead },
+  'tdsynnex-sftp': { partnerScopeOnly: true, requiredPermission: catalogRead },
+  accounting: { partnerScopeOnly: true, requiredPermission: { resource: 'accounting', action: 'read' }, refusesLimitedPartnerUser: true },
+  stripe: { partnerScopeOnly: true, requiredPermission: billingManage, refusesLimitedPartnerUser: true },
+  webhooks: { requiredPermission: { resource: 'webhooks', action: 'read' } },
+} as const satisfies Readonly<Record<string, NavGate>>;
+
 /** Pages that no menu links. */
 const UNLISTED_PAGES: readonly PaletteView[] = [
   // Fleet
@@ -154,21 +176,21 @@ const PAGE_TABS: readonly PaletteView[] = [
   { parent: '/admin/system', href: '/admin/system?tab=deprecations', name: 'Deprecations', labelKey: 'admin:admin.systemPage.tabs.deprecations', keywords: ['deprecated'] },
   { parent: '/admin/system', href: '/admin/system?tab=health', name: 'Health', labelKey: 'admin:admin.systemPage.tabs.health', keywords: ['system health', 'server status'], generic: true },
   // Integrations. Permissions are those the tab's own reads ask for.
-  { parent: '/integrations', href: '/integrations#overview', name: 'Connection health', labelKey: 'integrations:connectionHealthPanel.title', keywords: ['integration status', 'integration health'], partnerScopeOnly: true, requiredPermission: orgsRead },
-  { parent: '/integrations', href: '/integrations#psa', name: 'PSA', labelKey: 'integrations:integrationsPage.psa', keywords: ['connectwise', 'autotask', 'ticket sync', 'professional services automation'], requiredPermission: orgsRead },
-  { parent: '/integrations', href: '/integrations#sentinelone', name: 'SentinelOne', labelKey: 'integrations:integrationsPage.sentinelone', keywords: ['sentinel one', 's1'], requiredPermission: devicesRead },
-  { parent: '/integrations', href: '/integrations#huntress', name: 'Huntress', labelKey: 'integrations:integrationsPage.huntress', keywords: ['mdr'], refusesLimitedPartnerUser: true },
-  { parent: '/integrations', href: '/integrations#edr', name: 'EDR providers', labelKey: 'integrations:integrationsPage.edrProviders', keywords: ['edr integration'], feature: 'edr_framework', requiredPermission: orgsRead, partnerScopeOnly: true },
-  { parent: '/integrations', href: '/integrations#google', name: 'Google Workspace', labelKey: 'integrations:integrationsPage.googleWorkspace', keywords: ['g suite', 'gsuite', 'google'], feature: 'google_workspace', requiredPermission: orgsRead },
-  { parent: '/integrations', href: '/integrations#m365', name: 'Microsoft 365', labelKey: 'integrations:integrationsPage.microsoft365', keywords: ['m365', 'office 365', 'o365', 'entra', 'azure ad', 'cloud tenants'], feature: 'm365', requiredPermission: orgsRead },
-  { parent: '/integrations', href: '/integrations#backup', name: 'Backup', labelKey: 'integrations:integrationsPage.backup', keywords: ['backup integrations', 'backup providers'], generic: true, partnerScopeOnly: true, requiredPermission: { resource: 'backup', action: 'read' } },
-  { parent: '/integrations', href: '/integrations#unifi', name: 'UniFi', labelKey: 'integrations:integrationsPage.unifi', keywords: ['ubiquiti'], partnerScopeOnly: true, requiredPermission: billingManage, refusesLimitedPartnerUser: true },
-  { parent: '/integrations', href: '/integrations#pax8', name: 'Pax8', labelKey: 'integrations:integrationsPage.pax8', keywords: ['distributor', 'distributors', 'license ordering'], partnerScopeOnly: true, requiredPermission: billingManage, refusesLimitedPartnerUser: true },
-  { parent: '/integrations', href: '/integrations#tdsynnex-ec', name: 'TD SYNNEX EC Express', labelKey: 'integrations:integrationsPage.tdSYNNEXPricing', keywords: ['tdsynnex', 'synnex'], partnerScopeOnly: true, requiredPermission: catalogRead },
-  { parent: '/integrations', href: '/integrations#tdsynnex-sftp', name: 'TD SYNNEX SFTP', labelKey: 'integrations:integrationsPage.tdSYNNEXPriceFile', keywords: ['price file'], partnerScopeOnly: true, requiredPermission: catalogRead },
-  { parent: '/integrations', href: '/integrations#accounting', name: 'Accounting', labelKey: 'integrations:integrationsPage.accounting', keywords: ['quickbooks', 'xero', 'bookkeeping'], partnerScopeOnly: true, requiredPermission: { resource: 'accounting', action: 'read' }, refusesLimitedPartnerUser: true },
-  { parent: '/integrations', href: '/integrations#stripe', name: 'Payments', labelKey: 'integrations:integrationsPage.payments', keywords: ['stripe', 'online payments', 'card payments'], generic: true, partnerScopeOnly: true, requiredPermission: billingManage, refusesLimitedPartnerUser: true },
-  { parent: '/integrations', href: '/integrations#webhooks', name: 'Webhooks', labelKey: 'integrations:integrationsPage.webhooks', keywords: ['webhook', 'outgoing webhook', 'http callback'], requiredPermission: { resource: 'webhooks', action: 'read' } },
+  { parent: '/integrations', href: '/integrations#overview', name: 'Connection health', labelKey: 'integrations:connectionHealthPanel.title', keywords: ['integration status', 'integration health'], ...INTEGRATION_GATES.overview },
+  { parent: '/integrations', href: '/integrations#psa', name: 'PSA', labelKey: 'integrations:integrationsPage.psa', keywords: ['connectwise', 'autotask', 'ticket sync', 'professional services automation'], ...INTEGRATION_GATES.psa },
+  { parent: '/integrations', href: '/integrations#sentinelone', name: 'SentinelOne', labelKey: 'integrations:integrationsPage.sentinelone', keywords: ['sentinel one', 's1'], ...INTEGRATION_GATES.sentinelone },
+  { parent: '/integrations', href: '/integrations#huntress', name: 'Huntress', labelKey: 'integrations:integrationsPage.huntress', keywords: ['mdr'], ...INTEGRATION_GATES.huntress },
+  { parent: '/integrations', href: '/integrations#edr', name: 'EDR providers', labelKey: 'integrations:integrationsPage.edrProviders', keywords: ['edr integration'], ...INTEGRATION_GATES.edr },
+  { parent: '/integrations', href: '/integrations#google', name: 'Google Workspace', labelKey: 'integrations:integrationsPage.googleWorkspace', keywords: ['g suite', 'gsuite', 'google'], ...INTEGRATION_GATES.google },
+  { parent: '/integrations', href: '/integrations#m365', name: 'Microsoft 365', labelKey: 'integrations:integrationsPage.microsoft365', keywords: ['m365', 'office 365', 'o365', 'entra', 'azure ad', 'cloud tenants'], ...INTEGRATION_GATES.m365 },
+  { parent: '/integrations', href: '/integrations#backup', name: 'Backup', labelKey: 'integrations:integrationsPage.backup', keywords: ['backup integrations', 'backup providers'], generic: true, ...INTEGRATION_GATES.backup },
+  { parent: '/integrations', href: '/integrations#unifi', name: 'UniFi', labelKey: 'integrations:integrationsPage.unifi', keywords: ['ubiquiti'], ...INTEGRATION_GATES.unifi },
+  { parent: '/integrations', href: '/integrations#pax8', name: 'Pax8', labelKey: 'integrations:integrationsPage.pax8', keywords: ['distributor', 'distributors', 'license ordering'], ...INTEGRATION_GATES.pax8 },
+  { parent: '/integrations', href: '/integrations#tdsynnex-ec', name: 'TD SYNNEX EC Express', labelKey: 'integrations:integrationsPage.tdSYNNEXPricing', keywords: ['tdsynnex', 'synnex'], ...INTEGRATION_GATES['tdsynnex-ec'] },
+  { parent: '/integrations', href: '/integrations#tdsynnex-sftp', name: 'TD SYNNEX SFTP', labelKey: 'integrations:integrationsPage.tdSYNNEXPriceFile', keywords: ['price file'], ...INTEGRATION_GATES['tdsynnex-sftp'] },
+  { parent: '/integrations', href: '/integrations#accounting', name: 'Accounting', labelKey: 'integrations:integrationsPage.accounting', keywords: ['quickbooks', 'xero', 'bookkeeping'], ...INTEGRATION_GATES.accounting },
+  { parent: '/integrations', href: '/integrations#stripe', name: 'Payments', labelKey: 'integrations:integrationsPage.payments', keywords: ['stripe', 'online payments', 'card payments'], generic: true, ...INTEGRATION_GATES.stripe },
+  { parent: '/integrations', href: '/integrations#webhooks', name: 'Webhooks', labelKey: 'integrations:integrationsPage.webhooks', keywords: ['webhook', 'outgoing webhook', 'http callback'], ...INTEGRATION_GATES.webhooks },
   // Settings → Partner. Its tabs come from the tab registry; this is a card of the Security tab.
   { parent: '/settings/partner', href: '/settings/partner#approval-security', name: 'Approval Security', labelKey: 'settings:orgApprovalSecurityTab.title', keywords: ['step-up', 'approval mfa', 'approver device', 'assurance level'], requiredPermission: { resource: 'users', action: 'read' } },
   // Settings → Ticketing. The Templates tab is the catalogue's own entry.

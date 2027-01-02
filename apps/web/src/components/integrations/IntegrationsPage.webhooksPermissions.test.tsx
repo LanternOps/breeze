@@ -10,7 +10,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 type Perm = { resource: string; action: string };
 const state = vi.hoisted(() => ({ permissions: [] as Perm[] | undefined }));
 
-vi.mock("../../lib/permissions", () => ({
+vi.mock("../../lib/permissions", async (importActual) => ({
+  ...(await importActual<typeof import("../../lib/permissions")>()),
   usePermissions: () => ({
     permissions: state.permissions,
     can: (resource: string, action: string) =>
@@ -107,13 +108,14 @@ describe("IntegrationsPage webhooks:read gate", () => {
     expect(tabLabels().some((label) => /webhook/i.test(label))).toBe(true);
   });
 
-  it("keeps a #webhooks deep link on the webhooks panel (which shows access denied) without the grant", () => {
+  it("keeps a #webhooks deep link on the access-denied state without the grant, and reads nothing", () => {
     state.permissions = [{ resource: "organizations", action: "read" }];
     window.history.replaceState({}, "", "/integrations#webhooks");
 
     render(<IntegrationsPage />);
 
-    expect(screen.getByTestId("stub-webhooks")).toBeTruthy();
+    expect(screen.getByTestId("access-denied")).toBeTruthy();
+    expect(screen.queryByTestId("stub-webhooks")).toBeNull();
     expect(screen.queryByTestId("stub-psa")).toBeNull();
     expect(tabLabels().some((label) => /webhook/i.test(label))).toBe(false);
   });
