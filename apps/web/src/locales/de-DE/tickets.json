@@ -679,9 +679,12 @@
     "openFullPage": "Ganze Seite öffnen",
     "priorityLabel": "Priorität",
     "categoryLabel": "Kategorie",
+    "categoriesNotRead": "Die Kategorien konnten nicht gelesen werden. Die Kategorie lässt sich deshalb gerade nicht ändern.",
+    "categoryNameNotRead": "Die Kategorien konnten nicht gelesen werden.",
     "noCategory": "Keine Kategorie",
     "currentCategory": "Aktuelle Kategorie",
     "assignee": "Bevollmächtigter",
+    "assigneesNotRead": "Die Liste der Personen konnte nicht gelesen werden. Es lässt sich deshalb gerade niemand anderes auswählen.",
     "unassigned": "Nicht zugewiesen",
     "mspStaff": "MSP Personal",
     "assigneeValue": "Zugewiesen an: {{assignee}}",
@@ -1015,6 +1018,10 @@
         "ticket_continued": "Sie sind nicht mehr live, weil die Unterhaltung in ein anderes Ticket verschoben wurde.",
         "presence_taken": "{{name}} ist live beigetreten. Sie sind nicht mehr live."
       }
+    },
+    "aiCards": {
+      "title": "KI-Vorschläge",
+      "notRead": "Ob die KI für dieses Ticket eine Triage vorschlägt oder einen Entwurf hat, konnte nicht gelesen werden."
     }
   },
   "billingOutcome": {
@@ -1337,6 +1344,7 @@
   },
   "ticketWork": {
     "title": "KI-Diagnose",
+    "notRead": "Die KI-Diagnose dieses Tickets konnte nicht gelesen werden.",
     "diagnose": "Diagnostizieren",
     "tryAgain": "Erneut versuchen",
     "limitReached": "Dieses Ticket hat seine 3 Diagnoseläufe aufgebraucht.",

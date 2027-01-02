@@ -339,6 +339,18 @@ describe('OrganizationRecordPage — happy path', () => {
     errorSpy.mockRestore();
   });
 
+  it('on every tab the header says that the sites and the primary contact could not be loaded', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    routeFetch({
+      '/summary': () => new Response('<!doctype html>', { status: 200 }),
+      [`/orgs/organizations/${RECORD_ORG}`]: () => json(ORG_BODY),
+    });
+    window.location.hash = '#devices';
+    render(<OrganizationRecordPage orgId={RECORD_ORG} />);
+    expect(await screen.findByTestId('org-record-sites-failed')).toHaveTextContent('Could not be loaded');
+    expect(screen.getByTestId('org-record-primary-contact-failed')).toHaveTextContent('Could not be loaded');
+  });
+
   it('#sites renders OrgSitesTab, pinned to the record org via orgIdOverride', async () => {
     window.location.hash = '#sites';
     render(<OrganizationRecordPage orgId={RECORD_ORG} />);

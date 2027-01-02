@@ -3849,6 +3849,7 @@
     "tooManyRequests": "Troppe richieste: attendi un momento e riprova.",
     "server": "Errore del server: riprova più tardi.",
     "invalidResponse": "Ricevuta una risposta non valida dal server.",
+    "name": "Impossibile caricare il nome",
     "timeout": "Nessuna risposta è arrivata entro il tempo limite. Riprova."
   },
   "aiToolNames": {

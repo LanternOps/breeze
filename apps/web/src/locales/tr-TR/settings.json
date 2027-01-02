@@ -9014,6 +9014,7 @@
     },
     "portal": {
       "column": "Portal",
+      "notRead": "Hangi kişilerin portal erişimi olduğu okunamadı, bu yüzden şu anda buradan erişim verilemiyor.",
       "status": {
         "none": "Erişim yok",
         "invited": "Davet edildi",

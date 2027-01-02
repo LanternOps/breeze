@@ -106,4 +106,19 @@ describe('ContractsList — empty states & locked org', () => {
     await screen.findByTestId('contracts-table');
     expect(organizationReads()).toBe(1);
   });
+
+  it.each([
+    ['a fault', () => Promise.resolve(json({ error: 'boom' }, 500))],
+    ['no answer', () => Promise.reject(new Error('network down'))],
+    ['a list without this organization', () => Promise.resolve(json({ data: [] }))],
+  ])('says that a name could not be loaded, never the start of an id (%s)', async (_name, answer) => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const orgId = '3f2a9c10-0000-4000-8000-000000000000';
+    listContracts.mockResolvedValue(json({ data: [{ ...ACTIVE_CONTRACT, orgId }] }));
+    fetchWithAuth.mockImplementation(answer);
+    render(<ContractsList />);
+    const names = await screen.findAllByText('Name could not be loaded');
+    expect(names[0]!.closest('a')).toHaveAttribute('href', `/organizations/${orgId}`);
+    expect(screen.queryByText(/3f2a9c10/)).toBeNull();
+  });
 });

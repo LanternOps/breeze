@@ -1937,7 +1937,8 @@
       "policyCount_one": "{{count}} politika",
       "policyCount_other": "{{count}} politika",
       "reaches": "kapsam: {{devices}}",
-      "inUseThrough": "{{policies}} aracılığıyla kullanımda · {{devices}}"
+      "inUseThrough": "{{policies}} aracılığıyla kullanımda · {{devices}}",
+      "notRead": "Bunun kaç cihazı kapsadığı okunamadı."
     },
     "policyStateActions": {
       "activateAction": "Etkinleştir",
@@ -2009,7 +2010,8 @@
       "line_other": "{{count}} cihazda geçersiz kılındı",
       "detail": "Orada bu özellik için daha özel veya daha yüksek öncelikli bir politika geçerli olur. Görebildiğiniz cihazlardan bu politika {{reached}} cihaza ulaşıyor.",
       "capped": "Bu özellik için başka bir politikanın geçerli olduğu cihazları saymak için çok fazla cihaz var.",
-      "openDevice": "Hangi politikanın geçerli olduğunu görmek için bir cihazın Uygulanan ilkeler sekmesini açın."
+      "openDevice": "Hangi politikanın geçerli olduğunu görmek için bir cihazın Uygulanan ilkeler sekmesini açın.",
+      "notRead": "Bazı cihazlarda bu özellik için başka bir politikanın geçerli olup olmadığı okunamadı."
     },
     "restricting": {
       "line_one": "{{count}} cihazda kısıtlama olarak uygulanır",

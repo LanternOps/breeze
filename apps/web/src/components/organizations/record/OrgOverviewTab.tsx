@@ -23,6 +23,8 @@ import { severityOrder, type AlertSeverity } from '@/components/alerts/alertConf
 import AlertSubjectChip, { isDeviceAlert } from '@/components/alerts/AlertSubjectChip';
 import HashLink from '@/components/shared/HashLink';
 import { useListFocus } from '@/components/shared/list/useListFocus';
+import ReadFailed from '@/components/shared/ReadFailed';
+import { StateRegion } from '@/components/shared/states';
 import RecordJumpOffs, { type JumpOff } from '@/components/shared/RecordJumpOffs';
 import {
   activeContractsHash,
@@ -52,7 +54,7 @@ export interface OrgOverviewTabProps {
   summary: OrgSummary | null;
   summaryFailed: boolean;
   /** Reads the summary again: its counts and the list below belong together. */
-  onReadSummaryAgain?: () => void;
+  onReadSummaryAgain?: () => unknown;
   /**
    * The partner's Service Management mode (#5075 W04). Anything but `native`
    * withdraws the three stats the module owns.
@@ -574,13 +576,15 @@ export default function OrgOverviewTab({
 
   return (
     <div data-testid="org-overview-tab" className="space-y-6">
+      <StateRegion label={t('orgRecord.tabs.overview')} className="space-y-6">
       {summaryFailed && (
-        <p data-testid="org-overview-summary-error" className="text-sm text-muted-foreground">
-          {t('orgRecord.overview.noSummary')}
-        </p>
+        onReadSummaryAgain
+          ? <ReadFailed message={t('orgRecord.overview.noSummary')} onRetry={onReadSummaryAgain} variant="warning" testId="org-overview-summary-error" />
+          : <p data-testid="org-overview-summary-error" className="text-sm text-muted-foreground">{t('orgRecord.overview.noSummary')}</p>
       )}
 
       <RecordJumpOffs entries={jumpOffs} couldNotLoadLabel={t('orgRecord.overview.noSummary')} />
+      </StateRegion>
 
       {visibleFleet.length > 0 && (
         <section data-testid="org-overview-fleet" aria-labelledby={fleetHeadingId} className="space-y-2">

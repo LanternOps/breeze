@@ -4,6 +4,7 @@ import { BULK_ID_LIMIT } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
 import { fetchAllOrganizationsFrom } from '../../lib/fetchAllOrganizations';
 import { ListFetchError } from '../../lib/fetchAllSites';
+import { organizationName } from '../../lib/organizationName';
 import { navigateTo } from '@/lib/navigation';
 import '@/lib/i18n';
 import { runAction, handleActionError } from '../../lib/runAction';
@@ -91,6 +92,7 @@ export function ContractsList({ lockedOrgId, lockedOrgName }: Props = {}) {
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { can } = usePermissions();
   const [readOrgs, setOrgs] = useState<Organization[]>([]);
+  const [orgsSettled, setOrgsSettled] = useState(false);
   // The host that knows its organization spares the read of them all.
   const orgNamed = Boolean(lockedOrgId && lockedOrgName);
   const orgs = useMemo(() => (lockedOrgId && lockedOrgName ? [{ id: lockedOrgId, name: lockedOrgName }] : readOrgs), [lockedOrgId, lockedOrgName, readOrgs]);
@@ -134,8 +136,8 @@ export function ContractsList({ lockedOrgId, lockedOrgName }: Props = {}) {
   const [bulkBusy, setBulkBusy] = useState(false);
 
   const orgName = useCallback(
-    (id: string) => orgs.find((o) => o.id === id)?.name ?? id.slice(0, 8),
-    [orgs],
+    (id: string) => organizationName(orgs, id, orgsSettled),
+    [orgs, orgsSettled],
   );
 
   const loadOrgs = useCallback(async () => {
@@ -146,6 +148,7 @@ export function ContractsList({ lockedOrgId, lockedOrgName }: Props = {}) {
       const messageNow = () => stableT('contracts.contractsList.errors.loadOrganizations');
       showToast({ type: 'error', message: messageNow(), messageNow });
     }
+    setOrgsSettled(true);
   }, [stableT]);
 
   useEffect(() => { if (!orgNamed) void loadOrgs(); }, [loadOrgs, orgNamed]);

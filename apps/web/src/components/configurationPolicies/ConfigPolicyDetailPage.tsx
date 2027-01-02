@@ -215,8 +215,9 @@ export default function ConfigPolicyDetailPage({
   // The policy's device count (#12467). null = unknown (not loaded, or the read
   // failed): the counts are left out and the page stays usable.
   const [reach, setReach] = useState<ConfigPolicyReach | null>(null);
+  const [reachFailed, setReachFailed] = useState(false);
   // Where another policy wins each feature (#12472). null = unknown: no line.
-  const { precedence, reload: reloadPrecedenceNow } = usePolicyPrecedence(id);
+  const { precedence, failed: precedenceFailed, reload: reloadPrecedenceNow } = usePolicyPrecedence(id);
   // A save or Activate that created the policy runs in a closure from before
   // the create, where the id was still unknown: always reload the current one.
   const reloadPrecedenceRef = useRef(reloadPrecedenceNow);
@@ -495,15 +496,24 @@ export default function ConfigPolicyDetailPage({
     const req = ++reachReq.current;
     try {
       const next = await fetchPolicyReach(target);
-      if (req === reachReq.current) setReach(next);
+      if (req !== reachReq.current) return;
+      setReach(next);
+      setReachFailed(next === null);
     } catch (err) {
       console.warn("[configuration policies] reach read failed", err);
-      if (req === reachReq.current) setReach(null);
+      if (req !== reachReq.current) return;
+      setReach(null);
+      setReachFailed(true);
     }
   }, [id]);
   useEffect(() => {
     void loadReach();
   }, [loadReach]);
+  // Retry at either of the two counts reads every one that failed.
+  const readCountsAgain = useCallback(
+    () => Promise.all([reachFailed && loadReach(), precedenceFailed && reloadPrecedence()]),
+    [reachFailed, precedenceFailed, loadReach, reloadPrecedence],
+  );
   // An Apply committed: re-read where the policy applies and its count. The
   // drawer stays open on the reloaded draft.
   const handleApplied = useCallback(() => {
@@ -589,6 +599,7 @@ export default function ConfigPolicyDetailPage({
       policyStatus
         ? {
             reach: { status: policyStatus, reach, childPolicyCount },
+            onReadReachAgain: reachFailed ? readCountsAgain : undefined,
             mspManaged,
             parent: parentSummary
               ? {
@@ -598,7 +609,7 @@ export default function ConfigPolicyDetailPage({
               : null,
           }
         : null,
-    [policyStatus, reach, childPolicyCount, parentSummary, canOpenParent, mspManaged],
+    [policyStatus, reach, reachFailed, readCountsAgain, childPolicyCount, parentSummary, canOpenParent, mspManaged],
   );
   const handleLinkChanged = useCallback(
     (link: FeatureLink | null, featureType: FeatureType) => {
@@ -914,6 +925,7 @@ export default function ConfigPolicyDetailPage({
                     false,
                   )}
                   precedence={precedence}
+                  onReadAgain={precedenceFailed ? readCountsAgain : undefined}
                 />
                 <FeatureExecutionContext.Provider
                   value={{

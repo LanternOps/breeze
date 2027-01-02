@@ -3849,6 +3849,7 @@
     "tooManyRequests": "Too many requests — please wait a moment and retry.",
     "server": "Server error — please try again later.",
     "invalidResponse": "Received an invalid response from the server.",
+    "name": "Name could not be loaded",
     "timeout": "No answer came within the time limit. Try again."
   },
   "aiToolNames": {

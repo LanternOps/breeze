@@ -3849,6 +3849,7 @@
     "tooManyRequests": "Çok fazla istek — lütfen biraz bekleyip tekrar deneyin.",
     "server": "Sunucu hatası — lütfen daha sonra tekrar deneyin.",
     "invalidResponse": "Sunucudan geçersiz bir yanıt alındı.",
+    "name": "Ad yüklenemedi",
     "timeout": "Süre sınırı içinde yanıt gelmedi. Tekrar deneyin."
   },
   "aiToolNames": {

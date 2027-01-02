@@ -1937,7 +1937,8 @@
       "policyCount_one": "{{count}} criterio",
       "policyCount_other": "{{count}} criteri",
       "reaches": "raggiunge {{devices}}",
-      "inUseThrough": "in uso tramite {{policies}} · {{devices}}"
+      "inUseThrough": "in uso tramite {{policies}} · {{devices}}",
+      "notRead": "Impossibile leggere quanti dispositivi raggiunge."
     },
     "policyStateActions": {
       "activateAction": "Attiva",
@@ -2009,7 +2010,8 @@
       "line_other": "Superato su {{count}} dispositivi",
       "detail": "Lì prevale un criterio più specifico o con priorità più alta per questa funzionalità. Dei dispositivi che puoi vedere, questo criterio ne raggiunge {{reached}}.",
       "capped": "Troppi dispositivi per contare dove un altro criterio prevale per questa funzionalità.",
-      "openDevice": "Apri la scheda Criteri applicati di un dispositivo per vedere quale criterio gli si applica."
+      "openDevice": "Apri la scheda Criteri applicati di un dispositivo per vedere quale criterio gli si applica.",
+      "notRead": "Impossibile leggere se su alcuni dispositivi un altro criterio prevale per questa funzionalità."
     },
     "restricting": {
       "line_one": "Si applica come restrizione su {{count}} dispositivo",

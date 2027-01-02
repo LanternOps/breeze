@@ -679,9 +679,12 @@
     "openFullPage": "Open full page",
     "priorityLabel": "Priority",
     "categoryLabel": "Category",
+    "categoriesNotRead": "The categories could not be read, so the category cannot be changed now.",
+    "categoryNameNotRead": "The categories could not be read.",
     "noCategory": "No category",
     "currentCategory": "Current category",
     "assignee": "Assignee",
+    "assigneesNotRead": "The list of people could not be read, so nobody else can be chosen now.",
     "unassigned": "Unassigned",
     "mspStaff": "MSP staff",
     "assigneeValue": "Assignee: {{assignee}}",
@@ -1015,6 +1018,10 @@
         "ticket_continued": "You are no longer live because the conversation moved to another ticket.",
         "presence_taken": "{{name}} joined live. You are no longer live."
       }
+    },
+    "aiCards": {
+      "title": "AI suggestions",
+      "notRead": "Whether the AI has a suggested triage or a draft for this ticket could not be read."
     }
   },
   "billingOutcome": {
@@ -1337,6 +1344,7 @@
   },
   "ticketWork": {
     "title": "AI diagnosis",
+    "notRead": "The AI diagnosis of this ticket could not be read.",
     "diagnose": "Diagnose",
     "tryAgain": "Try again",
     "limitReached": "This ticket has used its 3 diagnosis runs.",

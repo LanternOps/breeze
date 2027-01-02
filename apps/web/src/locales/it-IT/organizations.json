@@ -20,6 +20,7 @@
       "workingHere": "Stai lavorando qui",
       "workingHereLabel": "Stai lavorando in {{orgName}}",
       "scopeLine": "Stai lavorando in {{currentOrg}} · questa scheda è {{orgName}}",
+      "notLoaded": "Impossibile caricare",
       "created": "Aggiunta il {{date}}"
     },
     "actions": {

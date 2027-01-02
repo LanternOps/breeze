@@ -9014,6 +9014,7 @@
     },
     "portal": {
       "column": "Portail",
+      "notRead": "Impossible de lire quels contacts ont accès au portail. Cet accès ne peut donc pas être donné ici pour le moment.",
       "status": {
         "none": "Aucun accès",
         "invited": "Invité",

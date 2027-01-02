@@ -4,6 +4,8 @@ import { Loader2, Trash2, RotateCcw, PenLine } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
+import ReadFailed from "@/components/shared/ReadFailed";
+import { StateRegion } from "@/components/shared/states/StateRegion";
 import { FeatureDirtyContext, FeatureDirtyReporterContext, useFeatureReadOnly } from "./featureEditing";
 import { featureStateLabel } from "../page/featureState";
 import { FeatureSaveViewContext } from "../page/featureSaveContext";
@@ -522,7 +524,14 @@ export default function FeatureTabShell({
             )}
           </div>
           {!locked && (
-            <div className="flex items-center gap-3">
+            <StateRegion label={title} className="flex flex-wrap items-center justify-end gap-3">
+            {policyInfo?.onReadReachAgain && (
+              <ReadFailed
+                message={i18n.t("policies:configurationPolicies.reachLine.notRead")}
+                onRetry={policyInfo.onReadReachAgain}
+                testId="feature-tab-reach-failed"
+              />
+            )}
             {(blockedHint ?? thrownMessage) !== null && !saving && !(error && error === saveView?.saidOnce) && (
               <p
                 data-testid="save-blocked-hint"
@@ -561,7 +570,7 @@ export default function FeatureTabShell({
                     )
                   : i18n.t("common:actions.save")}
             </button>
-            </div>
+            </StateRegion>
           )}
         </div>
         )}
