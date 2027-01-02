@@ -15,6 +15,7 @@ import {
   ShieldAlert,
   XCircle,
 } from "lucide-react";
+import { formatNumber } from "@/lib/i18n/format";
 import { formatDateTime as formatUserDateTime } from "@/lib/dateTimeFormat";
 import { browserTimezone } from "@/lib/defaultTimezone";
 import { fetchWithAuth } from "../../stores/auth";
@@ -429,7 +430,7 @@ export default function DeviceLogsTab({
           >
             {error && !kept ? "" : loading && !kept
               ? "..."
-              : t("deviceLogsTab.logCount", { count: total })}
+              : t("deviceLogsTab.logCount", { count: total, formatted: formatNumber(total) })}
           </span>
         </div>
         {(!error || kept) && (totalPages > 1 || (page > 1 && !loading)) && (

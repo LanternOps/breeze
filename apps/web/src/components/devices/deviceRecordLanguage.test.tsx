@@ -154,7 +154,7 @@ describe('the device record speaks the operator language', () => {
     expect(text).not.toMatch(/critical|medium/i);
   });
 
-  it.each([[1, '1 Protokoll'], [12, '12 Protokolle']])('Logs: the number of them (%s)', async (total, words) => {
+  it.each([[1, '1 Protokoll'], [12, '12 Protokolle'], [12345, '12.345 Protokolle']])('Logs: the number of them (%s)', async (total, words) => {
     answer({ '/eventlogs': { data: [], pagination: { page: 1, limit: 50, total, totalPages: 1 } } });
     render(<DeviceLogsTab deviceId="d1" />);
     await waitFor(() => expect(screen.getByTestId('device-logs-count').textContent).toBe(words));
