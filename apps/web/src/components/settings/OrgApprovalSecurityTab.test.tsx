@@ -76,8 +76,11 @@ describe('Approval security in an organization', () => {
   it('does not show the platform default as the rule to an administrator without a partner', async () => {
     tokens.current = { accessToken: `x.${btoa(JSON.stringify({ scope: 'system', partnerId: null, orgId: null }))}.x` };
     getPolicyMock.mockResolvedValue(inForce({ source: 'platform_default' }));
-    render(<OrgApprovalSecurityTab />);
+    render(<OrgApprovalSecurityTab canOpenPartnerSettings />);
     expect(await screen.findByTestId('approval-security-no-partner')).toHaveTextContent(/belongs to no partner/);
+    // Nor what the card says about the person's own partner.
+    expect(screen.queryByTestId('approval-security-scope-note')).toBeNull();
+    expect(screen.queryByTestId('approval-security-partner-link')).toBeNull();
     expect(getPolicyMock).not.toHaveBeenCalled();
     expect(screen.queryByTestId('approval-security-device')).toBeNull();
   });

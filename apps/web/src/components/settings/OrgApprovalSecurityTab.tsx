@@ -60,10 +60,12 @@ export function OrgApprovalSecurityTab({ canOpenPartnerSettings = false }: { can
         <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
         <div>
           <h2 className="text-lg font-semibold">{t('orgApprovalSecurityTab.title')}</h2>
-          <p className="text-sm text-muted-foreground" data-testid="approval-security-scope-note">
-            {t('orgApprovalSecurityTab.scopeNote')}
-          </p>
-          {canOpenPartnerSettings && (
+          {!noPartner && (
+            <p className="text-sm text-muted-foreground" data-testid="approval-security-scope-note">
+              {t('orgApprovalSecurityTab.scopeNote')}
+            </p>
+          )}
+          {canOpenPartnerSettings && !noPartner && (
             <a
               href="/settings/partner#approval-security"
               data-testid="approval-security-partner-link"
