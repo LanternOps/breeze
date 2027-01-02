@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { renderHook } from '@testing-library/react';
-import { SUPPORTED_LOCALES, type LocalePreference } from '@breeze/shared';
+import { SUPPORTED_LOCALES } from '@breeze/shared';
 import { applyLocale } from '@/lib/i18n';
 import { auditActionByRule } from './auditActionRule';
 import { auditActionFilterOptions, useAuditActionFormatter, useAuditPrefixLabel } from './auditFormat';
@@ -17,7 +17,7 @@ const auditOf = (locale: string) =>
 
 afterEach(() => applyLocale('en'));
 
-async function inLocale(locale: LocalePreference) {
+async function inLocale(locale: Parameters<typeof applyLocale>[0]) {
   await applyLocale(locale);
   return {
     action: renderHook(() => useAuditActionFormatter()).result.current,
