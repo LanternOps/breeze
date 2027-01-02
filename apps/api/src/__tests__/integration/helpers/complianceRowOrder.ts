@@ -16,15 +16,15 @@ export async function besideRowsLockedById(policyId: string, write: () => Promis
   const ids = (await getTestDb().select({ id: softwareComplianceStatus.id }).from(softwareComplianceStatus)
     .where(ofPolicy).orderBy(asc(softwareComplianceStatus.id))).map(({ id }) => id);
   expect(ids.length).toBeGreaterThan(1);
-  // An update writes a new version of the row behind the others, or in space that an older version left: again then.
   const against = [...ids].reverse();
-  let found: string[] = [];
-  for (let n = 0; n < 20 && found.join() !== against.join(); n += 1) {
-    for (const id of against) {
-      await getTestDb().update(softwareComplianceStatus).set({ lastChecked: new Date() }).where(eq(softwareComplianceStatus.id, id));
-    }
-    found = (await getTestDb().select({ id: softwareComplianceStatus.id }).from(softwareComplianceStatus).where(ofPolicy).orderBy(sql`ctid`)).map(({ id }) => id);
+  // Writes the table anew in this order. Updates do not do it: a row that has room on its page stays on that page.
+  await getTestDb().execute(sql`CREATE INDEX compliance_row_order_idx ON software_compliance_status (id DESC)`);
+  try {
+    await getTestDb().execute(sql`CLUSTER software_compliance_status USING compliance_row_order_idx`);
+  } finally {
+    await getTestDb().execute(sql`DROP INDEX compliance_row_order_idx`);
   }
+  const found = (await getTestDb().select({ id: softwareComplianceStatus.id }).from(softwareComplianceStatus).where(ofPolicy).orderBy(sql`ctid`)).map(({ id }) => id);
   expect(found, 'the fixture: against the id order').toEqual(against);
 
   let writing: Promise<unknown> | undefined;

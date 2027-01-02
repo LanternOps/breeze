@@ -6,6 +6,8 @@ import { cn } from '@/lib/utils';
 import AccessDenied from '../shared/AccessDenied';
 import { fetchWithAuth } from '../../stores/auth';
 import { formatBytes, formatTime } from './backupDashboardHelpers';
+import { LinkNotFound } from './LinkNotFound';
+import { useFormInAddress } from './useFormInAddress';
 import VaultConfigDialog from './VaultConfigDialog';
 import { saidOnlyWhile, startedInOrg } from './orgOfAction';
 import MaturityBadge from '../shared/MaturityBadge';
@@ -58,8 +60,9 @@ export default function VaultDashboard() {
   const [syncingIds, setSyncingIds] = useState<string[]>([]);
   const [switchingId, setSwitchingId] = useState<string | null>(null);
   const [deactivating, setDeactivating] = useState<Vault | null>(null);
-  const [dialogOpen, setDialogOpen] = useState(false);
-  const [editingVault, setEditingVault] = useState<Vault | null>(null);
+  const { form, openForm, closeForm, notFound, dismissNotFound } = useFormInAddress('vault', {
+    records: vaults, listed: !loading && !loadFailed && !denied, mayEdit: canChange,
+  });
 
   // Only the answer to the newest read is shown.
   const newestRead = useRef(0);
@@ -139,16 +142,10 @@ export default function VaultDashboard() {
     }
   }, [fetchVaults, t]);
 
-  const handleAdd = useCallback(() => {
-    setEditingVault(null);
-    setDialogOpen(true);
-  }, []);
-
   const handleDialogClose = useCallback((saved?: boolean) => {
-    setDialogOpen(false);
-    setEditingVault(null);
+    closeForm();
     if (saved) void fetchVaults();
-  }, [fetchVaults]);
+  }, [closeForm, fetchVaults]);
 
   const supports = useMemo(() => vaultFilterSupports(t('vaultDashboard.filterNotHere')), [t]);
   const filterFields = useMemo(() => vaultFilterFields(t), [t]);
@@ -175,10 +172,7 @@ export default function VaultDashboard() {
       {
         id: 'edit', label: t('vaultDashboard.edit'), permission: 'organizations:write', surfaces: ['row'],
         appliesTo: () => true,
-        run: onVault((vault) => {
-          setEditingVault(vault);
-          setDialogOpen(true);
-        }),
+        run: onVault(openForm),
       },
       {
         id: 'deactivate', label: t('vaultDashboard.deactivate'), permission: 'organizations:write', surfaces: ['row'], confirm: 'destructive',
@@ -192,7 +186,7 @@ export default function VaultDashboard() {
       },
     ];
     return list;
-  }, [vaults, syncingIds, switchingId, handleSync, setVaultActive, t]);
+  }, [vaults, syncingIds, switchingId, handleSync, openForm, setVaultActive, t]);
 
   // A vault that has not synced has no size. With no size at all there is no total either.
   const knownSizes = vaults.flatMap((v) => (v.sizeBytes == null ? [] : [v.sizeBytes]));
@@ -226,6 +220,9 @@ export default function VaultDashboard() {
       <div className="space-y-6">
         <MaturityBadge feature="backup_local_vault" variant="banner" disclaimer={t('vaultDashboard.earlyAccess')} />
         {loadError}
+        {notFound && (
+          <LinkNotFound text={t('vaultDashboard.linkedVaultNotFound')} onClose={dismissNotFound} testId="vault-linked-not-found" />
+        )}
 
         <div className="grid gap-4 sm:grid-cols-3">
           <CountTile label={t('vaultDashboard.totalVaults')} count={vaults.length} hash={vaultListHash()} />
@@ -243,7 +240,7 @@ export default function VaultDashboard() {
           {canChange && (
             <button
               type="button"
-              onClick={handleAdd}
+              onClick={() => openForm(null)}
               className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary/90"
             >
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
@@ -307,8 +304,8 @@ export default function VaultDashboard() {
     <>
       {page()}
       {/* Beside the page: whatever a read of the list ends with, the form keeps what was typed. */}
-      {dialogOpen && (
-        <VaultConfigDialog vault={editingVault} onClose={handleDialogClose} onOutcomeUnknown={() => void fetchVaults()} />
+      {form && (
+        <VaultConfigDialog vault={form.record} onClose={handleDialogClose} onOutcomeUnknown={() => void fetchVaults()} />
       )}
     </>
   );

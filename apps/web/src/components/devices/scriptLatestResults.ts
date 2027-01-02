@@ -58,21 +58,3 @@ export function groupExecutionsByScript<T extends GroupableExecution>(
   });
   return groups.sort((a, b) => startedMs(b.latest) - startedMs(a.latest));
 }
-
-const EXCERPT_MAX_CHARS = 140;
-
-/**
- * One-line excerpt of a run's output: the last non-empty stdout line (scripts
- * conventionally end with their summary), else the error message, else the
- * last non-empty stderr line. Empty string when the run produced nothing.
- */
-export function outputExcerpt(item: GroupableExecution): string {
-  const lastLine = (text?: string | null) => {
-    if (!text) return '';
-    const lines = text.replace(/\\r\\n|\\n/g, '\n').split(/\r?\n/).map(l => l.trim()).filter(Boolean);
-    return lines[lines.length - 1] ?? '';
-  };
-  const raw = lastLine(item.stdout) || item.errorMessage?.trim() || lastLine(item.stderr);
-  if (raw.length <= EXCERPT_MAX_CHARS) return raw;
-  return `${raw.slice(0, EXCERPT_MAX_CHARS - 1)}…`;
-}

@@ -17,6 +17,9 @@ const { patchHelperMocks } = vi.hoisted(() => ({
     declineAllRingApprovals: vi.fn(async () => ({ ringIds: [], failedRingIds: [] })),
   },
 }));
+// The stored evaluation is read by its own query; ringCompliance.integration.test.ts covers it.
+vi.mock('./patchCompliance/standings', () => ({ loadDeviceRingFacts: vi.fn(async () => []) }));
+
 vi.mock('../db', () => ({
   hasDbAccessContext: () => false,
   withDbTransaction: (fn: () => Promise<unknown>) => fn(),

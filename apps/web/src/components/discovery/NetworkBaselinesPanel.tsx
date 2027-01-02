@@ -119,7 +119,8 @@ export default function NetworkBaselinesPanel({
     const request = ++baselinesRequest.current;
     setRefreshing(true);
     setError(null);
-    setLoadError(null);
+    // Rows that could not be read again say so until they could.
+    if (loadedRef.current?.key !== query) setLoadError(null);
 
     // Rows of another organization or site never stand in for this one's, not even while they load.
     setLoaded((previous) => (previous?.key === query ? previous : null));
@@ -128,10 +129,14 @@ export default function NetworkBaselinesPanel({
     const shown = loadedRef.current?.key === query ? loadedRef.current.read : undefined;
     try {
       const next = await readBaselines(query, shown);
-      if (request === baselinesRequest.current) setLoaded(next);
+      if (request !== baselinesRequest.current) return;
+      setLoaded(next);
+      setLoadError(null);
     } catch (fetchError) {
       if (request !== baselinesRequest.current) return;
-      setLoadError(loadErrorFromThrown(fetchError));
+      const failure = loadErrorFromThrown(fetchError);
+      setLoadError(failure);
+      if (failure && !failure.retryable) setLoaded(null);
     } finally {
       if (request === baselinesRequest.current) setRefreshing(false);
     }
@@ -386,7 +391,7 @@ export default function NetworkBaselinesPanel({
         )}
 
         <div className="mt-4 space-y-4">
-          {loadError && (
+          {loadError && !loaded && (
             <LoadErrorState
               error={loadError}
               onRetry={() => void fetchBaselines()}
@@ -399,6 +404,8 @@ export default function NetworkBaselinesPanel({
               baselines={baselines}
               cut={loaded?.more ?? false}
               loading={!loaded}
+              staleError={loadError}
+              onRetry={fetchBaselines}
               listKey={query}
               siteNames={siteNameById}
               currentSiteId={currentSiteId}

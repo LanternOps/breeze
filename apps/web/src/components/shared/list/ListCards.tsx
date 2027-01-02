@@ -4,7 +4,7 @@ import { cn } from '@/lib/utils';
 import { CardActions, CardField, DataCard } from '../ResponsiveTable';
 import { ListSortSelect } from './ListSortSelect';
 import { SelectPageBox } from './SelectBoxes';
-import { TICKED_CARD_CLASS, type ListRowSelection, type ListSort } from './parts';
+import { CURRENT_ROW, TICKED_CARD_CLASS, type ListRowSelection, type ListSort } from './parts';
 import type { ListColumn, RowLayout } from './types';
 
 export interface ListCardsProps<Row> {
@@ -19,6 +19,8 @@ export interface ListCardsProps<Row> {
   renderRowActions?(row: Row, rowIndex: number): ReactNode;
   /** A row's lead, group edge and line after it (#14460), as in the table. */
   rowLayout?(row: Row): RowLayout | undefined;
+  /** The row whose record is open, as in the table. */
+  isCurrentRow?(row: Row): boolean;
   /** The page is being read: the box for the whole page waits. */
   busy?: boolean;
   testId: string;
@@ -48,6 +50,7 @@ export function ListCards<Row>({
   selection,
   renderRowActions,
   rowLayout,
+  isCurrentRow,
   busy = false,
   testId,
 }: ListCardsProps<Row>) {
@@ -73,6 +76,7 @@ export function ListCards<Row>({
         {rows.map((row, index) => {
           const id = getRowId(row);
           const ticked = selection?.isSelected(id) ?? false;
+          const current = isCurrentRow?.(row) ?? false;
           const reason = selection?.selectableReason(row) ?? null;
           // null when the row has no action to show: then no action bar (and no orphan divider).
           const rowActions = renderRowActions ? renderRowActions(row, index) : null;
@@ -81,8 +85,8 @@ export function ListCards<Row>({
           const after = layout?.after ?? null;
           return (
             <Fragment key={id}>
-            <li data-testid={`${testId}-card-${id}`} data-focus-row={id}>
-              <DataCard className={cn(ticked && TICKED_CARD_CLASS, layout?.grouped && GROUP_EDGE_CARD)}>
+            <li data-testid={`${testId}-card-${id}`} data-focus-row={id} aria-current={current ? 'true' : undefined}>
+              <DataCard className={cn(ticked && TICKED_CARD_CLASS, layout?.grouped && GROUP_EDGE_CARD, current && [CURRENT_ROW.opaque, CURRENT_ROW.ink])}>
                 <div className="flex items-start gap-3">
                   {selection && (
                     // A finger needs 40 px: the area goes 10 px past the box on each side, over the padding of the card.

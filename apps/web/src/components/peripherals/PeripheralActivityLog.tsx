@@ -156,6 +156,9 @@ export default function PeripheralActivityLog() {
     },
   }];
   const source: ListSource<PeripheralEvent, EventQuery> = { kind: "server", toServerQuery, load, supports };
+  const notRead = failure && (
+    <LoadErrorState error={failure.error} onRetry={readPageAgain} title={t("peripheralActivityLog.errors.fetch")} testId="peripheral-activity-error" />
+  );
 
   return (
     <div className="space-y-4">
@@ -218,9 +221,8 @@ export default function PeripheralActivityLog() {
             <p role="alert" className="text-sm text-destructive-ink">
               {t(/* i18n-dynamic */ `peripheralActivityLog.period.${problem}`, { days: MOST_DAYS })}
             </p>
-          ) : failure && (
-            <LoadErrorState error={failure.error} onRetry={readPageAgain} title={t("peripheralActivityLog.errors.fetch")} testId="peripheral-activity-error" />
-          ),
+          ) : notRead,
+          timeout: notRead,
           forbidden: <AccessDenied testId="peripheral-activity-denied" />,
         }}
         testId="peripheral-activity"
