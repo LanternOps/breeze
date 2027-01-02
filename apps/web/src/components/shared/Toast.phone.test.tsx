@@ -139,7 +139,7 @@ describe('messages on a phone', () => {
     bar = { top: 500, bottom: HEIGHT };
     render(<><div role="toolbar" style={{ position: 'fixed' }} /><ToastContainer /></>);
     for (let i = 0; i < 5; i += 1) act(() => showToast({ type: 'success', message: `Saved ${i}`, duration: 0 }));
-    await vi.waitFor(() => expect(stack().maxHeight).toContain('100dvh - 248px - 1rem'));
+    await vi.waitFor(() => expect(stack().maxHeight).toMatch(/^min\(100dvh - 8rem, 100dvh - 248px /));
   });
 
   it('take no notice of a toolbar inside the page', async () => {
