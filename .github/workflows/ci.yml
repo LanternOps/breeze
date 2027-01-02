@@ -871,14 +871,14 @@ jobs:
 
       # S3-compatibility smoke test (#8350): Breeze's real storage services
       # (put/get/range, presign, multipart, batch delete, conditional writes)
-      # against the RustFS that docker-compose.dev.yml ships. Same tag AND
-      # digest as that file; bump both together. The endpoint is the
+      # against the RustFS that docker-compose.dev.yml ships; the image is
+      # read from that file, so a bump there is tested here. The endpoint is the
       # container's bridge IP because the backup SSRF guard refuses loopback.
       - name: Run S3-compatibility smoke test (RustFS)
         if: matrix.shard == 2
         run: |
           docker run -d --name rustfs -e RUSTFS_ACCESS_KEY=rustfsadmin -e RUSTFS_SECRET_KEY=rustfsadmin \
-            rustfs/rustfs:1.1.0@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620
+            "$(sed -n 's/^ *image: *\(rustfs\/rustfs:.*\)/\1/p' docker-compose.dev.yml)"
           ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' rustfs)
           for _ in $(seq 1 30); do curl -fsS "http://${ip}:9000/health" >/dev/null && break; sleep 2; done
           S3_ENDPOINT="http://${ip}:9000" S3_ACCESS_KEY=rustfsadmin S3_SECRET_KEY=rustfsadmin \
