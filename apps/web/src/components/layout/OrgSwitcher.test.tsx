@@ -474,6 +474,8 @@ describe('OrgSwitcher (unified control)', () => {
       expect(screen.queryByTestId('org-switcher-panel')).toBeNull();
       expect(selectOrganizationMock).not.toHaveBeenCalled();
       expect(navigateToMock).not.toHaveBeenCalled();
+      // Nothing else takes the focus of the field that went, as with Escape.
+      expect(document.activeElement).toBe(screen.getByTestId('org-switcher-trigger'));
     });
 
     it.each([['no text', ''], ['only spaces', '  '], ['no match', 'zzz']])('Enter with %s does nothing', (_what, query) => {
@@ -484,9 +486,10 @@ describe('OrgSwitcher (unified control)', () => {
       expect(selectAllOrgsMock).not.toHaveBeenCalled();
     });
 
-    it('Enter that only ends an input method composition does nothing', () => {
+    // Safari reports the Enter that confirms a composition with key code 229 only.
+    it.each([{ isComposing: true }, { keyCode: 229 }])('Enter that only confirms a composed text does nothing: %o', (composing) => {
       stubLocation('/alerts');
-      fireEvent.keyDown(openWithSearch('Org H'), { key: 'Enter', isComposing: true });
+      fireEvent.keyDown(openWithSearch('Org H'), { key: 'Enter', ...composing });
       expect(selectOrganizationMock).not.toHaveBeenCalled();
     });
 

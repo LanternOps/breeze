@@ -254,7 +254,7 @@ export default function OrgSwitcher() {
         const [path, hash] = destination.split('#');
         if (hash && path === window.location.pathname) window.location.hash = hash;
         else await navigateTo(destination);
-      }
+      } else triggerRef.current?.focus();
       return;
     }
     switchingRef.current = true;
@@ -418,7 +418,9 @@ export default function OrgSwitcher() {
                       setHighlightedOrgId(null);
                     }}
                     onKeyDown={(e) => {
-                      if (e.key !== 'Enter' || e.nativeEvent.isComposing || !normalizedQuery || !visibleOrgs[0]) return;
+                      // Not the Enter that confirms a composed text (Safari: key code 229 only).
+                      if (e.key !== 'Enter' || e.nativeEvent.isComposing || e.keyCode === 229) return;
+                      if (!normalizedQuery || !visibleOrgs[0]) return;
                       e.preventDefault();
                       enterOrg(visibleOrgs[0].id);
                     }}

@@ -54,6 +54,9 @@ describe('TrustTemplateSettings (W02g)', () => {
     api.getTrustPageTemplate.mockResolvedValue(loaded({ template: { ...EMPTY, introHtml: '<p>Hi</p>' }, revision: 1 }));
     render(<TrustTemplateSettings />);
     expect(await screen.findByTestId('trust-template-intro-counter')).toHaveTextContent('9 of 5,000 characters, formatting included');
+    // An emptied editor is sent as no intro.
+    fireEvent.change(screen.getByTestId('trust-template-intro'), { target: { value: '<p></p>' } });
+    expect(screen.getByTestId('trust-template-intro-counter')).toHaveTextContent(/^0 of 5,000/);
   });
 
   it('a blank field shows the Breeze default it falls through to', async () => {

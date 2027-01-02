@@ -13,7 +13,7 @@ import {
 import { formatNumber } from '@/lib/i18n/format';
 import RichTextEditor from '@/components/common/RichTextEditor';
 import { usePartnerSettingsDraftStore } from '@/components/settings/partnerSettings/partnerSettingsDraftStore';
-import { TRUST_INTRO_FIELD_ID, useTrustCenterDraft, type TrustCenterValue } from '@/components/settings/partnerSettings/units/trustCenterUnit';
+import { TRUST_INTRO_FIELD_ID, isEmptyHtml, useTrustCenterDraft, type TrustCenterValue } from '@/components/settings/partnerSettings/units/trustCenterUnit';
 import { ReadOnlyNote, useMayChange } from '../settings/PermissionFieldset';
 import { useFormLocked } from '../settings/partnerSettings/formLock';
 import { useTrustControlCopy } from './trustControlCopy';
@@ -136,7 +136,7 @@ export default function TrustTemplateSettings() {
         <p className="mb-2 text-xs text-muted-foreground">{tr('inheritance.template.introHint')}</p>
         <RichTextEditor value={intro} onChange={setIntro} ariaLabel={tr('inheritance.template.introLabel')} testId="trust-template-intro" />
         <div className={`mt-1 text-xs ${introTooLong ? 'text-destructive' : 'text-muted-foreground'}`} data-testid="trust-template-intro-counter">
-          {tr('content.introCount', { used: formatNumber(intro.length), max: formatNumber(TRUST_INTRO_MAX_CHARS) })}
+          {tr('content.introCount', { used: formatNumber(isEmptyHtml(intro) ? 0 : intro.length), max: formatNumber(TRUST_INTRO_MAX_CHARS) })}
         </div>
         {introTooLong && <p className="mt-1 text-xs text-destructive" data-testid="trust-template-intro-error">{tr('errors.introTooLong')}</p>}
       </div>

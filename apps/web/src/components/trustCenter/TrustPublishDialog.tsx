@@ -94,7 +94,7 @@ export default function TrustPublishDialog({ open, onClose, orgId, orgFetch, pag
   return (
     <Dialog open={open} onClose={busy ? () => undefined : onClose} title={tr('publish.title')} labelledBy={titleId} maxWidth="md">
       <div className="space-y-4 p-6" data-testid="trust-publish-dialog">
-        <h2 id={titleId} className="text-lg font-semibold">{tr('publish.title')}</h2>
+        <h2 id={titleId} className="text-base font-semibold">{tr('publish.title')}</h2>
         <p className="text-sm text-muted-foreground">
           {tr('publish.intro', { indexable: searchIndexable ? tr('publish.indexableSuffix') : '' })}
         </p>
