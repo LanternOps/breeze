@@ -3,6 +3,9 @@ import { assertSomeValidCveIds, isValidCveId, warnMalformedCveIds } from './cveI
 
 const BASE_URL = 'https://api.msrc.microsoft.com/cvrf/v3.0';
 
+/** Start of the name of a product that the document lists by id only. */
+export const UNRESOLVED_PRODUCT = 'ProductID ';
+
 export interface MsrcRecord {
   cveId: string;
   productName: string;
@@ -12,6 +15,10 @@ export interface MsrcRecord {
   severity: string | null;
   fixedBuild: string | null;
   kbArticle: string | null;
+  /** MSRC's `SubType`: Security Update, Security Hotpatch Update, Servicing Stack Update, ... */
+  updateSubType: string | null;
+  /** The KB article that this update replaces, as MSRC writes it. */
+  supersedes: string | null;
 }
 
 type CvrfProduct = {
@@ -34,6 +41,8 @@ type CvrfRemediation = {
   FixedBuild?: unknown;
   ProductID?: unknown;
   Description?: unknown;
+  SubType?: unknown;
+  Supercedence?: unknown;
 };
 
 type CvrfVulnerability = {
@@ -139,6 +148,8 @@ export function cvrfRevision(doc: unknown): string {
 
 export interface MsrcParseResult {
   records: MsrcRecord[];
+  /** Every valid CVE id of the document, also those without a fixed build. */
+  cveIds: ReadonlySet<string>;
   /** Distinct malformed CVE ids dropped at the parse boundary — for log samples (#2427). */
   skippedCveIds: ReadonlySet<string>;
   /**
@@ -176,6 +187,7 @@ export function parseCvrf(doc: unknown): MsrcParseResult {
   const records: MsrcRecord[] = [];
   const malformedCveIds = new Set<string>();
   const vulnerabilityEntries = asArray<CvrfVulnerability>(cvrf.Vulnerability);
+  const cveIds = new Set<string>();
   let validCveIdCount = 0;
   let skippedCount = 0;
   for (const vulnerability of vulnerabilityEntries) {
@@ -194,6 +206,7 @@ export function parseCvrf(doc: unknown): MsrcParseResult {
       continue;
     }
     validCveIdCount += 1;
+    cveIds.add(cveId);
 
     const scoreSet = asArray<CvrfScoreSet>(vulnerability.CVSSScoreSets)[0];
     const cvssScore = numericValue(scoreSet?.BaseScore);
@@ -213,13 +226,15 @@ export function parseCvrf(doc: unknown): MsrcParseResult {
 
         records.push({
           cveId,
-          productName: productNames.get(productId) ?? `ProductID ${productId}`,
+          productName: productNames.get(productId) ?? `${UNRESOLVED_PRODUCT}${productId}`,
           cpe: productCpes.get(productId) ?? null,
           cvssScore,
           cvssVector,
           severity,
           fixedBuild,
           kbArticle,
+          updateSubType: stringValue(remediation.SubType),
+          supersedes: stringValue(remediation.Supercedence),
         });
       }
     }
@@ -234,6 +249,7 @@ export function parseCvrf(doc: unknown): MsrcParseResult {
   warnMalformedCveIds('MsrcClient', malformedCveIds);
   return {
     records,
+    cveIds,
     skippedCveIds: malformedCveIds,
     skippedCount,
     entryCount: vulnerabilityEntries.length,

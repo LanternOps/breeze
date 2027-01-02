@@ -1,4 +1,4 @@
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, ne } from 'drizzle-orm';
 
 import {
   db,
@@ -195,7 +195,8 @@ export async function loadFeedFreshness(): Promise<VulnerabilityFeedFreshness[]>
 
 /**
  * vulnerabilityId → the platforms it has an OS-level fact for
- * (`os_vulnerabilities`, today written only by the macOS SOFA feed). The
+ * (`os_vulnerabilities`). Windows rows are left out: nothing writes OS findings
+ * from them yet (#2291), so they prove nothing about a finding. The
  * #12047 report uses it to name an OS finding only when it is PROVEN to be
  * one: a NULL software link alone also means "inventory row replaced since
  * correlation", which is a software finding. Global, system-only table, read
@@ -218,7 +219,7 @@ export async function loadOsFactPlatforms(
             platform: osVulnerabilities.platform,
           })
           .from(osVulnerabilities)
-          .where(inArray(osVulnerabilities.vulnerabilityId, batch));
+          .where(and(ne(osVulnerabilities.platform, 'windows'), inArray(osVulnerabilities.vulnerabilityId, batch)));
         for (const row of rows ?? []) {
           const platforms = result.get(row.vulnerabilityId) ?? new Set<string>();
           platforms.add(row.platform);
