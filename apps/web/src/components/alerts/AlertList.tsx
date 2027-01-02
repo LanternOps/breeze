@@ -28,7 +28,7 @@ import {
 import { LIST_PAGE_SIZES, type AlertAiVerdictSummaryDto, type ListPageSize } from '@breeze/shared';
 import AlertVerdictBadge, { submitVerdictFeedback } from './AlertVerdictBadge';
 import AlertSubjectChip, { isDeviceAlert, type AlertSubjectFields } from './AlertSubjectChip';
-import { EntityLink } from '@/components/shared/EntityLink';
+import { EntityLink, WHOLE_ENTITY_NAME } from '@/components/shared/EntityLink';
 import { DeviceCell } from '@/components/shared/list';
 import { ListPager } from '@/components/shared/list/ListPager';
 import { useListFocus } from '@/components/shared/list/useListFocus';
@@ -145,7 +145,7 @@ const STICKY_END = 'sm:sticky sm:right-0 sm:z-[1] sm:bg-card sm:shadow-[-6px_0_6
 // Below `sm` a row is a card: the same cells, wrapped, so nothing has to be scrolled to.
 const CARD_ROW = 'max-sm:flex max-sm:flex-wrap max-sm:items-center max-sm:gap-x-3 max-sm:gap-y-2 max-sm:p-4';
 /** The name of the customer: two lines in the narrow column, all of it on a phone. */
-const ORG_NAME_LINES = '[&>span]:whitespace-normal [&>span]:break-words sm:[&>span]:line-clamp-2';
+const ORG_NAME_LINES = `${WHOLE_ENTITY_NAME} sm:[&>span]:line-clamp-2`;
 const CARD_CELL = 'max-sm:max-w-full max-sm:p-0';
 
 /** One page of alerts, already filtered by GET /alerts (#12324). */

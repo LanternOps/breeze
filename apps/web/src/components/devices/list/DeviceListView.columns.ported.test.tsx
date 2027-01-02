@@ -190,10 +190,10 @@ describe('column chooser (old columnChooser)', () => {
     serve(() => [summary(1)]);
     renderView();
     await findRow('host-1');
-    expect(headers().slice(0, 3)).toEqual(['Device', 'Class', 'Organization']);
+    expect(headers().slice(0, 3)).toEqual(['Device', 'Class', 'Status']);
     fireEvent.click(screen.getByTestId(`${LIST}-columns-trigger`));
-    fireEvent.click(screen.getByTestId(`${LIST}-columns-move-up-organization`));
-    expect(headers().slice(0, 3)).toEqual(['Device', 'Organization', 'Class']);
+    fireEvent.click(screen.getByTestId(`${LIST}-columns-move-up-status`));
+    expect(headers().slice(0, 3)).toEqual(['Device', 'Status', 'Class']);
   });
 
   it('lists the Organization column as unavailable, with its reason, and does not draw it when one organization is selected', async () => {

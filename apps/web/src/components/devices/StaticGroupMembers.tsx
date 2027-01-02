@@ -126,7 +126,7 @@ export function StaticGroupMembers({
   const members = inOrder.slice(0, wanted);
   // The group's number also counts devices this person may not see; the answer holds all that can be shown.
   const rest = (answer ? inOrder.length : total) - limit;
-  const counts = { shown: formatNumber(members.length), count: total, formatted: formatNumber(total) };
+  const counts = { shown: formatNumber(members.length), formatted: formatNumber(total) };
 
   // The button goes with the last members, and while the next ones are read: the focus goes on to the first of
   // those that came, unless the person went elsewhere meanwhile.
@@ -218,15 +218,15 @@ export function StaticGroupMembers({
         <LoadErrorState
           error={read.error}
           onRetry={read.reload}
-          title={t("deviceGroupsPage.members.loadFailed", counts)}
+          title={t("deviceGroupsPage.members.loadFailed", { count: total, ...counts })}
           size="sm"
           testId={`group-members-${groupId}-error`}
         />
       ) : members.length < total && (
         <p role="status" className="text-xs text-muted-foreground">
           {answer || !incomplete
-            ? t("deviceGroupsPage.members.showing", counts)
-            : t("deviceGroupsPage.members.readingRest", counts)}
+            ? t("deviceGroupsPage.members.showing", { count: total, ...counts })
+            : t("deviceGroupsPage.members.readingRest", { count: total, ...counts })}
         </p>
       ))}
       {open && rest > 0 && members.length === limit && (
