@@ -415,6 +415,47 @@ describe('New policy', () => {
   });
 });
 
+describe('New policy, with all organizations in view', () => {
+  const all = (organizations = [{ id: 'org-1', name: 'Contoso' }, { id: 'org-2', name: 'Fabrikam' }]) =>
+    useOrgStore.setState({ currentOrgId: null, allOrgs: true, organizationsLoaded: true, organizations: organizations as Organization[] });
+  const two = () => { routes[INTEGRATIONS] = json({ data: [integration(), integration({ id: 'int-2', orgId: 'org-2', name: 'Alpha' })] }); };
+  const show = async () => {
+    render(<AddDnsPolicyModal onClose={() => {}} onCreated={() => {}} />);
+    return await screen.findByLabelText('Integration') as HTMLSelectElement;
+  };
+  const create = () => screen.getByRole('button', { name: 'Create policy' });
+
+  it('of several integrations none is chosen, and each says whose it is', async () => {
+    all();
+    two();
+    const field = await show();
+    expect(field).toHaveDisplayValue('Pick an integration first');
+    expect(within(field).getAllByRole('option').map((o) => o.textContent)).toEqual([
+      'Pick an integration first', 'Contoso · Main Umbrella (Cisco Umbrella)', 'Fabrikam · Alpha (Cisco Umbrella)',
+    ]);
+    fireEvent.change(screen.getByLabelText('Policy name'), { target: { value: 'My list' } });
+    expect(create()).toBeDisabled();
+    fireEvent.change(field, { target: { value: 'int-2' } });
+    fireEvent.click(create());
+    await waitFor(() => expect(sent('POST')).toEqual([[POLICIES, expect.objectContaining({ integrationId: 'int-2' })]]));
+  });
+
+  it('the only integration is chosen and says whose it is', async () => {
+    all();
+    expect(await show()).toHaveDisplayValue('Contoso · Main Umbrella (Cisco Umbrella)');
+  });
+
+  it('says when the organization is not known', async () => {
+    all([]);
+    expect(await show()).toHaveDisplayValue('Unknown · Main Umbrella (Cisco Umbrella)');
+  });
+
+  it('with one organization in view the first one is chosen, without the organization', async () => {
+    two();
+    expect(await show()).toHaveDisplayValue('Main Umbrella (Cisco Umbrella)');
+  });
+});
+
 describe('Integrations', () => {
   it.each(['partial', 'truncated'])('shows why a sync is %s without hovering', async (lastSyncStatus) => {
     routes[INTEGRATIONS] = json({ data: [integration({ lastSync: '2026-06-01T00:00:00Z', lastSyncStatus, lastSyncError: 'Request budget reached' })] });
