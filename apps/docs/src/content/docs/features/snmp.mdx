@@ -7,7 +7,7 @@ import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
 
 SNMP Monitoring lets you poll network infrastructure devices — routers, switches, printers, UPS units, and anything else that speaks SNMP — directly through the Breeze agent. You define which OIDs to collect via reusable templates, assign those templates to monitored assets, and the platform handles scheduled polling, metric storage, and dashboard aggregation. All SNMP data flows through the same agent WebSocket channel used for other commands, so no additional firewall rules or sidecar processes are required.
 
-The system supports SNMP v1, v2c, and v3 (including SNMPv3 authentication and privacy protocols). Metrics are stored with a configurable retention window (default 7 days) and are automatically pruned by a background worker.
+The system supports SNMP v1, v2c, and v3 (including SNMPv3 authentication and privacy protocols). Metrics are stored with a configurable retention window (default 30 days) and are automatically pruned by a background worker.
 
 ---
 
@@ -15,9 +15,9 @@ The system supports SNMP v1, v2c, and v3 (including SNMPv3 authentication and pr
 
 SNMP is managed from **Fleet → Network** (`/monitoring`; called **Monitoring** before v0.114.0) and from the Network Discovery page. Printers monitored this way also get their own supplies and page-count view; see [Printer Supplies and Usage](/features/printer-supplies/):
 
-- **Fleet → Network → SNMP Templates** tab lists built-in and custom OID templates. **Add template** lets you name a template and add the OIDs to poll (name, OID, data type). Custom templates can be edited or deleted. A built-in template opens to be read; **Make a copy** fills a new custom template with its OIDs and their settings. With all organizations selected, the editor asks which organization a new template belongs to, and the page does not say which assets use a template: choose an organization to see that. Opening another template with unsaved changes asks first. The OID browser shows up to 25 matches and says how many there are.
+- **Fleet → Network → SNMP Templates** tab lists built-in and custom OID templates. **Add template** lets you name a template and add the OIDs to poll (name, OID, data type). Custom templates can be edited or deleted. A built-in template opens to be read; **Make a copy** fills a new custom template with its OIDs and their settings. With all organizations selected, the editor asks which organization a new template belongs to, and the **Usage** column asks you to choose an organization: only then does it count the SNMP devices that use a template. Until then a template cannot be deleted. Opening another template with unsaved changes asks first. The OID browser shows up to 25 matches and says how many there are.
 - **Fleet → Network → Assets** tab lists the monitored network assets of the chosen organization, or of all of them; **All discovered** lists the others too, and **Monitored** goes back. The columns are **Name**, **Organization** (with all organizations selected), **Site**, **Type**, **IP address**, **Monitoring**, **Collection**, **Reachability**, **SNMP** (version, polling interval and last poll) and **Network checks**; **Columns** hides, moves and adds columns. The tiles **Monitored**, **Active**, **Paused** and **Collection needs attention** each list the assets they count; the last one counts every asset whose last poll failed or was only partly answered, also one with no template or with no agent at its site. The search box and the filter bar are those of the [discovered assets](/features/discovery/#the-assets-tab). A click on a column heading sorts the list, except by **Reachability** and **Tags**, and the filter, the order and the page stay in the address. The asset's name opens its page. **Open Web UI** on a row opens the asset's own web page, and the row menu opens its page or its monitoring settings, and pauses or resumes polling at once.
-- To enable SNMP on a new asset, go to **Fleet → Network Discovery** (`/discovery`), open the asset, and use the Monitoring section of its settings: the **Enable Monitoring** form lets you pick the SNMP version, enter credentials (community string for v1/v2c, or username/auth/priv protocol and passwords for v3), choose a template, and set the polling interval.
+- To enable SNMP on a new asset, go to **Fleet → Network Discovery** (`/discovery`), open the asset and go to **Settings → Monitoring**. Choose the **SNMP version** and enter the credentials (**Community string** for v1/v2c, or the username and the authentication and privacy fields for v3). Set **SNMP port**, **SNMP template** and **Polling interval (seconds)**, then click **Save**. If Breeze recognizes the device it shows **Suggested: …**; click **Use suggestion** to take that template.
 
 ## Key Concepts
 
@@ -56,8 +56,8 @@ Templates are named collections of OIDs that define what to poll on a device. Th
 
 Built-in templates now cover a broad range of common network gear so you can monitor most devices without writing your own template. Browse the full list with `GET /snmp/templates?source=builtin`. The library includes:
 
-- Generic baselines (Common, Router, Switch, Printer per RFC 1213 and RFC 3805)
-- Cisco IOS switches
+- **Generic Printer (RFC 3805)** and **Generic UPS (RFC 1628)**
+- Cisco IOS switches and routers, ASA firewalls and Meraki
 - Ubiquiti UniFi switches, access points, and security gateways
 - Additional multi-vendor templates added with each release
 
@@ -74,7 +74,7 @@ Each OID entry in a template includes:
 
 ### Agent-Side Templates
 
-The Go agent also ships with built-in OID sets for common device types. These are used when the agent receives an `snmp_poll` command and include:
+The Go agent also ships with OID sets for common device types. They are not used for polling: the server sends the OIDs of the device's template with every `snmp_poll` command. The sets are:
 
 | Device Type | Example OIDs |
 |-------------|-------------|
@@ -180,7 +180,7 @@ All fields are optional in the update payload. Only provided fields are changed.
 DELETE /snmp/templates/:id
 ```
 
-Returns the deleted template record on success.
+Returns the deleted template record on success. A template that SNMP devices still use is not deleted: the answer is `409` `TEMPLATE_IN_USE`. Choose another template for those devices first.
 
 ---
 
@@ -225,7 +225,7 @@ SNMP device management has been consolidated into the unified Monitoring Assets 
     |-------|------|----------|---------|-------------|
     | `snmpVersion` | `v1` or `v2c` | Yes | -- | SNMP protocol version |
     | `community` | string | Yes | -- | Community string for authentication |
-    | `templateId` | UUID | No | `null` | Template defining which OIDs to poll |
+    | `templateId` | UUID | No | suggested template | Template defining which OIDs to poll. When left out, the current template stays, or the suggested one is applied if none is set. `null` means no template. |
     | `pollingInterval` | integer | No | `300` | Seconds between polls (min: 30, max: 86400) |
     | `port` | integer | No | `161` | SNMP port on the target device |
   </TabItem>
@@ -238,7 +238,7 @@ SNMP device management has been consolidated into the unified Monitoring Assets 
     | `authPassword` | string | No | -- | Authentication passphrase |
     | `privProtocol` | `des`, `aes`, `aes256` | No | -- | Privacy (encryption) protocol |
     | `privPassword` | string | No | -- | Privacy passphrase |
-    | `templateId` | UUID | No | `null` | Template defining which OIDs to poll |
+    | `templateId` | UUID | No | suggested template | Template defining which OIDs to poll. When left out, the current template stays, or the suggested one is applied if none is set. `null` means no template. |
     | `pollingInterval` | integer | No | `300` | Seconds between polls (min: 30, max: 86400) |
     | `port` | integer | No | `161` | SNMP port on the target device |
   </TabItem>
@@ -260,13 +260,13 @@ Content-Type: application/json
 
 ### Disabling Monitoring
 
-To disable all monitoring (SNMP and network monitors) on an asset:
+To turn off SNMP polling on an asset:
 
 ```bash
 DELETE /monitoring/assets/:assetId
 ```
 
-This sets `isActive: false` on all SNMP device rows and network monitors for the asset. No data is deleted.
+This sets `isActive: false` on all SNMP device rows of the asset. No data is deleted. If the asset has an active network check, the answer is `409` `network_checks_active` and nothing changes. If no SNMP polling is active, the answer is `404`.
 
 ---
 
@@ -300,7 +300,7 @@ The worker runs with a concurrency of 10 to allow multiple device polls to be pr
 
 ### Metric Retention
 
-A separate `snmp-retention` worker runs every 6 hours and deletes all metric rows older than the retention period (default: 7 days). This keeps the `snmp_metrics` table from growing unbounded.
+A separate `snmp-retention` worker runs every 6 hours and deletes all metric rows older than the retention period (default: 30 days; set `SNMP_METRICS_RETENTION_DAYS`, 1 to 365). This keeps the `snmp_metrics` table from growing unbounded.
 
 ---
 
@@ -430,7 +430,7 @@ The response includes per-OID validation results:
 | **GET** | `/monitoring/assets/:id` | Get asset detail with recent metrics |
 | **PUT** | `/monitoring/assets/:id/snmp` | Create or replace SNMP configuration for an asset |
 | **PATCH** | `/monitoring/assets/:id/snmp` | Partially update SNMP configuration |
-| **DELETE** | `/monitoring/assets/:id` | Disable all monitoring on an asset |
+| **DELETE** | `/monitoring/assets/:id` | Turn off SNMP polling on an asset |
 
 ### Dashboard Endpoint
 
@@ -446,19 +446,19 @@ The following legacy endpoints return `410 Gone` with a migration message:
 |------|-------------|
 | `/snmp/devices` (all methods) | `/monitoring/assets` and `/monitoring/assets/:id/snmp` |
 | `/snmp/metrics/:deviceId` | `/monitoring/assets/:id` (returns 20 most recent metrics) |
-| `/snmp/metrics/:deviceId/history` | Not yet available in new API |
-| `/snmp/metrics/:deviceId/:oid` | Not yet available in new API |
-| `/snmp/thresholds` (all methods) | Use alert rules on network monitors via `/monitors/alerts` |
+| `/snmp/metrics/:deviceId/history` | `/monitoring/assets/:id/metrics?oid=` (with `from`, `to` and `bucket`) |
+| `/snmp/metrics/:deviceId/:oid` | `/monitoring/assets/:id/metrics?oid=` |
+| `/snmp/thresholds` (all methods) | A **Network check** monitor under **Alerts → Monitors** (`POST /monitor-definitions`) |
 
 ---
 
 ## Troubleshooting
 
 **No metrics appearing after enabling SNMP on an asset.**
-The polling scheduler runs every 60 seconds. After enabling SNMP, wait at least one full polling interval (default 300 seconds) plus the 60-second scheduler cycle. Confirm the device has a template assigned with at least one OID -- the worker skips devices with no OIDs configured. Also verify that at least one Breeze agent in the same organization is online, since the poll command is dispatched over the agent WebSocket.
+The polling scheduler runs every 60 seconds. The first poll is queued when SNMP is saved; later polls follow the polling interval (default 300 seconds). Confirm the device has a template assigned with at least one OID -- the worker skips devices with no OIDs configured. Also verify that at least one Breeze agent in the asset's site is online, since the poll command is dispatched over the agent WebSocket.
 
 **Poll status stuck on `offline` or `unknown`.**
-This means the SNMP poll command was sent to the agent but no results were returned. Common causes: the target IP is unreachable from the agent's network, the SNMP port is blocked by a firewall, or the community string / SNMPv3 credentials are incorrect. Test connectivity from the agent host using `snmpwalk` or `snmpget` directly.
+**offline** means three polls in a row failed. **unknown** means no poll has given a result yet. Common causes: the target IP is unreachable from the agent's network, the SNMP port is blocked by a firewall, or the community string / SNMPv3 credentials are incorrect. Test connectivity from the agent host using `snmpwalk` or `snmpget` directly.
 
 **Metric gaps widen while a device is failing.**
 Expected. A device whose polls keep failing is automatically backed off -- each consecutive failure doubles the effective polling interval (up to a 1-hour cap), so a persistently unreachable device is polled progressively less often rather than hammered on every scheduler tick. The first successful poll resets the device to its configured interval. Fix the underlying reachability or credential problem and normal cadence resumes on its own.
@@ -469,8 +469,8 @@ The SNMP worker dispatches poll commands only to an online agent in the SNMP dev
 **Template OIDs not being polled.**
 Verify the template is assigned to the SNMP device by checking the `templateId` field. If `templateId` is null, no OIDs will be loaded and the poll will be skipped. Create or assign a template, then wait for the next poll cycle.
 
-**Metrics disappearing after 7 days.**
-This is expected behavior. The SNMP retention worker prunes metrics older than the configured retention period (default: 7 days). The retention job runs every 6 hours. If you need longer retention, this must be configured at the worker level.
+**Metrics disappearing after 30 days.**
+This is expected behavior. The SNMP retention worker prunes metrics older than the configured retention period (default: 30 days). The retention job runs every 6 hours. For a longer period, set `SNMP_METRICS_RETENTION_DAYS` (up to 365).
 
 **Built-in template cannot be modified.**
 Built-in templates are read-only. To customize one, open it under **Fleet → Network → SNMP Templates**, choose **Make a copy** and change the copy. You can use the OID browser (`GET /snmp/oids/browse`) to find and copy OIDs from existing templates.

@@ -25,7 +25,7 @@ A grant never allows writes, deletes, renames, scripts or registry changes. It c
 
 </Steps>
 
-The requester or an administrator can end a grant early with `revoke_diagnostic_access`. A grant also ends when it expires, when the device moves to another organization, or when its organization is merged.
+The requester can see their own requests and grants with `list_diagnostic_access_grants`. The requester or an administrator can end a grant early with `revoke_diagnostic_access`. A grant also ends when it expires, when the device moves to another organization, or when its organization is merged.
 
 Diagnostic reads need the v0.122.1 or later Breeze agent on the device. An older agent answers with `agent_update_required`; update the agent, then ask again.
 
