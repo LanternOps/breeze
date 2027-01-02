@@ -5691,7 +5691,6 @@
     "title": "Mises à jour du constructeur",
     "refreshState": "Actualiser",
     "loadError": "Impossible de charger les mises à jour du constructeur pour cet appareil.",
-    "retryLoad": "Réessayer",
     "empty": "Aucune mise à jour du constructeur n’a encore été exécutée sur cet appareil.",
     "state": {
       "upToDate": "À jour",

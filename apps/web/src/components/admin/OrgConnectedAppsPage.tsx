@@ -16,6 +16,7 @@ import { useStableT } from '@/lib/i18n/useStableT';
 import { ReasonDialog } from './ReasonDialog';
 import { DialogError, useDialogAction } from './useDialogAction';
 import { STICKY_HEAD_SHADE } from '../shared/list/parts';
+import { readJsonBody } from '@/lib/readJsonBody';
 
 interface OrgClient {
   clientId: string;
@@ -93,7 +94,7 @@ function ConnectedAppsOfOrg({ orgId }: { orgId: string | null }) {
         if (isLatest()) failed(body.error ?? stableT('admin.orgConnectedAppsPage.errors.requestFailed', { status: res.status }), res.status);
         return;
       }
-      const body = (await res.json()) as { clients: OrgClient[] };
+      const body = await readJsonBody<{ clients: OrgClient[] }>(res);
       if (isLatest()) setState({ kind: 'ready', clients: body.clients ?? [] });
     } catch (err) {
       if (isLatest()) failed(err instanceof Error ? err.message : stableT('admin.orgConnectedAppsPage.errors.network'));

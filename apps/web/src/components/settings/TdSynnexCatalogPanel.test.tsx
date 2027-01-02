@@ -328,6 +328,15 @@ describe('TdSynnexCatalogPanel', () => {
     expect((screen.getByTestId('td-synnex-import-price') as HTMLInputElement).value).toBe('125.00');
   });
 
+  it('says that the search failed when its answer is not JSON', async () => {
+    searchResponse = new Response('<!doctype html>', { status: 200 });
+    render(<TdSynnexCatalogPanel />);
+    await screen.findByDisplayValue('https://digitalbridge.test');
+    fireEvent.change(screen.getByTestId('td-synnex-search-query'), { target: { value: 'dock' } });
+    fireEvent.click(screen.getByTestId('td-synnex-search'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({ message: 'Received an invalid response from the server.', type: 'error' }));
+  });
+
   it('treats an HTTP-200 { success:false } search body as a failure', async () => {
     searchResponse = jsonResponse({ success: false, error: 'Search backend down' }, 200);
 

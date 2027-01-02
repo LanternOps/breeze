@@ -683,8 +683,8 @@
     }
   },
   "linkSubscriptionPicker": {
-    "couldNotLoadContractsForThisOrganizationClose": "Could not load contracts for this organization. Close and retry.",
-    "couldNotLoadThisContractsLinesPickThe": "Could not load this contract’s lines. Pick the contract again to retry.",
+    "couldNotLoadContractsForThisOrganizationClose": "Could not load contracts for this organization.",
+    "couldNotLoadThisContractsLinesPickThe": "Could not load this contract’s lines.",
     "couldNotCreateTheContractLine": "Could not create the contract line.",
     "couldNotLinkTheSubscription": "Could not link the subscription.",
     "mfaRequiredHint": "This change requires MFA. Set up or verify MFA in your profile, then retry.",

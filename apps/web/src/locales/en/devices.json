@@ -5691,7 +5691,6 @@
     "title": "Vendor updates",
     "refreshState": "Refresh",
     "loadError": "Could not load vendor updates for this device.",
-    "retryLoad": "Try again",
     "empty": "No vendor update has run on this device yet.",
     "state": {
       "upToDate": "Up to date",

@@ -20,6 +20,7 @@ import { DEPLOY_KEY_NAME_HASH, PARKED_KEY_NAME_HASH } from './deployKeys/deployK
 import '../../lib/i18n';
 import { replaceUrl } from '../../lib/replaceUrl';
 import { UnassignedDevicesList } from './UnassignedDevicesList';
+import { readJsonBody } from '@/lib/readJsonBody';
 
 /** One row of GET /pre-assignment/devices. Identity fields are device-reported. */
 export interface ParkedDeviceRow extends ParkedDeviceSummary {
@@ -186,7 +187,7 @@ function UnassignedDevicesContent() {
         const body = await response.json().catch(() => null);
         throw new Error(typeof body?.error === 'string' ? body.error : '');
       }
-      const body = await response.json();
+      const body = await readJsonBody<{ devices?: ParkedDeviceRow[]; access?: { fullAdmin?: boolean } }>(response);
       if (!current()) return;
       const list: ParkedDeviceRow[] = Array.isArray(body?.devices) ? body.devices : [];
       // An API without `access` (before wave H) answers only full partner admins.

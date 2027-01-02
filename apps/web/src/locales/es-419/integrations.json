@@ -704,8 +704,8 @@
     }
   },
   "linkSubscriptionPicker": {
-    "couldNotLoadContractsForThisOrganizationClose": "No se pudieron cargar contratos para esta organización. Cierre y vuelva a intentarlo.",
-    "couldNotLoadThisContractsLinesPickThe": "No se pudieron cargar las líneas de este contrato. Elija el contrato nuevamente para volver a intentarlo.",
+    "couldNotLoadContractsForThisOrganizationClose": "No se pudieron cargar contratos para esta organización.",
+    "couldNotLoadThisContractsLinesPickThe": "No se pudieron cargar las líneas de este contrato.",
     "couldNotCreateTheContractLine": "No se pudo crear la línea de contrato.",
     "couldNotLinkTheSubscription": "No se pudo vincular la suscripción.",
     "mfaRequiredHint": "Este cambio requiere MFA. Configure o verifique MFA en su perfil y luego vuelva a intentarlo.",

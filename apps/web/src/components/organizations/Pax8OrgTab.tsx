@@ -36,6 +36,7 @@ import Pax8OrderBuilder from './Pax8OrderBuilder';
 import { Pax8OrgSubscriptionList } from './Pax8OrgSubscriptionList';
 import { displayQuantity, PAX8_ORDER_STATUS_I18N_KEYS } from './pax8OrderUi';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { readJsonBody } from '@/lib/readJsonBody';
 
 const onUnauthorized = () => void navigateTo('/login', { replace: true });
 // As many products as one request can name.
@@ -99,15 +100,18 @@ export default function Pax8OrgTab({ orgId }: { orgId: string }) {
       const [companiesResponse, ordersResponse, productsResponse] = await Promise.all([
         listPax8Companies(), listPax8Orders(orgId, ordersPage), listPax8Products({ limit: 1 }),
       ]);
-      const companyPayload = await companiesResponse.json().catch(() => null) as { data?: Pax8Company[]; integrationId?: string | null; error?: string } | null;
-      if (!companiesResponse.ok) throw new Error(companyPayload?.error || stableT('pax8.errors.load'));
+      if (!companiesResponse.ok) {
+        const refusal = await companiesResponse.json().catch(() => null) as { error?: string } | null;
+        throw new Error(refusal?.error || stableT('pax8.errors.load'));
+      }
+      const companyPayload = await readJsonBody<{ data?: Pax8Company[]; integrationId?: string | null }>(companiesResponse);
       const [nextOrders, nextProducts] = await Promise.all([
         readListPage<Pax8Order>(ordersResponse, stableT('pax8.errors.load')),
         readListPage<Pax8ProductOption>(productsResponse, stableT('pax8.errors.load')),
       ]);
       if (!isCurrent()) return;
-      setCompanies(Array.isArray(companyPayload?.data) ? companyPayload.data : []);
-      setIntegrationId(companyPayload?.integrationId ?? null);
+      setCompanies(Array.isArray(companyPayload.data) ? companyPayload.data : []);
+      setIntegrationId(companyPayload.integrationId ?? null);
       setOrders(nextOrders.rows);
       setOrdersShown({ page: ordersPage, total: nextOrders.total });
       setOrdersFailedPage(null);

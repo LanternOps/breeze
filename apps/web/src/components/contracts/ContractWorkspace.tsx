@@ -31,6 +31,7 @@ import HashLink from '@/components/shared/HashLink';
 import { useOrgStore } from '../../stores/orgStore';
 import WispTalkButton from '@/components/wisp/WispTalkButton';
 import { showToast } from '../shared/Toast';
+import { readJsonBody } from '@/lib/readJsonBody';
 
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
 
@@ -227,8 +228,7 @@ function ContractRecord({ contractId, onDone }: PageProps) {
       try {
         const res = await listContractDocuments({ contractId });
         if (!res?.ok) return;               // decoration; a failure is silent
-        const body = (await res.json().catch(() => null)) as { data?: ContractDocument[] } | null;
-        const docs = body?.data ?? [];
+        const docs = (await readJsonBody<{ data?: ContractDocument[] }>(res)).data ?? [];
         if (cancelled) return;
         if (docs.length) setFirstAgreement(docs[docs.length - 1]!);
         // Oldest first, matching the agreement pill above.

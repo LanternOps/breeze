@@ -151,3 +151,15 @@ describe('AccountingTenantPicker', () => {
     await waitFor(() => expect(onDone).toHaveBeenCalled());
   });
 });
+
+it('an answer that is not JSON is a failure that can be tried again, not an empty list of organisations', async () => {
+  let broken = true;
+  m.fetchWithAuth.mockImplementation(() => (broken
+    ? Promise.resolve(new Response('<!doctype html>', { status: 200 }))
+    : ok({ data: [{ tenantId: 't-A', name: 'Alpha Ltd' }], expiresAt: null })));
+  render(<AccountingTenantPicker provider="xero" onUnauthorized={vi.fn()} onDone={vi.fn()} />);
+  expect(await screen.findByRole('alert')).toBeInTheDocument();
+  broken = false;
+  fireEvent.click(screen.getByRole('button', { name: /retry|try again/i }));
+  expect(await screen.findByTestId('xero-tenant-option-t-A')).toBeInTheDocument();
+});

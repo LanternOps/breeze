@@ -98,6 +98,13 @@ describe('useAssetMetrics', () => {
     expect(result.current.series).toEqual([]);
   });
 
+  it('takes an answer that is not JSON for a failure, not for a series without values', async () => {
+    fetchWithAuthMock.mockResolvedValue(new Response('<!doctype html>', { status: 200 }));
+    const { result } = renderHook(() => useAssetMetrics({ assetId: 'a1', oid: 'x', range: '24h' }));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.error).toBeTruthy();
+  });
+
   it('ignores a superseded response when the range changes mid-flight', async () => {
     let resolveFirst!: (value: Response) => void;
     const firstPromise = new Promise<Response>((resolve) => { resolveFirst = resolve; });

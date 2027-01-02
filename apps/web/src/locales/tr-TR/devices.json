@@ -5691,7 +5691,6 @@
     "title": "Üretici güncellemeleri",
     "refreshState": "Yenile",
     "loadError": "Bu cihaz için üretici güncellemeleri yüklenemedi.",
-    "retryLoad": "Yeniden dene",
     "empty": "Bu cihazda henüz hiç üretici güncellemesi çalıştırılmadı.",
     "state": {
       "upToDate": "Güncel",

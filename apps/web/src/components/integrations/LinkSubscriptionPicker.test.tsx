@@ -410,3 +410,31 @@ it("pressing Link again after a failed link retries only the link: one contract 
   expect(addContractLine).toHaveBeenCalledTimes(1);
   expect(fetchWithAuth.mock.calls.map(([, init]) => JSON.parse(init.body).contractLineId)).toEqual(["line-new", "line-new"]);
 });
+
+describe("LinkSubscriptionPicker, when a read fails", () => {
+  const notJson = () => new Response("<!doctype html>", { status: 200 });
+  beforeEach(() => { vi.spyOn(console, "error").mockImplementation(() => {}); });
+
+  it.each([
+    ["is not JSON", () => Promise.resolve(notJson())],
+    ["is a refusal", () => Promise.resolve(new Response("{}", { status: 500 }))],
+    ["never comes", () => Promise.reject(new TypeError("Failed to fetch"))],
+  ])("says so and reads the contracts again when the answer %s", async (_what, answer) => {
+    listContracts.mockImplementationOnce(answer);
+    render(<LinkSubscriptionPicker integrationId="int-1" subscription={sub} onDone={vi.fn()} onCancel={vi.fn()} />);
+    fireEvent.click(await screen.findByTestId("pax8-link-error-retry"));
+    expect(await screen.findByRole("option", { name: "Acme Monthly" })).toBeInTheDocument();
+    expect(screen.queryByTestId("pax8-link-error")).toBeNull();
+  });
+
+  it("says so and reads the lines again, and keeps the chosen contract", async () => {
+    getContract.mockResolvedValueOnce(notJson());
+    render(<LinkSubscriptionPicker integrationId="int-1" subscription={sub} onDone={vi.fn()} onCancel={vi.fn()} />);
+    await screen.findByRole("option", { name: "Acme Monthly" });
+    fireEvent.change(screen.getByTestId("pax8-link-contract"), { target: { value: "c1" } });
+    fireEvent.click(await screen.findByTestId("pax8-link-error-retry"));
+    expect(await screen.findByRole("option", { name: "Seats" })).toBeInTheDocument();
+    expect(screen.getByTestId("pax8-link-contract")).toHaveValue("c1");
+    expect(screen.queryByTestId("pax8-link-error")).toBeNull();
+  });
+});

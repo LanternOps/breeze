@@ -5,6 +5,7 @@ import "@/lib/i18n";
 import { fetchWithAuth } from "../../stores/auth";
 import { runAction, ActionError, handleActionError } from "../../lib/runAction";
 import { ACCOUNTING_PROVIDER_NAMES, accountingPath, type AccountingProviderId } from "../../lib/accountingProviders";
+import { readJsonBody } from "@/lib/readJsonBody";
 
 interface Props { provider: AccountingProviderId; onUnauthorized: () => void; onDone: () => void }
 interface Choice { tenantId: string; name: string }
@@ -36,7 +37,9 @@ export default function AccountingTenantPicker({ provider, onUnauthorized, onDon
       try {
         const res = await fetchWithAuth(accountingPath(provider, "/tenants"));
         if (res.status === 401) { onUnauthorized(); return; }
-        const body = (await res.json().catch(() => ({}))) as { data?: Choice[]; expiresAt?: string | null; code?: string };
+        const body: { data?: Choice[]; expiresAt?: string | null; code?: string } = res.ok
+          ? await readJsonBody<{ data?: Choice[]; expiresAt?: string | null }>(res)
+          : await res.json().catch(() => ({}));
         if (!live) return;
         if (res.ok) {
           setState({ kind: "ready", choices: body.data ?? [], expiresAt: body.expiresAt ?? null });

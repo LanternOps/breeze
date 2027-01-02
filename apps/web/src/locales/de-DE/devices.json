@@ -5691,7 +5691,6 @@
     "title": "Herstellerupdates",
     "refreshState": "Aktualisieren",
     "loadError": "Herstellerupdates für dieses Gerät konnten nicht geladen werden.",
-    "retryLoad": "Erneut versuchen",
     "empty": "Auf diesem Gerät wurde noch kein Herstellerupdate ausgeführt.",
     "state": {
       "upToDate": "Auf dem neuesten Stand",

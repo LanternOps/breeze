@@ -111,3 +111,16 @@ describe('the requests of the Pax8 subscriptions of one organization', () => {
     }
   });
 });
+
+it('says that the Pax8 companies could not be read, not that the organization is not mapped', async () => {
+  let broken = true;
+  const answer = fetchWithAuthMock.getMockImplementation()!;
+  fetchWithAuthMock.mockImplementation((url: string, init?: RequestInit) =>
+    (broken && url.startsWith('/pax8/companies') ? Promise.resolve(new Response('<!doctype html>', { status: 200 })) : answer(url, init)));
+  render(<Pax8OrgTab orgId="org-1" />);
+  const retry = await screen.findByRole('button', { name: 'Try again' });
+  expect(screen.getByRole('alert')).toHaveTextContent('invalid response');
+  broken = false;
+  fireEvent.click(retry);
+  expect(await rowOf('Product a')).toBeInTheDocument();
+});

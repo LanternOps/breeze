@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { Loader2, RefreshCw } from 'lucide-react';
@@ -28,6 +28,8 @@ import {
   type OemObservationView,
 } from './vendorUpdatesApi';
 import { useDeviceTimezone } from './deviceTimezone';
+import { ErrorState } from '../shared/states/ErrorState';
+import { StateRegion } from '../shared/states/StateRegion';
 import { PAGER_BUTTON_OFF, pagerButton } from '../shared/pagerButton';
 import '../../lib/i18n';
 
@@ -420,27 +422,25 @@ export default function DeviceVendorUpdatesSection({ deviceId }: { deviceId: str
 
   if (phase === 'hidden') return null;
 
+  // One region around the states and the section, so that Retry keeps the focus here.
+  const region = (content: ReactNode) => <StateRegion label={t('vendorUpdates.title')}>{content}</StateRegion>;
+
   if (phase === 'loading') {
-    return (
-      <div data-testid="vendor-updates-loading" className="rounded-lg border bg-card p-6 shadow-xs">
+    return region(
+      <div data-testid="vendor-updates-loading" data-state-loading="" className="rounded-lg border bg-card p-6 shadow-xs">
         <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" aria-hidden="true" />
       </div>
     );
   }
 
   if (phase === 'error' || !view) {
-    return (
-      <div data-testid="vendor-updates-error" className="rounded-lg border bg-card p-6 shadow-xs">
-        <p className="text-sm text-muted-foreground">{t('vendorUpdates.loadError')}</p>
-        <button
-          type="button"
-          data-testid="vendor-updates-retry"
-          onClick={() => void load()}
-          className="mt-3 rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"
-        >
-          {t('vendorUpdates.retryLoad')}
-        </button>
-      </div>
+    return region(
+      <ErrorState
+        testId="vendor-updates-error"
+        retryTestId="vendor-updates-retry"
+        title={t('vendorUpdates.loadError')}
+        onRetry={() => { setPhase('loading'); void load(); }}
+      />
     );
   }
 
@@ -452,7 +452,7 @@ export default function DeviceVendorUpdatesSection({ deviceId }: { deviceId: str
   const help = status?.lastOutcome ? outcomeHelp(status.lastOutcome, status.lastErrorCode, t) : null;
   const pageEnd = Math.min(offset + runs.length, total);
 
-  return (
+  return region(
     <section data-testid="device-vendor-updates" className="rounded-lg border bg-card p-6 shadow-xs">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>

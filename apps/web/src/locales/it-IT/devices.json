@@ -5691,7 +5691,6 @@
     "title": "Aggiornamenti del produttore",
     "refreshState": "Aggiorna",
     "loadError": "Impossibile caricare gli aggiornamenti del produttore per questo dispositivo.",
-    "retryLoad": "Riprova",
     "empty": "Su questo dispositivo non è ancora stato eseguito alcun aggiornamento del produttore.",
     "state": {
       "upToDate": "Aggiornato",
