@@ -391,6 +391,18 @@ describe('reading the history of runs again', () => {
     expect(screen.queryByTestId('finding-runs-stale')).toBeNull();
   });
 
+  it('an older answer does not take away that a later read of the runs failed', async () => {
+    let answer!: (read: ReturnType<typeof detail>) => void;
+    const view = render(drawer(OTHER_ID, 0));
+    await act(async () => {});
+    getFindingMock.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
+    view.rerender(drawer(FINDING_ID, 0));
+    getFindingMock.mockRejectedValueOnce(new Error('down'));
+    await act(async () => view.rerender(drawer(FINDING_ID, 1)));
+    await act(async () => answer(detail()));
+    expect(screen.getByTestId('finding-runs-stale')).toBeInTheDocument();
+  });
+
   it('a finding that was read whole again does not say that its latest runs are missing', async () => {
     const view = await failed();
     view.rerender(drawer(OTHER_ID, 1));

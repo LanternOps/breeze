@@ -85,13 +85,14 @@ export default function FindingDrawer({
     setError(null);
     setShowDismiss(false);
     setDismissNotes('');
+    const runsReadBefore = shownRunsRead.current;
 
     getFinding(findingId)
       .then((detail) => {
         if (cancelled) return;
         setLoaded({ forId: findingId, detail });
-        // The runs came with it.
-        setRunsFailedFor(null);
+        // The runs came with it, unless they were asked for again since: then that read says.
+        if (shownRunsRead.current === runsReadBefore) setRunsFailedFor(null);
         onLoadedRef.current?.(detail);
       })
       .catch((err: unknown) => {
