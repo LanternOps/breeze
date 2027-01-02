@@ -173,7 +173,7 @@ describe('TicketPartsCard', () => {
       after = async () => jsonRes([...parts, ...more]);
       await add();
       await waitFor(() => expect(showToast).toHaveBeenCalled());
-      expect(showToast.mock.calls).toEqual([[{ type: 'error', message: 'No answer came back. The list was read again: it was not saved.' }]]);
+      expect(showToast.mock.calls).toEqual([[{ type: 'error', message: 'No answer came back. The list was read again, and this is not in it yet.' }]]);
       expect(screen.getByTestId('ticket-parts-form-description')).toHaveValue('Cable');
       await waitFor(() => expect(screen.getByTestId('ticket-parts-form-submit')).not.toHaveAttribute('aria-disabled', 'true'));
     });

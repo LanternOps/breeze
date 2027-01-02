@@ -347,7 +347,7 @@
       "notKnown": "Es kam keine Antwort, daher ist nicht bekannt, ob dies gespeichert wurde. Prüfen Sie die Einträge, bevor Sie es erneut versuchen.",
       "deleted": "Zeiteintrag gelöscht",
       "deleteFailed": "Zeiteintrag konnte nicht gelöscht werden.",
-      "notSaved": "Es kam keine Antwort. Die Liste wurde neu gelesen: Es wurde nicht gespeichert."
+      "notSaved": "Es kam keine Antwort. Die Liste wurde neu gelesen, und dies steht noch nicht darin."
     },
     "billedVsWorked": "{{worked}} Std. gearbeitet · {{billed}} Std. abgerechnet",
     "includedMinutes": "{{hours}} Std. im Vertrag enthalten",
@@ -481,7 +481,7 @@
     },
     "type": "Typ",
     "notKnown": "Es kam keine Antwort, daher ist nicht bekannt, ob das Ticket erstellt wurde.",
-    "notInList": "Es kam keine Antwort, und das Ticket steht nicht in der Liste. Es wurde nicht erstellt.",
+    "notInList": "Es kam keine Antwort, und das Ticket steht noch nicht in der Liste.",
     "maybeThis": "Inzwischen wurde in dieser Organisation das Ticket {{number}} „{{subject}}“ erstellt. Prüfen Sie, ob es Ihres ist, bevor Sie es noch einmal erstellen."
   },
   "ticketFormFields": {

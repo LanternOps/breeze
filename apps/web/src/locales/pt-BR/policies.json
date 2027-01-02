@@ -1,13 +1,10 @@
 {
   "configurationPolicies": {
     "lostAnswer": {
-      "notKnown": "Nenhuma resposta chegou, por isso não se sabe se isto foi salvo.",
-      "checking": "Verificando o que está salvo. Até lá, o salvamento aguarda.",
-      "checkFailed": "A verificação também ficou sem resposta. Ela será repetida quando a conexão voltar ou quando você retornar a esta janela. Até lá, o salvamento aguarda.",
       "policyNotKnown": "Nenhuma resposta chegou, por isso não se sabe se a política foi criada. A próxima tentativa a procura primeiro, para que não seja criada uma segunda.",
-      "policyNotCreated": "Nenhuma resposta chegou e a política não foi criada. O que você digitou continua aqui: tente novamente.",
+      "policyNotCreated": "Nenhuma resposta chegou e a política ainda não está na lista. O que você digitou continua aqui: tente novamente.",
       "draftLocked": "Estes campos ficam bloqueados até que se saiba se a política foi criada.",
-      "notSaved": "Nenhuma resposta chegou e sua alteração não foi salva. O que você digitou continua aqui: salve novamente.",
+      "notSaved": "Nenhuma resposta chegou e o que está salvo ainda não tem sua alteração. O que você digitou continua aqui: salve novamente.",
       "differs": "As configurações salvas são diferentes das que você escolheu. O que você escolheu continua aqui e ainda não foi salvo. Ao salvar, isso substitui as configurações salvas.",
       "changedTitle": "Outra pessoa alterou estas configurações enquanto você as editava",
       "changedMessage": "Nada foi enviado. Carregue as configurações salvas e descarte suas alterações, ou salve as suas por cima.",
@@ -19,12 +16,9 @@
       "unreadTitle": "Não foi possível ler as configurações salvas",
       "unreadMessage": "Nada foi enviado. Não se sabe se outra pessoa alterou estas configurações enquanto você as editava. Salvar agora pode substituir essas alterações.",
       "policyUnknown": "Nenhuma resposta chegou, por isso não se sabe se a política foi criada.",
-      "policyChecking": "Procurando a política.",
-      "policyCheckFailed": "A verificação não foi concluída. Ela será repetida quando a conexão voltar ou quando você retornar a esta janela.",
-      "buttonsWait": "Até lá, os botões aqui aguardam.",
-      "removeNotSaved": "Nenhuma resposta chegou e as configurações não foram removidas. Remova-as novamente.",
+      "removeNotSaved": "Nenhuma resposta chegou e as configurações continuam salvas. Remova-as novamente.",
       "removeNotKnown": "Nenhuma resposta chegou, por isso não se sabe se as configurações foram removidas.",
-      "removeDiffers": "As configurações não foram removidas e outra pessoa as alterou. O que está salvo agora é mostrado aqui."
+      "removeDiffers": "As configurações continuam salvas e outra pessoa as alterou. O que está salvo agora é mostrado aqui."
     },
     "assignmentsTab": {
       "windows": "Windows",

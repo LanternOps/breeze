@@ -347,7 +347,7 @@
       "notKnown": "Nenhuma resposta chegou, então não se sabe se isso foi salvo. Verifique as entradas antes de tentar novamente.",
       "deleted": "Entrada de tempo excluída",
       "deleteFailed": "Falha ao excluir entrada de tempo.",
-      "notSaved": "Nenhuma resposta chegou. A lista foi lida de novo: não foi salvo."
+      "notSaved": "Nenhuma resposta chegou. A lista foi lida de novo, e isto ainda não está nela."
     },
     "billedVsWorked": "{{worked}} h trabalhadas · {{billed}} h faturadas",
     "includedMinutes": "{{hours}} h incluídas no contrato",
@@ -481,7 +481,7 @@
     },
     "type": "Tipo",
     "notKnown": "Nenhuma resposta chegou, então não se sabe se o chamado foi criado.",
-    "notInList": "Nenhuma resposta chegou e o chamado não está na lista. Ele não foi criado.",
+    "notInList": "Nenhuma resposta chegou e o chamado ainda não está na lista.",
     "maybeThis": "Enquanto isso, o chamado {{number}} “{{subject}}” foi criado nesta organização. Verifique se é o seu antes de criá-lo de novo."
   },
   "ticketFormFields": {

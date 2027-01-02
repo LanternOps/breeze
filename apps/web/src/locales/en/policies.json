@@ -1,13 +1,10 @@
 {
   "configurationPolicies": {
     "lostAnswer": {
-      "notKnown": "No answer came back, so it is not known whether this was saved.",
-      "checking": "Checking what is stored. Save waits until then.",
-      "checkFailed": "The check got no answer either. It is repeated when the connection is back or you return to this window. Save waits until then.",
       "policyNotKnown": "No answer came back, so it is not known whether the policy was created. The next try looks for it first, so that no second one is made.",
-      "policyNotCreated": "No answer came back, and the policy was not created. What you entered is still here: try again.",
+      "policyNotCreated": "No answer came back, and the policy is not in the list yet. What you entered is still here: try again.",
       "draftLocked": "These fields are locked until it is known whether the policy was created.",
-      "notSaved": "No answer came back, and your change was not saved. What you entered is still here: save it again.",
+      "notSaved": "No answer came back, and what is stored is still without your change. What you entered is still here: save it again.",
       "differs": "The saved settings differ from what you chose. What you chose is still here and is not saved yet. Saving it replaces the saved settings.",
       "changedTitle": "Somebody else changed these settings while you were editing",
       "changedMessage": "Nothing was sent. Load the saved settings to drop your changes, or save yours over them.",
@@ -19,12 +16,9 @@
       "unreadTitle": "The saved settings could not be read",
       "unreadMessage": "Nothing was sent. It is not known whether somebody else changed these settings while you were editing. Saving now could replace their changes.",
       "policyUnknown": "No answer came back, so it is not known whether the policy was created.",
-      "policyChecking": "Looking for the policy.",
-      "policyCheckFailed": "The check did not succeed. It is repeated when the connection is back or you return to this window.",
-      "buttonsWait": "The buttons here wait until then.",
-      "removeNotSaved": "No answer came back, and the settings were not removed. Remove them again.",
+      "removeNotSaved": "No answer came back, and the settings are still stored. Remove them again.",
       "removeNotKnown": "No answer came back, so it is not known whether the settings were removed.",
-      "removeDiffers": "The settings were not removed, and somebody else changed them. What is stored now is shown here."
+      "removeDiffers": "The settings are still stored, and somebody else changed them. What is stored now is shown here."
     },
     "assignmentsTab": {
       "windows": "Windows",

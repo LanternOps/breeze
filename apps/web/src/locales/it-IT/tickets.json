@@ -347,7 +347,7 @@
       "notKnown": "Non è arrivata alcuna risposta, quindi non si sa se il salvataggio sia avvenuto. Controlla le voci prima di riprovare.",
       "deleted": "Voce di tempo eliminata",
       "deleteFailed": "Impossibile eliminare la voce di tempo.",
-      "notSaved": "Non è arrivata alcuna risposta. L’elenco è stato riletto: non è stato salvato."
+      "notSaved": "Non è arrivata alcuna risposta. L’elenco è stato riletto e questa voce non c’è ancora."
     },
     "billedVsWorked": "{{worked}} h lavorate · {{billed}} h fatturate",
     "includedMinutes": "{{hours}} h incluse nel contratto",
@@ -481,7 +481,7 @@
     },
     "type": "Tipo",
     "notKnown": "Non è arrivata alcuna risposta, quindi non si sa se il ticket è stato creato.",
-    "notInList": "Non è arrivata alcuna risposta e il ticket non è nell’elenco. Non è stato creato.",
+    "notInList": "Non è arrivata alcuna risposta e il ticket non è ancora nell’elenco.",
     "maybeThis": "Nel frattempo in questa organizzazione è stato creato il ticket {{number}} “{{subject}}”. Verifichi se è il suo prima di crearlo di nuovo."
   },
   "ticketFormFields": {

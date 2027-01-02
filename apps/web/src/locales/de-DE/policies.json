@@ -1,13 +1,10 @@
 {
   "configurationPolicies": {
     "lostAnswer": {
-      "notKnown": "Es kam keine Antwort, daher ist nicht bekannt, ob dies gespeichert wurde.",
-      "checking": "Es wird geprüft, was gespeichert ist. Bis dahin wartet das Speichern.",
-      "checkFailed": "Auch die Prüfung bekam keine Antwort. Sie wird wiederholt, sobald die Verbindung wieder da ist oder Sie zu diesem Fenster zurückkehren. Bis dahin wartet das Speichern.",
       "policyNotKnown": "Es kam keine Antwort, daher ist nicht bekannt, ob die Richtlinie erstellt wurde. Der nächste Versuch sucht sie zuerst, damit keine zweite entsteht.",
-      "policyNotCreated": "Es kam keine Antwort, und die Richtlinie wurde nicht erstellt. Ihre Eingaben sind noch da: Versuchen Sie es erneut.",
+      "policyNotCreated": "Es kam keine Antwort, und die Richtlinie steht noch nicht in der Liste. Ihre Eingaben sind noch da: Versuchen Sie es erneut.",
       "draftLocked": "Diese Felder sind gesperrt, bis bekannt ist, ob die Richtlinie erstellt wurde.",
-      "notSaved": "Es kam keine Antwort, und Ihre Änderung wurde nicht gespeichert. Ihre Eingaben sind noch da: Speichern Sie sie erneut.",
+      "notSaved": "Es kam keine Antwort, und der gespeicherte Stand enthält Ihre Änderung noch nicht. Ihre Eingaben sind noch da: Speichern Sie sie erneut.",
       "differs": "Die gespeicherten Einstellungen weichen von Ihrer Auswahl ab. Ihre Auswahl ist noch da und noch nicht gespeichert. Beim Speichern ersetzt sie die gespeicherten Einstellungen.",
       "changedTitle": "Jemand anderes hat diese Einstellungen geändert, während Sie sie bearbeitet haben",
       "changedMessage": "Es wurde nichts gesendet. Laden Sie die gespeicherten Einstellungen und verwerfen Sie Ihre Änderungen, oder überschreiben Sie sie mit Ihren.",
@@ -19,12 +16,9 @@
       "unreadTitle": "Die gespeicherten Einstellungen konnten nicht gelesen werden",
       "unreadMessage": "Es wurde nichts gesendet. Es ist nicht bekannt, ob jemand anderes diese Einstellungen geändert hat, während Sie sie bearbeitet haben. Beim Speichern könnten diese Änderungen ersetzt werden.",
       "policyUnknown": "Es kam keine Antwort, daher ist nicht bekannt, ob die Richtlinie erstellt wurde.",
-      "policyChecking": "Die Richtlinie wird gesucht.",
-      "policyCheckFailed": "Die Prüfung ist nicht gelungen. Sie wird wiederholt, sobald die Verbindung wieder da ist oder Sie zu diesem Fenster zurückkehren.",
-      "buttonsWait": "Bis dahin warten die Schaltflächen hier.",
-      "removeNotSaved": "Es kam keine Antwort, und die Einstellungen wurden nicht entfernt. Entfernen Sie sie erneut.",
+      "removeNotSaved": "Es kam keine Antwort, und die Einstellungen sind noch gespeichert. Entfernen Sie sie erneut.",
       "removeNotKnown": "Es kam keine Antwort, daher ist nicht bekannt, ob die Einstellungen entfernt wurden.",
-      "removeDiffers": "Die Einstellungen wurden nicht entfernt, und jemand anderes hat sie geändert. Hier steht, was jetzt gespeichert ist."
+      "removeDiffers": "Die Einstellungen sind noch gespeichert, und jemand anderes hat sie geändert. Hier steht, was jetzt gespeichert ist."
     },
     "assignmentsTab": {
       "windows": "Windows",

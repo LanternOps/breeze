@@ -82,8 +82,8 @@ describe('creating a policy without an answer', () => {
     server.writeFaults = ['lostBefore'];
     await openNew();
     fireEvent.click(saveButton());
-    expect(await screen.findByTestId('feature-tab-error')).toHaveTextContent('the policy was not created');
-    expect(shown(/the policy was not created/)).toBe(1);
+    expect(await screen.findByTestId('feature-tab-error')).toHaveTextContent('the policy is not in the list yet');
+    expect(shown(/the policy is not in the list yet/)).toBe(1);
     expect(toasts('error')).toEqual([]);
     expect(retention().value).toBe('60');
     fireEvent.click(saveButton());
@@ -141,7 +141,7 @@ describe('creating a policy without an answer', () => {
     server.writeFaults = ['lostBefore'];
     await openNew();
     fireEvent.click(saveButton());
-    expect(await screen.findByTestId('feature-tab-error')).toHaveTextContent('the policy was not created');
+    expect(await screen.findByTestId('feature-tab-error')).toHaveTextContent('the policy is not in the list yet');
     expect(window.location.pathname).toBe('/configuration-policies/new');
   });
 });
@@ -213,8 +213,8 @@ describe('it is still not known whether the policy exists', () => {
     server.readsDown = false;
     act(() => void window.dispatchEvent(new Event('online')));
     await waitFor(() => expect(name()).toBeEnabled());
-    expect(locked()).toHaveTextContent('the policy was not created');
-    expect(shown(/the policy was not created/)).toBe(1);
+    expect(locked()).toHaveTextContent('the policy is not in the list yet');
+    expect(shown(/the policy is not in the list yet/)).toBe(1);
     expect(screen.queryByTestId('config-policy-draft-locked-retry')).toBeNull();
     expect(toasts('error')).toEqual([]);
     expect(creates()).toHaveLength(1);
@@ -277,9 +277,9 @@ describe('saving a feature without an answer', () => {
     server.writeFaults = ['lostBefore'];
     fireEvent.change(retention(), { target: { value: '60' } });
     fireEvent.click(saveButton());
-    expect(await screen.findByTestId('feature-tab-error')).toHaveTextContent('your change was not saved');
+    expect(await screen.findByTestId('feature-tab-error')).toHaveTextContent('what is stored is still without your change');
     await waitFor(() => expect(screen.getByTestId('feature-tab-error')).toHaveFocus());
-    expect(shown(/your change was not saved/)).toBe(1);
+    expect(shown(/what is stored is still without your change/)).toBe(1);
     expect(toasts('error')).toEqual([]);
     expect(retention().value).toBe('60');
     fireEvent.click(saveButton());
@@ -326,7 +326,7 @@ describe('saving a feature without an answer', () => {
     server.writeFaults = ['lostBefore'];
     fireEvent.change(retention(), { target: { value: '60' } });
     fireEvent.click(saveButton());
-    expect(await screen.findByTestId('feature-tab-error')).toHaveTextContent('your change was not saved');
+    expect(await screen.findByTestId('feature-tab-error')).toHaveTextContent('what is stored is still without your change');
     expect(toasts('success')).toEqual([]);
     expect(retention().value).toBe('60');
   });
@@ -527,7 +527,7 @@ describe('leaving, and the keyboard', () => {
     server.writeFaults = ['lostBefore'];
     fireEvent.change(retention(), { target: { value: '60' } });
     fireEvent.click(saveButton());
-    expect(await screen.findByTestId('feature-tab-error')).toHaveTextContent('your change was not saved');
+    expect(await screen.findByTestId('feature-tab-error')).toHaveTextContent('what is stored is still without your change');
     server.changeLink(POLICY, 'event_log', { retentionDays: 60 });
     fireEvent.change(retention(), { target: { value: '70' } });
     fireEvent.click(saveButton());

@@ -1,13 +1,10 @@
 {
   "configurationPolicies": {
     "lostAnswer": {
-      "notKnown": "Non è arrivata alcuna risposta, quindi non è noto se il salvataggio è avvenuto.",
-      "checking": "Verifica di ciò che è memorizzato in corso. Fino ad allora il salvataggio attende.",
-      "checkFailed": "Anche la verifica non ha ricevuto risposta. Viene ripetuta quando torna la connessione o quando si torna a questa finestra. Fino ad allora il salvataggio attende.",
       "policyNotKnown": "Non è arrivata alcuna risposta, quindi non è noto se il criterio è stato creato. Il prossimo tentativo lo cerca prima, per non crearne un secondo.",
-      "policyNotCreated": "Non è arrivata alcuna risposta e il criterio non è stato creato. I dati inseriti sono ancora qui: riprova.",
+      "policyNotCreated": "Non è arrivata alcuna risposta e il criterio non è ancora nell'elenco. I dati inseriti sono ancora qui: riprova.",
       "draftLocked": "Questi campi sono bloccati finché non si sa se il criterio è stato creato.",
-      "notSaved": "Non è arrivata alcuna risposta e la modifica non è stata salvata. I dati inseriti sono ancora qui: salvali di nuovo.",
+      "notSaved": "Non è arrivata alcuna risposta e ciò che è salvato non contiene ancora la modifica. I dati inseriti sono ancora qui: salvali di nuovo.",
       "differs": "Le impostazioni salvate sono diverse da quelle scelte. Le tue scelte sono ancora qui e non sono ancora salvate. Salvandole si sostituiscono le impostazioni salvate.",
       "changedTitle": "Qualcun altro ha modificato queste impostazioni mentre le stavi modificando",
       "changedMessage": "Non è stato inviato nulla. Carica le impostazioni salvate e scarta le tue modifiche, oppure sostituiscile con le tue.",
@@ -19,12 +16,9 @@
       "unreadTitle": "Impossibile leggere le impostazioni salvate",
       "unreadMessage": "Non è stato inviato nulla. Non è noto se qualcun altro ha modificato queste impostazioni mentre le stavi modificando. Salvando ora potresti sostituire le sue modifiche.",
       "policyUnknown": "Non è arrivata alcuna risposta, quindi non è noto se il criterio è stato creato.",
-      "policyChecking": "Ricerca del criterio in corso.",
-      "policyCheckFailed": "La verifica non è riuscita. Viene ripetuta quando torna la connessione o quando si torna a questa finestra.",
-      "buttonsWait": "Fino ad allora i pulsanti qui attendono.",
-      "removeNotSaved": "Non è arrivata alcuna risposta e le impostazioni non sono state rimosse. Rimuovile di nuovo.",
+      "removeNotSaved": "Non è arrivata alcuna risposta e le impostazioni sono ancora salvate. Rimuovile di nuovo.",
       "removeNotKnown": "Non è arrivata alcuna risposta, quindi non è noto se le impostazioni sono state rimosse.",
-      "removeDiffers": "Le impostazioni non sono state rimosse e qualcun altro le ha modificate. Qui è mostrato ciò che è memorizzato ora."
+      "removeDiffers": "Le impostazioni sono ancora salvate e qualcun altro le ha modificate. Qui è mostrato ciò che è memorizzato ora."
     },
     "assignmentsTab": {
       "windows": "Windows",

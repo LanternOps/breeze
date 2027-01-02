@@ -347,7 +347,7 @@
       "notKnown": "No llegó ninguna respuesta, así que no se sabe si se guardó. Revisa las entradas antes de volver a intentarlo.",
       "deleted": "Entrada de tiempo eliminada",
       "deleteFailed": "No se pudo eliminar la entrada de tiempo.",
-      "notSaved": "No llegó ninguna respuesta. La lista se leyó de nuevo: no se guardó."
+      "notSaved": "No llegó ninguna respuesta. La lista se leyó de nuevo y esto aún no está en ella."
     },
     "billedVsWorked": "{{worked}} h trabajadas · {{billed}} h facturadas",
     "includedMinutes": "{{hours}} h incluidas en el contrato",
@@ -481,7 +481,7 @@
     },
     "type": "Tipo",
     "notKnown": "No llegó ninguna respuesta, así que no se sabe si el ticket se creó.",
-    "notInList": "No llegó ninguna respuesta y el ticket no está en la lista. No se creó.",
+    "notInList": "No llegó ninguna respuesta y el ticket aún no está en la lista.",
     "maybeThis": "Mientras tanto se creó en esta organización el ticket {{number}} “{{subject}}”. Compruebe si es el suyo antes de volver a crearlo."
   },
   "ticketFormFields": {

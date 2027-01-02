@@ -347,7 +347,7 @@
       "notKnown": "Yanıt gelmedi, bu yüzden kaydedilip kaydedilmediği bilinmiyor. Yeniden denemeden önce girişleri kontrol edin.",
       "deleted": "Zaman girişi silindi",
       "deleteFailed": "Zaman girişi silinemedi.",
-      "notSaved": "Yanıt gelmedi. Liste yeniden okundu: kaydedilmedi."
+      "notSaved": "Yanıt gelmedi. Liste yeniden okundu ve bu henüz listede yok."
     },
     "billedVsWorked": "{{worked}} sa çalışıldı · {{billed}} sa faturalandı",
     "includedMinutes": "{{hours}} sa sözleşmeye dahil",
@@ -481,7 +481,7 @@
     },
     "type": "Tür",
     "notKnown": "Yanıt gelmedi, bu yüzden biletin oluşturulup oluşturulmadığı bilinmiyor.",
-    "notInList": "Yanıt gelmedi ve bilet listede yok. Oluşturulmadı.",
+    "notInList": "Yanıt gelmedi ve bilet henüz listede yok.",
     "maybeThis": "Bu arada bu kuruluşta {{number}} “{{subject}}” bileti oluşturuldu. Yeniden oluşturmadan önce sizin olup olmadığını denetleyin."
   },
   "ticketFormFields": {

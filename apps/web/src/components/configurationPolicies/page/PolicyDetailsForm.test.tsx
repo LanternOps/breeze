@@ -147,7 +147,7 @@ describe('PolicyDetailsForm (#12469)', () => {
     render(<PolicyDetailsForm policyId="pol-1" initial={initial} onSaved={onSaved} onCancel={vi.fn()} />);
     typeName('Desks');
     fireEvent.click(save());
-    expect(await screen.findByTestId('config-policy-details-error')).toHaveTextContent('your change was not saved');
+    expect(await screen.findByTestId('config-policy-details-error')).toHaveTextContent('what is stored is still without your change');
     expect(screen.getByLabelText('Name')).toHaveValue('Desks');
     expect(toasts('error')).toEqual([]);
     expect(onSaved).not.toHaveBeenCalled();
@@ -231,7 +231,7 @@ describe('PolicyDetailsForm (#12469)', () => {
     render(<PolicyDetailsForm policyId="pol-1" initial={initial} onSaved={vi.fn()} onCancel={vi.fn()} />);
     typeName('Desks');
     fireEvent.click(save());
-    expect(await screen.findByTestId('config-policy-details-error')).toHaveTextContent('your change was not saved');
+    expect(await screen.findByTestId('config-policy-details-error')).toHaveTextContent('what is stored is still without your change');
     expect(toasts('success')).toEqual([]);
   });
 });

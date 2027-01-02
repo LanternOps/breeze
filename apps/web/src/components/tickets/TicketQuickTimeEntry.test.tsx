@@ -418,7 +418,7 @@ describe('Log time: saving', () => {
       const host = hosts();
       log(host);
       await waitFor(() => expect(showToast).toHaveBeenCalled());
-      expect(showToast.mock.calls).toEqual([[{ type: 'error', message: 'No answer came back. The list was read again: it was not saved.' }]]);
+      expect(showToast.mock.calls).toEqual([[{ type: 'error', message: 'No answer came back. The list was read again, and this is not in it yet.' }]]);
       expect(host.onNotKnown).toHaveBeenCalledWith({ startedAt: sent().startedAt });
       expect(reread).toHaveBeenCalledTimes(1);
       expect(host.onLogged).not.toHaveBeenCalled();

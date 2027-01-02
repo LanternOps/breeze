@@ -347,7 +347,7 @@
       "notKnown": "No answer came back, so it is not known whether this was saved. Check the entries before you try again.",
       "deleted": "Time entry deleted",
       "deleteFailed": "Failed to delete time entry.",
-      "notSaved": "No answer came back. The list was read again: it was not saved."
+      "notSaved": "No answer came back. The list was read again, and this is not in it yet."
     },
     "billedVsWorked": "{{worked}} h worked · {{billed}} h billed",
     "includedMinutes": "{{hours}} h included in contract",
@@ -481,7 +481,7 @@
     },
     "type": "Type",
     "notKnown": "No answer came back, so it is not known whether the ticket was created.",
-    "notInList": "No answer came back, and the ticket is not in the list. It was not created.",
+    "notInList": "No answer came back, and the ticket is not in the list yet.",
     "maybeThis": "Ticket {{number}} “{{subject}}” was created in this organization meanwhile. Check whether it is yours before you create it again."
   },
   "ticketFormFields": {

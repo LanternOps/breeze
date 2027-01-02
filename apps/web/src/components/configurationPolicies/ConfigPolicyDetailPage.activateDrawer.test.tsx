@@ -80,8 +80,8 @@ describe('the Activate drawer, when the create got no answer', () => {
     await openDrawer();
     server.writeFaults = ['lostBefore'];
     fireEvent.click(activate());
-    expect(await screen.findByTestId('config-policy-activation-error')).toHaveTextContent('the policy was not created');
-    expect(shown(/the policy was not created/)).toBe(1);
+    expect(await screen.findByTestId('config-policy-activation-error')).toHaveTextContent('the policy is not in the list yet');
+    expect(shown(/the policy is not in the list yet/)).toBe(1);
     expect(toasts('error')).toEqual([]);
     expect(activate()).toBeEnabled();
   });

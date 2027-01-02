@@ -347,7 +347,7 @@
       "notKnown": "Aucune réponse n’est arrivée ; on ignore donc si l’enregistrement a eu lieu. Vérifiez les entrées avant de réessayer.",
       "deleted": "Entrée de temps supprimée",
       "deleteFailed": "Impossible de supprimer l’entrée de temps.",
-      "notSaved": "Aucune réponse n’est arrivée. La liste a été relue : rien n’a été enregistré."
+      "notSaved": "Aucune réponse n’est arrivée. La liste a été relue, et cet élément n’y figure pas encore."
     },
     "billedVsWorked": "{{worked}} h travaillées · {{billed}} h facturées",
     "includedMinutes": "{{hours}} h incluses au contrat",
@@ -481,7 +481,7 @@
     },
     "type": "Type",
     "notKnown": "Aucune réponse n’est arrivée ; on ignore donc si le ticket a été créé.",
-    "notInList": "Aucune réponse n’est arrivée et le ticket ne figure pas dans la liste. Il n’a pas été créé.",
+    "notInList": "Aucune réponse n’est arrivée et le ticket ne figure pas encore dans la liste.",
     "maybeThis": "Entre-temps, le ticket {{number}} « {{subject}} » a été créé dans cette organisation. Vérifiez s’il s’agit du vôtre avant de le créer à nouveau."
   },
   "ticketFormFields": {

@@ -83,7 +83,7 @@ describe('a new ticket without an answer', () => {
   ])('the list has %s: it was not created, the form stays and can be sent', async (_name, rows) => {
     read = list(...rows);
     await press();
-    expect(await screen.findByTestId('create-ticket-outcome')).toHaveTextContent('No answer came back, and the ticket is not in the list. It was not created.');
+    expect(await screen.findByTestId('create-ticket-outcome')).toHaveTextContent('No answer came back, and the ticket is not in the list yet.');
     expect(showToast).not.toHaveBeenCalled();
     expect(navigateTo).not.toHaveBeenCalled();
     expect(subject()).toHaveValue('Printer');

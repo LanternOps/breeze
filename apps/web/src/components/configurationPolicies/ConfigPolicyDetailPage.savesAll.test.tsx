@@ -204,8 +204,8 @@ describe('Monitors: a Remove that was not done', () => {
     await open('monitors', ITEMS);
     server.writeFaults = ['lostBefore'];
     await remove();
-    expect(await error()).toHaveTextContent('the settings were not removed');
-    expect(document.body).not.toHaveTextContent('your change was not saved');
+    expect(await error()).toHaveTextContent('the settings are still stored');
+    expect(document.body).not.toHaveTextContent('what is stored is still without your change');
     expect(attached()).toBe(1);
   });
 
@@ -247,7 +247,7 @@ describe('Monitors: a Remove that was not done', () => {
     server.links[POLICY][0].inlineSettings = ITEMS;
     server.changeLink(POLICY, 'monitors', { inheritance: 'replace' });
     await act(async () => release());
-    expect(await error()).toHaveTextContent('The settings were not removed, and somebody else changed them');
+    expect(await error()).toHaveTextContent('The settings are still stored, and somebody else changed them');
     expect(attached()).toBe(1);
     expect(screen.getByTestId('monitors-tab-inheritance-replace')).toBeChecked();
   });
