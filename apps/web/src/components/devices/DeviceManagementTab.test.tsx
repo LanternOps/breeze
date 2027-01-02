@@ -168,3 +168,36 @@ it('names the categories in the language that is applied after they were drawn',
     expect(screen.queryByRole('heading', { name: 'Remote Access' })).toBeNull();
   } finally { await act(() => applyLocale('en')); }
 });
+
+describe('the sentence about the detected tools (#14905)', () => {
+  const tool = (name: string) => ({ name, version: null, status: 'active' });
+  const withTools = (categories: Record<string, unknown>) => {
+    const answer = postureResponse({ source: 'registry' });
+    return { ...answer, posture: { ...answer.posture, categories } };
+  };
+  const four = { rmm: [tool('A'), tool('B')], mdm: [tool('C')], siem: [tool('D')], remoteAccess: [] };
+
+  it.each([
+    ['en', '4 tools detected · Categories: 3', '1 tool detected · Categories: 1'],
+    ['de-DE', '4 Werkzeuge erkannt · Kategorien: 3', '1 Werkzeug erkannt · Kategorien: 1'],
+    ['es-419', '4 herramientas detectadas · Categorías: 3', '1 herramienta detectada · Categorías: 1'],
+    ['fr-FR', '4 outils détectés · Catégories : 3', '1 outil détecté · Catégories : 1'],
+    ['fr-CA', '4 outils détectés · Catégories : 3', '1 outil détecté · Catégories : 1'],
+    ['it-IT', '4 strumenti rilevati · Categorie: 3', '1 strumento rilevato · Categorie: 1'],
+    ['pt-BR', '4 ferramentas detectadas · Categorias: 3', '1 ferramenta detectada · Categorias: 1'],
+    ['tr-TR', '4 araç algılandı · Kategoriler: 3', '1 araç algılandı · Kategoriler: 1'],
+  ])('is one sentence in %s, for several and for one', async (locale, several, one) => {
+    await act(async () => { await applyLocale(locale); });
+    try {
+      fetchWithAuthMock.mockResolvedValue(makeJsonResponse(withTools(four)));
+      const { unmount } = render(<DeviceManagementTab deviceId="dev-1" />);
+      expect(await screen.findByTestId('management-tools-summary')).toHaveTextContent(several);
+      unmount();
+      fetchWithAuthMock.mockResolvedValue(makeJsonResponse(withTools({ rmm: [tool('A')] })));
+      render(<DeviceManagementTab deviceId="dev-1" />);
+      expect(await screen.findByTestId('management-tools-summary')).toHaveTextContent(one);
+    } finally {
+      await act(async () => { await applyLocale('en'); });
+    }
+  });
+});
