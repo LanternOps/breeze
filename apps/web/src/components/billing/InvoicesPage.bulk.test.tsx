@@ -352,6 +352,50 @@ describe('InvoicesPage bulk actions', () => {
     });
   });
 
+  describe('deleting the draft of a contract', () => {
+    let contractAnswer: () => Promise<Response>;
+    const deletes = () => fetchWithAuth.mock.calls.filter((c) => String(c[0]).includes('/bulk-delete'));
+    const ask = async () => {
+      const before = fetchWithAuth.getMockImplementation()!;
+      fetchWithAuth.mockImplementation((url: string, init?: RequestInit) => (
+        String(url).startsWith('/invoices/drafts/of-contracts') ? contractAnswer() : before(url, init)));
+      render(<InvoicesPage />);
+      fireEvent.click(await screen.findByTestId(`invoices-table-select-${I1}`));
+      fireEvent.click(screen.getByTestId(`invoices-table-select-${I2}`));
+      fireEvent.click(screen.getByTestId('invoices-bulk-action-delete'));
+      return screen.findByTestId('invoices-bulk-delete-confirm');
+    };
+    const note = () => screen.getByTestId('invoices-bulk-delete-contract');
+
+    it('says that the billing period stays billed, and deletes only then', async () => {
+      let answer!: (r: Response) => void;
+      contractAnswer = () => new Promise((resolve) => { answer = resolve; });
+      const confirm = await ask();
+      fireEvent.click(confirm);
+      expect(deletes()).toEqual([]);
+      await act(async () => { answer(json({ data: [I2] })); });
+      expect(note()).toHaveTextContent(/does not release the contract's billing period: it stays billed and no new invoice is made/);
+      fireEvent.click(confirm);
+      await waitFor(() => expect(deletes()).toHaveLength(1));
+    });
+
+    it('says nothing about contracts when none of the drafts bills one', async () => {
+      contractAnswer = () => Promise.resolve(json({ data: [] }));
+      const confirm = await ask();
+      await waitFor(() => expect(confirm).not.toHaveAttribute('aria-disabled', 'true'));
+      expect(note()).toBeEmptyDOMElement();
+    });
+
+    it.each([['an older API', () => Promise.resolve(json({ error: 'x' }, 404))], ['no answer', () => Promise.reject(new TypeError('Failed to fetch'))]])(
+      'says that it could not be checked after %s, and still deletes', async (_name, answer) => {
+        contractAnswer = answer;
+        const confirm = await ask();
+        await waitFor(() => expect(note()).toHaveTextContent(/could not be checked whether one of these drafts bills a contract/));
+        fireEvent.click(confirm);
+        await waitFor(() => expect(deletes()).toHaveLength(1));
+      });
+  });
+
   it('selects rows and posts ids to /invoices/bulk-delete', async () => {
     render(<InvoicesPage />);
     await screen.findByTestId(`invoices-table-row-${I1}`);
@@ -373,6 +417,8 @@ describe('InvoicesPage bulk actions', () => {
 
     // Confirm dialog must appear before the request is sent.
     const confirmBtn = await screen.findByTestId('invoices-bulk-delete-confirm');
+    // It reads first whether one of the drafts bills a contract.
+    await waitFor(() => expect(confirmBtn).not.toHaveAttribute('aria-disabled', 'true'));
     fireEvent.click(confirmBtn);
 
     await waitFor(() => {

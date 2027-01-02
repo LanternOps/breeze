@@ -256,4 +256,96 @@ describe('InvoicesPage — work that the draft left out', () => {
       expect(screen.getByTestId('invoices-assemble-missing-rate-te-1')).toBeInTheDocument();
     });
   });
+
+  describe('older, waiting and running work', () => {
+    const none = { count: 0, entries: [] };
+    const entry = (id: string, more = {}) => ({ timeEntryId: id, ticketId: 't-9', description: `Work ${id}`, day: '2026-06-03', hours: '2.00', ...more });
+    const leftOut = {
+      older: { count: 3, entries: [entry('te-5', { technicianId: 'tech-me' }), entry('te-6')] },
+      waiting: { count: 1, entries: [] },
+      running: none,
+    };
+
+    it('is counted and named, and the draft is not opened over it', async () => {
+      assembleAnswer = async () => json({ data: { ...DRAFT, missingRate: [], leftOut } });
+      await openAndAssemble();
+      const older = await screen.findByTestId('invoices-left-out-older');
+      expect(screen.getByRole('dialog')).toHaveAccessibleName('4 time entries are not on the draft');
+      expect(older).toHaveTextContent('3 time entries are older than the chosen period. To bill them, assemble an invoice for their dates.');
+      expect(older).toHaveTextContent('1 more time entry is not listed here.');
+      expect(screen.getByTestId('invoices-left-out-older-open-te-5')).toHaveAttribute('href', '/timesheet#week=2026-06-01&tech=tech-me&entry=te-5');
+      expect(screen.getByTestId('invoices-left-out-older-open-te-6')).toHaveAttribute('href', expect.stringContaining('t-9'));
+      expect(screen.getByTestId('invoices-left-out-waiting')).toHaveTextContent("1 time entry is waiting for the customer's approval.");
+      expect(screen.queryByTestId('invoices-left-out-running')).toBeNull();
+      // No word about rates when no rate is missing.
+      expect(screen.queryByTestId('invoices-left-out-missing-rate')).toBeNull();
+      expect(navigateTo).not.toHaveBeenCalled();
+      expect(screen.getByTestId('invoices-left-out-open-draft')).toHaveAttribute('href', '/billing/invoices/inv-9');
+    });
+
+    it('is named in the form when nothing could be invoiced, until the period is another one', async () => {
+      assembleAnswer = async () => json({ error: 'No work', code: 'NOTHING_TO_INVOICE', details: { leftOut } }, false, 409);
+      await openAndAssemble();
+      expect(await screen.findByTestId('invoices-assemble-older')).toHaveTextContent('Work te-5');
+      fireEvent.change(screen.getByTestId('invoices-assemble-from'), { target: { value: '2026-01-01' } });
+      expect(screen.queryByTestId('invoices-assemble-older')).toBeNull();
+    });
+  });
+});
+
+describe('InvoicesPage — work that is on a draft already', () => {
+  const draft = (id: string) => ({ id, createdAt: '2026-06-03T12:00:00Z', currencyCode: 'JPY', total: '1200.00' });
+  const ask = (ids: string[], seen: string) => json({ error: 'x', code: 'WORK_ON_DRAFT', details: { onDrafts: { drafts: ids.map(draft), hidden: 0, shared: 1, of: 1, seen } } }, false, 409);
+  const sent = () => assembleCalls().map(([, init]) => JSON.parse(String((init as RequestInit).body)));
+
+  it('asks, and "Make another one" repeats the same request with the drafts that were shown', async () => {
+    assembleAnswer = async () => ask(['inv-d1'], 'a'.repeat(64));
+    await openAndAssemble();
+    const dialog = await screen.findByTestId('work-on-draft');
+    expect(dialog).toHaveTextContent(/This work is on a draft of .*2026.* already\. Open it\?/);
+    expect(dialog).toHaveTextContent('¥1,200');
+    expect(within(dialog).getByTestId('work-on-draft-open')).toHaveAttribute('href', '/billing/invoices/inv-d1');
+    expect(showToast).not.toHaveBeenCalled();
+    assembleAnswer = async () => json({ data: { ...DRAFT, missingRate: [] } });
+    fireEvent.click(screen.getByTestId('work-on-draft-make-another'));
+    fireEvent.click(screen.getByTestId('work-on-draft-make-another'));
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/billing/invoices/inv-9'));
+    const [first, second] = sent();
+    expect(assembleCalls()).toHaveLength(2);
+    expect(first.draftsSeen).toBe('none');
+    expect(second).toEqual({ ...first, draftsSeen: 'a'.repeat(64) });
+  });
+
+  it('Cancel goes back to the form, and a new press asks anew', async () => {
+    assembleAnswer = async () => ask(['inv-d1'], 'a'.repeat(64));
+    await openAndAssemble();
+    await screen.findByTestId('work-on-draft');
+    fireEvent.click(screen.getAllByText('Cancel').at(-1)!);
+    expect(screen.queryByTestId('work-on-draft')).toBeNull();
+    fireEvent.click(screen.getByTestId('invoices-assemble-submit'));
+    await screen.findByTestId('work-on-draft');
+    expect(sent().map((b) => b.draftsSeen)).toEqual(['none', 'none']);
+  });
+
+  it('says it in words, without a question, when the dialog was closed before the answer', async () => {
+    let answer!: (r: Response) => void;
+    assembleAnswer = () => new Promise((resolve) => { answer = resolve; });
+    await openAndAssemble();
+    await waitFor(() => expect(assembleCalls()).toHaveLength(1));
+    fireEvent.click(screen.getByText('Cancel'));
+    await act(async () => { answer(ask(['inv-d1'], 'a'.repeat(64))); });
+    expect(screen.queryByTestId('work-on-draft')).toBeNull();
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ message: 'No invoice was created: this work is on a draft already.' }));
+  });
+});
+
+describe('InvoicesPage — the site of a new invoice', () => {
+  it('is named as the site on the invoice, with "No site" as the empty choice', async () => {
+    render(<InvoicesPage />);
+    fireEvent.click(await screen.findByTestId('invoices-assemble-open'));
+    await waitFor(() => expect(within(screen.getByTestId('invoices-assemble-org')).getByText('Acme Corp')).toBeInTheDocument());
+    fireEvent.change(screen.getByTestId('invoices-assemble-org'), { target: { value: 'org-1' } });
+    const site = await screen.findByLabelText('Site on the invoice');
+    expect(within(site).getByRole('option', { name: 'No site' })).toHaveValue('');
+  });
 });

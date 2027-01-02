@@ -2545,6 +2545,45 @@
     "setRateFor": "Satz für {{description}} festlegen (öffnet in einem neuen Tab)",
     "whoCan": "Ein Administrator kann alle diese Sätze festlegen. Techniker, deren Rolle die Abrechnung von Zeiteinträgen verwalten darf, können die Sätze ihrer eigenen Einträge festlegen, solange diese nicht genehmigt sind."
   },
+  "leftOutWork": {
+    "older_one": "{{count}} Zeiteintrag ist älter als der gewählte Zeitraum. Um ihn abzurechnen, stellen Sie eine Rechnung für seinen Zeitraum zusammen.",
+    "older_other": "{{count}} Zeiteinträge sind älter als der gewählte Zeitraum. Um sie abzurechnen, stellen Sie eine Rechnung für ihren Zeitraum zusammen.",
+    "waiting_one": "{{count}} Zeiteintrag wartet auf die Freigabe des Kunden.",
+    "waiting_other": "{{count}} Zeiteinträge warten auf die Freigabe des Kunden.",
+    "running_one": "{{count}} Timer läuft noch.",
+    "running_other": "{{count}} Timer laufen noch.",
+    "notListed_one": "{{count}} weiterer Zeiteintrag ist hier nicht aufgeführt.",
+    "notListed_other": "{{count}} weitere Zeiteinträge sind hier nicht aufgeführt.",
+    "open": "Öffnen",
+    "openFor": "{{description}} öffnen (öffnet in einem neuen Tab)",
+    "draftMade": "Der Entwurf wurde erstellt. Die folgende Arbeit steht nicht darin und ist weiterhin nicht abgerechnet.",
+    "nothingMade": "Es konnte nichts in Rechnung gestellt werden. Die folgende Arbeit kann noch nicht abgerechnet werden."
+  },
+  "workOnDraft": {
+    "title": "Diese Arbeit steht bereits in einem Entwurf",
+    "one": "Diese Arbeit steht bereits in einem Entwurf vom {{date}}. Möchten Sie ihn öffnen?",
+    "several_one": "Diese Arbeit steht bereits in {{count}} Entwurf. Möchten Sie ihn öffnen?",
+    "several_other": "Diese Arbeit steht bereits in {{count}} Entwürfen. Möchten Sie einen davon öffnen?",
+    "hiddenOnly_one": "Diese Arbeit steht bereits in {{count}} Entwurf, den Sie nicht öffnen dürfen.",
+    "hiddenOnly_other": "Diese Arbeit steht bereits in {{count}} Entwürfen, die Sie nicht öffnen dürfen.",
+    "hiddenToo_one": "{{count}} weiterer Entwurf enthält diese Arbeit; Sie dürfen ihn nicht öffnen.",
+    "hiddenToo_other": "{{count}} weitere Entwürfe enthalten diese Arbeit; Sie dürfen sie nicht öffnen.",
+    "partTitle": "Ein Teil dieser Arbeit steht bereits in einem Entwurf",
+    "partOne": "Ein Entwurf vom {{date}} enthält bereits {{shared}} von {{total}} Positionen; der Rest steht in keinem Entwurf. Möchten Sie ihn öffnen?",
+    "partSeveral_one": "{{count}} Entwurf enthält bereits {{shared}} von {{total}} Positionen; der Rest steht in keinem Entwurf. Möchten Sie ihn öffnen?",
+    "partSeveral_other": "{{count}} Entwürfe enthalten bereits {{shared}} von {{total}} Positionen; der Rest steht in keinem Entwurf. Möchten Sie einen davon öffnen?",
+    "partHiddenOnly_one": "{{count}} Entwurf, den Sie nicht öffnen dürfen, enthält bereits {{shared}} von {{total}} Positionen; der Rest steht in keinem Entwurf.",
+    "partHiddenOnly_other": "{{count}} Entwürfe, die Sie nicht öffnen dürfen, enthalten bereits {{shared}} von {{total}} Positionen; der Rest steht in keinem Entwurf.",
+    "issuedOnce": "Nur ein Entwurf mit derselben Arbeit kann als Rechnung ausgestellt werden.",
+    "makeAnother": "Weiteren erstellen",
+    "open": "Entwurf öffnen",
+    "listLabel": "Entwürfe mit dieser Arbeit",
+    "notMade": "Es wurde keine Rechnung erstellt: Diese Arbeit steht bereits in einem Entwurf."
+  },
+  "ticketInvoices": {
+    "heading": "Rechnungen mit Arbeit aus diesem Ticket:",
+    "failed": "Die Rechnungen dieses Tickets konnten nicht geladen werden."
+  },
   "invoicesPage": {
     "leftOut": {
       "title_one": "{{count}} Zeiteintrag steht nicht im Entwurf",
@@ -2574,7 +2613,9 @@
     },
     "bulkDelete": {
       "message": "{{count}} ausgewählte Rechnung(en) löschen? Es werden nur DRAFT-Rechnungen gelöscht; Dies kann nicht rückgängig gemacht werden.",
-      "title": "Rechnungsentwürfe löschen"
+      "title": "Rechnungsentwürfe löschen",
+      "contractNote": "Diese Entwürfe rechnen einen Vertrag ab: {{names}}. Das Löschen gibt den Abrechnungszeitraum des Vertrags nicht frei: Er bleibt abgerechnet und es wird keine neue Rechnung dafür erstellt. Um den Zeitraum abzurechnen, korrigieren Sie den Entwurf, statt ihn zu löschen.",
+      "contractUnknown": "Es konnte nicht geprüft werden, ob einer dieser Entwürfe einen Vertrag abrechnet. Falls ja, bleibt der Abrechnungszeitraum des Vertrags nach dem Löschen abgerechnet und es wird keine neue Rechnung dafür erstellt."
     },
     "bulkIssue": {
       "title": "Ausgewählte Rechnungen ausstellen?",
@@ -2611,7 +2652,7 @@
     },
     "dialog": {
       "allBlockedByCurrency": "Alle nicht abgerechneten Arbeiten in diesem Zeitraum sind in einer anderen Währung bepreist, daher konnte nichts zusammengestellt werden. Erstellen Sie stattdessen einen Entwurf in dieser Währung:",
-      "allSites": "Alle Seiten",
+      "noSite": "Kein Standort",
       "assemble": "Zusammenbauen",
       "assembleError": "Für diesen Bereich konnte keine Rechnung erstellt werden.",
       "assembleFromWork": "Von der Arbeit zusammenbauen",
@@ -2628,7 +2669,7 @@
       "description": "Fassen Sie nicht abgerechnete Arbeiten in einem Entwurf zusammen oder erstellen Sie eine leere Rechnung.",
       "from": "Von",
       "selectOrganization": "Wählen Sie eine Organisation aus…",
-      "siteOptional": "Standort (optional)",
+      "siteOnInvoice": "Standort auf der Rechnung",
       "sourceAria": "Rechnungsquelle",
       "title": "Neue Rechnung",
       "to": "Zu",

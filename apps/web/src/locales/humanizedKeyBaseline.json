@@ -646,7 +646,6 @@
   "billing.invoiceEditor.undo.lineDeleted",
   "billing.invoiceWorkspace.backToInvoices",
   "billing.invoicesPage.bulk.deleteDrafts",
-  "billing.invoicesPage.dialog.allSites",
   "billing.invoicesPage.dialog.assembleFromWork",
   "billing.invoicesPage.dialog.blankInvoice",
   "billing.invoicesPage.dialog.createDraft",

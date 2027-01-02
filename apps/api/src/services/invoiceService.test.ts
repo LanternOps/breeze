@@ -126,6 +126,17 @@ vi.mock('./invoiceAssembly', async (importOriginal) => ({
   gatherOrgAiUsageCharges: vi.fn(),
   gatherTicketBillables: vi.fn(),
 }));
+// The question about other drafts and the work left out: proven on PostgreSQL in
+// invoiceTakesTheRightWork.integration.test.ts.
+vi.mock('./invoiceAssemblyReview', async (importOriginal) => {
+  const none = () => ({ older: { count: 0, entries: [] }, waiting: { count: 0, entries: [] }, running: { count: 0, entries: [] } });
+  return {
+    ...(await importOriginal<typeof import('./invoiceAssemblyReview')>()),
+    lockInvoiceAssembly: vi.fn(async () => undefined),
+    leftOutOfOrg: vi.fn(async () => none()),
+    leftOutOfTicket: vi.fn(async () => none()),
+  };
+});
 
 // issueInvoice enqueues an async PDF render; stub it so the unit path never
 // opens a BullMQ socket.

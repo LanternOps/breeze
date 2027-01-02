@@ -2545,6 +2545,45 @@
     "setRateFor": "Set rate for {{description}} (opens in a new tab)",
     "whoCan": "An administrator can set all of these rates. A technician whose role may manage billing for time entries can set the rates of their own entries until those are approved."
   },
+  "leftOutWork": {
+    "older_one": "{{count}} time entry is older than the chosen period. To bill it, assemble an invoice for its dates.",
+    "older_other": "{{count}} time entries are older than the chosen period. To bill them, assemble an invoice for their dates.",
+    "waiting_one": "{{count}} time entry is waiting for the customer's approval.",
+    "waiting_other": "{{count}} time entries are waiting for the customer's approval.",
+    "running_one": "{{count}} timer is still running.",
+    "running_other": "{{count}} timers are still running.",
+    "notListed_one": "{{count}} more time entry is not listed here.",
+    "notListed_other": "{{count}} more time entries are not listed here.",
+    "open": "Open",
+    "openFor": "Open {{description}} (opens in a new tab)",
+    "draftMade": "The draft was created. The work below is not on it and is still unbilled.",
+    "nothingMade": "Nothing could be invoiced. The work below cannot be billed yet."
+  },
+  "workOnDraft": {
+    "title": "This work is on a draft already",
+    "one": "This work is on a draft of {{date}} already. Open it?",
+    "several_one": "This work is on {{count}} draft already. Open it?",
+    "several_other": "This work is on {{count}} drafts already. Open one of them?",
+    "hiddenOnly_one": "This work is on {{count}} draft already, which you may not open.",
+    "hiddenOnly_other": "This work is on {{count}} drafts already, which you may not open.",
+    "hiddenToo_one": "{{count}} more draft holds this work, which you may not open.",
+    "hiddenToo_other": "{{count}} more drafts hold this work, which you may not open.",
+    "partTitle": "Part of this work is on a draft already",
+    "partOne": "A draft of {{date}} holds {{shared}} of these {{total}} items already; the rest is on no draft. Open it?",
+    "partSeveral_one": "{{count}} draft holds {{shared}} of these {{total}} items already; the rest is on no draft. Open it?",
+    "partSeveral_other": "{{count}} drafts hold {{shared}} of these {{total}} items already; the rest is on no draft. Open one of them?",
+    "partHiddenOnly_one": "{{count}} draft, which you may not open, holds {{shared}} of these {{total}} items already; the rest is on no draft.",
+    "partHiddenOnly_other": "{{count}} drafts, which you may not open, hold {{shared}} of these {{total}} items already; the rest is on no draft.",
+    "issuedOnce": "Only one draft with the same work can be issued.",
+    "makeAnother": "Make another one",
+    "open": "Open the draft",
+    "listLabel": "Drafts with this work",
+    "notMade": "No invoice was created: this work is on a draft already."
+  },
+  "ticketInvoices": {
+    "heading": "Invoices with work of this ticket:",
+    "failed": "The invoices of this ticket could not be loaded."
+  },
   "invoicesPage": {
     "leftOut": {
       "title_one": "{{count}} time entry is not on the draft",
@@ -2574,7 +2613,9 @@
     },
     "bulkDelete": {
       "message": "Delete {{count}} selected invoice(s)? Only DRAFT invoices will be deleted; this cannot be undone.",
-      "title": "Delete draft invoices"
+      "title": "Delete draft invoices",
+      "contractNote": "These drafts bill a contract: {{names}}. Deleting them does not release the contract's billing period: it stays billed and no new invoice is made for it. To bill the period, correct the draft instead of deleting it.",
+      "contractUnknown": "It could not be checked whether one of these drafts bills a contract. If one does, the contract's billing period stays billed after the deletion and no new invoice is made for it."
     },
     "bulkIssue": {
       "title": "Issue the selected invoices?",
@@ -2611,7 +2652,7 @@
     },
     "dialog": {
       "allBlockedByCurrency": "All unbilled work in this range is priced in another currency, so nothing could be assembled. Assemble a draft in that currency instead:",
-      "allSites": "All sites",
+      "noSite": "No site",
       "assemble": "Assemble",
       "assembleError": "Could not assemble an invoice for that range.",
       "assembleFromWork": "Assemble from work",
@@ -2628,7 +2669,7 @@
       "description": "Assemble unbilled work into a draft, or start a blank invoice.",
       "from": "From",
       "selectOrganization": "Select an organization…",
-      "siteOptional": "Site (optional)",
+      "siteOnInvoice": "Site on the invoice",
       "sourceAria": "Invoice source",
       "title": "New invoice",
       "to": "To",

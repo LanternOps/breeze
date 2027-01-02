@@ -2545,6 +2545,45 @@
     "setRateFor": "{{description}} için ücret belirle (yeni sekmede açılır)",
     "whoCan": "Bu ücretlerin hepsini bir yönetici belirleyebilir. Rolü zaman kayıtlarının faturalamasını yönetmeye izin veren bir teknisyen, onaylanana kadar kendi kayıtlarının ücretini belirleyebilir."
   },
+  "leftOutWork": {
+    "older_one": "{{count}} zaman kaydı seçilen dönemden daha eski. Faturalandırmak için kaydın tarihlerine ait bir fatura oluşturun.",
+    "older_other": "{{count}} zaman kaydı seçilen dönemden daha eski. Faturalandırmak için kayıtların tarihlerine ait bir fatura oluşturun.",
+    "waiting_one": "{{count}} zaman kaydı müşterinin onayını bekliyor.",
+    "waiting_other": "{{count}} zaman kaydı müşterinin onayını bekliyor.",
+    "running_one": "{{count}} zamanlayıcı hâlâ çalışıyor.",
+    "running_other": "{{count}} zamanlayıcı hâlâ çalışıyor.",
+    "notListed_one": "{{count}} zaman kaydı daha var, burada listelenmiyor.",
+    "notListed_other": "{{count}} zaman kaydı daha var, burada listelenmiyor.",
+    "open": "Aç",
+    "openFor": "{{description}} kaydını aç (yeni sekmede açılır)",
+    "draftMade": "Taslak oluşturuldu. Aşağıdaki iş taslakta yer almıyor ve hâlâ faturalanmadı.",
+    "nothingMade": "Hiçbir şey faturalandırılamadı. Aşağıdaki iş henüz faturalandırılamaz."
+  },
+  "workOnDraft": {
+    "title": "Bu iş zaten bir taslakta",
+    "one": "Bu iş zaten {{date}} tarihli bir taslakta. Açmak ister misiniz?",
+    "several_one": "Bu iş zaten {{count}} taslakta. Açmak ister misiniz?",
+    "several_other": "Bu iş zaten {{count}} taslakta. Birini açmak ister misiniz?",
+    "hiddenOnly_one": "Bu iş zaten açamayacağınız {{count}} taslakta.",
+    "hiddenOnly_other": "Bu iş zaten açamayacağınız {{count}} taslakta.",
+    "hiddenToo_one": "Bu işi içeren {{count}} taslak daha var, ancak onu açamazsınız.",
+    "hiddenToo_other": "Bu işi içeren {{count}} taslak daha var, ancak onları açamazsınız.",
+    "partTitle": "Bu işin bir kısmı zaten bir taslakta",
+    "partOne": "{{date}} tarihli bir taslak, {{total}} kalemden {{shared}} tanesini zaten içeriyor; geri kalanı hiçbir taslakta değil. Açmak ister misiniz?",
+    "partSeveral_one": "{{count}} taslak, {{total}} kalemden {{shared}} tanesini zaten içeriyor; geri kalanı hiçbir taslakta değil. Açmak ister misiniz?",
+    "partSeveral_other": "{{count}} taslak, {{total}} kalemden {{shared}} tanesini zaten içeriyor; geri kalanı hiçbir taslakta değil. Birini açmak ister misiniz?",
+    "partHiddenOnly_one": "Açamayacağınız {{count}} taslak, {{total}} kalemden {{shared}} tanesini zaten içeriyor; geri kalanı hiçbir taslakta değil.",
+    "partHiddenOnly_other": "Açamayacağınız {{count}} taslak, {{total}} kalemden {{shared}} tanesini zaten içeriyor; geri kalanı hiçbir taslakta değil.",
+    "issuedOnce": "Aynı işi içeren yalnızca bir taslak faturaya dönüştürülebilir.",
+    "makeAnother": "Bir tane daha oluştur",
+    "open": "Taslağı aç",
+    "listLabel": "Bu işi içeren taslaklar",
+    "notMade": "Fatura oluşturulmadı: bu iş zaten bir taslakta."
+  },
+  "ticketInvoices": {
+    "heading": "Bu biletin işini içeren faturalar:",
+    "failed": "Bu biletin faturaları yüklenemedi."
+  },
   "invoicesPage": {
     "leftOut": {
       "title_one": "{{count}} zaman kaydı taslakta yok",
@@ -2574,7 +2613,9 @@
     },
     "bulkDelete": {
       "message": "Seçilen {{count}} fatura(lar) silinsin mi? Yalnızca TASLAK faturalar silinecektir; bu geri alınamaz.",
-      "title": "Taslak faturaları sil"
+      "title": "Taslak faturaları sil",
+      "contractNote": "Bu taslaklar bir sözleşmeyi faturalandırıyor: {{names}}. Silmek sözleşmenin fatura dönemini serbest bırakmaz: dönem faturalanmış olarak kalır ve bu dönem için yeni fatura oluşturulmaz. Dönemi faturalandırmak için taslağı silmek yerine düzeltin.",
+      "contractUnknown": "Bu taslaklardan birinin bir sözleşmeyi faturalandırıp faturalandırmadığı denetlenemedi. Öyleyse, silme işleminden sonra sözleşmenin fatura dönemi faturalanmış olarak kalır ve bu dönem için yeni fatura oluşturulmaz."
     },
     "bulkIssue": {
       "title": "Seçilen faturalar düzenlensin mi?",
@@ -2611,7 +2652,7 @@
     },
     "dialog": {
       "allBlockedByCurrency": "Bu aralıktaki tüm faturalanmamış iş başka bir para biriminde fiyatlandırılmış, bu nedenle hiçbir şey oluşturulamadı. Bunun yerine o para biriminde bir taslak oluşturun:",
-      "allSites": "Tüm siteler",
+      "noSite": "Site yok",
       "assemble": "Birleştirin",
       "assembleError": "Bu aralık için fatura oluşturulamadı.",
       "assembleFromWork": "İşten toplanma",
@@ -2628,7 +2669,7 @@
       "description": "Faturalandırılmamış çalışmaları bir taslakta birleştirin veya boş bir fatura başlatın.",
       "from": "Gönderen",
       "selectOrganization": "Bir kuruluş seçin…",
-      "siteOptional": "Sitesi (isteğe bağlı)",
+      "siteOnInvoice": "Faturadaki site",
       "sourceAria": "Fatura kaynağı",
       "title": "Yeni fatura",
       "to": "Kime",

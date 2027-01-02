@@ -2545,6 +2545,45 @@
     "setRateFor": "Definir tarifa para {{description}} (se abre en una pestaña nueva)",
     "whoCan": "Un administrador puede definir todas estas tarifas. Un técnico cuyo rol permita administrar la facturación de los registros de tiempo puede definir las de sus propios registros hasta que se aprueben."
   },
+  "leftOutWork": {
+    "older_one": "{{count}} registro de tiempo es anterior al período elegido. Para facturarlo, arma una factura para sus fechas.",
+    "older_other": "{{count}} registros de tiempo son anteriores al período elegido. Para facturarlos, arma una factura para sus fechas.",
+    "waiting_one": "{{count}} registro de tiempo espera la aprobación del cliente.",
+    "waiting_other": "{{count}} registros de tiempo esperan la aprobación del cliente.",
+    "running_one": "{{count}} temporizador sigue en marcha.",
+    "running_other": "{{count}} temporizadores siguen en marcha.",
+    "notListed_one": "{{count}} registro de tiempo más no aparece aquí.",
+    "notListed_other": "{{count}} registros de tiempo más no aparecen aquí.",
+    "open": "Abrir",
+    "openFor": "Abrir {{description}} (se abre en una pestaña nueva)",
+    "draftMade": "Se creó el borrador. El siguiente trabajo no está incluido y sigue sin facturar.",
+    "nothingMade": "No se pudo facturar nada. El siguiente trabajo todavía no se puede facturar."
+  },
+  "workOnDraft": {
+    "title": "Este trabajo ya está en un borrador",
+    "one": "Este trabajo ya está en un borrador del {{date}}. ¿Quieres abrirlo?",
+    "several_one": "Este trabajo ya está en {{count}} borrador. ¿Quieres abrirlo?",
+    "several_other": "Este trabajo ya está en {{count}} borradores. ¿Quieres abrir uno?",
+    "hiddenOnly_one": "Este trabajo ya está en {{count}} borrador que no puedes abrir.",
+    "hiddenOnly_other": "Este trabajo ya está en {{count}} borradores que no puedes abrir.",
+    "hiddenToo_one": "{{count}} borrador más contiene este trabajo y no puedes abrirlo.",
+    "hiddenToo_other": "{{count}} borradores más contienen este trabajo y no puedes abrirlos.",
+    "partTitle": "Parte de este trabajo ya está en un borrador",
+    "partOne": "Un borrador del {{date}} ya contiene {{shared}} de {{total}} elementos; el resto no está en ningún borrador. ¿Quieres abrirlo?",
+    "partSeveral_one": "{{count}} borrador ya contiene {{shared}} de {{total}} elementos; el resto no está en ningún borrador. ¿Quieres abrirlo?",
+    "partSeveral_other": "{{count}} borradores ya contienen {{shared}} de {{total}} elementos; el resto no está en ningún borrador. ¿Quieres abrir uno?",
+    "partHiddenOnly_one": "{{count}} borrador que no puedes abrir ya contiene {{shared}} de {{total}} elementos; el resto no está en ningún borrador.",
+    "partHiddenOnly_other": "{{count}} borradores que no puedes abrir ya contienen {{shared}} de {{total}} elementos; el resto no está en ningún borrador.",
+    "issuedOnce": "Solo se puede emitir un borrador con el mismo trabajo.",
+    "makeAnother": "Crear otro",
+    "open": "Abrir el borrador",
+    "listLabel": "Borradores con este trabajo",
+    "notMade": "No se creó ninguna factura: este trabajo ya está en un borrador."
+  },
+  "ticketInvoices": {
+    "heading": "Facturas con trabajo de este ticket:",
+    "failed": "No se pudieron cargar las facturas de este ticket."
+  },
   "invoicesPage": {
     "leftOut": {
       "title_one": "{{count}} registro de tiempo no está en el borrador",
@@ -2574,7 +2613,9 @@
     },
     "bulkDelete": {
       "message": "¿Eliminar las facturas seleccionadas {{count}}? Sólo se eliminarán las facturas DRAFT; esto no se puede deshacer.",
-      "title": "Eliminar borradores de facturas"
+      "title": "Eliminar borradores de facturas",
+      "contractNote": "Estos borradores cobran un contrato: {{names}}. Eliminarlos no libera el período de facturación del contrato: sigue facturado y no se crea una factura nueva para él. Para facturar el período, corrige el borrador en lugar de eliminarlo.",
+      "contractUnknown": "No se pudo comprobar si alguno de estos borradores cobra un contrato. Si es así, el período de facturación del contrato sigue facturado después de eliminarlo y no se crea una factura nueva para él."
     },
     "bulkIssue": {
       "title": "¿Emitir las facturas seleccionadas?",
@@ -2611,7 +2652,7 @@
     },
     "dialog": {
       "allBlockedByCurrency": "Todo el trabajo sin facturar en este rango está valorado en otra moneda, por lo que no se pudo armar nada. Arma un borrador en esa moneda en su lugar:",
-      "allSites": "Todos los sitios",
+      "noSite": "Sin sitio",
       "assemble": "Armar",
       "assembleError": "No se pudo generar una factura para ese rango.",
       "assembleFromWork": "Montar desde el trabajo",
@@ -2628,7 +2669,7 @@
       "description": "Reúna el trabajo no facturado en un borrador o comience una factura en blanco.",
       "from": "De",
       "selectOrganization": "Seleccione una organización...",
-      "siteOptional": "Sitio (opcional)",
+      "siteOnInvoice": "Sitio en la factura",
       "sourceAria": "fuente de factura",
       "title": "Nueva factura",
       "to": "A",

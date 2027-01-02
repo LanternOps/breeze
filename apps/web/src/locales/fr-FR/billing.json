@@ -2545,6 +2545,45 @@
     "setRateFor": "Définir le taux pour {{description}} (s’ouvre dans un nouvel onglet)",
     "whoCan": "Un administrateur peut définir tous ces taux. Un technicien dont le rôle permet de gérer la facturation des saisies de temps peut définir ceux de ses propres saisies tant qu'elles ne sont pas approuvées."
   },
+  "leftOutWork": {
+    "older_one": "{{count}} saisie de temps est antérieure à la période choisie. Pour la facturer, assemblez une facture pour ses dates.",
+    "older_other": "{{count}} saisies de temps sont antérieures à la période choisie. Pour les facturer, assemblez une facture pour leurs dates.",
+    "waiting_one": "{{count}} saisie de temps attend l'approbation du client.",
+    "waiting_other": "{{count}} saisies de temps attendent l'approbation du client.",
+    "running_one": "{{count}} minuteur tourne encore.",
+    "running_other": "{{count}} minuteurs tournent encore.",
+    "notListed_one": "{{count}} autre saisie de temps n'est pas affichée ici.",
+    "notListed_other": "{{count}} autres saisies de temps ne sont pas affichées ici.",
+    "open": "Ouvrir",
+    "openFor": "Ouvrir {{description}} (s’ouvre dans un nouvel onglet)",
+    "draftMade": "Le brouillon a été créé. Le travail ci-dessous n'y figure pas et reste non facturé.",
+    "nothingMade": "Rien n'a pu être facturé. Le travail ci-dessous ne peut pas encore être facturé."
+  },
+  "workOnDraft": {
+    "title": "Ce travail figure déjà dans un brouillon",
+    "one": "Ce travail figure déjà dans un brouillon du {{date}}. Voulez-vous l'ouvrir ?",
+    "several_one": "Ce travail figure déjà dans {{count}} brouillon. Voulez-vous l'ouvrir ?",
+    "several_other": "Ce travail figure déjà dans {{count}} brouillons. Voulez-vous en ouvrir un ?",
+    "hiddenOnly_one": "Ce travail figure déjà dans {{count}} brouillon que vous ne pouvez pas ouvrir.",
+    "hiddenOnly_other": "Ce travail figure déjà dans {{count}} brouillons que vous ne pouvez pas ouvrir.",
+    "hiddenToo_one": "{{count}} autre brouillon contient ce travail ; vous ne pouvez pas l'ouvrir.",
+    "hiddenToo_other": "{{count}} autres brouillons contiennent ce travail ; vous ne pouvez pas les ouvrir.",
+    "partTitle": "Une partie de ce travail figure déjà dans un brouillon",
+    "partOne": "Un brouillon du {{date}} contient déjà {{shared}} des {{total}} éléments ; le reste ne figure dans aucun brouillon. Voulez-vous l'ouvrir ?",
+    "partSeveral_one": "{{count}} brouillon contient déjà {{shared}} des {{total}} éléments ; le reste ne figure dans aucun brouillon. Voulez-vous l'ouvrir ?",
+    "partSeveral_other": "{{count}} brouillons contiennent déjà {{shared}} des {{total}} éléments ; le reste ne figure dans aucun brouillon. Voulez-vous en ouvrir un ?",
+    "partHiddenOnly_one": "{{count}} brouillon que vous ne pouvez pas ouvrir contient déjà {{shared}} des {{total}} éléments ; le reste ne figure dans aucun brouillon.",
+    "partHiddenOnly_other": "{{count}} brouillons que vous ne pouvez pas ouvrir contiennent déjà {{shared}} des {{total}} éléments ; le reste ne figure dans aucun brouillon.",
+    "issuedOnce": "Un seul brouillon contenant le même travail peut être émis.",
+    "makeAnother": "En créer un autre",
+    "open": "Ouvrir le brouillon",
+    "listLabel": "Brouillons contenant ce travail",
+    "notMade": "Aucune facture n'a été créée : ce travail figure déjà dans un brouillon."
+  },
+  "ticketInvoices": {
+    "heading": "Factures contenant du travail de ce ticket :",
+    "failed": "Les factures de ce ticket n'ont pas pu être chargées."
+  },
   "invoicesPage": {
     "leftOut": {
       "title_one": "{{count}} saisie de temps n'est pas dans le brouillon",
@@ -2574,7 +2613,9 @@
     },
     "bulkDelete": {
       "message": "Supprimer {{count}} facture(s) sélectionnée(s) ? Seules les factures DRAFT seront supprimées ; cette action est irréversible.",
-      "title": "Supprimer les factures brouillon"
+      "title": "Supprimer les factures brouillon",
+      "contractNote": "Ces brouillons portent sur un contrat : {{names}}. Leur suppression ne libère pas la période de facturation du contrat : elle reste facturée et aucune nouvelle facture n'est créée pour elle. Pour facturer la période, corrigez le brouillon au lieu de le supprimer.",
+      "contractUnknown": "Impossible de vérifier si l'un de ces brouillons porte sur un contrat. Si c'est le cas, la période de facturation du contrat reste facturée après la suppression et aucune nouvelle facture n'est créée pour elle."
     },
     "bulkIssue": {
       "title": "Émettre les factures sélectionnées ?",
@@ -2611,7 +2652,7 @@
     },
     "dialog": {
       "allBlockedByCurrency": "Tout le travail non facturé de cette période est valorisé dans une autre devise, donc rien n’a pu être assemblé. Assemblez plutôt un brouillon dans cette devise :",
-      "allSites": "Tous les sites",
+      "noSite": "Aucun site",
       "assemble": "Assembler",
       "assembleError": "Impossible d'assembler une facture pour cette plage.",
       "assembleFromWork": "Assembler depuis les travaux",
@@ -2628,7 +2669,7 @@
       "description": "Assemblez les travaux non facturés dans un brouillon ou démarrez une facture vierge.",
       "from": "De",
       "selectOrganization": "Sélectionner une organisation…",
-      "siteOptional": "Site (facultatif)",
+      "siteOnInvoice": "Site sur la facture",
       "sourceAria": "Source de facture",
       "title": "Nouvelle facture",
       "to": "À",

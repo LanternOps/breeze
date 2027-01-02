@@ -837,6 +837,35 @@ describe('invoice assembly routes', () => {
     expect(svc.assembleDraftFromTicket).toHaveBeenCalledWith(TICKET_ID, expect.anything(), { currencyCode: 'EUR' });
   });
 
+  it.each([
+    ['org', `/orgs/${ORG_ID}/invoices/assemble`, { from: '2026-06-01', to: '2026-06-14' }, () => (svc.assembleDraftFromOrg as any).mock.calls[0][0]],
+    ['ticket', `/tickets/${TICKET_ID}/invoice`, {}, () => (svc.assembleDraftFromTicket as any).mock.calls[0][2]],
+  ])('%s: passes on which drafts the person was shown, and refuses anything else there', async (_name, url, base, passed) => {
+    (svc.assembleDraftFromOrg as any).mockResolvedValue({ id: INV_ID });
+    (svc.assembleDraftFromTicket as any).mockResolvedValue({ id: INV_ID });
+    const post = (body: unknown) => invoiceAssemblyRoutes.request(url, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: typeof body === 'string' ? body : JSON.stringify(body),
+    });
+    for (const draftsSeen of ['none', 'a'.repeat(64)]) {
+      vi.clearAllMocks();
+      expect((await post({ ...base, draftsSeen })).status).toBe(200);
+      expect(passed()).toMatchObject({ draftsSeen });
+    }
+    vi.clearAllMocks();
+    // Silence here would make a second draft without a question.
+    for (const body of [{ ...base, draftsSeen: 'yes' }, { ...base, draftsSeen: true }, '{"draftsSeen":', '[]']) {
+      expect((await post(body)).status).toBe(400);
+    }
+    expect(svc.assembleDraftFromOrg).not.toHaveBeenCalled();
+    expect(svc.assembleDraftFromTicket).not.toHaveBeenCalled();
+  });
+
+  it('the reads of ticket invoices and contract drafts refuse malformed ids', async () => {
+    expect((await invoiceAssemblyRoutes.request('/tickets/nope/invoices')).status).toBe(400);
+    expect((await invoiceAssemblyRoutes.request('/invoices/drafts/of-contracts?ids=nope')).status).toBe(400);
+    expect((await invoiceAssemblyRoutes.request(`/invoices/drafts/of-contracts?ids=${Array(51).fill(INV_ID).join(',')}`)).status).toBe(400);
+  });
+
   it('POST /tickets/:ticketId/invoice?currencyCode=ZZZ → 400, no service call', async () => {
     const res = await invoiceAssemblyRoutes.request(`/tickets/${TICKET_ID}/invoice?currencyCode=ZZZ`, { method: 'POST' });
     expect(res.status).toBe(400);

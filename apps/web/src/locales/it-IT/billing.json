@@ -2545,6 +2545,45 @@
     "setRateFor": "Imposta tariffa per {{description}} (si apre in una nuova scheda)",
     "whoCan": "Un amministratore può impostare tutte queste tariffe. Un tecnico il cui ruolo consente di gestire la fatturazione delle registrazioni di tempo può impostare quelle delle proprie registrazioni finché non vengono approvate."
   },
+  "leftOutWork": {
+    "older_one": "{{count}} registrazione di tempo è precedente al periodo scelto. Per fatturarla, componi una fattura per le sue date.",
+    "older_other": "{{count}} registrazioni di tempo sono precedenti al periodo scelto. Per fatturarle, componi una fattura per le loro date.",
+    "waiting_one": "{{count}} registrazione di tempo attende l'approvazione del cliente.",
+    "waiting_other": "{{count}} registrazioni di tempo attendono l'approvazione del cliente.",
+    "running_one": "{{count}} timer è ancora in corso.",
+    "running_other": "{{count}} timer sono ancora in corso.",
+    "notListed_one": "Un'altra registrazione di tempo ({{count}}) non è elencata qui.",
+    "notListed_other": "Altre {{count}} registrazioni di tempo non sono elencate qui.",
+    "open": "Apri",
+    "openFor": "Apri {{description}} (si apre in una nuova scheda)",
+    "draftMade": "La bozza è stata creata. Il lavoro seguente non vi compare e non è ancora fatturato.",
+    "nothingMade": "Non è stato possibile fatturare nulla. Il lavoro seguente non può ancora essere fatturato."
+  },
+  "workOnDraft": {
+    "title": "Questo lavoro è già in una bozza",
+    "one": "Questo lavoro è già in una bozza del {{date}}. Vuoi aprirla?",
+    "several_one": "Questo lavoro è già in {{count}} bozza. Vuoi aprirla?",
+    "several_other": "Questo lavoro è già in {{count}} bozze. Vuoi aprirne una?",
+    "hiddenOnly_one": "Questo lavoro è già in {{count}} bozza che non puoi aprire.",
+    "hiddenOnly_other": "Questo lavoro è già in {{count}} bozze che non puoi aprire.",
+    "hiddenToo_one": "Un'altra bozza ({{count}}) contiene questo lavoro e non puoi aprirla.",
+    "hiddenToo_other": "Altre {{count}} bozze contengono questo lavoro e non puoi aprirle.",
+    "partTitle": "Una parte di questo lavoro è già in una bozza",
+    "partOne": "Una bozza del {{date}} contiene già {{shared}} dei {{total}} elementi; il resto non è in nessuna bozza. Vuoi aprirla?",
+    "partSeveral_one": "{{count}} bozza contiene già {{shared}} dei {{total}} elementi; il resto non è in nessuna bozza. Vuoi aprirla?",
+    "partSeveral_other": "{{count}} bozze contengono già {{shared}} dei {{total}} elementi; il resto non è in nessuna bozza. Vuoi aprirne una?",
+    "partHiddenOnly_one": "{{count}} bozza che non puoi aprire contiene già {{shared}} dei {{total}} elementi; il resto non è in nessuna bozza.",
+    "partHiddenOnly_other": "{{count}} bozze che non puoi aprire contengono già {{shared}} dei {{total}} elementi; il resto non è in nessuna bozza.",
+    "issuedOnce": "Si può emettere una sola bozza con lo stesso lavoro.",
+    "makeAnother": "Creane un'altra",
+    "open": "Apri la bozza",
+    "listLabel": "Bozze con questo lavoro",
+    "notMade": "Non è stata creata alcuna fattura: questo lavoro è già in una bozza."
+  },
+  "ticketInvoices": {
+    "heading": "Fatture con lavoro di questo ticket:",
+    "failed": "Impossibile caricare le fatture di questo ticket."
+  },
   "invoicesPage": {
     "leftOut": {
       "title_one": "{{count}} registrazione di tempo non è nella bozza",
@@ -2574,7 +2613,9 @@
     },
     "bulkDelete": {
       "message": "Eliminare {{count}} fatture selezionate? Verranno eliminate solo le fatture in stato DRAFT; l'operazione non può essere annullata.",
-      "title": "Elimina fatture in bozza"
+      "title": "Elimina fatture in bozza",
+      "contractNote": "Queste bozze riguardano un contratto: {{names}}. Eliminarle non libera il periodo di fatturazione del contratto: resta fatturato e non viene creata una nuova fattura. Per fatturare il periodo, correggi la bozza invece di eliminarla.",
+      "contractUnknown": "Non è stato possibile verificare se una di queste bozze riguarda un contratto. In tal caso, dopo l'eliminazione il periodo di fatturazione del contratto resta fatturato e non viene creata una nuova fattura."
     },
     "bulkIssue": {
       "title": "Emettere le fatture selezionate?",
@@ -2611,7 +2652,7 @@
     },
     "dialog": {
       "allBlockedByCurrency": "Tutto il lavoro non fatturato in questo intervallo è valorizzato in un’altra valuta, quindi non è stato possibile comporre nulla. Componi invece una bozza in quella valuta:",
-      "allSites": "Tutti i siti",
+      "noSite": "Nessun sito",
       "assemble": "Componi",
       "assembleError": "Impossibile comporre una fattura per quell'intervallo.",
       "assembleFromWork": "Componi da lavoro",
@@ -2628,7 +2669,7 @@
       "description": "Componi il lavoro non fatturato in una bozza oppure parti da una fattura vuota.",
       "from": "Da",
       "selectOrganization": "Seleziona un'organizzazione…",
-      "siteOptional": "Sito (facoltativo)",
+      "siteOnInvoice": "Sito sulla fattura",
       "sourceAria": "Origine fattura",
       "title": "Nuova fattura",
       "to": "A",
