@@ -151,6 +151,11 @@ export default function TicketCategoriesPage() {
   // As the edit was opened: only what differs from it can be lost.
   const opened = useRef(draft);
   const editDirty = editingId !== null && JSON.stringify(draft) !== JSON.stringify(opened.current);
+  /** A target that was stored is taken as it is, also one that could not be typed any more. */
+  const targetOf = (field: (typeof SLA_FIELDS)[number]['field']) => {
+    const text = draft[field];
+    return text !== '' && text === opened.current[field] ? Number(text) : slaOf(text);
+  };
   useUnsavedForm(editDirty);
   useUnsavedForm(name.trim() !== '');
   // What takes the place of the open edit once its text may go.
@@ -300,7 +305,7 @@ export default function TicketCategoriesPage() {
 
   const saveEdit = useCallback(async (id: string) => {
     if (!draft.name.trim() || saving) return;
-    const invalidField = SLA_FIELDS.find(({ field }) => slaOf(draft[field]) === undefined)?.id
+    const invalidField = SLA_FIELDS.find(({ field }) => targetOf(field) === undefined)?.id
       ?? (validDefaultTimeEntryMinutes ? undefined : 'edit-time-entry-minutes');
     if (invalidField) {
       setShowInvalid(true);
@@ -312,8 +317,8 @@ export default function TicketCategoriesPage() {
       color: draft.color,
       parentId: draft.parentId || null,
       defaultPriority: draft.defaultPriority || null,
-      responseSlaMinutes: slaOf(draft.responseSlaMinutes),
-      resolutionSlaMinutes: slaOf(draft.resolutionSlaMinutes),
+      responseSlaMinutes: targetOf('responseSlaMinutes'),
+      resolutionSlaMinutes: targetOf('resolutionSlaMinutes'),
       defaultTimeEntryMinutes: draft.defaultTimeEntryMinutes === '' ? null : Number(draft.defaultTimeEntryMinutes),
       defaultWorkTypeId: draft.defaultWorkTypeId,
     };
@@ -574,7 +579,7 @@ export default function TicketCategoriesPage() {
                         {t('ticketCategoriesPage.categorySlaOverridesOrgNote')}
                       </p>
                       {SLA_FIELDS.map(({ field, id, testId, label }) => {
-                        const invalid = showInvalid && slaOf(draft[field]) === undefined;
+                        const invalid = showInvalid && targetOf(field) === undefined;
                         return (
                           <div key={field}>
                             <label className="text-xs font-medium" htmlFor={id}>{t(/* i18n-dynamic */ label)}</label>
