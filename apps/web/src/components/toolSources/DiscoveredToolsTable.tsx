@@ -25,6 +25,19 @@ const TIERS: ToolTier[] = [1, 2, 3];
 const STICKY_ACTIONS = 'sticky right-0 z-[1] w-24 min-w-24 bg-card';
 const STICKY_ENABLED = 'sticky right-24 z-[1] bg-card shadow-[-6px_0_6px_-6px_rgba(0,0,0,0.15)]';
 
+/**
+ * Pans the table until a button that got the focus is clear of those columns:
+ * for the browser a button under them is in view. By keyboard only, since a
+ * button that moves while it is pressed gets no click.
+ */
+function panFromUnderColumns(target: Element): void {
+  const column = target.closest('tr')?.querySelector('[data-stays]');
+  const scroller = target.closest('table')?.parentElement;
+  if (!column || !scroller || target.tagName !== 'BUTTON' || !target.matches(':focus-visible')) return;
+  const under = target.getBoundingClientRect().right - column.getBoundingClientRect().left;
+  if (under > 0) scroller.scrollLeft += under + 8;
+}
+
 /** A tier that somebody chose and has not saved, with the tier and the definition of the tool that they saw. */
 interface TierChoice { tier: ToolTier; from: ToolTier; revision: string }
 
@@ -246,15 +259,11 @@ export function DiscoveredToolsTable({
       focusSelect();
       dropChoice(tool.id);
     };
-    // In the table the switch and the actions stay above what scrolls: a button with the focus must not be under them.
-    const buttonClass = 'h-8 scroll-mr-48 rounded-md border px-2 text-sm aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
+    const buttonClass = 'h-8 rounded-md border px-2 text-sm aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
     return (
       <div
         className="flex min-w-0 max-w-full flex-wrap items-center gap-2"
-        // For the browser a button under those columns is in view. Not for a press: it would move the button away.
-        onFocus={({ target }) => {
-          if (target.matches(':focus-visible')) target.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
-        }}
+        onFocus={({ target }) => panFromUnderColumns(target)}
       >
         <select
           id={selectId}
@@ -498,7 +507,7 @@ export function DiscoveredToolsTable({
                   <td className="p-2" data-testid={`tool-row-${tool.id}-proposed`}>{tool.proposedTier}</td>
                   <td className="p-2">{tierSelect(tool)}</td>
                   <td className="p-2">{flags(tool)}</td>
-                  <td className={cn('p-2', STICKY_ENABLED)}>{enabledSwitch(tool)}</td>
+                  <td data-stays className={cn('p-2', STICKY_ENABLED)}>{enabledSwitch(tool)}</td>
                   <td className={cn('p-2', STICKY_ACTIONS)}>{testButton(tool)}</td>
                 </tr>
                 );

@@ -322,29 +322,31 @@ describe('DiscoveredToolsTable — openapi columns (#5217)', () => {
       expect(within(row).getByText('hudu__get_asset')).toHaveClass('break-all');
     });
 
-    it('scrolls a button beside the tier out from under the columns that stay, when it gets the focus', async () => {
+    it('pans a button beside the tier out from under the columns that stay, for the keyboard only', async () => {
       const user = userEvent.setup();
-      renderTable([tool({ reviewNeeded: true })]);
-      expect(screen.getByTestId('tool-row-t-1-tier-confirm')).toHaveClass('scroll-mr-48');
+      renderTable([tool()]);
       await user.selectOptions(screen.getByTestId('tool-row-t-1-tier'), '2');
-      expect(screen.getByTestId('tool-row-t-1-tier-save')).toHaveClass('scroll-mr-48');
-      expect(screen.getByTestId('tool-row-t-1-tier-discard')).toHaveClass('scroll-mr-48');
-
-      // A browser takes a button under another column for one in view, so the table scrolls itself: by keyboard only,
-      // since a button that moves while it is pressed gets no click.
-      const scrolled: unknown[] = [];
-      Element.prototype.scrollIntoView = function () { scrolled.push(this); };
-      const matches = vi.spyOn(Element.prototype, 'matches');
+      const save = screen.getByTestId('tool-row-t-1-tier-save');
+      const discard = screen.getByTestId('tool-row-t-1-tier-discard');
+      const scroller = screen.getByTestId('responsive-table-desktop');
+      // "Discard" ends 30 px after the switch begins; "Save" is clear of it.
+      const at = (el: Element, left: number, right: number) => vi.spyOn(el, 'getBoundingClientRect').mockReturnValue({ left, right } as DOMRect);
+      at(screen.getByTestId('tool-row-t-1-enabled').closest('td')!, 100, 180);
+      at(save, 20, 60);
+      at(discard, 70, 130);
+      const byKeyboard = vi.spyOn(Element.prototype, 'matches');
       try {
-        matches.mockReturnValue(false);
-        act(() => screen.getByTestId('tool-row-t-1-tier-save').focus());
-        expect(scrolled).toEqual([]);
-        matches.mockReturnValue(true);
-        act(() => screen.getByTestId('tool-row-t-1-tier-discard').focus());
-        expect(scrolled).toEqual([screen.getByTestId('tool-row-t-1-tier-discard')]);
+        // A button that moves while it is pressed gets no click.
+        byKeyboard.mockReturnValue(false);
+        act(() => discard.focus());
+        expect(scroller.scrollLeft).toBe(0);
+        byKeyboard.mockReturnValue(true);
+        act(() => save.focus());
+        expect(scroller.scrollLeft).toBe(0);
+        act(() => discard.focus());
+        expect(scroller.scrollLeft).toBe(38);
       } finally {
-        matches.mockRestore();
-        Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+        byKeyboard.mockRestore();
       }
     });
   });
