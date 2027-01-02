@@ -69,6 +69,7 @@
       "view": "Görüntüle"
     },
     "export": {
+      "noPermission": "Rolünüzün bunun için izni yok.",
       "selectOrganization": "Uyumluluk raporunu dışa aktarmak için bir kuruluş seçin",
       "generateFailed": "Rapor oluşturulamadı",
       "queued": "Uyumluluk raporu {{reportId}} sıraya alındı. İndirmeye hazırlanıyor...",

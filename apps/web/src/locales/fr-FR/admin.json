@@ -1740,6 +1740,7 @@
       "filters": "Filtres",
       "clear": "Effacer",
       "exportLogs": "Journaux d’exportation",
+      "exportNoPermission": "Votre rôle n’a pas l’autorisation nécessaire.",
       "empty": "Aucun journal d’audit trouvé.",
       "viewDetails": "Voir les détails",
       "errors": {

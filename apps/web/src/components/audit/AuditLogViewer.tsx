@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   ChevronDown,
@@ -13,6 +13,7 @@ import {
   X
 } from 'lucide-react';
 import { AUDIT_EXPORT_MAX_ROWS } from '@breeze/shared';
+import { usePermissions } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 import { fetchWithAuth } from '../../stores/auth';
 import AuditLogDetail, { AuditActorName, AuditResourceName, type AuditLogEntry } from './AuditLogDetail';
@@ -118,6 +119,12 @@ interface AuditLogViewerProps {
 export default function AuditLogViewer({ timezone, orgId: ownOrgId }: AuditLogViewerProps) {
   const { t } = useTranslation(['admin', 'common']);
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
+  const { permissions, can } = usePermissions();
+  const exportReasonId = useId();
+  /** Why Export Logs is off. Not said while the permissions are still being read. */
+  const exportReason = permissions !== undefined && !can('audit', 'export')
+    ? t('audit.auditLogViewer.exportNoPermission')
+    : null;
   // With one organization in view the header, or the record around this tab, says whose the entries are.
   const showOrganization = useOrgScope().scope === 'all' && !ownOrgId;
   // Everything asked for and shown here belongs to this organization. In a fresh session the header
@@ -472,8 +479,8 @@ export default function AuditLogViewer({ timezone, orgId: ownOrgId }: AuditLogVi
     }
   };
 
-  // Without a count it is not known yet whether the export is cut.
-  const exportNote = isLoading ? null : totalCount !== null && totalCount > AUDIT_EXPORT_MAX_ROWS
+  // Without a count it is not known yet whether the export is cut. Who may not export is told that instead.
+  const exportNote = isLoading || exportReason ? null : totalCount !== null && totalCount > AUDIT_EXPORT_MAX_ROWS
     ? t('audit.auditLogViewer.exportCut', {
         limit: formatNumber(AUDIT_EXPORT_MAX_ROWS),
         total: formatNumber(totalCount),
@@ -654,14 +661,21 @@ export default function AuditLogViewer({ timezone, orgId: ownOrgId }: AuditLogVi
     <>
       {filterButtons}
       {!error && (
-        <button
-          type="button"
-          onClick={handleExportLogs}
-          className="inline-flex h-10 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90"
-        >
-          <List className="h-4 w-4" />
-          {t('audit.auditLogViewer.exportLogs')}
-        </button>
+        <div className="flex flex-col gap-1">
+          <button
+            type="button"
+            onClick={exportReason ? undefined : handleExportLogs}
+            // Not `disabled`: the reason must be found with the keyboard too.
+            aria-disabled={exportReason ? true : undefined}
+            aria-describedby={exportReason ? exportReasonId : undefined}
+            title={exportReason ?? undefined}
+            className="inline-flex h-10 items-center gap-2 self-start rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:opacity-50"
+          >
+            <List className="h-4 w-4" />
+            {t('audit.auditLogViewer.exportLogs')}
+          </button>
+          {exportReason && <p id={exportReasonId} className="max-w-60 text-xs text-muted-foreground">{exportReason}</p>}
+        </div>
       )}
     </>
   );

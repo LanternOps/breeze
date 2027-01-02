@@ -69,6 +69,7 @@
       "view": "Visualizza"
     },
     "export": {
+      "noPermission": "Il tuo ruolo non ha l'autorizzazione necessaria.",
       "selectOrganization": "Seleziona un'organizzazione per esportare un report di conformità",
       "generateFailed": "Impossibile generare il report",
       "queued": "Report di conformità {{reportId}} in coda. Preparazione del download...",

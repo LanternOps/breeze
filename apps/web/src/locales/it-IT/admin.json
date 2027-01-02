@@ -1740,6 +1740,7 @@
       "filters": "Filtri",
       "clear": "Cancella",
       "exportLogs": "Esporta log",
+      "exportNoPermission": "Il tuo ruolo non ha l'autorizzazione necessaria.",
       "empty": "Nessun log di audit trovato.",
       "viewDetails": "Visualizza dettagli",
       "errors": {

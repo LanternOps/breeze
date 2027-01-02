@@ -1740,6 +1740,7 @@
       "filters": "Filtros",
       "clear": "Limpar",
       "exportLogs": "Exportar logs",
+      "exportNoPermission": "Sua função não tem a permissão necessária.",
       "empty": "Nenhum log de auditoria encontrado.",
       "viewDetails": "Ver detalhes",
       "errors": {

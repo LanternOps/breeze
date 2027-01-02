@@ -69,6 +69,7 @@
       "view": "View"
     },
     "export": {
+      "noPermission": "Your role doesn't have the permission for this.",
       "selectOrganization": "Select an organization to export a compliance report",
       "generateFailed": "Failed to generate report",
       "queued": "Compliance report {{reportId}} queued. Preparing download...",

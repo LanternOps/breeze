@@ -1740,6 +1740,7 @@
       "filters": "Filtreler",
       "clear": "Temizle",
       "exportLogs": "Günlükleri Dışa Aktar",
+      "exportNoPermission": "Rolünüzün bunun için izni yok.",
       "empty": "Denetim günlüğü bulunamadı.",
       "viewDetails": "Ayrıntıları görüntüle",
       "errors": {
