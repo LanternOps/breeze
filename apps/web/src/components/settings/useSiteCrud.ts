@@ -4,6 +4,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { fetchAllSites } from '@/lib/fetchAllSites';
 import { runAction, ActionError } from '@/lib/runAction';
 import { showToast } from '../shared/Toast';
+import { loadErrorFromThrown } from '../shared/states/loadError';
 import type { Site } from './SiteList';
 
 // Site address/contact are untyped jsonb on the wire. Strings prefill the form;
@@ -67,16 +68,17 @@ export interface UseSiteCrud {
   /**
    * True when the most recent `refresh()` did not resolve a real site list
    * (failed request or a malformed 200 body) — distinct from `sites` being
-   * genuinely empty. `sites` is reset to `[]` in that case too (existing
-   * first-site-guidance callers rely on it), so a caller that wants to avoid
-   * rendering "No sites yet" for what was actually a load failure must check
-   * this flag rather than `sites.length === 0`.
+   * genuinely empty. With `sitesListed` the rows of before are still there and
+   * may be old; without it `sites` was reset to `[]`, so a caller that wants to
+   * avoid rendering "No sites yet" for what was actually a load failure must
+   * check this flag rather than `sites.length === 0`.
    */
   sitesFailed: boolean;
   /**
    * `sites` is the answer for the scope this hook is bound to now, so a caller
-   * may keep the rows on screen while `sitesLoading` reads them again. False
-   * before the first answer, after a failed one, and for another organization.
+   * may keep the rows on screen while `sitesLoading` reads them again, and when
+   * that fails (`sitesFailed`). False before the first answer, for another
+   * organization, after a refusal, and after a failure with no rows to keep.
    */
   sitesListed: boolean;
   siteSubmitting: boolean;
@@ -149,6 +151,8 @@ export function useSiteCrud(orgId: string | null, opts: UseSiteCrudOptions): Use
   const refreshSeq = useRef(0);
   const boundOrgId = useRef(orgId);
   boundOrgId.current = orgId;
+  const shown = useRef({ orgId: listedOrgId, rows: 0 });
+  shown.current = { orgId: listedOrgId, rows: sites.length };
 
   const refresh = useCallback(
     async (orgIdOverride?: string): Promise<Site[] | null> => {
@@ -161,7 +165,8 @@ export function useSiteCrud(orgId: string | null, opts: UseSiteCrudOptions): Use
       const seq = ++refreshSeq.current;
       const isLatest = () => seq === refreshSeq.current;
       setSitesLoading(true);
-      setSitesFailed(false);
+      // The notice above kept rows stays until the answer.
+      if (shown.current.orgId !== (targetOrgId ?? null) || shown.current.rows === 0) setSitesFailed(false);
       try {
         // `strictShape`: a 200 OK body that isn't a parseable list throws
         // instead of failing closed to `[]`, so the catch below still sets
@@ -177,14 +182,18 @@ export function useSiteCrud(orgId: string | null, opts: UseSiteCrudOptions): Use
         if (isLatest() && isBound()) {
           setSites(siteList);
           setListedOrgId(targetOrgId ?? null);
+          setSitesFailed(false);
         }
         return siteList;
       } catch (err) {
         console.warn('[useSiteCrud] failed to fetch sites', targetOrgId ?? '(fleet)', err);
         if (isLatest() && isBound()) {
-          setSites([]);
+          const kind = loadErrorFromThrown(err)?.kind;
           setSitesFailed(true);
-          setListedOrgId(undefined);
+          if (kind === 'forbidden' || kind === 'notFound' || shown.current.orgId !== (targetOrgId ?? null)) {
+            setSites([]);
+            setListedOrgId(undefined);
+          }
         }
         return null;
       } finally {
@@ -389,7 +398,8 @@ export function useSiteCrud(orgId: string | null, opts: UseSiteCrudOptions): Use
     sites,
     sitesLoading,
     sitesFailed,
-    sitesListed: listedOrgId !== undefined && listedOrgId === orgId,
+    // An empty list does not stay beside a failure: it would say that there are no sites.
+    sitesListed: listedOrgId !== undefined && listedOrgId === orgId && !(sitesFailed && sites.length === 0),
     siteSubmitting,
     siteModalMode,
     selectedSite,

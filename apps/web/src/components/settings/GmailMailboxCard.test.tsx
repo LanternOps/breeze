@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 
 const { fetchWithAuth, fetchAllOrganizationsFrom, grantedActions, showToast } = vi.hoisted(() => ({
   fetchWithAuth: vi.fn(),
@@ -59,6 +59,7 @@ vi.mock('../../lib/runAction', () => {
 
 import GmailMailboxCard from './GmailMailboxCard';
 import { PageWithGuard, asksBeforeLeaving } from './unsavedFormsFixture';
+import { orgScopeChanged } from '../../lib/orgScopeStamp';
 
 function jsonRes(body: any, ok = true, status = 200) {
   return { ok, status, json: async () => body };
@@ -360,5 +361,71 @@ describe('GmailMailboxCard: leaving the page', () => {
     expect(asksBeforeLeaving()).toBe(true);
     fireEvent.change(label, { target: { value: 'Tickets' } });
     expect(asksBeforeLeaving()).toBe(false);
+  });
+
+  describe('when the list cannot be read again after a save', () => {
+    /** Saves a label for the first of two mailboxes; the read behind it gets `answer`. */
+    const saveThenRead = async (answer: unknown, connections: unknown[] = [GROW, { ...GROW, id: 'g2', mailboxAddress: 'b@client.example' }]) => {
+      fetchWithAuth
+        .mockResolvedValueOnce(jsonRes({ connections }))
+        .mockResolvedValueOnce(jsonRes({ ok: true }))
+        .mockResolvedValueOnce(answer);
+      render(<GmailMailboxCard />);
+      fireEvent.click((await screen.findAllByTestId('gmail-handling-edit'))[0]!);
+      fireEvent.change(screen.getByTestId('gmail-handling-label'), { target: { value: 'Done' } });
+      fireEvent.click(screen.getByTestId('gmail-handling-save'));
+      await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledTimes(3));
+      await act(async () => {});
+    };
+
+    it.each([['fails', jsonRes({ error: 'down' }, false, 500)], ['makes no sense', jsonRes({})]])('the mailboxes stay when it %s, the saved one with what was saved', async (_how, answer) => {
+      await saveThenRead(answer);
+      expect(screen.getByTestId('gmail-stale')).toHaveTextContent('What is shown may be out of date.');
+      expect(screen.queryByTestId('gmail-load-error')).toBeNull();
+      expect(screen.getAllByTestId('gmail-connection')).toHaveLength(2);
+      expect(screen.getAllByTestId('gmail-handling-summary')[0]).toHaveTextContent('"Done" and is archived');
+
+      // Once more: the notice waits for the answer, and a second press sends nothing.
+      let arrive!: (res: unknown) => void;
+      fetchWithAuth.mockReturnValueOnce(new Promise((resolve) => { arrive = resolve; }));
+      const retry = screen.getByTestId('gmail-stale-retry');
+      fireEvent.click(retry);
+      fireEvent.click(retry);
+      expect(fetchWithAuth).toHaveBeenCalledTimes(4);
+      expect(screen.getAllByTestId('gmail-connection')).toHaveLength(2);
+      await act(async () => arrive(jsonRes({ connections: [GROW] })));
+      expect(screen.queryByTestId('gmail-stale')).toBeNull();
+      expect(screen.getAllByTestId('gmail-connection')).toHaveLength(1);
+    });
+
+    it.each([403, 404])('nothing stays after a %s', async (status) => {
+      await saveThenRead(jsonRes({ error: 'no' }, false, status));
+      expect(screen.getByTestId('gmail-load-error')).toBeInTheDocument();
+      expect(screen.queryByTestId('gmail-connection')).toBeNull();
+    });
+
+    it('nothing stays once another organization is in view', async () => {
+      fetchWithAuth.mockResolvedValueOnce(jsonRes({ connections: [GROW, { ...GROW, id: 'g2' }] }));
+      render(<GmailMailboxCard />);
+      fireEvent.click((await screen.findAllByTestId('gmail-disconnect'))[0]!);
+      orgScopeChanged();
+      fetchWithAuth.mockResolvedValueOnce(jsonRes({ ok: true })).mockResolvedValueOnce(jsonRes({}, false, 500));
+      fireEvent.click(screen.getByTestId('gmail-disconnect-confirm'));
+      expect(await screen.findByTestId('gmail-load-error')).toBeInTheDocument();
+      expect(screen.queryByTestId('gmail-connection')).toBeNull();
+    });
+
+    it('an empty list does not stay: it would say that no mailbox is connected', async () => {
+      fetchWithAuth.mockResolvedValueOnce(jsonRes({ connections: [GROW] }));
+      render(<GmailMailboxCard />);
+      fireEvent.click(await screen.findByTestId('gmail-disconnect'));
+      fetchWithAuth.mockResolvedValueOnce(jsonRes({ ok: true })).mockResolvedValueOnce(jsonRes({}, false, 500));
+      fireEvent.click(screen.getByTestId('gmail-disconnect-confirm'));
+      expect(await screen.findByTestId('gmail-load-error')).toBeInTheDocument();
+      expect(screen.queryByText(/No Gmail mailbox connected/i)).toBeNull();
+      fetchWithAuth.mockResolvedValueOnce(jsonRes({ connections: [] }));
+      fireEvent.click(screen.getByTestId('gmail-load-retry'));
+      expect(await screen.findByText(/No Gmail mailbox connected/i)).toBeInTheDocument();
+    });
   });
 });

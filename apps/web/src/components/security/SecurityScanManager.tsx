@@ -5,7 +5,8 @@ import { Loader2, Play, RefreshCw } from "lucide-react";
 import { fetchWithAuth } from "@/stores/auth";
 import { friendlyFetchError } from "@/lib/utils";
 import { usePermissions } from "@/lib/permissions";
-import { runAction } from "@/lib/runAction";
+import { extractApiError } from "@/lib/apiError";
+import { ActionError, runAction } from "@/lib/runAction";
 import { useHashState } from "@/lib/useHashState";
 import { showToast } from "../shared/Toast";
 import { useDeviceOptions } from "../../hooks/useDeviceOptions";
@@ -95,6 +96,7 @@ export default function SecurityScanManager({ view: keptView, onViewChange }: Se
     });
     let completedCount = 0;
     let failedCount = 0;
+    let reason: string | undefined;
     try {
       const body = {
         scanType,
@@ -119,10 +121,14 @@ export default function SecurityScanManager({ view: keptView, onViewChange }: Se
                   body: JSON.stringify(body),
                 }),
               errorFallback: t("securitySecurityScanManager.scanRequestFailed"),
+              // Told once, under the button. A refusal keeps its own: a device that is not trusted is explained there.
+              suppressErrorToast: (status) => status !== 403,
             });
             completedCount++;
             itemMap.set(deviceId, "success");
-          } catch {
+          } catch (err) {
+            // The body holds what the server said: nothing without an answer.
+            if (err instanceof ActionError && err.status !== 403 && extractApiError(err.body, "")) reason ??= err.message;
             failedCount++;
             itemMap.set(deviceId, "failed");
           }
@@ -148,16 +154,16 @@ export default function SecurityScanManager({ view: keptView, onViewChange }: Se
       }
       if (failedCount > 0 && completedCount === 0) {
         setError(
-          t("securitySecurityScanManager.allScanRequestsFailed", {
+          [t("securitySecurityScanManager.allScanRequestsFailed", {
             count: failedCount,
-          }),
+          }), reason].filter(Boolean).join("\n"),
         );
       } else if (failedCount > 0) {
         setError(
-          t("securitySecurityScanManager.someScanRequestsFailed", {
+          [t("securitySecurityScanManager.someScanRequestsFailed", {
             failed: failedCount,
             total,
-          }),
+          }), reason].filter(Boolean).join("\n"),
         );
       }
       scans.reload();
@@ -216,17 +222,7 @@ export default function SecurityScanManager({ view: keptView, onViewChange }: Se
   const moreDevices = deviceOptions.page?.hasMore ? deviceOptions.page.total : null;
   return (
     <div className="space-y-6">
-      <div>
-        {managerHeader}
-        {/* Always there, so that an error that appears in it is read out. */}
-        <div role="alert" data-testid="scan-start-error">
-          {error && (
-            <div className="mt-6 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
-              {error}
-            </div>
-          )}
-        </div>
-      </div>
+      {managerHeader}
 
       {canScan && (
         <div className="rounded-lg border bg-card p-6 shadow-xs" data-testid="scan-start">
@@ -368,6 +364,15 @@ export default function SecurityScanManager({ view: keptView, onViewChange }: Se
                     "securitySecurityScanManager.scansAreQueuedImmediatelyOnSelectedDevices",
                   )}
                 </div>
+              </div>
+
+              {/* Always there, so that an error that appears in it is read out. */}
+              <div role="alert" data-testid="scan-start-error">
+                {error && (
+                  <div className="mt-4 whitespace-pre-line break-words rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+                    {error}
+                  </div>
+                )}
               </div>
 
               {/* Scan submission progress */}

@@ -5,6 +5,7 @@ import SiteModals from '@/components/settings/SiteModals';
 import { siteDevicesHref, siteRemovedDevicesHref } from '@/components/contracts/deviceCoverageLinks';
 import { useSiteCrud } from '@/components/settings/useSiteCrud';
 import { useListFocus } from '@/components/shared/list/useListFocus';
+import ReadFailed from '@/components/shared/ReadFailed';
 import { usePermissions } from '@/lib/permissions';
 import { siteRecordHref } from '@/lib/siteLinks';
 import { handleSessionExpired } from '@/stores/auth';
@@ -43,11 +44,9 @@ export default function OrgSitesTab({ orgId, orgName, onSitesChanged }: OrgSites
       <div ref={listRef}>
         {/* There before its text, so that the error is read out. */}
         <div role="alert" data-testid="org-sites-alert">
-          {/* A failed load must not read as "this org has no sites" — `sites` is
-              reset to `[]` on failure too (existing first-site-guidance callers
-              rely on that), so `sitesFailed` is what actually distinguishes the
-              two here. */}
-          {siteCrud.sitesFailed && (
+          {/* Without rows to keep, a failed load must not read as "this org has no
+              sites": `sitesFailed` is what distinguishes the two here. */}
+          {siteCrud.sitesFailed && !siteCrud.sitesListed && (
             <div
               data-testid="org-sites-load-error"
               className="rounded-lg border bg-card p-6 text-sm text-muted-foreground"
@@ -63,8 +62,20 @@ export default function OrgSitesTab({ orgId, orgName, onSitesChanged }: OrgSites
             </div>
           )}
         </div>
+        {siteCrud.sitesFailed && siteCrud.sitesListed && (
+          <div className="mb-4">
+            <ReadFailed
+              variant="warning"
+              message={t('common:stateParts.error.refreshFailed')}
+              onRetry={() => siteCrud.refresh()}
+              retrying={siteCrud.sitesLoading}
+              testId="org-sites-stale"
+              retryTestId="org-sites-stale-retry"
+            />
+          </div>
+        )}
         {siteCrud.sitesListed ? (
-          // The rows stay while they are read again after a change.
+          // The rows stay while they are read again after a change, also when that fails.
           <SiteList
             listId="organization.sites"
             hashPrefix="sites"

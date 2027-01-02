@@ -5,7 +5,9 @@ import { runAction, handleActionError, ActionError } from '../../lib/runAction';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
 import { usePermissions } from '../../lib/permissions';
+import { orgScopeStamp } from '../../lib/orgScopeStamp';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import ReadFailed from '../shared/ReadFailed';
 import { useListFocus } from '../shared/list/useListFocus';
 import { showToast } from '../shared/Toast';
 import { useTranslation } from 'react-i18next';
@@ -251,6 +253,8 @@ function GmailMailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean
   const [orgs, setOrgs] = useState<OrgOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
+  // The last read failed, and what is shown is from before it.
+  const [stale, setStale] = useState(false);
   const [orgsLoadError, setOrgsLoadError] = useState(false);
   const [orgId, setOrgId] = useState('');
   const [address, setAddress] = useState('');
@@ -266,13 +270,20 @@ function GmailMailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean
 
   // An older answer never replaces a newer one.
   const readRef = useRef(0);
-  // Without a list to keep there is nothing a quiet read could leave on screen.
-  const listed = useRef(false);
-  // `quiet` keeps the list on screen, and with it what is typed in a row.
+  // The organization in view when the list was read. Null without a list: then there is
+  // nothing a quiet read could leave on screen.
+  const listed = useRef<number | null>(null);
+  // `quiet` keeps the list on screen, and with it what is typed in a row, also when it fails.
   const refresh = useCallback(async (quiet = false) => {
     const read = ++readRef.current;
-    if (!quiet || !listed.current) setLoading(true);
-    const fail = () => { listed.current = false; setLoadError(true); };
+    if (!quiet || listed.current === null) setLoading(true);
+    const scope = orgScopeStamp();
+    const fail = (refused = false) => {
+      const keeps = quiet && !refused && listed.current === orgScopeStamp();
+      if (!keeps) listed.current = null;
+      setStale(keeps);
+      setLoadError(!keeps);
+    };
     setLoadError(false);
     try {
       const res = await fetchWithAuth('/tickets/mailbox/connections');
@@ -280,7 +291,7 @@ function GmailMailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean
       // A failed or malformed list must surface as an ERROR, never as an empty
       // "no mailbox connected" state — that would tell an operator the mailbox is
       // gone when the API was merely unavailable.
-      if (!res.ok) { fail(); return; }
+      if (!res.ok) { fail(res.status === 403 || res.status === 404); return; }
       const body = await res.json().catch(() => null);
       if (read !== readRef.current) return;
       if (!isRecord(body) || !Array.isArray(body.connections)) { fail(); return; }
@@ -293,7 +304,8 @@ function GmailMailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean
           .filter((connection): connection is GmailMailboxConnectionDTO => connection !== null)
           .filter((connection) => connection.provider === 'gmail'),
       );
-      listed.current = true;
+      listed.current = scope;
+      setStale(false);
     } catch {
       if (read === readRef.current) fail();
     } finally {
@@ -451,10 +463,24 @@ function GmailMailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean
           {t('gmailMailbox.changeNeedsPartnerWide')}
         </p>
       ) : null}
+      {stale && !loading && visible.length > 0 ? (
+        <div className="mt-4">
+          <ReadFailed
+            variant="warning"
+            message={t('common:stateParts.error.refreshFailed')}
+            onRetry={() => refresh(true)}
+            testId="gmail-stale"
+            retryTestId="gmail-stale-retry"
+          />
+        </div>
+      ) : null}
       {loading ? (
         <p className="mt-4 text-sm text-muted-foreground">{t('common:states.loading')}</p>
-      ) : loadError ? (
-        <p className="mt-4 text-sm text-destructive" data-testid="gmail-load-error">{t('gmailMailbox.loadError')}</p>
+      // An empty list does not stay: it would say that no mailbox is connected.
+      ) : loadError || (stale && visible.length === 0) ? (
+        <div className="mt-4">
+          <ReadFailed message={t('gmailMailbox.loadError')} onRetry={() => refresh()} testId="gmail-load-error" retryTestId="gmail-load-retry" />
+        </div>
       ) : visible.length > 0 ? (
         <ul className="mt-4 space-y-3">
           {visible.map((c) => (

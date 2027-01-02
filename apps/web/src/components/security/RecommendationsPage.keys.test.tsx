@@ -1,7 +1,7 @@
 import '@/lib/i18n';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 const { fetchWithAuth } = vi.hoisted(() => ({ fetchWithAuth: vi.fn() }));
 vi.mock('@/stores/auth', async (importOriginal) => ({
@@ -263,11 +263,8 @@ describe('The actions of a recommendation by keyboard', () => {
   });
 
   it('a list that is not read again in time frees the button and says so', async () => {
-    const limits: AbortController[] = [];
-    const spy = vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => {
-      limits.push(new AbortController());
-      return limits.at(-1)!.signal;
-    });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    onTestFinished(() => { vi.useRealTimers(); });
     let acted = false;
     fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
       if (init?.method === 'POST') { acted = true; return answer({ data: {} }); }
@@ -275,17 +272,16 @@ describe('The actions of a recommendation by keyboard', () => {
       if (!acted) return answer({ data: [rec('r1', 'One', [['org-a', 'open']])], summary: null });
       return new Promise<Response>((_resolve, reject) => init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason)));
     });
-    const user = userEvent.setup();
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     render(<RecommendationsPage />);
     const complete = await screen.findByRole('button', { name: /^Mark Complete:/ });
     complete.focus();
     await user.keyboard('{Enter}');
     await wait();
     expectWaiting(complete);
-    act(() => limits.forEach((limit) => limit.abort(new DOMException('timed out', 'TimeoutError'))));
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
     await waitFor(() => expectReady(complete));
     expect(screen.getByTestId('recommendations-stale')).toBeInTheDocument();
-    spy.mockRestore();
   });
 
   it('after a failure the button has its focus and can be pressed again', async () => {

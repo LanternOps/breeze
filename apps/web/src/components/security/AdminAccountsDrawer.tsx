@@ -104,7 +104,8 @@ export default function AdminAccountsDrawer({ issue, system, search, pages, onCh
     const read = devices.pages.length;
     const total = devices.total ?? devices.pages.flat().length;
     return { question, rows: rowsFrom(1), pages: read, totalPages: devices.totalPages, total, devicesRead: Math.min(total, read * DEVICES_AT_ONCE) };
-  });
+    // Up to a hundred pages one after the other when few devices match. Retry goes on where this stopped.
+  }, { timeoutMs: 120_000 });
   // The accounts of another question never stand under this one; those of this one stay while more are read.
   const read = answer.data && answer.data.question !== question ? { ...answer, data: null, loading: true, busy: false } : answer;
   return (

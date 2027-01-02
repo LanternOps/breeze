@@ -100,7 +100,8 @@ export function ScriptBundleExportModal({
 }) {
   const { t } = useTranslation('scripts');
   const [exporting, setExporting] = useState(false);
-  const list = useRead(isOpen ? 'scripts' : null, loadExportableScripts);
+  // Up to 50 pages one after the other.
+  const list = useRead(isOpen ? 'scripts' : null, loadExportableScripts, { timeoutMs: 120_000 });
   const listed = list.data?.scripts;
   const scripts = listed ?? [];
   const presentIds = useMemo(() => listed && new Set(listed.map(scriptId)), [listed]);

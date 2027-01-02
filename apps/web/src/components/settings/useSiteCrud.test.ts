@@ -582,4 +582,60 @@ describe('useSiteCrud', () => {
       expect(onUnauthorized).not.toHaveBeenCalled();
     });
   });
+
+  describe('when the list cannot be read again', () => {
+    const OTHER = { ...SITE, id: 'site-2', name: 'Harbour' };
+    const listed = async (orgId: string | null = ORG_ID, rows: unknown[] = [SITE, OTHER]) => {
+      fetchMock.mockResolvedValueOnce(jsonResponse({ data: rows }));
+      const view = renderHook(({ id }) => useSiteCrud(id, { onUnauthorized, t, fleet: true }), { initialProps: { id: orgId } });
+      await act(async () => { await view.result.current.refresh(); });
+      return view;
+    };
+
+    it('the rows stay, the saved one with what was saved, until the next good answer', async () => {
+      const { result } = await listed();
+      act(() => result.current.openEdit({ ...SITE, orgId: ORG_ID }));
+      fetchMock.mockResolvedValueOnce(jsonResponse({ id: SITE.id, name: 'New name' }));
+      fetchMock.mockResolvedValueOnce(jsonResponse({ error: 'boom' }, false));
+      await act(async () => { await result.current.submit({ name: 'New name', timezone: 'UTC' }); });
+      expect(result.current.sitesFailed).toBe(true);
+      expect(result.current.sitesListed).toBe(true);
+      expect(result.current.sites.map(({ name }) => name)).toEqual(['Harbour', 'New name']);
+
+      // The notice stays with the rows while they are read once more.
+      const again = held<Response>();
+      fetchMock.mockReturnValueOnce(again.promise);
+      let read!: Promise<unknown>;
+      act(() => { read = result.current.refresh(); });
+      expect(result.current.sitesFailed).toBe(true);
+      await act(async () => { again.answer(jsonResponse({ data: [OTHER] })); await read; });
+      expect(result.current.sitesFailed).toBe(false);
+      expect(result.current.sites).toEqual([OTHER]);
+    });
+
+    it.each([403, 404])('nothing stays after a %s', async (status) => {
+      const { result } = await listed();
+      fetchMock.mockResolvedValueOnce(jsonResponse({ error: 'no' }, false, status));
+      await act(async () => { await result.current.refresh(); });
+      expect(result.current.sitesListed).toBe(false);
+      expect(result.current.sites).toEqual([]);
+    });
+
+    it.each([['another organization', 'org-2'], ['all organizations', null]])('nothing stays once %s is in view', async (_name, id) => {
+      const { result, rerender } = await listed();
+      rerender({ id });
+      fetchMock.mockResolvedValueOnce(jsonResponse({ error: 'boom' }, false));
+      await act(async () => { await result.current.refresh(); });
+      expect(result.current.sitesListed).toBe(false);
+      expect(result.current.sites).toEqual([]);
+    });
+
+    it('an empty list does not stay: it would say that there are no sites', async () => {
+      const { result } = await listed(ORG_ID, []);
+      fetchMock.mockResolvedValueOnce(jsonResponse({ error: 'boom' }, false));
+      await act(async () => { await result.current.refresh(); });
+      expect(result.current.sitesListed).toBe(false);
+      expect(result.current.sitesFailed).toBe(true);
+    });
+  });
 });

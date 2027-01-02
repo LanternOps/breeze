@@ -769,16 +769,28 @@ describe('a service principal that just got a new key', () => {
     expect(byId('principal-action-dialog')).toHaveTextContent('Reports');
   });
 
-  it('asks nothing when its keys could not be read, and the page says so', async () => {
+  it('asks with the keys that are there when they could not be read again, and the page says so', async () => {
     const user = await start();
     await press(user, byId('disable-principal-s1'));
+    expect(windows()).toHaveLength(0);
     await readAgain(json({ error: 'down' }, 500));
-    expect(windows()).toHaveLength(0);
+    expect(byId('principal-action-dialog')).toHaveTextContent('First, Second');
     expect(byId('service-principals-error')).toBeInTheDocument();
-    // The next press reads them first: the new key is not in these rows.
-    await press(user, byId('disable-principal-s1'));
+    await press(user, inDialog().getByRole('button', { name: 'Cancel' }));
     expect(windows()).toHaveLength(0);
-    expect(reads).toBe(3);
+    // The next press asks at once: it waits for no other read.
+    await press(user, byId('disable-principal-s1'));
+    expect(byId('principal-action-dialog')).toHaveTextContent('First, Second');
+    expect(reads).toBe(2);
+  });
+
+  it('asks only what was pressed last when the read fails', async () => {
+    const user = await start();
+    await press(user, byId('disable-principal-s1'));
+    await press(user, byId('edit-principal-s2'));
+    await readAgain(json({ error: 'down' }, 500));
+    expect(windows()).toHaveLength(1);
+    expect(byId('principal-dialog')).toBeInTheDocument();
   });
 });
 
