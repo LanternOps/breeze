@@ -78,7 +78,7 @@ describe('AiModels admin page', () => {
     expect(screen.getByTestId('ai-models-row-id-opus-price').textContent).toBe('$4.00 / $20.00');
     expect(screen.getByTestId('ai-models-row-id-new-price').textContent).toBe('Unpriced');
     expect(screen.getByTestId('ai-models-row-id-new-new')).toBeTruthy();
-    expect(screen.getByTestId('ai-models-row-id-new-new')).toHaveClass(CHIP_TONE.warning);
+    expect(screen.getByTestId('ai-models-row-id-new-new')).toHaveClass('border', CHIP_TONE.warning);
     expect(screen.queryByTestId('ai-models-row-id-opus-new')).toBeNull();
   });
 

@@ -115,11 +115,11 @@ describe('LlmProviderCatalog', () => {
       { ...draftEntry, entryId: 'entry-2', slug: 'other', name: 'Other', status: 'delisted' },
     ]);
     render(<LlmProviderCatalog />);
-    expect(await screen.findByTestId('llm-catalog-row-entry-1-status')).toHaveClass(CHIP_TONE.success);
-    expect(screen.getByTestId('llm-catalog-row-entry-2-status')).toHaveClass(CHIP_TONE.danger);
+    expect(await screen.findByTestId('llm-catalog-row-entry-1-status')).toHaveClass('border', CHIP_TONE.success);
+    expect(screen.getByTestId('llm-catalog-row-entry-2-status')).toHaveClass('border', CHIP_TONE.danger);
     fireEvent.click(screen.getByTestId('llm-catalog-row-entry-1-toggle'));
-    expect(await screen.findByTestId('llm-catalog-revision-rev-1-claude-sonnet-4-6-verified-badge')).toHaveClass(CHIP_TONE.success);
-    expect(screen.getByTestId('llm-catalog-revision-rev-1-active-badge')).toHaveClass(CHIP_TONE.info);
+    expect(await screen.findByTestId('llm-catalog-revision-rev-1-claude-sonnet-4-6-verified-badge')).toHaveClass('border', CHIP_TONE.success);
+    expect(screen.getByTestId('llm-catalog-revision-rev-1-active-badge')).toHaveClass('border', CHIP_TONE.info);
   });
 
   it('offers every non-retired registry model in the revision model map (W01 #7599)', async () => {
@@ -384,7 +384,7 @@ describe('LlmProviderCatalog', () => {
 
     await screen.findByTestId('llm-catalog-verify-result');
     expect(screen.getByTestId('llm-catalog-verify-result').textContent).toBe('Passed');
-    expect(screen.getByTestId('llm-catalog-verify-result')).toHaveClass(CHIP_TONE.success);
+    expect(screen.getByTestId('llm-catalog-verify-result')).toHaveClass('border', CHIP_TONE.success);
     // The key must never linger in the input once the request completes.
     expect((screen.getByTestId('llm-catalog-verify-apikey') as HTMLInputElement).value).toBe('');
 
@@ -415,7 +415,7 @@ describe('LlmProviderCatalog', () => {
     fireEvent.change(keyInput, { target: { value: 'sk-transient-test-key' } });
     fireEvent.click(screen.getByTestId('llm-catalog-verify-submit'));
 
-    expect(await screen.findByTestId('llm-catalog-verify-result')).toHaveClass(CHIP_TONE.danger);
+    expect(await screen.findByTestId('llm-catalog-verify-result')).toHaveClass('border', CHIP_TONE.danger);
     expect(screen.getByText('HTTP 405 Method Not Allowed')).toBeTruthy();
     expect(screen.getByText('DNS resolution')).toBeTruthy();
     expect(screen.getByText('HTTP request')).toBeTruthy();

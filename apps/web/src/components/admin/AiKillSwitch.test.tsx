@@ -131,17 +131,17 @@ describe('AiKillSwitch', () => {
   it('paints the state and the error in the tones of the theme', async () => {
     mockApi(activeRow);
     const { unmount } = render(<AiKillSwitch />);
-    expect(await screen.findByTestId('ai-kill-switch-status-badge')).toHaveClass(CHIP_TONE.success);
+    expect(await screen.findByTestId('ai-kill-switch-status-badge')).toHaveClass('border', CHIP_TONE.success);
     unmount();
 
     mockApi(killedRow);
     const killed = render(<AiKillSwitch />);
-    expect(await screen.findByTestId('ai-kill-switch-status-badge')).toHaveClass(CHIP_TONE.danger);
+    expect(await screen.findByTestId('ai-kill-switch-status-badge')).toHaveClass('border', CHIP_TONE.danger);
     killed.unmount();
 
     fetchWithAuth.mockResolvedValue(jsonRes({ error: 'Service unavailable' }, 503));
     render(<AiKillSwitch />);
-    expect(await screen.findByText('Failed to load kill switch state')).toHaveClass(CHIP_TONE.danger);
+    expect(await screen.findByText('Failed to load kill switch state')).toHaveClass('border', CHIP_TONE.danger);
   });
 
   it('requires a reason before the confirm button is enabled', async () => {
