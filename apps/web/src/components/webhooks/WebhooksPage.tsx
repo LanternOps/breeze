@@ -381,10 +381,13 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
   /** The window whose text is being sent: the form checks it first, so a second press can come before `submitting`. */
   const sendingRef = useRef<number | null>(null);
   const handleSubmit = async (values: WebhookFormValues) => {
+    if (sendingRef.current === openSeq.current) return;
+    await lostHook.press(() => send(values));
+  };
+
+  const send = async (values: WebhookFormValues) => {
     const seq = openSeq.current;
-    if (sendingRef.current === seq || lostHook.waiting) return;
     sendingRef.current = seq;
-    lostHook.clear();
     setSubmitting(true);
     const pressedAt = Date.now();
     setFormError(undefined);

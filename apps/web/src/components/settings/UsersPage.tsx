@@ -294,9 +294,9 @@ export default function UsersPage() {
     };
   };
 
-  const handleInviteSubmit = async (values: InviteFormValues) => {
-    if (lostInvite.waiting) return;
-    lostInvite.clear();
+  const handleInviteSubmit = async (values: InviteFormValues) => { await lostInvite.press(() => sendInvite(values)); };
+
+  const sendInvite = async (values: InviteFormValues) => {
     wasListed.current = users.some(user => user.email.toLowerCase() === values.email.toLowerCase());
     setSubmitting(true);
     try {

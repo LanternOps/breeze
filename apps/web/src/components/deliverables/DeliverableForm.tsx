@@ -297,13 +297,16 @@ export default function DeliverableForm({
     return isEdit ? undefined : null;
   };
 
-  const handleSubmit = async (e: FormEvent) => {
+  const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     // Enter in a field submits past the disabled Save button; the guard has to
     // live here too or a failed contracts load still files the row standalone.
-    if (saving || contractsFailed || lostAnswer.waiting) return;
+    if (saving || contractsFailed) return;
+    void lostAnswer.press(send);
+  };
+
+  const send = async () => {
     setError(null);
-    lostAnswer.clear();
     setSaving(true);
     const pressedAt = Date.now();
     const sent = { name: form.name.trim(), contractId: resolvedContractId() ?? null };
@@ -382,7 +385,7 @@ export default function DeliverableForm({
   };
 
   return (
-    <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3" data-testid="deliverable-form" noValidate>
+    <form onSubmit={handleSubmit} className="space-y-3" data-testid="deliverable-form" noValidate>
       <div>
         <label htmlFor={id('name')} className={labelClass}>{t('form.name')}</label>
         <input

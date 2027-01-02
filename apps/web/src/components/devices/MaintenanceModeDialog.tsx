@@ -112,7 +112,7 @@ export default function MaintenanceModeDialog({
   const [submitting, setSubmitting] = useState(false);
   const [discoveredTier, setDiscoveredTier] = useState<ReauthTier | null>(null);
   const lostStart = useLostAnswer();
-  const { clear: clearLostStart, begin: beginLostStart } = lostStart;
+  const { clear: clearLostStart, begin: beginLostStart, press: pressStart } = lostStart;
 
   // Reset when the dialog is reopened for a different selection: a stale reason
   // would otherwise be minted into a grant for the wrong devices.
@@ -176,7 +176,6 @@ export default function MaintenanceModeDialog({
 
     if (!live.current) return;
     setError(null);
-    clearLostStart();
     const pressedAt = Date.now();
 
     const body = {
@@ -238,13 +237,15 @@ export default function MaintenanceModeDialog({
           t('maintenanceModeDialog.genericError'),
       );
     }
-  }, [devices, reason, durationHours, phase, tier, code, isBulk, onCompleted, onClose, t, clearLostStart, beginLostStart]);
+  }, [devices, reason, durationHours, phase, tier, code, isBulk, onCompleted, onClose, t, beginLostStart]);
 
   const handleSubmit = useCallback(() => {
-    if (submitting || lostStart.waiting) return;
-    setSubmitting(true);
-    void submit().finally(() => setSubmitting(false));
-  }, [submit, submitting, lostStart.waiting]);
+    if (submitting) return;
+    void pressStart(async () => {
+      setSubmitting(true);
+      try { await submit(); } finally { setSubmitting(false); }
+    });
+  }, [submit, submitting, pressStart]);
 
   const title = isBulk
     ? t('maintenanceModeDialog.titleMany', { deviceCount: devices.length })

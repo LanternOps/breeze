@@ -69,6 +69,16 @@ describe('ApiKeysPage: a new key without an answer', () => {
     expect(await screen.findByDisplayValue('brz_secret')).toBeInTheDocument();
   });
 
+  it('a row that came after the look is found by the next press, which makes no second one', async () => {
+    server.losesBefore();
+    await send();
+    await screen.findByText(/the new entry is not in the list yet/);
+    server.list = [made(), ...server.list];
+    fireEvent.submit(screen.getByLabelText(/^Name/).closest('form')!);
+    await waitFor(() => expect(toast).toHaveBeenCalledTimes(1));
+    expect(server.posts()).toBe(1);
+  });
+
   it('holds the button, with the reason, until the list could be read', async () => {
     server.losesAfter(made(), () => { server.listFails = true; });
     await send();

@@ -118,8 +118,10 @@ export default function ApiKeysPage() {
       showToast({ type: 'error', message: t('apiKeysPage.noOrganizationSelected') });
       return;
     }
-    if (lostKey.waiting) return;
-    lostKey.clear();
+    await lostKey.press(() => sendNewKey(values, targetOrgId));
+  };
+
+  const sendNewKey = async (values: ApiKeyFormValues, targetOrgId: string) => {
     setSubmitting(true);
     const pressedAt = Date.now();
     try {

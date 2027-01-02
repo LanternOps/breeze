@@ -293,10 +293,13 @@ export default function EnrollmentKeyManager() {
     formExpiresAt !== '' && expiryLatest !== null && new Date(formExpiresAt).getTime() > expiryLatest.getTime();
   const expiryLimit = enrollmentDefaults ? formatDefaultDuration(enrollmentDefaults.maxTtlMinutes, i18n.language) : '';
 
-  const handleCreateSubmit = async (e: React.FormEvent) => {
+  const handleCreateSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (submitting || lostKey.waiting || !formSiteId || expiryInPast || expiryTooLate) return;
-    lostKey.clear();
+    if (submitting || !formSiteId || expiryInPast || expiryTooLate) return;
+    void lostKey.press(sendNewKey);
+  };
+
+  const sendNewKey = async () => {
     setSubmitting(true);
     const pressedAt = Date.now();
     try {

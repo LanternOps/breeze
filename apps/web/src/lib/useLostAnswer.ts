@@ -27,9 +27,15 @@ export interface LostAnswer {
   waiting: boolean;
   /** No answer came to a request that makes something. False when the form is gone: nothing is looked up or said then. */
   begin(look: LookForIt): boolean;
+  /**
+   * The button that makes it. Once an answer was lost it looks for that one
+   * before `send`, and sends nothing when it is there, or when the list cannot
+   * be read. Without a lost answer it sends at once.
+   */
+  press(send: () => unknown): unknown;
   /** Retry. */
   lookAgain(): void;
-  /** The form is closed, or sent once more. */
+  /** The form is closed, or what it made is known. */
   clear(): void;
 }
 
@@ -41,58 +47,75 @@ export interface LostAnswer {
  */
 export function useLostAnswer(): LostAnswer {
   const [state, setState] = useState<LostAnswerState | null>(null);
-  const look = useRef<LookForIt | null>(null);
+  /** One for each answer that was lost: the first can turn up after the second was sent. */
+  const looks = useRef<LookForIt[]>([]);
+  const unreadRef = useRef(false);
+  const show = useCallback((next: LostAnswerState | null) => {
+    unreadRef.current = next === 'unread';
+    setState(next);
+  }, []);
   const reading = useRef(false);
   /** An answer for a form that was closed since says nothing. */
   const turn = useRef(0);
   const mounted = useRef(true);
 
   /** `quiet`: nobody asked for this read, so the page says nothing of it until it knows more. */
-  const read = useCallback(({ twice = false, quiet = false }) => {
-    if (!look.current) return;
-    if (!quiet) setState('reading');
-    if (reading.current) return;
+  const read = useCallback(async ({ twice, quiet, send }: { twice?: boolean; quiet?: boolean; send?: () => unknown }): Promise<unknown> => {
+    if (looks.current.length === 0) return undefined;
+    if (!quiet) show('reading');
+    if (reading.current) return undefined;
     const mine = ++turn.current;
     reading.current = true;
-    const ask = look.current;
-    const answer = ask().then(async (first) => {
-      if (first || !twice) return first;
-      await new Promise((resolve) => { setTimeout(resolve, SECOND_LOOK_MS); });
-      return mine === turn.current ? ask() : null;
-    });
-    void answer.then(
-      (found) => () => {
-        if (!found) return setState('absent');
-        look.current = null;
-        setState(null);
-        found();
-      },
-      (err: unknown) => () => {
-        console.warn('[useLostAnswer] the list could not be read', err);
-        setState('unread');
-      },
-    ).then((show) => {
-      if (mine !== turn.current) return;
-      reading.current = false;
-      show();
-    });
-  }, []);
-  const lookAgain = useCallback(() => read({}), [read]);
+    const ask = async () => {
+      for (const look of looks.current) {
+        const there = await look();
+        if (there) return there;
+      }
+      return null;
+    };
+    let found: (() => void) | null = null;
+    let failed = false;
+    try {
+      found = await ask();
+      if (!found && twice) {
+        await new Promise((resolve) => { setTimeout(resolve, SECOND_LOOK_MS); });
+        if (mine === turn.current) found = await ask();
+      }
+    } catch (err) {
+      console.warn('[useLostAnswer] the list could not be read', err);
+      failed = true;
+    }
+    if (mine !== turn.current) return undefined;
+    reading.current = false;
+    if (failed) return show('unread');
+    if (!found && !send) return show('absent');
+    show(null);
+    if (!found) return send?.();
+    looks.current = [];
+    return found();
+  }, [show]);
+  const lookAgain = useCallback(() => { void read({}); }, [read]);
+
+  const press = useCallback((send: () => unknown) => {
+    if (looks.current.length === 0) return send();
+    // Held.
+    if (reading.current || unreadRef.current) return undefined;
+    return read({ send });
+  }, [read]);
 
   const clear = useCallback(() => {
     turn.current += 1;
-    look.current = null;
+    looks.current = [];
     reading.current = false;
-    setState(null);
-  }, []);
+    show(null);
+  }, [show]);
 
   const begin = useCallback((next: LookForIt) => {
     if (!mounted.current) return false;
-    clear();
-    look.current = next;
-    read({ twice: true });
+    looks.current = [...looks.current, next];
+    void read({ twice: true });
     return true;
-  }, [clear, read]);
+  }, [read]);
 
   useEffect(() => {
     mounted.current = true;
@@ -101,7 +124,7 @@ export function useLostAnswer(): LostAnswer {
 
   const unread = state === 'unread';
   const readQuietly = useCallback(() => {
-    if (document.visibilityState === 'visible') read({ quiet: true });
+    if (document.visibilityState === 'visible') void read({ quiet: true });
   }, [read]);
   useOnWindowReturn(() => { if (unread) readQuietly(); });
   useEffect(() => {
@@ -114,5 +137,5 @@ export function useLostAnswer(): LostAnswer {
     };
   }, [unread, readQuietly]);
 
-  return { state, waiting: state === 'reading' || unread, begin, lookAgain, clear };
+  return { state, waiting: state === 'reading' || unread, begin, press, lookAgain, clear };
 }

@@ -8666,7 +8666,7 @@
     "lostInvite": {
       "reading": "Es kam keine Antwort, daher ist nicht bekannt, ob die Einladung gesendet wurde. Die Liste wird gelesen, um es herauszufinden.",
       "unread": "Es kam keine Antwort, daher ist nicht bekannt, ob die Einladung gesendet wurde, und die Liste konnte nicht gelesen werden. Sie wird wieder gelesen, sobald die Verbindung zurück ist.",
-      "absent": "Es kam keine Antwort, und diese Person steht nicht in der Liste. Ihre Eingaben sind noch da: Senden Sie die Einladung erneut, oder sehen Sie mit „Erneut versuchen“ noch einmal in der Liste nach.",
+      "absent": "Es kam keine Antwort, und diese Person steht noch nicht in der Liste. Ihre Eingaben sind noch da: Senden Sie die Einladung erneut, oder sehen Sie mit „Erneut versuchen“ noch einmal in der Liste nach.",
       "foundSent": "Es kam keine Antwort, aber {{email}} steht in der Liste, und die Einladungs-E-Mail wurde gesendet.",
       "foundPending": "Es kam keine Antwort, aber {{email}} steht in der Liste, und die Einladungs-E-Mail ist unterwegs.",
       "foundNotSent": "Es kam keine Antwort. {{email}} steht in der Liste, aber die Einladungs-E-Mail wurde nicht gesendet. Senden Sie die Einladung aus der Liste erneut.",

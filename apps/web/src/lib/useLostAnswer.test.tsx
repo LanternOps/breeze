@@ -124,6 +124,77 @@ describe('useLostAnswer', () => {
     });
   });
 
+  describe('a press once it was not in the list', () => {
+    const send = vi.fn();
+    let current: LookForIt = look;
+    beforeEach(() => { current = look; });
+    function Press() {
+      const lost = useLostAnswer();
+      return (
+        <>
+          <LostAnswerNotice lost={lost} id="notice" />
+          <button type="button" onClick={() => lost.begin(current)}>Lose</button>
+          <button type="button" {...heldBy(lost, 'notice')} onClick={() => void lost.press(send)}>Save</button>
+        </>
+      );
+    }
+    const loseIt = async () => {
+      look.mockResolvedValue(null);
+      render(<Press />);
+      fireEvent.click(screen.getByText('Lose'));
+      await waitFor(() => expect(notice()).toHaveTextContent(/is not in the list yet/));
+      look.mockClear();
+    };
+
+    it('sends at once when nothing was lost', () => {
+      render(<Press />);
+      fireEvent.click(save());
+      expect(send).toHaveBeenCalledTimes(1);
+    });
+
+    it('looks once more first, and sends when it is still not there', async () => {
+      await loseIt();
+      fireEvent.click(save());
+      fireEvent.click(save());
+      expect(save()).toHaveAttribute('aria-disabled', 'true');
+      expect(send).not.toHaveBeenCalled();
+      await settle();
+      expect(look).toHaveBeenCalledTimes(1);
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(notice()).toBeNull();
+    });
+
+    it('sends nothing when it is there by now', async () => {
+      await loseIt();
+      look.mockResolvedValue(found);
+      fireEvent.click(save());
+      await settle();
+      expect(found).toHaveBeenCalledTimes(1);
+      expect(send).not.toHaveBeenCalled();
+    });
+
+    it('sends nothing while the list cannot be read', async () => {
+      await loseIt();
+      look.mockRejectedValue(new Error('offline'));
+      fireEvent.click(save());
+      await settle();
+      expect(notice()).toHaveTextContent(/could not be read/);
+      expect(save()).toHaveAttribute('aria-disabled', 'true');
+      expect(send).not.toHaveBeenCalled();
+    });
+
+    it('keeps looking for the first one after a second answer was lost', async () => {
+      await loseIt();
+      fireEvent.click(save());
+      await settle();
+      look.mockResolvedValue(found);
+      current = vi.fn<LookForIt>().mockResolvedValue(null);
+      fireEvent.click(screen.getByText('Lose'));
+      await settle();
+      expect(found).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it('reads nothing by itself once the person decides', async () => {
     look.mockResolvedValue(null);
     render(<Form />);

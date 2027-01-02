@@ -3599,8 +3599,8 @@
     "lost": {
       "reading": "Yanıt gelmediği için bakımın başlatılıp başlatılmadığı bilinmiyor. Öğrenmek için cihazlar okunuyor.",
       "unread": "Yanıt gelmediği için bakımın başlatılıp başlatılmadığı bilinmiyor ve cihazlar okunamadı. Bağlantı geri geldiğinde yeniden okunacaklar.",
-      "absent": "Yanıt gelmedi ve cihaz bu bakım penceresini göstermiyor. Girdikleriniz hâlâ burada: yeniden başlatın veya Tekrar dene ile bir kez daha bakın.",
-      "absentMany": "Yanıt gelmedi ve cihazların hepsi bu bakım penceresini göstermiyor. Girdikleriniz hâlâ burada: hepsi için yeniden başlatın veya Tekrar dene ile bir kez daha bakın."
+      "absent": "Yanıt gelmedi ve cihaz bu bakım penceresini henüz göstermiyor. Girdikleriniz hâlâ burada: yeniden başlatın veya Tekrar dene ile bir kez daha bakın.",
+      "absentMany": "Yanıt gelmedi ve cihazların hepsi bu bakım penceresini henüz göstermiyor. Girdikleriniz hâlâ burada: hepsi için yeniden başlatın veya Tekrar dene ile bir kez daha bakın."
     }
   },
   "forceRebootDialog": {

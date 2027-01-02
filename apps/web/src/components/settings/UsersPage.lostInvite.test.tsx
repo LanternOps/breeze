@@ -82,6 +82,16 @@ describe('UsersPage: an invitation without an answer', () => {
     await waitFor(() => expect(toast).toHaveBeenCalledWith({ type: 'success', message: `Invitation sent to ${EMAIL}` }));
   });
 
+  it('a person who came into the list after the look is found by the next press, which invites nobody', async () => {
+    invite = async () => { throw new TypeError('Failed to fetch'); };
+    await sendInvite();
+    await screen.findByText(/this person is not in the list yet/);
+    list = [person('sent')];
+    fireEvent.click(screen.getByTestId('invite-submit'));
+    await waitFor(() => expect(toast).toHaveBeenCalledTimes(1));
+    expect(calls('/users/invite', 'POST')).toBe(1);
+  });
+
   it('a person who was in the list before is no proof: nothing is said of this invitation being sent', async () => {
     list = [person('sent')];
     invite = async () => { throw new TypeError('Failed to fetch'); };

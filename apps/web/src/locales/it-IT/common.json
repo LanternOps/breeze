@@ -3846,7 +3846,7 @@
   "lostAnswer": {
     "reading": "Non è arrivata alcuna risposta, quindi non è noto se il salvataggio sia avvenuto. L'elenco viene letto per verificarlo.",
     "unread": "Non è arrivata alcuna risposta, quindi non è noto se il salvataggio sia avvenuto, e non è stato possibile leggere l'elenco. Verrà riletto quando la connessione sarà ripristinata.",
-    "absent": "Non è arrivata alcuna risposta e la nuova voce non è nell'elenco. I dati inseriti sono ancora qui: salvali di nuovo, oppure controlla ancora l'elenco con Riprova.",
+    "absent": "Non è arrivata alcuna risposta e la nuova voce non è ancora nell'elenco. I dati inseriti sono ancora qui: salvali di nuovo, oppure controlla ancora l'elenco con Riprova.",
     "found": "Non è arrivata alcuna risposta, ma \"{{name}}\" è nell'elenco: il salvataggio è avvenuto.",
     "closed": "Non è arrivata alcuna risposta, quindi non è noto se \"{{name}}\" sia stato salvato. Controlla l'elenco prima di crearlo di nuovo."
   }

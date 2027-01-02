@@ -59,6 +59,16 @@ describe('DeliverableForm: a save without an answer', () => {
     expect(screen.queryByTestId('deliverable-form-lost')).toBeNull();
   });
 
+  it('a row that came after the look is found by the next press, which makes no second one', async () => {
+    create = async () => { throw new TypeError('Failed to fetch'); };
+    await send();
+    await screen.findByText(/the new entry is not in the list yet/);
+    list = [made()];
+    save();
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    expect(posts()).toBe(1);
+  });
+
   it('holds the button, with the reason, until the list could be read', async () => {
     create = async () => { list = [made()]; listFails = true; return new Response('<html>', { status: 504 }); };
     await send();

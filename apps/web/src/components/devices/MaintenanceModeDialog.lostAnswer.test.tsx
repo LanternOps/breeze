@@ -73,6 +73,16 @@ describe('MaintenanceModeDialog: a start without an answer', () => {
     await waitFor(() => expect(onCompleted).toHaveBeenCalledTimes(1));
   });
 
+  it('a window that began after the look is found by the next press, which starts no second one', async () => {
+    start = async () => { throw new TypeError('Failed to fetch'); };
+    await send();
+    await screen.findByText(/the device does not show this maintenance window yet/);
+    until.d1 = inHours(4);
+    press();
+    await waitFor(() => expect(onCompleted).toHaveBeenCalledTimes(1));
+    expect(posts()).toBe(1);
+  });
+
   it('holds the button, with the reason, until the device could be read', async () => {
     start = async () => { until.d1 = inHours(4); readFails = true; return new Response('<html>', { status: 504 }); };
     await send();
