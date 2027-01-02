@@ -36,6 +36,7 @@ vi.mock('../../lib/authScope', () => ({
 }));
 
 const fetchMock = vi.mocked(fetchWithAuth);
+const DEVICE_READER = [{ resource: 'devices', action: 'read' }];
 
 const makeJsonResponse = (payload: unknown, ok = true, status = ok ? 200 : 500): Response =>
   ({
@@ -108,6 +109,7 @@ const confirmOrgChange = () => fireEvent.click(screen.getByTestId('create-ticket
 describe('CreateTicketPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    auth.permissions = DEVICE_READER;
     // Default to partner scope so existing tests behave as before.
     mockGetJwtClaims.mockReturnValue({ scope: 'partner', orgId: null, partnerId: 'p-1' });
     mockUseOrgScope.mockReturnValue({ ready: true, status: 'resolved', scope: 'all', orgId: null, org: null, error: null });
@@ -409,6 +411,34 @@ describe('CreateTicketPage', () => {
       releaseOrgB();
       expect((await submittedBody()).deviceId).toBeUndefined();
       expect(chosenDevice()).toBe('');
+    });
+
+    it('keeps the device while the permissions are still read, and takes it once they allow it', async () => {
+      auth.permissions = undefined;
+      window.history.replaceState(null, '', `#orgId=org-b&deviceId=${DEVICE}`);
+      mockDeviceInOrgB();
+      const { rerender } = render(<CreateTicketPage />);
+      await screen.findByRole('option', { name: 'Org B' });
+      await screen.findByRole('option', { name: 'New user onboarding' });
+      expect(readDevices()).toBe(false);
+      expect(screen.queryByTestId('create-ticket-device-link-failed')).toBeNull();
+      auth.permissions = DEVICE_READER;
+      rerender(<CreateTicketPage />);
+      await waitFor(() => expect(chosenDevice()).toBe(DEVICE));
+      expect(await submittedBody()).toMatchObject({ orgId: 'org-b', deviceId: DEVICE });
+    });
+
+    it('says that the ticket has no device to a person who may not read devices, without asking for them', async () => {
+      auth.permissions = undefined;
+      window.history.replaceState(null, '', `#orgId=org-b&deviceId=${DEVICE}`);
+      mockDeviceInOrgB();
+      const { rerender } = render(<CreateTicketPage />);
+      await screen.findByRole('option', { name: 'New user onboarding' });
+      auth.permissions = [{ resource: 'tickets', action: 'write' }];
+      rerender(<CreateTicketPage />);
+      expect(await screen.findByTestId('create-ticket-device-link-failed')).toBeInTheDocument();
+      expect(await submittedBody()).not.toHaveProperty('deviceId');
+      expect(readDevices()).toBe(false);
     });
 
     it('lets the user clear the prefilled device', async () => {
@@ -1207,15 +1237,13 @@ describe('CreateTicketPage', () => {
 
     it('is not offered to a person who may not read devices', async () => {
       auth.permissions = [{ resource: 'tickets', action: 'write' }];
-      try {
-        mockOptionsApi();
-        render(<CreateTicketPage />);
-        await screen.findByRole('option', { name: 'Org A' });
-        chooseOrg('org-a');
-        expect(screen.queryByTestId('create-ticket-device-open')).toBeNull();
-      } finally {
-        auth.permissions = undefined;
-      }
+      mockOptionsApi();
+      render(<CreateTicketPage />);
+      await screen.findByRole('option', { name: 'Org A' });
+      chooseOrg('org-a');
+      await screen.findByRole('option', { name: 'New user onboarding' });
+      expect(screen.queryByTestId('create-ticket-device-open')).toBeNull();
+      expect(readDevices()).toBe(false);
     });
   });
 
