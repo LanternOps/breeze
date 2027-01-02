@@ -162,6 +162,8 @@
     "tierSaveFor": "Save: risk tier of {{name}}",
     "tierDiscard": "Discard",
     "tierDiscardFor": "Discard: risk tier of {{name}}",
+    "confirmTier": "Confirm tier",
+    "confirmTierFor": "Confirm tier: {{name}}",
     "tierFirst": "Save or discard the risk tier first",
     "tierLeave": "A risk tier you chose is not saved. Leave this page and discard it?",
     "enabledFor": "Enabled: {{name}}",

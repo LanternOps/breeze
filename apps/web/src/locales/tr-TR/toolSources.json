@@ -162,6 +162,8 @@
     "tierSaveFor": "Kaydet: {{name}} risk seviyesi",
     "tierDiscard": "Vazgeç",
     "tierDiscardFor": "Vazgeç: {{name}} risk seviyesi",
+    "confirmTier": "Seviyeyi onayla",
+    "confirmTierFor": "Seviyeyi onayla: {{name}}",
     "tierFirst": "Önce risk seviyesini kaydedin veya değişiklikten vazgeçin",
     "tierLeave": "Seçtiğiniz bir risk seviyesi kaydedilmedi. Bu sayfadan çıkılsın ve seçim atılsın mı?",
     "enabledFor": "Etkin: {{name}}",

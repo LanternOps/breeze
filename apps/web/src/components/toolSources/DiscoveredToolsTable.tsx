@@ -228,10 +228,10 @@ export function DiscoveredToolsTable({
     const noteId = `${selectId}-note`;
     /** The buttons go once the choice is saved or taken back: whoever is on one goes on at the list. */
     const focusSelect = () => document.getElementById(selectId)?.focus();
-    const save = (event: ReactMouseEvent<HTMLButtonElement>) => {
+    const save = (event: ReactMouseEvent<HTMLButtonElement>, tier: ToolTier) => {
       const button = event.currentTarget;
-      if (unsavedChoice === null || isSaving) return;
-      void patch(tool, { tier: unsavedChoice }, () => {
+      if (isSaving) return;
+      void patch(tool, { tier }, () => {
         if (document.activeElement === button) focusSelect();
         dropChoice(tool.id);
       });
@@ -279,7 +279,7 @@ export function DiscoveredToolsTable({
               aria-label={t('tools.tierSaveFor', { name: tool.qualifiedName })}
               aria-disabled={isSaving || undefined}
               className={buttonClass}
-              onClick={save}
+              onClick={(event) => save(event, unsavedChoice)}
             >
               {t('tools.tierSave')}
             </button>
@@ -294,6 +294,19 @@ export function DiscoveredToolsTable({
               {t('tools.tierDiscard')}
             </button>
           </>
+        )}
+        {/* Setting a tier is the review, so the one that is shown can be sent as it is. */}
+        {tool.reviewNeeded && canChange && tool.removedAt === null && unsavedChoice === null && (
+          <button
+            type="button"
+            data-testid={`tool-${surface}-${tool.id}-tier-confirm`}
+            aria-label={t('tools.confirmTierFor', { name: tool.qualifiedName })}
+            aria-disabled={isSaving || undefined}
+            className={buttonClass}
+            onClick={(event) => save(event, tool.tier)}
+          >
+            {t('tools.confirmTier')}
+          </button>
         )}
       </div>
     );

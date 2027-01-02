@@ -162,6 +162,8 @@
     "tierSaveFor": "Guardar: nivel de riesgo de {{name}}",
     "tierDiscard": "Descartar",
     "tierDiscardFor": "Descartar: nivel de riesgo de {{name}}",
+    "confirmTier": "Confirmar nivel",
+    "confirmTierFor": "Confirmar nivel: {{name}}",
     "tierFirst": "Primero guarda o descarta el nivel de riesgo",
     "tierLeave": "Hay un nivel de riesgo elegido sin guardar. ¿Salir de esta página y descartarlo?",
     "enabledFor": "Habilitada: {{name}}",

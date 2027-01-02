@@ -162,6 +162,8 @@
     "tierSaveFor": "Speichern: Risikostufe von {{name}}",
     "tierDiscard": "Verwerfen",
     "tierDiscardFor": "Verwerfen: Risikostufe von {{name}}",
+    "confirmTier": "Stufe bestätigen",
+    "confirmTierFor": "Stufe bestätigen: {{name}}",
     "tierFirst": "Speichern oder verwerfen Sie zuerst die Risikostufe",
     "tierLeave": "Eine gewählte Risikostufe ist nicht gespeichert. Seite verlassen und die Auswahl verwerfen?",
     "enabledFor": "Aktiviert: {{name}}",

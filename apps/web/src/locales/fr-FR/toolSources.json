@@ -162,6 +162,8 @@
     "tierSaveFor": "Enregistrer : niveau de risque de {{name}}",
     "tierDiscard": "Abandonner",
     "tierDiscardFor": "Abandonner : niveau de risque de {{name}}",
+    "confirmTier": "Confirmer le niveau",
+    "confirmTierFor": "Confirmer le niveau : {{name}}",
     "tierFirst": "Enregistrez ou abandonnez d'abord le niveau de risque",
     "tierLeave": "Un niveau de risque choisi n'est pas enregistré. Quitter cette page et l'abandonner ?",
     "enabledFor": "Activé : {{name}}",

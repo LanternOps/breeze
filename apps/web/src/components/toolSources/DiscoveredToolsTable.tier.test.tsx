@@ -175,6 +175,56 @@ describe('the risk tier of a tool', () => {
     expect(patchSourceTool.mock.calls[0]!.slice(1)).toEqual(['s-1', 'a', { tier: 1 }]);
   });
 
+  describe('of a tool that needs review, when the tier that is shown is right', () => {
+    const confirm = (id: string, surface = 'row') => screen.queryByTestId(`tool-${surface}-${id}-tier-confirm`);
+
+    it.each(['row', 'card'])('is confirmed with one button in the %s, and the focus goes on at the list', async (surface) => {
+      const user = userEvent.setup();
+      const request = held();
+      show([tool('a', { tier: 2, reviewNeeded: true })]);
+      const button = confirm('a', surface)!;
+      expect(button).toHaveTextContent('Confirm tier');
+      expect(button).toHaveAccessibleName('Confirm tier: hudu__a');
+      button.focus();
+      await user.keyboard('{Enter}{Enter}');
+      expect(patchSourceTool).toHaveBeenCalledTimes(1);
+      expect(patchSourceTool.mock.calls[0]!.slice(1)).toEqual(['s-1', 'a', { tier: 2 }]);
+      expect(button).toHaveAttribute('aria-disabled', 'true');
+      expect(button).toHaveFocus();
+      await request.answer(tool('a', { tier: 2 }));
+      expect(confirm('a', surface)).toBeNull();
+      expect(screen.getByTestId(`tool-${surface}-a-tier`)).toHaveFocus();
+      expect(screen.getByTestId(`tool-${surface}-a-enabled`)).toBeEnabled();
+    });
+
+    it('keeps the button when the server refuses', async () => {
+      const user = userEvent.setup();
+      patchSourceTool.mockRejectedValueOnce(new ActionError('no', 500));
+      show([tool('a', { reviewNeeded: true })]);
+      await user.click(confirm('a')!);
+      await waitFor(() => expect(confirm('a')).not.toHaveAttribute('aria-disabled'));
+      expect(confirm('a')).toHaveFocus();
+    });
+
+    it('gives way to Save while another tier is chosen', async () => {
+      const user = userEvent.setup();
+      show([tool('a', { reviewNeeded: true })]);
+      await user.selectOptions(tier('a'), '2');
+      expect(confirm('a')).toBeNull();
+      await user.click(discard('a'));
+      expect(confirm('a')).toBeInTheDocument();
+    });
+
+    it('is not offered for a tool without a review, a removed one, or to a person who may only look', () => {
+      const { unmount } = show([tool('a'), tool('b', { reviewNeeded: true, removedAt: '2026-10-16T00:00:00.000Z' })]);
+      expect(confirm('a')).toBeNull();
+      expect(confirm('b')).toBeNull();
+      unmount();
+      show([tool('a', { reviewNeeded: true })], false);
+      expect(confirm('a')).toBeNull();
+    });
+  });
+
   it('drops a choice that was made for an older definition of the tool', async () => {
     const user = userEvent.setup();
     show([tool('a')]);

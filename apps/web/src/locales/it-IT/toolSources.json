@@ -162,6 +162,8 @@
     "tierSaveFor": "Salva: livello di rischio di {{name}}",
     "tierDiscard": "Scarta",
     "tierDiscardFor": "Scarta: livello di rischio di {{name}}",
+    "confirmTier": "Conferma livello",
+    "confirmTierFor": "Conferma livello: {{name}}",
     "tierFirst": "Prima salva o scarta il livello di rischio",
     "tierLeave": "Un livello di rischio scelto non è salvato. Uscire dalla pagina e scartarlo?",
     "enabledFor": "Abilitato: {{name}}",
