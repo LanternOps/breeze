@@ -1,3 +1,5 @@
+import type { SQL } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('./wakeAttempts', () => ({
@@ -352,6 +354,33 @@ describe('dispatchWake target eligibility and MAC ordering', () => {
       ], ['older-agent', 'newer-agent', 'second-agent'], false);
       expect(result).toMatchObject({ ok: true, relayDeviceId: 'newer', network: '192.0.2.0' });
     });
+  });
+
+  // The integration suite (wakeOnLanMacTargeting) has the outcomes on real Postgres.
+  it('leaves VPN tunnels out of every address it reads: target IPv4, target IPv6, relays', async () => {
+    const conditions: string[] = [];
+    const reads = (rows: unknown[]) => {
+      const where = (condition: SQL) => {
+        const { sql, params } = new PgDialect().sqlToQuery(condition);
+        conditions.push(`${sql} ${JSON.stringify(params)}`);
+        return Object.assign(Promise.resolve(rows), { limit: async () => rows, orderBy: async () => rows });
+      };
+      return { from: () => ({ where, innerJoin: () => ({ where }) }) };
+    };
+    const target = [{ id: 'target', orgId: 'org', siteId: 'site', hostname: 'target', status: 'offline', lastSeenAt: null }];
+    const seed = () => selectMock
+      .mockReturnValueOnce(chain(target)).mockReturnValueOnce(chain([networkMac])).mockReturnValueOnce(chain([]));
+
+    seed().mockReturnValue(reads([])); // no IPv4 row, so the IPv6 read follows
+    expect(await dispatchWake('target', 'user')).toMatchObject({ ok: false, code: 'NO_SUBNET' });
+    selectMock.mockReset();
+    seed().mockReturnValueOnce(chain([{ ip: '192.0.2.20', mask: '255.255.255.0', lastSeen: new Date() }])).mockReturnValue(reads([]));
+    expect(await dispatchWake('target', 'user')).toMatchObject({ ok: false, code: 'NO_RELAY' });
+
+    expect(conditions).toHaveLength(3);
+    for (const condition of conditions) {
+      expect(condition).toMatch(/"assignment_type" <> \$\d+.*"vpn"/);
+    }
   });
 
   // Selection runs inside the caller's transaction, so it sees this process's

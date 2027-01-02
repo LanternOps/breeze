@@ -110,27 +110,35 @@ export default function TimerWidget() {
     return () => clearInterval(id);
   }, [timer]);
 
+  // Only a window in which nothing was typed or changed closes by a press beside it, on
+  // the clock or on its ticket: everything else would be lost without a word.
+  const untouched = stopFor !== null && !stopping && description === (stopFor.description ?? '') && billable === stopFor.isBillable;
   useEffect(() => {
-    if (!popoverOpen) return;
+    if (!untouched) return;
     const onDown = (e: MouseEvent) => {
-      if (popoverRef.current && !popoverRef.current.contains(e.target as Node)) setStopFor(null);
+      const pressed = e.target as Node;
+      // The clock closes it by its own click: closed here already, that click would open it again.
+      if (!popoverRef.current?.contains(pressed) && !buttonRef.current?.contains(pressed)) setStopFor(null);
     };
     document.addEventListener('mousedown', onDown);
     return () => document.removeEventListener('mousedown', onDown);
-  }, [popoverOpen]);
+  }, [untouched]);
 
-  // Escape closes the popover and returns focus to the stop button.
+  // Escape closes the popover and returns focus to the stop button. With something
+  // typed or changed, an Escape for a menu or a search box of the page is not for it.
   useEffect(() => {
     if (!popoverOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        closeStop();
-      }
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      const at = document.activeElement;
+      const here = !at || at === document.body || popoverRef.current?.contains(at) || buttonRef.current?.contains(at);
+      if (!untouched && !here) return;
+      e.preventDefault();
+      closeStop();
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [popoverOpen, closeStop]);
+  }, [popoverOpen, closeStop, untouched]);
 
   // Focus the description textarea when the popover opens.
   useEffect(() => {
@@ -143,8 +151,12 @@ export default function TimerWidget() {
   const gone = stopFor !== null && timer?.id !== stopFor.id && !stopping;
   const subject = stopFor !== null && timer?.id === stopFor.id ? timer : stopFor;
 
-  const openStop = () => {
-    if (!timer || stopFor) return;
+  const pressClock = () => {
+    if (stopFor) {
+      if (untouched) closeStop();
+      return;
+    }
+    if (!timer) return;
     setDescription(timer.description ?? '');
     setBillable(timer.isBillable);
     setUnanswered(false);
@@ -190,10 +202,6 @@ export default function TimerWidget() {
   const buttonName = compact && timer
     ? t('longTail.time.TimerWidget.running', { duration: spokenDuration(elapsed) })
     : t('longTail.time.TimerWidget.stopTimer');
-  // The window stays open over the ticket when it holds something that is not saved.
-  const closeUntouched = () => {
-    if (!stopping && !gone && timer && description === (timer.description ?? '') && billable === timer.isBillable) setStopFor(null);
-  };
 
   return (
     // Compact, the window is placed from the edge of the header (`max-md:relative`), not from the button.
@@ -203,7 +211,7 @@ export default function TimerWidget() {
       <button
         type="button"
         ref={buttonRef}
-        onClick={openStop}
+        onClick={pressClock}
         className={compact
           ? 'flex h-9 items-center gap-1 rounded-md border border-primary/40 bg-primary/5 px-1.5 hover:bg-primary/10'
           : 'rounded p-0.5 text-muted-foreground hover:text-destructive'}
@@ -221,7 +229,7 @@ export default function TimerWidget() {
           {compact && (
             <div className="mb-2 flex min-w-0 items-center gap-3 text-sm">
               {!gone && <span className="font-mono tabular-nums">{formatElapsedSeconds(elapsed)}</span>}
-              {ticketLink(subject, 'leading-9 text-primary-ink', closeUntouched)}
+              {ticketLink(subject, 'leading-9 text-primary-ink', () => { if (untouched) setStopFor(null); })}
             </div>
           )}
           <BillingOutcome stamp={subject} overrides={canManageBilling && billable !== subject.isBillable ? { isBillable: billable } : undefined} testId="timer-stop-outcome" />

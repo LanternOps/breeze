@@ -1,4 +1,5 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { afterEach, describe, expect, it, vi, beforeEach } from 'vitest';
+import { i18n, loadLocale } from '@/lib/i18n';
 
 const { fetchWithAuthMock, startAuthenticationMock } = vi.hoisted(() => ({
   fetchWithAuthMock: vi.fn(),
@@ -130,5 +131,31 @@ describe('text-message step-up', () => {
     const [path, init] = fetchWithAuthMock.mock.calls[0]!;
     expect(path).toBe('/auth/mfa/step-up');
     expect(JSON.parse(init.body)).toEqual({ method: 'sms', code: '123456', operation: 'recovery_credential_mint', resource });
+  });
+});
+
+describe('a confirmation that fails, in another language', () => {
+  // The language changes after the module was loaded, as on a page that is already drawn.
+  beforeEach(async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+  });
+  afterEach(async () => { await i18n.changeLanguage('en'); });
+
+  const mint = (method: 'totp' | 'passkey') =>
+    mintStepUpGrant({ operation: 'device_maintenance', reauth: method === 'totp' ? { method, code: '1' } : { method } });
+  const refused = (body: unknown = {}) => ({ ok: false, status: 503, json: async () => body });
+
+  it('says so in that language, and shows a sentence of the server as it came', async () => {
+    fetchWithAuthMock.mockResolvedValue(refused());
+    await expect(mint('totp')).rejects.toThrow('Die Prüfung ist fehlgeschlagen.');
+    await expect(mint('passkey')).rejects.toThrow('Die Passkey-Verifizierung konnte nicht gestartet werden.');
+    await expect(sendStepUpSmsCode()).rejects.toThrow('Es konnte kein Code gesendet werden.');
+    fetchWithAuthMock.mockResolvedValue(ok({}));
+    await expect(mint('totp')).rejects.toThrow('Die Prüfung ist fehlgeschlagen.');
+    fetchWithAuthMock.mockResolvedValue({ ok: true, status: 200, json: async () => { throw new SyntaxError('x'); } });
+    await expect(mint('totp')).rejects.toThrow('Unerwartete Antwort des Servers.');
+    fetchWithAuthMock.mockResolvedValue(refused({ error: 'Sentence of the server' }));
+    await expect(mint('totp')).rejects.toThrow('Sentence of the server');
   });
 });

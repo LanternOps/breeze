@@ -3781,6 +3781,15 @@
       "failed": "konnte nicht verworfen werden"
     }
   },
+  "fleetFindings": {
+    "acknowledged": "Befund bestätigt",
+    "dismissed": "Befund verworfen",
+    "reopened": "Befund wieder geöffnet",
+    "acknowledgeFailed": "Der Befund konnte nicht bestätigt werden",
+    "dismissFailed": "Der Befund konnte nicht verworfen werden",
+    "reopenFailed": "Der Befund konnte nicht wieder geöffnet werden",
+    "mfaRequired": "Die Behebung erfordert Multi-Faktor-Authentifizierung. Aktivieren Sie MFA in Ihren Profil-Sicherheitseinstellungen und versuchen Sie es erneut."
+  },
   "recordPage": {
     "moreActions": "Weitere Aktionen",
     "tabsLabel": "Bereiche dieses Datensatzes",
@@ -3796,7 +3805,13 @@
     "siteObject": "Standort"
   },
   "stepUp": {
-    "codeWrong": "Dieser Code ist falsch. Jeder Code gilt nur einmal. Warten Sie auf den nächsten in Ihrer Authenticator-App und versuchen Sie es erneut."
+    "codeWrong": "Dieser Code ist falsch. Jeder Code gilt nur einmal. Warten Sie auf den nächsten in Ihrer Authenticator-App und versuchen Sie es erneut.",
+    "errors": {
+      "unexpectedResponse": "Unerwartete Antwort des Servers.",
+      "passkeyStart": "Die Passkey-Verifizierung konnte nicht gestartet werden.",
+      "failed": "Die Prüfung ist fehlgeschlagen.",
+      "codeSend": "Es konnte kein Code gesendet werden."
+    }
   },
   "deviceConditionPicker": {
     "search": "Geräte suchen",

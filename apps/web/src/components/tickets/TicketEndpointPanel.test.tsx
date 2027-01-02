@@ -126,6 +126,20 @@ describe('TicketEndpointPanel', () => {
     });
   });
 
+  it('names the user of the active RDP session, not the one whose console session is disconnected', async () => {
+    const base = { loginAt: null, idleMinutes: 0, lastActivityAt: null, updatedAt: null };
+    mockDevice(ONLINE, {
+      sessions: [
+        { ...base, id: 's-1', username: 'jdoe', sessionType: 'console', osSessionId: '1', activityState: 'disconnected' },
+        { ...base, id: 's-2', username: 'asmith', sessionType: 'rdp', osSessionId: '2', activityState: 'active' },
+      ],
+    });
+    render(<TicketEndpointPanel {...baseProps} />);
+
+    await waitFor(() => expect(screen.getByTestId('ticket-endpoint-user')).toHaveTextContent('asmith'));
+    expect(screen.getByTestId('ticket-endpoint-user')).not.toHaveTextContent('jdoe');
+  });
+
   it('online with no one signed in and no alerts says so quietly', async () => {
     mockDevice({ ...ONLINE, pendingReboot: false });
     render(<TicketEndpointPanel {...baseProps} />);

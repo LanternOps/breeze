@@ -2555,7 +2555,7 @@
           "remediate_one": "{{count}} cihazında düzeltme yapın",
           "remediate_other": "{{count}} cihazlarda düzeltme yapın",
           "remediateDisabledReason": "Bu bulguda düzeltilecek cihaz kalmadı.",
-          "acknowledge": "Teşekkür ederim",
+          "acknowledge": "Onayla",
           "dismiss": "Reddet",
           "reopen": "Yeniden aç"
         },
@@ -3781,6 +3781,15 @@
       "failed": "reddedilemedi"
     }
   },
+  "fleetFindings": {
+    "acknowledged": "Bulgu onaylandı",
+    "dismissed": "Bulgu reddedildi",
+    "reopened": "Bulgu yeniden açıldı",
+    "acknowledgeFailed": "Bulgu onaylanamadı",
+    "dismissFailed": "Bulgu reddedilemedi",
+    "reopenFailed": "Bulgu yeniden açılamadı",
+    "mfaRequired": "Düzeltme, çok faktörlü kimlik doğrulama gerektirir. Profil güvenlik ayarlarınızda MFA’yı etkinleştirin ve tekrar deneyin."
+  },
   "recordPage": {
     "moreActions": "Diğer işlemler",
     "tabsLabel": "Bu kaydın bölümleri",
@@ -3796,7 +3805,13 @@
     "siteObject": "site"
   },
   "stepUp": {
-    "codeWrong": "Bu kod yanlış. Her kod yalnızca bir kez geçerlidir; kimlik doğrulama uygulamanızdaki sonraki kodu bekleyip yeniden deneyin."
+    "codeWrong": "Bu kod yanlış. Her kod yalnızca bir kez geçerlidir; kimlik doğrulama uygulamanızdaki sonraki kodu bekleyip yeniden deneyin.",
+    "errors": {
+      "unexpectedResponse": "Sunucudan beklenmeyen yanıt.",
+      "passkeyStart": "Geçiş anahtarı doğrulaması başlatılamadı.",
+      "failed": "Doğrulama başarısız oldu.",
+      "codeSend": "Kod gönderilemedi."
+    }
   },
   "deviceConditionPicker": {
     "search": "Cihaz ara",

@@ -2037,6 +2037,15 @@
       "failedHttp": "{{step}} failed (HTTP {{status}})",
       "failedReason": "{{step}} failed: {{reason}}"
     },
+    "upload": {
+      "errors": {
+        "chunkAnswer": "Upload chunk was acknowledged with an unexpected response body (expected bytesReceived); the upload cannot continue",
+        "otherInstance": "Upload cannot continue: it was started on a different API server instance (the API restarted, or requests are load-balanced across replicas without session affinity). Enable sticky sessions for the API — or run a single replica — then start the upload again.",
+        "noUploadId": "Upload session did not return an uploadId",
+        "stalledResyncs": "Upload could not make progress after repeated resyncs; please retry",
+        "stalled": "Upload could not make progress; please retry"
+      }
+    },
     "addPackageModal": {
       "failedToCreatePackage": "Failed to create package",
       "addPackageError": "Failed to add package",

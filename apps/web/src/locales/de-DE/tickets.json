@@ -352,6 +352,16 @@
     "deleteEntryWithDescription": "Zeiteintrag über {{duration}} von {{tech}} löschen: {{description}}",
     "noteInvoiceCue": "Kunden sehen diese Notiz auf ihrer Rechnung, sofern Ihre Abrechnungseinstellungen Notizen nicht ausblenden."
   },
+  "timerActions": {
+    "noRunningTimer": "Derzeit läuft kein Timer.",
+    "ticketNotFound": "Dieses Ticket existiert nicht mehr.",
+    "approvedImmutable": "Genehmigte Einträge können nur von einem Administrator geändert werden.",
+    "entryRunning": "Es läuft bereits ein Timer. Stoppen Sie ihn zuerst.",
+    "ticketWrongPartner": "Dieses Ticket gehört zu einem anderen Partner.",
+    "started": "Timer gestartet",
+    "stopFailed": "Der Timer konnte nicht gestoppt werden",
+    "entrySaved": "Zeiteintrag gespeichert"
+  },
   "inboundReviewQueue": {
     "title": "Prüfwarteschlange",
     "description": "Unter Quarantäne gestellte (unbekannter Absender) und fehlgeschlagene eingehende E-Mails. In ein Ticket umwandeln oder verwerfen.",
@@ -823,6 +833,7 @@
     "aiDraft": {
       "kindReply": "KI-Antwortentwurf",
       "kindResolutionNote": "KI-Entwurf des Lösungsvermerks",
+      "waiting": "KI-Entwurf wartet",
       "sendAsMe": "Als ich senden",
       "sending": "Wird gesendet…",
       "discard": "Verwerfen",

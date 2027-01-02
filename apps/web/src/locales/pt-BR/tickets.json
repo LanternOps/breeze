@@ -294,7 +294,7 @@
     "partsCount_one": "Peças ({{count}})",
     "partsCount_other": "Peças ({{count}})",
     "starting": "Iniciando…",
-    "startTimer": "Iniciar timer",
+    "startTimer": "Iniciar cronômetro",
     "logTime": "Registrar tempo",
     "minutes": "Minutos",
     "minutesMissing": "Informe os minutos trabalhados, 1 ou mais.",
@@ -324,7 +324,7 @@
     "entriesShown": "As {{shown}} entradas mais recentes de {{total}}",
     "showMoreEntries": "Mostrar mais entradas",
     "toast": {
-      "startTimerFailed": "Falha ao iniciar timer.",
+      "startTimerFailed": "Falha ao iniciar o cronômetro.",
       "logFailed": "Falha ao registrar tempo",
       "logged": "Tempo registrado",
       "logFailedSentence": "Falha ao registrar tempo.",
@@ -351,6 +351,16 @@
     },
     "deleteEntryWithDescription": "Excluir a entrada de tempo de {{duration}} de {{tech}}: {{description}}",
     "noteInvoiceCue": "Os clientes veem esta observação na fatura, a menos que suas configurações de faturamento ocultem observações."
+  },
+  "timerActions": {
+    "noRunningTimer": "Nenhum cronômetro está em andamento.",
+    "ticketNotFound": "Esse chamado não existe mais.",
+    "approvedImmutable": "Entradas aprovadas só podem ser alteradas por um administrador.",
+    "entryRunning": "Já há um cronômetro em andamento. Pare-o primeiro.",
+    "ticketWrongPartner": "Esse chamado pertence a outro parceiro.",
+    "started": "Cronômetro iniciado",
+    "stopFailed": "Falha ao parar o cronômetro",
+    "entrySaved": "Entrada de tempo salva"
   },
   "inboundReviewQueue": {
     "title": "Fila de revisão",
@@ -823,6 +833,7 @@
     "aiDraft": {
       "kindReply": "Resposta gerada por IA",
       "kindResolutionNote": "Nota de resolução gerada por IA",
+      "waiting": "Rascunho de IA pendente",
       "sendAsMe": "Enviar como eu",
       "sending": "Enviando…",
       "discard": "Descartar",

@@ -352,6 +352,16 @@
     "deleteEntryWithDescription": "Supprimer l’entrée de temps de {{duration}} de {{tech}} : {{description}}",
     "noteInvoiceCue": "Les clients voient cette note sur leur facture, sauf si vos paramètres de facturation masquent les notes."
   },
+  "timerActions": {
+    "noRunningTimer": "Aucun minuteur n’est en cours.",
+    "ticketNotFound": "Ce billet n’existe plus.",
+    "approvedImmutable": "Les entrées approuvées ne peuvent être modifiées que par un administrateur.",
+    "entryRunning": "Un minuteur est déjà en cours : arrêtez-le d’abord.",
+    "ticketWrongPartner": "Ce billet appartient à un autre partenaire.",
+    "started": "Minuteur démarré",
+    "stopFailed": "Impossible d’arrêter le minuteur",
+    "entrySaved": "Entrée de temps enregistrée"
+  },
   "inboundReviewQueue": {
     "title": "File de révision",
     "description": "Courriels entrants mis en quarantaine (expéditeur inconnu) ou ayant échoué. Convertissez-les en billets ou ignorez-les.",
@@ -823,6 +833,7 @@
     "aiDraft": {
       "kindReply": "Réponse rédigée par l’IA",
       "kindResolutionNote": "Note de résolution rédigée par l’IA",
+      "waiting": "Brouillon de l’IA en attente",
       "sendAsMe": "Envoyer en mon nom",
       "sending": "Envoi en cours…",
       "discard": "Rejeter",

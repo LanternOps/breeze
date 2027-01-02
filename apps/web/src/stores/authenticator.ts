@@ -5,6 +5,7 @@ import {
   type PublicKeyCredentialRequestOptionsJSON,
 } from '@simplewebauthn/browser';
 import { fetchWithAuth } from './auth';
+import { i18n } from '../lib/i18n';
 import { mintStepUpGrant, StepUpMintError } from '../lib/mfaStepUp';
 import type { ApprovalBatchScope, AssertionProof } from '@breeze/shared';
 
@@ -93,7 +94,7 @@ async function jsonOrThrow(response: Response, fallback: string): Promise<any> {
   try {
     return await response.json();
   } catch {
-    throw new RegisterStepError('Unexpected server response.');
+    throw new RegisterStepError(i18n.t('auth:authenticator.errors.unexpectedResponse'));
   }
 }
 
@@ -123,9 +124,9 @@ async function mintRegisterGrant(reauth: RegisterReauth): Promise<string> {
         method: 'POST',
         body: JSON.stringify(body),
       }),
-      'Verification failed.'
+      i18n.t('auth:authenticator.errors.verificationFailed')
     );
-    if (!data?.registerGrantId) throw new RegisterStepError('Verification failed.');
+    if (!data?.registerGrantId) throw new RegisterStepError(i18n.t('auth:authenticator.errors.verificationFailed'));
     return data.registerGrantId;
   }
 
@@ -141,7 +142,7 @@ async function mintRegisterGrant(reauth: RegisterReauth): Promise<string> {
     // `.code` to map 400/401/403/429), so keep that contract across the
     // delegation.
     throw new RegisterStepError(
-      err instanceof Error ? err.message : 'Verification failed.',
+      err instanceof Error ? err.message : i18n.t('auth:authenticator.errors.verificationFailed'),
       err instanceof StepUpMintError ? err.status : undefined,
       err instanceof StepUpMintError ? err.responseCode : undefined,
     );
@@ -176,7 +177,7 @@ export async function registerApproverDevice(
       method: 'POST',
       body: JSON.stringify({ registerGrantId }),
     }),
-    'Failed to start device registration.'
+    i18n.t('auth:authenticator.errors.registrationStart')
   );
   const optionsJSON: PublicKeyCredentialCreationOptionsJSON =
     optionsData.options ?? optionsData.optionsJSON ?? optionsData;
@@ -188,7 +189,7 @@ export async function registerApproverDevice(
       method: 'POST',
       body: JSON.stringify({ registerGrantId, label, response }),
     }),
-    'Device registration failed.'
+    i18n.t('auth:authenticator.errors.registrationFailed')
   );
 }
 
@@ -197,7 +198,7 @@ export async function listApproverDevices(): Promise<ApproverDevice[]> {
   const response = await fetchWithAuth('/me/approver-devices');
   // Throw on a server error so the caller shows its retry/error state rather
   // than rendering an empty list (fetchWithAuth doesn't throw on non-2xx).
-  if (!response.ok) throw new Error('Failed to load approver devices.');
+  if (!response.ok) throw new Error(i18n.t('auth:authenticator.errors.devicesLoad'));
   // The route returns `{ devices: [...] }` (GET /me/approver-devices). Unwrap
   // it; tolerate a bare array for forward-compat.
   const data = await response.json();
@@ -291,7 +292,7 @@ async function completeAssertionCeremony(
       : undefined;
     const code = typeof challengeData?.code === 'string' ? challengeData.code : undefined;
     throw new AssertionChallengeError(
-      token ?? `Could not start verification (${challengeResponse.status}).`,
+      token ?? i18n.t('auth:authenticator.errors.challengeHttp', { status: challengeResponse.status }),
       challengeResponse.status,
       token,
       offending,
@@ -315,7 +316,7 @@ async function completeAssertionCeremony(
     typeof optionsJSON.challenge !== 'string' ||
     optionsJSON.challenge.length === 0
   ) {
-    throw new Error('Could not start verification: the server returned an unusable challenge.');
+    throw new Error(i18n.t('auth:authenticator.errors.challengeUnusable'));
   }
 
   // No registered approver device → the challenge carries no allowCredentials.
@@ -326,7 +327,7 @@ async function completeAssertionCeremony(
   // (which callers treat as a genuine cancel/abort). P2 is opt-in, not required
   // (enforcement is Phase 4).
   if (!optionsJSON.allowCredentials || optionsJSON.allowCredentials.length === 0) {
-    const err = new Error('No registered approver device');
+    const err = new Error(i18n.t('auth:authenticator.errors.noDevice'));
     err.name = 'NoApproverDeviceError';
     throw err;
   }

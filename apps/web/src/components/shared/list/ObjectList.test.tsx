@@ -2280,6 +2280,9 @@ describe('what the live region says of the rows', () => {
     expect(live()).toBeEmptyDOMElement();
     await act(async () => last().resolve({ rows: fruits(50, 50), total: 120 }));
     expect(live()).toHaveTextContent('51–100 of 120');
+    // Once: the pager of a list with a live region of its own only shows the range.
+    expect(screen.getByTestId('fruit-list-pager-range')).toHaveTextContent('51–100 of 120');
+    expect(screen.getAllByRole('status')).toEqual([live()]);
   });
 
   it('that nothing was found after a search', async () => {

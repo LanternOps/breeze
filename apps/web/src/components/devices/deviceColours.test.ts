@@ -23,7 +23,6 @@ const NOT_CLEAN_YET: string[] = [
   'DeviceCompare.tsx',
   'DeviceEdrGenericSection.tsx',
   'DeviceEdrPanel.tsx',
-  'DeviceEventLogViewer.tsx',
   'DeviceFilesystemTab.tsx',
   'DeviceGroupMenu.tsx',
   'DeviceGroupMenuConfirm.tsx',

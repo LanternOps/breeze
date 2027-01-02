@@ -3781,6 +3781,15 @@
       "failed": "il n’a pas pu être écarté"
     }
   },
+  "fleetFindings": {
+    "acknowledged": "Constat pris en compte",
+    "dismissed": "Constat écarté",
+    "reopened": "Constat rouvert",
+    "acknowledgeFailed": "Impossible de prendre en compte le constat",
+    "dismissFailed": "Impossible d’écarter le constat",
+    "reopenFailed": "Impossible de rouvrir le constat",
+    "mfaRequired": "La remédiation nécessite l’authentification multifacteur. Activez la MFA dans les paramètres de sécurité de votre profil, puis réessayez."
+  },
   "recordPage": {
     "moreActions": "Autres actions",
     "tabsLabel": "Sections de cette fiche",
@@ -3796,7 +3805,13 @@
     "siteObject": "site"
   },
   "stepUp": {
-    "codeWrong": "Ce code est incorrect. Chaque code ne sert qu’une fois : attendez le suivant dans votre application d’authentification et réessayez."
+    "codeWrong": "Ce code est incorrect. Chaque code ne sert qu’une fois : attendez le suivant dans votre application d’authentification et réessayez.",
+    "errors": {
+      "unexpectedResponse": "Réponse inattendue du serveur.",
+      "passkeyStart": "Impossible de démarrer la vérification par clé d’accès.",
+      "failed": "La vérification a échoué.",
+      "codeSend": "Impossible d’envoyer un code."
+    }
   },
   "deviceConditionPicker": {
     "search": "Rechercher des appareils",

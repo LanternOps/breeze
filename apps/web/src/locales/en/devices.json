@@ -463,6 +463,22 @@
   },
   "deviceActions": {
     "lockUnavailable": "Cannot be locked: {{reasons}}",
+    "errors": {
+      "command": "Failed to send device command",
+      "wake": "Failed to send wake command",
+      "bulkCommand": "Failed to send bulk command",
+      "script": "Failed to execute script",
+      "remove": "Failed to remove device",
+      "removalSettings": "Failed to load removal settings",
+      "link": "Failed to link devices",
+      "clearSessions": "Failed to clear sessions",
+      "listSessions": "Failed to list sessions",
+      "maintenance": "Failed to update maintenance mode",
+      "restore": "Failed to restore devices",
+      "purgeStart": "Failed to start the permanent delete",
+      "purgeRead": "Failed to read the permanent-delete run",
+      "forceReboot": "Failed to force reboot the device"
+    },
     "moreActions": "More actions",
     "unavailable": {
       "offline": "Device is offline",

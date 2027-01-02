@@ -463,6 +463,22 @@
   },
   "deviceActions": {
     "lockUnavailable": "Não é possível bloquear: {{reasons}}",
+    "errors": {
+      "command": "Falha ao enviar o comando ao dispositivo",
+      "wake": "Falha ao enviar o comando de ativação (Wake)",
+      "bulkCommand": "Falha ao enviar o comando aos dispositivos",
+      "script": "Falha ao executar o script",
+      "remove": "Falha ao remover o dispositivo",
+      "removalSettings": "Falha ao carregar as configurações de remoção",
+      "link": "Falha ao vincular os dispositivos",
+      "clearSessions": "Falha ao limpar as sessões",
+      "listSessions": "Falha ao listar as sessões",
+      "maintenance": "Falha ao atualizar o modo de manutenção",
+      "restore": "Falha ao restaurar os dispositivos",
+      "purgeStart": "Falha ao iniciar a exclusão permanente",
+      "purgeRead": "Falha ao ler o andamento da exclusão permanente",
+      "forceReboot": "Falha ao forçar a reinicialização do dispositivo"
+    },
     "moreActions": "Mais ações",
     "unavailable": {
       "offline": "O dispositivo está offline",

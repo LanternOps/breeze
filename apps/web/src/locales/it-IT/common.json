@@ -3781,6 +3781,15 @@
       "failed": "non è stato possibile ignorarla"
     }
   },
+  "fleetFindings": {
+    "acknowledged": "Rilevazione presa in carico",
+    "dismissed": "Rilevazione ignorata",
+    "reopened": "Rilevazione riaperta",
+    "acknowledgeFailed": "Impossibile prendere in carico la rilevazione",
+    "dismissFailed": "Impossibile ignorare la rilevazione",
+    "reopenFailed": "Impossibile riaprire la rilevazione",
+    "mfaRequired": "La correzione richiede l’autenticazione a più fattori. Abilita l’MFA nelle impostazioni di sicurezza del tuo profilo, quindi riprova."
+  },
   "recordPage": {
     "moreActions": "Altre azioni",
     "tabsLabel": "Sezioni di questa scheda",
@@ -3796,7 +3805,13 @@
     "siteObject": "sede"
   },
   "stepUp": {
-    "codeWrong": "Questo codice è errato. Ogni codice vale una sola volta: attenda il successivo nell’app di autenticazione e riprovi."
+    "codeWrong": "Questo codice è errato. Ogni codice vale una sola volta: attenda il successivo nell’app di autenticazione e riprovi.",
+    "errors": {
+      "unexpectedResponse": "Risposta imprevista del server.",
+      "passkeyStart": "Impossibile avviare la verifica con passkey.",
+      "failed": "Verifica non riuscita.",
+      "codeSend": "Impossibile inviare un codice."
+    }
   },
   "deviceConditionPicker": {
     "search": "Cerca dispositivi",

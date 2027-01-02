@@ -5930,7 +5930,7 @@
     "failedToRegisterThisDevice": "Impossible d’enregistrer cet appareil",
     "failedToRevokeDevice": "Impossible de révoquer l’appareil",
     "failedToRenameDevice": "Impossible de renommer l’appareil",
-    "failedToLoadApproverDevices": "Impossible de charger les appareils appositeurs",
+    "failedToLoadApproverDevices": "Impossible de charger les appareils d’approbation",
     "saving": "Enregistrement...",
     "save": "Enregistrer",
     "registering": "Enregistrement...",
