@@ -29,11 +29,11 @@ function texts(node: Messages, prefix = ''): Array<[string, string]> {
 }
 
 const WRONG: Record<string, RegExp> = {
-  'de-DE': /Berufsverlauf|Entschlossenheit|Hervorragend|Gleichgewicht/,
-  'es-419': /Historial de Trabajo\b/,
-  'fr-CA': /Historique professionnel|\}\} exceptionnel/,
-  'fr-FR': /Historique professionnel|accouchement|\}\} exceptionnel/,
-  'tr-TR': /^Olağanüstü$|\}\} olağanüstü|Çözünürlük/,
+  'de-DE': /Berufsverlauf|Entschlossenheit|Hervorragend|Gleichgewicht|Schurke|[Ss]tiefel\b|^Umwelt$|Produktkopierstil|OID zählen|^Auf den Herausgeber|Kerndienstleistung/,
+  'es-419': /Historial de Trabajo\b|estilo de copia/,
+  'fr-CA': /Historique professionnel|\}\} exceptionnel|^Voleur$|Comptage des OID/,
+  'fr-FR': /Historique professionnel|accouchement|\}\} exceptionnel|^Voleur$|Comptage des OID/,
+  'tr-TR': /^Olağanüstü$|\}\} olağanüstü|Çözünürlük|^haydut$|^Sahtekar$|^Çevre$|kopyalama stili/,
 };
 
 describe('words taken in the wrong sense', () => {
@@ -49,6 +49,28 @@ describe('words taken in the wrong sense', () => {
     expect(read('de-DE', 'billing', 'invoicesPage.table.balance')).toBe('Restbetrag');
     expect(read('de-DE', 'alerts', 'alertList.resolveAlert')).toBe('Lösen: {{title}}');
     expect(read('de-DE', 'backup', 'deviceBackupTab.jobHistory')).toBe('Auftragsverlauf');
+  });
+
+  // These words are right elsewhere ("Seite" for a page, "Zu" for a recipient), so the text is named by its key.
+  it.each([
+    ['de-DE', 'Alle Standorte', ['discovery:networkChangesPanel.options.allSites', 'billing:contracts.contractEditor.addLine.allSites']],
+    ['de-DE', 'Unbekannter Standort', ['common:longTail.logs.LogSearch.unknownSite']],
+    ['de-DE', 'Standort speichern', ['settings:siteForm.actions.save']],
+    ['de-DE', 'Zuweisung', ['devices:deviceIpHistoryTab.assignment']],
+    ['de-DE', 'Alle Zuweisungen', ['devices:deviceIpHistoryTab.allAssignments']],
+    ['de-DE', 'Dienste', ['remote:remoteToolsPage.tabs.services', 'remote:servicesManager.title']],
+    ['de-DE', 'Editor', ['billing:quotes.workspace.tabs.editor', 'billing:invoiceWorkspace.tabs.editor']],
+    ['de-DE', 'Bis', ['security:pamPamAuditTab.filters.to', 'billing:invoicesPage.dialog.to', 'policies:software.deploymentList.to', 'settings:billablesExport.to']],
+    ['de-DE', 'Genehmigungen', ['security:aiRiskAiRiskDashboard.approvals', 'security:auditBaselinesAuditBaselinesPage.tabs.approvals']],
+    ['tr-TR', 'Başlangıç', ['security:pamPamAuditTab.filters.from', 'billing:invoicesPage.dialog.from', 'policies:software.deploymentList.from', 'settings:billablesExport.from', 'ai:sessionsTab.from']],
+    ['tr-TR', 'Bitiş', ['security:pamPamAuditTab.filters.to', 'billing:invoicesPage.dialog.to', 'policies:software.deploymentList.to', 'settings:billablesExport.to', 'ai:sessionsTab.to']],
+  ])('%s says "%s" where it is meant', (locale, text, keys) => {
+    expect(keys.map((key) => [key, read(locale, ...(key.split(':') as [string, string]))])).toEqual(keys.map((key) => [key, text]));
+  });
+
+  it('the German hint to the tab names the tab as it is called', () => {
+    const tab = read('de-DE', 'security', 'aiRiskAiRiskDashboard.approvals');
+    for (const key of ['credential.reveal', 'credential.revealNeedsFeedAccess']) expect(read('de-DE', 'aiOperator', key)).toContain(`„KI-Governance, ${tab}“`);
   });
 });
 

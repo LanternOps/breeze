@@ -1249,8 +1249,8 @@
       "allStatuses": "Tüm durumlar",
       "flow": "Akış",
       "allFlows": "Tüm akışlar",
-      "from": "Gönderen",
-      "to": "Kime"
+      "from": "Başlangıç",
+      "to": "Bitiş"
     },
     "actions": {
       "exporting": "Dışa aktarılıyor…",

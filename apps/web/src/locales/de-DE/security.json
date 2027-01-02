@@ -56,7 +56,7 @@
     "tabRefused": "„{{tab}}“ kann nicht angezeigt werden: Ihre Rolle erlaubt es nicht, KI-Sitzungen anderer Personen zu lesen. Wenden Sie sich an einen Administrator, wenn Sie den Zugriff brauchen.",
     "aiRiskEngine": "KI-Governance",
     "analytics": "Analytik",
-    "approvals": "Zulassungen",
+    "approvals": "Genehmigungen",
     "denials": "Ablehnungen",
     "discovery": "Tool-Erkennung",
     "proposals": "Skriptvorschläge",
@@ -1250,7 +1250,7 @@
       "flow": "Ablauf",
       "allFlows": "Alle Abläufe",
       "from": "Von",
-      "to": "Zu"
+      "to": "Bis"
     },
     "actions": {
       "exporting": "Exportieren…",
@@ -2768,7 +2768,7 @@
     "tabs": {
       "dashboard": "Dashboard",
       "baselines": "Baselines",
-      "approvals": "Zulassungen"
+      "approvals": "Genehmigungen"
     }
   },
   "auditBaselinesBaselineFormModal": {

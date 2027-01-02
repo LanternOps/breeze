@@ -129,7 +129,7 @@
     "overviewFailed": "Die Backup-Übersicht konnte nicht geladen werden.",
     "usageFailed": "Der Nutzungsverlauf ist derzeit nicht verfügbar.",
     "readinessFailed": "Es konnte nicht geprüft werden, welche Geräte für ein Backup bereit sind.",
-    "activeInstantBoots": "Aktive Sofortstiefel",
+    "activeInstantBoots": "Aktive Sofortstarts",
     "monitorInstantBootSessionsThatAreStillPending": "Überwachen Sie Instant-Boot-Sitzungen, die noch ausstehen oder ausgeführt werden.",
     "tabsNeedOrganization": "Die Tabelle oben umfasst alle Organisationen. Snapshots, Wiederherstellungen, SQL Server, Hyper-V, Tresore, SLA und die übrigen Backup-Registerkarten gelten jeweils für eine Organisation. Wählen Sie eine aus, um sie zu öffnen.",
     "tabNeedsOrganization": "Die Registerkarte {{tab}} gilt jeweils für eine Organisation. Wählen Sie eine aus, um sie zu öffnen."
@@ -1819,7 +1819,7 @@
     "removeGroup": "Gruppe entfernen",
     "groupName": "Gruppenname",
     "unnamedGroup": "Wiederherstellungsgruppe {{number}}",
-    "coreServices": "Kerndienstleistungen",
+    "coreServices": "Kerndienste",
     "estimatedDuration": "Geschätzte Dauer",
     "dependency": "Abhängigkeit",
     "noDependency": "Keine Abhängigkeit",

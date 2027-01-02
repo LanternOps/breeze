@@ -2348,7 +2348,7 @@
         "addTemplate": "Ajouter un modèle",
         "vendor": "Fournisseur",
         "deviceType": "Type d’appareil",
-        "oidCount": "Comptage des OID",
+        "oidCount": "Nombre d’OID",
         "usage": "Utilisation",
         "empty": "Aucun modèle SNMP trouvé.",
         "deleteDialog": {

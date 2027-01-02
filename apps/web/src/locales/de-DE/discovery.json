@@ -400,7 +400,7 @@
       "changed": "geändert",
       "gone": "weg",
       "new": "neu",
-      "rogue": "Schurke"
+      "rogue": "unbekanntes Gerät"
     },
     "alertsSummary": "Warnungen: {{alerts}}",
     "columns": {
@@ -597,7 +597,7 @@
     "noMac": "Keine MAC",
     "notLinked": "Nicht verlinkt",
     "options": {
-      "allSites": "Alle Seiten"
+      "allSites": "Alle Standorte"
     },
     "permissionAcknowledge": "Der Server hat die letzte Bestätigung abgelehnt. Das Bestätigen ist hier deshalb ausgeschaltet. Ihre Rolle darf möglicherweise keine Alarme bestätigen.",
     "permissionLink": "Der Server hat die Verknüpfung des Geräts abgelehnt. Das Verknüpfen ist hier deshalb ausgeschaltet. Ihre Rolle darf möglicherweise keine Geräte ändern.",
@@ -615,7 +615,7 @@
       "device_changed": "Geändert",
       "device_disappeared": "Verschwunden",
       "new_device": "Neues Asset",
-      "rogue_device": "Schurke"
+      "rogue_device": "Unbekanntes Gerät"
     }
   },
   "networkTopologyMap": {

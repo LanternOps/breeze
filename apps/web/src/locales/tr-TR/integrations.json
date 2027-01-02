@@ -1420,7 +1420,7 @@
     "theProviderAccountingIntegrationIsAvailableToPartner": "{{provider}} muhasebe entegrasyonu yalnızca ortak hesaplar için geçerlidir. ",
     "loadingProviderStatus": "{{provider}} durumu yükleniyor… ",
     "reconnectRequired": "Yeniden bağlanma gerekli ",
-    "environment": "Çevre",
+    "environment": "Ortam",
     "invoicePush": "Fatura aktarma",
     "controlWhenIssuedInvoicesAreSentToProvider": "Düzenlenen faturaların {{provider}} hizmetine ne zaman gönderileceğini kontrol edin. ",
     "disconnect": "Bağlantıyı kes ",

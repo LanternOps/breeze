@@ -2825,7 +2825,7 @@
       "website": "Sitio web"
     },
     "defaults": {
-      "aiStyle": "estilo de copia del producto AI",
+      "aiStyle": "Estilo de los textos de productos con IA",
       "aiStyleHelp": "Determina cómo \"Autocompletar desde la web\" y \"Polaco con AI\" escriben nombres de productos y descripciones en cotizaciones, facturas y artículos del catálogo. Déjelo en blanco para el formato predeterminado.",
       "aiStylePlaceholder": "Predeterminado: el nombre del elemento es un nombre breve, genérico y fácil de entender para el cliente (\"Punto de acceso inalámbrico\"); la descripción comienza con el nombre completo del producto y luego incluye viñetas con especificaciones lo suficientemente precisas como para verificar un pedido. Describa su propio estilo aquí para anularlo.",
       "autoTaxHardware": "Artículos de hardware con impuestos automáticos",

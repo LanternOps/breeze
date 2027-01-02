@@ -1420,7 +1420,7 @@
     "theProviderAccountingIntegrationIsAvailableToPartner": "Die {{provider}}-Buchhaltungsintegration ist nur für Partnerkonten verfügbar.",
     "loadingProviderStatus": "{{provider}}-Status wird geladen…",
     "reconnectRequired": "Erneute Verbindung erforderlich",
-    "environment": "Umwelt",
+    "environment": "Umgebung",
     "invoicePush": "Rechnungs-Push",
     "controlWhenIssuedInvoicesAreSentToProvider": "Kontrollieren Sie, wann ausgestellte Rechnungen an {{provider}} gesendet werden.",
     "disconnect": "Trennen",

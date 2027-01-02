@@ -400,7 +400,7 @@
       "changed": "modifié",
       "gone": "Disparu",
       "new": "Nouveau",
-      "rogue": "Voleur"
+      "rogue": "Non autorisé"
     },
     "alertsSummary": "Alertes : {{alerts}}",
     "columns": {
@@ -615,7 +615,7 @@
       "device_changed": "Modifié",
       "device_disappeared": "Disparu",
       "new_device": "Nouvel actif",
-      "rogue_device": "Voleur"
+      "rogue_device": "Non autorisé"
     }
   },
   "networkTopologyMap": {

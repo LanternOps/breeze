@@ -281,7 +281,7 @@
         "quantityInvalid": "Geben Sie eine Menge ein (bis zu 2 Dezimalstellen).",
         "quantityTooLarge": "Die Menge ist zu groß (höchstens 10 Stellen vor dem Dezimalkomma).",
         "siteOptional": "Standort (optional – legt die Geräteanzahl fest)",
-        "allSites": "Alle Seiten",
+        "allSites": "Alle Standorte",
         "linkCatalogItemOptional": "Katalogelement verlinken (optional)",
         "itemFallback": "Artikel",
         "clearCatalogLink": "Katalogverknüpfung aufheben",
@@ -1995,7 +1995,7 @@
       },
       "object": "Angebot",
       "tabs": {
-        "editor": "Herausgeber",
+        "editor": "Editor",
         "preview": "Vorschau",
         "detail": "Detailansicht"
       },
@@ -2528,7 +2528,7 @@
     },
     "object": "Rechnung",
     "tabs": {
-      "editor": "Herausgeber",
+      "editor": "Editor",
       "preview": "Vorschau",
       "detail": "Detailliert"
     },
@@ -2672,7 +2672,7 @@
       "siteOnInvoice": "Standort auf der Rechnung",
       "sourceAria": "Rechnungsquelle",
       "title": "Neue Rechnung",
-      "to": "Zu",
+      "to": "Bis",
       "working": "Arbeiten…",
       "heldForHourBlock_one": "{{count}} Zeiteintrag ({{hours}} Stunden) wird für das Stundenkontingent dieser Organisation zurückgehalten und abgerechnet, sobald der Kontingentzeitraum abgeschlossen ist.",
       "heldForHourBlock_other": "{{count}} Zeiteinträge ({{hours}} Stunden) werden für das Stundenkontingent dieser Organisation zurückgehalten und abgerechnet, sobald der Kontingentzeitraum abgeschlossen ist."
@@ -2825,7 +2825,7 @@
       "website": "Website"
     },
     "defaults": {
-      "aiStyle": "AI-Produktkopierstil",
+      "aiStyle": "KI-Stil für Produkttexte",
       "aiStyleHelp": "Bestimmt, wie „Automatisch aus dem Web ausfüllen“ und „Mit KI optimieren“ Produktnamen und Beschreibungen in Angeboten, Rechnungen und Katalogartikeln formulieren. Für das Standardformat leer lassen.",
       "aiStylePlaceholder": "Standard: Der Artikelname ist ein kurzer, allgemeiner, kundenfreundlicher Name („Wireless Access Point“); Die Beschreibung beginnt mit dem vollständigen Produktnamen, gefolgt von stichpunktartigen Spezifikationen, die präzise genug sind, um eine Bestellung anhand dieser zu überprüfen. Beschreiben Sie hier Ihren eigenen Stil, um ihn zu überschreiben.",
       "autoTaxHardware": "Hardware-Artikel automatisch besteuern",

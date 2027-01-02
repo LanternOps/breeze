@@ -400,7 +400,7 @@
       "changed": "değiştirildi",
       "gone": "gitti",
       "new": "yeni",
-      "rogue": "haydut"
+      "rogue": "yetkisiz"
     },
     "alertsSummary": "Uyarılar: {{alerts}}",
     "columns": {
@@ -615,7 +615,7 @@
       "device_changed": "Değiştirildi",
       "device_disappeared": "Kayboldu",
       "new_device": "Yeni varlık",
-      "rogue_device": "Sahtekar"
+      "rogue_device": "Yetkisiz"
     }
   },
   "networkTopologyMap": {

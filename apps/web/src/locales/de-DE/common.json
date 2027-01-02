@@ -2348,7 +2348,7 @@
         "addTemplate": "Vorlage hinzufügen",
         "vendor": "Anbieter",
         "deviceType": "Gerätetyp",
-        "oidCount": "OID zählen",
+        "oidCount": "Anzahl OIDs",
         "usage": "Nutzung",
         "empty": "Keine SNMP Vorlagen gefunden.",
         "deleteDialog": {
@@ -2892,7 +2892,7 @@
           "message": "Nachricht",
           "eventId": "Ereignis-ID"
         },
-        "unknownSite": "Unbekannte Seite",
+        "unknownSite": "Unbekannter Standort",
         "empty": "Keine Protokolle stimmten mit den aktuellen Filtern überein.",
         "timeRange": "Zeitraum",
         "endIsNow": "Jetzt, bis Sie ein Ende festlegen",

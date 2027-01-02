@@ -2667,12 +2667,12 @@
       "currency": "Para birimi",
       "currencyOrgDefault": "Kuruluş varsayılanı",
       "description": "Faturalandırılmamış çalışmaları bir taslakta birleştirin veya boş bir fatura başlatın.",
-      "from": "Gönderen",
+      "from": "Başlangıç",
       "selectOrganization": "Bir kuruluş seçin…",
       "siteOnInvoice": "Faturadaki site",
       "sourceAria": "Fatura kaynağı",
       "title": "Yeni fatura",
-      "to": "Kime",
+      "to": "Bitiş",
       "working": "Çalışıyor…",
       "heldForHourBlock_one": "{{count}} zaman kaydı ({{hours}} saat) bu kuruluşun saat paketi için bekletiliyor ve paket dönemi kapandığında faturalanacak.",
       "heldForHourBlock_other": "{{count}} zaman kaydı ({{hours}} saat) bu kuruluşun saat paketi için bekletiliyor ve paket dönemi kapandığında faturalanacak."
@@ -2825,7 +2825,7 @@
       "website": "Web sitesi"
     },
     "defaults": {
-      "aiStyle": "AI ürün kopyalama stili",
+      "aiStyle": "Yapay zeka ürün metni stili",
       "aiStyleHelp": "\"Web'den otomatik doldurma\" ve \"Yapay zeka ile cilalama\"nın fiyat tekliflerine, faturalara ve katalog öğelerine ürün adlarını ve açıklamalarını nasıl yazacağını şekillendirir. Varsayılan format için boş bırakın.",
       "aiStylePlaceholder": "Varsayılan: öğe adı kısa, genel, müşteri dostu bir addır (\"Kablosuz Erişim Noktası\"); Açıklama tam ürün adıyla başlar, ardından siparişi doğrulamaya yetecek kadar kesin olan maddeler halinde spesifikasyonlar belirtilir. Geçersiz kılmak için kendi stilinizi burada tanımlayın.",
       "autoTaxHardware": "Donanım öğelerini otomatik olarak vergilendirin",
