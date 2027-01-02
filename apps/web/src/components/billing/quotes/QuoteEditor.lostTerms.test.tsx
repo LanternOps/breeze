@@ -173,6 +173,18 @@ describe('terms of a quote whose save has no answer', () => {
     expect(replaces()).toBeNull();
   });
 
+  it('a second save is lost too: it still says that saving replaces their text', async () => {
+    write = () => { held = 'Net 60'; return lost(); };
+    await type();
+    await waitFor(() => expect(replaces()).toHaveTextContent(REPLACES));
+    await readByAnotherEdit('Footer');
+    write = lost;
+    fireEvent.blur(field());
+    await waitFor(() => expect(messages()).toHaveLength(2));
+    await act(async () => { await new Promise((r) => { setTimeout(r, 30); }); });
+    expect(replaces()).toHaveTextContent(REPLACES);
+  });
+
   it('the lost save arrives late, after more was typed: the newer text stays', async () => {
     write = lost;
     await type();

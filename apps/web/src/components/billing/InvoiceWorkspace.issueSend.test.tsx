@@ -315,4 +315,16 @@ describe('a first e-mail without an answer that the invoice does not show', () =
     await screen.findByTestId('invoice-send-to');
     expect(line()).toHaveTextContent(LINE);
   });
+
+  it('"Issue & send" without an answer, then an Issue that is answered: no e-mail is on its way', async () => {
+    send = lost;
+    await press();
+    await waitFor(() => expect(screen.getByTestId('invoice-issue')).toBeEnabled(), { timeout: 5_000 });
+    send = () => { doc = issued(); return json({ data: {} }); };
+    fireEvent.click(screen.getByTestId('invoice-issue'));
+    fireEvent.click(await screen.findByTestId('invoice-issue-confirm'));
+    fireEvent.click(await screen.findByTestId('invoice-resend'));
+    await screen.findByTestId('invoice-send-to');
+    expect(line()).toBeNull();
+  });
 });

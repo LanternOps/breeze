@@ -20,7 +20,7 @@ const readQuote = async (id: string): Promise<{ quote: Quote; ahead: number } | 
 };
 
 /** What became of a send that the server had nothing to cancel of. */
-async function readFate(id: string, by: 'undo' | 'now'): Promise<Said | null> {
+async function readFate(id: string, by: 'undo' | 'now', notDelivered: (reason: string) => string): Promise<Said | null> {
   let now = await readQuote(id);
   if (now?.quote.status === 'draft' && !now.quote.sendScheduledAt && now.quote.sendEmailReason !== 'schedule_failed') {
     // Someone else's "Send now" may stand between its cancellation and its send.
@@ -37,17 +37,23 @@ async function readFate(id: string, by: 'undo' | 'now'): Promise<Said | null> {
   if (quote.status === 'draft' && Date.parse(quote.sendScheduledAt!) - ahead > Date.now()) {
     return { type: 'warning', message: by === 'undo' ? i18n.t('billing:quotes.actions.undoError') : i18n.t('billing:quotes.actions.sendNowCancelError') };
   }
+  if (quote.status === 'sent' && quote.sendEmailReason) return { type: 'warning', message: notDelivered(quote.sendEmailReason) };
   return by === 'undo'
     ? { type: 'warning', message: i18n.t('billing:quotes.actions.undoTooLate') }
     : { type: 'success', message: i18n.t('billing:quotes.actions.sendNowAlready') };
+}
+
+/** A message with a link to the quote, for a person who is on another page by now. */
+export function sayAway(id: string, said: Said): void {
+  showToast({ ...said, action: { label: i18n.t('billing:quotes.actions.openQuote'), onClick: () => void navigateTo(`/billing/quotes/${id}`) } });
 }
 
 /**
  * The page of the quote was left before it could say what became of a
  * cancellation: a message, which outlives the page, says it with a link.
  */
-export async function sayFateAway(id: string, by: 'undo' | 'now' | 'send', lost: boolean): Promise<void> {
-  const said = (lost || by === 'send' ? null : await readFate(id, by))
+export async function sayFateAway(id: string, by: 'undo' | 'now' | 'send', lost: boolean, notDelivered: (reason: string) => string): Promise<void> {
+  const said = (lost || by === 'send' ? null : await readFate(id, by, notDelivered))
     ?? { type: 'warning' as const, message: by === 'send' ? i18n.t('billing:quotes.actions.sendNotKnownAway') : i18n.t('billing:quotes.actions.cancelNotKnownAway') };
-  showToast({ ...said, action: { label: i18n.t('billing:quotes.actions.openQuote'), onClick: () => void navigateTo(`/billing/quotes/${id}`) } });
+  sayAway(id, said);
 }

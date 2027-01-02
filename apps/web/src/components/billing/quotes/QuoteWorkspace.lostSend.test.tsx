@@ -332,6 +332,49 @@ describe('a cancellation of the send that has no clear answer', () => {
     await waitFor(() => expect(messages()).toEqual(['Send canceled — the quote is still a draft.']));
   });
 
+  it('left during a second Undo: one message, from its answer', async () => {
+    await counting();
+    server.write = lost;
+    await press('quote-send-undo');
+    let answer!: (r: Response) => void;
+    server.write = () => new Promise<Response>((r) => { answer = r; });
+    await press('quote-send-undo');
+    expect(cancels()).toBe(2);
+    cleanup();
+    expect(messages()).toEqual([]);
+    await act(async () => answer(json({ data: { canceled: true } })));
+    expect(messages()).toEqual(['Send canceled — the quote is still a draft.']);
+  });
+
+  it.each([
+    [{ emailed: true }, 'Proposal sent'], [{ emailed: false, emailReason: 'no_billing_contact' }, 'billing contact'],
+  ])('"Send now" goes through after the page was left (%o): a message says what came of it', async (data, words) => {
+    await counting();
+    let answer!: (r: Response) => void;
+    server.write = () => {
+      server.write = () => new Promise<Response>((r) => { answer = r; });
+      return json({ data: { canceled: true } });
+    };
+    await press('quote-send-now');
+    cleanup();
+    await act(async () => answer(json({ data })));
+    expect(messages()).toEqual([expect.stringContaining(words)]);
+  });
+
+  it('the draft is deleted while it is not known: no message with a link to it', async () => {
+    await counting();
+    server.write = lost;
+    hold();
+    await press('quote-send-undo');
+    server.write = () => json({ data: {} });
+    fireEvent.click(screen.getByTestId('quote-actions-menu'));
+    fireEvent.click(await screen.findByTestId('quote-delete-open'));
+    fireEvent.click(await screen.findByTestId('quote-delete-confirm'));
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/billing/quotes'));
+    cleanup();
+    expect(messages().join()).not.toContain('not known');
+  });
+
   it('a refusal: the reason, and a second press asks again', async () => {
     await counting();
     server.write = () => json({ error: 'No right to cancel' }, 403);
@@ -385,6 +428,27 @@ describe('a cancellation of the send that has no clear answer', () => {
     expect(notKnown()).toBeNull();
   });
 
+  it('the second half of "Send now" is slow and a read shows a draft without a schedule: Send waits too', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await counting();
+    let answer!: (r: Response) => void;
+    server.write = () => {
+      server.doc = document_();
+      server.write = () => new Promise<Response>((r) => { answer = r; });
+      return json({ data: { canceled: true } });
+    };
+    await press('quote-send-now');
+    for (let i = 0; i < 32; i += 1) await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+    vi.useRealTimers();
+    expect(screen.getByTestId('quote-send')).toHaveAttribute('aria-disabled', 'true');
+    await press('quote-send');
+    expect(screen.queryByTestId('quote-send-confirm')).toBeNull();
+    server.doc = isSent();
+    await act(async () => answer(json({ data: { emailed: true } })));
+    await waitFor(() => expect(messages()).toEqual([expect.stringContaining('Proposal sent')]));
+    expect(posts()).toBe(1);
+  });
+
   it('a gateway gives up while the server still sends: Send waits for a second look, which finds it', async () => {
     await loseSecondHalf(() => { server.doc = document_(); setTimeout(() => { server.doc = isSent(); }, 1_000); }, () => json(null, 504));
     const button = screen.getByTestId('quote-send');
@@ -434,6 +498,11 @@ describe('a cancellation of the send that has no clear answer', () => {
     it('"nothing to cancel", and it was sent: the quote is read, and the message says so', async () => {
       const said = await leaveWith(() => json({ data: { canceled: false } }), isSent());
       expect(said).toMatch(id === 'quote-send-undo' ? /^Too late to undo/ : /^Already on its way/);
+    });
+
+    it('"nothing to cancel", and it was sent without an e-mail: the message says that', async () => {
+      const said = await leaveWith(() => json({ data: { canceled: false } }), document_({ status: 'sent', sentAt: '2026-06-02T00:00:00Z', sendEmailReason: 'no_billing_contact' }));
+      expect(said).toMatch(/no billing contact|billing contact/i);
     });
 
     it('left while the quote is read: the same message, once', async () => {

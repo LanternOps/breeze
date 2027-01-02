@@ -602,7 +602,7 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
           // Someone else's terms may be there: the page's next read must not put them over the typed text.
           // Ours may still arrive late, and then it is no one else's either.
           lostTerms.current = { sent: terms, before, typed: terms, said: true };
-          setTermsReplace((held.termsAndConditions ?? '') !== before);
+          setTermsReplace((was) => was || (held.termsAndConditions ?? '') !== before);
           markTermsSaved(terms);
           editTerms(terms);
           refresh();
@@ -620,7 +620,8 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
     const { sent, before, typed, said } = lostTerms.current;
     lostTerms.current = null;
     const stored = quote.termsAndConditions ?? '';
-    setTermsReplace(stored !== sent && stored !== before);
+    // Once someone else's, it is so until ours are saved: a second lost save changes nothing.
+    setTermsReplace((was) => stored !== sent && (was || stored !== before));
     if (stored !== sent) {
       // Someone else's terms may have come with that read: the typed text stays, as the message says.
       editTerms(typed);

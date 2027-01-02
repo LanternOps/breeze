@@ -9,7 +9,7 @@ import ReadFailed from '../../shared/ReadFailed';
 import { SECOND_LOOK_MS } from '../shared/secondLook';
 import { gotNoAnswer, LostDraftNotice, useLostDraft } from '../shared/lostDraft';
 import { isDraftOf, readNewestDrafts } from './draftOf';
-import { sayFateAway } from './sendFateAway';
+import { sayAway, sayFateAway } from './sendFateAway';
 import { useReadAgain } from '../shared/useReadAgain';
 import { useMenuKeyboard } from '../shared/menuKeyboard';
 import { parseAddressList, MAX_RECIPIENTS } from '../shared/addressList';
@@ -574,17 +574,21 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
   cancelDoubtRef.current = cancelDoubt;
   /** False once the page was left: what is not said then is said by a message of its own. */
   const onPage = useRef(true);
+  /** An Undo that has no answer yet: it says itself what came of it. */
+  const undoAsked = useRef(false);
+  const notDelivered = useRef((reason: string) => reason);
+  notDelivered.current = (reason) => sendEmailWarningMessage(t, reason, orgName);
   useEffect(() => {
     onPage.current = true;
     return () => {
       onPage.current = false;
       const open = cancelDoubtRef.current;
       cancelDoubtRef.current = null;
-      if (open) void sayFateAway(quote.id, open.by, open.lost);
+      if (open && !undoAsked.current) void sayFateAway(quote.id, open.by, open.lost, notDelivered.current);
     };
   }, [quote.id]);
   const askTheQuote = useCallback(async (by: 'undo' | 'now' | 'send', lost: boolean, retry = false) => {
-    if (!onPage.current) { await sayFateAway(quote.id, by, lost); return; }
+    if (!onPage.current) { await sayFateAway(quote.id, by, lost, notDelivered.current); return; }
     const asked = { by, lost, retry, read: false, settled: false };
     const read = { ...asked, read: true };
     setCancelDoubt(asked);
@@ -632,7 +636,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
         await askTheQuote('now', false);
         return;
       }
-      const result = await runAction<{ data?: { deviceSetDrift?: QuoteDeviceSetDrift[] } }>({
+      const result = await runAction<{ data?: { deviceSetDrift?: QuoteDeviceSetDrift[]; emailed?: boolean; emailReason?: string } }>({
         request: () => sendQuote(quote.id, lastSendOpts),
         errorFallback: t('quotes.actions.sendError'),
         suppressErrorToast: isUnknownOutcome,
@@ -640,6 +644,12 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
         onUnauthorized: UNAUTHORIZED,
       });
       showDeviceSetDriftWarning(t, result?.data?.deviceSetDrift, 'send');
+      if (!onPage.current) {
+        sayAway(quote.id, result?.data?.emailed === false
+          ? { type: 'warning', message: notDelivered.current(result.data.emailReason ?? 'send_failed') }
+          : { type: 'success', message: t('quotes.actions.sendSuccess', { orgName }) });
+        return;
+      }
       // The refresh lands the draft→sent flip; the post-flip effect below
       // surfaces the same honest delivered/not-delivered outcome as a
       // window-expiry send.
@@ -658,7 +668,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
     } finally {
       setSendingNow(false);
     }
-  }, [sendingNow, undoing, stale, cancelDoubt, lastSendOpts, sendRemovals, quote.id, refresh, askTheQuote, onDocumentDone, t]);
+  }, [sendingNow, undoing, stale, cancelDoubt, lastSendOpts, sendRemovals, quote.id, orgName, refresh, askTheQuote, onDocumentDone, t]);
 
   const toParsed = useMemo(() => parseAddressList(sendTo), [sendTo]);
   const ccParsed = useMemo(() => parseAddressList(sendCc), [sendCc]);
@@ -686,7 +696,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
   const toInputRef = useRef<HTMLInputElement>(null);
 
   const send = useCallback(async () => {
-    if (sending || stale || cancelDoubtRef.current?.by === 'send') return;
+    if (sending || sendingNow || stale || cancelDoubtRef.current?.by === 'send') return;
     // The prerequisite IS the click's job: no valid recipients → focus the To
     // field and say why, rather than sitting disabled with no explanation.
     if (!composerValid) {
@@ -785,7 +795,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
     } finally {
       setSending(false);
     }
-  }, [sending, stale, composerValid, resendMode, quote.id, toParsed, ccParsed, sendSubject, sendMessage, includePdf, orgName, refresh, t]);
+  }, [sending, sendingNow, stale, composerValid, resendMode, quote.id, toParsed, ccParsed, sendSubject, sendMessage, includePdf, orgName, refresh, t]);
 
   // Copy the customer-facing accept link without emailing anything — for
   // pasting into a chat/SMS/reply by hand.
@@ -849,6 +859,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
         onUnauthorized: UNAUTHORIZED,
       });
       setDelOpen(false);
+      setCancelDoubt(null); // nothing is left to say about its send
       onDocumentDone?.();
       void navigateTo('/billing/quotes');
     } catch (err) {
@@ -1126,6 +1137,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
   const undoSend = useCallback(async (retry = false): Promise<boolean> => {
     if (undoing || sendingNow || (cancelDoubtRef.current && (!cancelDoubtRef.current.read || cancelDoubtRef.current.by === 'send'))) return false;
     setUndoing(true);
+    undoAsked.current = true;
     try {
       const result = await runAction<{ data?: { canceled?: boolean } }>({
         request: () => cancelScheduledSend(quote.id),
@@ -1134,8 +1146,11 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
         parseSuccess: requireApiAnswer,
         onUnauthorized: UNAUTHORIZED,
       });
+      undoAsked.current = false;
       undoNotice.current?.finish();
-      if (result?.data?.canceled) {
+      if (result?.data?.canceled && !onPage.current) {
+        sayAway(quote.id, { type: 'success', message: t('quotes.actions.undoSuccess') });
+      } else if (result?.data?.canceled) {
         setCancelDoubt(null);
         setLastSendOpts(null);
         showToast({ message: t('quotes.actions.undoSuccess'), type: 'success' });
@@ -1145,6 +1160,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
       }
       return true;
     } catch (err) {
+      undoAsked.current = false;
       if (gotNoAnswer(err)) {
         undoNotice.current?.finish();
         await askTheQuote('undo', true, retry);
@@ -1237,8 +1253,8 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
     : 'inline-flex w-full items-center justify-center rounded-md px-4 py-2 text-sm font-medium';
 
   const canSend = can('quotes', 'send') && isDraft;
-  /** "Send now" lost its answer: the same quote is not offered for sending until that is known. */
-  const nowOnWay = cancelDoubt?.by === 'send';
+  /** "Send now" is at work or lost its answer: the same quote is not offered for sending until that is known. */
+  const nowOnWay = sendingNow || cancelDoubt?.by === 'send';
   // Accepting on a customer's behalf is offered for exactly the statuses the
   // server will accept (services/quoteAcceptService.ts): a draft is claimed to
   // sent inline, an expired or declined quote needs Revise instead. Hidden —
@@ -1377,6 +1393,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
             }
             title={
               isEmpty ? t('quotes.actions.emptyHint')
+                : sendingNow ? t('quotes.actions.sending')
                 : nowOnWay ? t('quotes.actions.sendNotKnown')
                 : heldReason === 'stale' ? t('quotes.actions.staleHint')
                 : heldReason === 'saving' ? t('quotes.actions.savingTitle')
@@ -1394,8 +1411,8 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
                 while something WILL complete: an in-flight send or a queued
                 click awaiting quiescence. Spinning on bare `savePending` meant a
                 field left dirty by a failed save spun forever. */}
-            {(sending || queued?.action === 'send') && <QueuedSpinner />}
-            <span className={sending || queued?.action === 'send' ? 'opacity-30' : ''}>
+            {(sending || sendingNow || queued?.action === 'send') && <QueuedSpinner />}
+            <span className={sending || sendingNow || queued?.action === 'send' ? 'opacity-30' : ''}>
               {t('quotes.actions.sendProposal')}
             </span>
           </button>

@@ -191,6 +191,7 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
     const answer = sourceAnswer.current;
     setIssuing(true);
     setMailRefused(null);
+    setMailLost(false);
     setResendOpen(false);
     let done = false;
     let askAgain = false;
