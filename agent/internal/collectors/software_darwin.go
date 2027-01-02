@@ -5,7 +5,6 @@ package collectors
 import (
 	"encoding/json"
 	"log/slog"
-	"strings"
 	"time"
 )
 
@@ -23,6 +22,8 @@ type applicationInfo struct {
 	ObtainedFrom string `json:"obtained_from"`
 	Path         string `json:"path"`
 	LastModified string `json:"lastModified"`
+	// SignedBy is the certificate chain, leaf first.
+	SignedBy json.RawMessage `json:"signed_by"`
 }
 
 // CollectObservation retrieves installed software and source-completeness evidence.
@@ -64,7 +65,7 @@ func (c *SoftwareCollector) CollectObservation() (SoftwareInventoryObservationV2
 		item := SoftwareItem{
 			Name:            app.Name,
 			Version:         app.Version,
-			Vendor:          normalizeVendor(app.ObtainedFrom),
+			Vendor:          macOSVendor(app.ObtainedFrom, app.SignedBy),
 			InstallLocation: app.Path,
 			InstallDate:     parseInstallDate(app.LastModified),
 		}
@@ -74,25 +75,6 @@ func (c *SoftwareCollector) CollectObservation() (SoftwareInventoryObservationV2
 
 	result.Items = software
 	return buildSoftwareObservation(c.collectorVersion, []softwareSourceResult{result}, c.now, c.newObservationID), nil
-}
-
-// normalizeVendor converts obtained_from values to human-readable vendor strings
-func normalizeVendor(obtainedFrom string) string {
-	switch strings.ToLower(obtainedFrom) {
-	case "apple":
-		return "Apple"
-	case "mac_app_store", "mac app store":
-		return "Mac App Store"
-	case "identified_developer", "identified developer":
-		return "Identified Developer"
-	case "unknown":
-		return "Unknown"
-	default:
-		if obtainedFrom == "" {
-			return ""
-		}
-		return obtainedFrom
-	}
 }
 
 // parseInstallDate attempts to parse the lastModified date from system_profiler
