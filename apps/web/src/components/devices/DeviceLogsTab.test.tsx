@@ -37,6 +37,12 @@ describe('DeviceLogsTab', () => {
     expect(screen.getByLabelText('End Date')).toBeInTheDocument();
   });
 
+  it.each([['Level', 'device-logs-level-select'], ['Category', 'device-logs-category-select']])('names the filter %s', async (name, testId) => {
+    render(<DeviceLogsTab deviceId="device-1" />);
+    await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalled());
+    expect(screen.getByRole('combobox', { name })).toBe(screen.getByTestId(testId));
+  });
+
   it.each([null, {}, { eventId: 1058, logName: 'System' }])(
     'expands the complete message and collapses it again with details %j',
     async (details) => {

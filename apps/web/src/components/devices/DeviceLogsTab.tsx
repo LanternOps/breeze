@@ -328,12 +328,13 @@ export default function DeviceLogsTab({
             </button>
           )}
         </div>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
           <div>
-            <label className="mb-1 block text-xs text-muted-foreground">
+            <label htmlFor="device-logs-level" className="mb-1 block text-xs text-muted-foreground">
               {t("deviceLogsTab.level")}
             </label>
             <select
+              id="device-logs-level"
               data-testid="device-logs-level-select"
               value={levelFilter}
               onChange={(e) => edit({ logLevel: e.target.value })}
@@ -348,10 +349,11 @@ export default function DeviceLogsTab({
             </select>
           </div>
           <div>
-            <label className="mb-1 block text-xs text-muted-foreground">
+            <label htmlFor="device-logs-category" className="mb-1 block text-xs text-muted-foreground">
               {t("deviceLogsTab.category")}
             </label>
             <select
+              id="device-logs-category"
               data-testid="device-logs-category-select"
               value={categoryFilter}
               onChange={(e) => edit({ logCategory: e.target.value })}
