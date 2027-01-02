@@ -43,6 +43,8 @@ import {
   resolveScopedOrgId,
   type AuthScopeContext,
   type SoftwareVersionInsert,
+  CATALOG_MOVED_OR_REMOVED,
+  lockSoftwareCatalogForWrite,
 } from './softwareVersionShared';
 
 /**
@@ -553,6 +555,10 @@ export async function prepareSoftwareVersionCreate<D>(params: {
     return { ok: false, status: 403, body: { error: BUILTIN_PACKAGE_IMMUTABLE } };
   }
 
+  // Before the version turn-taking lock below: every writer takes them in this order.
+  if (!await lockSoftwareCatalogForWrite(catalogItem)) {
+    return { ok: false, status: 409, body: { error: CATALOG_MOVED_OR_REMOVED } };
+  }
   const duplicate = await claimVersionOrRefuse(catalogItem.id, payload.version, payload.architecture);
   if (duplicate) return duplicate;
 
@@ -661,6 +667,10 @@ export async function prepareSoftwareVersionUpdate<D>(params: {
   // scripts); neither editing nor re-promoting one is the caller's call.
   if (isImmutableBuiltin(catalogItem, auth)) {
     return { ok: false, status: 403, body: { error: BUILTIN_PACKAGE_IMMUTABLE } };
+  }
+
+  if (!await lockSoftwareCatalogForWrite(catalogItem)) {
+    return { ok: false, status: 409, body: { error: CATALOG_MOVED_OR_REMOVED } };
   }
 
   const [existingVersion] = await db.select().from(softwareVersions)

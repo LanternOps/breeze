@@ -68,7 +68,8 @@ import {
   resolveScopedOrgId,
   setLatestSoftwareVersion,
   insertLatestSoftwareVersion,
-  lockSoftwareCatalogForVersionInsert,
+  lockSoftwareCatalogForWrite,
+  CATALOG_MOVED_OR_REMOVED,
 } from '../services/softwareVersionShared';
 import {
   BUILTIN_PACKAGE_IMMUTABLE,
@@ -94,6 +95,7 @@ import {
   updateVersionSchema,
 } from '../services/softwareCatalogOps';
 import { softwarePackageObjectKey, uploadOwnerOf } from '../services/softwareUploadOwner';
+import { makeCatalogItemPartnerWide, partnerOfOrganization } from '../services/softwareCatalogOwnership';
 import {
   DEPLOYMENT_RESULT_STATUSES,
   cancelDeploymentSchema,
@@ -538,6 +540,7 @@ softwareRoutes.patch(
     }
     const denied = authorizeCatalogItemWrite(auth, existing, c.req.query('orgId'));
     if (denied) return c.json({ error: denied.error }, denied.status);
+    if (!await lockSoftwareCatalogForWrite(existing)) return c.json({ error: CATALOG_MOVED_OR_REMOVED }, 409);
 
     const [updated] = await db.update(softwareCatalog)
       .set(payload)
@@ -554,6 +557,67 @@ softwareRoutes.patch(
     });
 
     return c.json({ data: updated });
+  }
+);
+
+// POST /catalog/:id/make-partner-wide - Move an organization's package to its partner (#15261)
+softwareRoutes.post(
+  '/catalog/:id/make-partner-wide',
+  requireScope('partner', 'system'),
+  requireSoftwareWrite,
+  requireMfa(),
+  zValidator('param', catalogIdParamSchema),
+  async (c) => {
+    const auth = c.get('auth');
+    const { id } = c.req.valid('param');
+
+    const [existing] = await db.select().from(softwareCatalog)
+      .where(and(eq(softwareCatalog.id, id), activeCatalog));
+    if (!existing) return c.json({ error: 'Catalog item not found' }, 404);
+    if (existing.integrationProvider !== null || existing.builtinPackageKey !== null) {
+      return c.json({ error: BUILTIN_PACKAGE_IMMUTABLE }, 403);
+    }
+    const denied = authorizeCatalogItemWrite(auth, existing, c.req.query('orgId'));
+    if (denied) return c.json({ error: denied.error }, denied.status);
+    const partnerWideDenied = 'Partner-wide packages require full partner org access (orgAccess must be "all")';
+    if (!canManagePartnerWidePolicies(auth)) return c.json({ error: partnerWideDenied }, 403);
+    if (existing.orgId === null) return c.json({ error: 'This package is already partner-wide' }, 409);
+
+    const partnerId = await partnerOfOrganization(existing.orgId);
+    if (!partnerId || (auth.scope !== 'system' && auth.partnerId !== partnerId)) {
+      return c.json({ error: 'Catalog item not found' }, 404);
+    }
+
+    const result = await makeCatalogItemPartnerWide({
+      auth,
+      id,
+      orgId: existing.orgId,
+      partnerId,
+      denyUnlessDevicesExecute: () => denyUnlessDevicesExecute(c),
+    });
+    switch (result.kind) {
+      case 'not_found':
+        return c.json({ error: 'Catalog item not found' }, 404);
+      case 'partner_wide_denied':
+        return c.json({ error: partnerWideDenied }, 403);
+      case 'upload_active':
+        return c.json({ error: 'An installer is still uploading to this package. Try again when it has finished.' }, 409);
+      case 'name_taken':
+        return c.json({ error: `A partner-wide package named "${result.name}" already exists. Rename one of them first.` }, 409);
+      case 'scripts_denied':
+        return result.response;
+    }
+
+    writeRouteAudit(c, {
+      orgId: existing.orgId,
+      action: 'software.catalog.make_partner_wide',
+      resourceType: 'software_catalog_item',
+      resourceId: id,
+      resourceName: existing.name,
+      details: { previousOrgId: existing.orgId, partnerId },
+    });
+
+    return c.json({ data: result.item });
   }
 );
 
@@ -890,10 +954,8 @@ softwareRoutes.post(
       const fileSize = file.fileSize;
 
       // Do not write object bytes unless the catalog parent is still live,
-      // and keep deletion serialized until the version FK is committed.
-      if (!await lockSoftwareCatalogForVersionInsert(catalogId)) {
-        return c.json({ error: 'Catalog item not found' }, 404);
-      }
+      // and hold it against deletion and an owner change until the version commits.
+      if (!await lockSoftwareCatalogForWrite(catalogItem)) return c.json({ error: CATALOG_MOVED_OR_REMOVED }, 409);
 
       // Generate version ID for S3 key path
       const versionId = randomUUID();
@@ -1133,6 +1195,8 @@ softwareRoutes.post(
         eq(softwareVersions.catalogId, id),
       ));
     if (!existingVersion) return c.json({ error: 'Version not found' }, 404);
+
+    if (!await lockSoftwareCatalogForWrite(catalogItem)) return c.json({ error: CATALOG_MOVED_OR_REMOVED }, 409);
 
     const promotedVersion = await db.transaction(async (tx) => {
       return setLatestSoftwareVersion(tx, id, versionId);

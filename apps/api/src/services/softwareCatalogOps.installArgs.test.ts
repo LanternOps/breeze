@@ -17,7 +17,8 @@ const h = vi.hoisted(() => ({
 
 vi.mock('../db', () => ({
   db: {
-    execute: vi.fn(async () => []),
+    // Answers the package lock; the version turn-taking lock ignores the result.
+    execute: vi.fn(async () => [{ id: 'locked' }]),
     select: vi.fn(() => ({
       from: () => ({
         where: () => Object.assign(Promise.resolve(h.existingVersion ? [h.existingVersion] : []), { limit: async () => [] }),

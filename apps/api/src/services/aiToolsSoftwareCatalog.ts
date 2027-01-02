@@ -38,6 +38,8 @@ import {
 import { importPackageSchema, installMethodBodySchema, installMethodPatchSchema, validatePackageIdForKind } from './softwareInstallMethodSchemas';
 import {
   authorizeCatalogItemRead, insertLatestSoftwareVersion, resolveScopedOrgId, setLatestSoftwareVersion,
+  CATALOG_MOVED_OR_REMOVED,
+  lockSoftwareCatalogForWrite,
 } from './softwareVersionShared';
 import { pgErrorCode, isPgForeignKeyViolationCode } from '../utils/pgErrors';
 import { SOFTWARE_CATALOG_ACTIONS } from './aiToolSchemasSoftware';
@@ -125,6 +127,8 @@ async function writableItem(auth: AuthContext, catalogId: string, orgId: string 
   }
   const denied = authorizeCatalogItemWrite(auth, item, orgId);
   if (denied) return denied.status === 404 ? notFound('Catalog item') : jsonError(denied.error, 'ACCESS_DENIED');
+  // Every caller of this writes to the package next.
+  if (!await lockSoftwareCatalogForWrite(item)) return jsonError(CATALOG_MOVED_OR_REMOVED, 'CONFLICT');
   return item;
 }
 

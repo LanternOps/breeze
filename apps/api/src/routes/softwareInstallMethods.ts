@@ -20,7 +20,12 @@ import { softwareCatalog, softwareInstallMethods } from '../db/schema';
 import { authMiddleware, requireMfa, requirePermission, requireScope, type AuthContext } from '../middleware/auth';
 import { writeRouteAudit } from '../services/auditEvents';
 import { PERMISSIONS } from '../services/permissions';
-import { resolveScopedOrgId, type AuthScopeContext } from '../services/softwareVersionShared';
+import {
+  resolveScopedOrgId,
+  lockSoftwareCatalogForWrite,
+  CATALOG_MOVED_OR_REMOVED,
+  type AuthScopeContext,
+} from '../services/softwareVersionShared';
 import { pgErrorCode, isPgForeignKeyViolationCode } from '../utils/pgErrors';
 import { canManagePartnerWidePolicies } from '../services/partnerWideAccess';
 import {
@@ -137,6 +142,7 @@ softwareInstallMethodRoutes.post(
     if (item.integrationProvider !== null || item.builtinPackageKey != null) {
       return c.json({ error: 'Built-in packages cannot carry install methods' }, 400);
     }
+    if (!await lockSoftwareCatalogForWrite(item)) return c.json({ error: CATALOG_MOVED_OR_REMOVED }, 409);
     const payload = c.req.valid('json');
     try {
       // Savepoint around the insert only (#11203): the caught unique violation
@@ -202,6 +208,8 @@ softwareInstallMethodRoutes.patch(
     const updates: { packageId?: string; enabled?: boolean } = {};
     if (payload.packageId !== undefined) updates.packageId = payload.packageId;
     if (payload.enabled !== undefined) updates.enabled = payload.enabled;
+
+    if (!await lockSoftwareCatalogForWrite(item)) return c.json({ error: CATALOG_MOVED_OR_REMOVED }, 409);
 
     const [method] = await db.update(softwareInstallMethods)
       .set(updates)
@@ -293,6 +301,8 @@ softwareInstallMethodRoutes.delete(
     if (siteDenied) return c.json(siteDenied.body, siteDenied.status);
     const existing = await loadInstallMethod(item.id, c.req.param('methodId')!);
     if (!existing) return c.json({ error: 'Install method not found' }, 404);
+
+    if (!await lockSoftwareCatalogForWrite(item)) return c.json({ error: CATALOG_MOVED_OR_REMOVED }, 409);
 
     try {
       // Savepoint so the caught FK violation cannot poison the request
