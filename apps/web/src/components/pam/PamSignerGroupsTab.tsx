@@ -1,5 +1,5 @@
 import '@/lib/i18n';
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { Plus, ShieldCheck, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
@@ -12,6 +12,7 @@ import { Dialog } from '../shared/Dialog';
 import ReadFailed from '../shared/ReadFailed';
 import SiteLimitNotice from '../shared/SiteLimitNotice';
 import { ReadRegion } from '../shared/states';
+import { useListFocus } from '../shared/list/useListFocus';
 import { readListBody, rowsIn } from '../security/readListBody';
 import DeleteSignerGroupDialog from './DeleteSignerGroupDialog';
 import { useLiveRead, type OnRead } from './useLiveRead';
@@ -71,6 +72,8 @@ export default function PamSignerGroupsTab({ liveTick = 0, onRead }: { liveTick?
     liveTick,
     onRead,
   );
+  const listRef = useRef<HTMLDivElement>(null);
+  useListFocus(listRef, t('pamPamPage.tabs.signerGroups'));
 
   return (
     <div className="space-y-4">
@@ -95,6 +98,7 @@ export default function PamSignerGroupsTab({ liveTick = 0, onRead }: { liveTick?
       </div>
 
       {siteLimited && <SiteLimitNotice about="signerGroups" />}
+      <div ref={listRef}>
       <ReadRegion
         read={read}
         label={t('pamPamPage.tabs.signerGroups')}
@@ -139,6 +143,7 @@ export default function PamSignerGroupsTab({ liveTick = 0, onRead }: { liveTick?
                 <tr
                   key={group.id}
                   className={rowClass}
+                  data-focus-row={group.id}
                   data-testid={`pam-signer-group-row-${group.id}`}
                 >
                   <td className={tdClass}>
@@ -176,6 +181,7 @@ export default function PamSignerGroupsTab({ liveTick = 0, onRead }: { liveTick?
                           type="button"
                           onClick={() => setEditing(group)}
                           data-testid={`pam-signer-group-edit-${group.id}`}
+                          aria-label={`${t('common:actions.edit')}: ${group.name}`}
                           className={btnOutlineClass}
                         >
                           {t('common:actions.edit', { defaultValue: 'Edit' })}
@@ -186,6 +192,7 @@ export default function PamSignerGroupsTab({ liveTick = 0, onRead }: { liveTick?
                           type="button"
                           onClick={() => setDeleteTarget(group)}
                           data-testid={`pam-signer-group-delete-${group.id}`}
+                          aria-label={`${t('common:actions.delete')}: ${group.name}`}
                           className={btnOutlineDestructiveClass}
                         >
                           {t('common:actions.delete', { defaultValue: 'Delete' })}
@@ -202,6 +209,7 @@ export default function PamSignerGroupsTab({ liveTick = 0, onRead }: { liveTick?
       </div>
         )}
       </ReadRegion>
+      </div>
 
       {canManage && deleteTarget && (
         <DeleteSignerGroupDialog

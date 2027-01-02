@@ -11,6 +11,8 @@ import { useOrgStore } from '../../stores/orgStore';
 import { runAction, ActionError } from '../../lib/runAction';
 import { navigateTo } from '@/lib/navigation';
 import { showToast } from '../shared/Toast';
+import { useListFocus } from '../shared/list/useListFocus';
+import { useUnsavedGuard } from '../settings/partnerSettings/useUnsavedGuard';
 import ReadFailed from '../shared/ReadFailed';
 import SiteLimitNotice from '../shared/SiteLimitNotice';
 import { ErrorState, OrgRequiredState, ReadRegion, useRead } from '../shared/states';
@@ -24,6 +26,7 @@ import {
   EmptyState,
   Switch,
   actionsClass,
+  btnGhostClass,
   btnOutlineClass,
   btnOutlineDestructiveClass,
   btnPrimaryClass,
@@ -64,6 +67,7 @@ export default function PamRulesTab({ liveTick = 0, onRead }: { liveTick?: numbe
   // Org default verdict for an elevation matching no policy and no rule. Shown
   // only once it was read: until then, and after a failed read, it is null.
   const [defaultVerdict, setDefaultVerdict] = useState<PamUnmatchedVerdict | null>(null);
+  const [verdictDraft, setVerdictDraft] = useState<PamUnmatchedVerdict | null>(null);
   const [verdictFailed, setVerdictFailed] = useState(false);
   const [verdictAttempt, setVerdictAttempt] = useState(0);
   // The setting belongs to one organization. With several in view there is none
@@ -79,6 +83,7 @@ export default function PamRulesTab({ liveTick = 0, onRead }: { liveTick?: numbe
 
   useEffect(() => {
     setDefaultVerdict(null);
+    setVerdictDraft(null);
     setVerdictFailed(false);
     if (!verdictReadable) return;
     const controller = new AbortController();
@@ -102,11 +107,16 @@ export default function PamRulesTab({ liveTick = 0, onRead }: { liveTick?: numbe
     return () => controller.abort();
   }, [verdictKey, verdictReadable]);
 
-  const changeDefaultVerdict = async (next: PamUnmatchedVerdict) => {
-    if (savingDefault) return;
-    const prev = defaultVerdict;
+  // A choice is a draft until Save: an arrow key on the closed list changes it at each step.
+  const mayChangeVerdict = canManage && !siteLimited;
+  const chosenVerdict = (mayChangeVerdict && verdictDraft) || defaultVerdict;
+  const verdictChanged = chosenVerdict !== defaultVerdict;
+  useUnsavedGuard(verdictChanged, t('pamPamRulesTab.defaultVerdict.unsavedConfirm'));
+
+  const saveDefaultVerdict = async () => {
+    if (savingDefault || !verdictChanged || chosenVerdict === null) return;
+    const next = chosenVerdict;
     const key = verdictKey;
-    setDefaultVerdict(next);
     setSavingDefault(true);
     try {
       await runAction({
@@ -125,10 +135,12 @@ export default function PamRulesTab({ liveTick = 0, onRead }: { liveTick?: numbe
         onUnauthorized: () => void navigateTo('/login', { replace: true }),
       });
       // The organization may have been left and read again before the save landed.
-      if (verdictKeyRef.current === key) setDefaultVerdict(next);
+      if (verdictKeyRef.current === key) {
+        setDefaultVerdict(next);
+        setVerdictDraft(null);
+      }
     } catch (err) {
-      // Roll back the optimistic change on failure, unless another organization's value is shown by now.
-      if (verdictKeyRef.current === key) setDefaultVerdict(prev);
+      // The choice stays, to be sent again or discarded.
       if (err instanceof ActionError && err.status === 401) return;
       if (!(err instanceof ActionError)) {
         showToast({
@@ -153,6 +165,9 @@ export default function PamRulesTab({ liveTick = 0, onRead }: { liveTick?: numbe
     liveTick,
     onRead,
   );
+
+  const listRef = useRef<HTMLDivElement>(null);
+  useListFocus(listRef, t('pamPamPage.tabs.rules'));
 
   // A rule that came later can need a name that came later too: each such id is looked up once more.
   const lookedUp = useRef(new Set<string>());
@@ -310,11 +325,12 @@ export default function PamRulesTab({ liveTick = 0, onRead }: { liveTick?: numbe
               </label>
               <select
                 id="pam-default-unmatched-verdict"
-                value={defaultVerdict}
-                onChange={(e) => void changeDefaultVerdict(e.target.value as PamUnmatchedVerdict)}
-                disabled={savingDefault || !canManage || siteLimited}
+                value={chosenVerdict ?? defaultVerdict}
+                onChange={(e) => { if (!savingDefault) setVerdictDraft(e.target.value as PamUnmatchedVerdict); }}
+                disabled={!mayChangeVerdict}
+                aria-disabled={savingDefault || undefined}
                 data-testid="pam-default-unmatched-verdict"
-                className={`${selectClass} disabled:opacity-50`}
+                className={`${selectClass} disabled:opacity-50 aria-disabled:opacity-50`}
               >
                 <option value="require_approval">
                   {t('pamPamRulesTab.defaultVerdict.requireApproval', { defaultValue: 'Require approval' })}
@@ -323,6 +339,30 @@ export default function PamRulesTab({ liveTick = 0, onRead }: { liveTick?: numbe
                   {t('pamPamRulesTab.defaultVerdict.autoDeny', { defaultValue: 'Auto-deny' })}
                 </option>
               </select>
+              {mayChangeVerdict && (
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void saveDefaultVerdict()}
+                    aria-disabled={savingDefault || !verdictChanged}
+                    aria-label={`${t('common:actions.save')}: ${t('pamPamRulesTab.defaultVerdict.label')}`}
+                    data-testid="pam-default-verdict-save"
+                    className={btnPrimaryClass}
+                  >
+                    {t('common:actions.save')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { if (!savingDefault) setVerdictDraft(null); }}
+                    aria-disabled={savingDefault || !verdictChanged}
+                    aria-label={`${t('pamPamRulesTab.defaultVerdict.discard')}: ${t('pamPamRulesTab.defaultVerdict.label')}`}
+                    data-testid="pam-default-verdict-discard"
+                    className={btnGhostClass}
+                  >
+                    {t('pamPamRulesTab.defaultVerdict.discard')}
+                  </button>
+                </div>
+              )}
             </>
           )}
           <span className="text-xs text-muted-foreground">
@@ -334,6 +374,7 @@ export default function PamRulesTab({ liveTick = 0, onRead }: { liveTick?: numbe
         </div>
       )}
 
+      <div ref={listRef}>
       <ReadRegion
         read={read}
         label={t('pamPamPage.tabs.rules')}
@@ -393,7 +434,7 @@ export default function PamRulesTab({ liveTick = 0, onRead }: { liveTick?: numbe
             </thead>
             <tbody className={tbodyClass}>
               {rules.map((rule) => (
-                <tr key={rule.id} className={rowClass} data-testid={`pam-rule-row-${rule.id}`}>
+                <tr key={rule.id} className={rowClass} data-focus-row={rule.id} data-testid={`pam-rule-row-${rule.id}`}>
                   <td className={`${tdClass} tabular-nums text-muted-foreground`}>{rule.priority}</td>
                   <td className={tdClass}>
                     <div className="font-medium" data-testid={`pam-rule-name-${rule.id}`}>
@@ -480,6 +521,7 @@ export default function PamRulesTab({ liveTick = 0, onRead }: { liveTick?: numbe
                           type="button"
                           onClick={() => void reapproveRule(rule)}
                           data-testid={`pam-rule-reapprove-${rule.id}`}
+                          aria-label={`${t('pamPamRulesTab.actions.reapprove')}: ${rule.name}`}
                           className={btnPrimaryClass}
                         >
                           {t('pamPamRulesTab.actions.reapprove', { defaultValue: 'Re-approve' })}
@@ -490,6 +532,9 @@ export default function PamRulesTab({ liveTick = 0, onRead }: { liveTick?: numbe
                           type="button"
                           onClick={() => setEditing(rule)}
                           data-testid={`pam-rule-edit-${rule.id}`}
+                          // Not the switch: a second press there would turn the rule on or off.
+                          data-focus-first
+                          aria-label={`${t('common:actions.edit')}: ${rule.name}`}
                           className={btnOutlineClass}
                         >
                           {t('common:actions.edit', { defaultValue: 'Edit' })}
@@ -500,6 +545,7 @@ export default function PamRulesTab({ liveTick = 0, onRead }: { liveTick?: numbe
                           type="button"
                           onClick={() => setDeleteTarget(rule)}
                           data-testid={`pam-rule-delete-${rule.id}`}
+                          aria-label={`${t('common:actions.delete')}: ${rule.name}`}
                           className={btnOutlineDestructiveClass}
                         >
                           {t('common:actions.delete', { defaultValue: 'Delete' })}
@@ -517,6 +563,7 @@ export default function PamRulesTab({ liveTick = 0, onRead }: { liveTick?: numbe
           );
         }}
       </ReadRegion>
+      </div>
 
       <ConfirmDialog
         open={deleteTarget !== null}

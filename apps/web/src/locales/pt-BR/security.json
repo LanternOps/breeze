@@ -1599,6 +1599,8 @@
       "requireApproval": "Exigir aprovação",
       "autoDeny": "Negação automática",
       "help": "Veredito quando uma elevação não corresponde a nenhuma política ou regra.",
+      "discard": "Descartar",
+      "unsavedConfirm": "O veredito padrão tem uma alteração não salva. Sair e descartá-la?",
       "orgRequired": "O veredito padrão é definido por organização. Selecione uma para vê-lo e alterá-lo."
     },
     "empty": {

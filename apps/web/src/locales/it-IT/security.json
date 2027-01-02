@@ -1599,6 +1599,8 @@
       "requireApproval": "Richiedi approvazione",
       "autoDeny": "Nega automaticamente",
       "help": "Verdetto quando un'elevazione non corrisponde ad alcun criterio o regola.",
+      "discard": "Scarta",
+      "unsavedConfirm": "Il verdetto predefinito ha una modifica non salvata. Uscire e scartarla?",
       "orgRequired": "Il verdetto predefinito è impostato per organizzazione. Selezionane una per vederlo e modificarlo."
     },
     "empty": {

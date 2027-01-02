@@ -36,7 +36,7 @@ function makeJsonResponse(payload: unknown, ok = true, status = ok ? 200 : 500):
 
 /** Presses Delete on a row and answers the question, which says what happens. */
 function confirmDelete(row = 0) {
-  fireEvent.click(screen.getAllByTitle('Delete integration')[row]!);
+  fireEvent.click(screen.getAllByTitle(/^Delete integration: /)[row]!);
   expect(screen.getByRole('dialog')).toHaveTextContent(/removed in the background/);
   fireEvent.click(screen.getByTestId('dns-integration-delete-confirm'));
 }
@@ -122,7 +122,7 @@ describe('DnsSecurityIntegrationsTab', () => {
     fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse({ success: true }));
     fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse({ data: [] })); // refetch
 
-    fireEvent.click(screen.getByTitle('Sync now'));
+    fireEvent.click(screen.getByTitle(/^Sync now: /));
 
     await waitFor(() => {
       expect(showToastMock).toHaveBeenCalledWith(
@@ -325,7 +325,7 @@ describe('DnsSecurityIntegrationsTab', () => {
     render(<DnsSecurityIntegrationsTab />);
     await waitFor(() => expect(screen.getByText('DNSF')).toBeInTheDocument());
 
-    fireEvent.click(screen.getByTitle('Stored data'));
+    fireEvent.click(screen.getByTitle(/^Stored data: /));
 
     expect(await screen.findByLabelText('DNSFilter organization ID')).toHaveValue(organizationId);
     expect(screen.getByLabelText('DNSFilter policy ID')).toHaveValue(policyId);
@@ -337,9 +337,9 @@ describe('DnsSecurityIntegrationsTab', () => {
     }));
     render(<DnsSecurityIntegrationsTab />);
     await waitFor(() => expect(screen.getByText('Deleting…')).toBeInTheDocument());
-    expect(screen.getByTitle('Sync now')).toBeDisabled();
-    expect(screen.getByTitle('Delete integration')).toBeDisabled();
-    expect(screen.getByTitle('Stored data')).toBeDisabled();
+    expect(screen.getByTitle(/^Sync now: /)).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByTitle(/^Delete integration: /)).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByTitle(/^Stored data: /)).toHaveAttribute('aria-disabled', 'true');
   });
 
   it('edits retentionDays with PATCH, prefilled from the integration config', async () => {
@@ -349,7 +349,7 @@ describe('DnsSecurityIntegrationsTab', () => {
     render(<DnsSecurityIntegrationsTab />);
     await waitFor(() => expect(screen.getByText('Umbrella Prod')).toBeInTheDocument());
 
-    fireEvent.click(screen.getByTitle('Stored data'));
+    fireEvent.click(screen.getByTitle(/^Stored data: /));
     const input = await screen.findByLabelText('Keep DNS events and statistics for (days)');
     expect(input).toHaveValue(7);
 
@@ -378,7 +378,7 @@ describe('DnsSecurityIntegrationsTab', () => {
     render(<DnsSecurityIntegrationsTab />);
     await waitFor(() => expect(screen.getByText('Umbrella Prod')).toBeInTheDocument());
 
-    fireEvent.click(screen.getByTitle('Stored data'));
+    fireEvent.click(screen.getByTitle(/^Stored data: /));
     const input = await screen.findByLabelText('Keep DNS events and statistics for (days)');
     fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse({ id: 'int-1', retentionDays: null }));
     fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse({ data: [umbrellaRow()] }));
@@ -398,7 +398,7 @@ describe('DnsSecurityIntegrationsTab', () => {
     render(<DnsSecurityIntegrationsTab />);
     await waitFor(() => expect(screen.getByText('Umbrella Prod')).toBeInTheDocument());
 
-    fireEvent.click(screen.getByTitle('Stored data'));
+    fireEvent.click(screen.getByTitle(/^Stored data: /));
     const input = await screen.findByLabelText('Keep DNS events and statistics for (days)');
     fireEvent.change(input, { target: { value: '400' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -534,7 +534,7 @@ describe('DnsSecurityIntegrationsTab', () => {
       fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse({
         data: [umbrellaRow(), { ...otherRow, isActive: false, lastSyncStatus: 'deleting' }],
       }));
-      fireEvent.click(screen.getAllByTitle('Sync now')[0]!);
+      fireEvent.click(screen.getAllByTitle(/^Sync now: /)[0]!);
       confirmDelete(1);
       await waitFor(() => expect(listCalls()).toBe(3));
       await waitFor(() => expect(screen.getByText('Deleting…')).toBeInTheDocument());
@@ -559,7 +559,7 @@ describe('DnsSecurityIntegrationsTab', () => {
       // Sync the other row: its refetch succeeds and restarts the poll.
       fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse({ success: true }));
       fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse({ data: [deletingRow(), otherRow] }));
-      const syncButtons = screen.getAllByTitle('Sync now');
+      const syncButtons = screen.getAllByTitle(/^Sync now: /);
       fireEvent.click(syncButtons[1]!);
       await waitFor(() => expect(listCalls()).toBe(5));
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
