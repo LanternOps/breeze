@@ -1587,7 +1587,16 @@
         "verify": "Verificação",
         "version": "Versão",
         "vulnerability": "Vulnerabilidade",
-        "widget": "Widget"
+        "widget": "Widget",
+        "accept_invite": "Aceitação do convite",
+        "account_deletion_request": "Solicitação de exclusão da conta",
+        "auto_update": "Atualização automática",
+        "download_policy": "Política de download",
+        "installer_link": "Link do instalador",
+        "pay_link": "Link de pagamento",
+        "preview_token": "Token de pré-visualização",
+        "reset_link": "Redefinição do link",
+        "rotate_token": "Rotação do token"
       }
     },
     "commands": {

@@ -1587,7 +1587,16 @@
         "verify": "Doğrulama",
         "version": "Sürüm",
         "vulnerability": "Güvenlik açığı",
-        "widget": "Pencere öğesi"
+        "widget": "Pencere öğesi",
+        "accept_invite": "Davet kabulü",
+        "account_deletion_request": "Hesap silme isteği",
+        "auto_update": "Otomatik güncelleme",
+        "download_policy": "İndirme ilkesi",
+        "installer_link": "Yükleyici bağlantısı",
+        "pay_link": "Ödeme bağlantısı",
+        "preview_token": "Önizleme belirteci",
+        "reset_link": "Bağlantı sıfırlama",
+        "rotate_token": "Belirteç döndürme"
       }
     },
     "commands": {

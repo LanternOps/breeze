@@ -1587,7 +1587,16 @@
         "verify": "Verification",
         "version": "Version",
         "vulnerability": "Vulnerability",
-        "widget": "Widget"
+        "widget": "Widget",
+        "accept_invite": "Invitation acceptance",
+        "account_deletion_request": "Account deletion request",
+        "auto_update": "Automatic update",
+        "download_policy": "Download policy",
+        "installer_link": "Installer link",
+        "pay_link": "Payment link",
+        "preview_token": "Preview token",
+        "reset_link": "Link reset",
+        "rotate_token": "Token rotation"
       }
     },
     "commands": {
