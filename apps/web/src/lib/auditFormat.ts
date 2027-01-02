@@ -276,13 +276,25 @@ const ACTION_DISPLAY: Record<string, string> = {
   'api_key.create': 'Created API key',
   'api_key.rotate': 'Rotated API key',
   'api_key.revoke': 'Revoked API key',
+  'mcp.tool.*': 'MCP tool: {tool}',
+  'oauth.client.partner_revoke': 'Disconnected a connected app',
+  'device.command.mark_failed': 'Marked a command as failed',
+  'software_inventory.remove': 'Requested the removal of an application',
+  'report.detach': 'Took a report out of its series',
+  'monitor.attach': 'Added a monitor to a policy',
+  'monitor.detach': 'Took a monitor out of a policy',
+  'backup.storage_credential.confirm_disabled': 'Confirmed that a storage key is disabled',
+  'ws.ticket.rejected': 'Refused a live connection',
+  'partner_api.request': 'Call to the partner API',
+  'wisp.ceiling_refused': 'Wisp was not allowed to do this',
   'vulnerability.accept_risk': 'Accepted the risk of a vulnerability',
 };
 
 // Every AI tool call is audited as `ai.tool.<toolName>` (aiAgentSdk.ts), one
 // code per tool — far too many to catalog. Render it as "AI tool: <Tool name>"
 // rather than prettifying it to "Ai tool remediate vulnerability" (#9534).
-const AI_TOOL_ACTION_RE = /^ai\.tool\.(.+)$/;
+// The same tools called over MCP are `mcp.tool.<toolName>`.
+const AI_TOOL_ACTION_RE = /^(ai|mcp)\.tool\.(.+)$/;
 
 function formatAiToolAction(
   action: string,
@@ -291,9 +303,9 @@ function formatAiToolAction(
   const match = AI_TOOL_ACTION_RE.exec(action);
   if (!match) return null;
   // A namespaced MCP id (`mcp__<server>__<tool>`) shows only the tool.
-  const tool = match[1]!.replace(/^mcp__.+?__/, '');
+  const tool = match[2]!.replace(/^mcp__.+?__/, '');
   const words = tool.replace(/[_.]+/g, ' ').trim();
-  const template = texts.actions?.['ai.tool.*'] ?? ACTION_DISPLAY['ai.tool.*'];
+  const template = texts.actions?.[`${match[1]}.tool.*`] ?? ACTION_DISPLAY[`${match[1]}.tool.*`];
   if (!words || !template) return null;
   const name = texts.tools && Object.hasOwn(texts.tools, tool) ? texts.tools[tool]! : words.charAt(0).toUpperCase() + words.slice(1);
   return template.replace('{tool}', name);

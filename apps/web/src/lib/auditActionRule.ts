@@ -29,13 +29,14 @@ const DONE: Record<keyof typeof done, string> = {
   closed: 'close closed', completed: 'complete completed finish finished done', confirmed: 'confirm confirmed', connected: 'connect connected',
   converted: 'convert converted', copied: 'clone copy copied duplicate', created: 'create created', deactivated: 'deactivate deactivated disable disabled',
   declined: 'decline declined', deleted: 'delete deleted soft_deleted', denied: 'deny denied', disconnected: 'disconnect disconnected',
+  detached: 'detach detached', authorized: 'authorize authorized reauthorize', promoted: 'promote promoted', extended: 'extend extended',
   dismissed: 'dismiss dismissed', downloaded: 'download downloaded', executed: 'execute executed run', expired: 'expire expired', exported: 'export exported', failed: 'failed',
   flagged: 'flag flagged', generated: 'generate generated', granted: 'grant granted', imported: 'import imported pull pulled', invited: 'invite invited bulk_invite sso_invite resend_invite',
   issued: 'issue issued minted', linked: 'link linked map mapped', merged: 'merge merged', moved: 'move moved', opened: 'open opened', paused: 'pause paused',
   previewed: 'preview previewed', published: 'publish published', purged: 'purge purged permanent_delete', queued: 'queue queued enqueue enqueued', recorded: 'record recorded',
   refreshed: 'refresh refreshed', refused: 'refuse refused reject rejected', registered: 'register registered', released: 'release released',
-  removed: 'remove removed detach detached', reopened: 'reopen reopened', reordered: 'reorder reordered', replaced: 'replace replaced',
-  requested: 'request requested', resent: 'resend resent', reset: 'reset', resolved: 'resolve resolved', restored: 'restore restored', resumed: 'resume resumed',
+  removed: 'remove removed unregister unregistered', reopened: 'reopen reopened', reordered: 'reorder reordered', replaced: 'replace replaced',
+  requested: 'request requested', resent: 'resend resent', reset: 'reset', resolved: 'resolve resolved', restored: 'restore restored', resumed: 'resume resumed continue',
   retired: 'retire retired', retried: 'retry retried', revoked: 'revoke revoked', rolledBack: 'rollback revert reverted reversed', rotated: 'rotate rotated',
   sent: 'send sent push pushed', set: 'set', started: 'start started trigger triggered manual_trigger', stopped: 'stop stopped interrupt',
   submitted: 'submit submitted', suspended: 'suspend suspended', synced: 'sync synced', tested: 'test tested', unlinked: 'unlink unlinked unmap', unpublished: 'unpublish unpublished',
@@ -57,7 +58,7 @@ const SAME_AS: Readonly<Record<string, string>> = {
 
 /** Names that are the same in every language. */
 const PROPER_NAMES: Readonly<Record<string, string>> = {
-  google: 'Google', hyperv: 'Hyper-V', m365: 'Microsoft 365', mssql: 'SQL Server', pax8: 'Pax8', unifi: 'UniFi', wisp: 'Wisp',
+  google: 'Google', hyperv: 'Hyper-V', m365: 'Microsoft 365', mssql: 'SQL Server', oauth: 'OAuth', pax8: 'Pax8', unifi: 'UniFi', wisp: 'Wisp',
 };
 
 const ACRONYMS: ReadonlySet<string> = new Set(['ai', 'api', 'mcp', 'sso', 'dns', 'edr', 'psa', 'pam', 'sla', 'mfa', 'ip', 'url', 'cis', 'snmp', 'sms', 'id', 'oidc', 'dr', 'pdf', 'tpm', 'vm', 'imap', 'sftp']);
@@ -120,17 +121,31 @@ export function auditActionByRule(action: string, words: AuditActionWords = ENGL
   const last = tokens.at(-1)!;
   // Who did it is a column of its own ("admin_suspend", "auto_suspended").
   let did = tokens.length > 1 ? DONE_OF.get(last.replace(/^(?:admin|auto|self)_/, '')) : undefined;
-  if (did) {
+  const removes = catchAll?.[1] === 'delete';
+  let why = '';
+  if (removes && did !== 'removed' && did !== 'purged') {
+    // To delete `assets/:id/link` is the opposite of to link.
+    if (did === 'deleted') tokens.pop();
+    did = 'deleted';
+  } else if (did) {
     tokens.pop();
   } else if (last.startsWith('refused_')) {
+    // The rest is the reason, and not what was refused.
     did = 'refused';
-    tokens[tokens.length - 1] = last.slice('refused_'.length);
-  } else {
-    // `ticket_import.run_started`: the end of the last part says it, and its start is what it is about.
-    const cut = last.lastIndexOf('_');
-    did = cut > 0 ? DONE_OF.get(last.slice(cut + 1)) : undefined;
-    if (did && nameOf(last, words)) did = undefined;
-    if (did) tokens[tokens.length - 1] = last.slice(0, cut);
+    why = ` (${subjectOf([last.slice('refused_'.length)], words).text})`;
+    tokens.pop();
+  } else if (!nameOf(last, words)) {
+    // The last part says it at its end (`ticket_import.run_started`) or at its
+    // start (`service_principal.rotate_key`), and the rest is what it is about.
+    const end = last.lastIndexOf('_');
+    const start = last.indexOf('_');
+    did = end > 0 ? DONE_OF.get(last.slice(end + 1)) : undefined;
+    if (did) {
+      tokens[tokens.length - 1] = last.slice(0, end);
+    } else if (start > 0 && nameOf(last.slice(start + 1), words)) {
+      did = DONE_OF.get(last.slice(0, start));
+      if (did) tokens[tokens.length - 1] = last.slice(start + 1);
+    }
   }
   did ??= catchAll ? METHOD_DONE[catchAll[1]!] : undefined;
   if (!did) {
@@ -139,5 +154,5 @@ export function auditActionByRule(action: string, words: AuditActionWords = ENGL
     return subject.named > 0 && tokens.length > 1 && tokens[0] !== 'api' ? subject.text : null;
   }
   const text = own(words.done, did) ?? own(ENGLISH_ACTION_WORDS.done, did);
-  return text ? words.template.replace('{subject}', subjectOf(tokens, words).text).replace('{done}', text) : null;
+  return text ? words.template.replace('{subject}', subjectOf(tokens, words).text).replace('{done}', text + why) : null;
 }

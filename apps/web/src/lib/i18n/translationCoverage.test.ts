@@ -20,7 +20,7 @@ const namespaceDuplicateBaselines = {
     // +6: llmProviderCatalog admin UI (#3922 W1) — "Slug", "Status" are
     // identical cognates in pt-BR; the "openrouter"/"OpenRouter" example
     // values and the example base URL are literal placeholders, not wording.
-    'admin.json': 46, // +11 the words of the audit trail (audit.actionWords, audit.commands): the same Portuguese words or loanwords, and the template "{subject}: {done}"; +2 trust queue classifier: "{{source}}: {{entries}} ({{state}})" and "{{origin}}, {{date}}" are placeholders with the same punctuation (French writes the colon differently), +1 "{{entries}} ASNs" is the same plural in Portuguese; +5 audit.resourceTypes (#9856): cognates/brand names identical to English (Webhook, Script, Ticket, Site, ...); +2 Wisp admin page: product name "Wisp" + cognate
+    'admin.json': 48, // +13 the words of the audit trail (audit.actionWords, audit.commands): the same Portuguese words or loanwords, and the template "{subject}: {done}"; +2 trust queue classifier: "{{source}}: {{entries}} ({{state}})" and "{{origin}}, {{date}}" are placeholders with the same punctuation (French writes the colon differently), +1 "{{entries}} ASNs" is the same plural in Portuguese; +5 audit.resourceTypes (#9856): cognates/brand names identical to English (Webhook, Script, Ticket, Site, ...); +2 Wisp admin page: product name "Wisp" + cognate
     'ai.json': 6, // +3 W01 #10132: "Breeze AI" brand name is identical in every locale (chat door title, empty-state title); // +1 W04b #9916: wisp.title "Wisp" is a protected proper noun; +1 W08 #9921: wisp.home.needsYouCount_one "{{count}} item" is the pt-BR singular too ("itens" in _other)
     // +2 W07 (#5212, AI Operator task detail): originKind "manual"/"chat" are
     // identical cognates in pt-BR.
@@ -436,7 +436,7 @@ const namespaceDuplicateBaselines = {
     // values and the example base URL are literal placeholders, not wording.
     // W01 #7599 admin.aiModels.*: +3 identical cognates (Actions, Budget, Standard).
     // #7609 admin.aiModels.variants.*: +3 identical cognates (Conversations, Candidate, Active).
-    'admin.json': 61, // +8 the words of the audit trail (audit.actionWords, audit.commands): the same French words or loanwords, and the template "{subject}: {done}"; +2 patchAdvisories (#14136): "Version" and "Actions" are the same French word; // +9 audit.resourceTypes (#9856): cognates/brand names identical to English (Webhook, Script, Ticket, Site, ...); +2 Wisp admin page: product name "Wisp" + cognate
+    'admin.json': 63, // +10 the words of the audit trail (audit.actionWords, audit.commands): the same French words or loanwords, and the template "{subject}: {done}"; +2 patchAdvisories (#14136): "Version" and "Actions" are the same French word; // +9 audit.resourceTypes (#9856): cognates/brand names identical to English (Webhook, Script, Ticket, Site, ...); +2 Wisp admin page: product name "Wisp" + cognate
     'ai.json': 13, // +1 sessionsTab.object: "sessions" is the same French word; // +2 W01 #10132: "Breeze AI" brand name is identical in every locale (chat door title, empty-state title); // +1 W04b #9916: wisp.title "Wisp" is a protected proper noun
     // +3 W07 (#5212, AI Operator task detail): originKind "ticket"/"chat" and
     // waitReason "information" are identical cognates in fr-FR.
@@ -678,7 +678,7 @@ const namespaceDuplicateBaselines = {
     // values and the example base URL are literal placeholders, not wording.
     // W01 #7599 admin.aiModels.*: +3 identical cognates (Actions, Budget, Standard).
     // #7609 admin.aiModels.variants.*: +3 identical cognates (Conversations, Candidate, Active).
-    'admin.json': 60, // +8 the words of the audit trail (audit.actionWords, audit.commands): the same French words or loanwords, and the template "{subject}: {done}"; +2 patchAdvisories (#14136): "Version" and "Actions" are the same French word; // +8 audit.resourceTypes (#9856): cognates/brand names identical to English (Webhook, Script, Ticket, Site, ...); +2 Wisp admin page: product name "Wisp" + cognate
+    'admin.json': 62, // +10 the words of the audit trail (audit.actionWords, audit.commands): the same French words or loanwords, and the template "{subject}: {done}"; +2 patchAdvisories (#14136): "Version" and "Actions" are the same French word; // +8 audit.resourceTypes (#9856): cognates/brand names identical to English (Webhook, Script, Ticket, Site, ...); +2 Wisp admin page: product name "Wisp" + cognate
     'ai.json': 13, // +1 sessionsTab.object: "sessions" is the same French word; // +2 W01 #10132: "Breeze AI" brand name is identical in every locale (chat door title, empty-state title); // +1 W04b #9916: wisp.title "Wisp" is a protected proper noun
     // +3 W07 (#5212, AI Operator task detail): originKind "ticket"/"chat" and
     // waitReason "information" are identical cognates in fr-CA.
@@ -1136,7 +1136,7 @@ const namespaceDuplicateBaselines = {
     // values and the example base URL are literal placeholders, not wording.
     // W01 #7599 admin.aiModels.*: +5 identical cognates (Budget, Standard, Input, Output,
     // "Input / output per MTok"; "No" duplicates an existing counted string).
-    'admin.json': 73, // +16 the words of the audit trail (audit.actionWords, audit.commands): the same Italian words or loanwords, and the template "{subject}: {done}"; +2 trust queue classifier: "{{source}}: {{entries}} ({{state}})" and "{{origin}}, {{date}}" are placeholders with the same punctuation (French writes the colon differently); +1 the shared lists: "Partner" is the same Italian word; +1 trust queue: "Partner", "No" and "hosting" are the same Italian words; +8 audit.resourceTypes (#9856): cognates/brand names identical to English (Webhook, Script, Ticket, Site, ...); +2 Wisp admin page: product name "Wisp" + cognate
+    'admin.json': 76, // +19 the words of the audit trail (audit.actionWords, audit.commands): the same Italian words or loanwords, and the template "{subject}: {done}"; +2 trust queue classifier: "{{source}}: {{entries}} ({{state}})" and "{{origin}}, {{date}}" are placeholders with the same punctuation (French writes the colon differently); +1 the shared lists: "Partner" is the same Italian word; +1 trust queue: "Partner", "No" and "hosting" are the same Italian words; +8 audit.resourceTypes (#9856): cognates/brand names identical to English (Webhook, Script, Ticket, Site, ...); +2 Wisp admin page: product name "Wisp" + cognate
     'ai.json': 14, // +2 W01 #10132: "Breeze AI" brand name is identical in every locale (chat door title, empty-state title);
     // +2 W07 (#5212, AI Operator task detail): originKind "ticket"/"chat" are
     // identical cognates in it-IT.

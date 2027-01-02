@@ -217,7 +217,7 @@ export default function ApiKeyList({
         label: t('common:labels.organization'),
         sortKey: 'organization',
         available: (ctx) => ctx.scope === 'all',
-        cell: (apiKey) => <span className="block sm:max-w-20 2xl:max-w-48 [&_a>span]:whitespace-normal [&_a>span]:wrap-break-word" data-testid={`api-key-org-${apiKey.id}`}><ApiKeyOrganization apiKey={apiKey} /></span>,
+        cell: (apiKey) => <span className="block wrap-break-word sm:max-w-20 2xl:max-w-48 [&_a>span]:whitespace-normal [&_a>span]:wrap-break-word" data-testid={`api-key-org-${apiKey.id}`}><ApiKeyOrganization apiKey={apiKey} /></span>,
       },
       {
         id: 'keyPrefix',

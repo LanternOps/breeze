@@ -44,9 +44,25 @@ describe('the rule for an action without a text of its own', () => {
     expect(auditActionByRule('device.permanent_delete')).toBe('Device: permanently deleted');
   });
 
+  it('does not turn around what a request to delete did', () => {
+    expect(auditActionByRule('api.delete.discovery.assets.:id.link')).toBe('Discovery › Asset › Link: deleted');
+    expect(auditActionByRule('api.post.discovery.assets.:id.link')).toBe('Discovery › Asset: linked');
+  });
+
+  it('finds what was done at the start of the last part when the rest has a name', () => {
+    expect(auditActionByRule('service_principal.rotate_key')).toBe('Service principal › Key: rotated');
+    expect(auditActionByRule('accounting.payment.delete_unresolved')).toBe('Accounting › Payment › Delete unresolved');
+  });
+
+  it('names the tool of an MCP call and claims no change from its name', async () => {
+    const { action } = await inLocale('en');
+    expect(action('mcp.tool.preview_configuration_change')).toBe('MCP tool: Preview a configuration change');
+    expect(action('mcp.tool.get_flow_run')).not.toContain('executed');
+  });
+
   it('does not take who did it, or why it was refused, for what it was done to', () => {
     expect(auditActionByRule('partner_sending_domain.admin_suspend')).toBe('Partner sending domain: suspended');
-    expect(auditActionByRule('tenant.erasure.refused_legal_hold')).toBe('Tenant › Data erasure › Legal hold: refused');
+    expect(auditActionByRule('tenant.erasure.refused_legal_hold')).toBe('Tenant › Data erasure: refused (Legal hold)');
   });
 
   it('claims nothing was done when the action does not say so', () => {
@@ -101,6 +117,6 @@ describe('every action that the web names has a text in every language', () => {
     const asCode = (text: string) => text.toLowerCase().replace(/[ -]/g, '_');
     const same = auditActionFilterOptions().filter((option) => asCode(prefix(option)) === option.replace('.', '_'));
     // Reviewed: German uses these words too.
-    expect(same).toEqual(['agent', 'audit', 'backup', 'mcp', 'monitor', 'partner', 'patch', 'software', 'terminal', 'ticket', 'unifi']);
+    expect(same).toEqual(['agent', 'audit', 'backup', 'mcp', 'monitor', 'oauth', 'partner', 'partner_api', 'patch', 'software', 'terminal', 'ticket', 'unifi', 'wisp']);
   });
 });

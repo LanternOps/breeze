@@ -354,6 +354,9 @@ export default function ScriptAuthoringPage() {
     const seq = ++partnerReadSeq.current;
     if (partnerRefused) {
       setPartnerAccess('readOnly');
+      setPartnerId(null);
+      setPartnerPolicy(null);
+      setPartnerDraft(null);
       setPartnerReading(false);
       return;
     }
