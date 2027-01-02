@@ -76,6 +76,11 @@ describe('FeatureTabShell footer controls', () => {
     expect(names.parentElement).toHaveClass('flex-wrap', 'gap-3');
   });
 
+  it('Remove and Save have room between them, and Save takes its own line where both do not fit', () => {
+    render(<FeatureTabShell {...baseProps} saving={false} onSave={vi.fn()} />);
+    expect(screen.getByTestId('feature-tab-footer')).toHaveClass('flex-wrap', 'gap-3');
+  });
+
   it('Change for this policy unlocks without writing', () => {
     const onSave = vi.fn();
     render(<InheritedTab onSave={onSave} />);

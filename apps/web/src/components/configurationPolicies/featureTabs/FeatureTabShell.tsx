@@ -470,7 +470,7 @@ export default function FeatureTabShell({
 
         {/* Footer */}
         {!readOnly && (
-        <div data-testid="feature-tab-footer" className="mt-6 flex items-center justify-between border-t pt-4">
+        <div data-testid="feature-tab-footer" className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t pt-4">
           <div>
             {locked && onUnlock && (
               <button
