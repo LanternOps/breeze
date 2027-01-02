@@ -1,6 +1,7 @@
 import '@/lib/i18n';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
+vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../../stores/auth', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../stores/auth')>();
@@ -10,6 +11,7 @@ vi.mock('../../stores/auth', async (importOriginal) => {
 vi.mock('../../stores/featuresStore', () => ({ useFlowsGate: () => ({ enabled: false, loaded: true }) }));
 import AutomationsPage, { JOB_TABS, triggerFilterForTab } from './AutomationsPage';
 import { fetchWithAuth } from '../../stores/auth';
+import { jobRow, listsJob } from './jobsListTestKit';
 
 const rows = [
   { id: '1', name: 'Nightly cleanup', enabled: true, triggerType: 'schedule', trigger: { type: 'schedule', cron: '0 2 * * *' }, actions: [], runCount: 0 },
@@ -34,21 +36,21 @@ describe('Jobs tabs (#5288)', () => {
   it('#webhooks shows only webhook jobs', async () => {
     window.location.hash = '#webhooks';
     render(<AutomationsPage />);
-    await waitFor(() => expect(screen.getByText('Inbound webhook')).toBeInTheDocument());
-    expect(screen.queryByText('Nightly cleanup')).toBeNull();
-    expect(screen.queryByText('On disk alert')).toBeNull();
+    await jobRow('Inbound webhook');
+    expect(listsJob('Nightly cleanup')).toBe(false);
+    expect(listsJob('On disk alert')).toBe(false);
     window.location.hash = '';
   });
 
   it('clicking the "Alert workflows" tab filters the list and writes the hash (PR #5648 review)', async () => {
     render(<AutomationsPage />);
-    await waitFor(() => expect(screen.getByText('Nightly cleanup')).toBeInTheDocument());
+    await jobRow('Nightly cleanup');
 
     fireEvent.click(screen.getByRole('button', { name: 'Alert workflows' }));
 
-    await waitFor(() => expect(screen.getByText('On disk alert')).toBeInTheDocument());
-    expect(screen.queryByText('Nightly cleanup')).toBeNull();
-    expect(screen.queryByText('Inbound webhook')).toBeNull();
+    await jobRow('On disk alert');
+    expect(listsJob('Nightly cleanup')).toBe(false);
+    expect(listsJob('Inbound webhook')).toBe(false);
     expect(window.location.hash).toBe('#event-rules');
     expect(screen.getByRole('button', { name: 'Alert workflows' })).toHaveAttribute('aria-current', 'page');
 
@@ -57,12 +59,12 @@ describe('Jobs tabs (#5288)', () => {
 
   it("changing AutomationList's own trigger select switches tabs (reverse mapping, PR #5648 review)", async () => {
     render(<AutomationsPage />);
-    await waitFor(() => expect(screen.getByText('Nightly cleanup')).toBeInTheDocument());
+    await jobRow('Nightly cleanup');
 
     fireEvent.change(screen.getByDisplayValue('All Triggers'), { target: { value: 'webhook' } });
 
-    await waitFor(() => expect(screen.getByText('Inbound webhook')).toBeInTheDocument());
-    expect(screen.queryByText('Nightly cleanup')).toBeNull();
+    await jobRow('Inbound webhook');
+    expect(listsJob('Nightly cleanup')).toBe(false);
     expect(window.location.hash).toBe('#webhooks');
     expect(screen.getByRole('button', { name: 'Webhooks' })).toHaveAttribute('aria-current', 'page');
 

@@ -30,7 +30,7 @@ import { shutdownSoftwareRemediationWorker } from '../../jobs/softwareRemediatio
 import { softwareInventoryRoutes } from '../../routes/softwareInventory';
 import { softwareInventoryRemovalRoutes } from '../../routes/softwareInventoryRemoval';
 import { softwarePoliciesRoutes } from '../../routes/softwarePolicies';
-import { recordSoftwarePolicyAudit } from '../../services/softwarePolicyService';
+import { recordSoftwarePolicyAudit, settlePolicyForce } from '../../services/softwarePolicyService';
 import { createDevice, setupTestEnvironment } from './db-utils';
 import { getTestDb } from './setup';
 import { afterPushes } from './softwareRemovalPushes.fixtures';
@@ -174,13 +174,13 @@ describe('Keep removing against the workers that write the same rows', () => {
     expect(await f.state(idle.rowId)).toEqual(['none', 0]);
   });
 
-  it('a compliance pass that has audited and then writes its rows: Keep removing waits for it and restarts what it wrote', async () => {
+  it('a compliance pass that holds the policy and then writes its rows: Keep removing waits for it and restarts what it wrote', async () => {
     const f = await seed();
     const rows = [await f.device('gave_up', 5), await f.device('failed', 5)];
     let kept: Promise<Kept> | undefined;
     await asSystem(async () => {
-      // As processCheckPolicy: the audits first, then every row.
-      await recordSoftwarePolicyAudit({ orgId: f.orgId, policyId: f.policyId, deviceId: rows[0]!.deviceId, action: 'violation_detected', actor: 'system' });
+      // As processCheckPolicy when no finding changed: no audit, the policy first, then every row.
+      await settlePolicyForce({ policyId: f.policyId, decidedDeviceIds: [], decidedAt: new Date(), markOthers: false });
       kept = f.keep('Fresh');
       kept.catch(() => {});
       await waitsForLock('%software_policies%');

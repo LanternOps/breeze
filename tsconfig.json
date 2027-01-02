@@ -15,7 +15,6 @@
     "noEmit": true,
     "jsx": "react-jsx",
     "jsxImportSource": "react",
-    "baseUrl": ".",
     "paths": {
       "@breeze/shared": ["./packages/shared/src"]
     }

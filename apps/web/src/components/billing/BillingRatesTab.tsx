@@ -62,6 +62,7 @@ export default function BillingRatesTab({ currencyCode = 'USD' }: { currencyCode
   const canWrite = hasWriteGrant && canManagePartnerWide;
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [workTypes, setWorkTypes] = useState<WorkTypeOption[]>([]);
+  /** No work types were ever read, so the table has no columns for them. */
   const [workTypesFailed, setWorkTypesFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
@@ -114,7 +115,6 @@ export default function BillingRatesTab({ currencyCode = 'USD' }: { currencyCode
   }, []);
   useEffect(() => { void load(); }, [load]);
   const acceptWorkTypes = useCallback((types: WorkTypeOption[]) => { setWorkTypes(types); setWorkTypesFailed(false); }, []);
-  const workTypesUnread = useCallback(() => setWorkTypesFailed(true), []);
   const openForm = (source: Profile | null, form: Profile) => {
     setOriginal(source); setDraft(form); setOpened(formKey(form));
   };
@@ -238,7 +238,7 @@ export default function BillingRatesTab({ currencyCode = 'USD' }: { currencyCode
     </details>}
     {switching && <BillingProfileStateDialog profile={switching} onClose={() => setSwitching(null)}
       onConfirm={() => { setSwitching(null); void rowAction(switching, switching.isActive ? 'archive' : 'restore'); }} />}
-    <WorkTypesCard ref={workTypeManager} onLoad={acceptWorkTypes} onLoadFailed={workTypesUnread} readOnly={!canWrite} />
+    <WorkTypesCard ref={workTypeManager} onLoad={acceptWorkTypes} onLoadFailed={setWorkTypesFailed} readOnly={!canWrite} />
     <Drawer open={draft !== null} onClose={requestClose} title={cloneId ? t('rates.clone') : draft?.id ? t('rates.edit') : t('rates.create')} closeDisabled={busy} dataTestId="billing-profile-drawer" width="max-w-xl">
       {draft && <form className="flex min-h-0 flex-1 flex-col" onSubmit={event => { event.preventDefault(); void save(); }}>
         <div className="flex-1 overflow-y-auto px-5 py-4" data-testid="billing-profile-drawer-body">

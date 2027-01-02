@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { eq, desc, sql } from 'drizzle-orm';
+import { outputExcerpt } from '@breeze/shared';
 import { db } from '../../db';
 import { deviceCommands, scriptExecutions, scripts } from '../../db/schema';
 import { authMiddleware, requirePermission, requireScope } from '../../middleware/auth';
@@ -80,7 +81,8 @@ export function listDeviceScriptExecutions(deviceId: string) {
     .limit(50);
 }
 
-// GET /devices/:id/scripts - Get script execution history for a device
+// GET /devices/:id/scripts - Get script execution history for a device.
+// ?output=excerpt replaces each run's stdout and stderr with its one-line excerpt.
 scriptsRoutes.get(
   '/:id/scripts',
   requireScope('organization', 'partner', 'system'),
@@ -98,6 +100,15 @@ scriptsRoutes.get(
     }
 
     const executions = await listDeviceScriptExecutions(deviceId);
+
+    if (c.req.query('output') === 'excerpt') {
+      return c.json({
+        data: executions.map(({ stdout, stderr, ...run }) => ({
+          ...run,
+          excerpt: outputExcerpt({ stdout, stderr, errorMessage: run.errorMessage })
+        }))
+      });
+    }
 
     return c.json({ data: executions });
   }

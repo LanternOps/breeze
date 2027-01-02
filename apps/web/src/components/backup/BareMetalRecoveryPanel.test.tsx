@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 
 import BareMetalRecoveryPanel from './BareMetalRecoveryPanel';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 
 vi.mock('../../stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../stores/auth')>()),
@@ -339,6 +339,20 @@ describe('BareMetalRecoveryPanel', () => {
     await flush();
 
     expect(screen.getByText('LVM volumes are not supported')).toBeInTheDocument();
+  });
+
+  it.each([true, false])('the snapshot of a recovery leads to the snapshot for a person who may read backups (%s)', async (mayRead) => {
+    useAuthStore.setState({ user: { id: 'u1', permissions: mayRead ? [{ resource: 'backup', action: 'read' }] : [] } as never });
+    fetchMock.mockImplementation(async (input) => makeJsonResponse({
+      data: String(input).startsWith('/backup/snapshots?')
+        ? [{ id: SNAPSHOT_ID, label: 'Nightly', createdAt: '2026-03-28T10:00:00Z', deviceId: 'device-1', deviceName: 'SRV-1' }]
+        : [{ id: RECOVERY_ID, deviceId: 'device-1', snapshotId: SNAPSHOT_ID, identity: 'original', status: 'restoring', createdAt: '2026-08-30T00:00:00Z' }],
+    }));
+    render(<BareMetalRecoveryPanel />);
+    await flush();
+    const links = screen.getAllByRole('link').map((link) => link.getAttribute('href'));
+    expect(links.includes(`#snapshots&snapshot=${SNAPSHOT_ID}`)).toBe(mayRead);
+    useAuthStore.setState({ user: null });
   });
 
   it("timeline reflects status: 'restoring'", async () => {
