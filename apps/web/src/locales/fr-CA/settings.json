@@ -2175,6 +2175,7 @@
       "load": "Impossible de charger la politique d’approbation-sécurité.",
       "save": "Impossible d’enregistrer la politique d’approbation-sécurité."
     },
+    "noPartner": "Votre compte n'appartient à aucun partenaire : la règle du partenaire de cette organisation ne peut donc pas être affichée ici.",
     "scopeNote": "Votre compte partenaire définit cette règle pour toutes les organisations. Elle se modifie uniquement dans les paramètres du partenaire.",
     "partnerSettingsLink": "Ouvrir la sécurité de l’approbation dans les paramètres du partenaire"
   },

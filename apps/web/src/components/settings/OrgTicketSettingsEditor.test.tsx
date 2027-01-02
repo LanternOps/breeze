@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import OrgTicketSettingsEditor from './OrgTicketSettingsEditor';
@@ -390,6 +390,22 @@ describe('OrgTicketSettingsEditor', () => {
       const source = await screen.findByTestId('org-business-calendar-source');
       expect(source.textContent).toBe('Inherited: Support hours (partner default)');
       expect((screen.getByTestId('org-business-calendar') as HTMLSelectElement).value).toBe('');
+    });
+
+    it.each([
+      ['a missing right', 403, "You don't have permission to view this.", false],
+      ['a failure', 500, 'Business calendar failed to load.', true],
+    ])('says %s in its own words', async (_what, status, text, retry) => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      mockApi();
+      const base = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (input, init) => (
+        String(input).startsWith('/business-calendars') ? makeJsonResponse({ error: 'x' }, false, status) : base(input, init)));
+      render(<OrgTicketSettingsEditor orgId={ORG_ID} onDirty={onDirty} onSave={onSave} />);
+      const section = await screen.findByTestId('org-business-calendar-section');
+      await waitFor(() => expect(section).toHaveTextContent(text));
+      expect(within(section).queryByRole('button', { name: 'Retry' }) !== null).toBe(retry);
+      if (!retry) expect(section).not.toHaveTextContent('failed to load');
     });
 
     it('shows 24x7 when there is no partner default', async () => {

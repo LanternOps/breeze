@@ -1327,13 +1327,17 @@ export default function SecurityDashboard({
                             <ChevronRight className="h-3 w-3 shrink-0 text-muted-foreground" />
                           </a>
                         ))}
-                        {/* No address of the audit page lists only the flagged devices, so the rest is text. */}
-                        {flaggedDevices > adminDevices.length && !flaggedCountIsMinimum && (
-                          <p className="py-2 text-xs text-muted-foreground">
-                            {t("securitySecurityDashboard.moreDevices", {
-                              count: flaggedDevices - adminDevices.length,
-                            })}
-                          </p>
+                        {flaggedDevices > adminDevices.length && (
+                          <a
+                            href="/security/admin-audit#accounts=any_issue"
+                            className="block py-2 text-xs text-primary hover:underline"
+                          >
+                            {flaggedCountIsMinimum
+                              ? t("securitySecurityDashboard.viewAllFlagged")
+                              : t("securitySecurityDashboard.moreDevices", {
+                                  count: flaggedDevices - adminDevices.length,
+                                })}
+                          </a>
                         )}
                       </div>
                     ) : (

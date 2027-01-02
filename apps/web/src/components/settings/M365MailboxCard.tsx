@@ -321,6 +321,8 @@ function M365MailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean 
       if (changedHere && failure.kind !== 'forbidden' && failure.kind !== 'notFound') {
         // Taking the list away would take the focus and typed text with it.
         console.warn('[M365MailboxCard] the mailboxes were not read again', err);
+        // This read can have taken the place of a Retry, which had put "Loading" over the list.
+        setLoading(false);
         return;
       }
       setLoadError(failure);

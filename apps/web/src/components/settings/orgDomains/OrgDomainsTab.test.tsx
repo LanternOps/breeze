@@ -116,10 +116,11 @@ describe('OrgDomainsTab', () => {
     expect(screen.getAllByTestId(/^org-domains-card-d\d$/).map((card) => card.getAttribute('data-testid'))).toEqual(['org-domains-card-d2', 'org-domains-card-d1']);
   });
 
-  it('keeps the state on one line and the actions in view beside a table that scrolls', async () => {
+  it('keeps the state on one line in a card, and lets it break in the table, where it would push the last column under the actions', async () => {
     baseRoutes([domainView()]);
     render(<OrgDomainsTab orgId={ORG} />);
-    expect(await screen.findByTestId('org-domains-state-d1')).toHaveClass('whitespace-nowrap');
+    expect(await screen.findByTestId('org-domains-card-state-d1')).toHaveClass('whitespace-nowrap');
+    expect(screen.getByTestId('org-domains-state-d1')).not.toHaveClass('whitespace-nowrap');
     expect(screen.getByTestId('org-domains-delete-d1').closest('td')).toHaveClass('sticky', 'right-0', 'bg-card');
   });
 

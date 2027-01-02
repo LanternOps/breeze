@@ -714,6 +714,7 @@
     "high": "High",
     "low": "Low",
     "medium": "Medium",
+    "viewAllFlagged": "View all flagged devices",
     "moreDevices": "+{{count}} more",
     "networkDefense": "Network defense",
     "noDevicesReportingYet": "No devices reporting yet",

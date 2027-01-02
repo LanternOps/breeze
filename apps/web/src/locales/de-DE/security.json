@@ -714,6 +714,7 @@
     "high": "Hoch",
     "low": "Niedrig",
     "medium": "Mittel",
+    "viewAllFlagged": "Alle markierten Geräte anzeigen",
     "moreDevices": "+{{count}} mehr",
     "networkDefense": "Netzwerkverteidigung",
     "noDevicesReportingYet": "Es wurden noch keine Geräte gemeldet",

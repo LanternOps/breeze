@@ -225,18 +225,19 @@ export default function OrgDomainsTab({ orgId }: Props) {
   };
 
   // The table and the cards of a phone draw the same parts. Both are in the page, so each names its own.
-  const renderState = (row: CustomerDomainView, id: string) => {
+  // "Declared — mail routing only" on one line would push the last column of the table under the actions.
+  const renderState = (row: CustomerDomainView, id: string, shape = 'rounded-xl') => {
     const cleared = row.state !== 'verified' && row.clearedReason ? clearedLabel(t, row.clearedReason) : null;
     return (
       <>
         <span
-          className={`inline-flex whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ${stateBadgeClass(row.state)}`}
+          className={`inline-flex ${shape} px-2 py-0.5 text-xs font-medium ${stateBadgeClass(row.state)}`}
           data-testid={`${id}-state-${row.id}`}
         >
           {stateLabel(t, row)}
         </span>
         {row.state === 'verified' && !row.usableForSignIn && (
-          <p className="mt-1 text-xs text-amber-700" data-testid={`${id}-not-current-${row.id}`}>
+          <p className="mt-1 text-xs text-warning-ink" data-testid={`${id}-not-current-${row.id}`}>
             {row.isActive ? t('orgDomains.notCurrent') : t('orgDomains.inactiveSuspended')}
           </p>
         )}
@@ -371,7 +372,7 @@ export default function OrgDomainsTab({ orgId }: Props) {
                 <div key={row.id} data-testid={`org-domains-card-${row.id}`}>
                   <DataCard>
                     <p className="break-words font-medium">{row.domain}</p>
-                    <div className="mt-1">{renderState(row, 'org-domains-card')}</div>
+                    <div className="mt-1">{renderState(row, 'org-domains-card', 'whitespace-nowrap rounded-full')}</div>
                     <div className="mt-3 space-y-2">
                       <CardField label={columnLabel.checked}>{lastChecked(row)}</CardField>
                       <CardField label={columnLabel.active}>{renderActive(row, 'org-domains-card')}</CardField>

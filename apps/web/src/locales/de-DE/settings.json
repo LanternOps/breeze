@@ -2175,6 +2175,7 @@
       "load": "Die Genehmigungssicherheitsrichtlinie konnte nicht geladen werden.",
       "save": "Die Genehmigungssicherheitsrichtlinie konnte nicht gespeichert werden."
     },
+    "noPartner": "Ihr Konto gehört zu keinem Partner. Die Regel des Partners dieser Organisation kann hier deshalb nicht angezeigt werden.",
     "scopeNote": "Ihr Partnerkonto legt diese Regel für alle Organisationen fest. Sie kann nur in den Partnereinstellungen geändert werden.",
     "partnerSettingsLink": "Genehmigungssicherheit in den Partnereinstellungen öffnen"
   },

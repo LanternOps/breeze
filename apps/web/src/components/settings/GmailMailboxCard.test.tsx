@@ -202,6 +202,38 @@ describe('GmailMailboxCard', () => {
     });
   });
 
+  it('does not say that no mailbox is connected beside the message that the first one is', async () => {
+    fetchWithAuth.mockResolvedValueOnce(jsonRes({ connections: [] }));
+    fetchWithAuth.mockResolvedValueOnce(jsonRes({ connectionId: 'g1', status: 'connected' }));
+    let answer!: (r: unknown) => void;
+    fetchWithAuth.mockImplementationOnce(() => new Promise((r) => { answer = r; }));
+    render(<GmailMailboxCard />);
+    expect(await screen.findByText('No Gmail mailbox connected yet.')).toBeInTheDocument();
+    fireEvent.change(await screen.findByTestId('gmail-org'), { target: { value: 'org-1' } });
+    fireEvent.change(screen.getByLabelText(/mailbox address/i), { target: { value: 'help@client.example' } });
+    fireEvent.click(screen.getByTestId('gmail-connect'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' })));
+    await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledTimes(3));
+    expect(screen.queryByText('No Gmail mailbox connected yet.')).toBeNull();
+    answer(jsonRes({ connections: [GROW] }));
+    expect(await screen.findByText('help@client.example')).toBeInTheDocument();
+  });
+
+  it('a list that arrived while the mailbox was being connected stays on screen', async () => {
+    const waiting: Array<(r: unknown) => void> = [];
+    fetchWithAuth.mockImplementation(() => new Promise((r) => { waiting.push(r); }));
+    render(<GmailMailboxCard />);
+    fireEvent.change(await screen.findByTestId('gmail-org'), { target: { value: 'org-1' } });
+    fireEvent.change(screen.getByLabelText(/mailbox address/i), { target: { value: 'second@example.com' } });
+    fireEvent.click(screen.getByTestId('gmail-connect'));
+    await waitFor(() => expect(waiting).toHaveLength(2));
+    waiting[0]!(jsonRes({ connections: [GROW] }));
+    await screen.findByText('help@client.example');
+    waiting[1]!(jsonRes({ connectionId: 'g2', status: 'connected' }));
+    await waitFor(() => expect(waiting).toHaveLength(3));
+    expect(screen.getByText('help@client.example')).toBeInTheDocument();
+  });
+
   it('surfaces a failed connect (e.g. no Google Workspace credential) and does not clear the form', async () => {
     fetchWithAuth.mockResolvedValueOnce(jsonRes({ connections: [] })); // initial refresh
     // 400 no_google_connection — the faithful runAction mock throws ActionError.

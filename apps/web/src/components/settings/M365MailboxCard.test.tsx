@@ -408,6 +408,32 @@ describe('M365MailboxCard', () => {
         expect(save).toHaveFocus();
       });
 
+      it('a save answered while Retry reads ends "Loading", also when the list cannot be read after it', async () => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        let answerSave!: (r: unknown) => void;
+        const reads = [
+          async () => jsonRes({ connections: [conn(), { ...other, status: 'error' }] }),
+          async () => jsonRes({ error: 'x' }, false, 500),
+          () => new Promise(() => {}),
+          async () => jsonRes({ error: 'x' }, false, 500),
+        ];
+        fetchWithAuth.mockImplementation((url: string) => {
+          if (url.endsWith('/retest')) return Promise.resolve(jsonRes({ ok: true }));
+          if (url.endsWith('/connections')) return reads.shift()!();
+          return new Promise((r) => { answerSave = r; });
+        });
+        render(<M365MailboxCard />);
+        fireEvent.change((await screen.findAllByTestId('m365-arc-sealers-input'))[0]!, { target: { value: 'gateway.example' } });
+        fireEvent.click(screen.getAllByTestId('m365-arc-sealers-save')[0]!);
+        fireEvent.click(screen.getByRole('button', { name: 'Re-test' }));
+        fireEvent.click(await screen.findByTestId('m365-mailbox-error-retry'));
+        expect(screen.getByText('Loading…')).toBeInTheDocument();
+        answerSave(jsonRes({ ok: true }));
+        await waitFor(() => expect(reads).toHaveLength(0));
+        expect((await screen.findAllByTestId('m365-arc-sealers-input'))[0]).toHaveValue('gateway.example');
+        expect(screen.queryByText('Loading…')).toBeNull();
+      });
+
       it('text whose save failed is not replaced by a list that somebody else changed', async () => {
         const failing = { ...conn(), status: 'error' };
         fetchWithAuth.mockResolvedValueOnce(jsonRes({ connections: [failing] }));

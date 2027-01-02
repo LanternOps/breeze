@@ -2175,6 +2175,7 @@
       "load": "Falha ao carregar a política de segurança de aprovação.",
       "save": "Não foi possível salvar a política de segurança de aprovação."
     },
+    "noPartner": "Sua conta não pertence a nenhum parceiro, por isso a regra do parceiro desta organização não pode ser mostrada aqui.",
     "scopeNote": "Sua conta de parceiro define esta regra para todas as organizações. Ela só pode ser alterada nas configurações do parceiro.",
     "partnerSettingsLink": "Abrir a segurança de aprovação nas configurações do parceiro"
   },

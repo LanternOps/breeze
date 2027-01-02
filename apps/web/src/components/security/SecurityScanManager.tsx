@@ -96,7 +96,7 @@ export default function SecurityScanManager({ view: keptView, onViewChange }: Se
     });
     let completedCount = 0;
     let failedCount = 0;
-    let reason: string | undefined;
+    const reasons = new Set<string>();
     try {
       const body = {
         scanType,
@@ -128,7 +128,7 @@ export default function SecurityScanManager({ view: keptView, onViewChange }: Se
             itemMap.set(deviceId, "success");
           } catch (err) {
             // The body holds what the server said: nothing without an answer.
-            if (err instanceof ActionError && err.status !== 403 && extractApiError(err.body, "")) reason ??= err.message;
+            if (err instanceof ActionError && err.status !== 403 && extractApiError(err.body, "")) reasons.add(err.message);
             failedCount++;
             itemMap.set(deviceId, "failed");
           }
@@ -156,14 +156,14 @@ export default function SecurityScanManager({ view: keptView, onViewChange }: Se
         setError(
           [t("securitySecurityScanManager.allScanRequestsFailed", {
             count: failedCount,
-          }), reason].filter(Boolean).join("\n"),
+          }), ...reasons].join("\n"),
         );
       } else if (failedCount > 0) {
         setError(
           [t("securitySecurityScanManager.someScanRequestsFailed", {
             failed: failedCount,
             total,
-          }), reason].filter(Boolean).join("\n"),
+          }), ...reasons].join("\n"),
         );
       }
       scans.reload();

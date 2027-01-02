@@ -122,7 +122,7 @@ export default function BusinessHoursApplyDialog({ calendarId, calendarName, ope
           </p>
         )}
         {changedNote && (
-          <p className="mb-2 text-amber-700" role="alert" data-testid="business-hours-apply-changed">
+          <p className="mb-2 text-warning-ink" role="alert" data-testid="business-hours-apply-changed">
             {t('businessHoursCard.apply.revisionChanged')}
           </p>
         )}

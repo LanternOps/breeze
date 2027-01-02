@@ -103,6 +103,10 @@ export default function OrgBillingSettings({ orgId, onDirty }: Props) {
   const mayChange = useMayChange('invoices', 'write');
   // The payment settings have a route of their own, and Save sends each part only with its right.
   const canManageAutopay = can('billing', 'manage');
+  // Either right opens the read. Without both it is refused, and no second attempt helps.
+  const mayReadInvoices = useMayChange('invoices', 'read');
+  const mayManageBilling = useMayChange('billing', 'manage');
+  const mayReadPayments = mayReadInvoices || mayManageBilling;
   const { t, i18n } = useTranslation('billing');
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
@@ -660,7 +664,12 @@ export default function OrgBillingSettings({ orgId, onDirty }: Props) {
           disabled={saving || paymentSettings.saving || !canManageAutopay} saving={saving || paymentSettings.saving} />
         {paymentSettings.view.autopayEnabled && canManageAutopay && <OrgAutopayCard orgId={orgId} />}
       </div>}
-      {paymentSettings.error && !paymentSettings.loading && (
+      {paymentSettings.error && !paymentSettings.loading && !mayReadPayments && (
+        <p role="note" className="rounded-lg border bg-card p-6 text-sm text-muted-foreground" data-testid="org-billing-payments-denied">
+          {t('reminders.title')} · {t('autopay.title')}: {t('common:shared.accessDenied.message')}
+        </p>
+      )}
+      {paymentSettings.error && !paymentSettings.loading && mayReadPayments && (
         <div role="alert" className="rounded-lg border bg-card p-6 text-sm text-muted-foreground" data-testid="org-billing-payments-error">
           {t('orgBillingSettings.paymentsError')}{' '}
           <button type="button" onClick={() => void paymentSettings.load()} data-testid="org-billing-payments-retry" className="underline hover:text-foreground">

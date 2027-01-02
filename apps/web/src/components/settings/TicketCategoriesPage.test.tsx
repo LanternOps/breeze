@@ -494,6 +494,22 @@ describe('TicketCategoriesPage', () => {
       expect(patches()[1]).toMatchObject({ responseSlaMinutes: 45, resolutionSlaMinutes: 90 });
     });
 
+    it('a stored target of more than one year stays as it is, and only a new one is refused', async () => {
+      const LONG = 600_000;
+      mockGetCategories([{ ...CAT_CHILD, resolutionSlaMinutes: LONG }]);
+      render(<TicketCategoriesPage />);
+      fireEvent.click(await screen.findByTestId(`ticket-category-edit-${CAT_CHILD.id}`));
+      fireEvent.change(response(), { target: { value: String(LONG) } });
+      save();
+      expect(response()).toHaveFocus();
+      expect(patches()).toEqual([]);
+      expect(screen.queryByTestId('ticket-category-edit-resolution-sla-error')).toBeNull();
+      fireEvent.change(response(), { target: { value: '45' } });
+      save();
+      await waitFor(() => expect(patches()).toHaveLength(1));
+      expect(patches()[0]).toMatchObject({ responseSlaMinutes: 45, resolutionSlaMinutes: LONG });
+    });
+
     // The API takes a target from one minute up.
     it.each(['60a', '1e999', 'four hours', '0'])('"%s" is not sent: the reason stands at the field, which gets the focus', async (bad) => {
       await openChild();

@@ -1,3 +1,4 @@
+import { asksBeforeLeaving, PageWithGuard } from "../settings/unsavedFormsFixture";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor, within, act } from "@testing-library/react";
 import AccountingMappingWorkbench from "./AccountingMappingWorkbench";
@@ -1904,5 +1905,39 @@ describe("AccountingMappingWorkbench tab strip", () => {
     await answer(2, [{ ...suggestedOrgProposal, breezeDisplayName: "Newest" }]);
     expect(screen.getByText("Newest")).toBeInTheDocument();
     expect(load()).toBeEnabled();
+  });
+});
+
+describe("AccountingMappingWorkbench: what counts as unsaved", () => {
+  const open = async (...reads: unknown[][]) => {
+    for (const data of reads) fetchWithAuthMock.mockResolvedValueOnce(jsonResponse({ data }));
+    render(<PageWithGuard><AccountingMappingWorkbench provider="quickbooks" defaultIncomeAccountRef={null} /></PageWithGuard>);
+    fireEvent.click(screen.getByTestId("quickbooks-mapping-load"));
+    return screen.findByTestId(`quickbooks-mapping-remote-${ORG_ID}`);
+  };
+  const choose = (value: string) => fireEvent.change(screen.getByTestId(`quickbooks-mapping-remote-${ORG_ID}`), { target: { value } });
+  // The choices of this tab wait without their rows.
+  const toItems = () => fireEvent.click(screen.getByTestId("quickbooks-mapping-tab-items"));
+
+  it("a choice that is the proposal again is none, also from the other tab", async () => {
+    await open([suggestedOrgProposal]);
+    choose("");
+    expect(asksBeforeLeaving()).toBe(true);
+    choose("qb-12");
+    toItems();
+    expect(asksBeforeLeaving()).toBe(false);
+  });
+
+  it("nor is one that a later read proposes, while another one stays", async () => {
+    await open([suggestedOrgProposal], [suggestedOrgProposal], [ambiguousOrgProposal]);
+    choose("");
+    const load = screen.getByTestId("quickbooks-mapping-load");
+    fireEvent.click(load);
+    await waitFor(() => expect(load).toBeEnabled());
+    expect(asksBeforeLeaving()).toBe(true);
+    fireEvent.click(load);
+    await waitFor(() => expect(load).toBeEnabled());
+    toItems();
+    expect(asksBeforeLeaving()).toBe(false);
   });
 });

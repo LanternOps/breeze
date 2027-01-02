@@ -2175,6 +2175,7 @@
       "load": "Failed to load approval-security policy.",
       "save": "Could not save the approval-security policy."
     },
+    "noPartner": "Your account belongs to no partner, so the rule of this organization's partner cannot be shown here.",
     "scopeNote": "Your partner account sets this rule for every organization. It can be changed only in Partner settings.",
     "partnerSettingsLink": "Open approval security in Partner settings"
   },

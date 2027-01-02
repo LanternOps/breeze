@@ -714,6 +714,7 @@
     "high": "Yüksek",
     "low": "Düşük",
     "medium": "Orta",
+    "viewAllFlagged": "İşaretlenen tüm cihazları görüntüle",
     "moreDevices": "+{{count}} daha fazla",
     "networkDefense": "Ağ savunması",
     "noDevicesReportingYet": "Henüz rapor veren cihaz yok",

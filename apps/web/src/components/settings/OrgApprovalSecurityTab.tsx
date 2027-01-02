@@ -10,6 +10,7 @@ import { ErrorState } from '../shared/states/ErrorState';
 import { LoadingState } from '../shared/states/LoadingState';
 import { StateRegion } from '../shared/states/StateRegion';
 import { useMayChange } from './PermissionFieldset';
+import { useJwtClaims } from '@/lib/authScope';
 import { LEVEL_LABEL_KEYS, TIERS, TIER_LABEL_KEYS } from './approvalSecurityLabels';
 
 /**
@@ -20,12 +21,16 @@ import { LEVEL_LABEL_KEYS, TIERS, TIER_LABEL_KEYS } from './approvalSecurityLabe
 export function OrgApprovalSecurityTab({ canOpenPartnerSettings = false }: { canOpenPartnerSettings?: boolean }) {
   const { t, i18n } = useTranslation('settings');
   const mayRead = useMayChange('users', 'read');
+  const session = useJwtClaims();
+  // The route answers for the partner of the person who asks. A platform administrator
+  // without one gets the platform default, which says nothing about this organization.
+  const noPartner = session.status === 'resolved' && session.claims.scope === 'system' && session.claims.partnerId === null;
   const [state, setState] = useState<AuthenticatorPolicyState | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    if (!mayRead) return;
+    if (!mayRead || noPartner) return;
     let active = true;
     setFailed(false);
     getAuthenticatorPolicyState()
@@ -38,7 +43,7 @@ export function OrgApprovalSecurityTab({ canOpenPartnerSettings = false }: { can
         if (active) setFailed(true);
       });
     return () => { active = false; };
-  }, [mayRead, attempt]);
+  }, [mayRead, noPartner, attempt]);
 
   const deviceRule = ({ effective }: AuthenticatorPolicyState): string => {
     const date = effective.enforceFrom ? formatPolicyDate(effective.enforceFrom, i18n.language) : null;
@@ -55,10 +60,12 @@ export function OrgApprovalSecurityTab({ canOpenPartnerSettings = false }: { can
         <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
         <div>
           <h2 className="text-lg font-semibold">{t('orgApprovalSecurityTab.title')}</h2>
-          <p className="text-sm text-muted-foreground" data-testid="approval-security-scope-note">
-            {t('orgApprovalSecurityTab.scopeNote')}
-          </p>
-          {canOpenPartnerSettings && (
+          {!noPartner && (
+            <p className="text-sm text-muted-foreground" data-testid="approval-security-scope-note">
+              {t('orgApprovalSecurityTab.scopeNote')}
+            </p>
+          )}
+          {canOpenPartnerSettings && !noPartner && (
             <a
               href="/settings/partner#approval-security"
               data-testid="approval-security-partner-link"
@@ -72,6 +79,8 @@ export function OrgApprovalSecurityTab({ canOpenPartnerSettings = false }: { can
 
       {!mayRead ? (
         <AccessDenied testId="approval-security-denied" />
+      ) : noPartner ? (
+        <p className="text-sm text-muted-foreground" data-testid="approval-security-no-partner">{t('orgApprovalSecurityTab.noPartner')}</p>
       ) : (
         <StateRegion label={t('orgApprovalSecurityTab.title')}>
           {failed ? (
