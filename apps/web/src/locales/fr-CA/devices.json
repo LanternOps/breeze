@@ -3505,7 +3505,7 @@
     "deviceGroups": "Groupes d’appareils",
     "any": "N’importe lequel",
     "csvPlaceholder": "Noms d’applications séparés par virgules",
-    "noMatches": "Pas de matchs",
+    "noMatches": "Aucune correspondance",
     "operator": "Opérateur",
     "organizations": "Organisations",
     "removeNamed": "Retirer {{name}}",

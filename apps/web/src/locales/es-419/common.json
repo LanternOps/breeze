@@ -520,7 +520,7 @@
     "noFields": "Ningún campo coincide con su búsqueda",
     "group": {
       "label": "Grupo",
-      "match": "Grupo: Partido",
+      "match": "Grupo: coincidencia",
       "all": "Todos (AND)",
       "any": "Cualquiera (OR)",
       "remove": "Quitar grupo"

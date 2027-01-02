@@ -842,7 +842,7 @@
     "searching": "Cherche...",
     "catalog": "Catalogue",
     "couldnTLoadApplicationsYouCanStill": "Impossible de charger les applications — vous pouvez toujours ajouter par paquet ID ci-dessous.",
-    "noMatches": "Pas d’allumettes.",
+    "noMatches": "Aucune correspondance.",
     "orEnterAPackageIDManually": "Ou entrer un colis ID manuellement",
     "removeRuleFor": "Supprimer la règle pour {{application}}",
     "ruleAdded": "Règle ajoutée pour {{application}}. Enregistrez l’anneau pour l’appliquer.",

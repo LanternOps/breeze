@@ -520,7 +520,7 @@
     "noFields": "Aucun champ ne correspond à votre recherche",
     "group": {
       "label": "Groupe",
-      "match": "Groupe : Match",
+      "match": "Groupe : correspondance",
       "all": "Tous (ET)",
       "any": "N’importe quel (OR)",
       "remove": "Supprimer le groupe"

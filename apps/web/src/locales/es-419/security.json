@@ -1520,7 +1520,7 @@
     "preview": {
       "title": "Vista previa de solicitudes recientes",
       "previewing": "Generando vista previa…",
-      "action": "Vista previa de partidos",
+      "action": "Ver coincidencias",
       "matchedPrefix": "habría coincidido",
       "matchedSuffix": "de solicitudes {{totalScanned}} en los últimos días {{windowDays}}",
       "truncated": "(5000 más recientes escaneados)",
@@ -1550,7 +1550,7 @@
       "disabled": "desactivado",
       "enabled": "activado"
     },
-    "description": "Las políticas de software se evalúan primero: una coincidencia entre la lista permitida y la lista bloqueada decide antes que estas reglas. Luego, las reglas se ejecutan en orden de prioridad (las más bajas primero); el primer partido decide.",
+    "description": "Las políticas de software se evalúan primero: una coincidencia entre la lista permitida y la lista bloqueada decide antes que estas reglas. Luego, las reglas se ejecutan en orden de prioridad (las más bajas primero); la primera coincidencia decide.",
     "requiresManagePolicy": "Solo los usuarios con el permiso pam.manage_policy pueden cambiar las reglas y el veredicto predeterminado.",
     "actions": {
       "addRule": "Agregar regla",

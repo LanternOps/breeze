@@ -1061,7 +1061,7 @@
     "name": "Nombre",
     "eGCriticalToPagerduty": "p.ej. Crítico para PagerDuty",
     "priorityLowerHigher": "Prioridad (inferior = superior)",
-    "matchSeverities": "Severidades del partido",
+    "matchSeverities": "Severidades coincidentes",
     "leaveEmptyToMatchAllSeverities": "Déjelo vacío para que coincida con todas las gravedades.",
     "routeToChannels": "Ruta a Canales",
     "noChannelsConfiguredYet": "Aún no hay canales configurados.",

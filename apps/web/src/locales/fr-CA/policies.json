@@ -873,7 +873,7 @@
         "search": "Rechercher...",
         "select": "Sélectionner...",
         "noneAvailable": "Aucune disponible",
-        "noMatches": "Pas de matchs",
+        "noMatches": "Aucune correspondance",
         "failedToLoadHttp": "Impossible de charger (HTTP {{status}})",
         "partial": "Les {{shown}} premiers éléments sur {{total}} sont ici. La recherche ne porte que sur ceux-ci.",
         "shownOfAll": "Affiche {{shown}} sur {{total}}. Tapez du texte pour chercher parmi tous.",

@@ -99,7 +99,7 @@
     "unreadReplies_other": "{{count}} réponses non lues",
     "emptyUnreadReplies": "Aucun ticket ne contient de réponse non lue.",
     "clearUnreadReplies": "Afficher tous les tickets",
-    "empty": "Match sans tickets.",
+    "empty": "Aucun ticket ne correspond.",
     "clearFilters": "Effacer les filtres",
     "ariaLabel": "File d’attente pour les tickets",
     "selectTicket": "Sélectionner {{ticket}}",
