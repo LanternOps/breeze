@@ -31,6 +31,7 @@ import { UnverifiedOperationError } from './fileOperations';
 import { formatRegistryNumber, parseRegistryNumber, registryNumberBits } from './registryNumbers';
 import { SortableTh } from '@/components/shared/SortableTh';
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
+import { useDiscardGuard } from '@/components/settings/useDiscardGuard';
 import { Dialog } from '@/components/shared/Dialog';
 import { useListFocus } from '@/components/shared/list/useListFocus';
 import { useRetrying } from './useRetrying';
@@ -491,6 +492,14 @@ function ValueEditor({ value, isHex, onBaseChange, takenNames, busy, refusal, on
     return (type === 'REG_BINARY' ? binaryValue : multiValue) !== startText;
   };
 
+  const question = {
+    title: t('registryEditor.unsaved.title'),
+    message: isNew ? t('registryEditor.unsaved.messageNew') : t('registryEditor.unsaved.message', { name }),
+    confirmLabel: t('registryEditor.unsaved.discard'),
+  };
+  // Only the page is held: closing has its own question below, whose No says "Keep editing".
+  useDiscardGuard({ dirty: isChanged(), busy, onClose, question });
+
   const handleSave = () => {
     if (!name.trim() && isNew) {
       refuse('name', t('registryEditor.errors.valueNameRequired'));
@@ -669,9 +678,7 @@ function ValueEditor({ value, isHex, onBaseChange, takenNames, busy, refusal, on
         open={leaving}
         onClose={() => setLeaving(false)}
         onConfirm={onClose}
-        title={t('registryEditor.unsaved.title')}
-        message={isNew ? t('registryEditor.unsaved.messageNew') : t('registryEditor.unsaved.message', { name })}
-        confirmLabel={t('registryEditor.unsaved.discard')}
+        {...question}
         cancelLabel={t('registryEditor.unsaved.keep')}
         variant="warning"
         confirmTestId="registry-discard-confirm"
@@ -699,6 +706,8 @@ function CreateKey({ busy, parentPath, refusal, onClose, onCreate }: CreateKeyPr
   const [error, setError] = useState<string | null>(null);
   const nameRef = useRef<HTMLInputElement>(null);
 
+  const { requestClose, discardDialog } = useDiscardGuard({ dirty: name.trim() !== '', busy, onClose });
+
   const refuse = (message: string) => {
     setError(message);
     nameRef.current?.focus();
@@ -719,6 +728,7 @@ function CreateKey({ busy, parentPath, refusal, onClose, onCreate }: CreateKeyPr
   };
 
   return (
+    <>
     <FormWindow
       title={t('registryEditor.newKey')}
       problem={error}
@@ -729,7 +739,7 @@ function CreateKey({ busy, parentPath, refusal, onClose, onCreate }: CreateKeyPr
       submitLabel={t('common:actions.create')}
       submitIcon={<Plus className="h-4 w-4" aria-hidden="true" />}
       onSubmit={handleCreate}
-      onClose={onClose}
+      onClose={requestClose}
     >
       <div className="space-y-2">
         <p className="text-sm font-medium">{t('registryEditor.parentPath')}</p>
@@ -755,6 +765,8 @@ function CreateKey({ busy, parentPath, refusal, onClose, onCreate }: CreateKeyPr
         />
       </div>
     </FormWindow>
+    {discardDialog}
+    </>
   );
 }
 
