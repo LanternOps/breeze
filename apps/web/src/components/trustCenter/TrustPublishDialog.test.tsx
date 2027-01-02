@@ -14,6 +14,11 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 
 describe('TrustPublishDialog', () => {
   beforeEach(() => vi.clearAllMocks());
+  it('shows its title, and is named by it', () => {
+    render(<TrustPublishDialog open onClose={vi.fn()} orgId="o1" orgFetch={orgFetch} searchIndexable={false} templateRevision={null} page={page()} onPublished={vi.fn()} onStale={vi.fn(async () => undefined)} />);
+    const heading = screen.getByRole('heading', { level: 2, name: 'Publish Trust Center page' });
+    expect(screen.getByRole('dialog', { name: 'Publish Trust Center page' })).toHaveAttribute('aria-labelledby', heading.id);
+  });
   it('a recorded attestation is shown and reused; Change reopens the fields', async () => {
     api.publishTrustPage.mockResolvedValue(json({ data: { page: page(), snapshotId: 's' } }));
     const onPublished = vi.fn();

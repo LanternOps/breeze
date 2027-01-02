@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import '@/lib/i18n';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { applyLocale } from '@/lib/i18n';
 const api = vi.hoisted(() => ({ updateTrustPage: vi.fn(), getTrustPage: vi.fn() }));
 const toast = vi.hoisted(() => ({ showToast: vi.fn() }));
 vi.mock('@/components/shared/Toast', () => toast);
@@ -102,10 +102,25 @@ describe('TrustContentSection', () => {
   });
   it('shows the intro counter and disables inputs without write', () => {
     mount(false);
-    expect(screen.getByTestId('trust-content-counter')).toHaveTextContent('9 / 5,000');
+    expect(screen.getByTestId('trust-content-counter')).toHaveTextContent('9 of 5,000 characters, formatting included');
     expect(screen.getByTestId('trust-content-contact')).toBeDisabled();
     expect(screen.getByTestId('trust-content-save')).toBeDisabled();
     expect(screen.getByTestId('trust-content-intro-wrap')).toHaveAttribute('inert');
+  });
+  it('writes the numbers of the intro counter as the language does', async () => {
+    await act(async () => { await applyLocale('de-DE'); });
+    try {
+      mount();
+      fireEvent.change(screen.getByTestId('trust-content-intro'), { target: { value: `<p>${'x'.repeat(1227)}</p>` } });
+      expect(screen.getByTestId('trust-content-counter')).toHaveTextContent('1.234 von 5.000 Zeichen, Formatierung eingerechnet');
+    } finally {
+      await act(async () => { await applyLocale('en'); });
+    }
+  });
+  it('counts an emptied intro as what is sent: nothing', () => {
+    mount();
+    fireEvent.change(screen.getByTestId('trust-content-intro'), { target: { value: '<p></p>' } });
+    expect(screen.getByTestId('trust-content-counter')).toHaveTextContent(/^0 of 5,000/);
   });
   it('editable render is not inert', () => {
     mount();

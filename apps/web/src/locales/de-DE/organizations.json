@@ -529,6 +529,7 @@
       },
       "content": {
         "introLabel": "Einleitung",
+        "introCount": "{{used}} von {{max}} Zeichen, Formatierung eingerechnet",
         "contactLabel": "E-Mail-Adresse des Sicherheitskontakts",
         "contactInvalid": "Geben Sie eine gültige E-Mail-Adresse ein.",
         "websiteLabel": "Webseite",

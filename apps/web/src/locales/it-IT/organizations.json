@@ -529,6 +529,7 @@
       },
       "content": {
         "introLabel": "Introduzione",
+        "introCount": "{{used}} caratteri su {{max}}, formattazione inclusa",
         "contactLabel": "E-mail del referente per la sicurezza",
         "contactInvalid": "Inserisci un indirizzo e-mail valido.",
         "websiteLabel": "Sito web",

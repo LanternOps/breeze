@@ -529,6 +529,7 @@
       },
       "content": {
         "introLabel": "Giriş",
+        "introCount": "{{used}} / {{max}} karakter, biçimlendirme dahil",
         "contactLabel": "Güvenlik iletişim e-postası",
         "contactInvalid": "Geçerli bir e-posta adresi girin.",
         "websiteLabel": "Web sitesi",

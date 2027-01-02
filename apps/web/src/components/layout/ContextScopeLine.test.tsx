@@ -177,4 +177,16 @@ describe('ContextScopeLine', () => {
     render(<ContextScopeLine />);
     expect(screen.queryByTestId('context-scope-line')).toBeNull();
   });
+
+  // The settings of one organization name it in their heading and take it from the address.
+  it.each([
+    ['All organizations', null, true],
+    ['another organization', 'org-1', false],
+  ])('renders nothing on the settings of one organization while the switcher shows %s', (_what, currentOrgId, allOrgs) => {
+    stubPathname('/settings/organizations/org-2');
+    mockStoreState.currentOrgId = currentOrgId;
+    mockStoreState.allOrgs = allOrgs;
+    render(<ContextScopeLine />);
+    expect(screen.queryByTestId('context-scope-line')).toBeNull();
+  });
 });

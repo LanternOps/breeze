@@ -54,7 +54,7 @@ function Switch({ checked, disabled, labelledBy, testId, onClick }: {
 }
 
 export default function TrustControlsSection({ orgId, orgFetch, state, controls, canWrite, onReload }: Props) {
-  const { t } = useTranslation('organizations');
+  const { t, i18n } = useTranslation('organizations');
   const tr = useCallback(
     (key: string, vars?: Record<string, unknown>) => t(/* i18n-dynamic */ `orgRecord.trust.${key}`, vars ?? {}),
     [t],
@@ -207,7 +207,7 @@ export default function TrustControlsSection({ orgId, orgFetch, state, controls,
             <ul className="divide-y rounded-md border">
               {rows.map(({ def, assessment }) => {
                 const shown = !values.hiddenControlIds.includes(def.id);
-                const pill = assessment ? controlStatusPill(assessment.status) : null;
+                const pill = assessment ? controlStatusPill(assessment.status, i18n.resolvedLanguage ?? i18n.language) : null;
                 return (
                   <li key={def.id} className="flex items-start justify-between gap-3 p-3" data-testid={`trust-control-row-${def.id}`}>
                     <div className="min-w-0 space-y-1">
