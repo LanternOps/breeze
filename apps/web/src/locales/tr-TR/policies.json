@@ -2420,6 +2420,7 @@
       "deploymentStarted": "Dağıtım başladı",
       "loadingDeploymentOptions": "Dağıtım seçenekleri yükleniyor...",
       "tryAgain": "Tekrar deneyin",
+      "recordedAsFailed": "Cihazlara hiçbir şey gönderilmedi. Dağıtım, listede başarısız olarak duruyor.",
       "deploymentCreated": "Dağıtım Oluşturuldu",
       "yourDeploymentHasBeenQueuedSuccessfully": "Dağıtımınız başarıyla sıraya alındı.",
       "deploymentID": "Dağıtım Kimliği:",
