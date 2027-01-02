@@ -257,20 +257,19 @@ export function OrgCombobox({ options, value, onSelect, disabled, label, variant
     byPointer.current = false;
   }, [active, open]);
 
+  const close = () => { setOpen(false); triggerRef.current?.focus(); };
+
   const choose = (id: string, press?: MouseEvent) => {
     // The rest of a double click or double tap must not reach what the list lay over.
     if (press && press.detail > 0) {
       armGestureTailGuard();
       if ((press as Partial<PointerEvent>).pointerType === 'touch') armTouchTailGuard(press);
     }
-    setOpen(false);
-    triggerRef.current?.focus();
+    close();
     onSelect(id);
   };
 
   const onSearchKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    // Closes only the list, not a dialog around it.
-    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setOpen(false); triggerRef.current?.focus(); return; }
     if (e.key === 'ArrowDown') { e.preventDefault(); setActive((a) => Math.min(a + 1, results.length - 1)); return; }
     if (e.key === 'ArrowUp') { e.preventDefault(); setActive((a) => Math.max(a - 1, 0)); return; }
     // Without a match, too: Enter must not send the form around it.
@@ -335,6 +334,8 @@ export function OrgCombobox({ options, value, onSelect, disabled, label, variant
           // A press beside the entries, on a note or an edge, leaves the focus in the search box: from
           // the page itself the next Escape would close the window around.
           onMouseDown={(e) => { if (!(e.target instanceof HTMLInputElement)) e.preventDefault(); }}
+          // Closes only the list, not a dialog around it, wherever in the list the focus is.
+          onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } }}
           className="fixed inset-auto z-50 m-0 flex flex-col overflow-hidden rounded-md border bg-card p-0 text-left text-foreground shadow-lg"
           data-testid={`${testId}-popover`}
         >
@@ -383,7 +384,8 @@ export function OrgCombobox({ options, value, onSelect, disabled, label, variant
             </p>
           )}
           {results.length > 0 ? (
-            <ul id={listId} role="listbox" aria-label={label} className="max-h-64 min-h-0 overflow-y-auto overscroll-contain py-1" data-testid={`${testId}-list`}>
+            // Not a stop for Tab, which a box that scrolls is in some browsers: the arrows walk through it.
+            <ul id={listId} role="listbox" tabIndex={-1} aria-label={label} className="max-h-64 min-h-0 overflow-y-auto overscroll-contain py-1" data-testid={`${testId}-list`}>
               {results.map((o, idx) => (
                 // aria-selected tracks the KEYBOARD cursor, not the committed
                 // value — that is what makes arrow navigation audible. The
