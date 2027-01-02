@@ -1,2 +1,2 @@
 ## State
-Working: point 4 is done and pushed; next are points 1, 2, 3 and 5.
+Working: points 4 and 1 are done and pushed; next are 2, 3 and 5.
