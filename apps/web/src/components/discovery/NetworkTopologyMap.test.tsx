@@ -310,6 +310,41 @@ describe('NetworkTopologyMap', () => {
     expect(lldpRule?.style['line-color']).toBe('#2563eb');
   });
 
+  it('draws the status dots in the colours of the theme, as the legend does, also after the theme was switched', async () => {
+    const root = document.documentElement;
+    const setTokens = (tokens: Record<string, string>) =>
+      Object.entries(tokens).forEach(([name, value]) => root.style.setProperty(name, value));
+    const dotOf = (stylesheet: unknown, status: string): string => {
+      const rules = stylesheet as Array<{ selector: string; style: Record<string, unknown> }>;
+      const images = rules.find((rule) => rule.selector === 'node')!.style['background-image'] as (ele: unknown) => string[];
+      const ele = { data: (key: string) => (key === 'status' ? status : 'server') };
+      return decodeURIComponent(images(ele)[1]!);
+    };
+    setTokens({ '--card': '220 20% 99%', '--success': '152 56% 33%', '--warning-strong': '30 85% 38%', '--destructive': '4 76% 44%' });
+    fetchWithAuth.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ subnets: [], edges: [], layout: [], nodes: [{ id: 'a', label: 'host-a', type: 'server', status: 'online' }] })
+    } as unknown as Response);
+    try {
+      render(<NetworkTopologyMap />);
+      await waitFor(() => expect(cytoscapeFactory).toHaveBeenCalled());
+      const light = lastCytoscapeConfig()?.style;
+      expect(dotOf(light, 'online')).toContain('fill="hsl(152, 56%, 33%)" stroke="hsl(220, 20%, 99%)"');
+      expect(dotOf(light, 'warning')).toContain('fill="hsl(30, 85%, 38%)"');
+      expect(dotOf(light, 'offline')).toContain('fill="hsl(4, 76%, 44%)"');
+
+      cyInstance.style.mockClear();
+      setTokens({ '--card': '224 24% 10%', '--success': '152 52% 44%' });
+      root.classList.add('dark');
+      await waitFor(() => expect(cyInstance.style).toHaveBeenCalled());
+      expect(dotOf(cyInstance.style.mock.lastCall![0], 'online')).toContain('fill="hsl(152, 52%, 44%)" stroke="hsl(224, 24%, 10%)"');
+    } finally {
+      root.classList.remove('dark');
+      root.removeAttribute('style');
+    }
+  });
+
   it('persists a drag via runAction PATCH to the layout route', async () => {
     fetchWithAuth.mockResolvedValue({
       ok: true,

@@ -204,12 +204,6 @@ const typeColors: Record<TopologyNodeType, string> = {
   unknown: '#94a3b8' // light slate
 };
 
-const statusStroke: Record<TopologyNodeStatus, string> = {
-  online: '#22c55e',
-  offline: '#ef4444',
-  warning: '#f59e0b'
-};
-
 // Stroke-based device glyphs (lucide geometry, 24×24 viewBox) rendered as the
 // white icon centred inside each node tile. Keyed by node type.
 const ICON_PATHS: Record<TopologyNodeType, string> = {
@@ -242,12 +236,13 @@ function nodeIconUri(type: TopologyNodeType, color = '#ffffff'): string {
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 }
 
-// A small status pip (filled disc + white ring) badged on the node's lower-right.
-function statusDotUri(status: TopologyNodeStatus): string {
-  const fill = statusStroke[status] ?? statusStroke.online;
+// A small status pip (filled disc + ring in the card colour) badged on the
+// node's lower-right, in the same tokens as the legend (`statusDotClass`).
+function statusDotUri(status: TopologyNodeStatus, theme: TopologyTheme): string {
+  const fill = theme[status] ?? theme.online;
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 12">` +
-    `<circle cx="6" cy="6" r="5" fill="${fill}" stroke="#ffffff" stroke-width="2"/></svg>`;
+    `<circle cx="6" cy="6" r="5" fill="${fill}" stroke="${theme.surface}" stroke-width="2"/></svg>`;
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 }
 
@@ -337,6 +332,9 @@ type TopologyTheme = {
   border: string; // --border: subnet box outline + hover ring
   muted: string; // --muted-foreground: subnet box fill + label
   primary: string; // --primary: selection ring + halo
+  online: string; // --success: status pip
+  offline: string; // --destructive: status pip
+  warning: string; // --warning-strong: status pip + connect-source ring
 };
 
 // Light-mode fallbacks (also used for SSR / jsdom where getComputedStyle is empty).
@@ -345,7 +343,10 @@ const DEFAULT_TOPOLOGY_THEME: TopologyTheme = {
   ink: '#1e293b',
   border: '#cbd5e1',
   muted: '#64748b',
-  primary: '#3b56c4'
+  primary: '#3b56c4',
+  online: '#258357',
+  offline: '#c5281b',
+  warning: '#b3640f'
 };
 
 function readTopologyTheme(): TopologyTheme {
@@ -365,7 +366,10 @@ function readTopologyTheme(): TopologyTheme {
     ink: token('--foreground', DEFAULT_TOPOLOGY_THEME.ink),
     border: token('--border', DEFAULT_TOPOLOGY_THEME.border),
     muted: token('--muted-foreground', DEFAULT_TOPOLOGY_THEME.muted),
-    primary: token('--primary', DEFAULT_TOPOLOGY_THEME.primary)
+    primary: token('--primary', DEFAULT_TOPOLOGY_THEME.primary),
+    online: token('--success', DEFAULT_TOPOLOGY_THEME.online),
+    offline: token('--destructive', DEFAULT_TOPOLOGY_THEME.offline),
+    warning: token('--warning-strong', DEFAULT_TOPOLOGY_THEME.warning)
   };
 }
 
@@ -375,9 +379,9 @@ function readTopologyTheme(): TopologyTheme {
  *   lldp/cdp (high)   → solid blue   (#2563eb)
  *   fdb (medium)      → solid green  (#16a34a)
  *   manual (asserted) → solid black  (theme ink, adapts to dark mode)
- * Theme-dependent neutrals (node border, labels, subnet box) come from `theme`
- * so the canvas tracks light/dark; semantic hues (type fills, provenance edge
- * colours, status pips, amber connect-source) are fixed and read on both.
+ * Everything else (node border, labels, subnet box, status pips, connect-source
+ * ring) comes from `theme`, so the canvas tracks light/dark; the hues of the
+ * device types and of the provenance edges are fixed and read on both.
  */
 function buildStylesheet(theme: TopologyTheme): cytoscape.StylesheetStyle[] {
   const nodeType = (ele: cytoscape.NodeSingular) =>
@@ -397,7 +401,7 @@ function buildStylesheet(theme: TopologyTheme): cytoscape.StylesheetStyle[] {
           typeColors[nodeType(ele)] ?? typeColors.unknown,
         'background-image': (ele: cytoscape.NodeSingular) => [
           nodeIconUri(nodeType(ele)),
-          statusDotUri(nodeStatus(ele))
+          statusDotUri(nodeStatus(ele), theme)
         ],
         'background-width': ['62%', '38%'],
         'background-height': ['62%', '38%'],
@@ -516,10 +520,10 @@ function buildStylesheet(theme: TopologyTheme): cytoscape.StylesheetStyle[] {
       // second tap.
       selector: 'node.tp-connect-source',
       style: {
-        'border-color': '#f59e0b',
+        'border-color': theme.warning,
         'border-width': 4,
         'border-opacity': 1,
-        'overlay-color': '#f59e0b',
+        'overlay-color': theme.warning,
         'overlay-opacity': 0.16,
         'overlay-padding': 7,
         'z-index': 30
