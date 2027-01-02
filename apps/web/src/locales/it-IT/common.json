@@ -1082,6 +1082,18 @@
     "cta": "Come eseguire la migrazione"
   },
   "longTail": {
+    "sensitiveData": {
+      "patterns": {
+        "socialSecurity": "Numero di previdenza sociale USA",
+        "email": "Indirizzo e-mail",
+        "cardNumber": "Numero di carta di pagamento",
+        "medicalRecord": "Cartella clinica o diagnosi",
+        "awsAccessKey": "Chiave di accesso AWS",
+        "privateKey": "Chiave privata",
+        "secretInText": "Password, token o chiave nel testo",
+        "bankAccount": "Numero di conto o codice bancario"
+      }
+    },
     "catalog": {
       "CatalogEnrichButton": {
         "aiEstimate": "Stima AI: {{guidance}}{{suffix}}",

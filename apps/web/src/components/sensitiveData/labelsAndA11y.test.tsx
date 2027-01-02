@@ -66,7 +66,7 @@ describe('Sensitive Data labels and icon buttons (#9928)', () => {
             deviceName: 'host-1',
             filePath: '/tmp/a',
             dataType: 'credential',
-            patternId: 'aws_access_key',
+            patternId: 'pii_ssn',
             risk: 'critical',
             confidence: 0.9,
             status: 'false_positive',
@@ -99,6 +99,7 @@ describe('Sensitive Data labels and icon buttons (#9928)', () => {
     const row = screen.getAllByText('/tmp/a')[0]!.closest('tr') as HTMLElement;
     expect(within(row).getByText('Critical')).toBeInTheDocument();
     expect(within(row).getByText('False Positive')).toBeInTheDocument();
+    expect(within(row).getByText('US Social Security number')).toBeInTheDocument();
 
     // Choosing a translated option still sends the raw API value.
     fireEvent.change(statusSelect, { target: { value: 'false_positive' } });

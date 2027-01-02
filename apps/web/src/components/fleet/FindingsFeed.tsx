@@ -432,7 +432,7 @@ function FindingRow({ finding, onSelect, box }: {
           />
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="truncate text-sm font-medium">{finding.title}</span>
+              <span className="min-w-0 wrap-break-word text-sm font-medium">{finding.title}</span>
               <span className="rounded-full border px-2 py-0.5 text-xs text-muted-foreground">
                 {t(/* i18n-dynamic */ KIND_LABEL_KEYS[finding.kind])}
               </span>

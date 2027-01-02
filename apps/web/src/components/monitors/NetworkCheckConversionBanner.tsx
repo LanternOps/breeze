@@ -6,14 +6,14 @@ import { usePermissions } from '@/lib/permissions';
 import { ActionError, runAction } from '../../lib/runAction';
 import { showToast } from '../shared/Toast';
 import { Dialog } from '../shared/Dialog';
-import { conversionFriendly, conversionPaths, retireBody, unconvertibleReasonKeys } from '../monitoring/conversion/conversionApi';
+import { conversionFriendly, conversionPaths, retireBody, unconvertibleReasonKeys, unnamedReasonCode } from '../monitoring/conversion/conversionApi';
 import ConversionLedger from '../monitoring/conversion/ConversionLedger';
 
 type Item = { sourceId: string; name: string; outcome: 'convertible' | 'unconvertible'; reason?: string; notes: string[]; openAlerts: number };
 type Preview = { orgId: string; previewHash: string; blockedBy?: 'prerequisite_missing'; items: Item[] };
 
 export default function NetworkCheckConversionBanner({ orgId, onConverted }: { orgId: string; onConverted: () => void }) {
-  const { t } = useTranslation(['common', 'monitoring']);
+  const { t, i18n } = useTranslation(['common', 'monitoring']);
   // POST /conversion/network-checks/convert and /conversion/retire; the review is for readers too.
   const mayConvert = usePermissions().can('alerts', 'write');
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -113,8 +113,8 @@ export default function NetworkCheckConversionBanner({ orgId, onConverted }: { o
             </div>
             {item.reason && (
               <p className="mt-1 break-words text-xs text-destructive">
-                {t(/* i18n-dynamic */ unconvertibleReasonKeys(item.reason))}{' '}
-                <code className="break-all text-xs">{item.reason}</code>
+                {t(/* i18n-dynamic */ unconvertibleReasonKeys(item.reason))}
+                {unnamedReasonCode(i18n, item.reason) && <>{' '}<code className="break-all text-xs">{item.reason}</code></>}
               </p>
             )}
             {item.notes.map((note, index) => <p key={index} className="mt-1 text-xs text-muted-foreground">{note}</p>)}
