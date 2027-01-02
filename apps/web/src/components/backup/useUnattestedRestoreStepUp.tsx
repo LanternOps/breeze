@@ -284,7 +284,7 @@ export function useUnattestedRestoreStepUp(): {
             value={code}
             onChange={(event) => setCode(event.target.value.replace(/\D/g, ''))}
             onKeyDown={submitOnEnter(code.length === 6, () => void confirm())}
-            disabled={busy}
+            readOnly={busy}
           />
         </label>
       )}

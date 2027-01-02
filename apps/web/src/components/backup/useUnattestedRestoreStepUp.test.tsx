@@ -144,6 +144,9 @@ describe('useUnattestedRestoreStepUp', () => {
     fireEvent.change(field, { target: { value: '123456' } });
     fireEvent.keyDown(field, { key: 'Enter' });
     expect(mints()).toHaveLength(1);
+    // A disabled field loses the focus in a browser, so the person could not type the next code.
+    expect(field).toBeEnabled();
+    expect(field).toHaveAttribute('readonly');
     fireEvent.keyDown(field, { key: 'Enter' });
     fireEvent.click(screen.getByTestId('unattested-restore-stepup-confirm'));
     expect(mints()).toHaveLength(1);
