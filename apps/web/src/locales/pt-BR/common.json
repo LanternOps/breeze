@@ -1019,6 +1019,7 @@
       "pinSaveFailed": "Não foi possível salvar as páginas fixadas",
       "containsCurrentPage": "Contém a página atual",
       "pinHint": "Aponte para uma página abaixo para fixá-la.",
+      "apiUnavailable": "API indisponível",
       "approvalsUnknown": "Não foi possível verificar as aprovações",
       "alertsUnknown": "Não foi possível verificar os alertas",
       "ticketsUnknown": "Não foi possível verificar os chamados"

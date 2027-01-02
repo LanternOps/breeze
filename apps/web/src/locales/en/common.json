@@ -1019,6 +1019,7 @@
       "pinSaveFailed": "Could not save your pinned pages",
       "containsCurrentPage": "Contains the current page",
       "pinHint": "Point to a page below to pin it.",
+      "apiUnavailable": "API unavailable",
       "approvalsUnknown": "Could not check for approvals",
       "alertsUnknown": "Could not check for alerts",
       "ticketsUnknown": "Could not check for tickets"
