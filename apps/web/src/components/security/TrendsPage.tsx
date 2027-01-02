@@ -70,6 +70,8 @@ const lineDotClasses: Record<string, string> = {
 const trendIcon = { improving: TrendingUp, declining: TrendingDown, stable: Minus };
 /** The compared organization's line, beside the parts of the score. */
 const COMPARED = "compared";
+/** Up to 90 days of readings of every organization: the server gives one query a minute (`requestStatementTimeout.ts`). */
+const TRENDS_LIMIT_MS = 60_000;
 async function readTrends(url: string, signal: AbortSignal, orgId?: string): Promise<TrendsData> {
   const json = await readBody<{ data?: TrendsData }>(await fetchWithAuth(url, { signal, ...(orgId ? { orgIdOverride: orgId } : {}) }));
   if (!json.data) throw new Error(`[TrendsPage] the answer of ${url} holds no data`);
@@ -109,7 +111,7 @@ export default function TrendsPage() {
   const { data, error, loading, reload } = useRead(
     `${scope.orgId ?? ""}|${url}`,
     (_key, signal) => readTrends(url, signal),
-    { keepOnFailure: (data) => data.dataPoints.length > 0 },
+    { keepOnFailure: (data) => data.dataPoints.length > 0, timeoutMs: TRENDS_LIMIT_MS },
   );
   // With all organizations in view, one of them can be drawn beside their common line.
   const organizations = useOrgStore((s) => s.organizations);
@@ -118,6 +120,7 @@ export default function TrendsPage() {
   const comparison = useRead(
     compared ? `${compared.id}|${url}` : null,
     (_key, signal) => readTrends(url, signal, compared!.id),
+    { timeoutMs: TRENDS_LIMIT_MS },
   );
   const comparedPoints = compared ? comparison.data?.dataPoints : undefined;
   const points = useMemo(() => {

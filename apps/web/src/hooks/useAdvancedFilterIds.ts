@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import type { FilterConditionGroup } from '@breeze/shared';
 import { fetchWithAuth } from '../stores/auth';
+import { createCancellableRequest } from '../lib/cancellableRequest';
 import { NO_VALUE_OPERATORS } from '../components/devices/filterMigration';
 
 // A filter is worth sending to the server once it has at least one condition
@@ -52,23 +53,23 @@ export function useAdvancedFilterIds(
 
   useEffect(() => {
     if (!active) return;
-    const controller = new AbortController();
+    const request = createCancellableRequest();
     // runaction-exempt: read-only preview; failures close the scope with retry UI.
     void (async () => {
       try {
         const response = await fetchWithAuth('/filters/preview', {
           method: 'POST',
           body: JSON.stringify({ conditions: requestFilter, idsOnly: true }),
-          signal: controller.signal,
+          signal: request.signal,
         });
-        if (controller.signal.aborted) return;
+        if (request.cancelled) return;
         if (!response.ok) {
           if (response.status !== 401) console.error('Filter preview failed:', response.status);
           setResolved({ key, result: { state: 'error', ids: EMPTY_IDS, loading: false, error: response.status !== 401 } });
           return;
         }
         const body = await response.json();
-        if (controller.signal.aborted) return;
+        if (request.cancelled) return;
         const result = body?.data ?? body;
         if (!Array.isArray(result?.deviceIds)
           || !result.deviceIds.every((id: unknown) => typeof id === 'string' && id.length > 0)
@@ -78,13 +79,15 @@ export function useAdvancedFilterIds(
         }
         setResolved({ key, result: { state: 'ready', ids: new Set(result.deviceIds), loading: false, error: false } });
       } catch (err) {
-        if (!controller.signal.aborted) {
+        if (!request.cancelled) {
           console.error('Filter preview failed:', err);
           setResolved({ key, result: { state: 'error', ids: EMPTY_IDS, loading: false, error: true } });
         }
+      } finally {
+        request.settle();
       }
     })();
-    return () => controller.abort();
+    return () => request.cancel();
   }, [key, active, requestFilter]);
 
   if (!active) return { state: 'inactive', ids: null, loading: false, error: false, refetch };

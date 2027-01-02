@@ -171,6 +171,8 @@ export function useEdrList<Row extends { id: string }, Page extends EdrPage<Row>
       }
       return { row: null };
     },
+    // Up to ten pages one after the other.
+    { timeoutMs: 60_000 },
   );
   const present = inRows ?? lookup.data?.row ?? null;
   // What is open stays open while the list is read again, also when the finding left it.

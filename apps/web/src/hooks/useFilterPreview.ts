@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import type { FilterConditionGroup, FilterPreviewResult } from '@breeze/shared';
 import { fetchWithAuth } from '../stores/auth';
 import { apiErrorMessage } from '../lib/apiErrorMessage';
+import { createCancellableRequest, type CancellableRequest } from '../lib/cancellableRequest';
 import { firstIncompleteRuleEntry } from '../lib/filterConditionCompleteness';
 import { i18n } from '../lib/i18n';
 
@@ -48,15 +49,15 @@ export function useFilterPreview(
   const [preview, setPreview] = useState<FilterPreviewResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const abortRef = useRef<AbortController | null>(null);
+  const requestRef = useRef<CancellableRequest | null>(null);
   const askable = Boolean(enabled && filter && canPreview(filter));
   const key = askable ? JSON.stringify([filter, limit, orgId, excludeDecommissioned, allOrgs, owner, forRun]) : null;
   const [settledKey, setSettledKey] = useState<string | null>(null);
 
   const fetchPreview = useCallback(async (conditions: FilterConditionGroup, asked: string | null) => {
-    abortRef.current?.abort();
-    const controller = new AbortController();
-    abortRef.current = controller;
+    requestRef.current?.cancel();
+    const request = createCancellableRequest();
+    requestRef.current = request;
 
     setLoading(true);
     setError(null);
@@ -65,13 +66,13 @@ export function useFilterPreview(
       const response = await fetchWithAuth(!allOrgs && orgId ? `/filters/preview?orgId=${encodeURIComponent(orgId)}` : '/filters/preview', {
         method: 'POST',
         body: JSON.stringify({ conditions, limit, excludeDecommissioned, owner, forRun }),
-        signal: controller.signal,
+        signal: request.signal,
         ...(allOrgs ? { skipOrgIdInjection: true } : {})
       });
 
       if (!response.ok) {
         const reason = apiErrorMessage(await response.json().catch(() => null), loadFailed());
-        if (abortRef.current !== controller) return;
+        if (requestRef.current !== request) return;
         setPreview(null);
         setError(reason);
         setSettledKey(asked);
@@ -79,24 +80,25 @@ export function useFilterPreview(
       }
 
       const data = await response.json();
-      if (abortRef.current !== controller) return;
+      if (requestRef.current !== request) return;
       setPreview(data.data ?? data);
       setSettledKey(asked);
     } catch (err) {
-      if (abortRef.current !== controller) return;
+      if (requestRef.current !== request) return;
       console.warn('[useFilterPreview] no answer to a filter preview', err);
       setPreview(null); // a number of before is no answer to this question
       setError(loadFailed());
       setSettledKey(asked);
     } finally {
-      if (abortRef.current === controller) setLoading(false);
+      request.settle();
+      if (requestRef.current === request) setLoading(false);
     }
   }, [limit, orgId, excludeDecommissioned, allOrgs, owner, forRun]);
 
   useEffect(() => {
     if (!enabled || !filter || !canPreview(filter)) {
-      abortRef.current?.abort();
-      abortRef.current = null;
+      requestRef.current?.cancel();
+      requestRef.current = null;
       setPreview(null);
       setError(null);
       setLoading(false);
@@ -112,7 +114,7 @@ export function useFilterPreview(
   }, [filter, enabled, debounceMs, key, fetchPreview]);
 
   useEffect(() => {
-    return () => abortRef.current?.abort();
+    return () => requestRef.current?.cancel();
   }, []);
 
   const refresh = useCallback(() => {

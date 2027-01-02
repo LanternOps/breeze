@@ -81,7 +81,9 @@ export function StaticGroupMembers({
   const knownMembers = deviceIds.map((id) => known.get(id)).filter((member): member is GroupMember => Boolean(member));
   const incomplete = knownMembers.length < total;
   // The ids are part of the key: a group whose members changed is read again.
-  const read = useRead(knownSettled && incomplete ? `${groupId}:${deviceIds.join(",")}` : null, (_key, signal) => readMembers(groupId, signal));
+  const read = useRead(knownSettled && incomplete ? `${groupId}:${deviceIds.join(",")}` : null, (_key, signal) => readMembers(groupId, signal),
+    // The wait for a free slot counts too: every group on the page asks, a few at a time.
+    { timeoutMs: 60_000 });
   const members = read.data ?? knownMembers;
 
   if (total === 0) {
