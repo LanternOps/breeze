@@ -300,7 +300,7 @@ export default function UserList({
         label: t('userList.columns.lastLogin'),
         sortKey: 'lastLogin',
         exportValue: (user) => (user.lastLoginAt ? Date.parse(user.lastLoginAt) : null),
-        cell: (user) => <span className="text-muted-foreground">{user.lastLogin}</span>,
+        cell: (user) => <span className="text-muted-foreground">{user.lastLoginAt === null ? t('usersPage.never') : user.lastLogin}</span>,
       },
     ];
     return all.filter((column) => column !== false);

@@ -149,6 +149,16 @@ describe('UserList — actions follow their handlers', () => {
   });
 });
 
+describe('UserList — last login', () => {
+  it('says "never" in the language on screen, also when the rows were read before its words were there', () => {
+    i18n.addResource('en', 'settings', 'usersPage.never', 'Not once');
+    render(<UserList users={[{ ...base, lastLogin: 'Never', lastLoginAt: null }]} />);
+    expect(screen.getByText('Not once')).toBeInTheDocument();
+    expect(screen.queryByText('Never')).toBeNull();
+    i18n.addResource('en', 'settings', 'usersPage.never', 'Never');
+  });
+});
+
 describe('UserList — mail address', () => {
   it('breaks only where it cannot stand on one line, never to make the column narrow', () => {
     render(<UserList users={[base]} />);
