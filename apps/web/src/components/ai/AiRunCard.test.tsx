@@ -1102,6 +1102,6 @@ describe('AiRunCard step approvals show what the step does', () => {
 
 it('writes the size of a file in the language of the person', async () => {
   formatsIn('de-DE');
-  const view = render(<AiRunCard run={{ runId: RUN, status: 'completed', orgId: 'org-1', artifacts: [] } as never} />);
+  const view = render(<AiRunCard runId={RUN} initialStatus="completed" run={{ runId: RUN, status: 'completed', orgId: 'org-1', artifacts: [] } as never} />);
   await waitFor(() => expect(view.container).toHaveTextContent('39,2 KB'));
 });

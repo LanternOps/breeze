@@ -47,7 +47,6 @@ const SENT = 'a value that is sent';
 
 const BROWSER_LANGUAGE: Allowed = {
   'components/automations/AutomationRunHistory.tsx': [1, STILL_DRAWN],
-  'components/settings/AiAgentSchedulesSection.tsx': [1, STILL_DRAWN],
   'components/software/SoftwareVersionManager.tsx': [1, STILL_DRAWN],
   'components/wisp/WispCheckInChip.tsx': [2, STILL_DRAWN],
   'components/wisp/WispInstructionChip.tsx': [1, STILL_DRAWN],

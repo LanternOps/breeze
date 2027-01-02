@@ -162,6 +162,8 @@ describe('AddDeviceModal with "All organizations" chosen', () => {
     render(<AddDeviceModal isOpen onClose={vi.fn()} />);
     pickOrg('org-b');
     await waitFor(() => expect(siteSelect().value).toBe('site-b'));
+    // The list shows its first site before the page has chosen it.
+    await waitFor(() => expect(screen.getByTestId('generate-link')).toBeEnabled());
     fireEvent.click(screen.getByTestId('generate-link'));
     await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u).includes('/installer-link'))).toBe(true));
     const parent = fetchMock.mock.calls.find(([u]) => u === '/enrollment-keys/add-device-parent')!;
