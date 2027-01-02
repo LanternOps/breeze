@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Users } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useRecordFetch } from '@/hooks/useRecordOrg';
+import { usePermissions } from '../../lib/permissions';
 import { resolvedFormattingLocale } from '../../lib/i18n/format';
 import type { SessionType as RemoteSessionType } from './SessionHistory';
 import '../../lib/i18n';
@@ -20,7 +21,9 @@ import '../../lib/i18n';
 // it becomes visible again or the page's device status changes. The server
 // decides whether the device can host a session (it returns [] for an offline
 // or stale-heartbeat device), so a stale client-side status never hides a real
-// warning. Errors:
+// warning. A person without the rights of the route (remote:access and
+// devices:read) is not asked for at all; while the rights are not known yet the
+// server decides. Errors:
 //   - the route's own 404 NOT_FOUND, a 403 ACCESS_DENIED (site gate), or a 403
 //     with no code (missing remote:access / devices:read, or a disallowed token
 //     scope): stop for good for this device, even across the page remounting
@@ -96,7 +99,15 @@ export default function ActiveSessionsBanner({ deviceId, deviceStatus }: Props) 
   const { t } = useTranslation('remote');
   const [sessions, setSessions] = useState<ActiveSession[]>([]);
   const hadRowsRef = useRef(false);
+  const { permissions, can } = usePermissions();
+  const mayAsk = permissions === undefined || (can('remote', 'access') && can('devices', 'read'));
   useEffect(() => {
+    if (!mayAsk) {
+      // Not known is not "no one": nothing is announced.
+      hadRowsRef.current = false;
+      setSessions([]);
+      return;
+    }
     if (permanentlyDenied.has(deviceId)) return;
 
     let cancelled = false;
@@ -155,7 +166,7 @@ export default function ActiveSessionsBanner({ deviceId, deviceStatus }: Props) 
       stopPolling();
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [deviceId, deviceStatus]);
+  }, [deviceId, deviceStatus, mayAsk]);
 
   // One row per OTHER user (a colleague with desktop + terminal open is one
   // person). A user with any active session shows their active session types
