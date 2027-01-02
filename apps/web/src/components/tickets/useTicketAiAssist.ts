@@ -8,6 +8,9 @@ import { loginPathWithNext } from '../../lib/authScope';
 import { getApprovalAssertion } from '../../stores/authenticator';
 import { isNoApproverDeviceError } from '../../lib/intentApprovals';
 import { showToast } from '../shared/Toast';
+import { i18n } from '../../lib/i18n';
+import { watchOutcome } from '../../lib/watchOutcome';
+import { useDraftSendCheck } from './useDraftSendCheck';
 import type { TicketDetail } from './ticketConfig';
 import { draftDisplayText, type TFunction, type TicketAiDraft, type TicketTriageSuggestion } from './ticketWorkbenchTypes';
 
@@ -261,21 +264,26 @@ export function useTicketAiAssist({ ticket, ticketId, afterMutation, setResolveD
   // PUBLIC comment under the calling technician's own identity. Reply drafts
   // only; the API 409s a resolution_note draft here (it's consumed only via
   // the resolve flow's aiDraftId).
+  const { states: draftSendChecks, begin: beginDraftSend, look: lookForDraft, retry: checkDraftSendAgain, isLooking } = useDraftSendCheck(ticketId);
   const sendAiDraft = useCallback(async (draft: TicketAiDraft) => {
     // Scoped to this draft's own id — each draft card is an independent
     // operation (#4469). Guarding on "any in-flight action" blocked acting on
     // one card while the other was mid-request, even though the button
     // itself wasn't visually disabled.
-    if (sendingDraftId === draft.id || discardingDraftId === draft.id) return;
+    if (sendingDraftId === draft.id || discardingDraftId === draft.id || isLooking(draft.id)) return;
     const content = (draftContent[draft.id] ?? draftDisplayText(draft)).trim();
     if (!content) return;
     setSendingDraftId(draft.id);
+    const named = messageText();
+    const lost = beginDraftSend(content);
+    const outcome = watchOutcome(named);
     try {
       await runAction({
-        request: () => fetchWithAuth(`/tickets/${ticketId}/ai-drafts/${draft.id}/send`, {
+        request: outcome.sent(() => fetchWithAuth(`/tickets/${ticketId}/ai-drafts/${draft.id}/send`, {
           method: 'POST',
           body: JSON.stringify({ content }),
-        }),
+        })),
+        suppressErrorToast: outcome.suppressErrorToast,
         errorFallback: t('tickets:ticketWorkbench.aiDraft.sendFailed'),
         successMessage: t('tickets:ticketWorkbench.aiDraft.sent'),
         onUnauthorized: () => void navigateTo(loginPathWithNext(), { replace: true })
@@ -285,6 +293,18 @@ export function useTicketAiAssist({ ticket, ticketId, afterMutation, setResolveD
       afterMutation();
     } catch (err) {
       if (!(err instanceof ActionError)) throw err;
+      if (outcome.isNotKnown()) {
+        const result = await lookForDraft(draft.id, lost);
+        if (result === 'sent') {
+          showToast({ type: 'success', message: named(i18n.t('tickets:ticketComposer.replyWasSent')) });
+          setAiDrafts((prev) => prev.filter((d) => d.id !== draft.id));
+          afterMutation();
+          return;
+        }
+        if (result === 'missing') {
+          showToast({ type: 'error', message: named(i18n.t('tickets:ticketComposer.failedSend', { error: i18n.t('tickets:ticketComposer.notInConversation') })) });
+        } else outcome.saidNotKnown(i18n.t('tickets:ticketComposer.sendNotKnown'));
+      }
       // A non-401 failure (typically a 409 — someone else already sent or
       // discarded this exact draft) would otherwise leave the card mounted
       // and interactive on stale local state, looping the same 409 on every
@@ -294,7 +314,7 @@ export function useTicketAiAssist({ ticket, ticketId, afterMutation, setResolveD
     } finally {
       setSendingDraftId((id) => (id === draft.id ? null : id));
     }
-  }, [afterMutation, discardingDraftId, draftContent, refetchAiDrafts, runAction, sendingDraftId, ticketId, t]);
+  }, [afterMutation, beginDraftSend, discardingDraftId, draftContent, isLooking, lookForDraft, messageText, refetchAiDrafts, runAction, sendingDraftId, ticketId, t]);
 
   // "Send as AI assistant" (W07, reviewed AI replies). The first POST carries
   // no proof and runs OUTSIDE runAction so a 403 `step_up_required` can be
@@ -305,9 +325,13 @@ export function useTicketAiAssist({ ticket, ticketId, afterMutation, setResolveD
   // `text` is the text the card displays, sent on every attempt: the server
   // decides only an offer that pins exactly that text, and re-offers otherwise.
   const sendAiDraftAsAi = useCallback(async (draft: TicketAiDraft, text: string): Promise<AiSendOutcome | null> => {
-    if (sendingAsAiId === draft.id || sendingDraftId === draft.id || discardingDraftId === draft.id) return null;
+    if (sendingAsAiId === draft.id || sendingDraftId === draft.id || discardingDraftId === draft.id || isLooking(draft.id)) return null;
     const named = messageText();
     const url = `/tickets/${ticketId}/ai-drafts/${draft.id}/send-as-ai`;
+    // The assistant's reply comes into the conversation later, by another author: no look there says
+    // whether this press was taken. The list of drafts does, and it is read again.
+    const outcome = watchOutcome(named);
+    const notKnown = i18n.t('tickets:ticketComposer.sendNotKnown');
     const body: { body: string } = { body: text };
     const setOutcome = (outcome: AiSendOutcome | null) =>
       setAiSendOutcome((prev) => {
@@ -327,9 +351,12 @@ export function useTicketAiAssist({ ticket, ticketId, afterMutation, setResolveD
         // failure a beat before the send succeeds. Nothing is swallowed: any
         // other response is handed to the runAction call below untouched, and
         // the catch reproduces runAction's own transport-error toast.
-        first = await fetchWithAuth(url, { method: 'POST', body: JSON.stringify(body), skipUnauthorizedRetry: true });
+        first = await outcome.sent(() => fetchWithAuth(url, { method: 'POST', body: JSON.stringify(body), skipUnauthorizedRetry: true }))();
       } catch {
-        showToast({ message: named(t('tickets:ticketWorkbench.aiDraft.sendFailed')), type: 'error' });
+        if (outcome.suppressErrorToast(0, undefined)) {
+          outcome.saidNotKnown(notKnown);
+          void refetchAiDrafts(ticketId);
+        } else showToast({ message: named(t('tickets:ticketWorkbench.aiDraft.sendFailed')), type: 'error' });
         setOutcome({ kind: 'failed' });
         return { kind: 'failed' };
       }
@@ -360,9 +387,10 @@ export function useTicketAiAssist({ ticket, ticketId, afterMutation, setResolveD
       const proofBody = withProof;
 
       const data = await runAction<{ data?: { sent?: boolean; pending?: boolean; hold?: TicketReplyHoldCode } } | null>({
-        request: () => proofBody
+        request: outcome.sent(() => proofBody
           ? fetchWithAuth(url, { method: 'POST', body: JSON.stringify(proofBody) })
-          : Promise.resolve(first),
+          : Promise.resolve(first)),
+        suppressErrorToast: outcome.suppressErrorToast,
         errorFallback: t('tickets:ticketWorkbench.aiDraft.sendFailed'),
         // A 401 here can be a rejected assertion rather than an expired session.
         treatUnauthorizedAsError: (b) => (b as { error?: unknown } | null)?.error === 'assertion_failed',
@@ -388,18 +416,19 @@ export function useTicketAiAssist({ ticket, ticketId, afterMutation, setResolveD
         return { kind: 'failed' };
       }
       setOutcome(null);
+      outcome.saidNotKnown(notKnown);
       // A 409 (no longer active) or similar leaves a stale card: reload the list.
       if (err.status !== 401) void refetchAiDrafts(ticketId);
       return null;
     } finally {
       setSendingAsAiId((id) => (id === draft.id ? null : id));
     }
-  }, [afterMutation, discardingDraftId, messageText, refetchAiDrafts, runAction, sendingAsAiId, sendingDraftId, ticketId, t]);
+  }, [afterMutation, discardingDraftId, isLooking, messageText, refetchAiDrafts, runAction, sendingAsAiId, sendingDraftId, ticketId, t]);
 
   // Discards a draft (either kind) without acting on it.
   const discardAiDraft = useCallback(async (draft: TicketAiDraft) => {
     // Scoped to this draft's own id — see sendAiDraft above (#4469).
-    if (sendingDraftId === draft.id || discardingDraftId === draft.id) return;
+    if (sendingDraftId === draft.id || discardingDraftId === draft.id || isLooking(draft.id)) return;
     setDiscardingDraftId(draft.id);
     try {
       await runAction({
@@ -438,6 +467,8 @@ export function useTicketAiAssist({ ticket, ticketId, afterMutation, setResolveD
     sendingDraftId,
     discardingDraftId,
     sendAiDraft,
+    draftSendChecks,
+    checkDraftSendAgain,
     sendAiDraftAsAi,
     sendingAsAiId,
     aiSendOutcome,

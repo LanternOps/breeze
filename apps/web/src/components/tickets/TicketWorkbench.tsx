@@ -453,10 +453,16 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
   }, []);
   const resolveOutcome = useResolveOutcome(ticketId);
   const { check: checkResolved, conflict: resolveConflict, setConflict: setResolveConflict } = resolveOutcome;
+  /** For a message about a note whose form is gone: it stays, and has the note. */
+  const noteToCopy = useCallback((note: string) => (note
+    ? { copyValue: note, copyLabel: stableT('common:actions.copy'), copiedLabel: stableT('common:states.copied'), duration: 0 }
+    : {}), [stableT]);
+  const messageTextRef = useRef(messageText);
+  messageTextRef.current = messageText;
   const formOpenWhenLeavingRef = useRef(false);
   formOpenWhenLeavingRef.current = resolveOpen || pendingOpen !== null;
-  const resolveConflictRef = useRef(false);
-  resolveConflictRef.current = resolveOpen && resolveConflict !== null;
+  const resolveConflictRef = useRef<ResolveConflict | null>(null);
+  resolveConflictRef.current = resolveOpen ? resolveConflict : null;
   useEffect(() => {
     readAtRef.current = 0;
     setTicket(null);
@@ -476,11 +482,18 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
     setOwnTab('conversation');
     setRefreshFailed(false);
     const saving = savingStatusRef.current;
+    const textOfThis = messageTextRef.current; // later it is that of the next ticket
     return () => {
       if (!formOpenWhenLeavingRef.current || saving.has(ticketId)) return;
-      showToast({ type: 'warning', message: stableT(resolveConflictRef.current ? 'ticketWorkbench.resolve.already' : 'ticketWorkbench.toast.statusChangeNotSaved') });
+      const conflict = resolveConflictRef.current;
+      if (!conflict) { showToast({ type: 'warning', message: stableT('ticketWorkbench.toast.statusChangeNotSaved') }); return; }
+      showToast({
+        type: 'warning',
+        message: textOfThis()(conflict.name ? stableT('ticketWorkbench.resolve.alreadyBy', { name: conflict.name }) : stableT('ticketWorkbench.resolve.already')),
+        ...noteToCopy(resolutionNote.getState().trim()),
+      });
     };
-  }, [ticketId, stableT, resolutionNote, pendingReason]);
+  }, [ticketId, stableT, resolutionNote, pendingReason, noteToCopy]);
 
   // The move deletes the drafts of the assistant. They are read when its window
   // opens: those on the page can be from a while ago. 0 until that is known.
@@ -835,8 +848,6 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
     const text = messageText();
     const outcome = watchOutcome();
     const onScreen = () => currentTicketIdRef.current === ticketId && formOpenWhenLeavingRef.current;
-    // The form is gone, and the note with it: the message has it.
-    const noteToCopy = { copyValue: note, copyLabel: t('common:actions.copy'), copiedLabel: t('common:states.copied'), duration: 0 };
     // Another person was faster: the server kept their note and said nothing about this one.
     const noteNotSaved = (conflict: ResolveConflict) => {
       // No patch with "resolved": the host would take it for this person's work and go on to the next ticket.
@@ -845,7 +856,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
       showToast({
         type: 'warning',
         message: text(conflict.name ? t('ticketWorkbench.resolve.alreadyBy', { name: conflict.name }) : t('ticketWorkbench.resolve.already')),
-        ...noteToCopy,
+        ...noteToCopy(note),
       });
     };
     const resolvedToast = () => ((typeof resolveToast === 'function' ? resolveToast(ticketId) : resolveToast) ? t('ticketWorkbench.toast.ticketResolved') : '');
@@ -871,7 +882,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
             ...(result === 'not_resolved'
               ? { type: 'error' as const, message: text(t('ticketWorkbench.resolve.notResolved')) }
               : { type: 'warning' as const, message: text(t('ticketWorkbench.resolve.notKnown')) }),
-            ...(onScreen() ? {} : noteToCopy),
+            ...(onScreen() ? {} : noteToCopy(note)),
           });
           return;
         }
@@ -914,7 +925,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
     resolutionNote.setState('');
     setPendingStatusId(null);
     setResolveDraftId(null);
-  }, [afterMutation, checkResolved, config, markSaving, messageText, pendingStatusId, refetchAiDrafts, resolutionNote, resolveDraftId, resolveToast, runAction, setAiDrafts, setResolveConflict, t, ticketId]);
+  }, [afterMutation, checkResolved, config, markSaving, messageText, pendingStatusId, refetchAiDrafts, resolutionNote, noteToCopy, resolveDraftId, resolveToast, runAction, setAiDrafts, setResolveConflict, t, ticketId]);
 
   // The note of a ticket that somebody else had resolved: on it as an internal one.
   const addNoteInstead = useCallback(async () => {
@@ -922,7 +933,10 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
     if (!note || savingStatusRef.current.has(ticketId)) return;
     markSaving(ticketId, true);
     try {
-      await useTicketSessionStore.getState().send(ticketId, note, false, messageText(), { withoutFiles: true });
+      await useTicketSessionStore.getState().send(ticketId, note, false, messageText(), {
+        withoutFiles: true,
+        onFailure: () => (currentTicketIdRef.current === ticketId && formOpenWhenLeavingRef.current ? {} : noteToCopy(note)),
+      });
     } catch { return; /* said by the store; the note stays in the form */ } finally { markSaving(ticketId, false); }
     afterMutation();
     if (currentTicketIdRef.current !== ticketId) return;
@@ -931,7 +945,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
     resolutionNote.setState('');
     setPendingStatusId(null);
     setResolveDraftId(null);
-  }, [afterMutation, markSaving, messageText, resolutionNote, setResolveConflict, ticketId]);
+  }, [afterMutation, markSaving, messageText, noteToCopy, resolutionNote, setResolveConflict, ticketId]);
 
   const submitPending = useCallback(async () => {
     if (!pendingOpen || savingStatusRef.current.has(ticketId)) return;

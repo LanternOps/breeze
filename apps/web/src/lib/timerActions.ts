@@ -3,7 +3,7 @@ import type { BillingOutcomeStamp } from '../components/time/BillingOutcome';
 import { fetchWithAuth } from '../stores/auth';
 import { runAction } from './runAction';
 import { watchOutcome } from './watchOutcome';
-import { ReadRefusedError, readUntilAnswered } from './outcomeCheck';
+import { ReadRefusedError, readUntilAnswered, type CheckState } from './outcomeCheck';
 import { startUndoClock, type UndoClock } from './undoClock';
 import { requireApiAnswer } from './unknownOutcome';
 import { i18n } from './i18n';
@@ -162,13 +162,24 @@ export function onTimerStopAsked(cb: (from: HTMLElement) => void): () => void {
 /** A message with Retry stays until an answer is there; a timer of the browser takes no longer time. */
 const UNTIL_ANSWERED_MS = 2 ** 31 - 1;
 
+/** The look for the timer after a lost start, for a page that shows it at its button (`OutcomeNotice`). */
+export interface StartCheck {
+  state: CheckState;
+  retry(): void;
+  /** The page goes: a message says it from now on. */
+  sayInMessage(): void;
+}
+
 /**
  * Which timer runs, after a start whose answer was lost. Undefined: this person
- * may not read it. While no read works, one message says so and offers Retry.
+ * may not read it. While no read works, one message says so and offers Retry,
+ * unless `onPage` says it.
  */
-async function runningAfterLostAnswer(text: (message: string) => string, isStarted: (timer: RunningTimer | null) => boolean): Promise<RunningTimer | null | undefined> {
+async function runningAfterLostAnswer(
+  text: (message: string) => string, isStarted: (timer: RunningTimer | null) => boolean, onPage?: (check: StartCheck) => boolean,
+): Promise<RunningTimer | null | undefined> {
   let shown: UndoClock | undefined;
-  const check = readUntilAnswered(readRunningTimer, (state) => {
+  const say = (state: CheckState) => {
     if (state !== 'unread' || shown) return;
     shown = startUndoClock(UNTIL_ANSWERED_MS);
     // Retry and closing it both end the message; the next failed read brings it again.
@@ -179,6 +190,9 @@ async function runningAfterLostAnswer(text: (message: string) => string, isStart
       clock: shown,
       action: { label: i18n.t('common:actions.retry'), onClick: () => { shown?.cancel(); check.retry(); } },
     });
+  };
+  const check = readUntilAnswered(readRunningTimer, (state) => {
+    if (!onPage?.({ state, retry: () => check.retry(), sayInMessage: () => say(state) })) say(state);
   }, isStarted);
   const answer = await check.answer;
   shown?.cancel();
@@ -187,7 +201,8 @@ async function runningAfterLostAnswer(text: (message: string) => string, isStart
 
 /**
  * After a lost answer the promise waits until it is known which timer runs, so
- * the caller's button waits too.
+ * the caller's button waits too. `onPage` gets each state of that look; while it
+ * answers true the page shows it, and no message does.
  * @throws {ActionError} Failures are already toasted — callers should swallow
  * ActionError (return early on 401) and only toast non-ActionError.
  */
@@ -195,6 +210,7 @@ export async function startTimerAction(
   input: { ticketId?: string; description?: string; workTypeId?: string | null; isBillable?: boolean } = {},
   friendlyOverride?: (code: string) => string | undefined,
   toastText?: (message: string) => string,
+  onPage?: (check: StartCheck) => boolean,
 ): Promise<void> {
   const outcome = watchOutcome();
   // The timer that the page knows from before the press is not the one that was asked for.
@@ -214,7 +230,7 @@ export async function startTimerAction(
     if (!outcome.isNotKnown()) throw err;
     const text = toastText ?? ((message: string) => message);
     const isStarted = (timer: RunningTimer | null | undefined) => !!timer && timer.id !== before && timer.ticketId === (input.ticketId ?? null);
-    const running = await runningAfterLostAnswer(text, isStarted);
+    const running = await runningAfterLostAnswer(text, isStarted, onPage);
     if (running !== undefined) noteRunningTimer(running);
     if (!isStarted(running)) {
       showToast(running === undefined

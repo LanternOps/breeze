@@ -201,7 +201,8 @@
       "answered": "{{name}} yanıtladı ({{time}}).",
       "answeredUnnamed": "Biri yanıtladı ({{time}}).",
       "status": "Durum artık {{status}}.",
-      "held": "Yanıt henüz gönderilmedi. Göndermek için yeniden Gönder’e basın."
+      "held": "Yanıt henüz gönderilmedi. Göndermek için yeniden Gönder’e basın.",
+      "customerWrote": "Müşteri yazdı ({{time}})."
     }
   },
   "ticketFeed": {

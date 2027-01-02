@@ -6,7 +6,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { getApprovalAssertion } from '../../stores/authenticator';
 import type { TicketAiDraft } from './ticketWorkbenchTypes';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', async (original) => ({ ...(await original<typeof import('../../stores/auth')>()), fetchWithAuth: vi.fn() }));
 vi.mock('../../stores/authenticator', () => ({
   getApprovalAssertion: vi.fn(),
   getBatchApprovalAssertion: vi.fn(),

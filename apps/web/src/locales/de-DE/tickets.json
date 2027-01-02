@@ -201,7 +201,8 @@
       "answered": "{{name}} hat um {{time}} geantwortet.",
       "answeredUnnamed": "Jemand hat um {{time}} geantwortet.",
       "status": "Der Status ist jetzt {{status}}.",
-      "held": "Die Antwort wurde noch nicht gesendet. Drücken Sie noch einmal auf Senden, um sie zu senden."
+      "held": "Die Antwort wurde noch nicht gesendet. Drücken Sie noch einmal auf Senden, um sie zu senden.",
+      "customerWrote": "Der Kunde hat um {{time}} geschrieben."
     }
   },
   "ticketFeed": {

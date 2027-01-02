@@ -9,7 +9,8 @@ import { ListFetchError } from '../../lib/fetchAllSites';
 import { runAction, ActionError } from '../../lib/runAction';
 import { watchOutcome } from '../../lib/watchOutcome';
 import { requireApiAnswer } from '../../lib/unknownOutcome';
-import { readForCheck, type ServerRead } from '../../lib/outcomeCheck';
+import { useFieldsLock } from '../../hooks/useFieldsLock';
+import { findSentTicket } from './sentTicketMatch';
 import { useOutcomeCheck } from '../../hooks/useOutcomeCheck';
 import { navigateTo } from '@/lib/navigation';
 import { applyOrgSwitch } from '@/lib/orgSwitch';
@@ -126,6 +127,9 @@ export default function CreateTicketPage() {
   const { check: checkOutcome } = lostAnswer;
   const [notFound, setNotFound] = useState<string | null>(null);
   const submitRef = useRef<HTMLButtonElement>(null);
+  // What is typed from the press on would be lost when the page goes to the ticket.
+  const locked = saving || created;
+  const { fields: fieldsRef, hold: holdFocus } = useFieldsLock(locked, submitRef);
   const [deviceLinkFailed, setDeviceLinkFailed] = useState(false);
   // Without it the device list is refused, so no device is offered.
   const { permissions, can } = usePermissions();
@@ -323,6 +327,7 @@ export default function CreateTicketPage() {
     let ticketCreated = false;
     const pressedAt = Date.now();
     const outcome = watchOutcome();
+    holdFocus();
     setSaving(true);
     setNotFound(null);
     const open = (made: CreatedTicket) => {
@@ -372,31 +377,26 @@ export default function CreateTicketPage() {
       if (!(err instanceof ActionError)) throw err;
       if (!outcome.isNotKnown()) return;
       // No answer came: the list says whether the ticket was made.
-      const asked = subject.trim().slice(0, SUBJECT_MAX);
-      type Listed = CreatedTicket & { subject: string; orgId: string; createdAt: string };
-      const sincePress = (list: ServerRead<Listed[]>) => list.data.filter((row) => row.orgId === orgId && list.since(row.createdAt, pressedAt));
-      const answer = await checkOutcome(
-        () => readForCheck<Listed[]>(`/tickets?orgId=${encodeURIComponent(orgId)}&sort=newest&limit=100`),
-        (list) => sincePress(list).some((row) => !asked || row.subject.trim() === asked),
-      );
+      const sentTicket = {
+        orgId, subject: subject.trim().slice(0, SUBJECT_MAX), description, pressedAt,
+        ...(selectedForm ? { form: { name: selectedForm.name, fields: selectedForm.fields, responses: responses ?? {} } } : {}),
+      };
+      const answer = await checkOutcome(() => findSentTicket(sentTicket), (found) => !!(found.made || found.maybe));
       if (answer === 'gone' || answer === 'stopped') return;
-      const since = answer ? sincePress(answer.value) : undefined;
-      const made = asked ? since?.find((row) => row.subject.trim() === asked) : undefined;
+      const { made, maybe } = answer?.value ?? {};
       if (made) {
         showToast({ type: 'success', message: t('createTicketPage.createdToast', { number: made.internalNumber ?? '' }) });
         open(made);
         return;
       }
-      // A form without a subject: the server made one that this page does not know.
-      const maybe = asked ? undefined : since?.[0];
-      setNotFound(!since ? t('createTicketPage.notKnown')
+      setNotFound(!answer ? t('createTicketPage.notKnown')
         : maybe ? t('createTicketPage.maybeThis', { number: maybe.internalNumber ?? '', subject: maybe.subject })
           : t('createTicketPage.notInList'));
     } finally {
       sent.current = ticketCreated;
       setSaving(false);
     }
-  }, [canSubmit, checkOutcome, orgId, subject, description, deviceId, categoryId, priority, priorityTouched, ticketType, requesterId, requesterName, requesterEmail, saveRequesterContact, requesters, selectedForm, formValues, orgScope.scope, orgScope.orgId, orgs, t]);
+  }, [canSubmit, checkOutcome, holdFocus, orgId, subject, description, deviceId, categoryId, priority, priorityTouched, ticketType, requesterId, requesterName, requesterEmail, saveRequesterContact, requesters, selectedForm, formValues, orgScope.scope, orgScope.orgId, orgs, t]);
 
   if (loadError) {
     return (
@@ -412,6 +412,7 @@ export default function CreateTicketPage() {
 
   return (
     <form onSubmit={submit} className="mx-auto max-w-2xl space-y-4" data-testid="create-ticket-form">
+      <fieldset ref={fieldsRef} disabled={locked} className="min-w-0 space-y-4">
       <StateRegion label={t('createTicketPage.title')} className="space-y-4">
       <PageHeader title={t('createTicketPage.title')} headingTestId="create-ticket-heading" />
       {!orgLocked && (
@@ -575,6 +576,7 @@ export default function CreateTicketPage() {
           </select>
         </div>
       </div>
+      </fieldset>
       {lostAnswer.state && (
         <OutcomeNotice
           id="ct-not-known"

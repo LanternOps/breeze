@@ -157,7 +157,9 @@ describe('TicketPartsCard', () => {
     it('the part is on the ticket: added, the form closes and the list shows it', async () => {
       after = async () => jsonRes([...parts, cable()]);
       await add();
+      screen.getByTestId('ticket-parts-form-submit').focus();
       await waitFor(() => expect(screen.queryByTestId('ticket-parts-form')).toBeNull());
+      expect(screen.getByTestId('ticket-parts-add-toggle')).toHaveFocus();
       expect(showToast.mock.calls).toEqual([[{ type: 'success', message: 'Part added' }]]);
       expect(screen.getByTestId('ticket-part-p-9')).toBeInTheDocument();
       expect(sent).toHaveLength(1);
@@ -201,6 +203,33 @@ describe('TicketPartsCard', () => {
       fireEvent.click(screen.getByTestId('ticket-parts-form-submit'));
       await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
       expect(showToast).toHaveBeenCalledTimes(1);
+    });
+
+    it('the fields, the list and "Add part" wait meanwhile; the focus goes to Save, and back to the field', async () => {
+      after = async () => { throw new TypeError('Failed to fetch'); };
+      render(<TicketPartsCard ticketId="tk-1" />);
+      await screen.findByTestId('ticket-part-p-1');
+      fireEvent.click(screen.getByTestId('ticket-parts-add-toggle'));
+      const field = (name: string) => screen.getByTestId(`ticket-parts-form-${name}`);
+      fireEvent.change(field('description'), { target: { value: 'Cable' } });
+      fireEvent.change(field('quantity'), { target: { value: '1' } });
+      fireEvent.change(field('unit-price'), { target: { value: '5' } });
+      field('unit-price').focus();
+      fireEvent.click(field('submit'));
+      await screen.findByTestId('ticket-parts-not-known');
+      for (const name of ['description', 'quantity', 'unit-price', 'cost-basis', 'billable']) expect(field(name)).toBeDisabled();
+      expect(field('submit')).toHaveFocus();
+      expect(field('cancel')).toBeEnabled();
+      // Another part would take the form from the one that is looked for.
+      for (const id of ['ticket-part-edit-p-1', 'ticket-parts-add-toggle']) {
+        expect(screen.getByTestId(id)).toHaveAttribute('aria-disabled', 'true');
+        fireEvent.click(screen.getByTestId(id));
+      }
+      expect(field('description')).toHaveValue('Cable');
+      after = async () => jsonRes(parts);
+      fireEvent.click(await screen.findByTestId('ticket-parts-check-again'));
+      await waitFor(() => expect(field('description')).toBeEnabled());
+      expect(field('unit-price')).toHaveFocus();
     });
 
     it('while the parts cannot be read Save waits with the reason; Retry reads again', async () => {
