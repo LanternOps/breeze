@@ -728,6 +728,7 @@
       "newTicket": "Nouveau ticket",
       "workHere": "Travailler dans cette organisation",
       "settings": "Paramètres",
+      "edit": "Modifier l'organisation",
       "archive": "Archiver l'organisation",
       "merge": "Fusionner avec une autre organisation",
       "restore": "Restaurer",
@@ -900,11 +901,26 @@
       "submit": "Créer une organisation",
       "created": "{{name}} ajoutée. Sa ligne indique ce qu'il reste à configurer."
     },
+    "changeStatus": {
+      "title": "Changer le statut",
+      "description": "Choisissez le nouveau statut pour {{name}}. Le changement prend effet immédiatement.",
+      "currentTarget": "Statut actuel : {{status}}",
+      "submit": "Changer le statut",
+      "updated": "Statut de {{name}} modifié.",
+      "confirm": {
+        "suspended": "{{name}} sera suspendu : ses utilisateurs perdent l'accès et ses appareils cessent de signaler tant qu'il n'est pas réactivé.",
+        "churned": "{{name}} sera marqué comme perdu : l'organisation ferme et ses données entrent dans la fenêtre de rétention.",
+        "offboarding": "{{name}} passera au département : le moissonneur de drainage collecte son travail restant avant la fermeture de l'organisation.",
+        "reactivate": "{{name}} sera réactivé : ses utilisateurs recouvrent l'accès et ses appareils reprennent le signalement.",
+        "move": "{{name}} passera à {{target}}."
+      }
+    },
     "errors": {
       "fetchOrganizations": "Impossible de récupérer des organisations",
       "generic": "Une erreur s’est produite",
       "saveOrder": "Impossible d’enregistrer l’ordre organisationnel",
-      "saveOrganization": "Impossible d’enregistrer l’organisation"
+      "saveOrganization": "Impossible d’enregistrer l’organisation",
+      "saveStatus": "Échec du changement de statut"
     },
     "unchecked": {
       "title_one": "{{count}} organisation n’a pas pu être vérifiée",

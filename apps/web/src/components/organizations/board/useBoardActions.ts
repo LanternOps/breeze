@@ -15,10 +15,26 @@ export interface BoardActionsInput {
   mayMerge: boolean;
   restoringOrgId: string | null;
   onWorkHere(org: Organization): void;
+  /** Opens the change-status dialog for an organization whose status may change. */
+  onChangeStatus(org: Organization): void;
   onArchive(org: Organization): void;
   onMerge(org: Organization): void;
   onRestore(org: Organization): Promise<void>;
 }
+
+/**
+ * The statuses the Change status action offers, and the targets each may move
+ * to. Sources mirror what the board can list (active/trial by default,
+ * suspended when the filter asks); targets for a suspended org are exactly the
+ * API's lifecycle exits (#2879) — churned is reached by the drain reaper
+ * flipping offboarding, never directly from suspended. `churned` is terminal
+ * for staff, so a churned row gets no item.
+ */
+export const CHANGE_STATUS_TARGETS: Record<string, readonly string[]> = {
+  active: ['trial', 'suspended', 'churned', 'offboarding'],
+  trial: ['active', 'suspended', 'churned', 'offboarding'],
+  suspended: ['active', 'trial', 'offboarding'],
+};
 
 /** How the primary contact is reached: its email, else its number. */
 function contactOf(row: BoardRow) {
@@ -43,7 +59,7 @@ function openExternal(href: string): void {
 
 /** The row menu of the organizations list. */
 export function useBoardActions(input: BoardActionsInput): ObjectAction<BoardRow, never>[] {
-  const { rows, mayCreateTickets, mayWrite, mayMerge, restoringOrgId, onWorkHere, onArchive, onMerge, onRestore } = input;
+  const { rows, mayCreateTickets, mayWrite, mayMerge, restoringOrgId, onWorkHere, onChangeStatus, onArchive, onMerge, onRestore } = input;
   const { t } = useTranslation('organizations');
 
   return useMemo(() => {
@@ -78,6 +94,7 @@ export function useBoardActions(input: BoardActionsInput): ObjectAction<BoardRow
       action('newTicket', (row) => live(row) && mayCreateTickets, ({ org }) => navigateTo(`/tickets/new#orgId=${org.id}`)),
       action('workHere', live, ({ org }) => onWorkHere(org)),
       action('settings', live, ({ org }) => navigateTo(`/settings/organizations/${org.id}`)),
+      action('changeStatus', (row) => live(row) && mayWrite && CHANGE_STATUS_TARGETS[row.org.status] !== undefined, ({ org }) => onChangeStatus(org)),
       action('archive', (row) => live(row) && mayWrite, ({ org }) => onArchive(org)),
       action('merge', (row) => live(row) && mayMerge, ({ org }) => onMerge(org), { confirm: 'destructive' }),
       action('restore', (row) => !live(row) && mayWrite, ({ org }) => onRestore(org), {
@@ -85,5 +102,5 @@ export function useBoardActions(input: BoardActionsInput): ObjectAction<BoardRow
         ...(restoringOrgId === null ? {} : { blockedReason: t('orgBoard.actions.restoring') }),
       }),
     ];
-  }, [t, rows, mayCreateTickets, mayWrite, mayMerge, restoringOrgId, onWorkHere, onArchive, onMerge, onRestore]);
+  }, [t, rows, mayCreateTickets, mayWrite, mayMerge, restoringOrgId, onWorkHere, onChangeStatus, onArchive, onMerge, onRestore]);
 }
