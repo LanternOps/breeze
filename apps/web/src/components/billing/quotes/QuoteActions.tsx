@@ -946,7 +946,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
     try {
       // Always send the title — an emptied field means "untitled clone" (the API
       // nulls a blank), not "inherit the source title".
-      const result = await runAction<{ data: { id: string; deviceSetDrift?: QuoteDeviceSetDrift[] } }>({
+      const result = await runAction<{ data?: { id: string; deviceSetDrift?: QuoteDeviceSetDrift[] } }>({
         request: () => cloneQuote(quote.id, { orgId: cloneOrgId, title }),
         errorFallback: t('quotes.actions.cloneError'),
         successMessage: t('quotes.actions.cloneSuccess'),
