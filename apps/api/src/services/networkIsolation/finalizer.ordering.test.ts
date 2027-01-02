@@ -2,7 +2,14 @@ import { inspect } from 'node:util';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DeviceNetworkIsolation } from '../../db/schema';
 const state = vi.hoisted(() => ({ row: null as DeviceNetworkIsolation | null, writes: [] as Array<{table: unknown; fields: Record<string, unknown>}>, published: vi.fn(), snapshot: vi.fn(), actionMissing: false, incidentMissing: false }));
-vi.mock('../../db', () => ({ db: { transaction: async (fn: (tx: unknown) => Promise<unknown>) => fn(tx) }, runAfterDbContextCommit: (_label: string, fn: () => unknown) => fn() }));
+// One callback at a time: Vitest gives the second of two concurrent imports of a mocked module the real one.
+vi.mock('../../db', () => {
+  const afterCommit: Array<() => unknown> = [];
+  return {
+    db: { transaction: async (fn: (tx: unknown) => Promise<unknown>) => { await fn(tx); for (const callback of afterCommit.splice(0)) await callback(); } },
+    runAfterDbContextCommit: (_label: string, fn: () => unknown) => { afterCommit.push(fn); },
+  };
+});
 vi.mock('../deviceSiteResolver', () => ({ resolveDeviceSiteId: vi.fn(async () => 'site') }));
 vi.mock('../eventBus', () => ({ publishEvent: (...args: unknown[]) => state.published(...args) }));
 vi.mock('./episodeStore', async original => {
@@ -92,6 +99,7 @@ describe('ordered isolation finalizer', () => {
     expect(state.writes.filter(x => x.table === alerts)).toHaveLength(1);
     await vi.waitFor(() => expect(state.published.mock.calls.filter(([type]) => type === 'alert.triggered')).toHaveLength(1));
     expect(state.published).toHaveBeenCalledWith('alert.triggered', 'org', expect.objectContaining({ alertId: 'alert-id', source: 'network_isolation', ownerKey: `device:${deviceId}` }), 'network-isolation-result', { siteId: 'site', eventId: 'alert-id' });
+    expect(state.published).toHaveBeenCalledTimes(2); // the alert and the transition
   });
 
   it('decides an early expiry result by the server receipt time, not a later time the agent stamped on its journal', async () => {
