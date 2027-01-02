@@ -196,7 +196,13 @@
     "sendNotKnown": "Non è arrivata alcuna risposta, quindi non si sa se è stato inviato.",
     "notInConversation": "Il messaggio non è nella conversazione.",
     "replyWasSent": "La risposta è stata inviata.",
-    "noteWasAdded": "La nota interna è stata aggiunta."
+    "noteWasAdded": "La nota interna è stata aggiunta.",
+    "others": {
+      "answered": "{{name}} ha risposto alle {{time}}.",
+      "answeredUnnamed": "Qualcuno ha risposto alle {{time}}.",
+      "status": "Lo stato ora è {{status}}.",
+      "held": "La risposta non è ancora stata inviata. Premere di nuovo Invia per inviarla."
+    }
   },
   "ticketFeed": {
     "channel": {

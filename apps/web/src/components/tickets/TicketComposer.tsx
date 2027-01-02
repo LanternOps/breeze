@@ -12,6 +12,8 @@ import {
 } from '@/lib/ticketComposerDrafts';
 import { composerAttachments, markReplyFile, useTicketSessionStore } from '@/stores/ticketSessionStore';
 import { ActionError } from '../../lib/runAction';
+import { pollWhileVisible } from '../../lib/pollWhileVisible';
+import TicketOthersLine from './TicketOthersLine';
 import OutcomeNotice from '../shared/OutcomeNotice';
 import ReplyMailLine from './ReplyMailLine';
 import { useTicketMessageText } from './ticketActionContext';
@@ -46,6 +48,8 @@ interface Outgoing {
   key?: string;
 }
 
+/** How often an open reply looks whether somebody else answered. */
+const OTHERS_POLL_MS = 30_000;
 const PARAGRAPH = '\n\n';
 
 /** A text that was sent, or is being sent, and what was written after it. */
@@ -206,6 +210,19 @@ function Composer({ compact, requesterName, requesterEmail, requesterHasPortalLo
     } else deleteTicketComposerDraft(draftKey);
     // attachmentNames is covered by attachmentNamesKey
   }, [compact, draftKey, keptContent, keptMode, attachmentNamesKey]);
+  // Not in an effect's clean-up: the text outlives this composer when the person looks at another ticket.
+  const hasText = keptContent.trim() !== '';
+  useEffect(() => {
+    if (!draftKey) return;
+    const session = useTicketSessionStore.getState();
+    if (hasText) session.beginWriting(draftKey);
+    else session.endWriting(draftKey);
+  }, [draftKey, hasText]);
+  const looksForOthers = hasText && mode === 'reply' && !disabled;
+  useEffect(() => {
+    if (!draftKey || !looksForOthers) return;
+    return pollWhileVisible(() => void useTicketSessionStore.getState().readOthers(draftKey), OTHERS_POLL_MS);
+  }, [draftKey, looksForOthers]);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const modeRefs = useRef<Record<ComposerMode, HTMLButtonElement | null>>({ reply: null, internal: null });
   const isPublic = mode === 'reply';
@@ -526,6 +543,7 @@ function Composer({ compact, requesterName, requesterEmail, requesterHasPortalLo
         </div>}
       </div>
       <div className={cn('px-4 py-3', atRest && 'max-sm:py-2')}>
+        {draftKey && <TicketOthersLine ticketId={draftKey} shown={isPublic} />}
         <textarea
           ref={textareaRef}
           value={content}
@@ -554,6 +572,7 @@ function Composer({ compact, requesterName, requesterEmail, requesterHasPortalLo
             announced by its toast; the line below is what stays of it. */}
         <div role="status" data-testid="ticket-composer-send-status">
           {inFlight && !inFlight.check && <p className="mt-2 text-xs" data-testid="ticket-composer-pending-send">{t('ticketComposer.pendingSend')}</p>}
+          {!inFlight && pending?.some(item => item.held) && <p className="mt-2 text-xs text-warning-ink">{t('ticketComposer.others.held')}</p>}
         </div>
         {inFlight?.check && (
           <OutcomeNotice
@@ -568,7 +587,7 @@ function Composer({ compact, requesterName, requesterEmail, requesterHasPortalLo
             {inFlight.content && <p className="whitespace-pre-wrap break-words text-foreground">{inFlight.content}</p>}
           </OutcomeNotice>
         )}
-        {pending?.map(item => item.status === 'error' && (
+        {pending?.map(item => item.status === 'error' && !item.held && (
           <div key={item.key} className="mt-2 text-xs text-destructive-ink" data-testid="ticket-composer-pending-send">
             {item.notKnown ? item.error : t('ticketComposer.failedSend', { error: item.error })}
             <button type="button" className="ml-2 font-medium underline"
