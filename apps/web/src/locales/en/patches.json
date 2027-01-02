@@ -447,7 +447,7 @@
     "title": "Patch Management",
     "description": "Manage update rings, approvals, compliance, and patch deployments.",
     "ringScopeHint": "Update rings are managed at the partner level",
-    "approvalsPermissionRequired": "Approving, declining or deferring patches requires the devices:execute permission.",
+    "approvalsPermissionRequired": "Approving, declining or deferring patches needs the permission to run commands on devices.",
     "partnerWideAccess": {
       "approvals": "Approving, declining or deferring patches requires access to all organizations.",
       "rings": "Creating, editing or deleting update rings requires access to all organizations."

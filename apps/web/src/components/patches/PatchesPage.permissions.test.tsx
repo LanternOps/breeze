@@ -114,7 +114,7 @@ describe('PatchesPage Deploy follows devices:execute', () => {
 
 // #14309: approve, bulk-approve, decline and defer all require devices:execute.
 describe('PatchesPage approvals follow devices:execute (#14309)', () => {
-  const HINT = 'Approving, declining or deferring patches requires the devices:execute permission.';
+  const HINT = 'Approving, declining or deferring patches needs the permission to run commands on devices.';
   const desktop = () => within(screen.getByTestId('responsive-table-desktop'));
   const patchRow = (id: string, title: string, approvalStatus: string) => ({
     id, title, approvalStatus, severity: 'critical', source: 'microsoft', os: 'windows', releaseDate: '2026-04-01T00:00:00.000Z',

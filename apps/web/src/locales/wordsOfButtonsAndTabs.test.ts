@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 /** Buttons, tabs and headings that were translated without the place where they stand. */
 type Messages = { [key: string]: string | Messages };
 const files = import.meta.glob<Messages>('./*/*.json', { eager: true, import: 'default' });
+const LOCALES = [...new Set(Object.keys(files).map((path) => path.split('/')[1]!))];
 const read = (locale: string, ns: string, key: string): string =>
   key.split('.').reduce<unknown>((node, part) => (node as Messages)?.[part], files[`./${locale}/${ns}.json`]) as string;
 
@@ -40,4 +41,8 @@ describe('German', () => {
 
 it.each(['fr-CA', 'fr-FR'])('%s counts "1 sur 5"', (locale) => {
   expect(read(locale, 'common', 'shared.progress.count')).toBe('{{current}} sur {{total}}');
+});
+
+it.each(LOCALES)('%s names the right to approve patches in words', (locale) => {
+  expect(read(locale, 'patches', 'patchesPage.approvalsPermissionRequired')).not.toMatch(/devices[:.]execute/);
 });
