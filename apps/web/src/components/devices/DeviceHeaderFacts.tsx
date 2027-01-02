@@ -8,12 +8,14 @@
 // dash, so a bare device gets no row at all.
 //
 // The row must not move the page as it loads (see "Load stability" below): it
-// is one fixed-height line, and the facts that need a fetch appear together.
+// is one line (on a phone "N more" may take a second), and the facts that need a
+// fetch appear together.
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, MapPin, Network, Phone, ShieldAlert, ShieldCheck, ShieldX, TriangleAlert, UserRound } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { fetchWithAuth } from '../../stores/auth';
+import { useOpensRecords } from '@/hooks/useOpensRecords';
 import { asList } from '@/lib/asList';
 import { parseDateOnly } from '@/lib/dateOnly';
 import { formatDate } from '@/lib/dateTimeFormat';
@@ -50,8 +52,9 @@ type Props = {
 //    asked), so "still loading" is never confused with "nothing to show";
 //  - the fetched facts appear together once all have settled, or after
 //    REVEAL_DEADLINE_MS so one slow endpoint never holds back the rest;
-//  - the row is a single fixed-height line (useOneLine), so anything late can
-//    only fold behind "N more", never push the page down.
+//  - the row is one line (useOneLine), so anything late folds behind "N more".
+//    Only where the first fact leaves no room for that button does it wrap,
+//    and not before the facts appear: the page scrolls to its tab by then.
 //
 // A source that FAILED is not one with nothing to show: a 500 on warranty must
 // not read as "no warranty". Failures are logged and surface as one "didn't
@@ -362,6 +365,7 @@ const ICON = 'h-3.5 w-3.5 shrink-0 text-muted-foreground';
 
 export default function DeviceHeaderFacts({ device, onOpenTab, factsVersion = 0 }: Props) {
   const { t } = useTranslation(['devices', 'contactResponsibilities', 'common']);
+  const opens = useOpensRecords();
   const [retries, retry] = useReducer((n: number) => n + 1, 0);
   const warranty = useKeyedLoad(device.id, loadWarranty, null, factsVersion + retries);
   const placement = useKeyedLoad(device.id, loadPlacement, null, factsVersion + retries);
@@ -528,7 +532,7 @@ export default function DeviceHeaderFacts({ device, onOpenTab, factsVersion = 0 
                     </li>
                   ))}
                 </ul>
-                {device.orgId && (
+                {device.orgId && opens.org && (
                   <a href={`/organizations/${device.orgId}#contacts`} className={PANEL_LINK}>
                     {t('deviceHeaderFacts.manageContacts')}
                   </a>
@@ -622,7 +626,7 @@ export default function DeviceHeaderFacts({ device, onOpenTab, factsVersion = 0 
       data-testid="device-header-facts"
       aria-label={t('deviceHeaderFacts.ariaLabel')}
       aria-busy={settled ? undefined : true}
-      className={`flex items-center gap-x-5 text-sm text-muted-foreground ${expanded ? 'flex-wrap gap-y-1.5' : 'h-7 flex-nowrap'}`}
+      className={`flex items-center gap-x-5 text-sm text-muted-foreground max-sm:gap-x-2.5 ${expanded ? 'flex-wrap gap-y-1.5' : revealed ? 'min-h-7 flex-wrap' : 'h-7 flex-nowrap'}`}
     >
       {/* The sentence of a failed load is long in some languages: it leaves room for "N more". */}
       {facts.map((f) => (

@@ -39,6 +39,7 @@ import { showToast } from "../shared/Toast";
 import { formatUptime } from "../../lib/utils";
 import { runAction, ActionError } from "../../lib/runAction";
 import { formatDate as formatDay, formatDateTime } from "@/lib/dateTimeFormat";
+import { formatDateOnly } from "@/lib/dateOnly";
 import { DOCS_BASE_URL, isAgentUpdateStuck } from "@breeze/shared";
 import {
   DEVICE_ROLES,
@@ -879,7 +880,7 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
       return value ? t("deviceInfoTab.yes") : t("deviceInfoTab.no");
     if (def.type === "dropdown") return dropdownChoiceLabel(def, value) ?? String(value);
     if (def.type === "date" && typeof value === "string")
-      return formatDate(value);
+      return formatDateOnly(value);
     return String(value);
   };
 
@@ -1143,7 +1144,13 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
                 t("deviceInfoTab.role")
               )}
             </dt>
-            <dd data-focus-row="role" className="text-sm font-medium text-right flex items-center gap-2">
+            <dd
+              data-focus-row="role"
+              onKeyDown={(e) => {
+                if (e.key === "Escape" && editingRole && !savingRole) setEditingRole(false);
+              }}
+              className="text-sm font-medium text-right flex items-center gap-2"
+            >
               {editingRole ? (
                 <>
                   <select
@@ -1314,7 +1321,10 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
           label={t("deviceInfoTab.coresThreads")}
           value={
             hw?.cpuCores
-              ? `${hw.cpuCores} cores${hw.cpuThreads ? ` / ${hw.cpuThreads} threads` : ""}`
+              ? [
+                  t("deviceInfoTab.coreCount", { count: hw.cpuCores }),
+                  hw.cpuThreads ? t("deviceInfoTab.threadCount", { count: hw.cpuThreads }) : null,
+                ].filter(Boolean).join(" / ")
               : t("deviceInfoTab.text")
           }
         />
@@ -1745,7 +1755,13 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
                       </span>
                     )}
                   </dt>
-                  <dd data-focus-row={def.fieldKey} className="ml-auto min-w-0 text-sm font-medium text-right flex items-center gap-2">
+                  <dd
+                    data-focus-row={def.fieldKey}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape" && isEditing && savingField !== def.fieldKey) setEditingField(null);
+                    }}
+                    className="ml-auto min-w-0 text-sm font-medium text-right flex items-center gap-2"
+                  >
                     {isEditing ? (
                       <>
                         <div className="w-48">{renderFieldEditor(def)}</div>

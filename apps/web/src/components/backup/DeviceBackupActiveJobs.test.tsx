@@ -240,15 +240,19 @@ describe('DeviceBackupActiveJobs', () => {
   it('disables every Stop button while one stop is in flight', () => {
     // The tab handles one stop at a time, so a live button on the other card
     // would swallow the click with no feedback.
+    const onStop = vi.fn();
     render(
       <DeviceBackupActiveJobs
         jobs={[job(), job({ id: 'job-other', status: 'pending', startedAt: null })]}
-        onStop={vi.fn()}
+        onStop={onStop}
         stoppingId="job-running"
       />,
     );
     const buttons = screen.getAllByTestId('device-backup-active-job-stop') as HTMLButtonElement[];
-    expect(buttons.map((b) => b.disabled)).toEqual([true, true]);
+    // Not `disabled`: that drops the focus of the button that was pressed.
+    expect(buttons.map((b) => b.getAttribute('aria-disabled'))).toEqual(['true', 'true']);
+    buttons.forEach((b) => fireEvent.click(b));
+    expect(onStop).not.toHaveBeenCalled();
   });
 
   it('derives speed and ETA from the delta between polls, and drops them when bytes stop moving', () => {

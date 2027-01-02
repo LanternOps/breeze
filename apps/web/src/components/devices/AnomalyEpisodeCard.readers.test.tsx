@@ -72,5 +72,17 @@ describe('the card of an anomaly by permission', () => {
     signIn(['devices', 'read'], [resource, 'read']);
     draw({ status: 'open', promoted: true, linkedAlertId: 'alert-1' });
     expect(screen.queryByRole('link', { name: /Open alert/ }) !== null).toBe(opens);
+    // That it became an alert is a fact about the anomaly, and stays.
+    expect(screen.queryByText('Anomaly promoted to alert') !== null).toBe(!opens);
+  });
+
+  it('says nothing of an alert where there is none, nor while the permissions are not known', () => {
+    signIn(['devices', 'read']);
+    const { unmount } = draw();
+    expect(screen.queryByText('Anomaly promoted to alert')).toBeNull();
+    unmount();
+    signIn();
+    draw({ promoted: true, linkedAlertId: 'alert-1' });
+    expect(screen.queryByText('Anomaly promoted to alert')).toBeNull();
   });
 });

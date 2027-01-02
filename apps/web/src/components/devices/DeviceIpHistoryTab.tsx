@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Clock3, Network, RefreshCw, Search, X } from "lucide-react";
 import { formatNumber } from "@/lib/i18n/format";
 import { formatDateTime as formatUserDateTime } from "@/lib/dateTimeFormat";
@@ -10,6 +10,7 @@ import "../../lib/i18n";
 import { FilterSelect } from '@/components/shared/FilterSelect';
 import { CHIP_TONE } from '@/components/shared/chipTones';
 import { HistoryTable, type HistoryColumn } from '@/components/shared/history/HistoryTable';
+import { useListFocus } from '@/components/shared/list/useListFocus';
 import { MissingValue } from '@/components/shared/states/MissingValue';
 import { ReadRegion } from '@/components/shared/states/ReadRegion';
 import { loadErrorFromThrown, type LoadError } from '@/components/shared/states/loadError';
@@ -126,6 +127,9 @@ export default function DeviceIpHistoryTab({
 }: DeviceIpHistoryTabProps) {
   const fetchWithAuth = useRecordFetch();
   const { t } = useTranslation("devices");
+  // "Clear filters" and the last "Load more" go when they have done their work.
+  const rootRef = useRef<HTMLDivElement>(null);
+  useListFocus(rootRef, t("deviceIpHistoryTab.ipAssignmentHistory"));
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const change = (next: Partial<Filters>) => setFilters((prev) => ({ ...prev, ...next }));
   /** What was typed, once the typing pauses: the search that the rows are asked with. */
@@ -300,7 +304,7 @@ export default function DeviceIpHistoryTab({
   ];
 
   return (
-    <div className="rounded-lg border bg-card p-6 shadow-xs max-md:p-4">
+    <div ref={rootRef} className="rounded-lg border bg-card p-6 shadow-xs max-md:p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <Network className="h-4 w-4 text-muted-foreground" />
@@ -472,8 +476,8 @@ export default function DeviceIpHistoryTab({
                     type="button"
                     data-testid="ip-history-load-more"
                     onClick={() => void loadMore()}
-                    disabled={more?.state === "loading" || reading}
-                    className="rounded-md border px-4 py-2 text-sm text-muted-foreground hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+                    aria-disabled={more?.state === "loading" || reading}
+                    className="rounded-md border px-4 py-2 text-sm text-muted-foreground hover:bg-muted hover:text-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                   >
                     {more?.state === "loading"
                       ? t("deviceIpHistoryTab.loadingMore")

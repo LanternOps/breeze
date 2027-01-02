@@ -434,8 +434,8 @@ export default function DeviceEventLogViewer({
 
                       {/* Content */}
                       <div className="flex-1 min-w-0">
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0 flex-1">
+                        <div className="flex items-start justify-between gap-2 max-sm:flex-col">
+                          <div className="min-w-0 flex-1 max-sm:w-full">
                             <p className="text-sm font-medium leading-snug">
                               {activityTitle(activity)}
                             </p>
@@ -472,8 +472,8 @@ export default function DeviceEventLogViewer({
                             </div>
                           </div>
 
-                          {/* Badges */}
-                          <div className="flex shrink-0 items-center gap-2">
+                          {/* Badges: below the title on a phone */}
+                          <div className="flex shrink-0 items-center gap-2 max-sm:w-full max-sm:flex-wrap">
                             {/* Initiated by badge */}
                             {activity.initiatedBy &&
                               initiatedByIcon[activity.initiatedBy] &&
@@ -511,7 +511,7 @@ export default function DeviceEventLogViewer({
                             )}
 
                             <ChevronDown
-                              className={`h-4 w-4 text-muted-foreground transition-transform ${isExpanded ? "rotate-180" : ""}`}
+                              className={`h-4 w-4 text-muted-foreground transition-transform max-sm:ml-auto ${isExpanded ? "rotate-180" : ""}`}
                             />
                           </div>
                         </div>

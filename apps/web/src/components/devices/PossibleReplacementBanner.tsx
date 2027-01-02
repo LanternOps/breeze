@@ -211,7 +211,10 @@ export default function PossibleReplacementBanner({
           data-testid="possible-replacement-message"
           className="mt-1 text-sm break-words text-muted-foreground"
         >
-          {t('possibleReplacementBanner.message', { hostname: label })}
+          {/* Only a person who may remove a device is asked to. */}
+          {mayRemove
+            ? t('possibleReplacementBanner.message', { hostname: label })
+            : t('possibleReplacementBanner.messageNoAction', { hostname: label })}
         </p>
         <div className="mt-2 flex flex-wrap items-center gap-3">
           <a

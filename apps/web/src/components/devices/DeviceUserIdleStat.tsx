@@ -96,10 +96,10 @@ export default function DeviceUserIdleStat({ deviceId }: DeviceUserIdleStatProps
   const selected = selectIdleSession(sessions);
 
   return (
-    <div>
-      <div className="flex items-center gap-1.5 whitespace-nowrap text-xs font-medium text-muted-foreground">
-        <Timer className="h-3.5 w-3.5" />
-        {t('deviceUserIdleStat.label')}
+    <div className="flex h-full flex-col">
+      <div className="flex items-start gap-1.5 text-xs font-medium text-muted-foreground">
+        <Timer className="mt-px h-3.5 w-3.5 shrink-0" />
+        <span className="min-w-0">{t('deviceUserIdleStat.label')}</span>
       </div>
       {error ? (
         // Distinct from the legitimate "—" empty state: a fetch failure is
@@ -110,13 +110,13 @@ export default function DeviceUserIdleStat({ deviceId }: DeviceUserIdleStatProps
           onClick={() => { setError(false); void fetchSessions(); }}
           title={t('deviceUserIdleStat.retryTitle')}
           aria-label={t('deviceUserIdleStat.retryAria')}
-          className="mt-1 text-lg font-semibold text-muted-foreground underline decoration-dotted underline-offset-4 hover:text-foreground"
+          className="mt-auto self-start pt-1 text-lg font-semibold text-muted-foreground underline decoration-dotted underline-offset-4 hover:text-foreground"
         >
           —
         </button>
       ) : (
         <p
-          className={`mt-1 text-lg font-semibold ${
+          className={`mt-auto pt-1 text-lg font-semibold ${
             formatIdle(selected, t) === '—' ? 'text-muted-foreground/60' : ''
           }`}
           title={tooltip(sessions, t)}

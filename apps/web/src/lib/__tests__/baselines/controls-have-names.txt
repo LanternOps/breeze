@@ -48,7 +48,6 @@ components/devices/AddDeviceModal.tsx AddDeviceModal field 1
 components/devices/CustomFieldDefinitionImportStep.tsx CustomFieldDefinitionImportStep field 2
 components/devices/CustomFieldValueImportStep.tsx CustomFieldValueImportStep field 2
 components/devices/DeviceGroupFormDialog.tsx DeviceGroupFormDialog field 2
-components/devices/DeviceLogsTab.tsx DeviceLogsTab field 2
 components/devices/DeviceSoftwareInventory.tsx DeviceSoftwareInventory control 2
 components/devices/FilterValueEditor.tsx FilterValueEditor field 1
 components/devices/FilterValueEditor.tsx NamedMultiSelect field 3

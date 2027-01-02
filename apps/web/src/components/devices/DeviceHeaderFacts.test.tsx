@@ -13,6 +13,8 @@ vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 const can = vi.fn((_resource: string, _action?: string) => true);
 vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ can }) }));
 vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ can }) }));
+const opens = vi.hoisted(() => ({ org: true, site: true }));
+vi.mock('@/hooks/useOpensRecords', () => ({ useOpensRecords: () => opens }));
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const device = (over: Partial<Device> = {}): Device => ({
@@ -180,6 +182,22 @@ describe('DeviceHeaderFacts', () => {
     expect(within(panel).getByRole('link', { name: '7037750035' })).toHaveAttribute('href', 'tel:7037750035');
   });
 
+  it.each([[true, '/organizations/org-1#contacts'], [false, null]])('"Manage contacts" is there for a person who may open organizations: %s', async (org, href) => {
+    opens.org = org;
+    try {
+      route({ contacts: json({ responsibilities: [{ role: 'technical', level: 'site', contacts: [
+        { contactId: 'c1', name: 'Kerri Castellini', email: 'k@example.com', phone: null, mobile: null, title: null, isPrimary: true },
+      ] }] }) });
+      render(<DeviceHeaderFacts device={device()} />);
+      fireEvent.click(await screen.findByTestId('device-fact-contact'));
+      const panel = within(screen.getByTestId('device-fact-contact-panel'));
+      expect(panel.getByText('Kerri Castellini')).toBeInTheDocument();
+      expect(panel.queryByRole('link', { name: 'Manage contacts' })?.getAttribute('href') ?? null).toBe(href);
+    } finally {
+      opens.org = true;
+    }
+  });
+
   it('never shows billing in the header (it lives on the Details tab) and does not fetch it', async () => {
     route({ billing: json({ data: { uncovered: true, notBillable: false, lines: [], deviceRole: 'workstation' } }) });
     render(<DeviceHeaderFacts device={device({ model: 'OptiPlex 7060' })} />);
@@ -250,6 +268,17 @@ describe('DeviceHeaderFacts', () => {
     expect(inCard).toEqual(inHeader);
     // The bare number is Bob's line too; it is not a third entry in either place.
     expect(within(card).getAllByRole('listitem').filter((li) => li.className.includes('text-sm'))).toHaveLength(2);
+  });
+
+  it('takes a second line only after its facts have loaded, so that the page does not move while it loads', async () => {
+    let answer!: (r: Response) => void;
+    route({ warranty: new Promise<Response>((done) => { answer = done; }) });
+    render(<DeviceHeaderFacts device={device()} />);
+    await fetched();
+    expect(screen.getByTestId('device-header-facts')).toHaveClass('h-7', 'flex-nowrap');
+    answer(json(EXPIRING));
+    await settle();
+    expect(screen.getByTestId('device-header-facts')).toHaveClass('min-h-7', 'flex-wrap');
   });
 
   it('asks for no contacts, and still settles, without permission to read them', async () => {

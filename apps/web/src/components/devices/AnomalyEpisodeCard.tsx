@@ -69,7 +69,7 @@ export default function AnomalyEpisodeCard({
   const { t } = useTranslation('devices');
   const mlFlags = useMlFeatureFlags(useRecordOrgId());
   // PATCH of an episode asks for alerts:write, whatever the action.
-  const { can } = usePermissions();
+  const { can, permissions } = usePermissions();
   const mayAct = can('alerts', 'write') && !compact;
   const [updating, setUpdating] = useState(false);
   const [membersOpen, setMembersOpen] = useState(false);
@@ -158,6 +158,11 @@ export default function AnomalyEpisodeCard({
             <ExternalLink className="h-3 w-3" />
             {t('deviceAnomaliesPanel.openAlert')}
           </a>
+        )}
+        {episode.promoted && episode.linkedAlertId && permissions && !can('alerts', 'read') && (
+          <span className="inline-flex rounded-full border bg-muted px-2 py-0.5 text-muted-foreground">
+            {t('deviceAnomaliesPanel.anomalyPromotedToAlert')}
+          </span>
         )}
         {!compact && (
           // bucketCount = distinct anomalous 5-minute buckets (W01 deviation 4) —
