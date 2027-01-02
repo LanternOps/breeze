@@ -129,3 +129,26 @@ describe('DeviceGroupFormDialog sends static membership in batches of the per-re
     ]);
   });
 });
+
+it('does not compare the members pair by pair at each letter', async () => {
+  const many = Array.from({ length: 2000 }, (_, i) => `m${i}`);
+  mockFetch.mockImplementation(async (url) => {
+    if (String(url).startsWith('/devices/options')) return deviceOptions();
+    if (String(url).includes('/device-groups/group-1/devices')) return response({ data: many.map((deviceId) => ({ deviceId })), total: many.length });
+    return response({ data: [], total: 0 });
+  });
+  render(<DeviceGroupFormDialog open mode="edit"
+    group={{ id: 'group-1', orgId: 'org-1', ownerScope: 'organization', name: 'Many', type: 'static', deviceIds: [] }}
+    onClose={vi.fn()} onSaved={vi.fn()} />);
+  await settle();
+  await waitFor(() => expect(screen.getByTestId('group-form-submit')).toBeEnabled());
+  const { includes } = Array.prototype;
+  let searched = 0;
+  const spy = vi.spyOn(Array.prototype, 'includes').mockImplementation(function (this: unknown[], ...args) {
+    if (this.length === many.length) searched += 1;
+    return includes.apply(this, args);
+  });
+  await userEvent.type(screen.getByTestId('group-name-input'), '!');
+  spy.mockRestore();
+  expect(searched).toBeLessThan(100);
+});
