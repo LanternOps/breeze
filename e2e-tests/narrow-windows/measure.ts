@@ -119,7 +119,15 @@ export function measure(page: Page): Promise<Measured> {
     const title = headings.find(seen) ?? (field && seen(field) ? field : undefined);
     check('title', title);
     const buttons = [...scope.querySelectorAll('button, a[href], [role="button"]')].filter(seen);
-    check('first button', buttons.find((el) => !title || title.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING));
+    /** Moved out to the left by a strip that shows its open tab: a person moves the strip back. */
+    const movedOut = (el: Element): boolean => {
+      if (el.getBoundingClientRect().left >= -TOLERANCE) return false;
+      for (let at = el.parentElement; at && at !== main && at !== document.body; at = at.parentElement) {
+        if (at.scrollLeft > 0 && at.matches('[class*="overflow-x-auto"]')) return true;
+      }
+      return false;
+    };
+    check('first button', buttons.find((el) => (!title || title.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) && !movedOut(el)));
 
     const PANES = '[class*="overflow-y-auto"], [class*="overflow-y-scroll"]';
     const panes = (root: Element) => [...root.querySelectorAll(PANES)].filter((el) => seen(el) && !el.matches('[class*="overflow-x-"]'));

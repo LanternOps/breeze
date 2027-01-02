@@ -128,6 +128,18 @@ test('a page that a style makes too wide is found, with the element', async ({ p
   expect(found.element).toMatch(/^\[data-testid="settings-search"\]/);
 });
 
+// A strip of tabs moves its open tab into view, and the first tab is then outside. Nothing is cut off.
+test('a strip that shows its last tab is not a cut button, a strip that is pushed out is', async ({ page }) => {
+  await page.setViewportSize(WINDOWS[0]);
+  await open(page, { path: '/alerts/delivery', shows: [COMPOUND] });
+  const strip = page.locator('nav:has([data-testid="alerts-tab-alerts"])');
+  await strip.evaluate((el) => { el.scrollLeft = el.scrollWidth; });
+  expect(await strip.evaluate((el) => el.scrollLeft)).toBeGreaterThan(50);
+  expect((await measure(page)).head).toEqual([]);
+  await strip.evaluate((el) => { el.scrollLeft = 0; el.style.transform = 'translateX(-60px)'; });
+  await expect.poll(async () => (await measure(page)).head.join()).toContain('the first button reaches from -');
+});
+
 // The panel of one tab can hold the words of another one, and the path is the same for both.
 test('a tab that is measured while another one is open is found', async ({ page }) => {
   const device = `/devices/${ID.device}`, shows = ['12.4.1'];
