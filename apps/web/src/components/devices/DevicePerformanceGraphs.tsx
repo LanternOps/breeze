@@ -17,6 +17,7 @@ import { formatDate, formatDateTime, formatTime } from '@/lib/dateTimeFormat';
 import { formatTimeAgo } from '@/lib/formatTime';
 import { fetchWithAuth } from '../../stores/auth';
 import { createCancellableRequest, type CancellableRequest } from '../../lib/cancellableRequest';
+import { usePrinting } from './usePrinting';
 import { useTabFilters } from './useTabFilters';
 import ProcessDrilldownPanel from './ProcessDrilldownPanel';
 import { formatNumber } from '@/lib/i18n/format';
@@ -58,6 +59,9 @@ function formatBytesPerSec(bps: number): string {
   if (bps >= 1_000) return `${formatNumber(bps / 1_000, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} KB/s`;
   return `${Math.round(bps)} B/s`;
 }
+
+/** What a card leaves for a chart on a sheet of A4 or Letter with the usual margins, in CSS pixels. */
+const SHEET_CHART_WIDTH = 620;
 
 type DevicePerformanceGraphsProps = {
   deviceId: string;
@@ -118,6 +122,7 @@ function formatTimestamp(value: string, range: TimeRange, timeZone: string | und
 export default function DevicePerformanceGraphs({ deviceId, compact = false, offlineSince }: DevicePerformanceGraphsProps) {
   const { t } = useTranslation('devices');
   const timezone = useDeviceTimezone();
+  const chartWidth = usePrinting() ? SHEET_CHART_WIDTH : '100%';
   // The Performance tab keeps its range in the address; the small chart of the
   // Overview is no part of that tab.
   const [filters, setFilters] = useTabFilters('performance', { perfRange: '24h', storageRange: '90d' });
@@ -329,7 +334,7 @@ export default function DevicePerformanceGraphs({ deviceId, compact = false, off
         </div>
       )}
       <div className={compact ? 'mt-4 h-56' : 'mt-4 h-80'}>
-        <ResponsiveContainer width="100%" height="100%">
+        <ResponsiveContainer width={chartWidth} height="100%">
           <LineChart data={data} onClick={handleChartClick}>
             <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
             <XAxis
@@ -352,9 +357,9 @@ export default function DevicePerformanceGraphs({ deviceId, compact = false, off
               formatter={(value, name) => [`${value}%`, name]}
             />
             {!compact && <Legend />}
-            <Line type="monotone" dataKey="cpu" stroke="#3b82f6" strokeWidth={2} dot={false} name={t('devicePerformanceGraphs.metrics.cpu')} />
-            <Line type="monotone" dataKey="ram" stroke="#22c55e" strokeWidth={2} dot={false} name={t('devicePerformanceGraphs.metrics.ram')} />
-            <Line type="monotone" dataKey="disk" stroke="#a855f7" strokeWidth={2} dot={false} name={t('devicePerformanceGraphs.metrics.disk')} />
+            <Line type="monotone" isAnimationActive={false} dataKey="cpu" stroke="#3b82f6" strokeWidth={2} dot={false} name={t('devicePerformanceGraphs.metrics.cpu')} />
+            <Line type="monotone" isAnimationActive={false} dataKey="ram" stroke="#22c55e" strokeWidth={2} dot={false} name={t('devicePerformanceGraphs.metrics.ram')} />
+            <Line type="monotone" isAnimationActive={false} dataKey="disk" stroke="#a855f7" strokeWidth={2} dot={false} name={t('devicePerformanceGraphs.metrics.disk')} />
           </LineChart>
         </ResponsiveContainer>
       </div>
@@ -383,7 +388,7 @@ export default function DevicePerformanceGraphs({ deviceId, compact = false, off
             <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">{t('devicePerformanceGraphs.networkBandwidth')}</h3>
           </div>
           <div className={compact ? 'mt-2 h-40' : 'mt-3 h-64'}>
-            <ResponsiveContainer width="100%" height="100%">
+            <ResponsiveContainer width={chartWidth} height="100%">
               <AreaChart data={data} onClick={handleChartClick}>
                 <defs>
                   <linearGradient id="bandwidthInGrad" x1="0" y1="0" x2="0" y2="1">
@@ -418,6 +423,7 @@ export default function DevicePerformanceGraphs({ deviceId, compact = false, off
                 {!compact && <Legend />}
                 <Area
                   type="monotone"
+                  isAnimationActive={false}
                   dataKey="bandwidthInBits"
                   stroke="#06b6d4"
                   strokeWidth={2}
@@ -426,6 +432,7 @@ export default function DevicePerformanceGraphs({ deviceId, compact = false, off
                 />
                 <Area
                   type="monotone"
+                  isAnimationActive={false}
                   dataKey="bandwidthOutBits"
                   stroke="#f97316"
                   strokeWidth={2}
@@ -464,7 +471,7 @@ export default function DevicePerformanceGraphs({ deviceId, compact = false, off
             <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">{t('devicePerformanceGraphs.diskActivity')}</h3>
           </div>
           <div className={compact ? 'mt-2 h-40' : 'mt-3 h-64'}>
-            <ResponsiveContainer width="100%" height="100%">
+            <ResponsiveContainer width={chartWidth} height="100%">
               <AreaChart data={data} onClick={handleChartClick}>
                 <defs>
                   <linearGradient id="diskReadGrad" x1="0" y1="0" x2="0" y2="1">
@@ -499,6 +506,7 @@ export default function DevicePerformanceGraphs({ deviceId, compact = false, off
                 {!compact && <Legend />}
                 <Area
                   type="monotone"
+                  isAnimationActive={false}
                   dataKey="diskReadBps"
                   stroke="#16a34a"
                   strokeWidth={2}
@@ -507,6 +515,7 @@ export default function DevicePerformanceGraphs({ deviceId, compact = false, off
                 />
                 <Area
                   type="monotone"
+                  isAnimationActive={false}
                   dataKey="diskWriteBps"
                   stroke="#0ea5e9"
                   strokeWidth={2}
