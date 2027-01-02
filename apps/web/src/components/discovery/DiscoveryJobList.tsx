@@ -11,6 +11,7 @@ import { usePermissions } from '@/lib/permissions';
 import { handleActionError, runAction } from '@/lib/runAction';
 import { widthPercentClass } from '@/lib/utils';
 import { fetchWithAuth } from '../../stores/auth';
+import { useOrgStore } from '../../stores/orgStore';
 import { valueOfField } from '../patches/oneValueFilter';
 import AccessDenied from '../shared/AccessDenied';
 import { CHIP_TONE } from '../shared/chipTones';
@@ -26,6 +27,7 @@ import { JOB_STATUSES, discoveryJobFilterFields, jobStatusLabels } from './disco
 import { formatDiscoveryHash } from './discoveryHash';
 import { anyOne, flatFilterSupports, oldKeyOf, oneOf, withHeldValue } from './discoveryListFilter';
 import { missingProfileName, type ProfileNamesState } from './profileNames';
+import { RowSite } from './RowSite';
 
 /** The Assets tab on what one profile found, as a filter of its list. */
 const assetsOfProfileHash = (profileId: string): string =>
@@ -38,6 +40,7 @@ export type DiscoveryJobStatus = 'scheduled' | 'running' | 'completed' | 'failed
 
 type ApiDiscoveryJob = {
   id: string;
+  siteId?: string;
   profileId?: string;
   profileName?: string;
   status: DiscoveryJobStatus;
@@ -56,6 +59,7 @@ type ApiDiscoveryJob = {
 
 export type DiscoveryJob = {
   id: string;
+  siteId: string | undefined;
   profileId: string | null;
   profileName: string;
   status: DiscoveryJobStatus;
@@ -139,6 +143,7 @@ function mapJob(job: ApiDiscoveryJob, t: TFunction): DiscoveryJob {
 
   return {
     id: job.id,
+    siteId: job.siteId,
     profileId: job.profileId ?? null,
     profileName: job.profileName ?? job.profileId ?? t('discovery:discoveryJobList.unknownProfile'),
     status,
@@ -208,14 +213,19 @@ function columnsOf(t: TFunction, timezone: string | undefined): ListColumn<Disco
     {
       id: 'profile', sortKey: 'profile', label: t('discovery:discoveryJobList.columns.profile'), locked: true, card: 'title',
       exportValue: (job) => job.profileName,
-      cell: (job) => (job.profileId ? (
-        <HashLink
-          hash={formatDiscoveryHash({ tab: 'profiles', filters: { profile: job.profileId } })}
-          className="break-words font-medium text-primary-ink underline-offset-2 hover:underline"
-        >
-          {job.profileName}
-        </HashLink>
-      ) : <span className="font-medium">{job.profileName}</span>),
+      cell: (job) => (
+        <>
+          {job.profileId ? (
+            <HashLink
+              hash={formatDiscoveryHash({ tab: 'profiles', filters: { profile: job.profileId } })}
+              className="break-words font-medium text-primary-ink underline-offset-2 hover:underline"
+            >
+              {job.profileName}
+            </HashLink>
+          ) : <span className="font-medium">{job.profileName}</span>}
+          <RowSite siteId={job.siteId} />
+        </>
+      ),
     },
     {
       id: 'status', sortKey: 'status', label: t('common:labels.status'),
@@ -293,6 +303,7 @@ export default function DiscoveryJobList({ timezone, profileSubnets, profilesLoa
   const supports = useMemo(() => flatFilterSupports(RULES, t('discovery:discoveryJobList.filterNotHere')), [t]);
   const filterState = useListFilterHash({ hashPrefix: HASH_PREFIX, legacyKeys: LEGACY_KEYS, supports });
   const { filter, search, held } = filterState;
+  const cancelSite = useOrgStore((s) => s.sites.find((site) => site.id === pendingCancel?.siteId)?.name);
 
   // A poll can answer after the read that a cancel started: an older answer never replaces a newer one.
   const started = useRef(0);
@@ -482,7 +493,12 @@ export default function DiscoveryJobList({ timezone, profileSubnets, profilesLoa
         onClose={() => { if (!cancelling) setPendingCancel(null); }}
         onConfirm={() => { if (pendingCancel) void cancelJob(pendingCancel); }}
         title={t('discovery:discoveryJobList.confirmCancel.title')}
-        message={pendingCancel ? t('discovery:discoveryJobList.confirmCancel.message', { name: pendingCancel.profileName }) : ''}
+        message={pendingCancel && (
+          <>
+            {t('discovery:discoveryJobList.confirmCancel.message', { name: pendingCancel.profileName })}
+            {cancelSite && <span className="mt-2 block">{t('common:labels.site')}: <span className="font-medium text-foreground">{cancelSite}</span></span>}
+          </>
+        )}
         confirmLabel={t('discovery:discoveryJobList.confirmCancel.confirm')}
         cancelLabel={t('discovery:discoveryJobList.confirmCancel.keep')}
         isLoading={cancelling}
