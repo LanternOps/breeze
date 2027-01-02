@@ -192,6 +192,16 @@
       "mailboxOnly": "Nenhum provedor de e-mail está configurado: {{name}} recebe um aviso somente se uma caixa de correio do Microsoft 365 estiver conectada. Ele não contém o seu texto.",
       "wholeText": "{{name}} recebe o seu texto por e-mail.",
       "someEmail": "{{name}} recebe um e-mail sobre a sua resposta."
+    },
+    "sendNotKnown": "Nenhuma resposta chegou, então não se sabe se isto foi enviado.",
+    "notInConversation": "A mensagem não está na conversa.",
+    "replyWasSent": "A resposta foi enviada.",
+    "noteWasAdded": "A nota interna foi adicionada.",
+    "others": {
+      "answered": "{{name}} respondeu às {{time}}.",
+      "answeredUnnamed": "Alguém respondeu às {{time}}.",
+      "status": "O status agora é {{status}}.",
+      "held": "A resposta ainda não foi enviada. Pressione Enviar de novo para enviá-la."
     }
   },
   "ticketFeed": {
@@ -334,7 +344,8 @@
       "logFailedSentence": "Falha ao registrar tempo.",
       "notKnown": "Nenhuma resposta chegou, então não se sabe se isso foi salvo. Verifique as entradas antes de tentar novamente.",
       "deleted": "Entrada de tempo excluída",
-      "deleteFailed": "Falha ao excluir entrada de tempo."
+      "deleteFailed": "Falha ao excluir entrada de tempo.",
+      "notSaved": "Nenhuma resposta chegou. A lista foi lida de novo: não foi salvo."
     },
     "billedVsWorked": "{{worked}} h trabalhadas · {{billed}} h faturadas",
     "includedMinutes": "{{hours}} h incluídas no contrato",
@@ -365,7 +376,8 @@
     "started": "Cronômetro iniciado",
     "stopFailed": "Falha ao parar o cronômetro",
     "entrySaved": "Entrada de tempo salva",
-    "heldForApproval": "Este tempo aguarda a aprovação do cliente antes de poder ser faturado."
+    "heldForApproval": "Este tempo aguarda a aprovação do cliente antes de poder ser faturado.",
+    "startNotKnown": "Nenhuma resposta chegou, então não se sabe se o cronômetro foi iniciado."
   },
   "inboundReviewQueue": {
     "title": "Fila de revisão",
@@ -465,7 +477,10 @@
       "high": "Alta",
       "urgent": "Urgente"
     },
-    "type": "Tipo"
+    "type": "Tipo",
+    "notKnown": "Nenhuma resposta chegou, então não se sabe se o chamado foi criado.",
+    "notInList": "Nenhuma resposta chegou e o chamado não está na lista. Ele não foi criado.",
+    "maybeThis": "Enquanto isso, o chamado {{number}} “{{subject}}” foi criado nesta organização. Verifique se é o seu antes de criá-lo de novo."
   },
   "ticketFormFields": {
     "selectPlaceholder": "Selecionar…"
@@ -895,7 +910,11 @@
       "timerRunning": "Seu cronômetro ainda está em andamento neste chamado. Resolver não o interrompe.",
       "alertsOpen_one": "{{count}} alerta vinculado ainda está aberto. Resolver o chamado não o fecha.",
       "alertsOpen_other": "{{count}} alertas vinculados ainda estão abertos. Resolver o chamado não os fecha.",
-      "showAlerts": "Mostrar alertas vinculados"
+      "showAlerts": "Mostrar alertas vinculados",
+      "notKnown": "Nenhuma resposta chegou, então não se sabe se o chamado foi resolvido.",
+      "notResolved": "Nenhuma resposta chegou e o chamado não está resolvido. Resolva-o de novo.",
+      "alreadyBy": "Este chamado já foi resolvido por {{name}}. Sua nota não foi salva.",
+      "already": "Este chamado já foi resolvido. Sua nota não foi salva."
     },
     "pending": {
       "reasonLabel": "O que você está aguardando? (opcional)",

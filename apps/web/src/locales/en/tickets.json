@@ -192,6 +192,16 @@
       "mailboxOnly": "No mail provider is set up: {{name}} gets a notice only if a Microsoft 365 mailbox is connected. It does not contain your text.",
       "wholeText": "{{name}} gets your text by email.",
       "someEmail": "{{name}} gets an email about your reply."
+    },
+    "sendNotKnown": "No answer came back, so it is not known whether this was sent.",
+    "notInConversation": "The message is not in the conversation.",
+    "replyWasSent": "The reply was sent.",
+    "noteWasAdded": "The internal note was added.",
+    "others": {
+      "answered": "{{name}} answered at {{time}}.",
+      "answeredUnnamed": "Somebody answered at {{time}}.",
+      "status": "The status is now {{status}}.",
+      "held": "The reply was not sent yet. Press Send again to send it."
     }
   },
   "ticketFeed": {
@@ -334,7 +344,8 @@
       "logFailedSentence": "Failed to log time.",
       "notKnown": "No answer came back, so it is not known whether this was saved. Check the entries before you try again.",
       "deleted": "Time entry deleted",
-      "deleteFailed": "Failed to delete time entry."
+      "deleteFailed": "Failed to delete time entry.",
+      "notSaved": "No answer came back. The list was read again: it was not saved."
     },
     "billedVsWorked": "{{worked}} h worked · {{billed}} h billed",
     "includedMinutes": "{{hours}} h included in contract",
@@ -365,7 +376,8 @@
     "started": "Timer started",
     "stopFailed": "Failed to stop timer",
     "entrySaved": "Time entry saved",
-    "heldForApproval": "It waits for the customer's approval before it can be invoiced."
+    "heldForApproval": "It waits for the customer's approval before it can be invoiced.",
+    "startNotKnown": "No answer came back, so it is not known whether the timer was started."
   },
   "inboundReviewQueue": {
     "title": "Review queue",
@@ -465,7 +477,10 @@
       "high": "High",
       "urgent": "Urgent"
     },
-    "type": "Type"
+    "type": "Type",
+    "notKnown": "No answer came back, so it is not known whether the ticket was created.",
+    "notInList": "No answer came back, and the ticket is not in the list. It was not created.",
+    "maybeThis": "Ticket {{number}} “{{subject}}” was created in this organization meanwhile. Check whether it is yours before you create it again."
   },
   "ticketFormFields": {
     "selectPlaceholder": "Select…"
@@ -895,7 +910,11 @@
       "timerRunning": "Your timer is still running on this ticket. Resolving does not stop it.",
       "alertsOpen_one": "{{count}} linked alert is still open. Resolving the ticket does not close it.",
       "alertsOpen_other": "{{count}} linked alerts are still open. Resolving the ticket does not close them.",
-      "showAlerts": "Show linked alerts"
+      "showAlerts": "Show linked alerts",
+      "notKnown": "No answer came back, so it is not known whether the ticket was resolved.",
+      "notResolved": "No answer came back, and the ticket is not resolved. Resolve it again.",
+      "alreadyBy": "This ticket was already resolved by {{name}}. Your note was not saved.",
+      "already": "This ticket was already resolved. Your note was not saved."
     },
     "pending": {
       "reasonLabel": "What are you waiting on? (optional)",

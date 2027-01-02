@@ -3847,6 +3847,10 @@
     "create_operator_task": "KI-Aufgabe erstellen",
     "operator_recipe": "KI-Aufgabe"
   },
+  "outcome": {
+    "checking": "Es wird geprüft, ob es geschehen ist…",
+    "checkFailed": "Auch die Prüfung bekam keine Antwort. Sie wird wiederholt, sobald die Verbindung wieder da ist."
+  },
   "lostAnswer": {
     "reading": "Es kam keine Antwort, daher ist nicht bekannt, ob dies gespeichert wurde. Die Liste wird gelesen, um es herauszufinden.",
     "unread": "Es kam keine Antwort, daher ist nicht bekannt, ob dies gespeichert wurde, und die Liste konnte nicht gelesen werden. Sie wird wieder gelesen, sobald die Verbindung zurück ist.",

@@ -3847,6 +3847,10 @@
     "create_operator_task": "Créer une tâche IA",
     "operator_recipe": "Tâche IA"
   },
+  "outcome": {
+    "checking": "Vérification en cours…",
+    "checkFailed": "La vérification n’a pas eu de réponse non plus. Elle est relancée au retour de la connexion."
+  },
   "lostAnswer": {
     "reading": "Aucune réponse n'est revenue : on ne sait donc pas si l'enregistrement a eu lieu. La liste est en cours de lecture pour le vérifier.",
     "unread": "Aucune réponse n'est revenue : on ne sait donc pas si l'enregistrement a eu lieu, et la liste n'a pas pu être lue. Elle sera relue dès le retour de la connexion.",

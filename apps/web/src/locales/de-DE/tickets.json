@@ -192,6 +192,16 @@
       "mailboxOnly": "Es ist kein E-Mail-Anbieter eingerichtet: {{name}} bekommt nur dann eine Benachrichtigung, wenn ein Microsoft 365-Postfach verbunden ist. Ihr Text steht nicht darin.",
       "wholeText": "{{name}} bekommt Ihren Text per E-Mail.",
       "someEmail": "{{name}} bekommt eine E-Mail zu Ihrer Antwort."
+    },
+    "sendNotKnown": "Es kam keine Antwort, daher ist nicht bekannt, ob dies gesendet wurde.",
+    "notInConversation": "Die Nachricht steht nicht im Verlauf.",
+    "replyWasSent": "Die Antwort wurde gesendet.",
+    "noteWasAdded": "Die interne Notiz wurde hinzugefügt.",
+    "others": {
+      "answered": "{{name}} hat um {{time}} geantwortet.",
+      "answeredUnnamed": "Jemand hat um {{time}} geantwortet.",
+      "status": "Der Status ist jetzt {{status}}.",
+      "held": "Die Antwort wurde noch nicht gesendet. Drücken Sie noch einmal auf Senden, um sie zu senden."
     }
   },
   "ticketFeed": {
@@ -334,7 +344,8 @@
       "logFailedSentence": "Protokollierung der Zeit fehlgeschlagen.",
       "notKnown": "Es kam keine Antwort, daher ist nicht bekannt, ob dies gespeichert wurde. Prüfen Sie die Einträge, bevor Sie es erneut versuchen.",
       "deleted": "Zeiteintrag gelöscht",
-      "deleteFailed": "Zeiteintrag konnte nicht gelöscht werden."
+      "deleteFailed": "Zeiteintrag konnte nicht gelöscht werden.",
+      "notSaved": "Es kam keine Antwort. Die Liste wurde neu gelesen: Es wurde nicht gespeichert."
     },
     "billedVsWorked": "{{worked}} Std. gearbeitet · {{billed}} Std. abgerechnet",
     "includedMinutes": "{{hours}} Std. im Vertrag enthalten",
@@ -365,7 +376,8 @@
     "started": "Timer gestartet",
     "stopFailed": "Der Timer konnte nicht gestoppt werden",
     "entrySaved": "Zeiteintrag gespeichert",
-    "heldForApproval": "Die Zeit wartet auf die Freigabe des Kunden und kann erst danach in Rechnung gestellt werden."
+    "heldForApproval": "Die Zeit wartet auf die Freigabe des Kunden und kann erst danach in Rechnung gestellt werden.",
+    "startNotKnown": "Es kam keine Antwort, daher ist nicht bekannt, ob der Timer gestartet wurde."
   },
   "inboundReviewQueue": {
     "title": "Prüfwarteschlange",
@@ -465,7 +477,10 @@
       "high": "Hoch",
       "urgent": "Dringend"
     },
-    "type": "Typ"
+    "type": "Typ",
+    "notKnown": "Es kam keine Antwort, daher ist nicht bekannt, ob das Ticket erstellt wurde.",
+    "notInList": "Es kam keine Antwort, und das Ticket steht nicht in der Liste. Es wurde nicht erstellt.",
+    "maybeThis": "Inzwischen wurde in dieser Organisation das Ticket {{number}} „{{subject}}“ erstellt. Prüfen Sie, ob es Ihres ist, bevor Sie es noch einmal erstellen."
   },
   "ticketFormFields": {
     "selectPlaceholder": "Wählen Sie…"
@@ -895,7 +910,11 @@
       "timerRunning": "Ihr Timer läuft noch auf diesem Ticket. Das Lösen stoppt ihn nicht.",
       "alertsOpen_one": "{{count}} verknüpfte Warnung ist noch offen. Das Lösen des Tickets schließt sie nicht.",
       "alertsOpen_other": "{{count}} verknüpfte Warnungen sind noch offen. Das Lösen des Tickets schließt sie nicht.",
-      "showAlerts": "Verknüpfte Warnungen anzeigen"
+      "showAlerts": "Verknüpfte Warnungen anzeigen",
+      "notKnown": "Es kam keine Antwort, daher ist nicht bekannt, ob das Ticket gelöst wurde.",
+      "notResolved": "Es kam keine Antwort, und das Ticket ist nicht gelöst. Lösen Sie es noch einmal.",
+      "alreadyBy": "Dieses Ticket wurde bereits von {{name}} gelöst. Ihre Notiz wurde nicht gespeichert.",
+      "already": "Dieses Ticket wurde bereits gelöst. Ihre Notiz wurde nicht gespeichert."
     },
     "pending": {
       "reasonLabel": "Wartegrund (optional)",

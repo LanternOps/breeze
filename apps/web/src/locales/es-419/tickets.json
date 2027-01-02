@@ -192,6 +192,16 @@
       "mailboxOnly": "No hay ningún proveedor de correo configurado: {{name}} recibe un aviso solo si hay un buzón de Microsoft 365 conectado. No contiene el texto de su respuesta.",
       "wholeText": "{{name}} recibe el texto de la respuesta por correo electrónico.",
       "someEmail": "{{name}} recibe un correo electrónico sobre la respuesta."
+    },
+    "sendNotKnown": "No llegó ninguna respuesta, así que no se sabe si esto se envió.",
+    "notInConversation": "El mensaje no está en la conversación.",
+    "replyWasSent": "La respuesta se envió.",
+    "noteWasAdded": "Se agregó la nota interna.",
+    "others": {
+      "answered": "{{name}} respondió a las {{time}}.",
+      "answeredUnnamed": "Alguien respondió a las {{time}}.",
+      "status": "El estado ahora es {{status}}.",
+      "held": "La respuesta aún no se envió. Presione Enviar otra vez para enviarla."
     }
   },
   "ticketFeed": {
@@ -334,7 +344,8 @@
       "logFailedSentence": "No se pudo registrar el tiempo.",
       "notKnown": "No llegó ninguna respuesta, así que no se sabe si se guardó. Revisa las entradas antes de volver a intentarlo.",
       "deleted": "Entrada de tiempo eliminada",
-      "deleteFailed": "No se pudo eliminar la entrada de tiempo."
+      "deleteFailed": "No se pudo eliminar la entrada de tiempo.",
+      "notSaved": "No llegó ninguna respuesta. La lista se leyó de nuevo: no se guardó."
     },
     "billedVsWorked": "{{worked}} h trabajadas · {{billed}} h facturadas",
     "includedMinutes": "{{hours}} h incluidas en el contrato",
@@ -365,7 +376,8 @@
     "started": "Cronómetro iniciado",
     "stopFailed": "No se pudo detener el cronómetro",
     "entrySaved": "Entrada de tiempo guardada",
-    "heldForApproval": "Este tiempo espera la aprobación del cliente antes de poder facturarse."
+    "heldForApproval": "Este tiempo espera la aprobación del cliente antes de poder facturarse.",
+    "startNotKnown": "No llegó ninguna respuesta, así que no se sabe si el cronómetro se inició."
   },
   "inboundReviewQueue": {
     "title": "Cola de revisión",
@@ -465,7 +477,10 @@
       "high": "Alto",
       "urgent": "Urgente"
     },
-    "type": "Tipo"
+    "type": "Tipo",
+    "notKnown": "No llegó ninguna respuesta, así que no se sabe si el ticket se creó.",
+    "notInList": "No llegó ninguna respuesta y el ticket no está en la lista. No se creó.",
+    "maybeThis": "Mientras tanto se creó en esta organización el ticket {{number}} “{{subject}}”. Compruebe si es el suyo antes de volver a crearlo."
   },
   "ticketFormFields": {
     "selectPlaceholder": "Seleccionar…"
@@ -895,7 +910,11 @@
       "timerRunning": "Su cronómetro sigue en marcha en este ticket. Resolverlo no lo detiene.",
       "alertsOpen_one": "{{count}} alerta vinculada sigue abierta. Resolver el ticket no la cierra.",
       "alertsOpen_other": "{{count}} alertas vinculadas siguen abiertas. Resolver el ticket no las cierra.",
-      "showAlerts": "Mostrar alertas vinculadas"
+      "showAlerts": "Mostrar alertas vinculadas",
+      "notKnown": "No llegó ninguna respuesta, así que no se sabe si el ticket se resolvió.",
+      "notResolved": "No llegó ninguna respuesta y el ticket no está resuelto. Vuelva a resolverlo.",
+      "alreadyBy": "{{name}} ya resolvió este ticket. Su nota no se guardó.",
+      "already": "Este ticket ya estaba resuelto. Su nota no se guardó."
     },
     "pending": {
       "reasonLabel": "¿A qué está esperando? (opcional)",

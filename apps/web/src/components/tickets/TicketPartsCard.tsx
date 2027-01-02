@@ -8,12 +8,16 @@ import { usePermissions } from '../../lib/permissions';
 import { ActionError, handleActionError } from '../../lib/runAction';
 import { useTicketAction, useTicketMessageText } from './ticketActionContext';
 import { broadcastBillingChanged } from '../../lib/timerActions';
-import { watchOutcome } from '../../lib/billingWrite';
+import { watchOutcome } from '../../lib/watchOutcome';
+import { readForCheck, type ServerRead } from '../../lib/outcomeCheck';
+import { useOutcomeCheck } from '../../hooks/useOutcomeCheck';
 import { requireApiAnswer } from '../../lib/unknownOutcome';
 import CatalogItemPicker from '../catalog/CatalogItemPicker';
 import { CHIP_TONE } from '../shared/chipTones';
 import { useReadOnReturn } from '../../hooks/useReadOnReturn';
 import ReadFailed from '../shared/ReadFailed';
+import OutcomeNotice from '../shared/OutcomeNotice';
+import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { getCatalogItem, listCatalog, priceFor, type CatalogItem } from '../../lib/api/catalog';
 import { formatMoney, quantityText } from '../billing/shared/format';
@@ -33,6 +37,7 @@ interface PartRow {
   billingStatus?: 'not_billed' | 'billed' | 'no_charge' | 'contract' | 'awaiting_approval';
   /** Stamped at creation from the ticket's org; the server never lets the client set it. */
   currencyCode: string;
+  createdAt?: string;
 }
 
 interface Props {
@@ -103,6 +108,10 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
   const [busy, setBusy] = useState(false);
   // State is a render late: the ref is what makes two quick presses one part.
   const sending = useRef(false);
+  // After a lost answer: whether the part is on the ticket.
+  const lostAnswer = useOutcomeCheck();
+  const { stop: stopCheck } = lostAnswer;
+  const submitRef = useRef<HTMLButtonElement>(null);
   // What is missing is said after the first press of Save, not while typing.
   const [asked, setAsked] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<PartRow | null>(null);
@@ -113,6 +122,13 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
   const [catalogItemId, setCatalogItemId] = useState<string | null>(null);
   // The picker searches the whole catalog, so a pick need not be in `catalog`.
   const [pickedItem, setPickedItem] = useState<CatalogItem | null>(null);
+
+  const showParts = useCallback((rows: PartRow[]) => {
+    readAt.current = Date.now();
+    setParts(rows);
+    setPartsLoaded(true);
+    setLoadFailed(false);
+  }, []);
 
   /** `quiet`: nobody asked for the read, so a failure changes nothing and a later read goes before it. */
   const refresh = useCallback(async (quiet = false) => {
@@ -126,11 +142,8 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
       .catch(() => null);
     if (seq !== loadSeq.current || ticketId !== latestTicketId.current) return;
     if (!Array.isArray(res?.data)) { if (!quiet) setLoadFailed(true); return; }
-    readAt.current = Date.now();
-    setParts(res.data as PartRow[]);
-    setPartsLoaded(true);
-    setLoadFailed(false);
-  }, [ticketId, orgScope]);
+    showParts(res.data as PartRow[]);
+  }, [ticketId, orgScope, showParts]);
 
   useEffect(() => {
     void refresh();
@@ -211,9 +224,11 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
     setPendingDelete(null);
     setCatalogItemId(null);
     setAsked(false);
-  }, [ticketId]);
+    return () => stopCheck('gone');
+  }, [ticketId, stopCheck]);
 
   const resetForm = () => {
+    stopCheck();
     setFormOpen(false);
     setEditingId(null);
     setDescription('');
@@ -228,6 +243,7 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
   const openAdd = () => { resetForm(); setFormOpen(true); };
 
   const openEdit = (part: PartRow) => {
+    stopCheck();
     setEditingId(part.id);
     setEditingBilled(part.billingStatus === 'billed');
     setDescription(part.description);
@@ -274,17 +290,30 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
 
     sending.current = true;
     setBusy(true);
-    const outcome = watchOutcome(messageText());
+    const text = messageText();
+    const outcome = watchOutcome(text);
+    const pressedAt = Date.now();
+    stopCheck();
+    const before = new Set(parts.map((p) => p.id));
+    /** What was sent, as the ticket has it now. */
+    const isSaved = (row: PartRow) => {
+      const cents = (amount: unknown) => Math.round(Number(amount) * 100);
+      if (row.description.trim() !== body.description) return false;
+      return locked || ((row.catalogItemId ?? null) === catalogItemId && cents(row.quantity) === cents(qty) && cents(row.unitPrice) === cents(price) && row.isBillable === billable
+        && (row.costBasis === null ? body.costBasis === null : body.costBasis !== null && cents(row.costBasis) === cents(body.costBasis)));
+    };
+    const isThere = ({ data, since }: ServerRead<PartRow[]>) => data.some((row) => isSaved(row) && (editingId ? row.id === editingId
+      : !before.has(row.id) && (!row.createdAt || since(row.createdAt, pressedAt))));
     // The card is reused for the next ticket: its form is not this one's to clear.
     const sameTicket = () => latestTicketId.current === ticketId;
     try {
       if (editingId) {
         await runAction({
-          request: () =>
+          request: outcome.sent(() =>
             fetchWithAuth(`/tickets/parts/${editingId}`, {
               method: 'PATCH',
               body: JSON.stringify(body),
-            }),
+            })),
           errorFallback: t('ticketPartsCard.toast.updateFailed'),
           successMessage: t('ticketPartsCard.toast.updated'),
           parseSuccess: requireApiAnswer,
@@ -292,11 +321,11 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
         });
       } else {
         await runAction({
-          request: () =>
+          request: outcome.sent(() =>
             fetchWithAuth(`/tickets/${ticketId}/parts`, {
               method: 'POST',
               body: JSON.stringify(body),
-            }),
+            })),
           errorFallback: t('ticketPartsCard.toast.addFailed'),
           successMessage: t('ticketPartsCard.toast.added'),
           parseSuccess: requireApiAnswer,
@@ -307,8 +336,22 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
       await refresh();
       broadcastBillingChanged();
     } catch (err) {
-      if (outcome.saidNotKnown()) {
-        await refresh();
+      if (outcome.isNotKnown()) {
+        broadcastBillingChanged();
+        const answer = await lostAnswer.check(async () => {
+          const read = await readForCheck<PartRow[]>(`/tickets/${ticketId}/parts`);
+          if (!Array.isArray(read.data)) throw new Error('Answered without a list');
+          return read;
+        }, isThere);
+        if (answer === 'stopped') return;
+        if (answer === 'gone') { outcome.saidNotKnown(); return; }
+        if (!answer) { lostAnswer.leaveOpen(); return; }
+        const { data } = answer.value;
+        loadSeq.current += 1; // a read from before says less
+        showParts(data);
+        if (!isThere(answer.value)) { showToast({ type: 'error', message: text(t('ticketTimeBilling.toast.notSaved')) }); return; }
+        showToast({ type: 'success', message: text(editingId ? t('ticketPartsCard.toast.updated') : t('ticketPartsCard.toast.added')) });
+        resetForm();
         broadcastBillingChanged();
         return;
       }
@@ -581,15 +624,29 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
             />
             {t('ticketPartsCard.billable')}
           </label>
+          {lostAnswer.state && (
+            <OutcomeNotice
+              id="ticket-parts-not-known"
+              state={lostAnswer.state}
+              message={t('ticketTimeBilling.toast.notKnown')}
+              onRetry={lostAnswer.retry}
+              returnFocus={() => submitRef.current?.focus()}
+              testId="ticket-parts-not-known"
+              retryTestId="ticket-parts-check-again"
+            />
+          )}
           <div className="flex gap-2">
             <button
+              ref={submitRef}
               type="button"
               onClick={() => void submitForm()}
-              disabled={busy}
-              className="flex-1 rounded-md bg-primary px-2 py-1 text-xs font-medium text-primary-foreground disabled:opacity-50"
+              // Not `disabled`, which would drop the focus of whoever pressed it.
+              aria-disabled={busy || undefined}
+              aria-describedby={lostAnswer.state ? 'ticket-parts-not-known' : undefined}
+              className="flex-1 rounded-md bg-primary px-2 py-1 text-xs font-medium text-primary-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
               data-testid="ticket-parts-form-submit"
             >
-              {busy ? t('common:states.saving') : editingId ? t('ticketPartsCard.update') : t('ticketPartsCard.addPart')}
+              {busy && !lostAnswer.state ? t('common:states.saving') : editingId ? t('ticketPartsCard.update') : t('ticketPartsCard.addPart')}
             </button>
             <button
               type="button"

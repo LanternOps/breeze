@@ -9,6 +9,10 @@ const navigateTo = vi.fn();
 vi.mock('./navigation', () => ({ navigateTo: (...a: unknown[]) => navigateTo(...a) }));
 
 import { startTimerAction, stopTimerAction } from './timerActions';
+import { secondLook } from './outcomeCheck';
+
+// The second look comes at once here; its wait has its own test (lib/outcomeCheck.test.ts).
+secondLook.afterMs = 0;
 
 const stopped = (startedAt: string, endedAt: string) =>
   fetchWithAuth.mockResolvedValue({ ok: true, status: 200, json: async () => ({ data: { id: 'te-9', startedAt, endedAt } }) } as Response);
@@ -89,6 +93,9 @@ describe('a timer, in another language', () => {
 
   it('says that it did not start or stop', async () => {
     answer(500);
+    // A 500 does not say whether it started: the timer that runs does.
+    fetchWithAuth.mockImplementation(async (url: string) => (url === '/time-entries/running'
+      ? { ok: true, status: 200, json: async () => ({ data: null }) } : { ok: false, status: 500, json: async () => ({}) }) as Response);
     await expect(startTimerAction()).rejects.toThrow();
     expect(said()).toBe('Der Timer konnte nicht gestartet werden.');
     await expect(stopTimerAction()).rejects.toThrow();

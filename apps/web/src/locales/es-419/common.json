@@ -3847,6 +3847,10 @@
     "create_operator_task": "Crear tarea de IA",
     "operator_recipe": "Tarea de IA"
   },
+  "outcome": {
+    "checking": "Comprobando si se hizo…",
+    "checkFailed": "La comprobación tampoco obtuvo respuesta. Se repite cuando vuelva la conexión."
+  },
   "lostAnswer": {
     "reading": "No llegó respuesta, por lo que no se sabe si esto se guardó. Se está leyendo la lista para averiguarlo.",
     "unread": "No llegó respuesta, por lo que no se sabe si esto se guardó, y no se pudo leer la lista. Se leerá de nuevo cuando vuelva la conexión.",

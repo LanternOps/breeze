@@ -3847,6 +3847,10 @@
     "create_operator_task": "Create AI Task",
     "operator_recipe": "AI Task"
   },
+  "outcome": {
+    "checking": "Checking whether it was done…",
+    "checkFailed": "The check got no answer either. It is repeated when the connection is back."
+  },
   "lostAnswer": {
     "reading": "No answer came back, so it is not known whether this was saved. The list is being read to find out.",
     "unread": "No answer came back, so it is not known whether this was saved, and the list could not be read. It is read again when the connection is back.",

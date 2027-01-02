@@ -10,6 +10,9 @@ import { carriedFromTicket, useTicketSessionStore } from '../../stores/ticketSes
 import { ActionMenu } from '../shared/ActionMenu';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { hashFor } from './ticketsPageHash';
+import OutcomeNotice from '../shared/OutcomeNotice';
+import type { CheckState } from '../../lib/outcomeCheck';
+import type { ResolveConflict } from './useResolveOutcome';
 import TicketComposer from './TicketComposer';
 import TicketQuickTimeEntry from './TicketQuickTimeEntry';
 import type { TicketDetail } from './ticketConfig';
@@ -23,8 +26,16 @@ export interface ResolveFormState {
   open: boolean;
   note: StoreApi<string>;
   noteRef: RefObject<HTMLTextAreaElement | null>;
+  /** The change is on its way: the button says so and takes no second press. */
+  saving?: boolean;
   onCancel: () => void;
   onSubmit: () => void;
+  /** No answer came: the ticket is read to see whether it was resolved. */
+  checking?: CheckState | null;
+  onCheckAgain?: () => void;
+  /** Another person resolved it first: the note was not saved, and can be added as an internal one. */
+  conflict?: ResolveConflict | null;
+  onAddAsInternalNote?: () => void;
   /** Shows a linked alert where it can be worked on, beside or behind the form. */
   onShowAlert: (alertId: string) => void;
 }
@@ -32,6 +43,7 @@ export interface ResolveFormState {
 export interface PendingFormState {
   open: 'pending' | 'on_hold' | null;
   reason: StoreApi<string>;
+  saving?: boolean;
   onCancel: () => void;
   onSubmit: () => void;
 }
@@ -66,16 +78,20 @@ interface Props {
 }
 
 const OPEN_WORK_ID = 'resolve-open-work';
+const RESOLVE_OUTCOME_ID = 'resolve-outcome';
 /** In these an alert still waits for somebody; a suppressed one was silenced on purpose. */
 const OPEN_ALERT = new Set(['active', 'acknowledged']);
 
-function ResolveForm({ ticket, note, noteRef, onCancel, onSubmit, onShowAlert }: ResolveFormState & { ticket: TicketDetail }) {
+function ResolveForm({ ticket, note, noteRef, saving, checking = null, onCheckAgain, conflict, onAddAsInternalNote, onCancel, onSubmit, onShowAlert }: ResolveFormState & { ticket: TicketDetail }) {
   const { t } = useTranslation('tickets');
   const { can } = usePermissions();
   const value = useStore(note);
   const timerHere = useRunningTimer()?.ticketId === ticket.id;
   const openAlerts = ticket.alertLinks.filter((link) => link.alertStatus && OPEN_ALERT.has(link.alertStatus));
   const firstAlert = openAlerts[0];
+  // The note on its way as an internal one, whose answer was lost: the composer that would say it is hidden.
+  const noteSend = useTicketSessionStore((s) => (conflict ? s.pendingSends[ticket.id]?.find((item) => item.check) : undefined));
+  const waitsFor = checking ?? noteSend?.check;
   return (
     <div className="rounded-md border p-3" data-testid="ticket-workbench-resolve-form">
       <label className="text-xs font-medium" htmlFor="resolve-note">{t('ticketWorkbench.resolve.noteLabel')}</label>
@@ -122,24 +138,43 @@ function ResolveForm({ ticket, note, noteRef, onCancel, onSubmit, onShowAlert }:
           </div>
         )}
       </div>
+      {conflict && (
+        <p role="alert" className="mt-1.5 text-sm text-warning-ink" data-testid="ticket-resolve-conflict">
+          {conflict.name ? t('ticketWorkbench.resolve.alreadyBy', { name: conflict.name }) : t('ticketWorkbench.resolve.already')}
+        </p>
+      )}
+      {waitsFor && (
+        <OutcomeNotice
+          id={RESOLVE_OUTCOME_ID}
+          state={waitsFor}
+          message={noteSend ? t('ticketComposer.sendNotKnown') : t('ticketWorkbench.resolve.notKnown')}
+          onRetry={() => (noteSend ? useTicketSessionStore.getState().checkSendAgain(ticket.id, noteSend.key) : onCheckAgain?.())}
+          returnFocus={() => noteRef.current?.focus()}
+          testId="ticket-resolve-not-known"
+          retryTestId="ticket-resolve-check-again"
+        />
+      )}
       <div className="mt-1.5 flex justify-end gap-2">
         <button type="button" onClick={onCancel} className="rounded-md border px-3 py-1.5 text-sm hover:bg-muted" data-testid="ticket-workbench-resolve-cancel">{t('common:actions.cancel')}</button>
         <button
           type="button"
-          onClick={onSubmit}
+          onClick={conflict ? onAddAsInternalNote : onSubmit}
           disabled={!value.trim()}
+          // Not `disabled`, which would drop the focus of whoever pressed it.
+          aria-disabled={saving || undefined}
+          aria-describedby={waitsFor ? RESOLVE_OUTCOME_ID : undefined}
           // The ink as the fill: on `bg-success` no label reaches 4.5:1 in the light mode.
-          className="rounded-md bg-success-ink px-3 py-1.5 text-sm font-medium text-success-foreground disabled:opacity-50"
+          className="rounded-md bg-success-ink px-3 py-1.5 text-sm font-medium text-success-foreground disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
           data-testid="ticket-workbench-resolve-submit"
         >
-          {t('ticketWorkbench.resolve.submit')}
+          {saving && !waitsFor ? t('common:states.saving') : conflict ? t('ticketComposer.addInternalNote') : t('ticketWorkbench.resolve.submit')}
         </button>
       </div>
     </div>
   );
 }
 
-function PendingForm({ open, reason, onCancel, onSubmit }: PendingFormState) {
+function PendingForm({ open, reason, saving, onCancel, onSubmit }: PendingFormState) {
   const { t } = useTranslation('tickets');
   const value = useStore(reason);
   return (
@@ -159,10 +194,11 @@ function PendingForm({ open, reason, onCancel, onSubmit }: PendingFormState) {
         <button
           type="button"
           onClick={onSubmit}
-          className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground"
+          aria-disabled={saving || undefined}
+          className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
           data-testid="ticket-workbench-pending-submit"
         >
-          {open === 'pending' ? t('ticketWorkbench.pending.setPending') : t('ticketWorkbench.pending.putOnHold')}
+          {saving ? t('common:states.saving') : open === 'pending' ? t('ticketWorkbench.pending.setPending') : t('ticketWorkbench.pending.putOnHold')}
         </button>
       </div>
     </div>

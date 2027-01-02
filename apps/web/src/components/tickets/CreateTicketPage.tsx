@@ -7,6 +7,10 @@ import { usePermissions } from '../../lib/permissions';
 import { fetchAllOrganizationsFrom } from '../../lib/fetchAllOrganizations';
 import { ListFetchError } from '../../lib/fetchAllSites';
 import { runAction, ActionError } from '../../lib/runAction';
+import { watchOutcome } from '../../lib/watchOutcome';
+import { requireApiAnswer } from '../../lib/unknownOutcome';
+import { readForCheck, type ServerRead } from '../../lib/outcomeCheck';
+import { useOutcomeCheck } from '../../hooks/useOutcomeCheck';
 import { navigateTo } from '@/lib/navigation';
 import { applyOrgSwitch } from '@/lib/orgSwitch';
 import { getJwtClaims, loginPathWithNext } from '../../lib/authScope';
@@ -26,6 +30,7 @@ import { useOrgScope } from '../../hooks/useOrgScope';
 import { useTicketRequesters } from '../../lib/ticketRequesters';
 import TicketRequesterOptions, { TicketRequesterFailures } from './TicketRequesterOptions';
 import { useUnsavedForms } from '../settings/unsavedForms';
+import OutcomeNotice from '../shared/OutcomeNotice';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import MissingFieldsHint from '../shared/MissingFieldsHint';
 import { PageHeader } from '../shared/PageHeader';
@@ -35,6 +40,7 @@ import { readBody } from '../shared/states/useRead';
 import { showToast } from '../shared/Toast';
 
 interface Option { id: string; name: string }
+interface CreatedTicket { id: string; internalNumber: string | null }
 interface AvailableTicketForm {
   id: string; name: string; description: string | null; categoryId: string | null;
   fields: TicketFormField[]; defaultPriority: TicketPriority | null; titleTemplate: string | null;
@@ -42,6 +48,8 @@ interface AvailableTicketForm {
 
 // Sentinel for the "type a requester manually" choice in the select.
 const MANUAL_REQUESTER = '__manual__';
+/** The server keeps no more of a subject. */
+const SUBJECT_MAX = 255;
 /** `createTicketSchema` refuses a longer description. */
 const DESCRIPTION_MAX = 50_000;
 
@@ -113,6 +121,11 @@ export default function CreateTicketPage() {
   // The device that a link chose: nobody loses work with it.
   const [prefilledDeviceId, setPrefilledDeviceId] = useState('');
   const [created, setCreated] = useState(false);
+  // After a lost answer: the check in the ticket list, and what it came to when the ticket was not found.
+  const lostAnswer = useOutcomeCheck();
+  const { check: checkOutcome } = lostAnswer;
+  const [notFound, setNotFound] = useState<string | null>(null);
+  const submitRef = useRef<HTMLButtonElement>(null);
   const [deviceLinkFailed, setDeviceLinkFailed] = useState(false);
   // Without it the device list is refused, so no device is offered.
   const { permissions, can } = usePermissions();
@@ -308,11 +321,24 @@ export default function CreateTicketPage() {
 
     sent.current = true;
     let ticketCreated = false;
+    const pressedAt = Date.now();
+    const outcome = watchOutcome();
     setSaving(true);
+    setNotFound(null);
+    const open = (made: CreatedTicket) => {
+      ticketCreated = true;
+      // The ticket is saved: the way to it must not ask about unsaved work.
+      flushSync(() => setCreated(true));
+      const ticket = `/tickets#${made.internalNumber ?? made.id}`;
+      // The queue lists the header's organization: it goes to the ticket's own, or the ticket could not open there (#13748).
+      if (orgScope.scope === 'org' && orgScope.orgId !== orgId) {
+        void applyOrgSwitch(orgId, t('common:layout.org.toast.switched', { name: orgs.find((o) => o.id === orgId)?.name ?? '' }), ticket);
+      } else void navigateTo(ticket);
+    };
     try {
       const pickedRequester = requesters.find((option) => option.id === requesterId);
-      const result = await runAction<{ data: { id: string; internalNumber: string | null }; requesterContactLinked?: boolean }>({
-        request: () => fetchWithAuth('/tickets', {
+      const result = await runAction<{ data: CreatedTicket; requesterContactLinked?: boolean }>({
+        request: outcome.sent(() => fetchWithAuth('/tickets', {
           method: 'POST',
           body: JSON.stringify({
             orgId,
@@ -331,29 +357,46 @@ export default function CreateTicketPage() {
             } : {}),
             ...(selectedForm ? { formId: selectedForm.id, formResponses: responses } : {})
           })
-        }),
+        })),
         errorFallback: t('createTicketPage.creationFailed'),
         successMessage: (r) => t('createTicketPage.createdToast', { number: r.data.internalNumber ?? '' }),
-        onUnauthorized: () => void navigateTo(loginPathWithNext(), { replace: true })
+        onUnauthorized: () => void navigateTo(loginPathWithNext(), { replace: true }),
+        parseSuccess: (data) => requireApiAnswer(data) as { data: CreatedTicket; requesterContactLinked?: boolean },
+        suppressErrorToast: outcome.suppressErrorToast,
       });
-      ticketCreated = true;
       if (result.requesterContactLinked === false) {
         showToast({ type: 'warning', message: t('requesterPicker.notLinked') });
       }
-      // The ticket is saved: the way to it must not ask about unsaved work.
-      flushSync(() => setCreated(true));
-      const ticket = `/tickets#${result.data.internalNumber ?? result.data.id}`;
-      // The queue lists the header's organization: it goes to the ticket's own, or the ticket could not open there (#13748).
-      if (orgScope.scope === 'org' && orgScope.orgId !== orgId) {
-        void applyOrgSwitch(orgId, t('common:layout.org.toast.switched', { name: orgs.find((o) => o.id === orgId)?.name ?? '' }), ticket);
-      } else void navigateTo(ticket);
+      open(result.data);
     } catch (err) {
       if (!(err instanceof ActionError)) throw err;
+      if (!outcome.isNotKnown()) return;
+      // No answer came: the list says whether the ticket was made.
+      const asked = subject.trim().slice(0, SUBJECT_MAX);
+      type Listed = CreatedTicket & { subject: string; orgId: string; createdAt: string };
+      const sincePress = (list: ServerRead<Listed[]>) => list.data.filter((row) => row.orgId === orgId && list.since(row.createdAt, pressedAt));
+      const answer = await checkOutcome(
+        () => readForCheck<Listed[]>(`/tickets?orgId=${encodeURIComponent(orgId)}&sort=newest&limit=100`),
+        (list) => sincePress(list).some((row) => !asked || row.subject.trim() === asked),
+      );
+      if (answer === 'gone' || answer === 'stopped') return;
+      const since = answer ? sincePress(answer.value) : undefined;
+      const made = asked ? since?.find((row) => row.subject.trim() === asked) : undefined;
+      if (made) {
+        showToast({ type: 'success', message: t('createTicketPage.createdToast', { number: made.internalNumber ?? '' }) });
+        open(made);
+        return;
+      }
+      // A form without a subject: the server made one that this page does not know.
+      const maybe = asked ? undefined : since?.[0];
+      setNotFound(!since ? t('createTicketPage.notKnown')
+        : maybe ? t('createTicketPage.maybeThis', { number: maybe.internalNumber ?? '', subject: maybe.subject })
+          : t('createTicketPage.notInList'));
     } finally {
       sent.current = ticketCreated;
       setSaving(false);
     }
-  }, [canSubmit, orgId, subject, description, deviceId, categoryId, priority, priorityTouched, ticketType, requesterId, requesterName, requesterEmail, saveRequesterContact, requesters, selectedForm, formValues, orgScope.scope, orgScope.orgId, orgs, t]);
+  }, [canSubmit, checkOutcome, orgId, subject, description, deviceId, categoryId, priority, priorityTouched, ticketType, requesterId, requesterName, requesterEmail, saveRequesterContact, requesters, selectedForm, formValues, orgScope.scope, orgScope.orgId, orgs, t]);
 
   if (loadError) {
     return (
@@ -532,6 +575,18 @@ export default function CreateTicketPage() {
           </select>
         </div>
       </div>
+      {lostAnswer.state && (
+        <OutcomeNotice
+          id="ct-not-known"
+          state={lostAnswer.state}
+          message={t('createTicketPage.notKnown')}
+          onRetry={lostAnswer.retry}
+          returnFocus={() => submitRef.current?.focus()}
+          testId="create-ticket-not-known"
+          retryTestId="create-ticket-check-again"
+        />
+      )}
+      {notFound && <p role="alert" className="text-sm text-destructive" data-testid="create-ticket-outcome">{notFound}</p>}
       <div className="flex flex-wrap items-center justify-end gap-2">
         {missing.length > 0
           ? <MissingFieldsHint id="ct-submit-hint" fields={missing} testId="create-ticket-submit-hint" />
@@ -542,13 +597,16 @@ export default function CreateTicketPage() {
           )}
         <a href="/tickets" className="rounded-md border px-3 py-1.5 text-sm hover:bg-muted" data-testid="create-ticket-cancel">{t('common:actions.cancel')}</a>
         <button
+          ref={submitRef}
           type="submit"
-          disabled={saving || created || !canSubmit}
-          aria-describedby={canSubmit ? undefined : 'ct-submit-hint'}
-          className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+          disabled={created || !canSubmit}
+          // Not `disabled`, which would drop the focus of whoever pressed it.
+          aria-disabled={saving || undefined}
+          aria-describedby={!canSubmit ? 'ct-submit-hint' : lostAnswer.state ? 'ct-not-known' : undefined}
+          className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
           data-testid="create-ticket-submit"
         >
-          {saving || created ? t('createTicketPage.creating') : t('createTicketPage.createTicket')}
+          {(saving && !lostAnswer.state) || created ? t('createTicketPage.creating') : t('createTicketPage.createTicket')}
         </button>
       </div>
       <ConfirmDialog

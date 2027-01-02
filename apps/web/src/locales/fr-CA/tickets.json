@@ -192,6 +192,16 @@
       "mailboxOnly": "Aucun fournisseur de courriel n’est configuré : {{name}} ne reçoit un avis que si une boîte aux lettres Microsoft 365 est connectée. Il ne contient pas votre texte.",
       "wholeText": "{{name}} reçoit votre texte par courriel.",
       "someEmail": "{{name}} reçoit un courriel au sujet de votre réponse."
+    },
+    "sendNotKnown": "Aucune réponse n’est arrivée; on ignore donc si ce message a été envoyé.",
+    "notInConversation": "Le message ne figure pas dans la conversation.",
+    "replyWasSent": "La réponse a été envoyée.",
+    "noteWasAdded": "La note interne a été ajoutée.",
+    "others": {
+      "answered": "{{name}} a répondu à {{time}}.",
+      "answeredUnnamed": "Quelqu’un a répondu à {{time}}.",
+      "status": "Le statut est maintenant {{status}}.",
+      "held": "La réponse n’a pas encore été envoyée. Appuyez à nouveau sur Envoyer pour l’envoyer."
     }
   },
   "ticketFeed": {
@@ -334,7 +344,8 @@
       "logFailedSentence": "Impossible de noter le temps.",
       "notKnown": "Aucune réponse n’est arrivée ; on ignore donc si l’enregistrement a eu lieu. Vérifiez les entrées avant de réessayer.",
       "deleted": "Entrée de temps supprimée",
-      "deleteFailed": "Impossible de supprimer l’entrée de temps."
+      "deleteFailed": "Impossible de supprimer l’entrée de temps.",
+      "notSaved": "Aucune réponse n’est arrivée. La liste a été relue : rien n’a été enregistré."
     },
     "billedVsWorked": "{{worked}} h travaillées · {{billed}} h facturées",
     "includedMinutes": "{{hours}} h incluses au contrat",
@@ -365,7 +376,8 @@
     "started": "Minuteur démarré",
     "stopFailed": "Impossible d’arrêter le minuteur",
     "entrySaved": "Entrée de temps enregistrée",
-    "heldForApproval": "Ce temps attend l'approbation du client avant de pouvoir être facturé."
+    "heldForApproval": "Ce temps attend l'approbation du client avant de pouvoir être facturé.",
+    "startNotKnown": "Aucune réponse n’est arrivée; on ignore donc si le minuteur a démarré."
   },
   "inboundReviewQueue": {
     "title": "File de révision",
@@ -465,7 +477,10 @@
       "high": "Élevée",
       "urgent": "Urgent"
     },
-    "type": "Type"
+    "type": "Type",
+    "notKnown": "Aucune réponse n’est arrivée; on ignore donc si le billet a été créé.",
+    "notInList": "Aucune réponse n’est arrivée et le billet ne figure pas dans la liste. Il n’a pas été créé.",
+    "maybeThis": "Entre-temps, le billet {{number}} « {{subject}} » a été créé dans cette organisation. Vérifiez s’il s’agit du vôtre avant de le créer à nouveau."
   },
   "ticketFormFields": {
     "selectPlaceholder": "Sélectionner..."
@@ -895,7 +910,11 @@
       "timerRunning": "Votre minuteur est toujours en cours sur ce billet. La résolution ne l’arrête pas.",
       "alertsOpen_one": "{{count}} alerte liée est encore ouverte. La résolution du billet ne la ferme pas.",
       "alertsOpen_other": "{{count}} alertes liées sont encore ouvertes. La résolution du billet ne les ferme pas.",
-      "showAlerts": "Afficher les alertes liées"
+      "showAlerts": "Afficher les alertes liées",
+      "notKnown": "Aucune réponse n’est arrivée; on ignore donc si le billet a été résolu.",
+      "notResolved": "Aucune réponse n’est arrivée et le billet n’est pas résolu. Résolvez-le à nouveau.",
+      "alreadyBy": "Ce billet a déjà été résolu par {{name}}. Votre note n’a pas été enregistrée.",
+      "already": "Ce billet a déjà été résolu. Votre note n’a pas été enregistrée."
     },
     "pending": {
       "reasonLabel": "Qu’attendez-vous ? (optionnel)",

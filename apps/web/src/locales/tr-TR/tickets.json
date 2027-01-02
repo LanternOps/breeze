@@ -192,6 +192,16 @@
       "mailboxOnly": "Yapılandırılmış bir e-posta sağlayıcısı yok: {{name}} yalnızca bir Microsoft 365 posta kutusu bağlıysa bildirim alır. Bildirim sizin metninizi içermez.",
       "wholeText": "{{name}} metninizi e-postayla alır.",
       "someEmail": "{{name}} yanıtınızla ilgili bir e-posta alır."
+    },
+    "sendNotKnown": "Yanıt gelmedi, bu yüzden bunun gönderilip gönderilmediği bilinmiyor.",
+    "notInConversation": "Mesaj konuşmada yok.",
+    "replyWasSent": "Yanıt gönderildi.",
+    "noteWasAdded": "Dahili not eklendi.",
+    "others": {
+      "answered": "{{name}} yanıtladı ({{time}}).",
+      "answeredUnnamed": "Biri yanıtladı ({{time}}).",
+      "status": "Durum artık {{status}}.",
+      "held": "Yanıt henüz gönderilmedi. Göndermek için yeniden Gönder’e basın."
     }
   },
   "ticketFeed": {
@@ -334,7 +344,8 @@
       "logFailedSentence": "Zaman kaydedilemedi.",
       "notKnown": "Yanıt gelmedi, bu yüzden kaydedilip kaydedilmediği bilinmiyor. Yeniden denemeden önce girişleri kontrol edin.",
       "deleted": "Zaman girişi silindi",
-      "deleteFailed": "Zaman girişi silinemedi."
+      "deleteFailed": "Zaman girişi silinemedi.",
+      "notSaved": "Yanıt gelmedi. Liste yeniden okundu: kaydedilmedi."
     },
     "billedVsWorked": "{{worked}} sa çalışıldı · {{billed}} sa faturalandı",
     "includedMinutes": "{{hours}} sa sözleşmeye dahil",
@@ -365,7 +376,8 @@
     "started": "Zamanlayıcı başlatıldı",
     "stopFailed": "Zamanlayıcı durdurulamadı",
     "entrySaved": "Zaman girişi kaydedildi",
-    "heldForApproval": "Bu süre, faturalandırılmadan önce müşterinin onayını bekliyor."
+    "heldForApproval": "Bu süre, faturalandırılmadan önce müşterinin onayını bekliyor.",
+    "startNotKnown": "Yanıt gelmedi, bu yüzden zamanlayıcının başlatılıp başlatılmadığı bilinmiyor."
   },
   "inboundReviewQueue": {
     "title": "İnceleme kuyruğu",
@@ -465,7 +477,10 @@
       "high": "Yüksek",
       "urgent": "Acil"
     },
-    "type": "Tür"
+    "type": "Tür",
+    "notKnown": "Yanıt gelmedi, bu yüzden biletin oluşturulup oluşturulmadığı bilinmiyor.",
+    "notInList": "Yanıt gelmedi ve bilet listede yok. Oluşturulmadı.",
+    "maybeThis": "Bu arada bu kuruluşta {{number}} “{{subject}}” bileti oluşturuldu. Yeniden oluşturmadan önce sizin olup olmadığını denetleyin."
   },
   "ticketFormFields": {
     "selectPlaceholder": "Seçin…"
@@ -895,7 +910,11 @@
       "timerRunning": "Zamanlayıcınız bu bilette hâlâ çalışıyor. Bileti çözümlemek onu durdurmaz.",
       "alertsOpen_one": "Bağlantılı {{count}} uyarı hâlâ açık. Bileti çözümlemek onu kapatmaz.",
       "alertsOpen_other": "Bağlantılı {{count}} uyarı hâlâ açık. Bileti çözümlemek onları kapatmaz.",
-      "showAlerts": "Bağlantılı uyarıları göster"
+      "showAlerts": "Bağlantılı uyarıları göster",
+      "notKnown": "Yanıt gelmedi, bu yüzden biletin çözülüp çözülmediği bilinmiyor.",
+      "notResolved": "Yanıt gelmedi ve bilet çözülmedi. Yeniden çözün.",
+      "alreadyBy": "Bu bilet {{name}} tarafından zaten çözüldü. Notunuz kaydedilmedi.",
+      "already": "Bu bilet zaten çözüldü. Notunuz kaydedilmedi."
     },
     "pending": {
       "reasonLabel": "Ne bekliyorsunuz? (isteğe bağlı)",

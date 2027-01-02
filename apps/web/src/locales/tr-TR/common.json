@@ -3847,6 +3847,10 @@
     "create_operator_task": "Yapay Zekâ Görevi Oluştur",
     "operator_recipe": "Yapay Zekâ Görevi"
   },
+  "outcome": {
+    "checking": "Yapılıp yapılmadığı denetleniyor…",
+    "checkFailed": "Denetim de yanıt almadı. Bağlantı geri geldiğinde yinelenir."
+  },
   "lostAnswer": {
     "reading": "Yanıt gelmediği için bunun kaydedilip kaydedilmediği bilinmiyor. Öğrenmek için liste okunuyor.",
     "unread": "Yanıt gelmediği için bunun kaydedilip kaydedilmediği bilinmiyor ve liste okunamadı. Bağlantı geri geldiğinde yeniden okunacak.",

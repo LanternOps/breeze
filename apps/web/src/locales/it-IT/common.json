@@ -3847,6 +3847,10 @@
     "create_operator_task": "Crea attività IA",
     "operator_recipe": "Attività IA"
   },
+  "outcome": {
+    "checking": "Verifica in corso…",
+    "checkFailed": "Neanche la verifica ha avuto risposta. Viene ripetuta quando torna la connessione."
+  },
   "lostAnswer": {
     "reading": "Non è arrivata alcuna risposta, quindi non è noto se il salvataggio sia avvenuto. L'elenco viene letto per verificarlo.",
     "unread": "Non è arrivata alcuna risposta, quindi non è noto se il salvataggio sia avvenuto, e non è stato possibile leggere l'elenco. Verrà riletto quando la connessione sarà ripristinata.",
