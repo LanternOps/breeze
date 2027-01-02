@@ -44,6 +44,7 @@ import { orgScopeKey, useOrgScope } from '../../hooks/useOrgScope';
 import { usePermissions } from '../../lib/permissions';
 import { EntityLink } from '../shared/EntityLink';
 import { DeviceCell } from '../shared/list';
+import { useListFocus } from '../shared/list/useListFocus';
 import HashLink from '../shared/HashLink';
 import { AccessDenied, ErrorState } from '../shared/states';
 import { MissingValue } from '../shared/states/MissingValue';
@@ -136,6 +137,8 @@ export default function PamOverviewTab({ liveTick, onRead }: { liveTick: number;
   const [revoking, setRevoking] = useState<ElevationRequest | null>(null);
   // The question goes with the organization it was asked in.
   useEffect(() => setRevoking(null), [scope]);
+  const activeRef = useRef<HTMLElement>(null);
+  useListFocus(activeRef, t('pamPamOverviewTab.active.title'));
   const tell = useRef(onRead);
   tell.current = onRead;
 
@@ -357,7 +360,7 @@ export default function PamOverviewTab({ liveTick, onRead }: { liveTick: number;
       {/* After a failed first read there is nothing to say about either list. */}
       {data && (
         <>
-          <section>
+          <section ref={activeRef}>
             <h2 className="mb-2 text-sm font-semibold">
               {t('pamPamOverviewTab.active.title', { defaultValue: 'Active elevations' })}
             </h2>
@@ -388,7 +391,7 @@ export default function PamOverviewTab({ liveTick, onRead }: { liveTick: number;
                   </thead>
                   <tbody className={tbodyClass}>
                     {data.active.map((r) => (
-                      <tr key={r.id} className={rowClass} data-testid={`pam-active-row-${r.id}`}>
+                      <tr key={r.id} className={rowClass} data-focus-row={r.id} data-testid={`pam-active-row-${r.id}`}>
                         <td className={`${tdClass} font-medium`}>
                         <DeviceCell device={{ id: r.deviceId, name: deviceDisplayLabel(r.deviceDisplayName, r.deviceHostname, r.deviceId), hostname: r.deviceHostname }} showOrg={false} />
                       </td>

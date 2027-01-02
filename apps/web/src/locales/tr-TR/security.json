@@ -1594,6 +1594,7 @@
       "enabled": "etkin"
     },
     "description": "İlk önce yazılım politikaları değerlendirilir; izin verilenler listesi/engellenenler listesi eşleşmesi bu kurallardan önce karar verir. Daha sonra kurallar öncelik sırasına göre (önce en düşük) çalıştırılır; ilk maç belirler.",
+    "requiresManagePolicy": "Kuralları ve varsayılan kararı yalnızca pam.manage_policy iznine sahip kullanıcılar değiştirebilir.",
     "actions": {
       "addRule": "Kural ekle",
       "reapprove": "Yeniden onayla"
@@ -1604,7 +1605,6 @@
       "autoDeny": "Otomatik reddet",
       "help": "Bir yükseklik hiçbir politika veya kuralla eşleşmediğinde karar verin.",
       "discard": "Vazgeç",
-      "unsavedConfirm": "Varsayılan kararda kaydedilmemiş bir değişiklik var. Çıkıp değişikliği silmek istiyor musunuz?",
       "orgRequired": "Varsayılan karar kuruluş başına ayarlanır. Görmek ve değiştirmek için bir kuruluş seçin."
     },
     "empty": {
@@ -1740,7 +1740,8 @@
         "descriptionOptional": "Açıklama (isteğe bağlı)",
         "signers": "İmzalayanlar",
         "signersHelp": "Satır başına bir Authenticode imzalayan (konu CN); büyük/küçük harfe duyarlı olmadan eşleşir.",
-        "signerPlaceholder": "ör. Microsoft Şirketi"
+        "signerPlaceholder": "ör. Microsoft Şirketi",
+        "signerNumber": "İmzalayan {{number}}"
       },
       "actions": {
         "removeSigner": "İmzalayanı kaldır",

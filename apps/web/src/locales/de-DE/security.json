@@ -1594,6 +1594,7 @@
       "enabled": "aktiviert"
     },
     "description": "Softwarerichtlinien werden zuerst ausgewertet – vor diesen Regeln entscheidet eine Zulassungs-/Blockierlistenübereinstimmung. Die Regeln werden dann in der Reihenfolge ihrer Priorität ausgeführt (niedrigste zuerst); Das erste Spiel entscheidet.",
+    "requiresManagePolicy": "Nur Benutzer mit der Berechtigung pam.manage_policy können die Regeln und das Standardurteil ändern.",
     "actions": {
       "addRule": "Regel hinzufügen",
       "reapprove": "Erneut genehmigen"
@@ -1604,7 +1605,6 @@
       "autoDeny": "Automatische Ablehnung",
       "help": "Entscheidung, wenn eine Rechteerhöhung keiner Richtlinie oder Regel entspricht.",
       "discard": "Verwerfen",
-      "unsavedConfirm": "Das Standardurteil hat eine Änderung, die nicht gespeichert ist. Verlassen und verwerfen?",
       "orgRequired": "Das Standardurteil wird pro Organisation festgelegt. Wählen Sie eine aus, um es anzuzeigen und zu ändern."
     },
     "empty": {
@@ -1740,7 +1740,8 @@
         "descriptionOptional": "Beschreibung (optional)",
         "signers": "Unterzeichner",
         "signersHelp": "Ein Authenticode-Unterzeichner (Betreff CN) pro Zeile; ohne Berücksichtigung der Groß- und Kleinschreibung abgeglichen.",
-        "signerPlaceholder": "z.B. Microsoft Corporation"
+        "signerPlaceholder": "z.B. Microsoft Corporation",
+        "signerNumber": "Unterzeichner {{number}}"
       },
       "actions": {
         "removeSigner": "Unterzeichner entfernen",

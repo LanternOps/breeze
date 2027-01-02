@@ -1594,6 +1594,7 @@
       "enabled": "activado"
     },
     "description": "Las políticas de software se evalúan primero: una coincidencia entre la lista permitida y la lista bloqueada decide antes que estas reglas. Luego, las reglas se ejecutan en orden de prioridad (las más bajas primero); el primer partido decide.",
+    "requiresManagePolicy": "Solo los usuarios con el permiso pam.manage_policy pueden cambiar las reglas y el veredicto predeterminado.",
     "actions": {
       "addRule": "Agregar regla",
       "reapprove": "Volver a aprobar"
@@ -1604,7 +1605,6 @@
       "autoDeny": "Denegación automática",
       "help": "Veredicto cuando una elevación no coincide con ninguna política o regla.",
       "discard": "Descartar",
-      "unsavedConfirm": "El veredicto predeterminado tiene un cambio sin guardar. ¿Salir y descartarlo?",
       "orgRequired": "El veredicto predeterminado se define por organización. Selecciona una para verlo y cambiarlo."
     },
     "empty": {
@@ -1740,7 +1740,8 @@
         "descriptionOptional": "Descripción (opcional)",
         "signers": "Firmantes",
         "signersHelp": "Un firmante de Authenticode (asunto CN) por fila; coincide sin distinguir entre mayúsculas y minúsculas.",
-        "signerPlaceholder": "p.ej. Corporación Microsoft"
+        "signerPlaceholder": "p.ej. Corporación Microsoft",
+        "signerNumber": "Firmante {{number}}"
       },
       "actions": {
         "removeSigner": "Quitar firmante",

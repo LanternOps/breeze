@@ -1594,6 +1594,7 @@
       "enabled": "abilitata"
     },
     "description": "I criteri software vengono valutati per primi: una corrispondenza in allowlist/blocklist decide prima di queste regole. Le regole vengono poi eseguite in ordine di priorità (prima la più bassa); la prima corrispondenza decide.",
+    "requiresManagePolicy": "Solo gli utenti con l’autorizzazione pam.manage_policy possono modificare le regole e il verdetto predefinito.",
     "actions": {
       "addRule": "Aggiungi regola",
       "reapprove": "Riapprova"
@@ -1604,7 +1605,6 @@
       "autoDeny": "Nega automaticamente",
       "help": "Verdetto quando un'elevazione non corrisponde ad alcun criterio o regola.",
       "discard": "Scarta",
-      "unsavedConfirm": "Il verdetto predefinito ha una modifica non salvata. Uscire e scartarla?",
       "orgRequired": "Il verdetto predefinito è impostato per organizzazione. Selezionane una per vederlo e modificarlo."
     },
     "empty": {
@@ -1740,7 +1740,8 @@
         "descriptionOptional": "Descrizione (facoltativa)",
         "signers": "Firmatari",
         "signersHelp": "Un firmatario Authenticode (subject CN) per riga; corrispondenza senza distinzione tra maiuscole e minuscole.",
-        "signerPlaceholder": "es. Microsoft Corporation"
+        "signerPlaceholder": "es. Microsoft Corporation",
+        "signerNumber": "Firmatario {{number}}"
       },
       "actions": {
         "removeSigner": "Rimuovi firmatario",

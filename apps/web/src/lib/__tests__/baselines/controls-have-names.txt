@@ -77,7 +77,6 @@ components/integrations/unifi/SiteMappingCard.tsx SiteMappingCard field 2
 components/layout/Header.tsx Header english 1
 components/monitoring/DeployMonitorDialog.tsx DeployMonitorDialog field 3
 components/monitors/MonitorDetailModal.tsx MonitorDetailModal control 1
-components/pam/PamSignerGroupsTab.tsx PamSignerGroupModal field 1
 components/remote/ConnectDesktopButton.tsx ConnectDesktopButton control 2
 components/remote/EventViewer.tsx EventViewer field 4
 components/remote/ProcessManager.tsx ProcessManager field 1

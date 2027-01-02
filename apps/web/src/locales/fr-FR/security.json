@@ -1594,6 +1594,7 @@
       "enabled": "activé"
     },
     "description": "Les politiques logicielles sont d’abord évaluées — une correspondance par liste de permis ou de blocage décide avant ces règles. Les règles s’exécutent ensuite dans l’ordre de priorité (le plus bas en premier) ; Le premier match décide.",
+    "requiresManagePolicy": "Seuls les utilisateurs disposant de l’autorisation pam.manage_policy peuvent modifier les règles et le verdict par défaut.",
     "actions": {
       "addRule": "Ajouter une règle",
       "reapprove": "Réapprouver"
@@ -1604,7 +1605,6 @@
       "autoDeny": "Refus automatique",
       "help": "Verdict lorsqu’une élévation ne correspond à aucune politique ou règle.",
       "discard": "Abandonner",
-      "unsavedConfirm": "Le verdict par défaut contient une modification non enregistrée. Quitter et l’abandonner ?",
       "orgRequired": "Le verdict par défaut est défini par organisation. Sélectionnez-en une pour le voir et le modifier."
     },
     "empty": {
@@ -1740,7 +1740,8 @@
         "descriptionOptional": "Description (optionnelle)",
         "signers": "Signataires",
         "signersHelp": "Un signataire Authenticode (sujet CN) par rangée ; correspondu à la casserie.",
-        "signerPlaceholder": "par exemple Microsoft Corporation"
+        "signerPlaceholder": "par exemple Microsoft Corporation",
+        "signerNumber": "Signataire {{number}}"
       },
       "actions": {
         "removeSigner": "Supprimer le signataire",

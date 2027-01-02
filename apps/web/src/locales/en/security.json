@@ -1594,6 +1594,7 @@
       "enabled": "enabled"
     },
     "description": "Software policies are evaluated first — an allowlist/blocklist match decides before these rules. Rules then run in priority order (lowest first); the first match decides.",
+    "requiresManagePolicy": "Only users with the pam.manage_policy permission can change the rules and the default verdict.",
     "actions": {
       "addRule": "Add rule",
       "reapprove": "Re-approve"
@@ -1604,7 +1605,6 @@
       "autoDeny": "Auto-deny",
       "help": "Verdict when an elevation matches no policy or rule.",
       "discard": "Discard",
-      "unsavedConfirm": "The default verdict has a change that is not saved. Leave and discard it?",
       "orgRequired": "The default verdict is set per organization. Select one to see and change it."
     },
     "empty": {
@@ -1740,7 +1740,8 @@
         "descriptionOptional": "Description (optional)",
         "signers": "Signers",
         "signersHelp": "One Authenticode signer (subject CN) per row; matched case-insensitively.",
-        "signerPlaceholder": "e.g. Microsoft Corporation"
+        "signerPlaceholder": "e.g. Microsoft Corporation",
+        "signerNumber": "Signer {{number}}"
       },
       "actions": {
         "removeSigner": "Remove signer",

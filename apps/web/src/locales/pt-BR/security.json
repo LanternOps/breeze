@@ -1594,6 +1594,7 @@
       "enabled": "ativada"
     },
     "description": "Políticas de software são avaliadas primeiro — uma correspondência de lista de permissões/bloqueios decide antes destas regras. Depois, as regras são executadas em ordem de prioridade (menor primeiro); a primeira correspondência decide.",
+    "requiresManagePolicy": "Somente usuários com a permissão pam.manage_policy podem alterar as regras e o veredito padrão.",
     "actions": {
       "addRule": "Adicionar regra",
       "reapprove": "Reaprovar"
@@ -1604,7 +1605,6 @@
       "autoDeny": "Negação automática",
       "help": "Veredito quando uma elevação não corresponde a nenhuma política ou regra.",
       "discard": "Descartar",
-      "unsavedConfirm": "O veredito padrão tem uma alteração não salva. Sair e descartá-la?",
       "orgRequired": "O veredito padrão é definido por organização. Selecione uma para vê-lo e alterá-lo."
     },
     "empty": {
@@ -1740,7 +1740,8 @@
         "descriptionOptional": "Descrição (opcional)",
         "signers": "Signatários",
         "signersHelp": "Um signatário Authenticode (CN do assunto) por linha; correspondência sem diferenciar maiúsculas/minúsculas.",
-        "signerPlaceholder": "ex.: Microsoft Corporation"
+        "signerPlaceholder": "ex.: Microsoft Corporation",
+        "signerNumber": "Signatário {{number}}"
       },
       "actions": {
         "removeSigner": "Remover signatário",

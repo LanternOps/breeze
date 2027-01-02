@@ -264,6 +264,9 @@ function PamSignerGroupModal({
   const nameId = useId();
   const descId = useId();
   const titleId = useId();
+  const signersId = useId();
+  const signersHelpId = useId();
+  const signerNumber = (i: number) => t('pamPamSignerGroupsTab.modal.form.signerNumber', { number: i + 1 });
 
   const modalTitle = isEdit
     ? t('pamPamSignerGroupsTab.modal.title.edit', { defaultValue: 'Edit signer group' })
@@ -379,11 +382,11 @@ function PamSignerGroupModal({
           />
         </div>
 
-        <div>
-          <span className="mb-1 block text-sm font-medium">
+        <div role="group" aria-labelledby={signersId} aria-describedby={signersHelpId}>
+          <span id={signersId} className="mb-1 block text-sm font-medium">
             {t('pamPamSignerGroupsTab.modal.form.signers', { defaultValue: 'Signers' })}
           </span>
-          <p className="mb-2 text-xs text-muted-foreground">
+          <p id={signersHelpId} className="mb-2 text-xs text-muted-foreground">
             {t('pamPamSignerGroupsTab.modal.form.signersHelp', {
               defaultValue:
                 'One Authenticode signer (subject CN) per row; matched case-insensitively.',
@@ -394,6 +397,7 @@ function PamSignerGroupModal({
               <div key={i} className="flex items-center gap-2">
                 <input
                   value={signer}
+                  aria-label={signerNumber(i)}
                   onChange={(e) => updateSigner(i, e.target.value)}
                   placeholder={t('pamPamSignerGroupsTab.modal.form.signerPlaceholder', {
                     defaultValue: 'e.g. Microsoft Corporation',
@@ -405,9 +409,7 @@ function PamSignerGroupModal({
                 <button
                   type="button"
                   onClick={() => removeSigner(i)}
-                  aria-label={t('pamPamSignerGroupsTab.modal.actions.removeSigner', {
-                    defaultValue: 'Remove signer',
-                  })}
+                  aria-label={`${t('pamPamSignerGroupsTab.modal.actions.removeSigner')}: ${signer.trim() || signerNumber(i)}`}
                   data-testid={`pam-signer-group-remove-signer-${i}`}
                   className="rounded-md border border-destructive/40 p-2 text-destructive shadow-xs transition-colors hover:bg-destructive/10"
                 >

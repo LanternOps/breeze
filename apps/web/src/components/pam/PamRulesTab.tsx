@@ -8,14 +8,15 @@ import { usePermissions } from '../../lib/permissions';
 import { useSiteLimit } from '../../lib/siteLimit';
 import { useOrgScope } from '../../hooks/useOrgScope';
 import { useOrgStore } from '../../stores/orgStore';
-import { runAction, ActionError } from '../../lib/runAction';
+import { mayHaveHappened, runAction, ActionError } from '../../lib/runAction';
 import { navigateTo } from '@/lib/navigation';
 import { showToast } from '../shared/Toast';
 import { useListFocus } from '../shared/list/useListFocus';
-import { useUnsavedGuard } from '../settings/partnerSettings/useUnsavedGuard';
+import { useMayChange } from '../settings/PermissionFieldset';
+import { useUnsavedForm } from '../settings/unsavedForms';
 import ReadFailed from '../shared/ReadFailed';
 import SiteLimitNotice from '../shared/SiteLimitNotice';
-import { ErrorState, OrgRequiredState, ReadRegion, useRead } from '../shared/states';
+import { ErrorState, OrgRequiredState, ReadRegion, StateRegion, useRead } from '../shared/states';
 import { readListBody, rowsIn } from '../security/readListBody';
 import { useLiveRead, type OnRead } from './useLiveRead';
 import RuleCriteria, { NamedById, type Names } from './RuleCriteria';
@@ -46,12 +47,29 @@ import {
 import { RowOrganization } from '../security/RowOrganization';
 import { asList } from '@/lib/asList';
 
+/** The default verdict that the server holds; `failed` when it did not say, `signed-out` when the sign-in page takes over. */
+async function readVerdict(signal?: AbortSignal): Promise<PamUnmatchedVerdict | 'failed' | 'signed-out'> {
+  try {
+    const res = await fetchWithAuth('/pam/config', { signal });
+    if (res.status === 401) {
+      if (!signal?.aborted) void navigateTo('/login', { replace: true });
+      return 'signed-out';
+    }
+    const verdict: unknown = res.ok ? (await res.json())?.config?.defaultUnmatchedVerdict : undefined;
+    return verdict === 'require_approval' || verdict === 'auto_deny' ? verdict : 'failed';
+  } catch {
+    return 'failed';
+  }
+}
+
 const namesOf = (list: { id: string; name: string }[]): Names => new Map(list.map((one) => [one.id, one.name]));
 
 export default function PamRulesTab({ liveTick = 0, onRead }: { liveTick?: number; onRead?: OnRead }) {
   const { t } = useTranslation('security');
   const { can } = usePermissions();
   const canManage = can('pam', 'manage_policy');
+  // Only once it is known that the permission is missing.
+  const whyLocked = useMayChange('pam', 'manage_policy') ? undefined : t('pamPamRulesTab.requiresManagePolicy');
   const showOrg = useSeveralOrganizations();
   // The default verdict holds for the whole organization; a rule can hold for one site.
   const siteLimited = useSiteLimit() === 'limited';
@@ -70,6 +88,8 @@ export default function PamRulesTab({ liveTick = 0, onRead }: { liveTick?: numbe
   const [verdictDraft, setVerdictDraft] = useState<PamUnmatchedVerdict | null>(null);
   const [verdictFailed, setVerdictFailed] = useState(false);
   const [verdictAttempt, setVerdictAttempt] = useState(0);
+  // A save got no answer and the setting could not be read again: `defaultVerdict` may be out of date.
+  const [verdictUnsure, setVerdictUnsure] = useState(false);
   // The setting belongs to one organization. With several in view there is none
   // to read; a caller who has only one is served without a selection.
   const orgScope = useOrgScope();
@@ -85,33 +105,39 @@ export default function PamRulesTab({ liveTick = 0, onRead }: { liveTick?: numbe
     setDefaultVerdict(null);
     setVerdictDraft(null);
     setVerdictFailed(false);
+    setVerdictUnsure(false);
     if (!verdictReadable) return;
     const controller = new AbortController();
-    const read = async () => {
-      try {
-        const res = await fetchWithAuth('/pam/config', { signal: controller.signal });
-        if (controller.signal.aborted) return;
-        if (res.status === 401) {
-          void navigateTo('/login', { replace: true });
-          return;
-        }
-        const verdict: unknown = res.ok ? (await res.json())?.config?.defaultUnmatchedVerdict : undefined;
-        if (controller.signal.aborted) return;
-        if (verdict === 'require_approval' || verdict === 'auto_deny') setDefaultVerdict(verdict);
-        else setVerdictFailed(true);
-      } catch {
-        if (!controller.signal.aborted) setVerdictFailed(true);
-      }
-    };
-    void read();
+    void readVerdict(controller.signal).then((verdict) => {
+      if (controller.signal.aborted || verdict === 'signed-out') return;
+      if (verdict === 'failed') setVerdictFailed(true);
+      else setDefaultVerdict(verdict);
+    });
     return () => controller.abort();
   }, [verdictKey, verdictReadable]);
 
   // A choice is a draft until Save: an arrow key on the closed list changes it at each step.
   const mayChangeVerdict = canManage && !siteLimited;
   const chosenVerdict = (mayChangeVerdict && verdictDraft) || defaultVerdict;
-  const verdictChanged = chosenVerdict !== defaultVerdict;
-  useUnsavedGuard(verdictChanged, t('pamPamRulesTab.defaultVerdict.unsavedConfirm'));
+  const verdictUnknown = mayChangeVerdict && verdictUnsure;
+  const verdictChanged = verdictUnknown || chosenVerdict !== defaultVerdict;
+  const mayDiscardVerdict = !savingDefault && verdictChanged && !verdictUnknown;
+  useUnsavedForm(verdictChanged);
+
+  /** What the server holds now, beside the choice that stays. */
+  const readVerdictAgain = async () => {
+    const verdict = await readVerdict();
+    if (verdictKeyRef.current !== verdictKey || verdict === 'signed-out') return;
+    setVerdictUnsure(verdict === 'failed');
+    if (verdict !== 'failed') setDefaultVerdict(verdict);
+  };
+
+  const retryVerdict = async () => {
+    if (savingDefault) return;
+    // Nothing is saved meanwhile: this older answer would hide it.
+    setSavingDefault(true);
+    try { await readVerdictAgain(); } finally { setSavingDefault(false); }
+  };
 
   const saveDefaultVerdict = async () => {
     if (savingDefault || !verdictChanged || chosenVerdict === null) return;
@@ -138,6 +164,7 @@ export default function PamRulesTab({ liveTick = 0, onRead }: { liveTick?: numbe
       if (verdictKeyRef.current === key) {
         setDefaultVerdict(next);
         setVerdictDraft(null);
+        setVerdictUnsure(false);
       }
     } catch (err) {
       // The choice stays, to be sent again or discarded.
@@ -150,16 +177,31 @@ export default function PamRulesTab({ liveTick = 0, onRead }: { liveTick?: numbe
           }),
         });
       }
+      // It may be saved all the same: Discard must not claim the old verdict then.
+      if (mayHaveHappened(err)) await readVerdictAgain();
     } finally {
       setSavingDefault(false);
     }
   };
 
+  // The changes of a rule that wait, each until the list shows it: a second press would send the same again.
+  const [waiting, setWaiting] = useState<ReadonlyMap<string, 'sent' | 'saved'>>(new Map());
+  const markWaiting = (change: string, state: 'sent' | 'saved' | null) => setWaiting((prev) => {
+    const next = new Map(prev);
+    if (state) next.set(change, state);
+    else next.delete(change);
+    return next;
+  });
+
   const read = useLiveRead(
     '/pam/rules',
     async (url, signal) => {
-      const body = await readListBody<{ rules?: PamRule[] }>(await fetchWithAuth(url, { signal }));
-      return rowsIn(body.rules).slice().sort((a, b) => a.priority - b.priority || a.name.localeCompare(b.name));
+      try {
+        const body = await readListBody<{ rules?: PamRule[] }>(await fetchWithAuth(url, { signal }));
+        return rowsIn(body.rules).slice().sort((a, b) => a.priority - b.priority || a.name.localeCompare(b.name));
+      } finally {
+        if (!signal.aborted) setWaiting((prev) => new Map([...prev].filter(([, state]) => state === 'sent')));
+      }
     },
     (list) => list.length > 0,
     liveTick,
@@ -182,6 +224,9 @@ export default function PamRulesTab({ liveTick = 0, onRead }: { liveTick?: numbe
   }, [read.data, siteNames.data, groupNames.data]);
 
   const toggleEnabled = async (rule: PamRule) => {
+    const change = `toggle:${rule.id}`;
+    if (waiting.has(change)) return;
+    markWaiting(change, 'sent');
     try {
       await runAction({
         request: () =>
@@ -201,8 +246,10 @@ export default function PamRulesTab({ liveTick = 0, onRead }: { liveTick?: numbe
         }),
         onUnauthorized: () => void navigateTo('/login', { replace: true }),
       });
+      markWaiting(change, 'saved');
       read.reload();
     } catch (err) {
+      markWaiting(change, null);
       if (err instanceof ActionError && err.status === 401) return;
       if (!(err instanceof ActionError)) {
         showToast({
@@ -216,6 +263,9 @@ export default function PamRulesTab({ liveTick = 0, onRead }: { liveTick?: numbe
   // §6B (fix/pam-dedicated-permissions): re-approve a legacy auto_approve
   // rule the 2026-10-15-150200 migration quarantined to require_approval.
   const reapproveRule = async (rule: PamRule) => {
+    const change = `reapprove:${rule.id}`;
+    if (waiting.has(change)) return;
+    markWaiting(change, 'sent');
     try {
       await runAction({
         request: () =>
@@ -232,8 +282,10 @@ export default function PamRulesTab({ liveTick = 0, onRead }: { liveTick?: numbe
         }),
         onUnauthorized: () => void navigateTo('/login', { replace: true }),
       });
+      markWaiting(change, 'saved');
       read.reload();
     } catch (err) {
+      markWaiting(change, null);
       if (err instanceof ActionError && err.status === 401) return;
       if (!(err instanceof ActionError)) {
         showToast({
@@ -297,10 +349,19 @@ export default function PamRulesTab({ liveTick = 0, onRead }: { liveTick?: numbe
         )}
       </div>
 
+      {whyLocked && (
+        <p className="rounded-md border bg-muted/40 px-4 py-2 text-sm text-muted-foreground" data-testid="pam-rules-read-only">
+          {whyLocked}
+        </p>
+      )}
+
       {orgRequired ? (
         <OrgRequiredState description={t('pamPamRulesTab.defaultVerdict.orgRequired')} />
       ) : (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border bg-card px-4 py-3 shadow-xs">
+        <StateRegion
+          label={t('pamPamRulesTab.defaultVerdict.label')}
+          className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border bg-card px-4 py-3 shadow-xs"
+        >
           {defaultVerdict === null ? (
             <>
               <span className="text-sm font-medium">{t('pamPamRulesTab.defaultVerdict.label')}</span>
@@ -313,7 +374,7 @@ export default function PamRulesTab({ liveTick = 0, onRead }: { liveTick?: numbe
                   retryTestId="pam-default-verdict-retry"
                 />
               ) : (
-                <span className="text-sm text-muted-foreground" data-testid="pam-default-verdict-loading">
+                <span className="text-sm text-muted-foreground" data-state-loading="" data-testid="pam-default-verdict-loading">
                   {t('common:states.loading')}
                 </span>
               )}
@@ -353,8 +414,8 @@ export default function PamRulesTab({ liveTick = 0, onRead }: { liveTick?: numbe
                   </button>
                   <button
                     type="button"
-                    onClick={() => { if (!savingDefault) setVerdictDraft(null); }}
-                    aria-disabled={savingDefault || !verdictChanged}
+                    onClick={() => { if (mayDiscardVerdict) setVerdictDraft(null); }}
+                    aria-disabled={!mayDiscardVerdict}
                     aria-label={`${t('pamPamRulesTab.defaultVerdict.discard')}: ${t('pamPamRulesTab.defaultVerdict.label')}`}
                     data-testid="pam-default-verdict-discard"
                     className={btnGhostClass}
@@ -365,13 +426,22 @@ export default function PamRulesTab({ liveTick = 0, onRead }: { liveTick?: numbe
               )}
             </>
           )}
+          {verdictUnsure && (
+            <ReadFailed
+              message={t('pamPamRulesTab.errors.loadDefaultVerdict')}
+              onRetry={retryVerdict}
+              retrying={savingDefault}
+              testId="pam-default-verdict-unsure"
+              retryTestId="pam-default-verdict-unsure-retry"
+            />
+          )}
           <span className="text-xs text-muted-foreground">
             {t('pamPamRulesTab.defaultVerdict.help', {
               defaultValue: 'Verdict when an elevation matches no policy or rule.',
             })}
           </span>
           {siteLimited && canManage && <SiteLimitNotice about="defaultVerdict" />}
-        </div>
+        </StateRegion>
       )}
 
       <div ref={listRef}>
@@ -515,11 +585,13 @@ export default function PamRulesTab({ liveTick = 0, onRead }: { liveTick?: numbe
                         testId={`pam-rule-toggle-${rule.id}`}
                         ariaLabel={`${t('pamPamRulesTab.table.enabled')}: ${rule.name}`}
                         disabled={!canManage}
+                        title={whyLocked}
                       />
                       {rule.suspendedVerdict && canManage && (
                         <button
                           type="button"
                           onClick={() => void reapproveRule(rule)}
+                          aria-disabled={waiting.has(`reapprove:${rule.id}`) || undefined}
                           data-testid={`pam-rule-reapprove-${rule.id}`}
                           aria-label={`${t('pamPamRulesTab.actions.reapprove')}: ${rule.name}`}
                           className={btnPrimaryClass}
