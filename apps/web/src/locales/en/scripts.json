@@ -985,6 +985,10 @@
       "requiresFullPartnerAccess": "Requires full partner org access. Ask a partner admin with access to all organizations.",
       "partnerWideReadOnly": "This script applies to all your organizations. Editing it requires full partner org access."
     },
+    "readOnly": {
+      "noWrite": "View only. To make changes here, you need permission to edit scripts.",
+      "provider": "View only. Your service provider shares this script with your organization, so only they can change it."
+    },
     "fields": {
       "name": "Script name",
       "category": "Category",

@@ -985,6 +985,10 @@
       "requiresFullPartnerAccess": "Tam iş ortağı kuruluş erişimi gerektirir. Tüm kuruluşlara erişimi olan bir iş ortağı yöneticisine sorun.",
       "partnerWideReadOnly": "Bu komut dosyası tüm kuruluşlarınız için geçerlidir. Düzenlemek için tam iş ortağı kuruluşu erişimi gerekir."
     },
+    "readOnly": {
+      "noWrite": "Yalnızca görüntüleme. Burada değişiklik yapmak için komut dosyalarını düzenleme izniniz olmalıdır.",
+      "provider": "Yalnızca görüntüleme. Hizmet sağlayıcınız bu komut dosyasını kuruluşunuzla paylaşıyor; bu nedenle onu yalnızca hizmet sağlayıcınız değiştirebilir."
+    },
     "fields": {
       "name": "Komut dosyası adı",
       "category": "Kategori",

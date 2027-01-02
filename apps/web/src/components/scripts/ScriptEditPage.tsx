@@ -5,6 +5,7 @@ import ScriptForm, { type ScriptFormValues, type ScriptSubmitValues } from './Sc
 import { mappingToRows } from './ScriptFormSchema';
 import ScriptProvenancePanel from './ScriptProvenancePanel';
 import { ScriptScope } from './ScriptScope';
+import { scriptLockText, useScriptLock } from './useScriptLock';
 import ScriptExecutionModal from './ScriptExecutionModal';
 import { useRunSites } from './useRunSites';
 import { useAskedLinks } from './useAskedLinks';
@@ -108,6 +109,9 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
   const [storedName, setStoredName] = useState<string>();
   const { can } = usePermissions(); // UX gates; the API enforces them
   const mayWritePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide ?? true);
+
+  // While it is not known, the fields stay as they are and nothing is offered: see `useMayChange`.
+  const lock = useScriptLock(scriptScope);
 
   const isNew = !scriptId;
   // Read-once hand-off from a research draft request; new scripts only. Only the
@@ -521,6 +525,9 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
         isNew={isNew}
         isSystemScript={scriptScope?.isSystem ?? false}
         scriptId={scriptId}
+        readOnly={lock ? scriptLockText(t, lock) : undefined}
+        mayWrite={lock === null}
+        mayRun={can('scripts', 'execute')}
       />
 
       {running && (

@@ -52,6 +52,9 @@ let handedOver: (string | null)[];
 const { setDraftInput } = useScriptAiStore.getState();
 
 const open = async (ui: ReactElement, inBrowser?: () => void) => { page = await hydrateFromServer(ui, 1440, inBrowser); };
+/** The assistant and Save are for a person who may write scripts. Only the browser knows the user. */
+const WRITE = [{ resource: 'scripts', action: 'write' }];
+const signIn = (more: object = {}) => useAuthStore.setState({ user: { id: 'u1', permissions: WRITE, ...more } } as never);
 const SYSTEMS = { Windows: 'windows', macOS: 'macos', Linux: 'linux' } as const;
 const systemButton = (name: string) => screen.getByRole('button', { name });
 /** The systems whose button is drawn as chosen. */
@@ -88,7 +91,7 @@ describe('a new script opened from a draft', () => {
   ] as const;
 
   it.each(CASES)('%s: the buttons, the language and the name show what the form holds', async (language, systems) => {
-    await open(<ScriptEditPage />, () => stashScriptDraft(draft(language)));
+    await open(<ScriptEditPage />, () => { signIn(); stashScriptDraft(draft(language)); });
     expect(page!.mismatches).toEqual([]);
     expect(page!.onRecoverableError).not.toHaveBeenCalled();
     expect(shown()).toEqual([...systems]);
@@ -165,7 +168,7 @@ describe('a new script without a draft', () => {
     const claims = btoa(JSON.stringify({ scope: 'partner', partnerId: 'p-1', orgId: null }));
     const load = async (canManagePartnerWide: boolean) => {
       await open(<ScriptEditPage />, () => {
-        useAuthStore.setState({ user: { id: 'u1', permissions: [], canManagePartnerWide } } as never);
+        signIn({ canManagePartnerWide });
       });
       act(() => {
         useAuthStore.setState({ tokens: { accessToken: `x.${claims}.x`, expiresInSeconds: 3600 } } as never);
