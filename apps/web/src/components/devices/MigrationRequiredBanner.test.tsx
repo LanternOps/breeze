@@ -20,6 +20,7 @@ const gates = vi.hoisted(() => ({
   permissions: [] as Perm[],
   features: { billing: false, support: false },
   featuresLoaded: true,
+  configOk: true,
 }));
 
 const authUser = () => ({ id: 'user-1', permissions: gates.permissions });
@@ -51,6 +52,7 @@ vi.mock('../../stores/featuresStore', () => {
   const state = () => ({
     features: gates.features,
     loaded: gates.featuresLoaded,
+    configOk: gates.configOk,
     load: loadFeatures,
   });
   return {
@@ -80,6 +82,7 @@ beforeEach(() => {
   gates.permissions = [{ resource: '*', action: '*' }];
   gates.features = { billing: false, support: false };
   gates.featuresLoaded = true;
+  gates.configOk = true;
   fetchWithAuthMock.mockResolvedValue(statsResponse(3));
 });
 
@@ -124,12 +127,23 @@ describe('MigrationRequiredBanner', () => {
 
   it('renders nothing until /config has resolved, so hosted users never flash it', async () => {
     gates.featuresLoaded = false;
+    gates.configOk = false;
 
     const { container } = render(<MigrationRequiredBanner />);
 
     await waitFor(() => expect(container).toBeEmptyDOMElement());
     expect(fetchWithAuthMock).not.toHaveBeenCalled();
   });
+});
+
+it('renders nothing (and never fetches stats) when /config failed: a hosted server is not known to be self-hosted', async () => {
+  // What the store holds after a failed read: `loaded`, with the defaults.
+  gates.configOk = false;
+  const { container } = render(<MigrationRequiredBanner />);
+  await waitFor(() => expect(loadFeatures).toHaveBeenCalled());
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(container).toBeEmptyDOMElement();
+  expect(fetchWithAuthMock).not.toHaveBeenCalled();
 });
 
 // The i18next 't' function is stubbed above (key:count) so the tests can
