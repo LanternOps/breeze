@@ -78,7 +78,8 @@ export function DataCard({
       onClick={onClick}
       data-focus-row={rowId}
       className={cn(
-        'rounded-md border bg-card p-4 text-sm',
+        // A long word breaks; a badge or a number beside it stays whole.
+        'rounded-md border bg-card p-4 text-sm [overflow-wrap:anywhere] [&_:is(.rounded-full,.tabular-nums)]:[overflow-wrap:normal]',
         onClick && 'cursor-pointer transition active:bg-muted/60',
         className,
       )}
@@ -107,7 +108,7 @@ export function CardActions({
   return (
     <div
       className={cn(
-        'mt-3 border-t pt-3',
+        'mt-3 border-t pt-3 [overflow-wrap:normal]',
         // 44px tap-target floor for the actions, whether rendered as <button> or
         // an <a> link. min-* (not fixed h/w) so a control can grow, not clamp.
         '[&_button]:min-h-11 [&_button]:min-w-11 [&_a]:min-h-11 [&_a]:min-w-11',
@@ -122,7 +123,7 @@ export function CardActions({
 /**
  * A single "label — value" line inside a {@link DataCard}. Label sits left in
  * muted caps, value right-aligned, so a stack of fields stays scannable the way
- * the table columns were. Use for secondary attributes (Type, SNMP, Last seen);
+ * the table columns were. A long label wraps, so a date beside it keeps its line. Use for secondary attributes (Type, SNMP, Last seen);
  * render the row's primary identity above the fields as a heading.
  */
 export function CardField({
@@ -136,10 +137,10 @@ export function CardField({
 }) {
   return (
     <div className={cn('flex items-start justify-between gap-3', className)}>
-      <span className="shrink-0 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+      <span className="max-w-3/5 shrink-0 text-xs font-medium uppercase tracking-wide text-muted-foreground">
         {label}
       </span>
-      <div className="min-w-0 text-right">{children}</div>
+      <div className="min-w-0 text-right [overflow-wrap:anywhere]">{children}</div>
     </div>
   );
 }
