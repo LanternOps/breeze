@@ -79,6 +79,12 @@ describe('TimesheetPage', () => {
     expect(screen.getByTestId('timesheet-total').textContent).toContain('1h 30m');
   });
 
+  it('a week in the address that is no date does not take the page down', async () => {
+    window.location.hash = '#week=2026-13-45';
+    render(<TimesheetPage />);
+    expect(await screen.findByTestId('timesheet-week')).toBeInTheDocument();
+  });
+
   it('renders AccessDenied (not a load error) when the own-sheet GET is 403', async () => {
     window.location.hash = '#week=2026-06-08';
     fetchWithAuth.mockImplementation(async (url: string) => {

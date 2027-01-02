@@ -125,7 +125,7 @@ function shiftWeek(weekStart: string, delta: number): string {
 }
 
 // Timesheet days are UTC days, so their names are formatted in UTC.
-const weekName = (week: string, locale?: string) => formatDate(`${week}T00:00:00Z`, { ...(locale ? { locale } : {}), timeZone: 'UTC', month: 'long', day: 'numeric', year: 'numeric' });
+const weekName = (week: string, locale?: string, daysOn = 0) => formatDate(daysOn ? new Date(Date.parse(`${week}T00:00:00Z`) + daysOn * 86_400_000) : `${week}T00:00:00Z`, { ...(locale ? { locale } : {}), timeZone: 'UTC', month: 'long', day: 'numeric', year: 'numeric' });
 const dayLabel = (date: string) => formatDate(`${date}T00:00:00Z`, { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' });
 
 // Pure: takes the raw hash (leading `#` already stripped by useHashState, #2421).
@@ -808,8 +808,6 @@ function WeekTimesheet({ active }: { active: boolean }) {
 
   // In the language of the text around the date: the server writes English, and so must the first render here.
   const weekLabel = weekName(week, i18n.language);
-  const weekEnd = new Date(`${week}T00:00:00Z`);
-  weekEnd.setUTCDate(weekEnd.getUTCDate() + 6);
   // On paper there is no choice of a technician to read the name from. Without the list, an entry knows its person.
   const listed = users.length > 0 ? users.find((u) => u.id === (tech ?? myId)) : undefined;
   const sheetName = (isMine(tech) && (me?.name || me?.email)) || listed?.name || listed?.email
@@ -822,7 +820,7 @@ function WeekTimesheet({ active }: { active: boolean }) {
     <div className={active ? 'flex flex-col gap-4' : 'hidden'} data-testid="timesheet-week">
       <p className="hidden text-lg font-semibold print:block" data-testid="timesheet-on-paper">
         {sheetName && <>{sheetName}<br /></>}
-        {weekLabel} – {weekName(weekEnd.toISOString().slice(0, 10), i18n.language)}
+        {weekLabel} – {weekName(week, i18n.language, 6)}
       </p>
       <div className="flex flex-wrap items-center gap-2 print:hidden">
         <StateRegion label={t('longTail.time.TimesheetPage.selectTechnician')} className="max-w-full empty:hidden">
