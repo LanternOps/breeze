@@ -56,7 +56,7 @@ export default function SaveProposalToLibraryDialog({
     onClose();
   };
   const sayAlready = (scriptId: string) => {
-    showToast({ type: 'success', message: t('ai:scriptProposal.lostSave.already') });
+    showToast({ type: 'success', message: t('ai:scriptProposal.lostSaveAlready') });
     onPromoted?.(scriptId);
     onClose();
   };
@@ -105,7 +105,7 @@ export default function SaveProposalToLibraryDialog({
             done: () => sayAlready(scriptId),
             keep: () => { kept.current = scriptId; },
           } : null;
-        }, () => showToast({ type: 'warning', message: t('ai:scriptProposal.lostSave.closed') }));
+        }, () => showToast({ type: 'warning', message: t('ai:scriptProposal.lostSaveClosed') }));
         return;
       }
       // A saved proposal cannot be saved twice: the server refuses it for its state.
@@ -191,12 +191,12 @@ export default function SaveProposalToLibraryDialog({
           id={LOST_ID}
           testId={LOST_ID}
           messages={{
-            notKnown: t('ai:scriptProposal.lostSave.notKnown'),
-            savedBefore: t('ai:scriptProposal.lostSave.savedBefore'),
+            notKnown: t('ai:scriptProposal.lostSaveNotKnown'),
+            savedBefore: t('ai:scriptProposal.lostSaveSavedBefore'),
             open: t('common:lostAnswer.refusedOther'),
             checking: t('common:lostAnswer.checking'),
             unread: t('common:lostAnswer.checkFailed'),
-            absent: t('ai:scriptProposal.lostSave.absent'),
+            absent: t('ai:scriptProposal.lostSaveAbsent'),
           }}
         />
         <div className="flex justify-end gap-2 pt-1">

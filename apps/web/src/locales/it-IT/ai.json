@@ -700,13 +700,11 @@
     "overrideErrorPolicy": "La policy sui dati IA rifiuta questo script perché legge un percorso di profilo utente.",
     "overrideErrorStrict": "Confermare questi schemi di pericolo richiede il permesso di scrittura degli script e l’MFA, e ogni schema deve essere spuntato.",
     "savedToLibrary": "Salvato nella libreria degli script",
-    "lostSave": {
-      "notKnown": "Non è arrivata alcuna risposta, quindi non si sa se è stato salvato nella libreria.",
-      "absent": "È stato cercato, e questo script non risulta ancora salvato. Ciò che ha inserito è ancora qui: lo salvi di nuovo, oppure controlli ancora con Riprova.",
-      "already": "È già nella libreria degli script: è stato salvato.",
-      "savedBefore": "È stato salvato nella libreria come lo ha inviato prima. Ciò che ha modificato da allora non è salvato. Modifichi lo script nella libreria.",
-      "closed": "Non è arrivata alcuna risposta, quindi non si sa se è stato salvato nella libreria. Controlli lì prima di salvarlo di nuovo."
-    }
+    "lostSaveNotKnown": "Non è arrivata alcuna risposta, quindi non si sa se è stato salvato nella libreria.",
+    "lostSaveAbsent": "È stato cercato, e questo script non risulta ancora salvato. Ciò che ha inserito è ancora qui: lo salvi di nuovo, oppure controlli ancora con Riprova.",
+    "lostSaveAlready": "È già nella libreria degli script: è stato salvato.",
+    "lostSaveSavedBefore": "È stato salvato nella libreria come lo ha inviato prima. Ciò che ha modificato da allora non è salvato. Modifichi lo script nella libreria.",
+    "lostSaveClosed": "Non è arrivata alcuna risposta, quindi non si sa se è stato salvato nella libreria. Controlli lì prima di salvarlo di nuovo."
   },
   "aiRunCard": {
     "title": "Esecuzione dell’analisi",

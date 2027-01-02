@@ -25,6 +25,8 @@ const AI_KEYS = [
   'unavailable','loadFailed',
   // The link from the card to the page of the proposal.
   'openPage','opensInNewTab',
+  // "Save to library" without an answer.
+  'lostSaveNotKnown','lostSaveAbsent','lostSaveAlready','lostSaveSavedBefore','lostSaveClosed',
 ];
 const SCRIPT_KEYS = [
   'origin','originHuman','originAiProposal','originImported','originSystem','reviewed','editedSinceReview',

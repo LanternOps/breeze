@@ -700,13 +700,11 @@
     "overrideErrorPolicy": "A política de dados de IA recusa este script porque ele lê um caminho de perfil de usuário.",
     "overrideErrorStrict": "Reconhecer esses padrões de risco exige permissão de escrita de scripts e MFA, e todos os padrões devem ser marcados.",
     "savedToLibrary": "Salvo na biblioteca de scripts",
-    "lostSave": {
-      "notKnown": "Nenhuma resposta chegou, então não se sabe se isto foi salvo na biblioteca.",
-      "absent": "Foi procurado, e este script ainda não consta como salvo. O que você digitou continua aqui: salve de novo ou procure mais uma vez com Tentar novamente.",
-      "already": "Já está na biblioteca de scripts: foi salvo.",
-      "savedBefore": "Foi salvo na biblioteca como você enviou antes. O que você mudou desde então não está salvo. Altere o script na biblioteca.",
-      "closed": "Nenhuma resposta chegou, então não se sabe se isto foi salvo na biblioteca. Veja lá antes de salvar de novo."
-    }
+    "lostSaveNotKnown": "Nenhuma resposta chegou, então não se sabe se isto foi salvo na biblioteca.",
+    "lostSaveAbsent": "Foi procurado, e este script ainda não consta como salvo. O que você digitou continua aqui: salve de novo ou procure mais uma vez com Tentar novamente.",
+    "lostSaveAlready": "Já está na biblioteca de scripts: foi salvo.",
+    "lostSaveSavedBefore": "Foi salvo na biblioteca como você enviou antes. O que você mudou desde então não está salvo. Altere o script na biblioteca.",
+    "lostSaveClosed": "Nenhuma resposta chegou, então não se sabe se isto foi salvo na biblioteca. Veja lá antes de salvar de novo."
   },
   "aiRunCard": {
     "title": "Execução de análise",
