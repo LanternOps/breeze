@@ -315,6 +315,20 @@ describe('TicketWorkbench focus layout — below 1024px', () => {
     expect(root.style.scrollPaddingBottom).toBe('118px');
   });
 
+  it('phone width: with a panel open the composer is not pinned, so it takes nothing of the place to aim at', async () => {
+    const heights: Record<string, number> = { 'ticket-workbench-tabs': 41, 'ticket-composer-zone': 118 };
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      return heights[this.dataset.testid ?? ''] ?? 0;
+    });
+    mockApi(makeTicket());
+    render(<TicketWorkbench ticketId="tk-1" />);
+    const root = await screen.findByTestId('ticket-workbench');
+    await waitFor(() => expect(root.style.scrollPaddingBottom).toBe('118px'));
+    fireEvent.change(screen.getByTestId('ticket-workbench-status'), { target: { value: 'pending' } });
+    expect(root.style.scrollPaddingBottom).toBe('0px');
+    expect(root.style.scrollPaddingTop).toBe('41px');
+  });
+
   it('phone width: Status and Priority size to their value, so a label never truncates mid-word (#14081)', async () => {
     mockApi(makeTicket());
     render(<TicketWorkbench ticketId="tk-1" />);

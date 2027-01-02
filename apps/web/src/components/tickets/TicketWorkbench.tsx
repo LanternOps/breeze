@@ -185,7 +185,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
   const workbenchRef = useRef<HTMLDivElement>(null);
   const tabBarRef = useRef<HTMLDivElement>(null);
   const composerZoneRef = useRef<HTMLDivElement>(null);
-  useStickyScrollPadding(workbenchRef, tabBarRef, composerZoneRef, [ticket?.id, !wide]);
+  const measurePinned = useStickyScrollPadding(workbenchRef, tabBarRef, composerZoneRef, [ticket?.id, !wide]);
   // Soft-delete is tickets:manage-gated (server re-enforces). UX-only gate.
   const { permissions, can } = usePermissions();
   const canManage = can('tickets', 'manage');
@@ -1071,6 +1071,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
           </div>
           <TicketComposerZone
             zoneRef={composerZoneRef}
+            onPinnedChange={measurePinned}
             ticket={ticket}
             merged={merged}
             canWrite={canWrite}
