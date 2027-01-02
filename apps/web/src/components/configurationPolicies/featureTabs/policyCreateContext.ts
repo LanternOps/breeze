@@ -10,8 +10,16 @@ import type { FeatureType } from './types';
  */
 export type EnsurePolicyResult =
   | { ok: true; id: string; /** True only for the call that created it. */ created: boolean }
-  /** `message` null = nothing to show (a 401: the login redirect handles it). */
-  | { ok: false; message: string | null };
+  /** `message` null = nothing to show (a 401: the login redirect handles it). The caller shows it; nothing was toasted. */
+  | {
+      ok: false;
+      message: string | null;
+      /**
+       * No answer came, and whether the policy exists is not known. Looks for
+       * it; rejects while that read gets no answer either.
+       */
+      settle?: () => Promise<EnsurePolicyResult>;
+    };
 
 export type PolicyCreateApi = {
   /**

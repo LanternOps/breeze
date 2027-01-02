@@ -26,6 +26,19 @@ const errorText = (err: unknown): string =>
   err instanceof Error && err.message ? err.message : i18n.t('policies:configurationPolicies.policyStateActions.changeFailed');
 
 /**
+ * The policy to go on with. After a create without an answer it is looked for
+ * once; when that read fails too, the next press looks for it again first.
+ */
+async function settled(ensured: EnsurePolicyResult): Promise<EnsurePolicyResult> {
+  if (ensured.ok || !ensured.settle) return ensured;
+  try {
+    return await ensured.settle();
+  } catch {
+    return { ok: false, message: ensured.message };
+  }
+}
+
+/**
  * Activate with an explicit applies-to decision (plan W03d C3; spec "Create:
  * inactive until activated"). Activate runs, in this order: create (if the
  * policy does not exist yet), Apply the staged targets, then the status
@@ -40,7 +53,7 @@ export function usePolicyActivation({ ensurePolicy, onActivated, onAppliedOnly, 
   const applied = useRef<{ policyId: string; change: string } | null>(null);
   const onActivate = useCallback(
     async (payload: ApplyPayload): Promise<string | null> => {
-      const ensured = await ensurePolicy();
+      const ensured = await settled(await ensurePolicy());
       if (!ensured.ok) return ensured.message ?? '';
       const policyId = ensured.id;
       const change = JSON.stringify(payload);
@@ -81,9 +94,9 @@ export function usePolicyActivation({ ensurePolicy, onActivated, onAppliedOnly, 
   );
 
   const onDontApply = useCallback(async (): Promise<string | null> => {
-    const ensured = await ensurePolicy({
-      successMessage: i18n.t('policies:configurationPolicies.policyCreate.savedInactiveToast'),
-    });
+    const ensured = await settled(
+      await ensurePolicy({ successMessage: i18n.t('policies:configurationPolicies.policyCreate.savedInactiveToast') }),
+    );
     if (!ensured.ok) return ensured.message ?? '';
     onLeftInactive(ensured.id, ensured.created);
     return null;

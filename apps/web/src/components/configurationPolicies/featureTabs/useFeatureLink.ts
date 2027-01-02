@@ -1,7 +1,8 @@
 import { runAction, ActionError } from '@/lib/runAction';
 import { navigateTo } from '@/lib/navigation';
 import { i18n } from '@/lib/i18n';
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useContext } from 'react';
+import { FeatureSaveContext } from '../page/featureSaveContext';
 import { usePolicyCreate } from './policyCreateContext';
 import { YARA_MAX_RULE_SETS_PER_POLICY } from '@breeze/shared';
 import { fetchWithAuth } from '../../../stores/auth';
@@ -21,6 +22,7 @@ export function useFeatureLink(policyId: string) {
   // On the create page there is no policy yet: the first Save asks the page to
   // create it (inactive), then saves the feature on the new id (W03d C1).
   const create = usePolicyCreate();
+  const page = useContext(FeatureSaveContext);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
   const [errorDetail, setErrorDetail] = useState<FeatureLinkErrorDetail>();
@@ -34,13 +36,23 @@ export function useFeatureLink(policyId: string) {
       setSaving(true);
       setError(undefined);
       setErrorDetail(undefined);
+      page?.sayOnce(null);
+      /** In the banner, and nowhere else. */
+      const failOnce = (message: string) => {
+        page?.sayOnce(message);
+        setError(message);
+      };
       let targetId = policyId;
       let createdNow = false;
       if (!targetId) {
         // Never a request to `/configuration-policies//features`.
-        const ensured = create ? await create.ensurePolicy() : null;
+        let ensured = create ? await create.ensurePolicy() : null;
+        if (ensured && !ensured.ok && ensured.settle) {
+          const known = page ? await page.readUntilKnown(ensured.settle) : null;
+          ensured = known ?? { ok: false, message: ensured.message };
+        }
         if (!ensured || !ensured.ok) {
-          if (ensured?.message) setError(ensured.message);
+          if (ensured?.message) failOnce(ensured.message);
           else if (!ensured) setError(i18n.t('common:states.error'));
           setSaving(false);
           return null;
@@ -109,7 +121,7 @@ export function useFeatureLink(policyId: string) {
         if (createdNow && create) create.reportFirstFeatureSave({ featureType: payload.featureType, ok });
       }
     },
-    [policyId, create]
+    [policyId, create, page]
   );
 
   /**

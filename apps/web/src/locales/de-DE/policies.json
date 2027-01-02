@@ -1,5 +1,12 @@
 {
   "configurationPolicies": {
+    "lostAnswer": {
+      "notKnown": "Es kam keine Antwort, daher ist nicht bekannt, ob dies gespeichert wurde.",
+      "checking": "Es wird geprüft, was gespeichert ist. Bis dahin wartet das Speichern.",
+      "checkFailed": "Auch die Prüfung bekam keine Antwort. Sie wird wiederholt, sobald die Verbindung wieder da ist oder Sie zu diesem Fenster zurückkehren. Bis dahin wartet das Speichern.",
+      "policyNotKnown": "Es kam keine Antwort, daher ist nicht bekannt, ob die Richtlinie erstellt wurde. Der nächste Versuch sucht sie zuerst, damit keine zweite entsteht.",
+      "policyNotCreated": "Es kam keine Antwort, und die Richtlinie wurde nicht erstellt. Ihre Eingaben sind noch da: Versuchen Sie es erneut."
+    },
     "assignmentsTab": {
       "windows": "Windows",
       "macOS": "macOS",

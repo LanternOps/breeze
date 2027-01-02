@@ -6,6 +6,8 @@ import { i18n } from "@/lib/i18n";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { FeatureDirtyContext, FeatureDirtyReporterContext, useFeatureReadOnly } from "./featureEditing";
 import { featureStateLabel } from "../page/featureState";
+import { FeatureSaveViewContext } from "../page/featureSaveContext";
+import LostAnswerNotice from "../page/LostAnswerNotice";
 import { deviceCountPhrase, policyCountPhrase, reachPhrase, saveReach, type ReachContext, type SaveReach } from "../page/ReachLine";
 import { GroupExecutionNotice } from "@/components/filters/GroupExecutionNotice";
 import { useGroupExecutionVerdicts } from "@/lib/groupExecutionVerdicts";
@@ -168,6 +170,11 @@ export default function FeatureTabShell({
       : [];
   });
   const executionNoticeId = useId();
+  // No answer came to the save: the button waits until a read shows what is stored.
+  const saveView = useContext(FeatureSaveViewContext);
+  const waiting = !!saveView?.lost.state;
+  const working = saving && saveView?.lost.state !== "failed";
+  const waitingId = useId();
   const deviceImpact = (action: "remove" | "revert"): string | null => {
     if (!reachKnown) return null;
     if (!reachValue) return i18n.t("policies:configurationPolicies.featureTabs.featureTabShell.impactNoDeviceNow");
@@ -432,7 +439,7 @@ export default function FeatureTabShell({
           ref={bodyRef}
           className={`mt-6 ${locked ? "opacity-60 pointer-events-none" : ""}`}
         >
-          <fieldset disabled={readOnly || locked} aria-describedby={readOnly ? "config-policy-read-only" : undefined} className="min-w-0">
+          <fieldset disabled={readOnly || locked || waiting} aria-describedby={readOnly ? "config-policy-read-only" : undefined} className="min-w-0">
             <FeatureDirtyContext.Provider value={dirtyApi}>{children}</FeatureDirtyContext.Provider>
           </fieldset>
         </div>
@@ -444,6 +451,8 @@ export default function FeatureTabShell({
             ))}
           </div>
         )}
+
+        {saveView && waiting && <LostAnswerNotice id={waitingId} lost={saveView.lost} className="mt-6" />}
 
         {/* Footer */}
         {!readOnly && (
@@ -499,7 +508,7 @@ export default function FeatureTabShell({
           </div>
           {!locked && (
             <div className="flex items-center gap-3">
-            {(blockedHint ?? thrownMessage) !== null && !saving && (
+            {(blockedHint ?? thrownMessage) !== null && !saving && !(error && error === saveView?.saidOnce) && (
               <p
                 data-testid="save-blocked-hint"
                 role="status"
@@ -518,13 +527,14 @@ export default function FeatureTabShell({
             <button
               type="button"
               data-testid={saveTestId}
-              onClick={() => void handleSaveClick()}
-              disabled={saving || saveDisabled}
-              aria-describedby={executionNotices.length > 0 ? executionNoticeId : undefined}
-              className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:opacity-50"
+              onClick={waiting ? undefined : () => void handleSaveClick()}
+              disabled={!waiting && (saving || saveDisabled)}
+              aria-disabled={waiting || undefined}
+              aria-describedby={[executionNotices.length > 0 && executionNoticeId, waiting && waitingId].filter(Boolean).join(" ") || undefined}
+              className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
             >
-              {saving && <Loader2 className="h-4 w-4 animate-spin" />}
-              {saving
+              {working && <Loader2 className="h-4 w-4 animate-spin" />}
+              {working
                 ? i18n.t(
                     "policies:configurationPolicies.featureTabs.featureTabShell.saving",
                   )

@@ -1,5 +1,12 @@
 {
   "configurationPolicies": {
+    "lostAnswer": {
+      "notKnown": "Nenhuma resposta chegou, por isso não se sabe se isto foi salvo.",
+      "checking": "Verificando o que está salvo. Até lá, o salvamento aguarda.",
+      "checkFailed": "A verificação também ficou sem resposta. Ela será repetida quando a conexão voltar ou quando você retornar a esta janela. Até lá, o salvamento aguarda.",
+      "policyNotKnown": "Nenhuma resposta chegou, por isso não se sabe se a política foi criada. A próxima tentativa a procura primeiro, para que não seja criada uma segunda.",
+      "policyNotCreated": "Nenhuma resposta chegou e a política não foi criada. O que você digitou continua aqui: tente novamente."
+    },
     "assignmentsTab": {
       "windows": "Windows",
       "macOS": "macOS",

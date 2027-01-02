@@ -13,6 +13,7 @@ vi.mock('../../software/allowlistReach', () => ({
 }));
 
 import { usePolicyActivation } from './usePolicyActivation';
+import type { EnsurePolicyResult } from '../featureTabs/policyCreateContext';
 
 const payload = { add: [], update: [], remove: [] } as never;
 
@@ -40,5 +41,36 @@ describe('usePolicyActivation: default-deny allowlist (#3381)', () => {
     await expect(run(async () => true).onActivate(payload)).resolves.toBeNull();
     expect(applyAssignments).toHaveBeenCalledTimes(1);
     expect(changePolicyStatus).toHaveBeenCalledWith('pol-1', 'active', 'inactive');
+  });
+});
+
+describe('usePolicyActivation: a create without an answer', () => {
+  beforeEach(() => vi.clearAllMocks());
+  const withSettle = (settle: () => Promise<EnsurePolicyResult>) => {
+    const onLeftInactive = vi.fn();
+    const { result } = renderHook(() =>
+      usePolicyActivation({
+        ensurePolicy: async () => ({ ok: false, message: 'not known', settle }),
+        onActivated: vi.fn(),
+        onAppliedOnly: vi.fn(),
+        onLeftInactive,
+        confirmAllowlist: async () => true,
+      }),
+    );
+    return { api: result.current, onLeftInactive };
+  };
+
+  it('goes on with the policy that the check finds', async () => {
+    const { api } = withSettle(async () => ({ ok: true, id: 'pol-9', created: true }));
+    await expect(api.onActivate(payload)).resolves.toBeNull();
+    expect(changePolicyStatus).toHaveBeenCalledWith('pol-9', 'active', 'inactive');
+  });
+
+  it("says that it is not known when the check fails, for Activate and for Don't apply yet", async () => {
+    const { api, onLeftInactive } = withSettle(async () => { throw new TypeError('Failed to fetch'); });
+    await expect(api.onActivate(payload)).resolves.toBe('not known');
+    await expect(api.onDontApply()).resolves.toBe('not known');
+    expect(applyAssignments).not.toHaveBeenCalled();
+    expect(onLeftInactive).not.toHaveBeenCalled();
   });
 });
