@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import PamAuditTab, { buildAuditCsv } from './PamAuditTab';
 import { fetchWithAuth } from '../../stores/auth';
@@ -87,6 +87,16 @@ describe('PamAuditTab', () => {
     expect(screen.getByTestId('pam-audit-decided-by-aud-1')).toHaveTextContent('by Jane Admin');
     expect(screen.getByTestId('pam-audit-decided-by-aud-1')).not.toHaveTextContent('deadbeef');
     expect(screen.getByTestId('pam-audit-decided-by-aud-2')).toHaveTextContent('by deadbeef…');
+  });
+
+  it('shows the status before the flow', async () => {
+    fetchWithAuthMock.mockResolvedValue(makeJsonResponse({ requests: [decided], pagination: { page: 1, limit: 50, total: 1 } }));
+    render(<PamAuditTab liveTick={0} />);
+    const cells = within(await screen.findByTestId('pam-audit-row-aud-1')).getAllByRole('cell');
+    const heads = screen.getAllByRole('columnheader').map((head) => head.textContent);
+    expect(heads.slice(-2)).toEqual(['Status', 'Flow']);
+    expect(cells.at(-2)).toHaveTextContent('Denied');
+    expect(cells.at(-1)).toHaveTextContent('AI tool action');
   });
 
   it('refetches on a liveTick bump without clearing rendered rows', async () => {

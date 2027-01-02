@@ -360,8 +360,8 @@ export default function PamAuditTab({ liveTick, onRead }: { liveTick: number; on
                 {showOrg && <th className={thClass}>{t('common:labels.organization')}</th>}
                 <th className={thClass}>{t('pamPamAuditTab.table.user', { defaultValue: 'User' })}</th>
                 <th className={thClass}>{t('pamPamAuditTab.table.target', { defaultValue: 'Target' })}</th>
-                <th className={thClass}>{t('pamPamAuditTab.table.flow', { defaultValue: 'Flow' })}</th>
                 <th className={thClass}>{t('pamPamAuditTab.table.status', { defaultValue: 'Status' })}</th>
+                <th className={thClass}>{t('pamPamAuditTab.table.flow', { defaultValue: 'Flow' })}</th>
               </tr>
             </thead>
             <tbody className={tbodyClass}>
@@ -369,7 +369,7 @@ export default function PamAuditTab({ liveTick, onRead }: { liveTick: number; on
                 const attribution = decisionAttribution(r);
                 return (
                 <tr key={r.id} className={rowClass} data-testid={`pam-audit-row-${r.id}`}>
-                  <td className={`${tdClass} whitespace-nowrap tabular-nums text-muted-foreground`}>
+                  <td className={`${tdClass} min-w-28 tabular-nums text-muted-foreground`}>
                     {formatDateTime(r.requestedAt)}
                   </td>
                   <td className={`${tdClass} font-medium`}>
@@ -377,7 +377,7 @@ export default function PamAuditTab({ liveTick, onRead }: { liveTick: number; on
                   </td>
                   {showOrg && <td className={tdClass}><RowOrganization orgId={r.orgId} /></td>}
                   <td className={tdClass}>{r.subjectUsername}</td>
-                  <td className={`${tdClass} max-w-[280px]`}>
+                  <td className={`${tdClass} max-w-[160px] 2xl:max-w-[280px]`}>
                     <div className="flex items-center gap-1.5">
                       <span className="truncate" title={requestTarget(r)}>
                         {requestTarget(r)}
@@ -394,9 +394,6 @@ export default function PamAuditTab({ liveTick, onRead }: { liveTick: number; on
                       )}
                     </div>
                   </td>
-                  <td className={`${tdClass} whitespace-nowrap`}>
-                    <FlowCell flowType={r.flowType} />
-                  </td>
                   <td className={tdClass}>
                     <StatusBadge status={r.status} />
                     {attribution && (
@@ -408,6 +405,9 @@ export default function PamAuditTab({ liveTick, onRead }: { liveTick: number; on
                         {attribution}
                       </div>
                     )}
+                  </td>
+                  <td className={`${tdClass} whitespace-nowrap`}>
+                    <FlowCell flowType={r.flowType} />
                   </td>
                 </tr>
                 );
