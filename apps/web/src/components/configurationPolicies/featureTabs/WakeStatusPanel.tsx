@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Info } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { formatNumber } from '@/lib/i18n/format';
 import { fetchWithAuth } from '@/stores/auth';
 import { ActionError, runAction } from '@/lib/runAction';
 import { formatDateTime } from '@/lib/dateTimeFormat';
@@ -178,7 +179,7 @@ export default function WakeStatusPanel({ policyId }: { policyId: string }) {
           onClick={() => { setState(''); setPage(1); }}
           className={`rounded-full border px-3 py-1 text-xs ${state === '' ? 'bg-primary text-primary-foreground' : 'bg-background'}`}
         >
-          {t('configurationPolicies.featureTabs.wakeOnLanTab.panel.chipAll', { count: totalCount })}
+          {t('configurationPolicies.featureTabs.wakeOnLanTab.panel.chipAll', { formatted: formatNumber(totalCount) })}
         </button>
         {Object.entries(counts).map(([key, n]) => (
           <button
@@ -189,7 +190,7 @@ export default function WakeStatusPanel({ policyId }: { policyId: string }) {
             onClick={() => { setState(key); setPage(1); }}
             className={`rounded-full border px-3 py-1 text-xs ${state === key ? 'bg-primary text-primary-foreground' : 'bg-background'}`}
           >
-            {stateLabel(key)} ({n})
+            {stateLabel(key)} ({formatNumber(n)})
           </button>
         ))}
       </div>

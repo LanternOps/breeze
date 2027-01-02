@@ -302,7 +302,7 @@ export default function MonitorsListPage() {
         id: 'owner',
         label: t('monitoring:list.columns.owner'),
         cell: (row) => (
-          <span className="inline-flex max-w-40 flex-wrap items-center gap-1.5 xl:max-w-72">
+          <span className="inline-flex flex-wrap sm:max-w-40 items-center gap-1.5 xl:max-w-72">
             <ScopeBadge
               orgId={row.orgId}
               partnerId={row.partnerId}

@@ -47,7 +47,7 @@ export default function ProcessDrilldownPanel({ deviceId, at, onClose }: Props) 
   const [loading, setLoading] = useState(true);
   // The error itself: its sentence is made when it is drawn, in the language of that moment.
   const [failure, setError] = useState<unknown>();
-  const error = failure === undefined ? undefined : friendlyFetchError(failure, t(live ? 'processDrilldownPanel.errors.liveProcesses' : 'processDrilldownPanel.errors.processSample'));
+  const error = failure === undefined ? undefined : friendlyFetchError(failure, live ? t('processDrilldownPanel.errors.liveProcesses') : t('processDrilldownPanel.errors.processSample'));
 
   useEffect(() => {
     // `cancelled` guards against a slow/older response clobbering newer state

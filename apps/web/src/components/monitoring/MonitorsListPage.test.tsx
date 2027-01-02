@@ -91,7 +91,7 @@ describe('MonitorsListPage (#5289)', () => {
     render(<MonitorsListPage />);
     const row = within(await screen.findByTestId('monitors-list-table-row-m-org'));
     // jsdom has no layout: the owner's width is limited, and its badges may go on two lines.
-    expect(row.getByTestId('scope-badge').parentElement).toHaveClass('max-w-40', 'flex-wrap', 'xl:max-w-72');
+    expect(row.getByTestId('scope-badge').parentElement).toHaveClass('sm:max-w-40', 'flex-wrap', 'xl:max-w-72');
   });
 
   it('shows whether a monitor is switched on beside its name: on a laptop the end of the row lies under the menu column', async () => {

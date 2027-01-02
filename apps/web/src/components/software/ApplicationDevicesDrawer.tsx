@@ -155,7 +155,7 @@ export default function ApplicationDevicesDrawer({ softwareName, vendor, siteId,
     },
     [softwareName, vendor, siteId],
   );
-  const extraColumns = useMemo(() => [softwareVersionColumn(), softwareRemovalColumn()], []);
+  const extraColumns = useMemo(() => [softwareVersionColumn(), softwareRemovalColumn()], [t]);
   const filterFields = useMemo(() => applicationDeviceFilterFields(t), [t]);
   // The inventory row counts the header's organization; the drawer lists the same
   // organization's devices, so the number clicked is the number shown (#14312).

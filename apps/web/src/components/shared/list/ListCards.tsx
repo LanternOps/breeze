@@ -38,7 +38,7 @@ const TICKED_CARD = 'group-data-ticked/card:ring-2 group-data-ticked/card:ring-p
 
 /** A card has room below: the name of the customer wraps there and is read whole, in every list. */
 const WHOLE_NAME = '[&_.truncate]:line-clamp-none [&_.truncate]:whitespace-normal [&_.truncate]:[word-break:normal] [&_.truncate]:[overflow-wrap:anywhere] [&_.rounded-full:has(.truncate)]:rounded-lg';
-const wholeName = (column: { id: string }) => (column.id === 'organization' || column.id === 'org' ? WHOLE_NAME : undefined);
+const wholeName = (column: { id: string }) => (column.id === 'organization' || column.id === 'org' || column.id === 'owner' ? WHOLE_NAME : undefined);
 
 /** Splits columns by card role; with no `title` column, the first column is the title. */
 function placeColumns<Row>(columns: readonly ListColumn<Row>[]) {

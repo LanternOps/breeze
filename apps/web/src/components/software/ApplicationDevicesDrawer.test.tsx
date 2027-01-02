@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import '@/lib/i18n';
+import { i18n, loadLocale } from '@/lib/i18n';
 import { json, serveDeviceList, summary, uuid } from '../devices/list/deviceListTestKit';
 import { useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
@@ -42,6 +42,20 @@ describe('ApplicationDevicesDrawer', () => {
     useAuthStore.setState({
       user: { id: 'u1', email: 'u@example.test', name: 'U', permissions: [{ resource: '*', action: '*' }] },
     } as never);
+  });
+
+  it('names its own columns in the language of the page, also when that is chosen after the list was drawn', async () => {
+    await loadLocale('de-DE');
+    serveDeviceList(listFetch, () => ({ rows: [withSoftware(1, ['124.0.1'])], total: 1 }));
+    render(<ApplicationDevicesDrawer softwareName="Chrome" vendor="Google LLC" onClose={() => {}} />);
+    expect(await screen.findByRole('columnheader', { name: /^Removal/ })).toBeInTheDocument();
+    await act(() => i18n.changeLanguage('de-DE'));
+    try {
+      expect(screen.getByRole('columnheader', { name: /^Deinstallation|^Entfern/ })).toBeInTheDocument();
+      expect(screen.queryByRole('columnheader', { name: /^Removal/ })).toBeNull();
+    } finally {
+      await act(() => i18n.changeLanguage('en'));
+    }
   });
 
   it('asks for the software projection and the installed preset, and draws a Version column', async () => {
