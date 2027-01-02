@@ -884,7 +884,8 @@
     },
     "resolve": {
       "noteLabel": "Resolution note (visible to requester)",
-      "submit": "Resolve ticket"
+      "submit": "Resolve ticket",
+      "timerRunning": "Your timer is still running on this ticket. Resolving does not stop it."
     },
     "pending": {
       "reasonLabel": "What are you waiting on? (optional)",

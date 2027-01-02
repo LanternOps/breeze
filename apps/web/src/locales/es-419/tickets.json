@@ -884,7 +884,8 @@
     },
     "resolve": {
       "noteLabel": "Nota de resolución (visible para el solicitante)",
-      "submit": "Resolver ticket"
+      "submit": "Resolver ticket",
+      "timerRunning": "Su cronómetro sigue en marcha en este ticket. Resolverlo no lo detiene."
     },
     "pending": {
       "reasonLabel": "¿A qué está esperando? (opcional)",

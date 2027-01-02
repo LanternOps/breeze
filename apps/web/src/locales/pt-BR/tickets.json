@@ -884,7 +884,8 @@
     },
     "resolve": {
       "noteLabel": "Nota de resolução (visível para o solicitante)",
-      "submit": "Resolver chamado"
+      "submit": "Resolver chamado",
+      "timerRunning": "Seu cronômetro ainda está em andamento neste chamado. Resolver não o interrompe."
     },
     "pending": {
       "reasonLabel": "O que você está aguardando? (opcional)",

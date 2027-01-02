@@ -15,6 +15,7 @@ import TicketQuickTimeEntry from './TicketQuickTimeEntry';
 import type { TicketDetail } from './ticketConfig';
 import type { AssistLive } from './useAssistLive';
 import { usePermissions } from '../../lib/permissions';
+import { askToStopTimer, useRunningTimer } from '../../lib/timerActions';
 import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 
 export interface ResolveFormState {
@@ -59,9 +60,13 @@ interface Props {
   zoneRef?: Ref<HTMLDivElement>;
 }
 
-function ResolveForm({ note, noteRef, onCancel, onSubmit }: ResolveFormState) {
+const OPEN_WORK_ID = 'resolve-open-work';
+
+function ResolveForm({ ticket, note, noteRef, onCancel, onSubmit }: ResolveFormState & { ticket: TicketDetail }) {
   const { t } = useTranslation('tickets');
+  const { can } = usePermissions();
   const value = useStore(note);
+  const timerHere = useRunningTimer()?.ticketId === ticket.id;
   return (
     <div className="rounded-md border p-3" data-testid="ticket-workbench-resolve-form">
       <label className="text-xs font-medium" htmlFor="resolve-note">{t('ticketWorkbench.resolve.noteLabel')}</label>
@@ -71,9 +76,30 @@ function ResolveForm({ note, noteRef, onCancel, onSubmit }: ResolveFormState) {
         value={value}
         onChange={(e) => note.setState(e.target.value)}
         rows={3}
+        aria-describedby={timerHere ? OPEN_WORK_ID : undefined}
         className="mt-1 w-full rounded-md border bg-background px-2 py-1.5 text-sm"
         data-testid="ticket-workbench-resolve-note"
       />
+      {/* What resolving leaves as it is. */}
+      <div id={OPEN_WORK_ID} className="mt-1 space-y-1 text-xs empty:hidden">
+        {timerHere && (
+          <div className="flex flex-wrap items-center gap-x-2" data-testid="ticket-resolve-timer">
+            <p>{t('ticketWorkbench.resolve.timerRunning')}</p>
+            {can('time_entries', 'write') && (
+              <button
+                type="button"
+                // The button goes with the timer: the note gets the focus back.
+                onClick={(event) => askToStopTimer(noteRef.current ?? event.currentTarget)}
+                aria-haspopup="dialog"
+                className="rounded px-1 py-0.5 font-medium text-primary-ink hover:underline"
+                data-testid="ticket-resolve-stop-timer"
+              >
+                {t('ticketTimeBilling.stopTimer')}
+              </button>
+            )}
+          </div>
+        )}
+      </div>
       <div className="mt-1.5 flex justify-end gap-2">
         <button type="button" onClick={onCancel} className="rounded-md border px-3 py-1.5 text-sm hover:bg-muted" data-testid="ticket-workbench-resolve-cancel">{t('common:actions.cancel')}</button>
         <button
@@ -237,7 +263,7 @@ export default function TicketComposerZone({
           <TicketQuickTimeEntry key={ticket.id} ticketId={ticket.id} testIdPrefix="ticket-log-time" onLogged={(_logged, stillOpen) => { if (stillOpen) setLogTimeOpen(false); }} />
         </section>
       )}
-      {resolve.open && <ResolveForm {...resolve} />}
+      {resolve.open && <ResolveForm {...resolve} ticket={ticket} />}
       {pending.open && <PendingForm {...pending} />}
     </>
   );

@@ -884,7 +884,8 @@
     },
     "resolve": {
       "noteLabel": "Çözüm notu (talep sahibi tarafından görülebilir)",
-      "submit": "Bileti çözümle"
+      "submit": "Bileti çözümle",
+      "timerRunning": "Zamanlayıcınız bu bilette hâlâ çalışıyor. Bileti çözümlemek onu durdurmaz."
     },
     "pending": {
       "reasonLabel": "Ne bekliyorsunuz? (isteğe bağlı)",

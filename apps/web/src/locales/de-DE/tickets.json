@@ -884,7 +884,8 @@
     },
     "resolve": {
       "noteLabel": "Lösungsvermerk (sichtbar für den Antragsteller)",
-      "submit": "Ticket lösen"
+      "submit": "Ticket lösen",
+      "timerRunning": "Ihr Timer läuft noch auf diesem Ticket. Das Lösen stoppt ihn nicht."
     },
     "pending": {
       "reasonLabel": "Wartegrund (optional)",

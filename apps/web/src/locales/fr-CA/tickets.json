@@ -884,7 +884,8 @@
     },
     "resolve": {
       "noteLabel": "Note de résolution (visible pour le demandeur)",
-      "submit": "Résoudre le billet"
+      "submit": "Résoudre le billet",
+      "timerRunning": "Votre minuteur est toujours en cours sur ce billet. La résolution ne l’arrête pas."
     },
     "pending": {
       "reasonLabel": "Qu’attendez-vous ? (optionnel)",
