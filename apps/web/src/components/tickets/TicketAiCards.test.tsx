@@ -39,6 +39,7 @@ describe('TicketAiCards reply card', () => {
   it('review mode shows Send as AI assistant with recipient and disclosure; draft mode does not', () => {
     const { sendAiDraftAsAi, sendAiDraft } = renderCards(draftWith(reviewState));
     const button = screen.getByTestId('ticket-ai-draft-reply-send-as-ai');
+    expect(button.closest('.print\\:hidden')).not.toBeNull(); // An answer that nobody sent is not on paper.
     expect(button).toHaveTextContent('Send as AI assistant');
     expect(button).toBeEnabled();
     expect(screen.getByTestId('ticket-ai-draft-reply-recipient')).toHaveTextContent('To: pat@customer.example');

@@ -26,7 +26,7 @@ const NAV_BUTTON =
 export function TicketFocusStrip({ tabLabel, position, onBack, onPrevious, onNext, canPrevious, canNext, previousStop, nextStop }: StripProps) {
   const { t } = useTranslation('tickets');
   return (
-    <nav className="flex shrink-0 items-center gap-2 border-b px-4 pb-2" aria-label={t('ticketFocus.navLabel')} data-testid="ticket-focus-strip">
+    <nav className="flex shrink-0 items-center gap-2 border-b px-4 pb-2 print:hidden" aria-label={t('ticketFocus.navLabel')} data-testid="ticket-focus-strip">
       <button
         type="button"
         onClick={onBack}

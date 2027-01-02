@@ -298,6 +298,7 @@ describe('TicketWorkbench focus layout — below 1024px', () => {
     expect(root).toHaveClass('overflow-y-auto');
     expect(screen.getByTestId('ticket-workbench-tabs')).toHaveClass('sticky', 'top-0');
     const zone = screen.getByTestId('ticket-composer-zone');
+    expect(zone).toHaveClass('print:hidden');
     expect(zone).toHaveClass('sticky', 'bottom-0');
   });
 

@@ -67,7 +67,7 @@ describe('the frame of a page on paper', () => {
 describe('the content of a page on paper', () => {
   /** What the print rules say about one element of a page: the last rule that meets it wins here. */
   const printed = (html: string, property: string) => {
-    document.body.innerHTML = `<main data-frame="page">${html}</main>`;
+    document.body.innerHTML = html.includes('<main') ? html : `<main data-frame="page">${html}</main>`;
     const target = document.querySelector('[data-target]')!;
     return [...css.replace(/^\s*@media print \{/, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)]
       .filter(([, selector]) => target.matches(selector!.trim()))
@@ -98,6 +98,17 @@ describe('the content of a page on paper', () => {
     const page = (title: string, paper: string) => `<h1 ${title}>Q-1</h1><div><button>PDF</button><div data-print-alone><header ${paper}>A</header></div></div>`;
     expect(printed(page('data-target', ''), 'display')).toBe('none');
     expect(printed(page('', 'data-target'), 'display')).toBeUndefined();
+  });
+
+  it('the boxes of a page that shares the height of the window are as high as what they hold', () => {
+    const ticket = (thread: string, details: string) => `<div data-print="whole" class="h-full" style="height: 600px"><div class="min-h-0"><div class="min-h-60 basis-0 overflow-y-auto" ${thread}>all comments</div><aside class="min-h-60 contain-size" ${details}></aside></div></div>`;
+    expect(printed(ticket('data-target', ''), 'display')).toBe('block');
+    expect(printed(ticket('data-target', ''), 'height')).toBe('auto !important');
+    expect(printed(ticket('data-target', ''), 'min-height')).toBe('0');
+    expect(printed(ticket('', 'data-target'), 'contain')).toBe('none');
+    // The part that is not open stays closed, and so does what is not for paper.
+    expect(printed(ticket('', 'hidden data-target'), 'display')).toBeUndefined();
+    expect(printed('<div data-print="whole"><div class="min-h-0 print:hidden" data-target></div></div>', 'display')).toBeUndefined();
   });
 
   it('a compact or dense page has the same distances, which its rules would force with !important', () => {

@@ -131,4 +131,16 @@
     border: 0;
     border-radius: 0;
   }
+
+  /* A page whose boxes share the height of the window (`data-print="whole"`, the
+     open ticket): on paper each is as high as what it holds, one below the other. */
+  [data-print='whole'],
+  [data-print='whole'] :is([class*='min-h-0'], [class*='min-h-60'], [class*='basis-'], [class*='h-full'], [class*='overflow-y-auto']):not([hidden], [hidden] *, button, button *, [class*='print:hidden']) {
+    display: block;
+    width: auto;
+    height: auto !important;
+    min-height: 0;
+    contain: none;
+    overflow: visible;
+  }
 }
