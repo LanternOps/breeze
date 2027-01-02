@@ -471,6 +471,7 @@ baseline and fails only on new ones:
   enforced by `no-new-network-asset-tables.test.ts`;
 - no new local dash for a missing value (rule 15): use `MissingValue`; enforced by
   `no-local-missing-value.test.ts`;
+- no page that loads for ever, stays silent or shows technical text after one of its reads was refused: enforced in a real browser by `e2e-tests/narrow-windows/refused-reads.spec.ts` (`docs/agents/testing.md`);
 - every page is in the nav registry or redirects (rule 11).
 
 Rules 3, 5 to 10 and 15 need a person or a browser run. They belong in the
