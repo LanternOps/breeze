@@ -229,7 +229,11 @@ export function useUnattestedRestoreStepUp(): {
         if (live.current) setError(t('unattestedRestoreStepUp.failed'));
       }
     } finally {
-      if (live.current) setBusy(false);
+      if (live.current) {
+        setBusy(false);
+        // A code counts once: pressing Enter again must not send it a second time.
+        setCode('');
+      }
     }
   };
 

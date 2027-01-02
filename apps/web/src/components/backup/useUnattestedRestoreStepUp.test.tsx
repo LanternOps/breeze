@@ -157,6 +157,29 @@ describe('useUnattestedRestoreStepUp', () => {
     expect(restoreBodies()).toEqual([{ snapshotId: 's' }, { snapshotId: 's', stepUpGrant: 'grant-1' }]);
   });
 
+  it('does not send a refused code a second time when Enter is pressed again (SB4)', async () => {
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/backup/restore') return json(stepUpBody('mfa'), 403);
+      if (url === '/users/me') return json({ mfaMethod: 'totp' });
+      if (url === '/auth/passkeys') return json([]);
+      if (url === '/auth/mfa/step-up') return json({ error: 'The code is wrong.' }, 400);
+      return json({}, 404);
+    });
+
+    render(<Harness />);
+    fireEvent.click(screen.getByText('Start restore'));
+    const field = await screen.findByTestId('unattested-restore-stepup-code');
+    fireEvent.change(field, { target: { value: '123456' } });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    await screen.findByRole('alert');
+    await waitFor(() => expect(field).not.toHaveAttribute('readonly'));
+    fireEvent.keyDown(field, { key: 'Enter' });
+
+    expect(fetchMock.mock.calls.filter(([url]) => url === '/auth/mfa/step-up')).toHaveLength(1);
+    expect(field).toHaveValue('');
+  });
+
   it('on a deployment without two-factor authentication, an explicit confirmation resubmits the restore', async () => {
     let restoreCalls = 0;
     fetchMock.mockImplementation(async (input) => {
