@@ -1,5 +1,6 @@
 import * as SecureStore from 'expo-secure-store';
 import type { ApprovalRequest } from './approvals';
+import { serverNowMs } from './serverClock';
 
 export const APPROVAL_CACHE_KEY = 'breeze.approvals.cache.v1';
 const KEY = APPROVAL_CACHE_KEY;
@@ -39,7 +40,9 @@ export async function readCachedApprovals(): Promise<ApprovalRequest[]> {
   if (!raw) return [];
   try {
     const parsed = JSON.parse(raw) as ApprovalRequest[];
-    return parsed.filter((a) => new Date(a.expiresAt).getTime() > Date.now());
+    // The clock the approvals on screen are measured with (ApprovalExpiry).
+    const now = serverNowMs().ms;
+    return parsed.filter((a) => new Date(a.expiresAt).getTime() > now);
   } catch (err) {
     console.warn('[approvalCache] corrupt cache, resetting', err);
     await clearApprovalCache();
