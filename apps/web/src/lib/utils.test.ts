@@ -84,6 +84,8 @@ describe('in another language', () => {
     [new DOMException('signal timed out', 'TimeoutError'), 'Innerhalb der Zeitgrenze kam keine Antwort. Versuchen Sie es erneut.'],
     [new DOMException('The operation was aborted.', 'AbortError'), 'Ein unerwarteter Fehler ist aufgetreten. Bitte versuchen Sie es erneut.'],
     [new TypeError('Load failed'), 'Netzwerkfehler – prüfen Sie Ihre Verbindung und versuchen Sie es erneut.'],
+    [new TypeError('The Internet connection appears to be offline.'), 'Netzwerkfehler – prüfen Sie Ihre Verbindung und versuchen Sie es erneut.'],
+    [new Error('The Internet connection appears to be offline.'), 'Netzwerkfehler – prüfen Sie Ihre Verbindung und versuchen Sie es erneut.'],
     [new TypeError('NetworkError when attempting to fetch resource.'), 'Netzwerkfehler – prüfen Sie Ihre Verbindung und versuchen Sie es erneut.'],
     [new TypeError("Cannot read properties of undefined (reading 'map')"), 'Ein unerwarteter Fehler ist aufgetreten. Bitte versuchen Sie es erneut.'],
     [new SyntaxError('The string did not match the expected pattern.'), 'Vom Server wurde eine ungültige Antwort erhalten.'],

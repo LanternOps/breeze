@@ -59,7 +59,7 @@ const STATUS_LINE = /^(?:HTTP )?([45]\d\d)(?: (?:[A-Z].*|.{0,16}))?$|^Request fa
 const UNREADABLE = /^(?:Malformed response body|Unexpected response shape)\b/;
 
 /** What browsers say when a request got no answer, or lost it half way. */
-const NO_ANSWER = /^Failed to fetch$|NetworkError|^Load failed$|^fetch failed$|^network error$|connection was lost/i;
+const NO_ANSWER = /^Failed to fetch$|NetworkError|^Load failed$|^fetch failed$|^network error$|connection was lost|connection appears to be offline/i;
 
 /** Errors of the browser and of the code. Their text is for a developer. */
 const TECHNICAL = new Set(['TypeError', 'RangeError', 'ReferenceError', 'AbortError']);
