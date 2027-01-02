@@ -125,7 +125,7 @@ describe("GoogleWorkspaceIntegration", () => {
     ).not.toBeInTheDocument();
     // A connection may be stored behind the failure: no form, only Retry.
     expect(screen.queryByRole("button", { name: /Save & verify/i })).not.toBeInTheDocument();
-    expect(screen.queryByText("Inactive")).toBeNull();
+    expect(screen.queryByText("Not connected")).toBeNull();
     expect(screen.queryByPlaceholderText("example.com")).toBeNull();
     fetchWithAuthMock.mockResolvedValue(makeResponse(CONNECTED));
     fireEvent.click(screen.getByTestId("google-workspace-load-error-retry"));
@@ -209,6 +209,22 @@ describe("GoogleWorkspaceIntegration", () => {
     expect(rendered.split(",")).toContain("openid");
     expect(rendered).toContain("https://www.googleapis.com/auth/userinfo.email");
     expect(rendered).not.toContain("gmail.modify");
+  });
+
+  it("says Not connected for a connection that was never made and for one that was removed", async () => {
+    fetchWithAuthMock.mockResolvedValue(makeResponse({ connected: false }));
+    const { unmount } = render(<GoogleWorkspaceIntegration />);
+    expect(await screen.findByText("Not connected")).toBeInTheDocument();
+    expect(screen.queryByText("Inactive")).toBeNull();
+    unmount();
+
+    fetchWithAuthMock.mockResolvedValue(makeResponse(CONNECTED));
+    render(<GoogleWorkspaceIntegration />);
+    fireEvent.click(await screen.findByRole("button", { name: "Disconnect" }));
+    expect(screen.queryByText("Not connected")).toBeNull();
+    fireEvent.click(screen.getByTestId("google-workspace-disconnect-confirm"));
+    expect(await screen.findByText("Not connected")).toBeInTheDocument();
+    expect(screen.queryByText("Inactive")).toBeNull();
   });
 
   it("acts on the organization it was read for, and drops it as soon as another one is chosen", async () => {

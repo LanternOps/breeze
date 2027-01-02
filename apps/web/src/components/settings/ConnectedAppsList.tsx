@@ -227,14 +227,8 @@ export default function ConnectedAppsList() {
     return <p className="text-sm text-muted-foreground">{t('connectedAppsList.redirectingToSignIn')}</p>;
   }
 
-  if (status.kind === 'disabled') {
-    return (
-      <div className="rounded-md border border-dashed bg-muted/30 p-8 text-center" role="status">
-        <p className="text-sm font-medium">{t('connectedAppsList.notEnabledTitle')}</p>
-        <p className="mt-1 text-sm text-muted-foreground">{t('connectedAppsList.notEnabledBody')}</p>
-      </div>
-    );
-  }
+  // The card with the server address, above this list, says that the server has no OAuth.
+  if (status.kind === 'disabled') return null;
 
   const failure = (message: string) => <ErrorState message={message} onRetry={() => void load()} testId="connected-apps-error" retryTestId="connected-apps-retry" />;
 

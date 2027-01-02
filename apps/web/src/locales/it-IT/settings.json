@@ -6219,8 +6219,6 @@
     "lastUsed": "Ultimo utilizzo",
     "never": "Mai",
     "requestFailed": "Richiesta non riuscita ({{status}})",
-    "notEnabledTitle": "Le app connesse non sono abilitate su questo server",
-    "notEnabledBody": "MCP OAuth è disabilitato su questo server. Imposta MCP_OAUTH_ENABLED=true e riavvia l'API per consentire le app connesse.",
     "revokeConfirm": "Revocare l'accesso per {{name}}? Il relativo token di accesso smetterà di funzionare entro 10 minuti.",
     "revokeConfirmPeople_one": "Revocare l'accesso per {{name}}? È usata da: {{people}}. L'accesso tramite questa app terminerà entro 10 minuti e questa persona dovrà autorizzarla di nuovo per continuare a usarla.",
     "revokeConfirmPeople_other": "Revocare l'accesso per {{name}}? È usata da: {{people}}. L'accesso tramite questa app terminerà entro 10 minuti e ogni persona dovrà autorizzarla di nuovo per continuare a usarla.",

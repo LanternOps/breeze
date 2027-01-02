@@ -273,7 +273,10 @@
     "mcp": {
       "connecting": "Bir yapay zeka temsilcisine mi bağlanıyorsunuz?",
       "title": "AI temsilcinizi buraya yönlendirin",
-      "description": "Bu URL'yi MCP istemcinize (Claude.ai, ChatGPT, Cursor,…) yapıştırın. Bağlantıyı OAuth aracılığıyla yetkilendirmek için buraya geri gönderileceksiniz. Bir API anahtarını mı tercih edersiniz? ai:read/ai:write kapsamıyla bir X-API-Key başlığı gönderin."
+      "description": "Bu URL'yi MCP istemcinize (Claude.ai, ChatGPT, Cursor,…) yapıştırın. Bağlantıyı OAuth aracılığıyla yetkilendirmek için buraya geri gönderileceksiniz. Bir API anahtarını mı tercih edersiniz? ai:read/ai:write kapsamıyla bir X-API-Key başlığı gönderin.",
+      "oauthOff": "Yapay zekâ programları burada henüz oturum açamıyor: bu sunucuda OAuth ile oturum açma kapalı. Sunucu yöneticinizden açmasını isteyin.",
+      "oauthOffAdmin": "Yapay zekâ programları burada henüz oturum açamıyor: bu sunucuda OAuth ile oturum açma kapalı. Açmak için API sunucusunda <code>{{setting}}</code> ayarlayın; başka nelerin gerektiği belgelerin “MCP Server” sayfasında yazar.",
+      "checkFailed": "Yapay zekâ programlarının bu sunucuda oturum açıp açamadığı kontrol edilemedi"
     },
     "progress": {
       "count": "{{current}} / {{total}}",

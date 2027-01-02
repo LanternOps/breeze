@@ -6229,8 +6229,6 @@
     "lastUsed": "Zuletzt verwendet",
     "never": "Nie",
     "requestFailed": "Anfrage fehlgeschlagen ({{status}})",
-    "notEnabledTitle": "Verbundene Apps sind auf diesem Server nicht aktiviert",
-    "notEnabledBody": "MCP OAuth ist auf diesem Server deaktiviert. Setzen Sie MCP_OAUTH_ENABLED=true und starten Sie die API neu, um verbundene Apps zuzulassen.",
     "revokeConfirm": "Zugriff für {{name}} entziehen? Ihr Zugriffstoken wird innerhalb von 10 Minuten nicht mehr funktionieren.",
     "revokeConfirmPeople_one": "Zugriff für {{name}} widerrufen? Die App wird verwendet von: {{people}}. Der Zugriff über diese App endet innerhalb von 10 Minuten. Zur weiteren Nutzung muss diese Person sie erneut autorisieren.",
     "revokeConfirmPeople_other": "Zugriff für {{name}} widerrufen? Die App wird verwendet von: {{people}}. Der Zugriff über diese App endet innerhalb von 10 Minuten. Zur weiteren Nutzung muss sie jede dieser Personen erneut autorisieren.",

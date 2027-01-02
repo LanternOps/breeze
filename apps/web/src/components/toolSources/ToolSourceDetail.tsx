@@ -9,7 +9,9 @@ import { navigateTo } from '../../lib/navigation';
 import { formatDateTime } from '../../lib/dateTimeFormat';
 import type { StatusPillRole } from '../billing/shared/statusPillRoles';
 import { RecordPage, type RecordHeaderSpec, type RecordStatus } from '../shared/record';
-import { loadErrorFromThrown } from '../shared/states';
+import { loadErrorFromThrown, StateRegion } from '../shared/states';
+import { useStateRegion } from '../shared/states/StateRegion';
+import { STATE_BUTTON } from '../shared/states/stateButton';
 import {
   deleteToolSource,
   discoverToolSource,
@@ -28,12 +30,22 @@ const HOME_HREF = '/settings/tool-sources';
 
 const STATUS_ROLE: Record<ToolSourceDto['status'], StatusPillRole> = { active: 'success', error: 'danger', disabled: 'neutral' };
 
+/** The pauses between two reads while a re-discovery is waited for: a minute in all. */
+const REDISCOVERY_PAUSES = Array<number>(20).fill(3000);
+/** The same for the discovery of a source that was just added: less and less often, four minutes in all. */
+const FIRST_DISCOVERY_PAUSES = [2, 3, 4, 6, 9, 13, 20, 30, 30, 30, 30, 30, 33].map((seconds) => seconds * 1000);
+/** A source this old was not just added. Generous: the clock here is compared with the one of the server. */
+const JUST_ADDED_MS = 10 * 60_000;
+
+/** `last_error` of a source that works, before the names of its tools that are gone (`services/toolSources/discovery.ts`). */
+const REMOVED_TOOLS_NOTE = 'enabled tools removed by re-discovery: ';
+
 /**
  * One tool source: its connection facts, its discovered tools, and the
  * lifecycle actions (re-discover, edit, delete). Discovery is asynchronous
- * (a BullMQ job), so after queueing one the page polls the source row until
- * its `lastDiscoveredAt` moves — otherwise the tool list silently stays stale
- * and the button reads as a no-op.
+ * (a BullMQ job), so after queueing one, and on a source that was just added,
+ * the page polls the source row until its `lastDiscoveredAt` moves — otherwise
+ * the tool list silently stays stale and the button reads as a no-op.
  */
 export default function ToolSourceDetail({ sourceId }: { sourceId: string }) {
   // Keyed: a discovery, a form or an answer of one source never passes to the next.
@@ -49,7 +61,11 @@ function ToolSourceRecord({ sourceId }: { sourceId: string }) {
   // The source as it was when the form opened: what is typed stays, whatever is read meanwhile.
   const [editing, setEditing] = useState<ToolSourceDto | null>(null);
   const [testing, setTesting] = useState<ToolSourceToolDto | null>(null);
-  const [discovering, setDiscovering] = useState(false);
+  // The discovery that the page waits for: the one of a source that was just added, or one that was asked for here.
+  const [waiting, setWaiting] = useState<'first' | 'asked' | null>(null);
+  const discovering = waiting === 'asked';
+  // The first discovery ended while the page waited for it.
+  const [found, setFound] = useState(false);
   // The page is loaded, but reading it again failed.
   const [refreshFailed, setRefreshFailed] = useState(false);
   // The source as it was when a discovery started that has not ended within the poll.
@@ -67,7 +83,7 @@ function ToolSourceRecord({ sourceId }: { sourceId: string }) {
     toolsFrom.current = reads.current;
     setTools(change);
   }, []);
-  // The re-discover poll below runs for up to a minute. Without this the loop
+  // The poll below runs for some minutes. Without this the loop
   // keeps setting state (and issuing requests) after the user has navigated
   // away — a leak whose only symptom in production is a React warning.
   const mounted = useRef(true);
@@ -109,7 +125,7 @@ function ToolSourceRecord({ sourceId }: { sourceId: string }) {
         setSource(null);
         setEditing(null);
         setTesting(null);
-        setDiscovering(false);
+        setWaiting(null);
         setPendingSince(null);
       }
       // One failed read must not take away a page that is already there.
@@ -128,11 +144,45 @@ function ToolSourceRecord({ sourceId }: { sourceId: string }) {
     void load();
   }, [load]);
 
+  /** Reads the source until the discovery that runs since `before` has ended, or the pauses are used up. */
+  const waitForDiscovery = useCallback(async (before: ToolSourceDto, kind: 'first' | 'asked') => {
+    const mine = ++wait.current;
+    setPendingSince(null);
+    setFound(false);
+    setWaiting(kind);
+    let ended = false;
+    // Bounded on purpose: a job that never ends would otherwise keep the poll
+    // going for the life of the tab.
+    for (const pause of kind === 'first' ? FIRST_DISCOVERY_PAUSES : REDISCOVERY_PAUSES) {
+      await new Promise((resolve) => setTimeout(resolve, pause));
+      if (!mounted.current || mine !== wait.current) return;
+      const refreshed = await load();
+      if (!mounted.current || mine !== wait.current) return;
+      ended = refreshed !== null && discoveryEnded(before, refreshed);
+      if (!ended) continue;
+      // The source and its tools are two requests: the tools can have been answered before the discovery saved them.
+      if (refreshed?.lastDiscoveredAt !== before.lastDiscoveredAt) {
+        await load();
+        if (!mounted.current || mine !== wait.current) return;
+        setFound(before.lastDiscoveredAt === null);
+      }
+      break;
+    }
+    setWaiting(null);
+    if (!ended) setPendingSince(before);
+  }, [load]);
+
+  // A source that was just added: its first discovery is queued, and nobody pressed a button for it.
+  useEffect(() => {
+    if (!source || source.status !== 'active' || source.lastDiscoveredAt || waiting || pendingSince) return;
+    if (Date.now() - Date.parse(source.updatedAt) > JUST_ADDED_MS) setPendingSince(source);
+    else void waitForDiscovery(source, 'first');
+  }, [source, waiting, pendingSince, waitForDiscovery]);
+
   const rediscover = async () => {
     if (!source) return;
     const before = source;
-    const mine = ++wait.current;
-    setPendingSince(null);
+    const asked = wait.current;
     try {
       const result = await runClientAction(() => discoverToolSource(fetchWithAuth, sourceId), {
         errorFallback: t('toasts.discoveryFailed'),
@@ -146,22 +196,8 @@ function ToolSourceRecord({ sourceId }: { sourceId: string }) {
       handleActionError(err, t('toasts.discoveryFailed'));
       return;
     }
-    if (mine !== wait.current) return;
-    // Poll for up to ~60s. Bounded on purpose: a job that never ends would
-    // otherwise keep the poll going for the life of the tab.
-    setDiscovering(true);
-    let ended = false;
-    for (let attempt = 0; attempt < 20; attempt += 1) {
-      await new Promise((resolve) => setTimeout(resolve, 3000));
-      if (!mounted.current || mine !== wait.current) return;
-      const refreshed = await load();
-      if (mine !== wait.current) return;
-      ended = refreshed !== null && discoveryEnded(before, refreshed);
-      if (ended) break;
-    }
-    if (!mounted.current) return;
-    setDiscovering(false);
-    if (!ended) setPendingSince(before);
+    if (asked !== wait.current) return;
+    await waitForDiscovery(before, 'asked');
   };
 
   const remove = async () => {
@@ -174,6 +210,14 @@ function ToolSourceRecord({ sourceId }: { sourceId: string }) {
     } catch (err) {
       handleActionError(err, t('toasts.deleteFailed'));
     }
+  };
+
+  /** What stands in the place of the tools while no discovery has ended; null once one has. */
+  const firstDiscovery = (record: ToolSourceDto): 'looking' | 'unfinished' | null => {
+    if (record.lastDiscoveredAt || tools.length > 0) return null;
+    if (waiting) return 'looking';
+    if (pendingSince && !discoveryEnded(pendingSince, record)) return 'unfinished';
+    return record.status === 'active' ? 'looking' : null;
   };
 
   const header = (record: ToolSourceDto): RecordHeaderSpec<ToolSourceDto> => ({
@@ -197,7 +241,9 @@ function ToolSourceRecord({ sourceId }: { sourceId: string }) {
       record.status === 'error' && record.lastError && (
         <p data-testid="tool-source-last-error" className="text-sm text-destructive [overflow-wrap:anywhere]">{record.lastError}</p>
       ),
-      pendingSince && !discovering && !discoveryEnded(pendingSince, record) && (
+      record.status === 'active' && <RemovedTools key="removed" note={record.lastError} />,
+      // Before the first discovery the place of the tools says it.
+      pendingSince && !waiting && record.lastDiscoveredAt && !discoveryEnded(pendingSince, record) && (
         <p role="status" data-testid="tool-source-still-discovering" className="rounded-md border bg-muted/40 p-3 text-sm">
           {t('detail.stillDiscovering')}{' '}
           <button type="button" data-testid="tool-source-check-again" className="font-medium text-primary hover:underline" onClick={() => void load()}>
@@ -260,20 +306,34 @@ function ToolSourceRecord({ sourceId }: { sourceId: string }) {
         header={header}
         body={(record) => (
           <>
-            <section className="space-y-2">
-              <h2 className="text-sm font-medium">{t('tools.heading')}</h2>
-              <DiscoveredToolsTable
-                sourceId={sourceId}
-                kind={record.kind}
-                tools={tools}
-                canChange={mayChange(record)}
-                updateTools={updateTools}
-                onChanged={() => {
-                  if (!refused.current) void load();
-                }}
-                onTest={(tool) => setTesting(tool)}
-              />
-            </section>
+            <StateRegion label={t('tools.heading')}>
+              <section className="space-y-2">
+                <h2 className="text-sm font-medium">{t('tools.heading')}</h2>
+                <p role="status" className="sr-only" data-testid="tools-announcement">
+                  {firstDiscovery(record) === 'looking' && t('detail.looking')}
+                  {firstDiscovery(record) === 'unfinished' && t('detail.unfinished')}
+                  {found && t('detail.found', { count: tools.length })}
+                </p>
+                {firstDiscovery(record) ? (
+                  <FirstDiscovery
+                    state={firstDiscovery(record)}
+                    onLookAgain={() => void waitForDiscovery(record, 'first')}
+                  />
+                ) : (
+                  <DiscoveredToolsTable
+                    sourceId={sourceId}
+                    kind={record.kind}
+                    tools={tools}
+                    canChange={mayChange(record)}
+                    updateTools={updateTools}
+                    onChanged={() => {
+                      if (!refused.current) void load();
+                    }}
+                    onTest={(tool) => setTesting(tool)}
+                  />
+                )}
+              </section>
+            </StateRegion>
             <SkippedOperations summary={record.lastDiscoverySummary ?? null} />
           </>
         )}
@@ -284,12 +344,13 @@ function ToolSourceRecord({ sourceId }: { sourceId: string }) {
           {(form) => <ToolSourceForm
             {...form}
             source={editing}
-            onSaved={(saved) => {
+            onSaved={(saved, startsDiscovery) => {
               if (refused.current) return;
               sourceFrom.current = reads.current;
               setSource(saved);
               setStatus('ready');
               setEditing(null);
+              if (startsDiscovery) void waitForDiscovery(saved, 'asked');
             }}
           />}
         </ToolSourceDialog>
@@ -297,6 +358,48 @@ function ToolSourceRecord({ sourceId }: { sourceId: string }) {
 
       {testing && <ToolTestDrawer sourceId={sourceId} tool={testing} onClose={() => setTesting(null)} />}
     </div>
+  );
+}
+
+/** In the place of the tools, while the discovery of a source that was just added has not ended. */
+function FirstDiscovery({ state, onLookAgain }: { state: 'looking' | 'unfinished' | null; onLookAgain: () => void }) {
+  const { t } = useTranslation('toolSources');
+  const region = useStateRegion();
+  const box = 'rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground';
+  // The text is hidden from screen readers here: the status line above the box says it to them.
+  // `data-state-loading` keeps the focus of "Look again" in the region until there is an answer.
+  if (state === 'looking') return <p data-testid="tools-looking" data-state-loading="" aria-hidden="true" className={box}>{t('detail.looking')}</p>;
+  return (
+    <div data-testid="tools-unfinished" className={box}>
+      <p aria-hidden="true">{t('detail.unfinished')}</p>
+      <button
+        type="button"
+        data-testid="tools-look-again"
+        data-state-retry=""
+        className={`${STATE_BUTTON} mt-3`}
+        onClick={(event) => {
+          region?.retryStarted(event.currentTarget);
+          onLookAgain();
+        }}
+      >
+        {t('detail.lookAgain')}
+      </button>
+    </div>
+  );
+}
+
+/** The enabled tools that the last discovery no longer found. They are off; the source works. */
+function RemovedTools({ note }: { note: string | null }) {
+  const { t } = useTranslation('toolSources');
+  if (!note?.startsWith(REMOVED_TOOLS_NOTE)) return null;
+  const names = note.slice(REMOVED_TOOLS_NOTE.length).split(', ');
+  return (
+    <section data-testid="tool-source-removed-tools" className="space-y-1 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm">
+      <p>{t('detail.removedTools', { count: names.length })}</p>
+      <ul className="list-disc pl-5 font-mono text-xs">
+        {names.map((name) => <li key={name} className="break-all">{name}</li>)}
+      </ul>
+    </section>
   );
 }
 

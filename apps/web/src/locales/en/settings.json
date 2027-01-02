@@ -6229,8 +6229,6 @@
     "lastUsed": "Last used",
     "never": "Never",
     "requestFailed": "Request failed ({{status}})",
-    "notEnabledTitle": "Connected apps are not enabled on this server",
-    "notEnabledBody": "MCP OAuth is disabled on this server. Set MCP_OAUTH_ENABLED=true and restart the API to allow connected apps.",
     "revokeConfirm": "Revoke access for {{name}}? Their access token will stop working within 10 minutes.",
     "revokeConfirmPeople_one": "Revoke access for {{name}}? It is used by {{people}}. Access through this app stops within 10 minutes, and this person must authorize it again to go on.",
     "revokeConfirmPeople_other": "Revoke access for {{name}}? It is used by {{people}}. Access through this app stops within 10 minutes, and each of them must authorize it again to go on.",
