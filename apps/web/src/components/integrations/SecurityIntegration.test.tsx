@@ -26,6 +26,11 @@ vi.mock("../../lib/authScope", () => ({
   useJwtClaims: () => ({ status: "resolved", claims: getJwtClaims() }),
   loginPathWithNext: () => "/login",
 }));
+// Each row is also drawn as a card for a phone: mappingCards.test.tsx.
+vi.mock("../shared/ResponsiveTable", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../shared/ResponsiveTable")>()),
+  ResponsiveTable: ({ table }: { table: React.ReactNode }) => table,
+}));
 vi.mock("../shared/Toast", () => ({
   showToast: (...args: unknown[]) => showToast(...args),
 }));

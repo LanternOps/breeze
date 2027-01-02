@@ -21,6 +21,11 @@ vi.mock("../../stores/auth", () => ({
   resolveApiOrigin: vi.fn(() => "https://us.2breeze.app"),
 }));
 
+// Each row is also drawn as a card for a phone: mappingCards.test.tsx.
+vi.mock("../shared/ResponsiveTable", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../shared/ResponsiveTable")>()),
+  ResponsiveTable: ({ table }: { table: React.ReactNode }) => table,
+}));
 vi.mock("../../lib/authScope", () => ({
   getJwtClaims: vi.fn(),
   useJwtClaims: () => ({ status: "resolved", claims: getJwtClaims() }),

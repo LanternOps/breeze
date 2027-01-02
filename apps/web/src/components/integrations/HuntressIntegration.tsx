@@ -27,6 +27,8 @@ import { ReadOnlyNote, useMayChange } from "../settings/PermissionFieldset";
 import { CHIP_TONE, SEVERITY_CHIP } from "../shared/chipTones";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { ListPager } from "../shared/list/ListPager";
+import { ListSortSelect } from "../shared/list/ListSortSelect";
+import { CardField, DataCard, ResponsiveTable } from "../shared/ResponsiveTable";
 import { SortableTh } from "../shared/SortableTh";
 import { useListFocus } from "../shared/list/useListFocus";
 import { useSortedPages } from "../settings/useSortedPages";
@@ -821,6 +823,56 @@ export default function HuntressIntegration() {
     );
   }
 
+  // A row of the mapping, in the table and on its card on a phone.
+  const mappingColumns = [
+    { key: "huntressOrg", label: t("huntressIntegration.huntressOrg") },
+    { key: "agents", label: t("huntressIntegration.agents") },
+    { key: "incidents", label: t("huntressIntegration.incidents") },
+    { key: "org", label: t("huntressIntegration.breezeOrganization") },
+  ] as const;
+  const mappingName = (row: HuntressOrgMapping) => (
+    <>
+      <div className="font-medium">{row.huntressOrgName || row.huntressOrgId}</div>
+      <div className="text-xs text-muted-foreground">
+        ID {row.huntressOrgId}
+        {row.huntressOrgKey ? ` - ${row.huntressOrgKey}` : ""}
+      </div>
+    </>
+  );
+  const mappingOrg = (row: HuntressOrgMapping, testId: string) => (
+    <MappingOrgField
+      thing={asThing(row)}
+      organizations={orgOptions}
+      placeholder={t("huntressIntegration.selectOrganization")}
+      drafts={mappingDrafts}
+      mayChange={mayChange}
+      busy={mappingMove.busy(row.huntressOrgId)}
+      onSave={(orgId) => mappingMove.ask(asThing(row), orgId)}
+      testId={testId}
+    >
+      {row.mappedOrgId && (
+        <button
+          type="button"
+          onClick={() => mappingMove.ask(asThing(row), null)}
+          aria-label={t("mappingDraft.unmapFor", { name: asThing(row).name })}
+          disabled={!mayChange || mappingMove.busy(row.huntressOrgId)}
+          className="inline-flex h-9 shrink-0 items-center gap-1 rounded-md border px-2 text-xs font-medium text-muted-foreground hover:bg-muted disabled:opacity-50"
+        >
+          <Unplug className="h-3.5 w-3.5" />{" "}
+          {t("huntressIntegration.unmap")}
+        </button>
+      )}
+    </MappingOrgField>
+  );
+  const mappingStatus = (row: HuntressOrgMapping) =>
+    mappingMove.busy(row.huntressOrgId) ? (
+      <Loader2 className="inline h-4 w-4 animate-spin text-muted-foreground" />
+    ) : row.mappedOrgId ? (
+      <CheckCircle2 role="img" aria-label={t("pax8Integration.mapped")} className="inline h-4 w-4 text-emerald-600" />
+    ) : (
+      <AlertTriangle role="img" aria-label={t("pax8Integration.unmapped")} className="inline h-4 w-4 text-amber-500" />
+    );
+
   return (
     <StateRegion label={t("huntressIntegration.huntressIntegration")} className="space-y-6">
       {header}
@@ -1366,103 +1418,71 @@ export default function HuntressIntegration() {
               onRetry={() => void fetchHuntressOrgs()}
               testId="huntress-orgs-error"
             />
+          ) : filteredOrgs.length === 0 ? (
+            <p className="mt-4 py-6 text-sm text-muted-foreground">
+              {huntressOrgs.length === 0
+                ? t("huntressIntegration.noHuntressOrganizationsDiscoveredYetSaveCredentialsAnd")
+                : t("huntressIntegration.noOrganizationsMatchTheCurrentFilter")}
+            </p>
           ) : (
-          <div className="mt-4 overflow-x-auto">
-            <table className="w-full min-w-[820px] text-sm">
-              <thead>
-                <tr className="border-b text-left text-xs font-semibold uppercase text-muted-foreground">
-                  <SortableTh {...mappingList.column("huntressOrg", t("huntressIntegration.huntressOrg"))} className="px-0 pb-2 pr-4 pt-0 font-semibold" />
-                  <SortableTh {...mappingList.column("agents", t("huntressIntegration.agents"))} className="px-0 pb-2 pr-4 pt-0 font-semibold" />
-                  <SortableTh {...mappingList.column("incidents", t("huntressIntegration.incidents"))} className="px-0 pb-2 pr-4 pt-0 font-semibold" />
-                  <SortableTh {...mappingList.column("org", t("huntressIntegration.breezeOrganization"))} className="px-0 pb-2 pr-4 pt-0 font-semibold" />
-                  <th className="pb-2">{t("common:labels.status")}</th>
-                </tr>
-              </thead>
-              <tbody>
+          <ResponsiveTable
+            className="mt-4"
+            variant="flat"
+            table={
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b text-left text-xs font-semibold uppercase text-muted-foreground">
+                    {mappingColumns.map(({ key, label }) => (
+                      <SortableTh key={key} {...mappingList.column(key, label)} className="px-0 pb-2 pr-4 pt-0 font-semibold" />
+                    ))}
+                    <th className="pb-2">{t("common:labels.status")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {mappingList.pageRows.map((row) => (
+                    <tr
+                      key={row.huntressOrgId}
+                      data-focus-row={row.huntressOrgId}
+                      className="border-b last:border-0"
+                    >
+                      <td className="min-w-32 py-3 pr-4 [overflow-wrap:anywhere]">{mappingName(row)}</td>
+                      <td className="py-3 pr-4 text-muted-foreground">
+                        {row.agentsCount}
+                      </td>
+                      <td className="py-3 pr-4 text-muted-foreground">
+                        {row.incidentsCount}
+                      </td>
+                      <td className="min-w-44 py-3 pr-4">{mappingOrg(row, `huntress-org-map-${row.huntressOrgId}`)}</td>
+                      <td className="py-3">{mappingStatus(row)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            }
+            cards={
+              <>
+                <ListSortSelect {...mappingList.sortSelect} options={mappingColumns} />
                 {mappingList.pageRows.map((row) => (
-                  <tr
-                    key={row.huntressOrgId}
-                    data-focus-row={row.huntressOrgId}
-                    className="border-b last:border-0"
-                  >
-                    <td className="py-3 pr-4">
-                      <div className="font-medium">
-                        {row.huntressOrgName || row.huntressOrgId}
+                  <div key={row.huntressOrgId} data-testid={`huntress-org-card-${row.huntressOrgId}`}>
+                    <DataCard rowId={row.huntressOrgId}>
+                      {mappingName(row)}
+                      <div className="mt-2 space-y-1">
+                        <CardField label={t("huntressIntegration.agents")}>{row.agentsCount}</CardField>
+                        <CardField label={t("huntressIntegration.incidents")}>{row.incidentsCount}</CardField>
+                        <CardField label={t("common:labels.status")}>{mappingStatus(row)}</CardField>
                       </div>
-                      <div className="text-xs text-muted-foreground">
-                        ID {row.huntressOrgId}
-                        {row.huntressOrgKey ? ` - ${row.huntressOrgKey}` : ""}
+                      <div className="mt-3">
+                        <p className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                          {t("huntressIntegration.breezeOrganization")}
+                        </p>
+                        {mappingOrg(row, `huntress-org-card-map-${row.huntressOrgId}`)}
                       </div>
-                    </td>
-                    <td className="py-3 pr-4 text-muted-foreground">
-                      {row.agentsCount}
-                    </td>
-                    <td className="py-3 pr-4 text-muted-foreground">
-                      {row.incidentsCount}
-                    </td>
-                    <td className="py-3 pr-4">
-                      <MappingOrgField
-                        thing={asThing(row)}
-                        organizations={orgOptions}
-                        placeholder={t("huntressIntegration.selectOrganization")}
-                        drafts={mappingDrafts}
-                        mayChange={mayChange}
-                        busy={mappingMove.busy(row.huntressOrgId)}
-                        onSave={(orgId) => mappingMove.ask(asThing(row), orgId)}
-                        testId={`huntress-org-map-${row.huntressOrgId}`}
-                      >
-                        {row.mappedOrgId && (
-                          <button
-                            type="button"
-                            onClick={() => mappingMove.ask(asThing(row), null)}
-                            aria-label={t("mappingDraft.unmapFor", { name: asThing(row).name })}
-                            disabled={!mayChange || mappingMove.busy(row.huntressOrgId)}
-                            className="inline-flex h-9 shrink-0 items-center gap-1 rounded-md border px-2 text-xs font-medium text-muted-foreground hover:bg-muted disabled:opacity-50"
-                          >
-                            <Unplug className="h-3.5 w-3.5" />{" "}
-                            {t("huntressIntegration.unmap")}
-                          </button>
-                        )}
-                      </MappingOrgField>
-                    </td>
-                    <td className="py-3">
-                      {mappingMove.busy(row.huntressOrgId) ? (
-                        <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
-                      ) : row.mappedOrgId ? (
-                        <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                      ) : (
-                        <AlertTriangle className="h-4 w-4 text-amber-500" />
-                      )}
-                    </td>
-                  </tr>
+                    </DataCard>
+                  </div>
                 ))}
-                {huntressOrgs.length === 0 && (
-                  <tr>
-                    <td
-                      colSpan={5}
-                      className="py-6 text-sm text-muted-foreground"
-                    >
-                      {t(
-                        "huntressIntegration.noHuntressOrganizationsDiscoveredYetSaveCredentialsAnd",
-                      )}
-                    </td>
-                  </tr>
-                )}
-                {huntressOrgs.length > 0 && filteredOrgs.length === 0 && (
-                  <tr>
-                    <td
-                      colSpan={5}
-                      className="py-6 text-sm text-muted-foreground"
-                    >
-                      {t(
-                        "huntressIntegration.noOrganizationsMatchTheCurrentFilter",
-                      )}
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
+              </>
+            }
+          />
           )}
 
           {mappingList.pager && <ListPager {...mappingList.pager} />}
