@@ -1042,7 +1042,8 @@ export default function CommandPalette() {
           labelKey: SECTION_LABEL_KEYS[category],
           icon: CATEGORY_CONFIG[category].icon,
           items,
-          cut: more.includes(category === 'devices' && lateDeviceItems.length === 0 ? 'identifiers' : category) && !items.some((item) => item.key === `more:${category}`)
+          cut: !items.some((item) => item.key === `more:${category}`)
+            && (more.includes(category) || (category === 'devices' && lateDeviceItems.length === 0 && more.includes('identifiers')))
         });
       });
       // Last, because it arrives last: nothing the user reads or has marked moves.

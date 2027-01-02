@@ -120,6 +120,15 @@ describe('CommandPalette: more of a kind than it shows', () => {
     expect(flows).toHaveAccessibleDescription('Showing the first 2');
   });
 
+  // The Devices list takes no search of one character, so there is no row to open it.
+  it('says how many devices are shown for a search of one character', async () => {
+    answer({ results: DEVICES, more: ['devices'] });
+    searchFor('f');
+    const devices = await section('devices');
+    expect(titles(devices)).toEqual(['FRONTDESK-01', 'FRONTDESK-01']);
+    expect(devices).toHaveAccessibleDescription('Showing the first 2');
+  });
+
   it('does not say it under the names when only the devices found later by an address are cut', async () => {
     const late = { type: 'devices', id: 's1', title: 'PC-1', orgId: ORG_A, orgName: NORTH, match: { field: 'ipAddress', value: '10.0.0.5' } };
     fetchWithAuthMock.mockImplementation(async (url: string) => ({
