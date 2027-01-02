@@ -1,7 +1,8 @@
 // apps/web/src/components/devices/networkDevice/settings/NetworkAssetSettingsModal.test.tsx
 import '@/lib/i18n';
 
-import { render, screen, fireEvent } from '@testing-library/react';
+import { act, render, screen, fireEvent } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { NetworkAssetSettingsModal } from './NetworkAssetSettingsModal';
@@ -81,5 +82,29 @@ describe('NetworkAssetSettingsModal', () => {
   it('shows the asset name in the dialog title so the operator knows what they are editing', () => {
     render(<NetworkAssetSettingsModal {...baseProps} />);
     expect(screen.getByTestId('network-asset-settings-modal').textContent).toContain('Main Switch');
+  });
+
+  it('has a close button in its head that Tab reaches, while Cancel is still off', async () => {
+    const user = userEvent.setup();
+    render(<NetworkAssetSettingsModal {...baseProps} />);
+    expect(screen.getByTestId('network-settings-identity-cancel')).toBeDisabled();
+    const close = screen.getByRole('button', { name: 'Close' });
+    expect(close.compareDocumentPosition(screen.getByTestId('network-settings-nav-identity')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    act(() => screen.getByTestId('network-settings-nav-identity').focus());
+    await user.tab({ shift: true });
+    expect(close).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(baseProps.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes with changed values as Escape does', async () => {
+    const user = userEvent.setup();
+    render(<NetworkAssetSettingsModal {...baseProps} />);
+    await user.type(screen.getByDisplayValue('Main Switch'), ' 2');
+    await user.keyboard('{Escape}');
+    const afterEscape = { closed: baseProps.onClose.mock.calls.length, asked: screen.getAllByRole('dialog').length };
+    baseProps.onClose.mockClear();
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    expect({ closed: baseProps.onClose.mock.calls.length, asked: screen.getAllByRole('dialog').length }).toEqual(afterEscape);
   });
 });

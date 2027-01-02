@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { NETWORK_ASSET_APPROVALS, NETWORK_ASSET_TYPES } from '@breeze/shared';
+import { expectReadable } from '../../testUtils/themeContrast';
 import { approvalStatusConfig, mapAsset, toDetail, typeConfig, type ApiDiscoveryAsset } from './assetTypes';
 
 const REACHABILITY = { state: 'responding', source: 'scan', observedAt: '2026-12-01T10:00:00.000Z' } as const;
@@ -111,6 +112,14 @@ describe('mapAsset and toDetail', () => {
     expect(mapAsset(sparse)).toStrictEqual(MAPPED_SPARSE);
     expect(toDetail(mapAsset(sparse))).toStrictEqual({ ...MAPPED_SPARSE, osFingerprint: '—', snmpData: {} });
   });
+});
+
+it.each(Object.entries(typeConfig))('the colour of the type %s can be read in both themes', (type, { color }) => {
+  expectReadable(type, color, [], ['page', 'card']);
+});
+
+it.each(Object.entries(approvalStatusConfig))('the colour of the approval %s, beside it, can be read too', (status, { color }) => {
+  expectReadable(status, color, [], ['page', 'card']);
 });
 
 it('typeConfig and approvalStatusConfig hold the values of the shared contract', () => {

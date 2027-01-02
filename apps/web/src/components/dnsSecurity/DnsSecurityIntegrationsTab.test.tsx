@@ -46,6 +46,18 @@ describe('DnsSecurityIntegrationsTab', () => {
     vi.clearAllMocks();
   });
 
+  // jsdom has no layout. At 360 px the fixed actions lay on "Last sync", and its error had two or three letters a line.
+  it('keeps the actions in the row on a phone, and the last sync a width to read', async () => {
+    fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse({ data: [{
+      id: 'int-1', orgId: 'org-1', provider: 'cloudflare', name: 'Gateway', lastSync: null, lastSyncStatus: 'error', lastSyncError: 'Refused', totalEventsProcessed: 0,
+    }] }));
+    render(<DnsSecurityIntegrationsTab />);
+    expect((await screen.findByTestId('dns-integration-last-sync-error-int-1')).closest('td')).toHaveClass('min-w-48');
+    const actions = screen.getByTitle(/^Delete integration: /).closest('td')!;
+    expect(actions).toHaveClass('sm:sticky', 'sm:right-0');
+    expect(actions).not.toHaveClass('sticky');
+  });
+
   it('renders the empty state when no integrations exist', async () => {
     fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse({ data: [] }));
     render(<DnsSecurityIntegrationsTab />);

@@ -1,5 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+import { expectReadable } from '../../testUtils/themeContrast';
 import FileActivityPanel, { type FileActivity } from './FileActivityPanel';
 
 function base(overrides: Partial<FileActivity>): FileActivity {
@@ -46,7 +47,27 @@ describe('FileActivityPanel badges', () => {
     ]);
     const badge = screen.getByText('Unverified');
     expect(badge).toBeInTheDocument();
-    expect(badge.className).toMatch(/amber/);
+    expect(badge).toHaveClass('text-warning-ink');
     expect(screen.getByText('1 unverified — refresh to verify')).toBeInTheDocument();
+  });
+});
+
+describe('FileActivityPanel in both themes', () => {
+  const FIXED = /(^|[\s:])(text|bg|border|divide)-(gray|red|blue|green|emerald|amber|cyan)-/;
+  const actions: FileActivity['action'][] = ['copy', 'move', 'delete', 'restore', 'upload', 'download', 'purge', 'mkdir'];
+
+  it('has no fixed colour, open, empty or closed', () => {
+    const many = actions.map((action, i) => base({ id: action, action, result: (['success', 'failure', 'unverified'] as const)[i % 3]!, error: 'e', note: 'n' }));
+    for (const [open, activities] of [[true, many], [true, []], [false, many]] as const) {
+      const { container, unmount } = render(<FileActivityPanel deviceId="d" open={open} onToggle={() => {}} onClear={() => {}} activities={[...activities]} />);
+      const classes = [...container.querySelectorAll('*')].map((el) => el.getAttribute('class') ?? '');
+      expect(classes.filter((c) => FIXED.test(c))).toEqual([]);
+      unmount();
+    }
+  });
+
+  it.each([['success', 'Success'], ['failure', 'Failed'], ['unverified', 'Unverified']] as const)('the result %s can be read', (result, words) => {
+    renderPanel([base({ result })]);
+    expectReadable(words, screen.getByText(words).className, [], ['card']);
   });
 });

@@ -153,6 +153,16 @@ describe('NetworkTopologyMap edit mode (#1728 phase 4)', () => {
     expect(screen.queryByTestId('topology-edit-toggle')).toBeNull();
   });
 
+  // jsdom has no layout: in a browser of 360 px "Done editing" reached from 316 to 410 px.
+  it('wraps the buttons of its head while it is edited', async () => {
+    canMock.mockReturnValue(true);
+    render(<NetworkTopologyMap />);
+    const edit = await screen.findByTestId('topology-edit-toggle');
+    await userEvent.setup().click(edit);
+    expect(screen.getByTestId('topology-auto-arrange').parentElement).toBe(edit.parentElement);
+    expect(edit.parentElement).toHaveClass('flex-wrap');
+  });
+
   it('add-node palette posts a manual node via runAction and adds it to the canvas', async () => {
     canMock.mockReturnValue(true);
     const user = userEvent.setup();

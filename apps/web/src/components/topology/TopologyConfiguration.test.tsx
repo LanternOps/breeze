@@ -21,3 +21,14 @@ it('read-only users inspect eligible published choices without mutation authorit
   expect(screen.getByTestId('topology-enable-recurring')).toBeDisabled();
   expect(vi.mocked(fetchWithAuth).mock.calls.every(([, options]) => !options?.method || options.method === 'GET')).toBe(true);
 });
+it('writes its fields and buttons as large as the text around them', async () => {
+  vi.mocked(fetchWithAuth).mockImplementation(async (url) => new Response(JSON.stringify(String(url).endsWith('settings') ? topologySettingsFixture() : { items: [], nextCursor: null })));
+  render(<TopologyConfiguration siteId={SITE} />);
+  await screen.findByTestId('topology-template-preview');
+  const panel = screen.getByTestId('topology-configuration');
+  // A button takes the size of what it stands in. A field has one of its own (@tailwindcss/forms: 16 px).
+  expect(panel).toHaveClass('text-sm');
+  const fields = [...panel.querySelectorAll('select, input:not([type="checkbox"])')];
+  expect(fields.length).toBeGreaterThan(8);
+  for (const field of fields) expect(field).toHaveClass('text-sm');
+});

@@ -98,8 +98,14 @@ function columnsOf(t: TFunction, siteNames: ReadonlyMap<string, string>, timezon
     },
     {
       id: 'site', sortKey: 'site', label: t('common:labels.site'),
-      exportValue: (baseline) => siteNames.get(baseline.siteId) ?? baseline.siteId,
-      cell: (baseline) => <div className="sm:max-w-48"><EntityLink kind="site" id={baseline.siteId} name={siteNames.get(baseline.siteId) ?? baseline.siteId} /></div>,
+      // A name that the person may not see stays away, and so does the link: its address is the id.
+      exportValue: (baseline) => siteNames.get(baseline.siteId) ?? t('common:filters.value.unknownSite'),
+      cell: (baseline) => {
+        const name = siteNames.get(baseline.siteId);
+        return name
+          ? <div className="sm:max-w-48"><EntityLink kind="site" id={baseline.siteId} name={name} /></div>
+          : <span className="text-muted-foreground">{t('common:filters.value.unknownSite')}</span>;
+      },
     },
     {
       id: 'lastScan', sortKey: 'lastScan', label: t('discovery:networkBaselinesPanel.columns.lastScan'),

@@ -94,32 +94,31 @@ export type ApiDiscoveryAsset = {
   updatedAt?: string;
 };
 
-// `color` is the badge treatment (light-only `*-700` text on a `*-500/20`
-// fill — fine for a bordered pill, illegible for a filled tile in dark mode).
-// `tile` is the same hue tuned for a filled icon tile: a softer fill plus a
-// text color with its own dark-theme step, so callers never have to parse or
-// re-derive one from the other.
+// `color` is the badge treatment: small text on a `*-500/20` fill, at least
+// 4.5:1 in both themes (assetTypes.test.ts). `tile` is the same hue tuned for a
+// filled icon tile: a softer fill and a lighter text step, so callers never
+// have to parse or re-derive one from the other.
 export const typeConfig: Record<DiscoveredAssetType, { labelKey: string; color: string; tile: string }> = {
-  workstation: { labelKey: 'discovery:assetTypes.workstation', color: 'bg-indigo-500/20 text-indigo-700 border-indigo-500/40', tile: 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 border-indigo-500/30' },
-  server: { labelKey: 'discovery:assetTypes.server', color: 'bg-blue-500/20 text-blue-700 border-blue-500/40', tile: 'bg-blue-500/15 text-blue-600 dark:text-blue-400 border-blue-500/30' },
-  printer: { labelKey: 'discovery:assetTypes.printer', color: 'bg-orange-500/20 text-orange-700 border-orange-500/40', tile: 'bg-orange-500/15 text-orange-600 dark:text-orange-400 border-orange-500/30' },
-  router: { labelKey: 'discovery:assetTypes.router', color: 'bg-emerald-500/20 text-emerald-700 border-emerald-500/40', tile: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30' },
-  switch: { labelKey: 'discovery:assetTypes.switch', color: 'bg-cyan-500/20 text-cyan-700 border-cyan-500/40', tile: 'bg-cyan-500/15 text-cyan-600 dark:text-cyan-400 border-cyan-500/30' },
-  firewall: { labelKey: 'discovery:assetTypes.firewall', color: 'bg-red-500/20 text-red-700 border-red-500/40', tile: 'bg-red-500/15 text-red-600 dark:text-red-400 border-red-500/30' },
-  access_point: { labelKey: 'discovery:assetTypes.accessPoint', color: 'bg-teal-500/20 text-teal-700 border-teal-500/40', tile: 'bg-teal-500/15 text-teal-600 dark:text-teal-400 border-teal-500/30' },
-  phone: { labelKey: 'discovery:assetTypes.phone', color: 'bg-violet-500/20 text-violet-700 border-violet-500/40', tile: 'bg-violet-500/15 text-violet-600 dark:text-violet-400 border-violet-500/30' },
-  iot: { labelKey: 'discovery:assetTypes.iot', color: 'bg-amber-500/20 text-amber-700 border-amber-500/40', tile: 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30' },
-  camera: { labelKey: 'discovery:assetTypes.camera', color: 'bg-pink-500/20 text-pink-700 border-pink-500/40', tile: 'bg-pink-500/15 text-pink-600 dark:text-pink-400 border-pink-500/30' },
-  nas: { labelKey: 'discovery:assetTypes.nas', color: 'bg-sky-500/20 text-sky-700 border-sky-500/40', tile: 'bg-sky-500/15 text-sky-600 dark:text-sky-400 border-sky-500/30' },
-  website: { labelKey: 'discovery:assetTypes.website', color: 'bg-lime-500/20 text-lime-700 border-lime-500/40', tile: 'bg-lime-500/15 text-lime-600 dark:text-lime-400 border-lime-500/30' },
-  service: { labelKey: 'discovery:assetTypes.service', color: 'bg-fuchsia-500/20 text-fuchsia-700 border-fuchsia-500/40', tile: 'bg-fuchsia-500/15 text-fuchsia-600 dark:text-fuchsia-400 border-fuchsia-500/30' },
-  unknown: { labelKey: 'discovery:assetTypes.unknown', color: 'bg-muted text-muted-foreground border-muted', tile: 'bg-muted text-muted-foreground border-muted' }
+  workstation: { labelKey: 'discovery:assetTypes.workstation', color: 'bg-indigo-500/20 text-indigo-800 dark:text-indigo-300 border-indigo-500/40', tile: 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 border-indigo-500/30' },
+  server: { labelKey: 'discovery:assetTypes.server', color: 'bg-blue-500/20 text-blue-800 dark:text-blue-300 border-blue-500/40', tile: 'bg-blue-500/15 text-blue-600 dark:text-blue-400 border-blue-500/30' },
+  printer: { labelKey: 'discovery:assetTypes.printer', color: 'bg-orange-500/20 text-orange-800 dark:text-orange-300 border-orange-500/40', tile: 'bg-orange-500/15 text-orange-600 dark:text-orange-400 border-orange-500/30' },
+  router: { labelKey: 'discovery:assetTypes.router', color: 'bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 border-emerald-500/40', tile: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30' },
+  switch: { labelKey: 'discovery:assetTypes.switch', color: 'bg-cyan-500/20 text-cyan-800 dark:text-cyan-300 border-cyan-500/40', tile: 'bg-cyan-500/15 text-cyan-600 dark:text-cyan-400 border-cyan-500/30' },
+  firewall: { labelKey: 'discovery:assetTypes.firewall', color: 'bg-red-500/20 text-red-800 dark:text-red-300 border-red-500/40', tile: 'bg-red-500/15 text-red-600 dark:text-red-400 border-red-500/30' },
+  access_point: { labelKey: 'discovery:assetTypes.accessPoint', color: 'bg-teal-500/20 text-teal-800 dark:text-teal-300 border-teal-500/40', tile: 'bg-teal-500/15 text-teal-600 dark:text-teal-400 border-teal-500/30' },
+  phone: { labelKey: 'discovery:assetTypes.phone', color: 'bg-violet-500/20 text-violet-800 dark:text-violet-300 border-violet-500/40', tile: 'bg-violet-500/15 text-violet-600 dark:text-violet-400 border-violet-500/30' },
+  iot: { labelKey: 'discovery:assetTypes.iot', color: 'bg-amber-500/20 text-amber-800 dark:text-amber-300 border-amber-500/40', tile: 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30' },
+  camera: { labelKey: 'discovery:assetTypes.camera', color: 'bg-pink-500/20 text-pink-800 dark:text-pink-300 border-pink-500/40', tile: 'bg-pink-500/15 text-pink-600 dark:text-pink-400 border-pink-500/30' },
+  nas: { labelKey: 'discovery:assetTypes.nas', color: 'bg-sky-500/20 text-sky-800 dark:text-sky-300 border-sky-500/40', tile: 'bg-sky-500/15 text-sky-600 dark:text-sky-400 border-sky-500/30' },
+  website: { labelKey: 'discovery:assetTypes.website', color: 'bg-lime-500/20 text-lime-800 dark:text-lime-300 border-lime-500/40', tile: 'bg-lime-500/15 text-lime-600 dark:text-lime-400 border-lime-500/30' },
+  service: { labelKey: 'discovery:assetTypes.service', color: 'bg-fuchsia-500/20 text-fuchsia-800 dark:text-fuchsia-300 border-fuchsia-500/40', tile: 'bg-fuchsia-500/15 text-fuchsia-600 dark:text-fuchsia-400 border-fuchsia-500/30' },
+  unknown: { labelKey: 'discovery:assetTypes.unknown', color: 'bg-muted text-foreground/70 dark:text-muted-foreground border-muted', tile: 'bg-muted text-muted-foreground border-muted' }
 };
 
 export const approvalStatusConfig: Record<DiscoveredAssetApprovalStatus, { labelKey: string; color: string }> = {
-  pending:   { labelKey: 'discovery:approvalStatus.pending',   color: 'bg-amber-500/20 text-amber-700 border-amber-500/40' },
-  approved:  { labelKey: 'discovery:approvalStatus.approved',  color: 'bg-success/15 text-success border-success/30' },
-  dismissed: { labelKey: 'discovery:approvalStatus.dismissed', color: 'bg-muted text-muted-foreground border-muted' }
+  pending:   { labelKey: 'discovery:approvalStatus.pending',   color: 'bg-amber-500/20 text-amber-800 dark:text-amber-300 border-amber-500/40' },
+  approved:  { labelKey: 'discovery:approvalStatus.approved',  color: 'bg-success/15 text-success-ink border-success/30' },
+  dismissed: { labelKey: 'discovery:approvalStatus.dismissed', color: 'bg-muted text-foreground/70 dark:text-muted-foreground border-muted' }
 };
 
 const assetTypeMap: Record<string, DiscoveredAssetType> = {

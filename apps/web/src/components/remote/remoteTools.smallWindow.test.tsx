@@ -69,6 +69,29 @@ describe('a phone', () => {
   });
 });
 
+// Measured in a browser: beside the folders and the details the list has 624 px of 1280, and its dates stood in five lines.
+describe('the list beside an open task', () => {
+  const columns = () => screen.getAllByRole('columnheader').map((head) => head.className);
+
+  it('goes by its own width, and leaves out first what the details show as well', () => {
+    render(<ScheduledTasks deviceId="d" tasks={[task('Backup')]} />);
+    expect(screen.getByRole('table').closest('.\\@container')).not.toBeNull();
+    const closed = columns();
+    fireEvent.click(screen.getByRole('button', { name: 'Backup' }));
+    const open = columns();
+    const [, status, triggers, next, last, result] = open;
+    for (const column of [triggers, next, last]) expect(column).toMatch(/(^|\s)hidden @4xl:table-cell/);
+    expect(result).toMatch(/(^|\s)hidden @lg:table-cell/);
+    expect(status).toContain('md:@max-[22rem]:hidden');
+    // A cell goes with its head, or the row no longer stands under it.
+    const cells = within(screen.getByRole('button', { name: 'Backup' }).closest('tr')!).getAllByRole('cell');
+    const shownAt = (classes: string) => classes.split(/\s+/).filter((c) => /hidden$|table-cell$/.test(c));
+    expect(cells.map((cell) => shownAt(cell.className))).toEqual(open.map(shownAt));
+    fireEvent.click(within(screen.getByTestId('task-detail')).getAllByRole('button', { name: 'Close' })[0]!);
+    expect(columns()).toEqual(closed);
+  });
+});
+
 describe('the scheduled tasks can be read in light and dark mode', () => {
   it.each(Object.entries(RESULTS))('last result: %s', (what, code) => {
     render(<ScheduledTasks deviceId="d" tasks={[task('Backup', code)]} />);

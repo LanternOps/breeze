@@ -130,6 +130,15 @@
   },
   "previewFailed": "Yapılandırma önizlenemedi",
   "previewReady": "Yapılandırma önizlemesi hazır",
+  "applicationStates": {
+    "queued": "Sırada",
+    "running": "Çalışıyor",
+    "completed": "Tamamlandı",
+    "partial": "Kısmen uygulandı",
+    "failed": "Başarısız",
+    "applied": "Uygulandı",
+    "conflict": "Çakışma"
+  },
   "applyFailed": "Yapılandırma uygulanamadı",
   "applyAccepted": "Yapılandırma uygulaması kabul edildi",
   "previewChanges": "Değişiklikleri önizle",

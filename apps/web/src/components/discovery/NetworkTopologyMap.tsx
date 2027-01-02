@@ -1398,7 +1398,7 @@ export default function NetworkTopologyMap({
             <span className="text-xs text-muted-foreground">{t('networkTopologyMap.editHint')}</span>
           )}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {nodes.length > 0 && (
             <button
               type="button"
