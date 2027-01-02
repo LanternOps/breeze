@@ -36,6 +36,7 @@ import {
   type PersistedSiteScopeColumns,
 } from '../../services/siteScope';
 import { loadFailedInstallPairs } from '../../services/patchInstallFailures';
+import { loadDeviceRingFacts } from '../../services/patchCompliance/standings';
 import { loadPatchScannedDevices } from '../../services/patchScanEvidence';
 import { isPatchReportPastRetention } from '../../services/patchReportFiles';
 
@@ -135,7 +136,7 @@ complianceRoutes.get(
             importantSummary: { total: 0, patched: 0, pending: 0 },
             unratedSummary: { total: 0, patched: 0, pending: 0 },
             devicesNeedingPatches: [],
-            ...complianceDeviceListFields([], query)
+            ...complianceDeviceListFields([], query, [])
           }
         });
       }
@@ -173,7 +174,7 @@ complianceRoutes.get(
           importantSummary: { total: 0, patched: 0, pending: 0 },
           unratedSummary: { total: 0, patched: 0, pending: 0 },
           devicesNeedingPatches: [],
-          ...complianceDeviceListFields([], query)
+          ...complianceDeviceListFields([], query, [])
         }
       });
     }
@@ -181,6 +182,8 @@ complianceRoutes.get(
     // A device that never sent a patch scan was not measured: it is neither
     // compliant nor missing patches, whatever filter the request has.
     const scannedDevices = await loadPatchScannedDevices(deviceIds);
+    // The stored evaluation of the same devices; with a ringId, of those judged against it.
+    const ringFacts = await loadDeviceRingFacts(deviceConditions, query.ringId);
 
     // If ringId specified, scope to ring-approved patches only.
     // Approvals are partner-scoped; use effectivePartnerId resolved above.
@@ -266,8 +269,9 @@ complianceRoutes.get(
             devicesNeedingPatches: [],
             ringId: query.ringId ?? null,
             ...complianceDeviceListFields(
-              buildComplianceDeviceRows(orgDevices, new Map(), scannedDevices),
-              query
+              buildComplianceDeviceRows(orgDevices, new Map(), scannedDevices, ringFacts),
+              query,
+              ringFacts
             )
           }
         });
@@ -512,8 +516,9 @@ complianceRoutes.get(
     // outstanding (pending) patches. devicesNeedingPatches already excludes
     // 'missing' tombstones.
     const deviceFields = complianceDeviceListFields(
-      buildComplianceDeviceRows(orgDevices, new Map(devicesNeedingPatches.map(d => [d.id, d])), scannedDevices),
-      query
+      buildComplianceDeviceRows(orgDevices, new Map(devicesNeedingPatches.map(d => [d.id, d])), scannedDevices, ringFacts),
+      query,
+      ringFacts
     );
 
     return c.json({

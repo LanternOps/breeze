@@ -4,9 +4,11 @@ import { Download, Save, Search } from 'lucide-react';
 
 import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
+import { useOpensRecords } from '../../hooks/useOpensRecords';
 import { orgScopeKey, useOrgScope } from '../../hooks/useOrgScope';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { toCsv } from '@/lib/csvExport';
+import { nameWithOrg } from '@/lib/nameWithOrg';
 import { usePermissions } from '@/lib/permissions';
 // Initializes the shared i18next singleton. Islands hydrate independently, so
 // an island that hydrates before whichever other island happens to pull i18n in
@@ -71,7 +73,7 @@ type SearchResponse = {
 
 type IsoRange = { start?: string; end?: string };
 
-type SavedQuery = { id: string; name: string; filters?: SavedLogFilters };
+type SavedQuery = { id: string; name: string; orgId?: string | null; filters?: SavedLogFilters };
 
 const toggled = <T,>(list: T[], value: T): T[] =>
   list.includes(value) ? list.filter((entry) => entry !== value) : [...list, value];
@@ -92,6 +94,9 @@ export default function LogSearch() {
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
   const organizations = useOrgStore((s) => s.organizations);
   const scope = useOrgScope();
+  const opens = useOpensRecords();
+  const orgName = (orgId: string) => organizations?.find((org) => org.id === orgId)?.name;
+  const allOrgsInView = scope.scope === 'all';
 
   const { savedQueryId } = form;
   const saved = savedQueries?.find((entry) => entry.id === savedQueryId);
@@ -166,6 +171,11 @@ export default function LogSearch() {
     }
   }, []);
 
+  const setSearchFailed = useCallback((more: boolean, reason: string | null) => {
+    if (more) setMoreError(true);
+    else setSearchError(reason ?? stableT('longTail.logs.LogSearch.errors.searchFailed'));
+  }, [stableT]);
+
   const readLogs = useCallback(async (offset: number) => {
     searchRequest.current?.abort();
     const controller = new AbortController();
@@ -183,7 +193,9 @@ export default function LogSearch() {
 
       if (!response.ok) {
         const body = await response.json().catch(() => ({}));
-        throw new Error(typeof body.error === 'string' ? body.error : stableT('longTail.logs.LogSearch.errors.searchFailed'));
+        if (controller.signal.aborted) return;
+        setSearchFailed(more, typeof body.error === 'string' ? body.error : null);
+        return;
       }
 
       const data: SearchResponse = await response.json();
@@ -211,15 +223,16 @@ export default function LogSearch() {
       setHasMore(data.hasMore ?? (data.total !== null && offset + pageSize < data.total));
     } catch (err) {
       if (controller.signal.aborted) return;
-      if (more) setMoreError(true);
-      else setSearchError(err instanceof Error ? err.message : stableT('longTail.logs.LogSearch.errors.searchFailed'));
+      // The browser's own words ("Failed to fetch") are for the console.
+      console.error('[LogSearch] the search failed', err);
+      setSearchFailed(more, null);
     } finally {
       if (!controller.signal.aborted) {
         setLoading(false);
         setLoadingMore(false);
       }
     }
-  }, [stableT]);
+  }, [setSearchFailed]);
 
   useEffect(() => {
     if (!asked) return undefined;
@@ -372,10 +385,15 @@ export default function LogSearch() {
               name: device?.displayName || device?.hostname || log.deviceId,
               hostname: device?.hostname,
               orgId: log.orgId,
-              orgName: organizations?.find((org) => org.id === log.orgId)?.name,
+              orgName: log.orgId ? orgName(log.orgId) : undefined,
             }}
+            // It draws the organization as a link only: for a person who may not open it, the name follows as text.
+            showOrg={opens.org ? undefined : false}
             className="max-sm:justify-end [&_a]:text-xs"
           />
+          {allOrgsInView && !opens.org && log.orgId && orgName(log.orgId) && (
+            <div className="truncate text-muted-foreground">{orgName(log.orgId)}</div>
+          )}
           <div className="text-muted-foreground">
             {site
               ? <EntityLink kind="site" id={can('sites', 'read') ? site.id : ''} name={site.name} tone="muted" />
@@ -401,6 +419,7 @@ export default function LogSearch() {
       t('longTail.logs.LogSearch.table.message'),
       t('common:labels.device'),
       t('common:labels.site'),
+      ...(allOrgsInView ? [t('common:labels.organization')] : []),
     ];
 
     const rows = results.map((row) => [
@@ -412,6 +431,7 @@ export default function LogSearch() {
       row.log.message,
       row.device?.displayName || row.device?.hostname || row.log.deviceId,
       row.site?.name ?? '',
+      ...(allOrgsInView ? [row.log.orgId ? orgName(row.log.orgId) ?? '' : ''] : []),
     ]);
 
     // Neutralize spreadsheet-formula injection from agent-supplied fields
@@ -456,7 +476,7 @@ export default function LogSearch() {
           >
             <option value="">{t('longTail.logs.LogSearch.customSearch')}</option>
             {filtersUnknown && <option value={savedQueryId}>{t('longTail.logs.LogSearch.savedQuery')}</option>}
-            {savedQueries?.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
+            {nameWithOrg(savedQueries ?? [], allOrgsInView ? orgName : undefined).map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
           </select>
           {savedQueriesError && (
             <p className="mt-1 text-xs text-destructive" role="status">{t('longTail.logs.LogSearch.errors.savedQueriesFailed')}</p>

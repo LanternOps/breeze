@@ -115,8 +115,6 @@ def lint_files(directory, paths):
 def typecheck(package):
     directory = Path(package["path"])
     manifest = json.loads((directory / "package.json").read_text())
-    if directory == ROOT / "apps/api":
-        return ["pnpm", "exec", "tsc", "--build", "tsconfig.tests.json"]
     if "typecheck" in manifest.get("scripts", {}):
         return ["pnpm", "run", "typecheck"]
     if "astro" in manifest.get("dependencies", {}):

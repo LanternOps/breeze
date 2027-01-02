@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AI_QUALITY_GROUP_BYS, AI_USAGE_GROUP_BYS, type AiSurface, type AiUsageBreakdownDto, type AiUsageRowDto } from '@breeze/shared';
 import { fetchWithAuth } from '../../../stores/auth';
@@ -10,6 +10,8 @@ import { UserLink } from '../../remote/UserLink';
 import { EntityLink } from '../../shared/EntityLink';
 import { ListPager } from '../../shared/list/ListPager';
 import { SortableTh } from '../../shared/SortableTh';
+import { SearchBox } from '../../shared/filter/SearchBox';
+import { EmptyState, LoadErrorState, LoadingState, NoMatchState, StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../../shared/states';
 import { useSortedPages } from '../useSortedPages';
 import { SURFACE_LABEL_KEYS } from './surfaceLabels';
 import AiQualityTable from './AiQualityTable';
@@ -50,9 +52,11 @@ const QUALITY_GROUP_LABEL_KEYS: Record<QualityGroupBy, string> = {
 /**
  * useHashState parser (the raw hash arrives without '#'): `usage-by-<g>` is
  * the Spend view (W04), `quality-by-<g>` the Quality view (W11). Anything
- * else falls back to the default.
+ * else falls back to the default. The sessions list of the page keeps its own
+ * `sessions.…` keys behind it.
  */
-export const tabFromHash = (hash: string): Tab | undefined => {
+export const tabFromHash = (address: string): Tab | undefined => {
+  const hash = address.split('&')[0]!;
   if (hash.startsWith(SPEND_PREFIX)) {
     const g = hash.slice(SPEND_PREFIX.length);
     return (AI_USAGE_GROUP_BYS as readonly string[]).includes(g) ? { view: 'spend', groupBy: g as SpendGroupBy } : undefined;
@@ -63,7 +67,9 @@ export const tabFromHash = (hash: string): Tab | undefined => {
   }
   return undefined;
 };
-const hashOf = (tab: Tab): string => `${tab.view === 'spend' ? SPEND_PREFIX : QUALITY_PREFIX}${tab.groupBy}`;
+/** The address of a tab: what stands in `address` beside the tab of before stays. */
+const hashOf = (tab: Tab, address: string): string =>
+  [`${tab.view === 'spend' ? SPEND_PREFIX : QUALITY_PREFIX}${tab.groupBy}`, ...address.replace(/^#/, '').split('&').filter((part) => part.includes('='))].join('&');
 
 const formatRefusals = (r: Pick<AiUsageRowDto, 'refusals' | 'refusalRate'>) =>
   `${formatNumber(r.refusals)} (${formatPercent(r.refusalRate, { maximumFractionDigits: 1 })})`;
@@ -83,7 +89,9 @@ export default function AiUsageBreakdown({ orgId }: { orgId: string | null }) {
   const [to, setTo] = useState('');
   const [answer, setAnswer] = useState<{ url: string; body: AiUsageBreakdownDto } | null>(null);
   const [qualityRange, setQualityRange] = useState<{ from: string; to: string } | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<LoadError | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [search, setSearch] = useState('');
   const opens = useOpensRecords();
   const spendGroup: SpendGroupBy = tab.view === 'spend' ? tab.groupBy : 'model';
   const params = new URLSearchParams({ groupBy: spendGroup });
@@ -101,26 +109,30 @@ export default function AiUsageBreakdown({ orgId }: { orgId: string | null }) {
     const linked = tabFromHash(window.location.hash.replace(/^#/, '')) ?? DEFAULT_TAB;
     if (linked.view !== tab.view || linked.groupBy !== tab.groupBy) return;
     let cancelled = false;
-    setFailed(false);
+    setFailed(null);
     (async () => {
       try {
         const res = await fetchWithAuth(url);
         if (res.status === 401) { void navigateTo('/login', { replace: true }); return; }
-        if (!res.ok) throw new Error(String(res.status));
+        if (!res.ok) {
+          console.error('[AiUsageBreakdown] failed to load /ai/models/usage', new Error(String(res.status)));
+          if (!cancelled) { setFailed(loadErrorFromStatus(res.status)); setAnswer(null); }
+          return;
+        }
         const body = (await res.json()) as AiUsageBreakdownDto;
         if (!Array.isArray(body.rows) || !body.totals) throw new Error('malformed');
         if (!cancelled) setAnswer({ url, body });
       } catch (err) {
         console.error('[AiUsageBreakdown] failed to load /ai/models/usage', err);
-        if (!cancelled) { setFailed(true); setAnswer(null); }
+        if (!cancelled) { setFailed(loadErrorFromThrown(err)); setAnswer(null); }
       }
     })();
     return () => { cancelled = true; };
-  }, [tab.view, tab.groupBy, url]);
+  }, [tab.view, tab.groupBy, url, attempt]);
 
   const select = (next: Tab) => {
     setTab(next);
-    window.location.hash = hashOf(next);
+    window.location.hash = hashOf(next, window.location.hash);
   };
   const selectView = (view: View) => {
     if (view === tab.view) return;
@@ -153,8 +165,14 @@ export default function AiUsageBreakdown({ orgId }: { orgId: string | null }) {
 
   const rows = data?.rows ?? NO_ROWS;
   const complete = rows.length < SERVER_MAX;
+  const needle = search.trim().toLowerCase();
+  const found = useMemo(
+    () => (complete && needle ? rows.filter((row) => labelOf(row).toLowerCase().includes(needle)) : rows),
+    // `labelOf` follows the grouping, which comes with other rows, and the translator.
+    [rows, complete, needle, t],
+  );
   const list = useSortedPages({
-    rows,
+    rows: found,
     complete,
     testId: 'ai-usage',
     // The address names the view and the grouping, and nothing beside them.
@@ -170,9 +188,10 @@ export default function AiUsageBreakdown({ orgId }: { orgId: string | null }) {
       failovers: (row) => row.failovers,
     },
   });
-  // Other rows start on the first page, also when Back or a link chose them.
+  // Other rows start on the first page, also when Back or a link chose them. The names of another grouping are searched anew.
   const { resetPage } = list;
-  useEffect(() => resetPage(), [url]);
+  useEffect(() => resetPage(), [url, needle]);
+  useEffect(() => setSearch(''), [spendGroup]);
   const head = (key: Parameters<typeof list.column>[0], label: string, className: string) => {
     const align = key === 'name' ? 'left' : 'right';
     const testId = key === 'failovers' ? 'ai-usage-col-failovers' : undefined;
@@ -266,14 +285,21 @@ export default function AiUsageBreakdown({ orgId }: { orgId: string | null }) {
 
       {tab.view === 'quality' ? (
         <AiQualityTable groupBy={tab.groupBy} orgId={orgId} from={from} to={to} onRange={setQualityRange} />
-      ) : failed ? (
-        <p className="px-6 py-6 text-sm text-destructive" data-testid="ai-usage-breakdown-error">{t('aiModels.usage.error')}</p>
+      ) : (
+      <StateRegion label={t(/* i18n-dynamic */ TITLE_KEYS[spendGroup])}>
+      {failed ? (
+        <LoadErrorState error={failed} onRetry={() => { setFailed(null); setAttempt((n) => n + 1); }} title={t('aiModels.usage.error')} size="sm" testId="ai-usage-breakdown-error" />
       ) : !data ? (
-        <p className="px-6 py-6 text-sm text-muted-foreground">{t('aiModels.usage.loading')}</p>
+        <LoadingState layout="rows" columns={8} rows={3} label={t('aiModels.usage.loading')} testId="ai-usage-breakdown-loading" />
       ) : data.rows.length === 0 ? (
-        <p className="px-6 py-6 text-sm text-muted-foreground" data-testid="ai-usage-breakdown-empty">{t('aiModels.usage.empty')}</p>
+        <EmptyState title={t('aiModels.usage.empty')} variant="plain" size="sm" testId="ai-usage-breakdown-empty" />
       ) : (
         <>
+        <div className="px-6 py-3">
+          {complete
+            ? <SearchBox value={search} onChange={setSearch} scope={t('aiModels.usage.searchScope')} wait={false} framed testId="ai-usage-search" />
+            : <p className="text-sm text-warning-ink" data-testid="ai-usage-breakdown-cut">{t('aiModels.usage.cut', { count: rows.length })}</p>}
+        </div>
         <div className="overflow-x-auto">
           <table className="w-full text-sm" data-testid="ai-usage-breakdown-table">
             <thead>
@@ -312,7 +338,15 @@ export default function AiUsageBreakdown({ orgId }: { orgId: string | null }) {
                   <td className="px-6 py-2 text-right tabular-nums" title={t('aiModels.usage.failoversHelp')} data-testid={`ai-usage-breakdown-failovers-${r.key}`}>{formatNumber(r.failovers)}</td>
                 </tr>
               ))}
+              {found.length === 0 && (
+                <tr>
+                  <td colSpan={8}>
+                    <NoMatchState object={t('aiModels.usage.rows')} onClearFilters={() => setSearch('')} variant="plain" size="sm" testId="ai-usage-breakdown-no-match" />
+                  </td>
+                </tr>
+              )}
             </tbody>
+            {/* What the period holds: a page or a search leaves it as it is. */}
             <tfoot>
               <tr className="border-t font-medium" data-testid="ai-usage-breakdown-totals">
                 <td className="px-6 py-2">{t('aiModels.usage.total')}</td>
@@ -329,6 +363,8 @@ export default function AiUsageBreakdown({ orgId }: { orgId: string | null }) {
         </div>
         {list.pager && <div className="border-t px-6 py-2"><ListPager {...list.pager} /></div>}
         </>
+      )}
+      </StateRegion>
       )}
       <p className="border-t px-6 py-3 text-xs text-muted-foreground">{quality ? t('aiModels.quality.footnote') : t('aiModels.usage.footnote')}</p>
     </div>
