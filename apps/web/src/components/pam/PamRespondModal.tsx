@@ -354,7 +354,7 @@ export default function PamRespondModal({
             <FlowIcon className="h-4.5 w-4.5 text-muted-foreground" aria-hidden="true" />
           </div>
           <div className="min-w-0 text-sm">
-            <div className="truncate font-medium" title={requestTarget(request)}>
+            <div className="wrap-anywhere font-medium">
               {requestTarget(request)}
             </div>
             <div className="mt-0.5 text-xs text-muted-foreground">

@@ -82,6 +82,7 @@ export const PAGES: PageUnderTest[] = [
   ...pages(['was refused', 'Cove'], '/backup'),
   ...pages(['harbour-05', 'harbour-06', 'harbour-08'], '/security/scans'),
   ...pages([`Delete ${COMPOUND}`], '/approvals'),
+  ...pages(['harbour-setup.exe', 'manage_services'], '/pam#requests'),
   // No answer fills this one.
   ...pages(['Custom Fields'], '/settings'),
   ...pages([description], '/settings/roles'),
