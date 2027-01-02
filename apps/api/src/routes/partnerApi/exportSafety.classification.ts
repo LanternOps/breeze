@@ -70,6 +70,10 @@ export const RESOURCE_CLASSIFICATION: Record<PartnerExportResource, ResourceClas
   // Live device state (#7577): an enum, ids, a timestamp and the agent's
   // self-reported version string. Nothing a person types.
   'device-status': { default: 'machine-observed' },
+  // Held inbound mail (#15065): the sender typed the subject. Addresses and the
+  // domain list are identifiers.
+  'email-review': { default: 'machine-observed', exceptions: { subject: 'customer-authored', reason: 'customer-authored' } },
+  'customer-email-domains': { default: 'machine-observed' },
 };
 
 export function normalizeClassificationPath(path: string): string {

@@ -13,6 +13,7 @@ import { partnerTicketRoutes } from './tickets';
 import { partnerDeviceStatusRoutes } from './deviceStatus';
 import { partnerTicketWriteRoutes } from './ticketWrites';
 import { partnerAlertWriteRoutes } from './alertWrites';
+import { partnerEmailReviewRoutes } from './emailReview';
 import { partnerExportAuditMiddleware } from './audit';
 
 export const partnerApiRoutes = new Hono();
@@ -47,3 +48,7 @@ partnerApiRoutes.route('/', partnerTicketWriteRoutes);
 // alerts:write (opt-in). CAS acknowledge/resolve as the principal itself;
 // no alert content. Non-GET routes must ALSO be listed in writeSurface.test.ts.
 partnerApiRoutes.route('/', partnerAlertWriteRoutes);
+
+// email-review:read / email-review:write (opt-in, #15065). Held inbound mail and
+// the customer email domains. Non-GET routes must ALSO be listed in writeSurface.test.ts.
+partnerApiRoutes.route('/', partnerEmailReviewRoutes);

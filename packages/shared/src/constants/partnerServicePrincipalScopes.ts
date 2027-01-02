@@ -37,6 +37,9 @@ export const PARTNER_SERVICE_PRINCIPAL_WRITE_SCOPES = Object.freeze([
   // rules). The principal acts as itself. Does NOT imply alerts:read;
   // never part of the Weavestream default or any preset.
   'alerts:write',
+  // Opt-in (#15065); convert a held inbound email into a ticket, or dismiss it.
+  // Does NOT imply email-review:read; never part of a default set or a preset.
+  'email-review:write',
 ] as const);
 
 // Opt-in read scopes: grantable, but deliberately NOT in any default scope set.
@@ -51,6 +54,10 @@ export const PARTNER_SERVICE_PRINCIPAL_OPT_IN_READ_SCOPES = Object.freeze([
   // customer-authored data — across every org the principal can reach.
   'tickets:read',
   'device-status:read',
+  // email-review:read (#15065) exposes inbound mail that no organization owns
+  // yet (sender, subject) and the customer email domains. Not implied by
+  // tickets:read.
+  'email-review:read',
 ] as const);
 
 // Opt-in MCP scopes: admit the principal to the MCP endpoint (/api/v1/mcp)

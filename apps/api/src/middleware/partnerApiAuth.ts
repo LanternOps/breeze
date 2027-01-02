@@ -77,7 +77,7 @@ export const PARTNER_API_TICKET_WRITE_RATE_LIMIT_PER_HOUR_DEFAULT = 1200;
  * per-principal bucket, and never lower than it.
  */
 export const PARTNER_API_TICKET_WRITE_PARTNER_RATE_LIMIT_PER_HOUR_DEFAULT = 6000;
-const TICKET_WRITE_PATH = /(?:^|\/partner-api)\/tickets(?:\/|$)/u;
+const TICKET_WRITE_PATH = /(?:^|\/partner-api)\/(?:tickets|email-review)(?:\/|$)/u;
 
 function positiveEnvInt(name: string, fallback: number): number {
   const raw = process.env[name];

@@ -288,6 +288,10 @@ Each route requires the listed scope on the principal.
 | `PUT` | `/partner-api/alerts/:id/external-ticket` | `alerts:write` | Set the caller's reference: `{ externalId, externalUrl?, externalNumber? }`. HTTPS URL only, max 2,048 characters; ids/numbers are trimmed, 1–255 characters; control characters other than newlines/tabs are rejected. Unknown keys return `400`. Optional fields may be null; omission clears them. `201` on create; `200` on replacement or identical input (`changed: false`). |
 | `DELETE` | `/partner-api/alerts/:id/external-ticket` | `alerts:write` | Delete only the caller's reference. Idempotent `200 { schemaVersion: "1", deleted: boolean }`. |
 | `GET` | `/partner-api/alerts/:id/external-tickets` | `alerts:read` | Read all principals' references and PSA mappings from connections owned by the viewing partner or alert's org. Returns `{ schemaVersion: "1", data: [...] }`. |
+| `GET` | `/partner-api/email-review` | `email-review:read` | Inbound emails held for review (`quarantined` or `failed`), paged with `limit` and a signed cursor. They belong to no organization yet, so the list is for the whole partner. Each has `fromAddress`, `toAddress`, `subject`, `reason` and `receivedAt`, never the text of the email. For `failed` the reason is always `processing failed`; the full error is in the web app. A field that looks like it holds a secret is `null` and named in `withheldFields`. |
+| `POST` | `/partner-api/email-review/:id/convert` | `email-review:write` | Convert an email into a ticket: `{ "orgId": "..." }`. `201` with `ticketId`. An email that was handled before returns `409`, with its `status` and `ticketId` in `details`, so a retry never creates a second ticket. |
+| `POST` | `/partner-api/email-review/:id/dismiss` | `email-review:write` | Take an email out of the queue without a ticket. No body or `{}`. |
+| `GET` | `/partner-api/customer-email-domains` | `email-review:read` | Customer email domains and the organization each one leads to. Read-only: change them in Breeze. |
 | `GET` | `/partner-api/tickets` | `tickets:read` | Latest-state ticket feed with signed cursor and checkpoint; soft-deletes arrive as tombstones. Filters: `orgId`, `status`, `priority`, `assigneeId`, `externalId` (this principal's ref). |
 | `GET` | `/partner-api/tickets/ids` | `tickets:read` | Reconciliation list of live ticket ids + `changeVersion` in the accessible set, keyset-paged. |
 | `GET` | `/partner-api/tickets/:id` | `tickets:read` | Read one ticket (404 outside the principal's partner/organizations, or when soft-deleted). Here and in the feed, `source` can be `portal`, `email`, `alert`, `manual`, `api`, `ai` or `assist` (Breeze Assist). Every ticket record carries `mergedIntoTicketId` and `mergedAt`: both are set when this ticket was merged into another, and the record is then read-only; both are `null` otherwise. |
@@ -345,7 +349,7 @@ a human, MFA-gated action on the main API. Contract line `DELETE` is contents
 only. `partnerId` never appears in any write body — it always comes
 from the authenticated principal. Writes share the principal's hourly rate
 limit but are additionally capped by a tighter per-principal write budget
-(120/hour; ticket writes use their own buckets, default 1200/hour per
+(120/hour; ticket and email review writes use their own buckets, default 1200/hour per
 principal and 6000/hour per partner, with each key still capped by its own
 rate limit, which defaults to 600/hour), and every write is attributed to the
 service principal in the audit log.

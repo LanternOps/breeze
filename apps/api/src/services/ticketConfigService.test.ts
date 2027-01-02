@@ -818,7 +818,8 @@ describe('convertEmailInbound', () => {
     dbMocks.selectResults.push([{ id: 'r-1', partnerId: 'p-1', parseStatus: 'quarantined', fromAddress: 'jane@x.com', subject: 'printer', toAddress: 'acme@tickets.example.com', raw: { 'stripped-text': 'help' } }]);
     dbMocks.selectResults.push([{ id: 'o-1' }]);
     dbMocks.updateResult = []; // claim UPDATE affects 0 rows — a concurrent dismiss won the race
-    await expect(convertEmailInbound('p-1', 'r-1', 'o-1', ACTOR)).rejects.toMatchObject({ code: 'INBOUND_ROW_NOT_FOUND', status: 404 });
+    dbMocks.selectResults.push([{ id: 'r-1', partnerId: 'p-1', parseStatus: 'ignored' }]); // read again: handled meanwhile
+    await expect(convertEmailInbound('p-1', 'r-1', 'o-1', ACTOR)).rejects.toMatchObject({ code: 'INBOUND_ROW_ALREADY_RESOLVED', status: 409 });
     // Critical: no ticket was created — the lost race never orphans a ticket.
     expect(createTicketMock).not.toHaveBeenCalled();
   });
@@ -882,6 +883,13 @@ describe('dismissEmailInbound', () => {
     // The read that returned [] actually filtered on partnerId — it isn't NOT_FOUND
     // merely because an empty result was seeded.
     expect(whereHasColumn(dbMocks.whereArgs[0], 'partnerId')).toBe(true);
+  });
+  it('leaves an email alone that became a ticket after it was read', async () => {
+    dbMocks.selectResults.push([{ id: 'r-1', partnerId: 'p-1', parseStatus: 'quarantined' }]);
+    dbMocks.updateResult = []; // the convert won
+    dbMocks.selectResults.push([{ id: 'r-1', partnerId: 'p-1', parseStatus: 'created' }]);
+    await expect(dismissEmailInbound('p-1', 'r-1')).rejects.toMatchObject({ code: 'INBOUND_ROW_ALREADY_RESOLVED', status: 409 });
+    expect(dbMocks.whereArgs.some((p) => whereHasInArray(p, 'parseStatus', ['quarantined', 'failed']))).toBe(true);
   });
   it('throws INBOUND_ROW_ALREADY_RESOLVED for an already-ignored row', async () => {
     dbMocks.selectResults.push([{ id: 'r-1', partnerId: 'p-1', parseStatus: 'ignored' }]);

@@ -97,7 +97,12 @@ const ALL_SCOPES = [
   'device-status:read',
 ] as const;
 
-const EXPECTED_COUNTS: Record<PartnerExportResource, number> = {
+// Held inbound mail and the customer email domains are lists of the partner, not exports with
+// an organization on each record: partnerApiEmailReview.integration.test.ts covers them (#15065).
+const PARTNER_LISTS = ['email-review', 'customer-email-domains'] as const;
+type WalkedResource = Exclude<PartnerExportResource, (typeof PARTNER_LISTS)[number]>;
+const WALKED_RESOURCES = PARTNER_EXPORT_RESOURCES.filter((resource): resource is WalkedResource => !(PARTNER_LISTS as readonly string[]).includes(resource));
+const EXPECTED_COUNTS: Record<WalkedResource, number> = {
   organizations: 2,
   sites: 2,
   devices: 2,
@@ -453,7 +458,7 @@ describe('partner reconstruction export RLS traversal', () => {
     const traversals = new Map<PartnerExportResource, ExportRecord[]>();
     let traversedPages = 0;
 
-    for (const resource of PARTNER_EXPORT_RESOURCES) {
+    for (const resource of WALKED_RESOURCES) {
       const traversal = await walkResource(app, keyA, resource);
       traversedPages += traversal.pages;
       expect(traversal.records).toHaveLength(EXPECTED_COUNTS[resource]);
