@@ -1,4 +1,4 @@
-import { COMPOUND, ID, WORD } from './names';
+import { COMPOUND, FOUR_WORDS, ID, WORD } from './names';
 
 export type PageUnderTest = {
   /** Path and hash, as a person would open it. Also its name in knownTooWide.ts. */
@@ -41,8 +41,8 @@ export const PAGES: PageUnderTest[] = [
   ...pages([WORD], '/sites', '/alerts', '/alerts/monitors', '/alerts/delivery'),
   ...pages(['T-2026-001284'], `/alerts/${ID.alert}`),
   ...pages([WORD], '/tickets', `/tickets/${ID.ticket}`, '/timesheet'),
-  // Its long names stand in closed lists; this sentence comes with the contacts of the organization.
-  ...pages(['organization contacts are listed'], '/tickets/new'),
+  // Its long names stand in closed lists. What can be read is the organization that is chosen.
+  ...pages([FOUR_WORDS], '/tickets/new'),
   ...pages([WORD], '/billing/invoices', `/billing/invoices/${ID.invoice}`, '/billing/quotes', `/billing/quotes/${ID.quote}`, '/contracts'),
   ...pages([WORD], '/scripts', `/scripts/${ID.script}`, '/flows', '/jobs', '/patches', '/software-inventory'),
   ...pages([WORD], '/configuration-policies', '/backup', '/security', '/security/scans', '/approvals', '/integrations'),
