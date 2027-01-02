@@ -46,6 +46,8 @@ export type NotificationChannel = {
 type NotificationChannelListProps = {
   channels: NotificationChannel[];
   onEdit?: (channel: NotificationChannel) => void;
+  /** For a person who may read a channel and not change it. */
+  onView?: (channel: NotificationChannel) => void;
   onDelete?: (channel: NotificationChannel) => void;
   onTest?: (channel: NotificationChannel) => void;
   /** Offered from the empty state, so a list with no rows has the create
@@ -172,6 +174,7 @@ function getChannelDescription(channel: NotificationChannel, t: AlertsT): string
 export default function NotificationChannelList({
   channels,
   onEdit,
+  onView,
   onDelete,
   onTest,
   onCreate,
@@ -438,7 +441,7 @@ export default function NotificationChannelList({
                 )}
 
                 {/* Actions */}
-                {(onTest || onEdit || onDelete) && <div className="mt-4 flex items-center gap-2 border-t pt-4">
+                {(onTest || onEdit || onView || onDelete) && <div className="mt-4 flex items-center gap-2 border-t pt-4">
                   {onTest && <button
                     type="button"
                     onClick={() => handleTest(channel)}
@@ -457,6 +460,14 @@ export default function NotificationChannelList({
                         {t('notificationChannelList.test')}
                       </>
                     )}
+                  </button>}
+                  {onView && <button
+                    type="button"
+                    onClick={() => onView(channel)}
+                    className="flex h-8 items-center rounded-md border px-3 text-xs font-medium hover:bg-muted"
+                    aria-label={t('deliveryPage.actions.viewNamed', { name: channel.name })}
+                  >
+                    {t('common:actions.view')}
                   </button>}
                   {onEdit && <button
                     type="button"

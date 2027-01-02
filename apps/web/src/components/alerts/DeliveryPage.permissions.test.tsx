@@ -1,6 +1,7 @@
 // The Delivery page for a person who may read alerts and not write them, and for one who may do both.
 import '@/lib/i18n';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 const { auth } = vi.hoisted(() => ({ auth: { state: {} as { user?: { permissions?: { resource: string; action: string }[] } }, listeners: new Set<() => void>() } }));
 vi.mock('../../stores/auth', async () => {
@@ -174,4 +175,42 @@ it('a writer limited to some sites keeps the sentence about the sites, and no ot
   expect(screen.queryByTestId('settings-read-only')).toBeNull();
   expect(screen.getByTestId('escalation-policy-drawer')).toBeInTheDocument();
   expect(screen.queryByText(MISSING)).toBeNull();
+});
+
+describe('a person who may only read a channel, with the keyboard', () => {
+  it('opens it with View, scrolls the form, and leaves it with Close', async () => {
+    const user = userEvent.setup();
+    await open();
+    const view = screen.getByRole('button', { name: 'View: Ops mail' });
+    view.focus();
+    await user.keyboard('{Enter}');
+    const drawer = screen.getByTestId('channel-drawer');
+    expect(within(drawer).queryByRole('button', { name: /^(Save|Cancel)$/ })).toBeNull();
+    const fields = within(drawer).getByRole('region', { name: 'View: Ops mail' });
+    // The X in the head has the name "Close" too; the one of the form is the last.
+    const close = within(drawer).getAllByRole('button', { name: 'Close' }).at(-1)!;
+    expect(drawer.querySelector('form')).toContainElement(close);
+    fields.focus();
+    expect(fields).toHaveFocus();
+    await user.tab();
+    expect(close).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(screen.queryByTestId('channel-drawer')).toBeNull();
+    expect(view).toHaveFocus();
+  });
+
+  it('a writer has no View, and a form without a stop on the part that scrolls', async () => {
+    become([READ, WRITE]);
+    await open('#channel=ch-1');
+    expect(screen.queryByRole('button', { name: 'View: Ops mail' })).toBeNull();
+    const drawer = screen.getByTestId('channel-drawer');
+    expect(within(drawer).queryByRole('region')).toBeNull();
+    expect(within(drawer).getByRole('button', { name: 'Cancel' })).toBeEnabled();
+  });
+
+  it('a reader who is limited to some sites is offered no View, since no form opens for them', async () => {
+    site.limit = 'limited';
+    await open();
+    expect(screen.queryByRole('button', { name: 'View: Ops mail' })).toBeNull();
+  });
 });
