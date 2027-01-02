@@ -84,7 +84,7 @@ const BASE_C = {
   primary: [47, 85, 198] as RGB, //       --primary  hsl(225 62% 48%)
   primaryDeep: [33, 58, 138] as RGB, //   header band shade
   teal: [14, 212, 197] as RGB, //         brand accent (logo strokes)
-  success: [42, 147, 98] as RGB, //       --success  hsl(152 56% 37%)
+  success: [37, 131, 87] as RGB, //       --success  hsl(152 56% 33%)
   danger: [221, 70, 60] as RGB, //        --destructive hsl(4 76% 56%)
   warning: [160, 102, 8] as RGB, //       --warning, darkened to ≥4.5:1 on white (AA at table sizes)
   muted: [92, 99, 112] as RGB, //         secondary text — darkened to ≥4.5:1 on white (AA)

@@ -16,7 +16,7 @@ const WATCH = [
   'wisp-budget-warning', 'approval-standing-instruction-banner',
 ];
 // Error banners above the composer: /wisp has a test id; the pane banner does not, so match its classes.
-const BANNERS = ['[data-testid="wisp-home-thread-error"]', '[data-testid="ai-chat-sidebar"] div.border-red-800\\/50'];
+const BANNERS = ['[data-testid="wisp-home-thread-error"]', '[data-testid="ai-chat-sidebar"] div.border-destructive\\/40'];
 // Exact text: has-text("Approve") also matches the "Approved" buttons of decided cards and loops forever.
 // Buttons already on the page before the turn (an earlier run's card still awaiting approval in the
 // thread history) are tagged data-wisp-eval-old and ignored: this turn acts only on its own cards.

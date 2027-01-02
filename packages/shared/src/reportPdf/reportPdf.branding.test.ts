@@ -39,7 +39,7 @@ describe('report PDF brand colours', () => {
     expect(p.primary).toEqual([122, 29, 24]);
     expect(p.teal).not.toEqual([14, 212, 197]);
     // Status colours are meaning, never brand.
-    expect(p.success).toEqual([42, 147, 98]);
+    expect(p.success).toEqual([37, 131, 87]);
     expect(p.danger).toEqual([221, 70, 60]);
   });
 
