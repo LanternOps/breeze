@@ -165,12 +165,12 @@ export function DelegateToOperatorButton({
               {orgLabel !== undefined && (
                 <div>
                   <dt className="text-xs uppercase text-muted-foreground">{t('delegate.orgLabel')}</dt>
-                  <dd>{orgLabel}</dd>
+                  <dd className="[overflow-wrap:anywhere]">{orgLabel}</dd>
                 </div>
               )}
               <div>
                 <dt className="text-xs uppercase text-muted-foreground">{t('delegate.deviceLabel')}</dt>
-                <dd>{deviceLabel}</dd>
+                <dd className="[overflow-wrap:anywhere]">{deviceLabel}</dd>
               </div>
             </dl>
 

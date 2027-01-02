@@ -1,7 +1,9 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { overrideSaveScriptProposal, promoteScriptProposal } from '@/lib/api/scriptProposals';
 import { ActionError } from '@/lib/runAction';
+import { useDiscardGuard } from '../settings/useDiscardGuard';
+import { Dialog } from '../shared/Dialog';
 
 export interface SaveProposalToLibraryDialogProps {
   proposalId: string;
@@ -30,6 +32,14 @@ export default function SaveProposalToLibraryDialog({
   const [ownerScope, setOwnerScope] = useState<'organization' | 'partner'>('organization');
   const [nameError, setNameError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const titleId = useId();
+  // The proposal can be read again behind it: what this window proposed stays the measure.
+  const [proposed] = useState(goal);
+  const { requestClose, discardDialog } = useDiscardGuard({
+    dirty: name.trim() !== proposed.trim() || description.trim() !== '' || ownerScope !== 'organization',
+    busy: submitting,
+    onClose,
+  });
 
   const submit = async () => {
     const trimmed = name.trim();
@@ -61,8 +71,10 @@ export default function SaveProposalToLibraryDialog({
   };
 
   return (
-    <div className="mt-3 rounded-lg border border-border bg-muted/20 p-3" role="dialog" aria-label={t('ai:scriptProposal.saveToLibrary')}>
+    <>
+    <Dialog open onClose={requestClose} title={t('ai:scriptProposal.saveToLibrary')} labelledBy={titleId} maxWidth="md" className="p-6">
       <div className="space-y-2">
+        <h2 id={titleId} className="text-base font-semibold">{t('ai:scriptProposal.saveToLibrary')}</h2>
         {override && (
           <p data-testid="promote-override-notice" className="text-xs text-amber-700 dark:text-amber-300">
             {t('ai:scriptProposal.overrideSaveNotice')}
@@ -126,23 +138,25 @@ export default function SaveProposalToLibraryDialog({
         <div className="flex justify-end gap-2 pt-1">
           <button
             type="button"
-            onClick={onClose}
-            disabled={submitting}
-            className="rounded-md border px-3 py-1.5 text-xs font-medium hover:bg-muted disabled:opacity-50"
+            onClick={requestClose}
+            aria-disabled={submitting}
+            className="rounded-md border px-3 py-1.5 text-xs font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
           >
             {t('common:actions.cancel')}
           </button>
           <button
             type="button"
             data-testid="promote-submit"
-            disabled={submitting}
-            onClick={() => void submit()}
-            className="rounded-md bg-green-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-green-500 disabled:opacity-50"
+            aria-disabled={submitting}
+            onClick={submitting ? undefined : () => void submit()}
+            className="rounded-md bg-green-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-green-500 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
           >
             {t('common:actions.save')}
           </button>
         </div>
       </div>
-    </div>
+    </Dialog>
+    {discardDialog}
+    </>
   );
 }

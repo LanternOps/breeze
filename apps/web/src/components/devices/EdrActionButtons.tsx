@@ -9,7 +9,7 @@ import {
   type EdrActionItemResult,
   type EdrEndpoint,
 } from "@/lib/edrProviders";
-import { ActionError, handleActionError } from "@/lib/runAction";
+import { ActionError, handleActionError, mayHaveHappened } from "@/lib/runAction";
 import { useRecordOrgId } from "@/hooks/useRecordOrg";
 import "@/lib/i18n";
 
@@ -83,6 +83,12 @@ export default function EdrActionButtons({ endpoint, deviceName, onActionTaken }
       } else {
         handleActionError(err, t("deviceEdrGenericSection.actions.error"));
       }
+      // Requested already, by the press before or by somebody else: nothing is left to ask.
+      const settled = err instanceof ActionError && err.status === 409
+        && (err.code === "action_in_progress" || err.code === "action_recently_requested");
+      if (settled) closeQuestion();
+      // Without an answer it may have been requested all the same: the question stays, what is behind it is read again.
+      if (settled || mayHaveHappened(err)) onActionTaken();
     } finally {
       setBusy(null);
     }

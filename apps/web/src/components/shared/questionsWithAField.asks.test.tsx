@@ -25,6 +25,7 @@ const trust = vi.hoisted(() => ({
 }));
 vi.mock('@/lib/api/trustPageAccess', () => trust);
 
+import { showToast } from './Toast';
 import { DelegateToOperatorButton } from '../aiOperator/DelegateToOperatorButton';
 import EdrActionButtons from '../devices/EdrActionButtons';
 import AgentCircuitNotice from '../settings/aiAgents/AgentCircuitNotice';
@@ -110,6 +111,35 @@ describe('a question with a text field asks before the text is lost', () => {
     await accept(asked, { success: true, data: [] });
   });
 
+  // The window stays while the outcome may still be changed, and what stands behind it is read again.
+  const edr = async (body: unknown, status: number) => {
+    const onActionTaken = vi.fn();
+    render(<EdrActionButtons deviceName="host-01" onActionTaken={onActionTaken}
+      endpoint={{ id: 'ep-1', provider: 'bitdefender', actions: [{ action: 'isolate', available: true, reason: null }] } as never} />);
+    await press('edr-action-isolate');
+    type('edr-action-reason', 'Ransomware');
+    await act(async () => { fireEvent.click(screen.getByTestId('edr-action-confirm')); });
+    await act(async () => answer(res(body, status)));
+    return onActionTaken;
+  };
+  it.each(['action_in_progress', 'action_recently_requested'])('goes when the isolation is there already: %s', async (code) => {
+    const onActionTaken = await edr({ error: 'busy', code, data: [] }, 409);
+    expect(onActionTaken).toHaveBeenCalledTimes(1);
+    expect(field('edr-action-reason')).toBeNull();
+    expect(pageAsks()).toBe(false);
+    expect(showToast).toHaveBeenCalledTimes(1);
+  });
+  it('stays when nobody knows whether the isolation was requested, and the device behind it is read again', async () => {
+    const onActionTaken = await edr({ error: 'no' }, 502);
+    expect(field('edr-action-reason')).toHaveValue('Ransomware');
+    expect(onActionTaken).toHaveBeenCalledTimes(1);
+  });
+  it('stays after a plain refusal and reads nothing', async () => {
+    const onActionTaken = await edr({ error: 'no' }, 403);
+    expect(field('edr-action-reason')).toHaveValue('Ransomware');
+    expect(onActionTaken).not.toHaveBeenCalled();
+  });
+
   it('the reason for the reset of a circuit', async () => {
     const circuit = { orgId: 'org-1', orgName: 'Acme', openedAt: null, openedReason: null, consecutiveFailures: 3 };
     render(<AgentCircuitNotice agentId="a1" agentName="Patch agent" openCircuits={[circuit as never]} selectedOrgId={null} onUnauthorized={() => {}} onReset={() => {}} />);
@@ -118,14 +148,35 @@ describe('a question with a text field asks before the text is lost', () => {
     await accept(asked, { success: true });
   });
 
-  it('the reason for taking a grant away', async () => {
-    const KEY = 'manage_devices:restart_device';
+  const KEY = 'manage_devices:restart_device';
+  const showGrant = () => {
     const seen = { executed: 4, verified: 2, sweepVerified: 1, sweepExecuted: 1, failed: 3, recurred: 7, firstVerifiedAt: null };
     reads.mockImplementation((url) => (url.startsWith('/ai/agents/graduation') ? {
       version: 1, agentId: 'a1', ownerScope: 'organization', actOpReliability: [], promoteThreshold: 20, policyDecideEnabled: true,
       rows: [{ opKey: KEY, namespace: 'policy_key', state: 'promoted', window: seen, blockedReason: null, promotedAt: null, demotedAt: null, demoteReason: null }],
     } : { data: [] }));
     render(<AiAgentGraduationPanel orgId="org-1" kind="patch" isPartnerScope={false} />);
+  };
+  const grantReads = () => auth.fetchWithAuth.mock.calls.filter(([url, init]) => url.startsWith('/ai/agents/graduation?') && !init).length;
+  it.each([
+    ['already_revoked', 409, true], ['already_demoted', 409, true], ['no_promoted_grant', 404, true],
+    ['ambiguous_op_key', 409, false], ['broken', 500, false],
+  ])('the question about a grant after %s', async (error, status, goes) => {
+    showGrant();
+    await press(`ai-agent-graduation-revoke-${KEY}`);
+    type('ai-agent-graduation-revoke-reason', 'The customer asked for it');
+    const before = grantReads();
+    await act(async () => { fireEvent.click(screen.getByTestId('ai-agent-graduation-revoke-confirm')); });
+    await act(async () => answer(res({ error }, status)));
+    if (goes) expect(field('ai-agent-graduation-revoke-reason')).toBeNull();
+    else expect(field('ai-agent-graduation-revoke-reason')).toHaveValue('The customer asked for it');
+    expect(pageAsks()).toBe(!goes);
+    // "broken" may have happened all the same.
+    expect(grantReads() - before).toBe(error === 'ambiguous_op_key' ? 0 : 1);
+    reads.mockImplementation(() => ({ data: [] }));
+  });
+  it('the reason for taking a grant away', async () => {
+    showGrant();
     const asked = { openIt: () => press(`ai-agent-graduation-revoke-${KEY}`), field: 'ai-agent-graduation-revoke-reason', confirm: 'ai-agent-graduation-revoke-confirm' };
     await expectAsksItself(asked, 'The customer asked for it');
     await accept(asked, { revoked: true, orgAgentId: 'a1', state: 'demoted' });
@@ -148,20 +199,100 @@ describe('a question with a text field asks before the text is lost', () => {
   });
 });
 
+const request = (id: string, status = 'pending_approval') => ({
+  id, status, requesterEmail: 'r1@example.com', requesterName: 'R', requesterCompany: 'Example', purpose: 'x', ndaAccepted: false,
+  createdAt: '2026-10-17T10:00:00.000Z', emailVerifiedAt: null, decidedAt: null, decisionNote: null, grantExpiresAt: null, revokedAt: null, downloadCount: 0,
+  lastDownloadedAt: null, grantedDocumentIds: [], expiresAt: null, expired: false,
+});
+const verb = async (name: string, id = 'r1') => {
+  // Approve stands beside the menu, in the table and in the cards of a phone.
+  if (name === 'approve') return fireEvent.click((await screen.findAllByTestId(`trust-access-inline-approve-${id}`))[0]!);
+  fireEvent.click((await screen.findAllByTestId(`trust-access-menu-${id}`))[0]!);
+  await press(`trust-access-action-${name}-${id}`);
+};
+/** A note for r1, and its question closed again. */
+const holdNote = async () => {
+  await verb('deny');
+  fireEvent.change(await screen.findByTestId('trust-access-deny-note'), { target: { value: 'Sign first' } });
+  ways('trust-access-deny-note')[2]![1]();
+  expect(pageAsks()).toBe(true);
+};
+const showTrust = () => render(<TrustAccessSection orgId="o1" orgFetch={vi.fn() as never} canWrite onReload={async () => {}}
+  state={{ page: { id: 'pg', publishedAt: null, publicationRevision: 5, ndaText: null, accessRequestCreatesTicket: false }, documents: [] } as never} />);
+
+it('breaks a long name of a computer or a customer: nothing runs out of the window', async () => {
+  render(<DelegateToOperatorButton orgId="org-1" orgLabel="Acme" deviceId="d1" deviceLabel={'h'.repeat(49)} source={{ kind: 'device', id: 'd1' }} />);
+  await press('delegate-to-operator');
+  expect(screen.getByText('h'.repeat(49)).className).toContain('[overflow-wrap:anywhere]');
+  expect(screen.getByText('Acme').className).toContain('[overflow-wrap:anywhere]');
+});
+
+describe('a held note goes once its request is settled', () => {
+  const list = (...requests: unknown[]) => trust.pageTrustAccessRequests.mockResolvedValue({ total: requests.length, requests });
+  beforeEach(() => { window.location.hash = ''; list(request('r1'), request('r2')); });
+
+  it('by an approval', async () => {
+    showTrust();
+    await holdNote();
+    trust.approveTrustAccessRequest.mockResolvedValue(res({ data: {} }));
+    await act(async () => { await verb('approve'); });
+    await waitFor(() => expect(pageAsks()).toBe(false));
+  });
+  it('not by an approval that the server refused for another reason', async () => {
+    showTrust();
+    await holdNote();
+    trust.approveTrustAccessRequest.mockResolvedValue(res({ error: 'no', code: 'NO_GATED_DOCUMENTS' }, 422));
+    await act(async () => { await verb('approve'); });
+    expect(pageAsks()).toBe(true);
+  });
+  it.each([
+    ['is approved', [request('r1', 'approved'), request('r2')]],
+    ['is not in the whole list any more', [request('r2')]],
+  ])('by somebody else: the next read says that it %s', async (_name, after) => {
+    showTrust();
+    await holdNote();
+    list(...after);
+    trust.approveTrustAccessRequest.mockResolvedValue(res({ data: {} }));
+    await act(async () => { await verb('approve', 'r2'); });
+    await waitFor(() => expect(pageAsks()).toBe(false));
+  });
+  it('by an approval whose answer was lost: the list is read again', async () => {
+    showTrust();
+    await holdNote();
+    list(request('r1', 'approved'), request('r2'));
+    trust.approveTrustAccessRequest.mockRejectedValue(new TypeError('offline'));
+    await act(async () => { await verb('approve'); });
+    await waitFor(() => expect(pageAsks()).toBe(false));
+  });
+  it.each([['pending_approval', false], ['pending_verification', true]])(
+    'with the filter "awaiting your decision", a request noted as %s that is missing there', async (status, asks) => {
+      list(request('r1', status), request('r2'));
+      showTrust();
+      await holdNote();
+      list(request('r2'));
+      const before = trust.pageTrustAccessRequests.mock.calls.length;
+      fireEvent.click(screen.getByTestId('trust-access-filter-quick-pending_approval'));
+      await waitFor(() => expect(trust.pageTrustAccessRequests.mock.calls.length).toBeGreaterThan(before));
+      await waitFor(() => expect(screen.queryByTestId('trust-access-table-row-r1')).toBeNull());
+      expect(pageAsks()).toBe(asks);
+    });
+  it('not while it is only on another page of the list', async () => {
+    showTrust();
+    await holdNote();
+    trust.pageTrustAccessRequests.mockResolvedValue({ total: 90, requests: [request('r2')] });
+    trust.approveTrustAccessRequest.mockResolvedValue(res({ data: {} }));
+    const before = trust.pageTrustAccessRequests.mock.calls.length;
+    await act(async () => { await verb('approve', 'r2'); });
+    await waitFor(() => expect(trust.pageTrustAccessRequests.mock.calls.length).toBeGreaterThan(before));
+    expect(pageAsks()).toBe(true);
+  });
+});
+
 it('the note of a denied request stays for the same request: closing asks nothing, leaving the page does', async () => {
-  trust.pageTrustAccessRequests.mockResolvedValue({ total: 1, requests: [{
-    id: 'r1', status: 'pending_approval', requesterEmail: 'r1@example.com', requesterName: 'R', requesterCompany: 'Example', purpose: 'x', ndaAccepted: false,
-    createdAt: '2026-10-17T10:00:00.000Z', emailVerifiedAt: null, decidedAt: null, decisionNote: null, grantExpiresAt: null, revokedAt: null, downloadCount: 0,
-    lastDownloadedAt: null, grantedDocumentIds: [], expiresAt: null, expired: false,
-  }] });
-  render(<TrustAccessSection orgId="o1" orgFetch={vi.fn() as never} canWrite onReload={async () => {}}
-    state={{ page: { id: 'pg', publishedAt: null, publicationRevision: 5, ndaText: null, accessRequestCreatesTicket: false }, documents: [] } as never} />);
+  trust.pageTrustAccessRequests.mockResolvedValue({ total: 1, requests: [request('r1')] });
+  showTrust();
   const id = 'trust-access-deny-note';
-  const openIt = async () => {
-    fireEvent.click((await screen.findAllByTestId('trust-access-menu-r1'))[0]!);
-    await press('trust-access-action-deny-r1');
-    await screen.findByTestId(id);
-  };
+  const openIt = async () => { await verb('deny'); await screen.findByTestId(id); };
   await openIt();
   expect(pageAsks()).toBe(false);
   type(id, 'Sign first');

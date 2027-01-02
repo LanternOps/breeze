@@ -12,11 +12,11 @@ import {
   approveTrustAccessRequest, denyTrustAccessRequest, resendTrustAccessGrant, revokeTrustAccessGrant,
   type TrustAccessRequestItem,
 } from '@/lib/api/trustPageAccess';
-import { ActionError, handleActionError, runAction } from '@/lib/runAction';
+import { ActionError, handleActionError, mayHaveHappened, runAction } from '@/lib/runAction';
 import { useEmailConfigured } from '@/lib/useEmailConfigured';
 import { TrustConflictChoice, TrustTakenOver, useSaveOutcomeToast } from './TrustDraftNotices';
 import { changedFields, openConflicts, quietWhenStale, saveTrustDraft, useTrustDraft, type SameField } from './trustDraft';
-import TrustAccessRequestList, { type TrustAccessVerb } from './TrustAccessRequestList';
+import TrustAccessRequestList, { canDeny, type TrustAccessRequestListProps, type TrustAccessVerb } from './TrustAccessRequestList';
 
 const ERROR_KEYS: Record<string, string> = {
   MFA_REQUIRED: 'access.errors.mfaRequired',
@@ -62,7 +62,9 @@ export default function TrustAccessSection({ orgId, orgFetch, state, canWrite, o
   const sending = useRef(new Set<string>());
   const [confirming, setConfirming] = useState<Confirming>(null);
   const [note, setNote] = useState('');
-  const noteFor = useRef<string | null>(null);
+  const noteFor = useRef<TrustAccessRequestItem | null>(null);
+  /** The request of the note is decided, so nobody can open its question again. */
+  const [noteSettled, setNoteSettled] = useState(false);
 
   const hasGated = state.documents.some((d) => d.visibility === 'gated');
 
@@ -109,22 +111,23 @@ export default function TrustAccessSection({ orgId, orgFetch, state, canWrite, o
   /** After the choice its box is gone: the focus goes to the field it was about. */
   const choose = (take: 'useSaved' | 'keepMine') => { draft[take]('nda'); ndaField.current?.focus(); };
 
-  /** Answers whether the request is settled: done as asked, or not open any more. */
   const act = async (id: string, request: () => Promise<Response>, successKey: string, failKey: string) => {
-    if (sending.current.has(id)) return false;
+    if (sending.current.has(id)) return;
     sending.current.add(id);
     setActing(id);
+    let settled = false;
     try {
       await runAction({ request, successMessage: tr(successKey), errorFallback: tr(failKey), friendly });
       setRefreshToken((n) => n + 1);
-      return true;
+      settled = true;
     } catch (err) {
       handleActionError(err, tr(failKey));
       // Somebody else decided it meanwhile, or it is gone: the row on screen is old.
-      const gone = err instanceof ActionError && (err.status === 409 || err.status === 404);
-      if (gone) setRefreshToken((n) => n + 1);
-      return gone;
+      settled = err instanceof ActionError && (err.status === 409 || err.status === 404);
+      // Without an answer it may have been decided all the same.
+      if (settled || mayHaveHappened(err)) setRefreshToken((n) => n + 1);
     } finally {
+      if (settled && noteFor.current?.id === id) setNote('');
       sending.current.delete(id);
       setActing((current) => (current === id ? null : current));
     }
@@ -135,7 +138,9 @@ export default function TrustAccessSection({ orgId, orgFetch, state, canWrite, o
     act(r.id, () => resendTrustAccessGrant(orgFetch, orgId, r.id), emailConfigured === false ? 'access.resentNoEmail' : 'access.resent', 'access.resendFailed');
   const openConfirm = (kind: 'deny' | 'revoke', request: TrustAccessRequestItem) => {
     // A refused answer, or a dialog closed by mistake, keeps the note for the same request.
-    if (noteFor.current !== request.id) { setNote(''); noteFor.current = request.id; }
+    if (noteFor.current?.id !== request.id) setNote('');
+    noteFor.current = request;
+    setNoteSettled(false);
     setConfirming({ kind, request });
   };
   const onAct = (verb: TrustAccessVerb, request: TrustAccessRequestItem) => {
@@ -143,16 +148,24 @@ export default function TrustAccessSection({ orgId, orgFetch, state, canWrite, o
     else if (verb === 'resend') void resend(request);
     else openConfirm(verb, request);
   };
+  /** Somebody else can have decided the request of the note: the next read of the list tells. */
+  const onRead = useCallback<TrustAccessRequestListProps['onRead']>((requests, covers) => {
+    const noted = noteFor.current;
+    if (!noted) return;
+    const row = requests.find((r) => r.id === noted.id);
+    // Not in the list proves it only where it would have to be: an unverified request can become a verified one.
+    const missing = covers('pending_approval') && (noted.status === 'pending_approval' || covers('pending_verification'));
+    if (row || missing) setNoteSettled(!row || !canDeny(row));
+  }, []);
   // Closing keeps the note for the same request and asks nothing; leaving the page loses it.
-  useUnsavedGuard(note.trim() !== '', `${ts('discardChanges.title')} ${ts('discardChanges.message')}`);
+  useUnsavedGuard(note.trim() !== '' && (confirming !== null || !noteSettled), `${ts('discardChanges.title')} ${ts('discardChanges.message')}`);
   const confirm = () => {
     if (!confirming) return;
     const { kind, request } = confirming;
     setConfirming(null);
     if (kind === 'deny') {
       const trimmed = note.trim();
-      void act(request.id, () => denyTrustAccessRequest(orgFetch, orgId, request.id, trimmed === '' ? undefined : trimmed), 'access.denied', 'access.denyFailed')
-        .then((settled) => { if (settled && noteFor.current === request.id) setNote(''); });
+      void act(request.id, () => denyTrustAccessRequest(orgFetch, orgId, request.id, trimmed === '' ? undefined : trimmed), 'access.denied', 'access.denyFailed');
     } else {
       void act(request.id, () => revokeTrustAccessGrant(orgFetch, orgId, request.id), 'access.revoked', 'access.revokeFailed');
     }
@@ -225,7 +238,7 @@ export default function TrustAccessSection({ orgId, orgFetch, state, canWrite, o
 
       <div className="space-y-2">
         <h4 className="text-sm font-semibold">{tr('access.requestsHeading')}</h4>
-        <TrustAccessRequestList orgId={orgId} orgFetch={orgFetch} canWrite={canWrite} acting={acting} onAct={onAct} refreshToken={refreshToken} />
+        <TrustAccessRequestList orgId={orgId} orgFetch={orgFetch} canWrite={canWrite} acting={acting} onAct={onAct} onRead={onRead} refreshToken={refreshToken} />
       </div>
 
       <ConfirmDialog
