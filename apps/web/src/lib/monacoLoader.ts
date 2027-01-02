@@ -20,26 +20,44 @@
 // callers can await it freely. The flag is only set after config() succeeds, so
 // a failed dynamic import doesn't latch the guard and block a later retry.
 //
-// The structural stylesheet (editor.main.css) is imported here, statically, so
-// Astro bundles it into the CSS of every route that mounts an editor. Without
-// it the AMD loader injects the stylesheet as a runtime <link> once per page
-// session, and Astro's View-Transition swap rebuilds <head> from the incoming
-// page's markup — dropping that link, which the loader singleton never
-// re-injects. The editor then renders mangled (no gutter, offset text, stray
-// scrollbar artefacts) on SPA navigation. ScriptForm carried this import for
-// #1186; the approvals script-proposal card did not and regressed the same way.
-// Every consumer imports this module ahead of the editor, so it is the one
-// home. The CSS is self-contained (inline data: URIs), so Vite needs no asset
-// resolution; `monaco-editor/min/vs/editor/editor.main.css` is aliased in
-// astro.config.mjs and vitest.config.ts because monaco >=0.56 no longer
-// exports the AMD `min/vs/**` subpaths.
-import 'monaco-editor/min/vs/editor/editor.main.css';
+// The structural style (editor.main.css) is a <link> that is added with the first
+// editor, so a page without one does not load it. Monaco adds the same link by
+// itself, but only once, and a page change builds <head> from the page that comes:
+// the style would be gone for good, and the next editor would be mangled (no
+// gutter, offset text, stray scrollbars; #1186). So the link is written into the
+// <head> of every page that comes. Astro leaves a style that both pages name where
+// it is: it is neither read again nor gone for a moment.
+const MONACO = '/monaco/vs';
+const STYLE = `${MONACO}/editor/editor.main.css`;
+
+function addStyle(head: HTMLHeadElement): void {
+  if (head.querySelector(`link[rel="stylesheet"][href="${STYLE}"]`)) return;
+  const link = head.ownerDocument.createElement('link');
+  link.rel = 'stylesheet';
+  // The attribute, not the full address of `link.href`: Astro compares the attributes.
+  link.setAttribute('href', STYLE);
+  head.append(link);
+}
+
+let styled = false;
+
+function keepStyle(): void {
+  addStyle(document.head);
+  if (styled) return;
+  styled = true;
+  document.addEventListener('astro:before-swap', (event) => {
+    const { newDocument } = event as Event & { newDocument?: Document };
+    if (newDocument) addStyle(newDocument.head);
+  });
+}
 
 let configured = false;
 
 export async function configureMonacoLoader(): Promise<void> {
+  // Before the editor's code, which is much larger: the style is there when it draws.
+  keepStyle();
   if (configured) return;
   const { loader } = await import('@monaco-editor/react');
-  loader.config({ paths: { vs: '/monaco/vs' } });
+  loader.config({ paths: { vs: MONACO } });
   configured = true;
 }
