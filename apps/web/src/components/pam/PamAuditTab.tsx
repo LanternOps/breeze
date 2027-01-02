@@ -9,8 +9,8 @@ import {
   type ElevationFlowType,
   type ElevationRequest,
   type ElevationStatus,
-  FLOW_LABELS,
-  STATUS_LABELS,
+  FLOW_KEYS,
+  STATUS_KEYS,
   decisionAttribution,
   requestTarget,
 } from './types';
@@ -255,7 +255,7 @@ export default function PamAuditTab({ liveTick, onRead }: { liveTick: number; on
           >
             {STATUS_OPTIONS.map((s) => (
               <option key={s || 'all'} value={s}>
-                {s ? STATUS_LABELS[s] : t('pamPamAuditTab.filters.allStatuses', { defaultValue: 'All statuses' })}
+                {s ? t(/* i18n-dynamic */ STATUS_KEYS[s]) : t('pamPamAuditTab.filters.allStatuses', { defaultValue: 'All statuses' })}
               </option>
             ))}
           </select>
@@ -272,7 +272,7 @@ export default function PamAuditTab({ liveTick, onRead }: { liveTick: number; on
           >
             {FLOW_OPTIONS.map((f) => (
               <option key={f || 'all'} value={f}>
-                {f ? FLOW_LABELS[f] : t('pamPamAuditTab.filters.allFlows', { defaultValue: 'All flows' })}
+                {f ? t(/* i18n-dynamic */ FLOW_KEYS[f]) : t('pamPamAuditTab.filters.allFlows', { defaultValue: 'All flows' })}
               </option>
             ))}
           </select>
@@ -366,7 +366,7 @@ export default function PamAuditTab({ liveTick, onRead }: { liveTick: number; on
             </thead>
             <tbody className={tbodyClass}>
               {rows.map((r) => {
-                const attribution = decisionAttribution(r);
+                const attribution = decisionAttribution(t, r);
                 return (
                 <tr key={r.id} className={rowClass} data-testid={`pam-audit-row-${r.id}`}>
                   <td className={`${tdClass} min-w-28 tabular-nums text-muted-foreground`}>

@@ -11,8 +11,8 @@ import {
   ACTIVE_STATUSES,
   type ElevationRequest,
   type ElevationStatus,
-  FLOW_LABELS,
-  STATUS_LABELS,
+  FLOW_KEYS,
+  STATUS_KEYS,
   decisionAttribution,
   requestTarget,
 } from './types';
@@ -400,7 +400,7 @@ export default function PamOverviewTab({ liveTick, onRead }: { liveTick: number;
                         <td className={`${tdClass} max-w-[200px] 2xl:max-w-[280px] truncate`} title={requestTarget(r)}>
                           {requestTarget(r)}
                         </td>
-                        <td className={`${tdClass} whitespace-nowrap`}>{FLOW_LABELS[r.flowType]}</td>
+                        <td className={`${tdClass} whitespace-nowrap`}>{t(/* i18n-dynamic */ FLOW_KEYS[r.flowType])}</td>
                         <td className={tdClass}>
                           <StatusBadge status={r.status} />
                         </td>
@@ -442,8 +442,8 @@ export default function PamOverviewTab({ liveTick, onRead }: { liveTick: number;
                   size="sm"
                   title={t('pamPamOverviewTab.recent.partFailed')}
                   message={data.old.map(({ status, readAt }) => (readAt
-                    ? t('pamPamOverviewTab.recent.oldSince', { status: STATUS_LABELS[status], time: formatDateTime(readAt) })
-                    : t('pamPamOverviewTab.recent.neverRead', { status: STATUS_LABELS[status] }))).join(' · ')}
+                    ? t('pamPamOverviewTab.recent.oldSince', { status: t(/* i18n-dynamic */ STATUS_KEYS[status]), time: formatDateTime(readAt) })
+                    : t('pamPamOverviewTab.recent.neverRead', { status: t(/* i18n-dynamic */ STATUS_KEYS[status]) }))).join(' · ')}
                   onRetry={() => void fetchOverview()}
                   testId="pam-recent-failed"
                 />
@@ -459,7 +459,7 @@ export default function PamOverviewTab({ liveTick, onRead }: { liveTick: number;
             {recent.length > 0 && (
               <ul className="divide-y rounded-lg border bg-card shadow-xs">
                 {recent.map((r) => {
-                  const attribution = decisionAttribution(r);
+                  const attribution = decisionAttribution(t, r);
                   const openCleanup = openCleanupLabel(t, r);
                   return (
                     <li

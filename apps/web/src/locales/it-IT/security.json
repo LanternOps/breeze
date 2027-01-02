@@ -3570,5 +3570,35 @@
     "epss": "Probabilità di sfruttamento nei prossimi 30 giorni (EPSS di FIRST.org).",
     "kev": "Presente nel catalogo Known Exploited Vulnerabilities della CISA: sfruttata attivamente in attacchi reali.",
     "patch": "Pronta: una patch gestita è in attesa sul dispositivo ed è approvata; Correggi la installa. Aggiorna all’ultima versione: il fornitore ha una soluzione, ma nessuna patch gestita approvata è in attesa; aggiorna direttamente il software. —: non si conosce ancora una soluzione."
+  },
+  "pamWords": {
+    "status": {
+      "pending": "In sospeso",
+      "approved": "Approvata",
+      "auto_approved": "Approvata automaticamente",
+      "denied": "Negata",
+      "expired": "Scaduta",
+      "revoked": "Revocata",
+      "actuating": "In applicazione",
+      "withdrawn": "Ritirata"
+    },
+    "flow": {
+      "uac_intercept": "Intercettazione UAC",
+      "tech_jit_admin": "Amministratore JIT",
+      "ai_tool_action": "Azione di uno strumento IA"
+    },
+    "verdict": {
+      "auto_approve": "Approva automaticamente",
+      "auto_deny": "Nega automaticamente",
+      "require_approval": "Richiedi approvazione",
+      "ignore": "Ignora"
+    },
+    "decided": {
+      "by": "da {{name}}",
+      "policy": "Criterio · {{name}}",
+      "rule": "Regola · {{name}}",
+      "somePolicy": "Criterio software",
+      "someRule": "Regola PAM"
+    }
   }
 }

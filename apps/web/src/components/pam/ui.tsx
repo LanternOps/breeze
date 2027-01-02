@@ -1,4 +1,6 @@
+import '@/lib/i18n';
 import type { ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { LucideIcon } from 'lucide-react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -10,8 +12,8 @@ import {
   type ElevationRequest,
   type ElevationStatus,
   FLOW_ICONS,
-  FLOW_LABELS,
-  STATUS_LABELS,
+  FLOW_KEYS,
+  STATUS_KEYS,
   requestTarget,
   statusBadgeClass,
 } from './types';
@@ -138,11 +140,12 @@ export function EmptyState({
 
 /** Rounded status pill; colors come from types.statusBadgeClass. */
 export function StatusBadge({ status }: { status: ElevationStatus }) {
+  const { t } = useTranslation('security');
   return (
     <span
       className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${statusBadgeClass(status)}`}
     >
-      {STATUS_LABELS[status]}
+      {t(/* i18n-dynamic */ STATUS_KEYS[status])}
     </span>
   );
 }
@@ -175,11 +178,12 @@ export function RiskTierBadge({
 
 /** Flow icon + label pair used by the Requests and Audit flow cells. */
 export function FlowCell({ flowType }: { flowType: ElevationFlowType }) {
+  const { t } = useTranslation('security');
   const FlowIcon = FLOW_ICONS[flowType];
   return (
     <span className="inline-flex items-center gap-1.5">
       <FlowIcon aria-hidden="true" className="h-3.5 w-3.5 text-muted-foreground" />
-      {FLOW_LABELS[flowType]}
+      {t(/* i18n-dynamic */ FLOW_KEYS[flowType])}
     </span>
   );
 }

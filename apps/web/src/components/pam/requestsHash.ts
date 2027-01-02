@@ -7,7 +7,7 @@
 import { parseHashGrammar, writeHashKeys } from '@/lib/hashParams';
 import { endOfLocalDayIso } from '@/lib/localDate';
 import { PAM_TABS } from './pamTabs';
-import { FLOW_LABELS, STATUS_LABELS, type ElevationFlowType, type ElevationStatus } from './types';
+import { FLOW_KEYS, STATUS_KEYS, type ElevationFlowType, type ElevationStatus } from './types';
 
 export interface RequestFilters {
   /** Empty for every status. */
@@ -25,7 +25,7 @@ export const DEFAULT_REQUEST_FILTERS: RequestFilters = { status: 'pending', flow
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-const readFlow = (value = ''): ElevationFlowType | '' => (Object.hasOwn(FLOW_LABELS, value) ? (value as ElevationFlowType) : '');
+const readFlow = (value = ''): ElevationFlowType | '' => (Object.hasOwn(FLOW_KEYS, value) ? (value as ElevationFlowType) : '');
 const readPage = (value: string | undefined): number => {
   const page = Number(value);
   return Number.isInteger(page) && page > 1 ? page : 1;
@@ -36,7 +36,7 @@ export function parseRequestsHash(hash: string): RequestFilters {
   const status = params.status?.[0] ?? '';
   const device = params.device?.[0] ?? '';
   return {
-    status: status === 'all' ? '' : Object.hasOwn(STATUS_LABELS, status) ? (status as ElevationStatus) : DEFAULT_REQUEST_FILTERS.status,
+    status: status === 'all' ? '' : Object.hasOwn(STATUS_KEYS, status) ? (status as ElevationStatus) : DEFAULT_REQUEST_FILTERS.status,
     flowType: readFlow(params.flow?.[0]),
     // The server refuses an id that is none.
     deviceId: UUID.test(device) ? device : '',
@@ -81,7 +81,7 @@ export function parseAuditHash(hash: string): AuditFilters {
   const { params } = parseHashGrammar(hash, PAM_TABS);
   const status = params.auditStatus?.[0] ?? '';
   return {
-    status: Object.hasOwn(STATUS_LABELS, status) ? (status as ElevationStatus) : '',
+    status: Object.hasOwn(STATUS_KEYS, status) ? (status as ElevationStatus) : '',
     flowType: readFlow(params.auditFlow?.[0]),
     from: readDay(params.auditFrom?.[0]),
     to: readDay(params.auditTo?.[0]),

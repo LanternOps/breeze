@@ -283,7 +283,7 @@ export default function PamRequestsTab({ liveTick, onRead }: { liveTick: number;
               {requests.map((r) => {
                 const canRespond = r.status === 'pending' && canApprove;
                 const canRevoke = (ACTIVE_STATUSES as readonly string[]).includes(r.status) && canApprove;
-                const attribution = decisionAttribution(r);
+                const attribution = decisionAttribution(t, r);
                 // Policy/rule denials already name their source — the raw
                 // "Blocked by…" string is then redundant.
                 const showDenialReason =

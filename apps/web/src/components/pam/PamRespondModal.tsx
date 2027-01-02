@@ -9,7 +9,7 @@ import { runAction, ActionError } from '../../lib/runAction';
 import { showToast } from '../shared/Toast';
 import { deviceLabelWithHostname } from '../../lib/deviceDisplayLabel';
 import { navigateTo } from '@/lib/navigation';
-import { type ElevationRequest, FLOW_ICONS, FLOW_LABELS, requestTarget } from './types';
+import { type ElevationRequest, FLOW_ICONS, FLOW_KEYS, requestTarget } from './types';
 import RemediationApprovalSummary from './RemediationApprovalSummary';
 import { DialogHeader, ErrorAlert, btnGhostClass, inputClass, requestName } from './ui';
 import { RegisterApproverDeviceLink } from '../approvals/RegisterApproverDeviceLink';
@@ -362,7 +362,7 @@ export default function PamRespondModal({
                 {deviceLabelWithHostname(request.deviceDisplayName, request.deviceHostname, request.deviceId)}
               </span>{' '}
               · {request.subjectUsername} ·{' '}
-              {FLOW_LABELS[request.flowType]}
+              {t(/* i18n-dynamic */ FLOW_KEYS[request.flowType])}
             </div>
             {request.reason && (
               <div className="mt-1 text-xs text-muted-foreground">
