@@ -50,8 +50,6 @@ export const KNOWN_TOO_WIDE: readonly Known[] = IN_GERMAN ? PAGES_IN_GERMAN : PA
 
 /** German words that do not fit their button, tab, heading or badge today. This list only ever gets shorter as well. */
 export const KNOWN_WORDS_IN_GERMAN: readonly { path: string; widths: readonly number[]; kind: WordFault['kind']; text: string }[] = [
-  { path: '/jobs', widths: [360], kind: 'two lines', text: 'Schattenlauf für alle umwandelbaren star' },
-  { path: '/jobs', widths: [768, 1024, 1280], kind: 'cut', text: 'Prüfung nötig' },
   // A name that the customer gave to a priority.
   { path: '/tickets', widths: [360], kind: 'cut', text: COMPOUND.slice(0, 40) },
   { path: `/organizations/${ID.org}#tickets`, widths: [360], kind: 'cut', text: COMPOUND.slice(0, 40) },

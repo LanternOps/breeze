@@ -37,7 +37,7 @@ export function FidelityBadge({
           })}
         </span>
       ) : (
-        <span className="shrink-0">{t(/* i18n-dynamic */ `conversion.fidelity.${fidelity}`)}</span>
+        <span className="min-w-0">{t(/* i18n-dynamic */ `conversion.fidelity.${fidelity}`)}</span>
       )}
     </span>
   );
