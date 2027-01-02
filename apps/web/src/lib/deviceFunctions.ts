@@ -3,6 +3,7 @@ import {
   DEVICE_FUNCTION_LABELS,
   type DeviceFunctionKey as SharedDeviceFunctionKey,
 } from '@breeze/shared';
+import { CHIP_TONE } from '../components/shared/chipTones';
 
 /**
  * Device FUNCTION (Fleet Designer W02, #5652) — "what is this device for", a
@@ -43,9 +44,6 @@ export function getDeviceFunctionLabel(key: string | null | undefined, label?: s
 }
 
 export function getDeviceFunctionSourceColor(source: string | null | undefined): string {
-  switch (source) {
-    case 'ai': return 'bg-amber-500/20 text-amber-700 border-amber-500/40';
-    case 'manual': return 'bg-purple-500/20 text-purple-700 border-purple-500/40';
-    default: return 'bg-muted/40 text-muted-foreground border-muted';
-  }
+  // What a person chose is the plain case; what was worked out by AI stands out.
+  return source === 'ai' ? CHIP_TONE.info : CHIP_TONE.neutral;
 }

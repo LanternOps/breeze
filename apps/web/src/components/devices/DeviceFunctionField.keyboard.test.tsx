@@ -73,3 +73,21 @@ it('names the two fields of a custom function', async () => {
   await user.tab();
   expect(screen.getByRole('textbox', { name: 'Label of the custom function' })).toHaveFocus();
 });
+
+it.each(['combobox', 'button'] as const)('Escape leaves the field from its %s without a change, and the focus goes back to the pencil', async (role) => {
+  const user = await open();
+  screen.getByRole(role, { name: role === 'button' ? 'Save: Function' : 'Function' }).focus();
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Change function' })).toHaveFocus());
+  expect(screen.queryByRole('combobox')).toBeNull();
+  expect(puts()).toHaveLength(0);
+});
+
+it('Escape does not leave the field while it saves', async () => {
+  const user = await open();
+  screen.getByRole('button', { name: 'Save: Function' }).focus();
+  await user.keyboard('{Enter}{Escape}');
+  expect(screen.getByRole('combobox', { name: 'Function' })).toBeInTheDocument();
+  await act(async () => answer(json(dto('file_server'))));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Change function' })).toHaveFocus());
+});
