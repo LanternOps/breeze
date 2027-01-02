@@ -156,3 +156,78 @@ Refs #14905
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 
 https://claude.ai/code/session_01PmtbutC8yj11HmuEWbxVAn
+
+## Round 2
+
+Same branch, `fix/find-among-many-customers`, now at `c9ae5f6d08`. One commit for each point. No other branch was merged and no pull request was opened.
+
+| Point | State | Commit |
+|---|---|---|
+| F1 Search of one letter | fixed, as given | `5b8c1df15e` |
+| F2 Kept address after "stay" | fixed in `lib/orgSwitch.ts`, as given | `e4de8331fe` |
+| F3 Closed tickets that are not shown | fixed: the note stands beside the row | `b4b71c90c4` |
+| F4 Last row for devices found by serial number or IP address | fixed | `57c39a3049` |
+| F5 `limited` outlives its answer | fixed, as given | `8c239fc3f0` |
+| F6 Late answer and failed read of the program names | fixed | `c9ae5f6d08` |
+
+### How F4 and F6 work
+
+- **F4:** the row has the words of the devices, `All devices matching "…"`. Devices found later than the names have it in their own group. When there are more by the name and by the identifier in one answer, one row stands for both. With a MAC address among the matches on screen there is no row, and the note stays.
+- **F6:** a failed read empties the names and shows "The programs could not be loaded. Change the name to try again." in place of "No matches", in all eight languages. To show it, one property goes through `DevicesPage.tsx`, `DeviceListView.tsx`, `DeviceFilterToolbar.tsx`, `FilterValueEditor.tsx` and `AlertFilterBar.tsx`, one to four lines each outside the editor. The field for a program's version (`SoftwareNameInput.tsx`) only offers names while typing and shows no failure, as before.
+
+### Left as it is
+
+- **F4, MAC addresses that are not shown:** the window knows only the matches on screen. If those are all IP addresses or serial numbers and one that was cut is a MAC address, the row is there and its list lacks that device. It needs a text that can be both, such as `1a:2b`. To repair it the API would have to say which matches it cut.
+- **F4, names and MAC addresses together:** if more devices match by the name and more by a MAC address, the row for the names is there and nothing says that devices found by the MAC address were cut too.
+
+### Seen red
+
+- F1: 1 test (no note).
+- F2: 2 tests (the page's address was gone; also with a refused switch through the real `applyOrgSwitch`). The third, "never gives it back to a page that has gone", was green before too. It guards against the repair that I had suggested.
+- F3: 1 test.
+- F4: 3 tests. "Has one such row when there are more by the name and by the serial number" and the one for the MAC address were green before as well; they hold the limits of the repair.
+- F5: 1 test (`limited` still true while the next organization loads). Its second half, the failed read, was not reached before the repair.
+- F6: 5 tests of the hook and the editor, and 2 that the failure reaches the field on the Devices filter bar and on the Alerts filter bar. That `DevicesPage.tsx` hands it on is checked by no test.
+
+### Checks
+
+| Check | Result |
+|---|---|
+| Web tests: `components/{layout,deliverables,alerts,devices,filters}`, `components/software/titles`, `src/lib`, `src/locales`, and every test that reads source from disk (252 files) | 1,212 of 3,849 files ran, 20,873 tests, all green |
+| `npx astro check` | 7,396 files, 0 errors, 0 warnings |
+| ESLint on the changed files | no findings |
+
+Not run in this round: the other web tests, `pnpm pre-pr`, and the tests of the API, of which no file changed. Nothing was looked at in a browser.
+
+### To look at in a browser
+
+1. Search window, `f`, with more than five devices that contain it: "Showing the first 5" under Devices, no last row.
+2. One customer in the header, `/tickets` with a search, a ticket open with a half-typed due date. Search, press "Open tickets matching …", choose to stay. Clear the date, change the customer in the header: the search of the page is still there.
+3. A word in more than five closed tickets: the row, and under it "Showing the first 5".
+4. The beginning of an IP address that more than five devices have: the last row under "Devices by address or serial number" opens Devices with that text in its search. This replaces step 3 of the first list.
+5. Filter "Software installed" with the network off: the sentence of the failed read stands in place of the list, and a changed name reads again.
+
+### Corrected sentences
+
+**This report, first part.** "Point 2, no list" under Deviations is wrong: the Devices list does search serial numbers and IP addresses. Right is:
+
+> Flows, a search of one character for devices, and devices of which one on screen was found by its MAC address have only the sentence "Showing the first 5". Tickets have it beside their row.
+
+The last item under "Review" (the kept address) is done with F2, in another way than suggested there.
+
+**Release note**, in place of its second sentence:
+
+> The search window now says when it has found more than it shows, and for most kinds its last row opens the list with the same search.
+
+**Pull request text**, in place of the second item:
+
+> - The search window ends such a kind with a row that opens its list with the same search (`lib/paletteMore.ts`), also for devices found by a serial number or an IP address. Where no list can show the rest, it says "Showing the first 5": flows, devices found by a MAC address, and a search of one character for devices. Tickets have both, as their row opens only the open ones. Names wrap, and the customer is the second line. With one customer in the header the row switches to all organizations first, because the search covered them all.
+
+And two items more, after the last one:
+
+> - A claim on the address that is kept through a switch of the organization no longer takes the page's own claim away (`lib/orgSwitch.ts`).
+> - The program filter leaves out an answer that comes after the field was cleared, and says when the names could not be read.
+
+**`reference/filters-and-search.mdx`**, the sentence about the last row:
+
+> When there are more matches than the palette shows, the last row of the group opens the list with the same search, for example **All devices matching "frontdesk"**: this is so for devices (from two characters, also by serial number or IP address), organizations, sites, scripts, alerts and open tickets, while flows, closed tickets and devices found by a MAC address have only the note **Showing the first 5**.
