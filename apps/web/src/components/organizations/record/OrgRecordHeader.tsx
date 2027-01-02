@@ -5,7 +5,8 @@ import { useTranslation } from 'react-i18next';
 import type { RecordAction, RecordHeaderSpec } from '@/components/shared/record';
 import HashLink from '@/components/shared/HashLink';
 import WispTalkButton from '@/components/wisp/WispTalkButton';
-import type { usePermissions } from '@/lib/permissions';
+import { useMayChangeOrganization } from '@/components/settings/PermissionFieldset';
+import { usePermissions } from '@/lib/permissions';
 import { ENABLE_ENDPOINT_MESSAGING } from '@/lib/featureFlags';
 import { formatDate } from '@/lib/dateTimeFormat';
 import { formatAddress } from '@/lib/formatAddress';
@@ -150,6 +151,10 @@ function OrgLines({
   const { t } = useTranslation('organizations');
   // What a contact and the billing address are saved with; without it the lines only state what is missing.
   const mayChange = can('organizations', 'write');
+  // The organization itself is also changed by a platform administrator without that grant.
+  const { permissions } = usePermissions();
+  const mayChangeOrganization = useMayChangeOrganization();
+  const mayChangeBilling = permissions !== undefined && mayChangeOrganization;
   const primary = summary?.contacts?.primary ?? null;
   const sitePrimaries = summary?.contacts?.sitePrimaries ?? [];
   const sitePrimary = sitePrimaries[0];
@@ -264,7 +269,7 @@ function OrgLines({
       ) : (
         <p data-testid="org-record-no-billing-address" className="mt-1 text-sm text-muted-foreground">
           {t('orgRecord.header.noBillingAddress')}
-          {mayChange && (
+          {mayChangeBilling && (
             <>
               <span aria-hidden="true"> · </span>
               <a
