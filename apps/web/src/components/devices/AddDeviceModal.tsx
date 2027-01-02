@@ -1187,6 +1187,20 @@ export default function AddDeviceModal({
           ))}
         </div>
 
+        {/* Above the steps: a person who waits looks there, not under them. */}
+        <AddDeviceArrivals
+          liveEvents={liveEvents}
+          orgId={targetOrgId}
+          siteId={selectedSiteId}
+          installing={[
+            onboardingToken,
+            generatedLink,
+            downloadSuccess ? "download" : "",
+          ]
+            .filter(Boolean)
+            .join(" ")}
+        />
+
         {/* Installer tab */}
         {activeTab === "installer" && (
           <div className="space-y-5">
@@ -1570,7 +1584,7 @@ export default function AddDeviceModal({
                     multi-machine installs explicit and let the operator re-mint. */}
                 {!tokenLoading && !tokenError && (
                   <div className="mt-3 flex flex-wrap items-end justify-between gap-3 border-t pt-3">
-                    <div className="flex items-end gap-2">
+                    <div className="flex flex-wrap items-end gap-2">
                       <div>
                         <label
                           htmlFor="cli-device-count"
@@ -1776,19 +1790,6 @@ export default function AddDeviceModal({
             </div>
           </div>
         )}
-
-        <AddDeviceArrivals
-          liveEvents={liveEvents}
-          orgId={targetOrgId}
-          siteId={selectedSiteId}
-          installing={[
-            onboardingToken,
-            generatedLink,
-            downloadSuccess ? "download" : "",
-          ]
-            .filter(Boolean)
-            .join(" ")}
-        />
 
         {/* Footer */}
         <div className="mt-6 flex items-start justify-between gap-4">
