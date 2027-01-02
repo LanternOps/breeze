@@ -570,6 +570,7 @@
     "loading": "Zustellungseinstellungen werden geladen…",
     "loadFailed": "Zustellungseinstellungen konnten nicht geladen werden.",
     "refreshFailed": "Die Zustellungseinstellungen konnten nicht erneut gelesen werden. Die Anzeige ist möglicherweise veraltet.",
+    "permissionMissing": "Sie können dies lesen, aber nicht ändern. Zum Ändern der Alarmzustellung ist die Berechtigung zum Schreiben von Alarmen (alerts:write) erforderlich.",
     "discardTitle": "Änderungen an diesem Kanal verwerfen?",
     "discardMessage": "Ihre Eingaben wurden nicht gespeichert.",
     "discardConfirm": "Änderungen verwerfen",

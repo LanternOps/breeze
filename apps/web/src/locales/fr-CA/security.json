@@ -1951,13 +1951,23 @@
       "continue": "Continuer",
       "confirmSecureDelete": "Confirmer la suppression sécurisée"
     },
+    "actionNames": {
+      "encrypt": "Chiffrer",
+      "quarantine": "Mettre en quarantaine",
+      "secure_delete": "Supprimer de façon sécurisée",
+      "accept_risk": "Accepter le risque",
+      "false_positive": "Faux positif"
+    },
     "confirm": {
       "title": "Action destructrice",
-      "beforeAction": "Vous êtes sur le point d’effectuer cette action",
-      "findingCount": "{{count}} constats.",
-      "findingCount_one": "{{count}} constat.",
-      "findingCount_other": "{{count}} constats.",
-      "afterCount": "Cette action peut modifier ou supprimer des fichiers sur les appareils cibles."
+      "sentence": {
+        "encrypt_one": "Vous êtes sur le point de chiffrer {{formatted}} constat. Cette action peut modifier ou supprimer des fichiers sur les appareils cibles.",
+        "encrypt_other": "Vous êtes sur le point de chiffrer {{formatted}} constats. Cette action peut modifier ou supprimer des fichiers sur les appareils cibles.",
+        "quarantine_one": "Vous êtes sur le point de mettre en quarantaine {{formatted}} constat. Cette action peut modifier ou supprimer des fichiers sur les appareils cibles.",
+        "quarantine_other": "Vous êtes sur le point de mettre en quarantaine {{formatted}} constats. Cette action peut modifier ou supprimer des fichiers sur les appareils cibles.",
+        "secure_delete_one": "Vous êtes sur le point de supprimer de façon sécurisée {{formatted}} constat. Cette action peut modifier ou supprimer des fichiers sur les appareils cibles.",
+        "secure_delete_other": "Vous êtes sur le point de supprimer de façon sécurisée {{formatted}} constats. Cette action peut modifier ou supprimer des fichiers sur les appareils cibles."
+      }
     },
     "secondApproval": {
       "notice": "La suppression sécurisée peut exiger un deuxième jeton d’approbation.",

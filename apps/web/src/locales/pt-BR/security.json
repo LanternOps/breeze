@@ -1951,13 +1951,23 @@
       "continue": "Continuar",
       "confirmSecureDelete": "Confirmar exclusão segura"
     },
+    "actionNames": {
+      "encrypt": "Criptografar",
+      "quarantine": "Colocar em quarentena",
+      "secure_delete": "Excluir com segurança",
+      "accept_risk": "Aceitar risco",
+      "false_positive": "Falso positivo"
+    },
     "confirm": {
       "title": "Ação destrutiva",
-      "beforeAction": "Você está prestes a",
-      "findingCount": "{{count}} achados.",
-      "findingCount_one": "{{count}} achado.",
-      "findingCount_other": "{{count}} achados.",
-      "afterCount": "Esta ação pode modificar ou remover arquivos nos dispositivos de destino."
+      "sentence": {
+        "encrypt_one": "Você está prestes a criptografar {{formatted}} achado. Esta ação pode modificar ou remover arquivos nos dispositivos de destino.",
+        "encrypt_other": "Você está prestes a criptografar {{formatted}} achados. Esta ação pode modificar ou remover arquivos nos dispositivos de destino.",
+        "quarantine_one": "Você está prestes a colocar em quarentena {{formatted}} achado. Esta ação pode modificar ou remover arquivos nos dispositivos de destino.",
+        "quarantine_other": "Você está prestes a colocar em quarentena {{formatted}} achados. Esta ação pode modificar ou remover arquivos nos dispositivos de destino.",
+        "secure_delete_one": "Você está prestes a excluir com segurança {{formatted}} achado. Esta ação pode modificar ou remover arquivos nos dispositivos de destino.",
+        "secure_delete_other": "Você está prestes a excluir com segurança {{formatted}} achados. Esta ação pode modificar ou remover arquivos nos dispositivos de destino."
+      }
     },
     "secondApproval": {
       "notice": "A exclusão segura pode exigir um segundo token de aprovação.",

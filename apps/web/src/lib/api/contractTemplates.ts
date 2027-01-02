@@ -64,8 +64,24 @@ interface TemplateVersionSummaryBase {
 /** A version row minus the binary `fileData` column (stripped server-side). */
 export type TemplateVersionSummary = TemplateVersionSummaryBase & ContractTemplateOwnership;
 
+/** The newest published version in a list row: without its text. */
+export type PublishedVersionSummary = Omit<TemplateVersionSummaryBase, 'bodyHtml'> & ContractTemplateOwnership;
+
 /** A row from `GET /` — the list shape, with a `latestVersion` summary. */
-export type ContractTemplateWithLatest = ContractTemplate & { latestVersion: TemplateVersionSummary | null };
+export type ContractTemplateWithLatest = ContractTemplate & {
+  latestVersion: TemplateVersionSummary | null;
+  /** Null: none is published. Absent: the server is older and does not say. */
+  latestPublishedVersion?: PublishedVersionSummary | null;
+};
+
+/** The newest published version of a list row; null: there is none; undefined: an older server, and the newest one is a later draft. */
+export function publishedVersionOf(
+  { latestVersion, latestPublishedVersion }: ContractTemplateWithLatest,
+): PublishedVersionSummary | null | undefined {
+  if (latestPublishedVersion !== undefined) return latestPublishedVersion;
+  if (latestVersion?.status === 'published') return latestVersion;
+  return latestVersion && latestVersion.versionNumber > 1 ? undefined : null;
+}
 
 /** `GET /:id` — the template plus every version, newest first. */
 export type ContractTemplateDetail = ContractTemplate & { versions: TemplateVersionSummary[] };

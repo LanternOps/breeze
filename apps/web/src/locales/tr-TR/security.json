@@ -1951,13 +1951,23 @@
       "continue": "Devam et",
       "confirmSecureDelete": "Güvenli Silmeyi Onayla"
     },
+    "actionNames": {
+      "encrypt": "Şifrele",
+      "quarantine": "Karantinaya Al",
+      "secure_delete": "Güvenli Sil",
+      "accept_risk": "Riski Kabul Et",
+      "false_positive": "Yanlış Pozitif"
+    },
     "confirm": {
       "title": "Yıkıcı Eylem",
-      "beforeAction": "Şunu yapmak üzeresiniz:",
-      "findingCount": "{{count}} bulgular.",
-      "findingCount_one": "{{count}} bulma.",
-      "findingCount_other": "{{count}} bulgular.",
-      "afterCount": "Bu eylem, hedef cihazlardaki dosyaları değiştirebilir veya kaldırabilir."
+      "sentence": {
+        "encrypt_one": "{{formatted}} bulguyu şifrelemek üzeresiniz. Bu eylem, hedef cihazlardaki dosyaları değiştirebilir veya kaldırabilir.",
+        "encrypt_other": "{{formatted}} bulguyu şifrelemek üzeresiniz. Bu eylem, hedef cihazlardaki dosyaları değiştirebilir veya kaldırabilir.",
+        "quarantine_one": "{{formatted}} bulguyu karantinaya almak üzeresiniz. Bu eylem, hedef cihazlardaki dosyaları değiştirebilir veya kaldırabilir.",
+        "quarantine_other": "{{formatted}} bulguyu karantinaya almak üzeresiniz. Bu eylem, hedef cihazlardaki dosyaları değiştirebilir veya kaldırabilir.",
+        "secure_delete_one": "{{formatted}} bulguyu güvenli şekilde silmek üzeresiniz. Bu eylem, hedef cihazlardaki dosyaları değiştirebilir veya kaldırabilir.",
+        "secure_delete_other": "{{formatted}} bulguyu güvenli şekilde silmek üzeresiniz. Bu eylem, hedef cihazlardaki dosyaları değiştirebilir veya kaldırabilir."
+      }
     },
     "secondApproval": {
       "notice": "Güvenli silme ikinci bir onay jetonu gerektirebilir.",

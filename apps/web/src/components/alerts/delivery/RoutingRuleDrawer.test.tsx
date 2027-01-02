@@ -1,4 +1,5 @@
 import '@/lib/i18n';
+import type { ComponentProps } from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -10,7 +11,7 @@ const fetchMock = vi.mocked(fetchWithAuth);
 const json = (payload: unknown, ok = true): Response =>
   ({ ok, status: ok ? 200 : 500, json: vi.fn().mockResolvedValue(payload) }) as unknown as Response;
 
-function renderDrawer(props: { needsSite?: boolean } = {}) {
+function renderDrawer(props: Partial<ComponentProps<typeof RoutingRuleDrawer>> = {}) {
   const onSave = vi.fn();
   render(<RoutingRuleDrawer open mode="rule" rule={null} ownerScope="organization" showOwnerScope={false}
     orgId="org-1" channels={[{ id: 'ch-1', name: 'NOC', type: 'email', enabled: true }]} policies={[]} saving={false}
@@ -94,4 +95,54 @@ it('asks a person limited to some sites for one of them: a rule without a site h
   fireEvent.click(await screen.findByTestId('routing-rule-site-site-1'));
   fireEvent.click(save);
   expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ siteIds: ['site-1'] }));
+});
+
+describe('a channel of the rule that the list does not hold', () => {
+  const stored = { id: 'r-1', orgId: 'org-1', partnerId: null, name: 'NOC alerts', priority: 10, conditions: {}, channelIds: ['ch-1', 'gone', 'far', 'dark'], escalationPolicyId: null, enabled: true, isDefault: false };
+  const unlisted = (id: string) => (id === 'gone' ? 'deleted' as const : id === 'far' ? { name: 'Branch pager' } : 'unknown' as const);
+
+  it('is shown ticked with what is known of it, and is saved as long as it is ticked', async () => {
+    const { onSave } = renderDrawer({ rule: stored, unlisted });
+    const boxes = screen.getAllByTestId('routing-rule-unlisted-channel');
+    expect(boxes).toHaveLength(3);
+    for (const box of boxes) expect(box).toBeChecked();
+    expect(boxes[0]).toHaveAccessibleName('Deleted channel');
+    expect(boxes[1]).toHaveAccessibleName('Branch pager');
+    expect(boxes[2]).toHaveAccessibleName('Unknown');
+    fireEvent.click(screen.getByTestId('routing-rule-drawer-save'));
+    expect(onSave).toHaveBeenLastCalledWith(expect.objectContaining({ channelIds: ['ch-1', 'gone', 'far', 'dark'] }));
+
+    // The box goes with the channel: the focus stays in the form.
+    boxes[0]!.focus();
+    fireEvent.click(boxes[0]!);
+    expect(screen.queryByRole('checkbox', { name: 'Deleted channel' })).toBeNull();
+    // Not on another channel: a second press of the space bar would change that one.
+    expect(screen.getByTestId('routing-rule-escalation')).toHaveFocus();
+    fireEvent.click(screen.getByTestId('routing-rule-drawer-save'));
+    expect(onSave).toHaveBeenLastCalledWith(expect.objectContaining({ channelIds: ['ch-1', 'far', 'dark'] }));
+    // The second click of a double click meets the channel that moved up.
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Branch pager' }), { detail: 2 });
+    fireEvent.click(screen.getByText('Branch pager'), { detail: 2 });
+    expect(screen.getByRole('checkbox', { name: 'Branch pager' })).toBeChecked();
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+  });
+
+  it('as the only channel there is: the focus goes on to the next field, and Save says what is missing', async () => {
+    renderDrawer({ rule: { ...stored, channelIds: ['gone'] }, channels: [], unlisted });
+    const box = screen.getByTestId('routing-rule-unlisted-channel');
+    expect(screen.queryByText('No channels configured yet.')).toBeNull();
+    box.focus();
+    fireEvent.click(box);
+    expect(screen.queryByTestId('routing-rule-unlisted-channel')).toBeNull();
+    expect(screen.getByTestId('routing-rule-escalation')).toHaveFocus();
+    expect(screen.getByText('No channels configured yet.')).toBeInTheDocument();
+    expect(screen.getByTestId('routing-rule-drawer-save')).toHaveAccessibleDescription('Choose at least one channel.');
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+  });
+
+  it('shows none for a rule whose channels are all in the list', async () => {
+    renderDrawer({ rule: { ...stored, channelIds: ['ch-1'] } });
+    expect(screen.queryByTestId('routing-rule-unlisted-channel')).toBeNull();
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+  });
 });

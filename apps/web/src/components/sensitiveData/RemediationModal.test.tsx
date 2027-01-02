@@ -1,9 +1,10 @@
 import '@/lib/i18n';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 
 vi.mock('../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(), fetchWithAuth: vi.fn(), handleSessionExpired: vi.fn() }));
 
+import { i18n, loadLocale } from '@/lib/i18n';
 import RemediationModal from './RemediationModal';
 import { fetchWithAuth } from '../../stores/auth';
 
@@ -108,5 +109,47 @@ describe('RemediationModal secure delete', () => {
     expect(JSON.parse(String(fetchMock.mock.calls[0]![1]!.body))).toEqual({
       findingIds: ['f1'], action: 'secure_delete', confirm: true, secondApprovalToken: 'typed-by-hand',
     });
+  });
+});
+
+describe('RemediationModal in the language of the person', () => {
+  type Locale = Parameters<typeof loadLocale>[0];
+  const show = async (locale: Locale) => {
+    await loadLocale(locale);
+    await act(async () => { await i18n.changeLanguage(locale); });
+  };
+  afterEach(() => show('en'));
+
+  const SENTENCES: [Locale, string, string, string, string][] = [
+    ['en', 'Encrypt', 'Continue', 'You are about to encrypt 1 finding. This action may modify or remove files on target devices.', 'You are about to encrypt 2 findings. This action may modify or remove files on target devices.'],
+    ['en', 'Quarantine', 'Continue', 'You are about to quarantine 1 finding. This action may modify or remove files on target devices.', 'You are about to quarantine 2 findings. This action may modify or remove files on target devices.'],
+    ['en', 'Secure Delete', 'Continue', 'You are about to securely delete 1 finding. This action may modify or remove files on target devices.', 'You are about to securely delete 2 findings. This action may modify or remove files on target devices.'],
+    ['de-DE', 'Verschlüsseln', 'Weiter', 'Sie sind dabei, 1 Befund zu verschlüsseln. Diese Aktion kann Dateien auf Zielgeräten ändern oder entfernen.', 'Sie sind dabei, 2 Befunde zu verschlüsseln. Diese Aktion kann Dateien auf Zielgeräten ändern oder entfernen.'],
+    ['de-DE', 'In Quarantäne verschieben', 'Weiter', 'Sie sind dabei, 1 Befund in Quarantäne zu verschieben. Diese Aktion kann Dateien auf Zielgeräten ändern oder entfernen.', 'Sie sind dabei, 2 Befunde in Quarantäne zu verschieben. Diese Aktion kann Dateien auf Zielgeräten ändern oder entfernen.'],
+    ['de-DE', 'Sicher löschen', 'Weiter', 'Sie sind dabei, 1 Befund sicher zu löschen. Diese Aktion kann Dateien auf Zielgeräten ändern oder entfernen.', 'Sie sind dabei, 2 Befunde sicher zu löschen. Diese Aktion kann Dateien auf Zielgeräten ändern oder entfernen.'],
+    ['tr-TR', 'Şifrele', 'Devam et', '1 bulguyu şifrelemek üzeresiniz. Bu eylem, hedef cihazlardaki dosyaları değiştirebilir veya kaldırabilir.', '2 bulguyu şifrelemek üzeresiniz. Bu eylem, hedef cihazlardaki dosyaları değiştirebilir veya kaldırabilir.'],
+    ['tr-TR', 'Karantinaya Al', 'Devam et', '1 bulguyu karantinaya almak üzeresiniz. Bu eylem, hedef cihazlardaki dosyaları değiştirebilir veya kaldırabilir.', '2 bulguyu karantinaya almak üzeresiniz. Bu eylem, hedef cihazlardaki dosyaları değiştirebilir veya kaldırabilir.'],
+    ['tr-TR', 'Güvenli Sil', 'Devam et', '1 bulguyu güvenli şekilde silmek üzeresiniz. Bu eylem, hedef cihazlardaki dosyaları değiştirebilir veya kaldırabilir.', '2 bulguyu güvenli şekilde silmek üzeresiniz. Bu eylem, hedef cihazlardaki dosyaları değiştirebilir veya kaldırabilir.'],
+  ];
+  it.each(SENTENCES)('%s: "%s" asks in one sentence', async (locale, name, next, one, many) => {
+    await show(locale);
+    for (const [ids, sentence] of [[['f1'], one], [['f1', 'f2'], many]] as const) {
+      const { unmount } = render(<RemediationModal findingIds={[...ids]} onClose={() => {}} onComplete={() => {}} />);
+      fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${name}`) }));
+      fireEvent.click(screen.getByRole('button', { name: next }));
+      expect(screen.getByText(sentence)).toBeInTheDocument();
+      unmount();
+    }
+  });
+
+  it.each<[Locale, string, string]>([
+    ['de-DE', 'Risiko akzeptieren', 'Falsch positiv'],
+    ['tr-TR', 'Riski Kabul Et', 'Yanlış Pozitif'],
+  ])('%s: the actions that change the finding only have their names, too', async (locale, accept, falsePositive) => {
+    await show(locale);
+    render(<RemediationModal findingIds={['f1']} onClose={() => {}} onComplete={() => {}} />);
+    expect(screen.getByRole('button', { name: accept })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: falsePositive })).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(/Encrypt|Quarantine|Secure Delete|Accept Risk|False Positive/);
   });
 });

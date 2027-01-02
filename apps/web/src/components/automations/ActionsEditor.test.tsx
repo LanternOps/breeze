@@ -196,3 +196,27 @@ describe('ActionsEditor: the labels name their fields', () => {
     expect(screen.getByTestId('second')).toContainElement(second!);
   });
 });
+
+describe('two lists of actions in one form', () => {
+  const ROWS = ['run_script', 'send_notification', 'create_alert', 'execute_command', 'deploy_software'];
+  function TwoLists() {
+    const form = useForm({ defaultValues: { responses: ROWS.map((type) => ({ type })), recurrenceActions: ROWS.map((type) => ({ type })) } });
+    return (
+      <FormProvider {...form}>
+        <section data-testid="first"><ActionsEditor name="responses" /></section>
+        <section data-testid="second"><ActionsEditor name="recurrenceActions" /></section>
+      </FormProvider>
+    );
+  }
+
+  it('every id is there once, and each label belongs to a field of its own list', () => {
+    render(<TwoLists />);
+    const ids = [...document.querySelectorAll('[id]')].map((element) => element.id);
+    expect(ids.filter((id, i) => ids.indexOf(id) !== i)).toEqual([]);
+    for (const list of ['first', 'second']) {
+      const labels = [...screen.getByTestId(list).querySelectorAll('label')];
+      expect(labels.length).toBeGreaterThan(ROWS.length);
+      for (const label of labels) expect(screen.getByTestId(list)).toContainElement(label.control);
+    }
+  });
+});

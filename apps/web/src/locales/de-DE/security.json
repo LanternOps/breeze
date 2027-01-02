@@ -1951,13 +1951,23 @@
       "continue": "Weiter",
       "confirmSecureDelete": "Sicheres Löschen bestätigen"
     },
+    "actionNames": {
+      "encrypt": "Verschlüsseln",
+      "quarantine": "In Quarantäne verschieben",
+      "secure_delete": "Sicher löschen",
+      "accept_risk": "Risiko akzeptieren",
+      "false_positive": "Falsch positiv"
+    },
     "confirm": {
       "title": "Zerstörerische Aktion",
-      "beforeAction": "Bevorstehende Aktion",
-      "findingCount": "{{count}} Befunde.",
-      "findingCount_one": "{{count}} Befund.",
-      "findingCount_other": "{{count}} Befunde.",
-      "afterCount": "Diese Aktion kann Dateien auf Zielgeräten ändern oder entfernen."
+      "sentence": {
+        "encrypt_one": "Sie sind dabei, {{formatted}} Befund zu verschlüsseln. Diese Aktion kann Dateien auf Zielgeräten ändern oder entfernen.",
+        "encrypt_other": "Sie sind dabei, {{formatted}} Befunde zu verschlüsseln. Diese Aktion kann Dateien auf Zielgeräten ändern oder entfernen.",
+        "quarantine_one": "Sie sind dabei, {{formatted}} Befund in Quarantäne zu verschieben. Diese Aktion kann Dateien auf Zielgeräten ändern oder entfernen.",
+        "quarantine_other": "Sie sind dabei, {{formatted}} Befunde in Quarantäne zu verschieben. Diese Aktion kann Dateien auf Zielgeräten ändern oder entfernen.",
+        "secure_delete_one": "Sie sind dabei, {{formatted}} Befund sicher zu löschen. Diese Aktion kann Dateien auf Zielgeräten ändern oder entfernen.",
+        "secure_delete_other": "Sie sind dabei, {{formatted}} Befunde sicher zu löschen. Diese Aktion kann Dateien auf Zielgeräten ändern oder entfernen."
+      }
     },
     "secondApproval": {
       "notice": "Sicheres Löschen kann ein zweites Genehmigungstoken erfordern.",

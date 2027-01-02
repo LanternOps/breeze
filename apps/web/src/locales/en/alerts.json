@@ -570,6 +570,7 @@
     "loading": "Loading delivery settings…",
     "loadFailed": "Could not load delivery settings.",
     "refreshFailed": "The delivery settings could not be read again. What you see may be out of date.",
+    "permissionMissing": "You can read this but not change it. Changing alert delivery needs the permission to write alerts (alerts:write).",
     "discardTitle": "Discard your changes to this channel?",
     "discardMessage": "What you entered has not been saved.",
     "discardConfirm": "Discard changes",

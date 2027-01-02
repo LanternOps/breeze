@@ -1,13 +1,17 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { MONITOR_KINDS } from '@breeze/shared';
 import { Drawer } from '../../shared/Drawer';
 import { fetchWithAuth } from '../../../stores/auth';
 import { fetchAllSites } from '@/lib/fetchAllSites';
 import ReadFailed from '../../shared/ReadFailed';
+import { MissingValue } from '../../shared/states/MissingValue';
 import { StateRegion } from '../../shared/states/StateRegion';
 import { loadErrorFromThrown, type LoadError } from '../../shared/states/loadError';
+import { lockedFields } from '../../settings/PermissionFieldset';
+import PermissionMissing from './PermissionMissing';
 import type { ChannelChoice } from './useDeliveryResource';
+import type { UnlistedChannel } from './useUnlistedChannels';
 import { isPartnerRail, type EscalationPolicy, type EditableRoutingRule } from './deliveryActions';
 
 const SEVERITIES = ['critical', 'high', 'medium', 'low', 'info'] as const;
@@ -17,8 +21,10 @@ export type RoutingDrawerValues = {
   channelIds: string[]; escalationPolicyId: string | null; enabled: boolean; ownerScope: 'organization' | 'partner';
 };
 
-export default function RoutingRuleDrawer({ open, mode, rule, initialChannelIds, initialEscalationPolicyId, ownerScope, showOwnerScope, needsSite = false, orgId, channels, policies, saving, onSave, onCancel, onDirtyChange }: {
+export default function RoutingRuleDrawer({ open, readOnly = false, mode, rule, initialChannelIds, initialEscalationPolicyId, ownerScope, showOwnerScope, needsSite = false, orgId, channels, unlisted = () => 'unknown', policies, saving, onSave, onCancel, onDirtyChange }: {
   open: boolean;
+  /** For a person without the right to change alerts: every field is locked, there is no Save, and it says why. */
+  readOnly?: boolean;
   /** 'default' edits only channels + escalation of the Everything else row. */
   mode: 'rule' | 'default';
   rule: EditableRoutingRule | null;
@@ -30,6 +36,8 @@ export default function RoutingRuleDrawer({ open, mode, rule, initialChannelIds,
   needsSite?: boolean;
   orgId: string | null;
   channels: ChannelChoice[];
+  /** What a channel of the rule is that `channels` does not hold. */
+  unlisted?: (id: string) => UnlistedChannel;
   policies: EscalationPolicy[];
   saving: boolean;
   onSave: (values: RoutingDrawerValues) => void;
@@ -71,11 +79,13 @@ export default function RoutingRuleDrawer({ open, mode, rule, initialChannelIds,
     ...(needsSite && values.siteIds.length === 0 ? [t('deliveryPage.routing.siteMissing')] : []),
   ];
   const missingId = useId();
-  const title = mode === 'default' ? t('deliveryPage.routing.editDefault') : rule ? t('deliveryPage.routing.editRule') : t('deliveryPage.routing.newRule');
+  const escalationRef = useRef<HTMLSelectElement>(null);
+  const title = readOnly ? t('deliveryPage.actions.viewNamed', { name: mode === 'default' ? t('deliveryPage.routing.everythingElse') : rule?.name ?? '' }) : mode === 'default' ? t('deliveryPage.routing.editDefault') : rule ? t('deliveryPage.routing.editRule') : t('deliveryPage.routing.newRule');
 
   return (
     <Drawer open={open} onClose={onCancel} title={title} width="max-w-lg" dataTestId="routing-rule-drawer" closeDisabled={saving}>
-      <div className="flex-1 space-y-5 overflow-y-auto px-5 py-4" data-testid="routing-rule-drawer-body">
+      <div className={`flex-1 space-y-5 overflow-y-auto px-5 py-4 ${lockedFields(!readOnly)}`} data-testid="routing-rule-drawer-body">
+        {readOnly && <PermissionMissing />}
         {mode === 'rule' && !rule && showOwnerScope && (
           <fieldset className="space-y-2 rounded-md border p-3" data-testid="routing-rule-owner">
             <legend className="px-1 text-xs font-medium uppercase text-muted-foreground">{t('notificationChannelsPage.scope')}</legend>
@@ -91,24 +101,24 @@ export default function RoutingRuleDrawer({ open, mode, rule, initialChannelIds,
           <>
             <div className="grid gap-4 sm:grid-cols-2">
               <label className="block text-xs font-medium text-muted-foreground">{t('notificationChannelsPage.name')}
-                <input value={values.name} onChange={(e) => setValues((v) => ({ ...v, name: e.target.value }))} data-testid="routing-rule-name"
-                  className="mt-1 h-9 w-full rounded-md border bg-background px-3 text-sm" />
+                <input readOnly={readOnly} value={values.name} onChange={(e) => setValues((v) => ({ ...v, name: e.target.value }))} data-testid="routing-rule-name"
+                  className="read-only:bg-muted/40 mt-1 h-9 w-full rounded-md border bg-background px-3 text-sm" />
               </label>
               <label className="block text-xs font-medium text-muted-foreground">{t('deliveryPage.routing.priority')}
-                <input type="number" min={1} max={100} value={values.priority} onChange={(e) => setValues((v) => ({ ...v, priority: Number(e.target.value) || 10 }))} data-testid="routing-rule-priority"
-                  className="mt-1 h-9 w-full rounded-md border bg-background px-3 text-sm" />
+                <input type="number" readOnly={readOnly} min={1} max={100} value={values.priority} onChange={(e) => setValues((v) => ({ ...v, priority: Number(e.target.value) || 10 }))} data-testid="routing-rule-priority"
+                  className="read-only:bg-muted/40 mt-1 h-9 w-full rounded-md border bg-background px-3 text-sm" />
               </label>
             </div>
             <ChipGroup label={t('deliveryPage.routing.severities')} hint={t('deliveryPage.routing.leaveEmptyForAll')}>
               {SEVERITIES.map((sev) => (
-                <Chip key={sev} active={values.severities.includes(sev)} onClick={() => toggle('severities', sev)} testId={`routing-rule-severity-${sev}`}>
+                <Chip key={sev} disabled={readOnly} active={values.severities.includes(sev)} onClick={() => toggle('severities', sev)} testId={`routing-rule-severity-${sev}`}>
                   {t(/* i18n-dynamic */ `notificationChannelsPage.severity.${sev}`)}
                 </Chip>
               ))}
             </ChipGroup>
             <ChipGroup label={t('deliveryPage.routing.monitorKinds')} hint={t('deliveryPage.routing.leaveEmptyForAll')}>
               {MONITOR_KINDS.map((kind) => (
-                <Chip key={kind} active={values.monitorKinds.includes(kind)} onClick={() => toggle('monitorKinds', kind)} testId={`routing-rule-kind-${kind}`}>
+                <Chip key={kind} disabled={readOnly} active={values.monitorKinds.includes(kind)} onClick={() => toggle('monitorKinds', kind)} testId={`routing-rule-kind-${kind}`}>
                   {t(/* i18n-dynamic */ `monitoring:kinds.${kind}`)}
                 </Chip>
               ))}
@@ -128,7 +138,7 @@ export default function RoutingRuleDrawer({ open, mode, rule, initialChannelIds,
                   />
                 )}
                 {sites.map((s) => (
-                  <Chip key={s.id} active={values.siteIds.includes(s.id)} onClick={() => toggle('siteIds', s.id)} testId={`routing-rule-site-${s.id}`}>{s.name}</Chip>
+                  <Chip key={s.id} disabled={readOnly} active={values.siteIds.includes(s.id)} onClick={() => toggle('siteIds', s.id)} testId={`routing-rule-site-${s.id}`}>{s.name}</Chip>
                 ))}
               </ChipGroup>
             )}
@@ -140,33 +150,50 @@ export default function RoutingRuleDrawer({ open, mode, rule, initialChannelIds,
           {mode === 'default' && <p className="mb-2 text-xs text-muted-foreground">{t('deliveryPage.routing.everythingElseHint')}</p>}
           <div className="mt-2 space-y-1">
             {channels.map((ch) => (
-              <label key={ch.id} className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 hover:bg-muted">
-                <input type="checkbox" aria-label={ch.name} data-testid={`routing-rule-channel-${ch.id}`} checked={values.channelIds.includes(ch.id)} onChange={() => toggle('channelIds', ch.id)} className="h-4 w-4 rounded border-muted" />
+              <label key={ch.id} className={`flex items-center gap-2 rounded-md px-2 py-1 ${readOnly ? '' : 'cursor-pointer hover:bg-muted'}`}>
+                <input type="checkbox" aria-label={ch.name} data-testid={`routing-rule-channel-${ch.id}`} disabled={readOnly} checked={values.channelIds.includes(ch.id)} onChange={() => toggle('channelIds', ch.id)} className="h-4 w-4 rounded border-muted" />
                 <span className="text-sm">{ch.name}</span><span className="text-xs text-muted-foreground">({ch.type})</span>
               </label>
             ))}
-            {channels.length === 0 && <p className="text-xs text-muted-foreground">{t('notificationChannelsPage.noChannelsConfiguredYet')}</p>}
+            {values.channelIds.filter((id) => !channels.some((ch) => ch.id === id)).map((id) => {
+              const channel = unlisted(id);
+              // It stays ticked until the person takes it out: the rule is saved as they see it.
+              // The next one moves up when it goes: the second click of a double click is not for that one.
+              return <label key={id} onClick={(e) => { if (e.detail > 1 && !(e.target instanceof HTMLInputElement)) e.preventDefault(); }} className={`flex items-center gap-2 rounded-md px-2 py-1 ${readOnly ? '' : 'cursor-pointer hover:bg-muted'}`}>
+                <input type="checkbox" data-testid="routing-rule-unlisted-channel" checked disabled={readOnly} className="h-4 w-4 rounded border-muted"
+                  onChange={(e) => {
+                    if ((e.nativeEvent as MouseEvent).detail > 1) return;
+                    // The box goes with the channel, so the focus moves on before, and to no other channel.
+                    escalationRef.current?.focus();
+                    toggle('channelIds', id);
+                  }} />
+                {channel === 'deleted'
+                  ? <span className="text-sm font-medium text-warning-ink">{t('deliveryPage.routing.deletedChannel')}</span>
+                  : <span className="text-sm">{channel === 'unknown' ? <MissingValue reason="unknown" /> : channel.name}</span>}
+              </label>;
+            })}
+            {channels.length === 0 && values.channelIds.length === 0 && <p className="text-xs text-muted-foreground">{t('notificationChannelsPage.noChannelsConfiguredYet')}</p>}
           </div>
         </div>
         <label className="block text-xs font-medium text-muted-foreground">{t('deliveryPage.routing.escalateVia')}
-          <select value={values.escalationPolicyId ?? ''} onChange={(e) => setValues((v) => ({ ...v, escalationPolicyId: e.target.value || null }))} data-testid="routing-rule-escalation"
+          <select ref={escalationRef} disabled={readOnly} value={values.escalationPolicyId ?? ''} onChange={(e) => setValues((v) => ({ ...v, escalationPolicyId: e.target.value || null }))} data-testid="routing-rule-escalation"
             className="mt-1 h-9 w-full rounded-md border bg-background px-3 text-sm">
             <option value="">{t('deliveryPage.routing.noEscalation')}</option>
             {compatiblePolicies.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
         </label>
         {mode === 'rule' && (
-          <label className="flex cursor-pointer items-center gap-2 text-sm">
-            <input type="checkbox" data-testid="routing-rule-enabled" checked={values.enabled} onChange={(e) => setValues((v) => ({ ...v, enabled: e.target.checked }))} className="h-4 w-4 rounded border-muted" />
+          <label className={`flex items-center gap-2 text-sm ${readOnly ? '' : 'cursor-pointer'}`}>
+            <input type="checkbox" data-testid="routing-rule-enabled" disabled={readOnly} checked={values.enabled} onChange={(e) => setValues((v) => ({ ...v, enabled: e.target.checked }))} className="h-4 w-4 rounded border-muted" />
             {t('notificationChannelsPage.enabled')}
           </label>
         )}
       </div>
       <div className="flex flex-wrap items-center justify-end gap-2 border-t px-5 py-4" data-testid="routing-rule-drawer-footer">
-        {missing.length > 0 && <p id={missingId} data-testid="routing-rule-missing" className="min-w-0 flex-1 text-sm text-muted-foreground">{missing.join(' ')}</p>}
-        <button type="button" onClick={onCancel} data-testid="routing-rule-drawer-cancel" disabled={saving} className="h-9 rounded-md border px-4 text-sm font-medium text-muted-foreground hover:text-foreground">{t('common:actions.cancel')}</button>
-        <button type="button" onClick={() => onSave(values)} disabled={missing.length > 0 || saving} aria-describedby={missing.length > 0 ? missingId : undefined} data-testid="routing-rule-drawer-save"
-          className="h-9 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60">{t('common:actions.save')}</button>
+        {!readOnly && missing.length > 0 && <p id={missingId} data-testid="routing-rule-missing" className="min-w-0 flex-1 text-sm text-muted-foreground">{missing.join(' ')}</p>}
+        <button type="button" onClick={onCancel} data-testid="routing-rule-drawer-cancel" disabled={saving} className="h-9 rounded-md border px-4 text-sm font-medium text-muted-foreground hover:text-foreground">{readOnly ? t('common:actions.close') : t('common:actions.cancel')}</button>
+        {!readOnly && <button type="button" onClick={() => onSave(values)} disabled={missing.length > 0 || saving} aria-describedby={missing.length > 0 ? missingId : undefined} data-testid="routing-rule-drawer-save"
+          className="h-9 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60">{t('common:actions.save')}</button>}
       </div>
     </Drawer>
   );
@@ -181,9 +208,9 @@ function ChipGroup({ label, hint, children }: { label: string; hint: string; chi
     </div>
   );
 }
-function Chip({ active, onClick, testId, children }: { active: boolean; onClick: () => void; testId: string; children: React.ReactNode }) {
+function Chip({ active, disabled, onClick, testId, children }: { active: boolean; disabled: boolean; onClick: () => void; testId: string; children: React.ReactNode }) {
   return (
-    <button type="button" onClick={onClick} data-testid={testId} aria-pressed={active}
-      className={`rounded-full border px-3 py-1 text-xs font-medium transition ${active ? 'border-primary bg-primary/10 text-primary' : 'hover:bg-muted'}`}>{children}</button>
+    <button type="button" disabled={disabled} onClick={onClick} data-testid={testId} aria-pressed={active}
+      className={`rounded-full border px-3 py-1 text-xs font-medium transition ${active ? 'border-primary bg-primary/10 text-primary' : 'enabled:hover:bg-muted'}`}>{children}</button>
   );
 }

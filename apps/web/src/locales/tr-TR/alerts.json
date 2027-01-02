@@ -570,6 +570,7 @@
     "loading": "Teslimat ayarları yükleniyor…",
     "loadFailed": "Teslimat ayarları yüklenemedi.",
     "refreshFailed": "Teslimat ayarları yeniden okunamadı. Gördükleriniz güncel olmayabilir.",
+    "permissionMissing": "Bunu okuyabilirsiniz ancak değiştiremezsiniz. Uyarı teslimatını değiştirmek için uyarı yazma izni (alerts:write) gerekir.",
     "discardTitle": "Bu kanaldaki değişiklikler silinsin mi?",
     "discardMessage": "Girdikleriniz kaydedilmedi.",
     "discardConfirm": "Değişiklikleri sil",
