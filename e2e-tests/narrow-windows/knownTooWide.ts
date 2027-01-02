@@ -1,5 +1,6 @@
 import { IN_GERMAN } from './language';
-import { ID } from './names';
+import type { WordFault } from './measureWords';
+import { COMPOUND, ID } from './names';
 
 /**
  * Pages that are too wide today. This list only ever gets shorter: correct the page, then take
@@ -59,3 +60,15 @@ const PAGES_IN_GERMAN: readonly Known[] = [
 
 /** The pages of the language that is asked for. */
 export const KNOWN_TOO_WIDE: readonly Known[] = IN_GERMAN ? PAGES_IN_GERMAN : PAGES_IN_ENGLISH;
+
+/** German words that do not fit their button, tab, heading or badge today. This list only ever gets shorter as well. */
+export const KNOWN_WORDS_IN_GERMAN: readonly { path: string; widths: readonly number[]; kind: WordFault['kind']; text: string }[] = [
+  { path: '/alerts/delivery', widths: [360, 768, 1024, 1280], kind: 'two lines', text: 'Weiterleitungsregel hinzufügen' },
+  { path: '/alerts/delivery', widths: [360], kind: 'two lines', text: 'Neue Eskalationsrichtlinie' },
+  { path: '/devices/groups', widths: [360], kind: 'two lines', text: 'Aus dem Dashboard entfernen' },
+  { path: '/jobs', widths: [360], kind: 'two lines', text: 'Schattenlauf für alle umwandelbaren star' },
+  { path: '/jobs', widths: [768, 1024, 1280], kind: 'cut', text: 'Prüfung nötig' },
+  // A name that the customer gave to a priority.
+  { path: '/tickets', widths: [360], kind: 'cut', text: COMPOUND.slice(0, 40) },
+  { path: `/organizations/${ID.org}#tickets`, widths: [360], kind: 'cut', text: COMPOUND.slice(0, 40) },
+];

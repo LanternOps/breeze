@@ -1,9 +1,11 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { KNOWN_TOO_WIDE } from './knownTooWide';
+import { KNOWN_TOO_WIDE, KNOWN_WORDS_IN_GERMAN } from './knownTooWide';
 import { IN_GERMAN, LANGUAGE } from './language';
 import { measure } from './measure';
 import type { Width } from './measure';
+import { measureWords } from './measureWords';
+import type { WordFault } from './measureWords';
 import { COMPOUND, ID } from './names';
 import { PAGES, panelOf } from './pages';
 import type { PageUnderTest } from './pages';
@@ -75,6 +77,14 @@ function fits(what: string, found: Width, known = 0): void {
   else expect.soft(found.px, `${what} is ${found.px} px too wide, more than the known ${known}: ${found.element}`).toBeLessThanOrEqual(known + SLACK);
 }
 
+/** Each word that does not fit is either new, and fails, or stands in the list. One that fits now has to leave the list. */
+function wordsFit(where: string, found: WordFault[], known: { kind: WordFault['kind']; text: string }[]): void {
+  const key = ({ kind, text }: { kind: string; text: string }) => `${kind}: "${text}"`;
+  const listed = new Set(known.map(key)), here = new Set(found.map(key));
+  expect.soft(found.filter((fault) => !listed.has(key(fault))).map((fault) => `${key(fault)}, ${fault.detail}`), `${where}: every word has its room`).toEqual([]);
+  expect.soft([...listed].filter((entry) => !here.has(entry)), `${where}: these words fit now, take them out of knownTooWide.ts`).toEqual([]);
+}
+
 /** A page that leaves while it is asked says so, instead of breaking the question off. */
 const asking = (page: Page, stage: Stage, target: PageUnderTest) =>
   readiness(page, stage, target).catch((error: Error) => `cannot be asked: ${error.message.split('\n')[0]}`);
@@ -109,6 +119,7 @@ for (const size of WINDOWS) {
         fits(`${where}: the page`, found.page, known?.px);
         fits(`${where}: the top bar`, found.bar);
         fits(`${where}: the open dialog`, widest(found.dialogs), known?.dialog);
+        if (IN_GERMAN) wordsFit(where, await measureWords(page), KNOWN_WORDS_IN_GERMAN.filter((entry) => entry.path === target.path && entry.widths.includes(size.width)));
         // A dialog that belongs to the address covers the head, any other one must not.
         if (target.opensDialog) return;
         if (known?.headCut) expect.soft(found.head, `${where}: the title and the first button can be seen now, take headCut out of knownTooWide.ts`).not.toEqual([]);
@@ -123,6 +134,27 @@ test('the list of known pages names only pages that are opened', () => {
   const names = KNOWN_TOO_WIDE.map(({ path, width }) => `${path} ${width}`);
   expect(names.filter((name) => !opened.has(name))).toEqual([]);
   expect(new Set(names).size, 'no page is listed twice').toBe(names.length);
+  const words = IN_GERMAN ? KNOWN_WORDS_IN_GERMAN.flatMap(({ path, widths }) => widths.map((width) => `${path} ${width}`)) : [];
+  expect(words.filter((name) => !opened.has(name))).toEqual([]);
+});
+
+test('a word that does not fit is found, and one that does is not', async ({ page }) => {
+  await page.setViewportSize(WINDOWS[0]);
+  const box = 'display:block;box-sizing:border-box;width:80px;border:0;font:14px/20px sans-serif';
+  const word = 'Berechtigungsverwaltung', two = 'Jetzt alle umwandeln';
+  await page.setContent(`
+    <button style="${box};padding:0;overflow:hidden">A ${word}</button>
+    <h2 style="${box};padding:0">B ${word}</h2>
+    <button style="${box};padding:0;overflow:hidden" title="C ${word}">C ${word}</button>
+    <h2 style="${box};padding:0;overflow-wrap:anywhere">D ${word}</h2>
+    <span style="${box};display:inline-block;padding:2px 8px;border:1px solid;border-radius:9px;white-space:nowrap">E ${word}</span>
+    <button style="${box};padding:0;height:28px">F ${two}</button>
+    <button style="${box};padding:0;min-height:28px">G ${two}</button>
+    <button style="${box};padding:0;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:1">H ${two}</button>
+    <div style="position:relative"><button style="${box};padding:0">I</button><div style="position:absolute;inset:0;background:#fff"></div></div>
+    <div style="height:60px;overflow:auto"><div style="height:400px"></div><button style="${box};padding:0">J</button></div>`);
+  const found = await measureWords(page);
+  expect(found.map(({ kind, text }) => `${kind} ${text[0]}`).sort()).toEqual(['covered I', 'cut A', 'cut B', 'cut E', 'two lines F']);
 });
 
 // These look at the guard itself and wait for English words, so the English run is enough.

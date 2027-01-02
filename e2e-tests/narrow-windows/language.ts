@@ -1,7 +1,7 @@
 /**
  * The language that the pages are opened in. `NARROW_WINDOWS_LANGUAGE=de-DE` asks for German, whose
- * words are up to 40 % longer; English is the default. German is opened at two window
- * sizes more.
+ * words are up to 40 % longer; English is the default. German also has its words measured
+ * (measureWords.ts) and two window sizes more.
  */
 export type Language = 'en' | 'de-DE';
 
