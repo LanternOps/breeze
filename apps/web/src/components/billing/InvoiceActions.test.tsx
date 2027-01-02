@@ -757,4 +757,16 @@ describe('InvoiceActions: time entries corrected after the draft was created (#1
     expect(screen.getByRole('dialog')).toHaveTextContent('This permanently deletes the draft invoice. This cannot be undone.');
     expect(screen.getByRole('dialog')).not.toHaveTextContent('billing period');
   });
+
+  it('deleting the draft that replaced the invoice of a quote says that the lines cannot be billed again', () => {
+    const source = { contracts: [], quote: null, fromQuote: true, billsPeriod: false };
+    // The draft that a quote of recurring lines alone leaves replaced nothing.
+    const { unmount } = render(<InvoiceActions detail={{ ...detail([visibleLine]), source }} variant="header" />);
+    fireEvent.click(screen.getByTestId('invoice-delete-open'));
+    expect(screen.getByRole('dialog')).toHaveTextContent('This permanently deletes the draft invoice. This cannot be undone.');
+    unmount();
+    render(<InvoiceActions detail={{ ...detail([visibleLine], { replacesInvoiceId: 'inv-0' }), source }} variant="header" />);
+    fireEvent.click(screen.getByTestId('invoice-delete-open'));
+    expect(screen.getByRole('dialog')).toHaveTextContent('That invoice is void, so the lines of the quote cannot be billed again with "Reissue as a new draft".');
+  });
 });

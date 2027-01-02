@@ -253,6 +253,7 @@ describe('what leads to the invoice that counts now', () => {
     const number = (await row(m.invoiceId)).invoiceNumber;
     expect((await get(`/quotes/${m.quoteId}`)).liveInvoice).toEqual({ id: draftId, invoiceNumber: null, status: 'draft' });
     expect((await get(`/invoices/${m.invoiceId}`)).source).toMatchObject({ fromQuote: true, replaces: null, replacedBy: { id: draftId, invoiceNumber: null } });
+    expect((await get(`/invoices/${draftId}`)).invoice.replacesInvoiceId).toBe(m.invoiceId);
     expect((await get(`/invoices/${draftId}`)).source).toMatchObject({
       fromQuote: true, replaces: { id: m.invoiceId, invoiceNumber: number }, replacedBy: null, quote: { id: m.quoteId },
     });
