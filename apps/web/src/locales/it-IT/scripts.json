@@ -764,7 +764,7 @@
     },
     "actions": {
       "selectAllOnline": "Seleziona tutti gli online",
-      "clear": "Cancella ({{count}})",
+      "clear": "Cancella selezione ({{count}})",
       "advancedFilters": "Filtri avanzati",
       "executing": "Esecuzione...",
       "started": "Avviato!",

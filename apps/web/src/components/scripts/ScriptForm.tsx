@@ -549,9 +549,15 @@ export default function ScriptForm({
   // array, and every answer brings a new one.
   const beforeAnswer = useRef<TenantVariableEntry[] | null>(null);
   if (beforeAnswer.current === null && !variablesError) beforeAnswer.current = tenantVariables;
-  const noVariablesText = variablesError
+  // The failure stays until the next answer, but while the list is read again the menu says so.
+  const [variablesRetrying, setVariablesRetrying] = useState(false);
+  const readVariablesAgain = async () => {
+    setVariablesRetrying(true);
+    try { await retryVariables(); } finally { setVariablesRetrying(false); }
+  };
+  const noVariablesText = variablesError && !variablesRetrying
     ? variablesError.kind === 'forbidden' ? t('scriptForm.variables.forbidden') : t('scriptForm.variables.unread')
-    : tenantVariables === beforeAnswer.current ? t('common:states.loading') : undefined;
+    : variablesRetrying || tenantVariables === beforeAnswer.current ? t('common:states.loading') : undefined;
   const knownVariableKeys = useMemo(
     () => new Set(tenantVariables.map(v => v.key)),
     [tenantVariables]
@@ -1080,7 +1086,7 @@ export default function ScriptForm({
         {variablesError && (variablesError.kind === 'forbidden' ? (
           <p className="text-xs text-muted-foreground" data-testid="script-variables-unread">{t('scriptForm.variables.forbidden')}</p>
         ) : (
-          <ReadFailed message={t('scriptForm.variables.unread')} onRetry={retryVariables} testId="script-variables-unread" />
+          <ReadFailed message={t('scriptForm.variables.unread')} onRetry={readVariablesAgain} testId="script-variables-unread" />
         ))}
         {unknownVariableKeys.length > 0 && (
           <p

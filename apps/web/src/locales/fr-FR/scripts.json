@@ -764,7 +764,7 @@
     },
     "actions": {
       "selectAllOnline": "Sélectionner tous les appareils en ligne",
-      "clear": "Effacer ({{count}})",
+      "clear": "Effacer la sélection ({{count}})",
       "advancedFilters": "Filtres avancés",
       "executing": "Exécution...",
       "started": "Démarré !",

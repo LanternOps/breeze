@@ -508,8 +508,16 @@ export default function ScriptExecutionModal({
     cancelAutoClose();
   }, [cancelAutoClose]);
 
+  const handleSelectedGroupsChange = (ids: string[]) => {
+    setSelectedGroupIds(ids);
+    setShowConfirm(false);
+    // What was said about the groups before is not about these. While Execute
+    // stays locked, the text is the reason for that and stays too.
+    if (executionState === 'idle') setErrorMessage(undefined);
+  };
+
   const handleClearSelection = () => {
-    if (groupMode) setSelectedGroupIds([]);
+    if (groupMode) handleSelectedGroupsChange([]);
     else handleSelectedIdsChange([]);
   };
 
@@ -532,7 +540,7 @@ export default function ScriptExecutionModal({
     && groupSummary.compatibleDevices < groupDeviceCount;
   const overDeviceCap = !groupMode && selectedDeviceIds.size > MAX_SCRIPT_RUN_TARGETS;
   const groupNames = groupSummary?.groupNames ?? new Map<string, string>();
-  // One that a later list no longer holds is still sent, so it is not left out.
+  // One that a later list no longer holds is still chosen, so it is not left out.
   const chosenGroups = selectedGroupIds.map((id) => seenGroups.current.get(id)
     ?? { id, name: t('scriptExecutionModal.groups.unknownGroup'), ownerLabel: null });
   const groupOwners = new Map(chosenGroups.flatMap(({ id, ownerLabel }) => (ownerLabel === null ? [] : [[id, ownerLabel] as const])));
@@ -950,7 +958,7 @@ export default function ScriptExecutionModal({
                   key={formOrgId ?? ''}
                   scriptOsTypes={script.osTypes}
                   selectedIds={selectedGroupIds}
-                  onSelectedIdsChange={(ids) => { setSelectedGroupIds(ids); setShowConfirm(false); }}
+                  onSelectedIdsChange={handleSelectedGroupsChange}
                   onSummaryChange={handleGroupSummary}
                   orgId={orgId}
                 />

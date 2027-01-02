@@ -1,4 +1,4 @@
-import { render, waitFor, act, fireEvent, screen } from '@testing-library/react';
+import { render, waitFor, act, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 // Raw source of the component under test, for the build-mechanism guard below.
@@ -1422,6 +1422,21 @@ describe('ScriptForm asks for the variables only with the right to read them', (
     fetchWithAuthMock.mockImplementation(() => new Promise(() => {}));
     await act(async () => signIn([grant('scripts', 'write'), grant('variables', 'read')]));
     expect(screen.getByRole('menu')).toHaveAccessibleDescription('Loading…');
+  });
+
+  it('the menu of variables says that it loads while a failed read is tried again', async () => {
+    fetchWithAuthMock.mockImplementation(async () => new Response('{}', { status: 500 }));
+    signIn([grant('scripts', 'write'), grant('variables', 'read')]);
+    render(<ScriptForm defaultValues={stored} />);
+    const notice = await screen.findByTestId('script-variables-unread');
+    const menu = openMenu();
+    expect(menu).toHaveAccessibleDescription('The variables could not be loaded, so unknown ones in the script are not pointed out.');
+    let answer: (response: Response) => void = () => {};
+    fetchWithAuthMock.mockImplementation(() => new Promise<Response>((resolve) => { answer = resolve; }));
+    fireEvent.click(within(notice).getByRole('button'));
+    expect(menu).toHaveAccessibleDescription('Loading…');
+    await act(async () => answer(new Response('{}', { status: 500 })));
+    expect(menu).toHaveAccessibleDescription(/^The variables could not be loaded/);
   });
 
   it('while the rights are not known it waits; when they do not come, the server decides', async () => {

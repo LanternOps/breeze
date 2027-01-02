@@ -152,6 +152,18 @@ describe('ScriptExecutionModal device-group targets (#8599)', () => {
     expect(onExecute).not.toHaveBeenCalled();
   });
 
+  it('what was said about a group that is gone goes when other groups are chosen', async () => {
+    renderModal();
+    await chooseGroups();
+    fireEvent.click(screen.getByTestId('group-checkbox-g-2'));
+    await readAgain(groups.slice(0, 1));
+    await act(async () => {});
+    fireEvent.click(screen.getByText('Execute'));
+    expect(screen.getByTestId('script-execute-error').textContent).toBe(GONE);
+    fireEvent.click(screen.getByText('Clear (1)'));
+    expect(screen.queryByTestId('script-execute-error')).toBeNull();
+  });
+
   it('a group that goes from the list while the question is open is refused at the answer, and nothing is sent', async () => {
     let answer: (response: Response) => void = () => {};
     const onExecute = renderModal();

@@ -48,7 +48,13 @@ describe.each([...SUPPORTED_LOCALES])('the texts of the script pages in %s', (lo
   });
 
   it('the button that unticks the targets does not say that it deletes them', () => {
+    expect(text('scriptExecutionModal.actions.clear')).not.toMatch(/^(Borrar|Effacer|Cancella|Löschen|Sil) \(/);
     expect(text('scriptExecutionModal.actions.clear')).not.toBe(`${catalogue(locale, 'common')('actions.delete')} ({{count}})`);
+  });
+
+  it('the headings of the group list use one word for organizations', () => {
+    const word = { en: 'organizations', 'tr-TR': 'kuruluşlar' }[locale as string];
+    if (word) expect([catalogue(locale, 'common')('layout.org.allOrganizations'), text('scriptExecutionModal.groups.otherOrganizations')]).toEqual([expect.stringContaining(word), expect.stringContaining(word)]);
   });
 });
 
