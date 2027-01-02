@@ -32,9 +32,9 @@ const GRID_BY_COUNT: Record<number, string> = {
 };
 
 /**
- * The KPI row, built from what answered. With devices:read the device and alert
- * tiles always render — alert tiles show "—" rather than a fabricated 0 when the
- * summary can't be loaded. Without it the row holds the other tiles that
+ * The KPI row, built from what answered. With devices:read and alerts:read the
+ * device and alert tiles always render — alert tiles show "—" rather than a
+ * fabricated 0 when the summary can't be loaded. Without them the row holds the other tiles that
  * answered: for the service desk, its tickets. Tickets and patch compliance drop
  * out when the caller lacks the permission, the feature isn't enabled, or their
  * slot hasn't loaded yet (the grid re-balances); on a load *failure* they
@@ -169,8 +169,9 @@ export default function KpiStrip({
     },
   ];
 
-  // Beside the devices the alerts are there as "—" when they may not be read; alone they are left out.
-  if (stats || !alerts.unavailable) tiles.push(
+  // Alerts that were not asked for, without the right to read them, are left out. Refused all the same,
+  // they stand beside the devices as "—".
+  if (!alerts.unavailable || (stats && alerts.refusedStatus)) tiles.push(
     alertTile('critical', t('dashboard.stats.critical'), XCircle, 'text-destructive'),
     alertTile('high', t('dashboard.stats.high'), AlertCircle, 'text-destructive'),
     alertTile('medium', t('dashboard.stats.medium'), AlertTriangle, 'text-warning-strong'),

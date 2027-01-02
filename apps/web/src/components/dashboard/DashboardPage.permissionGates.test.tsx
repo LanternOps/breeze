@@ -12,6 +12,7 @@ const state = vi.hoisted(() => ({
 
 vi.mock('../../stores/auth', () => ({
   useAuthStore: Object.assign((select = (s: any) => s) => select({ user: { name: 'Test', permissions: state.permissions } }), { getState: () => ({}), subscribe: () => () => {} }),
+  fetchAndApplyPreferences: async () => {},
 }));
 vi.mock('../../stores/orgStore', () => ({ useOrgStore: (fn: any) => fn({ currentOrgId: 'org' }) }));
 vi.mock('@/stores/aiStore', () => ({ useAiStore: { getState: () => ({ setPageContext: vi.fn() }) } }));
@@ -67,11 +68,13 @@ describe('DashboardPage permission gates (#10295)', () => {
   });
 
   it('leaves the other slots ungated', () => {
+    state.permissions = [{ resource: 'devices', action: 'read' }];
     render(<DashboardPage />);
     // The device group counts slot is switched off only while no group is shown (#13139), not by a permission.
     const gated = state.calls
       .filter((c) => c.options !== undefined && 'enabled' in c.options && c.path !== '/devices/query/counts')
       .map((c) => c.path);
-    expect(gated.every((p) => p.startsWith('/audit-logs/logs'))).toBe(true);
+    // Alerts and tickets: DashboardPage.rights.test.tsx.
+    expect([...new Set(gated)].map((p) => p.split('?')[0])).toEqual(['/alerts/summary', '/alerts', '/tickets/stats', '/audit-logs/logs']);
   });
 });

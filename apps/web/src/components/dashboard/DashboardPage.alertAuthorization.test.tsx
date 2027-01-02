@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import DashboardPage from './DashboardPage';
 
 const state = vi.hoisted(() => ({ denied: false, setPageContext: vi.fn(), devices: { total: 3 }, summary: { byStatus: { active: 2 } } }));
-vi.mock('../../stores/auth', () => ({ useAuthStore: Object.assign((select = (s: any) => s) => select({ user: { name: 'Test' } }), { getState: () => ({}), subscribe: () => () => {} }) }));
+vi.mock('../../stores/auth', () => ({ useAuthStore: Object.assign((select = (s: any) => s) => select({ user: { name: 'Test' } }), { getState: () => ({}), subscribe: () => () => {} }), fetchAndApplyPreferences: async () => {} }));
 vi.mock('../../stores/orgStore', () => ({ useOrgStore: (fn: any) => fn({ currentOrgId: 'org' }) }));
 vi.mock('@/stores/aiStore', () => ({ useAiStore: { getState: () => ({ setPageContext: state.setPageContext }) } }));
 vi.mock('../../hooks/useDashboardQuery', () => ({ useDashboardQuery: (path: string) => ({

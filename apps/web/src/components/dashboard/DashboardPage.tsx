@@ -35,6 +35,7 @@ import RecentlyViewedCard, { RECENTLY_VIEWED_LIMIT } from './RecentlyViewedCard'
 import DashboardGroupsCard from './DashboardGroupsCard';
 import { dashboardGroupCountsById, dashboardGroupCountsRequest, dashboardGroupsInScope } from './dashboardGroupCounts';
 import { OPEN_ALERT_STATUSES } from './dashboardLinks';
+import { useReadRights } from './useReadRights';
 import { DASHBOARD_GROUPS_PATH } from '../../lib/dashboardGroups';
 import { pollWhileVisible } from '../../lib/pollWhileVisible';
 import { useRecentsStore, selectRecentEntries } from '../../stores/recentsStore';
@@ -85,6 +86,9 @@ const MENU_PAGES = [...topLevelNav, ...navSections.flatMap((section) => section.
 
 /** The permissions that the cards' routes ask for. Tickets have a tile, not a card. */
 const CARD_PERMISSIONS = [['devices', 'read'], ['alerts', 'read'], ['audit', 'read']] as const;
+
+/** The slots that are asked for only with the right to read them, beside the activity. */
+const GATED_READS = ['alerts', 'tickets'] as const;
 
 /** What a role without a card has of the figures that belong to the cards. */
 const NOT_READ: DashboardQueryState<never> = { data: null, error: null, isLoading: false, isFetching: false, unavailable: true, staleScope: false };
@@ -188,12 +192,20 @@ export default function DashboardPage() {
   const heavyTick = Math.floor(tick / 5);
 
   const devices = useDashboardQuery<DeviceStats>('/devices/stats', tick, (j: any) => j.data);
-  const alertsSummary = useDashboardQuery<AlertsSummary>('/alerts/summary', tick, (j: any) => j);
+  const rights = useReadRights(GATED_READS);
+  const alertsSummary = rights.settled(
+    'alerts',
+    useDashboardQuery<AlertsSummary>('/alerts/summary', tick, (j: any) => j, { enabled: rights.enabled('alerts') }),
+  );
   // No sort param: the alerts list always orders by triggeredAt desc.
-  const alerts = useDashboardQuery<AlertsFeedData>(
-    ALERTS_PATH,
-    tick,
-    (j: any) => ({ rows: j.data ?? [], total: typeof j.pagination?.total === 'number' ? j.pagination.total : null })
+  const alerts = rights.settled(
+    'alerts',
+    useDashboardQuery<AlertsFeedData>(
+      ALERTS_PATH,
+      tick,
+      (j: any) => ({ rows: j.data ?? [], total: typeof j.pagination?.total === 'number' ? j.pagination.total : null }),
+      { enabled: rights.enabled('alerts') },
+    ),
   );
   const offlineBody = useMemo(() => JSON.stringify(offlineDevicesQuery(currentOrgId)), [currentOrgId]);
   const offline = useDashboardQuery<OfflineDevice[]>(
@@ -202,7 +214,10 @@ export default function DashboardPage() {
     (j: any) => j.data ?? [],
     { init: { method: 'POST', body: offlineBody, skipOrgIdInjection: true } },
   );
-  const tickets = useDashboardQuery<TicketStats>('/tickets/stats', tick, (j: any) => j.data);
+  const tickets = rights.settled(
+    'tickets',
+    useDashboardQuery<TicketStats>('/tickets/stats', tick, (j: any) => j.data, { enabled: rights.enabled('tickets') }),
+  );
   // GET /audit-logs/logs requires audit:read, which read-only roles such as
   // Partner Viewer lack — skip the request rather than 403 every tick (#10295).
   // Permissions still loading (undefined) also skip; the slot fetches once they land.
