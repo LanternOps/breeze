@@ -34,6 +34,7 @@ import { extractApiError } from "@/lib/apiError";
 import { useDefaultOwnerScope } from "@/hooks/useDefaultOwnerScope";
 import { useFleetOrgOwner } from "@/hooks/useFleetOrgOwner";
 import { Dialog } from "../shared/Dialog";
+import { OrgChoice } from "../shared/OrgChoice";
 import { useDiscardGuard } from "../settings/useDiscardGuard";
 import { ErrorState } from "../shared/states";
 import { showToast } from "../shared/Toast";
@@ -774,22 +775,20 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
           )}
           {mode === "create" && !isPartnerForm && fleet.isFleetScope && (
             <div>
-              <label className="text-sm font-medium">{t("common:labels.organization")}</label>
-              <select
-                data-testid="group-form-owner-org"
+              <OrgChoice
+                testId="group-form-owner-org"
+                label={t("common:labels.organization")}
+                labelClassName="text-sm font-medium"
+                options={fleet.organizations}
+                unchosen={t("common:layout.org.noSelection")}
                 value={fleet.orgId}
-                onChange={(event) => {
-                  fleet.setOrgId(event.target.value);
+                onChange={(id) => {
+                  fleet.setOrgId(id);
                   // The ticked devices belong to the organization that was chosen before.
                   setForm((prev) => ({ ...prev, deviceIds: [] }));
                 }}
                 className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-              >
-                <option value="" disabled>{t("common:layout.org.noSelection")}</option>
-                {fleet.organizations.map((org) => (
-                  <option key={org.id} value={org.id}>{org.name}</option>
-                ))}
-              </select>
+              />
             </div>
           )}
           {mode === "create" && sitesError && (

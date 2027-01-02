@@ -107,6 +107,28 @@ describe('DeviceGroupFormDialog static device picker (#14316)', () => {
     expect(screen.getByText(/^0 selected$/i)).toBeInTheDocument();
   });
 
+  it('finds the owner among many by its name; the same one again keeps the ticks, another one drops them', async () => {
+    useOrgStore.setState({
+      currentOrgId: null, allOrgs: true,
+      organizations: Array.from({ length: 12 }, (_, i) => ({ id: `org-${i}`, partnerId: 'partner-1', name: `Customer ${i}` }) as never),
+    });
+    render(<DeviceGroupFormDialog open mode="create" organizationOnly onClose={vi.fn()} onSaved={vi.fn()} />);
+    await settle();
+    await userEvent.click(screen.getByRole('button', { name: /^Static$/i }));
+    const field = screen.getByLabelText('Organization');
+    const choose = async (name: string) => {
+      await userEvent.click(field);
+      await userEvent.type(screen.getByTestId('group-form-owner-org-search'), `${name}{Enter}`);
+    };
+    await choose('customer 7');
+    expect(field).toHaveTextContent('Customer 7');
+    await userEvent.click(await screen.findByText('srv-files'));
+    await choose('customer 7');
+    expect(screen.getByText(/^1 selected$/i)).toBeInTheDocument();
+    await choose('customer 8');
+    expect(screen.getByText(/^0 selected$/i)).toBeInTheDocument();
+  });
+
   it('searches names, hostnames and tags on the server', async () => {
     answer = (url) => url === '/devices/query' ? matches([DEVICES[0]!]) : undefined;
     await openStaticPicker();
