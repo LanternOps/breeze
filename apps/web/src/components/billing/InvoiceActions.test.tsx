@@ -643,6 +643,35 @@ describe('InvoiceActions: time entries corrected after the draft was created (#1
       expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ message: 'raw server text' }));
     });
 
+    it('the email that is being written stays while the question is asked again, and goes with the new answer', async () => {
+      let reads = 0;
+      let sends = 0;
+      fetchMock.mockImplementation(async (input: string) => {
+        if (input === '/invoices/inv-1/time-changes') return ++reads === 1 ? changes() : changes(rate);
+        if (input === '/invoices/inv-1/send') return ++sends === 1 ? json({ error: 'raw', code: 'TIME_ENTRY_CHANGED' }, false, 409) : json({ data: { emailed: true } });
+        if (input === '/orgs/partners/me') return json({ invoiceDeviceAppendix: false });
+        return json({ data: {} });
+      });
+      render(<InvoiceActions detail={detail([timeLine])} variant="header" />);
+      fireEvent.click(screen.getByTestId('invoice-issue-send'));
+      fireEvent.change(await screen.findByTestId('invoice-send-to'), { target: { value: 'typed@example.com' } });
+      fireEvent.change(screen.getByTestId('invoice-send-message'), { target: { value: 'As discussed' } });
+      fireEvent.click(screen.getByTestId('invoice-issue-send-confirm'));
+      // The question lies over the message: it is the last dialog of the page.
+      const asked = await screen.findByTestId('invoice-time-changes');
+      expect(screen.getAllByRole('dialog').at(-1)).toContainElement(asked);
+      fireEvent.click(screen.getByTestId('invoice-time-changes-keep'));
+      await waitFor(() => expect(screen.queryByTestId('invoice-time-changes')).toBeNull());
+      expect(screen.getByTestId('invoice-send-to')).toHaveValue('typed@example.com');
+      expect(screen.getByTestId('invoice-send-message')).toHaveValue('As discussed');
+      await waitFor(() => expect(screen.getByTestId('invoice-issue-send-confirm')).toBeEnabled());
+      fireEvent.click(screen.getByTestId('invoice-issue-send-confirm'));
+      await waitFor(() => expect(screen.queryByTestId('invoice-send-to')).toBeNull());
+      expect(JSON.parse(String((posted('/invoices/inv-1/send')[1]![1] as RequestInit).body))).toMatchObject({
+        to: ['typed@example.com'], message: 'As discussed', sourceChanges: { kept: [expect.objectContaining({ lineId: 'line-2' })], taken: [] },
+      });
+    });
+
     it('a failed check after that refusal does not go on to the confirmation', async () => {
       let reads = 0;
       fetchMock.mockImplementation(async (input: string) => {

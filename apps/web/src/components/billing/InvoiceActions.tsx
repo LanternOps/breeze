@@ -224,7 +224,8 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
     } finally {
       // Always refresh: if issue succeeded but send threw, we still need to leave
       // the draft editor so a second click doesn't re-issue and hit 409 NOT_A_DRAFT.
-      setIssueSendOpen(false);
+      // When something changed, the question lies over the message, which keeps what was typed.
+      if (!askAgain) setIssueSendOpen(false);
       if (done) onDocumentDone?.();
       // Issue stays off until the page has its answer.
       await refresh(done ? 'done' : undefined);
