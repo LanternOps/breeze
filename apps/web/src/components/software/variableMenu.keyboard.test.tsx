@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactElement } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
@@ -29,6 +29,12 @@ const items = () => screen.getAllByRole('menuitem').filter((item) => !item.hasAt
 const caret = () => [field().selectionStart, field().selectionEnd];
 const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
 
+/** A dialog focuses its first field one frame after it opened; before that nobody can press a key. */
+async function renderOpen(ui: ReactElement) {
+  render(ui);
+  await nextFrame();
+}
+
 /** From the field to its button, and the menu open. */
 async function openByKeys(user: ReturnType<typeof userEvent.setup>) {
   await user.tab();
@@ -39,7 +45,7 @@ async function openByKeys(user: ReturnType<typeof userEvent.setup>) {
 describe('Insert variable, with the keyboard, in a dialog', () => {
   it('goes into the menu, and the arrows, Home and End walk its rows but not a secret one', async () => {
     const user = userEvent.setup();
-    render(<InDialog />);
+    await renderOpen(<InDialog />);
     await user.click(field());
     await openByKeys(user);
 
@@ -56,7 +62,7 @@ describe('Insert variable, with the keyboard, in a dialog', () => {
 
   it('opens with the arrow down too', async () => {
     const user = userEvent.setup();
-    render(<InDialog />);
+    await renderOpen(<InDialog />);
     await user.click(field());
     await user.tab();
     await user.keyboard('{ArrowDown}');
@@ -65,7 +71,7 @@ describe('Insert variable, with the keyboard, in a dialog', () => {
 
   it.each(['{Enter}', ' '])('puts the variable at the cursor and goes back to the field (%j)', async (key) => {
     const user = userEvent.setup();
-    render(<InDialog initial="AB" />);
+    await renderOpen(<InDialog initial="AB" />);
     await user.click(field());
     await user.keyboard('{Home}{ArrowRight}');
     expect(caret()).toEqual([1, 1]);
@@ -84,7 +90,7 @@ describe('Insert variable, with the keyboard, in a dialog', () => {
   // Tab into a field selects its whole text. Nobody asked to replace it.
   it('keeps the text of a field that was only walked through with Tab', async () => {
     const user = userEvent.setup();
-    render(<InDialog initial="https://example.com/" />);
+    await renderOpen(<InDialog initial="https://example.com/" />);
     field().focus();
     field().select();
     await openByKeys(user);
@@ -94,7 +100,7 @@ describe('Insert variable, with the keyboard, in a dialog', () => {
 
   it('replaces the whole text when the person selected it', async () => {
     const user = userEvent.setup();
-    render(<InDialog initial="old" />);
+    await renderOpen(<InDialog initial="old" />);
     await user.click(field());
     await user.keyboard('{Control>}a{/Control}');
     expect(caret()).toEqual([0, 3]);
@@ -106,7 +112,7 @@ describe('Insert variable, with the keyboard, in a dialog', () => {
   // The press starts in the field, and the mouse is let go outside it.
   it('replaces a text that was selected by dragging out of the field', async () => {
     const user = userEvent.setup();
-    render(<InDialog initial="old" />);
+    await renderOpen(<InDialog initial="old" />);
     await user.pointer([{ keys: '[MouseLeft>]', target: field() }, { target: document.body }, { keys: '[/MouseLeft]', target: document.body }]);
     field().select();
     await user.click(trigger());
@@ -116,7 +122,7 @@ describe('Insert variable, with the keyboard, in a dialog', () => {
 
   it('an Enter that is held does not pick a row, nor go on to the form', async () => {
     const user = userEvent.setup();
-    render(<InDialog />);
+    await renderOpen(<InDialog />);
     await user.click(trigger());
     expect(fireEvent.keyDown(items()[0]!, { key: 'Enter', repeat: true })).toBe(false);
     expect(fireEvent.keyDown(trigger(), { key: 'Enter', repeat: true })).toBe(false);
@@ -128,7 +134,7 @@ describe('Insert variable, with the keyboard, in a dialog', () => {
     const user = userEvent.setup();
     const onClose = vi.fn();
     const onChange = vi.fn();
-    render(
+    await renderOpen(
       <Drawer open onClose={onClose} title="Package">
         <VariableInput value="" onChange={onChange} placeholder="url" />
       </Drawer>,
@@ -147,7 +153,7 @@ describe('Insert variable, with the keyboard, in a dialog', () => {
   it('Escape closes the menu and not the dialog', async () => {
     const user = userEvent.setup();
     const onClose = vi.fn();
-    render(<InDialog onClose={onClose} />);
+    await renderOpen(<InDialog onClose={onClose} />);
     await user.click(field());
     await openByKeys(user);
     await user.keyboard('{Escape}');
@@ -160,7 +166,7 @@ describe('Insert variable, with the keyboard, in a dialog', () => {
 
   it('Tab closes the menu and goes on in the dialog', async () => {
     const user = userEvent.setup();
-    render(<InDialog />);
+    await renderOpen(<InDialog />);
     await user.click(field());
     await openByKeys(user);
     await user.tab();
@@ -170,7 +176,7 @@ describe('Insert variable, with the keyboard, in a dialog', () => {
 
   it('names the menu and its groups', async () => {
     const user = userEvent.setup();
-    render(<InDialog />);
+    await renderOpen(<InDialog />);
     await user.click(trigger());
     expect(screen.getByRole('menu', { name: /insert a deploy-time variable/i })).toBeInTheDocument();
     expect(screen.getByRole('group', { name: 'Variables' })).toContainElement(
