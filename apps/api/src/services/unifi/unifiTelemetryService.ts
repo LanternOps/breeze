@@ -347,6 +347,23 @@ export async function reconcileTelemetry(
   const unmappedClientMacs = new Set<string>();
   const macsUpsertedWithSite = new Set<string>();
   const macsUpsertedWithoutSite = new Set<string>();
+  // Enrich-only link to discovered_assets by (org_id, mac) — never create. One lookup per org, not per client:
+  // a MAC with no asset scans the whole table. Runs after the device loop, which can create the matching asset.
+  const assetKey = (orgId: string, mac: string) => `${orgId}\u0000${mac}`;
+  const macsByOrg = new Map<string, Set<string>>();
+  for (const cl of payload.clients) {
+    const target = resolveSite(cl.unifiSiteId);
+    if (target.kind === 'skip') continue;
+    macsByOrg.set(target.orgId, (macsByOrg.get(target.orgId) ?? new Set<string>()).add(normalizeMac(cl.mac)));
+  }
+  const assetIds = new Map<string, string>();
+  for (const [orgId, macs] of macsByOrg) {
+    // Normalize both sides so casing/separator differences don't miss the link.
+    const assets: Array<{ id: string; mac: string }> = await db.select({ id: discoveredAssets.id, mac: canonicalAssetMac }).from(discoveredAssets)
+      .where(and(eq(discoveredAssets.orgId, orgId), sql`${canonicalAssetMac} = ANY(${textArray([...macs])})`));
+    // Two assets with one MAC: the first row returned wins, as with LIMIT 1.
+    for (const a of assets) if (!assetIds.has(assetKey(orgId, a.mac))) assetIds.set(assetKey(orgId, a.mac), a.id);
+  }
   for (const cl of payload.clients) {
     const mac = normalizeMac(cl.mac);
     const target = resolveSite(cl.unifiSiteId);
@@ -364,12 +381,7 @@ export async function reconcileTelemetry(
     const localSiteId = cl.unifiSiteId ?? '';
     seenClientKeys.add(clientKey(localSiteId, mac));
     (localSiteId ? macsUpsertedWithSite : macsUpsertedWithoutSite).add(mac);
-    // Enrich-only link to discovered_assets by (org_id, mac) — never create.
-    // Normalize both sides so casing/separator differences don't miss the link.
-    let discoveredAssetId: string | null = null;
-    const [asset] = await db.select({ id: discoveredAssets.id }).from(discoveredAssets)
-      .where(and(eq(discoveredAssets.orgId, orgId), eq(canonicalAssetMac, mac))).limit(1);
-    discoveredAssetId = asset?.id ?? null;
+    const discoveredAssetId = assetIds.get(assetKey(orgId, mac)) ?? null;
 
     await db.insert(unifiClients).values({
       collectorId: collector.id, orgId, siteId, localSiteId, mac, hostname: cl.hostname,

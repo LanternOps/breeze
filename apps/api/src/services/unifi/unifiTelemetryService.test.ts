@@ -53,9 +53,9 @@ function scriptedDb(opts: {
       // still "match" here, because the bound parameter is already canonical.
       const queryCanonicalises = strings.some((s) => s.includes('lower(replace('));
       const canonicalise = (v: string) => v.trim().toLowerCase().replace(/-/g, ':');
-      const mac = Object.keys(opts.assetByMac ?? {}).find((key) =>
-        strings.includes(queryCanonicalises ? canonicalise(key) : key));
-      return mac ? [opts.assetByMac?.[mac]] : [];
+      const stored = (key: string) => (queryCanonicalises ? canonicalise(key) : key);
+      return Object.entries(opts.assetByMac ?? {}).filter(([key]) => strings.includes(stored(key)))
+        .map(([key, asset]) => ({ ...asset, mac: stored(key) }));
     }
     return [];
   };
@@ -265,6 +265,27 @@ describe('reconcileTelemetry', () => {
     // Stored canonical (lowercase, colon-separated) and linked despite the source casing.
     expect(clientInserts[0]!.values.mac).toBe('aa:bb:cc:dd:ee:ff');
     expect(clientInserts[0]!.values.discoveredAssetId).toBe('asset-9');
+  });
+
+  it('looks assets up once per organization, however many clients, and not at all without clients', async () => {
+    const lookups = async (clients: Array<{ mac: string; unifiSiteId: string; raw: unknown }>) => {
+      const { db, writes } = scriptedDb({
+        collector: { id: 'c1', orgId: 'org-a', siteId: 'site-a', integrationId: 'int-1', unifiHostId: null },
+        mappings: [
+          { unifiSiteId: 's1', siteId: 'site-a', orgId: 'org-a', unifiHostId: 'c1' },
+          { unifiSiteId: 's2', siteId: 'site-a2', orgId: 'org-a', unifiHostId: 'c1' },
+          { unifiSiteId: 's3', siteId: 'site-b', orgId: 'org-b', unifiHostId: 'c1' },
+        ],
+      });
+      const res = await reconcileTelemetry(db, { collectorId: 'c1', polledAt: '2026-06-29T00:00:00Z', firmwareOk: true, devices: [], clients });
+      expect(res.clientsUpserted).toBe(clients.length);
+      return writes.selects.filter((t) => t === discoveredAssets).length;
+    };
+    const many = (unifiSiteId: string) => Array.from({ length: 50 }, (_, i) => ({ mac: `02:00:00:00:00:${i + 10}`, unifiSiteId, raw: {} }));
+
+    expect(await lookups([])).toBe(0);
+    expect(await lookups(many('s1'))).toBe(1);
+    expect(await lookups([...many('s1'), ...many('s2'), ...many('s3')])).toBe(2);
   });
 
   // #5087: until the agent's camelCase decode fix, devices always arrived with an

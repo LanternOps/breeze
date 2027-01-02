@@ -200,3 +200,59 @@ describe('self-hosted UniFi reconcile: unmapped sites are discovery-only', () =>
     expect(await clientRows(f.collectorId)).toEqual([{ mac, local_site_id: 's3', org_id: f.orgC.id, is_stale: false }]);
   });
 });
+
+describe('UniFi client links to discovered assets', () => {
+  const addAsset = async (orgId: string, siteId: string, mac: string, ip: string | null, source = 'scan') => {
+    const [row] = await raw().execute<{ id: string }>(sql`
+      INSERT INTO discovered_assets (org_id, site_id, mac_address, ip_address, hostname, source)
+      VALUES (${orgId}::uuid, ${siteId}::uuid, ${mac}, ${ip}::inet, 'asset', ${source}) RETURNING id`);
+    return row!.id;
+  };
+  const links = (collectorId: string) => raw().execute<{ local_site_id: string; mac: string; asset: string | null }>(sql`
+    SELECT local_site_id, mac, discovered_asset_id::text AS asset FROM unifi_clients
+    WHERE collector_id = ${collectorId}::uuid ORDER BY local_site_id, mac`);
+
+  it('links each organization\'s client to its own asset, including non-canonical stored MACs and assets without an IP', async () => {
+    const f = await fixture();
+    const [shared, stored, manual, unknown] = ['02:00:00:00:00:a1', '02:00:00:00:00:a2', '02:00:00:00:00:a3', '02:00:00:00:00:a4'];
+    const sharedB = await addAsset(f.orgB.id, f.siteB.id, shared!, '10.1.0.1');
+    const sharedC = await addAsset(f.orgC.id, f.siteC.id, shared!, '10.1.0.1');
+    const nonCanonical = await addAsset(f.orgB.id, f.siteB.id, '02-00-00-00-00-A2', '10.1.0.2');
+    const noIp = await addAsset(f.orgB.id, f.siteB.id, manual!, null, 'manual');
+    // Known in another organization only: must stay unlinked.
+    await addAsset(f.orgC.id, f.siteC.id, unknown!, '10.1.0.4');
+
+    await f.reconcile({ devices: [], clients: [
+      ...[shared, stored, manual, unknown].map((mac) => ({ mac: mac!, unifiSiteId: 's1', raw: {} })),
+      { mac: '02-00-00-00-00-A1', unifiSiteId: 's3', raw: {} },
+    ] });
+
+    expect(await links(f.collectorId)).toEqual([
+      { local_site_id: 's1', mac: shared, asset: sharedB },
+      { local_site_id: 's1', mac: stored, asset: nonCanonical },
+      { local_site_id: 's1', mac: manual, asset: noIp },
+      { local_site_id: 's1', mac: unknown, asset: null },
+      { local_site_id: 's3', mac: shared, asset: sharedC },
+    ]);
+  });
+
+  it('links a client to an asset the same poll\'s device loop created', async () => {
+    const f = await fixture();
+    const mac = '02:00:00:00:00:b1';
+    await f.reconcile({
+      devices: [{ unifiDeviceId: 'd1', unifiSiteId: 's1', mac, raw: { ipAddress: '10.1.0.9' } }],
+      clients: [{ mac, unifiSiteId: 's1', raw: {} }],
+    });
+    const [asset] = await raw().execute<{ id: string }>(sql`SELECT id FROM discovered_assets WHERE org_id = ${f.orgB.id}::uuid`);
+    expect(await links(f.collectorId)).toEqual([{ local_site_id: 's1', mac, asset: asset!.id }]);
+  });
+
+  it('keeps the hostname and ssid when a later poll omits them', async () => {
+    const f = await fixture();
+    const mac = '02:00:00:00:00:c1';
+    await f.reconcile({ devices: [], clients: [{ mac, unifiSiteId: 's1', hostname: 'phone', ssid: 'corp', raw: {} }] });
+    await f.reconcile({ devices: [], clients: [{ mac, unifiSiteId: 's1', raw: {} }] });
+    const rows = await raw().execute(sql`SELECT hostname, ssid FROM unifi_clients WHERE collector_id = ${f.collectorId}::uuid`);
+    expect([...rows]).toEqual([{ hostname: 'phone', ssid: 'corp' }]);
+  });
+});
