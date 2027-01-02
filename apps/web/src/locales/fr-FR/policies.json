@@ -498,6 +498,7 @@
         "connectionTestCompleted": "Le test de connexion est terminé.",
         "connectionAndObjectLockVerified": "La connexion fonctionne et la prise en charge du verrouillage d’objet a été vérifiée.",
         "destinationNotTested": "Cette destination n’est pas testée depuis le serveur.",
+        "localNotTested": "Les destinations locales ne sont pas testées depuis ce serveur, car il n’a pas de stockage local propre (BACKUP_LOCAL_ROOT). Les agents écrivent dans le chemin local sur l’appareil.",
         "configNameIsRequired": "Le nom de configuration est requis",
         "s3BucketNameIsRequired": "Le nom du bucket S3 est requis",
         "backupPathIsRequired": "Un chemin local est nécessaire",

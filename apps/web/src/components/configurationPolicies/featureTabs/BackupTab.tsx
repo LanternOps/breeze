@@ -1014,19 +1014,23 @@ export default function BackupTab({
       const capability = data?.providerCapabilities?.objectLock;
       // The server reports a destination it does not test (for example a
       // local destination without API-side storage) as "unsupported": show
-      // its explanation, not a failure.
+      // why, in the language of the person, not a failure.
       const notTested = response.ok && data.status === "unsupported";
+      const connected = response.ok && data.status === "success";
       setTestMessage(
         notTested
-          ? data?.error || i18n.t("policies:configurationPolicies.featureTabs.backupTab.destinationNotTested")
+          ? data?.provider === "local"
+            ? i18n.t("policies:configurationPolicies.featureTabs.backupTab.localNotTested")
+            : i18n.t("policies:configurationPolicies.featureTabs.backupTab.destinationNotTested")
           : capability?.supported === true
             ? i18n.t("policies:configurationPolicies.featureTabs.backupTab.connectionAndObjectLockVerified")
-            : testReasonText(data?.reason) || capability?.error || data?.error || i18n.t("policies:configurationPolicies.featureTabs.backupTab.connectionTestCompleted"),
+            // What the storage cannot do stands under object lock.
+            : connected ? i18n.t("policies:configurationPolicies.featureTabs.backupTab.connectionTestCompleted") : testReasonText(data?.reason) || capability?.error || data?.error || i18n.t("policies:configurationPolicies.featureTabs.backupTab.connectionTestCompleted"),
       );
       setTestStatus(
         notTested
           ? "unsupported"
-          : response.ok && data.status === "success"
+          : connected
             ? "success"
             : "failed",
       );

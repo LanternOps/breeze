@@ -551,6 +551,16 @@ describe('whose script it is', () => {
   });
 });
 
+describe('a script without a category', () => {
+  it('gets none from a save in which nobody chose one', async () => {
+    answers['GET /scripts/s1'] = () => json({ ...stored, category: null });
+    answers['PUT /scripts/s1'] = () => json({ ...stored, name: 'Cleanup 2' });
+    await show();
+    await act(() => form().onSubmit({ name: 'Cleanup 2', category: '' }));
+    expect(JSON.parse(calls('PUT /scripts/s1')[0]![1].body)).toEqual({ name: 'Cleanup 2' });
+  });
+});
+
 describe('the owner that the picker says', () => {
   const noOwner = () => json({ error: 'orgId is required to scope a script to a specific organization' }, 400);
   const sent = () => JSON.parse(calls('PUT /scripts/s1')[0]![1].body);

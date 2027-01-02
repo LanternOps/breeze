@@ -86,7 +86,7 @@ export default function RemediationScriptPicker({
           name: (s.name ?? i18n.t("policies:configurationPolicies.featureTabs.automationTab.unnamedScript")) as string,
           description: s.description as string | undefined,
           language: (s.language ?? "bash") as ScriptLanguage,
-          category: (s.category ?? i18n.t("policies:configurationPolicies.featureTabs.automationTab.general")) as string,
+          category: (s.category || i18n.t("policies:configurationPolicies.featureTabs.automationTab.general")) as string,
           osTypes: (s.osTypes ?? s.os_types ?? ["macos", "linux"]) as OSType[],
         }),
       );

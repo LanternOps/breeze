@@ -498,6 +498,7 @@
         "connectionTestCompleted": "Bağlantı testi tamamlandı.",
         "connectionAndObjectLockVerified": "Bağlantı başarılı ve nesne kilidi desteği doğrulandı.",
         "destinationNotTested": "Bu hedef sunucudan test edilmez.",
+        "localNotTested": "Yerel hedefler bu sunucudan test edilmez, çünkü sunucunun kendi yerel depolaması yoktur (BACKUP_LOCAL_ROOT). Aracılar cihazdaki yerel yola yazar.",
         "configNameIsRequired": "Yapılandırma adı gerekli",
         "s3BucketNameIsRequired": "S3 paket adı gerekli",
         "backupPathIsRequired": "Yerel yol gerekli",

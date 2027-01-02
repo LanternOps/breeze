@@ -206,11 +206,14 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
       const url = isNew ? '/scripts' : `/scripts/${scriptId}`;
       const method = isNew ? 'POST' : 'PUT';
 
-      type ScriptPayload = Omit<ScriptSubmitValues, 'availability' | 'orgId'> & {
+      type ScriptPayload = Omit<ScriptSubmitValues, 'availability' | 'orgId' | 'category'> & {
+        category?: string;
         availability?: 'org' | 'partner';
         orgId?: string | null;
       };
-      const { availability: _availability, orgId: _orgId, ...baseValues } = values;
+      const { availability: _availability, orgId: _orgId, ...typed } = values;
+      // Nobody chose a category: nothing is stored in its place.
+      const baseValues = { ...typed, category: typed.category || undefined };
       let payload: ScriptPayload = baseValues;
       if (isNew) {
         if (values.availability === 'org') {

@@ -345,8 +345,11 @@ describe('BackupTab', () => {
   it.each([
     [{ status: 'success', providerCapabilities: { objectLock: { supported: true } } }, 'Die Verbindung steht, und die Unterstützung für Objektsperren wurde bestätigt.'],
     [{ status: 'success' }, 'Der Verbindungstest ist abgeschlossen.'],
+    [{ status: 'success', providerCapabilities: { objectLock: { supported: false, error: 'Bucket object lock is not enabled' } } }, 'Der Verbindungstest ist abgeschlossen.'],
     [{ status: 'unsupported' }, 'Dieses Ziel wird vom Server nicht getestet.'],
-  ])('says the result of a test in the language of the person (%j)', async (answer, text) => {
+    [{ status: 'unsupported', error: 'Connection testing is not implemented for provider azure_blob' }, 'Dieses Ziel wird vom Server nicht getestet.'],
+    [{ status: 'unsupported', provider: 'local', error: 'Local destinations are not tested from this server' }, /^Lokale Ziele werden von diesem Server nicht getestet.*BACKUP_LOCAL_ROOT/],
+  ] as [object, string | RegExp][])('says the result of a test in the language of the person (%j)', async (answer, text) => {
     const fallback = fetchMock.getMockImplementation()!;
     fetchMock.mockImplementation(async (input, init) =>
       String(input) === '/backup/configs/config-1/test' ? makeJsonResponse(answer) : fallback(input, init));
@@ -393,11 +396,11 @@ describe('BackupTab', () => {
     await screen.findByText(/Primary S3/i);
     fireEvent.click(screen.getByRole('button', { name: /^Test connection$/i }));
 
-    await screen.findByText(unsupportedMessage);
+    const said = await screen.findByText(/^Local destinations are not tested from this server.*BACKUP_LOCAL_ROOT/);
     expect(screen.getByTestId('backup-destination-test-result')).toHaveTextContent(/^Not tested here$/);
     expect(screen.getByRole('button', { name: /^Test connection$/i })).toBeInTheDocument();
     // Not tested is not a success: no green box.
-    expect(screen.getByText(unsupportedMessage).className).not.toMatch(/success|emerald/);
+    expect(said.className).not.toMatch(/success|emerald/);
   });
 
   it('the result of a test stands under the row of the buttons, so that they do not move', async () => {

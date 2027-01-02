@@ -498,6 +498,7 @@
         "connectionTestCompleted": "Der Verbindungstest ist abgeschlossen.",
         "connectionAndObjectLockVerified": "Die Verbindung steht, und die Unterstützung für Objektsperren wurde bestätigt.",
         "destinationNotTested": "Dieses Ziel wird vom Server nicht getestet.",
+        "localNotTested": "Lokale Ziele werden von diesem Server nicht getestet, weil er keinen eigenen lokalen Speicher hat (BACKUP_LOCAL_ROOT). Die Agenten schreiben in den lokalen Pfad auf dem Gerät.",
         "configNameIsRequired": "Konfigurationsname ist erforderlich",
         "s3BucketNameIsRequired": "Der Name des S3-Buckets ist erforderlich",
         "backupPathIsRequired": "Lokaler Pfad ist erforderlich",

@@ -202,7 +202,7 @@ export function capabilitySummary(config?: BackupConfig | null): string {
   }
   return (
     testReasonText(config.lastTest?.reason) ??
-    capability.error ??
+    (config.lastTest?.status === "success" ? undefined : capability.error) ??
     i18n.t(
       "policies:configurationPolicies.featureTabs.backupTab.capabilityUnavailable",
     )

@@ -498,6 +498,7 @@
         "connectionTestCompleted": "Connection test completed.",
         "connectionAndObjectLockVerified": "Connection succeeded and object lock support was verified.",
         "destinationNotTested": "This destination is not tested from the server.",
+        "localNotTested": "Local destinations are not tested from this server, because it has no local storage of its own (BACKUP_LOCAL_ROOT). Agents write to the local path on the device.",
         "configNameIsRequired": "Config name is required",
         "s3BucketNameIsRequired": "S3 bucket name is required",
         "backupPathIsRequired": "Local path is required",

@@ -105,6 +105,13 @@ describe('ScriptPickerModal', () => {
     fetchWithAuthMock.mockResolvedValue(makeJsonResponse(SCRIPTS_DATA));
   });
 
+  it('a script without a category stands under General, also with an empty one', async () => {
+    fetchWithAuthMock.mockResolvedValue(makeJsonResponse({ data: [{ ...SCRIPTS_DATA[0], category: '' }] }));
+    render(<ScriptPickerModal isOpen onClose={vi.fn()} onSelect={vi.fn()} deviceHostname="HOST" deviceOs="linux" />);
+    await screen.findByText('No Params');
+    expect(screen.getByRole('option', { name: 'General' })).toBeInTheDocument();
+  });
+
   it('selecting a parameterless script calls onSelect with undefined parameters and closes the modal', async () => {
     const onSelect = vi.fn();
     const onClose = vi.fn();

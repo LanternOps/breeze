@@ -276,7 +276,7 @@ export default function ScriptPickerModal({
           name: (s.name ?? t('scriptPickerModal.unnamedScript')) as string,
           description: s.description as string | undefined,
           language: (s.language ?? 'bash') as ScriptLanguage,
-          category: (s.category ?? t('scriptPickerModal.generalCategory')) as string,
+          category: (s.category || t('scriptPickerModal.generalCategory')) as string,
           osTypes: (s.osTypes ?? s.os_types ?? ['macos', 'linux']) as OSType[],
           isSystem: s.isSystem as boolean | undefined,
           orgId: s.orgId as string | null | undefined,

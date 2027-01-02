@@ -498,6 +498,7 @@
         "connectionTestCompleted": "Test di connessione completato.",
         "connectionAndObjectLockVerified": "La connessione funziona e il supporto object lock è stato verificato.",
         "destinationNotTested": "Questa destinazione non viene testata dal server.",
+        "localNotTested": "Le destinazioni locali non vengono testate da questo server, perché non ha un proprio spazio di archiviazione locale (BACKUP_LOCAL_ROOT). Gli agenti scrivono nel percorso locale sul dispositivo.",
         "configNameIsRequired": "Il nome della configurazione è obbligatorio",
         "s3BucketNameIsRequired": "Il nome del bucket S3 è obbligatorio",
         "backupPathIsRequired": "Il percorso locale è obbligatorio",

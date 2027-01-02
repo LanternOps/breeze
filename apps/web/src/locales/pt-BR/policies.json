@@ -498,6 +498,7 @@
         "connectionTestCompleted": "O teste de conexão foi concluído.",
         "connectionAndObjectLockVerified": "A conexão funciona e o suporte para bloqueio de objetos foi verificado.",
         "destinationNotTested": "Este destino não é testado pelo servidor.",
+        "localNotTested": "Os destinos locais não são testados por este servidor, porque ele não tem armazenamento local próprio (BACKUP_LOCAL_ROOT). Os agentes gravam no caminho local do dispositivo.",
         "configNameIsRequired": "O nome da configuração é obrigatório",
         "s3BucketNameIsRequired": "O nome do bucket S3 é obrigatório",
         "backupPathIsRequired": "O caminho local é obrigatório",
