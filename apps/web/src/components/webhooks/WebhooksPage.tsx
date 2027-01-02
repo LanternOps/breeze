@@ -601,9 +601,9 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
           {/* min-w-0: a column does not grow to its content, so a wide table scrolls in its own box. */}
           <div className="min-w-0 rounded-lg border bg-card p-6 shadow-xs">
             <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
+              <div className="min-w-0">
                 <h2 className="text-lg font-semibold">{t('longTail.webhooks.WebhooksPage.details.title')}</h2>
-                <p className="text-sm text-muted-foreground">{activeWebhook.name}</p>
+                <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{activeWebhook.name}</p>
               </div>
               {canManage && (
               <div className="flex flex-wrap items-center gap-2">

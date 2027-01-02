@@ -1,14 +1,12 @@
-import { useMemo, useState, type MouseEvent } from 'react';
-import { Pencil, Trash2, Play, ToggleLeft, ToggleRight } from 'lucide-react';
+import { useMemo, useState, type Dispatch, type SetStateAction } from 'react';
+import { ToggleLeft, ToggleRight } from 'lucide-react';
 import { CHIP_TONE } from '../shared/chipTones';
 import { cn } from '@/lib/utils';
 import { FilterSelect } from '../shared/FilterSelect';
 import { SearchBox } from '../shared/filter/SearchBox';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { useTranslation } from 'react-i18next';
-import { ListPager } from '../shared/list/ListPager';
-import { SortableTh } from '../shared/SortableTh';
-import { useSortedPages } from '../settings/useSortedPages';
+import { ObjectList, type ListColumn, type ObjectAction } from '../shared/list';
 import { webhookEventLabel } from './webhookEventLabel';
 
 // The API's status vocabulary (routes/webhooks.ts). PATCH takes the same
@@ -56,9 +54,6 @@ export type Webhook = {
   headers?: WebhookHeader[];
 };
 
-/** The actions stay in view while the table scrolls beneath them; on a phone they would leave no room to read the rest. */
-const STICKY_END = 'bg-card sm:sticky sm:right-0 sm:shadow-[-6px_0_6px_-6px_rgba(0,0,0,0.15)]';
-
 type WebhookListProps = {
   webhooks: Webhook[];
   onEdit?: (webhook: Webhook) => void;
@@ -78,6 +73,20 @@ const statusStyles: Record<DisplayStatus, string> = {
   active: CHIP_TONE.success,
   disabled: CHIP_TONE.neutral
 };
+
+const NONE_BUSY: ReadonlySet<string> = new Set();
+
+/** Runs `act` with `id` in the busy set, however it ends. */
+async function whileBusy(id: string, setBusy: Dispatch<SetStateAction<ReadonlySet<string>>>, act: () => unknown) {
+  setBusy(prev => new Set(prev).add(id));
+  try {
+    await act();
+  } finally {
+    setBusy(prev => new Set([...prev].filter(busy => busy !== id)));
+  }
+}
+
+const DEFAULT_COLUMNS = ['name', 'url', 'events', 'status', 'delivered'];
 
 const getStatus = (webhook: Webhook): DisplayStatus => (isWebhookActive(webhook) ? 'active' : 'disabled');
 
@@ -106,8 +115,9 @@ export default function WebhookList({
   const [localOwnerScope, setLocalOwnerScope] = useState<WebhookOwnerFilter>('all');
   const ownerFilter = ownerScope ?? localOwnerScope;
   const [statusFilter, setStatusFilter] = useState<DisplayStatus | 'all'>('all');
-  const [testingId, setTestingId] = useState<string | null>(null);
-  const [togglingId, setTogglingId] = useState<string | null>(null);
+  // Several rows can be busy at once: each answer ends only its own wait.
+  const [testing, setTesting] = useState(NONE_BUSY);
+  const [toggling, setToggling] = useState(NONE_BUSY);
 
   const filteredWebhooks = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();
@@ -125,288 +135,226 @@ export default function WebhookList({
     });
   }, [webhooks, query, statusFilter, ownerFilter]);
 
-  const list = useSortedPages({
-    rows: filteredWebhooks,
-    testId: 'webhooks',
-    // The address holds the tab of the Integrations page and the owner filter.
-    inAddress: false,
-    valueOf: {
-      name: (webhook) => webhook.name,
-      url: (webhook) => webhook.url,
-      status: (webhook) => (getStatus(webhook) === 'active' ? t('common:states.active') : t('common:states.disabled')),
-      delivered: (webhook) => (webhook.lastDeliveryAt ? Date.parse(webhook.lastDeliveryAt) : null),
+  const statusLabel = (webhook: Webhook) => (getStatus(webhook) === 'active' ? t('common:states.active') : t('common:states.disabled'));
+
+  const columns: ListColumn<Webhook>[] = [
+    {
+      id: 'name',
+      label: t('common:labels.name'),
+      locked: true,
+      card: 'title',
+      sortKey: 'name',
+      exportValue: webhook => webhook.name,
+      cell: webhook => (
+        <div className="sm:min-w-28">
+          {onSelect ? (
+            <button
+              type="button"
+              onClick={() => onSelect(webhook)}
+              className="rounded-sm text-left font-medium [overflow-wrap:anywhere] hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {webhook.name}
+            </button>
+          ) : (
+            <span className="font-medium [overflow-wrap:anywhere]">{webhook.name}</span>
+          )}
+          {webhook.partnerId && (
+            <span data-testid="webhook-partner-badge" className="mt-1 block w-fit rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
+              {t('longTail.webhooks.ownership.allOrganizations')}
+            </span>
+          )}
+        </div>
+      ),
     },
-  });
+    {
+      id: 'url',
+      label: t('longTail.webhooks.WebhookList.headers.url'),
+      sortKey: 'url',
+      exportValue: webhook => webhook.url,
+      cell: webhook => (
+        <span className="block break-all text-muted-foreground sm:line-clamp-2 sm:w-24 2xl:w-[260px]" title={webhook.url}>
+          {webhook.url}
+        </span>
+      ),
+    },
+    {
+      id: 'events',
+      label: t('longTail.webhooks.WebhookList.headers.events'),
+      cell: webhook => {
+        if (webhook.events.length === 0) return <span className="text-muted-foreground">{t('common:labels.none')}</span>;
+        const remainingEvents = webhook.events.length - 2;
+        return (
+          <div className="flex flex-wrap gap-1 text-muted-foreground">
+            {webhook.events.slice(0, 2).map(event => (
+              <span key={event} title={event} className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-xs font-medium">
+                {webhookEventLabel(event, t)}
+              </span>
+            ))}
+            {remainingEvents > 0 && (
+              <span className="text-xs text-muted-foreground">
+                {t('longTail.webhooks.WebhookList.moreEvents', { count: remainingEvents })}
+              </span>
+            )}
+          </div>
+        );
+      },
+    },
+    {
+      id: 'status',
+      label: t('common:labels.status'),
+      sortKey: 'status',
+      exportValue: statusLabel,
+      cell: webhook => {
+        const status = getStatus(webhook);
+        const isToggling = toggling.has(webhook.id);
+        if (!onToggle) {
+          return (
+            <span className={cn('inline-flex items-center whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium', statusStyles[status])}>
+              {statusLabel(webhook)}
+            </span>
+          );
+        }
+        return (
+          <button
+            type="button"
+            // Not `disabled`: the button would lose the keyboard focus while the answer is on its way.
+            aria-disabled={isToggling || undefined}
+            onClick={() => {
+              if (!isToggling) void whileBusy(webhook.id, setToggling, () => onToggle(webhook, status !== 'active'));
+            }}
+            className={cn(
+              'inline-flex items-center gap-2 whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium transition',
+              statusStyles[status],
+              isToggling && 'cursor-not-allowed opacity-60'
+            )}
+          >
+            {status === 'active' ? <ToggleRight className="h-4 w-4" /> : <ToggleLeft className="h-4 w-4" />}
+            {statusLabel(webhook)}
+          </button>
+        );
+      },
+    },
+    {
+      id: 'delivered',
+      label: t('longTail.webhooks.WebhookList.headers.lastTriggered'),
+      sortKey: 'delivered',
+      // A webhook that never delivered stands last in both directions.
+      exportValue: webhook => (webhook.lastDeliveryAt ? Date.parse(webhook.lastDeliveryAt) : null),
+      cell: webhook => (
+        <div className="space-y-2">
+          <p className="text-muted-foreground">{formatTimestamp(webhook.lastDeliveryAt, timezone, t)}</p>
+          {(webhook.successCount != null || webhook.failureCount != null) && (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center rounded-full bg-success/15 px-2 py-0.5 text-xs font-medium text-success-ink">
+                {t('longTail.webhooks.WebhookList.successCount', { count: webhook.successCount ?? 0 })}
+              </span>
+              <span className="inline-flex items-center rounded-full bg-destructive/15 px-2 py-0.5 text-xs font-medium text-destructive-ink">
+                {t('longTail.webhooks.WebhookList.failedCount', { count: webhook.failureCount ?? 0 })}
+              </span>
+            </div>
+          )}
+        </div>
+      ),
+    },
+  ];
 
-  // Write actions render only when their handler is supplied, so a read-only
+  // Write actions are offered only when their handler is supplied, so a read-only
   // caller gets the list without controls that would be refused.
-  const hasRowActions = Boolean(onTest || onEdit || onDelete);
-
-  const handleTest = async (webhook: Webhook) => {
-    if (!onTest) return;
-    setTestingId(webhook.id);
-    try {
-      await onTest(webhook);
-    } finally {
-      setTestingId(null);
-    }
+  const actions: ObjectAction<Webhook, never>[] = [];
+  if (onTest) {
+    actions.push({
+      id: 'test',
+      label: t('longTail.webhooks.WebhookList.actions.test'),
+      primary: true,
+      surfaces: ['row'],
+      appliesTo: webhook => {
+        if (!isWebhookActive(webhook)) return { reason: t('longTail.webhooks.WebhooksPage.details.inactiveNote') };
+        return testing.has(webhook.id) ? { reason: t('common:states.processing') } : true;
+      },
+      run: async (_targets, rows) => {
+        const webhook = rows?.[0];
+        if (webhook) await whileBusy(webhook.id, setTesting, () => onTest(webhook));
+      },
+    });
+  }
+  const offer = (action: Pick<ObjectAction<Webhook, never>, 'id' | 'label' | 'confirm'>, act?: (webhook: Webhook) => void) => {
+    if (!act) return;
+    actions.push({ ...action, surfaces: ['row'], appliesTo: () => true, run: async (_targets, rows) => { if (rows?.[0]) act(rows[0]); } });
   };
+  offer({ id: 'edit', label: t('longTail.webhooks.WebhookList.actions.editWebhook') }, onEdit);
+  offer({ id: 'delete', label: t('longTail.webhooks.WebhookList.actions.deleteWebhook'), confirm: 'destructive' }, onDelete);
 
-  const handleToggle = async (webhook: Webhook, event: MouseEvent<HTMLButtonElement>) => {
-    event.stopPropagation();
-    if (!onToggle) return;
-    const nextEnabled = getStatus(webhook) !== 'active';
-    setTogglingId(webhook.id);
-    try {
-      await onToggle(webhook, nextEnabled);
-    } finally {
-      setTogglingId(null);
-    }
-  };
+  const toolbar = (
+    <>
+      <div className="flex h-10 w-full items-center rounded-md border bg-background px-3 focus-within:ring-2 focus-within:ring-ring [&>div]:w-full [&>div]:max-w-none sm:w-64">
+        {/* Every webhook is loaded: the list follows each key. */}
+        <SearchBox
+          value={query}
+          onChange={setQuery}
+          scope={t('longTail.webhooks.WebhookList.searchPlaceholder')}
+          wait={false}
+          testId="webhooks-search"
+        />
+      </div>
+      <FilterSelect
+        label={t('longTail.webhooks.ownership.label')}
+        value={ownerFilter}
+        onChange={event => {
+          const value = event.target.value as WebhookOwnerFilter;
+          setLocalOwnerScope(value);
+          onOwnerScopeChange?.(value);
+        }}
+        className="w-full sm:w-44"
+      >
+        <option value="all">{t('longTail.webhooks.ownership.all')}</option>
+        <option value="organization">{t('longTail.webhooks.ownership.organization')}</option>
+        <option value="partner">{t('longTail.webhooks.ownership.allOrganizations')}</option>
+      </FilterSelect>
+      <FilterSelect
+        label={t('longTail.webhooks.WebhookList.filters.statusFilterLabel')}
+        value={statusFilter}
+        onChange={event => setStatusFilter(event.target.value as DisplayStatus | 'all')}
+        className="w-full sm:w-36"
+      >
+        <option value="all">{t('longTail.webhooks.WebhookList.filters.allStatuses')}</option>
+        <option value="active">{t('common:states.active')}</option>
+        <option value="disabled">{t('common:states.disabled')}</option>
+      </FilterSelect>
+    </>
+  );
 
   return (
     <div className="rounded-lg border bg-card p-6 shadow-xs">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          {showTitle && (
-            <h2 className="text-lg font-semibold">{t('longTail.webhooks.WebhookList.title')}</h2>
-          )}
-          <p className="text-sm text-muted-foreground">
-            {t('longTail.webhooks.WebhookList.webhookCount', { filtered: filteredWebhooks.length, total: webhooks.length })}
-          </p>
-        </div>
-        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-          <div className="flex h-10 w-full items-center rounded-md border bg-background px-3 focus-within:ring-2 focus-within:ring-ring [&>div]:w-full [&>div]:max-w-none sm:w-64">
-            {/* Every webhook is loaded: the list follows each key. */}
-            <SearchBox
-              value={query}
-              onChange={(value) => { setQuery(value); list.resetPage(); }}
-              scope={t('longTail.webhooks.WebhookList.searchPlaceholder')}
-              wait={false}
-              testId="webhooks-search"
-            />
-          </div>
-          <FilterSelect
-            label={t('longTail.webhooks.ownership.label')}
-            value={ownerFilter}
-            onChange={event => {
-              const value = event.target.value as WebhookOwnerFilter;
-              setLocalOwnerScope(value);
-              onOwnerScopeChange?.(value);
-              list.resetPage();
-            }}
-            className="w-full sm:w-44"
-          >
-            <option value="all">{t('longTail.webhooks.ownership.all')}</option>
-            <option value="organization">{t('longTail.webhooks.ownership.organization')}</option>
-            <option value="partner">{t('longTail.webhooks.ownership.allOrganizations')}</option>
-          </FilterSelect>
-          <FilterSelect
-            label={t('longTail.webhooks.WebhookList.filters.statusFilterLabel')}
-            value={statusFilter}
-            onChange={event => {
-              setStatusFilter(event.target.value as DisplayStatus | 'all');
-              list.resetPage();
-            }}
-            className="w-full sm:w-36"
-          >
-            <option value="all">{t('longTail.webhooks.WebhookList.filters.allStatuses')}</option>
-            <option value="active">{t('common:states.active')}</option>
-            <option value="disabled">{t('common:states.disabled')}</option>
-          </FilterSelect>
-        </div>
+      {showTitle && (
+        <h2 className="text-lg font-semibold">{t('longTail.webhooks.WebhookList.title')}</h2>
+      )}
+      <p className="text-sm text-muted-foreground">
+        {t('longTail.webhooks.WebhookList.webhookCount', { filtered: filteredWebhooks.length, total: webhooks.length })}
+      </p>
+      <div className="mt-4">
+        <ObjectList<Webhook, never>
+          listId="webhooks"
+          // The address holds the tab of the Integrations page and the owner filter.
+          inAddress={false}
+          label={t('longTail.webhooks.WebhookList.title')}
+          object={t('longTail.webhooks.WebhookList.title')}
+          columns={columns}
+          defaultColumns={DEFAULT_COLUMNS}
+          source={{ kind: 'static', whole: true, rows: filteredWebhooks }}
+          // Another search or filter starts at the first page.
+          narrowKey={JSON.stringify([query, statusFilter, ownerFilter])}
+          getRowId={webhook => webhook.id}
+          getRowLabel={webhook => webhook.name}
+          isCurrentRow={webhook => webhook.id === selectedWebhookId}
+          rowSelection={false}
+          actions={actions}
+          toolbar={toolbar}
+          states={{
+            empty: <p className="px-4 py-12 text-center text-sm text-muted-foreground">{t('longTail.webhooks.WebhookList.empty')}</p>,
+          }}
+          testId="webhooks"
+        />
       </div>
-
-      <div className="mt-6 overflow-x-auto rounded-md border">
-        <table className="min-w-full divide-y">
-          <thead className="bg-muted/40">
-            <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              <SortableTh {...list.column('name', t('common:labels.name'))} className="px-4 py-3 font-semibold" />
-              <SortableTh {...list.column('url', t('longTail.webhooks.WebhookList.headers.url'))} className="px-4 py-3 font-semibold" />
-              <th className="px-4 py-3">{t('longTail.webhooks.WebhookList.headers.events')}</th>
-              <SortableTh {...list.column('status', t('common:labels.status'))} className="px-4 py-3 font-semibold" />
-              <SortableTh {...list.column('delivered', t('longTail.webhooks.WebhookList.headers.lastTriggered'))} className="px-4 py-3 font-semibold" />
-              {hasRowActions && <th className={cn('px-4 py-3 text-right', STICKY_END, 'bg-muted')}>{t('common:labels.actions')}</th>}
-            </tr>
-          </thead>
-          <tbody className="divide-y">
-            {filteredWebhooks.length === 0 ? (
-              <tr>
-                <td colSpan={hasRowActions ? 6 : 5} className="px-4 py-12 text-center">
-                  <p className="text-sm text-muted-foreground">{t('longTail.webhooks.WebhookList.empty')}</p>
-                </td>
-              </tr>
-            ) : (
-              list.pageRows.map(webhook => {
-                const isTesting = testingId === webhook.id;
-                const isToggling = togglingId === webhook.id;
-                const eventsToShow = webhook.events.slice(0, 2);
-                const remainingEvents = webhook.events.length - eventsToShow.length;
-                const status = getStatus(webhook);
-                const lastTriggered = webhook.lastDeliveryAt;
-
-                return (
-                  <tr
-                    key={webhook.id}
-                    onClick={() => onSelect?.(webhook)}
-                    className={cn(
-                      'transition hover:bg-muted/40',
-                      selectedWebhookId === webhook.id && 'bg-muted/30'
-                    )}
-                  >
-                    <td className="px-4 py-3 text-sm font-medium">
-                      {onSelect ? (
-                        <button
-                          type="button"
-                          onClick={(event) => {
-                            event.stopPropagation(); // the row opens it too
-                            onSelect(webhook);
-                          }}
-                          className="rounded-sm text-left font-medium hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
-                        >
-                          {webhook.name}
-                        </button>
-                      ) : (
-                        webhook.name
-                      )}
-                      {webhook.partnerId && (
-                        <span data-testid="webhook-partner-badge" className="mt-1 block w-fit rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
-                          {t('longTail.webhooks.ownership.allOrganizations')}
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 text-sm text-muted-foreground">
-                      <span className="truncate block max-w-[140px] 2xl:max-w-[260px]" title={webhook.url}>
-                        {webhook.url}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-sm text-muted-foreground">
-                      {webhook.events.length === 0 ? (
-                        <span>{t('common:labels.none')}</span>
-                      ) : (
-                        <div className="flex flex-wrap gap-1">
-                          {eventsToShow.map(event => (
-                            <span
-                              key={event}
-                              title={event}
-                              className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-xs font-medium"
-                            >
-                              {webhookEventLabel(event, t)}
-                            </span>
-                          ))}
-                          {remainingEvents > 0 && (
-                            <span className="text-xs text-muted-foreground">
-                              {t('longTail.webhooks.WebhookList.moreEvents', { count: remainingEvents })}
-                            </span>
-                          )}
-                        </div>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 text-sm">
-                      {onToggle ? (
-                        <button
-                          type="button"
-                          onClick={event => handleToggle(webhook, event)}
-                          disabled={isToggling}
-                          className={cn(
-                            'inline-flex items-center gap-2 rounded-full border px-2.5 py-1 text-xs font-medium transition',
-                            statusStyles[status],
-                            isToggling && 'cursor-not-allowed opacity-60'
-                          )}
-                        >
-                          {status === 'active' ? (
-                            <ToggleRight className="h-4 w-4" />
-                          ) : (
-                            <ToggleLeft className="h-4 w-4" />
-                          )}
-                          {status === 'active' ? t('common:states.active') : t('common:states.disabled')}
-                        </button>
-                      ) : (
-                        <span
-                          className={cn(
-                            'inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium',
-                            statusStyles[status]
-                          )}
-                        >
-                          {status === 'active' ? t('common:states.active') : t('common:states.disabled')}
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 text-sm">
-                      <div className="space-y-2">
-                        <p className="text-sm text-muted-foreground">{formatTimestamp(lastTriggered, timezone, t)}</p>
-                        {(webhook.successCount != null || webhook.failureCount != null) && (
-                          <div className="flex items-center gap-2">
-                            <span className="inline-flex items-center rounded-full bg-success/15 px-2 py-0.5 text-xs font-medium text-success-ink">
-                              {t('longTail.webhooks.WebhookList.successCount', { count: webhook.successCount ?? 0 })}
-                            </span>
-                            <span className="inline-flex items-center rounded-full bg-destructive/15 px-2 py-0.5 text-xs font-medium text-destructive-ink">
-                              {t('longTail.webhooks.WebhookList.failedCount', { count: webhook.failureCount ?? 0 })}
-                            </span>
-                          </div>
-                        )}
-                      </div>
-                    </td>
-                    {hasRowActions && (
-                    <td className={cn('px-4 py-3 text-right', STICKY_END)}>
-                      <div className="flex justify-end gap-2">
-                        {onTest && (
-                        <span title={status === 'active' ? undefined : t('longTail.webhooks.WebhooksPage.details.inactiveNote')}>
-                        <button
-                          type="button"
-                          onClick={event => {
-                            event.stopPropagation();
-                            handleTest(webhook);
-                          }}
-                          disabled={isTesting || status !== 'active'}
-                          className="inline-flex h-8 items-center gap-1 rounded-md border px-2 text-xs font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
-                        >
-                          {isTesting ? (
-                            <span className="h-3 w-3 animate-spin rounded-full border-2 border-current border-t-transparent" />
-                          ) : (
-                            <Play className="h-3 w-3" />
-                          )}
-                          {t('longTail.webhooks.WebhookList.actions.test')}
-                        </button>
-                        </span>
-                        )}
-                        {onEdit && (
-                        <button
-                          type="button"
-                          onClick={event => {
-                            event.stopPropagation();
-                            onEdit(webhook);
-                          }}
-                          className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted"
-                          title={t('longTail.webhooks.WebhookList.actions.editWebhook')}
-                        >
-                          <Pencil className="h-4 w-4" />
-                        </button>
-                        )}
-                        {onDelete && (
-                        <button
-                          type="button"
-                          onClick={event => {
-                            event.stopPropagation();
-                            onDelete(webhook);
-                          }}
-                          className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted text-destructive"
-                          title={t('longTail.webhooks.WebhookList.actions.deleteWebhook')}
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                        )}
-                      </div>
-                    </td>
-                    )}
-                  </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
-      </div>
-      {list.pager && <ListPager {...list.pager} />}
     </div>
   );
 }

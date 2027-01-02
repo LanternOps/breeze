@@ -14,6 +14,7 @@ vi.mock('../../stores/auth', async (importOriginal) => {
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
 import WebhooksPage from './WebhooksPage';
+import { chooseInRow } from './rowMenu.testutil';
 import { fetchWithAuth } from '../../stores/auth';
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -83,14 +84,14 @@ describe('WebhooksPage modals are real dialogs (Escape closes)', () => {
   it('edit', async () => {
     render(<WebhooksPage />);
     await screen.findAllByText('Alert relay');
-    fireEvent.click(screen.getByTitle('Edit webhook'));
+    await chooseInRow('edit');
     await expectDialogClosesOnEscape('Edit Webhook');
   });
 
   it('delete', async () => {
     render(<WebhooksPage />);
     await screen.findAllByText('Alert relay');
-    fireEvent.click(screen.getByTitle('Delete webhook'));
+    await chooseInRow('delete');
     await expectDialogClosesOnEscape('Delete Webhook');
   });
 });

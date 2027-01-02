@@ -7,6 +7,7 @@ import WebhookForm from './WebhookForm';
 import WebhookList from './WebhookList';
 import WebhookDeliveryHistory, { normalizeDelivery } from './WebhookDeliveryHistory';
 import WebhooksPage from './WebhooksPage';
+import { chooseInRow } from './rowMenu.testutil';
 
 const fetchWithAuth = vi.hoisted(() => vi.fn());
 // The history draws each delivery also as a card for a phone: webhookDeliveries.shared.test.tsx.
@@ -64,7 +65,8 @@ describe('partner webhook ownership', () => {
   it('does not offer ownership changes when editing', async () => {
     serve([row]);
     render(<WebhooksPage />);
-    fireEvent.click((await screen.findAllByTitle('Edit webhook'))[0]!);
+    await screen.findByTestId('webhooks-table-row-hook-1');
+    await chooseInRow('edit', 'hook-1');
     expect(screen.getByRole('button', { name: 'Save Changes' })).toBeInTheDocument();
     expect(screen.queryByTestId('webhook-owner')).not.toBeInTheDocument();
   });

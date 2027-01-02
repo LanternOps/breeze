@@ -16,6 +16,7 @@ vi.mock('../../stores/auth', async (importOriginal) => {
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
 import WebhooksPage from './WebhooksPage';
+import { chooseInRow } from './rowMenu.testutil';
 import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 
@@ -50,7 +51,7 @@ const listFetches = () =>
 async function openDeleteDialog() {
   render(<WebhooksPage />);
   await screen.findAllByText('Alert relay');
-  fireEvent.click(screen.getByTitle('Delete webhook'));
+  await chooseInRow('delete');
   const heading = await screen.findByRole('heading', { name: 'Delete Webhook' });
   return within(heading.parentElement as HTMLElement).getByRole('button', { name: 'Delete' });
 }
