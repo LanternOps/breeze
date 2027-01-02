@@ -62,6 +62,7 @@ import { QuoteIntroFields } from './QuoteIntroFields';
 import { UNAUTHORIZED, type LineUpdate, SrSaved, fieldRing, pendingKey, useSavedFlash, useShowInternalMargin } from './quoteEditorShared';
 import { useServerSyncedDraft } from '../shared/useServerSyncedDraft';
 import { useHeldEdits } from '../shared/useHeldEdits';
+import type { DropRemovals, SendRemovals } from '../shared/pendingRemovals';
 import { hasText, useShownField, useUnsavedForm, type RefusedField } from '../shared/draftWork';
 import { BAR_CONTROLS, useBarScrollPadding } from '../shared/useBarScrollPadding';
 import { useMenuKeyboard } from '../shared/menuKeyboard';
@@ -135,6 +136,8 @@ function unresolvedNamesFromMessage(message: string, knownNames: string[]): stri
 /** The PDF footer is a single ellipsized line on every page; longer text prints
  *  truncated and can spill a near-empty last page (#6648). */
 const QUOTE_FOOTER_MAX = 160;
+/** What the server answers for a line that is no longer on the quote. */
+const LINE_GONE = 'LINE_NOT_FOUND';
 
 interface Props {
   detail: QuoteDetailData;
@@ -160,7 +163,9 @@ interface Props {
    *  (called with null on unmount). QuoteActions invokes it when Send is
    *  clicked during the undo grace window, so the held Send fires as soon as
    *  the DELETE lands instead of waiting out the rest of the window. */
-  onRegisterPendingDeleteFlush?: (flush: (() => void) | null) => void;
+  onRegisterPendingDeleteFlush?: (flush: SendRemovals | null, drop?: DropRemovals) => void;
+  /** True while the stored quote still has something that was removed here. */
+  onRemovalsWaitingChange?: (waiting: boolean) => void;
   /** Controlled cost/margin visibility: when provided (the workspace renders
    *  the toggle in the pinned header, next to Send), the editor consumes the
    *  value and drops its own toolbar toggle. When absent the editor
@@ -170,7 +175,7 @@ interface Props {
 }
 
 
-export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, onSaveFailure, onRegisterPendingDeleteFlush, showInternal: showInternalProp, onToggleInternal }: Props) {
+export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, onSaveFailure, onRegisterPendingDeleteFlush, onRemovalsWaitingChange, showInternal: showInternalProp, onToggleInternal }: Props) {
   const { t } = useTranslation('billing');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { can } = usePermissions();
@@ -226,6 +231,9 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
   const pendingDeleteEntries = useRef<Map<string, PendingDeleteEntry>>(new Map());
   const [pendingDeletedLineIds, setPendingDeletedLineIds] = useState<ReadonlySet<string>>(() => new Set());
   const [pendingDeletedBlockIds, setPendingDeletedBlockIds] = useState<ReadonlySet<string>>(() => new Set());
+  // Those of them that the server has deleted: hidden until a read drops them, and
+  // no longer "being saved". That read may have failed.
+  const [deletedIds, setDeletedIds] = useState<ReadonlySet<string>>(() => new Set());
   const blocks = useMemo(
     () => serverBlocks.filter((b) => !pendingDeletedBlockIds.has(b.id)),
     [serverBlocks, pendingDeletedBlockIds],
@@ -372,7 +380,7 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
   // failure it stays dirty forever, and reporting it here is what used to pin
   // "Saving changes…" up over a save that had already given up.
   const hasPendingEdits = pending.size > 0
-    || pendingDeletedLineIds.size > 0 || pendingDeletedBlockIds.size > 0;
+    || [...pendingDeletedLineIds, ...pendingDeletedBlockIds].some((id) => !deletedIds.has(id));
   // A read that `refresh` has put off: the edit is saved, and the totals on the
   // page do not have it yet. Only Send waits for it; no field is held by it.
   const [readDue, setReadDue] = useState(false);
@@ -837,6 +845,8 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
   // still include the hidden line until the deferred DELETE lands), otherwise
   // the authoritative server values.
   const hasPendingDeletes = pendingDeletedLineIds.size > 0 || pendingDeletedBlockIds.size > 0;
+  useEffect(() => { onRemovalsWaitingChange?.(hasPendingDeletes); }, [hasPendingDeletes, onRemovalsWaitingChange]);
+  useEffect(() => () => onRemovalsWaitingChange?.(false), [onRemovalsWaitingChange]);
   const optimisticTotals = useMemo<QuoteTotals | null>(() => {
     if (Object.keys(lineDrafts).length === 0 && !hasPendingDeletes) return null;
     const merged: QuoteLineForMath[] = lines.map((l) => {
@@ -1912,6 +1922,14 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
     });
   }, []);
 
+  // The DELETEs on their way: who waits for the removals waits for these too.
+  const sentDeletes = useRef<Set<Promise<boolean>>>(new Set());
+  const sendDelete = useCallback((request: Promise<boolean>) => {
+    sentDeletes.current.add(request);
+    void request.finally(() => sentDeletes.current.delete(request));
+    return request;
+  }, []);
+
   const flushLineDelete = useCallback(async (lineId: string) => {
     const key = pendingKey.line(lineId);
     const entry = pendingDeleteEntries.current.get(key);
@@ -1919,7 +1937,7 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
     pendingDeleteEntries.current.delete(key);
     entry.clock.finish(); // takes the toast away; its own flush finds no entry
     // One DELETE for the parent row — the server FK-cascades bundle children.
-    const ok = await deleteLine(lineId);
+    const ok = await sendDelete(deleteLine(lineId));
     if (!ok) {
       // Honest failure: the DELETE didn't land (already toasted by the delete
       // path), so the line is actually still there — put it back on screen.
@@ -1928,10 +1946,10 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
         for (const r of entry.rows) n.delete(r.id);
         return n;
       });
-    }
+    } else setDeletedIds((s) => new Set([...s, ...entry.rows.map((r) => r.id)]));
     // On success the ids stay hidden until the refetch drops the rows (the
     // retire effect near the top).
-  }, [deleteLine]);
+  }, [deleteLine, sendDelete]);
 
   const startLineDelete = useCallback((line: QuoteLine) => {
     const key = pendingKey.line(line.id);
@@ -1973,11 +1991,11 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
     if (!entry) return;
     pendingDeleteEntries.current.delete(key);
     entry.clock.finish();
-    const ok = await removeBlock(blockId);
+    const ok = await sendDelete(removeBlock(blockId));
     if (!ok) {
       setPendingDeletedBlockIds((s) => { const n = new Set(s); n.delete(blockId); return n; });
-    }
-  }, [removeBlock]);
+    } else setDeletedIds((s) => new Set(s).add(blockId));
+  }, [removeBlock, sendDelete]);
 
   const startBlockDelete = useCallback((block: QuoteBlock) => {
     const key = pendingKey.block(block.id);
@@ -2007,31 +2025,41 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
   // DELETE) all route through here — the grace window is a UI
   // nicety, never a way for a confirmed deletion to be lost or to outlive the
   // editor.
-  const flushAllPendingDeletes = useCallback(() => {
+  const flushAllPendingDeletes = useCallback<SendRemovals>(async () => {
     for (const e of [...pendingDeleteEntries.current.values()]) {
       if (e.kind === 'line') void flushLineDelete(e.id);
       else void flushBlockDelete(e.id);
     }
+    return (await Promise.all(sentDeletes.current)).every(Boolean);
   }, [flushLineDelete, flushBlockDelete]);
+  const dropPendingDeletes = useCallback<DropRemovals>(() => {
+    const waiting = [...pendingDeleteEntries.current.values()];
+    pendingDeleteEntries.current.clear();
+    for (const entry of waiting) entry.clock.cancel();
+    setPendingDeletedLineIds(new Set());
+    setPendingDeletedBlockIds(new Set());
+  }, []);
   const flushAllRef = useRef(flushAllPendingDeletes);
   useEffect(() => { flushAllRef.current = flushAllPendingDeletes; }, [flushAllPendingDeletes]);
   useEffect(() => {
     // pagehide (not beforeunload): it also fires on bfcache navigations, and
     // the DELETEs go out with keepalive (see lib/api/quotes) so they survive
     // the page teardown. Unmount gets the same treatment via the cleanup.
-    const onPageHide = () => flushAllRef.current();
+    const onPageHide = () => { void flushAllRef.current(); };
     window.addEventListener('pagehide', onPageHide);
     const unregisterSignOut = registerSignOutPressedHook(onPageHide);
     return () => {
       unregisterSignOut();
       window.removeEventListener('pagehide', onPageHide);
-      flushAllRef.current();
+      void flushAllRef.current();
     };
   }, []);
   useEffect(() => {
-    onRegisterPendingDeleteFlush?.(flushAllPendingDeletes);
+    onRegisterPendingDeleteFlush?.(flushAllPendingDeletes, dropPendingDeletes);
     return () => onRegisterPendingDeleteFlush?.(null);
-  }, [onRegisterPendingDeleteFlush, flushAllPendingDeletes]);
+  }, [onRegisterPendingDeleteFlush, flushAllPendingDeletes, dropPendingDeletes]);
+
+  const lineGone = useCallback((code: string) => (code === LINE_GONE ? t('quotes.editor.errors.lineGone') : undefined), [t]);
 
   // Inline edit of an existing line. `body` carries only the changed fields
   // (matches updateQuoteLineSchema). Routed through runAction so failures are
@@ -2041,16 +2069,24 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
   // `scopeKey` narrows the pending key to one field (`line:<id>:<field>`) so a
   // slow qty save never disables the price input mid-tab (the scoped-pending
   // backport from InvoiceEditor); omitting it falls back to the whole row.
+  // A line that somebody else deleted answers "not found" each time: read the quote
+  // again, so that it goes and no longer holds back Send with what was refused in it.
   const editLine = useCallback((lineId: string, body: LineUpdate, scopeKey?: string) =>
     runScoped(scopeKey ?? pendingKey.line(lineId), async () => {
-      await runAction({
-        request: () => updateLine(quote.id, lineId, body),
-        errorFallback: t('quotes.editor.errors.updateLine'),
-        onUnauthorized: UNAUTHORIZED,
-      });
+      try {
+        await runAction({
+          request: () => updateLine(quote.id, lineId, body),
+          errorFallback: t('quotes.editor.errors.updateLine'),
+          friendly: lineGone,
+          onUnauthorized: UNAUTHORIZED,
+        });
+      } catch (err) {
+        if (err instanceof ActionError && err.code === LINE_GONE) refresh();
+        throw err;
+      }
       refresh();
     }, t('quotes.editor.errors.updateLine')),
-  [quote.id, refresh, runScoped, t]);
+  [quote.id, refresh, runScoped, lineGone, t]);
 
   // ---- bulk edit (Task D) --------------------------------------------------
   // Multi-select lines → set markup / cost / taxable across the selection.
@@ -2347,6 +2383,7 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
         await runAction({
           request: () => moveLineApi(quote.id, line.id, { blockId: targetBlockId }),
           errorFallback: t('quotes.editor.errors.moveLine'),
+          friendly: lineGone,
           // No success toast — the line visibly lands in the target table.
           onUnauthorized: UNAUTHORIZED,
         });
@@ -2369,7 +2406,7 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
         refresh();
       }
     })();
-  }, [lines, lineBlockOverride, linesForBlock, quote.id, refresh, t]);
+  }, [lines, lineBlockOverride, linesForBlock, quote.id, refresh, lineGone, t]);
 
   const hasRecurring = Number(railMonthly) > 0 || Number(railAnnual) > 0;
 
@@ -3054,23 +3091,25 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
             <p className="sr-only" role="status" data-testid="quote-totals-sr">
               {srAnnouncement}
             </p>
+            {/* On a phone the label and a sum in the millions do not fit beside each other: the sum wraps.
+                So does the choice of the deposit, whose longest option sets its width. */}
             <dl className="space-y-2 text-sm tabular-nums">
-              <div className="flex items-baseline justify-between">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-2">
                 <dt className="text-muted-foreground">{t('quotes.editor.liveTotals.oneTime')}</dt>
-                <dd data-testid="quote-total-onetime">{formatMoney(railOneTime, currency)}</dd>
+                <dd className="ml-auto text-right" data-testid="quote-total-onetime">{formatMoney(railOneTime, currency)}</dd>
               </div>
               {/* Zero-value cadences stay silent — a permanent "$0.00/yr" row is
                   noise a daily user reads hundreds of times for nothing. */}
               {Number(railMonthly) > 0 && (
-                <div className="flex items-baseline justify-between">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-2">
                   <dt className="text-muted-foreground">{t('quotes.editor.liveTotals.monthlyRecurring')}</dt>
-                  <dd data-testid="quote-total-monthly">{formatMoney(railMonthly, currency)}<span className="text-xs text-muted-foreground">{t('quotes.editor.units.perMonth')}</span></dd>
+                  <dd className="ml-auto text-right" data-testid="quote-total-monthly">{formatMoney(railMonthly, currency)}<span className="text-xs text-muted-foreground">{t('quotes.editor.units.perMonth')}</span></dd>
                 </div>
               )}
               {Number(railAnnual) > 0 && (
-                <div className="flex items-baseline justify-between">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-2">
                   <dt className="text-muted-foreground">{t('quotes.editor.liveTotals.annualRecurring')}</dt>
-                  <dd data-testid="quote-total-annual">{formatMoney(railAnnual, currency)}<span className="text-xs text-muted-foreground">{t('quotes.editor.units.perYear')}</span></dd>
+                  <dd className="ml-auto text-right" data-testid="quote-total-annual">{formatMoney(railAnnual, currency)}<span className="text-xs text-muted-foreground">{t('quotes.editor.units.perYear')}</span></dd>
                 </div>
               )}
               {/* Grand-total stack: Subtotal → Tax → Total, mirroring the customer
@@ -3081,21 +3120,21 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
                   this stack — the one-time row above is money BEFORE tax, so it's
                   labeled as such to prevent it from being misread as the payable
                   total. */}
-              <div className="flex items-baseline justify-between border-t pt-2">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-2 border-t pt-2">
                 <dt className="text-muted-foreground">
                   {hasRecurring ? t('quotes.editor.liveTotals.firstPeriodSubtotal') : t('quotes.editor.liveTotals.subtotal')}
                 </dt>
-                <dd data-testid="quote-total-subtotal">{formatMoney(railSubtotal, currency)}</dd>
+                <dd className="ml-auto text-right" data-testid="quote-total-subtotal">{formatMoney(railSubtotal, currency)}</dd>
               </div>
               {Number(railTax) > 0 && (
-                <div className="flex items-baseline justify-between">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-2">
                   <dt className="text-muted-foreground">{t('quotes.editor.liveTotals.tax')}</dt>
-                  <dd data-testid="quote-total-tax">{formatMoney(railTax, currency)}</dd>
+                  <dd className="ml-auto text-right" data-testid="quote-total-tax">{formatMoney(railTax, currency)}</dd>
                 </div>
               )}
-              <div className="flex items-baseline justify-between text-base font-semibold">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-2 text-base font-semibold">
                 <dt>{hasRecurring ? t('quotes.editor.liveTotals.firstPeriodTotal') : t('quotes.editor.liveTotals.total')}</dt>
-                <dd data-testid="quote-total-grand">{formatMoney(railTotal, currency)}</dd>
+                <dd className="ml-auto text-right" data-testid="quote-total-grand">{formatMoney(railTotal, currency)}</dd>
               </div>
             </dl>
             {/* Per-category subtotals (hardware / software / service / other) — only
@@ -3104,9 +3143,9 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
             {railBreakdown.length > 1 && (
               <div className="mt-2 space-y-0.5 border-t pt-2 text-sm text-muted-foreground" data-testid="quote-category-breakdown">
                 {railBreakdown.map((b) => (
-                  <div key={b.category} className="flex justify-between gap-2">
+                  <div key={b.category} className="flex flex-wrap justify-between gap-x-2">
                     <span>{t(/* i18n-dynamic */ `quotes.editor.categories.${b.category}`, { defaultValue: b.category })}</span>
-                    <span className="tabular-nums">
+                    <span className="ml-auto text-right tabular-nums">
                       {[
                         Number(b.oneTimeTotal) > 0 ? formatMoney(b.oneTimeTotal, currency) : null,
                         Number(b.monthlyTotal) > 0 ? `${formatMoney(b.monthlyTotal, currency)}${t('quotes.editor.units.perMonth')}` : null,
@@ -3143,7 +3182,7 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
                 The live "Deposit due" figure recomputes from the same shared math. */}
             {canWrite && (
               <div className="mt-2 space-y-2 border-t pt-2" data-testid="quote-deposit-controls">
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
                   <label htmlFor="quote-deposit-type" className="text-sm text-muted-foreground">{t('quotes.editor.deposit.label')}</label>
                   <select
                     id="quote-deposit-type"
@@ -3151,7 +3190,7 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
                     onChange={(e) => onDepositTypeChange(e.target.value as QuoteDepositType)}
                     disabled={isPending('deposit')}
                     data-testid="quote-deposit-type"
-                    className="h-9 min-w-0 rounded-md border bg-background px-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring disabled:opacity-60"
+                    className="ml-auto h-9 min-w-0 max-w-full rounded-md border bg-background px-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring disabled:opacity-60"
                   >
                     <option value="none">{t('quotes.editor.deposit.none')}</option>
                     <option value="percent">{t('quotes.editor.deposit.percentOfDue')}</option>
@@ -3205,12 +3244,12 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
               </div>
             )}
             <div className="mt-3 border-t pt-3">
-              <div className="flex items-end justify-between gap-2">
+              <div className="flex flex-wrap items-end justify-between gap-x-2">
                 <span className="shrink-0 text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('quotes.editor.liveTotals.dueOnAcceptance')}</span>
                 {/* Visual figure only; the SR-only summary node above announces the
                     full set of totals on any change. */}
                 <span
-                  className="min-w-0 break-words text-right text-2xl font-semibold tabular-nums"
+                  className="ml-auto min-w-0 break-words text-right text-2xl font-semibold tabular-nums"
                   data-testid="quote-total-due-on-acceptance"
                 >
                   {formatMoney(railDue, currency)}
@@ -3220,9 +3259,9 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
                   figure) so the relationship between the two amounts is stated, and
                   the same shape repeats on the Detail totals card. */}
               {railDeposit != null && Number(railDeposit) > 0 && (
-                <div className="mt-1 flex items-baseline justify-between gap-2 pl-3 text-sm" data-testid="deposit-due-figure">
+                <div className="mt-1 flex flex-wrap items-baseline justify-between gap-x-2 pl-3 text-sm" data-testid="deposit-due-figure">
                   <span className="text-muted-foreground">{t('quotes.editor.deposit.dueUpFront')}</span>
-                  <span className="font-medium tabular-nums">{formatMoney(railDeposit, currency)}</span>
+                  <span className="ml-auto text-right font-medium tabular-nums">{formatMoney(railDeposit, currency)}</span>
                 </div>
               )}
             </div>

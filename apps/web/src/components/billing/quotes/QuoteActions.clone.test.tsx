@@ -151,15 +151,15 @@ describe('QuoteActions cloning', () => {
     expect(screen.queryByTestId('quote-clone')).not.toBeInTheDocument();
   });
 
-  it('holds cloning while draft changes are still saving', () => {
-    render(<QuoteActions detail={{ ...detail, quote: { ...detail.quote, status: 'draft' } }} variant="header" savePending />);
+  it('one press while draft changes are still saving opens the dialog once they are saved', () => {
+    const draft = { ...detail, quote: { ...detail.quote, status: 'draft' as const } };
+    const { rerender } = render(<QuoteActions detail={draft} variant="header" savePending />);
 
-    fireEvent.click(screen.getByTestId('quote-actions-menu'));
-    expect(screen.getByTestId('quote-clone')).toBeDisabled();
-    expect(screen.getByTestId('quote-clone')).toHaveAttribute(
-      'title',
-      'Wait for changes to finish saving before cloning.',
-    );
+    openCloneDialog();
+    expect(screen.queryByTestId('quote-clone-confirm')).not.toBeInTheDocument();
+    expect(screen.getByTestId('quote-actions-menu')).toHaveFocus();
+    rerender(<QuoteActions detail={draft} variant="header" />);
+    expect(screen.getByTestId('quote-clone-confirm')).toBeInTheDocument();
   });
 
   it('keeps Clone as a visible stacked button in the rail variant', () => {

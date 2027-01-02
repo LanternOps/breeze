@@ -496,7 +496,7 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
           type="button"
           onClick={(event) => { if (startingTimer) return; if (runsHere) askToStopTimer(event.currentTarget); else void startTimer(); }}
           // Enter held down in the window of the header would go on here, as Start.
-          onKeyDown={(event) => { if (event.repeat) event.preventDefault(); }}
+          onKeyDown={(event) => { if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault(); }}
           disabled={readOnly}
           // Not `disabled` while it starts: the focus would go from it.
           aria-disabled={startingTimer || undefined}
@@ -592,41 +592,44 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
                   )}
                 </span>
               </span>
-              <span className="text-right">
-                {entry.endedAt == null ? t('ticketTimeBilling.running') : formatMinutes(entry.durationMinutes)}
-                {entry.endedAt != null && billedVsWorked(t, entry.durationMinutes, entry.billableMinutes) && (
-                  <span className="block text-xs text-muted-foreground" data-testid={`time-entry-billed-vs-worked-${entry.id}`}>
-                    {billedVsWorked(t, entry.durationMinutes, entry.billableMinutes)}
-                  </span>
-                )}
-                {laborBreakdown(t, entry) && (
-                  <span className="block text-xs tabular-nums text-muted-foreground" data-testid={`ticket-billing-entry-labor-${entry.id}`}>
-                    {laborBreakdown(t, entry)}
-                  </span>
+              {/* One group, or the button alone would take a further line of a phone. */}
+              <span className="flex min-w-0 max-w-full items-start justify-end gap-1">
+                <span className="min-w-0 text-right">
+                  {entry.endedAt == null ? t('ticketTimeBilling.running') : formatMinutes(entry.durationMinutes)}
+                  {entry.endedAt != null && billedVsWorked(t, entry.durationMinutes, entry.billableMinutes) && (
+                    <span className="block text-xs text-muted-foreground" data-testid={`time-entry-billed-vs-worked-${entry.id}`}>
+                      {billedVsWorked(t, entry.durationMinutes, entry.billableMinutes)}
+                    </span>
+                  )}
+                  {laborBreakdown(t, entry) && (
+                    <span className="block text-xs tabular-nums text-muted-foreground" data-testid={`ticket-billing-entry-labor-${entry.id}`}>
+                      {laborBreakdown(t, entry)}
+                    </span>
+                  )}
+                </span>
+                {isAwaitingApproval(entry) && !readOnly && <WriteOffHeldButton entry={{ ...entry, ticketId }} className="shrink-0 !px-1.5 !py-0.5" />}
+                {canWriteTime && !readOnly && entry.billingStatus !== 'billed' && (
+                  <button
+                    type="button"
+                    onClick={() => setPendingDelete(entry)}
+                    data-testid={`ticket-billing-delete-${entry.id}`}
+                    aria-label={entry.description
+                      ? t('ticketTimeBilling.deleteEntryWithDescription', {
+                          duration: entry.endedAt == null ? t('ticketTimeBilling.running') : formatMinutes(entry.durationMinutes),
+                          tech: entry.userName ?? t('ticketTimeBilling.techFallback'),
+                          description: entry.description,
+                        })
+                      : t('ticketTimeBilling.deleteEntry', {
+                          duration: entry.endedAt == null ? t('ticketTimeBilling.running') : formatMinutes(entry.durationMinutes),
+                          tech: entry.userName ?? t('ticketTimeBilling.techFallback'),
+                        })}
+                    title={t('common:actions.delete')}
+                    className="shrink-0 rounded px-1 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                  >
+                    <Trash2 className="h-3 w-3" aria-hidden="true" />
+                  </button>
                 )}
               </span>
-              {isAwaitingApproval(entry) && !readOnly && <WriteOffHeldButton entry={{ ...entry, ticketId }} className="shrink-0 !px-1.5 !py-0.5" />}
-              {canWriteTime && !readOnly && entry.billingStatus !== 'billed' && (
-                <button
-                  type="button"
-                  onClick={() => setPendingDelete(entry)}
-                  data-testid={`ticket-billing-delete-${entry.id}`}
-                  aria-label={entry.description
-                    ? t('ticketTimeBilling.deleteEntryWithDescription', {
-                        duration: entry.endedAt == null ? t('ticketTimeBilling.running') : formatMinutes(entry.durationMinutes),
-                        tech: entry.userName ?? t('ticketTimeBilling.techFallback'),
-                        description: entry.description,
-                      })
-                    : t('ticketTimeBilling.deleteEntry', {
-                        duration: entry.endedAt == null ? t('ticketTimeBilling.running') : formatMinutes(entry.durationMinutes),
-                        tech: entry.userName ?? t('ticketTimeBilling.techFallback'),
-                      })}
-                  title={t('common:actions.delete')}
-                  className="shrink-0 rounded px-1 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                >
-                  <Trash2 className="h-3 w-3" aria-hidden="true" />
-                </button>
-              )}
             </li>
           ))}
         </ul>

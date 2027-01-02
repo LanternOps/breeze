@@ -24,6 +24,7 @@ import {
   type QuoteLineRecurrence,
   formatMoney,
   formatQuantity,
+  quantityText,
   lineTaxAmount,
   lineTitle,
   lineBlurb,
@@ -693,7 +694,7 @@ export function ReadonlyLineRow({ line: l, quoteId, currency, taxRate, isFirst, 
             </div>
           </div>
         </td>
-        <td className="px-1.5 py-2 text-right tabular-nums">{formatQuantity(l.quantity)}</td>
+        <td className="px-1.5 py-2 text-right tabular-nums">{quantityText(l.quantity)}</td>
         <td className="whitespace-nowrap px-1.5 py-2 text-right tabular-nums">
           {formatMoney(l.unitPrice, currency)}{suffix && <span className="text-xs text-muted-foreground">{suffix}</span>}
         </td>
@@ -1268,6 +1269,7 @@ export function EditableLineRow({
     const nextPrice = priceFromMarkup(cost, m, currency);
     setPrice(nextPrice);
     priceEdited.current = false;
+    setFieldError('price', null); // the refused price it stood under is gone
     if (Number(nextPrice) !== Number(line.unitPrice)) void editTyped({ unitPrice: Number(nextPrice) }, 'price');
   };
 
@@ -1280,8 +1282,9 @@ export function EditableLineRow({
           lowest-priority column (#4668) — this floor must match the header
           th's in QuoteBlockCard.tsx, and stay well under the space available
           at 1280px with the left nav sidebar open, so Qty/Price/Total never
-          get pushed into horizontal scroll to make room for it. */}
-      <td className="min-w-[8rem] px-1.5 py-2">
+          get pushed into horizontal scroll to make room for it. On a phone
+          the table scrolls anyway, and there the name gets enough to be read. */}
+      <td className="min-w-[14rem] px-1.5 py-2 sm:min-w-[8rem]">
         <div className="flex min-w-0 items-start gap-2">
           {/* Bulk-select checkbox — leading, in the same quiet reveal grammar as
               the gutter grip: hidden at rest, shown on row hover/focus-within,

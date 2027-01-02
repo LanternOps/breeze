@@ -23,6 +23,7 @@ import { useShowMargin } from '../billingUi';
 import { useReviseQuote, isRevisable } from './useReviseQuote';
 import { computeQuoteProfit, isUnorderableProductLine, type QuoteProfit } from '@breeze/shared';
 import { useQuotePdfDownload } from './useQuoteImage';
+import { useAfterRemovals, type SendRemovals } from '../shared/pendingRemovals';
 import { type Quote, type QuoteDetail as QuoteDetailData, formatMoney } from './quoteTypes';
 import { useStableT } from '@/lib/i18n/useStableT';
 
@@ -210,6 +211,10 @@ function linkOriginNotice(
   }
 }
 
+const QueuedSpinner = () => (
+  <Loader2 className="absolute left-1/2 top-1/2 h-4 w-4 -translate-x-1/2 -translate-y-1/2 animate-spin" aria-hidden="true" />
+);
+
 interface Props {
   detail: QuoteDetailData;
   /** Reads the quote again; `'done'` = after an action that succeeded. A promise
@@ -240,10 +245,9 @@ interface Props {
    *  produce "quiescence" (restored rows / cleared in-flight keys), so a queued
    *  Send must cancel on this rather than open a composer for a stale total. */
   saveFailureNonce?: number;
-  /** Called when Send is clicked while savePending — lets the workspace flush
-   *  deferred work immediately (the editor's undo-grace deletions) so the held
-   *  Send opens as soon as those land instead of waiting out a grace window. */
-  onSendWhilePending?: () => void;
+  /** Sends the editor's removals that wait for Undo now. Called when Send is clicked while
+   *  savePending, so that it opens as soon as they land, and before a PDF is fetched. */
+  sendRemovals?: SendRemovals;
   /** The page could not be read again. Issuing and sending are held until a read
    *  succeeds: the customer may be another one, and it may have been sent already. */
   stale?: boolean;
@@ -255,7 +259,7 @@ interface Props {
  * Detail rail and the workspace header can't drift in behavior or copy; the
  * data-testids are stable across both variants.
  */
-export default function QuoteActions({ detail, onChanged, onDocumentDone, variant, savePending = false, unsavedFieldLabel = null, onShowUnsaved, saveFailureNonce = 0, onSendWhilePending, stale = false }: Props) {
+export default function QuoteActions({ detail, onChanged, onDocumentDone, variant, savePending = false, unsavedFieldLabel = null, onShowUnsaved, saveFailureNonce = 0, sendRemovals, stale = false }: Props) {
   const { t } = useTranslation('billing');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { can } = usePermissions();
@@ -264,7 +268,8 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
   const recipients = useMemo(() => detail.recipients ?? [], [detail.recipients]);
   const currency = quote.currencyCode;
 
-  const { busy, downloadPdf } = useQuotePdfDownload(quote);
+  const pdf = useQuotePdfDownload(quote);
+  const { run: downloadPdf, busy } = useAfterRemovals(pdf.downloadPdf, sendRemovals);
   const [sending, setSending] = useState(false);
   const [sendOpen, setSendOpen] = useState(false);
   // The same composer serves both the first send and a re-send. `resendMode`
@@ -319,11 +324,16 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
   // behind it; 'unsaved' never will, so a click refuses and names the field.
   // 'stale' comes first: nothing is sent before a successful read.
   const heldReason: 'stale' | 'saving' | 'unsaved' | null = stale ? 'stale' : savePending ? 'saving' : unsavedFieldLabel ? 'unsaved' : null;
-  // A Send click that lands while edits are settling queues the composer to
-  // open on quiescence (see the header Send onClick). It captures the failure
+  // A click on Send, Accept on behalf or Clone that lands while edits are settling
+  // opens its window on quiescence. It captures the failure
   // nonce it was created at, so "did a save fail while I waited?" is a data
   // comparison rather than a dependency on effect ordering.
-  const [queued, setQueued] = useState<{ atFailureNonce: number } | null>(null);
+  const [queued, setQueued] = useState<{ action: 'send' | 'accept' | 'clone'; atFailureNonce: number } | null>(null);
+  // The removals that wait for Undo go out now: the server still has those lines.
+  const openOnceSaved = (action: 'send' | 'accept' | 'clone') => {
+    void sendRemovals?.();
+    setQueued({ action, atFailureNonce: saveFailureNonce });
+  };
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -363,6 +373,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
   // must never see this notice imply a permission they don't have.
   const canSeeMargin = can('quotes', 'read');
   const canConnectPayments = can('billing', 'manage');
+  const canEditOrg = can('organizations', 'write');
   // ALSO gated on the "no margin on screen" preference: a tech who hit "Hide
   // cost & margin" for a screen-share must not have internal cost tracking
   // revealed by the send dialog — the moment a client is most likely watching.
@@ -509,53 +520,6 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
     return true;
   }, [heldReason, unsavedFieldLabel, t]);
 
-  // Resolve the queued Send in strict priority: failed → cancel; still working
-  // → wait; otherwise open. Cancelling on a CHANGED failure nonce (captured at
-  // click time) is what makes quiescence safe to trust — a failed blur-save
-  // clears its in-flight key and a failed delete-flush restores its rows, so
-  // both look exactly like "done" from here. Mirrors InvoiceActions.
-  useEffect(() => {
-    if (!queued) return;
-    if (saveFailureNonce !== queued.atFailureNonce) {
-      setQueued(null);
-      showToast({ message: stableT('quotes.actions.sendCanceledSaveFailed'), type: 'error' });
-      return;
-    }
-    if (savePending) return;
-    setQueued(null);
-    if (stale) {
-      refuseForStale();
-      return;
-    }
-    // The unsaved-field refusal is re-checked here too: the click gate tests
-    // savePending FIRST, so a click during a deferred delete queues even while
-    // an earlier failed save (its nonce bump already captured at click time)
-    // keeps a field dirty. Quiescence cannot clear that field — opening the
-    // composer would quote a stale total. Refuse and name the field, exactly
-    // as an immediate click would have.
-    if (unsavedFieldLabel) {
-      refuseForUnsaved();
-      return;
-    }
-    openSend();
-  }, [queued, saveFailureNonce, savePending, stale, refuseForStale, unsavedFieldLabel, refuseForUnsaved, openSend, stableT]);
-
-  // Escape hatch for a hung save: the queued-open above normally fires within a
-  // blur-save round-trip. If the editor is still not quiescent after 10s the
-  // request has almost certainly stalled — cancel the queued Send and say so,
-  // instead of leaving "Saving changes…" up indefinitely (which at 9pm reads
-  // as "the app is broken"). A warning, not an error, and worded as "still
-  // saving": failures are handled above, so this path never saw one, and
-  // claiming otherwise would assert a failure nobody observed.
-  useEffect(() => {
-    if (!queued) return;
-    const timer = setTimeout(() => {
-      setQueued(null);
-      showToast({ message: stableT('quotes.actions.savingTimeout'), type: 'warning' });
-    }, 10_000);
-    return () => clearTimeout(timer);
-  }, [queued, stableT]);
-
   // The options of the last scheduled send, kept so "Send now" can cancel the
   // delayed job and dispatch the SAME composed email immediately. null after a
   // reload — the composed fields live only in this session, so the button
@@ -566,6 +530,8 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
     if (sendingNow || stale || !lastSendOpts) return;
     setSendingNow(true);
     try {
+      // A removal that waits for Undo goes first. Refused, it said so, and nothing is sent early.
+      if (sendRemovals && !(await sendRemovals())) return;
       // Cancel first — only a confirmed cancellation may re-dispatch, so the
       // customer can never receive the email twice. The cancel step carries
       // its OWN error copy: if the DELETE fails the schedule is still live
@@ -611,7 +577,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
     } finally {
       setSendingNow(false);
     }
-  }, [sendingNow, stale, lastSendOpts, quote.id, refresh, onDocumentDone, t]);
+  }, [sendingNow, stale, lastSendOpts, sendRemovals, quote.id, refresh, onDocumentDone, t]);
 
   const toParsed = useMemo(() => parseAddressList(sendTo), [sendTo]);
   const ccParsed = useMemo(() => parseAddressList(sendCc), [sendCc]);
@@ -804,6 +770,74 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
     );
     setCloneOpen(true);
   }, [quote.orgId, quote.title, quote.quoteNumber, t]);
+
+  // Resolve the queued click in strict priority: failed → cancel; still working
+  // → wait; otherwise open. Cancelling on a CHANGED failure nonce (captured at
+  // click time) is what makes quiescence safe to trust — a failed blur-save
+  // clears its in-flight key and a failed delete-flush restores its rows, so
+  // both look exactly like "done" from here. Mirrors InvoiceActions.
+  useEffect(() => {
+    if (!queued) return;
+    if (saveFailureNonce !== queued.atFailureNonce) {
+      setQueued(null);
+      showToast({ message: queued.action === 'send' ? stableT('quotes.actions.sendCanceledSaveFailed') : stableT('quotes.actions.stoppedSaveFailed'), type: 'error' });
+      return;
+    }
+    if (savePending) return;
+    setQueued(null);
+    // A copy is made of what is stored, whatever this page shows.
+    if (queued.action === 'clone') {
+      openClone();
+      return;
+    }
+    // The removal that this very click sent may have taken the last item.
+    if (isEmpty) {
+      showToast({ type: 'warning', message: queued.action === 'send' ? stableT('quotes.actions.emptyHint') : stableT('quotes.actions.acceptOnBehalf.emptyDraftTitle') });
+      return;
+    }
+    if (queued.action === 'accept') {
+      if (!acceptRefused()) setAcceptOpen(true);
+      return;
+    }
+    if (stale) {
+      refuseForStale();
+      return;
+    }
+    // The unsaved-field refusal is re-checked here too: the click gate tests
+    // savePending FIRST, so a click during a deferred delete queues even while
+    // an earlier failed save (its nonce bump already captured at click time)
+    // keeps a field dirty. Quiescence cannot clear that field — opening the
+    // composer would quote a stale total. Refuse and name the field, exactly
+    // as an immediate click would have.
+    if (unsavedFieldLabel) {
+      refuseForUnsaved();
+      return;
+    }
+    openSend();
+  }, [queued, saveFailureNonce, savePending, stale, refuseForStale, unsavedFieldLabel, refuseForUnsaved, openSend, openClone, acceptRefused, isEmpty, stableT]);
+
+  // Escape hatch for a hung save: the queued-open above normally fires within a
+  // blur-save round-trip. If the editor is still not quiescent after 10s the
+  // request has almost certainly stalled — cancel the queued Send and say so,
+  // instead of leaving "Saving changes…" up indefinitely (which at 9pm reads
+  // as "the app is broken"). A warning, not an error, and worded as "still
+  // saving": failures are handled above, so this path never saw one, and
+  // claiming otherwise would assert a failure nobody observed.
+  useEffect(() => {
+    if (!queued) return;
+    const timer = setTimeout(() => {
+      setQueued(null);
+      showToast({ message: queued.action === 'send' ? stableT('quotes.actions.savingTimeout') : stableT('quotes.actions.stoppedStillSaving'), type: 'warning' });
+    }, 10_000);
+    return () => clearTimeout(timer);
+  }, [queued, stableT]);
+
+  const pressClone = () => {
+    if (!savePending) { openClone(); return; }
+    setMenuOpen(false);
+    menuTriggerRef.current?.focus(); // the entry goes with its menu
+    openOnceSaved('clone');
+  };
 
   const clone = useCallback(async () => {
     if (cloning || savePending) return;
@@ -1000,7 +1034,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
     ? t('quotes.actions.unsavedHint', { field })
     : t('quotes.actions.acceptOnBehalf.unsavedHint', { field });
   const keepsHintRoom = header && isDraft && !isEmpty && (canSend || canAcceptOnBehalf);
-  const heldHint = (stale ? canResend || (!isEmpty && (canSend || canAcceptOnBehalf)) : (canSend || canAcceptOnBehalf) && !isEmpty && heldReason) && (
+  const heldHint = (stale ? canResend || (!isEmpty && (canSend || canAcceptOnBehalf)) : (heldReason === 'saving' ? canSend : (canSend || canAcceptOnBehalf) && heldReason) && !isEmpty) && (
     // Same placement rules as the empty-quote hint below: the user must be
     // able to SEE why the money-button is held, not just hover for it.
     // Two reasons, two messages — "Saving changes…" over a field that
@@ -1011,7 +1045,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
       className={header ? 'basis-full text-xs text-muted-foreground [grid-area:1/1]' : 'text-center text-xs text-muted-foreground'}
     >
       {heldReason === 'stale' ? t('quotes.actions.staleHint')
-        : heldReason === 'saving' ? (canSend ? t('quotes.actions.savingHint') : t('quotes.actions.acceptOnBehalf.savingHint'))
+        : heldReason === 'saving' ? t('quotes.actions.savingHint')
         : unsavedHint(unsavedFieldLabel)}
     </p>
   );
@@ -1079,7 +1113,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
               // the composer to open the moment the editor goes quiescent —
               // one click to the money moment, never a dead one. Deferred
               // deletions (undo grace window) flush now for the same reason.
-              if (savePending) { onSendWhilePending?.(); setQueued({ atFailureNonce: saveFailureNonce }); return; }
+              if (savePending) { openOnceSaved('send'); return; }
               // A field that already failed to save will never go quiet on its
               // own — say which one instead of parking the click forever.
               if (unsavedFieldLabel) { refuseForUnsaved(); return; }
@@ -1111,10 +1145,8 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
                 while something WILL complete: an in-flight send or a queued
                 click awaiting quiescence. Spinning on bare `savePending` meant a
                 field left dirty by a failed save spun forever. */}
-            {(sending || queued !== null) && (
-              <Loader2 className="absolute left-1/2 top-1/2 h-4 w-4 -translate-x-1/2 -translate-y-1/2 animate-spin" aria-hidden="true" />
-            )}
-            <span className={sending || queued !== null ? 'opacity-30' : ''}>
+            {(sending || queued?.action === 'send') && <QueuedSpinner />}
+            <span className={sending || queued?.action === 'send' ? 'opacity-30' : ''}>
               {t('quotes.actions.sendProposal')}
             </span>
           </button>
@@ -1126,24 +1158,26 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
         {canAcceptOnBehalf && (
           <button
             type="button"
-            onClick={() => setAcceptOpen(true)}
+            onClick={() => (savePending ? openOnceSaved('accept') : setAcceptOpen(true))}
             // An item-less quote has nothing to accept (#9963): the server
             // refuses it (422 QUOTE_EMPTY) rather than issue a $0 invoice, so
             // say why here instead of opening a dialog that can only fail.
-            // Held on an old page and behind a save too: it issues an invoice for
-            // the customer and the lines of the server, not for the ones shown.
-            disabled={isEmpty || heldReason !== null}
-            aria-describedby={!isEmpty && heldReason ? `quote-send-held-hint-${variant}` : undefined}
+            // Held on an old page and by a field that could not be saved: it issues an invoice
+            // for the customer and the lines of the server, not for the ones shown. Behind
+            // a save, or a removal that waits for Undo, the click waits, as Send does.
+            disabled={isEmpty || heldReason === 'stale' || heldReason === 'unsaved'}
+            aria-busy={queued?.action === 'accept' || undefined}
+            aria-describedby={!isEmpty && heldReason && heldReason !== 'saving' ? `quote-send-held-hint-${variant}` : undefined}
             title={!isEmpty ? (heldReason === 'stale' ? t('quotes.actions.staleHint')
-              : heldReason === 'saving' ? t('quotes.actions.acceptOnBehalf.savingHint')
               : heldReason === 'unsaved' ? t('quotes.actions.acceptOnBehalf.unsavedHint', { field: unsavedFieldLabel })
               : undefined)
               : isDraft ? t('quotes.actions.acceptOnBehalf.emptyDraftTitle')
               : t('quotes.actions.acceptOnBehalf.emptySentTitle')}
             data-testid="quote-accept-on-behalf"
-            className={`${btnBase} border hover:bg-muted disabled:opacity-50`}
+            className={`${btnBase} relative border hover:bg-muted disabled:opacity-50`}
           >
-            {t('quotes.actions.acceptOnBehalf.button')}
+            {queued?.action === 'accept' && <QueuedSpinner />}
+            <span className={queued?.action === 'accept' ? 'opacity-30' : ''}>{t('quotes.actions.acceptOnBehalf.button')}</span>
           </button>
         )}
         {/* Declining on behalf is a consequential, customer-facing decision —
@@ -1206,9 +1240,9 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
         {!header && canClone && (
           <button
             type="button"
-            onClick={openClone}
-            disabled={cloning || savePending}
-            title={savePending ? t('quotes.actions.cloneSavingTitle') : undefined}
+            onClick={pressClone}
+            disabled={cloning}
+            aria-busy={queued?.action === 'clone' || undefined}
             data-testid="quote-clone"
             className={`${btnBase} border hover:bg-muted disabled:opacity-50`}
           >
@@ -1251,7 +1285,9 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
               data-testid="quote-actions-menu"
               className="inline-flex items-center justify-center rounded-md border px-2.5 py-2 text-sm font-medium hover:bg-muted"
             >
-              <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+              {queued?.action === 'clone'
+                ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                : <MoreHorizontal className="h-4 w-4" aria-hidden="true" />}
             </button>
             {menuOpen && (
               <div
@@ -1293,9 +1329,8 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
                     type="button"
                     role="menuitem"
                     tabIndex={-1}
-                    onClick={openClone}
-                    disabled={cloning || savePending}
-                    title={savePending ? t('quotes.actions.cloneSavingTitle') : undefined}
+                    onClick={pressClone}
+                    disabled={cloning}
                     data-testid="quote-clone"
                     className="block w-full px-3 py-2 text-left text-sm hover:bg-muted focus:bg-muted focus:outline-hidden disabled:opacity-50"
                   >
@@ -1494,7 +1529,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
               // lives under that tab and OrgSettingsPage defaults to General, so
               // an undeep link drops the user on a page with no visible field —
               // exactly the fix this hint promises to point at.
-              components={{ orgLink: <a href={`/settings/organizations/${quote.orgId}#billing`} className="underline hover:text-foreground" /> }}
+              components={{ orgLink: canEditOrg ? <a href={`/settings/organizations/${quote.orgId}#billing`} className="underline hover:text-foreground" /> : <span /> }}
             />
           </p>
         )}

@@ -29,6 +29,7 @@ import {
   STATUS_ROLES,
   formatDate,
   formatMoney,
+  quantityText,
   lineTaxAmount,
   pctFromFraction,
   sellerLines,
@@ -364,6 +365,7 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
   // Voiding releases time and parts, never the period of a contract: only the
   // reissue in the same dialog bills that again.
   const madeByContract = source?.billsPeriod ?? detail.lines.some((l) => l.sourceType === 'contract');
+  const madeByQuote = Boolean(source?.fromQuote || source?.quote);
 
   // Client-side mirror of the server's OVERPAYMENT check (kept server-side too):
   // compare in whole cents so 0.1 + 0.2 style float noise can't misfire.
@@ -617,7 +619,7 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
               );
             }}
             columns={[
-              { key: 'qty', header: t('invoiceDetail.lines.qty'), align: 'right' as const, cell: (l: InvoiceLine) => l.quantity },
+              { key: 'qty', header: t('invoiceDetail.lines.qty'), align: 'right' as const, cell: (l: InvoiceLine) => quantityText(l.quantity) },
               { key: 'price', header: t('invoiceDetail.lines.price'), align: 'right' as const, cell: (l: InvoiceLine) => formatMoney(l.unitPrice, currency) },
               ...(internalView ? [
                 { key: 'cost', header: t('invoiceDetail.lines.cost'), align: 'right' as const, cell: (l: InvoiceLine) => (l.costBasis == null ? '—' : formatMoney(l.costBasis, currency)) },
@@ -1166,11 +1168,13 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
           <div>
             <h2 id="invoice-void-title" className="text-lg font-semibold">{t('invoiceDetail.void.title')}</h2>
             <p className="mt-1 text-sm text-muted-foreground">
-              {madeByContract
-                ? t('invoiceDetail.void.contractDescription', { reissue: t('invoiceDetail.void.reissue') })
-                : source?.fromQuote || source?.quote
-                  ? t('invoiceDetail.void.quoteDescription', { reissue: t('invoiceDetail.void.reissue') })
-                  : t('invoiceDetail.void.description')}
+              {madeByContract && madeByQuote
+                ? t('invoiceDetail.void.quoteContractDescription', { reissue: t('invoiceDetail.void.reissue') })
+                : madeByContract
+                  ? t('invoiceDetail.void.contractDescription', { reissue: t('invoiceDetail.void.reissue') })
+                  : madeByQuote
+                    ? t('invoiceDetail.void.quoteDescription', { reissue: t('invoiceDetail.void.reissue') })
+                    : t('invoiceDetail.void.description')}
             </p>
           </div>
           <label className="flex flex-col gap-1 text-sm">

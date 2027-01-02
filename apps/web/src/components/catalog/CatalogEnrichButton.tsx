@@ -16,8 +16,10 @@ interface CatalogEnrichButtonProps {
   /** Disambiguates data-testids when multiple instances mount on one page. */
   idSuffix: string;
   /** Called with the enrichment result. The host maps draft fields into its form;
-   *  it may stash provenance for persistence (drawer) or discard it (quote line). */
-  onApply: (result: EnrichResult) => void;
+   *  it may stash provenance for persistence (drawer) or discard it (quote line).
+   *  A host that cannot use it right now answers later; `false` says that it dropped
+   *  the result, and its estimate is not shown either. */
+  onApply: (result: EnrichResult) => void | Promise<boolean>;
   /** One-line explanation of what auto-fill will touch in THIS host's form.
    *  Shown until the first result arrives (the result summary then takes over). */
   helpText?: string;
@@ -50,8 +52,7 @@ export default function CatalogEnrichButton({
         parseSuccess: (data) => (data as { data: EnrichResult }).data,
         onUnauthorized: UNAUTHORIZED,
       });
-      onApply(result);
-      setGuidance(result.priceGuidance);
+      if (await onApply(result) !== false) setGuidance(result.priceGuidance);
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return; // auth redirect handles it
       // runAction already toasted any non-401 ActionError; only cover the non-ActionError case.

@@ -90,6 +90,31 @@ describe('QuoteActions — post-send success copy', () => {
     }));
   });
 
+  it.each([[true, 1], [false, 0]])('Send now lets a waiting removal go first (taken: %s)', async (taken, sends) => {
+    vi.mocked(cancelScheduledSend).mockResolvedValue({ data: { canceled: true } } as never);
+    vi.mocked(sendQuote).mockResolvedValue({ data: {} } as never);
+    let answer!: (ok: boolean) => void;
+    const sendRemovals = vi.fn(() => new Promise<boolean>((resolve) => { answer = resolve; }));
+    const props = { onChanged: vi.fn(), variant: 'rail' as const, sendRemovals };
+    const view = render(<QuoteActions detail={draft()} {...props} />);
+    fireEvent.click(screen.getByTestId('quote-send'));
+    await waitFor(() => expect(screen.getByTestId('quote-send-to')).toHaveValue('ap@customer.example'));
+    fireEvent.click(screen.getByTestId('quote-send-confirm'));
+    await waitFor(() => expect(props.onChanged).toHaveBeenCalled());
+    view.rerender(<QuoteActions detail={draft({ sendScheduledAt: '2099-01-01T00:00:00Z' })} {...props} />);
+
+    const sendNow = await screen.findByTestId('quote-send-now');
+    fireEvent.click(sendNow);
+    await waitFor(() => expect(sendRemovals).toHaveBeenCalledTimes(1));
+    fireEvent.click(sendNow);
+    expect(sendRemovals).toHaveBeenCalledTimes(1);
+    expect(cancelScheduledSend).not.toHaveBeenCalled();
+    answer(taken);
+    await waitFor(() => expect(sendNow).toBeEnabled());
+    expect(cancelScheduledSend).toHaveBeenCalledTimes(sends);
+    expect(sendQuote).toHaveBeenCalledTimes(sends);
+  });
+
   it('confirm shows the undo-window toast with the customer name', async () => {
     render(<QuoteActions detail={draft()} onChanged={vi.fn()} variant="rail" />);
     fireEvent.click(screen.getByTestId('quote-send'));

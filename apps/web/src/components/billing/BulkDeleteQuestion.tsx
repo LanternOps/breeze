@@ -5,7 +5,7 @@ import { readDraftsOfContracts } from '../../lib/api/invoices';
 import { fetchWithAuth } from '../../stores/auth';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { invoiceName } from './invoiceListFilter';
-import type { InvoiceDetail, InvoiceSummary } from './invoiceTypes';
+import { formatMoney, type InvoiceDetail, type InvoiceSummary } from './invoiceTypes';
 
 interface Asked { ids: string[]; rows: InvoiceSummary[] }
 /** `unknown`: of one draft or more it could not be read. */
@@ -44,10 +44,11 @@ async function readDraftsOfQuotes(rows: readonly InvoiceSummary[]): Promise<Quot
  * replaced the invoice of a quote leaves the lines of the quote unbilled. The
  * question says both, with the drafts concerned; where that cannot be read, it says that too.
  */
-export function BulkDeleteQuestion({ asked, records, onClose, onDelete }: {
+export function BulkDeleteQuestion({ asked, records, orgName, onClose, onDelete }: {
   /** The question, or null while none is open. */
   asked: Asked | null;
   records: ReactNode;
+  orgName: (id: string) => string;
   onClose: () => void;
   onDelete: (ids: string[]) => void;
 }) {
@@ -64,7 +65,8 @@ export function BulkDeleteQuestion({ asked, records, onClose, onDelete }: {
   const known = asked && read?.of === asked ? read : null;
   const namesOf = (ids: readonly string[] | null | undefined) => (ids ?? []).map((id) => {
     const row = asked?.rows.find((r) => r.id === id);
-    return row ? invoiceName(t, row) : id.slice(0, 8);
+    // A draft has no number yet: whose it is and its amount tell two apart.
+    return row ? `${invoiceName(t, row)} (${orgName(row.orgId)} · ${formatMoney(row.total, row.currencyCode)})` : id.slice(0, 8);
   }).join(', ');
   const names = namesOf(known?.ids);
   const quoteNames = namesOf(known?.quotes.ids);

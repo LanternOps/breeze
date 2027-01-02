@@ -65,6 +65,8 @@ export default function TicketInvoiceAction({ ticketId, billingRead }: {
     if (creatingInvoice || (unavailable && draftsSeen === NO_DRAFTS_SEEN)) return;
     setCreatingInvoice(true);
     const text = messageText();
+    // What an earlier answer left out is still left out when this one makes nothing.
+    const before = { blocked: invoiceBlocked, missing: invoiceMissingRate, leftOut: invoiceLeftOut, draftId: partialInvoiceId, dismissed };
     setInvoiceBlocked([]);
     setInvoiceMissingRate([]);
     setInvoiceLeftOut(undefined);
@@ -77,7 +79,8 @@ export default function TicketInvoiceAction({ ticketId, billingRead }: {
       const result = await runAction<AssembleInvoiceResponse>({
         request: () => fetchWithAuth(path, { method: 'POST', body: JSON.stringify({ draftsSeen }) }),
         errorFallback: t('ticketWorkbench.invoice.createFailed'),
-        successMessage: t('ticketWorkbench.invoice.created'),
+        // Once the ticket has left the screen, the message below says it, with the way to the draft.
+        successMessage: () => (shown.current ? t('ticketWorkbench.invoice.created') : ''),
         // Asked about below; once the ticket has left the screen a message has to say it.
         suppressErrorToast: (_status, code) => code === WORK_ON_DRAFT && shown.current,
         friendly: (code) => (code === WORK_ON_DRAFT ? t('billing:workOnDraft.notMade') : undefined),
@@ -94,7 +97,16 @@ export default function TicketInvoiceAction({ ticketId, billingRead }: {
       if (held && held.count > 0) {
         showToast({ type: 'warning', message: text(t('ticketWorkbench.invoice.heldForHourBlock', { count: held.count, hours: Number(Number(held.hours).toFixed(2)) })) });
       }
-      if (blocked.length === 0 && missing.length === 0 && countLeftOut(leftOut) === 0) {
+      const complete = blocked.length === 0 && missing.length === 0 && countLeftOut(leftOut) === 0;
+      if (!shown.current) {
+        showToast({
+          type: complete ? 'success' : 'warning',
+          message: text(complete ? t('ticketWorkbench.invoice.created') : t('ticketWorkbench.invoice.partialLeftOut')),
+          ...(newId ? { action: { label: t('ticketWorkbench.invoice.openDraft'), onClick: () => void navigateTo(`/billing/invoices/${newId}`) } } : {}),
+        });
+        return;
+      }
+      if (complete) {
         if (newId) void navigateTo(`/billing/invoices/${newId}`);
         return;
       }
@@ -108,13 +120,22 @@ export default function TicketInvoiceAction({ ticketId, billingRead }: {
       setPartialInvoiceId(newId ?? null);
     } catch (err) {
       const drafts = workOnDraftsOf(err);
+      const leftOut = leftOutOf(err);
+      const answered = !drafts && err instanceof ActionError
+        && (leftOut || ['ALL_BLOCKED_BY_CURRENCY', 'ALL_MISSING_RATE', 'NOTHING_TO_INVOICE'].includes(err.code ?? ''));
       setOnDraft(drafts && { drafts, currencyCode });
-      if (drafts) {
-        setInvoicesMade((n) => n + 1); // the list on screen may not know them yet
-        return;
+      if (drafts) setInvoicesMade((n) => n + 1); // the list on screen may not know them yet
+      if (!answered) {
+        setInvoiceBlocked(before.blocked);
+        setInvoiceMissingRate(before.missing);
+        setInvoiceLeftOut(before.leftOut);
+        setPartialInvoiceId(before.draftId);
+        setDismissed(before.dismissed);
       }
+      if (drafts) return;
       if (!(err instanceof ActionError)) throw err;
-      setInvoiceLeftOut(leftOutOf(err));
+      if (!answered) return;
+      setInvoiceLeftOut(leftOut);
       // Already toasted by runAction; offer the per-currency shortcuts and
       // list the rate-less entries. ALL_BLOCKED_BY_CURRENCY details also carry
       // missingRate; ALL_MISSING_RATE carries only missingRate.
@@ -133,9 +154,9 @@ export default function TicketInvoiceAction({ ticketId, billingRead }: {
     } finally {
       setCreatingInvoice(false);
     }
-  }, [ticketId, creatingInvoice, unavailable, messageText, runAction, t]);
+  }, [ticketId, creatingInvoice, unavailable, invoiceBlocked, invoiceMissingRate, invoiceLeftOut, partialInvoiceId, dismissed, messageText, runAction, t]);
 
-  const blockedOpen = !dismissed && (invoiceBlocked.length > 0 || invoiceMissingRate.length > 0 || countLeftOut(invoiceLeftOut) > 0);
+  const blockedOpen = !dismissed && !onDraft && (invoiceBlocked.length > 0 || invoiceMissingRate.length > 0 || countLeftOut(invoiceLeftOut) > 0);
 
   return (
     <>

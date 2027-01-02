@@ -69,7 +69,11 @@ invoiceBulkRoutes.get('/bulk-time-changes', scopes, readPerm,
       const data: Array<{ invoiceId: string; lines: InvoiceTimeChange[] }> = [];
       const changes: Array<{ invoiceId: string; changes: InvoiceSourceChange[] }> = [];
       for (const invoiceId of await draftsWithSourceLines(c.req.valid('query').ids, actor)) {
-        const found = await getInvoiceSourceChanges(invoiceId, actor);
+        // With billing off for its organization a draft is not issued either: it is left out of the question, and the others are asked about.
+        const found = await getInvoiceSourceChanges(invoiceId, actor).catch((err: unknown) => {
+          if (err instanceof InvoiceServiceError && err.code === 'BILLING_DISABLED') return { lines: [], changes: [] };
+          throw err;
+        });
         if (found.lines.length > 0) data.push({ invoiceId, lines: found.lines });
         if (found.changes.length > 0) changes.push({ invoiceId, changes: found.changes });
       }

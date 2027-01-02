@@ -14,7 +14,7 @@ import { Dialog } from '../../shared/Dialog';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import { handleActionError, runAction } from '../../../lib/runAction';
 import { createQuoteOrder, updateQuoteOrderLine } from '../../../lib/api/quotes';
-import { formatDate, formatQuantity, procurementSourceLabel, type QuoteOrderLine } from './quoteTypes';
+import { formatDate, quantityText, procurementSourceLabel, type QuoteOrderLine } from './quoteTypes';
 import { randomUuid } from '@/lib/randomUuid';
 import { resolvedFormattingLocale } from '@/lib/i18n/format';
 
@@ -370,14 +370,14 @@ export function QuoteOrderAllocationRow({
         <div className={`flex flex-wrap items-center gap-x-3 gap-y-1 pl-6 text-xs ${cancelled ? 'text-muted-foreground line-through' : 'text-muted-foreground'}`}>
           <span className="font-medium text-foreground">
             {t('quotes.detail.orderBreakdown.fulfillment.allocation.ordered', {
-              qty: formatQuantity(allocation.orderedQty),
+              qty: quantityText(allocation.orderedQty),
             })}
           </span>
           {vendorLabel && <span>{vendorLabel}</span>}
           {orderRef && <span className="tabular-nums">{orderRef}</span>}
           <span className="tabular-nums">
             {t('quotes.detail.orderBreakdown.fulfillment.allocation.received', {
-              qty: formatQuantity(allocation.receivedQty),
+              qty: quantityText(allocation.receivedQty),
             })}
           </span>
           {allocation.trackingNumber && (
@@ -451,7 +451,7 @@ export function QuoteOrderAllocationRow({
           title={t('quotes.detail.orderBreakdown.fulfillment.cancelConfirm.title')}
           message={t('quotes.detail.orderBreakdown.fulfillment.cancelConfirm.message', {
             item: lineTitle,
-            qty: formatQuantity(allocation.orderedQty),
+            qty: quantityText(allocation.orderedQty),
           })}
           confirmLabel={t('quotes.detail.orderBreakdown.fulfillment.cancel')}
           cancelLabel={t('quotes.detail.orderBreakdown.fulfillment.cancelConfirm.keep')}

@@ -41,6 +41,15 @@ it('the figures and buttons of a row go below its words where they do not fit be
   expect(figures).not.toHaveClass('shrink-0');
 });
 
+it('the button to delete stands beside the figures, never on a further line', async () => {
+  render(<TicketTimeBilling ticketId="tk-1" />);
+  const figures = (await screen.findByTestId('ticket-billing-entry-labor-e1')).parentElement!;
+  const group = screen.getByTestId('ticket-billing-delete-e1').parentElement!;
+  expect(group).toBe(figures.parentElement);
+  expect(group).not.toHaveClass('flex-wrap');
+  expect(figures).toHaveClass('min-w-0');
+});
+
 it('the source of an entry is in the colour of the text on its grey badge', async () => {
   render(<TicketTimeBilling ticketId="tk-1" />);
   expect(await screen.findByTestId('time-entry-source-e1')).toHaveClass('bg-muted', 'text-foreground');

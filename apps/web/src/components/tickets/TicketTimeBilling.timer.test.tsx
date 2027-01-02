@@ -150,7 +150,10 @@ describe('the timer of this person on the ticket', () => {
     render(page());
     const button = await start();
     expect(fireEvent.keyDown(button, { key: 'Enter', repeat: true })).toBe(false);
+    expect(fireEvent.keyDown(button, { key: ' ', repeat: true })).toBe(false);
     expect(fireEvent.keyDown(button, { key: 'Enter' })).toBe(true);
+    // Any other key is not for the button: Tab goes on through the page.
+    expect(fireEvent.keyDown(button, { key: 'Tab', repeat: true })).toBe(true);
   });
 
   it('Stop opens the window of the header with the note; two quick presses on its button send once', async () => {

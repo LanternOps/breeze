@@ -10,6 +10,7 @@ import {
 } from '@breeze/shared/documents';
 import { fetchWithAuth } from '../../stores/auth';
 import { usePdfDownload } from './shared/usePdfDownload';
+import { RemovalsNotShown, useAfterRemovals, type SendRemovals } from './shared/pendingRemovals';
 import type { InvoiceDetail as InvoiceDetailData } from './invoiceTypes';
 import { webHostComponents } from './documentHostComponents';
 
@@ -25,8 +26,17 @@ type PreviewState =
 export default function InvoiceDocumentPreview({
   detail,
   components = webHostComponents,
+  removalsWaiting = false,
+  sendRemovals,
+  onShowWithoutRemoved,
 }: {
   detail: InvoiceDetailData;
+  /** The document still has something that was removed in the editor and can be brought back there. */
+  removalsWaiting?: boolean;
+  /** Sends those removals; a PDF waits for it. */
+  sendRemovals?: SendRemovals;
+  /** Sends them and reads the document again. */
+  onShowWithoutRemoved?: () => Promise<unknown>;
   /** Test seam: parity tests inject deterministic stand-ins. */
   components?: DocumentHostComponents;
 }) {
@@ -70,11 +80,12 @@ export default function InvoiceDocumentPreview({
     else el.style.removeProperty('--doc-accent');
   }, [accent, model]);
 
-  const { download: downloadPdf, downloading: busy } = usePdfDownload({
+  const pdf = usePdfDownload({
     path: `/invoices/${invoice.id}/pdf`,
     filename: `${invoice.invoiceNumber ?? `invoice-${invoice.id}`}.pdf`,
     errorMessage: t('invoiceDocument.preview.downloadError'),
   });
+  const { run: downloadPdf, busy } = useAfterRemovals(pdf.download, sendRemovals);
 
   return (
     <div className="space-y-4" data-testid="invoice-preview">
@@ -90,6 +101,7 @@ export default function InvoiceDocumentPreview({
           {busy ? t('invoiceDocument.preview.preparing') : t('invoiceDocument.preview.downloadPdf')}
         </button>
       </div>
+      {onShowWithoutRemoved && <RemovalsNotShown waiting={removalsWaiting} onShowWithout={onShowWithoutRemoved} />}
       <div className="rounded-xl bg-muted/30 p-2 sm:p-8">
         {state.status === 'loading' && (
           <p className="py-12 text-center text-sm text-muted-foreground" data-testid="invoice-preview-loading">

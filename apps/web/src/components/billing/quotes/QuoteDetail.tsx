@@ -26,7 +26,7 @@ import {
   stripHtml,
   formatDate,
   formatMoney,
-  formatQuantity,
+  quantityText,
   resolveQuoteOrgName,
   lineTaxAmount,
   pctFromFraction,
@@ -643,7 +643,7 @@ function BlockView({ block, lines, currency, taxRate, showTax }: { block: QuoteB
 function LineTable({ lines, currency, label, testId, taxRate, showTax }: { lines: QuoteLine[]; currency: string; label: string; testId: string; taxRate: string | null; showTax: boolean }) {
   const { t } = useTranslation('billing');
   const columns: LineItemColumn<QuoteLine>[] = [
-    { key: 'qty', header: t('quotes.detail.table.qty'), align: 'right', cell: (l) => <span className="tabular-nums">{formatQuantity(l.quantity)}</span> },
+    { key: 'qty', header: t('quotes.detail.table.qty'), align: 'right', cell: (l) => <span className="tabular-nums">{quantityText(l.quantity)}</span> },
     { key: 'unitPrice', header: t('quotes.detail.table.unitPrice'), align: 'right', cell: (l) => <span className="tabular-nums">{formatMoney(l.unitPrice, currency)}</span> },
     {
       key: 'recurrence',

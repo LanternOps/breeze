@@ -15,7 +15,7 @@ import { useReadOnReturn } from './useReadOnReturn';
 import ReadFailed from '../shared/ReadFailed';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { getCatalogItem, listCatalog, priceFor, type CatalogItem } from '../../lib/api/catalog';
-import { formatMoney } from '../billing/shared/format';
+import { formatMoney, quantityText } from '../billing/shared/format';
 import { useDialogReturnFocus } from '@/hooks/useDialogReturnFocus';
 
 interface PartRow {
@@ -390,7 +390,7 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
                 </div>
                 <div className="flex items-center justify-between gap-1 text-muted-foreground">
                   <span>
-                    {qty} × {formatMoney(price, part.currencyCode)}
+                    {quantityText(qty)} × {formatMoney(price, part.currencyCode)}
                     {!part.isBillable && t('ticketPartsCard.nonBillableSuffix')}
                   </span>
                   {margin != null && (
@@ -579,7 +579,7 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
         message={pendingDelete
           ? t('ticketPartsCard.deleteConfirmMessage', {
               description: pendingDelete.description,
-              quantity: Number(pendingDelete.quantity),
+              quantity: quantityText(pendingDelete.quantity),
               price: formatMoney(Number(pendingDelete.unitPrice), pendingDelete.currencyCode),
             })
           : ''}

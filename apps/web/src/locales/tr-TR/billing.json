@@ -1233,7 +1233,8 @@
         "lineAddedListStale": "Satır eklendi ancak liste yenilenemedi. Görmek için sayfayı yeniden yükleyin.",
         "saveExpiry": "Son geçerlilik tarihi kaydedilemedi.",
         "saveIntroNotes": "Giriş notları kaydedilemedi.",
-        "atMostTwoDecimals": "En fazla 2 ondalık basamak kullanın."
+        "atMostTwoDecimals": "En fazla 2 ondalık basamak kullanın.",
+        "lineGone": "Bu satırı bu arada başka biri sildi."
       },
       "image": {
         "alt": "Alıntı görseli",
@@ -1632,7 +1633,9 @@
         "error": "Ret kaydedilemedi."
       },
       "staleHint": "Bu teklif yeniden okunana kadar beklemede: müşterisi veya durumu değişmiş ya da zaten gönderilmiş olabilir.",
-      "sentMeanwhile": "Bu teklif zaten gönderiliyor veya gönderildi. Mesaj kapatıldı ve hiçbir şey yeniden gönderilmedi."
+      "sentMeanwhile": "Bu teklif zaten gönderiliyor veya gönderildi. Mesaj kapatıldı ve hiçbir şey yeniden gönderilmedi.",
+      "stoppedSaveFailed": "Bir değişiklik kaydedilemediği için başka işlem yapılmadı. Değişikliği kontrol edip tekrar deneyin.",
+      "stoppedStillSaving": "Değişiklikleriniz hâlâ kaydediliyor, bu yüzden başka işlem yapılmadı. Her şey kaydedildiğinde tekrar deneyin."
     },
     "detail": {
       "addContentInEditor": "Editör'e içerik ekleyin",
@@ -2466,7 +2469,8 @@
       "reissuedSuccess": "Fatura geçersiz kılındı ve taslak olarak yeniden düzenlendi",
       "success": "Fatura geçersiz kılındı",
       "title": "Geçersiz fatura",
-      "quoteDescription": "Bu fatura kabul edilmiş bir tekliften oluşturuldu ve teklif yeniden kabul edilemez. Geçersiz kılma, teklifin satırlarını serbest bırakmaz. Bunları yeniden faturalandırmak için aşağıda \"{{reissue}}\" seçeneğini belirleyin. Bu geri alınamaz."
+      "quoteDescription": "Bu fatura kabul edilmiş bir tekliften oluşturuldu ve teklif yeniden kabul edilemez. Geçersiz kılma, teklifin satırlarını serbest bırakmaz. Bunları yeniden faturalandırmak için aşağıda \"{{reissue}}\" seçeneğini belirleyin. Bu geri alınamaz.",
+      "quoteContractDescription": "Bu fatura kabul edilmiş bir tekliften oluşturuldu ve teklif yeniden kabul edilemez. Ayrıca bir sözleşmeyi faturalandırır. Geçersiz kılma, içindeki süreleri ve parçaları serbest bırakır, ancak teklifin satırlarını serbest bırakmaz; sözleşmenin fatura dönemi de faturalanmış olarak kalır ve bu dönem için yeni fatura oluşturulmaz. Satırları ve dönemi yeniden faturalandırmak için aşağıda \"{{reissue}}\" seçeneğini belirleyin. Bu geri alınamaz."
     },
     "empty": "Bu faturada henüz satır yok.",
     "addContentInEditor": "Editör'e satır ekleme",
@@ -3352,5 +3356,9 @@
     "loadFailed": "Hatırlatma ayarları yüklenemedi",
     "retry": "Yeniden dene",
     "loading": "Ödeme ayarları yükleniyor…"
+  },
+  "draftRemovals": {
+    "stillShown": "Az önce kaldırdığınız öğe bu belgede hâlâ görünüyor.",
+    "showWithout": "Kaldırılan olmadan göster"
   }
 }

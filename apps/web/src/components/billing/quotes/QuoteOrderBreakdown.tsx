@@ -30,6 +30,7 @@ import {
   type QuoteOrderLine,
   formatMoney,
   formatQuantity,
+  quantityText,
   lineTitle,
   procurementSourceLabel,
 } from './quoteTypes';
@@ -474,7 +475,7 @@ export default function QuoteOrderBreakdown({ lines, excludedLines = [], currenc
                       SKU is the fallback when the line wasn't sourced from one. */}
                   <td className="px-3 py-2 tabular-nums text-muted-foreground">{l.vendorSku || l.sku || notEntered}</td>
                   <td className="px-3 py-2 tabular-nums text-muted-foreground">{l.partNumber || notEntered}</td>
-                  <td className="px-3 py-2 text-right tabular-nums">{formatQuantity(l.quantity)}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{quantityText(l.quantity)}</td>
                   {showCost && (
                     <>
                       <td className="px-3 py-2 text-right tabular-nums">

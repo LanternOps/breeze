@@ -18,8 +18,8 @@ export const INVOICE_SORTS: readonly string[] = ['issued', 'due', 'total', 'bala
 
 /** Deposit badge (as in the portal): unpaid while amountPaid < depositDue, none without a deposit. Compared in cents. */
 function DepositBadge({ invoice, t }: { invoice: InvoiceSummary; t: TFunction<'billing'> }) {
-  // A reissued draft carries its deposit, but nobody can pay a draft.
-  if (invoice.depositDue == null || invoice.status === 'draft') return null;
+  // A reissued draft and a void invoice keep their deposit, but nobody can pay it.
+  if (invoice.depositDue == null || invoice.status === 'draft' || invoice.status === 'void') return null;
   const unpaid = cents(invoice.amountPaid) < cents(invoice.depositDue);
   return (
     <span

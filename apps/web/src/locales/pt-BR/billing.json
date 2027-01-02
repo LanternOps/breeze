@@ -1225,7 +1225,8 @@
         "lineAddedListStale": "Linha adicionada, mas não foi possível atualizar a lista. Recarregue a página para vê-la.",
         "saveExpiry": "Não foi possível salvar a data de vencimento.",
         "saveIntroNotes": "Não foi possível salvar as notas de introdução.",
-        "atMostTwoDecimals": "Use no máximo 2 casas decimais."
+        "atMostTwoDecimals": "Use no máximo 2 casas decimais.",
+        "lineGone": "Outra pessoa excluiu esta linha nesse meio-tempo."
       },
       "image": {
         "alt": "Imagem da cotação",
@@ -1632,7 +1633,9 @@
         "error": "Não foi possível registrar a recusa."
       },
       "staleHint": "Em espera até que esta cotação possa ser lida novamente: o cliente ou o status pode ter mudado, ou ela pode já ter sido enviada.",
-      "sentMeanwhile": "Esta cotação já está sendo enviada ou já foi enviada. A mensagem foi fechada e nada foi enviado de novo."
+      "sentMeanwhile": "Esta cotação já está sendo enviada ou já foi enviada. A mensagem foi fechada e nada foi enviado de novo.",
+      "stoppedSaveFailed": "Uma alteração não pôde ser salva, então nada mais foi feito. Verifique-a e tente novamente.",
+      "stoppedStillSaving": "Suas alterações ainda estão sendo salvas, então nada mais foi feito. Tente novamente quando tudo estiver salvo."
     },
     "detail": {
       "addContentInEditor": "Adicionar conteúdo no Editor",
@@ -2466,7 +2469,8 @@
       "reissuedSuccess": "Fatura anulada e reemitida como rascunho",
       "success": "Fatura anulada",
       "title": "Anular fatura",
-      "quoteDescription": "Esta fatura veio de um orçamento aceito, e o orçamento não pode ser aceito novamente. A anulação não libera as linhas do orçamento. Para faturá-las novamente, escolha \"{{reissue}}\" abaixo. Não é possível desfazer esta ação."
+      "quoteDescription": "Esta fatura veio de um orçamento aceito, e o orçamento não pode ser aceito novamente. A anulação não libera as linhas do orçamento. Para faturá-las novamente, escolha \"{{reissue}}\" abaixo. Não é possível desfazer esta ação.",
+      "quoteContractDescription": "Esta fatura veio de um orçamento aceito, e o orçamento não pode ser aceito novamente. Ela também cobra um contrato. A anulação libera o tempo e as peças incluídos nela, mas não as linhas do orçamento, e o período de faturamento do contrato continua faturado: nenhuma fatura nova é criada para ele. Para faturar as linhas e o período novamente, escolha \"{{reissue}}\" abaixo. Não é possível desfazer esta ação."
     },
     "empty": "Esta fatura ainda não tem linhas.",
     "addContentInEditor": "Adicionar linhas no Editor",
@@ -3352,5 +3356,9 @@
     "loadFailed": "Não foi possível carregar as configurações de lembretes",
     "retry": "Tentar novamente",
     "loading": "Carregando configurações de pagamento…"
+  },
+  "draftRemovals": {
+    "stillShown": "O que você acabou de remover ainda aparece neste documento.",
+    "showWithout": "Mostrar sem o item removido"
   }
 }

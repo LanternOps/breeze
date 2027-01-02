@@ -135,4 +135,16 @@ describe('QuoteEditor — rail grand-total stack (Subtotal → Tax → Total)', 
     expect(sticky).toContainElement(screen.getByTestId('quote-totals-sticky-total'));
     expect(screen.getByTestId('quote-totals-sticky-total')).toHaveTextContent('$550.00');
   });
+
+  // A browser measures the width; here only that no row keeps its label and its sum on one line.
+  it('lets every sum wrap below its label when both do not fit', async () => {
+    const monthly = { ...baseLine, id: 'line-2', recurrence: 'monthly' as const };
+    render(<QuoteEditor detail={detailWith([baseLine, monthly], { monthlyRecurringTotal: '50.00', depositType: 'percent', depositPercent: '50.00' })} onChanged={vi.fn()} />);
+    await screen.findByTestId('quote-editor');
+    for (const id of ['onetime', 'monthly', 'subtotal', 'tax', 'grand', 'due-on-acceptance']) {
+      expect(screen.getByTestId(`quote-total-${id}`).parentElement, id).toHaveClass('flex-wrap');
+    }
+    expect(screen.getByTestId('deposit-due-figure')).toHaveClass('flex-wrap');
+    expect(screen.getByTestId('quote-deposit-type').parentElement).toHaveClass('flex-wrap');
+  });
 });

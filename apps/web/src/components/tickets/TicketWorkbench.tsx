@@ -640,7 +640,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
   // reconciles in the background.
   const patchTicket = useCallback((patch: Record<string, unknown>, errorFallback: string) => {
     const text = messageText();
-    void runAction<{ data: Partial<TicketDetail>; requesterContactLinked?: boolean }>({
+    return runAction<{ data: Partial<TicketDetail>; requesterContactLinked?: boolean }>({
       request: () => fetchWithAuth(`/tickets/${ticketId}`, { method: 'PATCH', body: JSON.stringify(patch) }),
       errorFallback,
       onUnauthorized: () => void navigateTo(loginPathWithNext(), { replace: true })
@@ -1070,10 +1070,12 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
           role={showTabs ? 'tabpanel' : undefined}
           aria-labelledby={showTabs ? overflowTabId('conversation', TAB_ID_PREFIX) : undefined}
           hidden={showTabs && focusTab !== 'conversation'}
-          className="flex min-h-0 min-w-0 flex-1 flex-col"
+          className="group/conversation flex min-h-0 min-w-0 flex-1 flex-col"
           data-testid="ticket-workbench-conversation"
         >
-          <div className={cn('min-h-60 grow basis-0 overflow-y-auto', PAGE_SCROLLS)} data-testid="ticket-workbench-thread">
+          {/* With a form open below it (the zone is not pinned) it gives way, or showing the
+              form's buttons would scroll the title and the status out of view. */}
+          <div className={cn('min-h-60 grow basis-0 overflow-y-auto group-has-[[data-pinned=false]]/conversation:min-h-40', PAGE_SCROLLS)} data-testid="ticket-workbench-thread">
             <TicketConversation
               focusCommentId={wide || focusTab === 'conversation' ? anchor : null}
               ticket={ticket}

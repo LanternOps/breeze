@@ -187,6 +187,11 @@ export function BlockCard({
   // Goes up with every line sent: an AI answer asked for before then is for that line, not for the form.
   const lineForm = useRef(0);
   const askedFor = lineForm.current;
+  // An auto-fill answer waits for a line that is being added: the form is emptied when it
+  // was added, and still there for the answer when it was refused.
+  const adding = useRef<Promise<boolean> | null>(null);
+  const linesAdded = useRef(0);
+  const addedWhenAsked = linesAdded.current;
   const deriveMarkup = (nextPrice: string, nextCost: string) => {
     // A zero/empty price is the form's pristine state, not a -100% pricing
     // decision — show no markup rather than a misleading negative.
@@ -408,7 +413,7 @@ export function BlockCard({
     if (descriptorIncomplete) return;
     const from = document.activeElement;
     lineForm.current += 1;
-    const ok = await onAddManual(block.id, {
+    adding.current = onAddManual(block.id, {
       name, description: desc, ...(deviceSetOn ? {} : { quantity: qty }), unitPrice: price, cost, sku, partNumber, taxable, recurrence, saveToCatalog,
       ...(deviceSetOn ? {
         contractLineType: deviceSetType,
@@ -421,9 +426,11 @@ export function BlockCard({
         } : {}),
       } : {}),
     });
+    const ok = await adding.current;
     // Only clear the form on success, so a rejected add (e.g. qty 0) keeps the
     // user's input to correct rather than wiping it.
     if (ok) {
+      linesAdded.current += 1;
       setName(''); setDesc(''); setQty('1'); setPrice('0.00'); setCost(''); setMarkup(''); setSku(''); setPartNumber('');
       setTaxable(false); setRecurrence('one_time'); setSaveToCatalog(false); setAutoFilled(null);
       clearDeviceSet();
@@ -625,6 +632,7 @@ export function BlockCard({
                 per-line tax renders as a sub-line under the Total. The
                 wrapper only scrolls HORIZONTALLY on genuinely narrow screens
                 (phone) — the page is the editor's single vertical scroller.
+                There the name keeps a readable width, since the table scrolls anyway.
                 An earlier design capped this div at max-h-[70vh] to make
                 sticky header cells work, but a vertical scrollport per
                 pricing block made the editor read as nested boxes of
@@ -633,7 +641,7 @@ export function BlockCard({
             <table className="w-full min-w-[26rem] text-sm" data-testid={`quote-block-lines-${block.id}`}>
               <thead>
                 <tr className="border-b text-left text-xs uppercase tracking-wide text-muted-foreground">
-                  <th className="min-w-[8rem] px-1.5 py-2 font-medium">{t('quotes.editor.table.item')}</th>
+                  <th className="min-w-[14rem] px-1.5 py-2 font-medium sm:min-w-[8rem]">{t('quotes.editor.table.item')}</th>
                   <th className="px-1.5 py-2 text-right font-medium">{t('quotes.editor.table.qty')}</th>
                   <th className="px-1.5 py-2 text-right font-medium">{t('quotes.editor.table.unitPrice')}</th>
                   <th className="px-1.5 py-2 text-right font-medium">{t('quotes.editor.table.total')}</th>
@@ -861,8 +869,9 @@ export function BlockCard({
                             : t('quotes.editor.autoFill.help')
                         }
                         guidanceSuffix={null}
-                        onApply={(result) => {
-                          if (lineForm.current !== askedFor) return;
+                        onApply={async (result) => {
+                          await adding.current;
+                          if (linesAdded.current !== addedWhenAsked) return false;
                           const d = result.draft;
                           setName(d.name);
                           setDesc(d.description ?? '');
@@ -888,6 +897,7 @@ export function BlockCard({
                             }
                           }
                           setAutoFilled(filled);
+                          return true;
                         }}
                       />
                     )}

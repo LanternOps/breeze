@@ -1205,7 +1205,8 @@
         "lineAddedListStale": "Riga aggiunta, ma non è stato possibile aggiornare l'elenco. Ricarica la pagina per vederla.",
         "saveExpiry": "Impossibile salvare la data di scadenza.",
         "saveIntroNotes": "Impossibile salvare le note introduttive.",
-        "atMostTwoDecimals": "Usa al massimo 2 decimali."
+        "atMostTwoDecimals": "Usa al massimo 2 decimali.",
+        "lineGone": "Nel frattempo qualcun altro ha eliminato questa riga."
       },
       "image": {
         "alt": "Immagine del preventivo",
@@ -1632,7 +1633,9 @@
         "error": "Impossibile registrare il rifiuto."
       },
       "staleHint": "In sospeso finché non sarà possibile rileggere questo preventivo: il cliente o lo stato potrebbero essere cambiati, oppure potrebbe essere già stato inviato.",
-      "sentMeanwhile": "Questo preventivo è già in fase di invio o è stato inviato: il messaggio è stato chiuso e non è stato inviato di nuovo nulla."
+      "sentMeanwhile": "Questo preventivo è già in fase di invio o è stato inviato: il messaggio è stato chiuso e non è stato inviato di nuovo nulla.",
+      "stoppedSaveFailed": "Una modifica non è stata salvata, quindi non è stato fatto altro. Controllala e riprova.",
+      "stoppedStillSaving": "Le modifiche sono ancora in fase di salvataggio, quindi non è stato fatto altro. Riprova quando tutto è salvato."
     },
     "detail": {
       "addContentInEditor": "Aggiungi contenuto nell'Editor",
@@ -2466,7 +2469,8 @@
       "reissuedSuccess": "Fattura stornata e riemessa come bozza",
       "success": "Fattura stornata",
       "title": "Storna fattura",
-      "quoteDescription": "Questa fattura proviene da un preventivo accettato, che non può essere accettato di nuovo. Lo storno non libera le righe del preventivo. Per fatturarle di nuovo, scegli \"{{reissue}}\" qui sotto. L'operazione non può essere annullata."
+      "quoteDescription": "Questa fattura proviene da un preventivo accettato, che non può essere accettato di nuovo. Lo storno non libera le righe del preventivo. Per fatturarle di nuovo, scegli \"{{reissue}}\" qui sotto. L'operazione non può essere annullata.",
+      "quoteContractDescription": "Questa fattura proviene da un preventivo accettato, che non può essere accettato di nuovo. Riguarda anche un contratto. Lo storno libera il tempo e i ricambi che contiene, ma non le righe del preventivo, e il periodo di fatturazione del contratto resta fatturato: non viene creata una nuova fattura. Per fatturare di nuovo le righe e il periodo, scegli \"{{reissue}}\" qui sotto. L'operazione non può essere annullata."
     },
     "empty": "Questa fattura non ha ancora righe.",
     "addContentInEditor": "Aggiungi righe nell'Editor",
@@ -3352,5 +3356,9 @@
     "loadFailed": "Impossibile caricare le impostazioni dei promemoria",
     "retry": "Riprova",
     "loading": "Caricamento delle impostazioni di pagamento…"
+  },
+  "draftRemovals": {
+    "stillShown": "Ciò che hai appena rimosso è ancora presente in questo documento.",
+    "showWithout": "Mostra senza l’elemento rimosso"
   }
 }

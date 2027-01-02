@@ -1225,7 +1225,8 @@
         "lineAddedListStale": "Se agregó la línea, pero no se pudo actualizar la lista. Vuelve a cargar la página para verla.",
         "saveExpiry": "No se pudo guardar la fecha de vencimiento.",
         "saveIntroNotes": "No se pudieron guardar las notas de introducción.",
-        "atMostTwoDecimals": "Usa como máximo 2 decimales."
+        "atMostTwoDecimals": "Usa como máximo 2 decimales.",
+        "lineGone": "Otra persona eliminó esta línea mientras tanto."
       },
       "image": {
         "alt": "Imagen de cotización",
@@ -1632,7 +1633,9 @@
         "error": "No se pudo registrar el rechazo."
       },
       "staleHint": "En espera hasta que se pueda volver a leer esta cotización: es posible que el cliente o el estado hayan cambiado, o que ya se haya enviado.",
-      "sentMeanwhile": "Esta cotización ya se está enviando o ya se envió, así que se cerró el mensaje y no se volvió a enviar nada."
+      "sentMeanwhile": "Esta cotización ya se está enviando o ya se envió, así que se cerró el mensaje y no se volvió a enviar nada.",
+      "stoppedSaveFailed": "No se pudo guardar un cambio, por lo que no se hizo nada más. Revíselo e inténtelo de nuevo.",
+      "stoppedStillSaving": "Aún se están guardando los cambios, por lo que no se hizo nada más. Inténtelo de nuevo cuando todo esté guardado."
     },
     "detail": {
       "addContentInEditor": "Agregar contenido en el Editor",
@@ -2466,7 +2469,8 @@
       "reissuedSuccess": "Factura anulada y reemitida como borrador",
       "success": "Factura anulada",
       "title": "factura anulada",
-      "quoteDescription": "Esta factura proviene de una cotización aceptada, y la cotización no se puede volver a aceptar. Al anularla no se liberan las líneas de la cotización. Para volver a facturarlas, elija «{{reissue}}» abajo. Esto no se puede deshacer."
+      "quoteDescription": "Esta factura proviene de una cotización aceptada, y la cotización no se puede volver a aceptar. Al anularla no se liberan las líneas de la cotización. Para volver a facturarlas, elija «{{reissue}}» abajo. Esto no se puede deshacer.",
+      "quoteContractDescription": "Esta factura proviene de una cotización aceptada, y la cotización no se puede volver a aceptar. También cobra un contrato. Al anularla se liberan el tiempo y las piezas que incluye, pero no las líneas de la cotización, y el período de facturación del contrato sigue facturado: no se crea una factura nueva para él. Para volver a facturar las líneas y el período, elija «{{reissue}}» abajo. Esto no se puede deshacer."
     },
     "empty": "Esta factura aún no tiene líneas.",
     "addContentInEditor": "Agregar líneas en el Editor",
@@ -3352,5 +3356,9 @@
     "loadFailed": "No se pudo cargar la configuración de recordatorios",
     "retry": "Reintentar",
     "loading": "Cargando configuración de pagos…"
+  },
+  "draftRemovals": {
+    "stillShown": "Lo que acaba de quitar todavía aparece en este documento.",
+    "showWithout": "Mostrar sin lo quitado"
   }
 }
