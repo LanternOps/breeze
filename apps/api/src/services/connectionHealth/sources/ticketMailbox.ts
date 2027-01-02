@@ -1,4 +1,4 @@
-import { and, inArray, ne, sql } from 'drizzle-orm';
+import { inArray, sql } from 'drizzle-orm';
 import { db } from '../../../db';
 import { ticketMailboxConnections as t } from '../../../db/schema';
 import { MAILBOX_TRANSIENT_FAILURE_THRESHOLD, staleAfterMinutes, ticketMailboxHealth } from '../../integrationStates';
@@ -74,9 +74,8 @@ export const ticketMailboxSource = defineRowSource<TicketMailboxRow>({
       stale: sql<boolean>`${stale(now)}`,
     })
     .from(t)
-    // An IMAP connection can be verified before the IMAP poller is shipped.
-    .where(and(where, ne(t.provider, 'imap'))),
-  brokenWhere: (now) => sql`(${t.status} IN (${sql.raw(`'reauth_required', 'error'`)}) OR (${t.status} = ${sql.raw(`'connected'`)} AND (${t.consecutiveTransientFailures} >= ${sql.raw(String(MAILBOX_TRANSIENT_FAILURE_THRESHOLD))} OR ${stale(now)})))`,
+    .where(where),
+  brokenWhere: (now) => sql`(${t.status} IN (${sql.raw(`'reauth_required', 'rebaseline_required', 'error'`)}) OR (${t.status} = ${sql.raw(`'connected'`)} AND (${t.consecutiveTransientFailures} >= ${sql.raw(String(MAILBOX_TRANSIENT_FAILURE_THRESHOLD))} OR ${stale(now)})))`,
   trackedWhere: (ids) => inArray(t.id, ids),
   sourceIdOf: (r) => r.id,
   toObservation: ticketMailboxObservation,

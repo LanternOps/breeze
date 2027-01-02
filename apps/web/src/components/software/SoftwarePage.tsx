@@ -8,6 +8,7 @@ import { i18n } from "@/lib/i18n";
 import { useHashState } from "@/lib/useHashState";
 import { useOrgStore } from "../../stores/orgStore";
 import { inventoryTabHash, readSiteHash, withoutSiteHash } from "./softwareDeviceList";
+import type { PolicyPrefill } from "./titles/types";
 type Tab = "inventory" | "policies";
 
 const VALID_TABS: Tab[] = ["inventory", "policies"];
@@ -18,11 +19,6 @@ function tabFromHash(hash: string): Tab | undefined {
   return VALID_TABS.includes(lead) ? lead : undefined;
 }
 
-type Prefill = {
-  name: string;
-  vendor?: string;
-  mode?: string;
-};
 export default function SoftwarePage({
   defaultTab = "inventory",
 }: {
@@ -38,7 +34,7 @@ export default function SoftwarePage({
   // Only the leading token names the tab: `#inventory&app=<name>` is the
   // inventory with an application drawer open.
   const [tab, setTab] = useHashState<Tab>(defaultTab, tabFromHash);
-  const [prefill, setPrefill] = useState<Prefill | null>(null);
+  const [prefill, setPrefill] = useState<PolicyPrefill | null>(null);
 
   // The inventory as the person left it (filter, search, sort, page, site). Another
   // tab's address does not carry it, so it is held here for as long as the page is open.
@@ -84,7 +80,7 @@ export default function SoftwarePage({
     setTab(next);
   };
 
-  const handleSwitchToPolicies = (data?: Prefill) => {
+  const handleSwitchToPolicies = (data?: PolicyPrefill) => {
     setPrefill(data ?? null);
     selectTab("policies");
   };

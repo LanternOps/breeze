@@ -3242,18 +3242,28 @@ jobs:
 
       # Back up a file over 2 GiB to a local store, check it and restore it
       # (about a minute), and stop an object that is larger than its entry.
+      # A vault copy that an earlier version cut at 2 GiB is replaced.
       - name: Run Windows large file tests for the local backup store (must not skip)
         working-directory: agent
         env:
           CGO_ENABLED: "0"
         shell: pwsh
         run: |
-          $out = go test ./internal/backup -run '^TestLocalStore_' -v 2>&1
-          $exit = $LASTEXITCODE
+          # The two runs go side by side to save time.
+          $results = @('^TestLocalStore_', '^TestVaultSync_Replaces' | ForEach-Object -Parallel {
+            $PSNativeCommandUseErrorActionPreference = $false
+            $out = go test ./internal/backup -run $_ -v 2>&1
+            @{ run = $_; exit = $LASTEXITCODE; out = $out }
+          })
+          $out = @($results | ForEach-Object { $_.out })
           $out | ForEach-Object { Write-Host $_ }
-          if ($exit -ne 0) { throw "go test failed (exit $exit)" }
-          $skips = @($out | Select-String -Pattern '^\s*--- SKIP: TestLocalStore').Count
+          if ($results.Count -ne 2) { throw "only $($results.Count) of 2 test runs finished" }
+          $failed = @($results | Where-Object { $_.exit -ne 0 } | ForEach-Object { "$($_.run) (exit $($_.exit))" })
+          if ($failed.Count -ne 0) { throw "go test failed: $($failed -join ', ')" }
+          $skips = @($out | Select-String -Pattern '^\s*--- SKIP: Test(LocalStore|VaultSync)').Count
           if ($skips -ne 0) { throw "$skips large file tests or subtests SKIPPED" }
+          $vault = @($out | Select-String -Pattern '^--- PASS: TestVaultSync_ReplacesACopyCutAt2GiB ').Count
+          if ($vault -ne 1) { throw "the vault copy test over 2 GiB did not run" }
           $passes = @($out | Select-String -Pattern '^--- PASS: TestLocalStore_').Count
           if ($passes -lt 3) { throw "expected at least 3 passing large file tests, got $passes" }
 

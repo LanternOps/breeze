@@ -256,6 +256,8 @@ export async function loadImpactSummary(auth: AuthContext, input: ImpactQueryInp
   };
 
   const rebuiltAt = earliestIso((rawSeriesRows as RawSeriesRow[]).map((row) => row.rebuiltAt));
+  // Ordered by day, so the last row is the newest day with figures (#16113).
+  const newest = (rawSeriesRows as RawSeriesRow[]).at(-1);
 
   const byOrgAll: AiAgentImpactOrgRowDto[] = (rawByOrgRows as RawOrgRow[]).map((row) => {
     const counters = extractCounters(row);
@@ -284,6 +286,8 @@ export async function loadImpactSummary(auth: AuthContext, input: ImpactQueryInp
     window: input.window,
     through,
     rebuiltAt,
+    dataThrough: newest?.day ?? null,
+    dataRebuiltAt: newest ? earliestIso([newest.rebuiltAt]) : null,
     totals,
     series,
     byOrg,

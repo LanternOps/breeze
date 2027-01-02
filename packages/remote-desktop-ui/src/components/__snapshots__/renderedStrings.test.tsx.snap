@@ -2,8 +2,9 @@
 
 exports[`cards > VNC connect code refused 1`] = `
 [
+  "div[aria-label]: Connection Error",
   "p: Connection Error",
-  "p: Start the session again from the Breeze dashboard.",
+  "p: Invalid or expired VNC connect code. Start the session again from the Breeze dashboard.",
   "button: Close",
   "onError: Invalid or expired VNC connect code",
 ]
@@ -11,6 +12,7 @@ exports[`cards > VNC connect code refused 1`] = `
 
 exports[`cards > VNC could not be started 1`] = `
 [
+  "div[aria-label]: Connection Error",
   "p: Connection Error",
   "p: VNC connect failed. Start the session again from the Breeze dashboard.",
   "button: Close",
@@ -20,6 +22,7 @@ exports[`cards > VNC could not be started 1`] = `
 
 exports[`cards > VNC: closed 1`] = `
 [
+  "div[aria-label]: Session ended",
   "p: Session ended",
   "p: The VNC connection closed, so the session ended. Relaunch it from the Breeze dashboard.",
   "button: Close",
@@ -29,6 +32,7 @@ exports[`cards > VNC: closed 1`] = `
 
 exports[`cards > VNC: closed while signing in 1`] = `
 [
+  "div[aria-label]: Session ended",
   "p: Session ended",
   "p: The connection closed while signing in to macOS, so the session ended. Check the name and password. Relaunch it from the Breeze dashboard.",
   "button: Close",
@@ -38,6 +42,7 @@ exports[`cards > VNC: closed while signing in 1`] = `
 
 exports[`cards > VNC: dropped while signing in 1`] = `
 [
+  "div[aria-label]: Connection Error",
   "p: Connection Error",
   "p: The connection closed while signing in to macOS. Check the name and password. Start the session again from the Breeze dashboard.",
   "button: Close",
@@ -46,6 +51,7 @@ exports[`cards > VNC: dropped while signing in 1`] = `
 
 exports[`cards > VNC: refused before it opened 1`] = `
 [
+  "div[aria-label]: Connection Error",
   "p: Connection Error",
   "p: The connection was refused before it opened. Start the session again from the Breeze dashboard.",
   "button: Close",
@@ -54,6 +60,7 @@ exports[`cards > VNC: refused before it opened 1`] = `
 
 exports[`cards > VNC: security failure 1 1`] = `
 [
+  "div[aria-label]: Connection Error",
   "p: Connection Error",
   "p: Authentication failed: connection refused by remote. Check your macOS username and password. Start the session again from the Breeze dashboard.",
   "button: Close",
@@ -62,6 +69,7 @@ exports[`cards > VNC: security failure 1 1`] = `
 
 exports[`cards > VNC: security failure 1, with a known reason 1`] = `
 [
+  "div[aria-label]: Connection Error",
   "p: Connection Error",
   "p: Authentication failed: too many attempts. Check your macOS username and password. Start the session again from the Breeze dashboard.",
   "button: Close",
@@ -70,6 +78,7 @@ exports[`cards > VNC: security failure 1, with a known reason 1`] = `
 
 exports[`cards > VNC: security failure 2 1`] = `
 [
+  "div[aria-label]: Connection Error",
   "p: Connection Error",
   "p: Security type not supported: connection refused by remote. Start the session again from the Breeze dashboard.",
   "button: Close",
@@ -78,6 +87,7 @@ exports[`cards > VNC: security failure 2 1`] = `
 
 exports[`cards > VNC: security failure 2, with a known reason 1`] = `
 [
+  "div[aria-label]: Connection Error",
   "p: Connection Error",
   "p: Security type not supported: too many attempts. Start the session again from the Breeze dashboard.",
   "button: Close",
@@ -86,6 +96,7 @@ exports[`cards > VNC: security failure 2, with a known reason 1`] = `
 
 exports[`cards > VNC: security failure 3 1`] = `
 [
+  "div[aria-label]: Connection Error",
   "p: Connection Error",
   "p: Security failure: connection refused by remote. Start the session again from the Breeze dashboard.",
   "button: Close",
@@ -94,6 +105,7 @@ exports[`cards > VNC: security failure 3 1`] = `
 
 exports[`cards > VNC: security failure 3, with a known reason 1`] = `
 [
+  "div[aria-label]: Connection Error",
   "p: Connection Error",
   "p: Security failure: too many attempts. Start the session again from the Breeze dashboard.",
   "button: Close",
@@ -102,6 +114,7 @@ exports[`cards > VNC: security failure 3, with a known reason 1`] = `
 
 exports[`cards > VNC: the connection was lost 1`] = `
 [
+  "div[aria-label]: Connection Error",
   "p: Connection Error",
   "p: Connection lost unexpectedly. Start the session again from the Breeze dashboard.",
   "button: Close",
@@ -110,6 +123,7 @@ exports[`cards > VNC: the connection was lost 1`] = `
 
 exports[`cards > VNC: the login was refused 1`] = `
 [
+  "div[aria-label]: Session ended",
   "p: Session ended",
   "p: The macOS name or password was not accepted, so the session ended. Relaunch it from the Breeze dashboard.",
   "button: Close",
@@ -119,6 +133,7 @@ exports[`cards > VNC: the login was refused 1`] = `
 
 exports[`cards > WebRTC did not come up after a switch 1`] = `
 [
+  "div[aria-label]: Connection Error",
   "p: Connection Error",
   "p: Failed to switch to WebRTC: WebRTC connect failed",
   "button: Retry",
@@ -128,6 +143,7 @@ exports[`cards > WebRTC did not come up after a switch 1`] = `
 
 exports[`cards > WebRTC only: failed 1`] = `
 [
+  "div[aria-label]: Connection Error",
   "p: Connection Error",
   "p: Could not connect to the remote device over WebRTC.",
   "button: Retry",
@@ -138,6 +154,7 @@ exports[`cards > WebRTC only: failed 1`] = `
 
 exports[`cards > WebRTC only: not available 1`] = `
 [
+  "div[aria-label]: Connection Error",
   "p: Connection Error",
   "p: WebRTC is not available here, and this session cannot use another transport.",
   "button: Retry",
@@ -148,6 +165,7 @@ exports[`cards > WebRTC only: not available 1`] = `
 
 exports[`cards > WebSocket: an address it cannot use 1`] = `
 [
+  "div[aria-label]: Connection Error",
   "p: Connection Error",
   "p: Unsupported API protocol for WebSocket: ftp:",
   "button: Retry",
@@ -158,6 +176,7 @@ exports[`cards > WebSocket: an address it cannot use 1`] = `
 
 exports[`cards > WebSocket: an error of the API 1`] = `
 [
+  "div[aria-label]: Connection Error",
   "p: Connection Error",
   "p: E_API 4",
   "button: Retry",
@@ -168,6 +187,7 @@ exports[`cards > WebSocket: an error of the API 1`] = `
 
 exports[`cards > WebSocket: an error of the API with a blank text 1`] = `
 [
+  "div[aria-label]: Connection Error",
   "p: Connection Error",
   "p: Remote desktop error",
   "button: Retry",
@@ -178,6 +198,7 @@ exports[`cards > WebSocket: an error of the API with a blank text 1`] = `
 
 exports[`cards > WebSocket: an error of the API without a text 1`] = `
 [
+  "div[aria-label]: Connection Error",
   "p: Connection Error",
   "p: Remote desktop error",
   "button: Retry",
@@ -188,6 +209,7 @@ exports[`cards > WebSocket: an error of the API without a text 1`] = `
 
 exports[`cards > WebSocket: the agent moved 1`] = `
 [
+  "div[aria-label]: Session ended",
   "p: Session ended",
   "p: The connection to the device was interrupted and this session ended. Relaunch it from the Breeze dashboard.",
   "button: Close",
@@ -197,6 +219,7 @@ exports[`cards > WebSocket: the agent moved 1`] = `
 
 exports[`cards > WebSocket: the agent runs as a service 1`] = `
 [
+  "div[aria-label]: Connection Error",
   "p: Connection Error",
   "p: This device needs WebRTC for remote desktop (it runs as a service), and the WebSocket fallback is not available for it. Retry the connection.",
   "button: Retry",
@@ -207,6 +230,7 @@ exports[`cards > WebSocket: the agent runs as a service 1`] = `
 
 exports[`cards > WebSocket: the agent runs as a service, and no WebRTC here 1`] = `
 [
+  "div[aria-label]: Connection Error",
   "p: Connection Error",
   "p: This device needs WebRTC for remote desktop (it runs as a service), but this viewer build does not support WebRTC. Connect from a viewer or browser that supports WebRTC instead.",
   "button: Retry",
@@ -217,6 +241,7 @@ exports[`cards > WebSocket: the agent runs as a service, and no WebRTC here 1`] 
 
 exports[`cards > WebSocket: the connection failed 1`] = `
 [
+  "div[aria-label]: Connection Error",
   "p: Connection Error",
   "p: WebSocket connection error",
   "button: Retry",
@@ -227,6 +252,7 @@ exports[`cards > WebSocket: the connection failed 1`] = `
 
 exports[`cards > a failure without a text 1`] = `
 [
+  "div[aria-label]: Connection Error",
   "p: Connection Error",
   "p: Connection failed",
   "button: Retry",
@@ -237,6 +263,7 @@ exports[`cards > a failure without a text 1`] = `
 
 exports[`cards > already ended 1`] = `
 [
+  "div[aria-label]: Session ended",
   "p: Session ended",
   "p: This remote session has ended. Relaunch it from the Breeze dashboard.",
   "button: Close",
@@ -246,6 +273,7 @@ exports[`cards > already ended 1`] = `
 
 exports[`cards > already ended, with a blank reason 1`] = `
 [
+  "div[aria-label]: Session ended",
   "p: Session ended",
   "p: This remote session has ended. Relaunch it from the Breeze dashboard.",
   "button: Close",
@@ -255,6 +283,7 @@ exports[`cards > already ended, with a blank reason 1`] = `
 
 exports[`cards > already ended, with the code of the API 1`] = `
 [
+  "div[aria-label]: Session ended",
   "p: Session ended",
   "p: Your remote access permissions changed, so the session was ended. Relaunch it from the Breeze dashboard.",
   "button: Close",
@@ -264,6 +293,7 @@ exports[`cards > already ended, with the code of the API 1`] = `
 
 exports[`cards > an error, and the session is over meanwhile: "" 1`] = `
 [
+  "div[aria-label]: Session ended",
   "p: Session ended",
   "p: The session has ended. Start it again from the Breeze dashboard.",
   "button: Close",
@@ -273,6 +303,7 @@ exports[`cards > an error, and the session is over meanwhile: "" 1`] = `
 
 exports[`cards > an error, and the session is over meanwhile: "E_AGENT 9!" 1`] = `
 [
+  "div[aria-label]: Session ended",
   "p: Session ended",
   "p: E_AGENT 9! The session has ended. Start it again from the Breeze dashboard.",
   "button: Close",
@@ -282,6 +313,7 @@ exports[`cards > an error, and the session is over meanwhile: "E_AGENT 9!" 1`] =
 
 exports[`cards > an error, and the session is over meanwhile: "E_AGENT 9" 1`] = `
 [
+  "div[aria-label]: Session ended",
   "p: Session ended",
   "p: E_AGENT 9. The session has ended. Start it again from the Breeze dashboard.",
   "button: Close",
@@ -291,6 +323,7 @@ exports[`cards > an error, and the session is over meanwhile: "E_AGENT 9" 1`] = 
 
 exports[`cards > connect code refused 1`] = `
 [
+  "div[aria-label]: Connection Error",
   "p: Connection Error",
   "p: Invalid or expired connection code. Start the session again from the Breeze dashboard.",
   "button: Close",
@@ -300,6 +333,7 @@ exports[`cards > connect code refused 1`] = `
 
 exports[`cards > ended: a reason this viewer does not know 1`] = `
 [
+  "div[aria-label]: Session ended",
   "p: Session ended",
   "p: This remote session has ended. Relaunch it from the Breeze dashboard.",
   "button: Close",
@@ -309,6 +343,7 @@ exports[`cards > ended: a reason this viewer does not know 1`] = `
 
 exports[`cards > ended: idle 1`] = `
 [
+  "div[aria-label]: Session ended",
   "p: Session ended",
   "p: The session ended after a period of inactivity. Relaunch it from the Breeze dashboard.",
   "button: Close",
@@ -318,6 +353,7 @@ exports[`cards > ended: idle 1`] = `
 
 exports[`cards > ended: idle for 1 minute 1`] = `
 [
+  "div[aria-label]: Session ended",
   "p: Session ended",
   "p: The session ended after 1 minute of inactivity. Relaunch it from the Breeze dashboard.",
   "button: Close",
@@ -327,6 +363,7 @@ exports[`cards > ended: idle for 1 minute 1`] = `
 
 exports[`cards > ended: idle for 15 minutes 1`] = `
 [
+  "div[aria-label]: Session ended",
   "p: Session ended",
   "p: The session ended after 15 minutes of inactivity. Relaunch it from the Breeze dashboard.",
   "button: Close",
@@ -336,6 +373,7 @@ exports[`cards > ended: idle for 15 minutes 1`] = `
 
 exports[`cards > ended: lease 1`] = `
 [
+  "div[aria-label]: Session ended",
   "p: Session ended",
   "p: The device lost contact with the Breeze server, so the session ended. Relaunch it from the Breeze dashboard.",
   "button: Close",
@@ -345,6 +383,7 @@ exports[`cards > ended: lease 1`] = `
 
 exports[`cards > ended: maximum length 1`] = `
 [
+  "div[aria-label]: Session ended",
   "p: Session ended",
   "p: The session reached its maximum length. Relaunch it from the Breeze dashboard.",
   "button: Close",
@@ -354,6 +393,7 @@ exports[`cards > ended: maximum length 1`] = `
 
 exports[`cards > ended: maximum length of 1 hour 1`] = `
 [
+  "div[aria-label]: Session ended",
   "p: Session ended",
   "p: The session reached its maximum length of 1 hour. Relaunch it from the Breeze dashboard.",
   "button: Close",
@@ -363,6 +403,7 @@ exports[`cards > ended: maximum length of 1 hour 1`] = `
 
 exports[`cards > ended: maximum length of 1 minute 1`] = `
 [
+  "div[aria-label]: Session ended",
   "p: Session ended",
   "p: The session reached its maximum length of 1 minute. Relaunch it from the Breeze dashboard.",
   "button: Close",
@@ -372,6 +413,7 @@ exports[`cards > ended: maximum length of 1 minute 1`] = `
 
 exports[`cards > ended: maximum length of 8 hours 1`] = `
 [
+  "div[aria-label]: Session ended",
   "p: Session ended",
   "p: The session reached its maximum length of 8 hours. Relaunch it from the Breeze dashboard.",
   "button: Close",
@@ -381,6 +423,7 @@ exports[`cards > ended: maximum length of 8 hours 1`] = `
 
 exports[`cards > ended: maximum length of 90 minutes 1`] = `
 [
+  "div[aria-label]: Session ended",
   "p: Session ended",
   "p: The session reached its maximum length of 90 minutes. Relaunch it from the Breeze dashboard.",
   "button: Close",
@@ -390,6 +433,7 @@ exports[`cards > ended: maximum length of 90 minutes 1`] = `
 
 exports[`cards > ended: opened in another tab 1`] = `
 [
+  "div[aria-label]: Session Ended",
   "p: Session Ended",
   "p: This session was opened in another tab.",
   "button: Close",
@@ -398,6 +442,7 @@ exports[`cards > ended: opened in another tab 1`] = `
 
 exports[`cards > ended: revoked, hard_deadline 1`] = `
 [
+  "div[aria-label]: Session ended",
   "p: Session ended",
   "p: The session reached its maximum length. Relaunch it from the Breeze dashboard.",
   "button: Close",
@@ -407,6 +452,7 @@ exports[`cards > ended: revoked, hard_deadline 1`] = `
 
 exports[`cards > ended: revoked, membership_removed 1`] = `
 [
+  "div[aria-label]: Session ended",
   "p: Session ended",
   "p: Your access to this organization was removed, so the session was ended. Relaunch it from the Breeze dashboard.",
   "button: Close",
@@ -416,6 +462,7 @@ exports[`cards > ended: revoked, membership_removed 1`] = `
 
 exports[`cards > ended: revoked, mfa_required 1`] = `
 [
+  "div[aria-label]: Session ended",
   "p: Session ended",
   "p: Your account now requires multi-factor authentication, so the session was ended. Relaunch it from the Breeze dashboard.",
   "button: Close",
@@ -425,6 +472,7 @@ exports[`cards > ended: revoked, mfa_required 1`] = `
 
 exports[`cards > ended: revoked, org_suspended 1`] = `
 [
+  "div[aria-label]: Session ended",
   "p: Session ended",
   "p: This organization was suspended, so the session was ended. Relaunch it from the Breeze dashboard.",
   "button: Close",
@@ -434,6 +482,7 @@ exports[`cards > ended: revoked, org_suspended 1`] = `
 
 exports[`cards > ended: revoked, partner_suspended 1`] = `
 [
+  "div[aria-label]: Session ended",
   "p: Session ended",
   "p: This account was suspended, so the session was ended. Relaunch it from the Breeze dashboard.",
   "button: Close",
@@ -443,6 +492,7 @@ exports[`cards > ended: revoked, partner_suspended 1`] = `
 
 exports[`cards > ended: revoked, permissions_changed 1`] = `
 [
+  "div[aria-label]: Session ended",
   "p: Session ended",
   "p: Your remote access permissions changed, so the session was ended. Relaunch it from the Breeze dashboard.",
   "button: Close",
@@ -452,6 +502,7 @@ exports[`cards > ended: revoked, permissions_changed 1`] = `
 
 exports[`cards > ended: revoked, policy_denied 1`] = `
 [
+  "div[aria-label]: Session ended",
   "p: Session ended",
   "p: A remote access policy no longer allows this session, so it was ended. Relaunch it from the Breeze dashboard.",
   "button: Close",
@@ -461,6 +512,7 @@ exports[`cards > ended: revoked, policy_denied 1`] = `
 
 exports[`cards > ended: revoked, session_ended 1`] = `
 [
+  "div[aria-label]: Session ended",
   "p: Session ended",
   "p: The session was ended from the Breeze dashboard. Relaunch it from the Breeze dashboard.",
   "button: Close",
@@ -470,6 +522,7 @@ exports[`cards > ended: revoked, session_ended 1`] = `
 
 exports[`cards > ended: revoked, site_scope_lost 1`] = `
 [
+  "div[aria-label]: Session ended",
   "p: Session ended",
   "p: You no longer have access to this device's site, so the session was ended. Relaunch it from the Breeze dashboard.",
   "button: Close",
@@ -479,6 +532,7 @@ exports[`cards > ended: revoked, site_scope_lost 1`] = `
 
 exports[`cards > ended: revoked, something_new 1`] = `
 [
+  "div[aria-label]: Session ended",
   "p: Session ended",
   "p: Your access to this session was revoked. Relaunch it from the Breeze dashboard.",
   "button: Close",
@@ -488,6 +542,7 @@ exports[`cards > ended: revoked, something_new 1`] = `
 
 exports[`cards > ended: revoked, user_inactive 1`] = `
 [
+  "div[aria-label]: Session ended",
   "p: Session ended",
   "p: Your Breeze account is no longer active, so the session was ended. Relaunch it from the Breeze dashboard.",
   "button: Close",
@@ -497,6 +552,7 @@ exports[`cards > ended: revoked, user_inactive 1`] = `
 
 exports[`cards > ended: signed out 1`] = `
 [
+  "div[aria-label]: Session Ended",
   "p: Session Ended",
   "p: You signed out, so the session ended.",
   "button: Close",
@@ -505,6 +561,7 @@ exports[`cards > ended: signed out 1`] = `
 
 exports[`cards > ended: the lease could not be renewed 1`] = `
 [
+  "div[aria-label]: Session ended",
   "p: Session ended",
   "p: Session ended: connection lost. Relaunch it from the Breeze dashboard.",
   "button: Close",
@@ -514,6 +571,7 @@ exports[`cards > ended: the lease could not be renewed 1`] = `
 
 exports[`cards > ended: the video is not decoded 1`] = `
 [
+  "div[aria-label]: Session Ended",
   "p: Session Ended",
   "p: This browser isn't decoding the remote video, so the session ended.",
   "button: Close",
@@ -522,6 +580,7 @@ exports[`cards > ended: the video is not decoded 1`] = `
 
 exports[`cards > ended: the video is not shown 1`] = `
 [
+  "div[aria-label]: Session Ended",
   "p: Session Ended",
   "p: This browser isn't showing the remote video, so the session ended.",
   "button: Close",
@@ -530,6 +589,7 @@ exports[`cards > ended: the video is not shown 1`] = `
 
 exports[`cards > ended: the video stopped 1`] = `
 [
+  "div[aria-label]: Session Ended",
   "p: Session Ended",
   "p: The remote video stopped, so the session ended.",
   "button: Close",
@@ -538,6 +598,7 @@ exports[`cards > ended: the video stopped 1`] = `
 
 exports[`cards > isolated without a relay 1`] = `
 [
+  "div[aria-label]: Connection Error",
   "p: Connection Error",
   "p: Remote desktop needs the TURN relay while this device is isolated",
   "button: Retry",
@@ -548,6 +609,7 @@ exports[`cards > isolated without a relay 1`] = `
 
 exports[`cards > isolated, the relay is rejected 1`] = `
 [
+  "div[aria-label]: Connection Error",
   "p: Connection Error",
   "p: Remote desktop needs the TURN relay while this device is isolated (relay configuration rejected: E_PEER 1)",
   "button: Retry",
@@ -558,6 +620,7 @@ exports[`cards > isolated, the relay is rejected 1`] = `
 
 exports[`cards > isolated, with a blank reason 1`] = `
 [
+  "div[aria-label]: Connection Error",
   "p: Connection Error",
   "p: Remote desktop needs the TURN relay while this device is isolated",
   "button: Retry",
@@ -568,6 +631,7 @@ exports[`cards > isolated, with a blank reason 1`] = `
 
 exports[`cards > isolated, with the reason of the API 1`] = `
 [
+  "div[aria-label]: Connection Error",
   "p: Connection Error",
   "p: E_API 1",
   "button: Retry",
@@ -578,6 +642,7 @@ exports[`cards > isolated, with the reason of the API 1`] = `
 
 exports[`cards > never connected, and VNC is refused 1`] = `
 [
+  "div[aria-label]: Connection Error",
   "p: Connection Error",
   "p: Remote desktop could not connect. This viewer was given no TURN relay, and a direct connection between this computer and the device did not work, likely because of NAT or a firewall on one of the networks. Set up the TURN relay on the Breeze server (TURN_HOST and TURN_SECRET), then retry. Switching to VNC also failed: VNC relay is disabled by configuration policy",
   "button: Retry",
@@ -589,6 +654,7 @@ exports[`cards > never connected, and VNC is refused 1`] = `
 
 exports[`cards > never connected: device_network 1`] = `
 [
+  "div[aria-label]: Connection Error",
   "p: Connection Error",
   "p: Remote desktop could not connect. This viewer received only local network addresses from the device, so this device's network is likely blocking the remote desktop transport: the device probably could not reach the STUN server or the TURN relay. Check that the device can send outbound UDP, and TCP to the TURN relay, then retry.",
   "button: Retry",
@@ -600,6 +666,7 @@ exports[`cards > never connected: device_network 1`] = `
 
 exports[`cards > never connected: no_path 1`] = `
 [
+  "div[aria-label]: Connection Error",
   "p: Connection Error",
   "p: Remote desktop could not connect. This viewer received non-local addresses from the device and gathered its own, but no connection between them worked. A firewall between the two networks is the likely cause. Retry, and check the firewalls on both networks if it fails again.",
   "button: Retry",
@@ -611,6 +678,7 @@ exports[`cards > never connected: no_path 1`] = `
 
 exports[`cards > never connected: no_relay 1`] = `
 [
+  "div[aria-label]: Connection Error",
   "p: Connection Error",
   "p: Remote desktop could not connect. A direct connection did not work, and neither this computer nor the device got an address from the TURN relay. The relay is likely not running or not reachable: check that it is running and that TCP and UDP 3478 and its UDP relay port range are open to it, then retry.",
   "button: Retry",
@@ -622,6 +690,7 @@ exports[`cards > never connected: no_relay 1`] = `
 
 exports[`cards > never connected: no_turn 1`] = `
 [
+  "div[aria-label]: Connection Error",
   "p: Connection Error",
   "p: Remote desktop could not connect. This viewer was given no TURN relay, and a direct connection between this computer and the device did not work, likely because of NAT or a firewall on one of the networks. Set up the TURN relay on the Breeze server (TURN_HOST and TURN_SECRET), then retry.",
   "button: Retry",
@@ -633,6 +702,7 @@ exports[`cards > never connected: no_turn 1`] = `
 
 exports[`cards > never connected: unknown 1`] = `
 [
+  "div[aria-label]: Connection Error",
   "p: Connection Error",
   "p: Remote desktop could not connect. No connection between this computer and the device worked, and this viewer could not read which network addresses were exchanged. A firewall is the likely cause. Check that both networks allow outbound UDP, and TCP to the TURN relay, then retry.",
   "button: Retry",
@@ -644,6 +714,7 @@ exports[`cards > never connected: unknown 1`] = `
 
 exports[`cards > never connected: viewer_network 1`] = `
 [
+  "div[aria-label]: Connection Error",
   "p: Connection Error",
   "p: Remote desktop could not connect. This viewer received a non-local address from the device but gathered only local addresses itself, so this computer's network is likely blocking the remote desktop transport: this computer probably could not reach the STUN server or the TURN relay. Check that this computer can send outbound UDP, and TCP to the TURN relay, then retry.",
   "button: Retry",
@@ -655,6 +726,7 @@ exports[`cards > never connected: viewer_network 1`] = `
 
 exports[`cards > not approved on the device 1`] = `
 [
+  "div[aria-label]: Session ended",
   "p: Session ended",
   "p: The remote session was not approved on the device. Relaunch it from the Breeze dashboard.",
   "button: Close",
@@ -664,6 +736,7 @@ exports[`cards > not approved on the device 1`] = `
 
 exports[`cards > not approved, with a blank reason 1`] = `
 [
+  "div[aria-label]: Session ended",
   "p: Session ended",
   "p: The remote session was not approved on the device. Relaunch it from the Breeze dashboard.",
   "button: Close",
@@ -673,6 +746,7 @@ exports[`cards > not approved, with a blank reason 1`] = `
 
 exports[`cards > not approved, with the reason of the API 1`] = `
 [
+  "div[aria-label]: Session ended",
   "p: Session ended",
   "p: E_API 3. Relaunch it from the Breeze dashboard.",
   "button: Close",
@@ -763,6 +837,7 @@ exports[`cards > switch to WebRTC refused, with a blank reason 1`] = `
 
 exports[`cards > the WebSocket handshake was refused 1`] = `
 [
+  "div[aria-label]: Connection Error",
   "p: Connection Error",
   "p: The connection was refused before it opened. Retry to reconnect.",
   "button: Retry",
@@ -773,6 +848,7 @@ exports[`cards > the WebSocket handshake was refused 1`] = `
 
 exports[`cards > the agent could not start 1`] = `
 [
+  "div[aria-label]: Session ended",
   "p: Session ended",
   "p: Remote desktop failed to start on agent. The session has ended. Start it again from the Breeze dashboard.",
   "button: Close",
@@ -782,6 +858,7 @@ exports[`cards > the agent could not start 1`] = `
 
 exports[`cards > the agent could not start, with a blank reason 1`] = `
 [
+  "div[aria-label]: Session ended",
   "p: Session ended",
   "p: Remote desktop failed to start on agent. The session has ended. Start it again from the Breeze dashboard.",
   "button: Close",
@@ -791,6 +868,7 @@ exports[`cards > the agent could not start, with a blank reason 1`] = `
 
 exports[`cards > the agent could not start, with its reason 1`] = `
 [
+  "div[aria-label]: Session ended",
   "p: Session ended",
   "p: E_AGENT 2. The session has ended. Start it again from the Breeze dashboard.",
   "button: Close",
@@ -800,6 +878,7 @@ exports[`cards > the agent could not start, with its reason 1`] = `
 
 exports[`cards > the connection was closed 1`] = `
 [
+  "div[aria-label]: Session Ended",
   "p: Session Ended",
   "p: The remote desktop connection was closed",
   "button: Close",
@@ -808,6 +887,7 @@ exports[`cards > the connection was closed 1`] = `
 
 exports[`cards > the connection was not restored in time 1`] = `
 [
+  "div[aria-label]: Session Ended",
   "p: Session Ended",
   "p: The connection could not be restored within 30 seconds. Start the session again from the Breeze dashboard.",
   "button: Close",
@@ -816,6 +896,7 @@ exports[`cards > the connection was not restored in time 1`] = `
 
 exports[`cards > the connection was not restored, and VNC is refused 1`] = `
 [
+  "div[aria-label]: Connection Error",
   "p: Connection Error",
   "p: The connection could not be restored within 30 seconds. Switching to VNC also failed: VNC relay is disabled by configuration policy",
   "button: Retry",
@@ -826,6 +907,7 @@ exports[`cards > the connection was not restored, and VNC is refused 1`] = `
 
 exports[`cards > the login window could not be left: VNC did not come up 1`] = `
 [
+  "div[aria-label]: Connection Error",
   "p: Connection Error",
   "p: Failed to switch to VNC: VNC connect failed. Start the session again from the Breeze dashboard.",
   "button: Close",
@@ -834,81 +916,83 @@ exports[`cards > the login window could not be left: VNC did not come up 1`] = `
 
 exports[`notices > Ctrl+Alt+Del did not happen 1`] = `
 [
-  "span[title]: Ctrl+Alt+Del did not work on the remote.",
   "span: Ctrl+Alt+Del did not work on the remote.",
 ]
 `;
 
 exports[`notices > Ctrl+V: the clipboard cannot be read 1`] = `
 [
-  "span[title]: Nothing pasted — your clipboard is empty or holds something that can't be sent to the remote (such as a file). Copy text or an image and paste again.",
-  "span: Nothing pasted — your clipboard is empty or holds something that can't be sent to the remote (such as a file). Copy text or an image and paste again.",
   "button[title]: Remote → local: On
 Local → remote: On",
+  "span: Nothing pasted — your clipboard is empty or holds something that can't be sent to the remote (such as a file). Copy text or an image and paste again.",
+  "button[title]: Dismiss",
+  "button[aria-label]: Dismiss this message",
 ]
 `;
 
 exports[`notices > Ctrl+V: the clipboard connection is closed 1`] = `
 [
-  "span[title]: Nothing pasted — the clipboard connection closed before your clipboard arrived.",
-  "span: Nothing pasted — the clipboard connection closed before your clipboard arrived.",
   "button[title]: Remote → local: On
 Local → remote: On",
+  "span: Nothing pasted — the clipboard connection closed before your clipboard arrived.",
+  "button[title]: Dismiss",
+  "button[aria-label]: Dismiss this message",
 ]
 `;
 
 exports[`notices > Ctrl+V: the clipboard could not be sent 1`] = `
 [
-  "span[title]: Nothing pasted — your clipboard could not be sent to the remote (the connection may have dropped).",
-  "span: Nothing pasted — your clipboard could not be sent to the remote (the connection may have dropped).",
   "button[title]: Remote → local: On
 Local → remote: On",
+  "span: Nothing pasted — your clipboard could not be sent to the remote (the connection may have dropped).",
+  "button[title]: Dismiss",
+  "button[aria-label]: Dismiss this message",
 ]
 `;
 
 exports[`notices > Ctrl+V: the clipboard is too large 1`] = `
 [
-  "span[title]: Nothing pasted — your clipboard is larger than the remote accepts.",
-  "span: Nothing pasted — your clipboard is larger than the remote accepts.",
   "button[title]: Remote → local: On
 Local → remote: On",
+  "span: Nothing pasted — your clipboard is larger than the remote accepts.",
+  "button[title]: Dismiss",
+  "button[aria-label]: Dismiss this message",
 ]
 `;
 
 exports[`notices > Ctrl+V: the remote does not confirm 1`] = `
 [
   "span: 0:30",
-  "span[title]: Nothing pasted — the remote did not confirm it received your clipboard.",
-  "span: Nothing pasted — the remote did not confirm it received your clipboard.",
   "button[title]: Remote → local: On
 Local → remote: On",
+  "span: Nothing pasted — the remote did not confirm it received your clipboard.",
+  "button[title]: Dismiss",
+  "button[aria-label]: Dismiss this message",
 ]
 `;
 
 exports[`notices > Lock did not happen 1`] = `
 [
-  "span[title]: The remote could not be locked.",
   "span: The remote could not be locked.",
+  "button[title]: Dismiss",
+  "button[aria-label]: Dismiss this message",
 ]
 `;
 
 exports[`notices > a click while the picture changes 1`] = `
 [
-  "span[title]: One moment: the picture is changing. Click again.",
   "span: One moment: the picture is changing. Click again.",
 ]
 `;
 
 exports[`notices > a key held since before the picture 1`] = `
 [
-  "span[title]: Not sent. Let go of all keys, then press them again.",
   "span: Not sent. Let go of all keys, then press them again.",
 ]
 `;
 
 exports[`notices > a key the device does not take 1`] = `
 [
-  "span[title]: This key does not work on the remote.",
   "span: This key does not work on the remote.",
 ]
 `;
@@ -916,14 +1000,12 @@ exports[`notices > a key the device does not take 1`] = `
 exports[`notices > a monitor switch that shows no new picture 1`] = `
 [
   "span: 0:05",
-  "span[title]: The picture did not change. Choose the monitor again.",
   "span: The picture did not change. Choose the monitor again.",
 ]
 `;
 
 exports[`notices > a mouse button the device does not take 1`] = `
 [
-  "span[title]: This mouse button does not work on the remote.",
   "span: This mouse button does not work on the remote.",
 ]
 `;
@@ -931,10 +1013,13 @@ exports[`notices > a mouse button the device does not take 1`] = `
 exports[`notices > a paste over the WebSocket was cut short 1`] = `
 [
   "span: Reconnecting… (30s)",
+  "span: Some input did not arrive. Check what was typed.",
+  "button[title]: Dismiss",
+  "button[aria-label]: Dismiss this message",
   "span: Pasting 6/100",
   "button[title]: Cancel paste",
-  "span[title]: Some input did not arrive. Check what was typed.",
-  "span: Some input did not arrive. Check what was typed.",
+  "div: The connection was lost. Trying to connect again.",
+  "div[aria-label]: The connection was lost. Trying to connect again.",
   "p: Reconnecting...",
   "p: Retrying connection (30s remaining)",
   "button: Cancel",
@@ -943,8 +1028,6 @@ exports[`notices > a paste over the WebSocket was cut short 1`] = `
 
 exports[`notices > block remote input: could not be sent 1`] = `
 [
-  "span[title]: Block remote input could not be sent to the remote device.",
-  "span: Block remote input could not be sent to the remote device.",
   "div: Session options",
   "span: Cmd↔Ctrl remap",
   "button[title]: Use if a key or mouse button seems stuck down on the remote (Ctrl+Alt+Shift+R)",
@@ -960,19 +1043,18 @@ exports[`notices > block remote input: could not be sent 1`] = `
   "span: Fit to window",
   "span: 100% (scroll)",
   "span: Remote cursor",
+  "span: Block remote input could not be sent to the remote device.",
 ]
 `;
 
 exports[`notices > block remote input: failed 1`] = `
 [
-  "span[title]: The remote device could not change local input blocking.",
   "span: The remote device could not change local input blocking.",
 ]
 `;
 
 exports[`notices > block remote input: failed, with the reason of the agent 1`] = `
 [
-  "span[title]: E_AGENT 7",
   "span: E_AGENT 7",
 ]
 `;
@@ -980,8 +1062,6 @@ exports[`notices > block remote input: failed, with the reason of the agent 1`] 
 exports[`notices > block remote input: no answer 1`] = `
 [
   "span: 0:05",
-  "span[title]: The remote device did not respond to the block-input request; its block state is unknown. Toggle again to retry.",
-  "span: The remote device did not respond to the block-input request; its block state is unknown. Toggle again to retry.",
   "div: Session options",
   "span: Cmd↔Ctrl remap",
   "button[title]: Use if a key or mouse button seems stuck down on the remote (Ctrl+Alt+Shift+R)",
@@ -997,13 +1077,12 @@ exports[`notices > block remote input: no answer 1`] = `
   "span: Fit to window",
   "span: 100% (scroll)",
   "span: Remote cursor",
+  "span: The remote device did not respond to the block-input request; its block state is unknown. Toggle again to retry.",
 ]
 `;
 
 exports[`notices > block remote input: not connected 1`] = `
 [
-  "span[title]: Block remote input is unavailable — the session is not connected.",
-  "span: Block remote input is unavailable — the session is not connected.",
   "div: Session options",
   "span: Cmd↔Ctrl remap",
   "button[title]: Use if a key or mouse button seems stuck down on the remote (Ctrl+Alt+Shift+R)",
@@ -1019,52 +1098,46 @@ exports[`notices > block remote input: not connected 1`] = `
   "span: Fit to window",
   "span: 100% (scroll)",
   "span: Remote cursor",
+  "span: Block remote input is unavailable — the session is not connected.",
 ]
 `;
 
 exports[`notices > clipboard: could not be sent 1`] = `
 [
-  "span[title]: Clipboard not sent — your clipboard could not be sent to the remote (the connection may have dropped).",
   "span: Clipboard not sent — your clipboard could not be sent to the remote (the connection may have dropped).",
 ]
 `;
 
 exports[`notices > clipboard: empty 1`] = `
 [
-  "span[title]: Nothing sent — your clipboard is empty or holds something that can't be sent to the remote (such as a file).",
   "span: Nothing sent — your clipboard is empty or holds something that can't be sent to the remote (such as a file).",
 ]
 `;
 
 exports[`notices > clipboard: remote copy failed 1`] = `
 [
-  "span[title]: The remote clipboard could not be copied to this computer.",
   "span: The remote clipboard could not be copied to this computer.",
 ]
 `;
 
 exports[`notices > clipboard: sending was disabled meanwhile 1`] = `
 [
-  "span[title]: Clipboard not sent — sending your clipboard to the remote is disabled by policy.",
-  "span: Clipboard not sent — sending your clipboard to the remote is disabled by policy.",
   "button[title]: Remote → local: On
 Local → remote: Disabled by policy",
+  "span: Clipboard not sent — sending your clipboard to the remote is disabled by policy.",
 ]
 `;
 
 exports[`notices > clipboard: too large 1`] = `
 [
-  "span[title]: Clipboard not sent — your clipboard is larger than the remote accepts.",
-  "span: Clipboard not sent — your clipboard is larger than the remote accepts.",
   "button[title]: Remote → local: On
 Local → remote: On",
+  "span: Clipboard not sent — your clipboard is larger than the remote accepts.",
 ]
 `;
 
 exports[`notices > clipboard: view only 1`] = `
 [
-  "span[title]: View only is on — nothing is sent to the remote.",
-  "span: View only is on — nothing is sent to the remote.",
   "button[title]: Unavailable in view-only mode",
   "button[title]: Unavailable in view-only mode",
   "div: Session options",
@@ -1082,64 +1155,57 @@ exports[`notices > clipboard: view only 1`] = `
   "span: Fit to window",
   "span: 100% (scroll)",
   "span: Remote cursor",
+  "span: View only is on — nothing is sent to the remote.",
   "div: View only — your keyboard and mouse are not sent",
 ]
 `;
 
 exports[`notices > fullscreen of the window 1`] = `
 [
-  "span[title]: Press Ctrl+Alt+Shift+F to exit fullscreen.",
-  "span: Press Ctrl+Alt+Shift+F to exit fullscreen.",
   "button[title]: Exit fullscreen (Ctrl+Alt+Shift+F)",
+  "span: Press Ctrl+Alt+Shift+F to exit fullscreen.",
 ]
 `;
 
 exports[`notices > fullscreen of the window, over VNC 1`] = `
 [
-  "span[title]: Exit fullscreen with the button in the toolbar.",
-  "span: Exit fullscreen with the button in the toolbar.",
   "button[title]: Exit fullscreen (Ctrl+Alt+Shift+F)",
+  "span: Exit fullscreen with the button in the toolbar.",
 ]
 `;
 
 exports[`notices > input not delivered 1`] = `
 [
-  "span[title]: Input not delivered — the connection to the remote is down.",
   "span: Input not delivered — the connection to the remote is down.",
 ]
 `;
 
 exports[`notices > keys released 1`] = `
 [
-  "span[title]: Released the keys and mouse buttons this viewer was holding on the remote.",
   "span: Released the keys and mouse buttons this viewer was holding on the remote.",
 ]
 `;
 
 exports[`notices > keys released later 1`] = `
 [
-  "span[title]: Releases queued: they are sent when the input channel reconnects.",
   "span: Releases queued: they are sent when the input channel reconnects.",
 ]
 `;
 
 exports[`notices > keys released on request 1`] = `
 [
-  "span[title]: Asked the remote to release every held key, mouse button and modifier.",
   "span: Asked the remote to release every held key, mouse button and modifier.",
 ]
 `;
 
 exports[`notices > keys released, the remote could not be asked 1`] = `
 [
-  "span[title]: Could not reach the remote; released the keys this viewer was holding.",
   "span: Could not reach the remote; released the keys this viewer was holding.",
 ]
 `;
 
 exports[`notices > nothing is sent before the picture 1`] = `
 [
-  "span[title]: Nothing is sent to the remote until the picture appears.",
   "span: Nothing is sent to the remote until the picture appears.",
 ]
 `;
@@ -1154,134 +1220,129 @@ exports[`notices > paste under way 1`] = `
 
 exports[`notices > paste: could not be sent 1`] = `
 [
-  "span[title]: Paste failed — the text could not be sent to the remote machine.",
   "span: Paste failed — the text could not be sent to the remote machine.",
+  "button[title]: Dismiss",
+  "button[aria-label]: Dismiss this message",
   "textarea[aria-label]: Keyboard input to the remote computer",
 ]
 `;
 
 exports[`notices > paste: not accepted 1`] = `
 [
-  "span[title]: Paste failed — the remote machine did not accept the text.",
   "span: Paste failed — the remote machine did not accept the text.",
+  "button[title]: Dismiss",
+  "button[aria-label]: Dismiss this message",
 ]
 `;
 
 exports[`notices > paste: part of it rejected 1`] = `
 [
-  "span[title]: Paste may be incomplete — the remote machine rejected part of the text.",
   "span: Paste may be incomplete — the remote machine rejected part of the text.",
+  "button[title]: Dismiss",
+  "button[aria-label]: Dismiss this message",
 ]
 `;
 
 exports[`notices > paste: part of it rejected, with the reason of the agent 1`] = `
 [
-  "span[title]: Paste may be incomplete — the remote machine rejected part of the text (E_AGENT 5).",
   "span: Paste may be incomplete — the remote machine rejected part of the text (E_AGENT 5).",
+  "button[title]: Dismiss",
+  "button[aria-label]: Dismiss this message",
 ]
 `;
 
 exports[`notices > paste: stopped by a new picture 1`] = `
 [
-  "span[title]: The paste stopped too early. Check the text, then paste again.",
   "span: The paste stopped too early. Check the text, then paste again.",
+  "button[title]: Dismiss",
+  "button[aria-label]: Dismiss this message",
 ]
 `;
 
 exports[`notices > paste: the browser does not allow a look at the clipboard 1`] = `
 [
-  "span[title]: Nothing pasted — the browser does not allow this page to read the clipboard. Allow it with the icon next to the address, then try again.",
   "span: Nothing pasted — the browser does not allow this page to read the clipboard. Allow it with the icon next to the address, then try again.",
+  "button[title]: Dismiss",
+  "button[aria-label]: Dismiss this message",
 ]
 `;
 
 exports[`notices > paste: the remote takes no input 1`] = `
 [
-  "span[title]: Paste failed: the remote machine is not accepting input right now (it may be at the login window).",
   "span: Paste failed: the remote machine is not accepting input right now (it may be at the login window).",
+  "button[title]: Dismiss",
+  "button[aria-label]: Dismiss this message",
 ]
 `;
 
 exports[`notices > reliable input: held keys were released by the remote 1`] = `
 [
-  "span[title]: Held keys and mouse buttons were released on the remote.",
   "span: Held keys and mouse buttons were released on the remote.",
 ]
 `;
 
 exports[`notices > reliable input: the channel closed 1`] = `
 [
-  "span[title]: Reliable input channel closed — using the standard input channel.",
   "span: Reliable input channel closed — using the standard input channel.",
 ]
 `;
 
 exports[`notices > reliable input: the connection is backed up 1`] = `
 [
-  "span[title]: Input not delivered — the connection to the remote is backed up.",
   "span: Input not delivered — the connection to the remote is backed up.",
 ]
 `;
 
 exports[`notices > screenshot: copied 1`] = `
 [
-  "span[title]: Screenshot copied to the clipboard.",
   "span: Screenshot copied to the clipboard.",
 ]
 `;
 
 exports[`notices > screenshot: copy failed 1`] = `
 [
-  "span[title]: Screenshot could not be copied to the clipboard.",
   "span: Screenshot could not be copied to the clipboard.",
 ]
 `;
 
 exports[`notices > screenshot: copy failed, with a reason 1`] = `
 [
-  "span[title]: Screenshot could not be copied to the clipboard: disk full",
   "span: Screenshot could not be copied to the clipboard: disk full",
 ]
 `;
 
 exports[`notices > screenshot: no picture yet 1`] = `
 [
-  "span[title]: Screenshot failed — there is no picture from the remote yet.",
   "span: Screenshot failed — there is no picture from the remote yet.",
 ]
 `;
 
 exports[`notices > screenshot: save failed 1`] = `
 [
-  "span[title]: Screenshot could not be saved.",
   "span: Screenshot could not be saved.",
 ]
 `;
 
 exports[`notices > screenshot: save failed, with a reason 1`] = `
 [
-  "span[title]: Screenshot could not be saved: disk full",
   "span: Screenshot could not be saved: disk full",
 ]
 `;
 
 exports[`notices > screenshot: saved 1`] = `
 [
-  "span[title]: Screenshot saved to /pictures/shot.png",
   "span: Screenshot saved to /pictures/shot.png",
 ]
 `;
 
 exports[`notices > some input was refused by the server 1`] = `
 [
-  "span[title]: Input is not arriving at the moment. Wait, then check what was typed.",
   "span: Input is not arriving at the moment. Wait, then check what was typed.",
 ]
 `;
 
 exports[`notices > text begun before the picture 1`] = `
 [
-  "span[title]: Not sent. Type it again.",
   "span: Not sent. Type it again.",
   "textarea[aria-label]: Keyboard input to the remote computer",
 ]
@@ -1289,21 +1350,18 @@ exports[`notices > text begun before the picture 1`] = `
 
 exports[`notices > the server skipped a late click 1`] = `
 [
-  "span[title]: A click was too late and was not sent. Click again.",
   "span: A click was too late and was not sent. Click again.",
 ]
 `;
 
 exports[`notices > typed text dropped by a change of the mode 1`] = `
 [
-  "span[title]: Typed text was not sent — the keyboard mode changed while you were composing.",
   "span: Typed text was not sent — the keyboard mode changed while you were composing.",
 ]
 `;
 
 exports[`notices > typed text not delivered 1`] = `
 [
-  "span[title]: Typed text not delivered — the connection to the remote is down.",
   "span: Typed text not delivered — the connection to the remote is down.",
   "textarea[aria-label]: Keyboard input to the remote computer",
 ]
@@ -1478,6 +1536,17 @@ exports[`the password dialog > macOS account, refused before 1`] = `
 ]
 `;
 
+exports[`the session > "End session" while a paste is running 1`] = `
+[
+  "span: Pasting 81/5000",
+  "button[title]: Cancel paste",
+  "h3: End the session now?",
+  "p: A paste or a clipboard transfer is still running. It stops when the session ends.",
+  "button: Keep the session",
+  "button: End session",
+]
+`;
+
 exports[`the session > VNC, with the stats overlay 1`] = `
 [
   "span: Connecting…",
@@ -1509,6 +1578,8 @@ Local → remote: Disabled by policy",
   "span: 100% (scroll)",
   "button[title]: Remote cursor overlay requires WebRTC",
   "span: Remote cursor",
+  "button: End session",
+  "div: Connected to the remote computer.",
   "span: Transport",
   "span: VNC",
 ]
@@ -1516,7 +1587,119 @@ Local → remote: Disabled by policy",
 
 exports[`the session > a switch of the transport under way 1`] = `
 [
+  "div: The connection is changing. One moment.",
   "p: Switching to VNC…",
+]
+`;
+
+exports[`the session > after a lost line: nobody says who it is, and a key is pressed 1`] = `
+[
+  "span: 0:05",
+  "option: Session",
+  "p: This may be another user",
+  "p: The remote computer does not say if this is still max. Your keyboard and mouse are not sent.",
+  "p: Choose a user in the bar above, or continue with the picture you see.",
+  "button: Continue with this picture",
+  "span: PC-1",
+  "span: WebRTC",
+  "span: 0 FPS",
+  "button[title]: Stream quality",
+  "span: Quality",
+  "select[aria-label]: Session",
+  "option: olive",
+  "option: max",
+  "button[title]: The agent did not report clipboard status (older agent): text only, policy unknown.",
+  "span: Clipboard",
+  "button[title]: Paste clipboard text as keystrokes (Ctrl+Alt+Shift+V)",
+  "span: Paste Text",
+  "button[title]: Send key combination",
+  "span: Send Keys",
+  "button[title]: Keyboard mode: Type what I see",
+  "span: Type what I see",
+  "button[title]: Fullscreen (Ctrl+Alt+Shift+F)",
+  "button[title]: More options",
+  "button: End session",
+  "span: Nothing is sent until it is clear whose screen this is.",
+  "div: Connected to the remote computer.",
+]
+`;
+
+exports[`the session > after a lost line: the block is off 1`] = `
+[
+  "span: 0:05",
+  "span: Block remote input",
+  "span: The remote keyboard and mouse are not blocked any more, because this is a new connection. Block them again if you need it.",
+  "button[title]: Dismiss",
+  "button[aria-label]: Dismiss this message",
+]
+`;
+
+exports[`the session > after a lost line: the clipboard is not copied yet 1`] = `
+[
+  "span: Nothing is copied until it is clear whose screen this is.",
+]
+`;
+
+exports[`the session > after a lost line: the screen cannot be shown 1`] = `
+[
+  "span: 0:05",
+  "span: The screen you chose could not be shown again. Choose it in the bar above.",
+  "button[title]: Dismiss",
+  "button[aria-label]: Dismiss this message",
+]
+`;
+
+exports[`the session > after a lost line: the screen is gone 1`] = `
+[
+  "span: 0:05",
+  "span: The screen you chose is not there any more. You see the first screen now.",
+  "button[title]: Dismiss",
+  "button[aria-label]: Dismiss this message",
+]
+`;
+
+exports[`the session > after a lost line: the user is gone, and it is one picture 1`] = `
+[
+  "span: 0:05",
+  "p: This may be another user",
+  "p: The session of max is not there any more. Your keyboard and mouse are not sent.",
+  "p: Look at the picture first. Continue only if it is the right one.",
+  "button: Continue with this picture",
+]
+`;
+
+exports[`the session > after a lost line: the user is gone, others are there 1`] = `
+[
+  "span: 0:05",
+  "option: Session",
+  "option: olive",
+  "p: This may be another user",
+  "p: The session of max is not there any more. Your keyboard and mouse are not sent.",
+  "p: Choose a user in the bar above, or continue with the picture you see.",
+  "button: Continue with this picture",
+]
+`;
+
+exports[`the session > after a lost line: the user is refused 1`] = `
+[
+  "option: Session",
+  "div: The connection failed. Could not go back to max: E_AGENT 2",
+  "div[aria-label]: Connection Error",
+  "p: Connection Error",
+  "p: Could not go back to max: E_AGENT 2",
+  "button: Retry",
+  "button: Close",
+]
+`;
+
+exports[`the session > after two lost lines: the picture was only accepted 1`] = `
+[
+  "button[title]: No clipboard channel: the clipboard is disabled by policy in both directions, or the agent does not support it.",
+  "span: Clipboard off",
+  "p: This may be another user",
+  "p: This is a new connection, and no user was chosen for it. Your keyboard and mouse are not sent.",
+  "p: Look at the picture first. Continue only if it is the right one.",
+  "button: Continue with this picture",
 ]
 `;
 
@@ -1525,6 +1708,7 @@ exports[`the session > connected without a clipboard 1`] = `
   "span: 0:00",
   "button[title]: No clipboard channel: the clipboard is disabled by policy in both directions, or the agent does not support it.",
   "span: Clipboard off",
+  "div: Connected to the remote computer.",
 ]
 `;
 
@@ -1561,6 +1745,8 @@ exports[`the session > connected, with the stats overlay, view only and typing 1
   "span: Fit to window",
   "span: 100% (scroll)",
   "span: Remote cursor",
+  "button: End session",
+  "div: Connected to the remote computer.",
   "textarea[aria-label]: Keyboard input to the remote computer",
   "span: Transport",
   "span: WebRTC",
@@ -1588,13 +1774,20 @@ exports[`the session > connecting 1`] = `
   "span: Send Keys",
   "button[title]: Fullscreen (Ctrl+Alt+Shift+F)",
   "button[title]: More options",
+  "button: End session",
+  "div: Connecting to the remote computer.",
+  "div[aria-label]: Connecting to the remote computer.",
   "p: Connecting to remote desktop...",
+  "p: Waiting for 0:00",
+  "button: Cancel",
 ]
 `;
 
 exports[`the session > reconnecting 1`] = `
 [
   "span: Reconnecting… (30s)",
+  "div: The connection was lost. Trying to connect again.",
+  "div[aria-label]: The connection was lost. Trying to connect again.",
   "p: Reconnecting...",
   "p: Retrying connection (30s remaining)",
   "button: Cancel",
@@ -1605,14 +1798,18 @@ exports[`the session > reconnecting, past the limit, while the person at the dev
 [
   "span: 0:34",
   "span: Reconnecting… (0s)",
+  "div: The person at the remote computer is asked to allow the connection.",
+  "div[aria-label]: The connection was lost. Trying to connect again.",
   "p: Reconnecting...",
-  "p: Attempting to reconnect...",
+  "p: Waiting for the user on the remote device to allow the connection...",
+  "p: Waiting for 0:34",
   "button: Cancel",
 ]
 `;
 
 exports[`the session > switching to another user session, which fails 1`] = `
 [
+  "div: The connection is changing. One moment.",
   "p: Switching to Session 3...",
 ]
 `;
@@ -1689,6 +1886,63 @@ exports[`the session > the numbers of the stats overlay 1`] = `
 ]
 `;
 
+exports[`the session > the person is asked again after a lost line 1`] = `
+[
+  "span: Reconnecting… (30s)",
+  "div: The person at the remote computer is asked to allow the connection.",
+  "div[aria-label]: The connection was lost. Trying to connect again.",
+  "p: Reconnecting...",
+  "p: Waiting for the user on the remote device to allow the connection...",
+  "p: Waiting for 0:00",
+  "button: Cancel",
+]
+`;
+
+exports[`the session > the person of another user is asked 1`] = `
+[
+  "div: The person at the remote computer is asked to allow the connection.",
+  "p: Switching to max...",
+  "p: Waiting for the user on the remote device to allow the connection...",
+  "p: Waiting for 0:00",
+]
+`;
+
+exports[`the session > the session has ended 1`] = `
+[
+  "div: The session has ended. The session ended after a period of inactivity. Relaunch it from the Breeze dashboard.",
+  "div[aria-label]: Session ended",
+  "p: Session ended",
+  "p: The session ended after a period of inactivity. Relaunch it from the Breeze dashboard.",
+  "button: Close",
+]
+`;
+
+exports[`the session > the user could not be changed, and the one before is back 1`] = `
+[
+  "select[aria-label]: Session",
+  "option: Session",
+  "option: olive",
+  "option: max",
+  "span: Failed to switch to max. Restored previous session.",
+  "button[title]: Dismiss",
+  "button[aria-label]: Dismiss this message",
+]
+`;
+
+exports[`the session > the user could not be changed, and the one before is not back 1`] = `
+[
+  "span: Reconnecting… (30s)",
+  "span: Failed to switch to max and could not restore previous session",
+  "button[title]: Dismiss",
+  "button[aria-label]: Dismiss this message",
+  "div: The connection was lost. Trying to connect again.",
+  "div[aria-label]: The connection was lost. Trying to connect again.",
+  "p: Reconnecting...",
+  "p: Retrying connection (30s remaining)",
+  "button: Cancel",
+]
+`;
+
 exports[`the session > waiting for the person at the device 1`] = `
 [
   "span: PC-1",
@@ -1699,7 +1953,12 @@ exports[`the session > waiting for the person at the device 1`] = `
   "span: Send Keys",
   "button[title]: Fullscreen (Ctrl+Alt+Shift+F)",
   "button[title]: More options",
+  "button: End session",
+  "div: The person at the remote computer is asked to allow the connection.",
+  "div[aria-label]: Connecting to the remote computer.",
   "p: Waiting for the user on the remote device to allow the connection...",
+  "p: Waiting for 0:00",
+  "button: Cancel",
 ]
 `;
 
@@ -1735,6 +1994,8 @@ exports[`the session > without WebRTC in this viewer 1`] = `
   "span: 100% (scroll)",
   "button[title]: Remote cursor overlay requires WebRTC",
   "span: Remote cursor",
+  "button: End session",
+  "div: Connected to the remote computer.",
   "span: Transport",
   "span: WebSocket (JPEG)",
   "span: FPS",
@@ -1749,6 +2010,12 @@ exports[`the session > without WebRTC in this viewer 1`] = `
 exports[`the toolbar > Ctrl+Alt+Del was sent 1`] = `
 [
   "span: Ctrl+Alt+Del sent",
+]
+`;
+
+exports[`the toolbar > End session 1`] = `
+[
+  "button: End session",
 ]
 `;
 
@@ -1965,7 +2232,6 @@ exports[`the toolbar > WebSocket, every menu open 1`] = `
   "option: 15",
   "option: 20",
   "option: 30",
-  "option: 60",
   "button[title]: Paste clipboard text as keystrokes (Ctrl+Alt+Shift+V)",
   "span: Paste Text",
   "button[title]: Send key combination",
@@ -2486,6 +2752,12 @@ exports[`the toolbar > fullscreen 1`] = `
 ]
 `;
 
+exports[`the toolbar > no limit chosen yet 1`] = `
+[
+  "span: Automatic",
+]
+`;
+
 exports[`the toolbar > pasting 1`] = `
 [
   "span: PC-1",
@@ -2495,8 +2767,6 @@ exports[`the toolbar > pasting 1`] = `
   "span: Quality",
   "span: Max bitrate",
   "span: 2.5 Mbps",
-  "span: Pasting 3/40",
-  "button[title]: Cancel paste",
   "button[title]: Paste clipboard text as keystrokes (Ctrl+Alt+Shift+V)",
   "span: Paste Text",
   "button[title]: Send key combination",
@@ -2544,6 +2814,8 @@ exports[`the toolbar > pasting 1`] = `
   "span: Fit to window",
   "span: 100% (scroll)",
   "span: Remote cursor",
+  "span: Pasting 3/40",
+  "button[title]: Cancel paste",
 ]
 `;
 

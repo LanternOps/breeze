@@ -28,8 +28,9 @@ describe('formatViewerString', () => {
   });
 });
 
-// "every text of the remote session" cannot reach these; see NEVER_SEEN there.
-it('says the texts that no recorded state shows', () => {
+// The exact words of a changed user, and of two texts that "every text of the
+// remote session" cannot reach; see NEVER_SEEN there.
+it('says a change of the user that failed, and the texts that no recorded state shows', () => {
   expect(formatViewerString(ENGLISH.switchRestored, { name: 'max' })).toBe('Failed to switch to max. Restored previous session.');
   expect(formatViewerString(ENGLISH.switchNotRestored, { name: 'max' }))
     .toBe('Failed to switch to max and could not restore previous session');

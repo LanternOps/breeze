@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base32"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -525,33 +526,11 @@ func (p *LocalProvider) downloadBounded(ctx context.Context, remotePath, localPa
 	if remotePath == "" || localPath == "" {
 		return errors.New("remote and local paths are required")
 	}
-	tree, err := p.openStore(false)
-	if errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("%w: %s", ErrObjectNotFound, err)
-	}
+	source, info, err := p.openObject(remotePath)
 	if err != nil {
 		return err
-	}
-	defer func() { _ = tree.Close() }()
-	key, err := p.objectRelative(tree, remotePath)
-	if err != nil {
-		return err
-	}
-	source, err := tree.Open(key)
-	if errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("%w: %s", ErrObjectNotFound, err)
-	}
-	if err != nil {
-		return fmt.Errorf("open backup object: %w", err)
 	}
 	defer func() { _ = source.Close() }()
-	info, err := source.Stat()
-	if err != nil {
-		return err
-	}
-	if !info.Mode().IsRegular() {
-		return errors.New("backup object is not a regular file")
-	}
 	var reader io.Reader = &contextReader{ctx: ctx, reader: source}
 	if strings.HasSuffix(remotePath, ".gz") {
 		zipped, err := gzip.NewReader(reader)
@@ -594,6 +573,61 @@ func (p *LocalProvider) downloadBounded(ctx context.Context, remotePath, localPa
 		return os.Chtimes(localPath, info.ModTime(), info.ModTime())
 	}
 	return nil
+}
+
+// openObject opens a stored object for reading.
+func (p *LocalProvider) openObject(remotePath string) (*os.File, fs.FileInfo, error) {
+	tree, err := p.openStore(false)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil, fmt.Errorf("%w: %s", ErrObjectNotFound, err)
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	defer func() { _ = tree.Close() }()
+	key, err := p.objectRelative(tree, remotePath)
+	if err != nil {
+		return nil, nil, err
+	}
+	source, err := tree.Open(key)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil, fmt.Errorf("%w: %s", ErrObjectNotFound, err)
+	}
+	if err != nil {
+		return nil, nil, fmt.Errorf("open backup object: %w", err)
+	}
+	info, err := source.Stat()
+	if err == nil && !info.Mode().IsRegular() {
+		err = errors.New("backup object is not a regular file")
+	}
+	if err != nil {
+		_ = source.Close()
+		return nil, nil, err
+	}
+	return source, info, nil
+}
+
+// GzipTrailer is the end of a ".gz" object: the CRC-32 of its unpacked
+// content and that content's length modulo 2^32.
+type GzipTrailer struct{ CRC32, Length uint32 }
+
+// GzipTrailer reads the trailer of a ".gz" object without unpacking it. It
+// covers the whole content because UploadWithDigest writes one gzip member.
+func (p *LocalProvider) GzipTrailer(remotePath string) (GzipTrailer, error) {
+	source, info, err := p.openObject(remotePath)
+	if err != nil {
+		return GzipTrailer{}, err
+	}
+	defer func() { _ = source.Close() }()
+	const headerLen, trailerLen = 10, 8
+	if info.Size() < headerLen+trailerLen {
+		return GzipTrailer{}, fmt.Errorf("compressed object %s is too short", remotePath)
+	}
+	var b [trailerLen]byte
+	if _, err := source.ReadAt(b[:], info.Size()-trailerLen); err != nil {
+		return GzipTrailer{}, fmt.Errorf("read compressed object: %w", err)
+	}
+	return GzipTrailer{CRC32: binary.LittleEndian.Uint32(b[:4]), Length: binary.LittleEndian.Uint32(b[4:])}, nil
 }
 
 // List enumerates files under the given prefix.

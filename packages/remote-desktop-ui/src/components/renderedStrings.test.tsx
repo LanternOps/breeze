@@ -64,6 +64,7 @@ import type { ViewerStringKey } from '../strings/types';
 import { capabilitiesFor } from '../transports/types';
 import { ClipboardChip } from './ClipboardChip';
 import CredentialsPromptModal from './CredentialsPromptModal';
+import { AgentSessionError } from '../webrtc';
 import DesktopViewer from './DesktopViewer';
 import ViewerToolbar from './ViewerToolbar';
 
@@ -222,7 +223,7 @@ function toolbarProps(over: Partial<ToolbarProps> = {}): ToolbarProps {
   const transport = over.transport === undefined ? 'webrtc' : over.transport;
   return {
     fullscreen: createFullscreen(undefined),
-    status: 'connected', hostname: 'PC-1', connectedAt: null, fps: 30, transport, quality: 60, scale: 1, maxFps: 60, bitrate: 2500,
+    status: 'connected', hostname: 'PC-1', connectedAt: null, fps: 30, transport, quality: 60, scale: 1, maxFps: 30, bitrate: 2500,
     pasteProgress: null, pasteNotice: null, remapCmdCtrl: false, monitors: [], activeMonitor: 0, sessions: [], activeSessionId: null,
     audioEnabled: false, hasAudioTrack: true, showRemoteCursor: false, remoteOs: 'windows',
     capabilities: transport ? capabilitiesFor(transport) : null,
@@ -283,6 +284,18 @@ const toolbarScenarios: Record<string, Scenario> = {
     render(<ViewerToolbar {...toolbarProps({ connectedAt: NOW })} />);
     await wait(65_000);
     return texts();
+  },
+  'no limit chosen yet': async () => {
+    const before = await toolbar();
+    cleanup();
+    await toolbar({ maxFps: null, bitrate: null });
+    return added(before);
+  },
+  'End session': async () => {
+    const before = await toolbar();
+    cleanup();
+    await toolbar({ onEndSession: noop });
+    return added(before);
   },
   'Ctrl+Alt+Del was sent': async () => {
     const before = await toolbar();
@@ -346,7 +359,8 @@ const openMore = async (testId: string) => {
   if (!screen.queryByTestId(testId)) await click(screen.getByTitle(catalog.moreOptions));
   await click(screen.getByTestId(testId));
 };
-const hasNotice = () => document.querySelector('span[title]') !== null;
+const hasNotice = () => !!screen.queryByTestId('viewer-warning')
+  || [...document.querySelectorAll('span[role="status"]')].some((line) => line.textContent);
 const sendClipboard = async () => {
   await click(screen.getByTestId('clipboard-chip'));
   await click(screen.getByTestId('clipboard-send-remote'));
@@ -429,7 +443,7 @@ const noticeScenarios: Record<string, Scenario> = {
     }
     await act(async () => { s.peers[0].clipboard.receive({ ...CLIPBOARD_STATUS, viewerToHost: false }); });
     await act(async () => { read(null); });
-    await until(() => document.querySelector(`span[title*="${catalog.clipboardFailureDisabled}"]`) !== null);
+    await until(() => screen.queryAllByText(new RegExp(catalog.clipboardFailureDisabled)).length > 0);
     return added(s.before);
   },
   'Ctrl+V: the clipboard cannot be read': pasteFails(null),
@@ -649,6 +663,55 @@ Object.assign(noticeScenarios, {
   },
 } satisfies Record<string, Scenario>);
 
+/** The first connection is lost; the next one is up, and says what it finds there. */
+async function comesBack(before: (peer: FakePeer) => Promise<unknown>, found: object[]): Promise<string[]> {
+  const peers = stubWebRTC(mocks.connectWebRTC);
+  await renderViewer(DesktopViewer, { connection: { ...authorized(), osType: 'windows' }, host: fakeHost(NATIVE).host });
+  await connected(peers[0]);
+  await before(peers[0]);
+  const shown = texts();
+  await lineIsLost(peers[0]);
+  await connected(peers[1]);
+  for (const message of found) await receive(peers[1], message);
+  await wait(5_100);
+  return added(shown);
+}
+const USERS = (...ids: number[]) => ({
+  type: 'sessions',
+  sessions: ids.map((sessionId) => ({ sessionId, username: ['olive', 'max'][sessionId - 1] ?? 'olive', state: 'active', type: 'console', helperConnected: true })),
+});
+const chooseUser = async (peer: FakePeer, id: number) => {
+  await receive(peer, USERS(1, 2));
+  await act(async () => { fireEvent.change(screen.getByLabelText(catalog.session), { target: { value: String(id) } }); });
+  await wait();
+};
+/** Each step to the next connection is answered by the API at once. */
+const lineIsLost = async (peer: FakePeer) => {
+  vi.mocked(fetch).mockResolvedValue(new Response('{}'));
+  await act(async () => { peer.callbacks.onDisconnected(); });
+  await wait();
+};
+const SCREENS = (...indexes: number[]) => ({ type: 'monitors', monitors: indexes.map((i) => MONITORS[i]) });
+
+const chooseScreen = async (peer: FakePeer) => {
+  await click(screen.getByText('2'));
+  await receive(peer, { type: 'monitor_switched', index: 1, width: 10, height: 10 });
+};
+/** User 2 was chosen, the line was lost, and this is what the computer says then. */
+async function comesBackAs(...found: object[]): Promise<string[]> {
+  const peers = stubWebRTC(mocks.connectWebRTC);
+  await renderViewer(DesktopViewer, { connection: { ...authorized(), osType: 'windows' }, host: fakeHost(NATIVE).host });
+  await connected(peers[0]);
+  await chooseUser(peers[0], 2);
+  await connected(peers[1]);
+  const before = texts();
+  await lineIsLost(peers[1]);
+  await connected(peers[2]);
+  for (const message of found) await receive(peers[2], message);
+  await wait(5_100);
+  return added(before);
+}
+
 const sessionScenarios: Record<string, Scenario> = {
   'connecting': async () => {
     mocks.connectWebRTC.mockReturnValue(new Promise(() => {}));
@@ -659,6 +722,94 @@ const sessionScenarios: Record<string, Scenario> = {
     mocks.connectWebRTC.mockImplementation((_auth, deps) => { deps.onAwaitingUserApproval(); return new Promise(() => {}); });
     await renderViewer(DesktopViewer, { connection: deepLink(), host: fakeHost(NATIVE).host });
     return texts();
+  },
+  'the person is asked again after a lost line': async () => {
+    const s = await desktop();
+    mocks.connectWebRTC.mockImplementation((_auth, deps) => { deps.onAwaitingUserApproval(); return new Promise(() => {}); });
+    await lineIsLost(s.peers[0]);
+    return added(s.before);
+  },
+  'the person of another user is asked': async () => {
+    const s = await desktop();
+    mocks.connectWebRTC.mockImplementation((_auth, deps) => { deps.onAwaitingUserApproval(); return new Promise(() => {}); });
+    await chooseUser(s.peers[0], 2);
+    return added(s.before);
+  },
+  'the user could not be changed, and the one before is back': async () => {
+    const s = await desktop();
+    mocks.connectWebRTC.mockRejectedValueOnce(new AgentSessionError('E_AGENT 2'));
+    await chooseUser(s.peers[0], 2);
+    await connected(s.peers[1]);
+    return added(s.before);
+  },
+  'the user could not be changed, and the one before is not back': async () => {
+    const s = await desktop();
+    mocks.connectWebRTC.mockImplementation(async () => null);
+    await chooseUser(s.peers[0], 2);
+    return added(s.before);
+  },
+  'after a lost line: the user is gone, others are there': () => comesBackAs(USERS(1, 3)),
+  'after a lost line: the user is gone, and it is one picture': () => comesBackAs(USERS(1)),
+  'after two lost lines: the picture was only accepted': async () => {
+    await comesBackAs(USERS(1));
+    await click(screen.getByText(catalog.userAwayContinue));
+    const before = texts();
+    const peers = await Promise.all(mocks.connectWebRTC.mock.results.map(({ value }) => value as Promise<unknown>));
+    await act(async () => { mocks.connectWebRTC.mock.calls[peers.length - 1][1].onDisconnected(); });
+    await wait();
+    await act(async () => { mocks.connectWebRTC.mock.calls[peers.length][1].onConnected(); });
+    return added(before);
+  },
+  'after a lost line: the clipboard is not copied yet': async () => {
+    await comesBackAs(USERS(1));
+    const before = texts();
+    const channel = new FakeChannel('clipboard', []);
+    await act(async () => { mocks.connectWebRTC.mock.calls.slice(-1)[0][1].onClipboardChannel(channel); });
+    await act(async () => { channel.receive({ type: 'text', text: 'hi' }); });
+    await click(screen.getByTestId('clipboard-chip'));
+    await until(() => !screen.getByTestId<HTMLButtonElement>('clipboard-copy-remote').disabled);
+    await click(screen.getByTestId('clipboard-copy-remote'));
+    return added(before);
+  },
+  'after a lost line: nobody says who it is, and a key is pressed': async () => {
+    const lines = await comesBackAs();
+    await act(async () => { fireEvent.keyDown(document.querySelector('video')!, { key: 'a', code: 'KeyA' }); });
+    return [...lines, ...texts().filter((line) => !lines.includes(line))];
+  },
+  'after a lost line: the user is refused': async () => {
+    const peers = stubWebRTC(mocks.connectWebRTC);
+    await renderViewer(DesktopViewer, { connection: { ...authorized(), osType: 'windows' }, host: fakeHost(NATIVE).host });
+    await connected(peers[0]);
+    await chooseUser(peers[0], 2);
+    await connected(peers[1]);
+    const before = texts();
+    mocks.connectWebRTC.mockRejectedValue(new AgentSessionError('E_AGENT 2'));
+    await lineIsLost(peers[1]);
+    return added(before);
+  },
+  'after a lost line: the screen is gone': () => comesBack(async (peer) => {
+    await receive(peer, SCREENS(0, 1));
+    await chooseScreen(peer);
+  }, [SCREENS(0)]),
+  'after a lost line: the screen cannot be shown': () => comesBack(async (peer) => {
+    await receive(peer, SCREENS(0, 1));
+    await chooseScreen(peer);
+  }, [SCREENS(0, 1)]),
+  'after a lost line: the block is off': () => comesBack(async (peer) => {
+    await openMore('toggle-block-local-input');
+    await receive(peer, { type: 'block_local_input_result', ok: true, blocked: true });
+  }, []),
+  'the session has ended': async () => {
+    const s = await desktop();
+    await receive(s.peers[0], { type: 'session_ending', reason: 'idle_timeout_exceeded' });
+    return added(s.before);
+  },
+  '"End session" while a paste is running': async () => {
+    const s = await desktop('windows', { readPasteText: async () => 'x'.repeat(5_000) });
+    await click(screen.getByText(catalog.pasteText));
+    await wait(520);
+    await click(screen.getByTestId('end-session'));
+    return added(s.before);
   },
   'connected, with the stats overlay, view only and typing': async () => {
     const s = await desktop();
@@ -1148,8 +1299,8 @@ const NEVER_SEEN: Partial<Record<ViewerStringKey, string>> = {
   shortcutOnMac: 'its test loads the toolbar anew, with a catalog of its own; the snapshot shows the text',
   physicalKeysNotConnected: 'the control is not there before a connection',
   physicalKeysNotOnVnc: 'the control is not there on VNC',
-  switchRestored: 'the message is set while the session is up, and only the error card shows it',
-  switchNotRestored: 'the message is set while the viewer reconnects, and only the error card shows it',
+  reconnectingAttempt: 'only between the limit and the last failure of a first connection',
+  startAgain: 'for an error card without a message, and every error has one',
 };
 
 describe('a key in place of every text', () => {

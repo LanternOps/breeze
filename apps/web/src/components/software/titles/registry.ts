@@ -8,11 +8,11 @@
 import type { ReactNode } from 'react';
 import type { ObjectAction } from '../../shared/list/types';
 import type { SettledRows } from '../../shared/list/useListSelection';
-import { useCreatePolicyTitleAction } from './createPolicyAction';
+import { usePolicyEditorTitleActions } from './createPolicyAction';
 import { usePolicyListTitleActions } from './policyListActions';
 import { useTitleRemovalActions } from '../removal/titleRemovalActions';
 import { titleRemovalStatusLine } from '../removal/TitleRemovalStatus';
-import type { SoftwareTitleQuery, SoftwareTitleRow } from './types';
+import type { PolicyPrefill, SoftwareTitleQuery, SoftwareTitleRow } from './types';
 
 export interface SoftwareTitleActionContext {
   scope: 'all' | 'org';
@@ -25,8 +25,8 @@ export interface SoftwareTitleActionContext {
    * other ticks stay. A page without it reloads the list.
    */
   written?(done: SettledRows<SoftwareTitleQuery>): void;
-  /** Opens the software policy editor with a new policy prefilled. */
-  openPolicies(prefill: { name: string; vendor?: string; mode?: string }): void;
+  /** Opens the software policy editor with the titles filled in. */
+  openPolicies(prefill: PolicyPrefill): void;
 }
 
 export type SoftwareTitleActionProvider = (ctx: SoftwareTitleActionContext) => {
@@ -41,7 +41,7 @@ export type SoftwareTitleActionProvider = (ctx: SoftwareTitleActionContext) => {
  */
 export const SOFTWARE_TITLE_ACTION_PROVIDERS: readonly SoftwareTitleActionProvider[] = [
   usePolicyListTitleActions,
-  useCreatePolicyTitleAction,
+  usePolicyEditorTitleActions,
   useTitleRemovalActions,
 ];
 
