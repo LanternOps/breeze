@@ -827,13 +827,13 @@ export default function Pax8Integration() {
                     ? t("pax8Integration.storedSecret")
                     : t("pax8Integration.clientSecretPlaceholder")
                 }
-                className="h-10 w-full rounded-md border bg-background px-3 pr-10 text-sm outline-hidden focus:ring-2 focus:ring-primary/30"
+                className="h-10 w-full rounded-md border bg-background px-3 pr-10 text-sm pointer-coarse:pr-11 outline-hidden focus:ring-2 focus:ring-primary/30"
                 data-testid="pax8-client-secret"
               />
               <button
                 type="button"
                 onClick={() => setShowSecret(!showSecret)}
-                className="absolute right-2 top-2.5 text-muted-foreground hover:text-foreground"
+                className="absolute right-0.5 top-1/2 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:text-foreground pointer-coarse:right-0 pointer-coarse:h-11 pointer-coarse:w-11"
                 aria-label={
                   showSecret
                     ? t("pax8Integration.hideSecret")

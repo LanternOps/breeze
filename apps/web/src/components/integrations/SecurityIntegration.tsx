@@ -753,7 +753,7 @@ export default function SecurityIntegration() {
                   placeholder={
                     integration ? "••••••••••••••••" : t("securityIntegration.pasteYourApiToken")
                   }
-                  className="h-10 w-full rounded-md border bg-background px-3 pr-10 text-sm outline-hidden focus:ring-2 focus:ring-primary/30"
+                  className="h-10 w-full rounded-md border bg-background px-3 pr-10 text-sm pointer-coarse:pr-11 outline-hidden focus:ring-2 focus:ring-primary/30"
                   data-testid="s1-api-token"
                 />
                 <button
@@ -764,7 +764,7 @@ export default function SecurityIntegration() {
                       : t("securityIntegration.showApiToken")
                   }
                   onClick={() => setShowToken((value) => !value)}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                  className="absolute right-0.5 top-1/2 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:text-foreground pointer-coarse:right-0 pointer-coarse:h-11 pointer-coarse:w-11"
                 >
                   {showToken ? (
                     <EyeOff className="h-4 w-4" />

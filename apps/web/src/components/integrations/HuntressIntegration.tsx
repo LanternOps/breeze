@@ -1323,7 +1323,7 @@ export default function HuntressIntegration() {
                       setMappingSearch("");
                       mappingList.resetPage();
                     }}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                    className="absolute right-0.5 top-1/2 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:text-foreground pointer-coarse:right-0 pointer-coarse:h-11 pointer-coarse:w-11"
                   >
                     <X className="h-4 w-4" />
                   </button>
@@ -1534,7 +1534,7 @@ function SecretInput(props: {
           value={props.value}
           onChange={(event) => props.onChange(event.target.value)}
           placeholder={props.placeholder}
-          className="h-10 w-full rounded-md border bg-background px-3 pr-10 text-sm outline-hidden focus:ring-2 focus:ring-primary/30"
+          className="h-10 w-full rounded-md border bg-background px-3 pr-10 text-sm pointer-coarse:pr-11 outline-hidden focus:ring-2 focus:ring-primary/30"
         />
         <button
           type="button"
@@ -1544,7 +1544,7 @@ function SecretInput(props: {
               : t("huntressIntegration.showSecret", { label: props.label })
           }
           onClick={props.onToggle}
-          className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+          className="absolute right-0.5 top-1/2 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:text-foreground pointer-coarse:right-0 pointer-coarse:h-11 pointer-coarse:w-11"
         >
           {props.visible ? (
             <EyeOff className="h-4 w-4" />

@@ -447,12 +447,12 @@ function GoogleWorkspaceCard({ orgId }: { orgId: string | null }) {
                     ? t("googleWorkspaceIntegration.storedKeyPlaceholder")
                     : t("googleWorkspaceIntegration.pasteKeyPlaceholder")
                 }
-                className={`w-full rounded-md border bg-background px-3 py-2 text-sm outline-hidden focus:ring-2 focus:ring-primary/30 ${showKey || !serviceAccountKey ? "" : "blur-[3px] focus:blur-0"}`}
+                className={`w-full rounded-md border bg-background px-3 py-2 text-sm outline-hidden focus:ring-2 focus:ring-primary/30 pointer-coarse:pr-11 ${showKey || !serviceAccountKey ? "" : "blur-[3px] focus:blur-0"}`}
               />
               <button
                 type="button"
                 onClick={() => setShowKey(!showKey)}
-                className="absolute right-2 top-2 text-muted-foreground hover:text-foreground"
+                className="absolute right-0.5 top-0.5 inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:text-foreground pointer-coarse:right-0 pointer-coarse:top-0 pointer-coarse:h-11 pointer-coarse:w-11"
                 aria-label={
                   showKey
                     ? t("googleWorkspaceIntegration.hideKey")
