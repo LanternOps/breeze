@@ -2,7 +2,8 @@ import '@/lib/i18n';
 import { useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatDateTime } from '@/lib/dateTimeFormat';
-import { listPax8Subscriptions, type Pax8Subscription } from '../../lib/api/pax8Orders';
+import { fetchWithAuth } from '../../stores/auth';
+import type { Pax8Subscription } from '../../lib/api/pax8Orders';
 import { SearchBox } from '../shared/filter/SearchBox';
 import { ObjectList, type ListColumn, type ListSource, type ObjectAction, type Page } from '../shared/list';
 import { loadErrorFromStatus } from '../shared/states';
@@ -23,7 +24,9 @@ const isUnavailable = (subscription: Pax8Subscription) =>
 interface Query { page: number; limit: number; search: string }
 
 async function readPage(orgId: string, query: Query, signal: AbortSignal): Promise<Page<Pax8Subscription>> {
-  const response = await listPax8Subscriptions(orgId, query, signal);
+  const asked = new URLSearchParams({ orgId, page: String(query.page), limit: String(query.limit), sort: 'product', order: 'asc' });
+  if (query.search) asked.set('search', query.search);
+  const response = await fetchWithAuth(`/pax8/subscriptions?${asked}`, { signal });
   const payload = await response.json().catch(() => null) as { data?: Pax8Subscription[]; pagination?: { total?: number } } | null;
   if (!response.ok || !Array.isArray(payload?.data)) throw loadErrorFromStatus(response.ok ? 500 : response.status, payload);
   return { rows: payload.data, total: payload.pagination?.total ?? payload.data.length };
@@ -40,14 +43,14 @@ interface Props {
   busyId: string | null;
 }
 
-/** The Pax8 subscriptions of one organization, by page from the server, which has one order only. */
+/** The Pax8 subscriptions of one organization, by page from the server, in the order of their products. */
 export function Pax8OrgSubscriptionList({ orgId, drafts, onDraft, onChangeQuantity, onCancel, busyId }: Props) {
   const { t } = useTranslation('settings');
   // An action is told the id of its row only: the rows as they were read last.
   const read = useRef(new Map<string, Pax8Subscription>());
   const source = useMemo<ListSource<Pax8Subscription, Query>>(() => ({
     kind: 'server',
-    // No sort and no filter: the server takes neither.
+    // No filter: the server takes none.
     toServerQuery: ({ page, pageSize, search }) => ({ page, limit: pageSize, search: search.trim() }),
     load: async (query, signal) => {
       const page = await readPage(orgId, query, signal);
@@ -66,8 +69,10 @@ export function Pax8OrgSubscriptionList({ orgId, drafts, onDraft, onChangeQuanti
       label: t('pax8.subscriptions.product'),
       locked: true,
       card: 'title',
+      fixedOrder: 'asc',
       cell: (subscription) => (
-        <div className="min-w-0">
+        // Wraps in a narrow column: one long name would push the quantity to type under the fixed actions.
+        <div className="min-w-0 sm:max-w-24 2xl:max-w-48">
           <p className="break-words font-medium">{nameOf(subscription)}</p>
           <p className="break-all text-xs font-normal text-muted-foreground">{subscription.pax8SubscriptionId}</p>
         </div>
@@ -86,16 +91,16 @@ export function Pax8OrgSubscriptionList({ orgId, drafts, onDraft, onChangeQuanti
       id: 'pax8',
       label: t('pax8.subscriptions.pax8'),
       cell: (subscription) => (
-        <>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <span data-testid={`pax8-reported-quantity-${subscription.id}`} className="tabular-nums text-muted-foreground">
             {subscription.quantityKnown ? displayQuantity(subscription.quantity) : t('pax8.subscriptions.notReported')}
           </span>
           {isKnownDrift(subscription) && (
-            <span data-testid={`pax8-drift-${subscription.id}`} className="ml-2 rounded-full border border-warning/40 bg-warning/10 px-2 py-0.5 text-xs text-warning-ink">
+            <span data-testid={`pax8-drift-${subscription.id}`} className="rounded-full border border-warning/40 bg-warning/10 px-2 py-0.5 text-xs text-warning-ink">
               {t('pax8.subscriptions.drift')}
             </span>
           )}
-        </>
+        </div>
       ),
     },
     {
@@ -126,7 +131,7 @@ export function Pax8OrgSubscriptionList({ orgId, drafts, onDraft, onChangeQuanti
             value={quantityOf(subscription)}
             disabled={isUnavailable(subscription) || busyId === subscription.id}
             onChange={(event) => onDraft(subscription.id, event.target.value)}
-            className="h-8 w-20 rounded-md border bg-background px-2 text-right tabular-nums disabled:opacity-50"
+            className="h-8 w-18 rounded-md border bg-background px-2 text-right tabular-nums disabled:opacity-50"
           />
           {isUnavailable(subscription) && (
             <p className="mt-1 max-w-56 text-xs text-muted-foreground">{t('pax8.subscriptions.actionUnavailable')}</p>

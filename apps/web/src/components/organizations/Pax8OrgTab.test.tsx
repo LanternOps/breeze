@@ -8,7 +8,6 @@ import {
   listPax8Companies,
   listPax8Orders,
   listPax8Products,
-  listPax8Subscriptions,
   getProductDependencies,
   addPax8OrderLine,
   getPax8Order,
@@ -17,6 +16,17 @@ import {
 } from '../../lib/api/pax8Orders';
 import { i18n, loadLocale } from '../../lib/i18n';
 
+/** What the server answers for a page of subscriptions, by the question that was sent. */
+const readSubscriptions = vi.hoisted(() => vi.fn());
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
+  fetchWithAuth: async (address: string) => {
+    const url = new URL(address, 'http://api.example.com');
+    if (url.pathname !== '/pax8/subscriptions') return new Response('{}', { status: 404 });
+    const { orgId, page, limit, ...more } = Object.fromEntries(url.searchParams);
+    return readSubscriptions(orgId, { page: Number(page), limit: Number(limit), ...more });
+  },
+}));
 vi.mock('../../lib/api/pax8Orders', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../lib/api/pax8Orders')>();
   return {
@@ -24,7 +34,6 @@ vi.mock('../../lib/api/pax8Orders', async (importOriginal) => {
     listPax8Companies: vi.fn(),
     listPax8Orders: vi.fn(),
     listPax8Products: vi.fn(),
-    listPax8Subscriptions: vi.fn(),
     getProductDependencies: vi.fn(),
     addPax8OrderLine: vi.fn(),
     getPax8Order: vi.fn(),
@@ -74,7 +83,7 @@ afterEach(async () => {
 
 describe('Pax8 subscription ledger display', () => {
   const show = (row: Record<string, unknown>) => {
-    vi.mocked(listPax8Subscriptions).mockImplementation(() => paged([row]));
+    readSubscriptions.mockImplementation(() => paged([row]));
     render(<Pax8OrgSubscriptionList orgId="org-1" drafts={{}} onDraft={vi.fn()} onChangeQuantity={vi.fn()} onCancel={vi.fn()} busyId={null} />);
   };
 
@@ -108,7 +117,7 @@ describe('Pax8 organization mapping state', () => {
       }],
       integrationId: 'integration-1',
     }));
-    vi.mocked(listPax8Subscriptions).mockImplementation(() => response({ data: [], integrationId: 'integration-1' }));
+    readSubscriptions.mockImplementation(() => response({ data: [], integrationId: 'integration-1' }));
     vi.mocked(listPax8Orders).mockImplementation(() => paged([]));
     vi.mocked(listPax8Products).mockImplementation(() => paged([]));
 
@@ -130,7 +139,7 @@ describe('Pax8 organization mapping state', () => {
       vi.mocked(listPax8Companies).mockImplementation(() => response({ data: [], integrationId: 'integration-1' }));
       vi.mocked(listPax8Orders).mockImplementation((org) => paged([order('44444444-4444-4444-8444-444444444444', org)]));
       vi.mocked(listPax8Products).mockImplementation(() => paged([]));
-      vi.mocked(listPax8Subscriptions).mockImplementation(pageOf);
+      readSubscriptions.mockImplementation(pageOf);
       vi.mocked(getPax8Order).mockImplementation((id) => response({ data: { order: order(id), lines: [] } }));
     });
 
@@ -143,10 +152,22 @@ describe('Pax8 organization mapping state', () => {
       expect(screen.queryByTestId('pax8-breeze-quantity-org-1-0')).not.toBeInTheDocument();
     });
 
-    it('offers no order, which the server does not have', async () => {
+    it('asks for the order by product, and its head says so and offers no other', async () => {
       render(<Pax8OrgTab orgId="org-1" />);
-      await screen.findByTestId('pax8-subscriptions-table');
+      const list = await screen.findByTestId('pax8-subscriptions-table');
+      expect(readSubscriptions).toHaveBeenCalledWith('org-1', { page: 1, limit: 50, sort: 'product', order: 'asc' });
+      expect(within(list).getByRole('columnheader', { name: 'Product' })).toHaveAttribute('aria-sort', 'ascending');
       expect(screen.queryAllByTestId(/^pax8-subscriptions-table-sort-/)).toEqual([]);
+    });
+
+    // One long name took the room of the column where the new quantity is typed.
+    it('caps the width of the product, which wraps', async () => {
+      readSubscriptions.mockImplementation(() => paged([row('long', { productName: 'Supercalifragilisticexpialidociousantidisestablish' })]));
+      render(<Pax8OrgTab orgId="org-1" />);
+      await screen.findByTestId('pax8-breeze-quantity-long');
+      const name = screen.getByText('Supercalifragilisticexpialidociousantidisestablish');
+      expect(name).toHaveClass('break-words');
+      expect(name.parentElement).toHaveClass('sm:max-w-24', '2xl:max-w-48');
     });
 
     it('searches on the server, and a search without a match is not an empty ledger', async () => {
@@ -155,7 +176,7 @@ describe('Pax8 organization mapping state', () => {
       await user.click(await screen.findByTestId('pax8-subscriptions-pager-last'));
       await user.type(screen.getByTestId('pax8-subscriptions-search'), 'found');
       expect(await screen.findByTestId('pax8-breeze-quantity-found')).toBeInTheDocument();
-      expect(listPax8Subscriptions).toHaveBeenLastCalledWith('org-1', { page: 1, limit: 50, search: 'found' }, expect.anything());
+      expect(readSubscriptions).toHaveBeenLastCalledWith('org-1', { page: 1, limit: 50, search: 'found', sort: 'product', order: 'asc' });
       await user.clear(screen.getByTestId('pax8-subscriptions-search'));
       await user.type(screen.getByTestId('pax8-subscriptions-search'), 'nothing');
       expect(await screen.findByTestId('pax8-subscriptions-state-no-match')).toBeInTheDocument();
@@ -164,7 +185,7 @@ describe('Pax8 organization mapping state', () => {
 
     it('says that the subscriptions could not be read, beside the rest of the tab, and reads them again', async () => {
       let fail = true;
-      vi.mocked(listPax8Subscriptions).mockImplementation((org, query) => (fail ? failed() : pageOf(org, query)));
+      readSubscriptions.mockImplementation((org, query) => (fail ? failed() : pageOf(org, query)));
       render(<Pax8OrgTab orgId="org-1" />);
       const retry = await screen.findByTestId('pax8-subscriptions-state-retry');
       expect(screen.getByTestId('pax8-company-mapping')).toBeInTheDocument();
@@ -178,7 +199,7 @@ describe('Pax8 organization mapping state', () => {
       const user = userEvent.setup();
       let late: (value: Response) => void = () => {};
       // The same subscription on both, so that what was typed would show.
-      vi.mocked(listPax8Subscriptions).mockImplementation((org, query) => (query.page === 2
+      readSubscriptions.mockImplementation((org, query) => (query.page === 2
         ? new Promise<Response>((resolve) => { late = resolve; }) : paged([row('shared'), row(`${org}-0`)], 120)));
       const { rerender } = render(<Pax8OrgTab orgId="org-1" />);
       await screen.findByTestId('pax8-breeze-quantity-org-1-0');
@@ -242,7 +263,7 @@ describe('Pax8 organization mapping state', () => {
         mappedOrgId: 'org-1', mappedOrgName: 'Acme', ignored: false, lastSeenAt: null,
       }], integrationId: 'integration-1',
     }));
-    vi.mocked(listPax8Subscriptions).mockImplementation(() => response({
+    readSubscriptions.mockImplementation(() => response({
       data: [{
         id: 'snapshot-1', pax8SubscriptionId: 'sub-1', productId: 'prod-1', productName: 'Microsoft 365',
         status: 'Active', breezeQuantity: '5.00', quantity: '5.00', quantityKnown: true,
@@ -274,7 +295,7 @@ describe('Pax8 organization mapping state', () => {
       mappedOrgName: 'Acme', ignored: false, lastSeenAt: null, orderReady: true,
       primaryAdminReady: true, primaryBillingReady: true, primaryTechnicalReady: true,
     }], integrationId: 'integration-1' }));
-    vi.mocked(listPax8Subscriptions).mockImplementation(() => response({ data: [{
+    readSubscriptions.mockImplementation(() => response({ data: [{
       id: 'snapshot-1', pax8SubscriptionId: 'sub-1', productId: 'prod-1', productName: 'Microsoft 365',
       status: 'Active', breezeQuantity: '5.00', quantity: '5.00', quantityKnown: true,
       activeCommitmentId: 'active', activeCommitmentAmbiguous: false,
@@ -312,7 +333,7 @@ describe('Pax8 organization mapping state', () => {
       mappedOrgName: 'Acme', ignored: false, lastSeenAt: null, orderReady: true,
       primaryAdminReady: true, primaryBillingReady: true, primaryTechnicalReady: true,
     }], integrationId: 'integration-1' }));
-    vi.mocked(listPax8Subscriptions).mockImplementation(() => response({ data: [{
+    readSubscriptions.mockImplementation(() => response({ data: [{
       id: 'snapshot-1', pax8SubscriptionId: 'sub-1', productId: 'prod-1', productName: 'Microsoft 365',
       status: 'Active', breezeQuantity: '5.00', quantity: '5.00', quantityKnown: true,
       activeCommitmentId: 'blocked', activeCommitmentAmbiguous: false,
@@ -341,7 +362,7 @@ describe('Pax8 organization mapping state', () => {
       mappedOrgName: 'Acme', ignored: false, lastSeenAt: null, orderReady: true,
       primaryAdminReady: true, primaryBillingReady: true, primaryTechnicalReady: true,
     }], integrationId: 'integration-1' }));
-    vi.mocked(listPax8Subscriptions).mockImplementation(() => response({ data: [{
+    readSubscriptions.mockImplementation(() => response({ data: [{
       id: 'snapshot-1', pax8SubscriptionId: 'sub-1', productId: 'prod-1', productName: 'Microsoft 365',
       status: 'Active', breezeQuantity: '5.00', quantity: '5.00', quantityKnown: true,
       activeCommitmentId: 'active', activeCommitmentAmbiguous: false,
@@ -371,7 +392,7 @@ describe('Pax8 organization mapping state', () => {
   describe('the question before a cancellation', () => {
     const seed = (fee: boolean, over: Record<string, unknown> = {}) => {
       vi.mocked(listPax8Companies).mockImplementation(() => response({ data: [], integrationId: 'integration-1' }));
-      vi.mocked(listPax8Subscriptions).mockImplementation(() => response({ data: [{
+      readSubscriptions.mockImplementation(() => response({ data: [{
         id: 'snapshot-1', pax8SubscriptionId: 'sub-1', productId: 'prod-1', productName: 'Mail security',
         status: 'Active', breezeQuantity: '5.00', quantity: '4.00', quantityKnown: true,
         lastSeenAt: '2026-07-14T00:00:00Z', contractLineId: 'contract-line-1', ...over,
@@ -460,7 +481,7 @@ describe('Pax8 organization mapping state', () => {
   it('fails closed for a deep-linked order belonging to another organization', async () => {
     window.location.hash = '#pax8/44444444-4444-4444-8444-444444444444';
     vi.mocked(listPax8Companies).mockImplementation(() => response({ data: [], integrationId: 'integration-1' }));
-    vi.mocked(listPax8Subscriptions).mockImplementation(() => response({ data: [], integrationId: 'integration-1' }));
+    readSubscriptions.mockImplementation(() => response({ data: [], integrationId: 'integration-1' }));
     vi.mocked(listPax8Orders).mockImplementation(() => paged([]));
     vi.mocked(listPax8Products).mockImplementation(() => paged([]));
     vi.mocked(getPax8Order).mockImplementation(() => response({ data: {
@@ -483,7 +504,7 @@ describe('Pax8 organization mapping state', () => {
     const firstId = '44444444-4444-4444-8444-444444444444';
     const secondId = '55555555-5555-4555-8555-555555555555';
     vi.mocked(listPax8Companies).mockImplementation(() => response({ data: [], integrationId: 'integration-1' }));
-    vi.mocked(listPax8Subscriptions).mockImplementation(() => response({ data: [], integrationId: 'integration-1' }));
+    readSubscriptions.mockImplementation(() => response({ data: [], integrationId: 'integration-1' }));
     vi.mocked(listPax8Orders).mockImplementation(() => paged([order(firstId)]));
     vi.mocked(listPax8Products).mockImplementation(() => paged([]));
     vi.mocked(getPax8Order).mockImplementation((id) => response({
@@ -513,7 +534,7 @@ describe('Pax8 organization mapping state', () => {
     await loadLocale('es-419');
     await act(() => i18n.changeLanguage('es-419'));
     vi.mocked(listPax8Companies).mockImplementation(() => response({ data: [], integrationId: 'integration-1' }));
-    vi.mocked(listPax8Subscriptions).mockImplementation(() => response({ data: [], integrationId: 'integration-1' }));
+    readSubscriptions.mockImplementation(() => response({ data: [], integrationId: 'integration-1' }));
     vi.mocked(listPax8Orders).mockImplementation(() => paged([order('44444444-4444-4444-8444-444444444444')]));
     vi.mocked(listPax8Products).mockImplementation(() => paged([]));
 
@@ -532,7 +553,7 @@ describe('Pax8 orders by page', () => {
 
   beforeEach(() => {
     vi.mocked(listPax8Companies).mockImplementation(() => response({ data: [], integrationId: 'integration-1' }));
-    vi.mocked(listPax8Subscriptions).mockImplementation(() => response({ data: [], integrationId: 'integration-1' }));
+    readSubscriptions.mockImplementation(() => response({ data: [], integrationId: 'integration-1' }));
     vi.mocked(listPax8Products).mockImplementation(() => paged([]));
     vi.mocked(listPax8Orders).mockImplementation((org, page) => pageOf(page, org));
     vi.mocked(getPax8Order).mockImplementation((orderId) => response({ data: { order: order(orderId), lines: [] } }));
@@ -628,7 +649,7 @@ describe('Pax8 product names on an order', () => {
   beforeEach(() => {
     window.location.hash = `#pax8/${orderId}`;
     vi.mocked(listPax8Companies).mockImplementation(() => response({ data: [], integrationId: 'integration-1' }));
-    vi.mocked(listPax8Subscriptions).mockImplementation(() => response({ data: [], integrationId: 'integration-1' }));
+    readSubscriptions.mockImplementation(() => response({ data: [], integrationId: 'integration-1' }));
     vi.mocked(listPax8Orders).mockImplementation(() => paged([]));
     vi.mocked(getPax8Order).mockImplementation(() => response({ data: { order: order(orderId), lines: [line('prod-far')] } }));
   });

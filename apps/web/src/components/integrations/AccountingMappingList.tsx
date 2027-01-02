@@ -124,7 +124,7 @@ export function AccountingMappingList({
           : undefined;
         const tone = p.syncStatus === "error" ? "text-destructive-ink" : p.syncStatus === "pending" ? "text-warning-ink" : "text-muted-foreground";
         return (
-          <div className="min-w-0">
+          <div className="min-w-0 sm:max-w-32 2xl:max-w-64">
             <div className="break-words font-medium">
               {p.breezeEntityType === "org"
                 ? // Wraps: a long name on one line would push the record, which is what is decided here, out of view.

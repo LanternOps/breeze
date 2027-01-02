@@ -210,6 +210,15 @@ describe("the list of accounting mappings", () => {
     expect(inTable("quickbooks-mapping-remote-org-1")).toHaveValue(chosen);
   });
 
+  // One long name took the room of the record, which is what is decided here.
+  it("caps the width of a name, which wraps and is never cut", async () => {
+    rows = [proposal(1, { breezeDisplayName: "Customer 001 Supercalifragilisticexpialidociousantidisestablish" })];
+    await open();
+    const name = within(screen.getByTestId("quickbooks-mapping-table")).getByText(/Supercalifragilistic/);
+    expect(name.closest(".min-w-0.sm\\:max-w-32")).toHaveClass("2xl:max-w-64");
+    expect(name.closest("[data-testid=org-record-link]")).toHaveClass("[&>span]:whitespace-normal", "[&>span]:break-words");
+  });
+
   it("keeps filter, search, order and page in the address, and opens them from there", async () => {
     const view = await open("#quickbooks-customers");
     search("customer");
