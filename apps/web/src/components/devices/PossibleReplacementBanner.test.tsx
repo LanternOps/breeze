@@ -259,7 +259,6 @@ describe('PossibleReplacementBanner (#2764)', () => {
 describe('PossibleReplacementBanner, when the old device cannot be read', () => {
   it.each([
     ['a 500', () => Promise.resolve(jsonResponse({}, false, 500))],
-    ['a 403', () => Promise.resolve(jsonResponse({}, false, 403))],
     ['an answer that is not JSON', () => Promise.resolve(new Response('<!doctype html>', { status: 200 }))],
     ['no answer', () => Promise.reject(new TypeError('Failed to fetch'))],
   ])('%s is not "no longer available", and Retry reads it again and keeps the focus in the banner', async (_what, answer) => {
@@ -276,5 +275,22 @@ describe('PossibleReplacementBanner, when the old device cannot be read', () => 
     expect(fetchWithAuthMock).toHaveBeenCalledTimes(2);
     expect(screen.queryByTestId('possible-replacement-unread')).toBeNull();
     await waitFor(() => expect(screen.getByTestId('possible-replacement-banner')).toContainElement(document.activeElement as HTMLElement));
+  });
+
+  it('a refusal is said without a Retry, which cannot help', async () => {
+    fetchWithAuthMock.mockResolvedValue(jsonResponse({}, false, 403));
+    render(<PossibleReplacementBanner possibleReplacementOfDeviceId={OLD_DEVICE_ID} />);
+    expect(await screen.findByTestId('possible-replacement-denied'))
+      .toHaveTextContent("The old device record could not be loaded. You don't have permission to view this.");
+    expect(screen.queryByTestId('possible-replacement-unread-retry')).toBeNull();
+    expect(screen.queryByTestId('possible-replacement-unavailable')).toBeNull();
+  });
+
+  it('says nothing when the session ended, also after Retry', async () => {
+    fetchWithAuthMock.mockResolvedValueOnce(jsonResponse({}, false, 500)).mockResolvedValue(jsonResponse({}, false, 401));
+    render(<PossibleReplacementBanner possibleReplacementOfDeviceId={OLD_DEVICE_ID} />);
+    fireEvent.click(await screen.findByTestId('possible-replacement-unread-retry'));
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect(screen.queryByTestId('possible-replacement-unavailable')).toBeNull();
   });
 });

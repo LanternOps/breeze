@@ -1,4 +1,5 @@
 import { fetchWithAuth } from '../../stores/auth';
+import { throwIfNotOk } from '../httpError';
 
 /** One row of `GET /devices/:id/broken-installs` (an app a winget update left missing). */
 export interface BrokenInstall {
@@ -25,8 +26,7 @@ const base = (deviceId: string, recordId?: string) =>
 
 /** The device's records (open, and closed in the last 7 days). Throws on a failed read. */
 export async function listBrokenInstalls(deviceId: string): Promise<BrokenInstall[]> {
-  const res = await fetchWithAuth(base(deviceId));
-  if (!res.ok) throw new Error(`broken installs: ${res.status}`);
+  const res = throwIfNotOk(await fetchWithAuth(base(deviceId)));
   const body = (await res.json()) as { data?: BrokenInstall[] };
   return Array.isArray(body.data) ? body.data : [];
 }

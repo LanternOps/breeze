@@ -7,6 +7,7 @@ import type { UserPreferences } from '../../stores/auth';
 import { fetchWithAuth } from '../../stores/auth';
 import { usePermissions } from '@/lib/permissions';
 import { saveUserPreferences } from '@/lib/userPreferences';
+import { errorKindOf, isSessionEnded, throwIfNotOk, type LoadErrorKind } from '../../lib/httpError';
 import { readJsonBody } from '@/lib/readJsonBody';
 import ReadFailed from '../shared/ReadFailed';
 import { StateRegion } from '../shared/states/StateRegion';
@@ -34,7 +35,7 @@ export default function RemoteToolSettings({ preferences, onSaved }: RemoteToolS
   const mayUseRemoteAccess = can(PERMISSION_GRANTS.REMOTE_ACCESS.resource, PERMISSION_GRANTS.REMOTE_ACCESS.action);
 
   const [directory, setDirectory] = useState<ProviderDirectory | null>(null);
-  const [loadFailed, setLoadFailed] = useState(false);
+  const [loadFailed, setLoadFailed] = useState<Exclude<LoadErrorKind, 'none'> | null>(null);
   const [selected, setSelected] = useState<string>(preferences?.remoteAccessProviderId ?? USE_DEFAULT);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | undefined>();
@@ -48,17 +49,16 @@ export default function RemoteToolSettings({ preferences, onSaved }: RemoteToolS
   const load = useCallback(async () => {
     const read = ++readRef.current;
     try {
-      const res = await fetchWithAuth('/remote/providers');
-      if (!res.ok) throw new Error(String(res.status));
+      const res = throwIfNotOk(await fetchWithAuth('/remote/providers'));
       const body = await readJsonBody<ProviderDirectory>(res);
       if (!Array.isArray(body.providers)) throw new Error('no list of providers');
       if (read !== readRef.current) return;
       setDirectory(body);
-      setLoadFailed(false);
-    } catch {
+      setLoadFailed(null);
+    } catch (err) {
       // A failed load must not silently render as "no tools configured" —
       // that reads as a tenant misconfiguration rather than a fetch problem.
-      if (read === readRef.current) setLoadFailed(true);
+      if (read === readRef.current) setLoadFailed(isSessionEnded(err) ? null : errorKindOf(err));
     }
   }, []);
   useEffect(() => {
@@ -112,7 +112,10 @@ export default function RemoteToolSettings({ preferences, onSaved }: RemoteToolS
       </p>
 
       <StateRegion label={t('remoteToolSettings.title')}>
-      {loadFailed ? (
+      {loadFailed === 'denied' ? (
+        // No Retry, which cannot help, and no word about a permission: a missing second factor is refused as well.
+        <p className="text-xs text-destructive" role="alert" data-testid="remote-tool-load-denied">{t('remoteToolSettings.loadFailed')}</p>
+      ) : loadFailed ? (
         <ReadFailed
           message={t('remoteToolSettings.loadFailed')}
           onRetry={load}

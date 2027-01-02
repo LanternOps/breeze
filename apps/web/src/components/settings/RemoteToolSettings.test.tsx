@@ -160,3 +160,18 @@ it('an answer that holds no list is a failure, not "no tools configured"', async
   render(<RemoteToolSettings preferences={{}} />);
   expect(await screen.findByTestId('remote-tool-load-error')).toBeTruthy();
 });
+
+it('a refusal is said without a Retry, which cannot help', async () => {
+  mocks.fetchWithAuth.mockResolvedValue(new Response('{"code":"MFA_REQUIRED"}', { status: 403 }));
+  render(<RemoteToolSettings preferences={{}} />);
+  expect(await screen.findByTestId('remote-tool-load-denied')).toHaveTextContent(/^Couldn't load the available remote tools\.$/);
+  expect(screen.queryByTestId('remote-tool-load-retry')).toBeNull();
+});
+
+it('says nothing when the session ended, also after Retry', async () => {
+  mocks.fetchWithAuth.mockResolvedValueOnce(new Response('{}', { status: 500 })).mockResolvedValue(new Response('{}', { status: 401 }));
+  render(<RemoteToolSettings preferences={{}} />);
+  await userEvent.click(await screen.findByTestId('remote-tool-load-retry'));
+  await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  expect(mocks.fetchWithAuth).toHaveBeenCalledTimes(2);
+});

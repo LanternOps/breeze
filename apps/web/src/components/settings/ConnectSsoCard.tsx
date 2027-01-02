@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { replaceUrl } from '../../lib/replaceUrl';
 import { runAction } from '../../lib/runAction';
-import { throwIfNotOk } from '../../lib/httpError';
+import { isSessionEnded, throwIfNotOk } from '../../lib/httpError';
 import { readJsonBody } from '../../lib/readJsonBody';
 import ReadFailed from '../shared/ReadFailed';
 import { StateRegion } from '../shared/states/StateRegion';
@@ -54,7 +54,7 @@ export default function ConnectSsoCard() {
     } catch (err) {
       console.error('[connect-sso] failed to load link options', err);
       if (read !== readRef.current) return;
-      setLoadError(true);
+      setLoadError(!isSessionEnded(err));
       setHasFailed(true);
     }
   }, []);
