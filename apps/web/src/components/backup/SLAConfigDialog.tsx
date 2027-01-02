@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useId, useState, type ReactNode } from 'react';
 import { Loader2, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { ActionError, runAction } from '@/lib/runAction';
@@ -35,8 +35,6 @@ type SLAConfigDialogProps = {
   onClose: (saved?: boolean) => void;
 };
 
-type ScopeMode = 'devices' | 'groups';
-
 /** A whole number of minutes, 1 or more; null while the field is empty or holds something else. */
 function readMinutes(input: string): number | null {
   const minutes = Number(input);
@@ -44,6 +42,20 @@ function readMinutes(input: string): number | null {
 }
 
 const sameIds = (a: string[], b: string[]) => a.length === b.length && a.every((id) => b.includes(id));
+
+/** One half of the scope, under its name and the number of what is chosen in it. */
+function ScopePart({ label, chosen, children }: { label: string; chosen: string; children: ReactNode }) {
+  const id = useId();
+  return (
+    <div role="group" aria-labelledby={id} className="mt-2">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 text-xs">
+        <span id={id} className="font-medium text-foreground">{label}</span>
+        <span className="text-muted-foreground">{chosen}</span>
+      </div>
+      {children}
+    </div>
+  );
+}
 
 // ── Component ─────────────────────────────────────────────────────
 
@@ -61,9 +73,6 @@ export default function SLAConfigDialog({ config, onClose }: SLAConfigDialogProp
   const graceValid = Number.isInteger(seedOverdueGraceDays) && seedOverdueGraceDays >= 1 && seedOverdueGraceDays <= 365;
   const [alertOnBreach, setAlertOnBreach] = useState(config?.alertOnBreach ?? true);
   const [active, setActive] = useState(config?.isActive ?? true);
-  const [scopeMode, setScopeMode] = useState<ScopeMode>(
-    config?.targetGroups?.length ? 'groups' : 'devices'
-  );
   const [selectedDeviceIds, setSelectedDeviceIds] = useState<string[]>(
     config?.targetDevices ?? []
   );
@@ -78,8 +87,11 @@ export default function SLAConfigDialog({ config, onClose }: SLAConfigDialogProp
   const deviceOptions = useDeviceOptions({
     search: deviceSearch,
     includeIds: selectedDeviceIds,
-    enabled: scopeMode === 'devices',
   });
+  const devicesChanged = !sameIds(selectedDeviceIds, config?.targetDevices ?? []);
+  const groupsChanged = !sameIds(selectedGroupIds, config?.targetGroups ?? []);
+  // Devices that stay as they are need no list: they are not sent.
+  const devicesReady = !devicesChanged || deviceOptions.canSubmit;
 
   const fetchGroups = useCallback(async () => {
     setGroupsState('loading');
@@ -106,7 +118,7 @@ export default function SLAConfigDialog({ config, onClose }: SLAConfigDialogProp
       setError(t('sLAConfigDialog.nameRequired'));
       return;
     }
-    const scopeEmpty = (scopeMode === 'devices' ? selectedDeviceIds : selectedGroupIds).length === 0;
+    const scopeEmpty = selectedDeviceIds.length + selectedGroupIds.length === 0;
     // A legacy row saved before the scope rule can still be renamed or retuned
     // while its scope stays empty; its targets are then left out of the PATCH.
     const legacyEmptyScope = isEdit
@@ -116,16 +128,10 @@ export default function SLAConfigDialog({ config, onClose }: SLAConfigDialogProp
       setError(t('sLAConfigDialog.scopeRequired'));
       return;
     }
-    if (scopeMode === 'devices' && !deviceOptions.canSubmit) {
+    if (!devicesReady) {
       setError(t('sLAConfigDialog.devicesNotReady'));
       return;
     }
-
-    // A row can target devices and groups at once, but this form shows one of
-    // the two. Leave an unchanged scope out, so the hidden half is kept.
-    const scopeUnchanged = isEdit
-      && sameIds(selectedDeviceIds, config?.targetDevices ?? [])
-      && sameIds(selectedGroupIds, config?.targetGroups ?? []);
 
     setSaving(true);
     try {
@@ -136,12 +142,9 @@ export default function SLAConfigDialog({ config, onClose }: SLAConfigDialogProp
         seedOverdueGraceDays,
         alertOnBreach,
         isActive: active,
-        ...(scopeEmpty || scopeUnchanged
-          ? {}
-          : {
-              targetDevices: scopeMode === 'devices' ? selectedDeviceIds : [],
-              targetGroups: scopeMode === 'groups' ? selectedGroupIds : [],
-            }),
+        // A half that is left out stays as it is.
+        ...(!isEdit || devicesChanged ? { targetDevices: selectedDeviceIds } : {}),
+        ...(!isEdit || groupsChanged ? { targetGroups: selectedGroupIds } : {}),
       };
 
       const url = isEdit ? `/backup/sla/configs/${config.id}` : '/backup/sla/configs';
@@ -160,7 +163,7 @@ export default function SLAConfigDialog({ config, onClose }: SLAConfigDialogProp
     } finally {
       setSaving(false);
     }
-  }, [t, active, alertOnBreach, config?.id, config?.targetDevices, config?.targetGroups, deviceOptions.canSubmit, graceValid, isEdit, name, onClose, rpoMinutes, rtoMinutes, scopeMode, seedOverdueGraceDays, selectedDeviceIds, selectedGroupIds]);
+  }, [t, active, alertOnBreach, config?.id, config?.targetDevices, config?.targetGroups, devicesChanged, devicesReady, graceValid, groupsChanged, isEdit, name, onClose, rpoMinutes, rtoMinutes, seedOverdueGraceDays, selectedDeviceIds, selectedGroupIds]);
 
   const toggleGroup = (id: string) => {
     setSelectedGroupIds((prev) =>
@@ -174,8 +177,8 @@ export default function SLAConfigDialog({ config, onClose }: SLAConfigDialogProp
     || graceInput !== String(config?.seedOverdueGraceDays ?? 30)
     || alertOnBreach !== (config?.alertOnBreach ?? true)
     || active !== (config?.isActive ?? true)
-    || !sameIds(selectedDeviceIds, config?.targetDevices ?? [])
-    || !sameIds(selectedGroupIds, config?.targetGroups ?? []);
+    || devicesChanged
+    || groupsChanged;
   const { requestClose, discardDialog } = useDiscardGuard({ dirty, busy: saving, onClose: () => onClose() });
   const title = isEdit ? t('sLAConfigDialog.editTitle') : t('sLAConfigDialog.addTitle');
 
@@ -278,32 +281,12 @@ export default function SLAConfigDialog({ config, onClose }: SLAConfigDialogProp
 
           {/* Target Scope */}
           <div>
-            <label className="text-xs font-medium text-muted-foreground">{t('sLAConfigDialog.targetScope')}</label>
-            <div className="mt-2 flex gap-2">
-              <button
-                type="button"
-                aria-pressed={scopeMode === 'devices'}
-                onClick={() => setScopeMode('devices')}
-                className={cn(
-                  'rounded-md border px-3 py-1.5 text-xs font-medium transition',
-                  scopeMode === 'devices' ? 'border-primary bg-primary/10 text-primary-ink' : 'text-muted-foreground hover:text-foreground'
-                )}
-              >
-                {t('sLAConfigDialog.devices')} </button>
-              <button
-                type="button"
-                aria-pressed={scopeMode === 'groups'}
-                onClick={() => setScopeMode('groups')}
-                className={cn(
-                  'rounded-md border px-3 py-1.5 text-xs font-medium transition',
-                  scopeMode === 'groups' ? 'border-primary bg-primary/10 text-primary-ink' : 'text-muted-foreground hover:text-foreground'
-                )}
-              >
-                {t('sLAConfigDialog.deviceGroups')} </button>
-            </div>
-
-            {scopeMode === 'devices' && (
-              <div className="mt-2 rounded-md border bg-muted/10 p-2">
+            <p className="text-xs font-medium text-muted-foreground">{t('sLAConfigDialog.targetScope')}</p>
+            <ScopePart
+              label={t('sLAConfigDialog.devices')}
+              chosen={t('common:filters.targets.selectedDevices', { count: selectedDeviceIds.length })}
+            >
+              <div className="mt-1 rounded-md border bg-muted/10 p-2">
                 <DeviceOptionPicker
                   result={deviceOptions}
                   selectedIds={selectedDeviceIds}
@@ -313,10 +296,12 @@ export default function SLAConfigDialog({ config, onClose }: SLAConfigDialogProp
                   showSelectAll
                 />
               </div>
-            )}
-
-            {scopeMode === 'groups' && (
-              <div className="mt-2 max-h-32 overflow-y-auto rounded-md border bg-muted/10 p-2">
+            </ScopePart>
+            <ScopePart
+              label={t('sLAConfigDialog.deviceGroups')}
+              chosen={t('common:filters.targets.selectedGroups', { count: selectedGroupIds.length })}
+            >
+              <div className="mt-1 max-h-32 overflow-y-auto rounded-md border bg-muted/10 p-2">
                 {groupsState === 'failed' ? (
                   <ErrorState
                     testId="sla-groups-error"
@@ -341,7 +326,7 @@ export default function SLAConfigDialog({ config, onClose }: SLAConfigDialogProp
                   ))
                 )}
               </div>
-            )}
+            </ScopePart>
           </div>
 
           {/* Toggles */}
@@ -403,7 +388,7 @@ export default function SLAConfigDialog({ config, onClose }: SLAConfigDialogProp
             {t('sLAConfigDialog.cancel')} </button>
           <button
             type="submit"
-            disabled={saving || !graceValid || rpoMinutes === null || rtoMinutes === null || (scopeMode === 'devices' && !deviceOptions.canSubmit)}
+            disabled={saving || !graceValid || rpoMinutes === null || rtoMinutes === null || !devicesReady}
             className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
           >
             {saving && <Loader2 className="h-4 w-4 animate-spin" />}
