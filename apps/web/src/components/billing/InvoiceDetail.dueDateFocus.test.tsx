@@ -59,9 +59,15 @@ describe('InvoiceDetail: the keyboard keeps its place while the due date is chan
   });
 
   it('leads back to the date field when the save is refused', async () => {
-    answerSave = async () => ({ ok: false, status: 500, statusText: 'x', json: async () => ({ error: 'no' }) }) as unknown as Response;
     const user = await openField();
+    let refuse!: () => void;
+    answerSave = () => new Promise((resolve) => {
+      refuse = () => resolve({ ok: false, status: 500, statusText: 'x', json: async () => ({ error: 'no' }) } as unknown as Response);
+    });
     await user.click(screen.getByTestId('invoice-due-date-save'));
+    // A browser takes the focus from a button that is switched off, jsdom does not.
+    act(() => { const other = screen.getByTestId('invoice-reset-link-open'); other.focus(); other.blur(); });
+    await act(async () => refuse());
     await waitFor(() => expect(field()).toBeEnabled());
     expect(field()).toHaveFocus();
   });
