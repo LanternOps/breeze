@@ -8,6 +8,8 @@ import { useTranslation } from 'react-i18next';
 import { useAuthStore } from '../../stores/auth';
 import { useJwtClaims } from '../../lib/authScope';
 import { CHIP_TONE } from '../shared/chipTones';
+import { heldBy, LostAnswerNotice } from '../shared/LostAnswerNotice';
+import type { LostAnswer } from '../../lib/useLostAnswer';
 
 const createWebhookSchema = (t: (key: string) => string) => z
   .object({
@@ -57,6 +59,8 @@ type WebhookFormProps = {
   defaultValues?: Partial<WebhookFormValues>;
   submitLabel?: string;
   loading?: boolean;
+  /** A save got no answer: says what is known, above the buttons. */
+  lost?: LostAnswer;
   isEditing?: boolean;
 };
 
@@ -109,6 +113,7 @@ export default function WebhookForm({
   defaultValues,
   submitLabel,
   loading,
+  lost,
   isEditing = false
 }: WebhookFormProps) {
   const { t } = useTranslation(['common', 'integrations']);
@@ -177,6 +182,7 @@ export default function WebhookForm({
   }, [fields]);
 
   const isLoading = useMemo(() => loading ?? isSubmitting, [loading, isSubmitting]);
+  const lostId = useId();
   const authType = watch('authType');
   const enabled = watch('enabled') ?? true;
 
@@ -535,6 +541,8 @@ export default function WebhookForm({
         )}
       </div>
 
+      {lost && <LostAnswerNotice lost={lost} id={lostId} testId="webhook-form-lost" />}
+
       <div className="flex flex-col gap-3 sm:flex-row sm:justify-end">
         <button
           type="button"
@@ -546,7 +554,8 @@ export default function WebhookForm({
         <button
           type="submit"
           disabled={isLoading}
-          className="flex h-11 w-full items-center justify-center rounded-md bg-primary text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto sm:px-6"
+          {...(lost && heldBy(lost, lostId))}
+          className="flex h-11 w-full items-center justify-center rounded-md bg-primary text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60 aria-disabled:cursor-not-allowed aria-disabled:opacity-60 sm:w-auto sm:px-6"
         >
           {isLoading ? t('common:states.saving') : resolvedSubmitLabel}
         </button>

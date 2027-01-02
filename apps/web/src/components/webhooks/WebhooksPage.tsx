@@ -19,6 +19,9 @@ import { lastPage, ListPager } from '../shared/list/ListPager';
 import { useListFocus } from '../shared/list/useListFocus';
 import { parsePagedAnswer, shownPage, usePagedRead, type PagedAnswer } from '../shared/list/usePagedRead';
 import { fetchAllPages } from '@/lib/fetchAllPages';
+import { findMade } from '@/lib/findMade';
+import { isUnknownOutcome, requireApiAnswer } from '@/lib/unknownOutcome';
+import { isLostAnswer, useLostAnswer } from '@/lib/useLostAnswer';
 import { webhookEventLabel } from './webhookEventLabel';
 import { IntegrationPanelHeader } from '../integrations/IntegrationPanelHeader';
 // Initializes the shared i18next singleton. Islands hydrate independently, so
@@ -207,8 +210,11 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
   // Counts what the user opened: a save or a deletion that finishes later must
   // not close a form that was opened since, or write into it.
   const openSeq = useRef(0);
+  /** A new webhook whose save got no answer: a second one would send every event twice. */
+  const lostHook = useLostAnswer();
   const nextOpenSeq = () => {
     openSeq.current += 1;
+    lostHook.clear();
     setSubmitting(false);
     setFormError(undefined);
     return openSeq.current;
@@ -376,9 +382,11 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
   const sendingRef = useRef<number | null>(null);
   const handleSubmit = async (values: WebhookFormValues) => {
     const seq = openSeq.current;
-    if (sendingRef.current === seq) return;
+    if (sendingRef.current === seq || lostHook.waiting) return;
     sendingRef.current = seq;
+    lostHook.clear();
     setSubmitting(true);
+    const pressedAt = Date.now();
     setFormError(undefined);
 
     try {
@@ -401,6 +409,7 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
           }),
         errorFallback: t('longTail.webhooks.WebhooksPage.errors.saveWebhook'),
         onUnauthorized: handleSessionExpired,
+        ...(modalMode === 'create' ? { suppressErrorToast: isUnknownOutcome, parseSuccess: requireApiAnswer } : {}),
       });
       const editedId = modalMode === 'edit' ? selectedWebhook?.id : undefined;
       if (editedId) savesRef.current.set(editedId, save.catch(() => undefined));
@@ -422,6 +431,28 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
       });
       void fetchWebhooks({ quiet: true });
     } catch (err) {
+      if (modalMode === 'create' && isLostAnswer(err)) {
+        // The form was closed meanwhile: nothing waits for the answer, but the person has to know.
+        if (seq !== openSeq.current) {
+          showToast({ type: 'warning', message: t('lostAnswer.closed', { name: values.name }) });
+          void fetchWebhooks({ quiet: true });
+          return;
+        }
+        lostHook.begin(async () => {
+          const made = await findMade<Webhook & { createdAt?: string }>({
+            pressedAt,
+            read: (page, limit) => fetchWithAuth(`/webhooks?page=${page}&limit=${limit}`),
+            fits: (row) => row.name === values.name,
+            newestFirst: true,
+          });
+          return made && (() => {
+            handleCloseModal();
+            showToast({ type: 'success', message: t('lostAnswer.found', { name: made.name }) });
+            void fetchWebhooks({ quiet: true });
+          });
+        });
+        return;
+      }
       // runAction toasted the failure; also keep the inline message inside the
       // still-open form modal so it sits next to the fields being edited.
       if (err instanceof ActionError) {
@@ -758,6 +789,7 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
             }
             submitLabel={modalMode === 'create' ? t('longTail.webhooks.WebhooksPage.actions.createWebhook') : t('longTail.webhooks.WebhooksPage.actions.saveChanges')}
             loading={submitting}
+            lost={lostHook}
           />
         </Dialog>
       )}
