@@ -58,8 +58,9 @@ var literalValueExceptions = map[string]map[string]string{
 		"id": "checked by validVMID",
 	},
 	"internal/collectors/eventlogs_winquery.go": {
-		"provider":                                       "checked by validApplicationProviderName; an XPath literal",
-		"seed.UTC().Format(winEventTimeFormat)":          "formatted time",
+		"provider":                              "checked by validApplicationProviderName; an XPath literal",
+		"e.provider":                            "constant provider names; an XPath literal",
+		"seed.UTC().Format(winEventTimeFormat)": "formatted time",
 		"bookmark.Time.UTC().Format(winEventTimeFormat)": "formatted time",
 		"floor.UTC().Format(winEventTimeFormat)":         "formatted time",
 	},

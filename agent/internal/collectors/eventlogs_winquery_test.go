@@ -74,10 +74,16 @@ func TestWindowsStreamSelections(t *testing.T) {
 	if n := strings.Count(security, "Level") + strings.Count(security, "EventID"); n > 12 {
 		t.Errorf("Security selection has %d expressions, want <= 12: %q", n, security)
 	}
-	power := powerEventSelection()
+	power := systemEventSelection()
 	for _, id := range windowsPowerEventIDs {
 		if !strings.Contains(power, fmt.Sprintf("EventID=%d", id)) {
 			t.Errorf("power selection missing %d", id)
+		}
+	}
+	// #15186: both are logged as Information, so no level selects them.
+	for _, want := range []string{"(EventID=104 and Provider[@Name='Microsoft-Windows-Eventlog'])", "(EventID=7045 and Provider[@Name='Service Control Manager'])"} {
+		if !strings.Contains(power, want) {
+			t.Errorf("system selection %q missing %q", power, want)
 		}
 	}
 	providers := applicationProviderSelection(applicationInfoProviderAllowlist)
@@ -105,7 +111,7 @@ func TestWindowsStreamSelections(t *testing.T) {
 func TestBuildWinEventCommand(t *testing.T) {
 	xpath := "*[System[Provider[@Name='MsiInstaller']]]"
 	got := buildWinEventCommand("Application", xpath)
-	for _, want := range []string{"-LogName 'Application'", "-Oldest", "-MaxEvents 50", "-FilterXPath '*[System[Provider[@Name=''MsiInstaller'']]]'", "NoMatchingEventsFound*", "exit 3", "[Console]::Error.WriteLine", "InsertionText", "$_.Properties.Value -join ' '", "TimeCreatedUtc", "ToUniversalTime()", "Keywords", "exit 0"} {
+	for _, want := range []string{"-LogName 'Application'", "-Oldest", "-MaxEvents 50", "-FilterXPath '*[System[Provider[@Name=''MsiInstaller'']]]'", "NoMatchingEventsFound*", "exit 3", "[Console]::Error.WriteLine", "InsertionText", "ServiceCommand", "$_.Properties.Value -join ' '", "TimeCreatedUtc", "ToUniversalTime()", "Keywords", "exit 0"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("command missing %q: %s", want, got)
 		}
