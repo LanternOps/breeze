@@ -9,6 +9,7 @@ import WebhookDeliveryHistory, { normalizeDelivery, type WebhookDelivery } from 
 import { fetchWithAuth, handleSessionExpired } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { ActionError, handleActionError, runAction } from '@/lib/runAction';
+import { showToast } from '../shared/Toast';
 import { formSecretValue, isMaskedSecret, MASKED_SECRET } from '@/lib/redactedSecret';
 import { Trans, useTranslation } from 'react-i18next';
 import { Dialog } from '../shared/Dialog';
@@ -101,6 +102,7 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
   // The newest request wins. A quiet one, after an action, keeps the list on
   // screen with its search and status filter.
   const listRequestRef = useRef(0);
+  const listReadingRef = useRef(false);
   // Read when a request starts: the filter may change while an action runs.
   const ownerScopeRef = useRef(ownerScope);
   ownerScopeRef.current = ownerScope;
@@ -109,6 +111,7 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
 
   const fetchWebhooks = useCallback(async ({ quiet = false }: { quiet?: boolean } = {}) => {
     const request = ++listRequestRef.current;
+    listReadingRef.current = true;
     try {
       if (!quiet) setLoading(true);
       setError(undefined);
@@ -129,7 +132,10 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
       if (request !== listRequestRef.current) return;
       setError(err instanceof Error ? err.message : stableT('longTail.webhooks.WebhooksPage.errors.generic'));
     } finally {
-      if (request === listRequestRef.current) setLoading(false);
+      if (request === listRequestRef.current) {
+        listReadingRef.current = false;
+        setLoading(false);
+      }
     }
   }, [stableT]);
 
@@ -285,6 +291,8 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
             : item
         )
       );
+      // A read that is still under way may hold the former status.
+      if (listReadingRef.current) void fetchWebhooks({ quiet: true });
     } catch (err) {
       handleActionError(err, errorFallback);
     }
@@ -363,8 +371,12 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
     };
   };
 
+  /** The window whose text is being sent: the form checks it first, so a second press can come before `submitting`. */
+  const sendingRef = useRef<number | null>(null);
   const handleSubmit = async (values: WebhookFormValues) => {
     const seq = openSeq.current;
+    if (sendingRef.current === seq) return;
+    sendingRef.current = seq;
     setSubmitting(true);
     setFormError(undefined);
 
@@ -387,9 +399,6 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
             body: JSON.stringify(requestPayload)
           }),
         errorFallback: t('longTail.webhooks.WebhooksPage.errors.saveWebhook'),
-        successMessage: modalMode === 'create'
-          ? t('longTail.webhooks.WebhooksPage.success.created')
-          : t('longTail.webhooks.WebhooksPage.success.updated'),
         onUnauthorized: handleSessionExpired,
       });
       const editedId = modalMode === 'edit' ? selectedWebhook?.id : undefined;
@@ -402,8 +411,15 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
         if (editedId) savesRef.current.delete(editedId);
       }
 
-      await fetchWebhooks({ quiet: true });
+      // The window first, then the message, then the list behind them.
       if (seq === openSeq.current) handleCloseModal();
+      showToast({
+        type: 'success',
+        message: modalMode === 'create'
+          ? t('longTail.webhooks.WebhooksPage.success.created')
+          : t('longTail.webhooks.WebhooksPage.success.updated'),
+      });
+      void fetchWebhooks({ quiet: true });
     } catch (err) {
       // runAction toasted the failure; also keep the inline message inside the
       // still-open form modal so it sits next to the fields being edited.
@@ -413,6 +429,7 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
         handleActionError(err, t('longTail.webhooks.WebhooksPage.errors.saveWebhook'));
       }
     } finally {
+      if (sendingRef.current === seq) sendingRef.current = null;
       if (seq === openSeq.current) setSubmitting(false);
     }
   };
