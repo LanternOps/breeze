@@ -10,6 +10,8 @@ import { fetchWithAuth, handleSessionExpired } from '../../stores/auth';
 import { ActionError, runAction } from '@/lib/runAction';
 import { formatNumber } from '@/lib/i18n/format';
 import { useDeviceOptions } from '../../hooks/useDeviceOptions';
+import { useNameWithOrganization } from '../../hooks/useNameWithOrganization';
+import { useOrgScope } from '../../hooks/useOrgScope';
 import { DeviceOptionPicker } from '../filters/DeviceOptionPicker';
 import ReadFailed from '../shared/ReadFailed';
 import { StateRegion, readBody, useRead } from '../shared/states';
@@ -18,6 +20,8 @@ import { useSensitiveDataLabels } from './useSensitiveDataLabels';
 
 type Policy = {
   id: string;
+  /** Null: for every organization. */
+  orgId: string | null;
   name: string;
   detectionClasses: unknown;
   isActive: boolean;
@@ -37,6 +41,8 @@ type CreateScanModalProps = {
 export default function CreateScanModal({ onClose, onCreated }: CreateScanModalProps) {
   const { t } = useTranslation('security');
   const { dataTypeLabel } = useSensitiveDataLabels();
+  const allOrgs = useOrgScope().scope === 'all';
+  const withOrganization = useNameWithOrganization();
   const [policyId, setPolicyId] = useState('');
   const [deviceIds, setDeviceIds] = useState<string[]>([]);
   const [deviceSearch, setDeviceSearch] = useState('');
@@ -156,7 +162,7 @@ export default function CreateScanModal({ onClose, onCreated }: CreateScanModalP
                   defaultValue: 'No policy (manual config)',
                 })}
               </option>
-              {policies.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              {policies.map((p) => <option key={p.id} value={p.id}>{withOrganization(p.name, p.orgId)}</option>)}
             </select>
             {policyRead.error?.kind === 'forbidden' && (
               <p role="alert" className="mt-1 text-xs text-destructive" data-testid="sensitive-scan-policies-denied">
@@ -194,6 +200,8 @@ export default function CreateScanModal({ onClose, onCreated }: CreateScanModalP
                 search={deviceSearch}
                 onSearchChange={setDeviceSearch}
                 showSelectAll
+                // Devices of several customers have the same name.
+                showSite={allOrgs}
               />
             </div>
           </div>
