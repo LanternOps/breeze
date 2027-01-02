@@ -237,6 +237,10 @@ export default function RingAppRulesSection({ rules, onChange }: Props) {
             setResult(null);
             setPickerOpen(true);
           }}
+          // The Enter that added a rule, still held, would open the picker again.
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && event.repeat) event.preventDefault();
+          }}
           className="mt-2 inline-flex items-center gap-1 rounded-md border px-3 py-1.5 text-xs hover:bg-muted"
         >
           <Plus className="h-3.5 w-3.5" />

@@ -60,6 +60,14 @@ describe('TenantVariableMenu with the keyboard', () => {
     expect(screen.getByRole('button', { name: 'Next' })).toHaveFocus();
   });
 
+  it('says why when no row can be picked', async () => {
+    const user = userEvent.setup();
+    render(<TenantVariableMenu variables={VARIABLES.slice(0, 1)} onSelect={() => {}} />);
+    await user.click(trigger());
+    expect(screen.getByRole('menu')).toHaveFocus();
+    expect(screen.getByRole('menu')).toHaveAccessibleDescription(/secret variable/i);
+  });
+
   it('says that there are none, can be left again, and goes to rows that come later', async () => {
     const user = userEvent.setup();
     const { rerender } = render(<TenantVariableMenu variables={[]} onSelect={() => {}} />);

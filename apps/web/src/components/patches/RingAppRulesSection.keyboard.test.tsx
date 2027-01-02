@@ -100,6 +100,12 @@ describe('adding an application with Enter', () => {
     expect(screen.queryByTestId(/^app-rule-action-/)).toBeNull();
   });
 
+  it('an Enter that is held does not open the picker again', async () => {
+    render(<InForm />);
+    expect(fireEvent.keyDown(addButton(), { key: 'Enter', repeat: true })).toBe(false);
+    expect(fireEvent.keyDown(addButton(), { key: 'Enter' })).toBe(true);
+  });
+
   it('goes back to the add button after Cancel', async () => {
     const user = userEvent.setup();
     render(<InForm />);

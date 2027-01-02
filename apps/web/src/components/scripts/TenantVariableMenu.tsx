@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import type { TenantVariableEntry } from '@/lib/tenantVariableTokens';
 import { useMenuKeyboard } from '../billing/shared/menuKeyboard';
-import { armGestureTailGuard } from '../shared/Dialog';
+import { armGestureTailGuard, armTouchTailGuard } from '../shared/Dialog';
 
 export interface VariableMenuRow {
   /** What `onSelect` gets. */
@@ -65,9 +65,11 @@ export function VariableMenu({
   const close = () => setOpen(false);
   const { listRef, onKeyDown: onMenuKeyDown } = useMenuKeyboard(open, close);
   const shown = groups.filter((group) => group.rows.length > 0);
+  const nothingToPick = !shown.some((group) => group.rows.some((row) => !row.disabled));
+  const pressedBy = useRef('mouse');
 
-  // With nothing to pick the menu itself has the focus, so that its text is read
-  // and its keys work. Rows that are read while it is open can come or go.
+  // With nothing to pick the menu itself has the focus, so that the reason is
+  // read and its keys work. Rows that are read while it is open can come or go.
   useEffect(() => {
     const menu = listRef.current;
     if (!open || !menu) return;
@@ -77,6 +79,11 @@ export function VariableMenu({
   }, [open, groups, listRef]);
 
   const [style, setStyle] = useState<CSSProperties>({ top: 0, left: 0 });
+  // The focus can come before the height is known: its row must not stay below the edge.
+  useLayoutEffect(() => {
+    const active = document.activeElement;
+    if (open && active !== listRef.current && listRef.current?.contains(active)) active?.scrollIntoView?.({ block: 'nearest' });
+  }, [open, style.maxHeight, listRef]);
   useLayoutEffect(() => {
     if (!open) return;
     const place = () => {
@@ -124,7 +131,15 @@ export function VariableMenu({
     };
   }, [open, listRef]);
 
+  /** The Enter that opened the menu, still held, must not pick, and the one that picked must not open. */
+  const isHeldEnter = (event: ReactKeyboardEvent) => {
+    if (event.key !== 'Enter' || !event.repeat) return false;
+    event.preventDefault();
+    return true;
+  };
+
   const onKeyDown = (event: ReactKeyboardEvent) => {
+    if (isHeldEnter(event)) return;
     if (event.key === 'Tab') {
       // The menu stands at the end of the page: Tab goes on from the button.
       triggerRef.current?.focus();
@@ -135,8 +150,11 @@ export function VariableMenu({
   };
 
   const choose = (row: VariableMenuRow, event: ReactMouseEvent) => {
-    // The rest of a double click must not press what lies under the menu.
-    if (event.detail > 0) armGestureTailGuard();
+    // The rest of a double click or double tap must not press what lies under the menu.
+    if (event.detail > 0) {
+      armGestureTailGuard();
+      if (pressedBy.current !== 'mouse') armTouchTailGuard(event);
+    }
     triggerRef.current?.focus();
     setOpen(false);
     onSelect(row.id);
@@ -153,7 +171,7 @@ export function VariableMenu({
           setOpen((o) => !o);
         }}
         onKeyDown={(event) => {
-          if (event.key !== 'ArrowDown' || open) return;
+          if (isHeldEnter(event) || event.key !== 'ArrowDown' || open) return;
           event.preventDefault();
           setOpen(true);
         }}
@@ -171,14 +189,15 @@ export function VariableMenu({
             ref={listRef}
             role="menu"
             aria-label={triggerTitle}
-            aria-describedby={shown.length === 0 ? `${menuId}-empty` : undefined}
+            aria-describedby={nothingToPick ? `${menuId}-reason` : undefined}
             tabIndex={-1}
             onKeyDown={onKeyDown}
+            onPointerDownCapture={(event) => { pressedBy.current = event.pointerType || 'mouse'; }}
             className="fixed z-50 overflow-y-auto overscroll-contain rounded-md border bg-card p-1 shadow-lg focus:outline-hidden"
             style={style}
           >
             {shown.length === 0 && (
-              <p id={`${menuId}-empty`} className="px-2 py-2 text-xs text-muted-foreground">
+              <p id={`${menuId}-reason`} className="px-2 py-2 text-xs text-muted-foreground">
                 {emptyText}
               </p>
             )}
@@ -209,7 +228,12 @@ export function VariableMenu({
                     <span className="block truncate text-sm text-foreground">{row.label}</span>
                     <span className="block truncate font-mono text-[11px] text-muted-foreground">{row.detail}</span>
                     {row.reason && (
-                      <span className="mt-0.5 block text-[11px] text-amber-600 dark:text-amber-500">{row.reason}</span>
+                      <span
+                        id={nothingToPick && row === shown[0]?.rows[0] ? `${menuId}-reason` : undefined}
+                        className="mt-0.5 block text-[11px] text-amber-600 dark:text-amber-500"
+                      >
+                        {row.reason}
+                      </span>
                     )}
                   </button>
                 ))}

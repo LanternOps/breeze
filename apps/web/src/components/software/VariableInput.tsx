@@ -70,6 +70,7 @@ export default function VariableInput({
   // Tab into a field selects all of its text. A variable then goes after the
   // text: only a selection that the person made is replaced.
   const selectedByTab = useRef(false);
+  const pressed = useRef(false);
   const warnId = useId();
   // Its own id so a template carrying BOTH an unknown token and a secret one
   // announces both — a single shared id would drop whichever paragraph lost.
@@ -167,12 +168,18 @@ export default function VariableInput({
           value={value}
           onChange={(e) => onChange(e.target.value)}
           onFocus={() => {
-            selectedByTab.current = true;
+            selectedByTab.current = !pressed.current;
           }}
-          onPointerUp={() => {
+          onBlur={() => {
+            pressed.current = false;
+          }}
+          onPointerDown={() => {
+            pressed.current = true;
             selectedByTab.current = false;
           }}
           onKeyDown={(e) => {
+            // The Enter that chose a variable, still held, must not submit the form.
+            if (e.key === "Enter" && e.repeat) e.preventDefault();
             if (e.key !== "Tab" && e.key !== "Shift") selectedByTab.current = false;
           }}
           placeholder={placeholder}

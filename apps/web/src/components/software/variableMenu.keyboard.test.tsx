@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 import type { TenantVariableEntry } from '@/lib/tenantVariableTokens';
 import { Dialog } from '../shared/Dialog';
+import { Drawer } from '../shared/Drawer';
 import VariableInput from './VariableInput';
 
 const VARIABLES: TenantVariableEntry[] = [
@@ -100,6 +101,47 @@ describe('Insert variable, with the keyboard, in a dialog', () => {
     await openByKeys(user);
     await user.keyboard('{End}{Enter}');
     expect(field()).toHaveValue('{{var.vendor_token}}');
+  });
+
+  // The press starts in the field, and the mouse is let go outside it.
+  it('replaces a text that was selected by dragging out of the field', async () => {
+    const user = userEvent.setup();
+    render(<InDialog initial="old" />);
+    await user.pointer([{ keys: '[MouseLeft>]', target: field() }, { target: document.body }, { keys: '[/MouseLeft]', target: document.body }]);
+    field().select();
+    await user.click(trigger());
+    await user.keyboard('{End}{Enter}');
+    expect(field()).toHaveValue('{{var.vendor_token}}');
+  });
+
+  it('an Enter that is held does not pick a row, nor go on to the form', async () => {
+    const user = userEvent.setup();
+    render(<InDialog />);
+    await user.click(trigger());
+    expect(fireEvent.keyDown(items()[0]!, { key: 'Enter', repeat: true })).toBe(false);
+    expect(fireEvent.keyDown(trigger(), { key: 'Enter', repeat: true })).toBe(false);
+    expect(fireEvent.keyDown(field(), { key: 'Enter', repeat: true })).toBe(false);
+    expect(fireEvent.keyDown(field(), { key: 'Enter' })).toBe(true);
+  });
+
+  it('works in a drawer, and Escape leaves the drawer open', async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    const onChange = vi.fn();
+    render(
+      <Drawer open onClose={onClose} title="Package">
+        <VariableInput value="" onChange={onChange} placeholder="url" />
+      </Drawer>,
+    );
+    await user.click(field());
+    await openByKeys(user);
+    expect(items()[0]).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+    await user.keyboard('{Enter}{Enter}');
+    expect(onChange).toHaveBeenCalledWith('{{org.name}}');
+    expect(field()).toHaveFocus();
   });
 
   it('Escape closes the menu and not the dialog', async () => {
