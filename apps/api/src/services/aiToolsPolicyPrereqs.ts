@@ -28,7 +28,7 @@ import {
   backupProfileSelectionsSchema,
 } from '@breeze/shared/validators';
 import { canManagePartnerWidePolicies } from './partnerWideAccess';
-import { schedulePatchComplianceMarks } from './patchCompliance/marks';
+import { ringEditMovesDevices, schedulePatchComplianceMarks } from './patchCompliance/marks';
 import {
   auditSoftwarePolicyToolEvent,
   auditToolDisarmCancel,
@@ -505,7 +505,7 @@ export function registerPolicyPrereqTools(aiTools: Map<string, AiTool>): void {
           .update(patchPolicies)
           .set(updates)
           .where(and(eq(patchPolicies.id, existing.id), eq(patchPolicies.kind, 'ring')));
-        schedulePatchComplianceMarks({ kind: 'ring', ringId: existing.id });
+        if (ringEditMovesDevices(existing, updates)) schedulePatchComplianceMarks({ kind: 'ring', ringId: existing.id });
         return JSON.stringify({ success: true, message: `Update ring "${existing.name}" updated` });
       }
 

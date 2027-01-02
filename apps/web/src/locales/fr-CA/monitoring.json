@@ -531,6 +531,8 @@
     "title": "Règles d’alerte héritées",
     "description": "Règles d’alerte autonomes qui ne sont pas gérées par un moniteur. Convertissez-les pour regrouper réponses, livraison et escalade en un seul endroit.",
     "empty": "Aucune règle d’alerte autonome n’a besoin d’être convertie.",
+    "object": "règles d’alerte héritées",
+    "searchScope": "Rechercher des règles d’alerte par nom, modèle ou organisation",
     "columns": {
       "name": "Nom",
       "template": "Modèle",
@@ -545,6 +547,8 @@
       "device": "Appareil"
     },
     "convert": "Convertir en moniteur",
+    "convertNamed": "Convertir en moniteur : {{name}}",
+    "partnerWideLocked": "Cette règle s’applique à toutes les organisations. Seule une personne ayant accès à toutes peut la convertir.",
     "converted": "Convertie",
     "notConvertible": "Les conditions de cette règle ne peuvent pas être exprimées comme un seul moniteur.",
     "systemManaged": "Règle gérée par le système. Breeze déclenche cette alerte lui-même, il n'y a donc rien à convertir.",
@@ -554,9 +558,17 @@
     },
     "truncated": "Certaines règles ne sont pas affichées. Convertissez les règles affichées ici, puis rouvrez cette liste pour voir les autres."
   },
+  "ruleLists": {
+    "filterNotHere": "Cette liste ne peut être filtrée que par une gravité et un statut à la fois.",
+    "cut": "Les alertes intégrées ne sont pas toutes affichées. Sélectionnez une organisation pour voir toutes les siennes.",
+    "noneInPart": "Aucune des règles lues ne correspond. Les règles n’ont pas toutes été lues.",
+    "sortCut": "Seule une partie des règles a été lue; elles ne peuvent donc pas être triées."
+  },
   "builtInRules": {
     "title": "Alertes intégrées",
     "description": "Alertes que Breeze déclenche lui-même. Désactivez-en une pour arrêter cette alerte pour son organisation; les alertes déjà ouvertes le restent jusqu'à ce que vous les résolviez.",
+    "object": "alertes intégrées",
+    "searchScope": "Rechercher des alertes intégrées par nom ou organisation",
     "columns": {
       "name": "Nom",
       "organization": "Organisation",

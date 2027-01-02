@@ -29,7 +29,7 @@ import {
   devices,
   organizations,
 } from '../db/schema';
-import { devicePolicyCacheOrg, readDevicePolicyCache, writeDevicePolicyCache } from './devicePolicyCache';
+import { devicePolicyCacheOrg, readDevicePolicyCache, writeDeferredDevicePolicyCache, writeDevicePolicyCache } from './devicePolicyCache';
 import { policyOwnershipCondition } from './configPolicyOwnership';
 import {
   brandingScopeId,
@@ -506,7 +506,7 @@ export async function buildHelperConfigUpdate(
     if (!opts?.skipCacheWrite) {
       const disabled = settings;
       runAfterDbContextCommit('cache-disabled-helper-settings', () =>
-        writeDevicePolicyCache('helper', deviceId, cacheOrgId, disabled, HELPER_CACHE_TTL_SECONDS));
+        writeDeferredDevicePolicyCache('helper', deviceId, cacheOrgId, disabled, HELPER_CACHE_TTL_SECONDS));
     }
   } else if (!opts?.skipCacheWrite) {
     await writeDevicePolicyCache('helper', deviceId, cacheOrgId, settings, HELPER_CACHE_TTL_SECONDS);

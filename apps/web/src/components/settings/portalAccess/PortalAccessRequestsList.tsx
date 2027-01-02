@@ -9,7 +9,9 @@ import { usePermissions } from '@/lib/permissions';
 import { showToast } from '../../shared/Toast';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import { focusLost } from '../../shared/overlayFocus';
+import { CardActions, CardField, DataCard, ResponsiveTable } from '../../shared/ResponsiveTable';
 import { ListPager } from '../../shared/list/ListPager';
+import { ListSortSelect } from '../../shared/list/ListSortSelect';
 import { SortableTh } from '../../shared/SortableTh';
 import { useSortedPages } from '../useSortedPages';
 import type {
@@ -60,6 +62,10 @@ const DECIDE_BATCH = 100;
 
 const base = (orgId: string) => `/orgs/organizations/${orgId}/portal-access-requests`;
 const NONE: PortalAccessRequestListItem[] = [];
+const TABLE = 'portal-access-request';
+const CARD = 'portal-access-request-card';
+/** W6 D11 / W7 D8: approve would be refused, so it is off with the reason shown. */
+const domainUnverified = (r: PortalAccessRequestListItem) => (r.source === 'self' || r.source === 'google') && r.domainVerified === false;
 const unauthorized = () => void navigateTo('/login', { replace: true });
 
 export function PortalAccessRequestsList({ orgId, onChanged }: { orgId: string; onChanged?: () => void }) {
@@ -131,6 +137,7 @@ export function PortalAccessRequestsList({ orgId, onChanged }: { orgId: string; 
   const takeOut = (ids: string[]) => {
     tookOut.current = true;
     setRequests((shown) => shown && shown.filter((r) => !ids.includes(r.id)));
+    setSelected((prev) => new Set([...prev].filter((id) => !ids.includes(id))));
   };
   useEffect(() => {
     if (!tookOut.current) return;
@@ -263,6 +270,84 @@ export function PortalAccessRequestsList({ orgId, onChanged }: { orgId: string; 
     return next;
   });
 
+  const labels = {
+    person: t('portalAccessRequests.columns.person'),
+    source: t('portalAccessRequests.columns.source'),
+    requested: t('portalAccessRequests.columns.requested'),
+  };
+  // The table and the phone cards draw the same parts; `ids` keeps their test ids and element ids apart.
+  const selectAll = (
+    <input
+      type="checkbox"
+      aria-label={t('portalAccessRequests.selectAll')}
+      checked={allSelected}
+      onChange={() => setSelected(allSelected ? new Set() : new Set(requests.map((r) => r.id)))}
+    />
+  );
+  const tickBox = (r: PortalAccessRequestListItem) => (
+    <input
+      type="checkbox"
+      aria-label={t('portalAccessRequests.selectOne', { email: r.email })}
+      checked={selected.has(r.id)}
+      onChange={() => toggle(r.id)}
+    />
+  );
+  const person = (r: PortalAccessRequestListItem, ids: string) => (
+    <>
+      <div>{r.email}</div>
+      {r.name && <div className="text-xs text-muted-foreground">{r.name}</div>}
+      {r.accountExists && (
+        <div className="text-xs text-amber-600">{t('portalAccessRequests.accountExists')}</div>
+      )}
+      {domainUnverified(r) && (
+        <div className="mt-1">
+          <span
+            data-testid="access-request-domain-unverified"
+            className="inline-flex rounded-full bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-300"
+          >
+            {t('portalAccessRequests.domainUnverified')}
+          </span>
+          <div id={`${ids}-domain-reason-${r.id}`} className="mt-1 text-xs text-muted-foreground">
+            {t('portalAccessRequests.domainUnverifiedReason')}
+          </div>
+        </div>
+      )}
+      {rowErrors[r.id] && (
+        <span
+          role="status"
+          data-testid={`${ids}-error-${r.id}`}
+          className="mt-1 inline-flex rounded-full bg-destructive/10 px-2 py-0.5 text-xs font-medium text-destructive"
+        >
+          {t(/* i18n-dynamic */ rowErrors[r.id])}
+        </span>
+      )}
+    </>
+  );
+  const decisions = (r: PortalAccessRequestListItem, ids: string) => (
+    <>
+      <button
+        type="button"
+        data-testid={`${ids}-approve-${r.id}`}
+        disabled={busy || r.accountExists || domainUnverified(r)}
+        title={domainUnverified(r) ? t('portalAccessRequests.domainUnverifiedReason') : undefined}
+        aria-describedby={domainUnverified(r) ? `${ids}-domain-reason-${r.id}` : undefined}
+        onClick={() => void decideOne(r, 'approve')}
+        className="rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted/50 disabled:opacity-50"
+      >
+        {t('portalAccessRequests.actions.approve')}
+      </button>
+      <button
+        type="button"
+        data-testid={`${ids}-deny-${r.id}`}
+        disabled={busy}
+        onClick={() => setDenyTarget({ kind: 'one', request: r })}
+        className="rounded-md border px-2 py-1 text-xs font-medium text-red-600 hover:bg-red-500/10 disabled:opacity-50"
+      >
+        {t('portalAccessRequests.actions.deny')}
+      </button>
+    </>
+  );
+
   return (
     <section id="portal-access-requests" data-testid="portal-access-requests" className="space-y-3 rounded-md border bg-muted/20 p-4">
       <div>
@@ -318,99 +403,69 @@ export function PortalAccessRequestsList({ orgId, onChanged }: { orgId: string; 
         </p>
       )}
 
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b text-left text-xs text-muted-foreground">
-              {mayDecide && <th className="w-8 py-2">
-                <input
-                  type="checkbox"
-                  aria-label={t('portalAccessRequests.selectAll')}
-                  checked={allSelected}
-                  onChange={() => setSelected(allSelected ? new Set() : new Set(requests.map((r) => r.id)))}
-                />
-              </th>}
-              {header('person', t('portalAccessRequests.columns.person'))}
-              {header('source', t('portalAccessRequests.columns.source'))}
-              {header('requested', t('portalAccessRequests.columns.requested'))}
-              {mayDecide && <th className="sticky right-0 bg-card py-2 font-medium"><span className="sr-only">{t('common:labels.actions')}</span></th>}
-            </tr>
-          </thead>
-          <tbody>
-            {list.pageRows.map((r) => {
-              // W6 D11 / W7 D8: approve would be refused, so it is off with the reason shown.
-              const domainUnverified = (r.source === 'self' || r.source === 'google') && r.domainVerified === false;
-              return (
+      <ResponsiveTable
+        variant="flat"
+        table={(
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b text-left text-xs text-muted-foreground">
+                {mayDecide && <th className="w-8 py-2">{selectAll}</th>}
+                {header('person', labels.person)}
+                {header('source', labels.source)}
+                {header('requested', labels.requested)}
+                {mayDecide && <th className="sticky right-0 bg-card py-2 font-medium"><span className="sr-only">{t('common:labels.actions')}</span></th>}
+              </tr>
+            </thead>
+            <tbody>
+              {list.pageRows.map((r) => (
                 <tr key={r.id} data-testid={`portal-access-request-row-${r.id}`} className="border-b last:border-0 align-top">
-                  {mayDecide && <td className="py-2">
-                    <input
-                      type="checkbox"
-                      aria-label={t('portalAccessRequests.selectOne', { email: r.email })}
-                      checked={selected.has(r.id)}
-                      onChange={() => toggle(r.id)}
-                    />
-                  </td>}
-                  <td className="py-2 pr-4">
-                    <div>{r.email}</div>
-                    {r.name && <div className="text-xs text-muted-foreground">{r.name}</div>}
-                    {r.accountExists && (
-                      <div className="text-xs text-amber-600">{t('portalAccessRequests.accountExists')}</div>
-                    )}
-                    {domainUnverified && (
-                      <div className="mt-1">
-                        <span
-                          data-testid="access-request-domain-unverified"
-                          className="inline-flex rounded-full bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-300"
-                        >
-                          {t('portalAccessRequests.domainUnverified')}
-                        </span>
-                        <div id={`portal-access-request-domain-reason-${r.id}`} className="mt-1 text-xs text-muted-foreground">
-                          {t('portalAccessRequests.domainUnverifiedReason')}
-                        </div>
-                      </div>
-                    )}
-                    {rowErrors[r.id] && (
-                      <span
-                        role="status"
-                        data-testid={`portal-access-request-error-${r.id}`}
-                        className="mt-1 inline-flex rounded-full bg-destructive/10 px-2 py-0.5 text-xs font-medium text-destructive"
-                      >
-                        {t(/* i18n-dynamic */ rowErrors[r.id])}
-                      </span>
-                    )}
-                  </td>
+                  {mayDecide && <td className="py-2">{tickBox(r)}</td>}
+                  <td className="py-2 pr-4">{person(r, TABLE)}</td>
                   <td className="py-2 pr-4" data-testid={`portal-access-request-source-${r.id}`}>{sourceLabel(r)}</td>
                   <td className="whitespace-nowrap py-2 pr-4">{formatDate(r.lastRequestedAt)}</td>
                   {mayDecide && <td className="sticky right-0 bg-card py-2 pl-2">
-                    <div className="flex flex-col items-end justify-end gap-2 sm:flex-row sm:items-start">
-                      <button
-                        type="button"
-                        data-testid={`portal-access-request-approve-${r.id}`}
-                        disabled={busy || r.accountExists || domainUnverified}
-                        title={domainUnverified ? t('portalAccessRequests.domainUnverifiedReason') : undefined}
-                        aria-describedby={domainUnverified ? `portal-access-request-domain-reason-${r.id}` : undefined}
-                        onClick={() => void decideOne(r, 'approve')}
-                        className="rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted/50 disabled:opacity-50"
-                      >
-                        {t('portalAccessRequests.actions.approve')}
-                      </button>
-                      <button
-                        type="button"
-                        data-testid={`portal-access-request-deny-${r.id}`}
-                        disabled={busy}
-                        onClick={() => setDenyTarget({ kind: 'one', request: r })}
-                        className="rounded-md border px-2 py-1 text-xs font-medium text-red-600 hover:bg-red-500/10 disabled:opacity-50"
-                      >
-                        {t('portalAccessRequests.actions.deny')}
-                      </button>
-                    </div>
+                    <div className="flex items-start justify-end gap-2">{decisions(r, TABLE)}</div>
                   </td>}
                 </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+              ))}
+            </tbody>
+          </table>
+        )}
+        cards={(
+          <>
+            {!hasMore && (
+              <ListSortSelect
+                {...list.sortSelect}
+                options={(['person', 'source', 'requested'] as const).map((key) => ({ key, label: labels[key] }))}
+              />
+            )}
+            {mayDecide && (
+              <label className="flex min-h-11 items-center gap-3 px-4 text-sm">
+                {selectAll}
+                <span aria-hidden="true">{t('portalAccessRequests.selectAll')}</span>
+              </label>
+            )}
+            <ul role="list" className="space-y-2">
+              {list.pageRows.map((r) => (
+                <li key={r.id} data-testid={`${CARD}-${r.id}`}>
+                  <DataCard>
+                    <div className="flex items-start gap-3">
+                      {/* A finger needs 40 px: the area goes past the box, over the padding of the card. */}
+                      {mayDecide && <label className="relative mt-0.5 shrink-0 before:absolute before:-inset-3 before:content-['']">{tickBox(r)}</label>}
+                      <div className="min-w-0 flex-1 break-words">{person(r, CARD)}</div>
+                    </div>
+                    <div className="mt-2 space-y-1">
+                      <CardField label={labels.source}>{sourceLabel(r)}</CardField>
+                      <CardField label={labels.requested}>{formatDate(r.lastRequestedAt)}</CardField>
+                    </div>
+                    {mayDecide && <CardActions className="flex flex-wrap justify-end gap-2">{decisions(r, CARD)}</CardActions>}
+                  </DataCard>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      />
       {list.pager && <ListPager {...list.pager} />}
 
       <ConfirmDialog

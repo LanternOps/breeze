@@ -485,7 +485,7 @@ export function buildConditionSQL(condition: FilterCondition): SQL<unknown> {
     const known = pgEnumValuesForField(field);
     const message = known && unknownEnumValueMessage(field, known, operator, value);
     if (message) throw new FilterValueError(message);
-    return applyOperator(fieldInfo.computed, operator, value);
+    return applyOperator(dayCountSql(field, operator, fieldInfo.computed), operator, value);
   }
   // #14329: ILIKE has no operator for a text[] column (Postgres 42883).
   if (field === 'tags' && operator === 'contains') {
@@ -945,6 +945,17 @@ function unreadableColumnValueMessage(field: string, operator: FilterOperator, v
   const at = unread;
   if (at < 0) return null;
   return `${field} ${operator} takes ${VALUE_KIND_TEXT[kind]}; ${shownValue(scalars[at] ?? null)} is not one`;
+}
+
+/**
+ * A day count is a fraction (27 minutes are 0.019 days), so "is 3" would match
+ * almost nothing: for "is" and "is not" it counts whole days (#16141). The other
+ * operators keep the fraction: "over 7" holds from the first moment after 7 days.
+ */
+export function dayCountSql(field: string, operator: FilterOperator, days: SQL<unknown>): SQL<unknown> {
+  return (field === 'daysSinceLastSeen' || field === 'daysSinceEnrolled') && (operator === 'equals' || operator === 'notEquals')
+    ? sql`FLOOR(${days})`
+    : days;
 }
 
 // Build a SQL predicate applying an operator to a column expression. The
