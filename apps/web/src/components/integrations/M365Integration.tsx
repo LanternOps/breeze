@@ -487,7 +487,7 @@ function M365ConnectionCard({
                 id={`${fieldId}-tenant-hint`}
                 data-testid="m365-tenant-id-hint"
                 role="alert"
-                className="mt-1 text-xs text-red-600"
+                className="mt-1 text-xs text-destructive-ink"
               >
                 {t("m365Integration.tenantIdGuidHint")}
               </p>
@@ -599,12 +599,12 @@ function M365ConnectionCard({
             </button>
           )}
           {saveState.status === "saved" && (
-            <span className="text-sm text-emerald-600">
+            <span className="text-sm text-success-ink">
               {saveState.message}
             </span>
           )}
           {saveState.status === "error" && (
-            <span className="inline-flex items-center gap-1 text-sm text-red-600">
+            <span className="inline-flex items-center gap-1 text-sm text-destructive-ink">
               <AlertTriangle className="h-4 w-4" /> {saveState.message}
             </span>
           )}

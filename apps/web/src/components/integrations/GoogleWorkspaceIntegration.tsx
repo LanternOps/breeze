@@ -497,12 +497,12 @@ function GoogleWorkspaceCard({ orgId }: { orgId: string | null }) {
             </button>
           )}
           {saveState.status === "saved" && (
-            <span className="text-sm text-emerald-600">
+            <span className="text-sm text-success-ink">
               {saveState.message}
             </span>
           )}
           {saveState.status === "error" && (
-            <span className="inline-flex items-center gap-1 text-sm text-red-600">
+            <span className="inline-flex items-center gap-1 text-sm text-destructive-ink">
               <AlertTriangle className="h-4 w-4" /> {saveState.message}
             </span>
           )}

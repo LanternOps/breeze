@@ -652,7 +652,7 @@ export default function AccountingMappingWorkbench({
           {!savedIncomeAccountRef && (
             <p
               data-testid={`${provider}-income-account-required`}
-              className="mt-2 text-amber-700"
+              className="mt-2 text-warning-ink"
             >
               {t("accountingMapping.incomeAccountRequired", { provider: providerName })}
             </p>

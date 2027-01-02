@@ -681,9 +681,9 @@ export default function Pax8Integration() {
     integration?.lastSyncStatus === "failed";
   const syncStatusColor =
     integration?.lastSyncStatus === "success"
-      ? "text-emerald-600"
+      ? "text-success-ink"
       : lastSyncFailed
-        ? "text-red-600"
+        ? "text-destructive-ink"
         : "text-muted-foreground";
   const syncStatusLabel = (() => {
     const status = integration?.lastSyncStatus;
@@ -780,7 +780,7 @@ export default function Pax8Integration() {
               {t("pax8Integration.clientID")}
               {integration?.hasClientId && (
                 <span
-                  className="ml-1 inline-flex items-center gap-1 text-xs text-emerald-600"
+                  className="ml-1 inline-flex items-center gap-1 text-xs text-success-ink"
                   data-testid="pax8-has-client-id"
                 >
                   <CheckCircle2 className="h-3 w-3" />{" "}
@@ -808,7 +808,7 @@ export default function Pax8Integration() {
               {t("pax8Integration.clientSecret")}
               {integration?.hasClientSecret && (
                 <span
-                  className="ml-1 inline-flex items-center gap-1 text-xs text-emerald-600"
+                  className="ml-1 inline-flex items-center gap-1 text-xs text-success-ink"
                   data-testid="pax8-has-client-secret"
                 >
                   <CheckCircle2 className="h-3 w-3" />{" "}
@@ -857,7 +857,7 @@ export default function Pax8Integration() {
               </span>{" "}
               {integration?.hasWebhookSecret && (
                 <span
-                  className="ml-1 inline-flex items-center gap-1 text-xs text-emerald-600"
+                  className="ml-1 inline-flex items-center gap-1 text-xs text-success-ink"
                   data-testid="pax8-has-webhook-secret"
                 >
                   <CheckCircle2 className="h-3 w-3" />{" "}
@@ -946,7 +946,7 @@ export default function Pax8Integration() {
           )}
           {testResult && (
             <span
-              className={`inline-flex items-center gap-1 text-sm ${testResult.ok ? "text-emerald-600" : "text-red-600"}`}
+              className={`inline-flex items-center gap-1 text-sm ${testResult.ok ? "text-success-ink" : "text-destructive-ink"}`}
               data-testid="pax8-test-result"
             >
               {testResult.ok ? (
@@ -991,7 +991,7 @@ export default function Pax8Integration() {
               <div className="flex justify-between gap-4 text-muted-foreground">
                 <span>{t("pax8Integration.lastError")}</span>
                 <span
-                  className="text-right text-red-600"
+                  className="text-right text-destructive-ink"
                   data-testid="pax8-sync-error"
                 >
                   {integration.lastSyncError}

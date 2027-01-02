@@ -44,7 +44,7 @@ describe('no box of an integration card stays bright in the dark theme', () => {
 const COLOURED_TEXT = /(?:^|\s)text-(?:[a-z]+-\d00|success|warning|destructive)(?:-ink)?(?=\s|$)/;
 /** An icon and a large number are measured by the 3:1 rule, not here. */
 const LARGE = /(?:^|\s)(?:h-\d(?:\.5)? w-\d|text-2xl)/;
-const coloured = ['AccountingCustomerImport.tsx'].flatMap((file) => classesOf(file)
+const coloured = FILES.flatMap((file) => classesOf(file)
   .filter((classes) => COLOURED_TEXT.test(classes) && !LARGE.test(classes))
   .map((classes): [string, string] => [file, classes]));
 

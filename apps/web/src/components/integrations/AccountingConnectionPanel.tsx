@@ -655,7 +655,7 @@ export default function AccountingConnectionPanel({ provider, onConnectionChange
           </p>
           {needsReauth && status?.lastError && (
             <p
-              className="mt-2 text-xs text-amber-700"
+              className="mt-2 text-xs text-warning-ink"
               data-testid={`${provider}-last-error`}
             >
               {status.lastError}
@@ -945,7 +945,7 @@ export default function AccountingConnectionPanel({ provider, onConnectionChange
               the `needsReauth` block above. */}
           {(caps.paymentPull || caps.paymentPush) && status.lastError && (
             <p
-              className="text-xs text-amber-700"
+              className="text-xs text-warning-ink"
               data-testid={`${provider}-reconcile-last-error`}
             >
               {status.lastError}

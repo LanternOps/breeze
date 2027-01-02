@@ -824,7 +824,7 @@ export default function SecurityIntegration() {
             {/* There before its text, or a screen reader may miss it. */}
             <span
               role="status"
-              className={`text-sm empty:sr-only ${saveState.status === "error" ? "text-red-600" : "text-emerald-600"}`}
+              className={`text-sm empty:sr-only ${saveState.status === "error" ? "text-destructive-ink" : "text-success-ink"}`}
               data-testid="s1-save-message"
             >
               {saveState.message}
@@ -1090,7 +1090,7 @@ function Metric({
   warn?: boolean;
   danger?: boolean;
 }) {
-  const color = warn ? (danger ? "text-red-600" : "text-amber-600") : "";
+  const color = warn ? (danger ? "text-destructive-ink" : "text-warning-ink") : "";
   return (
     <div>
       <p className={`text-2xl font-bold ${color}`}>{value}</p>

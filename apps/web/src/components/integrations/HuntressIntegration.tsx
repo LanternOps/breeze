@@ -942,7 +942,7 @@ export default function HuntressIntegration() {
                 {t("huntressIntegration.copyTheAPIKeyAndAPISecretFrom")}
               </p>
               {credentialPairError && (
-                <p className="mt-1 text-xs text-red-600">
+                <p className="mt-1 text-xs text-destructive-ink">
                   {credentialPairError}
                 </p>
               )}
@@ -1049,14 +1049,14 @@ export default function HuntressIntegration() {
             {/* There before its text, or a screen reader may miss it. */}
             <span
               role="status"
-              className={`text-sm empty:sr-only ${saveState.status === "error" ? "text-red-600" : "text-emerald-600"}`}
+              className={`text-sm empty:sr-only ${saveState.status === "error" ? "text-destructive-ink" : "text-success-ink"}`}
               data-testid="huntress-save-message"
             >
               {saveState.message}
             </span>
             <span
               role="status"
-              className={`text-sm empty:sr-only ${syncState.status === "error" ? "text-red-600" : syncState.status === "warning" ? "text-amber-600" : "text-emerald-600"}`}
+              className={`text-sm empty:sr-only ${syncState.status === "error" ? "text-destructive-ink" : syncState.status === "warning" ? "text-warning-ink" : "text-success-ink"}`}
               data-testid="huntress-sync-message"
             >
               {syncState.message}
@@ -1228,7 +1228,7 @@ export default function HuntressIntegration() {
                     {t("huntressIntegration.openIncidents")}
                   </span>
                   <span
-                    className={`font-semibold ${incidents.open > 0 ? "text-red-600" : ""}`}
+                    className={`font-semibold ${incidents.open > 0 ? "text-destructive-ink" : ""}`}
                   >
                     {incidents.open}
                   </span>
@@ -1609,7 +1609,7 @@ function Metric({
 }) {
   return (
     <div>
-      <p className={`text-2xl font-bold ${warn ? "text-amber-600" : ""}`}>
+      <p className={`text-2xl font-bold ${warn ? "text-warning-ink" : ""}`}>
         {value}
       </p>
       <p className="text-xs text-muted-foreground">{label}</p>
