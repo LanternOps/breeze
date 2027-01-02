@@ -148,12 +148,31 @@ describe.each(VENDORS)("$vendor: a row of the mapping as a card", ({ Card, prefi
     expect(screen.queryByTestId(`${prefix}-card-v-2`)).toBeNull();
     await refuse();
     expect(screen.getAllByRole("alert")).toHaveLength(1);
-    expect(screen.getByRole("alert")).toHaveTextContent("Not allowed here");
+    expect(screen.getByRole("alert")).toHaveTextContent("Vendor 1: Not allowed here");
     h.fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => (url === map ? json({ data: {} }) : base(url, init)));
     fireEvent.change(screen.getByRole("combobox", { name: "Sort by" }), { target: { value: "agents:asc" } });
     expect(card(2).getByRole("alert")).toBeInTheDocument();
     fireEvent.click(card(2).getByRole("button", { name: /^save/i }));
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  });
+
+  it("says nothing of a failure when the list says that it was mapped after all", async () => {
+    const base = h.fetchWithAuth.getMockImplementation()!;
+    h.fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === map) return { ...json({ error: "Not allowed here" }), ok: false, status: 500 } as Response;
+      const res = await base(url, init);
+      if (url !== "/huntress/organizations" && url !== "/s1/sites") return res;
+      const body = await res.json();
+      const sent = h.fetchWithAuth.mock.calls.some(([path]) => path === map);
+      return json({ ...body, data: body.data.map((row: object, n: number) => (sent && n === 1 ? { ...row, mappedOrgId: "o-2", mappedOrgName: "Fabrikam" } : row)) });
+    });
+    await open();
+    await mapSecond();
+    const reads = () => h.fetchWithAuth.mock.calls.filter(([path]) => path === "/huntress/organizations" || path === "/s1/sites").length;
+    await waitFor(() => expect(reads()).toBeGreaterThan(1));
+    await act(async () => {});
+    expect(card(2).getByRole("combobox")).toHaveValue("o-2");
+    expect(screen.queryByText(/Not allowed here/)).toBeNull();
   });
 
   it("says it as a message, and only so, over the question whether to move", async () => {

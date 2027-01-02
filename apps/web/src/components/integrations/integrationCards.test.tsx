@@ -377,7 +377,9 @@ describe.each(MAPPED.filter((card) => card.draft))("$vendor: looking through the
     await user.selectOptions(await field(), "org-b");
     await user.tab();
     await user.keyboard("{Enter}");
-    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "error", message: "Not this one" })));
+    // Pax8 says it by a toast, the other two in the row.
+    if (Card === Pax8Integration) await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "error", message: "Not this one" })));
+    else expect((await screen.findAllByText("Not this one")).length).toBeGreaterThan(0);
     await waitFor(() => expect(button("Save: Contoso")).toHaveAttribute("aria-disabled", "false"));
     expect(button("Save: Contoso")).toHaveFocus();
     expect((await field()).value).toBe("org-b");

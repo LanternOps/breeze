@@ -63,9 +63,9 @@ export function BlockCard({
   catalog: CatalogItem[];
   /** The items offered before a search. Only `ready` makes an empty list an answer. */
   catalogStatus: 'loading' | 'ready' | 'error';
-  /** Returns the read, so that Retry waits for it. */
   /** The catalog field opens: its items are read when the first section does. */
   onOpenCatalog: () => void;
+  /** Returns the read, so that Retry waits for it. */
   onRetryCatalog: () => Promise<void>;
   isPending: (key: string) => boolean;
   canWrite: boolean;

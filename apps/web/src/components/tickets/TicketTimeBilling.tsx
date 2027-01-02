@@ -294,8 +294,10 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
     // Applying it would prefill the rate box with another org's number under
     // another org's currency (#5321 review) — drop it instead.
     if (seq !== loadSeq.current || requested !== latestTicketId.current) return;
-    if (quiet && (!sumRes.body?.data || listRes.rows === null)) return;
     const denied = sumRes.forbidden || listRes.forbidden;
+    // A refusal is an answer: it is not asked for at every return.
+    if (denied) readAt.current = Date.now();
+    if (quiet && (!sumRes.body?.data || listRes.rows === null)) return;
     setTimeAccessDenied(denied);
     if (denied) {
       setSummary(null);

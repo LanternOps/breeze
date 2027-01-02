@@ -68,6 +68,22 @@ const CARDS: Array<[name: string, path: string, card: ReactElement, row: string,
   ['related tickets', '/tickets/tk-1/links', <TicketLinksCard ticketId="tk-1" orgId="org-1" canWrite />, 'ticket-link-row-', 'ticket-links-error', 'ticket-links-retry'],
 ];
 
+it('a person without the time entries is not asked for again at every return', async () => {
+  const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+  status = 403;
+  render(<TicketTimeBilling ticketId="tk-1" />);
+  await act(async () => {});
+  const before = reads('/tickets/tk-1/time-entries');
+  expect(before).toBeGreaterThan(0);
+  await comeBack(10);
+  expect(reads('/tickets/tk-1/time-entries')).toBe(before);
+  await comeBack(21);
+  expect(reads('/tickets/tk-1/time-entries')).toBe(before + 1);
+  await comeBack(10);
+  expect(reads('/tickets/tk-1/time-entries')).toBe(before + 1);
+  quiet.mockRestore();
+});
+
 describe.each(CARDS)('back in the window: %s', (_name, path, card, row, trouble, retry) => {
   it('shows what was added meanwhile, with one read and no loading state', async () => {
     const { container } = render(card);

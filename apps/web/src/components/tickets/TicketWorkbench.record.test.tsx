@@ -852,6 +852,22 @@ describe('the organizations', () => {
     expect(asked()).toBe(2);
   });
 
+  it('closed while they are read, the next window says it after it is there, so that it is read out', async () => {
+    organizations = () => new Promise<Response>(() => {});
+    render(<TicketWorkbench ticketId="tk-1" assignees={[]} />);
+    await open();
+    fireEvent.click(screen.getByTestId('ticket-workbench-move-org-cancel'));
+    const changes: MutationRecord[] = [];
+    const watch = new MutationObserver((records) => changes.push(...records));
+    watch.observe(document.body, { childList: true, subtree: true });
+    await open();
+    await act(async () => {});
+    changes.push(...watch.takeRecords());
+    watch.disconnect();
+    expect(status()).toHaveTextContent('Loading…');
+    expect(changes.some((c) => c.target === status() && c.addedNodes.length > 0)).toBe(true);
+  });
+
   it('a read that fails keeps the list of the page', async () => {
     organizations = () => json({}, 500);
     render(<TicketWorkbench ticketId="tk-1" assignees={[]} />);

@@ -586,7 +586,8 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
       .then((rows) => { if (current) setReadOrgs(rows.filter((o) => o.id && o.name)); })
       .catch(() => { /* degrade gracefully */ })
       .finally(() => { if (current) setReadingOrgs(false); });
-    return () => { current = false; };
+    // Closed meanwhile: the next window starts with an empty status and then says it.
+    return () => { current = false; setReadingOrgs(false); };
   }, [readOrgsFor]);
   // While it is read nothing older is offered: a chosen organization could be gone from the new list.
   const orgsToMoveTo = useMemo<OrgOption[]>(

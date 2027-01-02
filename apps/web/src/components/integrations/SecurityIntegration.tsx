@@ -199,7 +199,7 @@ export default function SecurityIntegration() {
     {},
   );
   /** By what was to be mapped; two can be saved at the same time. */
-  const [mappingErrors, setMappingErrors] = useState<ReadonlyMap<string, string>>(new Map());
+  const [mappingErrors, setMappingErrors] = useState<ReadonlyMap<string, { message: string; orgId: string | null }>>(new Map());
   /** The question stands over the list and would hide what is said there. */
   const questionOpen = useRef(false);
 
@@ -549,6 +549,7 @@ export default function SecurityIntegration() {
       setSyncState({ status: "idle" });
       setIntegration(null);
       setSites([]);
+      setMappingErrors(new Map());
       await load(true);
     } catch (err) {
       setDisconnectOpen(false);
@@ -585,7 +586,7 @@ export default function SecurityIntegration() {
         await fetchStatus();
         return true;
       } catch (err) {
-        if (inRow && err instanceof ActionError) setMappingErrors((errors) => new Map([...errors, [s1SiteId, err.message]]));
+        if (inRow && err instanceof ActionError) setMappingErrors((errors) => new Map([...errors, [s1SiteId, { message: err.message, orgId }]]));
         handleActionError(
           err,
           t("securityIntegration.failedToMapTheSentinelOneSite"),
@@ -687,6 +688,11 @@ export default function SecurityIntegration() {
       </div>
     </>
   );
+  /** Nothing once the list says that it was done after all. */
+  const errorOf = (row: SiteRow) => {
+    const failed = mappingErrors.get(row.s1SiteId);
+    return failed && failed.orgId !== row.mappedOrgId ? failed.message : undefined;
+  };
   const siteOrg = (site: SiteRow, testId: string) => (
     <>
     <MappingOrgField
@@ -699,13 +705,13 @@ export default function SecurityIntegration() {
       onSave={(orgId) => mappingMove.ask(asThing(site), orgId)}
       testId={testId}
     />
-    {mappingErrors.has(site.s1SiteId) && (
-      <p role="alert" className="mt-1 text-xs text-destructive-ink" data-testid={`${testId}-error`}>{mappingErrors.get(site.s1SiteId)}</p>
+    {errorOf(site) && (
+      <p role="alert" className="mt-1 text-xs text-destructive-ink" data-testid={`${testId}-error`}>{errorOf(site)}</p>
     )}
     </>
   );
   /** A search or another page can take the row away meanwhile: then it is said above the list. */
-  const errorsWithoutRow = [...mappingErrors].filter(([id]) => !siteList.pageRows.some((row) => row.s1SiteId === id));
+  const errorsWithoutRow = sites.filter((row) => errorOf(row) && !siteList.pageRows.includes(row));
   const siteStatus = (site: SiteRow) =>
     mappingMove.busy(site.s1SiteId) ? (
       <Loader2 className="inline h-4 w-4 animate-spin text-muted-foreground" />
@@ -1032,7 +1038,7 @@ export default function SecurityIntegration() {
               className={`mt-4 rounded-md border p-3 text-sm ${CHIP_TONE.danger}`}
               data-testid="s1-mapping-error"
             >
-              {errorsWithoutRow.map(([id, message]) => <p key={id}>{message}</p>)}
+              {errorsWithoutRow.map((row) => <p key={row.s1SiteId}>{asThing(row).name}: {errorOf(row)}</p>)}
             </div>
           )}
 
