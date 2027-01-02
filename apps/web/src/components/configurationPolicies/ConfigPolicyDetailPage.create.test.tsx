@@ -393,7 +393,7 @@ describe('owner default and the Managed-by line (C2)', () => {
     await renderCreate();
     const select = screen.getByTestId('config-policy-managed-by-select');
     expect(select).toHaveValue('org-a');
-    expect(screen.queryByTestId('config-policy-managed-by-msp')).toBeNull();
+    expect(select.querySelector('option[value="__msp__"]')).toBeNull();
     expect(screen.queryByTestId('config-policy-owner-trade')).toBeNull();
     fireEvent.change(screen.getByTestId('config-policy-create-name'), { target: { value: 'Front desk' } });
     fireEvent.click(screen.getByTestId('config-policy-rail-tab-patch'));
@@ -432,6 +432,32 @@ describe('owner default and the Managed-by line (C2)', () => {
     fireEvent.click(await screen.findByTestId('patch-save'));
     await waitFor(() => expect(writes().length).toBeGreaterThan(0));
     expect(writes()[0].body).toEqual({ name: 'Ours', status: 'inactive', orgId: 'org-b' });
+  });
+
+  it('finds one of more than ten organizations by its name', async () => {
+    useOrgStore.setState({ organizations: Array.from({ length: 12 }, (_, i) => ({ id: `org-${i}`, name: `Customer ${i}` })) as never });
+    await renderCreate();
+    const field = screen.getByLabelText('Managed by');
+    expect(field.tagName).toBe('BUTTON');
+    fireEvent.click(field);
+    fireEvent.change(screen.getByTestId('config-policy-managed-by-select-search'), { target: { value: 'customer 7' } });
+    fireEvent.keyDown(screen.getByTestId('config-policy-managed-by-select-search'), { key: 'Enter' });
+    expect(field).toHaveTextContent('Customer 7');
+    expect(screen.queryByTestId('config-policy-owner-trade')).toBeNull();
+    fireEvent.click(field);
+    fireEvent.click(screen.getByTestId('config-policy-managed-by-select-option-__msp__'));
+    expect(screen.getByTestId('config-policy-owner-trade')).toBeInTheDocument();
+  });
+
+  it('joins the refusal to the field', async () => {
+    authState.user = { permissions: [{ resource: 'devices', action: 'write' }], canManagePartnerWide: false };
+    useOrgStore.setState({ currentOrgId: null });
+    await renderCreate();
+    fireEvent.change(screen.getByTestId('config-policy-create-name'), { target: { value: 'Front desk' } });
+    fireEvent.click(screen.getByTestId('config-policy-activate'));
+    const error = await screen.findByTestId('config-policy-owner-error');
+    expect(screen.getByLabelText('Managed by')).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByLabelText('Managed by')).toHaveAccessibleDescription(error.textContent!);
   });
 
   it('a full-access partner can choose one organization instead', async () => {

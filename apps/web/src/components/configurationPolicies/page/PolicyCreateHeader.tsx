@@ -3,14 +3,16 @@ import { useTranslation } from 'react-i18next';
 import { Info, Lock, Play } from 'lucide-react';
 import { i18n } from '@/lib/i18n';
 import StartFrom, { eligibleParentsUrl } from '../ConfigPolicyCreatePage';
+import { OrgChoice, type OrgChoiceOption } from '../../shared/OrgChoice';
 import { PageHeader } from '../../shared/PageHeader';
+import { useOrgStore } from '../../../stores/orgStore';
 import { offersMspOwner, offersOrgChoice } from './policyOwner';
 import type { PolicyDraftApi } from './usePolicyDraft';
 
 type PolicyCreateHeaderProps = {
   draft: PolicyDraftApi;
   /** The organizations the caller can access (org switcher's list). */
-  organizations: { id: string; name: string }[];
+  organizations: OrgChoiceOption[];
   /** Opens the Applies-to decision (Activate, or Don't apply yet). */
   onActivate: () => void;
 };
@@ -84,6 +86,7 @@ function DraftLockedLine({ draft, focusFields }: { draft: PolicyDraftApi; focusF
 export default function PolicyCreateHeader({ draft, organizations, onActivate }: PolicyCreateHeaderProps) {
   useTranslation(['policies', 'common']);
   const { kind, draft: d, nameError, ownerError } = draft;
+  const organizationsReading = useOrgStore((s) => !s.organizationsLoaded && !s.error);
   const mspOffered = offersMspOwner(kind);
   const orgChoice = offersOrgChoice(kind);
   const ownerOrgId = d.owner.kind === 'org' ? d.owner.orgId : null;
@@ -154,33 +157,22 @@ export default function PolicyCreateHeader({ draft, organizations, onActivate }:
 
         <div className="space-y-1" data-testid="config-policy-managed-by-line">
           {orgChoice ? (
-            <>
-              <label htmlFor="config-policy-managed-by-select" className="text-sm font-medium">
-                {i18n.t('policies:configurationPolicies.policyCreate.managedByLabel')}
-              </label>
-              <select
+            <div className="sm:w-80">
+              <OrgChoice
                 id="config-policy-managed-by-select"
-                data-testid="config-policy-managed-by-select"
+                label={i18n.t('policies:configurationPolicies.policyCreate.managedByLabel')}
+                labelClassName="text-sm font-medium"
+                options={organizations}
+                first={mspOffered ? { id: MSP_VALUE, name: i18n.t('policies:configurationPolicies.policyCreate.managedByMspOption') } : undefined}
+                unchosen={i18n.t('policies:configurationPolicies.policyCreate.chooseOrganizationOption')}
                 value={ownerValue}
-                onChange={(e) =>
-                  draft.setOwner(e.target.value === MSP_VALUE ? { kind: 'msp' } : { kind: 'org', orgId: e.target.value || null })
-                }
-                className="block h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring sm:w-80"
-              >
-                {mspOffered ? (
-                  <option value={MSP_VALUE} data-testid="config-policy-managed-by-msp">
-                    {i18n.t('policies:configurationPolicies.policyCreate.managedByMspOption')}
-                  </option>
-                ) : (
-                  <option value="">{i18n.t('policies:configurationPolicies.policyCreate.chooseOrganizationOption')}</option>
-                )}
-                {organizations.map((org) => (
-                  <option key={org.id} value={org.id}>
-                    {org.name}
-                  </option>
-                ))}
-              </select>
-            </>
+                chosenName={organizationsReading ? i18n.t('common:states.loading') : undefined}
+                busy={organizationsReading}
+                onChange={(id) => draft.setOwner(id === MSP_VALUE ? { kind: 'msp' } : { kind: 'org', orgId: id || null })}
+                invalid={Boolean(ownerError)}
+                describedBy={ownerError ? 'config-policy-owner-error' : undefined}
+              />
+            </div>
           ) : (
             <p className="text-sm" data-testid="config-policy-managed-by-fixed">
               {ownerOrgName
@@ -189,7 +181,7 @@ export default function PolicyCreateHeader({ draft, organizations, onActivate }:
             </p>
           )}
           {ownerError && (
-            <p data-testid="config-policy-owner-error" role="alert" className="text-xs text-destructive">
+            <p id="config-policy-owner-error" data-testid="config-policy-owner-error" role="alert" className="text-xs text-destructive">
               {ownerError}
             </p>
           )}
