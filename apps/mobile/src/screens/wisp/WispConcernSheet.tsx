@@ -109,6 +109,7 @@ export function WispConcernSheet({
                         testID="wisp-concern-feedback-note"
                         value={note}
                         onChangeText={setNote}
+                        accessibilityLabel="What would have been better? Optional"
                         placeholder="What would have been better? (optional)"
                         placeholderTextColor={theme.textLo}
                         editable={!busy}

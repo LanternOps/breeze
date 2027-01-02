@@ -92,6 +92,7 @@ export function FindingDismissSheet({ visible, busy, onCancel, onSubmit }: Props
                 setNotes(next);
                 if (error) setError(null);
               }}
+              accessibilityLabel="Reason for dismissing"
               placeholder="Reason"
               placeholderTextColor={theme.textLo}
               editable={!busy}

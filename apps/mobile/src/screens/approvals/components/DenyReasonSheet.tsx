@@ -58,6 +58,7 @@ export function DenyReasonSheet({ visible, onCancel, onSubmit, showsToEndUser = 
             <TextInput
               value={reason}
               onChangeText={setReason}
+              accessibilityLabel="Reason for denying"
               maxLength={DENY_REASON_MAX_LENGTH}
               placeholder="Reason"
               placeholderTextColor={theme.textLo}

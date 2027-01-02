@@ -185,6 +185,9 @@ export function Composer({ disabled, placeholder, onSend, sendBlocked, onStop, s
     voice.toggle();
   }
 
+  // Also the field's spoken name: the same words, whether or not something is typed.
+  const hint = listening ? 'Listening…' : (placeholder ?? 'Ask Breeze.');
+
   return (
     <View
       style={{
@@ -246,7 +249,8 @@ export function Composer({ disabled, placeholder, onSend, sendBlocked, onStop, s
           <TextInput
             value={text}
             onChangeText={setText}
-            placeholder={listening ? 'Listening…' : (placeholder ?? 'Ask Breeze.')}
+            placeholder={hint}
+            accessibilityLabel={hint}
             placeholderTextColor={theme.textLo}
             editable={!disabled && !listening}
             multiline

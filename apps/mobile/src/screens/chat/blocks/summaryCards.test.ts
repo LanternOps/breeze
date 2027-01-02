@@ -24,8 +24,8 @@ describe('fleet card', () => {
     expect(copy).not.toMatch(/healthy/);
   });
 
-  it('the whole fleet online is all healthy', () => {
-    expect(fleetCardState(devices(['online', 12]), 12).copy).toBe('12 devices, all healthy.');
+  it('the whole fleet online is "all online": the card knows no alerts, so never "all healthy"', () => {
+    expect(fleetCardState(devices(['online', 12]), 12).copy).toBe('12 devices · all online.');
   });
 
   it('names a device state as it is, not as an issue', () => {
@@ -42,7 +42,7 @@ describe('fleet card', () => {
   });
 
   it('never claims fewer devices than it shows', () => {
-    expect(fleetCardState(devices(['online', 5]), 0).copy).toBe('5 devices, all healthy.');
+    expect(fleetCardState(devices(['online', 5]), 0).copy).toBe('5 devices · all online.');
   });
 });
 

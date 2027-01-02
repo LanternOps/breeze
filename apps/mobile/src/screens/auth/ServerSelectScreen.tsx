@@ -207,6 +207,7 @@ export function ServerSelectScreen({ initialUrl, onSelected }: Props) {
                   <TextInput
                     value={customUrl}
                     onChangeText={setCustomUrl}
+                    accessibilityLabel="Server URL"
                     autoCapitalize="none"
                     autoCorrect={false}
                     spellCheck={false}

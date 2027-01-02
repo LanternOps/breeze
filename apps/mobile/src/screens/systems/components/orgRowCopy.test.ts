@@ -3,19 +3,19 @@ import { describe, it, expect } from 'vitest';
 import { orgRowSubtitle } from './orgRowCopy';
 
 describe('orgRowSubtitle', () => {
-  it('reads "healthy, 0 devices" for an org with no device presence', () => {
-    expect(orgRowSubtitle({ deviceCount: 0, offlineCount: 0, issueCount: 0 })).toBe('0 devices, healthy');
+  it('reads "0 devices · no issues" for an org with no device presence', () => {
+    expect(orgRowSubtitle({ deviceCount: 0, offlineCount: 0, issueCount: 0 })).toBe('0 devices · no issues');
   });
 
-  it('reads "healthy" for a single healthy device with no issues', () => {
-    expect(orgRowSubtitle({ deviceCount: 1, offlineCount: 0, issueCount: 0 })).toBe('1 device, healthy');
+  it('says "no issues" and not "healthy": a low alert may be open, and is no issue', () => {
+    expect(orgRowSubtitle({ deviceCount: 1, offlineCount: 0, issueCount: 0 })).toBe('1 device · no issues');
   });
 
-  it('pluralizes devices when healthy', () => {
-    expect(orgRowSubtitle({ deviceCount: 3, offlineCount: 0, issueCount: 0 })).toBe('3 devices, healthy');
+  it('pluralizes devices when there are no issues', () => {
+    expect(orgRowSubtitle({ deviceCount: 3, offlineCount: 0, issueCount: 0 })).toBe('3 devices · no issues');
   });
 
-  it('shows the offline count instead of "healthy" once any device is offline', () => {
+  it('shows the offline count instead of "no issues" once any device is offline', () => {
     expect(orgRowSubtitle({ deviceCount: 7, offlineCount: 2, issueCount: 0 })).toBe('7 devices · 2 offline');
   });
 

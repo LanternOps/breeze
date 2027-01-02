@@ -113,6 +113,7 @@ export function SuggestionConfirmSheet({ suggestion, timeZone, onClose, onLogged
 
         <TextInput
           style={styles.input}
+          accessibilityLabel="What did you do?"
           placeholder="What did you do?"
           placeholderTextColor={palette.dark.textLo}
           value={description}

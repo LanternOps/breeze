@@ -4,7 +4,9 @@
  * Pure module so the plural/priority rules stay unit-testable without a
  * component runtime. Offline takes priority over open issues when both are
  * present — an offline device is the more urgent signal, and showing both
- * counts in one short line reads as cluttered on a list row.
+ * counts in one short line reads as cluttered on a list row. With neither, the
+ * line says "no issues" and not "healthy": a low or info alert may be open, and
+ * those are no issues (../issueRule.ts).
  */
 export function orgRowSubtitle(input: {
   deviceCount: number;
@@ -18,5 +20,5 @@ export function orgRowSubtitle(input: {
   if (input.issueCount > 0) {
     return `${deviceLabel} · ${input.issueCount} ${input.issueCount === 1 ? 'issue' : 'issues'}`;
   }
-  return `${deviceLabel}, healthy`;
+  return `${deviceLabel} · no issues`;
 }

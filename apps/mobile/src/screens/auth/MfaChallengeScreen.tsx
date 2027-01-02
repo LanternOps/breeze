@@ -96,6 +96,10 @@ export function MfaChallengeScreen() {
     return () => clearInterval(timer);
   }, [waiting]);
 
+  useEffect(() => {
+    if (error) AccessibilityInfo.announceForAccessibility(error);
+  }, [error]);
+
   const smsError = isSms ? sms.error : null;
   useEffect(() => {
     if (smsError) AccessibilityInfo.announceForAccessibility(smsError);
@@ -256,6 +260,7 @@ export function MfaChallengeScreen() {
                 ref={inputRef}
                 value={code}
                 onChangeText={handleChangeCode}
+                accessibilityLabel={isRecovery ? 'Recovery code' : 'Verification code'}
                 keyboardType={isRecovery ? 'default' : 'number-pad'}
                 autoComplete="one-time-code"
                 textContentType="oneTimeCode"

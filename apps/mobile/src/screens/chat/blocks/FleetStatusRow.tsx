@@ -16,7 +16,8 @@ interface Props {
 
 /**
  * The card's line and bar. They speak for the devices the tool returned; when
- * that is a part of the fleet the line says so, and never calls all of it healthy.
+ * that is a part of the fleet the line says so. They say "online" and never
+ * "healthy": the card does not know which alerts are open.
  * A device is not an "issue" (systems/issueRule.ts: issues are alerts), so its
  * state is named as it is.
  */
@@ -43,7 +44,7 @@ export function fleetCardState(
   ].filter((part) => part !== null);
   let copy: string;
   if (states.length > 0) copy = `${[head, ...states].join(' · ')}.`;
-  else copy = shown < total ? `${head} · all ${shown} online.` : `${head}, all healthy.`;
+  else copy = shown < total ? `${head} · all ${shown} online.` : `${head} · all online.`;
   return {
     copy,
     // The mapping of Home and Systems: a device that is offline is amber there.
