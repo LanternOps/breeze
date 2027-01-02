@@ -2175,6 +2175,7 @@
       "load": "Caricamento criterio di sicurezza approvazioni non riuscito.",
       "save": "Impossibile salvare il criterio di sicurezza approvazioni."
     },
+    "noPartner": "Il tuo account non appartiene a nessun partner, quindi la regola del partner di questa organizzazione non può essere mostrata qui.",
     "scopeNote": "Il tuo account partner imposta questa regola per tutte le organizzazioni. Si può modificare solo nelle impostazioni partner.",
     "partnerSettingsLink": "Apri la sicurezza approvazioni nelle impostazioni partner"
   },

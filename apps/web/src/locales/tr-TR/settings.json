@@ -2175,6 +2175,7 @@
       "load": "Onay güvenliği politikası yüklenemedi.",
       "save": "Onay güvenliği politikası kaydedilemedi."
     },
+    "noPartner": "Hesabınız hiçbir iş ortağına ait değil; bu nedenle bu kuruluşun iş ortağının kuralı burada gösterilemez.",
     "scopeNote": "Bu kuralı tüm kuruluşlar için iş ortağı hesabınız belirler. Yalnızca iş ortağı ayarlarında değiştirilebilir.",
     "partnerSettingsLink": "İş ortağı ayarlarında onay güvenliğini aç"
   },

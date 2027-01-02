@@ -2175,6 +2175,7 @@
       "load": "No se pudo cargar la política de seguridad de aprobación.",
       "save": "No se pudo guardar la política de seguridad de aprobación."
     },
+    "noPartner": "Su cuenta no pertenece a ningún partner, por lo que aquí no se puede mostrar la regla del partner de esta organización.",
     "scopeNote": "Su cuenta de partner define esta regla para todas las organizaciones. Solo se puede cambiar en la configuración del partner.",
     "partnerSettingsLink": "Abrir la seguridad de aprobación en la configuración del partner"
   },
