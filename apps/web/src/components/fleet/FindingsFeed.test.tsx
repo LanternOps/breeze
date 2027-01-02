@@ -475,6 +475,17 @@ describe('FindingsFeed failures', () => {
     expect(await screen.findByTestId(`finding-row-${FINDING_A}`)).toBeTruthy();
   });
 
+  // The page around it has a title, a sentence and a Refresh of its own (FleetOrchestrationPage).
+  it('says what the list holds, and its button what it reads', async () => {
+    setSwitcher(null);
+    listFindingsMock.mockResolvedValue({ findings: [finding()], total: 1 });
+    render(<FindingsFeed />);
+    await screen.findByTestId(`finding-row-${FINDING_A}`);
+    expect(screen.getByTestId('findings-refresh')).toHaveAccessibleName('Refresh findings');
+    expect(screen.queryByText(/worth one action instead of many/)).toBeNull();
+    expect(screen.getByText(/^One row for each finding, with the number of devices it affects\./)).toBeInTheDocument();
+  });
+
   it('a refresh that fails keeps the rows and says that they may be old', async () => {
     render(<FindingsFeed />);
     await screen.findByTestId(`finding-row-${FINDING_A}`);

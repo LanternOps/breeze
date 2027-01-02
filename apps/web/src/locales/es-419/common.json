@@ -2442,7 +2442,8 @@
       },
       "FindingsFeed": {
         "title": "Hallazgos de la flota",
-        "description": "Patrones entre dispositivos que ameritan una sola acción en lugar de muchas",
+        "description": "Una fila por hallazgo, con el número de dispositivos afectados. Abra una fila para ver las pruebas y qué se puede hacer.",
+        "refresh": "Actualizar hallazgos",
         "kinds": {
           "metricAnomalyPattern": "Anomalía de métrica",
           "logCorrelation": "Correlación de registros",

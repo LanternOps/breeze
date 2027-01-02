@@ -2442,7 +2442,8 @@
       },
       "FindingsFeed": {
         "title": "Fleet Findings",
-        "description": "Cross-device patterns worth one action instead of many",
+        "description": "One row for each finding, with the number of devices it affects. Open a row to see the evidence and what can be done.",
+        "refresh": "Refresh findings",
         "kinds": {
           "metricAnomalyPattern": "Metric anomaly",
           "logCorrelation": "Log correlation",

@@ -2442,7 +2442,8 @@
       },
       "FindingsFeed": {
         "title": "Descobertas da frota",
-        "description": "Padrões entre dispositivos que valem uma ação em vez de várias",
+        "description": "Uma linha por descoberta, com o número de dispositivos afetados. Abra uma linha para ver as evidências e o que pode ser feito.",
+        "refresh": "Atualizar descobertas",
         "kinds": {
           "metricAnomalyPattern": "Anomalia de métrica",
           "logCorrelation": "Correlação de logs",

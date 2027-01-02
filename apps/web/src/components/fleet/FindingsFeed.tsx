@@ -335,7 +335,7 @@ export default function FindingsFeed({ onRemediate, onOpenRun, runsRevision }: F
           className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm transition-colors hover:bg-muted"
         >
           <RefreshCw className={cn('h-4 w-4', list.reading && 'animate-spin')} />
-          {t('actions.refresh')}
+          {t('longTail.fleet.FindingsFeed.refresh')}
         </button>
       </div>
 

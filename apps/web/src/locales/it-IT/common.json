@@ -2442,7 +2442,8 @@
       },
       "FindingsFeed": {
         "title": "Rilevazioni della flotta",
-        "description": "Schemi trasversali ai dispositivi che meritano una sola azione invece di molte",
+        "description": "Una riga per ogni rilevazione, con il numero di dispositivi interessati. Apri una riga per vedere le prove e che cosa si può fare.",
+        "refresh": "Aggiorna rilevazioni",
         "kinds": {
           "metricAnomalyPattern": "Anomalia di metrica",
           "logCorrelation": "Correlazione dei log",

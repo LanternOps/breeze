@@ -2442,7 +2442,8 @@
       },
       "FindingsFeed": {
         "title": "Constats du parc",
-        "description": "Des tendances communes à plusieurs appareils qui méritent une seule action",
+        "description": "Une ligne par constat, avec le nombre d’appareils touchés. Ouvrez une ligne pour voir les preuves et ce qui peut être fait.",
+        "refresh": "Actualiser les constats",
         "kinds": {
           "metricAnomalyPattern": "Anomalie de métrique",
           "logCorrelation": "Corrélation de journaux",

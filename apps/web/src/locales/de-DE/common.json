@@ -2442,7 +2442,8 @@
       },
       "FindingsFeed": {
         "title": "Flotten-Befunde",
-        "description": "Geräteübergreifende Muster, die eine einzige Maßnahme statt vieler verdienen",
+        "description": "Eine Zeile je Befund, mit der Anzahl der betroffenen Geräte. Öffnen Sie eine Zeile, um die Belege zu sehen und was getan werden kann.",
+        "refresh": "Befunde aktualisieren",
         "kinds": {
           "metricAnomalyPattern": "Metrik-Anomalie",
           "logCorrelation": "Log-Korrelation",

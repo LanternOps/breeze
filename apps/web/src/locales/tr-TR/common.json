@@ -2442,7 +2442,8 @@
       },
       "FindingsFeed": {
         "title": "Filo Bulguları",
-        "description": "Cihazlar arası kalıplar birçok eylem yerine tek bir eyleme değer",
+        "description": "Her bulgu için bir satır ve etkilediği cihaz sayısı. Kanıtları ve neler yapılabileceğini görmek için bir satır açın.",
+        "refresh": "Bulguları yenile",
         "kinds": {
           "metricAnomalyPattern": "Metrik anormallik",
           "logCorrelation": "Günlük korelasyonu",
