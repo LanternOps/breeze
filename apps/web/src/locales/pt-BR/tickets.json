@@ -294,7 +294,7 @@
     "partsCount_one": "Peças ({{count}})",
     "partsCount_other": "Peças ({{count}})",
     "starting": "Iniciando…",
-    "startTimer": "Iniciar timer",
+    "startTimer": "Iniciar cronômetro",
     "logTime": "Registrar tempo",
     "minutes": "Minutos",
     "minutesMissing": "Informe os minutos trabalhados, 1 ou mais.",
@@ -324,7 +324,7 @@
     "entriesShown": "As {{shown}} entradas mais recentes de {{total}}",
     "showMoreEntries": "Mostrar mais entradas",
     "toast": {
-      "startTimerFailed": "Falha ao iniciar timer.",
+      "startTimerFailed": "Falha ao iniciar o cronômetro.",
       "logFailed": "Falha ao registrar tempo",
       "logged": "Tempo registrado",
       "logFailedSentence": "Falha ao registrar tempo.",

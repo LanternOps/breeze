@@ -2262,7 +2262,7 @@
         "rate": "Tasa",
         "selectDay": "Seleccionar todo del {{day}}",
         "selectWeek": "Seleccionar todas las entradas de la semana que se pueden aprobar",
-        "selectRunning": "Este temporizador sigue en marcha. Detenlo para aprobar la entrada.",
+        "selectRunning": "Este cronómetro sigue en marcha. Detenlo para aprobar la entrada.",
         "tooManySelected": "Se pueden cambiar como máximo {{max}} entradas a la vez.",
         "noDescription": "Sin descripción",
         "approved": "Aprobado",

@@ -2553,7 +2553,7 @@
           "remediate_one": "{{count}} cihazında düzeltme yapın",
           "remediate_other": "{{count}} cihazlarda düzeltme yapın",
           "remediateDisabledReason": "Bu bulguda düzeltilecek cihaz kalmadı.",
-          "acknowledge": "Teşekkür ederim",
+          "acknowledge": "Onayla",
           "dismiss": "Reddet",
           "reopen": "Yeniden aç"
         },
