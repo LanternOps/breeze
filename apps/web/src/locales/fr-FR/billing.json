@@ -2641,7 +2641,9 @@
       "message": "Supprimer {{count}} facture(s) sélectionnée(s) ? Seules les factures DRAFT seront supprimées ; cette action est irréversible.",
       "title": "Supprimer les factures brouillon",
       "contractNote": "Ces brouillons portent sur un contrat : {{names}}. Si l'un d'eux a facturé la période du contrat, sa suppression ne libère pas cette période : elle reste facturée et aucune nouvelle facture n'est créée pour elle. Pour facturer la période, corrigez ce brouillon au lieu de le supprimer.",
-      "contractUnknown": "Impossible de vérifier si l'un de ces brouillons porte sur un contrat. Si c'est le cas, la période de facturation du contrat reste facturée après la suppression et aucune nouvelle facture n'est créée pour elle."
+      "contractUnknown": "Impossible de vérifier si l'un de ces brouillons porte sur un contrat. Si c'est le cas, la période de facturation du contrat reste facturée après la suppression et aucune nouvelle facture n'est créée pour elle.",
+      "quoteNote": "Ces brouillons ont remplacé la facture d'un devis accepté : {{names}}. Cette facture est annulée, donc les lignes du devis ne peuvent plus être facturées avec « {{reissue}} ». Pour les facturer, corrigez ce brouillon au lieu de le supprimer.",
+      "quoteUnknown": "Impossible de vérifier si l'un de ces brouillons a remplacé la facture d'un devis accepté. Si c'est le cas, les lignes du devis ne pourront plus être facturées avec « {{reissue}} » après la suppression."
     },
     "bulkIssue": {
       "title": "Émettre les factures sélectionnées ?",

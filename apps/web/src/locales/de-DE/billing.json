@@ -2641,7 +2641,9 @@
       "message": "{{count}} ausgewählte Rechnung(en) löschen? Es werden nur DRAFT-Rechnungen gelöscht; Dies kann nicht rückgängig gemacht werden.",
       "title": "Rechnungsentwürfe löschen",
       "contractNote": "Diese Entwürfe betreffen einen Vertrag: {{names}}. Falls einer davon den Abrechnungszeitraum des Vertrags abgerechnet hat, gibt das Löschen diesen Zeitraum nicht frei: Er bleibt abgerechnet und es wird keine neue Rechnung dafür erstellt. Um den Zeitraum abzurechnen, korrigieren Sie diesen Entwurf, statt ihn zu löschen.",
-      "contractUnknown": "Es konnte nicht geprüft werden, ob einer dieser Entwürfe einen Vertrag abrechnet. Falls ja, bleibt der Abrechnungszeitraum des Vertrags nach dem Löschen abgerechnet und es wird keine neue Rechnung dafür erstellt."
+      "contractUnknown": "Es konnte nicht geprüft werden, ob einer dieser Entwürfe einen Vertrag abrechnet. Falls ja, bleibt der Abrechnungszeitraum des Vertrags nach dem Löschen abgerechnet und es wird keine neue Rechnung dafür erstellt.",
+      "quoteNote": "Diese Entwürfe haben die Rechnung eines angenommenen Angebots ersetzt: {{names}}. Diese Rechnung ist storniert, daher können die Positionen des Angebots nicht mehr mit „{{reissue}}“ abgerechnet werden. Um sie abzurechnen, korrigieren Sie diesen Entwurf, statt ihn zu löschen.",
+      "quoteUnknown": "Es konnte nicht geprüft werden, ob einer dieser Entwürfe die Rechnung eines angenommenen Angebots ersetzt hat. Falls ja, können die Positionen des Angebots nach dem Löschen nicht mehr mit „{{reissue}}“ abgerechnet werden."
     },
     "bulkIssue": {
       "title": "Ausgewählte Rechnungen ausstellen?",

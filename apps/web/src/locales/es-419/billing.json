@@ -2641,7 +2641,9 @@
       "message": "¿Eliminar las facturas seleccionadas {{count}}? Sólo se eliminarán las facturas DRAFT; esto no se puede deshacer.",
       "title": "Eliminar borradores de facturas",
       "contractNote": "Estos borradores están relacionados con un contrato: {{names}}. Si alguno de ellos facturó el período del contrato, eliminarlo no libera ese período: sigue facturado y no se crea una factura nueva para él. Para facturar el período, corrige ese borrador en lugar de eliminarlo.",
-      "contractUnknown": "No se pudo comprobar si alguno de estos borradores cobra un contrato. Si es así, el período de facturación del contrato sigue facturado después de eliminarlo y no se crea una factura nueva para él."
+      "contractUnknown": "No se pudo comprobar si alguno de estos borradores cobra un contrato. Si es así, el período de facturación del contrato sigue facturado después de eliminarlo y no se crea una factura nueva para él.",
+      "quoteNote": "Estos borradores reemplazaron la factura de una cotización aceptada: {{names}}. Esa factura está anulada, por lo que las líneas de la cotización no se pueden volver a facturar con «{{reissue}}». Para facturarlas, corrige ese borrador en lugar de eliminarlo.",
+      "quoteUnknown": "No se pudo comprobar si alguno de estos borradores reemplazó la factura de una cotización aceptada. Si es así, las líneas de la cotización no se pueden volver a facturar con «{{reissue}}» después de eliminarlo."
     },
     "bulkIssue": {
       "title": "¿Emitir las facturas seleccionadas?",

@@ -2641,7 +2641,9 @@
       "message": "Delete {{count}} selected invoice(s)? Only DRAFT invoices will be deleted; this cannot be undone.",
       "title": "Delete draft invoices",
       "contractNote": "These drafts involve a contract: {{names}}. If one of them billed the contract's period, deleting it does not release that period: it stays billed and no new invoice is made for it. To bill the period, correct that draft instead of deleting it.",
-      "contractUnknown": "It could not be checked whether one of these drafts bills a contract. If one does, the contract's billing period stays billed after the deletion and no new invoice is made for it."
+      "contractUnknown": "It could not be checked whether one of these drafts bills a contract. If one does, the contract's billing period stays billed after the deletion and no new invoice is made for it.",
+      "quoteNote": "These drafts replaced the invoice of an accepted quote: {{names}}. That invoice is void, so the lines of the quote cannot be billed again with \"{{reissue}}\". To bill them, correct that draft instead of deleting it.",
+      "quoteUnknown": "It could not be checked whether one of these drafts replaced the invoice of an accepted quote. If one did, the lines of the quote cannot be billed again with \"{{reissue}}\" after the deletion."
     },
     "bulkIssue": {
       "title": "Issue the selected invoices?",
