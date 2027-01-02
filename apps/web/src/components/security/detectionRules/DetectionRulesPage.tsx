@@ -58,7 +58,8 @@ export default function DetectionRulesPage() {
   const [sets, setSets] = useState<YaraRuleSetSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [errorKind, setErrorKind] = useState<LoadErrorKind>("none");
-  const [error, setError] = useState<string>();
+  // The error itself: its sentence is made when it is drawn, in the language of that moment.
+  const [error, setError] = useState<unknown>();
   const [creating, setCreating] = useState(false);
   useCloseWhenSiteLimited(siteLimited, creating, () => setCreating(false));
 
@@ -78,7 +79,7 @@ export default function DetectionRulesPage() {
       console.error("[DetectionRulesPage] list:", err);
       const kind = errorKindOf(err);
       setErrorKind(kind);
-      if (kind === "other") setError(friendlyFetchError(err));
+      if (kind === "other") setError(err);
     } finally {
       if (seq === readSeq.current) setLoading(false);
     }
@@ -216,7 +217,7 @@ export default function DetectionRulesPage() {
         <RuleSetList
           sets={listed}
           loading={loading || !selectionKnown}
-          error={errorKind === "other" ? { kind: "network", message: error ?? t("detectionRules.loadFailed") } : null}
+          error={errorKind === "other" ? { kind: "network", message: error === undefined ? t("detectionRules.loadFailed") : friendlyFetchError(error) } : null}
           onRetry={() => void load()}
           emptyAction={mayWrite && !creating && newRuleSet("rule-set-empty-new")}
         />

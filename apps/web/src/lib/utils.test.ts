@@ -1,6 +1,7 @@
 import { applyLocale } from './i18n';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { HttpError } from './httpError';
 import { formatRelativeTime, formatToolName, friendlyFetchError, plural } from './utils';
 
 describe('plural', () => {
@@ -69,6 +70,15 @@ describe('in another language', () => {
     [new Error('403 Forbidden'), 'Sie sind nicht berechtigt, diese Daten anzuzeigen.'],
     [new Error('429'), 'Zu viele Anfragen – bitte warten Sie einen Moment und versuchen Sie es erneut.'],
     [new Error('503 Unavailable'), 'Serverfehler – bitte versuchen Sie es später erneut.'],
+    [new Error('503'), 'Serverfehler – bitte versuchen Sie es später erneut.'],
+    [new Error('503 Service Unavailable'), 'Serverfehler – bitte versuchen Sie es später erneut.'],
+    [new Error('500 Internal Server Error'), 'Serverfehler – bitte versuchen Sie es später erneut.'],
+    [new HttpError(500, 'Internal Server Error'), 'Serverfehler – bitte versuchen Sie es später erneut.'],
+    [new HttpError(502, 'the proxy gave up on this one'), 'Serverfehler – bitte versuchen Sie es später erneut.'],
+    [new HttpError(403), 'Sie sind nicht berechtigt, diese Daten anzuzeigen.'],
+    [new HttpError(404, 'Not Found'), '404 Not Found'],
+    [new Error('500 devices could not be read'), '500 devices could not be read'],
+    [new Error('50 jobs are locked'), '50 jobs are locked'],
     [new SyntaxError('Unexpected token <'), 'Vom Server wurde eine ungültige Antwort erhalten.'],
     [new Error('The device group is locked'), 'The device group is locked'],
   ])('a failed load (%s) says "%s"', (err, text) => {

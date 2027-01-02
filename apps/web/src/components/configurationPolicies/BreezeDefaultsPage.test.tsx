@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { applyLocale, i18n } from '@/lib/i18n';
 import BreezeDefaultsPage from './BreezeDefaultsPage';
 import { BREEZE_DEFAULTS_TEXTS } from './breezeDefaultsTexts';
@@ -132,5 +132,20 @@ describe('BreezeDefaultsPage', () => {
     await waitFor(() => expect(screen.getAllByRole('heading', { level: 4 })).toHaveLength(Object.keys(BREEZE_DEFAULTS_TEXTS).length));
     for (const text of Object.values(BREEZE_DEFAULTS_TEXTS)) expect(screen.queryByText(text)).toBeNull();
     await i18n.changeLanguage('en');
+  });
+
+  describe('a failed read, when the language comes after it', () => {
+    afterEach(() => applyLocale('en'));
+    it.each([
+      ['an error of the server', { ok: false, status: 503, statusText: 'Down' }, 'Server error', 'Serverfehler'],
+      ['an answer without features', { ok: true, json: async () => ({}) }, 'invalid response', 'ungültige Antwort'],
+    ])('%s is said in that language', async (_name, res, english, german) => {
+      vi.mocked(fetchWithAuth).mockResolvedValueOnce(res as unknown as Response);
+      render(<BreezeDefaultsPage />);
+      expect(await screen.findByText(new RegExp(english, 'i'))).toBeInTheDocument();
+      await act(() => applyLocale('de-DE'));
+      expect(screen.getByText(new RegExp(german))).toBeInTheDocument();
+      expect(screen.queryByText(new RegExp(english, 'i'))).toBeNull();
+    });
   });
 });

@@ -318,7 +318,7 @@ export default function RolesPage() {
       // The form is gone before the message offers a way off the page.
       handleCloseModal();
       sayCreated(data);
-      await fetchRoles(true);
+      void fetchRoles(true);
     } catch (err) {
       if (err instanceof ActionError) {
         if (err.status === 401) return;
@@ -346,7 +346,7 @@ export default function RolesPage() {
         onUnauthorized: () => void navigateTo('/login', { replace: true })
       });
       handleCloseModal();
-      await fetchRoles(true);
+      void fetchRoles(true);
     } catch (err) {
       if (err instanceof ActionError) {
         if (err.status === 401) return;
@@ -438,8 +438,14 @@ export default function RolesPage() {
         showToast({ message: t('rolesPage.roleCloned', { name: data.name }), type: 'success' });
       }
       handleCloseModal();
-      await fetchRoles(true);
-      if (editsFailed) setError(t('rolesPage.roleClonedButApplyingTheEditedPermissionsFailedEditTheNe'));
+      const read = fetchRoles(true);
+      if (editsFailed) {
+        // Said at once, and again when the list was read: a failed read has a message of its own.
+        const seq = rolesRequestSeq.current;
+        const say = () => setError(t('rolesPage.roleClonedButApplyingTheEditedPermissionsFailedEditTheNe'));
+        say();
+        void read.then(() => { if (seq === rolesRequestSeq.current) say(); });
+      }
     } catch (err) {
       if (err instanceof ActionError) {
         if (err.status === 401) return;
@@ -456,18 +462,20 @@ export default function RolesPage() {
     if (!selectedRole) return;
 
     setSubmitting(true);
-    const deletedName = selectedRole.name;
+    const deleted = selectedRole;
     try {
       await runAction({
-        request: () => fetchWithAuth(`/roles/${selectedRole.id}`, {
+        request: () => fetchWithAuth(`/roles/${deleted.id}`, {
           method: 'DELETE'
         }),
         errorFallback: t('rolesPage.failedToDeleteRole'),
-        successMessage: t('rolesPage.roleDeleted', { name: deletedName }),
         onUnauthorized: () => void navigateTo('/login', { replace: true })
       });
-      await fetchRoles(true);
+      // The question and the row first, then the message, then the list behind them.
       handleCloseModal();
+      setRoles((prev) => prev.filter((role) => role.id !== deleted.id));
+      showToast({ message: t('rolesPage.roleDeleted', { name: deleted.name }), type: 'success' });
+      void fetchRoles(true);
     } catch (err) {
       if (err instanceof ActionError) {
         if (err.status === 401) return;

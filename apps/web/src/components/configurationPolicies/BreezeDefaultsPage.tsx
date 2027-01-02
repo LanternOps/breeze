@@ -62,6 +62,8 @@ function badgeOf(feature: BaselineFeature): "activeDefault" | "offByDefault" | "
   const values = Object.values(feature.inlineSettings ?? {});
   return values.length > 0 && values.every((value) => value === false) ? "offByDefault" : "activeDefault";
 }
+/** An answer without the list of features. */
+const NO_FEATURES = new Error("the baseline answer carried no features");
 export default function BreezeDefaultsPage() {
   useTranslation("policies");
   const [search, setSearch] = useState("");
@@ -70,7 +72,8 @@ export default function BreezeDefaultsPage() {
   const canCreate = permissions === undefined || can("devices", "write");
   const [features, setFeatures] = useState<BaselineFeature[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
+  // The error itself: its sentence is made when it is drawn, in the language of that moment.
+  const [error, setError] = useState<unknown>();
   const load = useCallback(async () => {
     setLoading(true);
     setError(undefined);
@@ -82,15 +85,11 @@ export default function BreezeDefaultsPage() {
       // than silently rendering an empty page — this endpoint always returns a
       // populated array, so a non-array means schema drift or a broken response.
       if (!Array.isArray(data.features)) {
-        throw new Error(
-          i18n.t(
-            "policies:configurationPolicies.breezeDefaultsPage.receivedAnInvalidResponseFromTheServer",
-          ),
-        );
+        throw NO_FEATURES;
       }
       setFeatures(data.features);
     } catch (err) {
-      setError(friendlyFetchError(err));
+      setError(err);
     } finally {
       setLoading(false);
     }
@@ -112,9 +111,13 @@ export default function BreezeDefaultsPage() {
         <div className="flex items-center justify-center rounded-lg border bg-card py-12 shadow-xs">
           <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
         </div>
-      ) : error ? (
+      ) : error !== undefined ? (
         <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-          <p className="text-sm text-destructive">{error}</p>
+          <p className="text-sm text-destructive">
+            {error === NO_FEATURES
+              ? i18n.t("policies:configurationPolicies.breezeDefaultsPage.receivedAnInvalidResponseFromTheServer")
+              : friendlyFetchError(error)}
+          </p>
           <button
             type="button"
             onClick={load}

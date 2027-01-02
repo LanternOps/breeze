@@ -333,3 +333,66 @@ describe('RolesPage — after an action', () => {
     expect(rowIds()).toEqual(['desk']);
   });
 });
+
+describe('RolesPage — saved, and the list is still being read', () => {
+  let heldReads: Array<(res: Response) => void>;
+  let refusal: Response | null;
+  const sent = () => fetchMock.mock.calls.filter(([, init]) => init?.method && init.method !== 'GET');
+  beforeEach(() => { heldReads = []; refusal = null; });
+
+  /** The first read is answered; from here on the test answers the list. */
+  async function openHeld() {
+    await openPage();
+    answerList = () => new Promise<Response>((resolve) => { heldReads.push(resolve); }) as unknown as Response;
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url, init) => (init?.method && refusal ? refusal : answer(url, init)));
+  }
+  async function askDelete(id: string) {
+    openMenu(id);
+    fireEvent.click(screen.getByTestId(`roles-list-action-delete-${id}`));
+    return within(await screen.findByRole('dialog')).getByRole('button', { name: /^Delete/ });
+  }
+
+  it('the question about a role and its row go at once, the message is there, and nothing is sent twice', async () => {
+    await openHeld();
+    const confirm = await askDelete('desk');
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(heldReads).toHaveLength(1);
+    expect(rowIds()).not.toContain('desk');
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
+    expect(sent()).toHaveLength(1);
+    await waitFor(() => expect(document.body).not.toHaveFocus());
+  });
+
+  it('a refused deletion keeps the question and the row', async () => {
+    await openHeld();
+    refusal = json({ error: 'Role is in use' }, 409);
+    const confirm = await askDelete('desk');
+    fireEvent.click(confirm);
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    await waitFor(() => expect(confirm).toBeEnabled());
+    expect(heldReads).toHaveLength(0);
+  });
+
+  it('the next window can be saved while the first read still runs, and that read does not count any more', async () => {
+    await openHeld();
+    for (const round of [1, 2]) {
+      fireEvent.click(within(row('desk')).getByRole('button', { name: 'Edit' }));
+      await screen.findByRole('dialog');
+      const save = screen.getByRole('button', { name: 'Save Changes' });
+      await waitFor(() => expect(save).toBeEnabled());
+      fireEvent.click(save);
+      fireEvent.click(save);
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(sent()).toHaveLength(round);
+      expect(heldReads).toHaveLength(round);
+    }
+    const named = (name: string) => json({ data: ROLES.map((r) => (r.id === 'desk' ? { ...r, name } : r)) });
+    await act(async () => heldReads[1]!(named('Newest')));
+    await act(async () => heldReads[0]!(named('Older')));
+    expect(within(row('desk')).getByText('Newest')).toBeInTheDocument();
+  });
+});

@@ -82,7 +82,8 @@ export default function RuleSetEditor({
   const managesPartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide ?? true);
   const [set, setSet] = useState<YaraRuleSetDetail | null>(null);
   const [errorKind, setErrorKind] = useState<LoadErrorKind | "notFound">("none");
-  const [loadError, setLoadError] = useState<string>();
+  // The error itself: its sentence is made when it is drawn, in the language of that moment.
+  const [loadError, setLoadError] = useState<unknown>();
   const [lastOutcome, setLastOutcome] = useState<PublishOutcome | null>(null);
   const [dialogRule, setDialogRule] = useState<YaraRuleRow | null | undefined>(undefined);
   const [confirm, setConfirm] = useState<{ kind: "set" } | { kind: "rule"; rule: YaraRuleRow } | null>(null);
@@ -134,7 +135,7 @@ export default function RuleSetEditor({
       }
       const kind = errorKindOf(err);
       setErrorKind(kind);
-      if (kind === "other") setLoadError(friendlyFetchError(err));
+      if (kind === "other") setLoadError(err);
       return false;
     }
   }, [setId]);
@@ -197,7 +198,7 @@ export default function RuleSetEditor({
       <div data-testid="rule-set-editor" className="py-10">
         {errorKind === "other" ? (
           <div role="alert" className="flex items-center justify-between gap-3 rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive-ink">
-            <span>{loadError}</span>
+            <span>{friendlyFetchError(loadError)}</span>
             <button
               type="button"
               data-testid="rule-set-editor-retry"
