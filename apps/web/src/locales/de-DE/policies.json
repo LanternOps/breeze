@@ -7,7 +7,16 @@
       "policyNotKnown": "Es kam keine Antwort, daher ist nicht bekannt, ob die Richtlinie erstellt wurde. Der nächste Versuch sucht sie zuerst, damit keine zweite entsteht.",
       "policyNotCreated": "Es kam keine Antwort, und die Richtlinie wurde nicht erstellt. Ihre Eingaben sind noch da: Versuchen Sie es erneut.",
       "notSaved": "Es kam keine Antwort, und Ihre Änderung wurde nicht gespeichert. Ihre Eingaben sind noch da: Speichern Sie sie erneut.",
-      "differs": "Die gespeicherten Einstellungen weichen von Ihrer Auswahl ab. Ihre Auswahl ist noch da und noch nicht gespeichert. Beim Speichern ersetzt sie die gespeicherten Einstellungen."
+      "differs": "Die gespeicherten Einstellungen weichen von Ihrer Auswahl ab. Ihre Auswahl ist noch da und noch nicht gespeichert. Beim Speichern ersetzt sie die gespeicherten Einstellungen.",
+      "changedTitle": "Jemand anderes hat diese Einstellungen geändert, während Sie sie bearbeitet haben",
+      "changedMessage": "Es wurde nichts gesendet. Laden Sie die gespeicherten Einstellungen und verwerfen Sie Ihre Änderungen, oder überschreiben Sie sie mit Ihren.",
+      "removedMessage": "Die Einstellungen wurden aus dieser Richtlinie entfernt. Es wurde nichts gesendet. Laden Sie den gespeicherten Stand und verwerfen Sie Ihre Änderungen, oder speichern Sie Ihre als neue Einstellungen.",
+      "changedList": "Geändert in den gespeicherten Einstellungen:",
+      "otherSettings": "Weitere Einstellungen",
+      "loadSaved": "Gespeicherte Einstellungen laden",
+      "saveMine": "Meine trotzdem speichern",
+      "unreadTitle": "Die gespeicherten Einstellungen konnten nicht gelesen werden",
+      "unreadMessage": "Es wurde nichts gesendet. Es ist nicht bekannt, ob jemand anderes diese Einstellungen geändert hat, während Sie sie bearbeitet haben. Beim Speichern könnten diese Änderungen ersetzt werden."
     },
     "assignmentsTab": {
       "windows": "Windows",

@@ -7,7 +7,16 @@
       "policyNotKnown": "No answer came back, so it is not known whether the policy was created. The next try looks for it first, so that no second one is made.",
       "policyNotCreated": "No answer came back, and the policy was not created. What you entered is still here: try again.",
       "notSaved": "No answer came back, and your change was not saved. What you entered is still here: save it again.",
-      "differs": "The saved settings differ from what you chose. What you chose is still here and is not saved yet. Saving it replaces the saved settings."
+      "differs": "The saved settings differ from what you chose. What you chose is still here and is not saved yet. Saving it replaces the saved settings.",
+      "changedTitle": "Somebody else changed these settings while you were editing",
+      "changedMessage": "Nothing was sent. Load the saved settings to drop your changes, or save yours over them.",
+      "removedMessage": "The settings were removed from this policy. Nothing was sent. Load the saved state to drop your changes, or save yours as new settings.",
+      "changedList": "Changed in the saved settings:",
+      "otherSettings": "Other settings",
+      "loadSaved": "Load the saved settings",
+      "saveMine": "Save mine anyway",
+      "unreadTitle": "The saved settings could not be read",
+      "unreadMessage": "Nothing was sent. It is not known whether somebody else changed these settings while you were editing. Saving now could replace their changes."
     },
     "assignmentsTab": {
       "windows": "Windows",

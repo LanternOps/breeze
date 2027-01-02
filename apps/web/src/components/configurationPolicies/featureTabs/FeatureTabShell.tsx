@@ -175,6 +175,9 @@ export default function FeatureTabShell({
   const waiting = !!saveView?.lost.state;
   const working = saving && saveView?.lost.state !== "failed";
   const waitingId = useId();
+  const saveRef = useRef<HTMLButtonElement>(null);
+  const nothingSent = !!saveView?.nothingSent;
+  const takeFocus = saveView?.takeFocus;
   const deviceImpact = (action: "remove" | "revert"): string | null => {
     if (!reachKnown) return null;
     if (!reachValue) return i18n.t("policies:configurationPolicies.featureTabs.featureTabShell.impactNoDeviceNow");
@@ -270,6 +273,11 @@ export default function FeatureTabShell({
     };
   }, [noteEdit]);
 
+  // The dialog of a save took the focus. Before the reveal below, which goes on to an error.
+  useEffect(() => {
+    if (!saving && takeFocus?.()) saveRef.current?.focus();
+  }, [saving, takeFocus]);
+
   const handleSaveClick = async () => {
     awaitingSettle.current = true;
     saveRun.current = { editSeqAtClick: editSeq.current, sentRequest: false, threw: false };
@@ -327,7 +335,7 @@ export default function FeatureTabShell({
       // throw, not when the tab refused before sending (a validation return
       // with no marked error), and not when an edit arrived after the click.
       const run = saveRun.current;
-      if (!saving && run.sentRequest && !run.threw && editSeq.current === run.editSeqAtClick) {
+      if (!saving && run.sentRequest && !nothingSent && !run.threw && editSeq.current === run.editSeqAtClick) {
         setDirty(false);
       }
       return;
@@ -527,6 +535,7 @@ export default function FeatureTabShell({
             <button
               type="button"
               data-testid={saveTestId}
+              ref={saveRef}
               onClick={waiting ? undefined : () => void handleSaveClick()}
               disabled={!waiting && (saving || saveDisabled)}
               aria-disabled={waiting || undefined}

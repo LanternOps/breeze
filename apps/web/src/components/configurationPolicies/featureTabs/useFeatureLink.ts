@@ -3,7 +3,8 @@ import { navigateTo } from '@/lib/navigation';
 import { i18n } from '@/lib/i18n';
 import { useState, useCallback, useContext } from 'react';
 import { isUnknownOutcome } from '@/lib/unknownOutcome';
-import { FeatureSaveContext } from '../page/featureSaveContext';
+import { FeatureSaveContext, type FeatureSaveActions } from '../page/featureSaveContext';
+import { changedSettingNames } from '../page/settingNames';
 import { changedSince, readStoredLink, wasStored, type SentLink } from '../page/storedFeatureLink';
 import { usePolicyCreate } from './policyCreateContext';
 import { YARA_MAX_RULE_SETS_PER_POLICY } from '@breeze/shared';
@@ -21,6 +22,30 @@ type SavePayload = {
 const isAlreadyLinked = (method: string, status: number, code: string | undefined): boolean =>
   method === 'POST' && status === 409 && !code;
 
+/**
+ * Somebody else may have changed the settings since the form was filled: a
+ * later save reads them first, and asks before it replaces anything. Null:
+ * nothing is to be sent. `current` is what the save replaces, when it was read.
+ */
+async function beforeLaterSave(
+  page: FeatureSaveActions,
+  policyId: string,
+  opened: FeatureLink,
+): Promise<{ current?: FeatureLink | null } | null> {
+  for (;;) {
+    const now = await readStoredLink(policyId, opened.featureType).catch(() => null);
+    const read = now?.kind === 'known' ? now : null;
+    if (read && !changedSince(opened, read.link)) return { current: read.link };
+    const answer = await page.ask(
+      !read ? { kind: 'unread' } : read.link ? { kind: 'changed', names: changedSettingNames(opened, read.link) } : { kind: 'removed' },
+    );
+    if (answer === 'mine') return read ? { current: read.link } : {};
+    if (answer === 'retry') continue;
+    if (answer === 'load' && read) page.load(read.link);
+    return null;
+  }
+}
+
 /** Structured failure of the last save/remove, for tabs that render code-specific UI. */
 export type FeatureLinkErrorDetail = { status: number; code?: string; body?: unknown };
 
@@ -35,7 +60,7 @@ export function useFeatureLink(policyId: string) {
 
   const save = useCallback(
     async (
-      existingLinkId: string | null,
+      openedLinkId: string | null,
       payload: SavePayload,
       opts: { successMessage?: string | null } = {},
     ): Promise<FeatureLink | null> => {
@@ -69,7 +94,19 @@ export function useFeatureLink(policyId: string) {
       let ok = false;
       let known = true;
       const successMessage = opts.successMessage === null ? null : opts.successMessage ?? i18n.t('common:states.saved');
-      const before = page?.stored() ?? null;
+      let existingLinkId = openedLinkId;
+      let before = page?.stored() ?? null;
+      if (page && existingLinkId && before) {
+        const checked = await beforeLaterSave(page, targetId, before);
+        if (!checked) {
+          setSaving(false);
+          return null;
+        }
+        if (checked.current !== undefined) {
+          before = checked.current;
+          existingLinkId = before?.id ?? null;
+        }
+      }
       let readAgain = false;
       let sent: SentLink = {};
       try {

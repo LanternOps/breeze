@@ -1,6 +1,7 @@
-import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { FeatureLink, FeatureTabProps, FeatureType } from '../featureTabs/types';
-import { FeatureSaveContext, FeatureSaveViewContext, type FeatureSaveActions } from './featureSaveContext';
+import { FeatureSaveContext, FeatureSaveViewContext, type FeatureSaveActions, type SaveAnswer, type SaveQuestion } from './featureSaveContext';
+import SaveQuestionDialog from './SaveQuestionDialog';
 import type { SentLink } from './storedFeatureLink';
 import { useLostAnswer } from './useLostAnswer';
 
@@ -9,8 +10,8 @@ type FeatureSaveProviderProps = {
   /** This feature's own link, as stored. */
   link: FeatureLink | undefined;
   onLinkChanged: FeatureTabProps['onLinkChanged'];
-  /** Renders the tab with the link its form is filled from. */
-  children: (link: FeatureLink | undefined, onLinkChanged: FeatureTabProps['onLinkChanged']) => ReactNode;
+  /** Renders the tab with the link its form is filled from. A new `fill` starts the form again. */
+  children: (link: FeatureLink | undefined, onLinkChanged: FeatureTabProps['onLinkChanged'], fill: number) => ReactNode;
 };
 
 /** What a feature tab's save needs of the page. One per open feature. */
@@ -20,6 +21,20 @@ export default function FeatureSaveProvider({ featureType, link, onLinkChanged, 
   // Tabs fill their form from the link they get. After a save that turned out
   // not to be what is stored, they get the stored link with the person's own
   // settings in it: the form keeps them, and the next save goes to that link.
+  const [fill, setFill] = useState(0);
+  const [nothingSent, setNothingSent] = useState(false);
+  const [question, setQuestion] = useState<SaveQuestion | null>(null);
+  const resolveQuestion = useRef<((answer: SaveAnswer) => void) | null>(null);
+  const focusSave = useRef(false);
+  const answer = useCallback((value: SaveAnswer) => {
+    const resolve = resolveQuestion.current;
+    resolveQuestion.current = null;
+    focusSave.current = true;
+    setNothingSent(value === 'cancel');
+    setQuestion(null);
+    resolve?.(value);
+  }, []);
+  useEffect(() => () => resolveQuestion.current?.('cancel'), []);
   const [kept, setKept] = useState<SentLink | null>(null);
   const formLink = useMemo<FeatureLink | undefined>(
     () =>
@@ -39,7 +54,20 @@ export default function FeatureSaveProvider({ featureType, link, onLinkChanged, 
   const actions = useMemo<FeatureSaveActions>(
     () => ({
       readUntilKnown,
-      sayOnce,
+      sayOnce: (message) => {
+        setNothingSent(false);
+        sayOnce(message);
+      },
+      ask: (next) =>
+        new Promise((resolve) => {
+          resolveQuestion.current = resolve;
+          setQuestion(next);
+        }),
+      load: (next) => {
+        setKept(null);
+        setFill((n) => n + 1);
+        latest.current.onLinkChanged(next, featureType);
+      },
       stored: () => latest.current.link ?? null,
       kept: () => latest.current.kept,
       keepMine: (next, mine) => {
@@ -56,10 +84,16 @@ export default function FeatureSaveProvider({ featureType, link, onLinkChanged, 
     },
     [featureType],
   );
-  const view = useMemo(() => ({ lost, saidOnce }), [lost, saidOnce]);
+  const takeFocus = useCallback(() => {
+    const take = focusSave.current;
+    focusSave.current = false;
+    return take;
+  }, []);
+  const view = useMemo(() => ({ lost, saidOnce, nothingSent, takeFocus }), [lost, saidOnce, nothingSent, takeFocus]);
   return (
     <FeatureSaveContext.Provider value={actions}>
-      <FeatureSaveViewContext.Provider value={view}>{children(formLink, handleLinkChanged)}</FeatureSaveViewContext.Provider>
+      <FeatureSaveViewContext.Provider value={view}>{children(formLink, handleLinkChanged, fill)}</FeatureSaveViewContext.Provider>
+      <SaveQuestionDialog question={question} onAnswer={answer} />
     </FeatureSaveContext.Provider>
   );
 }

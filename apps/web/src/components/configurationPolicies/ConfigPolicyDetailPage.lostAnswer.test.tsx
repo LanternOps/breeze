@@ -262,3 +262,141 @@ describe('saving a feature without an answer', () => {
     expect(featureWrites()).toEqual(['POST']);
   });
 });
+
+describe('somebody else changed the settings before a later save', () => {
+  const perCycle = () => screen.getAllByRole('spinbutton')[1] as HTMLInputElement;
+  const question = () => screen.findByTestId('config-policy-save-question');
+  const unsaved = () => {
+    const event = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  /** They set the retention to 60 while this person edits the events per cycle. */
+  async function bothEdit() {
+    await openPolicy([eventLogLink()]);
+    fireEvent.change(perCycle(), { target: { value: '250' } });
+    server.changeLink(POLICY, 'event_log', { retentionDays: 60 });
+    fireEvent.click(saveButton());
+  }
+  const stored = () => server.links[POLICY][0]?.inlineSettings as typeof EVENT_LOG;
+
+  it('sends nothing, and names what changed', async () => {
+    await bothEdit();
+    expect(await question()).toHaveTextContent('Somebody else changed these settings while you were editing');
+    expect(screen.getByTestId('config-policy-save-question-names')).toHaveTextContent(/^Retention \(days\)$/);
+    expect(featureWrites()).toEqual([]);
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+  });
+
+  it('unchanged: saves without a question, also a second time', async () => {
+    await openPolicy([eventLogLink()]);
+    for (const value of ['250', '260']) {
+      fireEvent.change(perCycle(), { target: { value } });
+      fireEvent.click(saveButton());
+      await waitFor(() => expect(stored().maxEventsPerCycle).toBe(Number(value)));
+      await waitFor(() => expect(saveButton()).toBeEnabled());
+    }
+    expect(screen.queryByTestId('config-policy-save-question')).toBeNull();
+    expect(featureWrites()).toEqual(['PATCH', 'PATCH']);
+    expect(unsaved()).toBe(false);
+  });
+
+  it('Load the saved settings drops the own changes, and the next save asks nothing', async () => {
+    await bothEdit();
+    await question();
+    fireEvent.click(screen.getByTestId('config-policy-load-saved'));
+    await waitFor(() => expect(retention().value).toBe('60'));
+    expect(perCycle().value).toBe('100');
+    expect(featureWrites()).toEqual([]);
+    expect(unsaved()).toBe(false);
+    await waitFor(() => expect(saveButton()).toHaveFocus());
+    fireEvent.change(perCycle(), { target: { value: '300' } });
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(stored()).toMatchObject({ retentionDays: 60, maxEventsPerCycle: 300 }));
+    expect(screen.queryByTestId('config-policy-save-question')).toBeNull();
+  });
+
+  it('Save mine anyway saves the form, once', async () => {
+    await bothEdit();
+    await question();
+    const mine = screen.getByTestId('config-policy-save-mine');
+    fireEvent.click(mine);
+    fireEvent.click(mine);
+    await waitFor(() => expect(toasts('success')).toEqual(['Saved']));
+    expect(stored()).toMatchObject({ retentionDays: 30, maxEventsPerCycle: 250 });
+    expect(featureWrites()).toEqual(['PATCH']);
+    await waitFor(() => expect(unsaved()).toBe(false));
+  });
+
+  it('Escape keeps the form, unsaved', async () => {
+    await bothEdit();
+    await question();
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    await waitFor(() => expect(saveButton()).toBeEnabled());
+    expect(screen.queryByTestId('config-policy-save-question')).toBeNull();
+    expect(saveButton()).toHaveFocus();
+    expect(perCycle().value).toBe('250');
+    expect(featureWrites()).toEqual([]);
+    expect(toasts('success')).toEqual([]);
+    expect(unsaved()).toBe(true);
+  });
+
+  it('the read fails: says so, and lets the person try again or save', async () => {
+    await openPolicy([eventLogLink()]);
+    fireEvent.change(perCycle(), { target: { value: '250' } });
+    server.readsDown = true;
+    fireEvent.click(saveButton());
+    expect(await question()).toHaveTextContent('The saved settings could not be read');
+    fireEvent.click(screen.getByTestId('config-policy-read-again'));
+    await question();
+    expect(featureWrites()).toEqual([]);
+    fireEvent.click(screen.getByTestId('config-policy-save-mine'));
+    await waitFor(() => expect(stored().maxEventsPerCycle).toBe(250));
+    expect(toasts('success')).toEqual(['Saved']);
+  });
+
+  it('the second read comes back: saves without a further question', async () => {
+    await openPolicy([eventLogLink()]);
+    fireEvent.change(perCycle(), { target: { value: '250' } });
+    server.readsDown = true;
+    fireEvent.click(saveButton());
+    await question();
+    server.readsDown = false;
+    fireEvent.click(screen.getByTestId('config-policy-read-again'));
+    await waitFor(() => expect(stored().maxEventsPerCycle).toBe(250));
+    expect(screen.queryByTestId('config-policy-save-question')).toBeNull();
+  });
+
+  it('removed meanwhile: Save mine makes it again', async () => {
+    await openPolicy([eventLogLink()]);
+    fireEvent.change(perCycle(), { target: { value: '250' } });
+    server.links[POLICY] = [];
+    fireEvent.click(saveButton());
+    expect(await question()).toHaveTextContent('The settings were removed from this policy');
+    fireEvent.click(screen.getByTestId('config-policy-save-mine'));
+    await waitFor(() => expect(stored()?.maxEventsPerCycle).toBe(250));
+    expect(featureWrites()).toEqual(['POST']);
+  });
+
+  it('removed meanwhile: Load shows the defaults as not set', async () => {
+    await openPolicy([eventLogLink({ retentionDays: 90 })]);
+    server.links[POLICY] = [];
+    fireEvent.click(saveButton());
+    await question();
+    fireEvent.click(screen.getByTestId('config-policy-load-saved'));
+    await waitFor(() => expect(badge('Not set')).toBeInTheDocument());
+    expect(retention().value).toBe('30');
+  });
+
+  it('a slow read: Save works meanwhile, and a second press starts nothing', async () => {
+    await openPolicy([eventLogLink()]);
+    let release!: () => void;
+    server.readGate = new Promise<void>((resolve) => { release = resolve; });
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(saveButton()).toHaveTextContent('Saving'));
+    fireEvent.click(saveButton());
+    await act(async () => release());
+    await waitFor(() => expect(toasts('success')).toEqual(['Saved']));
+    expect(featureWrites()).toEqual(['PATCH']);
+  });
+});

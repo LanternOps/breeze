@@ -7,7 +7,16 @@
       "policyNotKnown": "Non è arrivata alcuna risposta, quindi non è noto se il criterio è stato creato. Il prossimo tentativo lo cerca prima, per non crearne un secondo.",
       "policyNotCreated": "Non è arrivata alcuna risposta e il criterio non è stato creato. I dati inseriti sono ancora qui: riprova.",
       "notSaved": "Non è arrivata alcuna risposta e la modifica non è stata salvata. I dati inseriti sono ancora qui: salvali di nuovo.",
-      "differs": "Le impostazioni salvate sono diverse da quelle scelte. Le tue scelte sono ancora qui e non sono ancora salvate. Salvandole si sostituiscono le impostazioni salvate."
+      "differs": "Le impostazioni salvate sono diverse da quelle scelte. Le tue scelte sono ancora qui e non sono ancora salvate. Salvandole si sostituiscono le impostazioni salvate.",
+      "changedTitle": "Qualcun altro ha modificato queste impostazioni mentre le stavi modificando",
+      "changedMessage": "Non è stato inviato nulla. Carica le impostazioni salvate e scarta le tue modifiche, oppure sostituiscile con le tue.",
+      "removedMessage": "Le impostazioni sono state rimosse da questo criterio. Non è stato inviato nulla. Carica lo stato salvato e scarta le tue modifiche, oppure salva le tue come nuove impostazioni.",
+      "changedList": "Modificato nelle impostazioni salvate:",
+      "otherSettings": "Altre impostazioni",
+      "loadSaved": "Carica le impostazioni salvate",
+      "saveMine": "Salva comunque le mie",
+      "unreadTitle": "Impossibile leggere le impostazioni salvate",
+      "unreadMessage": "Non è stato inviato nulla. Non è noto se qualcun altro ha modificato queste impostazioni mentre le stavi modificando. Salvando ora potresti sostituire le sue modifiche."
     },
     "assignmentsTab": {
       "windows": "Windows",

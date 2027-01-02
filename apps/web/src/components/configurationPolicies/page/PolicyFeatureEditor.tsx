@@ -125,9 +125,9 @@ export default function PolicyFeatureEditor({
       link={linkFor(featureType)}
       onLinkChanged={handleLinkChanged}
     >
-      {(formLink, onFormLinkChanged) => (
+      {(formLink, onFormLinkChanged, fill) => (
         <Editor
-          key={removals}
+          key={`${removals}-${fill}`}
           policyId={policyId}
           existingLink={formLink}
           allLinks={effectiveLinks}
