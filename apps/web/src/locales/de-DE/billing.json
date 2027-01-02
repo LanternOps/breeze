@@ -352,7 +352,8 @@
     },
     "contractsList": {
       "currencyBanner": {
-        "count": "{{count}} Verträge werden in einer anderen Währung als der ihrer Organisation abgerechnet.",
+        "count_one": "{{count}} Vertrag wird in einer anderen Währung als der seiner Organisation abgerechnet.",
+        "count_other": "{{count}} Verträge werden in einer anderen Währung als der ihrer Organisation abgerechnet.",
         "countPlus": "{{count}}+ Verträge werden in einer anderen Währung als der ihrer Organisation abgerechnet.",
         "review": "Prüfen"
       },

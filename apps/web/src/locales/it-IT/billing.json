@@ -352,7 +352,8 @@
     },
     "contractsList": {
       "currencyBanner": {
-        "count": "{{count}} contratti sono fatturati in una valuta diversa da quella della loro organizzazione.",
+        "count_one": "{{count}} contratto è fatturato in una valuta diversa da quella della sua organizzazione.",
+        "count_other": "{{count}} contratti sono fatturati in una valuta diversa da quella della loro organizzazione.",
         "countPlus": "{{count}}+ contratti sono fatturati in una valuta diversa da quella della loro organizzazione.",
         "review": "Esaminali"
       },
