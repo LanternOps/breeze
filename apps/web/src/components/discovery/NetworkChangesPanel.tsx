@@ -162,24 +162,31 @@ export default function NetworkChangesPanel({
     setAcknowledging(true);
     let sent = 0;
     let count = 0;
+    let refused = 0;
     try {
       // The route takes one page of events at a time.
       while (sent < ids.length) {
         const eventIds = ids.slice(sent, sent + CHANGES_PAGE_SIZE);
-        count += await runAction<number>({
+        const answer = await runAction<{ acknowledged: number; refused: number }>({
           request: () => fetchWithAuth('/network/changes/bulk-acknowledge', {
             method: 'POST',
             body: JSON.stringify({ eventIds, ...(notes ? { notes } : {}) }),
           }),
           errorFallback,
           parseSuccess: (data) => {
-            const acknowledged = (data as { acknowledgedCount?: unknown } | null)?.acknowledgedCount;
-            return typeof acknowledged === 'number' ? acknowledged : eventIds.length;
+            const { acknowledgedCount, inaccessibleCount } = (data ?? {}) as { acknowledgedCount?: unknown; inaccessibleCount?: unknown };
+            return {
+              acknowledged: typeof acknowledgedCount === 'number' ? acknowledgedCount : eventIds.length,
+              refused: typeof inaccessibleCount === 'number' ? inaccessibleCount : 0,
+            };
           },
           onUnauthorized: handleSessionExpired,
         });
         sent += eventIds.length;
-        markAcknowledged(eventIds);
+        count += answer.acknowledged;
+        refused += answer.refused;
+        // The answer does not name the refused ones: then the read below tells which were acknowledged.
+        if (answer.refused === 0) markAcknowledged(eventIds);
       }
       setNote('');
       close();
@@ -196,7 +203,11 @@ export default function NetworkChangesPanel({
       setAcknowledging(false);
     }
     if (sent === 0) return;
-    showToast({ type: 'success', message: t('networkChangesPanel.messages.acknowledgedCount', { count }) });
+    showToast({
+      type: refused > 0 ? 'warning' : 'success',
+      message: t('networkChangesPanel.messages.acknowledgedCount', { count }),
+      ...(refused > 0 ? { detail: t('networkChangesPanel.messages.notAcknowledgedCount', { count: refused }) } : {}),
+    });
     await readAgain();
   };
 

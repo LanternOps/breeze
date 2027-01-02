@@ -595,6 +595,8 @@
     "messages": {
       "acknowledgedCount_one": "{{count}} Ereignis bestätigt.",
       "acknowledgedCount_other": "{{count}} Ereignisse bestätigt.",
+      "notAcknowledgedCount_one": "{{count}} wurde nicht bestätigt: Es ist nicht mehr vorhanden oder Sie haben keinen Zugriff darauf. Die Antwort sagt nicht, welches.",
+      "notAcknowledgedCount_other": "{{count}} wurden nicht bestätigt: Sie sind nicht mehr vorhanden oder Sie haben keinen Zugriff darauf. Die Antwort sagt nicht, welche.",
       "deviceLinked": "Gerät verknüpft.",
       "eventAcknowledged": "Ereignis bestätigt."
     },

@@ -595,6 +595,8 @@
     "messages": {
       "acknowledgedCount_one": "{{count}} evento reconhecido.",
       "acknowledgedCount_other": "{{count}} eventos reconhecidos.",
+      "notAcknowledgedCount_one": "{{count}} não foi reconhecido: não existe mais ou você não tem acesso a ele. A resposta não informa qual.",
+      "notAcknowledgedCount_other": "{{count}} não foram reconhecidos: não existem mais ou você não tem acesso a eles. A resposta não informa quais.",
       "deviceLinked": "Dispositivo vinculado.",
       "eventAcknowledged": "Evento reconhecido."
     },

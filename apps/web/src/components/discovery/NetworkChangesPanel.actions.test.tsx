@@ -97,6 +97,30 @@ describe('the question about the ticked changes', () => {
     expect(posts()).toEqual([]);
   });
 
+  it('one that was refused is counted, and only what the list read again shows as acknowledged loses its tick', async () => {
+    const usual = fetchMock.getMockImplementation()!;
+    let read = () => undefined as void;
+    fetchMock.mockImplementation(async (input, init) => {
+      if (String(input).endsWith('/bulk-acknowledge')) {
+        rows = [change(2)];
+        // The answer has no ids; until the list is read again nothing is taken for done.
+        return res({ success: true, acknowledgedCount: 1, requestedCount: 2, inaccessibleCount: 1 });
+      }
+      if (rows.length === 1 && String(input).startsWith('/network/changes?')) await new Promise<void>((done) => { read = done; });
+      return usual(input, init);
+    });
+    const dialog = await ask();
+    await act(async () => { fireEvent.click(dialog.getByRole('button', { name: 'Acknowledge' })); });
+    expect(showToast).toHaveBeenCalledExactlyOnceWith({
+      type: 'warning', message: 'Acknowledged 1 event.',
+      detail: '1 was not acknowledged: it no longer exists or you have no access to it. The answer does not say which one.',
+    });
+    expect(screen.getByTestId('network-changes-bulk')).toHaveTextContent('2 selected');
+    await act(async () => read());
+    await waitFor(() => expect(names()).toEqual(['host-2']));
+    expect(screen.getByTestId('network-changes-bulk')).toHaveTextContent('1 selected');
+  });
+
   it('does not send one that was acknowledged by itself in the meantime', async () => {
     let answer = (_: Response) => undefined as void;
     const usual = fetchMock.getMockImplementation()!;

@@ -595,6 +595,8 @@
     "messages": {
       "acknowledgedCount_one": "{{count}} olay onaylandı.",
       "acknowledgedCount_other": "{{count}} olay onaylandı.",
+      "notAcknowledgedCount_one": "{{count}} olay onaylanmadı: Artık mevcut değil veya erişiminiz yok. Yanıt hangisi olduğunu belirtmiyor.",
+      "notAcknowledgedCount_other": "{{count}} olay onaylanmadı: Artık mevcut değiller veya erişiminiz yok. Yanıt hangileri olduğunu belirtmiyor.",
       "deviceLinked": "Cihaz bağlandı.",
       "eventAcknowledged": "Etkinlik onaylandı."
     },

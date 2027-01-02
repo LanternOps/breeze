@@ -595,6 +595,8 @@
     "messages": {
       "acknowledgedCount_one": "{{count}} événement acquitté.",
       "acknowledgedCount_other": "{{count}} événements acquittés.",
+      "notAcknowledgedCount_one": "{{count}} n’a pas été acquitté : il n’existe plus ou vous n’y avez pas accès. La réponse n’indique pas lequel.",
+      "notAcknowledgedCount_other": "{{count}} n’ont pas été acquittés : ils n’existent plus ou vous n’y avez pas accès. La réponse n’indique pas lesquels.",
       "deviceLinked": "Appareil lié.",
       "eventAcknowledged": "Événement confirmé."
     },

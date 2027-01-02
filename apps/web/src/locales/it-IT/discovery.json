@@ -595,6 +595,8 @@
     "messages": {
       "acknowledgedCount_one": "Confermato {{count}} evento.",
       "acknowledgedCount_other": "Confermati {{count}} eventi.",
+      "notAcknowledgedCount_one": "{{count}} non è stato confermato: non esiste più o non hai accesso. La risposta non indica quale.",
+      "notAcknowledgedCount_other": "{{count}} non sono stati confermati: non esistono più o non hai accesso. La risposta non indica quali.",
       "deviceLinked": "Dispositivo collegato.",
       "eventAcknowledged": "Evento confermato."
     },
