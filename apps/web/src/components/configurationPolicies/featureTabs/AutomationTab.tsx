@@ -735,7 +735,7 @@ export default function AutomationTab({
                       <button
                         type="button"
                         onClick={() => addAction(index)}
-                        className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted"
+                        className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         <Plus className="h-3 w-3" />
                         {i18n.t(
