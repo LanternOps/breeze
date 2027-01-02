@@ -5,16 +5,15 @@ import { formatDate } from '../../../lib/dateTimeFormat';
 import { formatNumber } from '../../../lib/i18n/format';
 import { usePermissions } from '../../../lib/permissions';
 import { claimSamePageHashClick } from '../../../lib/samePageHashClick';
+import { timesheetEntryHref } from '../../../lib/timesheetEntryHref';
 import { useAuthStore } from '../../../stores/auth';
 import type { MissingRateEntry } from '../../tickets/ticketWorkbenchTypes';
 import type { LeftOutEntry, LeftOutGroup, LeftOutWork } from '../../../lib/api/invoices';
 import { entityHref } from '../../shared/EntityLink';
-import { timesheetWeekOf } from '../../time/timeEntryDay';
 
 /** The entry on the timesheet of its technician; the timesheet alone when the answer did not say whose or when. */
 function timesheetHref({ day, technicianId, timeEntryId }: Pick<MissingRateEntry, 'day' | 'technicianId' | 'timeEntryId'>): string {
-  if (!day || !technicianId) return '/timesheet';
-  return `/timesheet#week=${timesheetWeekOf(day)}&tech=${encodeURIComponent(technicianId)}&entry=${encodeURIComponent(timeEntryId)}`;
+  return day && technicianId ? timesheetEntryHref(timeEntryId, day, technicianId) : '/timesheet';
 }
 
 /**
