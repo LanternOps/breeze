@@ -227,7 +227,7 @@ export default function AccountingConnectionPanel({ provider, onConnectionChange
   // into them with them. The panel asks about its own forms only; the page hears
   // of them as before.
   const registerOnPage = useContext(UnsavedFormsContext);
-  const { register, leaveView, leaveViewDialog } = useUnsavedForms();
+  const { register, leaveView, leaveViewDialog } = useUnsavedForms({ message: t("accountingConnection.refreshDiscards") });
   const registerForm = useCallback((id: string, dirty: boolean) => {
     register(id, dirty);
     registerOnPage?.(id, dirty);

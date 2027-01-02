@@ -1437,6 +1437,7 @@
     "connectToProvider": "Stellen Sie eine Verbindung zu {{provider}} her",
     "automaticOnIssue": "Automatisch bei Ausgabe",
     "manual": "Manuell",
+    "refreshDiscards": "Beim Aktualisieren wird die Verbindung neu gelesen. Nicht gespeicherte Eingaben werden dabei verworfen.",
     "refreshSettings": "Einstellungen aktualisieren",
     "settingsRefreshed": "{{provider}}-Einstellungen aktualisiert.",
     "failedToRefreshSettings": "{{provider}}-Einstellungen konnten nicht aktualisiert werden.",

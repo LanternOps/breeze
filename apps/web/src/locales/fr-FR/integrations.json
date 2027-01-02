@@ -1437,6 +1437,7 @@
     "connectToProvider": "Connectez-vous à {{provider}}",
     "automaticOnIssue": "Automatique sur la mise en jeu",
     "manual": "Manuel",
+    "refreshDiscards": "L’actualisation relit la connexion et abandonne ce que vous avez saisi sans l’enregistrer.",
     "refreshSettings": "Actualiser les paramètres",
     "settingsRefreshed": "Paramètres {{provider}} actualisés.",
     "failedToRefreshSettings": "Échec de l'actualisation des paramètres {{provider}}.",

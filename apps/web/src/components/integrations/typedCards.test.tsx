@@ -283,7 +283,7 @@ describe("Accounting: the status is read again, and the forms start over", () =>
     await show();
     type("autopay-accounting-fee-ref", "fee-two");
     press("quickbooks-refresh");
-    expect(screen.getByTestId("settings-discard-dialog")).toHaveTextContent("Discard unsaved changes?");
+    expect(screen.getByTestId("settings-discard-dialog")).toHaveTextContent("Refresh reads the connection again and discards what you entered but did not save.");
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await settle();
     expect(fee()).toHaveValue("fee-two");
