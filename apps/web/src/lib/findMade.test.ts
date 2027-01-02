@@ -5,7 +5,7 @@ const NOW = Date.parse('2026-10-21T08:00:00Z');
 const at = (ms: number) => new Date(ms).toISOString();
 const answer = (data: unknown, { total, date, status = 200 }: { total?: number; date?: string; status?: number } = {}) =>
   new Response(JSON.stringify({ data, pagination: { total } }), { status, headers: date ? { Date: date } : {} });
-const named = (row: { name?: string }) => row.name === 'Main';
+const named = (row: { name?: string; createdAt?: string | null }) => row.name === 'Main';
 
 describe('findMade', () => {
   it('takes the row of this press, not an older one with the same name', async () => {

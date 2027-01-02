@@ -66,7 +66,7 @@ describe('TrustAccessSection', () => {
   it('a mail address breaks at the @ before it breaks inside a word', async () => {
     mount();
     const mail = within(await screen.findByTestId('trust-access-table-row-r1')).getByText('r1@ins.test');
-    expect(mail.innerHTML).toBe('r1<wbr>@ins.test');
+    expect(mail.innerHTML).toBe('r1<wbr>@ins<wbr>.test');
     expect(mail).toHaveClass('break-words');
     expect(mail).not.toHaveClass('break-all');
   });
