@@ -129,6 +129,22 @@ describe('TicketApprovalRail when the person comes back to the window', () => {
     expect(fetchWithAuth).toHaveBeenCalledTimes(1);
   });
 
+  it('does not wait for a read from before the return: its answer can be old', async () => {
+    fetchWithAuth.mockResolvedValue(withMinutes(120));
+    render(<TicketApprovalRail ticketId="tk-1" />);
+    await screen.findByTestId('ticket-budget-ceiling');
+    await act(async () => { await new Promise((done) => setTimeout(done, 5)); });
+    fetchWithAuth.mockClear();
+    const answers: Array<(res: Response) => void> = [];
+    fetchWithAuth.mockImplementation(() => new Promise((resolve) => { answers.push(resolve); }));
+    act(() => notifyApprovalChanged());
+    await act(async () => { await new Promise((done) => setTimeout(done, 5)); });
+    expect(fetchWithAuth).toHaveBeenCalledTimes(1);
+    await back();
+    expect(fetchWithAuth).toHaveBeenCalledTimes(2);
+    await act(async () => { answers.forEach((answer) => answer(okRes())); await new Promise((done) => setTimeout(done, 5)); });
+  });
+
   it('says nothing when that read fails: nobody asked for it', async () => {
     fetchWithAuth.mockResolvedValue(okRes());
     render(<TicketApprovalRail ticketId="tk-1" />);

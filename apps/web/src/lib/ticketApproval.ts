@@ -97,18 +97,18 @@ export function notifyApprovalChanged(): void {
 }
 
 type SummaryAnswer = { status: number; data: ApprovalSummary | null };
-/** The reads of this tick, and those without an answer yet, by ticket. */
+/** By ticket: the reads of this tick, and those of a return to the window that have no answer yet. */
 const readsOfTick = new Map<string, Promise<SummaryAnswer>>();
-const readsUnderWay = new Map<string, Promise<SummaryAnswer>>();
+const readsOfReturn = new Map<string, Promise<SummaryAnswer>>();
 
 /**
  * Reads the approvals of a ticket, once for all who ask in the same tick: the
  * rail, and each held entry with its chip and Write off. `onReturn`: the person
  * came back to the window, which the browser can say twice (visible, then
- * focused), so a read that is under way will do. Rejects when no answer came.
+ * focused): that is one read. Rejects when no answer came.
  */
 export function readApprovalSummary(ticketId: string, { onReturn = false } = {}): Promise<SummaryAnswer> {
-  const shared = readsOfTick.get(ticketId) ?? (onReturn ? readsUnderWay.get(ticketId) : undefined);
+  const shared = readsOfTick.get(ticketId) ?? (onReturn ? readsOfReturn.get(ticketId) : undefined);
   if (shared) return shared;
   const read = (async () => {
     const res = await fetchWithAuth(`/tickets/${encodeURIComponent(ticketId)}/approval-summary`);
@@ -116,10 +116,12 @@ export function readApprovalSummary(ticketId: string, { onReturn = false } = {})
     return { status: res.status, data: body?.data ?? null };
   })();
   readsOfTick.set(ticketId, read);
-  readsUnderWay.set(ticketId, read);
   setTimeout(() => { if (readsOfTick.get(ticketId) === read) readsOfTick.delete(ticketId); }, 0);
-  const ended = () => { if (readsUnderWay.get(ticketId) === read) readsUnderWay.delete(ticketId); };
-  read.then(ended, ended);
+  if (onReturn) {
+    readsOfReturn.set(ticketId, read);
+    const ended = () => { if (readsOfReturn.get(ticketId) === read) readsOfReturn.delete(ticketId); };
+    read.then(ended, ended);
+  }
   return read;
 }
 
