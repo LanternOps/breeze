@@ -187,6 +187,11 @@ export function BlockCard({
   // Goes up with every line sent: an AI answer asked for before then is for that line, not for the form.
   const lineForm = useRef(0);
   const askedFor = lineForm.current;
+  // An auto-fill answer waits for a line that is being added: the form is emptied when it
+  // was added, and still there for the answer when it was refused.
+  const adding = useRef<Promise<boolean> | null>(null);
+  const linesAdded = useRef(0);
+  const addedWhenAsked = linesAdded.current;
   const deriveMarkup = (nextPrice: string, nextCost: string) => {
     // A zero/empty price is the form's pristine state, not a -100% pricing
     // decision — show no markup rather than a misleading negative.
@@ -408,7 +413,7 @@ export function BlockCard({
     if (descriptorIncomplete) return;
     const from = document.activeElement;
     lineForm.current += 1;
-    const ok = await onAddManual(block.id, {
+    adding.current = onAddManual(block.id, {
       name, description: desc, ...(deviceSetOn ? {} : { quantity: qty }), unitPrice: price, cost, sku, partNumber, taxable, recurrence, saveToCatalog,
       ...(deviceSetOn ? {
         contractLineType: deviceSetType,
@@ -421,9 +426,11 @@ export function BlockCard({
         } : {}),
       } : {}),
     });
+    const ok = await adding.current;
     // Only clear the form on success, so a rejected add (e.g. qty 0) keeps the
     // user's input to correct rather than wiping it.
     if (ok) {
+      linesAdded.current += 1;
       setName(''); setDesc(''); setQty('1'); setPrice('0.00'); setCost(''); setMarkup(''); setSku(''); setPartNumber('');
       setTaxable(false); setRecurrence('one_time'); setSaveToCatalog(false); setAutoFilled(null);
       clearDeviceSet();
@@ -861,8 +868,9 @@ export function BlockCard({
                             : t('quotes.editor.autoFill.help')
                         }
                         guidanceSuffix={null}
-                        onApply={(result) => {
-                          if (lineForm.current !== askedFor) return;
+                        onApply={async (result) => {
+                          await adding.current;
+                          if (linesAdded.current !== addedWhenAsked) return false;
                           const d = result.draft;
                           setName(d.name);
                           setDesc(d.description ?? '');
@@ -888,6 +896,7 @@ export function BlockCard({
                             }
                           }
                           setAutoFilled(filled);
+                          return true;
                         }}
                       />
                     )}

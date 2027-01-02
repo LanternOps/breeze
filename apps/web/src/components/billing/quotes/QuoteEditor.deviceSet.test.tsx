@@ -172,6 +172,56 @@ describe('QuoteEditor device-set lines', () => {
     expect(screen.queryByTestId('polish-apply-quote-manual-b1')).toBeNull();
   });
 
+  it.each(['while it is added', 'after it was refused'])('an auto-fill that comes %s fills the form of a refused line', async (when) => {
+    let answered!: (r: Response) => void;
+    let filled!: (r: Response) => void;
+    vi.mocked(addManualLine).mockImplementation(() => new Promise((resolve) => { answered = resolve; }));
+    vi.mocked(enrichCatalogItemRequest).mockImplementation(() => new Promise((resolve) => { filled = resolve; }));
+    const draft = { name: 'From the lookup', description: 'Late', itemType: 'hardware', unitOfMeasure: 'each', taxable: true, taxCategory: null };
+    const fill = () => act(async () => filled(ok({ draft, priceGuidance: 'about 80', estimatedCost: 80, provenance: {} })));
+    const refuse = () => act(async () => answered({ ok: false, status: 500, statusText: '', json: async () => ({ error: 'no' }) } as unknown as Response));
+    mount();
+    fireEvent.click(screen.getByTestId('quote-block-add-line-toggle-b1'));
+    fireEvent.click(screen.getByTestId('quote-line-mode-b1-manual'));
+    const name = screen.getByTestId('quote-manual-name-b1');
+    fireEvent.change(name, { target: { value: 'servers' } });
+    fireEvent.change(screen.getByTestId('catalog-enrich-input-quote-b1'), { target: { value: 'UPS' } });
+    fireEvent.click(screen.getByTestId('catalog-enrich-btn-quote-b1'));
+    fireEvent.click(screen.getByTestId('quote-manual-add-b1'));
+    if (when === 'while it is added') {
+      await fill();
+      expect(name).toHaveValue('servers');
+      expect(screen.queryByTestId('catalog-enrich-guidance-quote-b1')).toBeNull();
+      await refuse();
+    } else {
+      await refuse();
+      await fill();
+    }
+    await waitFor(() => expect(name).toHaveValue('From the lookup'));
+    expect(screen.getByTestId('quote-manual-cost-b1')).toHaveValue(80);
+    expect(screen.getByTestId('catalog-enrich-guidance-quote-b1')).toHaveTextContent('about 80');
+  });
+
+  it('an auto-fill that is dropped with the added line shows no estimate', async () => {
+    let answered!: (r: Response) => void;
+    let filled!: (r: Response) => void;
+    vi.mocked(addManualLine).mockImplementation(() => new Promise((resolve) => { answered = resolve; }));
+    vi.mocked(enrichCatalogItemRequest).mockImplementation(() => new Promise((resolve) => { filled = resolve; }));
+    mount();
+    fireEvent.click(screen.getByTestId('quote-block-add-line-toggle-b1'));
+    fireEvent.click(screen.getByTestId('quote-line-mode-b1-manual'));
+    const name = screen.getByTestId('quote-manual-name-b1');
+    fireEvent.change(name, { target: { value: 'servers' } });
+    fireEvent.change(screen.getByTestId('catalog-enrich-input-quote-b1'), { target: { value: 'UPS' } });
+    fireEvent.click(screen.getByTestId('catalog-enrich-btn-quote-b1'));
+    fireEvent.click(screen.getByTestId('quote-manual-add-b1'));
+    await act(async () => filled(ok({ draft: { name: 'Late', description: null, itemType: 'hardware', unitOfMeasure: 'each', taxable: false, taxCategory: null }, priceGuidance: 'about 80', estimatedCost: 80, provenance: {} })));
+    await act(async () => answered(ok({})));
+    await waitFor(() => expect(name).toHaveValue(''));
+    expect(screen.queryByTestId('catalog-enrich-guidance-quote-b1')).toBeNull();
+    expect(screen.getByTestId('catalog-enrich-btn-quote-b1')).toHaveAttribute('aria-busy', 'false');
+  });
+
   it('renders live-count drift and orphaned-reference chips', async () => {
     mount([
       line(),
