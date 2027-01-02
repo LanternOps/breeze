@@ -37,6 +37,7 @@ import { formatAuditDetails, useAuditActionFormatter } from '@/lib/auditFormat';
 import { useAuditResourceTypeFormatter } from '@/lib/auditResourceType';
 import { downloadBlob } from '@/lib/downloadBlob';
 import { extractApiError } from '@/lib/apiError';
+import { CHIP_TONE } from '../shared/chipTones';
 import { showToast } from '../shared/Toast';
 import { EmptyState } from '../shared/EmptyState';
 import { PageHeader } from '../shared/PageHeader';
@@ -515,7 +516,7 @@ export default function AuditLogViewer({ timezone, orgId: ownOrgId }: AuditLogVi
           type="button"
           onClick={handleClearFilters}
           data-testid="audit-clear-filters"
-          className="inline-flex h-10 items-center gap-1.5 rounded-md border border-rose-200 bg-rose-50 px-3 text-sm font-medium text-rose-600 hover:bg-rose-100"
+          className={cn('inline-flex h-10 items-center gap-1.5 rounded-md border px-3 text-sm font-medium hover:bg-destructive/20', CHIP_TONE.danger)}
         >
           <X className="h-3.5 w-3.5" />
           {t('audit.auditLogViewer.clear')}
