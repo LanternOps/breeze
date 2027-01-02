@@ -239,7 +239,7 @@ describe('an action says no more than the API knows when it writes the row', () 
     ['script.execute', 'Requested a script run on device'],
     ['script.execution.cancel', 'Requested to stop a script run'],
     ['automation.run.cancel', 'Requested to stop an automation run'],
-    ['ai.script.executed', 'Requested a script run (AI or flow)'],
+    ['ai.script.executed', 'Requested a script run (with AI or a flow)'],
     ['ai.command.executed', 'AI queued a command'],
     ['software.deployment.retry', 'Requested a retry of a software deployment'],
     ['flow.run.cancel', 'Requested to stop a flow run'],

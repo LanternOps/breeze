@@ -138,6 +138,23 @@ describe('QuoteActions — post-send success copy', () => {
     }
   });
 
+  it('a removal that is refused takes the scheduled send back, once', async () => {
+    vi.useFakeTimers({ now: new Date('2026-06-01T10:00:00Z') });
+    try {
+      vi.mocked(cancelScheduledSend).mockResolvedValue({ data: { canceled: true } } as never);
+      const sendRemovals = vi.fn(async () => false);
+      render(<QuoteActions detail={draft({ sendScheduledAt: '2026-06-01T10:00:30Z' })} onChanged={vi.fn()} variant="rail" sendRemovals={sendRemovals} savePending />);
+      await act(async () => { await vi.advanceTimersByTimeAsync(19_000); });
+      expect(cancelScheduledSend).not.toHaveBeenCalled();
+      for (let second = 0; second < 5; second += 1) await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+      expect(sendRemovals.mock.calls.length).toBeGreaterThan(1);
+      expect(cancelScheduledSend).toHaveBeenCalledTimes(1);
+      expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('confirm shows the undo-window toast with the customer name', async () => {
     render(<QuoteActions detail={draft()} onChanged={vi.fn()} variant="rail" />);
     fireEvent.click(screen.getByTestId('quote-send'));

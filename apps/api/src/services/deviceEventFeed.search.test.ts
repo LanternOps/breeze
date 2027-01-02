@@ -104,6 +104,20 @@ describe('the search of the device feed', () => {
     }
   });
 
+  it('finds a device command by the words the page shows for its type, in English and in another language', async () => {
+    const english = await search('Run script');
+    state.wheres = [];
+    await queryDeviceEventFeed(DEVICE, {
+      page: 1, limit: 10, includeAutomated: false, withTotal: false, search: 'Skript ausführen', searchActions: ['agent.command.script'],
+    });
+    const german = state.wheres.map((where) => new PgDialect().sqlToQuery(sql`${where as SQL}`));
+    expect([english.length, german.length]).toEqual([2, 2]);
+    for (const { sql: text, params } of [...english, ...german]) {
+      expect(text).toMatch(/"audit_logs"\."resource_type" = \$\d+ and "audit_logs"\."resource_name" in \(/);
+      expect(params).toEqual(expect.arrayContaining(['device_command', 'script']));
+    }
+  });
+
   it('leaves a search that names no action as it was', async () => {
     for (const { sql: text } of await search('PC-1 zz')) expect(text).not.toMatch(/ in \(/);
   });

@@ -1,5 +1,5 @@
 import { neverAutoPrepare } from '../db/autoPrepare';
-import { eq, desc, and, ilike, sql, or, gte, lte, SQL, type Column } from 'drizzle-orm';
+import { eq, desc, and, ilike, inArray, sql, or, gte, lte, SQL, type Column } from 'drizzle-orm';
 import { db } from '../db';
 import { auditLogs, users } from '../db/schema';
 import { categoryOfAction, resolveEventCategory, startsToRead } from './deviceEventCategories';
@@ -638,7 +638,7 @@ const shownNames: Record<string, string> = {
   'backup.restore.cancel': 'Cancelled a restore',
   'backup.restore.unattested_override': 'Confirmed restore of an unverified snapshot',
   'ai.command.executed': 'AI queued a command',
-  'ai.script.executed': 'Requested a script run (AI or flow)',
+  'ai.script.executed': 'Requested a script run (with AI or a flow)',
   'script.run': 'Ran script',
   'script.execute': 'Requested a script run on device',
   'script.create': 'Created script',
@@ -950,6 +950,13 @@ function namedActionConditions(search: string, searchActions: string[]): SQL[] {
   const conditions: SQL[] = [];
   const actions = [...new Set([...actionsNamed(search), ...knownActions(searchActions)])];
   if (actions.length > 0) conditions.push(matchesAction((action) => sql`${action} in ${actions}`));
+  // "Queued a command — Run script": the type stands in the name of the thing.
+  const queuedTypes = actions
+    .filter((code) => code.startsWith('agent.command.') && code !== ALL_QUEUED_COMMANDS)
+    .map((code) => code.slice('agent.command.'.length));
+  if (queuedTypes.length > 0) {
+    conditions.push(and(eq(auditLogs.resourceType, 'device_command'), inArray(auditLogs.resourceName, queuedTypes))!);
+  }
   if (QUEUED_COMMAND.test(search)) {
     const types = wordsOf(search.replace(QUEUED_COMMAND, ''));
     conditions.push(matchesAction((action) => and(

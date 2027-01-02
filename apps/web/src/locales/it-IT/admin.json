@@ -1272,7 +1272,7 @@
       "ai.session.unflag": "Contrassegno rimosso da una conversazione con Breeze AI",
       "ai.message.interrupt": "Risposta IA interrotta",
       "ai.command.executed": "L’IA ha messo in coda un comando",
-      "ai.script.executed": "Richiesta l’esecuzione di uno script (IA o flusso)",
+      "ai.script.executed": "Richiesta l’esecuzione di uno script (con IA o un flusso)",
       "ai.external_tool.call": "L'IA ha chiamato uno strumento esterno",
       "ai.plan_approval.update": "Approvazione del piano IA aggiornata",
       "ai.plan.abort": "Piano IA annullato",
