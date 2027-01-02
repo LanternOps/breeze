@@ -2454,7 +2454,8 @@
       "reissue": "Als neuen Entwurf neu ausstellen",
       "reissuedSuccess": "Rechnung storniert und als Entwurf neu ausgestellt",
       "success": "Rechnung storniert",
-      "title": "Rechnung stornieren"
+      "title": "Rechnung stornieren",
+      "quoteDescription": "Diese Rechnung ist aus einem angenommenen Angebot entstanden, und das Angebot kann nicht erneut angenommen werden. Beim Stornieren werden die Positionen des Angebots nicht freigegeben. Um sie erneut abzurechnen, wählen Sie unten „{{reissue}}“. Dies kann nicht rückgängig gemacht werden."
     },
     "empty": "Diese Rechnung hat noch keine Positionen.",
     "addContentInEditor": "Positionen im Editor hinzufügen",

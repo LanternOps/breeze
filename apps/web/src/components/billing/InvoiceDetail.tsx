@@ -1140,7 +1140,9 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
             <p className="mt-1 text-sm text-muted-foreground">
               {madeByContract
                 ? t('invoiceDetail.void.contractDescription', { reissue: t('invoiceDetail.void.reissue') })
-                : t('invoiceDetail.void.description')}
+                : source?.fromQuote || source?.quote
+                  ? t('invoiceDetail.void.quoteDescription', { reissue: t('invoiceDetail.void.reissue') })
+                  : t('invoiceDetail.void.description')}
             </p>
           </div>
           <label className="flex flex-col gap-1 text-sm">

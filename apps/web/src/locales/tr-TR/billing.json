@@ -2454,7 +2454,8 @@
       "reissue": "Yeni taslak olarak yeniden yayınlayın",
       "reissuedSuccess": "Fatura geçersiz kılındı ve taslak olarak yeniden düzenlendi",
       "success": "Fatura geçersiz kılındı",
-      "title": "Geçersiz fatura"
+      "title": "Geçersiz fatura",
+      "quoteDescription": "Bu fatura kabul edilmiş bir tekliften oluşturuldu ve teklif yeniden kabul edilemez. Geçersiz kılma, teklifin satırlarını serbest bırakmaz. Bunları yeniden faturalandırmak için aşağıda \"{{reissue}}\" seçeneğini belirleyin. Bu geri alınamaz."
     },
     "empty": "Bu faturada henüz satır yok.",
     "addContentInEditor": "Editör'e satır ekleme",

@@ -2454,7 +2454,8 @@
       "reissue": "Riemetti come nuova bozza",
       "reissuedSuccess": "Fattura stornata e riemessa come bozza",
       "success": "Fattura stornata",
-      "title": "Storna fattura"
+      "title": "Storna fattura",
+      "quoteDescription": "Questa fattura proviene da un preventivo accettato, che non può essere accettato di nuovo. Lo storno non libera le righe del preventivo. Per fatturarle di nuovo, scegli \"{{reissue}}\" qui sotto. L'operazione non può essere annullata."
     },
     "empty": "Questa fattura non ha ancora righe.",
     "addContentInEditor": "Aggiungi righe nell'Editor",
