@@ -1,11 +1,11 @@
 ---
 title: Mobile App
-description: "Breeze mobile app for iOS and Android: device monitoring, alert inbox, remote actions, push notifications, approval mode, and biometric login."
+description: "Breeze mobile app for iOS and Android: device monitoring, alert inbox, remote actions, push notifications, approval mode, and a biometric app lock."
 ---
 
 import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
 
-The Breeze mobile app gives technicians and administrators on-the-go access to device monitoring, alert management, and remote actions from their iOS or Android device. Built with React Native and Expo, the app connects to the same Breeze API used by the web dashboard through a dedicated set of mobile-optimized endpoints mounted at `/api/v1/mobile`. Push notifications keep you informed of critical alerts in real time, and biometric authentication provides a secure, convenient login experience.
+The Breeze mobile app gives technicians and administrators on-the-go access to device monitoring, alert management, and remote actions from their iOS or Android device. Built with React Native and Expo, the app connects to the same Breeze API used by the web dashboard through a dedicated set of mobile-optimized endpoints mounted at `/api/v1/mobile`. Push notifications tell you about alerts, tickets and approval requests in real time, and Face ID, a fingerprint or the phone's passcode unlocks the app.
 
 ---
 
@@ -23,8 +23,8 @@ Self-hosters can point the published iOS app at their own server, but password-m
 
 | Platform | Minimum Version | Bundle Identifier |
 |----------|----------------|-------------------|
-| iOS | iOS 13+ (with Expo SDK 57) | `com.breeze.rmm` |
-| Android | Android 5.0+ (API 21, with Expo SDK 57) | `com.breeze.rmm` |
+| iOS | iOS 16.4+ (with Expo SDK 57) | `com.breeze.rmm` |
+| Android | Android 7.0+ (API 24, with Expo SDK 57) | `com.breeze.rmm` |
 
 The app uses the Expo managed workflow. Every screen is dark, with light status bar icons, whether the phone is set to light or dark mode. The interface orientation is locked to portrait mode.
 
@@ -83,7 +83,9 @@ Below the fields, live **CPU**, **memory**, and **disk** metrics are retrieved f
 
 The Systems tab's **Active Issues** list holds the active alerts with the severity critical, high or medium. Low and info alerts are not listed there; an empty list says so. The list also rolls up your fleet's open [Fleet Hygiene findings](/features/fleet-hygiene/) -- the same VSS, Universal Print, Intel ME, and SCEP checks the AI assistant's fleet-findings tool reports -- as one summary row per organization, appended below the alert rows: **"N open findings"** with the org name underneath.
 
-A findings row is display-only for now: there's no severity dot (a small "Finding" tag instead) and no swipe-to-acknowledge or tap-through to a findings detail screen -- act on a finding from Breeze AI or the web dashboard's Fleet Hygiene page. Findings still count toward the top-of-screen issue total and the "N issues across M organizations" summary, so an org with open findings but no active alerts still shows up there.
+A findings row has a small "Finding" tag in place of a severity dot, and can't be acknowledged with a swipe. Tap it to see the organization's open and acknowledged findings, the most severe first. Tap a finding to see its details and the affected devices; a device opens its own screen. There you can **acknowledge**, **dismiss** or **reopen** the finding. Repairing it is done on the web dashboard's Fleet Hygiene page or with Breeze AI. If a later refresh fails, the findings stay and a notice says that they may be out of date.
+
+Findings count toward the top-of-screen issue total and the "N issues across M organizations" summary, so an org with open findings but no active alerts still shows up there.
 
 <Aside type="note">
   The findings counts endpoint (`GET /fleet/findings/counts`) doesn't exist on servers older than v0.111.0. Against an older server the findings row is silently omitted rather than shown as an error -- everything else on the Systems tab (alerts, devices, orgs) still loads normally.
@@ -91,7 +93,9 @@ A findings row is display-only for now: there's no severity dot (a small "Findin
 
 ### What Counts as an Issue
 
-An **issue** is an active alert of severity critical, high or medium that nobody has acknowledged yet. Low and informational alerts stay in the alert inbox and are not counted as issues. Systems and the fleet strip on Home use the same rule, and both add open Fleet Hygiene findings to the number.
+An **issue** is an active alert of severity critical, high or medium that nobody has acknowledged yet. Low and informational alerts are listed only under **Recent (24h)**, for one day, and are not counted as issues. Systems, the fleet strip on Home, and the fleet and alert cards in a conversation use the same rule; Systems and the strip also add open Fleet Hygiene findings to the number. When nothing counts as an issue but a low or info alert is open, the top of Systems says **lower-severity alerts open** and not **all healthy**.
+
+In the bar at the top of Systems, in the strip and on the alert card, critical is red, and high and medium are amber. A low or info alert has a grey dot on its card.
 
 The strip on Home is read again each time you come back to Home or to the app. In a conversation, the fleet card and the alert card say when they show only a part: *"20 of 150 devices shown"* means that Breeze AI looked at 20 devices, and says nothing about the other 130.
 
@@ -127,7 +131,7 @@ Both actions publish events (`alert.acknowledged`, `alert.resolved`) through the
 
 The **Tickets** tab puts the service desk queue in a technician's pocket. The list filters by **Open / Closed** and **Mine / All**, so you can jump straight to what is assigned to you. **Closed** shows the newest tickets first.
 
-Changing a filter clears the list and shows that it is loading. If the list can't be loaded, the app says so in its place and offers **Try again**. More tickets load as you scroll, and the end of the list says how many you have, for example *50 of 213 tickets*.
+Changing a filter clears the list and shows that it is loading. If the list can't be loaded, the app says so in its place and offers **Try again**. More tickets load as you scroll, and the end of the list says how many you have, for example **Showing 50 of 213 tickets**. **Show more** loads the next ones at once.
 
 Tap **Unread replies** to find tickets with reply notifications you haven't read, or **Waiting for technician** for open tickets where the requester or another participant wrote the latest public message. Under **Open**, **Unread replies** also lists a resolved or closed ticket with a reply you haven't read. Tap the selected filter again to clear it. A dot marks tickets with unread replies. Opening a ticket, or coming back to it, loads the newest replies first and marks the reply notifications as read once those replies are on the page. If they can't be loaded, they stay unread and the ticket says that it may be out of date. Pull down on a ticket to refresh it.
 
@@ -138,7 +142,7 @@ Tapping a ticket opens the detail view, which shows the full activity stream -- 
 - Attach files to a comment -- up to 5 per comment, 10 MB each, in JPEG, PNG, WebP or PDF. Files already on a ticket open in a full-screen viewer.
 - Start and stop a timer against the ticket, or log time manually. While a timer runs on another ticket, the button says **Start timer here**: it stops that timer and starts one on this ticket.
 
-Text you have not sent stays on the phone: one draft for each ticket, with its resolution note and its **Reply** or **Internal note** setting, and one for a new ticket. Drafts belong to your account. They are removed when the text is sent and when you sign out. Attachments are not part of a draft. The phone keeps drafts for the last 50 tickets.
+Text you have not sent stays on the phone: one draft for each ticket, with its resolution note and its **Reply** or **Internal note** setting, and one for a new ticket. Drafts belong to your account. They are removed when the text is sent and when you tap **Sign out**. If your session ended by itself, they are there again when you sign in with the same account. Attachments are not part of a draft. The phone keeps drafts for the last 50 tickets.
 
 If the server doesn't answer in time while you create a ticket, the app says *"It may already be saved. Check the list before you try again."* and **Open ticket list** takes you there. It shows all open tickets with the newest at the top; tap **Newest first** to go back to the usual order. The same message appears if the app was closed before the server answered. If the server refuses the ticket, the app shows its reason.
 
@@ -195,7 +199,7 @@ The app asks for foreground ("While Using") access only. Background location is 
 
 ### Remote Actions
 
-The device detail screen exposes quick-action buttons that dispatch commands to agents through the command queue:
+The device detail screen has buttons for **Reboot**, **Shut down** and **Wake**. They send a command to the agent through the command queue. `run_script` has no button in the app; it is available through the API.
 
 | Action | Description | Availability |
 |--------|-------------|-------------|
@@ -213,11 +217,11 @@ The result says what became of the command:
 - **Not clear** -- it is not known whether the command reached the device, for example because no answer came back. Look at the device before you send it again.
 - **Cancelled** -- the server cancelled the command, and it will not run.
 
-Actions are submitted via the mobile actions endpoint `POST /mobile/devices/:id/actions`, which supports `reboot`, `wake`, and `run_script`. For `run_script`, the API validates that the script exists, the user has organization access to it, and the script's supported OS types include the target device's OS. A `scriptExecution` record is created with `triggerType: 'manual'` and the script content, language, timeout, and `runAs` settings are included in the command payload.
+The app sends all three through the core endpoint `POST /devices/:id/commands`, as the web dashboard does. API clients can also use the mobile actions endpoint `POST /mobile/devices/:id/actions`, which accepts `reboot`, `wake`, and `run_script`. For `run_script`, the API validates that the script exists, the user has organization access to it, and the script's supported OS types include the target device's OS. A `scriptExecution` record is created with `triggerType: 'manual'` and the script content, language, timeout, and `runAs` settings are included in the command payload.
 
 #### Wake-on-LAN pre-flight
 
-The offline target can't execute its own wake, so the API selects an online peer agent at the same `site_id` whose most recent active IPv4 subnet matches the target's, and dispatches the magic packet from that relay. The dashboard mobile UI hits the core `POST /devices/:id/commands` endpoint with `{ "type": "wake" }`; the API translates it to a `wake_on_lan` command addressed to the relay. On success the response is 202 with the relay hostname, computed broadcast address, target MACs, and a `wakeAttemptId`. Pre-flight failures return 412 with one of these codes so the UI can surface a specific reason:
+The offline target can't execute its own wake, so the API selects an online peer agent at the same `site_id` whose most recent active IPv4 subnet matches the target's, and dispatches the magic packet from that relay. The app sends `{ "type": "wake" }` to the core `POST /devices/:id/commands` endpoint; the API translates it to a `wake_on_lan` command addressed to the relay. On success the response is 202 with the relay hostname, computed broadcast address, target MACs, and a `wakeAttemptId`. Pre-flight failures return 412 with one of these codes so the UI can surface a specific reason:
 
 | Code | Meaning |
 |------|---------|
@@ -231,10 +235,6 @@ The offline target can't execute its own wake, so the API selects an online peer
 A target that is already online returns `TARGET_ONLINE` and nothing is sent (v0.127.0+).
 
 The agent's WoL handler sends three rounds of magic packets to UDP ports 7 and 9 spaced 500 ms apart, one per known MAC. Typical resume time is 30 s to 5 min. From v0.127.0, Breeze records each sent wake and resolves it within about 12 minutes as `came_online`, `timed_out`, `send_failed` or `unknown`; see [Wake-on-LAN](/features/remote-access/#wake-on-lan).
-
-<Aside type="caution">
-  The `shutdown` and `lock` actions visible in the mobile UI are dispatched through the core commands endpoint (`POST /devices/:id/commands`) rather than the mobile actions endpoint, as the mobile actions schema does not currently accept those command types.
-</Aside>
 
 ---
 
@@ -256,18 +256,18 @@ The app uses Expo Notifications (`expo-notifications`) with platform-specific pu
 ### Registration Flow
 
 <Steps>
-1. On app startup, `registerForPushNotifications()` is called automatically.
+1. After you sign in, `registerForPushNotifications()` is called automatically.
 2. The service checks that the app is running on a physical device (push notifications are not supported on simulators).
 3. Notification permissions are requested from the OS if not already granted.
 4. An Expo push token is obtained and registered with the backend via `POST /notifications/register`.
-5. On Android, two notification channels are configured:
-   - **alerts** -- MAX importance, custom vibration pattern `[0, 250, 250, 250]`, sound enabled.
-   - **default** -- DEFAULT importance, vibration pattern `[0, 250]`.
+5. On Android, five notification channels are configured: **Alerts** and **Approvals** (highest importance), **Tickets** (high), **Wisp** and **Default** (default importance).
 </Steps>
 
 ### Notification Handling
 
-When a notification arrives while the app is in the foreground, it is displayed as a banner with sound and badge count update (configured via `setNotificationHandler`). The `parseAlertNotification` helper extracts `alertId` and `severity` from the notification data payload for deep-link navigation to the alert detail screen.
+When a notification arrives while the app is in the foreground, it is displayed as a banner with sound (configured via `setNotificationHandler`). The number on the app icon is the number of approvals that wait for you; ticket and Wisp notifications do not change it.
+
+Tapping a ticket, Wisp or approval notification opens what it is about. Tapping an alert notification opens the app; the alert is on the **Systems** tab.
 
 The notification service exposes listeners for:
 
@@ -465,9 +465,9 @@ When the server cannot be reached, is overloaded, or answers with a temporary er
 
 When the phone was revoked from another phone or from the web dashboard, the app shows **This device has been deactivated** instead, with the reason if one was given.
 
-### Biometric Authentication
+### App Lock
 
-The app supports biometric unlock via `expo-local-authentication`:
+You sign in with your password; the app lock protects the session after that. The app supports biometric unlock via `expo-local-authentication`:
 
 | Biometric Type | Platform |
 |---------------|----------|
@@ -494,7 +494,7 @@ All sensitive data is stored using Expo SecureStore:
 | `breeze_auth_token` | JWT access token |
 | `breeze_user` | Serialized user object (id, email, name, role) |
 
-On logout, `clearAuthData()` removes the token, user data and other account-scoped records from SecureStore. The phone's approver device registration is kept and recorded against the user who registered it: the same user signing back in keeps using it without registering a new key, and when anyone else signs in on the phone it is cleared before use and that user registers their own. A registration made by an app version that did not record the user is checked against the signed-in user's own approver devices on first use: it is kept when that list includes it, and otherwise cleared, after which signing out and back in registers the phone again. The logout flow of the current app version also calls `POST /api/v1/auth/native/logout`, which ends this phone's sessions on the server; sessions in a browser or on another phone stay signed in. Local data is cleared regardless of whether that request succeeds.
+On logout, `clearAuthData()` removes the token, user data and other account-scoped records from the phone, with ticket drafts when you signed out yourself. The phone's approver device registration is kept and recorded against the user who registered it: the same user signing back in keeps using it without registering a new key, and when anyone else signs in on the phone it is cleared before use and that user registers their own. A registration made by an app version that did not record the user is checked against the signed-in user's own approver devices on first use: it is kept when that list includes it, and otherwise cleared, after which signing out and back in registers the phone again. The logout flow of the current app version also calls `POST /api/v1/auth/native/logout`, which ends this phone's sessions on the server; sessions in a browser or on another phone stay signed in. Local data is cleared regardless of whether that request succeeds.
 
 ### Password Management
 
@@ -575,11 +575,12 @@ Mounted under `/api/v1/mobile/approvals`. See [Approval Mode](#approval-mode).
 | `POST` | `/approvals/:id/deny` | Deny the request with an optional `reason` |
 | `POST` | `/approvals/:id/report-suspicious` | Report the request; revokes the requesting client's access |
 
-### Fleet Summary
+### Fleet Summary and Search
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | `GET` | `/summary` | Aggregated device and alert statistics |
+| `GET` | `/search` | Search in devices, alerts and your own AI conversations (`q`, optional `limit`) |
 
 ### Pagination
 
@@ -587,10 +588,11 @@ List endpoints (`/alerts/inbox`, `/devices`) support pagination via query parame
 
 | Parameter | Default | Max | Description |
 |-----------|---------|-----|-------------|
-| `page` | `1` | -- | Page number (1-indexed) |
+| `cursor` | -- | -- | The `nextCursor` of the answer before. Preferred: the order stays the same while rows are added |
+| `page` | `1` | -- | Page number (1-indexed). Ignored when `cursor` is sent |
 | `limit` | `50` | `100` | Items per page |
 
-Responses include a `pagination` object with `page`, `limit`, and `total` fields.
+Responses include a `pagination` object with `page`, `limit`, `total` and `nextCursor`; `nextCursor` is `null` on the last page. `/devices` gives no `nextCursor` when you send `page` without `cursor`.
 
 ---
 
@@ -674,31 +676,26 @@ The mobile app follows a standard React Native architecture with Redux state man
 
 ### State Management
 
-The app uses Redux Toolkit (`@reduxjs/toolkit`) with two slices:
-
-- **authSlice** -- manages `user`, `token`, `isLoading`, and `error` state. The `loginAsync` thunk calls the API, stores credentials in SecureStore, and updates the Redux store. The `logoutAsync` thunk clears both server and local session data.
-- **alertsSlice** -- manages the alerts list, loading state, severity filter, and last-fetched timestamp. A resolved alert leaves the list. Supports real-time updates via `addAlert`, `updateAlert`, `removeAlert`, and `markAlertAsAcknowledged` actions.
-
-Selectors are provided for filtered alerts (`selectFilteredAlerts`), unacknowledged count (`selectUnacknowledgedAlertsCount`), and critical count (`selectCriticalAlertsCount`).
+The app uses Redux Toolkit (`@reduxjs/toolkit`). Each area has its own slice in `apps/mobile/src/store`: sign-in, alerts, approvals, AI chat, tickets, time, time suggestions, ticket push settings, Wisp settings, and the app's lifecycle. Signing out empties all of them, so that nothing of one account is left for the next.
 
 ### Navigation
 
 The app uses React Navigation with the following structure:
 
 - **RootNavigator** -- checks stored credentials on startup and renders either the auth flow or the main app.
-- **AuthNavigator** -- single-screen stack containing the `LoginScreen`.
-- **MainNavigator** -- bottom tab navigator with three tabs:
-  - **Home** -- the assistant and fleet summary.
-  - **Systems** -- fleet health, with the device list, device detail, and alert detail screens in its stack.
-  - **Tickets** -- the ticket queue and ticket detail.
+- **AuthNavigator** -- the server choice, the sign-in page and the second factor.
+- **MainNavigator** -- bottom tab navigator with four tabs:
+  - **Home** -- the assistant and fleet summary, with the Wisp thread in its stack.
+  - **Systems** -- fleet health, with the device list, device detail, alert detail and findings screens in its stack.
+  - **Tickets** -- the ticket queue, ticket detail and a new ticket.
+  - **Time** -- the timesheet and suggested time entries.
 
 ### UI Framework
 
-The app uses a shared dark palette and type scale. Key shared components include:
+The app uses a shared dark palette and type scale (`apps/mobile/src/theme`). In a conversation, answers about devices and alerts are drawn as cards:
 
-- **AlertCard** -- displays alert severity, title, message, associated device, and relative timestamp.
-- **DeviceCard** -- shows device name, OS icon, status badge, last-seen time, metrics progress bars, and organization context.
-- **StatusBadge** -- color-coded pill badge for both alert severities and device statuses.
+- **AlertCard** -- shows the alert's title with a dot in the color of its severity, the device and when it was triggered. Tapping it opens the alert.
+- **DeviceCard** -- shows the device name with a status dot, the operating system, last-seen time and site. Tapping it opens the device.
 
 ---
 
@@ -727,7 +724,7 @@ All mutating operations performed through the mobile API are recorded in the aud
 1. Verify the app is running on a physical device. Push notifications do not work on iOS simulators or Android emulators.
 2. Check that notification permissions are granted in the device's OS settings.
 3. Confirm that the push token was registered successfully by checking the `mobile_devices` table for a matching `fcm_token` (Android) or `apns_token` (iOS) entry.
-4. On Android, ensure the `alerts` notification channel has not been disabled by the user in system settings.
+4. On Android, ensure that the notification channel, for example **Alerts**, has not been disabled by the user in system settings.
 5. If quiet hours are configured via `PATCH /devices/:id/settings`, verify the current time is outside the suppression window.
 </Steps>
 
@@ -744,7 +741,7 @@ If the page says **We couldn't send a code**, the message below it gives the rea
 ### Alerts or devices not loading
 
 - Pull down to refresh the list to trigger a new API request.
-- Verify network connectivity and confirm the API server URL is correct (set via `EXPO_PUBLIC_API_URL` environment variable, defaults to `http://localhost:3001`).
+- Verify network connectivity, and that the app signs in to the right server. You choose the server before you sign in. `EXPO_PUBLIC_API_URL` is only the fallback of a development build (default `http://localhost:3001`).
 - Check that the user's JWT token has not expired. The app will attempt a token refresh via `POST /api/v1/auth/refresh` automatically, but if the server refuses the refresh, the app opens the sign-in page and the user must sign in again.
 
 ### Systems shows "Some data could not be refreshed."
@@ -756,4 +753,4 @@ One of the fleet queries behind the Systems tab failed while the others succeede
 - The `run_script` action requires the target device to be online. The **Reboot** and **Shut down** buttons are disabled when the device is offline, and while the app has not read its current state. **Shut down** also needs a device that is connected.
 - If a restart is already waiting for the device, the app shows the server's message and sends nothing new.
 - For `run_script`, the script must be compatible with the target device's OS type. The API validates `script.osTypes` against `device.osType` and returns a 400 error if they do not match.
-- Decommissioned devices cannot receive actions. The API returns `"Device is decommissioned"` with status 400.
+- Decommissioned devices cannot receive actions, and their screen offers none. The API returns `"Device is decommissioned"` with status 400.
