@@ -36,6 +36,12 @@ import reducer, {
 const initial = reducer(undefined, { type: '@@init' });
 const quiet = { ...DEFAULTS, proactivity: 'quiet' } as never;
 
+/** A read that began and was answered: an answer without a request is dropped. */
+const loadedWith = (state: typeof initial, prefs: never, id = 'r') =>
+  reducer(reducer(state, loadWispNudgePrefs.pending(id)), loadWispNudgePrefs.fulfilled(prefs, id, undefined));
+const loadFailed = (state: typeof initial, failure: { message: string; status?: number }, id = 'r2') =>
+  reducer(reducer(state, loadWispNudgePrefs.pending(id)), loadWispNudgePrefs.rejected(null, id, undefined, failure));
+
 describe('wispPrefsSlice', () => {
   it('starts at the server-side defaults', () => {
     expect(initial.prefs).toEqual(DEFAULTS);
@@ -45,14 +51,14 @@ describe('wispPrefsSlice', () => {
   });
 
   it('load.fulfilled replaces prefs and marks ready', () => {
-    const next = reducer(initial, loadWispNudgePrefs.fulfilled(quiet, 'r', undefined));
+    const next = loadedWith(initial, quiet);
     expect(next.prefs.proactivity).toBe('quiet');
     expect(next.status).toBe('ready');
   });
 
   it('Wisp rows are available only after a successful load (flag off ⇒ route 404 ⇒ hidden)', () => {
     expect(selectWispNudgePrefsAvailable({ wispPrefs: initial })).toBe(false);
-    const ready = reducer(initial, loadWispNudgePrefs.fulfilled(quiet, 'r', undefined));
+    const ready = loadedWith(initial, quiet);
     expect(selectWispNudgePrefsAvailable({ wispPrefs: ready })).toBe(true);
     // A reload in flight keeps the section on screen (no flicker on reopen).
     const reloading = reducer(ready, loadWispNudgePrefs.pending('r2', undefined));
@@ -62,19 +68,19 @@ describe('wispPrefsSlice', () => {
   });
 
   it('a transient load failure (5xx / offline) keeps a section that was already showing', () => {
-    const ready = reducer(initial, loadWispNudgePrefs.fulfilled(quiet, 'r', undefined));
-    const flaky = reducer(ready, loadWispNudgePrefs.rejected(null, 'r2', undefined, { message: 'Bad gateway', status: 502 }));
+    const ready = loadedWith(initial, quiet);
+    const flaky = loadFailed(ready, { message: 'Bad gateway', status: 502 }, 'r2');
     expect(selectWispNudgePrefsAvailable({ wispPrefs: flaky })).toBe(true);
-    const offline = reducer(ready, loadWispNudgePrefs.rejected(null, 'r3', undefined, { message: 'Network request failed' }));
+    const offline = loadFailed(ready, { message: 'Network request failed' }, 'r3');
     expect(selectWispNudgePrefsAvailable({ wispPrefs: offline })).toBe(true);
     // 403 = not entitled / no ai_sessions:use — Wisp is not for this user.
-    const forbidden = reducer(ready, loadWispNudgePrefs.rejected(null, 'r4', undefined, { message: 'Forbidden', status: 403 }));
+    const forbidden = loadFailed(ready, { message: 'Forbidden', status: 403 }, 'r4');
     expect(selectWispNudgePrefsAvailable({ wispPrefs: forbidden })).toBe(false);
   });
 
   it('load.rejected records the error without clobbering prefs', () => {
-    const ready = reducer(initial, loadWispNudgePrefs.fulfilled(quiet, 'r', undefined));
-    const next = reducer(ready, loadWispNudgePrefs.rejected(null, 'r2', undefined, { message: 'Network down' }));
+    const ready = loadedWith(initial, quiet);
+    const next = loadFailed(ready, { message: 'Network down' }, 'r2');
     expect(next.status).toBe('error');
     expect(next.error).toBe('Network down');
     expect(next.errorKind).toBe('load');
@@ -96,7 +102,7 @@ describe('wispPrefsSlice', () => {
   });
 
   it('rolls back to the value live when the save started', () => {
-    const ready = reducer(initial, loadWispNudgePrefs.fulfilled(quiet, 'r', undefined));
+    const ready = loadedWith(initial, quiet);
     const patch = { proactivity: 'chatty' } as const;
     const pending = reducer(ready, saveWispNudgePrefs.pending('r2', patch));
     const rejected = reducer(pending, saveWispNudgePrefs.rejected(null, 'r2', patch, 'Nope'));
@@ -182,5 +188,52 @@ describe('wispPrefsSlice load failure reporting', () => {
       await makeStore().dispatch(loadWispNudgePrefs());
     }
     expect(reporting.safeReportInternalError).not.toHaveBeenCalled();
+  });
+});
+
+describe('wispPrefsSlice: late answers', () => {
+  beforeEach(() => {
+    client.getWispNudgePrefs.mockReset();
+    client.updateWispNudgePrefs.mockReset();
+  });
+
+  it('an older read never replaces a newer one', () => {
+    let s = reducer(initial, loadWispNudgePrefs.pending('old'));
+    s = reducer(s, loadWispNudgePrefs.pending('new'));
+    s = reducer(s, loadWispNudgePrefs.fulfilled(quiet, 'new', undefined));
+    s = reducer(s, loadWispNudgePrefs.fulfilled(DEFAULTS as never, 'old', undefined));
+    expect(s.prefs.proactivity).toBe('quiet');
+    s = reducer(s, loadWispNudgePrefs.rejected(null, 'old', undefined, { message: 'late', status: 404 }));
+    expect([s.status, s.error, s.available]).toEqual(['ready', null, true]);
+  });
+
+  it('a read that began before a save does not put the old value back', () => {
+    const patch = { proactivity: 'chatty' } as const;
+    let s = reducer(loadedWith(initial, quiet), loadWispNudgePrefs.pending('slow'));
+    s = reducer(s, saveWispNudgePrefs.pending('s', patch));
+    expect(s.status).toBe('ready');
+    s = reducer(s, saveWispNudgePrefs.fulfilled({ ...DEFAULTS, proactivity: 'chatty' } as never, 's', patch));
+    s = reducer(s, loadWispNudgePrefs.fulfilled(quiet, 'slow', undefined));
+    expect(s.prefs.proactivity).toBe('chatty');
+  });
+
+  it('an answer for the session before a sign-out is dropped', () => {
+    const patch = { proactivity: 'chatty' } as const;
+    expect(reducer(initial, loadWispNudgePrefs.fulfilled(quiet, 'r', undefined))).toEqual(initial);
+    expect(reducer(initial, loadWispNudgePrefs.rejected(null, 'r', undefined, { message: 'late' }))).toEqual(initial);
+    expect(reducer(initial, saveWispNudgePrefs.fulfilled(quiet, 'r', patch))).toEqual(initial);
+    expect(reducer(initial, saveWispNudgePrefs.rejected(null, 'r', patch, 'late'))).toEqual(initial);
+  });
+
+  it('does not start a read while a save is on its way', async () => {
+    let answer: (v: unknown) => void = () => {};
+    client.updateWispNudgePrefs.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
+    const store = configureStore({ reducer: { wispPrefs: reducer } });
+    const save = store.dispatch(saveWispNudgePrefs({ proactivity: 'chatty' }));
+    await store.dispatch(loadWispNudgePrefs());
+    expect(client.getWispNudgePrefs).not.toHaveBeenCalled();
+    answer({ ...DEFAULTS, proactivity: 'chatty' });
+    await save;
+    expect(store.getState().wispPrefs.prefs.proactivity).toBe('chatty');
   });
 });

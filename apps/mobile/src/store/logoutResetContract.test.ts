@@ -114,7 +114,7 @@ describe('wispPrefs is wiped on sign-out', () => {
     const { default: reducer, loadWispNudgePrefs } = await import('./wispPrefsSlice');
     const initial = reducer(undefined, { type: '@@init' });
     const populated = reducer(
-      initial,
+      reducer(initial, loadWispNudgePrefs.pending('r', undefined)),
       loadWispNudgePrefs.fulfilled(
         { ...initial.prefs, proactivity: 'chatty', briefTimeLocal: null },
         'r',

@@ -20,7 +20,11 @@ import {
 export interface WispPrefsState {
   prefs: WispNudgePreferences;
   status: 'idle' | 'loading' | 'ready' | 'error';
+  /** The newest read; any other answer is dropped (an older read, or one from before a sign-out). */
+  loadRequestId: string | null;
   saving: boolean;
+  /** The save on its way, so that an answer from before a sign-out is dropped. */
+  saveRequestId: string | null;
   /** Snapshot taken on save.pending so save.rejected can restore it. */
   rollback: WispNudgePreferences | null;
   error: string | null;
@@ -46,7 +50,9 @@ function cloneDefaults(): WispNudgePreferences {
 const initialState: WispPrefsState = {
   prefs: cloneDefaults(),
   status: 'idle',
+  loadRequestId: null,
   saving: false,
+  saveRequestId: null,
   rollback: null,
   error: null,
   errorKind: null,
@@ -82,6 +88,12 @@ export const loadWispNudgePrefs = createAsyncThunk(
       if (status !== 403 && status !== 404) safeReportInternalError(err, 'wisp-prefs-load');
       return rejectWithValue(failure);
     }
+  },
+  {
+    // A read beside a save could answer with the value from before it. The
+    // save's own answer carries every setting, so the read adds nothing.
+    condition: (_: void, { getState }) =>
+      !(getState() as { wispPrefs: WispPrefsState }).wispPrefs.saving,
   }
 );
 
@@ -115,10 +127,13 @@ const wispPrefsSlice = createSlice({
   },
   extraReducers: (builder) => {
     builder
-      .addCase(loadWispNudgePrefs.pending, (state) => {
+      .addCase(loadWispNudgePrefs.pending, (state, action) => {
+        state.loadRequestId = action.meta.requestId;
         state.status = 'loading';
       })
       .addCase(loadWispNudgePrefs.fulfilled, (state, action) => {
+        if (state.loadRequestId !== action.meta.requestId) return;
+        state.loadRequestId = null;
         state.prefs = action.payload;
         state.status = 'ready';
         state.error = null;
@@ -126,6 +141,8 @@ const wispPrefsSlice = createSlice({
         state.available = true;
       })
       .addCase(loadWispNudgePrefs.rejected, (state, action) => {
+        if (state.loadRequestId !== action.meta.requestId) return;
+        state.loadRequestId = null;
         const failure = action.payload as WispPrefsLoadFailure | undefined;
         state.status = 'error';
         state.error = failure?.message ?? action.error.message ?? 'Failed to load';
@@ -139,10 +156,16 @@ const wispPrefsSlice = createSlice({
         state.rollback = { ...state.prefs, channels: { ...state.prefs.channels } };
         state.prefs = { ...state.prefs, ...action.meta.arg };
         state.saving = true;
+        state.saveRequestId = action.meta.requestId;
+        // A read that began earlier must not put the old value back.
+        state.loadRequestId = null;
+        state.status = 'ready';
         state.error = null;
         state.errorKind = null;
       })
       .addCase(saveWispNudgePrefs.fulfilled, (state, action) => {
+        if (state.saveRequestId !== action.meta.requestId) return;
+        state.saveRequestId = null;
         // Adopt the echo: the server is the authority on what was stored.
         state.prefs = action.payload;
         state.saving = false;
@@ -150,6 +173,8 @@ const wispPrefsSlice = createSlice({
         state.status = 'ready';
       })
       .addCase(saveWispNudgePrefs.rejected, (state, action) => {
+        if (state.saveRequestId !== action.meta.requestId) return;
+        state.saveRequestId = null;
         if (state.rollback) state.prefs = state.rollback;
         state.rollback = null;
         state.saving = false;
