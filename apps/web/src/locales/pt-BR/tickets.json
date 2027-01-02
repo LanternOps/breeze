@@ -69,7 +69,8 @@
     }
   },
   "cannedResponsePicker": {
-    "button": "Resposta pronta"
+    "button": "Resposta pronta",
+    "loadFailed": "Não foi possível carregar as respostas prontas."
   },
   "deviceTicketsTab": {
     "earlierChats": {

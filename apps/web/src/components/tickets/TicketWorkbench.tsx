@@ -217,14 +217,15 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
   // same transaction as the resolve CAS.
   const [resolveDraftId, setResolveDraftId] = useState<string | null>(null);
 
-  // Partner canned responses for the reply composer. Best-effort: an empty list
-  // (or a failed/forbidden load) simply hides the picker.
+  // Partner canned responses for the reply composer. An empty list hides the
+  // picker; a list that could not be read is said in its place.
   const [cannedTemplates, setCannedTemplates] = useState<CannedResponse[]>([]);
+  const [cannedFailed, setCannedFailed] = useState(false);
   const agentName = useAuthStore((s) => s.user?.name) ?? '';
   // #9180: offer "all organizations" when saving checklist steps as a template.
   // UI hint only — the API re-checks canManagePartnerWidePolicies.
   // Checklists are partner/system-scope only, so this flag alone is the gate.
-  const canSavePartnerWideChecklist = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
+  const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
 
   // null = picker hidden (no USERS_READ etc.); degrade to a label, with Unassign in More.
   const [fetchedAssignees, setFetchedAssignees] = useState<UserOption[] | null>(null);
@@ -310,25 +311,38 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
   onReadyRef.current = onReady;
   useEffect(() => { if (loadedId) onReadyRef.current?.(loadedId); }, [loadedId]);
 
-  // Load the partner's canned responses once; failure just leaves the picker hidden.
+  // Load the partner's canned responses once, and again when asked to.
   // Response templates are partner-only on the API: an organization-scope token
   // gets an empty picker without asking (#13578).
   const orgScope = useIsOrganizationScope();
+  const readingCannedRef = useRef(false);
+  const loadCanned = useCallback(async (): Promise<boolean> => {
+    readingCannedRef.current = true;
+    try {
+      setCannedTemplates(await listCannedResponses());
+      setCannedFailed(false);
+      return true;
+    } catch (e) {
+      console.debug('[TicketWorkbench] canned responses unavailable', e);
+      setCannedTemplates([]);
+      setCannedFailed(true);
+      return false;
+    } finally {
+      readingCannedRef.current = false;
+    }
+  }, []);
   useEffect(() => {
     if (orgScope) {
       setCannedTemplates([]);
+      setCannedFailed(false);
       return;
     }
-    listCannedResponses()
-      .then(setCannedTemplates)
-      .catch((e) => {
-        // Best-effort: hide the picker on failure, but leave a breadcrumb so a
-        // real load error (403 regression, malformed payload, 500) is
-        // distinguishable from "this partner has no templates".
-        console.debug('[TicketWorkbench] canned responses unavailable; hiding picker', e);
-        setCannedTemplates([]);
-      });
-  }, [orgScope]);
+    void loadCanned();
+  }, [orgScope, loadCanned]);
+  const retryCanned = useCallback(async () => {
+    if (readingCannedRef.current) return;
+    if (!(await loadCanned())) showToast({ type: 'error', message: stableT('cannedResponsePicker.loadFailed') });
+  }, [loadCanned, stableT]);
 
   // Merge-variable values resolved from the current ticket + signed-in agent,
   // applied when a canned response is inserted into the composer. `partner_name`
@@ -1064,6 +1078,8 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
             onSend={sendComment}
             onUploadAttachment={uploadAttachment}
             templates={cannedTemplates}
+            // The API refuses them to a partner person limited to some organizations: nothing to try again.
+            onRetryTemplates={cannedFailed && !orgScope && canManagePartnerWide ? () => void retryCanned() : undefined}
             templateVars={templateVars}
             toolbarExtra={askAi}
             composerFocus={composerFocus}
@@ -1098,7 +1114,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
             onTypeChange={onTypeChange}
             onCategoryChange={onCategoryChange}
             onChecklistCounts={onChecklistCounts}
-            canSavePartnerWideChecklist={canSavePartnerWideChecklist}
+            canSavePartnerWideChecklist={canManagePartnerWide}
             endpoint={endpoint}
             onConfirmDevice={onConfirmDevice}
             onContactConfirmed={() => void load({ background: true })}

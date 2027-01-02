@@ -69,7 +69,8 @@
     }
   },
   "cannedResponsePicker": {
-    "button": "Canned response"
+    "button": "Canned response",
+    "loadFailed": "Canned responses could not be loaded."
   },
   "deviceTicketsTab": {
     "earlierChats": {

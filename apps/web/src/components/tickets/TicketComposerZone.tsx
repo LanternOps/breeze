@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode, type Ref, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react';
 import { cn } from '@/lib/utils';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
@@ -7,6 +7,7 @@ import { useStore, type StoreApi } from 'zustand';
 import type { TicketTemplateVars } from '@breeze/shared';
 import type { CannedResponse } from '../../lib/ticketResponseTemplatesApi';
 import { carriedFromTicket, useTicketSessionStore } from '../../stores/ticketSessionStore';
+import { ActionMenu } from '../shared/ActionMenu';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { hashFor } from './ticketsPageHash';
 import TicketComposer from './TicketComposer';
@@ -45,6 +46,8 @@ interface Props {
   onSend: (content: string, isPublic: boolean, attachmentIds: string[]) => Promise<void>;
   onUploadAttachment: (file: File) => Promise<void | { id: string }>;
   templates: CannedResponse[];
+  /** Given while the canned responses could not be read: reads them again. */
+  onRetryTemplates?: () => void;
   templateVars: TicketTemplateVars;
   toolbarExtra?: ReactNode;
   /** The page's r / n, routed through the workbench (see TicketComposer focusRequest). */
@@ -117,6 +120,39 @@ function PendingForm({ open, reason, onCancel, onSubmit }: PendingFormState) {
   );
 }
 
+/** In the place of the canned responses' menu while they could not be read. */
+function CannedResponsesFailed({ onRetry }: { onRetry?: () => void }) {
+  const { t } = useTranslation('tickets');
+  const menu = useRef<HTMLSpanElement>(null);
+  // Where the menu stood when Retry was pressed. It goes with the focus in it,
+  // which then belongs to what took its place.
+  const pressedIn = useRef<HTMLElement | null>(null);
+  const failed = onRetry !== undefined;
+  useLayoutEffect(() => {
+    if (failed || !pressedIn.current) return;
+    if (document.activeElement === document.body) pressedIn.current.querySelector('button')?.focus();
+    pressedIn.current = null;
+  }, [failed]);
+  if (!onRetry) return null;
+  const label = t('cannedResponsePicker.button');
+  return (
+    <span ref={menu}>
+      <ActionMenu
+        label={label}
+        trigger={label}
+        triggerClassName="rounded-md px-2.5 py-1 text-xs font-medium text-muted-foreground hover:text-foreground"
+        testId="canned-picker-failed"
+        items={[{
+          id: 'retry',
+          label: t('common:actions.retry'),
+          hint: t('cannedResponsePicker.loadFailed'),
+          onSelect: () => { pressedIn.current = menu.current?.parentElement ?? null; onRetry(); },
+        }]}
+      />
+    </span>
+  );
+}
+
 /**
  * What is about to be said sits with the composer, pinned under the thread: the
  * time entry and the resolve / pending forms, which take the composer's place while open (the composer stays
@@ -124,7 +160,7 @@ function PendingForm({ open, reason, onCancel, onSubmit }: PendingFormState) {
  */
 export default function TicketComposerZone({
   ticket, merged, canWrite, resolve, pending, checklistConfirm, checklistCounts,
-  onChecklistConfirmCancel, onChecklistConfirmAccept, onSend, onUploadAttachment, templates, templateVars, toolbarExtra, composerFocus, live = null, zoneRef,
+  onChecklistConfirmCancel, onChecklistConfirmAccept, onSend, onUploadAttachment, templates, onRetryTemplates, templateVars, toolbarExtra, composerFocus, live = null, zoneRef,
 }: Props) {
   const { t } = useTranslation('tickets');
   const { can } = usePermissions();
@@ -322,7 +358,7 @@ export default function TicketComposerZone({
             onUploadAttachment={onUploadAttachment}
             templates={templates}
             templateVars={templateVars}
-            toolbarExtra={toolbarExtra}
+            toolbarExtra={<><CannedResponsesFailed onRetry={onRetryTemplates} />{toolbarExtra}</>}
             onLogTime={canLogTime ? () => setLogTimeOpen((open) => !open) : undefined}
             logTimeOpen={logTimeOpen}
             contentClassName="max-w-[78ch]"

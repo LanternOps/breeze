@@ -13,12 +13,12 @@ vi.mock('@/stores/aiStore', () => ({ useAiStore: (select: (s: unknown) => unknow
 type Perm = { resource: string; action: string };
 /** What a technician may do; a case with fewer or more sets its own. */
 const TECHNICIAN: Perm[] = [{ resource: 'tickets', action: 'write' }, { resource: 'organizations', action: 'write' }, { resource: 'time_entries', action: 'write' }];
-const authState = vi.hoisted(() => ({ permissions: [] as Perm[] }));
+const authState = vi.hoisted(() => ({ permissions: [] as Perm[], partnerWide: undefined as boolean | undefined }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),
   useAuthStore: Object.assign((selector: (s: unknown) => unknown) =>
-    selector({ user: { name: 'Test Agent', permissions: authState.permissions }, tokens: null }), { subscribe: vi.fn(), getState: () => ({ sessionGeneration: 1 }) }),
+    selector({ user: { name: 'Test Agent', permissions: authState.permissions, canManagePartnerWide: authState.partnerWide }, tokens: null }), { subscribe: vi.fn(), getState: () => ({ sessionGeneration: 1 }) }),
 }));
 vi.mock('./TicketPartsCard', () => ({ default: () => null }));
 vi.mock('./TicketChecklistCard', () => ({ default: () => null }));
@@ -51,6 +51,7 @@ const originalMatchMedia = window.matchMedia;
 beforeEach(() => {
   vi.clearAllMocks();
   authState.permissions = [...TECHNICIAN];
+  authState.partnerWide = undefined;
   selectOrg(null);
   runLogoutHooks();
   setViewport(true);
@@ -683,5 +684,68 @@ describe('back in the window', () => {
     expect(screen.getByTestId('ticket-workbench-subject')).toHaveTextContent('Printer is down');
     expect(screen.queryByTestId('ticket-workbench-refresh-failed')).toBeNull();
     expect(showToast).not.toHaveBeenCalled();
+  });
+});
+
+describe('canned responses that cannot be loaded', () => {
+  const TEMPLATE = { id: 'tpl-1', name: 'Greeting', body: 'Hello', category: null, sortOrder: 0, isActive: true };
+  const route = (canned: () => Response | Promise<Response>) => api((url, init) => {
+    if (reads(url, init)) return json({ data: makeTicket() });
+    return url === '/ticket-response-templates' ? canned() : undefined;
+  });
+  const asks = () => fetchMock.mock.calls.filter(([url]) => url === '/ticket-response-templates').length;
+
+  it('the picker stays, says so, and offers to try again', async () => {
+    let works = false;
+    route(() => (works ? json({ data: [TEMPLATE] }) : json({}, 500)));
+    render(<TicketWorkbench ticketId="tk-1" assignees={[]} />);
+    fireEvent.click(await screen.findByTestId('canned-picker-failed'));
+    expect(screen.getByText('Canned responses could not be loaded.')).toBeInTheDocument();
+    const before = asks();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Retry' }));
+    await waitFor(() => expect(asks()).toBe(before + 1));
+    expect(await screen.findByTestId('canned-picker-failed')).toBeInTheDocument();
+    works = true;
+    fireEvent.click(screen.getByTestId('canned-picker-failed'));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Retry' }));
+    const picker = await screen.findByTestId('canned-picker-button');
+    expect(screen.queryByTestId('canned-picker-failed')).toBeNull();
+    // The pressed control is gone: the focus is on what took its place.
+    await waitFor(() => expect(picker).toHaveFocus());
+  });
+
+  it('a try that fails is said, and a second press while it runs asks nothing', async () => {
+    let answer: ((r: Response) => void) | undefined;
+    let hold = false;
+    route(() => (hold ? new Promise<Response>((r) => { answer = r; }) : json({}, 500)));
+    render(<TicketWorkbench ticketId="tk-1" assignees={[]} />);
+    const failed = await screen.findByTestId('canned-picker-failed');
+    hold = true;
+    const press = () => { fireEvent.click(screen.getByTestId('canned-picker-failed')); fireEvent.click(screen.getByRole('menuitem')); };
+    press();
+    const before = asks();
+    press();
+    expect(asks()).toBe(before);
+    await act(async () => answer!(json({}, 500)));
+    expect(showToast).toHaveBeenCalledWith({ type: 'error', message: 'Canned responses could not be loaded.' });
+    expect(failed).toBeInTheDocument();
+  });
+
+  it('a partner person limited to some organizations may not have them: no picker, no message', async () => {
+    authState.partnerWide = false;
+    route(() => json({}, 403));
+    render(<TicketWorkbench ticketId="tk-1" assignees={[]} />);
+    await screen.findByTestId('ticket-composer-input');
+    await act(async () => {});
+    expect(screen.queryByTestId('canned-picker-failed')).toBeNull();
+  });
+
+  it('a partner without any: no picker', async () => {
+    route(() => json({ data: [] }));
+    render(<TicketWorkbench ticketId="tk-1" assignees={[]} />);
+    await screen.findByTestId('ticket-composer-input');
+    await act(async () => {});
+    expect(screen.queryByTestId('canned-picker-failed')).toBeNull();
+    expect(screen.queryByTestId('canned-picker-button')).toBeNull();
   });
 });

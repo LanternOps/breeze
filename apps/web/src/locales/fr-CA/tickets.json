@@ -69,7 +69,8 @@
     }
   },
   "cannedResponsePicker": {
-    "button": "Réponse préfabriquée"
+    "button": "Réponse préfabriquée",
+    "loadFailed": "Impossible de charger les réponses préfabriquées."
   },
   "deviceTicketsTab": {
     "earlierChats": {

@@ -69,7 +69,8 @@
     }
   },
   "cannedResponsePicker": {
-    "button": "Hazır yanıt"
+    "button": "Hazır yanıt",
+    "loadFailed": "Hazır yanıtlar yüklenemedi."
   },
   "deviceTicketsTab": {
     "earlierChats": {

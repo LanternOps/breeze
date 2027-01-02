@@ -69,7 +69,8 @@
     }
   },
   "cannedResponsePicker": {
-    "button": "Risposta predefinita"
+    "button": "Risposta predefinita",
+    "loadFailed": "Impossibile caricare le risposte predefinite."
   },
   "deviceTicketsTab": {
     "earlierChats": {

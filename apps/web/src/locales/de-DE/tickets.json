@@ -69,7 +69,8 @@
     }
   },
   "cannedResponsePicker": {
-    "button": "Vorgefertigte Antwort"
+    "button": "Vorgefertigte Antwort",
+    "loadFailed": "Die vorgefertigten Antworten konnten nicht geladen werden."
   },
   "deviceTicketsTab": {
     "earlierChats": {

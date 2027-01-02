@@ -69,7 +69,8 @@
     }
   },
   "cannedResponsePicker": {
-    "button": "Respuesta enlatada"
+    "button": "Respuesta enlatada",
+    "loadFailed": "No se pudieron cargar las respuestas enlatadas."
   },
   "deviceTicketsTab": {
     "earlierChats": {
