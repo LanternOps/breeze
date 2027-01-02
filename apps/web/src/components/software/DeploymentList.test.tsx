@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useOrgStore } from "../../stores/orgStore";
 import DeploymentList from "./DeploymentList";
 import { fetchWithAuth } from "../../stores/auth";
+import { formatDateTime } from "@/lib/dateTimeFormat";
 
 // Fleet mode (#13183) reads the account store and claims; these suites run as an organization user.
 vi.mock('./fleetDeployment/useFleetDeploymentMode', () => ({ useFleetDeploymentMode: () => ({ eligible: false, active: false }) }));
@@ -548,6 +549,27 @@ describe("DeploymentList", () => {
       expect(screen.getByTestId(`deployment-row-${id}`)).toHaveTextContent("Pending");
       expect(screen.getByTestId(`deployment-row-${id}`)).not.toHaveTextContent("Waiting");
     }
+  });
+
+  it("says when a planned deployment starts, in the words of its own page, and only while that is to come", async () => {
+    const soon = new Date(Date.now() + 3 * 3_600_000).toISOString();
+    const planned = { ...DEP_PENDING, scheduledAt: soon };
+    fetchMock.mockResolvedValue(jsonResponse(listPayload([
+      planned,
+      // Due already: it starts within moments.
+      { ...planned, id: "past", scheduledAt: new Date(Date.now() - 60_000).toISOString() },
+      { ...planned, id: "cancelled", status: "cancelled" },
+      { ...planned, id: "running", status: "in_progress" },
+      // Its window decides, whatever time came with it.
+      { ...planned, id: "window", scheduleType: "maintenance", dispatchedAt: null },
+      { ...planned, id: "no-time", scheduledAt: null },
+      { ...planned, id: "older-api", scheduledAt: undefined },
+      { ...planned, id: "no-date", scheduledAt: "soon" },
+    ])));
+    render(<DeploymentList />);
+    expect(await screen.findByTestId("deployment-start-dep-2")).toHaveTextContent(`Scheduled for ${formatDateTime(soon)}`);
+    expect(screen.getByTestId("deployment-row-dep-2")).toHaveTextContent("Pending");
+    expect(screen.getAllByTestId(/^deployment-start-/)).toHaveLength(1);
   });
 
   it("refetches when refreshToken changes", async () => {

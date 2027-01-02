@@ -2536,6 +2536,7 @@
       "upToDevices_other": "Up to {{count}} devices right now",
       "startsWhenWindowOpens": "Choose a window; the deployment starts when it opens.",
       "windowStartNote": "If the window is already open, the deployment starts soon after it is created. It runs in the period shown here, not in later repeats.",
+      "offlineDevicesNote": "Devices that are off then install when they come back, up to 7 days later.",
       "chooseWindow": "Choose a maintenance window",
       "windowOption": "{{name}}: {{start}} to {{end}}",
       "loadingWindows": "Loading maintenance windows…",

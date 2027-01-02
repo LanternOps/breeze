@@ -295,6 +295,7 @@
     "partsCount_other": "Parts ({{count}})",
     "starting": "Starting…",
     "startTimer": "Start timer",
+    "stopTimer": "Stop timer",
     "logTime": "Log time",
     "minutes": "Minutes",
     "minutesMissing": "Enter the minutes worked, 1 or more.",
@@ -319,6 +320,8 @@
     "descriptionPlaceholder": "Description (optional)",
     "techFallback": "Tech",
     "running": "running",
+    "invoiced": "Invoiced",
+    "openOnTimesheet": "{{day}}: open this entry on the timesheet",
     "entryCount_one": "{{count}} entry",
     "entryCount_other": "{{count}} entries",
     "entriesShown": "Newest {{shown}} of {{total}} entries",
@@ -360,7 +363,8 @@
     "ticketWrongPartner": "That ticket belongs to a different partner.",
     "started": "Timer started",
     "stopFailed": "Failed to stop timer",
-    "entrySaved": "Time entry saved"
+    "entrySaved": "Time entry saved",
+    "heldForApproval": "It waits for the customer's approval before it can be invoiced."
   },
   "inboundReviewQueue": {
     "title": "Review queue",

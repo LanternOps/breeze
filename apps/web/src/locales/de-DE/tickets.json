@@ -295,6 +295,7 @@
     "partsCount_other": "Teile ({{count}})",
     "starting": "Beginnend mit …",
     "startTimer": "Timer starten",
+    "stopTimer": "Timer stoppen",
     "logTime": "Zeit erfassen",
     "minutes": "Minuten",
     "minutesMissing": "Geben Sie die gearbeiteten Minuten ein, mindestens 1.",
@@ -319,6 +320,8 @@
     "descriptionPlaceholder": "Beschreibung (optional)",
     "techFallback": "Techn",
     "running": "läuft",
+    "invoiced": "In Rechnung gestellt",
+    "openOnTimesheet": "{{day}}: diesen Eintrag im Stundenzettel öffnen",
     "entryCount_one": "{{count}} Eintrag",
     "entryCount_other": "{{count}} Einträge",
     "entriesShown": "Neueste {{shown}} von {{total}} Einträgen",
@@ -360,7 +363,8 @@
     "ticketWrongPartner": "Dieses Ticket gehört zu einem anderen Partner.",
     "started": "Timer gestartet",
     "stopFailed": "Der Timer konnte nicht gestoppt werden",
-    "entrySaved": "Zeiteintrag gespeichert"
+    "entrySaved": "Zeiteintrag gespeichert",
+    "heldForApproval": "Die Zeit wartet auf die Freigabe des Kunden und kann erst danach in Rechnung gestellt werden."
   },
   "inboundReviewQueue": {
     "title": "Prüfwarteschlange",

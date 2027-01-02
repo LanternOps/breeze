@@ -2536,6 +2536,7 @@
       "upToDevices_other": "Derzeit bis zu {{count}} Geräte",
       "startsWhenWindowOpens": "Wählen Sie ein Fenster aus; die Bereitstellung beginnt, wenn es sich öffnet.",
       "windowStartNote": "Ist das Fenster bereits geöffnet, beginnt die Bereitstellung kurz nach dem Erstellen. Sie läuft im hier angezeigten Zeitraum, nicht in späteren Wiederholungen.",
+      "offlineDevicesNote": "Geräte, die dann ausgeschaltet sind, installieren, sobald sie wieder online sind, bis zu 7 Tage später.",
       "chooseWindow": "Wartungsfenster auswählen",
       "windowOption": "{{name}}: {{start}} bis {{end}}",
       "loadingWindows": "Wartungsfenster werden geladen …",

@@ -2536,6 +2536,7 @@
       "upToDevices_other": "Hasta {{count}} dispositivos en este momento",
       "startsWhenWindowOpens": "Elija una ventana; la implementación comienza cuando se abre.",
       "windowStartNote": "Si la ventana ya está abierta, la implementación comienza poco después de crearse. Se ejecuta en el período que se muestra aquí, no en repeticiones posteriores.",
+      "offlineDevicesNote": "Los dispositivos que estén apagados en ese momento instalan cuando vuelvan a conectarse, hasta 7 días después.",
       "chooseWindow": "Elija una ventana de mantenimiento",
       "windowOption": "{{name}}: {{start}} a {{end}}",
       "loadingWindows": "Cargando ventanas de mantenimiento…",

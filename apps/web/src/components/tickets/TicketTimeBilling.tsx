@@ -10,10 +10,18 @@ import { scrollWithinNearest } from '../../lib/scrollWithin';
 import { useTicketMessageText } from './ticketActionContext';
 import { approvalFriendly } from '../../lib/ticketApproval';
 import { AwaitingApprovalChip, WriteOffHeldButton, isAwaitingApproval } from '../time/HeldEntryControls';
-import { startTimerAction, onTimerChanged, onBillingChanged, deleteTimeEntryAction } from '../../lib/timerActions';
+import { askToStopTimer, startTimerAction, onTimerChanged, onBillingChanged, deleteTimeEntryAction, noteRunningTimer, readRunningTimer, refreshRunningTimer, useRunningTimer } from '../../lib/timerActions';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { showToast } from '../shared/Toast';
+import { CHIP_TONE } from '../shared/chipTones';
 import WorkTypeSelect from '../shared/WorkTypeSelect';
 import { formatMinutes } from '../../lib/timeFormat';
+import { formatDate } from '../../lib/dateTimeFormat';
+import { claimSamePageHashClick } from '../../lib/samePageHashClick';
+import { timesheetEntryHref } from '../../lib/timesheetEntryHref';
+import { useAuthStore } from '../../stores/auth';
+import { ENTITY_LINK_CLASS } from '../shared/EntityLink';
+import { timesheetDayOf } from '../time/timeEntryDay';
 import { sourceBadgeLabelKey } from '../time/timeEntrySource';
 import { formatMoney } from '../billing/shared/format';
 import { ApproximateMoneyLine } from '../billing/shared/ApproximateMoneyLine';
@@ -46,6 +54,9 @@ interface BillingSummary {
 
 interface EntryRow {
   id: string;
+  /** Whose time it is, and since when; without them the row has no way to the timesheet. */
+  userId?: string | null;
+  startedAt?: string | null;
   durationMinutes: number | null;
   /** #4628 §3.5 billed quantity after the card's minimum/rounding. Absent or
    *  null on a pre-feature row — then the duration is what bills. */
@@ -91,6 +102,33 @@ function billedVsWorked(
   const billed = laborHours(billedLaborMinutes({ billableMinutes, durationMinutes }));
   if (worked === billed) return null;
   return t('ticketTimeBilling.billedVsWorked', { worked, billed });
+}
+
+/**
+ * The day the timesheet lists the entry under, as the way to it there for a
+ * person who may open that timesheet: their own, and an administrator any.
+ */
+function EntryDay({ entry }: { entry: EntryRow }) {
+  const { t } = useTranslation('tickets');
+  const { can } = usePermissions();
+  const myId = useAuthStore((s) => s.user?.id);
+  const isPlatformAdmin = useAuthStore((s) => s.user?.isPlatformAdmin === true);
+  if (!entry.startedAt) return null;
+  const day = timesheetDayOf(entry.startedAt);
+  const words = formatDate(`${day}T00:00:00Z`, { timeZone: 'UTC', dateStyle: 'medium' });
+  const isMine = Boolean(entry.userId) && entry.userId === myId;
+  if (!entry.userId || !(isMine || isPlatformAdmin || can('*', '*'))) return <span>{words}</span>;
+  return (
+    <a
+      href={timesheetEntryHref(entry.id, day, isMine ? null : entry.userId)}
+      onClick={(event) => claimSamePageHashClick(event)}
+      aria-label={t('ticketTimeBilling.openOnTimesheet', { day: words })}
+      className={ENTITY_LINK_CLASS}
+      data-testid={`ticket-billing-entry-link-${entry.id}`}
+    >
+      {words}
+    </a>
+  );
 }
 
 /** One chip per currency; an empty list renders a dash rather than a zero in
@@ -274,33 +312,63 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
     return () => { unsubTimer(); unsubBilling(); };
   }, [refresh]);
 
+  // The same timer as in the header. It can be stopped or started in another
+  // tab or on the phone: the rows of this ticket are then read again.
+  const myTimer = useRunningTimer();
+  const runsHere = myTimer?.ticketId === ticketId;
+  const timerSeen = useRef(myTimer);
+  // Read by the header a while ago, it may be another one by now. While it is
+  // not known, the first read is on its way.
+  useEffect(() => { if (timerSeen.current !== undefined) refreshRunningTimer(); }, [ticketId]);
+  useEffect(() => {
+    const before = timerSeen.current;
+    timerSeen.current = myTimer;
+    if (before === undefined || myTimer === undefined || before?.id === myTimer?.id) return;
+    if (before?.ticketId === latestTicketId.current || myTimer?.ticketId === latestTicketId.current) void refresh();
+  }, [myTimer, refresh]);
+
   useEffect(() => {
     setApprovalBlocked(false);
     setQuickAddOpen(false);
     setTimerWorkTypeId(undefined);
   }, [ticketId]);
 
-  const startTimer = (opts: { nonBillable?: boolean } = {}) => {
+  // State is a render late: the ref is what makes two quick presses one start.
+  const starting = useRef(false);
+  const startTimer = async (opts: { nonBillable?: boolean } = {}) => {
     // Guard against double-fire: a start request takes a beat server-side, and
     // overlapping starts race the one-running-timer unique index. Disabling the
     // button in flight keeps the happy path single-shot.
-    if (startingTimer || readOnly) return;
+    if (starting.current || readOnly) return;
+    starting.current = true;
     setStartingTimer(true);
     setApprovalBlocked(false);
-    void startTimerAction(
+    const toastText = messageText();
+    // A start ends the timer that runs. Started on this ticket since the last
+    // read, it would only be split in two entries. Not known: start as asked.
+    const running = await readRunningTimer().catch(() => null);
+    if (running?.ticketId === ticketId) {
+      noteRunningTimer(running);
+      void refresh();
+      showToast({ type: 'warning', message: toastText(t('timerActions.entryRunning')) });
+      starting.current = false;
+      setStartingTimer(false);
+      return;
+    }
+    await startTimerAction(
       {
         ticketId,
         ...(timerWorkTypeId !== undefined ? { workTypeId: timerWorkTypeId } : {}),
         ...(opts.nonBillable ? { isBillable: false } : {}),
       },
       approvalFriendly(t),
-      messageText(),
+      toastText,
     )
       .catch((err) => {
         if (err instanceof ActionError && err.code === 'APPROVAL_REQUIRED') setApprovalBlocked(true);
         handleActionError(err, t('ticketTimeBilling.toast.startTimerFailed'));
       })
-      .finally(() => setStartingTimer(false));
+      .finally(() => { starting.current = false; setStartingTimer(false); });
   };
 
   // #8133: delete one entry after the confirm dialog. deleteTimeEntryAction
@@ -410,19 +478,26 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
       )}
 
       {canWriteTime && <>
-      <label className="mt-2 block text-[11px] text-muted-foreground">
-        {t('workType.label')}
-        <WorkTypeSelect value={timerWorkTypeId === undefined ? summary?.defaults?.workTypeId ?? null : timerWorkTypeId} onChange={setTimerWorkTypeId} testId="timer-work-type" disabled={startingTimer || readOnly} />
-      </label>
+      {/* It is chosen for a start, never when stopping. */}
+      {!runsHere && (
+        <label className="mt-2 block text-[11px] text-muted-foreground">
+          {t('workType.label')}
+          <WorkTypeSelect value={timerWorkTypeId === undefined ? summary?.defaults?.workTypeId ?? null : timerWorkTypeId} onChange={setTimerWorkTypeId} testId="timer-work-type" disabled={startingTimer || readOnly} />
+        </label>
+      )}
       <div className="mt-2 flex gap-2">
+        {/* One button, so that the focus stays on it when Start becomes Stop. */}
         <button
           type="button"
-          onClick={() => startTimer()}
+          onClick={(event) => { if (runsHere) askToStopTimer(event.currentTarget); else void startTimer(); }}
+          // Enter held down in the window of the header would go on here, as Start.
+          onKeyDown={(event) => { if (event.repeat) event.preventDefault(); }}
           disabled={startingTimer || readOnly}
+          aria-haspopup={runsHere ? 'dialog' : undefined}
           className="rounded-md border px-2 py-1 text-xs hover:bg-muted disabled:opacity-50"
-          data-testid="ticket-billing-start-timer"
+          data-testid={runsHere ? 'ticket-billing-stop-timer' : 'ticket-billing-start-timer'}
         >
-          {startingTimer ? t('ticketTimeBilling.starting') : t('ticketTimeBilling.startTimer')}
+          {runsHere ? t('ticketTimeBilling.stopTimer') : startingTimer ? t('ticketTimeBilling.starting') : t('ticketTimeBilling.startTimer')}
         </button>
         <button
           type="button"
@@ -455,7 +530,7 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
           {canManageBilling && (
             <button
               type="button"
-              onClick={() => startTimer({ nonBillable: true })}
+              onClick={() => void startTimer({ nonBillable: true })}
               disabled={startingTimer}
               className="rounded-md border border-warning/50 px-2 py-1 text-xs hover:bg-warning/20 disabled:opacity-50"
               data-testid="ticket-billing-start-non-billable"
@@ -482,18 +557,32 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
         <ul className="mt-2 space-y-1" data-testid="ticket-billing-entries">
           {entries.map((entry) => (
             <li key={entry.id} className="flex items-start justify-between gap-1 text-xs">
-              <span className="min-w-0 truncate text-muted-foreground">
-                {entry.userName ?? t('ticketTimeBilling.techFallback')}
-                {entry.description ? ` — ${entry.description}` : ''}
-                {isAwaitingApproval(entry) && <AwaitingApprovalChip entryId={entry.id} className="ml-1" />}
-                {sourceBadgeLabelKey(entry.source) && (
-                  <span
-                    data-testid={`time-entry-source-${entry.id}`}
-                    className="ml-1 rounded-full bg-muted px-1.5 py-0.5 text-xs"
-                  >
-                    {t(/* i18n-dynamic */ `common:${sourceBadgeLabelKey(entry.source)!}`)}
-                  </span>
-                )}
+              <span className="min-w-0 text-muted-foreground">
+                <span className="block truncate">
+                  {entry.userName ?? t('ticketTimeBilling.techFallback')}
+                  {entry.description ? ` — ${entry.description}` : ''}
+                </span>
+                {/* On a line of its own: a long note must not cut off what the entry's state is. */}
+                <span className="mt-0.5 flex flex-wrap items-center gap-1 empty:hidden">
+                  <EntryDay entry={entry} />
+                  {entry.billingStatus === 'billed' && (
+                    <span
+                      data-testid={`ticket-billing-entry-invoiced-${entry.id}`}
+                      className={`rounded-full border px-1.5 py-0.5 text-xs font-medium ${CHIP_TONE.neutral}`}
+                    >
+                      {t('ticketTimeBilling.invoiced')}
+                    </span>
+                  )}
+                  {isAwaitingApproval(entry) && <AwaitingApprovalChip entryId={entry.id} />}
+                  {sourceBadgeLabelKey(entry.source) && (
+                    <span
+                      data-testid={`time-entry-source-${entry.id}`}
+                      className="rounded-full bg-muted px-1.5 py-0.5 text-xs"
+                    >
+                      {t(/* i18n-dynamic */ `common:${sourceBadgeLabelKey(entry.source)!}`)}
+                    </span>
+                  )}
+                </span>
               </span>
               <span className="shrink-0 text-right">
                 {entry.endedAt == null ? t('ticketTimeBilling.running') : formatMinutes(entry.durationMinutes)}

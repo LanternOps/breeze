@@ -1,15 +1,20 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
 import { AlertTriangle, X } from 'lucide-react';
 import { useRecordFetch } from '@/hooks/useRecordOrg';
 import { navigateTo } from '@/lib/navigation';
+import { usePermissions } from '@/lib/permissions';
 import { runAction, handleActionError } from '@/lib/runAction';
 import { useDiscardGuard } from '../settings/useDiscardGuard';
 import { Dialog } from '../shared/Dialog';
+import { EntityLink, entityHref } from '../shared/EntityLink';
 import MissingFieldsHint from '../shared/MissingFieldsHint';
+import { showToast } from '../shared/Toast';
 import type { TicketPriority } from '../tickets/ticketConfig';
 import { TicketCategoryField, TicketDescriptionField, TicketPriorityField, TicketSubjectField, ticketDraftBody, useTicketCategories } from '../tickets/ticketDraft';
+
+import { isOpenTicketStatus } from './alertConfig';
 
 /** `POST /alerts/:id/create-ticket` refuses a longer description. */
 const DESCRIPTION_MAX = 5000;
@@ -54,6 +59,25 @@ export default function CreateTicketFromAlertDialog({
   const [priority, setPriority] = useState<TicketPriority>(filledIn.priority);
   const [categoryId, setCategoryId] = useState('');
   const categories = useTicketCategories(send);
+  const mayReadTickets = usePermissions().can('tickets', 'read');
+  // The page that opens the dialog names the ticket by its number; the address needs its id.
+  const [openTicketId, setOpenTicketId] = useState<string | null>(null);
+  useEffect(() => {
+    setOpenTicketId(null);
+    if (!hasOpenTicket || !mayReadTickets) return undefined;
+    let current = true;
+    void (async () => {
+      try {
+        const res = await send(`/alerts/${alertId}/tickets`);
+        const linked = res.ok ? ((await res.json()) as { data?: Array<{ id: string; internalNumber: string | null; status: string }> })?.data : null;
+        const found = Array.isArray(linked) ? linked.find((ticket) => (openTicketNumber ? ticket.internalNumber === openTicketNumber : isOpenTicketStatus(ticket.status))) : undefined;
+        if (current) setOpenTicketId(found?.id ?? null);
+      } catch {
+        // The warning stands without the link.
+      }
+    })();
+    return () => { current = false; };
+  }, [alertId, hasOpenTicket, mayReadTickets, openTicketNumber, send]);
   const [submitting, setSubmitting] = useState(false);
   const inFlight = useRef(false);
 
@@ -63,16 +87,23 @@ export default function CreateTicketFromAlertDialog({
     inFlight.current = true;
     setSubmitting(true);
     try {
-      await runAction<{ data?: { internalNumber?: string } }>({
+      const answer = await runAction<{ data?: { id?: string; internalNumber?: string } } | null>({
         request: () => send(`/alerts/${alertId}/create-ticket`, {
           method: 'POST',
           body: JSON.stringify(ticketDraftBody({ subject, description, priority, categoryId }))
         }),
         errorFallback: t('createTicketFromAlertDialog.failedToCreateTicket'),
-        successMessage: (r) => r?.data?.internalNumber
-          ? t('createTicketFromAlertDialog.ticketCreatedWithNumber', { ticket: r.data.internalNumber })
-          : t('createTicketFromAlertDialog.ticketCreated'),
         onUnauthorized: () => void navigateTo('/login', { replace: true })
+      });
+      const { id, internalNumber } = answer?.data ?? {};
+      showToast({
+        type: 'success',
+        message: internalNumber
+          ? t('createTicketFromAlertDialog.ticketCreatedWithNumber', { ticket: internalNumber })
+          : t('createTicketFromAlertDialog.ticketCreated'),
+        ...(id && mayReadTickets && {
+          action: { label: t('tickets:ticketQueueList.menu.open'), onClick: () => void navigateTo(entityHref('ticket', id)) }
+        })
       });
     } catch (err) {
       handleActionError(err, t('createTicketFromAlertDialog.failedToCreateTicket'));
@@ -82,7 +113,7 @@ export default function CreateTicketFromAlertDialog({
       setSubmitting(false);
     }
     onCreated();
-  }, [subject, description, priority, categoryId, alertId, onCreated, send, t]);
+  }, [subject, description, priority, categoryId, alertId, onCreated, send, t, mayReadTickets]);
 
   // Not while the ticket is being created: the outcome belongs to this dialog.
   const dirty = subject !== filledIn.subject || description !== filledIn.description || priority !== filledIn.priority || categoryId !== '';
@@ -118,6 +149,7 @@ export default function CreateTicketFromAlertDialog({
               {openTicketNumber
                 ? t('createTicketFromAlertDialog.openTicketWarning', { ticket: openTicketNumber })
                 : t('createTicketFromAlertDialog.openTicketNoNumberWarning')}
+              {openTicketId && <> <EntityLink kind="ticket" id={openTicketId} name={t('tickets:ticketQueueList.menu.open')} /></>}
             </span>
           </div>
         ) : duplicateCheckFailed ? (

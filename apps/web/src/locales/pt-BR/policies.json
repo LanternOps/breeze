@@ -2536,6 +2536,7 @@
       "upToDevices_other": "Até {{count}} dispositivos no momento",
       "startsWhenWindowOpens": "Escolha uma janela; a implantação começa quando ela abre.",
       "windowStartNote": "Se a janela já estiver aberta, a implantação começa pouco depois de ser criada. Ela é executada no período mostrado aqui, não em repetições posteriores.",
+      "offlineDevicesNote": "Os dispositivos desligados nesse momento instalam quando voltarem a ficar online, até 7 dias depois.",
       "chooseWindow": "Escolha uma janela de manutenção",
       "windowOption": "{{name}}: {{start}} até {{end}}",
       "loadingWindows": "Carregando janelas de manutenção…",

@@ -295,6 +295,7 @@
     "partsCount_other": "Parçalar ({{count}})",
     "starting": "Başlıyor…",
     "startTimer": "Zamanlayıcıyı başlat",
+    "stopTimer": "Zamanlayıcıyı durdur",
     "logTime": "Süre kaydet",
     "minutes": "Dakika",
     "minutesMissing": "Çalışılan dakikayı girin, en az 1.",
@@ -319,6 +320,8 @@
     "descriptionPlaceholder": "Açıklama (isteğe bağlı)",
     "techFallback": "Teknoloji",
     "running": "çalışıyor",
+    "invoiced": "Faturalandı",
+    "openOnTimesheet": "{{day}}: bu girişi zaman çizelgesinde aç",
     "entryCount_one": "{{count}} giriş",
     "entryCount_other": "{{count}} giriş",
     "entriesShown": "{{total}} girişten en yeni {{shown}} tanesi",
@@ -360,7 +363,8 @@
     "ticketWrongPartner": "Bu bilet başka bir iş ortağına ait.",
     "started": "Zamanlayıcı başlatıldı",
     "stopFailed": "Zamanlayıcı durdurulamadı",
-    "entrySaved": "Zaman girişi kaydedildi"
+    "entrySaved": "Zaman girişi kaydedildi",
+    "heldForApproval": "Bu süre, faturalandırılmadan önce müşterinin onayını bekliyor."
   },
   "inboundReviewQueue": {
     "title": "İnceleme kuyruğu",

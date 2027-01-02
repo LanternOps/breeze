@@ -1,13 +1,18 @@
+import { useCallback, useSyncExternalStore } from 'react';
 import type { BillingOutcomeStamp } from '../components/time/BillingOutcome';
 import { fetchWithAuth } from '../stores/auth';
 import { runAction } from './runAction';
 import { watchOutcome } from './billingWrite';
 import { requireApiAnswer } from './unknownOutcome';
 import { i18n } from './i18n';
+import { useJwtClaims } from './authScope';
+import { usePermissions } from './permissions';
+import { pollWhileVisible } from './pollWhileVisible';
 import { navigateTo } from './navigation';
 import { formatMinutes } from './timeFormat';
 import { showToast } from '../components/shared/Toast';
-import { timesheetDayOf, timesheetWeekOf } from '../components/time/timeEntryDay';
+import { timesheetDayOf } from '../components/time/timeEntryDay';
+import { timesheetEntryHref } from './timesheetEntryHref';
 
 export const TIMER_CHANGED_EVENT = 'breeze:timer-changed';
 export const BILLING_CHANGED_EVENT = 'breeze:billing-changed';
@@ -36,11 +41,13 @@ function broadcastTimerChanged(): void {
   window.dispatchEvent(new CustomEvent(TIMER_CHANGED_EVENT));
 }
 
-export async function fetchRunningTimer(): Promise<RunningTimer | null> {
+/** Null only when the server says that no timer runs; every other failure throws. */
+export async function readRunningTimer(): Promise<RunningTimer | null> {
   const res = await fetchWithAuth('/time-entries/running');
-  if (!res.ok) return null;
-  const body = (await res.json().catch(() => null)) as { data?: RunningTimer | null } | null;
-  return body?.data ?? null;
+  if (!res.ok) throw new Error(`The running timer answered ${res.status}`);
+  const body = (await res.json()) as { data?: RunningTimer | null } | null;
+  if (body?.data === undefined) throw new Error('The running timer answered without data');
+  return body.data;
 }
 
 // Functions, so that each text is made in the language of the moment it is shown.
@@ -60,6 +67,96 @@ export function onTimerChanged(cb: () => void): () => void {
   return () => window.removeEventListener(TIMER_CHANGED_EVENT, cb);
 }
 
+const TIMER_POLL_MS = 60_000;
+
+// The running timer of this person, read once for everything on the page that
+// shows it: the header and a ticket never say different things.
+let known: RunningTimer | null | undefined;
+let asked = 0;
+let answered = 0;
+const watchers = new Set<() => void>();
+let stopReading: (() => void) | null = null;
+
+function setKnown(timer: RunningTimer | null | undefined): void {
+  known = timer;
+  watchers.forEach((watcher) => watcher());
+}
+
+/** What an answer has just said about the timer; the reads sent before it say nothing any more. */
+export function noteRunningTimer(timer: RunningTimer | null): void {
+  if (watchers.size === 0) return;
+  answered = ++asked;
+  setKnown(timer);
+}
+
+export function refreshRunningTimer(): void {
+  const read = ++asked;
+  void readRunningTimer().then((running) => {
+    // An older answer that arrives late says nothing about now.
+    if (read < answered) return;
+    answered = read;
+    setKnown(running);
+  }).catch(() => {
+    // Not known is not "no timer": what was read last stays, and the next poll asks again.
+  });
+}
+
+function watchRunningTimer(watcher: () => void): () => void {
+  watchers.add(watcher);
+  if (!stopReading) {
+    const stopPolling = pollWhileVisible(refreshRunningTimer, TIMER_POLL_MS);
+    const unsubscribe = onTimerChanged(refreshRunningTimer);
+    stopReading = () => { stopPolling(); unsubscribe(); };
+    refreshRunningTimer();
+  }
+  return () => {
+    watchers.delete(watcher);
+    if (watchers.size > 0) return;
+    stopReading?.();
+    stopReading = null;
+    // The next one to look may be another person; no answer still to come is for them.
+    answered = ++asked;
+    known = undefined;
+  };
+}
+
+/**
+ * The running timer of this person; `undefined` while it is not known.
+ *
+ * /time-entries/* is partner/system-scope only (#7498): an org-scoped user
+ * (e.g. Org Viewer) would 403 on every page, so the request is not issued.
+ * 'unresolved' (token not restored yet) also waits rather than guessing. It
+ * needs time_entries:read too, which read-only partner roles such as Partner
+ * Viewer lack (#10295); permissions still loading count as "not yet".
+ */
+export function useRunningTimer(): RunningTimer | null | undefined {
+  const { can } = usePermissions();
+  const jwt = useJwtClaims();
+  const available =
+    jwt.status === 'resolved' &&
+    (jwt.claims.scope === 'partner' || jwt.claims.scope === 'system') &&
+    can('time_entries', 'read');
+  const subscribe = useCallback((watcher: () => void) => (available ? watchRunningTimer(watcher) : () => {}), [available]);
+  return useSyncExternalStore(subscribe, () => (available ? known : undefined), () => undefined);
+}
+
+const STOP_ASKED_EVENT = 'breeze:timer-stop-asked';
+
+/**
+ * Opens the window "Stop timer" of the header, the one place where a timer is
+ * stopped. `from` is the pressed control: it gets the focus back.
+ */
+export function askToStopTimer(from: HTMLElement): void {
+  window.dispatchEvent(new CustomEvent(STOP_ASKED_EVENT, { detail: from }));
+}
+
+/** For the header: something on the page asks to stop the timer. */
+export function onTimerStopAsked(cb: (from: HTMLElement) => void): () => void {
+  const listener = (event: Event) => cb((event as CustomEvent<HTMLElement>).detail);
+  window.addEventListener(STOP_ASKED_EVENT, listener);
+  return () => window.removeEventListener(STOP_ASKED_EVENT, listener);
+}
+
 /**
  * @throws {ActionError} Failures are already toasted by runAction — callers should swallow
  * ActionError (return early on 401) and only toast non-ActionError.
@@ -69,35 +166,49 @@ export async function startTimerAction(
   friendlyOverride?: (code: string) => string | undefined,
   toastText?: (message: string) => string,
 ): Promise<void> {
-  await runAction({
+  const answer = await runAction<{ data?: Partial<RunningTimer> | null } | null>({
     toastText,
     request: () => fetchWithAuth('/time-entries/start', { method: 'POST', body: JSON.stringify(input) }),
     errorFallback: i18n.t('tickets:ticketTimeBilling.toast.startTimerFailed'),
     successMessage: i18n.t('tickets:timerActions.started'),
     friendly: (code) => friendlyOverride?.(code) ?? friendly(code),
   });
+  // Known at once, also when the read that follows fails. That read brings the number of the ticket.
+  const { id, startedAt } = answer?.data ?? {};
+  if (id && startedAt) {
+    noteRunningTimer({ ticketId: null, description: null, isBillable: false, ticketNumber: null, ticketSubject: null, ...answer?.data, id, startedAt });
+  }
   broadcastTimerChanged();
+}
+
+/**
+ * `message`, and that the saved time waits for the approval of the customer
+ * when the answer says so. An older API does not say: the message as it is.
+ */
+export function withApprovalHold(message: string, saved: { approvalHold?: unknown } | null | undefined): string {
+  if (!saved?.approvalHold) return message;
+  return `${message}${/[.!?]$/.test(message) ? '' : '.'} ${i18n.t('tickets:timerActions.heldForApproval')}`;
 }
 
 /** A timer that ran for longer than this was probably forgotten. */
 const LONG_TIMER_MS = 8 * 60 * 60_000;
 
-interface StoppedEntry { id?: string; startedAt?: string; endedAt?: string }
+interface StoppedEntry { id?: string; startedAt?: string; endedAt?: string; approvalHold?: unknown }
 
 /** The message for a timer that ran long, with a link to its entry. False for any other. */
-function saidLongTimer({ id, startedAt, endedAt }: StoppedEntry): boolean {
+function saidLongTimer(entry: StoppedEntry): boolean {
+  const { id, startedAt, endedAt } = entry;
   if (!id || !startedAt || !endedAt) return false;
   const ran = Date.parse(endedAt) - Date.parse(startedAt);
   if (!(ran > LONG_TIMER_MS)) return false;
-  const week = timesheetWeekOf(timesheetDayOf(startedAt));
   showToast({
     type: 'warning',
-    message: i18n.t('common:longTail.time.TimerWidget.longTimer', { duration: formatMinutes(Math.floor(ran / 60_000)) }),
+    message: withApprovalHold(i18n.t('common:longTail.time.TimerWidget.longTimer', { duration: formatMinutes(Math.floor(ran / 60_000)) }), entry),
     // Until it is dismissed: the person may have to think about when they stopped working.
     duration: 0,
     action: {
       label: i18n.t('common:longTail.time.TimerWidget.openEntry'),
-      onClick: () => void navigateTo(`/timesheet#week=${week}&entry=${encodeURIComponent(id)}`),
+      onClick: () => void navigateTo(timesheetEntryHref(id, timesheetDayOf(startedAt))),
     },
   });
   return true;
@@ -114,9 +225,10 @@ export async function stopTimerAction(input: { description?: string; isBillable?
     request: () => fetchWithAuth('/time-entries/stop', { method: 'POST', body: JSON.stringify(input) }),
     errorFallback: i18n.t('tickets:timerActions.stopFailed'),
     // Empty: `saidLongTimer` has said it already.
-    successMessage: (body) => (saidLongTimer(body?.data ?? {}) ? '' : i18n.t('tickets:timerActions.entrySaved')),
+    successMessage: (body) => (saidLongTimer(body?.data ?? {}) ? '' : withApprovalHold(i18n.t('tickets:timerActions.entrySaved'), body?.data)),
     friendly,
   });
+  noteRunningTimer(null);
   broadcastTimerChanged();
 }
 

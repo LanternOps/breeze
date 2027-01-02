@@ -295,6 +295,7 @@
     "partsCount_other": "Peças ({{count}})",
     "starting": "Iniciando…",
     "startTimer": "Iniciar cronômetro",
+    "stopTimer": "Parar cronômetro",
     "logTime": "Registrar tempo",
     "minutes": "Minutos",
     "minutesMissing": "Informe os minutos trabalhados, 1 ou mais.",
@@ -319,6 +320,8 @@
     "descriptionPlaceholder": "Descrição (opcional)",
     "techFallback": "Técnico",
     "running": "em execução",
+    "invoiced": "Faturado",
+    "openOnTimesheet": "{{day}}: abrir esta entrada na folha de ponto",
     "entryCount_one": "{{count}} entrada",
     "entryCount_other": "{{count}} entradas",
     "entriesShown": "As {{shown}} entradas mais recentes de {{total}}",
@@ -360,7 +363,8 @@
     "ticketWrongPartner": "Esse chamado pertence a outro parceiro.",
     "started": "Cronômetro iniciado",
     "stopFailed": "Falha ao parar o cronômetro",
-    "entrySaved": "Entrada de tempo salva"
+    "entrySaved": "Entrada de tempo salva",
+    "heldForApproval": "Este tempo aguarda a aprovação do cliente antes de poder ser faturado."
   },
   "inboundReviewQueue": {
     "title": "Fila de revisão",

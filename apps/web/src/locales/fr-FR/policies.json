@@ -2536,6 +2536,7 @@
       "upToDevices_other": "Jusqu’à {{count}} appareils en ce moment",
       "startsWhenWindowOpens": "Choisissez une fenêtre ; le déploiement démarre à son ouverture.",
       "windowStartNote": "Si la fenêtre est déjà ouverte, le déploiement démarre peu après sa création. Il s’exécute pendant la période indiquée ici, pas lors des répétitions suivantes.",
+      "offlineDevicesNote": "Les appareils éteints à ce moment-là installent à leur retour en ligne, jusqu’à 7 jours plus tard.",
       "chooseWindow": "Choisissez une fenêtre de maintenance",
       "windowOption": "{{name}} : du {{start}} au {{end}}",
       "loadingWindows": "Chargement des fenêtres de maintenance en cours…",

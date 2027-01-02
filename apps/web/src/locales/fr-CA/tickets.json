@@ -295,6 +295,7 @@
     "partsCount_other": "Pièces ({{count}})",
     "starting": "Commencer...",
     "startTimer": "Démarrer le minuteur",
+    "stopTimer": "Arrêter le minuteur",
     "logTime": "Consigner du temps",
     "minutes": "Minutes",
     "minutesMissing": "Saisissez les minutes travaillées, 1 ou plus.",
@@ -319,6 +320,8 @@
     "descriptionPlaceholder": "Description (optionnelle)",
     "techFallback": "Technicien",
     "running": "En cours",
+    "invoiced": "Facturé",
+    "openOnTimesheet": "{{day}} : ouvrir cette entrée dans la feuille de temps",
     "entryCount_one": "{{count}} entrée",
     "entryCount_other": "{{count}} entrées",
     "entriesShown": "Les {{shown}} entrées les plus récentes sur {{total}}",
@@ -360,7 +363,8 @@
     "ticketWrongPartner": "Ce billet appartient à un autre partenaire.",
     "started": "Minuteur démarré",
     "stopFailed": "Impossible d’arrêter le minuteur",
-    "entrySaved": "Entrée de temps enregistrée"
+    "entrySaved": "Entrée de temps enregistrée",
+    "heldForApproval": "Ce temps attend l'approbation du client avant de pouvoir être facturé."
   },
   "inboundReviewQueue": {
     "title": "File de révision",

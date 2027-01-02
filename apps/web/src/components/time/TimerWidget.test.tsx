@@ -119,6 +119,40 @@ describe('TimerWidget', () => {
     await waitFor(() => expect(screen.queryByTestId('timer-widget')).toBeNull());
   });
 
+  it.each([
+    ['emptied by the person: sent as empty', 'old note', '', { description: '' }],
+    ['never there: not sent', null, null, {}],
+    ['left as it was: sent as it stands', 'old note', null, { description: 'old note' }],
+  ])('a note %s', async (_name, before, typed, body) => {
+    fetchWithAuth.mockResolvedValue(jsonRes({ ...makeRunning(), description: before }));
+    render(<TimerWidget />);
+    fireEvent.click(await screen.findByTestId('timer-widget-stop'));
+    if (typed !== null) fireEvent.change(screen.getByTestId('timer-stop-description'), { target: { value: typed } });
+    fireEvent.click(screen.getByTestId('timer-stop-submit'));
+    await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledWith('/time-entries/stop', expect.anything()));
+    const [, init] = fetchWithAuth.mock.calls.find(([url]) => url === '/time-entries/stop')!;
+    expect(JSON.parse(init.body)).toEqual(body);
+  });
+
+  it('a note written elsewhere after the window was opened empty is not erased', async () => {
+    fetchWithAuth.mockResolvedValue(jsonRes(makeRunning()));
+    render(<TimerWidget />);
+    fireEvent.click(await screen.findByTestId('timer-widget-stop'));
+    fetchWithAuth.mockResolvedValue(jsonRes({ ...makeRunning(), description: 'from the phone' }));
+    await act(async () => { window.dispatchEvent(new CustomEvent(TIMER_CHANGED_EVENT)); });
+    fireEvent.click(screen.getByTestId('timer-stop-submit'));
+    await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledWith('/time-entries/stop', expect.objectContaining({ body: '{}' })));
+  });
+
+  it('two quick presses stop once', async () => {
+    fetchWithAuth.mockResolvedValue(jsonRes(makeRunning()));
+    render(<TimerWidget />);
+    fireEvent.click(await screen.findByTestId('timer-widget-stop'));
+    const submit = screen.getByTestId('timer-stop-submit');
+    await act(async () => { submit.click(); submit.click(); });
+    expect(fetchWithAuth.mock.calls.filter(([url]) => url === '/time-entries/stop')).toHaveLength(1);
+  });
+
   it('refetches when breeze:timer-changed fires', async () => {
     fetchWithAuth.mockResolvedValue(jsonRes(null));
     render(<TimerWidget />);

@@ -295,6 +295,7 @@
     "partsCount_other": "Piezas ({{count}})",
     "starting": "Iniciando…",
     "startTimer": "Iniciar cronómetro",
+    "stopTimer": "Detener cronómetro",
     "logTime": "Registrar tiempo",
     "minutes": "Minutos",
     "minutesMissing": "Ingresa los minutos trabajados, 1 o más.",
@@ -319,6 +320,8 @@
     "descriptionPlaceholder": "Descripción (opcional)",
     "techFallback": "Técnico",
     "running": "en ejecución",
+    "invoiced": "Facturado",
+    "openOnTimesheet": "{{day}}: abrir esta entrada en la hoja de horas",
     "entryCount_one": "{{count}} entrada",
     "entryCount_other": "{{count}} entradas",
     "entriesShown": "Las {{shown}} entradas más recientes de {{total}}",
@@ -360,7 +363,8 @@
     "ticketWrongPartner": "Ese ticket pertenece a otro socio.",
     "started": "Cronómetro iniciado",
     "stopFailed": "No se pudo detener el cronómetro",
-    "entrySaved": "Entrada de tiempo guardada"
+    "entrySaved": "Entrada de tiempo guardada",
+    "heldForApproval": "Este tiempo espera la aprobación del cliente antes de poder facturarse."
   },
   "inboundReviewQueue": {
     "title": "Cola de revisión",
