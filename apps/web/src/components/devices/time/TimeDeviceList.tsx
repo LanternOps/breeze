@@ -127,11 +127,7 @@ function useTimeColumns(): ListColumn<FleetTimeRow>[] {
       id: 'received',
       label: t('timeFleet.received'),
       sortKey: 'received',
-      cell: (row) => (
-        <span className="whitespace-nowrap">
-          {row.view.receivedAt ? formatDateTime(row.view.receivedAt) : t('timeFleet.never')}
-        </span>
-      ),
+      cell: (row) => (row.view.receivedAt ? formatDateTime(row.view.receivedAt) : t('timeFleet.never')),
     },
   ], [t, opens.org, opens.site]);
 }
@@ -168,11 +164,13 @@ export default function TimeDeviceList({ rows, total, page, summary, selection, 
   const { t } = useTranslation('devices');
   const columns = useTimeColumns();
   const ids = useMemo(() => columns.map(({ id }) => id), [columns]);
+  // With the role and the time source the last column lies under the row menu at 1280 px.
+  const shownAtFirst = useMemo(() => ids.filter((id) => id !== 'role' && id !== 'source'), [ids]);
   const locked = useMemo(() => columns.filter((column) => column.locked).map(({ id }) => id), [columns]);
   const prefs = useListPreferences({
     listId: TIME_DEVICES_LIST_ID,
     columnIds: ids,
-    defaultColumns: ids,
+    defaultColumns: shownAtFirst,
     lockedColumns: locked,
   });
   const visible = useMemo(() => new Set(prefs.visibleColumnIds), [prefs.visibleColumnIds]);

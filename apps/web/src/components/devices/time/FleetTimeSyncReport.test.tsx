@@ -1073,13 +1073,25 @@ describe('a device that changes while it is ticked', () => {
 
 describe('the columns of the list', () => {
   const headers = () => within(screen.getByRole('table')).getAllByRole('columnheader').map((th) => th.textContent?.trim()).filter(Boolean);
-  const all = ['Device', 'Health', 'Findings', 'Organization', 'Site', 'Role', 'Source', 'Last received', 'Row actions'];
+  const all = ['Device', 'Health', 'Findings', 'Organization', 'Site', 'Last received', 'Row actions'];
   const box = (name: string) => within(screen.getByTestId('time-columns')).getByRole('checkbox', { name: new RegExp(name) });
 
   it('puts health and findings behind the device', async () => {
     render(<FleetTimeSyncReport />);
     await screen.findByTestId('time-row-Member');
     expect(headers().slice(0, 3)).toEqual(['Device', 'Health', 'Findings']);
+  });
+
+  it('has the role and the time source to choose, so that the last column fits at first', async () => {
+    render(<FleetTimeSyncReport />);
+    await screen.findByTestId('time-row-Member');
+    expect(headers()).toEqual(all);
+    fireEvent.click(screen.getByTestId('time-columns-trigger'));
+    for (const name of ['Role', 'Source']) {
+      expect(box(name)).not.toBeChecked();
+      fireEvent.click(box(name));
+      expect(headers()).toContain(name);
+    }
   });
 
   it('cuts a long organization and site, and keeps the whole name for hover and screen readers', async () => {
@@ -1102,14 +1114,14 @@ describe('the columns of the list', () => {
     expect(headers()).toEqual(all);
     fireEvent.click(screen.getByTestId('time-columns-trigger'));
     expect(box('Device')).toBeDisabled();
-    fireEvent.click(box('Role'));
-    expect(headers()).toEqual(all.filter((name) => name !== 'Role'));
+    fireEvent.click(box('Site'));
+    expect(headers()).toEqual(all.filter((name) => name !== 'Site'));
     await waitFor(() => expect(m.fetch.mock.calls.some(([url, init]) =>
       url === '/users/me/preferences/lists/devices.time-sync' && init?.method === 'PATCH')).toBe(true), { timeout: 3_000 });
     unmount();
     render(<FleetTimeSyncReport />);
     await screen.findByTestId('time-row-Member');
-    expect(headers()).toEqual(all.filter((name) => name !== 'Role'));
+    expect(headers()).toEqual(all.filter((name) => name !== 'Site'));
   });
 
   it('are not offered beside the domains', async () => {
@@ -1165,9 +1177,7 @@ describe('the order and the page above the cards', () => {
     window.location.hash = 'sort=role.desc';
     render(<FleetTimeSyncReport />);
     await screen.findByTestId('time-cards-card-Member');
-    fireEvent.click(screen.getByTestId('time-columns-trigger'));
-    fireEvent.click(within(screen.getByTestId('time-columns')).getByRole('checkbox', { name: /Role/ }));
-    await waitFor(() => expect(screen.queryByRole('columnheader', { name: /Role/ })).toBeNull());
+    expect(screen.queryByRole('columnheader', { name: /Role/ })).toBeNull();
     const order = screen.getByTestId('time-cards-sort') as HTMLSelectElement;
     expect(order.value).toBe('role:desc');
     expect(order.selectedOptions[0]).toHaveTextContent('Role');
@@ -1439,6 +1449,9 @@ describe('names, removed devices, search and order', () => {
       fireEvent.click(await screen.findByTestId(`time-sort-${key}`));
       await waitFor(() => expect(lastRequest()).toMatchObject({ sort: key, sortDir: 'desc' }));
     }
+    fireEvent.click(screen.getByTestId('time-columns-trigger'));
+    for (const name of [/Role/, /Source/])
+      fireEvent.click(within(screen.getByTestId('time-columns')).getByRole('checkbox', { name }));
     for (const key of ['organization', 'role', 'source'])
       expect(await screen.findByTestId(`time-sort-${key}`)).toBeInTheDocument();
     // Findings are a set of things: they have no order.
