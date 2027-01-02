@@ -422,6 +422,9 @@ const NO_ANSWER: SearchAnswer = {
   key: '', loading: false, error: null, results: [], lateDevices: [], lookup: 'idle', flowsFailed: false, more: []
 };
 
+/** The row that opens a kind's list (`lib/paletteMore`): no result itself. */
+const isMoreRow = (item: CommandItem) => item.key.startsWith('more:');
+
 const answerKey = (text: string, orgId: string | null, narrowed: boolean) => JSON.stringify([text, orgId, narrowed]);
 
 const pathnameOf = (path: string) => path.split('?')[0]!;
@@ -1042,7 +1045,8 @@ export default function CommandPalette() {
           labelKey: SECTION_LABEL_KEYS[category],
           icon: CATEGORY_CONFIG[category].icon,
           items,
-          cut: !items.some((item) => item.key === `more:${category}`)
+          // The row of the tickets opens only the open ones.
+          cut: (category === 'tickets' || !items.some(isMoreRow))
             && (more.includes(category) || (category === 'devices' && lateDeviceItems.length === 0 && more.includes('identifiers')))
         });
       });
@@ -1339,7 +1343,7 @@ export default function CommandPalette() {
                     </div>
                     {section.cut && (
                       <div id={`${listId}-cut-${section.id}`} role="presentation" className="px-5 pb-3 text-xs text-muted-foreground">
-                        {t('layout.search.more.first', { shown: section.items.filter((item) => !item.subResult).length })}
+                        {t('layout.search.more.first', { shown: section.items.filter((item) => !item.subResult && !isMoreRow(item)).length })}
                       </div>
                     )}
                   </div>

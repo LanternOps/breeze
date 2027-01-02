@@ -129,6 +129,16 @@ describe('CommandPalette: more of a kind than it shows', () => {
     expect(devices).toHaveAccessibleDescription('Showing the first 2');
   });
 
+  // The list behind the row holds only the open tickets; the search finds the closed ones too.
+  it('says how many tickets are shown beside the row that opens the open ones', async () => {
+    const ticket = (n: number) => ({ type: 'tickets', id: `t${n}`, title: `T-${n} Printer`, description: 'closed', orgId: ORG_A, orgName: NORTH });
+    answer({ results: [ticket(1), ticket(2)], more: ['tickets'] });
+    searchFor('printer');
+    const tickets = await section('tickets');
+    expect(titles(tickets)).toEqual(['T-1 Printer', 'T-2 Printer', 'Open tickets matching "printer"']);
+    expect(tickets).toHaveAccessibleDescription('Showing the first 2');
+  });
+
   it('does not say it under the names when only the devices found later by an address are cut', async () => {
     const late = { type: 'devices', id: 's1', title: 'PC-1', orgId: ORG_A, orgName: NORTH, match: { field: 'ipAddress', value: '10.0.0.5' } };
     fetchWithAuthMock.mockImplementation(async (url: string) => ({
