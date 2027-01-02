@@ -420,4 +420,30 @@ describe('texts that arrive while the page speaks another language', () => {
     expect(i18n.hasResourceBundle('it-IT', 'quick')).toBe(true);
     expect(i18n.t(`quick:${key}`)).toBe(i18n.getResource('it-IT', 'quick', key));
   });
+
+  it('stay English when their catalogue does not come, and the rest of the page keeps its language', async () => {
+    const reported = vi.spyOn(console, 'error').mockImplementation(() => {});
+    delete (englishTexts as Record<string, unknown>).quick;
+    await applyLocale('es-419');
+    vi.spyOn(i18n, 'addResourceBundle').mockImplementation(() => { throw new Error('404'); });
+
+    addTexts({ quick: whole });
+    await vi.waitFor(() => expect(reported).toHaveBeenCalled());
+    expect(i18n.language).toBe('es-419');
+    // The preferences of the person are applied once more: one catalogue does not turn the whole page English.
+    expect(await applyLocale('es-419')).toEqual({ locale: 'es-419', usedFallback: false });
+    expect(i18n.language).toBe('es-419');
+    await new Promise((done) => setTimeout(done, 50));
+    expect(reported.mock.calls.length).toBeLessThan(5);
+  });
+
+  it('are not asked for in a language that was never loaded', async () => {
+    const drawn = vi.fn();
+    i18n.on('languageChanged', drawn);
+    await i18n.changeLanguage('tr-TR');
+    await new Promise((done) => setTimeout(done, 1_500));
+    i18n.off('languageChanged', drawn);
+    expect(drawn).toHaveBeenCalledTimes(1);
+    expect(i18n.hasResourceBundle('tr-TR', 'common')).toBe(false);
+  });
 });

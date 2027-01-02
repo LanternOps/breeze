@@ -72,6 +72,8 @@ export function namedTexts(source, file, all) {
   /** `start`: only the beginning is known. `alone`: a single word that stands where a key stands. @type {{ text: string, start: boolean, alone: boolean }[]} */
   const words = [];
   const constants = textConstants(tree);
+  /** `${group}.${name}`: the group is one of the single words of this file. */
+  let groupFromList = false;
 
   /** The beginning of a template, as far as it is known. @param {ts.TemplateExpression} node */
   const beginning = (node) => {
@@ -104,7 +106,11 @@ export function namedTexts(source, file, all) {
       if (constant?.node === node && !constant.leaves) return;
       const alone = ts.isVariableDeclaration(around) || (ts.isCallExpression(around) && around.arguments[0] === node && ['t', 'exists'].includes(calleeName(around.expression)));
       words.push({ text: node.text, start: node.text.endsWith('.'), alone });
-    } else if (ts.isTemplateExpression(node)) words.push({ ...beginning(node), alone: false });
+    } else if (ts.isTemplateExpression(node)) {
+      const known = beginning(node);
+      if (known.text === '' && node.templateSpans[0].literal.text.startsWith('.') && ts.isCallExpression(node.parent) && ['t', 'exists'].includes(calleeName(node.parent.expression))) groupFromList = true;
+      words.push({ ...known, alone: false });
+    }
     ts.forEachChild(node, visit);
   };
   visit(tree);
@@ -123,7 +129,7 @@ export function namedTexts(source, file, all) {
     /** @param {Iterable<string>} namespaces */
     const look = (namespaces) => [...namespaces].filter((ns) => isThere(all[ns], key, start)
       // A single word is a key only where the file reads texts, and the name of a group only where it stands by itself.
-      && (dotted || alone || !isGroup(all[ns][key]))).map((ns) => `${ns}:${key}${start ? '*' : ''}`);
+      && (dotted || alone || groupFromList || !isGroup(all[ns][key]))).map((ns) => `${ns}:${key}${start ? '*' : ''}`);
     const near = look(opened);
     for (const address of near.length > 0 || !dotted ? near : look(Object.keys(all))) named.add(address);
   }
@@ -172,23 +178,6 @@ function isThere(texts, key, start) {
   /** @type {any} */ let at = texts;
   for (const part of path) at = isGroup(at) && Object.hasOwn(at, part) ? at[part] : undefined;
   return isGroup(at) && Object.keys(at).some((one) => fits(one, name));
-}
-
-/**
- * The calls of `t` and `i18n.t` whose key is neither written there nor started there: its text has to be named by
- * the file that holds the key.
- * @param {string} source @param {string} file @returns {string[]}
- */
-export function unclearCalls(source, file) {
-  /** @type {string[]} */ const unclear = [];
-  /** @param {ts.Node} node */
-  const visit = (node) => {
-    const key = ts.isCallExpression(node) && calleeName(node.expression) === 't' ? node.arguments[0] : undefined;
-    if (key && !ts.isStringLiteralLike(key) && !(ts.isTemplateExpression(key) && /[.:]/.test(key.head.text))) unclear.push(key.getText());
-    ts.forEachChild(node, visit);
-  };
-  visit(parse(source, file));
-  return unclear;
 }
 
 /**

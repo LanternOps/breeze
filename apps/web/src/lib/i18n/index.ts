@@ -37,6 +37,8 @@ function parseLocalePath(path: string): { locale: string; ns: string } | null {
 
 /** `de-DE/settings`: the catalogues of other languages that are here. */
 const loadedCatalogues = new Set<string>();
+/** Languages whose catalogues were all here once. A catalogue that does not come later is no reason to leave them. */
+const usableLocales = new Set<LocalePreference>();
 const localeLoadPromises = new Map<LocalePreference, Promise<void>>();
 // `${ns}:${key}` pairs already reported this session, so a repeatedly
 // re-rendered component with a missing key doesn't spam console/Sentry.
@@ -190,16 +192,30 @@ function startNewFrameInEnglish(event: Event): void {
   }, { once: true });
 }
 
-/** The catalogues that the page reads in English and that are not here in `locale`. */
-function missingCatalogues(locale: LocalePreference) {
+/** The catalogues that are not here in `locale`: those that the page reads in English, or with `all` every one. */
+function missingCatalogues(locale: LocalePreference, all = false) {
   return Object.entries(lazyLocales).flatMap(([path, load]) => {
     const parsed = parseLocalePath(path);
-    if (parsed?.locale !== locale || !(parsed.ns in englishTexts) || loadedCatalogues.has(`${locale}/${parsed.ns}`)) return [];
+    if (parsed?.locale !== locale || (!all && !(parsed.ns in englishTexts)) || loadedCatalogues.has(`${locale}/${parsed.ns}`)) return [];
     return [{ ns: parsed.ns, load }];
   });
 }
 
-/** Idempotently load into i18next, in `locale`, the catalogues that the page reads. */
+/** Loads what it can, and answers with the first fault. */
+async function loadCatalogues(locale: LocalePreference, missing: ReturnType<typeof missingCatalogues>): Promise<{ error: unknown } | null> {
+  const results = await Promise.allSettled(missing.map(async ({ ns, load }) => {
+    const mod = (await load()) as { default: Record<string, unknown> };
+    i18next.addResourceBundle(locale, ns, mod.default, true, true);
+    loadedCatalogues.add(`${locale}/${ns}`);
+  }));
+  const failed = results.find((result) => result.status === 'rejected');
+  return failed ? { error: failed.reason } : null;
+}
+
+/**
+ * Idempotently load into i18next, in `locale`, the catalogues that the page reads. Rejects only when the
+ * language was never usable: later, a catalogue that does not come leaves its own texts English, no others.
+ */
 export function loadLocale(locale: LocalePreference): Promise<void> {
   const inFlight = localeLoadPromises.get(locale);
   if (inFlight) return inFlight;
@@ -208,12 +224,13 @@ export function loadLocale(locale: LocalePreference): Promise<void> {
   const load = async () => {
     // Again and again: a part that arrives meanwhile can bring a catalogue more.
     for (let missing = missingCatalogues(locale); missing.length > 0; missing = missingCatalogues(locale)) {
-      await Promise.all(missing.map(async ({ ns, load: loader }) => {
-        const mod = (await loader()) as { default: Record<string, unknown> };
-        i18next.addResourceBundle(locale, ns, mod.default, true, true);
-        loadedCatalogues.add(`${locale}/${ns}`);
-      }));
+      const failed = await loadCatalogues(locale, missing);
+      if (!failed) continue;
+      if (!usableLocales.has(locale)) throw failed.error;
+      defaultLocaleRuntimeDependencies.reportError?.(new Error(`i18n: failed to load more of "${locale}"`, { cause: failed.error }), locale);
+      return;
     }
+    usableLocales.add(locale);
   };
   const loadPromise = load().finally(() => {
     if (localeLoadPromises.get(locale) === loadPromise) {
@@ -227,16 +244,31 @@ export function loadLocale(locale: LocalePreference): Promise<void> {
 
 /**
  * A part that loads later brings its English texts itself. In another language it is English until its
- * catalogue is here, and is then drawn again. A catalogue that does not come leaves it English.
+ * catalogue is here, and is then drawn again.
  */
-function followInLanguage(): void {
+async function followInLanguage(): Promise<void> {
   const locale = i18next.language as LocalePreference;
-  if (missingCatalogues(locale).length === 0) return;
-  loadLocale(locale).then(() => {
-    if (i18next.language === locale) void i18next.changeLanguage(locale);
-  }, (error: unknown) => {
-    defaultLocaleRuntimeDependencies.reportError?.(new Error(`i18n: failed to load more of "${locale}"`, { cause: error }), locale);
-  });
+  // A language that nobody loaded is not ours to complete (`applyLocale` loads before it changes).
+  if (!usableLocales.has(locale) || missingCatalogues(locale).length === 0) return;
+  const before = loadedCatalogues.size;
+  await loadLocale(locale);
+  // Only for something new: each change runs this again, and every effect that depends on `t`.
+  if (i18next.language === locale && loadedCatalogues.size > before) await i18next.changeLanguage(locale);
+}
+
+/**
+ * Brings the other catalogues of a language once the page is calm, so that the next part finds its own here:
+ * it is then never English first, and the page needs no second change of the language, which would make effects
+ * that depend on `t` run again in the middle of the work (./useStableT.ts).
+ */
+function completeWhenCalm(locale: LocalePreference): void {
+  if (missingCatalogues(locale, true).length === 0) return;
+  const start = () => {
+    // A fault is silent here: whoever needs the catalogue asks for it again, and then it is reported.
+    if (i18next.language === locale) void loadCatalogues(locale, missingCatalogues(locale, true));
+  };
+  if (typeof requestIdleCallback === 'function') requestIdleCallback(start, { timeout: 5_000 });
+  else setTimeout(start, 1_000);
 }
 
 type LocaleRuntimeDependencies = {
@@ -329,6 +361,7 @@ export async function applyLocale(
   try {
     await dependencies.loadLocale(locale);
     await changeLanguageIfLatest(requestId, locale, dependencies);
+    completeWhenCalm(locale);
     return { locale, usedFallback: false };
   } catch (error) {
     // A stale failure must never undo a newer locale request. If the latest
@@ -402,8 +435,8 @@ if (!i18next.isInitialized) {
     scheduleStoredLocaleAfterHydration();
     document.addEventListener('astro:before-swap', startNewFrameInEnglish);
   }
-  onTextsAdded(followInLanguage);
-  i18next.on('languageChanged', followInLanguage);
+  onTextsAdded(() => void followInLanguage());
+  i18next.on('languageChanged', () => void followInLanguage());
   subscribeLocale(locale => {
     if (newFrame) newFrame.locale = locale;
     else void applyLocale(locale);

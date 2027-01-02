@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { listSourceFiles, WEB_SRC } from '../__tests__/uiCoherenceGuard';
 import { i18n } from './index';
 import { addTexts, englishTexts, onTextsAdded } from './loadedTexts';
-import { catalogues, namedByPage, namedTexts, pagesTexts, pickTexts, unclearCalls, type Catalogues } from './namedTexts.mjs';
+import { catalogues, namedByPage, namedTexts, pagesTexts, pickTexts, type Catalogues } from './namedTexts.mjs';
 
 const SMALL: Catalogues = {
   common: { ok: 'OK', nav: { home: 'Home' }, actions: { save: 'Save' } },
@@ -37,6 +37,10 @@ describe('the texts that a file names', () => {
     expect(named("const K = 'tickets:list'; part(K)")).toEqual(['tickets:list']);
   });
 
+  it('takes the groups that stand in a list as single words, when the file puts one of them before a dot', () => {
+    expect(named("const GROUPS = { a: 'chip' }; useTranslation('tickets'); t(/* i18n-dynamic */ `${GROUPS[x]}.${y}`)")).toEqual(['tickets:chip']);
+  });
+
   it('takes the loose texts of a catalogue when only its name is known, because a longer key stands written somewhere', () => {
     expect(named('i18n.t(/* i18n-dynamic */ `errors:${code}`)')).toEqual(['errors:*']);
     expect(pickTexts(['errors:*', 'tickets:*'], SMALL)).toEqual({ errors: { NOT_FOUND: 'Gone' }, tickets: { title: 'Tickets' } });
@@ -54,11 +58,6 @@ describe('the texts that a file names', () => {
   it('names nothing for a file that reads no text, and does not see what stands in a comment', () => {
     expect(named('export const a = 1;')).toEqual([]);
     expect(named("// t('tickets:list.empty')\nexport const a = 1;")).toEqual([]);
-  });
-
-  it('says which calls give no hint at all', () => {
-    expect(unclearCalls("const { t } = useTranslation('tickets'); t(/* i18n-dynamic */ row.key); t('title'); t(/* i18n-dynamic */ `list.${x}`)", 'part.tsx'))
-      .toEqual(['row.key']);
   });
 });
 
@@ -116,7 +115,7 @@ describe('the store of the loaded texts', () => {
 describe('the files of the web application', () => {
   const real = catalogues();
 
-  it('name every text that stands in one of their calls', () => {
+  it('name every text whose whole address stands in one of their calls', () => {
     const missed: string[] = [];
     for (const rel of listSourceFiles(['.ts', '.tsx'])) {
       const source = readFileSync(join(WEB_SRC, rel), 'utf8');

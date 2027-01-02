@@ -1,7 +1,7 @@
 // The English texts that are in the browser so far. i18next reads this very object (see ./index.ts), so a
 // text that a file brings along is there for the first render of that file, also in a part that loads later.
 //
-// Imports nothing on purpose: the modules of the texts run before every component and before i18next.
+// Imports nothing on purpose: a file adds its texts in its first line, whether i18next has started or not.
 
 type Texts = { [key: string]: string | Texts };
 
