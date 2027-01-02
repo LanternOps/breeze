@@ -655,8 +655,8 @@ export default function CommandPalette() {
 
   const localRecentMatches = useMemo<CommandItem[]>(() => {
     if (!trimmedQuery) return [];
-    // A page is also found by its address, which is not shown.
-    const inAddress = (item: CommandItem) => item.href?.toLowerCase().includes(trimmedQuery.toLowerCase()) ?? false;
+    // A list is also found by its address (its filters), which is not shown; a named record is not, by its id.
+    const inAddress = (item: CommandItem) => !item.description && item.href?.toLowerCase().includes(trimmedQuery.toLowerCase());
     return [...recentDeviceItems.filter(matchesQuery), ...recentPageItems.filter((item) => matchesQuery(item) || inAddress(item))];
   }, [matchesQuery, recentDeviceItems, recentPageItems, trimmedQuery]);
 

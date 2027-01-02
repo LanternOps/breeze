@@ -136,6 +136,16 @@ describe('CommandPalette — recents', () => {
     expect(within(recent).getByRole('button')).toHaveTextContent('Alerts');
   });
 
+  it('does not find a named page by an id that is not shown', () => {
+    const s = useRecentsStore.getState();
+    s.hydrate('u1');
+    s.recordPage({ path: '/alerts/188ea8ed', title: 'Alert', name: 'Disk full' });
+    render(<CommandPalette />);
+    act(() => { useUiStore.getState().openCommandPalette(); });
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: '8ea8' } });
+    expect(screen.queryByTestId('palette-section-recent')).toBeNull();
+  });
+
   it('shows a named page by its item name with the page kind instead of the id path', () => {
     const s = useRecentsStore.getState();
     s.hydrate('u1');
