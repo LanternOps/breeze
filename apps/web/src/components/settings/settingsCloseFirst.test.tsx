@@ -126,6 +126,8 @@ interface Case {
   shown: () => void;
   /** What was typed, still there after a refusal. */
   typed?: () => void;
+  /** What the list holds after the change. */
+  after: () => unknown;
   /** Opens the same row again. */
   again?: () => HTMLElement;
   /** Where the focus is afterwards. */
@@ -138,6 +140,7 @@ const CASES: Record<string, Case> = {
   'a custom field that is changed': {
     page: <CustomFieldsPage />, list: '/custom-fields', rows: { data: [field('f1', 'Rack'), field('f2', 'Shelf')] },
     change: ['PATCH', '/custom-fields/f1'], answer: { data: field('f1', 'Cabinet') },
+    after: () => ({ data: [field('f1', 'Cabinet'), field('f2', 'Shelf')] }),
     ready: () => screen.findByRole('button', { name: 'Edit: Rack' }),
     open: async (user) => {
       await press(user, button('Edit: Rack'));
@@ -151,6 +154,7 @@ const CASES: Record<string, Case> = {
   'a new custom field': {
     page: <CustomFieldsPage />, list: '/custom-fields', rows: { data: [field('f1', 'Rack')] },
     change: ['POST', '/custom-fields'], answer: { data: field('f2', 'Shelf') },
+    after: () => ({ data: [field('f1', 'Rack'), field('f2', 'Shelf')] }),
     ready: () => screen.findByTestId('custom-field-add'),
     open: async (user) => {
       await press(user, byId('custom-field-add'));
@@ -164,6 +168,7 @@ const CASES: Record<string, Case> = {
   'a custom field that is deleted': {
     page: <CustomFieldsPage />, list: '/custom-fields', rows: { data: [field('f1', 'Rack'), field('f2', 'Shelf')] },
     change: ['DELETE', '/custom-fields/f1'],
+    after: () => ({ data: [field('f2', 'Shelf')] }),
     ready: () => screen.findByTestId('custom-fields-menu-f1'),
     open: throughMenu('custom-fields-menu-f1', 'custom-fields-action-delete-f1'),
     submit: () => inDialog().getByRole('button', { name: /^Delete/ }), message: /deleted/i,
@@ -173,6 +178,7 @@ const CASES: Record<string, Case> = {
   'a sign-in provider that is changed': {
     page: <SsoProvidersPage />, list: '/sso/providers', rows: { data: [provider('p1', 'Alpha'), provider('p2', 'Bravo')] },
     change: ['PATCH', '/sso/providers/p1'], answer: { data: provider('p1', 'Omega') },
+    after: () => ({ data: [provider('p1', 'Omega'), provider('p2', 'Bravo')] }),
     ready: () => screen.findByRole('button', { name: 'Edit: Alpha' }),
     open: async (user) => {
       await press(user, button('Edit: Alpha'));
@@ -186,6 +192,7 @@ const CASES: Record<string, Case> = {
   'a sign-in provider that is deleted': {
     page: <SsoProvidersPage />, list: '/sso/providers', rows: { data: [provider('p1', 'Alpha'), provider('p2', 'Bravo')] },
     change: ['DELETE', '/sso/providers/p1'],
+    after: () => ({ data: [provider('p2', 'Bravo')] }),
     ready: () => screen.findByRole('button', { name: 'Delete: Alpha' }),
     open: async (user) => press(user, button('Delete: Alpha')),
     submit: () => byId('sso-delete-confirm'), message: /Alpha/,
@@ -195,6 +202,7 @@ const CASES: Record<string, Case> = {
   'the role of a user': {
     page: <UsersPage />, list: '/users', rows: { data: [member('u1', 'Tessa'), member('u2', 'Noor')] },
     change: ['POST', '/users/u1/role'],
+    after: () => ({ data: [{ ...member('u1', 'Tessa'), roleName: 'Viewer' }, member('u2', 'Noor')] }),
     ready: () => screen.findByText('Tessa'),
     open: async (user) => {
       await press(user, screen.getByTestId('user-edit-u1'));
@@ -209,6 +217,7 @@ const CASES: Record<string, Case> = {
   'a user who is removed': {
     page: <UsersPage />, list: '/users', rows: { data: [member('u1', 'Tessa'), member('u2', 'Noor')] },
     change: ['DELETE', '/users/u1'],
+    after: () => ({ data: [member('u2', 'Noor')] }),
     ready: () => screen.findByText('Tessa'),
     open: throughMenu('user-menu-u1', 'user-remove-u1'),
     submit: () => byId('user-remove-confirm'), message: /Tessa/,
@@ -219,6 +228,7 @@ const CASES: Record<string, Case> = {
     page: <GmailMailboxCard />, list: '/tickets/mailbox/connections', rows: { connections: [mailbox('m1')] },
     change: ['PATCH', '/tickets/mailbox/connections/m1/gmail-handling'],
     answer: { ok: true, gmailHandling: { label: 'Done', archive: true, error: null, errorAt: null } },
+    after: () => ({ connections: [{ ...mailbox('m1'), gmailHandling: { label: 'Done', archive: true, error: null } }] }),
     ready: () => screen.findByTestId('gmail-handling-edit'),
     open: async (user) => {
       await press(user, byId('gmail-handling-edit'));
@@ -232,6 +242,7 @@ const CASES: Record<string, Case> = {
   'a mailbox that is disconnected': {
     page: <GmailMailboxCard />, list: '/tickets/mailbox/connections', rows: { connections: [mailbox('m1'), mailbox('m2')] },
     change: ['DELETE', '/tickets/mailbox/connections/m1'],
+    after: () => ({ connections: [mailbox('m2')] }),
     ready: () => screen.findAllByTestId('gmail-disconnect'),
     open: async (user) => press(user, screen.getAllByTestId('gmail-disconnect')[0]!),
     submit: () => byId('gmail-disconnect-confirm'), message: /disconnected/i,
@@ -241,6 +252,7 @@ const CASES: Record<string, Case> = {
   'a variable that is changed': {
     page: <TenantVariablesPage />, list: '/tenant-variables', rows: { data: [variable('v1', 'first'), variable('v2', 'second')] },
     change: ['PUT', '/tenant-variables/v1'], answer: { data: { ...variable('v1', 'first'), description: 'new words', orgName: null } },
+    after: () => ({ data: [{ ...variable('v1', 'first'), description: 'new words' }, variable('v2', 'second')] }),
     ready: () => screen.findByTestId('tenant-variables-inline-edit-v1'),
     open: async (user) => {
       await press(user, byId('tenant-variables-inline-edit-v1'));
@@ -254,6 +266,7 @@ const CASES: Record<string, Case> = {
   'a variable that is deleted': {
     page: <TenantVariablesPage />, list: '/tenant-variables', rows: { data: [variable('v1', 'first'), variable('v2', 'second')] },
     change: ['DELETE', '/tenant-variables/v1'],
+    after: () => ({ data: [variable('v2', 'second')] }),
     ready: () => screen.findByTestId('tenant-variables-menu-v1'),
     open: throughMenu('tenant-variables-menu-v1', 'tenant-variables-action-delete-v1'),
     submit: () => inDialog().getByRole('button', { name: /^Delete/ }), message: /deleted/i,
@@ -263,6 +276,7 @@ const CASES: Record<string, Case> = {
   'a service principal that is changed': {
     page: <PartnerServicePrincipalsPage />, list: SPS, rows: { data: [principal('s1', 'Backup'), principal('s2', 'Reports')] },
     change: ['PATCH', `${SPS}/s1`], answer: { data: { id: 's1', name: 'Archive', createdBy: 'me' } },
+    after: () => ({ data: [principal('s1', 'Archive'), principal('s2', 'Reports')] }),
     ready: () => screen.findByTestId('edit-principal-s1'),
     open: async (user) => {
       await press(user, byId('edit-principal-s1'));
@@ -281,6 +295,7 @@ const CASES: Record<string, Case> = {
   'a service principal that is disabled': {
     page: <PartnerServicePrincipalsPage />, list: SPS, rows: { data: [principal('s1', 'Backup')] },
     change: ['PATCH', `${SPS}/s1`], answer: { data: { id: 's1', status: 'disabled' } },
+    after: () => ({ data: [{ ...principal('s1', 'Backup'), status: 'disabled' }] }),
     ready: () => screen.findByTestId('disable-principal-s1'),
     open: async (user) => press(user, byId('disable-principal-s1')),
     submit: () => byId('confirm-principal-action'), message: /disabled/i,
@@ -290,6 +305,7 @@ const CASES: Record<string, Case> = {
   'a key that is revoked': {
     page: <PartnerServicePrincipalsPage />, list: SPS, rows: { data: [principal('s1', 'Backup')] },
     change: ['DELETE', `${SPS}/s1/keys/s1-k1`],
+    after: () => ({ data: [{ ...principal('s1', 'Backup'), keys: [{ ...principalKey('s1-k1', 'First'), status: 'revoked' }, principalKey('s1-k2', 'Second')] }] }),
     ready: () => screen.findByTestId('revoke-key-s1-k1'),
     open: async (user) => press(user, byId('revoke-key-s1-k1')),
     submit: () => byId('confirm-principal-action'), message: /revoked/i,
@@ -299,6 +315,7 @@ const CASES: Record<string, Case> = {
   'a guest that is removed': {
     page: <KnownGuestsSettings />, list: '/partner/known-guests', rows: { data: [guest('g1', 'Laptop'), guest('g2', 'Tablet')] },
     change: ['DELETE', '/partner/known-guests/g1'],
+    after: () => ({ data: [guest('g2', 'Tablet')] }),
     ready: () => screen.findByRole('button', { name: 'Remove: Laptop' }),
     open: async (user) => press(user, button('Remove: Laptop')),
     submit: () => byId('known-guests-remove-confirm'), message: /removed/i,
@@ -308,6 +325,7 @@ const CASES: Record<string, Case> = {
   'a connected app that is revoked': {
     page: <ConnectedAppsList />, list: '/settings/connected-apps', rows: { clients: [app('c1', 'Desk'), app('c2', 'Lamp')] },
     change: ['DELETE', '/settings/connected-apps/c1'],
+    after: () => ({ clients: [app('c2', 'Lamp')] }),
     ready: () => screen.findByRole('button', { name: 'Revoke: Desk' }),
     open: async (user) => press(user, button('Revoke: Desk')),
     submit: () => inDialog().getByRole('button', { name: 'Revoke' }), message: /Desk/,
@@ -317,6 +335,7 @@ const CASES: Record<string, Case> = {
   'a portal user who is invited': {
     page: <OrgPortalUsersEditor orgId="org-1" />, list: PORTAL, rows: { data: [portalUser('a')] },
     change: ['POST', `${PORTAL}/invite`], answer: { data: { id: 'b' }, emailSent: true },
+    after: () => ({ data: [portalUser('a'), portalUser('b', { status: 'invited', effectiveStatus: 'pending_setup' })] }),
     ready: () => screen.findByTestId('portal-users-invite-open'),
     open: async (user) => {
       await press(user, byId('portal-users-invite-open'));
@@ -330,6 +349,7 @@ const CASES: Record<string, Case> = {
   'a portal user who is disabled': {
     page: <OrgPortalUsersEditor orgId="org-1" />, list: PORTAL, rows: { data: [portalUser('a'), portalUser('b')] },
     change: ['PATCH', `${PORTAL}/a`], answer: { data: { id: 'a', status: 'disabled' } },
+    after: () => ({ data: [portalUser('a', { status: 'disabled', effectiveStatus: 'disabled' }), portalUser('b')] }),
     ready: () => screen.findByTestId('portal-users-menu-a'),
     open: throughMenu('portal-users-menu-a', 'portal-users-action-disable-a'),
     submit: () => byId('portal-user-disable-confirm'), message: /disabled/i,
@@ -339,6 +359,7 @@ const CASES: Record<string, Case> = {
   'a portal user who is removed': {
     page: <OrgPortalUsersEditor orgId="org-1" />, list: PORTAL, rows: { data: [portalUser('a'), portalUser('b')] },
     change: ['DELETE', `${PORTAL}/a`],
+    after: () => ({ data: [portalUser('b')] }),
     ready: () => screen.findByTestId('portal-users-menu-a'),
     open: throughMenu('portal-users-menu-a', 'portal-users-action-delete-a'),
     submit: () => byId('portal-user-delete-confirm'), message: /removed/i,
@@ -348,6 +369,7 @@ const CASES: Record<string, Case> = {
   'a new site': {
     page: <SitesPage />, list: '/orgs/sites?', rows: { data: [site('x1', 'Harbour')] },
     change: ['POST', '/orgs/sites'], answer: site('x2', 'Hill'),
+    after: () => ({ data: [site('x1', 'Harbour'), site('x2', 'Hill')] }),
     ready: () => screen.findByTestId('sites-list-table-row-x1'),
     open: async (user) => {
       await press(user, byId('sites-add-button'));
@@ -361,6 +383,7 @@ const CASES: Record<string, Case> = {
   'a site that is deleted': {
     page: <SitesPage />, list: '/orgs/sites?', rows: { data: [site('x1', 'Harbour'), site('x2', 'Hill')] },
     change: ['DELETE', '/orgs/sites/x1'],
+    after: () => ({ data: [site('x2', 'Hill')] }),
     ready: () => screen.findByTestId('sites-list-table-row-x1'),
     open: throughMenu('sites-list-menu-x1', 'sites-list-action-delete-x1'),
     submit: () => byId('site-delete-confirm'), message: /Harbour/,
@@ -458,6 +481,20 @@ describe.each(Object.entries(CASES))('%s', (_name, it_) => {
     // It can be sent again.
     await press(user, it_.submit());
     expect(changes(it_)).toHaveLength(2);
+  });
+});
+
+describe.each(Object.entries(CASES))('%s', (_name, it_) => {
+  it('gives the focus back to its button, or to the next row, also when the list was read again', async () => {
+    const user = await open(it_);
+    await press(user, it_.submit());
+    await answerChange(json(it_.answer ?? { success: true }));
+    const inPlace = () => expect(it_.focus()).toContainElement(document.activeElement as HTMLElement);
+    await waitFor(inPlace);
+    // The server sends what the list shows already.
+    await readAgain(json(it_.after()));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 80)); });
+    inPlace();
   });
 });
 
@@ -698,5 +735,27 @@ describe('a user of whom only the role could be changed', () => {
     expect(messages('success')).toHaveLength(1);
     expect(messages('error')).toHaveLength(1);
     expect(byId('users-table-row-u1')).toHaveTextContent('Viewer');
+  });
+});
+
+describe('the focus after a one-time key', () => {
+  it('goes from a rotated key, whose button is gone, to its service principal', async () => {
+    serve({ list: SPS, rows: { data: [principal('s1', 'Backup')] }, change: ['POST', `${SPS}/s1/keys/s1-k1/rotate`] });
+    const user = userEvent.setup();
+    render(<PartnerServicePrincipalsPage />);
+    await press(user, await screen.findByTestId('rotate-key-s1-k1'));
+    await press(user, byId('confirm-principal-action'));
+    await answerChange(json({ key: 'one-time-value' }, 201));
+    await press(user, byId('close-key-reveal'));
+    const row = screen.getByRole('heading', { name: 'Backup' }).closest<HTMLElement>('[data-focus-row]');
+    await waitFor(() => expect(row).toContainElement(document.activeElement as HTMLElement));
+  });
+});
+
+describe('a mailbox form that is left', () => {
+  it('gives the focus back to its button after Cancel', async () => {
+    const user = await open(CASES['how a mailbox marks its mail']!);
+    await press(user, within(byId('gmail-handling-form')).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(byId('gmail-handling-edit')).toHaveFocus());
   });
 });

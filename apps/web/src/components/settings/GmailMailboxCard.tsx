@@ -6,12 +6,12 @@ import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
 import { usePermissions } from '../../lib/permissions';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { useListFocus } from '../shared/list/useListFocus';
 import { showToast } from '../shared/Toast';
 import { useTranslation } from 'react-i18next';
 import { GMAIL_INBOUND_MODIFY_SCOPES } from '@breeze/shared';
 import '@/lib/i18n';
 import { useUnsavedForm } from './unsavedForms';
-import { useDialogReturnFocus } from '@/hooks/useDialogReturnFocus';
 import InboundOffNote from './InboundOffNote';
 import { OrgInText } from './OrgName';
 
@@ -178,6 +178,7 @@ function GmailHandlingRow({
         <button
           type="button"
           data-testid="gmail-handling-edit"
+          data-focus-first
           disabled={busy || blockedReasonId !== undefined}
           aria-describedby={blockedReasonId}
           className="self-start text-sm text-primary hover:underline disabled:opacity-50"
@@ -434,10 +435,12 @@ function GmailMailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean
 
   const visible = connections.filter((c) => c.status !== 'disabled');
 
-  const notePressed = useDialogReturnFocus(disconnecting !== null, disconnecting !== null);
+  // A form that closed or a mailbox that is gone takes the focused button along.
+  const cardRef = useRef<HTMLElement>(null);
+  useListFocus(cardRef, t('gmailMailbox.title'));
 
   return (
-    <section onClickCapture={notePressed} data-testid="gmail-mailbox-card" className="rounded-lg border p-4">
+    <section ref={cardRef} data-testid="gmail-mailbox-card" className="rounded-lg border p-4">
       <h3 className="text-base font-semibold">{t('gmailMailbox.title')}</h3>
       <p className="mt-1 text-sm text-muted-foreground">
         {t('gmailMailbox.description')}
@@ -458,6 +461,7 @@ function GmailMailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean
             <li
               key={c.id}
               data-testid="gmail-connection"
+              data-focus-row={c.id}
               className="flex flex-col gap-2 rounded border p-3"
             >
               <div className="flex items-center justify-between">
