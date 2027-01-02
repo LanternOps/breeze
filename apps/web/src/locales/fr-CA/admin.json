@@ -171,6 +171,7 @@
     "quarantinedDevices": {
       "title": "Dispositifs en quarantaine",
       "description": "Appareils mis en quarantaine en raison de certificats mTLS expirés ou non valides. Approuvez la réémission des certificats ou refusez la mise hors service.",
+      "allOrganizations": "Cette liste présente les appareils en quarantaine de toutes les organisations, et pas seulement de celle choisie dans l'en-tête.",
       "refresh": "Actualiser",
       "success": {
         "approve": "{{hostname}} approuvé.",

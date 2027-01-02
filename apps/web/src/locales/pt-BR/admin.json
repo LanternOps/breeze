@@ -171,6 +171,7 @@
     "quarantinedDevices": {
       "title": "Dispositivos em quarentena",
       "description": "Dispositivos em quarentena por certificados mTLS expirados ou inválidos. Aprove para reemitir certificados ou negue para descomissionar.",
+      "allOrganizations": "Esta lista mostra os dispositivos em quarentena de todas as organizações, não só da escolhida no cabeçalho.",
       "refresh": "Atualizar",
       "success": {
         "approve": "{{hostname}} aprovado.",

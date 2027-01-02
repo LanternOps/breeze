@@ -79,7 +79,7 @@ describe('QuarantinedDevices on the shared device list', () => {
     window.location.hash = '';
     window.localStorage.clear();
     perms.write = true;
-    useOrgStore.setState({ organizations: [] });
+    useOrgStore.setState({ organizations: [], currentOrgId: null, allOrgs: false });
     grant(true);
   });
 
@@ -115,6 +115,20 @@ describe('QuarantinedDevices on the shared device list', () => {
     expect(screen.queryByRole('columnheader', { name: /Organization/ })).toBeNull();
     act(() => useOrgStore.setState({ organizations: [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }] as never }));
     expect(await screen.findByRole('columnheader', { name: /Organization/ })).toBeInTheDocument();
+  });
+
+  it.each<[string, number, object, boolean]>([
+    ['one organization is chosen in the header', 2, { currentOrgId: 'org-0', allOrgs: false }, true],
+    ['all organizations are', 2, { currentOrgId: null, allOrgs: true }, false],
+    ['the person has one organization', 1, { currentOrgId: 'org-0', allOrgs: false }, false],
+  ])('says that the list is of all organizations when %s: %i organizations', async (_case, count, chosen, said) => {
+    useOrgStore.setState({ organizations: Array.from({ length: count }, (_, i) => ({ id: `org-${i}`, name: `Org ${i}` })), ...chosen } as never);
+    serve();
+    render(<QuarantinedDevices />);
+    await screen.findAllByText('ROGUE-LAPTOP');
+    const sentence = screen.queryByText('This list shows the quarantined devices of all organizations, not only of the one chosen in the header.');
+    if (said) expect(sentence).toBeInTheDocument();
+    else expect(sentence).toBeNull();
   });
 
   it('keeps the columns a person chose, with several organizations too', async () => {
