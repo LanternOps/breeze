@@ -329,6 +329,28 @@ describe('DevicesPage — the new list is the default (#13852 W3a4)', () => {
     expect(screen.queryByTestId('device-list')).toBeNull();
   });
 
+  it('reads the group choices with ownerScope=all so partner-wide groups can be named (#14022)', async () => {
+    setPreview('off');
+    vi.mocked(fetchWithAuth).mockImplementation(async (url: string) =>
+      String(url).split('?')[0] === '/device-groups'
+        ? jsonResponse({
+            data: [
+              { id: 'group-org', name: 'Servers', type: 'static', orgId: 'org-1', deviceCount: 1 },
+              // A partner-wide group: no org of its own, only the partner's id.
+              { id: 'group-partner', name: 'QA partner macOS', type: 'static', orgId: null, deviceCount: 1 },
+            ],
+          })
+        : jsonResponse({ data: [] }));
+    render(<DevicesPage />);
+    expect(await screen.findByTestId('device-list-v2-stub')).toBeInTheDocument();
+    // The chip, the value picker and the Admit dialog all name groups from the
+    // lookup the page hands the list; the API's default scope leaves out
+    // partner-wide groups, and the chip then shows the group's id instead.
+    expect(urlsFetched()).toContain('/device-groups?ownerScope=all');
+    await waitFor(() => expect(listView.props!.toolbarOptions?.groups).toHaveLength(2));
+    expect(listView.props!.toolbarOptions?.groups?.map((group) => group.id)).toEqual(['group-org', 'group-partner']);
+  });
+
   it('does not wait for the preview answer: the new list mounts before /config answers', async () => {
     setPreview('unsettled');
     render(<DevicesPage />);

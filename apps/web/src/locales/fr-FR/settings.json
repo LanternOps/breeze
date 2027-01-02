@@ -2071,11 +2071,24 @@
   },
   "imapMailbox": {
     "title": "Boîtes aux lettres IMAP",
-    "description": "Vérifiez et enregistrez une boîte aux lettres d’assistance auto-hébergée. Cette version n’importe pas les e-mails.",
+    "description": "Vérifiez et enregistrez une boîte aux lettres d’assistance auto-hébergée. Les e-mails reçus après l’enregistrement deviennent des tickets.",
     "changeNeedsPartnerWide": "Ajouter, modifier ou désactiver une boîte aux lettres exige un accès complet aux organisations du partenaire.",
+    "status": {
+      "pending_consent": "En attente",
+      "connected": "Connectée",
+      "error": "Besoin d’attention",
+      "reauth_required": "Réauthentification requise",
+      "disabled": "Désactivée"
+    },
     "unavailable": "L’exploitant du serveur a désactivé la configuration IMAP.",
     "loadFailed": "Impossible de charger les boîtes aux lettres IMAP.",
     "verified": "Connexion vérifiée",
+    "paused": "Interrogation en pause",
+    "pausedNotice": "Le dossier a été réindexé sur le serveur de messagerie, si bien que la position de lecture enregistrée n’est plus valide.",
+    "rebaseline": "Réinitialiser la position",
+    "rebaselineDescription": "L’interrogation reprend sous les e-mails actuels du dossier : les e-mails déjà dans le dossier ne seront pas importés (y compris ceux reçus pendant la pause) et seuls ceux reçus à partir de maintenant deviendront des tickets.",
+    "rebaselined": "Position de lecture IMAP réinitialisée.",
+    "rebaselineFailed": "Échec de la réinitialisation de la position IMAP.",
     "add": "Ajouter une boîte aux lettres IMAP",
     "edit": "Modifier la connexion",
     "address": "Adresse de la boîte aux lettres",
@@ -4058,6 +4071,38 @@
         "empty": "Aucun brouillon d’IA ni approbation de ticket sur cette période.",
         "truncated": "Affichage des 100 lignes les plus actives.",
         "unknownOrganization": "Organisation inconnue"
+      },
+      "spend": {
+        "title": "À quoi ont servi les dépenses",
+        "scope": "Exécutions d’agents uniquement. Les conversations avec Breeze AI et les outils de script ne sont pas compris dans ce montant.",
+        "usageLink": "Voir toute l’utilisation de l’IA",
+        "error": "Impossible de charger la répartition des dépenses",
+        "empty": "Aucun agent ne s’est exécuté pendant cette période.",
+        "columns": {
+          "work": "Type de travail",
+          "runs": "Exécutions",
+          "cost": "Coût",
+          "share": "Part des dépenses"
+        },
+        "work": {
+          "assessment": "Évaluations de Wisp",
+          "alertInvestigation": "Analyses d’alertes",
+          "full": "Autres analyses",
+          "verdict": "Verdicts d’alertes",
+          "patch": "Planification des correctifs",
+          "analysis": "Analyse de données",
+          "fixResearch": "Recherche de solutions",
+          "deviceTroubleshooting": "Dépannage d’appareils"
+        },
+        "wispHeading": "Ce que les évaluations de Wisp ont donné",
+        "concernsRaised": "Points de vigilance signalés",
+        "nudgesSent": "Rappels envoyés",
+        "noResult": "Évaluations n’ayant rien enregistré",
+        "noResultValue": "{{none}} sur {{runs}} ({{share}}), {{cost}}",
+        "unchangedSkips": "Ignorées sans frais, car rien n’avait changé",
+        "wispControl": "Vous pouvez mettre Wisp en pause ou réduire son budget quotidien sur sa page.",
+        "wispLink": "Ouvrir Wisp",
+        "pdfRow": "Dépenses LLM : {{work}} (exécutions : {{runs}})"
       }
     },
     "wispTrust": {
@@ -5671,7 +5716,8 @@
       "kindCard": {
         "runsWhenPrefix": "S'exécute quand :",
         "recommendedPrefix": "Recommandé :",
-        "taken": "Déjà utilisé pour ce propriétaire"
+        "taken": "Déjà utilisé pour ce propriétaire",
+        "replaced": "{{previous}} n'est pas disponible pour ce propriétaire. Le type est maintenant {{current}}."
       }
     },
     "scripts": {

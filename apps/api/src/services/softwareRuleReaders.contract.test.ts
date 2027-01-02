@@ -71,6 +71,7 @@ const READERS: Record<string, Reader> = {
   'apps/web/src/components/software/ComplianceDashboard.tsx': one('the form edits software and does not send the lists it does not show', 'W1'),
   'apps/web/src/components/software/softwarePolicyChanges.ts': one('what a policy uninstalls by itself, in the words of the page', 'W4'),
   'apps/web/src/components/configurationPolicies/featureTabs/SoftwarePolicyTab.tsx': one('the summary of the linked policy lists software', 'W4'),
+  'apps/web/src/components/software/allowlistReach.ts': one('it only shows how many titles an allowlist allows, which software holds'),
 };
 
 /** Source without comments, so that a text about the rules is no reader. */

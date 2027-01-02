@@ -2019,6 +2019,27 @@
       "copyToOrganization": "Copiar para uma organização",
       "changeWithCopy": "Copiar com outro proprietário ou política pai",
       "droppedSincePreview": "Copiado, mas estes recursos não foram copiados porque algo mudou desde a verificação: {{features}}."
+    },
+    "allowlistReach": {
+      "uninstallTitle": "Desinstalar o software que não está na lista?",
+      "reportTitle": "Relatar o software que não está na lista?",
+      "thisSoftwarePolicy": "esta política de software",
+      "uninstallUpTo_one": "O software que não está em {{policy}} será desinstalado de até {{count}} dispositivo.",
+      "uninstallUpTo_other": "O software que não está em {{policy}} será desinstalado de até {{count}} dispositivos.",
+      "uninstallAtLeast_one": "O software que não está em {{policy}} será desinstalado de pelo menos {{count}} dispositivo.",
+      "uninstallAtLeast_other": "O software que não está em {{policy}} será desinstalado de pelo menos {{count}} dispositivos.",
+      "uninstallUnknownCount": "O software que não está em {{policy}} será desinstalado dos dispositivos alcançados.",
+      "reportUpTo_one": "O software que não está em {{policy}} será relatado como não autorizado em até {{count}} dispositivo. Nada é removido automaticamente.",
+      "reportUpTo_other": "O software que não está em {{policy}} será relatado como não autorizado em até {{count}} dispositivos. Nada é removido automaticamente.",
+      "reportAtLeast_one": "O software que não está em {{policy}} será relatado como não autorizado em pelo menos {{count}} dispositivo. Nada é removido automaticamente.",
+      "reportAtLeast_other": "O software que não está em {{policy}} será relatado como não autorizado em pelo menos {{count}} dispositivos. Nada é removido automaticamente.",
+      "reportUnknownCount": "O software que não está em {{policy}} será relatado como não autorizado nos dispositivos alcançados. Nada é removido automaticamente.",
+      "allows_one": "A lista permite {{count}} título.",
+      "allows_other": "A lista permite {{count}} títulos.",
+      "unread": "Não foi possível ler a política de software, então ela é tratada como uma que desinstala.",
+      "countUnreadable": "Não foi possível ler o número de dispositivos alcançados.",
+      "retry": "Tentar novamente",
+      "typeCount": "Digite {{count}} para confirmar"
     }
   },
   "software": {

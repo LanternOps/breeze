@@ -2485,6 +2485,13 @@
       "high": "yüksek",
       "critical": "kritik"
     },
+    "failedOnly": "Yalnızca başarısız olanları göster",
+    "status": {
+      "fail": "Başarısız",
+      "error": "Değerlendirilmedi",
+      "notApplicable": "Uygulanamaz",
+      "pass": "Başarılı"
+    },
     "noFailedFindings": "Başarısız bulgu yok.",
     "scanFailed": "Tarama başarısız oldu",
     "nothingEvaluated": "Tarama hiçbir denetimi değerlendirmedi.",

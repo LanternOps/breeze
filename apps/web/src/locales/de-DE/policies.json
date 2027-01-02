@@ -2019,6 +2019,27 @@
       "copyToOrganization": "In eine Organisation kopieren",
       "changeWithCopy": "Mit anderem Eigentümer oder anderer übergeordneter Richtlinie kopieren",
       "droppedSincePreview": "Kopiert, aber diese Funktionen wurden nicht übernommen, weil sich seit der Prüfung etwas geändert hat: {{features}}."
+    },
+    "allowlistReach": {
+      "uninstallTitle": "Software deinstallieren, die nicht auf der Liste steht?",
+      "reportTitle": "Software melden, die nicht auf der Liste steht?",
+      "thisSoftwarePolicy": "diese Softwarerichtlinie",
+      "uninstallUpTo_one": "Software, die nicht in {{policy}} aufgeführt ist, wird auf bis zu {{count}} Gerät deinstalliert.",
+      "uninstallUpTo_other": "Software, die nicht in {{policy}} aufgeführt ist, wird auf bis zu {{count}} Geräten deinstalliert.",
+      "uninstallAtLeast_one": "Software, die nicht in {{policy}} aufgeführt ist, wird auf mindestens {{count}} Gerät deinstalliert.",
+      "uninstallAtLeast_other": "Software, die nicht in {{policy}} aufgeführt ist, wird auf mindestens {{count}} Geräten deinstalliert.",
+      "uninstallUnknownCount": "Software, die nicht in {{policy}} aufgeführt ist, wird auf den erreichten Geräten deinstalliert.",
+      "reportUpTo_one": "Software, die nicht in {{policy}} aufgeführt ist, wird auf bis zu {{count}} Gerät als nicht autorisiert gemeldet. Nichts wird automatisch entfernt.",
+      "reportUpTo_other": "Software, die nicht in {{policy}} aufgeführt ist, wird auf bis zu {{count}} Geräten als nicht autorisiert gemeldet. Nichts wird automatisch entfernt.",
+      "reportAtLeast_one": "Software, die nicht in {{policy}} aufgeführt ist, wird auf mindestens {{count}} Gerät als nicht autorisiert gemeldet. Nichts wird automatisch entfernt.",
+      "reportAtLeast_other": "Software, die nicht in {{policy}} aufgeführt ist, wird auf mindestens {{count}} Geräten als nicht autorisiert gemeldet. Nichts wird automatisch entfernt.",
+      "reportUnknownCount": "Software, die nicht in {{policy}} aufgeführt ist, wird auf den erreichten Geräten als nicht autorisiert gemeldet. Nichts wird automatisch entfernt.",
+      "allows_one": "Die Liste erlaubt {{count}} Titel.",
+      "allows_other": "Die Liste erlaubt {{count}} Titel.",
+      "unread": "Die Softwarerichtlinie konnte nicht gelesen werden und wird daher als eine behandelt, die deinstalliert.",
+      "countUnreadable": "Die Anzahl der erreichten Geräte konnte nicht gelesen werden.",
+      "retry": "Erneut versuchen",
+      "typeCount": "Zur Bestätigung {{count}} eingeben"
     }
   },
   "software": {

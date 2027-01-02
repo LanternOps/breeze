@@ -2071,11 +2071,24 @@
   },
   "imapMailbox": {
     "title": "Caselle di posta IMAP",
-    "description": "Verifica e salva una casella di assistenza ospitata sul tuo server. Questa versione non importa le email.",
+    "description": "Verifica e salva una casella di assistenza ospitata sul tuo server. Le email ricevute dopo il salvamento diventano ticket.",
     "changeNeedsPartnerWide": "Per aggiungere, modificare o disattivare una casella serve l’accesso completo alle organizzazioni del partner.",
+    "status": {
+      "pending_consent": "In sospeso",
+      "connected": "Connesso",
+      "error": "Richiede attenzione",
+      "reauth_required": "Nuova autenticazione richiesta",
+      "disabled": "Disabilitato"
+    },
     "unavailable": "Il gestore del server ha disattivato la configurazione IMAP.",
     "loadFailed": "Impossibile caricare le caselle di posta IMAP.",
     "verified": "Connessione verificata",
+    "paused": "Polling in pausa",
+    "pausedNotice": "La cartella è stata reindicizzata sul server di posta, quindi la posizione di lettura salvata non è più valida.",
+    "rebaseline": "Riancora",
+    "rebaselineDescription": "Il polling riprende sotto i messaggi attuali della cartella: i messaggi già nella cartella non verranno importati (inclusi quelli arrivati durante la pausa) e solo quelli in arrivo da ora diventano ticket.",
+    "rebaselined": "Casella IMAP riancorata.",
+    "rebaselineFailed": "Impossibile riancorare la casella IMAP.",
     "add": "Aggiungi casella IMAP",
     "edit": "Modifica connessione",
     "address": "Indirizzo della casella di posta",
@@ -4058,6 +4071,38 @@
         "empty": "Nessuna bozza dell’IA né approvazione dei ticket in questo periodo.",
         "truncated": "Vengono mostrate le 100 righe più attive.",
         "unknownOrganization": "Organizzazione sconosciuta"
+      },
+      "spend": {
+        "title": "Per cosa è stata sostenuta la spesa",
+        "scope": "Solo esecuzioni di agenti. Le conversazioni con Breeze AI e gli strumenti per gli script non sono inclusi in questa cifra.",
+        "usageLink": "Vedi tutto l’utilizzo AI",
+        "error": "Impossibile caricare la ripartizione della spesa",
+        "empty": "Nessun agente è stato eseguito in questo periodo.",
+        "columns": {
+          "work": "Tipo di lavoro",
+          "runs": "Esecuzioni",
+          "cost": "Costo",
+          "share": "Quota della spesa"
+        },
+        "work": {
+          "assessment": "Valutazioni di Wisp",
+          "alertInvestigation": "Indagini sugli avvisi",
+          "full": "Altre indagini",
+          "verdict": "Verdetti sugli avvisi",
+          "patch": "Pianificazione delle patch",
+          "analysis": "Analisi dei dati",
+          "fixResearch": "Ricerca di soluzioni",
+          "deviceTroubleshooting": "Risoluzione dei problemi dei dispositivi"
+        },
+        "wispHeading": "Cosa hanno prodotto le valutazioni di Wisp",
+        "concernsRaised": "Segnalazioni aperte da Wisp",
+        "nudgesSent": "Promemoria inviati",
+        "noResult": "Valutazioni che non hanno registrato nulla",
+        "noResultValue": "{{none}} su {{runs}} ({{share}}), {{cost}}",
+        "unchangedSkips": "Saltate senza costi perché nulla era cambiato",
+        "wispControl": "Puoi mettere in pausa Wisp o ridurne il budget giornaliero nella sua pagina.",
+        "wispLink": "Apri Wisp",
+        "pdfRow": "Spesa LLM: {{work}} (esecuzioni: {{runs}})"
       }
     },
     "wispTrust": {
@@ -5671,7 +5716,8 @@
       "kindCard": {
         "runsWhenPrefix": "Si esegue quando:",
         "recommendedPrefix": "Consigliato:",
-        "taken": "Già in uso per questo proprietario"
+        "taken": "Già in uso per questo proprietario",
+        "replaced": "{{previous}} non è disponibile per questo proprietario. Il tipo ora è {{current}}."
       }
     },
     "scripts": {

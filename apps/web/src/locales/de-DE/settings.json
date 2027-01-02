@@ -2071,11 +2071,24 @@
   },
   "imapMailbox": {
     "title": "IMAP-Postfächer",
-    "description": "Prüfen und speichern Sie ein selbst gehostetes Support-Postfach. Diese Version importiert keine E-Mails.",
+    "description": "Prüfen und speichern Sie ein selbst gehostetes Support-Postfach. E-Mails, die nach dem Speichern eintreffen, werden zu Tickets.",
     "changeNeedsPartnerWide": "Zum Hinzufügen, Ändern oder Deaktivieren eines Postfachs ist voller Zugriff auf die Partnerorganisationen nötig.",
+    "status": {
+      "pending_consent": "Ausstehend",
+      "connected": "Verbunden",
+      "error": "Aktion erforderlich",
+      "reauth_required": "Erneute Authentifizierung erforderlich",
+      "disabled": "Deaktiviert"
+    },
     "unavailable": "Der Serverbetreiber hat die IMAP-Einrichtung deaktiviert.",
     "loadFailed": "IMAP-Postfächer konnten nicht geladen werden.",
     "verified": "Verbindung geprüft",
+    "paused": "Abruf pausiert",
+    "pausedNotice": "Der Ordner wurde auf dem Mailserver neu indiziert, die gespeicherte Leseposition ist also nicht mehr gültig.",
+    "rebaseline": "Neu abgrenzen",
+    "rebaselineDescription": "Der Abruf wird unterhalb der aktuellen E-Mails im Ordner fortgesetzt: E-Mails, die bereits im Ordner liegen, bleiben unimportiert (einschließlich der während der Pause eingetroffenen E-Mails); nur E-Mails, die von jetzt an eintreffen, werden zu Tickets.",
+    "rebaselined": "IMAP-Postfach neu abgegrenzt.",
+    "rebaselineFailed": "Das IMAP-Postfach konnte nicht neu abgegrenzt werden.",
     "add": "IMAP-Postfach hinzufügen",
     "edit": "Verbindung bearbeiten",
     "address": "Postfachadresse",
@@ -4058,6 +4071,38 @@
         "empty": "Keine KI-Entwürfe oder Ticket-Freigaben in diesem Zeitraum.",
         "truncated": "Die 100 aktivsten Zeilen werden angezeigt.",
         "unknownOrganization": "Unbekannte Organisation"
+      },
+      "spend": {
+        "title": "Wofür das Geld ausgegeben wurde",
+        "scope": "Nur Agentenläufe. Unterhaltungen mit Breeze AI und die Skript-Werkzeuge sind in diesem Betrag nicht enthalten.",
+        "usageLink": "Gesamte KI-Nutzung ansehen",
+        "error": "Die Aufschlüsselung der Ausgaben konnte nicht geladen werden",
+        "empty": "In diesem Zeitraum lief kein Agent.",
+        "columns": {
+          "work": "Art der Arbeit",
+          "runs": "Läufe",
+          "cost": "Kosten",
+          "share": "Anteil an den Ausgaben"
+        },
+        "work": {
+          "assessment": "Wisp-Prüfungen",
+          "alertInvestigation": "Alarmuntersuchungen",
+          "full": "Andere Untersuchungen",
+          "verdict": "Alarmbewertungen",
+          "patch": "Patch-Planung",
+          "analysis": "Datenanalyse",
+          "fixResearch": "Recherche zu Lösungen",
+          "deviceTroubleshooting": "Gerätefehlersuche"
+        },
+        "wispHeading": "Was die Wisp-Prüfungen ergeben haben",
+        "concernsRaised": "Gemeldete Anliegen",
+        "nudgesSent": "Gesendete Hinweise",
+        "noResult": "Prüfungen ohne Ergebnis",
+        "noResultValue": "{{none}} von {{runs}} ({{share}}), {{cost}}",
+        "unchangedSkips": "Ohne Kosten übersprungen, da sich nichts geändert hatte",
+        "wispControl": "Auf der Wisp-Seite können Sie Wisp pausieren oder das Tagesbudget senken.",
+        "wispLink": "Wisp öffnen",
+        "pdfRow": "LLM-Ausgaben: {{work}} (Läufe: {{runs}})"
       }
     },
     "wispTrust": {
@@ -5671,7 +5716,8 @@
       "kindCard": {
         "runsWhenPrefix": "Läuft, wenn:",
         "recommendedPrefix": "Empfohlen:",
-        "taken": "Für diesen Eigentümer bereits vergeben"
+        "taken": "Für diesen Eigentümer bereits vergeben",
+        "replaced": "{{previous}} ist für diesen Eigentümer nicht verfügbar. Die Art ist jetzt {{current}}."
       }
     },
     "scripts": {

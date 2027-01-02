@@ -2019,6 +2019,27 @@
       "copyToOrganization": "Copy to one organization",
       "changeWithCopy": "Copy with a different owner or parent",
       "droppedSincePreview": "Copied, but these features were not copied because something changed since the check: {{features}}."
+    },
+    "allowlistReach": {
+      "uninstallTitle": "Uninstall software that is not on the list?",
+      "reportTitle": "Report software that is not on the list?",
+      "thisSoftwarePolicy": "this software policy",
+      "uninstallUpTo_one": "Software that is not on {{policy}} will be uninstalled from up to {{count}} device.",
+      "uninstallUpTo_other": "Software that is not on {{policy}} will be uninstalled from up to {{count}} devices.",
+      "uninstallAtLeast_one": "Software that is not on {{policy}} will be uninstalled from at least {{count}} device.",
+      "uninstallAtLeast_other": "Software that is not on {{policy}} will be uninstalled from at least {{count}} devices.",
+      "uninstallUnknownCount": "Software that is not on {{policy}} will be uninstalled from the devices this reaches.",
+      "reportUpTo_one": "Software that is not on {{policy}} will be reported as unauthorized on up to {{count}} device. Nothing is removed automatically.",
+      "reportUpTo_other": "Software that is not on {{policy}} will be reported as unauthorized on up to {{count}} devices. Nothing is removed automatically.",
+      "reportAtLeast_one": "Software that is not on {{policy}} will be reported as unauthorized on at least {{count}} device. Nothing is removed automatically.",
+      "reportAtLeast_other": "Software that is not on {{policy}} will be reported as unauthorized on at least {{count}} devices. Nothing is removed automatically.",
+      "reportUnknownCount": "Software that is not on {{policy}} will be reported as unauthorized on the devices this reaches. Nothing is removed automatically.",
+      "allows_one": "The list allows {{count}} title.",
+      "allows_other": "The list allows {{count}} titles.",
+      "unread": "The software policy could not be read, so it is treated as one that uninstalls.",
+      "countUnreadable": "The number of devices this reaches could not be read.",
+      "retry": "Try again",
+      "typeCount": "Type {{count}} to confirm"
     }
   },
   "software": {

@@ -2485,6 +2485,13 @@
       "high": "Élevée",
       "critical": "Critique"
     },
+    "failedOnly": "Afficher uniquement les échecs",
+    "status": {
+      "fail": "Échec",
+      "error": "Non évalué",
+      "notApplicable": "Non applicable",
+      "pass": "Réussi"
+    },
     "noFailedFindings": "Aucun constat en échec.",
     "scanFailed": "L'analyse a échoué",
     "nothingEvaluated": "L'analyse n'a évalué aucun contrôle.",

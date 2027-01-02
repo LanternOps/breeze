@@ -187,6 +187,7 @@ Lab checks owed before the next tag:
 
 - **A cancelled install stays cancelled,** also when a device asks for work in the same moment.
 - **The refresh of vulnerability matches goes on** when one software name cannot be resolved, and the log says how many were left out.
+- Behaviour change: saving, applying, activating or resetting a configuration policy now asks for confirmation when that puts a software allowlist that does not allow unknown software in front of devices. The question says whether unlisted software is uninstalled or only reported, and on how many devices (#3381).
 
 ### Remote access and sign-in
 

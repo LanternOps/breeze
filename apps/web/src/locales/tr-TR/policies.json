@@ -2019,6 +2019,27 @@
       "copyToOrganization": "Tek bir kuruluşa kopyala",
       "changeWithCopy": "Farklı bir sahip veya üst politika ile kopyala",
       "droppedSincePreview": "Kopyalandı, ancak denetimden bu yana bir şey değiştiği için şu özellikler kopyalanmadı: {{features}}."
+    },
+    "allowlistReach": {
+      "uninstallTitle": "Listede olmayan yazılımlar kaldırılsın mı?",
+      "reportTitle": "Listede olmayan yazılımlar raporlansın mı?",
+      "thisSoftwarePolicy": "bu yazılım politikası",
+      "uninstallUpTo_one": "{{policy}} listesinde olmayan yazılımlar en fazla {{count}} cihazdan kaldırılacak.",
+      "uninstallUpTo_other": "{{policy}} listesinde olmayan yazılımlar en fazla {{count}} cihazdan kaldırılacak.",
+      "uninstallAtLeast_one": "{{policy}} listesinde olmayan yazılımlar en az {{count}} cihazdan kaldırılacak.",
+      "uninstallAtLeast_other": "{{policy}} listesinde olmayan yazılımlar en az {{count}} cihazdan kaldırılacak.",
+      "uninstallUnknownCount": "{{policy}} listesinde olmayan yazılımlar, bunun ulaştığı cihazlardan kaldırılacak.",
+      "reportUpTo_one": "{{policy}} listesinde olmayan yazılımlar en fazla {{count}} cihazda yetkisiz olarak raporlanacak. Hiçbir şey otomatik olarak kaldırılmaz.",
+      "reportUpTo_other": "{{policy}} listesinde olmayan yazılımlar en fazla {{count}} cihazda yetkisiz olarak raporlanacak. Hiçbir şey otomatik olarak kaldırılmaz.",
+      "reportAtLeast_one": "{{policy}} listesinde olmayan yazılımlar en az {{count}} cihazda yetkisiz olarak raporlanacak. Hiçbir şey otomatik olarak kaldırılmaz.",
+      "reportAtLeast_other": "{{policy}} listesinde olmayan yazılımlar en az {{count}} cihazda yetkisiz olarak raporlanacak. Hiçbir şey otomatik olarak kaldırılmaz.",
+      "reportUnknownCount": "{{policy}} listesinde olmayan yazılımlar, bunun ulaştığı cihazlarda yetkisiz olarak raporlanacak. Hiçbir şey otomatik olarak kaldırılmaz.",
+      "allows_one": "Liste {{count}} yazılıma izin veriyor.",
+      "allows_other": "Liste {{count}} yazılıma izin veriyor.",
+      "unread": "Yazılım politikası okunamadı, bu nedenle kaldırma yapan bir politika olarak değerlendiriliyor.",
+      "countUnreadable": "Ulaşılan cihaz sayısı okunamadı.",
+      "retry": "Yeniden dene",
+      "typeCount": "Onaylamak için {{count}} yazın"
     }
   },
   "software": {

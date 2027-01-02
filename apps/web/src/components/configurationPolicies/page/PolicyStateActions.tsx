@@ -3,6 +3,8 @@ import { i18n } from '@/lib/i18n';
 import { ActionError } from '@/lib/runAction';
 import { showToast } from '../../shared/Toast';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
+import { useAllowlistConfirm } from '../../software/useAllowlistConfirm';
+import { readDirectImpact, readPolicySoftwareLink } from '../../software/allowlistReach';
 import type { RecordAction } from '../../shared/record';
 import type { ConfigPolicyReach } from '../appliesTo/appliesToApi';
 import type { PolicyRef, PolicyStatus } from './PolicyHeader';
@@ -83,6 +85,7 @@ export function usePolicyStateActions({
   const busy = useSyncExternalStore(subscribe, () => policyId !== undefined && changing.has(policyId), () => false);
   const [error, setError] = useState<string | null>(null);
   const [confirmDeactivate, setConfirmDeactivate] = useState(false);
+  const allowlist = useAllowlistConfirm();
 
   if (readOnly || !policyId || !status) return { actions: [], error: null, dialog: null };
 
@@ -96,6 +99,12 @@ export function usePolicyStateActions({
     setError(null);
     let changed = false;
     try {
+      // #3381: activating puts a default-deny software allowlist in front of devices.
+      if (next === 'active' && !(await allowlist.confirm({
+        softwarePolicyId: await readPolicySoftwareLink(policyId),
+        readImpact: () => readDirectImpact(policyId),
+        confirmLabel: i18n.t('policies:configurationPolicies.policyStateActions.activateAction'),
+      }))) return;
       await changePolicyStatus(policyId, next, status);
       changed = true;
     } catch (err) {
@@ -198,6 +207,8 @@ export function usePolicyStateActions({
     actions,
     error,
     dialog: (
+      <>
+      {allowlist.dialog}
       <ConfirmDialog
         open={confirmDeactivate}
         onClose={() => setConfirmDeactivate(false)}
@@ -215,6 +226,7 @@ export function usePolicyStateActions({
         variant="warning"
         confirmTestId="config-policy-deactivate-confirm"
       />
+      </>
     ),
   };
 }

@@ -313,6 +313,7 @@
       "error": "Hata",
       "mailbox_error": "Posta kutusu hatası",
       "poll_failing": "Yoklama başarısız",
+      "rebaseline_required": "Yeniden hizalama gerekli",
       "needs_consent": "Onay gerekli",
       "degraded": "Performans düştü",
       "suspended": "Askıya alındı",
