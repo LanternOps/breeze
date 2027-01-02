@@ -1,10 +1,7 @@
 import type { Page } from '@playwright/test';
 import { test, expect } from '../fixtures';
-import { pinTemplateOrg } from '../helpers/devicesListPreview';
+import { againAfterDeadlock, pgContainer, pinTemplateOrg } from '../helpers/devicesListPreview';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 // Software Inventory: remove an application from the devices in its drawer
 // (#14646, feature #14640). Four tests run in order on one set of data:
@@ -24,7 +21,6 @@ import { fileURLToPath } from 'node:url';
 // Serial: the tests depend on each other's runs, and share one worker's auth
 // state (the fixture writes the rotated refresh token back after each test).
 
-const directory = path.dirname(fileURLToPath(import.meta.url));
 const SEEDED_WINDOWS_DEVICE_ID = 'e65460f3-413c-4599-a9a6-90ee71bbc4ff';
 const TITLE = 'E2E Removal Title';
 const VENDOR = 'E2E Vendor';
@@ -39,22 +35,12 @@ const DEVICE_IDS = Array.from({ length: DEVICE_COUNT }, (_, i) => deviceUuid(i +
 const idList = DEVICE_IDS.map((id) => `'${id}'`).join(', ');
 const sqlLiteral = (value: string) => `'${value.replace(/'/g, "''")}'`;
 
-function pgContainer(): string {
-  if (process.env.E2E_PG_CONTAINER) return process.env.E2E_PG_CONTAINER;
-  const descriptor = process.env.E2E_STACK_FILE ?? path.resolve(directory, '../..', '.breeze-stack.json');
-  if (existsSync(descriptor)) {
-    const stack = JSON.parse(readFileSync(descriptor, 'utf8')) as { pgContainer?: string };
-    if (stack.pgContainer) return stack.pgContainer;
-  }
-  return 'breeze-postgres';
-}
-
 function psql(sql: string): string {
-  return execFileSync(
+  return againAfterDeadlock(() => execFileSync(
     'docker',
     ['exec', '-i', pgContainer(), 'psql', '-U', 'breeze', '-d', 'breeze', '-q', '-At', '-F', '|', '-v', 'ON_ERROR_STOP=1', '-f', '-'],
-    { input: sql, encoding: 'utf8' },
-  ).trim();
+    { input: sql, encoding: 'utf8', stdio: 'pipe' },
+  )).trim();
 }
 
 /** Runs `sql` in one transaction under system scope (forced RLS would otherwise match zero rows). */

@@ -1,9 +1,6 @@
-import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { expect, test } from '../fixtures';
+import { sql as write } from '../helpers/devicesListPreview';
 import { PrintersPage } from '../pages/PrintersPage';
 
 /**
@@ -11,25 +8,7 @@ import { PrintersPage } from '../pages/PrintersPage';
  * Postgres container, the way monitor-clears-when.spec.ts does: one printer asset,
  * its SNMP device, the printer row, two supplies (one at 8 %) and today's readings.
  */
-const directory = path.dirname(fileURLToPath(import.meta.url));
 const SEED_DEVICE = 'e65460f3-413c-4599-a9a6-90ee71bbc4ff';
-
-function pgContainer(): string {
-  if (process.env.E2E_PG_CONTAINER) return process.env.E2E_PG_CONTAINER;
-  const file = process.env.E2E_STACK_FILE ?? path.resolve(directory, '../..', '.breeze-stack.json');
-  if (existsSync(file)) {
-    const data = JSON.parse(readFileSync(file, 'utf8')) as { pgContainer?: string };
-    if (data.pgContainer) return data.pgContainer;
-  }
-  return 'breeze-postgres';
-}
-
-function write(statement: string): void {
-  execFileSync('docker', ['exec', '-i', pgContainer(), 'psql', '-U', 'breeze', '-d', 'breeze', '-v', 'ON_ERROR_STOP=1', '-f', '-'], {
-    encoding: 'utf8',
-    input: `BEGIN; SELECT set_config('breeze.scope','system',true);\n${statement}\nCOMMIT;`,
-  });
-}
 
 const literal = (value: string) => `'${value.replaceAll("'", "''")}'`;
 

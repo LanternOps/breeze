@@ -16,7 +16,7 @@ const dirname = path.dirname(fileURLToPath(import.meta.url));
 export const TEMPLATE_AGENT_ID = 'e2e-macos-agent';
 export const DEVICES_LIST_TESTID = 'devices-list-v2';
 
-function pgContainer(): string {
+export function pgContainer(): string {
   if (process.env.E2E_PG_CONTAINER) return process.env.E2E_PG_CONTAINER;
   const file = process.env.E2E_STACK_FILE ?? path.resolve(dirname, '../..', '.breeze-stack.json');
   if (existsSync(file)) {
@@ -27,23 +27,28 @@ function pgContainer(): string {
 }
 
 /**
- * Runs `statement` in one transaction at system scope (RLS is forced on these tables). A transaction that
- * Postgres ends for a deadlock has written nothing and runs again: the jobs of the stack work on the same rows.
+ * Runs a transaction again that Postgres ends for a deadlock: it has written nothing. The jobs of the stack work
+ * on the same rows, a device and the topology of its site for instance. `run` is an `execFileSync` with
+ * `stdio: 'pipe'`, so that the error carries what psql said.
  */
-export function sql(statement: string): void {
+export function againAfterDeadlock<T>(run: () => T): T {
   for (let attempt = 1; ; attempt += 1) {
     try {
-      execFileSync('docker', ['exec', '-i', pgContainer(), 'psql', '-U', 'breeze', '-d', 'breeze',
-        '-v', 'ON_ERROR_STOP=1', '-f', '-'], {
-        encoding: 'utf8',
-        stdio: 'pipe',
-        input: `BEGIN; SELECT set_config('breeze.scope','system',true);\n${statement}\nCOMMIT;`,
-      });
-      return;
+      return run();
     } catch (err) {
       if (attempt === 3 || !String((err as { stderr?: unknown }).stderr).includes('deadlock detected')) throw err;
     }
   }
+}
+
+/** Runs `statement` in one transaction at system scope (RLS is forced on these tables). */
+export function sql(statement: string): void {
+  againAfterDeadlock(() => execFileSync('docker', ['exec', '-i', pgContainer(), 'psql', '-U', 'breeze', '-d', 'breeze',
+    '-v', 'ON_ERROR_STOP=1', '-f', '-'], {
+    encoding: 'utf8',
+    stdio: 'pipe',
+    input: `BEGIN; SELECT set_config('breeze.scope','system',true);\n${statement}\nCOMMIT;`,
+  }));
 }
 
 /** Runs `query` at system scope and returns its single value (the last line psql prints). */

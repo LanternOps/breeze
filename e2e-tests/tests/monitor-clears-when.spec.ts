@@ -1,35 +1,15 @@
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { expect, test } from '../fixtures';
+import { pgContainer, sql as write } from '../helpers/devicesListPreview';
 
 /**
  * The UPS story from #10538, on the real alert worker: authored in the editor,
  * then driven by event rows. Slow on purpose: the sweep ticks every 60 s and
  * auto-resolve every 2 min, and neither is sped up here.
  */
-const directory = path.dirname(fileURLToPath(import.meta.url));
 const SEED_DEVICE = 'e65460f3-413c-4599-a9a6-90ee71bbc4ff';
 const SOURCE = 'APCPBEAgent';
-
-function pgContainer(): string {
-  if (process.env.E2E_PG_CONTAINER) return process.env.E2E_PG_CONTAINER;
-  const file = process.env.E2E_STACK_FILE ?? path.resolve(directory, '../..', '.breeze-stack.json');
-  if (existsSync(file)) {
-    const data = JSON.parse(readFileSync(file, 'utf8')) as { pgContainer?: string };
-    if (data.pgContainer) return data.pgContainer;
-  }
-  return 'breeze-postgres';
-}
-
-function write(statement: string): void {
-  execFileSync('docker', ['exec', '-i', pgContainer(), 'psql', '-U', 'breeze', '-d', 'breeze', '-v', 'ON_ERROR_STOP=1', '-f', '-'], {
-    encoding: 'utf8',
-    input: `BEGIN; SELECT set_config('breeze.scope','system',true);\n${statement}\nCOMMIT;`,
-  });
-}
 
 function read(query: string): string {
   return execFileSync('docker', ['exec', pgContainer(), 'psql', '-U', 'breeze', '-d', 'breeze', '-tA', '-v', 'ON_ERROR_STOP=1', '-c', query], {

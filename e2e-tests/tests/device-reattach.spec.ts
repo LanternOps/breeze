@@ -18,34 +18,13 @@ import type { Page } from '@playwright/test';
  * apps/api/src/__tests__/integration/deviceReattachRoute.integration.test.ts.
  */
 import { test, expect } from '../fixtures';
+import { sql, sqlValue } from '../helpers/devicesListPreview';
 import { clearRefreshState } from '../test-helpers';
 import { DeviceReattachPage } from '../pages/DeviceReattachPage';
-import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import { fileURLToPath } from 'node:url';
-import path from 'node:path';
 
-const dirname = path.dirname(fileURLToPath(import.meta.url));
 /** The seeded Windows device (seed-fixtures.sql); new rows copy its org and site. */
 const SEEDED_DEVICE_ID = 'e65460f3-413c-4599-a9a6-90ee71bbc4ff';
-
-function pgContainer(): string {
-  if (process.env.E2E_PG_CONTAINER) return process.env.E2E_PG_CONTAINER;
-  const file = process.env.E2E_STACK_FILE ?? path.resolve(dirname, '../..', '.breeze-stack.json');
-  if (existsSync(file)) {
-    const data = JSON.parse(readFileSync(file, 'utf8'));
-    if (data.pgContainer) return data.pgContainer;
-  }
-  return 'breeze-postgres';
-}
-
-function sql(statement: string): void {
-  execFileSync('docker', ['exec', '-i', pgContainer(), 'psql', '-U', 'breeze', '-d', 'breeze',
-    '-v', 'ON_ERROR_STOP=1', '-f', '-'], {
-    encoding: 'utf8', input: `BEGIN; SELECT set_config('breeze.scope','system',true);\n${statement}\nCOMMIT;`,
-  });
-}
 
 const literal = (value: string) => `'${value.replaceAll("'", "''")}'`;
 
@@ -59,10 +38,7 @@ function insertDevice(id: string, hostname: string, extra: { columns: string; va
   `);
 }
 
-function orgOf(id: string): string {
-  return execFileSync('docker', ['exec', '-i', pgContainer(), 'psql', '-U', 'breeze', '-d', 'breeze', '-At',
-    '-c', `SELECT org_id FROM devices WHERE id=${literal(id)}`], { encoding: 'utf8' }).trim();
-}
+const orgOf = (deviceId: string): string => sqlValue(`SELECT org_id FROM devices WHERE id = ${literal(deviceId)}::uuid;`);
 
 function cleanup(ids: string[]): void {
   sql(`
