@@ -325,13 +325,11 @@ describe('QuoteDetail — send proposal', () => {
     expect(onChanged).toHaveBeenCalled();
   });
 
-  it('Send now with a FAILED cancel dispatches nothing and says the schedule still stands', async () => {
+  it('Send now with a cancel that has no answer dispatches nothing and does not promise either outcome', async () => {
     const { showToast } = await import('../../shared/Toast');
     const cancelScheduledSend = vi.mocked(quotesApi.cancelScheduledSend);
-    // The DELETE dies on the network: the schedule is STILL LIVE and the
-    // window send WILL fire — the copy must say that, not "could not send".
-    // (A thrown request makes runAction toast the step's errorFallback; a
-    // non-ok response would toast the server's own error message instead.)
+    // The DELETE dies on the network: it may have been taken back all the same,
+    // so neither "will still send" nor "could not send" is known to be true.
     cancelScheduledSend.mockRejectedValue(new Error('network down'));
 
     const { rerender } = render(<QuoteDetail detail={filledDraft} onChanged={vi.fn()} />);
@@ -343,9 +341,10 @@ describe('QuoteDetail — send proposal', () => {
     expect(quotesApi.sendQuote).not.toHaveBeenCalled();
     await waitFor(() => {
       expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
-        message: expect.stringContaining('will still send as scheduled'),
+        message: expect.stringContaining('the result is not known'),
       }));
     });
+    expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('will still send') }));
   });
 
   it('a PAST sendScheduledAt on a draft is treated as not scheduled (plain Send shows)', async () => {

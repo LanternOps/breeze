@@ -1,0 +1,132 @@
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import QuoteActions from './QuoteActions';
+import type { QuoteDetail } from './quoteTypes';
+import ToastContainer from '../../shared/Toast';
+import { fetchWithAuth } from '../../../stores/auth';
+
+vi.mock('../../../lib/permissions', () => ({ usePermissions: () => ({ can: () => true }) }));
+vi.mock('../../../stores/orgStore', () => ({ useOrgStore: (sel: (s: { organizations: unknown[] }) => unknown) => sel({ organizations: [] }) }));
+vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
+vi.mock('../../../stores/auth', () => ({
+  fetchWithAuth: vi.fn(),
+  useAuthStore: Object.assign(() => null, { getState: () => ({ tokens: null }) }),
+}));
+
+const json = (payload: unknown, status = 200): Response =>
+  ({ ok: status < 400, status, statusText: '', json: async () => payload }) as unknown as Response;
+const lost = () => { throw new TypeError('network'); };
+const draft = (sendScheduledAt: string | null = null) => ({
+  quote: {
+    id: 'q-1', quoteNumber: 'Q-1', partnerId: 'p-1', orgId: 'org-1', siteId: null, status: 'draft', sendScheduledAt,
+    currencyCode: 'USD', issueDate: null, expiryDate: null, subtotal: '100.00', taxRate: null, taxTotal: '0.00', total: '100.00',
+    oneTimeTotal: '100.00', monthlyRecurringTotal: '0.00', annualRecurringTotal: '0.00', dueOnAcceptanceTotal: '100.00',
+    billToName: 'Acme', introNotes: null, terms: null, termsAndConditions: null, sellerSnapshot: null, acceptedAt: null,
+    declinedAt: null, convertedAt: null, convertedInvoiceId: null, sentAt: null, viewedAt: null, createdBy: null,
+    createdAt: '2026-06-01T00:00:00Z', updatedAt: '2026-06-01T00:00:00Z',
+  },
+  blocks: [{ id: 'b-1', quoteId: 'q-1', orgId: 'org-1', blockType: 'line_items', content: {}, sortOrder: 0, createdAt: '' }],
+  lines: [{
+    id: 'l-1', quoteId: 'q-1', blockId: 'b-1', orgId: 'org-1', sourceType: 'manual', catalogItemId: null, parentLineId: null,
+    unitCost: null, sku: null, partNumber: 'P-1', name: 'Support', description: null, quantity: '1.00', unitPrice: '100.00',
+    taxable: false, customerVisible: true, lineTotal: '100.00', recurrence: 'one_time', termMonths: null,
+    billingFrequency: null, sortOrder: 0, createdAt: '',
+  }],
+}) as unknown as QuoteDetail;
+
+const UNDO_TEXT = /you can still undo/;
+let cancel: () => Promise<Response> | Response;
+let dispatch: () => Promise<Response> | Response;
+const onChanged = vi.fn();
+const calls = (method: string, end: string) => vi.mocked(fetchWithAuth).mock.calls.filter(([u, i]) => i?.method === method && String(u).endsWith(end)).length;
+const toasts = () => screen.queryAllByText(UNDO_TEXT).filter((el) => !el.closest('[data-testid="quote-send-countdown-sr"]'));
+const sends = () => calls('POST', '/send');
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  cancel = () => json({ data: { canceled: true } });
+  dispatch = () => json({ data: {} });
+  vi.mocked(fetchWithAuth).mockImplementation(async (url: string, init?: RequestInit) => {
+    if (init?.method === 'DELETE') return cancel();
+    if (init?.method === 'POST' && url.endsWith('/send')) return dispatch();
+    if (url.startsWith('/orgs/organizations/')) return json({ billingContact: { email: 'ap@example.com' } });
+    return json({ data: {} });
+  });
+});
+
+/** Composes and confirms, then shows the quote as it is scheduled. */
+const schedule = async (inMs = 30_000) => {
+  const page = (d: QuoteDetail) => <><ToastContainer /><QuoteActions detail={d} variant="header" onChanged={onChanged} /></>;
+  const view = render(page(draft()));
+  fireEvent.click(screen.getByTestId('quote-send'));
+  await waitFor(() => expect(screen.getByTestId('quote-send-to')).toHaveValue('ap@example.com'));
+  fireEvent.click(screen.getByTestId('quote-send-confirm'));
+  await waitFor(() => expect(screen.queryByTestId('quote-send-to')).toBeNull());
+  view.rerender(page(draft(new Date(Date.now() + inMs).toISOString())));
+  await waitFor(() => expect(toasts().length).toBeGreaterThan(0));
+};
+
+describe('the 30 seconds in which a send can be undone', () => {
+  it('never shows more than 30 seconds, also when the clock here is behind', async () => {
+    await schedule(33_000);
+    expect(screen.getByTestId('quote-send-countdown')).toHaveTextContent('Sending in 30s');
+  });
+
+  it('"Send now" takes the message "you can still undo" away', async () => {
+    await schedule();
+    fireEvent.click(screen.getByTestId('quote-send-now'));
+    await waitFor(() => expect(sends()).toBe(1));
+    expect(toasts()).toHaveLength(0);
+  });
+
+  it('Undo takes it away too', async () => {
+    await schedule();
+    fireEvent.click(screen.getByTestId('quote-send-undo'));
+    await waitFor(() => expect(screen.getAllByText(/not sent|undone|cancel/i).length).toBeGreaterThan(0));
+    expect(toasts()).toHaveLength(0);
+  });
+
+  it('it stays while the send can still be undone: the cancellation was refused', async () => {
+    cancel = () => json({ error: 'no' }, 409);
+    await schedule();
+    fireEvent.click(screen.getByTestId('quote-send-now'));
+    await waitFor(() => expect(screen.getByTestId('quote-send-now')).toBeEnabled());
+    expect(toasts()).toHaveLength(1);
+    expect(sends()).toBe(0);
+  });
+});
+
+describe('"Send now": what each answer does', () => {
+  it('no answer to the cancellation: nothing is dispatched, one message, and the quote is read', async () => {
+    cancel = lost;
+    await schedule();
+    onChanged.mockClear();
+    fireEvent.click(screen.getByTestId('quote-send-now'));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+    expect(sends()).toBe(0);
+    expect(screen.queryByText(/could not/i)).toBeNull();
+  });
+
+  it('no answer to the send: does not say that it failed, and reads the quote', async () => {
+    dispatch = lost;
+    await schedule();
+    onChanged.mockClear();
+    fireEvent.click(screen.getByTestId('quote-send-now'));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+    expect(screen.queryByText(/could not send/i)).toBeNull();
+    expect(sends()).toBe(1);
+  });
+
+  it('a slow answer: a second press sends nothing', async () => {
+    let answer!: (r: Response) => void;
+    cancel = () => new Promise<Response>((r) => { answer = r; });
+    await schedule();
+    fireEvent.click(screen.getByTestId('quote-send-now'));
+    await act(async () => {});
+    fireEvent.click(screen.getByTestId('quote-send-now'));
+    await act(async () => answer(json({ data: { canceled: true } })));
+    await waitFor(() => expect(sends()).toBe(1));
+    expect(calls('DELETE', '')).toBe(1);
+  });
+});

@@ -20,6 +20,7 @@ import { getJwtClaims } from '../../../lib/authScope';
 import { cloneQuote, reviseQuote, deleteQuote, sendQuote, resendQuote, getQuoteShareLink, type SendQuoteOptions, type QuoteSendEmailReason, type QuoteAcceptUrlOrigin } from '../../../lib/api/quotes';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import { useDiscardGuard } from '../../settings/useDiscardGuard';
+import { startUndoClock, type UndoClock } from '@/lib/undoClock';
 import { Dialog } from '../../shared/Dialog';
 import AcceptOnBehalfDialog from './AcceptOnBehalfDialog';
 import DeclineOnBehalfDialog from './DeclineOnBehalfDialog';
@@ -33,6 +34,10 @@ import { type Quote, type QuoteDetail as QuoteDetailData, formatMoney } from './
 import { useStableT } from '@/lib/i18n/useStableT';
 
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
+/** How long a send can be undone. A clock that runs apart from the server's must not show more. */
+const SEND_WINDOW_S = 30;
+/** As long as any other message without a button. */
+const UNDO_NOTICE_MS = 5_000;
 
 type TFunction = ReturnType<typeof useTranslation>['t'];
 
@@ -544,6 +549,8 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
   // simply isn't offered and the window plays out normally.
   const [lastSendOpts, setLastSendOpts] = useState<SendQuoteOptions | null>(null);
   const [sendingNow, setSendingNow] = useState(false);
+  /** The message "you can still undo": it goes when that is no longer so. */
+  const undoNotice = useRef<UndoClock | null>(null);
   const sendNow = useCallback(async () => {
     if (sendingNow || stale || !lastSendOpts) return;
     setSendingNow(true);
@@ -569,6 +576,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
         if (reportActionError(err, t('quotes.actions.sendNowCancelError'))) await refresh();
         return;
       }
+      undoNotice.current?.finish();
       if (!canceled) {
         // The window fired server-side first; the worker owns the send.
         // Acknowledge the click — the draft→sent flip can land 5-10s later
@@ -701,7 +709,8 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
       setLastSendOpts(opts);
       setSendOpen(false);
       setSendMessage('');
-      showToast({ message: t('quotes.actions.sendScheduled', { orgName }), type: 'success' });
+      undoNotice.current = startUndoClock(UNDO_NOTICE_MS);
+      showToast({ message: t('quotes.actions.sendScheduled', { orgName }), type: 'success', clock: undoNotice.current });
       // Send stays off until the page has its answer.
       await refresh('done');
     } catch (err) {
@@ -1027,6 +1036,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
         errorFallback: t('quotes.actions.undoError'),
         onUnauthorized: UNAUTHORIZED,
       });
+      undoNotice.current?.finish();
       showToast(result?.data?.canceled
         ? { message: t('quotes.actions.undoSuccess'), type: 'success' }
         : { message: t('quotes.actions.undoTooLate'), type: 'warning' });
@@ -1125,7 +1135,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
               aria-hidden="true"
             >
               <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-              {t('quotes.actions.sendingIn', { seconds: Math.max(0, Math.ceil(((scheduledAtMs ?? 0) - nowMs) / 1000)) })}
+              {t('quotes.actions.sendingIn', { seconds: Math.min(SEND_WINDOW_S, Math.max(0, Math.ceil(((scheduledAtMs ?? 0) - nowMs) / 1000))) })}
             </span>
             {/* Power path: cancel the delayed job and dispatch the composed
                 email immediately — batching ten quotes shouldn't cost five
