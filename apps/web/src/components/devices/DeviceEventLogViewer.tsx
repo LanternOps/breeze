@@ -245,8 +245,8 @@ export default function DeviceEventLogViewer({
   if (categoryFilter) params.set("category", categoryFilter);
   if (initiatedByFilter) params.set("initiatedBy", initiatedByFilter);
   if (resultFilter) params.set("result", resultFilter);
-  const list = `/devices/${deviceId}/events?${params}`;
-  const read = useRead(`${list}&page=${page}`, readActivities);
+  const list = `${deviceId}?${params}`;
+  const read = useRead(`/devices/${deviceId}/events?page=${page}&${params}`, readActivities);
   const { activities, timezone: siteTimezone } = read.data ?? NOTHING_READ;
   // While another page of the same list is read the pager stays: the pressed button keeps the focus.
   const lastRead = useRef<{ list: string; pagination: typeof NOTHING_READ.pagination } | null>(null);
