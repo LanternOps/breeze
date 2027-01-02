@@ -58,17 +58,20 @@ export function adoptFlowTriggerIds(document: unknown, previous: readonly FlowJo
   };
   const taken = new Set(sent.map(ownIdOf).filter((id): id is string => id !== null));
 
-  const triggers = sent.map((t) => {
-    if (!isRecord(t)) return t;
-    const kept = ownIdOf(t);
-    if (kept !== null) return { ...t, id: kept };
-    if (t.id !== undefined && !(typeof t.id === 'string' && UUID_RE.test(t.id))) return t;
-    const free = previous.filter((p) => !taken.has(p.id.toLowerCase()));
-    const match = free.find((p) => sameTrigger(t, p))
-      ?? free.find((p) => sameTrigger(inCurrentZone(t), inCurrentZone(p)));
-    const id = match ? match.id.toLowerCase() : randomUUID();
-    taken.add(id);
-    return { ...t, id };
+  const ids = sent.map(ownIdOf);
+  const needsId = (t: unknown): t is Record<string, unknown> =>
+    isRecord(t) && (t.id === undefined || (typeof t.id === 'string' && UUID_RE.test(t.id)));
+  // First the whole list by the same spelling, so that another name of a zone never takes the id of an exact match.
+  for (const as of [<T extends object>(t: T) => t, inCurrentZone]) {
+    sent.forEach((t, index) => {
+      if (ids[index] || !needsId(t)) return;
+      const match = previous.find((p) => !taken.has(p.id.toLowerCase()) && sameTrigger(as(t), as(p)));
+      if (match) taken.add(ids[index] = match.id.toLowerCase());
+    });
+  }
+  const triggers = sent.map((t, index) => {
+    const id = ids[index] ?? (needsId(t) ? randomUUID() : null);
+    return id === null ? t : { ...(t as object), id };
   });
   return { ...document, triggers };
 }

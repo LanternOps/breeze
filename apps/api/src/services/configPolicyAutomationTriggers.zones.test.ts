@@ -23,6 +23,21 @@ describe('a schedule sent without an id', () => {
     expect(save('America/Chicago', live([A, 'US/Central'], [B, 'America/Chicago'])).id).toBe(B);
   });
 
+  const saveAll = (...triggers: object[]) =>
+    resolveItemTriggers({ name: 'nightly', triggers }, live([A, 'US/Central'])).triggers.map((trigger) => trigger.id);
+
+  it('leaves the key to a later one that is sent with it', () => {
+    const ids = saveAll({ kind: 'schedule', cron, timezone: 'America/Chicago' }, { id: A, kind: 'schedule', cron: '0 7 * * *', timezone: 'US/Central' });
+    expect(ids[1]).toBe(A);
+    expect(ids[0]).not.toBe(A);
+  });
+
+  it('leaves the key to a later one with the same spelling', () => {
+    const ids = saveAll({ kind: 'schedule', cron, timezone: 'America/Chicago' }, { kind: 'schedule', cron, timezone: 'US/Central' });
+    expect(ids[1]).toBe(A);
+    expect(ids[0]).not.toBe(A);
+  });
+
   it('gets a new key for another zone', () => {
     expect(save('America/Denver', live([A, 'US/Central'])).id).not.toBe(A);
   });

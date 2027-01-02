@@ -28,6 +28,10 @@ describe('adoptFlowTriggerIds', () => {
     expect(idsOf(adoptFlowTriggerIds(sent('America/Chicago'), [at(A, 'US/Central')]))).toEqual([A]);
     expect(idsOf(adoptFlowTriggerIds(sent('America/Chicago'), [at(A, 'US/Central'), at(B, 'America/Chicago')]))).toEqual([B]);
     expect(idsOf(adoptFlowTriggerIds(sent('America/Denver'), [at(A, 'US/Central')]))).not.toEqual([A]);
+    // The same spelling counts first, also when it is sent second.
+    const two = idsOf(adoptFlowTriggerIds(doc([{ ...daily, timezone: 'America/Chicago' }, { ...daily, timezone: 'US/Central' }]), [at(A, 'US/Central')]));
+    expect(two[1]).toBe(A);
+    expect(two[0]).not.toBe(A);
     // Two names that nobody knows are two zones.
     expect(idsOf(adoptFlowTriggerIds(sent('Nowhere/One'), [at(A, 'Nowhere/Two')]))).not.toEqual([A]);
   });

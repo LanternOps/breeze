@@ -341,7 +341,7 @@ export interface ResolvedItemTriggers {
  * Keys, never taken from the caller for a new trigger: a sent id (compared in
  * lower case) is kept only when it is one of the live item's trigger keys and
  * not used twice; a trigger without a kept id takes the key of a live trigger
- * with the same schedule or event, or, only when the list came from legacy
+ * with the same schedule or event (a zone under another name is the same), or, only when the list came from legacy
  * fields, of the live trigger of the same kind; otherwise the server mints
  * one. With no `live` (a new link's items, a new item) every key is new.
  */
@@ -399,18 +399,21 @@ export function resolveItemTriggers(
   const liveTriggers = live?.triggers ?? [];
   const ownKeys = new Set(liveTriggers.map((trigger) => trigger.id.toLowerCase()));
   const used = new Set<string>();
-  const triggers = shapes.map((shape): ConfigPolicyTrigger => {
-    let id = source !== 'legacy' && shape.id && ownKeys.has(shape.id) && !used.has(shape.id) ? shape.id : undefined;
-    const free = liveTriggers.filter((candidate) => !used.has(candidate.id.toLowerCase()));
-    id ??= (free.find((candidate) => sameShape(shapeOf(candidate), shape))
-      ?? free.find((candidate) => sameShape(inCurrentZone(shapeOf(candidate)), inCurrentZone(shape))))?.id.toLowerCase();
-    if (!id && source === 'legacy') {
-      id = free.find((candidate) => candidate.kind === shape.kind)?.id.toLowerCase();
-    }
-    id ??= randomUUID();
-    used.add(id);
-    return { id, ...shapeOf(shape) } as ConfigPolicyTrigger;
+  const ids = shapes.map((shape) => {
+    if (source === 'legacy' || !shape.id || !ownKeys.has(shape.id) || used.has(shape.id)) return undefined;
+    used.add(shape.id);
+    return shape.id;
   });
+  // One rule for the whole list after the other, so that a close match never takes the key of an exact one.
+  const adopt = (matches: (candidate: TriggerShape, shape: TriggerShape) => boolean) => shapes.forEach((shape, index) => {
+    if (ids[index]) return;
+    const free = liveTriggers.find((candidate) => !used.has(candidate.id.toLowerCase()) && matches(shapeOf(candidate), shape));
+    if (free) used.add(ids[index] = free.id.toLowerCase());
+  });
+  adopt(sameShape);
+  adopt((candidate, shape) => sameShape(inCurrentZone(candidate), inCurrentZone(shape)));
+  if (source === 'legacy') adopt((candidate, shape) => candidate.kind === shape.kind);
+  const triggers = shapes.map((shape, index) => ({ id: ids[index] ?? randomUUID(), ...shapeOf(shape) }) as ConfigPolicyTrigger);
 
   return {
     triggers,
