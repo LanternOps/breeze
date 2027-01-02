@@ -133,7 +133,7 @@ export default function ScriptTestRunner({
   const fetchedDevices = useTestDeviceOptions({
     search,
     osTypes: osTypesKey ? osTypesKey.split(',') : [],
-    includeIds: askedId ? [askedId] : [],
+    chosenId: askedId,
     enabled: listEnabled,
   });
   const deviceList = useMemo(() => {
@@ -173,11 +173,11 @@ export default function ScriptTestRunner({
       onTestDeviceChange?.(found.id);
     } else if (fits) {
       if (found !== chosen) setChosen(found);
-    } else if (found || !listEnabled || fetchedDevices.state === 'truncated' || fetchedDevices.state === 'empty') {
+    } else if (found || !listEnabled || fetchedDevices.chosenGone) {
       choose(null);
     }
     // onTestDeviceChange is deliberately not a dep: callers pass an inline closure.
-  }, [askedId, chosen, fetchedDevices.options, fetchedDevices.state, listEnabled, osTypesKey]);
+  }, [askedId, chosen, fetchedDevices.options, fetchedDevices.chosenGone, listEnabled, osTypesKey]);
 
   // Cancel any in-flight poll loop on unmount.
   useEffect(() => () => { pollTokenRef.current += 1; }, []);
@@ -611,7 +611,10 @@ export default function ScriptTestRunner({
             // Enter in a field here would save the script.
             if (event.key !== 'Enter' || !(event.target instanceof HTMLInputElement)) return;
             event.preventDefault();
-            if (event.target.type === 'radio') closeList();
+            if (event.target.type !== 'radio') return;
+            // Enter takes the row it stands on; a click chooses and closes.
+            if (event.target.checked) closeList();
+            else event.target.click();
           }}
         >
           <DeviceOptionPicker

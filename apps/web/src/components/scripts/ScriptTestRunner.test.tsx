@@ -1250,6 +1250,18 @@ describe('ScriptTestRunner: choosing among many devices', () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
+  it('Enter on a row that is not marked chooses it', async () => {
+    const onSubmit = show();
+    openList();
+    const row = await screen.findByRole('radio', { name: new RegExp(SOUTH) });
+    expect(row).not.toBeChecked();
+    expect(fireEvent.keyDown(row, { key: 'Enter' })).toBe(false);
+    expect(chosenId()).toBe('d-s');
+    expect(screen.queryByTestId('test-device-panel')).toBeNull();
+    expect(deviceButton()).toHaveFocus();
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
   it('can be left without a device again', async () => {
     show();
     await pick(NORTH);
@@ -1287,6 +1299,107 @@ describe('ScriptTestRunner: choosing among many devices', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Load more' }));
     await waitFor(() => expect(screen.getAllByRole('radio')).toHaveLength(100));
     expect(screen.getAllByRole('radio')[0]!.closest('label')).toHaveTextContent('a00');
+  });
+
+  describe('a script of two systems', () => {
+    const box = (id: string, osType: string) => ({ id, hostname: id, displayName: null, osType, status: 'online', siteId: null, siteName: null });
+    /** 60 devices of each system in pages of 50; `asked` can answer the read of a chosen id in its place. */
+    const serveTwo = (asked: () => Promise<Response> | null = () => null) => fetchWithAuthMock.mockImplementation(async (url: string) => {
+      const { pathname, searchParams } = new URL(url, 'http://x');
+      if (pathname !== '/devices/options') return jsonResponse({}, 404);
+      const fleet = ['linux', 'macos'].flatMap((os) => Array.from({ length: 60 }, (_, i) => box(`${os}-${String(i).padStart(2, '0')}`, os)));
+      const held = searchParams.get('includeIds')?.split(',') ?? [];
+      const answer = held.length > 0 ? asked() : null;
+      if (answer) return answer;
+      const all = fleet.filter((row) => (!searchParams.has('osType') || row.osType === searchParams.get('osType'))
+        && row.hostname.includes(searchParams.get('search') ?? ''));
+      const from = Number(searchParams.get('cursor') ?? 0);
+      const to = from + Number(searchParams.get('limit'));
+      const data = [...new Set([...all.slice(from, to), ...fleet.filter((row) => held.includes(row.id))])];
+      return jsonResponse({ data, page: { nextCursor: to < all.length ? String(to) : null, returned: data.length, total: all.length, hasMore: to < all.length, observedAt: '' } });
+    });
+    const two = () => render(<ScriptTestRunner scriptId={SCRIPT_ID} osTypes={['linux', 'macos']} isDirty={false} onSaveChanges={async () => true} />);
+    const rows = () => screen.getAllByRole('radio').map((row) => row.closest('label')!.textContent);
+    const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 30)); });
+    const arrowTo = (name: string) => {
+      fireEvent.keyDown(screen.getByRole('radio', { name: /linux-00/ }), { key: 'ArrowDown' });
+      fireEvent.click(screen.getByRole('radio', { name: new RegExp(name) }));
+    };
+
+    it('an arrow key leaves every row usable and in its place, whether the chosen device is being read, is there or cannot be read', async () => {
+      for (const asked of [() => new Promise<Response>(() => {}), () => null, () => Promise.resolve(jsonResponse({}, 500))]) {
+        localStorage.clear();
+        serveTwo(asked);
+        const { unmount } = two();
+        openList();
+        fireEvent.click(await screen.findByRole('button', { name: 'Load more' }));
+        await waitFor(() => expect(rows()).toHaveLength(120));
+        const before = rows();
+        for (const name of ['linux-01', 'macos-55']) {
+          arrowTo(name);
+          for (const row of screen.getAllByRole('radio')) expect(row).toBeEnabled();
+          await settle();
+          for (const row of screen.getAllByRole('radio')) expect(row).toBeEnabled();
+          expect(rows()).toEqual(before);
+          expect(chosenId()).toBe(name);
+          expect(screen.getByRole('radio', { name: new RegExp(name) })).toBeChecked();
+        }
+        expect(screen.queryByText(/Updating device choices/)).toBeNull();
+        unmount();
+      }
+    });
+
+    it('chooses the remembered device again, and keeps its row when an arrow key goes on from it', async () => {
+      localStorage.setItem(`breeze:script-test-device:${SCRIPT_ID}`, 'macos-58');
+      serveTwo();
+      two();
+      await waitFor(() => expect(chosenId()).toBe('macos-58'));
+      openList();
+      await waitFor(() => expect(rows()).toHaveLength(101));
+      const before = rows();
+      arrowTo('linux-01');
+      await settle();
+      expect(rows()).toEqual(before);
+      fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+      await waitFor(() => expect(rows()).toHaveLength(120));
+      expect(rows().slice(0, 101)).toEqual(before);
+    });
+
+    it('a search keeps the chosen device and drops the rows of the one before', async () => {
+      serveTwo();
+      two();
+      await pick('macos-01');
+      openList();
+      search('linux-5');
+      await waitFor(() => expect(rows()).toHaveLength(11));
+      expect(chosenId()).toBe('macos-01');
+      expect(screen.getByRole('radio', { name: /macos-01/ })).toBeChecked();
+      search('nothing');
+      await waitFor(() => expect(rows()).toHaveLength(1));
+      expect(chosenId()).toBe('macos-01');
+    });
+
+    it('a search without a match keeps a chosen device that is still being read', async () => {
+      serveTwo(() => new Promise<Response>(() => {}));
+      two();
+      await pick('macos-01');
+      openList();
+      search('nothing');
+      await waitFor(() => expect(fetchWithAuthMock.mock.calls.some(([url]) => /search=nothing/.test(url))).toBe(true));
+      await settle();
+      expect(chosenId()).toBe('macos-01');
+    });
+
+    it('lets a chosen device go that is not there any more', async () => {
+      const gone = () => Promise.resolve(jsonResponse({ data: [], page: { nextCursor: null, returned: 0, total: 0, hasMore: false, observedAt: '' } }));
+      serveTwo(gone);
+      two();
+      await pick('macos-01');
+      await settle();
+      openList();
+      search('linux-5');
+      await waitFor(() => expect(chosenId()).toBe(''));
+    });
   });
 
   it('puts the focus in the search when it opens, and Escape closes it from the button too', async () => {
