@@ -125,10 +125,34 @@ describe('StartRecipeForm — closing and permission', () => {
     const onClose = vi.fn();
     render(<StartRecipeForm workflow={WORKFLOW} orgId={ORG} launch={{ kind: 'library' }} onClose={onClose} />);
     expect(screen.queryByTestId('start-recipe-form')).toBeNull();
-    expect(screen.getByTestId('start-recipe-not-allowed')).toHaveTextContent('Your role does not allow you to start this recipe.');
+    expect(screen.getByTestId('start-recipe-not-allowed')).toHaveTextContent(
+      'Your role does not allow you to start this recipe. Missing: AI Agents: Write, Organizations: Read, Organizations: Write.',
+    );
     expect(fetchMock).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId('start-recipe-close'));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('StartRecipeForm — what the preview asks for', () => {
+  const grant = (...grants: string[]) => grants.map((g) => ({ resource: g.split(':')[0]!, action: g.split(':')[1]! }));
+  afterEach(() => { viewer.permissions = [{ resource: '*', action: '*' }]; });
+
+  it.each([
+    ['an Org Admin', grant('ai_agents:read', 'ai_agents:write'), 'Missing: Organizations: Read, Organizations: Write.'],
+    // The preview answers with names and addresses of contacts: it asks for the read by itself.
+    ['a role that writes organizations and does not read them', grant('ai_agents:write', 'organizations:write'), 'Missing: Organizations: Read.'],
+  ])('%s gets no form, and reads which permission is missing', (_who, permissions, line) => {
+    viewer.permissions = permissions;
+    render(<StartRecipeForm workflow={WORKFLOW} orgId={ORG} launch={{ kind: 'library' }} />);
+    expect(screen.queryByTestId('start-recipe-form')).toBeNull();
+    expect(screen.getByTestId('start-recipe-not-allowed')).toHaveTextContent(line);
+  });
+
+  it('exactly the three permissions open the form', () => {
+    viewer.permissions = grant('ai_agents:write', 'organizations:read', 'organizations:write');
+    render(<StartRecipeForm workflow={WORKFLOW} orgId={ORG} launch={{ kind: 'library' }} />);
+    expect(screen.getByTestId('start-recipe-form')).toBeInTheDocument();
   });
 });
 
