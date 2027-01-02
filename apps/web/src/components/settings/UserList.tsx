@@ -84,7 +84,8 @@ type UserListProps = {
   onInvite?: () => void;
   onEdit?: (user: User) => void;
   onRemove?: (user: User) => void;
-  onResendInvite?: (user: User) => void;
+  /** Its promise holds a second press for the same user back until the first is answered. */
+  onResendInvite?: (user: User) => void | Promise<void>;
   onResetMfa?: (user: User) => void;
   /** #12683 — partner staff only: moves the person into one of the organizations. */
   onMoveToOrg?: (user: User) => void;
@@ -306,6 +307,22 @@ export default function UserList({
     return all.filter((column) => column !== false);
   }, [t, showSiteAccess, showOrgAccess, organizations, highlightedUserId, linkCount, showLinkedRow]);
 
+  // A newer invitation ends the link of the older one, so two quick presses send one. The ref holds the
+  // second press back before the state is drawn.
+  const resendingRef = useRef(new Set<string>());
+  const [resending, setResending] = useState<ReadonlySet<string>>(new Set());
+  const resendInvite = async (user: User) => {
+    if (!onResendInvite || resendingRef.current.has(user.id)) return;
+    resendingRef.current.add(user.id);
+    setResending(new Set(resendingRef.current));
+    try {
+      await onResendInvite(user);
+    } finally {
+      resendingRef.current.delete(user.id);
+      setResending(new Set(resendingRef.current));
+    }
+  };
+
   // Drawn here and not from the list's `actions`, which has no links: the mobile devices of a user are a page.
   const renderRowActions = (user: User): ReactNode => {
     const isSelf = user.id === currentUserId;
@@ -317,7 +334,7 @@ export default function UserList({
       ...more,
     });
     const items: ActionMenuItem[] = [];
-    if (onResendInvite && user.status === 'invited') items.push(item('resend-invite', t('userList.actions.resendInvite'), onResendInvite));
+    if (onResendInvite && user.status === 'invited') items.push(item('resend-invite', t('userList.actions.resendInvite'), (u) => void resendInvite(u), { disabled: resending.has(user.id) }));
     if (linkDevices && !isSelf) {
       items.push({
         id: 'mobile-devices',
