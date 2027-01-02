@@ -103,8 +103,9 @@ describe('PatchesPage without full organization access (canManagePartnerWide: fa
 
     const approve = screen.getByTestId('patch-bulk-approve');
     const decline = screen.getByTestId('patch-bulk-decline');
-    expect(approve).toBeDisabled();
-    expect(decline).toBeDisabled();
+    // Not `disabled`: the keyboard gets to them, and a press does nothing.
+    expect(approve).toHaveAttribute('aria-disabled', 'true');
+    expect(decline).toHaveAttribute('aria-disabled', 'true');
     expect(approve).toHaveAttribute('title', APPROVALS_HINT);
     expect(decline).toHaveAttribute('title', APPROVALS_HINT);
     expect(screen.getByTestId('patches-partner-wide-notice')).toHaveTextContent(APPROVALS_HINT);
