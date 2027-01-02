@@ -154,12 +154,16 @@
     "tempPasswordAlreadyRevealed": "Le mot de passe temporaire a déjà été révélé.",
     "tempPasswordCopied": "Copié",
     "tempPasswordCopy": "Copier",
+    "tempPasswordCopyFailed": "Le mot de passe n’a pas été copié. Sélectionnez-le ci-dessus et copiez-le à la main avant de fermer cette fenêtre.",
     "tempPasswordExpired": "Le mot de passe temporaire a expiré sans avoir été révélé.",
     "tempPasswordForbidden": "Seul le technicien qui a demandé cette réinitialisation peut révéler le mot de passe.",
+    "tempPasswordLeave": "Le mot de passe temporaire est encore affiché et ne le sera plus ensuite. Quitter cette page ?",
     "tempPasswordReveal": "Révéler le mot de passe temporaire",
     "tempPasswordRevealFailed": "Impossible de révéler le mot de passe temporaire",
+    "tempPasswordRevealing": "Affichage du mot de passe temporaire…",
     "tempPasswordShownOnce": "Enregistrez-le maintenant — il ne sera plus affiché. L'utilisateur devra le changer à sa prochaine connexion.",
-    "tempPasswordTitle": "Mot de passe temporaire"
+    "tempPasswordTitle": "Mot de passe temporaire",
+    "tempPasswordUnavailable": "Ce mot de passe temporaire n’est plus disponible. Réinitialisez de nouveau le mot de passe pour en obtenir un autre."
   },
   "aiRiskRateLimitStatus": {
     "defaultLimit": "(par défaut {{limit}})",
