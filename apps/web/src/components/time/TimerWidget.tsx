@@ -150,7 +150,6 @@ export default function TimerWidget() {
       // Its own clock goes with the timer; a control of the page is still there.
       if (openedFrom.current !== buttonRef.current && openedFrom.current?.isConnected) openedFrom.current.focus();
       setStopFor(null);
-      noteRunningTimer(null);
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       if (!(err instanceof ActionError)) showToast({ type: 'error', message: t('longTail.time.TimerWidget.errors.stopFailed') });

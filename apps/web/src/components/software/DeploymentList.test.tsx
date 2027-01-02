@@ -560,6 +560,8 @@ describe("DeploymentList", () => {
       { ...planned, id: "past", scheduledAt: new Date(Date.now() - 60_000).toISOString() },
       { ...planned, id: "cancelled", status: "cancelled" },
       { ...planned, id: "running", status: "in_progress" },
+      // Its window decides, whatever time came with it.
+      { ...planned, id: "window", scheduleType: "maintenance", dispatchedAt: null },
       { ...planned, id: "no-time", scheduledAt: null },
       { ...planned, id: "older-api", scheduledAt: undefined },
       { ...planned, id: "no-date", scheduledAt: "soon" },

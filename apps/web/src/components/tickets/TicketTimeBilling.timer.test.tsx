@@ -18,7 +18,7 @@ vi.mock('../shared/Toast', () => ({ showToast: (...a: unknown[]) => showToast(..
 import TicketTimeBilling from './TicketTimeBilling';
 import TimerWidget from '../time/TimerWidget';
 import { resetWorkTypeCache } from '../shared/WorkTypeSelect';
-import { TIMER_CHANGED_EVENT } from '../../lib/timerActions';
+import { TIMER_CHANGED_EVENT, refreshRunningTimer } from '../../lib/timerActions';
 
 const json = (body: unknown, status = 200) => ({ ok: status < 400, status, json: async () => body }) as Response;
 const timerOn = (ticketId: string | null, id = 'te-1') => ({
@@ -93,24 +93,64 @@ describe('the timer of this person on the ticket', () => {
     expect(sent('/time-entries/running')).toHaveLength(1);
   });
 
-  it('a start here turns into Stop with no moment in which Start can be pressed again', async () => {
+  it('a start here turns into Stop at once, also when the timer cannot be read afterwards', async () => {
+    render(page());
+    const button = await start();
+    const before = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === '/time-entries/start') runningStatus = 503;
+      return before(url, init);
+    });
+    act(() => { button.click(); button.click(); });
+    expect(await stop()).toBeEnabled();
+    expect(screen.getByTestId('timer-widget')).toBeInTheDocument();
+    expect(sent('/time-entries/start')).toHaveLength(1);
+  });
+
+  it('started on the phone since the last read: Start sends nothing, says so and becomes Stop', async () => {
     render(page());
     const button = await start();
     await act(async () => { await Promise.resolve(); });
-    let answer!: () => void;
-    const before = fetchWithAuth.getMockImplementation()!;
-    fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
-      if (url === '/time-entries/running') await new Promise<void>((resolve) => { answer = resolve; });
-      return before(url, init);
-    });
+    running = timerOn('tk-1');
     fireEvent.click(button);
-    await waitFor(() => expect(answer).toBeDefined());
-    await act(async () => { await Promise.resolve(); });
-    fireEvent.click(screen.getByTestId('ticket-billing-start-timer'));
-    await act(async () => { answer(); });
     expect(await stop()).toBeEnabled();
-    expect(sent('/time-entries/start')).toHaveLength(1);
-    expect(screen.getByTestId('timer-widget')).toBeInTheDocument();
+    expect(sent('/time-entries/start')).toHaveLength(0);
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ message: 'A timer is already running — stop it first.' }));
+    expect(await screen.findByText('running')).toBeInTheDocument();
+  });
+
+  it('a ticket opened later asks anew: the header may have read the timer a while ago', async () => {
+    const { rerender } = render(<main><TimerWidget /></main>);
+    await waitFor(() => expect(sent('/time-entries/running')).toHaveLength(1));
+    await act(async () => { await Promise.resolve(); });
+    running = timerOn('tk-1');
+    rerender(<main><TimerWidget /><TicketTimeBilling ticketId="tk-1" /></main>);
+    expect(await stop()).toBeEnabled();
+  });
+
+  it('a read sent before the stop was noticed does not bring the timer back', async () => {
+    running = timerOn('tk-1');
+    render(page());
+    fireEvent.click(await stop());
+    const before = fetchWithAuth.getMockImplementation()!;
+    let late!: (r: Response) => void;
+    fetchWithAuth.mockImplementationOnce(() => new Promise<Response>((resolve) => { late = resolve; }));
+    const old = running;
+    act(() => { refreshRunningTimer(); });
+    fetchWithAuth.mockImplementation(before);
+    running = null;
+    fireEvent.click(screen.getByTestId('timer-stop-submit'));
+    expect(await screen.findByText(/This timer has already been stopped/)).toBeInTheDocument();
+    await act(async () => { late(json({ data: old })); });
+    expect(screen.getByTestId('timer-stop-gone')).toHaveTextContent(/already been stopped/);
+    expect(screen.queryByTestId('ticket-billing-stop-timer')).toBeNull();
+  });
+
+  it('a key that is held down does not press the button again and again', async () => {
+    render(page());
+    const button = await start();
+    expect(fireEvent.keyDown(button, { key: 'Enter', repeat: true })).toBe(false);
+    expect(fireEvent.keyDown(button, { key: 'Enter' })).toBe(true);
   });
 
   it('Stop opens the window of the header with the note; two quick presses on its button send once', async () => {

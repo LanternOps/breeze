@@ -10,8 +10,9 @@ import { scrollWithinNearest } from '../../lib/scrollWithin';
 import { useTicketMessageText } from './ticketActionContext';
 import { approvalFriendly } from '../../lib/ticketApproval';
 import { AwaitingApprovalChip, WriteOffHeldButton, isAwaitingApproval } from '../time/HeldEntryControls';
-import { askToStopTimer, startTimerAction, onTimerChanged, onBillingChanged, deleteTimeEntryAction, runningTimerRead, useRunningTimer } from '../../lib/timerActions';
+import { askToStopTimer, startTimerAction, onTimerChanged, onBillingChanged, deleteTimeEntryAction, noteRunningTimer, readRunningTimer, refreshRunningTimer, useRunningTimer } from '../../lib/timerActions';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { showToast } from '../shared/Toast';
 import { CHIP_TONE } from '../shared/chipTones';
 import WorkTypeSelect from '../shared/WorkTypeSelect';
 import { formatMinutes } from '../../lib/timeFormat';
@@ -314,6 +315,9 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
   const myTimer = useRunningTimer();
   const runsHere = myTimer?.ticketId === ticketId;
   const timerSeen = useRef(myTimer);
+  // Read by the header a while ago, it may be another one by now. While it is
+  // not known, the first read is on its way.
+  useEffect(() => { if (timerSeen.current !== undefined) refreshRunningTimer(); }, [ticketId]);
   useEffect(() => {
     const before = timerSeen.current;
     timerSeen.current = myTimer;
@@ -327,29 +331,42 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
     setTimerWorkTypeId(undefined);
   }, [ticketId]);
 
-  const startTimer = (opts: { nonBillable?: boolean } = {}) => {
+  // State is a render late: the ref is what makes two quick presses one start.
+  const starting = useRef(false);
+  const startTimer = async (opts: { nonBillable?: boolean } = {}) => {
     // Guard against double-fire: a start request takes a beat server-side, and
     // overlapping starts race the one-running-timer unique index. Disabling the
     // button in flight keeps the happy path single-shot.
-    if (startingTimer || readOnly) return;
+    if (starting.current || readOnly) return;
+    starting.current = true;
     setStartingTimer(true);
     setApprovalBlocked(false);
-    void startTimerAction(
+    const toastText = messageText();
+    // A start ends the timer that runs. Started on this ticket since the last
+    // read, it would only be split in two entries. Not known: start as asked.
+    const running = await readRunningTimer().catch(() => null);
+    if (running?.ticketId === ticketId) {
+      noteRunningTimer(running);
+      void refresh();
+      showToast({ type: 'warning', message: toastText(t('timerActions.entryRunning')) });
+      starting.current = false;
+      setStartingTimer(false);
+      return;
+    }
+    await startTimerAction(
       {
         ticketId,
         ...(timerWorkTypeId !== undefined ? { workTypeId: timerWorkTypeId } : {}),
         ...(opts.nonBillable ? { isBillable: false } : {}),
       },
       approvalFriendly(t),
-      messageText(),
+      toastText,
     )
-      // Until it is known that the timer runs, Start would start a second one.
-      .then(runningTimerRead)
       .catch((err) => {
         if (err instanceof ActionError && err.code === 'APPROVAL_REQUIRED') setApprovalBlocked(true);
         handleActionError(err, t('ticketTimeBilling.toast.startTimerFailed'));
       })
-      .finally(() => setStartingTimer(false));
+      .finally(() => { starting.current = false; setStartingTimer(false); });
   };
 
   // #8133: delete one entry after the confirm dialog. deleteTimeEntryAction
@@ -470,7 +487,9 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
         {/* One button, so that the focus stays on it when Start becomes Stop. */}
         <button
           type="button"
-          onClick={(event) => { if (runsHere) askToStopTimer(event.currentTarget); else startTimer(); }}
+          onClick={(event) => { if (runsHere) askToStopTimer(event.currentTarget); else void startTimer(); }}
+          // Enter held down in the window of the header would go on here, as Start.
+          onKeyDown={(event) => { if (event.repeat) event.preventDefault(); }}
           disabled={startingTimer || readOnly}
           aria-haspopup={runsHere ? 'dialog' : undefined}
           className="rounded-md border px-2 py-1 text-xs hover:bg-muted disabled:opacity-50"
@@ -509,7 +528,7 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
           {canManageBilling && (
             <button
               type="button"
-              onClick={() => startTimer({ nonBillable: true })}
+              onClick={() => void startTimer({ nonBillable: true })}
               disabled={startingTimer}
               className="rounded-md border border-warning/50 px-2 py-1 text-xs hover:bg-warning/20 disabled:opacity-50"
               data-testid="ticket-billing-start-non-billable"

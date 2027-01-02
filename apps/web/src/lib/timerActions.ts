@@ -74,7 +74,6 @@ const TIMER_POLL_MS = 60_000;
 let known: RunningTimer | null | undefined;
 let asked = 0;
 let answered = 0;
-let newestRead: Promise<void> = Promise.resolve();
 const watchers = new Set<() => void>();
 let stopReading: (() => void) | null = null;
 
@@ -85,13 +84,14 @@ function setKnown(timer: RunningTimer | null | undefined): void {
 
 /** What an answer has just said about the timer; the reads sent before it say nothing any more. */
 export function noteRunningTimer(timer: RunningTimer | null): void {
-  answered = asked;
+  if (watchers.size === 0) return;
+  answered = ++asked;
   setKnown(timer);
 }
 
 export function refreshRunningTimer(): void {
   const read = ++asked;
-  newestRead = readRunningTimer().then((running) => {
+  void readRunningTimer().then((running) => {
     // An older answer that arrives late says nothing about now.
     if (read < answered) return;
     answered = read;
@@ -100,9 +100,6 @@ export function refreshRunningTimer(): void {
     // Not known is not "no timer": what was read last stays, and the next poll asks again.
   });
 }
-
-/** Resolves when the newest read has ended, also when it failed. */
-export const runningTimerRead = (): Promise<void> => newestRead;
 
 function watchRunningTimer(watcher: () => void): () => void {
   watchers.add(watcher);
@@ -169,13 +166,18 @@ export async function startTimerAction(
   friendlyOverride?: (code: string) => string | undefined,
   toastText?: (message: string) => string,
 ): Promise<void> {
-  await runAction({
+  const answer = await runAction<{ data?: Partial<RunningTimer> | null } | null>({
     toastText,
     request: () => fetchWithAuth('/time-entries/start', { method: 'POST', body: JSON.stringify(input) }),
     errorFallback: i18n.t('tickets:ticketTimeBilling.toast.startTimerFailed'),
     successMessage: i18n.t('tickets:timerActions.started'),
     friendly: (code) => friendlyOverride?.(code) ?? friendly(code),
   });
+  // Known at once, also when the read that follows fails. That read brings the number of the ticket.
+  const { id, startedAt } = answer?.data ?? {};
+  if (id && startedAt) {
+    noteRunningTimer({ ticketId: null, description: null, isBillable: false, ticketNumber: null, ticketSubject: null, ...answer?.data, id, startedAt });
+  }
   broadcastTimerChanged();
 }
 
@@ -226,6 +228,7 @@ export async function stopTimerAction(input: { description?: string; isBillable?
     successMessage: (body) => (saidLongTimer(body?.data ?? {}) ? '' : withApprovalHold(i18n.t('tickets:timerActions.entrySaved'), body?.data)),
     friendly,
   });
+  noteRunningTimer(null);
   broadcastTimerChanged();
 }
 

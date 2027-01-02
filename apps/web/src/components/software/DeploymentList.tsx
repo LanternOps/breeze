@@ -129,9 +129,9 @@ export function waitsForMaintenanceWindow(deployment: {
   return deployment.status === "pending" && deployment.scheduleType === "maintenance" && !deployment.dispatchedAt;
 }
 
-/** When a planned deployment starts, while that is still to come; a window's start is not part of the answer. */
-function plannedStart({ status, scheduledAt }: Pick<DeploymentRow, "status" | "scheduledAt">): string | null {
-  return status === "pending" && scheduledAt && Date.parse(scheduledAt) > Date.now() ? scheduledAt : null;
+/** When a planned deployment starts, while that is still to come. One for a window starts with it, and the answer does not say when that is. */
+function plannedStart({ status, scheduleType, scheduledAt }: Pick<DeploymentRow, "status" | "scheduleType" | "scheduledAt">): string | null {
+  return status === "pending" && scheduleType === "scheduled" && scheduledAt && Date.parse(scheduledAt) > Date.now() ? scheduledAt : null;
 }
 
 const scheduleTypeLabelKeys: Record<string, string> = {
