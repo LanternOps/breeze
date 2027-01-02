@@ -12,6 +12,7 @@ import { isValidEmail } from '@/lib/email';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Drawer } from '../shared/Drawer';
 import { EmptyState } from '../shared/EmptyState';
+import { MailAddress } from '../shared/MailAddress';
 import { SearchBox } from '../shared/filter/SearchBox';
 import { ObjectList, type ListColumn, type ListQueryState, type ListSource, type ObjectAction } from '../shared/list';
 import { ErrorState } from '../shared/states/ErrorState';
@@ -384,7 +385,7 @@ function PortalUsersOfOrg({ orgId, onDirty }: PortalUsersProps) {
       card: 'title',
       sortKey: 'email',
       exportValue: portalUserEmail,
-      cell: (u) => <span className="break-all">{u.email}</span>,
+      cell: (u) => <span className="wrap-anywhere"><MailAddress email={u.email} /></span>,
     },
     { id: 'name', label: t('common:labels.name'), card: 'subtitle', sortKey: 'name', exportValue: (u) => u.name, cell: (u) => u.name ?? '—' },
     {
