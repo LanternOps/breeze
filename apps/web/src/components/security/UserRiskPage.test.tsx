@@ -949,6 +949,25 @@ describe('UserRiskPage has its title in every state', () => {
     titled();
   });
 
+  it('when the read failed, and Retry fills the tiles too', async () => {
+    let fail = true;
+    answerWith(() => Promise.resolve(response(scorePayload)));
+    const works = fetchWithAuthMock.getMockImplementation()!;
+    fetchWithAuthMock.mockImplementation((url, init) => {
+      if (!String(url).includes('/user-risk/scores')) return works(url, init);
+      if (fail) return Promise.resolve(response({}, false));
+      return Promise.resolve(response(String(url).includes('limit=1&') ? { data: [], pagination: { total: 2 } } : scorePayload));
+    });
+    render(<UserRiskPage />);
+    await screen.findByTestId('user-risk-error');
+    fail = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await screen.findByTestId('user-risk-page');
+    await waitFor(() => {
+      for (const tile of screen.getAllByTestId(/^user-risk-band-/)) expect(tile).toHaveTextContent(/2$/);
+    });
+  });
+
   it('when the reader may not see it, and offers no Retry', async () => {
     answerWith(() => Promise.resolve(response({}, false, 403)));
     render(<UserRiskPage />);

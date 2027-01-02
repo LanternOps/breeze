@@ -654,7 +654,7 @@ export default function UserRiskPage() {
   // so show the access-denied panel (no Retry button) instead of the transient
   // failure banner below (#2429).
   if (errorKind === "denied") return framed(<AccessDenied testId="user-risk-denied" />);
-  if (error) return framed(<ErrorState title={error} onRetry={() => void loadScores()} testId="user-risk-error" />);
+  if (error) return framed(<ErrorState title={error} onRetry={() => { void loadPolicy(); void loadBands(); void loadScores(); }} testId="user-risk-error" />);
   return framed(
     <div className="space-y-5" data-testid="user-risk-page">
       <section className="grid gap-3 sm:grid-cols-3">
