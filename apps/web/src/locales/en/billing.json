@@ -2614,7 +2614,7 @@
     "bulkDelete": {
       "message": "Delete {{count}} selected invoice(s)? Only DRAFT invoices will be deleted; this cannot be undone.",
       "title": "Delete draft invoices",
-      "contractNote": "These drafts bill a contract: {{names}}. Deleting them does not release the contract's billing period: it stays billed and no new invoice is made for it. To bill the period, correct the draft instead of deleting it.",
+      "contractNote": "These drafts involve a contract: {{names}}. If one of them billed the contract's period, deleting it does not release that period: it stays billed and no new invoice is made for it. To bill the period, correct that draft instead of deleting it.",
       "contractUnknown": "It could not be checked whether one of these drafts bills a contract. If one does, the contract's billing period stays billed after the deletion and no new invoice is made for it."
     },
     "bulkIssue": {

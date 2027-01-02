@@ -367,14 +367,15 @@ describe('InvoicesPage bulk actions', () => {
     };
     const note = () => screen.getByTestId('invoices-bulk-delete-contract');
 
-    it('says that the billing period stays billed, and deletes only then', async () => {
+    it('says what happens to a billing period if the draft billed one, and deletes only then', async () => {
       let answer!: (r: Response) => void;
       contractAnswer = () => new Promise((resolve) => { answer = resolve; });
       const confirm = await ask();
       fireEvent.click(confirm);
       expect(deletes()).toEqual([]);
       await act(async () => { answer(json({ data: [I2] })); });
-      expect(note()).toHaveTextContent(/does not release the contract's billing period: it stays billed and no new invoice is made/);
+      // A contract's line can be on a draft that billed no period: nothing is claimed of it.
+      expect(note()).toHaveTextContent(/If one of them billed the contract's period, deleting it does not release that period: it stays billed and no new invoice is made/);
       fireEvent.click(confirm);
       await waitFor(() => expect(deletes()).toHaveLength(1));
     });

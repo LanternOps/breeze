@@ -2614,7 +2614,7 @@
     "bulkDelete": {
       "message": "Supprimer {{count}} facture(s) sélectionnée(s) ? Seules les factures DRAFT seront supprimées ; cette action est irréversible.",
       "title": "Supprimer les factures brouillon",
-      "contractNote": "Ces brouillons portent sur un contrat : {{names}}. Leur suppression ne libère pas la période de facturation du contrat : elle reste facturée et aucune nouvelle facture n'est créée pour elle. Pour facturer la période, corrigez le brouillon au lieu de le supprimer.",
+      "contractNote": "Ces brouillons portent sur un contrat : {{names}}. Si l'un d'eux a facturé la période du contrat, sa suppression ne libère pas cette période : elle reste facturée et aucune nouvelle facture n'est créée pour elle. Pour facturer la période, corrigez ce brouillon au lieu de le supprimer.",
       "contractUnknown": "Impossible de vérifier si l'un de ces brouillons porte sur un contrat. Si c'est le cas, la période de facturation du contrat reste facturée après la suppression et aucune nouvelle facture n'est créée pour elle."
     },
     "bulkIssue": {

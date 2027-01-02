@@ -191,10 +191,12 @@ export async function listTicketInvoices(ticketId: string, actor: InvoiceActor) 
 }
 
 /**
- * Which of these invoices are drafts of a contract: deleting one leaves its
- * period billed. Told by their contract lines, since the draft that replaces a
- * voided invoice and the one for hours over a block hold no billing period; the
- * period counts for a draft whose contract lines were removed.
+ * Which of these invoices are drafts of a contract: where one billed a period,
+ * deleting it leaves the period billed. Told by their contract lines, since the
+ * draft that replaces a voided invoice and the one for hours over a block hold no
+ * billing period; the period counts for a draft whose contract lines were removed.
+ * A contract's line that somebody added by hand counts too, and bills no period,
+ * so the question says it with "if".
  */
 export async function draftsOfContracts(ids: readonly string[], actor: InvoiceActor): Promise<string[]> {
   const rows = await db.select({ id: invoices.id }).from(invoices).where(and(
