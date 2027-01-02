@@ -146,7 +146,7 @@ export function tokenStatusLabel(status: string): string {
     case 'used': return i18n.t('backup:recoveryBootstrapTab.used');
     case 'expired': return i18n.t('backup:recoveryBootstrapTab.expired');
     case 'revoked': return i18n.t('backup:recoveryBootstrapTab.revoked');
-    default: return formatStatusLabel(status);
+    default: return unknownStatus(status);
   }
 }
 
@@ -166,9 +166,38 @@ export function signedInToken(token: RecoveryTokenRecord): RecoveryTokenRecord {
   return opens ? { ...token, status: 'authenticated', sessionStatus: 'authenticated' } : token;
 }
 
-export function formatStatusLabel(status?: string | null): string {
-  if (!status) return 'Unknown';
-  return status.replace(/_/g, ' ').replace(/\b\w/g, (char) => char.toUpperCase());
+/** A state this build does not know is shown as the server writes it, without its underscores. */
+function unknownStatus(status: string): string {
+  return status ? status.replace(/_/g, ' ') : i18n.t('backup:recordStatus.unknown');
+}
+
+/** The session of a token, as the server derives it. */
+export function sessionStatusLabel(status: string): string {
+  switch (status) {
+    case 'pending': return i18n.t('backup:recoveryBootstrapTab.sessionWaiting');
+    case 'authenticated': return i18n.t('backup:recoveryBootstrapTab.inUse');
+    case 'completed': return i18n.t('backup:recordStatus.completed');
+    default: return tokenStatusLabel(status);
+  }
+}
+
+/** The state of a recovery bundle. */
+export function bundleStatusLabel(status: string): string {
+  switch (status) {
+    case 'pending': return i18n.t('backup:recordStatus.pending');
+    case 'building': return i18n.t('backup:recoveryBootstrapTab.bundleStatus.building');
+    case 'ready': return i18n.t('backup:recoveryBootstrapTab.bundleStatus.ready');
+    case 'ready_signed': return i18n.t('backup:recoveryBootstrapTab.bundleStatus.readySigned');
+    case 'legacy_unsigned': return i18n.t('backup:recoveryBootstrapTab.bundleStatus.unsigned');
+    case 'failed': return i18n.t('backup:recordStatus.failed');
+    case 'expired': return i18n.t('backup:recoveryBootstrapTab.expired');
+    default: return unknownStatus(status);
+  }
+}
+
+/** The state of the restore that a token started. */
+export function restoreStatusLabel(status: string): string {
+  return i18n.t(/* i18n-dynamic */ `backup:recordStatus.${status}`, { defaultValue: unknownStatus(status) });
 }
 
 /**

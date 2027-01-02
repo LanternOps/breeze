@@ -2452,6 +2452,7 @@
       "pending": "Aprovação pendente",
       "needsApprovalRingTitle": "O anel de atualização {{ring}} não aprova este patch automaticamente. Aprove-o manualmente para instalá-lo.",
       "needsApprovalNoRingTitle": "Nenhum anel de atualização está vinculado à política de patches deste dispositivo, então este patch só é instalado após uma aprovação manual.",
+      "approveNamed": "Aprovar {{patch}}",
       "needsApprovalDeviceReportTitle": "Aguardando este dispositivo relatar esta atualização novamente: a categoria ainda não é conhecida, então as regras de categoria e a aprovação automática não se aplicam. Após uma aprovação manual, Instalar neste dispositivo a instala agora. As instalações agendadas a deixam de fora se o anel de atualização do dispositivo tiver listas de categorias, ou se as atualizações de recursos estiverem bloqueadas ou fixadas (bloqueadas é o padrão, também para um dispositivo sem anel) e for uma atualização do Windows cujo título este dispositivo não relatou ou que indica uma versão do Windows. A primeira execução agendada após a próxima verificação do dispositivo a inclui se a categoria relatada for permitida.",
       "unnamedRing": "o anel de atualização vinculado",
       "ringLine": "As aprovações seguem o anel de atualização: {{ring}}",
@@ -4176,7 +4177,7 @@
     "csvMetric": "Métrica",
     "csvFresh": "Verificações recentes (nos últimos {{days}} dias)",
     "loading": "Carregando postura da frota…",
-    "retry": "Tentar novamente",
+    "loadFailed": "Não foi possível carregar o relatório de postura",
     "totalDevices": "Dispositivos inscritos",
     "detected": "Produto concorrente detectado",
     "cleanFresh": "Verificado, nada detectado",
@@ -4602,6 +4603,9 @@
     "loadFailed": "Não foi possível carregar as chaves de implantação.",
     "onlyNamed": "Mostrando apenas as chaves com o nome “{{name}}”.",
     "showAll": "Mostrar todas as chaves",
+    "cut": "Há mais chaves do que as {{shown}} listadas aqui. Todas as que ainda funcionam estão na lista; faltam apenas as mais antigas revogadas ou expiradas. A ordenação e a pesquisa consideram apenas as chaves listadas.",
+    "object": "chaves de implantação",
+    "search": "Pesquisar por nome ou rótulo da imagem",
     "showParked_one": "Mostrar {{count}} dispositivo em espera registrado com “{{name}}”",
     "showParked_other": "Mostrar os {{count}} dispositivos em espera registrados com “{{name}}”",
     "rotatedSuccessor": "Sucessora de rotação",
@@ -4620,8 +4624,7 @@
       "uses": "Registros",
       "parked": "Em espera",
       "lastUsed": "Último uso",
-      "sources": "Redes de origem",
-      "actions": "Ações"
+      "sources": "Redes de origem"
     },
     "actions": {
       "mint": "Nova chave de implantação",

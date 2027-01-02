@@ -252,12 +252,14 @@
     },
     "title": "Jobs",
     "summary": "{{shown}} of {{total}} jobs",
+    "object": "jobs",
+    "sortCut": "Only a part of the jobs was read, so they cannot be sorted.",
     "searchPlaceholder": "Search jobs...",
     "filters": {
       "allTriggers": "All Triggers",
-      "allStatus": "All Status",
       "triggerLabel": "Trigger",
-      "statusLabel": "Status"
+      "statusLabel": "Status",
+      "notHere": "This list can only be filtered by one status at a time."
     },
     "trigger": {
       "schedule": "Schedule",
@@ -269,7 +271,7 @@
       "trigger": "Trigger",
       "lastRun": "Last Run"
     },
-    "empty": "No jobs found. Try adjusting your search or filters.",
+    "empty": "There are no jobs here yet.",
     "read": {
       "reading": "Reading the jobs: {{read}} of {{total}} so far.",
       "limit": "The {{read}} of {{total}} jobs that were changed last. Search, tabs and filters look only in these.",
@@ -282,21 +284,16 @@
       "emptyPart": "No match in the {{read}} jobs that were read. There can be one in the others."
     },
     "partnerWideTitle": "Partner-wide job: applies to every organization",
+    "partnerWideLocked": "This job applies to every organization. Only a person with access to all of them can change or run it.",
     "allOrgs": "Partner-wide",
     "managedByAgent": "Managed by AI agent",
     "managedByAgentHint": "This job is maintained by its AI agent. Configure the agent instead.",
+    "runDisabled": "This job is disabled. Enable it to run it.",
     "never": "Never",
     "actions": {
-      "runNow": "Run now",
       "runHistory": "Run History",
       "runNowNamed": "Run “{{name}}” now",
-      "editNamed": "Edit “{{name}}”",
-      "moreNamed": "More actions for “{{name}}”",
       "enabledNamed": "“{{name}}” is enabled"
-    },
-    "pagination": {
-      "showing": "Showing {{start}} to {{end}} of {{total}}",
-      "page": "Page {{page}} of {{total}}"
     },
     "movedToFlows": "{{formatted}} more moved to Flows",
     "movedToFlows_one": "{{formatted}} more moved to Flows",
