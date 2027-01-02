@@ -490,7 +490,7 @@ impl MessageBridge {
         if self.submit(MsgEvent::Ack(message_id.to_string())) {
             Ok(())
         } else {
-            Err("Not connected to your IT provider's agent. Try again in a moment.".into())
+            Err("Not connected to your IT team's agent. Try again in a moment.".into())
         }
     }
     pub fn view(&self, message_id: &str) -> Option<MessageView> {

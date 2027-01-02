@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
@@ -357,4 +358,15 @@ func canonicalJSON(t *testing.T, raw []byte) string {
 	}
 	out, _ := json.Marshal(v)
 	return string(out)
+}
+
+// The last resort names the same people as the catalog does.
+func TestGenericIdentityNameMatchesTheCatalog(t *testing.T) {
+	want, err := promptcatalog.Render("en", "common", "identity.generic", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.EqualFold(genericIdentityName, want) {
+		t.Fatalf("genericIdentityName = %q, want the catalog's %q", genericIdentityName, want)
+	}
 }

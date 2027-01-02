@@ -37,7 +37,7 @@ type localeBorrower interface {
 
 // genericIdentityName is the last resort if the catalog cannot render
 // common/identity.generic (it always can; the embed is checked by tests).
-const genericIdentityName = "your IT support team"
+const genericIdentityName = "your IT team"
 
 // SessionLocale is the catalog locale for strings rendered for a renderer's
 // session: its reported UI language, negotiated; for the SYSTEM helper

@@ -8,6 +8,8 @@ import { translate, type MessageKey } from '../i18n';
  * the Rust files and fails when one is added or reworded.
  */
 export const HOST_TEXT_KEYS: Readonly<Record<string, MessageKey>> = {
+  "Not connected to your IT team's agent. Try again in a moment.": 'prompt.error.notConnected',
+  // The same text as an older Assist wrote it.
   "Not connected to your IT provider's agent. Try again in a moment.": 'prompt.error.notConnected',
   'This notification is no longer active.': 'prompt.error.inactive',
   'That choice is not available.': 'prompt.error.unavailable',

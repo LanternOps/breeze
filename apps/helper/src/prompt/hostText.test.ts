@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { translate } from '../i18n';
 import { HOST_TEXT_KEYS, hostText } from './hostText';
 import { PROMPT_LOCALES } from '@prompt-catalog/negotiate';
 
@@ -19,7 +20,13 @@ describe('hostText', () => {
     expect(refusals).toHaveLength(3);
     expect(message).toContain(notConnected);
     for (const text of [notConnected, ...refusals]) expect(HOST_TEXT_KEYS, text).toHaveProperty([text]);
-    expect(Object.keys(HOST_TEXT_KEYS)).toHaveLength(4);
+    expect(Object.keys(HOST_TEXT_KEYS)).toHaveLength(5);
+  });
+
+  it('still knows the sentence an older Assist used for a missing connection', () => {
+    const older = "Not connected to your IT provider's agent. Try again in a moment.";
+    expect(rust['../../src-tauri/src/ipc/prompt.rs']).not.toContain(older);
+    expect(hostText(older, 'de-DE', 'prompt.error.send')).toBe(translate('prompt.error.notConnected', 'de-DE'));
   });
 
   it('translates a known text, keeps an unknown one, and uses the fallback for anything else', () => {

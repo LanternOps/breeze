@@ -95,7 +95,7 @@ const CLOSED_REV_CAP: usize = 1024;
 pub const WINDOW_LABEL_PREFIX: &str = "prompt-";
 
 /// Shown when an action cannot be delivered because no agent session is live.
-pub const NOT_CONNECTED: &str = "Not connected to your IT provider's agent. Try again in a moment.";
+pub const NOT_CONNECTED: &str = "Not connected to your IT team's agent. Try again in a moment.";
 
 // ---------------------------------------------------------------------------
 // Wire types
