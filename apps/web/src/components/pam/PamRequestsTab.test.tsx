@@ -5,6 +5,9 @@ import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 import { navigateTo } from '@/lib/navigation';
 import type { ElevationRequest } from './types';
+import { onDesktop } from './desktopTestKit';
+
+onDesktop();
 
 vi.mock('../../stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../stores/auth')>()),
@@ -125,7 +128,7 @@ describe('PamRequestsTab', () => {
     ]));
     render(<PamRequestsTab liveTick={0} />);
     expect(await screen.findByText('setup.exe')).toBeInTheDocument();
-    expect(screen.getByText('read/file')).toBeInTheDocument();
+    expect(screen.getByText('Read/File')).toBeInTheDocument();
     expect(screen.queryByTestId(/^pam-request-path-/)).toBeNull();
   });
 

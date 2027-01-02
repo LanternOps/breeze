@@ -73,6 +73,18 @@ describe.each(CASES)('%s', (_what, el, testId) => {
   });
 });
 
+// A column of its own pushed the status out of view.
+it.each([
+  ['the overview', () => <PamOverviewTab liveTick={0} />, 'pam-active-row-b', 0],
+  ['the audit', () => <PamAuditTab liveTick={0} />, 'pam-audit-row-b', 1],
+])('%s names the organization under the device', async (_what, el, testId, column) => {
+  render(el());
+  const cell = within(await screen.findByTestId(testId)).getAllByRole('cell')[column]!;
+  expect(within(cell).getByRole('link', { name: 'PC-b' })).toBeInTheDocument();
+  expect(within(cell).getByRole('link', { name: 'Globex' })).toHaveAttribute('href', '/organizations/org-b');
+  expect(screen.queryByRole('columnheader', { name: 'Organization' })).toBeNull();
+});
+
 it('a rule for all organizations says so', async () => {
   render(<PamRulesTab />);
   expect(within(await screen.findByTestId('pam-rule-row-all')).getByText('All organizations')).toBeInTheDocument();

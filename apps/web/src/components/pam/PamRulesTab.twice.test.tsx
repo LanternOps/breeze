@@ -5,6 +5,9 @@ import PamRulesTab from './PamRulesTab';
 import type { PamRule } from './types';
 import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
+import { onDesktop } from './desktopTestKit';
+
+onDesktop();
 
 vi.mock('../../stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../stores/auth')>()),

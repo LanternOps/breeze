@@ -3,6 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import PamAuditTab, { buildAuditCsv } from './PamAuditTab';
 import { fetchWithAuth } from '../../stores/auth';
 import type { ElevationRequest } from './types';
+import { onDesktop } from './desktopTestKit';
+
+onDesktop();
 
 vi.mock('../../stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../stores/auth')>()),
@@ -61,7 +64,7 @@ describe('PamAuditTab', () => {
     await waitFor(() => {
       expect(screen.getByTestId('pam-audit-row-aud-1')).toBeInTheDocument();
     });
-    expect(screen.getByText('run_script')).toBeInTheDocument();
+    expect(screen.getByText('Run a script')).toBeInTheDocument();
     // ai_tool_action rows carry a risk tier badge next to the target.
     expect(screen.getByTestId('pam-audit-risk-tier-aud-1')).toHaveTextContent('T2');
   });

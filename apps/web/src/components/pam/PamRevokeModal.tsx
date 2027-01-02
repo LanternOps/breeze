@@ -6,7 +6,8 @@ import { fetchWithAuth } from '../../stores/auth';
 import { runAction, ActionError } from '../../lib/runAction';
 import { deviceLabelWithHostname } from '../../lib/deviceDisplayLabel';
 import { navigateTo } from '@/lib/navigation';
-import { type ElevationRequest, requestTarget } from './types';
+import type { ElevationRequest } from './types';
+import { requestTarget } from './requestTarget';
 import { DialogHeader, ErrorAlert, btnGhostClass, inputClass } from './ui';
 
 /** What the server says of a revoked elevation: `cleanup_pending` until the device confirmed the end. */
@@ -79,12 +80,12 @@ export default function PamRevokeModal({
     <Dialog open onClose={onClose} title={modalTitle} labelledBy={titleId} maxWidth="md">
       <DialogHeader id={titleId} title={modalTitle} />
       <form onSubmit={handleSubmit} className="space-y-4 p-6">
-        <p className="text-sm text-muted-foreground">
+        <p className="wrap-anywhere text-sm text-muted-foreground">
           <Trans
             i18nKey="pamPamRevokeModal.description"
             ns="security"
             values={{
-              target: requestTarget(request),
+              target: requestTarget(t, request),
               device: deviceLabelWithHostname(request.deviceDisplayName, request.deviceHostname, request.deviceId),
             }}
             defaults="Revokes the elevation for <target>{{target}}</target> on <device>{{device}}</device>. The access ends once the device confirms it."

@@ -5,6 +5,9 @@ import PamRulesTab from './PamRulesTab';
 import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import type { PamRule } from './types';
+import { onDesktop } from './desktopTestKit';
+
+onDesktop();
 
 type Perm = { resource: string; action: string };
 

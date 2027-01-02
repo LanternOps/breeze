@@ -9,7 +9,8 @@ import { runAction, ActionError } from '../../lib/runAction';
 import { showToast } from '../shared/Toast';
 import { deviceLabelWithHostname } from '../../lib/deviceDisplayLabel';
 import { navigateTo } from '@/lib/navigation';
-import { type ElevationRequest, FLOW_ICONS, FLOW_KEYS, requestTarget } from './types';
+import { type ElevationRequest, FLOW_ICONS, FLOW_KEYS } from './types';
+import { requestTarget } from './requestTarget';
 import RemediationApprovalSummary from './RemediationApprovalSummary';
 import { DialogHeader, ErrorAlert, btnGhostClass, inputClass, requestName } from './ui';
 import { RegisterApproverDeviceLink } from '../approvals/RegisterApproverDeviceLink';
@@ -355,7 +356,7 @@ export default function PamRespondModal({
           </div>
           <div className="min-w-0 text-sm">
             <div className="wrap-anywhere font-medium">
-              {requestTarget(request)}
+              {requestTarget(t, request)}
             </div>
             <div className="mt-0.5 text-xs text-muted-foreground">
               <span data-testid="pam-respond-device">
@@ -387,7 +388,7 @@ export default function PamRespondModal({
             type="button"
             onClick={() => setDecision('approve')}
             aria-pressed={decision === 'approve'}
-            aria-label={`${t('pamPamRespondModal.decisions.approve')}: ${requestName(request)}`}
+            aria-label={`${t('pamPamRespondModal.decisions.approve')}: ${requestName(t, request)}`}
             data-testid="pam-respond-approve-toggle"
             className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-md border px-3 py-2 text-sm font-medium transition-colors ${
               decision === 'approve'
@@ -402,7 +403,7 @@ export default function PamRespondModal({
             type="button"
             onClick={() => setDecision('deny')}
             aria-pressed={decision === 'deny'}
-            aria-label={`${t('pamPamRespondModal.decisions.deny')}: ${requestName(request)}`}
+            aria-label={`${t('pamPamRespondModal.decisions.deny')}: ${requestName(t, request)}`}
             data-testid="pam-respond-deny-toggle"
             className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-md border px-3 py-2 text-sm font-medium transition-colors ${
               decision === 'deny'

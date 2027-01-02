@@ -3584,6 +3584,7 @@
       "actuating": "Uygulanıyor",
       "withdrawn": "Geri çekildi"
     },
+    "elevation": "Yükseltme",
     "flow": {
       "uac_intercept": "UAC yakalama",
       "tech_jit_admin": "JIT yöneticisi",

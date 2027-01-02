@@ -3584,6 +3584,7 @@
       "actuating": "Actuating",
       "withdrawn": "Withdrawn"
     },
+    "elevation": "Elevation",
     "flow": {
       "uac_intercept": "UAC intercept",
       "tech_jit_admin": "Tech JIT admin",

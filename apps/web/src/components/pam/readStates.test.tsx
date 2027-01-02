@@ -18,6 +18,9 @@ import PamSignerGroupsTab from './PamSignerGroupsTab';
 import type { PamRule, PamRuleDraft } from './types';
 import { describeFailedReads } from '../security/readStatesSuite';
 import { answer, deferred, FAULTS, reads, refuse, serve, settle, type Handler } from '../security/readStatesTestKit';
+import { onDesktop } from './desktopTestKit';
+
+onDesktop();
 
 beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {});

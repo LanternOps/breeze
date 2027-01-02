@@ -391,12 +391,6 @@ export function statusBadgeClass(status: ElevationStatus): string {
   }
 }
 
-/** Human summary of what a request is asking for. */
-export function requestTarget(r: ElevationRequest): string {
-  if (r.flowType === 'ai_tool_action') return r.toolName ?? 'AI tool action';
-  return r.targetExecutablePath ?? 'Elevation';
-}
-
 function shortUserId(id: string | null | undefined): string | null {
   return id ? `${id.slice(0, 8)}…` : null;
 }
