@@ -984,11 +984,11 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
       handleActionError(new Error('invalid term'), t('contracts.contractEditor.validation.renewalTermRange'));
       return;
     }
-    if (autoRenewPending && n === null) return; // still waiting for a term
+    if (autoRenewPending && (n === null || !noticeFits())) return; // still waiting for a term, or for a notice that fits
     renewalTermEdited.current = false;
     setRenewalTermError(null);
     void savePatch(autoRenewPending ? { autoRenew: true, renewalTermMonths: n } : { renewalTermMonths: n }, 'renewalTerm', termRefused);
-  }, [canWrite, isCreate, autoRenew, contract, renewalTermMonths, savePatch, termRefused, t]);
+  }, [canWrite, isCreate, autoRenew, contract, renewalTermMonths, savePatch, noticeFits, termRefused, t]);
 
   const commitRenewalNotice = useCallback(() => {
     if (!canWrite || isCreate) return;

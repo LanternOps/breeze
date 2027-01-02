@@ -586,7 +586,7 @@ describe('DevicesPage — device_list_v2 on', () => {
   // #14316: at 1024 px the full import label squeezed the title to four lines.
   // jsdom has no layout; the browser check measured the boxes. This pins the
   // responsive classes that check relied on.
-  it('the header keeps the title on one line at laptop width: short import label below xl, buttons do not shrink', async () => {
+  it('the header keeps the title on one line at laptop width: short import label below 2xl, buttons do not shrink', async () => {
     setPreview('on');
     render(<DevicesPage />);
     const importButton = await screen.findByTestId('devices-page-import-rmm');
@@ -594,8 +594,8 @@ describe('DevicesPage — device_list_v2 on', () => {
     expect(importButton).toHaveAccessibleName('Import custom fields from another RMM');
     const shortLabel = within(importButton).getByText('Import');
     const fullLabel = within(importButton).getByText('Import custom fields from another RMM');
-    expect(shortLabel).toHaveClass('xl:hidden');
-    expect(fullLabel).toHaveClass('hidden', 'xl:inline');
+    expect(shortLabel).toHaveClass('2xl:hidden');
+    expect(fullLabel).toHaveClass('hidden', '2xl:inline');
     expect(fullLabel).not.toHaveClass('sm:inline');
     // PageHeader wraps the actions beside the title.
     expect(importButton.parentElement).toHaveClass('flex-wrap');

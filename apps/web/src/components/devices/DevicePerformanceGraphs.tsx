@@ -17,7 +17,7 @@ import { formatDate, formatDateTime, formatTime } from '@/lib/dateTimeFormat';
 import { formatTimeAgo } from '@/lib/formatTime';
 import { fetchWithAuth } from '../../stores/auth';
 import { createCancellableRequest, type CancellableRequest } from '../../lib/cancellableRequest';
-import { usePrinting } from './usePrinting';
+import { useChartWidth } from './usePrinting';
 import { useTabFilters } from './useTabFilters';
 import ProcessDrilldownPanel from './ProcessDrilldownPanel';
 import { formatNumber } from '@/lib/i18n/format';
@@ -59,9 +59,6 @@ function formatBytesPerSec(bps: number): string {
   if (bps >= 1_000) return `${formatNumber(bps / 1_000, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} KB/s`;
   return `${Math.round(bps)} B/s`;
 }
-
-/** What a card leaves for a chart on a sheet of A4 or Letter with the usual margins, in CSS pixels. */
-const SHEET_CHART_WIDTH = 620;
 
 type DevicePerformanceGraphsProps = {
   deviceId: string;
@@ -122,7 +119,7 @@ function formatTimestamp(value: string, range: TimeRange, timeZone: string | und
 export default function DevicePerformanceGraphs({ deviceId, compact = false, offlineSince }: DevicePerformanceGraphsProps) {
   const { t } = useTranslation('devices');
   const timezone = useDeviceTimezone();
-  const chartWidth = usePrinting() ? SHEET_CHART_WIDTH : '100%';
+  const chartWidth = useChartWidth();
   // The Performance tab keeps its range in the address; the small chart of the
   // Overview is no part of that tab.
   const [filters, setFilters] = useTabFilters('performance', { perfRange: '24h', storageRange: '90d' });

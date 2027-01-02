@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import QuoteActions from './QuoteActions';
@@ -113,6 +113,29 @@ describe('QuoteActions — post-send success copy', () => {
     await waitFor(() => expect(sendNow).toBeEnabled());
     expect(cancelScheduledSend).toHaveBeenCalledTimes(sends);
     expect(sendQuote).toHaveBeenCalledTimes(sends);
+  });
+
+  it('a waiting removal goes before the scheduled send, and not as long as Undo has its time', () => {
+    vi.useFakeTimers({ now: new Date('2026-06-01T10:00:00Z') });
+    try {
+      const sendRemovals = vi.fn(async () => true);
+      const props = { onChanged: vi.fn(), variant: 'rail' as const, sendRemovals };
+      const scheduled = draft({ sendScheduledAt: '2026-06-01T10:00:30Z' });
+      const view = render(<QuoteActions detail={scheduled} {...props} savePending />);
+      act(() => { vi.advanceTimersByTime(19_000); });
+      expect(sendRemovals).not.toHaveBeenCalled();
+      act(() => { vi.advanceTimersByTime(3_000); });
+      expect(sendRemovals).toHaveBeenCalled();
+      // Nothing waits: nothing is asked. A line removed in the last seconds is.
+      view.rerender(<QuoteActions detail={scheduled} {...props} savePending={false} />);
+      sendRemovals.mockClear();
+      act(() => { vi.advanceTimersByTime(3_000); });
+      expect(sendRemovals).not.toHaveBeenCalled();
+      view.rerender(<QuoteActions detail={scheduled} {...props} savePending />);
+      expect(sendRemovals).toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('confirm shows the undo-window toast with the customer name', async () => {

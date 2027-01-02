@@ -888,6 +888,12 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
     const tick = setInterval(() => setNowMs(Date.now()), 1000);
     return () => clearInterval(tick);
   }, [isDraft, scheduledAtMs]);
+  // The server sends what is stored, so a removal that still waits for Undo goes
+  // first. Asked with every tick: a line can be removed in the last seconds too.
+  const sendsSoon = isDraft && scheduledAtMs != null && Math.abs(scheduledAtMs - nowMs) < 10_000;
+  useEffect(() => {
+    if (sendsSoon && savePending) void sendRemovals?.();
+  }, [sendsSoon, savePending, sendRemovals, nowMs]);
   // At window end, re-pull every 2.5s until the flip lands. BullMQ promotes
   // delayed jobs on a ~5s scan, so the flip routinely lands 5-10s AFTER the
   // nominal fire time — a short fixed retry burst misses it (verified live).

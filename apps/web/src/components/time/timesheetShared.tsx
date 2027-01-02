@@ -1,7 +1,8 @@
 // What the views of the timesheet share: an entry, its name and figures, the
 // technicians, and approving.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { billedLaborMinutes, laborHours } from '@breeze/shared';
+import { billedLaborMinutes } from '@breeze/shared';
+import { shownHours } from './laborBreakdown';
 import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
 import { watchOutcome } from '../../lib/billingWrite';
@@ -65,8 +66,8 @@ export function billedVsWorked(
   durationMinutes: number | null,
   billableMinutes: number | null | undefined
 ): string | null {
-  const worked = laborHours(durationMinutes ?? 0);
-  const billed = laborHours(billedLaborMinutes({ billableMinutes, durationMinutes }));
+  const worked = shownHours(durationMinutes ?? 0);
+  const billed = shownHours(billedLaborMinutes({ billableMinutes, durationMinutes }));
   if (worked === billed) return null;
   return t('longTail.time.TimesheetPage.billedVsWorked', { worked, billed });
 }

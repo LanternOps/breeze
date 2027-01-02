@@ -28,8 +28,8 @@ import { ApproximateMoneyLine } from '../billing/shared/ApproximateMoneyLine';
 import TicketQuickTimeEntry from './TicketQuickTimeEntry';
 import { useReadOnReturn } from './useReadOnReturn';
 import { Trash2 } from 'lucide-react';
-import { billedLaborMinutes, laborHours } from '@breeze/shared';
-import { laborBreakdown } from '../time/laborBreakdown';
+import { billedLaborMinutes } from '@breeze/shared';
+import { laborBreakdown, shownHours } from '../time/laborBreakdown';
 
 /** Mirrors the API's `CurrencyAmount` — money is reported per currency, never summed across. */
 interface CurrencyAmount {
@@ -99,8 +99,8 @@ function billedVsWorked(
   durationMinutes: number | null,
   billableMinutes: number | null | undefined
 ): string | null {
-  const worked = laborHours(durationMinutes ?? 0);
-  const billed = laborHours(billedLaborMinutes({ billableMinutes, durationMinutes }));
+  const worked = shownHours(durationMinutes ?? 0);
+  const billed = shownHours(billedLaborMinutes({ billableMinutes, durationMinutes }));
   if (worked === billed) return null;
   return t('ticketTimeBilling.billedVsWorked', { worked, billed });
 }
@@ -441,7 +441,7 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
           </div>
           {(summary.time.includedMinutes ?? 0) > 0 && (
             <div className="flex justify-end text-xs text-muted-foreground" data-testid="ticket-billing-included">
-              {t('ticketTimeBilling.includedMinutes', { hours: laborHours(summary.time.includedMinutes ?? 0) })}
+              {t('ticketTimeBilling.includedMinutes', { hours: shownHours(summary.time.includedMinutes ?? 0) })}
             </div>
           )}
           <div className="flex justify-between text-xs">

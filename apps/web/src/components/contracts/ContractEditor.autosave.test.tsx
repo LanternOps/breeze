@@ -503,6 +503,17 @@ describe('ContractEditor — a refused notice and the auto-renew above it', () =
     expect(sent()).toHaveLength(2);
   });
 
+  it('does not store auto-renew with the term while the notice is refused, and all three once it fits', async () => {
+    const box = await open({ autoRenew: false, renewalTermMonths: null });
+    fireEvent.click(box);
+    type(notice(), '400');
+    type(screen.getByTestId('contract-renewal-term'), '12');
+    expect(screen.getByTestId('contract-renewal-notice-error')).toHaveTextContent(/365/);
+    expect(sent()).toEqual([]);
+    type(notice(), '30');
+    await waitFor(() => expect(sent()).toEqual([{ autoRenew: true, renewalTermMonths: 12, renewalNoticeDays: 30 }]));
+  });
+
   it('leaves the auto-renew to the term that is bringing it', async () => {
     const box = await open({ autoRenew: false, renewalTermMonths: null });
     (api.updateContract as any).mockReturnValue(new Promise(() => {}));

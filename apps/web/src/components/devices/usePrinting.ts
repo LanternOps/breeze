@@ -20,3 +20,9 @@ export function usePrinting(): boolean {
   }, []);
   return printing;
 }
+
+/** What a card leaves for a chart on a sheet of A4 or Letter with the usual margins, in CSS pixels. */
+const SHEET_CHART_WIDTH = 620;
+
+/** The width of a chart in a card: that of the card, and that of a sheet while the browser prints. */
+export const useChartWidth = (): number | `${number}%` => (usePrinting() ? SHEET_CHART_WIDTH : '100%');

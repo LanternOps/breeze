@@ -21,7 +21,6 @@ interface Props {
   onClose: () => void;
   ticket: TicketDetail;
   orgs: OrgOption[];
-  /** Drafts of the assistant that wait on the ticket; a move deletes them. */
   /** AI drafts that wait on the ticket; a move deletes them. 0 while they are read, null when they could not be. */
   draftCount?: number | null;
   /** Fired after a move, and when it is not known whether it happened: the host reads the ticket and its list again. */
