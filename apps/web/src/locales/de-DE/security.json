@@ -1697,7 +1697,8 @@
         "signers": "Unterzeichner",
         "signersHelp": "Ein Authenticode-Unterzeichner (Betreff CN) pro Zeile; ohne Berücksichtigung der Groß- und Kleinschreibung abgeglichen.",
         "signerPlaceholder": "z.B. Microsoft Corporation",
-        "signerNumber": "Unterzeichner {{number}}"
+        "signerNumber": "Unterzeichner {{number}}",
+        "fixedEntry": "Ein über die API angelegter Eintrag kann an den Fingerabdruck eines Zertifikats gebunden sein. Er lässt sich hier deshalb nur entfernen. Beim Speichern bleibt er unverändert."
       },
       "actions": {
         "removeSigner": "Unterzeichner entfernen",

@@ -1697,7 +1697,8 @@
         "signers": "Signatários",
         "signersHelp": "Um signatário Authenticode (CN do assunto) por linha; correspondência sem diferenciar maiúsculas/minúsculas.",
         "signerPlaceholder": "ex.: Microsoft Corporation",
-        "signerNumber": "Signatário {{number}}"
+        "signerNumber": "Signatário {{number}}",
+        "fixedEntry": "Uma entrada criada pela API pode fixar a impressão digital de um certificado; por isso, aqui ela só pode ser removida. Ao salvar, ela permanece como está."
       },
       "actions": {
         "removeSigner": "Remover signatário",

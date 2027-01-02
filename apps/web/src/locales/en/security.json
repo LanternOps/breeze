@@ -1697,7 +1697,8 @@
         "signers": "Signers",
         "signersHelp": "One Authenticode signer (subject CN) per row; matched case-insensitively.",
         "signerPlaceholder": "e.g. Microsoft Corporation",
-        "signerNumber": "Signer {{number}}"
+        "signerNumber": "Signer {{number}}",
+        "fixedEntry": "An entry set up through the API can pin a certificate thumbprint, so it can only be removed here. Saving keeps it as it is."
       },
       "actions": {
         "removeSigner": "Remove signer",

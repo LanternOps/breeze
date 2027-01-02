@@ -1697,7 +1697,8 @@
         "signers": "İmzalayanlar",
         "signersHelp": "Satır başına bir Authenticode imzalayan (konu CN); büyük/küçük harfe duyarlı olmadan eşleşir.",
         "signerPlaceholder": "ör. Microsoft Şirketi",
-        "signerNumber": "İmzalayan {{number}}"
+        "signerNumber": "İmzalayan {{number}}",
+        "fixedEntry": "API üzerinden oluşturulan bir kayıt, bir sertifika parmak izine bağlı olabilir; bu nedenle burada yalnızca kaldırılabilir. Kaydettiğinizde olduğu gibi kalır."
       },
       "actions": {
         "removeSigner": "İmzalayanı kaldır",

@@ -219,6 +219,12 @@ export interface PamRule {
 }
 
 /**
+ * One entry of a signer group, as the API stores and answers it (StoredSignerEntry in db/schema/pam.ts):
+ * a name alone, or an object that pins a name, a certificate thumbprint, or both.
+ */
+export type PamSigner = string | { subjectCn?: string; thumbprint?: string };
+
+/**
  * A reusable, org-scoped catalog of signer (subject CN) patterns. A rule
  * references one via matchSignerGroupId; the engine matches when the candidate
  * signer equals ANY member. Mirrors routes/pam.ts signer-group responses.
@@ -228,7 +234,7 @@ export interface PamSignerGroup {
   orgId: string;
   name: string;
   description?: string | null;
-  signers: string[];
+  signers: PamSigner[];
   createdAt: string;
   updatedAt: string;
 }

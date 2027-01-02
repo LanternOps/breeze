@@ -1697,7 +1697,8 @@
         "signers": "Firmatari",
         "signersHelp": "Un firmatario Authenticode (subject CN) per riga; corrispondenza senza distinzione tra maiuscole e minuscole.",
         "signerPlaceholder": "es. Microsoft Corporation",
-        "signerNumber": "Firmatario {{number}}"
+        "signerNumber": "Firmatario {{number}}",
+        "fixedEntry": "Una voce creata tramite l'API può essere vincolata all'impronta digitale di un certificato, quindi qui può solo essere rimossa. Il salvataggio la lascia invariata."
       },
       "actions": {
         "removeSigner": "Rimuovi firmatario",

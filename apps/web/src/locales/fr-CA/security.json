@@ -1697,7 +1697,8 @@
         "signers": "Signataires",
         "signersHelp": "Un signataire Authenticode (sujet CN) par rangée ; correspondu à la casserie.",
         "signerPlaceholder": "par exemple Microsoft Corporation",
-        "signerNumber": "Signataire {{number}}"
+        "signerNumber": "Signataire {{number}}",
+        "fixedEntry": "Une entrée créée au moyen de l’API peut être liée à l’empreinte d’un certificat; elle peut donc seulement être supprimée ici. L’enregistrement la conserve telle quelle."
       },
       "actions": {
         "removeSigner": "Supprimer le signataire",

@@ -1697,7 +1697,8 @@
         "signers": "Firmantes",
         "signersHelp": "Un firmante de Authenticode (asunto CN) por fila; coincide sin distinguir entre mayúsculas y minúsculas.",
         "signerPlaceholder": "p.ej. Corporación Microsoft",
-        "signerNumber": "Firmante {{number}}"
+        "signerNumber": "Firmante {{number}}",
+        "fixedEntry": "Una entrada creada mediante la API puede fijar la huella digital de un certificado, por lo que aquí solo se puede quitar. Al guardar, se conserva tal como está."
       },
       "actions": {
         "removeSigner": "Quitar firmante",
