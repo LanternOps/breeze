@@ -589,3 +589,9 @@ describe('AppliesToPanel: beforeApply (#3381)', () => {
     await waitFor(() => expect(writes()).toHaveLength(count));
   });
 });
+
+it('leaves the title to the window, and keeps the name of the group for a screen reader', async () => {
+  renderPanel({ owner: { kind: 'partner' } as never });
+  const group = await screen.findByRole('group', { name: 'Applies to' });
+  expect(group.querySelector('legend')).toHaveClass('sr-only');
+});

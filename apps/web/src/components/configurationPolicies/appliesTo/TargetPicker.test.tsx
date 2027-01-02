@@ -261,3 +261,11 @@ describe('TargetPicker — more than one page, and a failed read', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 });
+
+it('draws one border around the search, and the focus on it', async () => {
+  render(<TargetPicker owner={{ kind: 'org', orgId: ORG, orgName: 'Acme' }} onlyLevel="device_group" onPick={vi.fn()} />);
+  const search = await screen.findByTestId('target-picker-search');
+  // The global style of an input gives it a border of its own.
+  expect(search).toHaveClass('border-0', 'p-0');
+  expect(search.parentElement).toHaveClass('border', 'focus-within:ring-2');
+});
