@@ -2076,7 +2076,8 @@
       "searchCatalog": "Katalog nach Name oder SKU durchsuchen",
       "sourceAria": "Positionsquelle hinzufügen",
       "catalogLoadFailed": "Der Katalog konnte nicht geladen werden, daher können keine Artikel angezeigt werden.",
-      "retry": "Erneut versuchen"
+      "retry": "Erneut versuchen",
+      "addNamed": "Hinzufügen: {{item}}"
     },
     "billTo": {
       "addInSettings": "Fügen Sie eine in den Organisationseinstellungen hinzu",
@@ -2192,7 +2193,8 @@
       "skipped_one": "{{count}} Zeile übersprungen: Der Zeiteintrag wurde anderweitig abgerechnet, entfernt oder ist für diesen Entwurf nicht mehr abrechenbar.",
       "skipped_other": "{{count}} Zeilen übersprungen: Die Zeiteinträge wurden anderweitig abgerechnet, entfernt oder sind für diesen Entwurf nicht mehr abrechenbar.",
       "summary": "Aktualisiert: {{refreshed}} · Bereits aktuell: {{unchanged}}"
-    }
+    },
+    "removeNamed": "Entfernen: {{item}}"
   },
   "invoiceActions": {
     "composer": {

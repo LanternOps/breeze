@@ -2076,7 +2076,8 @@
       "searchCatalog": "Buscar catálogo por nombre o SKU",
       "sourceAria": "Agregar fuente de línea",
       "catalogLoadFailed": "No se pudo cargar el catálogo, por lo que no se pueden mostrar artículos.",
-      "retry": "Reintentar"
+      "retry": "Reintentar",
+      "addNamed": "Agregar: {{item}}"
     },
     "billTo": {
       "addInSettings": "Agregar uno en la configuración de la organización",
@@ -2192,7 +2193,8 @@
       "skipped_one": "{{count}} línea omitida: su registro de tiempo se facturó en otra factura, se eliminó o ya no es facturable en este borrador.",
       "skipped_other": "{{count}} líneas omitidas: sus registros de tiempo se facturaron en otra factura, se eliminaron o ya no son facturables en este borrador.",
       "summary": "Actualizadas: {{refreshed}} · Ya al día: {{unchanged}}"
-    }
+    },
+    "removeNamed": "Eliminar: {{item}}"
   },
   "invoiceActions": {
     "composer": {

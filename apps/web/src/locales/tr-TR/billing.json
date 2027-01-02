@@ -2076,7 +2076,8 @@
       "searchCatalog": "Kataloğu ada veya SKU'ya göre arayın",
       "sourceAria": "Satır kaynağı ekle",
       "catalogLoadFailed": "Katalog yüklenemedi, dolayısıyla hiçbir öğe gösterilemiyor.",
-      "retry": "Tekrar deneyin"
+      "retry": "Tekrar deneyin",
+      "addNamed": "Ekle: {{item}}"
     },
     "billTo": {
       "addInSettings": "Kuruluş ayarlarından bir tane ekleyin",
@@ -2192,7 +2193,8 @@
       "skipped_one": "{{count}} satır atlandı: zaman kaydı başka bir faturada faturalandı, silindi veya bu taslakta artık faturalanamaz.",
       "skipped_other": "{{count}} satır atlandı: zaman kayıtları başka bir faturada faturalandı, silindi veya bu taslakta artık faturalanamaz.",
       "summary": "Yenilenen: {{refreshed}} · Zaten güncel: {{unchanged}}"
-    }
+    },
+    "removeNamed": "Kaldır: {{item}}"
   },
   "invoiceActions": {
     "composer": {

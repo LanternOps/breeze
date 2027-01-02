@@ -283,6 +283,31 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
   const [catalogRead, setCatalogRead] = useState(false);
   const [picked, setPicked] = useState<CatalogItem | null>(null);
   const [pickQty, setPickQty] = useState('1');
+  const adding = isPending('addLine');
+  // The first field of the add form is always the one to go on with: the search, the
+  // quantity of the picked product, or the name of a line written by hand.
+  const addFormRef = useRef<HTMLDivElement>(null);
+  const focusAddForm = useCallback(() => {
+    const field = addFormRef.current?.querySelector<HTMLInputElement>('input');
+    (field ?? addFormRef.current?.querySelector<HTMLElement>('[aria-pressed="true"]'))?.focus();
+  }, []);
+  /** The focus is still where the work is, or went to the body with a control that is gone. */
+  const focusIsHere = () => {
+    const at = document.activeElement;
+    return !at || at === document.body || addFormRef.current?.contains(at) === true;
+  };
+  // Picking and dropping a product swap the search and its quantity, so the focus follows.
+  const followPick = useRef(false);
+  const choose = useCallback((item: CatalogItem | null) => {
+    followPick.current = item !== null || focusIsHere();
+    setPicked(item);
+  }, []);
+  useEffect(() => {
+    if (!followPick.current) return;
+    followPick.current = false;
+    focusAddForm();
+    if (picked) addFormRef.current?.querySelector('input')?.select();
+  }, [picked, focusAddForm]);
   // What the page would lose if it were left now (each line says it for itself). A field
   // whose save is on its way is not lost, and neither is a deletion in its undo time.
   const typed = (key: string, dirty: boolean, draft: string, stored: string) => dirty && !isPending(key) && draft !== stored;
@@ -336,6 +361,15 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
 
   const refresh = useCallback(() => onChanged(), [onChanged]);
 
+  // The button goes with its line, so the focus goes on to the next line, else to the add form.
+  const removeLine = (lineId: string) => {
+    const next = parentLines[parentLines.findIndex((l) => l.id === lineId) + 1];
+    startLineDelete(lineId);
+    const row = next && document.getElementById(`invoice-line-row-${next.id}`);
+    const target = row?.querySelector<HTMLElement>('input:enabled, button:enabled');
+    if (target) target.focus(); else focusAddForm();
+  };
+
   // Validation runs OUTSIDE runScoped. Inside it, a plain `return` is
   // indistinguishable from a completed save, so runScoped would stamp the
   // "Saved <time>" indicator on an entry it had just rejected — a success cue on
@@ -377,6 +411,7 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
           onUnauthorized: UNAUTHORIZED,
         });
         setManualName(''); setManualDesc(''); setManualQty('1'); setManualPrice('0.00'); setManualTaxable(false);
+        if (focusIsHere()) focusAddForm();
         refresh();
       }, t('invoiceEditor.errors.addLine'));
       return;
@@ -410,11 +445,11 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
         successMessage: t('invoiceEditor.success.lineAdded'),
         onUnauthorized: UNAUTHORIZED,
       });
-      setPicked(null); setPickQty('1');
+      choose(null); setPickQty('1');
       refresh();
     }, t('invoiceEditor.errors.addLine'));
   },
-  [runScoped, addMode, manualName, manualDesc, manualQty, manualPrice, manualTaxable, picked, pickQty, invoice.id, invoice.currencyCode, refresh, t]);
+  [runScoped, addMode, manualName, manualDesc, manualQty, manualPrice, manualTaxable, picked, pickQty, invoice.id, invoice.currencyCode, refresh, choose, focusAddForm, t]);
 
   // Inline edit of an existing line. `scopeKey` is per-field so one in-flight
   // save (e.g. qty) never disables the sibling controls. Returns whether it
@@ -738,7 +773,7 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
                       currency={currency}
                       isPending={isPending}
                       onPatch={patchLine}
-                      onRemove={startLineDelete}
+                      onRemove={removeLine}
                       onDirtyChange={reportLineDirty}
                     />
                   ))
@@ -750,7 +785,7 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
 
           {/* Add line */}
           {canWrite && (
-          <div className="rounded-lg border bg-card p-4 shadow-xs" data-testid="invoice-add-line">
+          <div ref={addFormRef} className="rounded-lg border bg-card p-4 shadow-xs" data-testid="invoice-add-line">
             {/* Segmented control — same vocabulary as the New-invoice source toggle
                 so "pick one mode" looks identical everywhere in the invoice flow. */}
             <div className="mb-3 inline-flex gap-1 rounded-md border bg-muted/40 p-1" role="group" aria-label={t('invoiceEditor.addLine.sourceAria')}>
@@ -784,6 +819,7 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
               <input
                 type="text" placeholder={t('invoiceEditor.fields.name')} aria-label={t('invoiceEditor.fields.lineName')} value={manualName}
                 onChange={(e) => setManualName(e.target.value)}
+                readOnly={adding}
                 data-testid="invoice-manual-name"
                 className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
               />
@@ -791,29 +827,33 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
                 <input
                   type="text" placeholder={t('invoiceEditor.fields.descriptionOptional')} aria-label={t('invoiceEditor.fields.lineDescription')} value={manualDesc}
                   onChange={(e) => setManualDesc(e.target.value)}
+                  readOnly={adding}
                   data-testid="invoice-manual-desc"
                   className="h-9 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                 />
                 <input
                   type="number" min="0" step="0.01" placeholder={t('invoiceEditor.table.qty')} aria-label={t('invoiceEditor.fields.quantityNewLine')} value={manualQty}
                   onChange={(e) => setManualQty(e.target.value)}
+                  readOnly={adding}
                   data-testid="invoice-manual-qty"
                   className="h-9 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                 />
                 <input
                   type="number" min="0" step="0.01" placeholder={t('invoiceEditor.table.price')} aria-label={t('invoiceEditor.fields.unitPriceNewLine')} value={manualPrice}
                   onChange={(e) => setManualPrice(e.target.value)}
+                  readOnly={adding}
                   data-testid="invoice-manual-price"
                   className="h-9 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                 />
                 <label className="flex items-center gap-1 text-xs">
-                  <input type="checkbox" checked={manualTaxable} onChange={(e) => setManualTaxable(e.target.checked)} data-testid="invoice-manual-taxable" />
+                  <input type="checkbox" checked={manualTaxable} aria-disabled={adding} onChange={(e) => { if (!adding) setManualTaxable(e.target.checked); }} data-testid="invoice-manual-taxable" />
                   {t('invoiceEditor.fields.taxable')}
                 </label>
                 <button
-                  type="button" onClick={() => void addLine()} disabled={isPending('addLine') || (!manualName.trim() && !manualDesc.trim())}
+                  type="button" onClick={() => void addLine()} aria-disabled={adding}
+                  disabled={!manualName.trim() && !manualDesc.trim()}
                   data-testid="invoice-add-line-submit"
-                  className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
+                  className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50 aria-disabled:opacity-50"
                 >
                   {t('invoiceEditor.addLine.add')}
                 </button>
@@ -826,18 +866,20 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
                   {picked.isBundle && (
                     <span className="rounded border border-border bg-background px-1 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">{t('invoiceEditor.addLine.bundle')}</span>
                   )}
-                  <button type="button" onClick={() => setPicked(null)} aria-label={t('invoiceEditor.addLine.clearSelection')} className="ml-1 text-muted-foreground hover:text-foreground">×</button>
+                  <button type="button" onClick={() => { if (!adding) choose(null); }} aria-disabled={adding} aria-label={t('invoiceEditor.addLine.clearSelection')} className="ml-1 text-muted-foreground hover:text-foreground aria-disabled:opacity-50">×</button>
                 </span>
                 <input
                   type="number" min="0" step="0.01" value={pickQty}
                   onChange={(e) => setPickQty(e.target.value)} aria-label={t('invoiceEditor.fields.quantityFor', { item: picked.name })}
+                  readOnly={adding}
                   data-testid="invoice-pick-qty"
                   className="h-9 w-20 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                 />
                 <button
-                  type="button" onClick={() => void addLine()} disabled={isPending('addLine')}
+                  type="button" onClick={() => void addLine()} aria-disabled={adding}
+                  aria-label={t('invoiceEditor.addLine.addNamed', { item: picked.name })}
                   data-testid="invoice-catalog-add"
-                  className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
+                  className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50 aria-disabled:opacity-50"
                 >
                   {t('invoiceEditor.addLine.add')}
                 </button>
@@ -863,7 +905,7 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
               <CatalogItemPicker
                 items={catalog}
                 currencyCode={currency}
-                onSelect={(it) => { setPicked(it); setPickQty('1'); }}
+                onSelect={(it) => { choose(it); setPickQty('1'); }}
                 testId="invoice-catalog-picker"
                 placeholder={t('invoiceEditor.addLine.searchCatalog')}
               />
@@ -1269,7 +1311,7 @@ function LineRow({
 
   return (
     <>
-      <tr className="border-t" data-testid={`invoice-line-${line.id}`}>
+      <tr id={`invoice-line-row-${line.id}`} className="border-t" data-testid={`invoice-line-${line.id}`}>
         <td className="px-3 py-2">
           {(line.ticketNumber || line.ticketCategory) && (
             <div className="mb-1 flex items-center gap-1.5 text-xs">
@@ -1356,6 +1398,7 @@ function LineRow({
           {canWrite && (
             <button
               type="button" onClick={() => onRemove(line.id)} disabled={isPending(removeKey)}
+              aria-label={t('invoiceEditor.removeNamed', { item: rowLabelItem })}
               data-testid={`invoice-line-remove-${line.id}`}
               className="rounded-md border border-destructive/40 px-2 py-1 text-xs font-medium text-destructive hover:bg-destructive/10 disabled:opacity-50"
             >

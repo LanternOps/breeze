@@ -2076,7 +2076,8 @@
       "searchCatalog": "Pesquisar no catálogo por nome ou SKU",
       "sourceAria": "Origem da linha a adicionar",
       "catalogLoadFailed": "Não foi possível carregar o catálogo, então nenhum item pode ser exibido.",
-      "retry": "Tentar novamente"
+      "retry": "Tentar novamente",
+      "addNamed": "Adicionar: {{item}}"
     },
     "billTo": {
       "addInSettings": "Adicione um contato nas configurações da organização",
@@ -2192,7 +2193,8 @@
       "skipped_one": "{{count}} linha ignorada: o apontamento foi faturado em outra fatura, removido ou não é mais faturável neste rascunho.",
       "skipped_other": "{{count}} linhas ignoradas: os apontamentos foram faturados em outra fatura, removidos ou não são mais faturáveis neste rascunho.",
       "summary": "Atualizadas: {{refreshed}} · Já atualizadas: {{unchanged}}"
-    }
+    },
+    "removeNamed": "Remover: {{item}}"
   },
   "invoiceActions": {
     "composer": {

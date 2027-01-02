@@ -2076,7 +2076,8 @@
       "searchCatalog": "Cerca nel catalogo per nome o SKU",
       "sourceAria": "Origine aggiunta riga",
       "catalogLoadFailed": "Il catalogo non è stato caricato, quindi non è possibile mostrare alcun articolo.",
-      "retry": "Riprova"
+      "retry": "Riprova",
+      "addNamed": "Aggiungi: {{item}}"
     },
     "billTo": {
       "addInSettings": "Aggiungine uno nelle impostazioni dell'organizzazione",
@@ -2192,7 +2193,8 @@
       "skipped_one": "{{count}} riga saltata: la registrazione ore è stata fatturata altrove, rimossa o non è più fatturabile in questa bozza.",
       "skipped_other": "{{count}} righe saltate: le registrazioni ore sono state fatturate altrove, rimosse o non sono più fatturabili in questa bozza.",
       "summary": "Aggiornate: {{refreshed}} · Già aggiornate: {{unchanged}}"
-    }
+    },
+    "removeNamed": "Rimuovi: {{item}}"
   },
   "invoiceActions": {
     "composer": {
