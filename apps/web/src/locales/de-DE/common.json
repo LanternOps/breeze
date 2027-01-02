@@ -674,6 +674,7 @@
         "runsOn_one": "Läuft auf {{count}} zugelassenem Gerät.",
         "runsOn_other": "Läuft auf {{count}} zugelassenen Geräten.",
         "runsOnNone": "Läuft auf 0 Geräten, bis Mitglieder zugelassen werden.",
+        "runsOnFiltered": "Läuft auf den zugelassenen Geräten, die den Filtern der Zuweisung entsprechen.",
         "policyRunsOn_one": "Skripte und Automatisierungen aus dieser Richtlinie laufen auf {{count}} zugelassenem Gerät.",
         "policyRunsOn_other": "Skripte und Automatisierungen aus dieser Richtlinie laufen auf {{count}} zugelassenen Geräten.",
         "policyRunsOnNone": "Skripte und Automatisierungen aus dieser Richtlinie laufen auf 0 Geräten, bis Mitglieder zugelassen werden.",

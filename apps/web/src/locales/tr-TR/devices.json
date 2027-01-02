@@ -5942,6 +5942,7 @@
     "partnerRefusedReason": "Kullanılamıyor: Kural, iş ortağı genelindeki gruplarda kullanılamayan bir kuruluş veya cihaz grubu koşulu içeriyor.",
     "lagHint": "Bu kuralın zaman aralığı {{minutes}} dakikadan kısa. Zamana bağlı kurallar {{minutes}} dakikada bir yeniden değerlendirilir, bu nedenle üyelik güncellemeleri {{minutes}} dakikaya kadar gecikebilir.",
     "reviewHint": "Betikler, otomasyonlar ve yazılım dağıtımları bu gruptaki bir cihazda ancak cihaz grubun inceleme listesinde kabul edildikten sonra çalışır: kural, cihazın kendisinin bildirdiği {{fields}} bilgisini kullanıyor.",
+    "reviewHintReferenced": "Betikler, otomasyonlar ve yazılım dağıtımları bu gruptaki bir cihazda ancak cihaz grubun inceleme listesinde kabul edildikten sonra çalışır: kural, inceleme listesi olan bir gruba ({{groups}}) başvuruyor.",
     "notSavedTitle": "Grupla birlikte kaydedilmedi",
     "nameRequired": "Grup adı gereklidir.",
     "conditionRequired": "Dinamik bir gruba en az bir filtre koşulu ekleyin.",

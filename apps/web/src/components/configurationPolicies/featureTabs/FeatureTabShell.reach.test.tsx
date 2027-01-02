@@ -167,6 +167,13 @@ describe('a feature that runs something, on a policy with a reviewed group', () 
     expect(saveButton()).toHaveAccessibleDescription(/Kiosks:\s*Runs on 4 admitted devices/);
   });
 
+  it('names no number in the notice when a filter narrows the group, so it never says more than Save', async () => {
+    open(execution({}, { direct: 1, throughChildren: 0, groups: [{ id: GROUP, name: 'Kiosks', filtered: true }] }));
+    expect(saveButton()).toHaveTextContent('Save · reaches 1 device');
+    expect(await notice()).toHaveTextContent("Kiosks: Runs on the admitted devices that match the assignment's filters.");
+    expect(await notice()).not.toHaveTextContent('4');
+  });
+
   it('says 0 devices, not that none can be seen, when no device is admitted', async () => {
     verdict({ source: 'admissions', memberCount: 9, admitted: 0, proposed: 9, removalProposed: 0 });
     open(execution({}, { direct: 0, throughChildren: 0 }));

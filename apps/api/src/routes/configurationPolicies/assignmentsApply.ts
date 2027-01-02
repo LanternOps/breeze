@@ -141,8 +141,8 @@ assignmentApplyRoutes.post(
     for (const row of storedRows) ceilingTargets.push({ level: row.level as ConfigAssignmentLevel, targetId: row.targetId });
     const ceiling = await authorizeAssignmentTargets(auth, ceilingTargets);
 
-    // Added device groups keyed on fields the device reports about itself
-    // never grant an execution-gated feature: returned with the dry run (the
+    // Added device groups that are refused, for another reason than a pending
+    // review, never grant an execution-gated feature: returned with the dry run (the
     // preview) and with the Apply, as the single POST does.
     const addedGroupWarnings = () => selfReportedGroupAssignmentWarnings(
       id,

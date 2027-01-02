@@ -48,8 +48,9 @@
  * EXECUTING FEATURES. `direct` and `throughChildren` count every member of a
  * device group, which is what a protective feature applies to. A feature that
  * runs something does so on a reviewed group's admitted devices only, and on
- * none of a refused group: `execution` counts those, for a request about one
- * policy. (Remote access, containment and the helper permission level can also
+ * none of a group refused for its fields: `execution` counts those, for a
+ * request about one policy. A group refused for any other reason counts all its
+ * members, so the number is never too low. (Remote access, containment and the helper permission level can also
  * make the other members stricter; that is not counted here.) It costs
  * EXECUTION_READS more statements, and is left out when the budget has fewer
  * left or when one of them fails. As with an expansion, a group that references
@@ -68,7 +69,7 @@ import {
 } from './configPolicyAssignmentDevices';
 import { policyReadCondition } from './configurationPolicy';
 import { canReadGroup } from './deviceGroupReadAccess';
-import { readExecutionGroupMembers, reviewedGroupsExecute } from './executionGroupMembers';
+import { judgeGroupExecution, readExecutionGroupMembers, reviewedGroupsExecute } from './executionGroupMembers';
 import { groupSiteAllowed } from './groupSiteAccess';
 
 export interface ConfigPolicyReach {
@@ -88,7 +89,8 @@ export interface ConfigPolicyReach {
   /**
    * What the features that run something reach, present only where a device
    * group among the targets is reviewed (they reach its admitted devices) or
-   * refused (none of its devices). Only for a request about one policy with an
+   * refused (for its fields: none of its devices; for another reason all are
+   * counted). Only for a request about one policy with an
    * exact count, and only for groups the caller may read: a group they may not
    * read counts as above and is not named. `throughChildren` counts devices
    * `execution.direct` does not hold.
@@ -99,8 +101,12 @@ export interface ConfigPolicyReach {
 export interface ExecutionReach {
   direct: number;
   throughChildren: number;
-  /** Those groups, the policy's own first and then its children's. */
-  groups: Array<{ id: string; name: string }>;
+  /**
+   * Those groups, the policy's own first and then its children's. `filtered`:
+   * an assignment of the group also has a role or operating system filter, so
+   * the group's own device count can be more than is counted here.
+   */
+  groups: Array<{ id: string; name: string; filtered?: true }>;
 }
 
 /**
@@ -134,8 +140,9 @@ const FIXED_READS = 4;
 
 /**
  * What {@link readNarrowedGroups} runs for groups with no references: the
- * group rows, the judgement, the members, the admitted devices, the revisions
- * and the count of members still waiting.
+ * group rows and the judgement, then for the reviewed ones the reader's own
+ * judgement, the admitted devices, the revisions and the count of members still
+ * waiting.
  */
 const EXECUTION_READS = 6;
 
@@ -236,8 +243,8 @@ export function callerMaySeeDevice(auth: AuthContext, deviceId: string, siteId: 
 interface NarrowedGroup {
   id: string;
   name: string;
-  /** The devices the group runs on: the admitted ones, or none when it is refused. */
-  deviceIds: ReadonlySet<string>;
+  /** The devices it counts for: the admitted ones, none when refused for its fields, `all` when refused otherwise. */
+  deviceIds: ReadonlySet<string> | 'all';
 }
 
 /** Those of `groupIds` the caller may read that do not run on all their members, by lower-case id. */
@@ -252,13 +259,19 @@ async function readNarrowedGroups(auth: AuthContext, groupIds: string[]): Promis
   for (const group of rows) {
     if (await canReadGroup(group, auth) && groupSiteAllowed(group, { allowedSiteIds: auth.allowedSiteIds })) readable.push(group);
   }
-  const { groups } = await readExecutionGroupMembers(readable.map((group) => group.id));
-  const runs = new Map(groups.map((group) => [group.groupId.toLowerCase(), group]));
+  const judged = await judgeGroupExecution(readable.map((group) => group.id));
+  const kindOf = (id: string) => judged.kinds.get(id.toLowerCase());
+  const reviewed = reviewedGroupsExecute() ? readable.filter((group) => kindOf(group.id) === 'admissions') : [];
+  const admitted = await readExecutionGroupMembers(reviewed.map((group) => group.id));
+  const runs = new Map(admitted.groups.map((group) => [group.groupId.toLowerCase(), group]));
+  // The later answer wins: a group can be refused between the two.
+  const reasons = new Map([...judged.refusedGroups, ...admitted.refusedGroups].map((group) => [group.id.toLowerCase(), group.reason]));
   const narrowed = new Map<string, NarrowedGroup>();
   for (const { id, name } of readable) {
     const members = runs.get(id.toLowerCase());
-    if (members?.source === 'members') continue;
-    narrowed.set(id.toLowerCase(), { id, name, deviceIds: new Set(members?.deviceIds ?? []) });
+    if (kindOf(id) === 'members' || members?.source === 'members') continue;
+    const none = members || reasons.get(id.toLowerCase()) === 'refused_fields';
+    narrowed.set(id.toLowerCase(), { id, name, deviceIds: none ? new Set(members?.deviceIds ?? []) : 'all' });
   }
   return narrowed;
 }
@@ -393,7 +406,7 @@ export async function computePolicyReach(
   }
 
   // What executing features reach, for the page of one policy.
-  let execution: { direct: Set<string>; through: Set<string>; groups: NarrowedGroup[] } | null = null;
+  let execution: { direct: Set<string>; through: Set<string>; groups: ExecutionReach['groups'] } | null = null;
   const only = visibleIds.length === 1 && ids.length === 1 ? visibleIds[0]! : null;
   if (only !== null && !perPolicy.get(only)!.partial && budget.remaining >= EXECUTION_READS) {
     const policyIdsInOrder = [only, ...(childIdsByParent.get(only) ?? [])];
@@ -414,14 +427,21 @@ export async function computePolicyReach(
         return (rowsByPolicy.get(policyId) ?? []).flatMap((row) => {
           const expanded = memo.get(expansionMemoKey(row, { policyOrgId: owner.orgId, policyPartnerId: owner.partnerId })) ?? [];
           const group = row.level === 'device_group' ? narrowed.get(row.targetId.toLowerCase()) : undefined;
-          return group ? expanded.filter((deviceId) => group.deviceIds.has(deviceId)) : expanded;
+          const runsOn = group?.deviceIds ?? 'all';
+          return runsOn === 'all' ? expanded : expanded.filter((deviceId) => runsOn.has(deviceId));
         });
       };
+      const filtered = new Set(policyIdsInOrder.flatMap((policyId) => rowsByPolicy.get(policyId) ?? [])
+        .filter((row) => row.level === 'device_group' && (row.roleFilter?.length || row.osFilter?.length))
+        .map((row) => row.targetId.toLowerCase()));
       const direct = new Set(executing(only));
       execution = {
         direct,
         through: new Set(policyIdsInOrder.slice(1).flatMap(executing).filter((deviceId) => !direct.has(deviceId))),
-        groups: groupIds.flatMap((id) => narrowed.get(id) ?? []),
+        groups: groupIds.flatMap((key) => {
+          const group = narrowed.get(key);
+          return group ? [{ id: group.id, name: group.name, ...(filtered.has(key) ? { filtered: true as const } : {}) }] : [];
+        }),
       };
     }
   }
@@ -465,7 +485,7 @@ export async function computePolicyReach(
       counts.execution = {
         direct: visible(execution.direct),
         throughChildren: visible(execution.through),
-        groups: execution.groups.map(({ id, name }) => ({ id, name })),
+        groups: execution.groups,
       };
     }
     result.set(policyId, counts);

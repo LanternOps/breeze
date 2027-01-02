@@ -53,8 +53,8 @@ export interface ApplyFailure {
 
 export type DryRunOutcome =
   /**
-   * `warnings`: present when an added device group matches on fields the
-   * device reports about itself, so some of the policy's features apply only
+   * `warnings`: present when an added device group is refused for another
+   * reason than a pending review, so some of the policy's features apply only
    * as a restriction or not at all through it. Not a refusal.
    */
   | { ok: true; delta: AssignmentDelta; warnings?: string[] }

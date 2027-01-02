@@ -674,6 +674,7 @@
         "runsOn_one": "Executa em {{count}} dispositivo admitido.",
         "runsOn_other": "Executa em {{count}} dispositivos admitidos.",
         "runsOnNone": "Executa em 0 dispositivos até que membros sejam admitidos.",
+        "runsOnFiltered": "Executa nos dispositivos admitidos que correspondem aos filtros da atribuição.",
         "policyRunsOn_one": "Scripts e automações desta política executam em {{count}} dispositivo admitido.",
         "policyRunsOn_other": "Scripts e automações desta política executam em {{count}} dispositivos admitidos.",
         "policyRunsOnNone": "Scripts e automações desta política executam em 0 dispositivos até que membros sejam admitidos.",

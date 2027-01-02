@@ -83,7 +83,7 @@ export interface DeviceGroupFormGroup {
   filterFieldsUsed?: string[];
   /** Server-computed, read-only. */
   deviceCount?: number;
-  /** Server-computed, read-only: on an update answer, what jobs on the group run on. */
+  /** Server-computed, read-only: what jobs on the group run on, in the list and on an update answer. */
   execution?: GroupExecutionSummary | null;
 }
 
@@ -172,6 +172,13 @@ function completeRuleFields(rule: FilterConditionGroup, fields: readonly FilterF
     ? completeRuleFields(entry, fields)
     : conditionIsComplete(entry, fields.find((field) => field.key === entry.field)) ? [entry.field] : []);
   return [...new Set(used)];
+}
+
+/** The groups a rule's complete conditions refer to. */
+function referencedGroupIds(rule: FilterConditionGroup): string[] {
+  return rule.conditions.flatMap((entry) => "conditions" in entry
+    ? referencedGroupIds(entry)
+    : entry.field === "groupId" ? [entry.value].flat().filter((id): id is string => typeof id === "string" && id !== "") : []);
 }
 
 function initialForm(
@@ -455,6 +462,10 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
   const reviewedFields = form.type === "dynamic"
     ? executionRefusedFieldsUsed(completeRuleFields(form.filterConditions, ruleFields))
     : [];
+  // A rule that refers to a reviewed group needs a review too. Its state came
+  // with the groups the rule can name.
+  const referenced = form.type === "dynamic" ? new Set(referencedGroupIds(form.filterConditions)) : null;
+  const reviewedReferences = orgGroups.filter((g) => referenced?.has(g.id) && g.execution?.source === "admissions");
 
   // A partner-only create cannot fall back to an organization group: a rule
   // that names a field a partner-wide group refuses blocks Save until removed.
@@ -676,8 +687,8 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
 
       const result = saved?.data ?? { ...(group as DeviceGroupFormGroup), name: trimmedName };
       // Admitted devices the narrowed rule no longer matches: organization
-      // groups only (a partner-wide group is not reviewed from the web yet),
-      // and only for someone who may decide admissions.
+      // groups only, and only for someone who may decide admissions. After a
+      // change to a partner-wide group its review list shows them.
       const execution = saved?.data?.execution;
       const removalProposed = execution?.source === "admissions" ? execution.removalProposed ?? 0 : 0;
       if (isEdit && !isPartnerForm && (saved?.data?.orgId ?? group?.orgId) && removalProposed > 0
@@ -866,11 +877,13 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
                   {t("deviceGroupForm.lagHint", { minutes: TIME_RELATIVE_LAG_MINUTES })}
                 </p>
               )}
-              {reviewedFields.length > 0 && (
+              {(reviewedFields.length > 0 || reviewedReferences.length > 0) && (
                 <p data-testid="group-rule-review-hint" className="text-xs text-muted-foreground">
-                  {t("deviceGroupForm.reviewHint", {
-                    fields: reviewedFields.map((key) => ruleFields.find((field) => field.key === key)?.label ?? fieldLabel(key)).join(", "),
-                  })}
+                  {reviewedFields.length > 0
+                    ? t("deviceGroupForm.reviewHint", {
+                      fields: reviewedFields.map((key) => ruleFields.find((field) => field.key === key)?.label ?? fieldLabel(key)).join(", "),
+                    })
+                    : t("deviceGroupForm.reviewHintReferenced", { groups: reviewedReferences.map((g) => g.name).join(", ") })}
                 </p>
               )}
               <FilterPreview

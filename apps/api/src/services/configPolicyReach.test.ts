@@ -41,7 +41,7 @@ const { selectMock, state, mockResolveSafe, mockAudit, mockAccessCondition } = v
   },
   mockResolveSafe: vi.fn(async (groupIds: string[]) => ({
     allowedGroupIds: groupIds,
-    refusedGroups: [] as Array<{ id: string; refusedFields: string[]; reason: 'refused_fields'; causeGroupId: string }>,
+    refusedGroups: [] as Array<{ id: string; refusedFields: string[]; reason: string; causeGroupId: string }>,
     reviewableGroupIds: [] as string[],
     revisions: new Map<string, number>(),
   })),
@@ -807,11 +807,11 @@ describe('what executing features reach through device groups', () => {
   const ownGroup = (id: string, over: Partial<(typeof state.groups)[number]> = {}) =>
     ({ id, name: `Group ${id}`, orgId: ORG_A, partnerId: null, siteId: null, ...over });
   /** Judges the groups named; every other one is ordinary. */
-  const judge = (reviewed: string[], refused: string[] = []) => {
+  const judge = (reviewed: string[], refused: string[] = [], reason = 'refused_fields') => {
     mockResolveSafe.mockImplementation(async (groupIds: string[]) => ({
       allowedGroupIds: groupIds.filter((id) => !reviewed.includes(id) && !refused.includes(id)),
       refusedGroups: groupIds.filter((id) => reviewed.includes(id) || refused.includes(id))
-        .map((id) => ({ id, refusedFields: ['hostname'], reason: 'refused_fields' as const, causeGroupId: id })),
+        .map((id) => ({ id, refusedFields: ['hostname'], reason: refused.includes(id) ? reason : 'refused_fields', causeGroupId: id })),
       reviewableGroupIds: groupIds.filter((id) => reviewed.includes(id)),
       revisions: new Map(),
     }));
@@ -844,10 +844,49 @@ describe('what executing features reach through device groups', () => {
     expect(await reachOf(reader)).toMatchObject({ direct: 2, execution: { direct: 1, throughChildren: 0 } });
   });
 
-  it('counts no device of a group that is refused', async () => {
+  it('counts no device of a group that is refused for its fields', async () => {
     judge([], ['g1']);
     state.assignments = [row('p1', 'device_group', 'g1'), row('p1', 'device_group', 'g2')];
     expect(await reachOf(reader)).toMatchObject({ direct: 5, execution: { direct: 2, groups: [{ id: 'g1', name: 'Group g1' }] } });
+  });
+
+  it.each(['unavailable', 'cycle', 'limit', 'unexplained_members', 'unreadable_rules'])('counts all devices of a group that is refused as %s, and names it', async (reason) => {
+    judge([], ['g1'], reason);
+    state.assignments = [row('p1', 'device_group', 'g1'), row('p1', 'device_group', 'g2')];
+    expect(await reachOf(reader)).toMatchObject({ direct: 5, execution: { direct: 5, groups: [{ id: 'g1', name: 'Group g1' }] } });
+  });
+
+  it('counts all devices of a reviewed group whose rule changes while its admitted devices are read', async () => {
+    state.assignments = [row('p1', 'device_group', 'g1')];
+    const judged = mockResolveSafe.getMockImplementation()!;
+    // The expansion's judgement, then the one of this read; the admitted read judges once more.
+    mockResolveSafe.mockImplementationOnce(judged).mockImplementationOnce(judged).mockResolvedValueOnce({
+      allowedGroupIds: [], reviewableGroupIds: [], revisions: new Map(),
+      refusedGroups: [{ id: 'g1', refusedFields: [], reason: 'unavailable', causeGroupId: 'g1' }],
+    });
+    expect(await reachOf(reader)).toMatchObject({ direct: 3, execution: { direct: 3 } });
+  });
+
+  it('reads the members of an ordinary group once, for the count itself', async () => {
+    state.policies.push({ id: 'p2', orgId: ORG_A, partnerId: null });
+    state.assignments = [row('p1', 'device_group', 'g1'), row('p1', 'device_group', 'g2')];
+    await reachOf(reader, ['p1', 'p2']);
+    const members = state.tableReads.get(deviceGroupMemberships);
+    state.tableReads = new Map();
+    await reachOf(reader);
+    expect(state.tableReads.get(deviceGroupMemberships)).toBe(members);
+  });
+
+  it.each([{ osFilter: ['windows'] }, { roleFilter: ['workstation'] }])('marks a group that an assignment narrows by %j', async (filters) => {
+    state.assignments = [row('p1', 'device_group', 'g1', filters)];
+    state.admitted = [{ groupId: 'g1', deviceId: 'd1' }, { groupId: 'g1', deviceId: 'd3' }];
+    expect((await reachOf(reader))?.execution?.groups).toEqual([{ id: 'g1', name: 'Group g1', filtered: true }]);
+  });
+
+  it('marks a group that only a child policy narrows', async () => {
+    state.policies.push({ id: 'c1', orgId: ORG_A, partnerId: null, parentPolicyId: 'p1' });
+    state.assignments = [row('p1', 'device_group', 'g1'), row('c1', 'device_group', 'g1', { osFilter: ['macos'] })];
+    expect((await reachOf(reader))?.execution?.groups).toEqual([{ id: 'g1', name: 'Group g1', filtered: true }]);
   });
 
   it('counts through children what the policy itself does not reach by execution', async () => {

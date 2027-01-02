@@ -129,10 +129,10 @@ assignmentRoutes.post(
     const armingGate = await checkAddArming(auth, c.get('permissions') as UserPermissions | undefined, policy);
     if (!armingGate.ok) return c.json(armingGate.body, armingGate.status);
 
-    // A device group keyed on fields the device reports about itself never
-    // grants an execution-gated feature; say so with the result rather than
-    // leave the operator to find out from the device. Worked out before the
-    // write, so a failure here can never undo a written assignment.
+    // A device group that is refused, for another reason than a pending
+    // review, never grants an execution-gated feature; say so with the result
+    // rather than leave the operator to find out from the device. A reviewed
+    // group gets no warning. Worked out before the write, so a failure here can never undo a written assignment.
     const warnings = await selfReportedGroupAssignmentWarnings(id, [{ level: data.level, targetId }], auth);
 
     // assignPolicy returns null (instead of throwing) on a duplicate — see the
