@@ -144,6 +144,26 @@ describe('ScriptExecutionModal with the keyboard', () => {
     expect(onExecute).not.toHaveBeenCalled();
   });
 
+  it('over the limit, or with an unfinished filter, the button says that', async () => {
+    const many = Array.from({ length: 501 }, (_, i) => ({ ...devices[0]!, id: `m-${i}`, hostname: `ws-${i}` }));
+    open({ devices: many, initialDeviceIds: many.map((device) => device.id) });
+    expect(execute()).toHaveAccessibleDescription(expect.stringContaining('above the limit of 500'));
+    fireEvent.click(screen.getByRole('button', { name: /Advanced Filters/ }));
+    expect(execute()).toHaveAccessibleDescription(expect.stringContaining('Finish every condition'));
+  });
+
+  it('the same missing value is read out again on a second press', async () => {
+    const user = userEvent.setup();
+    open({ script: { ...script, parameters: [{ name: 'days', type: 'string', required: true }] } });
+    execute().focus();
+    await user.keyboard('{Enter}');
+    const said = screen.getByTestId('script-execute-error');
+    expect(said).toHaveTextContent('Parameter "days" is required');
+    await user.keyboard('{Enter}');
+    expect(screen.getByTestId('script-execute-error')).not.toBe(said);
+    expect(execute()).toHaveFocus();
+  });
+
   it('every control has a name', () => {
     open();
     expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument();

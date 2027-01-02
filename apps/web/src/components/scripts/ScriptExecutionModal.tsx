@@ -7,6 +7,7 @@ import { formatNumber } from '@/lib/i18n/format';
 import { deviceDisplayLabel } from '@/lib/deviceDisplayLabel';
 import { parseHashGrammar, writeHashKeys } from '@/lib/hashParams';
 import { replaceUrl } from '@/lib/replaceUrl';
+import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { showToast } from '../shared/Toast';
 import { Dialog, armGestureTailGuard, armTouchTailGuard } from '../shared/Dialog';
 import ProgressBar from '../shared/ProgressBar';
@@ -163,6 +164,8 @@ export default function ScriptExecutionModal({
   const [groupSummary, setGroupSummary] = useState<GroupSelectionSummary | null>(null);
   const groupMode = targetMode === 'groups';
   const [errorMessage, setErrorMessage] = useState<string>();
+  /** Presses on Execute: the same reason twice is a new text, which is read again. */
+  const [presses, setPresses] = useState(0);
   const [showConfirm, setShowConfirm] = useState(false);
   const [showAdvancedFilter, setShowAdvancedFilter] = useState(false);
   const [advancedFilter, setAdvancedFilter] = useState<FilterConditionGroup>({
@@ -172,16 +175,18 @@ export default function ScriptExecutionModal({
 
   const questionId = useId();
   const footerNotesId = useId();
+  const offReasonId = useId();
+  const filterReasonId = useId();
   const runAsLabelId = useId();
   const saidRef = useRef<HTMLDivElement>(null);
   const errorRef = useRef<HTMLDivElement>(null);
   // They stand at the end of a part that scrolls. The focus stays on the button, so they are brought into view.
   useEffect(() => {
-    if (showConfirm || admissionResult) saidRef.current?.scrollIntoView?.({ block: 'nearest' });
+    if ((showConfirm || admissionResult) && saidRef.current) scrollWithinNearest(saidRef.current);
   }, [showConfirm, admissionResult]);
   useEffect(() => {
-    if (errorMessage) errorRef.current?.scrollIntoView?.({ block: 'nearest' });
-  }, [errorMessage]);
+    if (errorMessage && errorRef.current) scrollWithinNearest(errorRef.current);
+  }, [errorMessage, presses]);
 
   const touched = executionState !== 'idle' || parametersEdited || query !== '' || showAdvancedFilter
     || selectedGroupIds.length > 0 || runAs !== launchRunContextFor(script.runAs)
@@ -659,8 +664,16 @@ export default function ScriptExecutionModal({
     || selectedTargetCount === 0
     || (groupMode ? overGroupCap || noGroupDevice || groupSummary?.allSkipped === true : overDeviceCap || !deviceOptions.canSubmit);
 
+  // Why it is off: the limit or the filter where one of them says so, and always the number chosen.
+  const offDescription = [
+    (groupMode ? overGroupCap || noGroupDevice : overDeviceCap) && offReasonId,
+    !groupMode && filterIncomplete && filterReasonId,
+    footerNotesId,
+  ].filter(Boolean).join(' ');
+
   const handleExecute = async (event: ReactMouseEvent) => {
     if (executeOff) return;
+    setPresses((count) => count + 1);
     // The answer to Schedule… is not one to the run.
     setPressed(null);
     if (!showConfirm) {
@@ -901,6 +914,7 @@ export default function ScriptExecutionModal({
                 />
                 {overGroupCap && groupDeviceCount !== null && (
                   <div
+                    id={offReasonId}
                     role="alert"
                     data-testid="group-over-cap"
                     className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
@@ -910,6 +924,7 @@ export default function ScriptExecutionModal({
                 )}
                 {noGroupDevice && (
                   <div
+                    id={offReasonId}
                     role="alert"
                     data-testid="group-no-devices"
                     className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
@@ -1000,7 +1015,7 @@ export default function ScriptExecutionModal({
                 </div>
               )}
               {filterIncomplete && (
-                <p role="status" data-testid="script-advanced-filter-incomplete" className="mt-2 text-xs text-muted-foreground">
+                <p id={filterReasonId} role="status" data-testid="script-advanced-filter-incomplete" className="mt-2 text-xs text-muted-foreground">
                   {t('scriptExecutionModal.advancedFilter.incomplete')}
                 </p>
               )}
@@ -1042,6 +1057,7 @@ export default function ScriptExecutionModal({
             )}
             {overDeviceCap && (
               <div
+                id={offReasonId}
                 role="alert"
                 data-testid="device-over-cap"
                 className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
@@ -1158,7 +1174,7 @@ export default function ScriptExecutionModal({
           </div>
           <div ref={errorRef} role="alert" className="[&:not(:empty)]:mt-6">
             {errorMessage && (
-              <div data-testid="script-execute-error" className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+              <div key={presses} data-testid="script-execute-error" className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
                 {errorMessage}
               </div>
             )}
@@ -1268,7 +1284,7 @@ export default function ScriptExecutionModal({
               onKeyDown={(event) => { if (event.repeat && event.key === 'Enter') event.preventDefault(); }}
               aria-disabled={executeOff || undefined}
               aria-busy={executionState === 'submitting' || undefined}
-              aria-describedby={executionState !== 'idle' ? undefined : showConfirm ? questionId : executeOff ? footerNotesId : undefined}
+              aria-describedby={executionState !== 'idle' ? undefined : showConfirm ? questionId : executeOff ? offDescription : undefined}
               className={cn(
                 'inline-flex h-10 items-center justify-center gap-2 rounded-md px-4 text-sm font-medium transition aria-disabled:cursor-not-allowed aria-disabled:opacity-60',
                 showConfirm

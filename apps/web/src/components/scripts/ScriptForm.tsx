@@ -478,7 +478,7 @@ export default function ScriptForm({
       }
       if (!e.shiftKey && isShortcut(e, 's')) {
         e.preventDefault();
-        if (inDialog()) return;
+        if (e.repeat || inDialog()) return;
         // Unlike a press on Save, this is not stopped by the button being off.
         if (!busyRef.current) formRef.current?.requestSubmit();
       }
@@ -568,6 +568,8 @@ export default function ScriptForm({
   // its text by then, and (#12669) that removes `inert` from a closed section.
   const editorRegionRef = useRef<HTMLDivElement>(null);
   const [focusField, setFocusField] = useState<HTMLElement | null>(null);
+  /** Where the last save stopped, and whether the focus was there already: then no focus reads the error, a region does. */
+  const [stoppedAt, setStoppedAt] = useState<{ path: string; hadFocus: boolean } | null>(null);
   useEffect(() => {
     if (!focusField || isSubmitting) return;
     setFocusField(null);
@@ -589,6 +591,7 @@ export default function ScriptForm({
     } as Record<string, (open: boolean) => void>)[pathOf(field).split('.')[0]!];
     openSection?.(true);
     setFocusField(field);
+    setStoppedAt({ path: pathOf(field), hadFocus: document.activeElement === field });
   }, []);
 
   // Save the form without navigating away — used by the test runner before a
@@ -686,6 +689,9 @@ export default function ScriptForm({
   const parametersError = (errors.parameters as { message?: string; root?: { message?: string } } | undefined)?.root?.message
     ?? (errors.parameters as { message?: string } | undefined)?.message;
 
+  const stoppedError = stoppedAt && (get(errors, stoppedAt.path) as { message?: string; root?: { message?: string } } | undefined);
+  const contentStopped = stoppedAt?.path === 'content';
+
   // Save is not `disabled` while it works, so that the focus stays on it. Enter in a field sends the form too.
   const sending = useRef(false);
 
@@ -700,6 +706,10 @@ export default function ScriptForm({
       // now-`inert` CollapsibleSection and unfocusable, which is exactly
       // the class of bug noValidate + the zod resolver avoids entirely.
       noValidate
+      // An Enter that is held down would save again after each answer.
+      onKeyDown={event => {
+        if (event.repeat && event.key === 'Enter' && (event.target as Element).matches('input, button[type="submit"]')) event.preventDefault();
+      }}
       onSubmit={event => {
         event.preventDefault();
         if (busyRef.current || sending.current) return;
@@ -921,8 +931,10 @@ export default function ScriptForm({
         <div>
           {/* Always there, so that a text is read out when it appears. A new save makes it a new text, which is read again. */}
           <div role="alert">
-            {errors.content && <p key={submitCount} className="mb-1 text-sm text-destructive">{errors.content.message}</p>}
+            {contentStopped && errors.content && <p key={submitCount} className="mb-1 text-sm text-destructive">{errors.content.message}</p>}
           </div>
+          {/* The focus is on an earlier field, whose own error is read: this one is only shown. */}
+          {!contentStopped && errors.content && <p className="mb-1 text-sm text-destructive">{errors.content.message}</p>}
           <p className="text-xs text-muted-foreground">{leaveEditorHint}</p>
         </div>
         <div className="flex rounded-md border">
@@ -1349,8 +1361,11 @@ export default function ScriptForm({
 
       {/* Form Actions */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        {/* The two regions are always there, so that a text is read out when it appears. */}
+        {/* The regions are always there, so that a text is read out when it appears. */}
         <div className="min-w-0 wrap-break-word">
+          <div role="alert" className="sr-only">
+            {stoppedAt?.hadFocus && !contentStopped && stoppedError && <p key={submitCount}>{stoppedError.message ?? stoppedError.root?.message}</p>}
+          </div>
           <div role="alert">
             {saveError && <p data-testid="script-save-error" className="text-sm text-destructive">{saveError}</p>}
           </div>

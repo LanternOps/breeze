@@ -90,7 +90,7 @@ describe('script run group verdicts', () => {
     await choose('g-named');
     expect((await screen.findByTestId('group-execution-notice-g-named')).textContent).toContain('Hostname');
     await waitFor(() => expect(summary()).toContain('0 unique device'));
-    await waitFor(() => expect(execute().disabled).toBe(true));
+    await waitFor(() => expect(execute().getAttribute('aria-disabled')).toBe('true'));
   });
 
   it('keeps the run button when another chosen group runs, and counts only that group', async () => {
@@ -99,7 +99,7 @@ describe('script run group verdicts', () => {
     await screen.findByTestId('group-execution-notice-g-named');
     await waitFor(() => expect(summary()).toContain('1 unique device'));
     expect(screen.queryByTestId('group-execution-notice-g-ok')).toBeNull();
-    expect(execute().disabled).toBe(false);
+    expect(execute().getAttribute('aria-disabled')).toBeNull();
   });
 
   it('words a refusal that names no deciding group neutrally and does not count the group', async () => {
@@ -117,7 +117,7 @@ describe('script run group verdicts', () => {
     await choose('g-named');
     await waitFor(() => expect(summary()).toContain('2 unique device'));
     expect(screen.queryByTestId('group-execution-notice-g-named')).toBeNull();
-    expect(execute().disabled).toBe(false);
+    expect(execute().getAttribute('aria-disabled')).toBeNull();
   });
 
   it('gives the reason of a newer preview over an older verdict, in both directions', async () => {
@@ -139,13 +139,13 @@ describe('script run group verdicts', () => {
     });
     await choose('g-ok');
     expect((await screen.findByTestId('group-execution-notice-g-ok')).textContent).toContain('Hostname');
-    await waitFor(() => expect(execute().disabled).toBe(true));
+    await waitFor(() => expect(execute().getAttribute('aria-disabled')).toBe('true'));
 
     refusedNow = false;
     fireEvent.click(screen.getByTestId('group-checkbox-g-named'));
     await waitFor(() => expect(summary()).toContain('3 unique device'));
     expect(screen.queryByTestId('group-execution-notice-g-named')).toBeNull();
-    expect(execute().disabled).toBe(false);
+    expect(execute().getAttribute('aria-disabled')).toBeNull();
   });
 
   it("gives the preview's reason when only the verdict cannot be read", async () => {
@@ -159,7 +159,7 @@ describe('script run group verdicts', () => {
     });
     await choose('g-named');
     expect((await screen.findByTestId('group-execution-notice-g-named')).textContent).toContain('Hostname');
-    await waitFor(() => expect(execute().disabled).toBe(true));
+    await waitFor(() => expect(execute().getAttribute('aria-disabled')).toBe('true'));
   });
 });
 

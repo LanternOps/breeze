@@ -102,6 +102,32 @@ describe('ScriptForm: a save that cannot go through says so', () => {
     expect(name).toHaveAccessibleDescription('Script name is required');
   });
 
+  it('only the error of the field that gets the focus is read out, not the one of the editor after it', async () => {
+    const user = userEvent.setup();
+    render(<ScriptForm defaultValues={{ ...values, name: '', content: '' }} />);
+    await screen.findByTestId('mock-monaco');
+    save().focus();
+    await user.keyboard('{Enter}');
+    expect(await screen.findByText(CONTENT_ERROR)).toBeInTheDocument();
+    expect(alertWith(CONTENT_ERROR)).toHaveLength(0);
+  });
+
+  it('Enter in the wrong field itself: no focus moves, so a region reads the error, each time', async () => {
+    const user = userEvent.setup();
+    render(<ScriptForm defaultValues={{ ...values, name: '' }} />);
+    const regions = screen.getAllByRole('alert');
+    screen.getByLabelText('Script name').focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(alertWith('Script name is required')).toHaveLength(1));
+    const [region] = alertWith('Script name is required');
+    expect(regions).toContain(region);
+    const said = region!.firstElementChild;
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(region!.firstElementChild).not.toBe(said));
+    await user.keyboard('A name');
+    await waitFor(() => expect(region).toBeEmptyDOMElement());
+  });
+
   it('a later error does not take the focus from the editor', async () => {
     const user = userEvent.setup();
     render(<ScriptForm defaultValues={{ ...values, content: '', timeoutSeconds: 9999 }} />);
@@ -159,6 +185,25 @@ describe('ScriptForm: Save keeps the focus', () => {
     await act(async () => settle());
     await waitFor(() => expect(save()).not.toHaveAttribute('aria-disabled', 'true'));
     expect(save()).toHaveFocus();
+  });
+
+  it('keys that are held down save once', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    render(<ScriptForm onSubmit={onSubmit} defaultValues={values} />);
+    const settled = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    save().focus();
+    await user.keyboard('{Enter>}');
+    await settled();
+    // user-event lifts the key between two calls, so the repeats of a browser are sent here. Prevented: the key presses nothing.
+    for (const field of [save(), screen.getByLabelText('Script name')]) {
+      expect(fireEvent.keyDown(field, { key: 'Enter', code: 'Enter', repeat: true })).toBe(false);
+      expect(fireEvent.keyDown(field, { key: 'Enter', code: 'Enter' })).toBe(true);
+    }
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(window, { key: 's', code: 'KeyS', ctrlKey: true, repeat: true });
+    await settled();
+    expect(onSubmit).toHaveBeenCalledTimes(1);
   });
 
   it('the reason of a refused save comes into a region that was there before', () => {
