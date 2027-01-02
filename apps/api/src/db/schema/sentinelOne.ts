@@ -26,9 +26,17 @@ export const s1Integrations = pgTable('s1_integrations', {
   managementUrl: text('management_url').notNull(),
   isActive: boolean('is_active').notNull().default(true),
   lastSyncAt: timestamp('last_sync_at'),
-  // Last agent sync that listed EVERY agent (no updatedAt filter) and was not
-  // truncated; the only run allowed to mark missing s1_agents rows absent (#9248).
+  // End of the last listing of EVERY agent that reached the end of the list; only
+  // that marks missing s1_agents rows absent (#9248).
   lastFullAgentSyncAt: timestamp('last_full_agent_sync_at'),
+  // The console address the next three belong to (#16037).
+  agentsReadConsole: text('agents_read_console'),
+  // Start of the last agent run that stored its answer.
+  agentsReadUntil: timestamp('agents_read_until'),
+  // The full listing under way, which may take several runs: its start (NULL = none)
+  // and the change date it has been read to.
+  agentListingStartedAt: timestamp('agent_listing_started_at'),
+  agentListingReadUntil: timestamp('agent_listing_read_until'),
   // How far the threats have been read: every threat the vendor changed before this
   // moment was. NULL = read from the beginning. It says nothing about which threats
   // are news, and lastSyncAt also moves on agent-only runs.
@@ -62,6 +70,8 @@ export const s1Agents = pgTable('s1_agents', {
   threatCount: integer('threat_count').notNull().default(0),
   policyName: varchar('policy_name', { length: 200 }),
   lastSeenAt: timestamp('last_seen_at'),
+  // When the console last returned this agent (#16037).
+  lastListedAt: timestamp('last_listed_at'),
   metadata: jsonb('metadata'),
   updatedAt: timestamp('updated_at').defaultNow().notNull()
 }, (table) => ({

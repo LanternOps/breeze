@@ -129,13 +129,18 @@ function agent(id: string) {
   };
 }
 
+const CONSOLE = 'https://example.sentinelone.net';
+
 function prime(integration: Record<string, unknown>) {
+  const row = {
+    id: 'int-1', partnerId: 'partner-1', managementUrl: CONSOLE,
+    apiTokenEncrypted: 'enc', isActive: true, lastSyncAt: null, lastFullAgentSyncAt: null,
+    agentsReadConsole: null, agentsReadUntil: null, agentListingStartedAt: null, agentListingReadUntil: null, ...integration,
+  };
   mockDb.select
-    .mockReturnValueOnce(selectReturning([{
-      id: 'int-1', partnerId: 'partner-1', managementUrl: 'https://example.sentinelone.net',
-      apiTokenEncrypted: 'enc', isActive: true, lastSyncAt: null, lastFullAgentSyncAt: null, ...integration,
-    }]))
-    .mockReturnValueOnce(selectReturning([]))
+    .mockReturnValueOnce(selectReturning([row]))
+    // syncAgentsForIntegration locks it and compares the listing state.
+    .mockReturnValueOnce(selectReturning([row]))
     // upsertDiscoveredSites locks the integration row and reads isActive.
     .mockReturnValueOnce(selectReturning([{ isActive: true }]))
     .mockReturnValueOnce(selectReturning([{ s1SiteId: 'site-mapped', orgId: 'org-1' }]))
@@ -163,7 +168,7 @@ describe('#9248 s1Sync marks agents the console no longer returns as absent', ()
     prime({});
     listAgentsMock.mockResolvedValue({ results: [agent('a1')], truncated: false });
     await run();
-    expect(listAgentsMock).toHaveBeenCalledWith(undefined); // full listing, not incremental
+    expect(listAgentsMock).toHaveBeenCalledWith(undefined, 'oldest'); // full listing, not incremental
     expect(absentUpdates()).toHaveLength(1);
     expect(absentUpdates()[0]).toMatchObject({ deviceId: null, infected: false, threatCount: 0 });
     expect(fullStamps()).toHaveLength(1);
@@ -171,7 +176,7 @@ describe('#9248 s1Sync marks agents the console no longer returns as absent', ()
 
   it('a recent full sync keeps the cheap incremental fetch and never marks absent', async () => {
     const since = new Date(Date.now() - 15 * 60_000);
-    prime({ lastSyncAt: since, lastFullAgentSyncAt: new Date(Date.now() - 60 * 60_000) });
+    prime({ lastSyncAt: new Date(), agentsReadConsole: CONSOLE, agentsReadUntil: since, lastFullAgentSyncAt: new Date(Date.now() - 60 * 60_000) });
     listAgentsMock.mockResolvedValue({ results: [agent('a1')], truncated: false });
     await run();
     expect(listAgentsMock).toHaveBeenCalledWith(since);
@@ -180,10 +185,10 @@ describe('#9248 s1Sync marks agents the console no longer returns as absent', ()
   });
 
   it('a stale full sync (older than 6h) triggers a full listing again', async () => {
-    prime({ lastSyncAt: new Date(), lastFullAgentSyncAt: new Date(Date.now() - 7 * 60 * 60_000) });
+    prime({ lastSyncAt: new Date(), agentsReadConsole: CONSOLE, agentsReadUntil: new Date(), lastFullAgentSyncAt: new Date(Date.now() - 7 * 60 * 60_000) });
     listAgentsMock.mockResolvedValue({ results: [agent('a1')], truncated: false });
     await run();
-    expect(listAgentsMock).toHaveBeenCalledWith(undefined);
+    expect(listAgentsMock.mock.calls).toEqual([[undefined, 'oldest']]);
     expect(absentUpdates()).toHaveLength(1);
   });
 

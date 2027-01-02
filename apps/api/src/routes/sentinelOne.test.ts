@@ -763,7 +763,7 @@ describe('sentinel one routes', () => {
       expect(res.status).toBe(201);
       expect((await res.json()).data.id).toBe(INTEGRATION_ID);
       expect(db.insert).not.toHaveBeenCalled();
-      expect(set).toHaveBeenCalledWith(expect.objectContaining({ isActive: true, apiTokenEncrypted: 'enc:new-token' }));
+      expect(set).toHaveBeenCalledWith(expect.objectContaining({ isActive: true, apiTokenEncrypted: 'enc:new-token', agentsReadConsole: null }));
       expect(writeRouteAudit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: 's1.integration.reconnect' }));
       expect(clearS1SiteRegistrationTokens).toHaveBeenCalledWith(
         expect.objectContaining({ scope: 'partner', partnerOrgAccess: 'all' }),

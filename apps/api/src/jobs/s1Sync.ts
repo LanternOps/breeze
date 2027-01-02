@@ -1,5 +1,5 @@
 import { Job, Queue, Worker, type JobsOptions } from 'bullmq';
-import { and, eq, inArray, isNotNull, isNull, notInArray, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 import * as dbModule from '../db';
 import {
   devices,
@@ -88,9 +88,14 @@ interface IntegrationForSync {
   id: string;
   partnerId: string;
   managementUrl: string;
+  apiTokenEncrypted: string | null;
   isActive: boolean;
   lastSyncAt: Date | null;
-  lastFullAgentSyncAt?: Date | null;
+  lastFullAgentSyncAt: Date | null;
+  agentsReadConsole: string | null;
+  agentsReadUntil: Date | null;
+  agentListingStartedAt: Date | null;
+  agentListingReadUntil: Date | null;
 }
 
 interface DeviceCandidates {
@@ -298,16 +303,9 @@ async function addUniqueJob(
   return String(job.id);
 }
 
-async function listActiveIntegrations(): Promise<IntegrationForSync[]> {
+async function listActiveIntegrations(): Promise<Array<Pick<IntegrationForSync, 'id'>>> {
   return db
-    .select({
-      id: s1Integrations.id,
-      partnerId: s1Integrations.partnerId,
-      managementUrl: s1Integrations.managementUrl,
-      isActive: s1Integrations.isActive,
-      lastSyncAt: s1Integrations.lastSyncAt,
-      lastFullAgentSyncAt: s1Integrations.lastFullAgentSyncAt
-    })
+    .select({ id: s1Integrations.id })
     .from(s1Integrations)
     .where(eq(s1Integrations.isActive, true));
 }
@@ -376,18 +374,25 @@ export async function mapSiteOrgIds(integrationId: string): Promise<Map<string, 
 
 /**
  * Lock the integration row until the current transaction ends and return
- * whether it is active (null when it does not exist). NO KEY UPDATE, not
+ * its state (null when it does not exist). NO KEY UPDATE, not
  * SHARE: the sync later updates this row (lastFullAgentSyncAt) in the same
  * transaction, and upgrading a share lock while a disconnect waits could
  * deadlock.
  */
-async function lockIntegrationRow(integrationId: string): Promise<boolean | null> {
+async function lockIntegrationRow(integrationId: string) {
   const [row] = await db
-    .select({ isActive: s1Integrations.isActive })
+    .select({
+      isActive: s1Integrations.isActive,
+      managementUrl: s1Integrations.managementUrl,
+      apiTokenEncrypted: s1Integrations.apiTokenEncrypted,
+      agentsReadConsole: s1Integrations.agentsReadConsole,
+      agentListingStartedAt: s1Integrations.agentListingStartedAt,
+      agentListingReadUntil: s1Integrations.agentListingReadUntil
+    })
     .from(s1Integrations)
     .where(eq(s1Integrations.id, integrationId))
     .for('no key update');
-  return row ? row.isActive : null;
+  return row ?? null;
 }
 
 /**
@@ -409,7 +414,7 @@ export async function upsertDiscoveredSites(params: {
   // clears it, or has already committed and no token is written (#12691).
   // The sync already holds this lock in the same transaction (see
   // syncAgentsForIntegration), so this adds no new wait; the read decides storeTokens.
-  const storeTokens = (await lockIntegrationRow(params.integrationId)) === true;
+  const storeTokens = (await lockIntegrationRow(params.integrationId))?.isActive === true;
 
   const now = new Date();
   const values = params.sites.map((site) => ({
@@ -578,21 +583,39 @@ async function mapDeviceCandidatesByOrg(orgIds: string[]): Promise<Map<string, D
   return byOrg;
 }
 
+/** The full agent listing this run reads on with or starts; null = none is due. */
+function agentListingToRead(integration: IntegrationForSync, now: Date): { startedAt: Date; from: Date | null } | null {
+  const sameConsole = integration.agentsReadConsole === integration.managementUrl;
+  if (sameConsole && integration.agentListingStartedAt) {
+    return { startedAt: integration.agentListingStartedAt, from: integration.agentListingReadUntil };
+  }
+  const due =
+    !sameConsole ||
+    !integration.lastFullAgentSyncAt ||
+    now.getTime() - integration.lastFullAgentSyncAt.getTime() >= S1_FULL_AGENT_LISTING_EVERY_MS;
+  return due ? { startedAt: now, from: null } : null;
+}
+
 async function syncAgentsForIntegration(
   integration: IntegrationForSync,
   client: SentinelOneClient
 ): Promise<{ fetched: number; upserted: number; skipped: number; truncated: boolean }> {
   // Phase 1 — fetch agents from SentinelOne with NO DB context held (#1896).
   // The HTTP round-trip must not pin a pooled connection in an open transaction.
-  // Incremental fetches (updatedAt >= lastSyncAt) cannot show which agents are gone,
-  // so a full listing runs periodically; only a complete one may mark absentees (#9248).
-  const fullListing =
-    !integration.lastSyncAt ||
-    !integration.lastFullAgentSyncAt ||
-    Date.now() - integration.lastFullAgentSyncAt.getTime() >= S1_FULL_AGENT_LISTING_EVERY_MS;
-  const agentResult = await dbModule.runOutsideDbContext(() =>
-    client.listAgents(fullListing ? undefined : integration.lastSyncAt ?? undefined)
-  );
+  // Reading the changes cannot show which agents are gone, so a full listing runs
+  // periodically; only a complete one may mark absentees (#9248). It goes on over
+  // several runs when the page limit cuts it off (#16037), and those runs read the
+  // latest changes too, so the agents behind its position do not wait for it.
+  const startedAt = new Date();
+  const listing = agentListingToRead(integration, startedAt);
+  const changedSince = integration.agentsReadConsole === integration.managementUrl ? integration.agentsReadUntil : null;
+  const listed = listing
+    ? await dbModule.runOutsideDbContext(() => client.listAgents(listing.from ?? undefined, 'oldest'))
+    : null;
+  const changes = changedSince && (!listed || listed.truncated)
+    ? await dbModule.runOutsideDbContext(() => client.listAgents(changedSince))
+    : null;
+  const truncated = Boolean(listed?.truncated || changes?.truncated);
   // Site registration tokens are an additive capability (deploy-time enrollment);
   // a failure here (e.g. the API token lacks sites:read) must NOT abort the core
   // agent/threat sync. Degrade to no tokens this run — the COALESCE upsert preserves
@@ -605,7 +628,11 @@ async function syncAgentsForIntegration(
     console.error('[s1-sync] listSites failed; continuing agent sync without token refresh:', error);
     captureException(error instanceof Error ? error : new Error(String(error)));
   }
-  const fetchedAgents = agentResult.results;
+  // Once each, the later answer: an agent that changes while the pages are read moves
+  // on in the list, and one upsert cannot write the same row twice.
+  const fetchedAgents = [...new Map(
+    [...(listed?.results ?? []), ...(changes?.results ?? [])].map((agent) => [agent.id, agent])
+  ).values()];
 
   // Phase 2 — all reconcile/mapping/upsert DB work runs in ONE short context.
   return runWithSystemDbAccess(async () => {
@@ -614,7 +641,8 @@ async function syncAgentsForIntegration(
   // other order here deadlocked against it (#12691). The fetches above are
   // done, so the lock is never held across a call to SentinelOne.
   // upsertDiscoveredSites reads the state again under this lock.
-  await lockIntegrationRow(integration.id);
+  const current = await lockIntegrationRow(integration.id);
+  const listedAt = new Date();
   // Derive distinct sites from the fetched agent list (skip agents with no siteId).
   const siteCountMap = new Map<string, { siteName: string | null; count: number }>();
   for (const agent of fetchedAgents) {
@@ -670,15 +698,18 @@ async function syncAgentsForIntegration(
       threatCount: number;
       policyName: string | null;
       lastSeenAt: Date | null;
+      lastListedAt: Date;
       metadata: Record<string, unknown>;
       updatedAt: Date;
     }> = [];
+    const skippedIds: string[] = [];
 
     for (const agent of batch) {
       // Resolve the agent to an org via its stable siteId (no fallback default org).
       const target = resolveAgentSyncTargetById(agent, siteOrgIds, candidatesByOrg);
       if (!target) {
         skipped += 1;
+        skippedIds.push(agent.id);
         continue;
       }
       const threatCount = Number(agent.activeThreats ?? 0);
@@ -692,6 +723,7 @@ async function syncAgentsForIntegration(
         threatCount: Number.isFinite(threatCount) ? Math.max(0, Math.round(threatCount)) : 0,
         policyName: agent.policyName ?? null,
         lastSeenAt: toDateOrNull(agent.lastSeen),
+        lastListedAt: listedAt,
         metadata: {
           uuid: agent.uuid ?? null,
           computerName: agent.computerName ?? null,
@@ -701,6 +733,14 @@ async function syncAgentsForIntegration(
         },
         updatedAt: new Date()
       });
+    }
+
+    // An agent stored before its site lost the mapping is still on the console.
+    if (skippedIds.length > 0) {
+      await db
+        .update(s1Agents)
+        .set({ lastListedAt: listedAt })
+        .where(and(eq(s1Agents.integrationId, integration.id), inArray(s1Agents.s1AgentId, skippedIds)));
     }
 
     if (values.length === 0) continue;
@@ -719,6 +759,7 @@ async function syncAgentsForIntegration(
           threatCount: sql`excluded.threat_count`,
           policyName: sql`excluded.policy_name`,
           lastSeenAt: sql`excluded.last_seen_at`,
+          lastListedAt: sql`excluded.last_listed_at`,
           metadata: sql`excluded.metadata`,
           updatedAt: sql`excluded.updated_at`
         }
@@ -728,12 +769,43 @@ async function syncAgentsForIntegration(
     upserted += inserted.length;
   }
 
-  // Mark absent: only after a complete (non-truncated) full listing. An empty listing
-  // is not trusted (revoked scope / wrong console would otherwise mark everything).
-  if (fullListing && !agentResult.truncated) {
-    // The id list is a bound NOT IN; stay under the driver's parameter cap.
-    if (fetchedAgents.length > 0 && fetchedAgents.length <= 50_000) {
-      const returnedIds = fetchedAgents.map((a) => a.id);
+  // Only onto the state this run read from: another run may have moved the listing on,
+  // and a disconnect, another console or another token makes this answer say nothing about
+  // the next one.
+  const currentListing = current?.agentsReadConsole === integration.managementUrl ? current : null;
+  const sameTime = (a: Date | null | undefined, b: Date | null | undefined) => (a?.getTime() ?? null) === (b?.getTime() ?? null);
+  const resumed = integration.agentsReadConsole === integration.managementUrl ? integration : null;
+  const unchanged = current?.isActive === true
+    && current.managementUrl === integration.managementUrl
+    && current.apiTokenEncrypted === integration.apiTokenEncrypted
+    && sameTime(currentListing?.agentListingStartedAt, resumed?.agentListingStartedAt)
+    && sameTime(currentListing?.agentListingReadUntil, resumed?.agentListingReadUntil);
+  if (unchanged) {
+    const position: Partial<typeof s1Integrations.$inferInsert> = {
+      agentsReadConsole: integration.managementUrl,
+      agentsReadUntil: new Date(startedAt.getTime() - S1_CLOCK_MARGIN_MS)
+    };
+    if (listing && listed?.truncated) {
+      const readUntil = lastChange(listed.results);
+      const movesOn = readUntil !== null && (!listing.from || readUntil > listing.from);
+      if (!movesOn) {
+        console.warn(`[S1SyncJob] Agent listing of integration ${integration.id} was cut off without getting further; the warning of SentinelOneClient names the cause`);
+      }
+      position.agentListingStartedAt = listing.startedAt;
+      position.agentListingReadUntil = movesOn ? readUntil : listing.from;
+    } else if (listing && listed?.results.length === 0) {
+      // An empty answer is not trusted (revoked scope / wrong console would otherwise mark
+      // everything), also not in the middle of a listing: a read that goes on starts at the
+      // last agent it got, so that one should be there. List from the beginning again.
+      if (listing.from) console.warn(`[S1SyncJob] Agent listing of integration ${integration.id} came back empty where agents were left; it starts again`);
+      position.agentListingStartedAt = startedAt;
+      position.agentListingReadUntil = null;
+    } else if (listing && listed) {
+      // The end of the list. Reaching the listing's own start would not be enough: an
+      // agent that changed before its turn came is behind it, and not gone.
+      position.agentListingStartedAt = null;
+      position.agentListingReadUntil = null;
+      position.lastFullAgentSyncAt = new Date();
       await db
         .update(s1Agents)
         // Also unlink/clear so every other s1_agents reader (posture evidence, device
@@ -743,20 +815,17 @@ async function syncAgentsForIntegration(
         .where(and(
           eq(s1Agents.integrationId, integration.id),
           sql`${s1Agents.status} IS DISTINCT FROM ${S1_AGENT_STATUS_ABSENT}`,
-          notInArray(s1Agents.s1AgentId, returnedIds)
+          or(isNull(s1Agents.lastListedAt), lt(s1Agents.lastListedAt, listing.startedAt))
         ));
-      await db
-        .update(s1Integrations)
-        .set({ lastFullAgentSyncAt: new Date() })
-        .where(eq(s1Integrations.id, integration.id));
     }
+    await db.update(s1Integrations).set(position).where(eq(s1Integrations.id, integration.id));
   }
 
     return {
       fetched: fetchedAgents.length,
       upserted,
       skipped,
-      truncated: agentResult.truncated
+      truncated
     };
   });
 }
@@ -1069,10 +1138,10 @@ async function syncThreatsForIntegration(
   };
 }
 
-/** The newest change date in the list, null when no threat has one. */
-function lastChange(threats: S1Threat[]): Date | null {
-  return threats.reduce<Date | null>((last, threat) => {
-    const changedAt = toDateOrNull(threat.updatedAt);
+/** The newest change date in the list, null when no record has one. */
+function lastChange(records: Array<{ updatedAt: string | null }>): Date | null {
+  return records.reduce<Date | null>((last, record) => {
+    const changedAt = toDateOrNull(record.updatedAt);
     return changedAt && (!last || changedAt > last) ? changedAt : last;
   }, null);
 }
@@ -1096,7 +1165,11 @@ export async function processSyncIntegration(data: SyncIntegrationJobData) {
         apiTokenEncrypted: s1Integrations.apiTokenEncrypted,
         isActive: s1Integrations.isActive,
         lastSyncAt: s1Integrations.lastSyncAt,
-        lastFullAgentSyncAt: s1Integrations.lastFullAgentSyncAt
+        lastFullAgentSyncAt: s1Integrations.lastFullAgentSyncAt,
+        agentsReadConsole: s1Integrations.agentsReadConsole,
+        agentsReadUntil: s1Integrations.agentsReadUntil,
+        agentListingStartedAt: s1Integrations.agentListingStartedAt,
+        agentListingReadUntil: s1Integrations.agentListingReadUntil
       })
       .from(s1Integrations)
       .where(eq(s1Integrations.id, data.integrationId))
