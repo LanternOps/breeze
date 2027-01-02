@@ -313,6 +313,7 @@ export default function ApplyDrawer({ open, onClose, reportRunId, approvalBase, 
                           type="checkbox"
                           checked={accepted.has(d.policyId)}
                           onChange={() => toggleAccepted(d.policyId)}
+                          aria-label={t("drawer.acceptDisplacementOf", { name: d.policyName })}
                           data-testid={`fleet-design-apply-drawer-accept-${d.policyId}`}
                         />
                         {t("drawer.acceptDisplacement")}

@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FleetDesignApplyPreview, FleetDesignApplyResult, FleetDesignOutcome, FleetDesignRollbackResult } from '@breeze/shared';
 import ApplyDrawer from './ApplyDrawer';
@@ -324,5 +325,27 @@ describe('ApplyDrawer', () => {
     fireEvent.click(screen.getByTestId('fleet-design-apply-drawer-confirm'));
 
     await waitFor(() => expect(screen.getByTestId('fleet-design-apply-drawer-scripts-write-required')).toBeTruthy());
+  });
+
+  it('names the policy on each box that accepts a displacement', async () => {
+    previewApplyMock.mockResolvedValue(jsonResponse({
+      ...EMPTY_PREVIEW,
+      policies: [{
+        functionKey: 'workstation', policyName: 'Fleet Design: Workstation', watchCount: 1, ruleCount: 0,
+        displaces: [
+          { policyId: 'policy-a', policyName: 'Existing Monitors A', featureType: 'monitors', deviceCount: 4 },
+          { policyId: 'policy-b', policyName: 'Existing Monitors B', featureType: 'monitors', deviceCount: 4 },
+        ],
+      }],
+    }));
+    render(<ApplyDrawer open reportRunId="run-1" approvalBase={{ ...EMPTY_BASE, functions: ['workstation'] }} onClose={vi.fn()} onApplied={vi.fn()} />);
+    const user = userEvent.setup();
+    const second = await screen.findByRole('checkbox', { name: 'Accept displacement: Existing Monitors B' });
+    screen.getByRole('checkbox', { name: 'Accept displacement: Existing Monitors A' }).focus();
+    await user.tab();
+    expect(second).toHaveFocus();
+    await user.keyboard(' ');
+    expect(second).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Accept displacement: Existing Monitors A' })).not.toBeChecked();
   });
 });

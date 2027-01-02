@@ -126,6 +126,7 @@
     "displaces": "Sostituisce",
     "displacesCount": "{{count}} dispositivi",
     "acceptDisplacement": "Accetta sostituzione",
+    "acceptDisplacementOf": "Accetta sostituzione: {{name}}",
     "roleCorrections": "Correzioni di ruolo",
     "billingWarning": "Le modifiche di ruolo possono incidere sulla fatturazione.",
     "alreadyApplied": "Già applicato",

@@ -20,7 +20,6 @@ components/billing/quotes/Pax8ProductLookup.tsx Pax8ProductLookup field 3
 components/billing/quotes/QuoteBlockContentForms.tsx CalloutBlockFields field 1
 components/billing/quotes/QuoteBlockContentForms.tsx TableBlockFields field 2
 components/billing/quotes/QuoteEditor.tsx QuoteEditor field 5
-components/clientAi/PolicyEditor.tsx PolicyEditor field 3
 components/configurationPolicies/featureTabs/AutomationTab.tsx AutomationTab control 1
 components/configurationPolicies/featureTabs/AutomationTab.tsx AutomationTab field 5
 components/configurationPolicies/featureTabs/BackupDestinationSection.tsx BackupDestinationSection field 8

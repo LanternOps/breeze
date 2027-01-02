@@ -126,6 +126,7 @@
     "displaces": "Desloca",
     "displacesCount": "{{count}} dispositivos",
     "acceptDisplacement": "Aceitar deslocamento",
+    "acceptDisplacementOf": "Aceitar deslocamento: {{name}}",
     "roleCorrections": "Correções de função",
     "billingWarning": "Alterações de função podem afetar a cobrança.",
     "alreadyApplied": "Já aplicado",

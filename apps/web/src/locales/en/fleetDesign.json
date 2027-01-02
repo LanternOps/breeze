@@ -126,6 +126,7 @@
     "displaces": "Displaces",
     "displacesCount": "{{count}} devices",
     "acceptDisplacement": "Accept displacement",
+    "acceptDisplacementOf": "Accept displacement: {{name}}",
     "roleCorrections": "Role corrections",
     "billingWarning": "Role changes can affect billing.",
     "alreadyApplied": "Already applied",
