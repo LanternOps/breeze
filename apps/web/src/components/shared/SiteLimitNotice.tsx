@@ -12,6 +12,7 @@ const TEXT = {
   promptTemplates: 'shared.siteLimitNotice.promptTemplates',
   aiAgents: 'shared.siteLimitNotice.aiAgents',
   scriptAuthoring: 'shared.siteLimitNotice.scriptAuthoring',
+  identityRecipes: 'shared.siteLimitNotice.identityRecipes',
   aiDataPolicy: 'shared.siteLimitNotice.aiDataPolicy',
   googleWorkspace: 'shared.siteLimitNotice.googleWorkspace',
   microsoft365: 'shared.siteLimitNotice.microsoft365',

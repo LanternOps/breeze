@@ -13,7 +13,7 @@ import { clearTicketComposerDrafts } from '../../lib/ticketComposerDrafts';
 // tickets:manage-gated; most tests run without it, delete tests opt in.
 type Perm = { resource: string; action: string };
 /** What a technician may do; a case with fewer or more sets its own. */
-const TECHNICIAN: Perm[] = [{ resource: 'tickets', action: 'write' }, { resource: 'organizations', action: 'write' }, { resource: 'time_entries', action: 'write' }];
+const TECHNICIAN: Perm[] = [{ resource: 'tickets', action: 'write' }, { resource: 'organizations', action: 'read' }, { resource: 'organizations', action: 'write' }, { resource: 'time_entries', action: 'write' }];
 const authState = vi.hoisted(() => ({ permissions: [] as Perm[], accessToken: null as string | null }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),

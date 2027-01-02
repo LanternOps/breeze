@@ -85,6 +85,7 @@ describe('OffboardPersonLauncher', () => {
   it.each([
     ['ai_agents:write is missing', [{ resource: 'organizations', action: '*' }, { resource: 'ai_agents', action: 'read' }]],
     ['organizations:write is missing', [{ resource: 'organizations', action: 'read' }, { resource: 'ai_agents', action: 'write' }]],
+    ['organizations:read is missing', [{ resource: 'organizations', action: 'write' }, { resource: 'ai_agents', action: 'write' }]],
   ])('is hidden, and reads no Library, for a role that may not start it: %s', async (_what, permissions) => {
     viewer.permissions = permissions;
     routes({ flag: true, workflows: [workflow('ready')] });

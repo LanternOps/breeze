@@ -9,6 +9,11 @@ vi.mock('../../stores/auth', () => ({
   useAuthStore: (sel: (s: { user: { id: string; permissions: unknown; canManagePartnerWide: boolean } }) => unknown) =>
     sel({ user: { id: 'u1', permissions: viewerPermissions, canManagePartnerWide: managesPartnerWide } }),
 }));
+const site = vi.hoisted(() => ({ limit: 'none' as 'unknown' | 'none' | 'limited' }));
+vi.mock('@/lib/siteLimit', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/siteLimit')>()),
+  useSiteLimit: () => site.limit,
+}));
 const showToast = vi.fn();
 vi.mock('../shared/Toast', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../shared/Toast')>();
@@ -309,17 +314,37 @@ describe('RecipeCard — identity_onboarding (W07 R2b)', () => {
 });
 
 describe('RecipeCard for somebody who may only read', () => {
-  afterEach(() => { viewerPermissions = [{ resource: '*', action: '*' }]; managesPartnerWide = true; });
+  afterEach(() => { viewerPermissions = [{ resource: '*', action: '*' }]; managesPartnerWide = true; site.limit = 'none'; });
 
   it.each([
     ['only read', [{ resource: 'ai_agents', action: 'read' }]],
     ['write AI agents but not organizations', [{ resource: 'ai_agents', action: 'write' }]],
+    ['write organizations but not read them', [{ resource: 'ai_agents', action: 'write' }, { resource: 'organizations', action: 'write' }]],
   ])('offers no start to somebody who may %s, and names no other place to start it', (_what, permissions) => {
     viewerPermissions = permissions;
     render(<RecipeCard workflow={workflow()} onStart={vi.fn()} />);
     expect(screen.getByTestId('recipe-readiness-identity_offboarding')).toHaveTextContent('Ready');
     expect(screen.queryByTestId('recipe-start-identity_offboarding')).toBeNull();
     expect(screen.queryByText(/Start this recipe from a device/)).toBeNull();
+    expect(screen.getByTestId('start-recipe-not-allowed')).toHaveTextContent('Missing permissions:');
+  });
+
+  it('says to a person who is limited to some sites why there is no start', () => {
+    site.limit = 'limited';
+    render(<RecipeCard workflow={workflow()} onStart={vi.fn()} />);
+    expect(screen.queryByTestId('recipe-start-identity_offboarding')).toBeNull();
+    expect(screen.getByTestId('site-limit-notice')).toHaveTextContent('so you cannot start them');
+  });
+
+  it('says nothing where the recipe does start, nor while the permissions are not known', () => {
+    const { unmount } = render(<RecipeCard workflow={workflow()} onStart={vi.fn()} />);
+    expect(screen.getByTestId('recipe-start-identity_offboarding')).toBeInTheDocument();
+    expect(screen.queryByTestId('start-recipe-not-allowed')).toBeNull();
+    unmount();
+    viewerPermissions = undefined;
+    render(<RecipeCard workflow={workflow()} onStart={vi.fn()} />);
+    expect(screen.queryByTestId('recipe-start-identity_offboarding')).toBeNull();
+    expect(screen.queryByTestId('start-recipe-not-allowed')).toBeNull();
   });
 
   it('shows which tools are missing, without the button that allows them', () => {

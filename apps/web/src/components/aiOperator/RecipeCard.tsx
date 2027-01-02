@@ -22,7 +22,7 @@ import { showToast } from '../shared/Toast';
 import { addToolsToAgent, fetchAgentSummary } from '@/lib/api/aiOperatorWorkflows';
 import { useAuthStore } from '../../stores/auth';
 import { effectToolLabel } from './operatorTaskLabels';
-import { useMayStartIdentityRecipe } from './StartRecipeForm';
+import { RecipeStartNotAllowed, useMayStartIdentityRecipe } from './StartRecipeForm';
 
 export interface RecipeCardProps {
   workflow: AiOperatorWorkflowDto;
@@ -345,6 +345,7 @@ export default function RecipeCard({ workflow, onStart, onChanged }: RecipeCardP
         ) : (
           <StartElsewhere />
         )}
+        {start && onStart && !mayStart && <div className="text-xs text-muted-foreground"><RecipeStartNotAllowed /></div>}
         {unavailable && start && mayStart && (
           <p data-testid={`recipe-unavailable-reason-${key}`} className="mt-1 text-xs text-muted-foreground">
             {unavailableReason(t, workflow)}
