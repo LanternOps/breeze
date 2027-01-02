@@ -1,7 +1,7 @@
 // What the list of network checks asks for, offers and links to. Written against
 // the page's own table, and unchanged by the move to the shared list.
 import '@/lib/i18n';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { navigateTo } from '@/lib/navigation';
 import { PALETTE_VIEWS } from '@/lib/palettePages';
@@ -73,12 +73,22 @@ describe('the list of network checks', () => {
     expect(await screen.findByRole('dialog')).toHaveTextContent('10.0.0.1');
   });
 
-  it('starts a new check in the monitor editor, with the asset of the list', async () => {
-    const { unmount } = render(<NetworkMonitorList />);
+  it('leaves the new check to the head of the page, so there is one button for it', async () => {
+    render(<MonitoringPage />);
     await screen.findAllByText('Gateway');
+    expect(screen.getAllByRole('button', { name: 'New check' })).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: 'New check' }));
     expect(navigateTo).toHaveBeenLastCalledWith('/alerts/monitors/new#kind=network_check');
-    unmount();
+  });
+
+  it('keeps its own way to a new check where there is none yet', async () => {
+    fetchMock.mockImplementation(async () => new Response(JSON.stringify({ data: [], total: 0 })));
+    render(<NetworkMonitorList />);
+    fireEvent.click(within(await screen.findByTestId('network-monitors-empty')).getByRole('button'));
+    expect(navigateTo).toHaveBeenLastCalledWith('/alerts/monitors/new#kind=network_check');
+  });
+
+  it('starts a new check in the monitor editor, with the asset of the list', async () => {
     render(<NetworkMonitorList assetId="asset 1" />);
     await screen.findAllByText('Gateway');
     fireEvent.click(screen.getByRole('button', { name: 'New check' }));

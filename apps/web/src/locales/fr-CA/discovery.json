@@ -157,7 +157,8 @@
       "cron": "Calendrier de Cron",
       "cronValue": "Cron : {{cron}}",
       "daily": "Chaque jour à {{time}}",
-      "everyHours": "Toutes les {{count}} heures",
+      "everyHours_one": "Toutes les heures",
+      "everyHours_other": "Toutes les {{count}} heures",
       "everyMinutes": "Toutes les {{count}} min",
       "interval": "Calendrier des intervalles",
       "manual": "Manuel",
@@ -254,7 +255,8 @@
       "scanAgent": "Agent d'analyse"
     },
     "options": {
-      "everyHours": "Toutes les {{count}} heures",
+      "everyHours_one": "Toutes les heures",
+      "everyHours_other": "Toutes les {{count}} heures",
       "selectSite": "Sélectionnez un site...",
       "automaticAgent": "Automatique (privilégier un agent sur ces sous-réseaux)",
       "agentOffline": "{{name}} (hors ligne)",
@@ -590,7 +592,8 @@
     "oneBaseline": "Changements d’une seule base",
     "beingRead": "Les événements de ce filtre sont en cours de chargement",
     "messages": {
-      "acknowledgedCount": "Événement(s) {{count}} reconnu(s).",
+      "acknowledgedCount_one": "{{count}} événement acquitté.",
+      "acknowledgedCount_other": "{{count}} événements acquittés.",
       "deviceLinked": "Appareil lié.",
       "eventAcknowledged": "Événement confirmé."
     },

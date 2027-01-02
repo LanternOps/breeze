@@ -148,7 +148,12 @@ export default function MonitorDevicesList({ monitorId, devices, hasMore, orgId,
     ];
   }, [t, stateOf, recurrenceThreshold]);
   const defaultColumns = useMemo(
-    () => ['hostname', ...extraColumns.map((column) => column.id), ...(withFacts ? ['status', 'os', ...(showsOwner ? ['organization'] : []), 'site'] : [])],
+    () => {
+      const [state, ...rest] = extraColumns.map((column) => column.id);
+      if (!withFacts) return ['hostname', state!, ...rest];
+      // The two states side by side: further right the action of the row lies over the device's own.
+      return ['hostname', state!, 'status', ...rest, 'os', ...(showsOwner ? ['organization'] : []), 'site'];
+    },
     [extraColumns, withFacts, showsOwner],
   );
   const unavailableColumns = useMemo<ListColumn<DeviceRow>[]>(() => [

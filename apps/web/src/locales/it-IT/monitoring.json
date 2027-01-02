@@ -618,7 +618,7 @@
   "activity": {
     "title": "Attività",
     "columns": {
-      "state": "Stato",
+      "state": "Stato del monitor",
       "openSince": "Aperto da",
       "episodesInWindow": "Episodi nella finestra",
       "escalated": "Escalato",

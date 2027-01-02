@@ -197,6 +197,15 @@ describe('networkPrinterFleet service', () => {
     expect(row('Paused HP').supplies).toHaveLength(1);
   });
 
+  it('says paused of an enrollment that was paused before any data came, and counts it as not monitored', async () => {
+    const site = await createSite({ orgId, name: 'Annex' });
+    await enroll(orgId, await asset(orgId, site.id, 'Silent HP'), { active: false });
+    const now = await asAcme(() => loadPrinterFleet(scopeFor([orgId])));
+    expect(now.printers.find((p) => p.name === 'Silent HP')).toMatchObject({ state: 'not_monitored', stateReason: 'paused', supplies: [] });
+    expect(now.printers.find((p) => p.name === 'Epson')).toMatchObject({ state: 'not_monitored', stateReason: null });
+    expect(now.summary.notMonitored).toBe(fleet.summary.notMonitored + 1);
+  });
+
   it('includes a device typed unknown once it has printer data, and omits a dismissed printer', async () => {
     expect(names()).toContain('Canon MFP');
     expect(names()).not.toContain('Dismissed');

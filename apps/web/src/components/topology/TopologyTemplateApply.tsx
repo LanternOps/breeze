@@ -7,8 +7,12 @@ import { topologyRead } from './topologyApi';
 import { topologyConfigurationApi } from './topologyConfigurationApi';
 import { randomUuid } from '@/lib/randomUuid';
 import { formatTime } from '../../lib/dateTimeFormat';
+import { useOrgStore } from '../../stores/orgStore';
 export default function TopologyTemplateApply({ request, canApply, recurringAvailable = false, onComplete }: { request: TopologyTemplatePreviewRequest; canApply: boolean; recurringAvailable?: boolean; onComplete: () => void }) {
   const { t } = useTranslation('topology');
+  const sites = useOrgStore((state) => state.sites);
+  const nameOf = (siteId: string) => sites.find((site) => site.id === siteId)?.name;
+  const unnamed = (siteId: string) => `${t('site')} ${siteId.slice(0, 8)}`;
   const [preview, setPreview] = useState<TopologyTemplatePreview>(), [operation, setOperation] = useState<TopologyTemplateApplication>(), [busy, setBusy] = useState(false), [expired, setExpired] = useState(false);
   const [applyKey, setApplyKey] = useState('');
   const requestKey = JSON.stringify(request);
@@ -58,11 +62,11 @@ export default function TopologyTemplateApply({ request, canApply, recurringAvai
     {preview && <div data-testid="topology-template-diff" className="space-y-3 border-t pt-3">
       <h4 className="font-medium">{t('reviewChanges')}</h4>
       <p className="text-sm">{t('previewExpiry', { time: formatTime(preview.expiresAt) })}</p>
-      {preview.sites.map((site) => <div key={site.siteId} className="text-sm"><p>{t('site')}: {site.siteId} · {t('revision')}: {site.expectedBindingRevision}</p><ul className="list-inside list-disc">{site.effects.map((effect, index) => <li key={index}>{effect.field}: {effect.action} · {effect.capability}{effect.reason ? ` · ${effect.reason}` : ''}</li>)}</ul>{site.errors.map((error, index) => <p role="alert" className="text-destructive" key={index}>{error.code}{error.field ? `: ${error.field}` : ''}</p>)}</div>)}
+      {preview.sites.map((site) => <div key={site.siteId} className="text-sm"><p>{nameOf(site.siteId) ? `${t('site')}: ${nameOf(site.siteId)}` : unnamed(site.siteId)} · {t('revision')}: {site.expectedBindingRevision}</p><ul className="list-inside list-disc">{site.effects.map((effect, index) => <li key={index}>{effect.field}: {effect.action} · {effect.capability}{effect.reason ? ` · ${effect.reason}` : ''}</li>)}</ul>{site.errors.map((error, index) => <p role="alert" className="text-destructive" key={index}>{error.code}{error.field ? `: ${error.field}` : ''}</p>)}</div>)}
       {previewExpired && <p role="alert">{t('previewExpired')}</p>}
       <button data-testid="topology-template-apply" className="rounded bg-primary px-3 py-2 text-primary-foreground disabled:opacity-50" disabled={busy || previewExpired || !canApply || preview.sites.some((site) => site.errors.length > 0) || !!operation} onClick={() => void apply()}>{t('applyReviewed')}</button>
     </div>}
-    {operation && <div data-testid="topology-template-status" role="status"><p>{operation.state}</p>{operation.sites.map((site) => <p key={site.siteId}>{site.siteId}: {site.state}{site.code ? ` · ${site.code}` : ''}</p>)}</div>}
+    {operation && <div data-testid="topology-template-status" role="status"><p>{operation.state}</p>{operation.sites.map((site) => <p key={site.siteId}>{nameOf(site.siteId) || unnamed(site.siteId)}: {site.state}{site.code ? ` · ${site.code}` : ''}</p>)}</div>}
     <p data-testid="topology-recurring-capability" className="text-sm text-muted-foreground">{recurringAvailable ? t('recurringAvailable') : t('recurringUnavailable')}</p>
     {!recurringAvailable && <button data-testid="topology-enable-recurring" disabled className="rounded border px-3 py-2 opacity-50">{t('enableRecurring')}</button>}
   </div>;

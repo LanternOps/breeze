@@ -143,6 +143,7 @@ describe('the columns of each page', () => {
       printerRow({ assetId: 'p-crit', name: 'Beta', state: 'critical', supplies: [supply({ percent: 4, runsOutInDays: 3 })] }),
       printerRow({ assetId: 'p-paused', name: 'Gamma', state: 'not_reporting', stateReason: 'paused' }),
       printerRow({ assetId: 'p-new', name: 'Delta', state: 'not_monitored', supplies: [] }),
+      printerRow({ assetId: 'p-silent', name: 'Epsilon', state: 'not_monitored', stateReason: 'paused', supplies: [] }),
     ]);
     const props = {
       page: 'printers', listId: 'network-assets.printers', bulk: false, defaultSort: { key: 'supplies', dir: 'asc' }, legacySortKeys: {},
@@ -153,8 +154,8 @@ describe('the columns of each page', () => {
       const onSortedRows = vi.fn();
       show('', { ...props, onSortedRows });
       expect(await headers()).toEqual(['Name', 'Site', 'Supplies', 'Lowest supply', 'Runs out', 'Pages in 30 days', 'Last reading']);
-      expect(rowIds()).toEqual(['p-crit', 'p-paused', 'p-ok', 'p-new']);
-      expect(onSortedRows.mock.calls.at(-1)![0].map((r: NetworkAssetListRow) => r.id)).toEqual(['p-crit', 'p-paused', 'p-ok', 'p-new']);
+      expect(rowIds()).toEqual(['p-crit', 'p-paused', 'p-ok', 'p-new', 'p-silent']);
+      expect(onSortedRows.mock.calls.at(-1)![0].map((r: NetworkAssetListRow) => r.id)).toEqual(['p-crit', 'p-paused', 'p-ok', 'p-new', 'p-silent']);
       expect(screen.queryAllByRole('checkbox')).toEqual([]);
     });
 
@@ -171,6 +172,8 @@ describe('the columns of each page', () => {
       expect(await items('p-ok')).toEqual(['open', 'web-ui', 'settings', 'pause']);
       expect(await items('p-paused')).toEqual(['open', 'web-ui', 'settings', 'resume']);
       expect(await items('p-new')).toEqual(['open', 'web-ui', 'settings']);
+      // Paused before it ever reported.
+      expect(await items('p-silent')).toEqual(['open', 'web-ui', 'settings', 'resume']);
     });
 
     it('says in the cells that the supply history could not be read', async () => {

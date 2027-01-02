@@ -618,7 +618,7 @@
   "activity": {
     "title": "Etkinlik",
     "columns": {
-      "state": "Durum",
+      "state": "İzleyici durumu",
       "openSince": "Şu zamandan beri açık",
       "episodesInWindow": "Pencere içindeki olaylar",
       "escalated": "Yükseltildi",

@@ -1,4 +1,4 @@
-import '@/lib/i18n';
+import { i18n, loadLocale } from '@/lib/i18n';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -97,6 +97,19 @@ describe('the devices of a monitor are the shared device list (#14958)', () => {
     expect(table.getByText('Offline')).toBeInTheDocument();
     expect(table.getAllByText('Warehouse')).toHaveLength(2);
     expect(table.getByRole('link', { name: 'Open policy' })).toHaveAttribute('href', '/configuration-policies/cp-1');
+  });
+
+  it('the status of the device stands beside the state of the monitor, before what the action of the row may cover', async () => {
+    const table = within(await openSettled());
+    const heads = table.getAllByRole('columnheader').map((th) => th.textContent!.trim());
+    expect(heads.slice(heads.indexOf('State'), heads.indexOf('State') + 3)).toEqual(['State', 'Status', 'Open since']);
+    expect(heads.filter((head) => head === 'Status')).toHaveLength(1);
+  });
+
+  it.each(['en', 'de-DE', 'es-419', 'fr-CA', 'fr-FR', 'it-IT', 'pt-BR', 'tr-TR'] as const)('names the two states apart in %s', async (locale) => {
+    await loadLocale(locale);
+    const t = i18n.getFixedT(locale);
+    expect(t('monitoring:activity.columns.state')).not.toBe(t('devices:deviceList.tableColumns.status'));
   });
 
   it('devices in breach come first', async () => {

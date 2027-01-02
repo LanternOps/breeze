@@ -157,7 +157,8 @@
       "cron": "Cron programı",
       "cronValue": "Cron ifadesi: {{cron}}",
       "daily": "Her gün {{time}} saatinde",
-      "everyHours": "Her {{count}} saatte bir",
+      "everyHours_one": "Saatte bir",
+      "everyHours_other": "Her {{count}} saatte bir",
       "everyMinutes": "Her {{count}} dakikada bir",
       "interval": "Aralık programı",
       "manual": "Kılavuz",
@@ -254,7 +255,8 @@
       "scanAgent": "Tarama ajanı"
     },
     "options": {
-      "everyHours": "Her {{count}} saatte bir",
+      "everyHours_one": "Saatte bir",
+      "everyHours_other": "Her {{count}} saatte bir",
       "selectSite": "Bir site seçin...",
       "automaticAgent": "Otomatik (bu alt ağlardaki bir ajanı tercih et)",
       "agentOffline": "{{name}} (çevrimdışı)",
@@ -590,7 +592,8 @@
     "oneBaseline": "Tek bir taban çizgisinin değişiklikleri",
     "beingRead": "Bu filtrenin olayları hâlâ yükleniyor",
     "messages": {
-      "acknowledgedCount": "{{count}} olay(lar) onaylandı.",
+      "acknowledgedCount_one": "{{count}} olay onaylandı.",
+      "acknowledgedCount_other": "{{count}} olay onaylandı.",
       "deviceLinked": "Cihaz bağlandı.",
       "eventAcknowledged": "Etkinlik onaylandı."
     },

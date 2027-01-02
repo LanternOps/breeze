@@ -2,10 +2,11 @@ import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { fetchWithAuth } from '../../stores/auth';
 import TopologyTemplateApply from './TopologyTemplateApply';
-import { SITE } from './topologyFixtures';
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+import { NODE, SITE } from './topologyFixtures';
+import { useOrgStore } from '../../stores/orgStore';
+vi.mock('../../stores/auth', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../stores/auth')>()), fetchWithAuth: vi.fn() }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
-beforeEach(() => { vi.mocked(fetchWithAuth).mockReset(); });
+beforeEach(() => { vi.mocked(fetchWithAuth).mockReset(); useOrgStore.setState({ sites: [] }); });
 afterEach(cleanup);
 const request = { partnerVersionId: null, orgVersionId: null, sites: [{ siteId: SITE, expectedBindingRevision: '1', enableRecurring: false }] };
 it('preview is review-only and does not enable monitoring or apply a template', async () => {
@@ -33,4 +34,21 @@ it('an expired preview disables apply', async () => {
   render(<TopologyTemplateApply request={request} canApply onComplete={() => {}} />);
   fireEvent.click(screen.getByTestId('topology-template-preview'));
   expect(await screen.findByTestId('topology-template-apply')).toBeDisabled();
+});
+it('the preview and the result name each site, and one without a name by its short id', async () => {
+  useOrgStore.setState({ sites: [{ id: SITE, name: 'Head office' }] as never });
+  const site = (siteId: string, expectedBindingRevision: string) => ({ siteId, expectedBindingRevision, effects: [], errors: [] });
+  vi.mocked(fetchWithAuth).mockImplementation(async (url) => new Response(JSON.stringify(String(url).endsWith('/preview')
+    ? { token: 'opaque', expiresAt: new Date(Date.now() + 600000).toISOString(), sites: [site(SITE, '4'), site(NODE, '7')] }
+    : { id: NODE, state: 'completed', sites: [{ siteId: SITE, state: 'applied', code: null, settingsRevision: '5' }, { siteId: NODE, state: 'failed', code: 'conflict', settingsRevision: null }] })));
+  render(<TopologyTemplateApply request={request} canApply onComplete={() => {}} />);
+  fireEvent.click(screen.getByTestId('topology-template-preview'));
+  const diff = await screen.findByTestId('topology-template-diff');
+  expect(diff).toHaveTextContent('Site: Head office · Revision: 4');
+  expect(diff).toHaveTextContent('Site 22222222 · Revision: 7');
+  fireEvent.click(screen.getByTestId('topology-template-apply'));
+  const result = await screen.findByTestId('topology-template-status');
+  expect(result).toHaveTextContent('Head office: applied');
+  expect(result).toHaveTextContent('Site 22222222: failed · conflict');
+  for (const part of [diff, result]) expect(part).not.toHaveTextContent(/-1111-|-2222-/);
 });

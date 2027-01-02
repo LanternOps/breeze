@@ -146,7 +146,11 @@ export function formatCollectionSummary(
   if (counts.unknown > 0) parts.push(t('devices:networkDeviceDetailPage.collection.count.unknown', { count: counts.unknown }));
   if (counts.never_polled > 0) parts.push(t('devices:networkDeviceDetailPage.collection.count.neverPolled', { count: counts.never_polled }));
 
-  if (parts.length === 0) return t('devices:networkDeviceDetailPage.collection.count.noOids');
+  if (parts.length === 0) {
+    return collection.templateId === null
+      ? t('common:stateParts.missing.notApplicable')
+      : t('devices:networkDeviceDetailPage.collection.count.noOids');
+  }
   return parts.join(' · ');
 }
 
