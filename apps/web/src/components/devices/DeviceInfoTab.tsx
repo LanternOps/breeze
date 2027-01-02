@@ -1028,7 +1028,7 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
           label={t("deviceInfoTab.hostname")}
           value={info?.hostname ?? "—"}
         />
-        <div ref={displayNameRow} className="flex items-center justify-between py-2">
+        <div ref={displayNameRow} className="flex items-center justify-between gap-x-4 py-2 max-sm:flex-wrap">
           <dt className="text-sm text-muted-foreground">
             {editingDisplayName ? (
               <label htmlFor={`${formId}-display-name`}>{t("deviceInfoTab.displayName")}</label>
@@ -1036,7 +1036,7 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
               t("deviceInfoTab.displayName")
             )}
           </dt>
-          <dd data-focus-row="display-name" className="min-w-0 text-sm font-medium text-right flex items-center gap-2">
+          <dd data-focus-row="display-name" className="ml-auto min-w-0 text-sm font-medium text-right flex items-center gap-2">
             {editingDisplayName ? (
               <>
                 <input
@@ -1078,7 +1078,7 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
               <>
                 <span
                   className={
-                    info?.displayName ? "min-w-0 break-words" : "text-muted-foreground italic"
+                    info?.displayName ? "min-w-0 [overflow-wrap:anywhere]" : "text-muted-foreground italic"
                   }
                 >
                   {info?.displayName ?? t("recordWords.notSet")}
@@ -1724,9 +1724,9 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
               return (
                 <div
                   key={def.fieldKey}
-                  className="flex items-center justify-between gap-4 py-2"
+                  className="flex items-center justify-between gap-x-4 py-2 max-sm:flex-wrap"
                 >
-                  <dt className="text-sm text-muted-foreground shrink-0">
+                  <dt className="text-sm text-muted-foreground sm:shrink-0">
                     {isEditing ? (
                       <label id={`${formId}-field-label`} htmlFor={`${formId}-field`}>{def.name}</label>
                     ) : (
@@ -1738,7 +1738,7 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
                       </span>
                     )}
                   </dt>
-                  <dd data-focus-row={def.fieldKey} className="text-sm font-medium text-right flex items-center gap-2">
+                  <dd data-focus-row={def.fieldKey} className="ml-auto min-w-0 text-sm font-medium text-right flex items-center gap-2">
                     {isEditing ? (
                       <>
                         <div className="w-48">{renderFieldEditor(def)}</div>
@@ -1765,7 +1765,7 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
                       </>
                     ) : (
                       <>
-                        <span data-testid={`device-custom-field-value-${def.fieldKey}`}>
+                        <span className="min-w-0 [overflow-wrap:anywhere]" data-testid={`device-custom-field-value-${def.fieldKey}`}>
                           {renderFieldValue(def, currentValue)}
                         </span>
                         <button
