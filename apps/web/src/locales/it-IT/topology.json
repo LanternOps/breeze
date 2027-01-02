@@ -133,10 +133,10 @@
   "applicationStates": {
     "queued": "In coda",
     "running": "In esecuzione",
-    "completed": "Completato",
-    "partial": "Applicato in parte",
-    "failed": "Non riuscito",
-    "applied": "Applicato",
+    "completed": "Completata",
+    "partial": "Applicata in parte",
+    "failed": "Non riuscita",
+    "applied": "Applicata",
     "conflict": "Conflitto"
   },
   "applyFailed": "Impossibile applicare la configurazione",

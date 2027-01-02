@@ -77,6 +77,5 @@ it.each(['en', 'de-DE', 'es-419', 'fr-CA', 'fr-FR', 'it-IT', 'pt-BR', 'tr-TR'])(
   } finally { await i18n.changeLanguage('en'); }
 });
 it('shows a state that it does not know as it is', async () => {
-  const parse = vi.spyOn(topologyTemplateApplicationSchema, 'parse').mockImplementation((value) => value as never);
-  try { expect(await applied('paused_by_server', 'deferred')).toEqual(['paused_by_server', expect.stringMatching(/: deferred$/)]); } finally { parse.mockRestore(); }
+  expect(await applied('paused_by_server', 'deferred')).toEqual(['paused_by_server', expect.stringMatching(/: deferred$/)]);
 });
