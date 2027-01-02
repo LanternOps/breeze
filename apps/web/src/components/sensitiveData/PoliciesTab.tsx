@@ -13,6 +13,7 @@ import { useSensitiveDataLabels } from './useSensitiveDataLabels';
 import SensitiveDataAccessDenied from './SensitiveDataAccessDenied';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { QuestionOrganization } from '../shared/QuestionOrganization';
 import { useUnsavedForm } from '../settings/unsavedForms';
 import { showToast } from '../shared/Toast';
 import { rowsIn } from '../security/readListBody';
@@ -79,6 +80,7 @@ export default function PoliciesTab() {
   // creators may own the policy partner-wide ("all orgs"). Gate on the JWT
   // scope; default to partner-wide when viewing All orgs. Create-only.
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
+  const organizations = useOrgStore((s) => s.organizations);
   const { isPartnerScope, defaultOwnerScope } = useDefaultOwnerScope();
   const [ownerScope, setOwnerScope] = useState<'organization' | 'partner'>('organization');
   // Someone who may not manage policies of every organization names one instead.
@@ -269,7 +271,7 @@ export default function PoliciesTab() {
     }
   };
 
-  const columns = policyColumns({ t, dataTypeLabel, refusalOf: access.toggleRefusal, isSwitching: (id) => switching.current.has(id), mayWrite: access.mayWrite, onToggle: handleToggleActive });
+  const columns = policyColumns({ t, dataTypeLabel, orgName: (orgId) => organizations.find(({ id }) => id === orgId)?.name, refusalOf: access.toggleRefusal, isSwitching: (id) => switching.current.has(id), mayWrite: access.mayWrite, onToggle: handleToggleActive });
   const rowActions = (policies: Policy[]): ObjectAction<Policy, unknown>[] => {
     const act = (open: (policy: Policy) => void) => async (targets: ActionTargets<unknown>) => {
       const policy = targets.mode === 'ids' ? policies.find(({ id }) => id === targets.ids[0]) : undefined;
@@ -518,11 +520,16 @@ export default function PoliciesTab() {
       onClose={() => setDeleteTarget(null)}
       onConfirm={handleConfirmDelete}
       title={t('sensitiveDataPoliciesTab.deleteDialog.title', { defaultValue: 'Delete Scan Policy' })}
-      message={t('sensitiveDataPoliciesTab.deleteDialog.message', {
-        defaultValue:
-          'Are you sure you want to delete "{{name}}"? This action cannot be undone and any scheduled scans under this policy will stop.',
-        name: deleteTarget?.name,
-      })}
+      message={deleteTarget && (
+        <>
+          {t('sensitiveDataPoliciesTab.deleteDialog.message', {
+            defaultValue:
+              'Are you sure you want to delete "{{name}}"? This action cannot be undone and any scheduled scans under this policy will stop.',
+            name: deleteTarget.name,
+          })}
+          <QuestionOrganization orgId={deleteTarget.orgId} />
+        </>
+      )}
       confirmLabel={t('sensitiveDataPoliciesTab.deleteDialog.confirm', { defaultValue: 'Delete Policy' })}
       variant="destructive"
       isLoading={deleting}
