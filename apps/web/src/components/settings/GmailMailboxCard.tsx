@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { fetchAllOrganizationsFrom } from '../../lib/fetchAllOrganizations';
 import { runAction, handleActionError, ActionError } from '../../lib/runAction';
@@ -150,6 +150,9 @@ function GmailHandlingRow({
   const [open, setOpen] = useState(false);
   const [label, setLabel] = useState(handling.label ?? '');
   const [archive, setArchive] = useState(handling.archive);
+  const labelRef = useRef<HTMLInputElement>(null);
+  // The button that opened the form is gone: without this the focus lands on the button of the note above.
+  useLayoutEffect(() => { if (open) labelRef.current?.focus(); }, [open]);
 
   useUnsavedForm(open && (label.trim() !== (handling.label ?? '') || archive !== handling.archive));
 
@@ -195,6 +198,7 @@ function GmailHandlingRow({
             {t('gmailMailbox.handling.labelField')}
           </label>
           <input
+            ref={labelRef}
             id={`gmail-handling-label-${connection.id}`}
             data-testid="gmail-handling-label"
             className="rounded border p-2 text-sm"

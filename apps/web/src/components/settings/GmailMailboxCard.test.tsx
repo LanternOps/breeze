@@ -429,3 +429,21 @@ describe('GmailMailboxCard: leaving the page', () => {
     });
   });
 });
+
+it('the focus goes to the label when its form opens, and back to the button after Cancel', async () => {
+  grantedActions.add('ticket_mailbox:read').add('ticket_mailbox:admin');
+  account.canManagePartnerWide = true;
+  fetchAllOrganizationsFrom.mockResolvedValue([]);
+  fetchWithAuth.mockReset().mockResolvedValue(jsonRes({ connections: [GROW] }));
+  render(<GmailMailboxCard />);
+  const edit = await screen.findByTestId('gmail-handling-edit');
+  // Drawing the list takes no focus.
+  expect(document.body).toHaveFocus();
+  edit.focus();
+  fireEvent.click(edit);
+  expect(screen.getByTestId('gmail-handling-label')).toHaveFocus();
+  const cancel = screen.getByRole('button', { name: 'Cancel' });
+  cancel.focus();
+  fireEvent.click(cancel);
+  await waitFor(() => expect(screen.getByTestId('gmail-handling-edit')).toHaveFocus());
+});

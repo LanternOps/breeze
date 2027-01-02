@@ -185,11 +185,14 @@ function OrgScimProvisioning({ orgId, canEdit }: ScimProvisioningPanelProps) {
     }
   };
 
-  // The form takes the focused button along when it goes: "Create token" is drawn again and takes the focus.
+  // The form and "Create token" take each other's place, each with the focus that was in it:
+  // the field takes it when the form opens, the button when the form is gone.
   const createRef = useRef<HTMLButtonElement>(null);
+  const labelRef = useRef<HTMLInputElement>(null);
   const wasCreating = useRef(false);
   useLayoutEffect(() => {
-    if (wasCreating.current && !creating && document.activeElement === document.body) createRef.current?.focus();
+    if (creating) labelRef.current?.focus();
+    else if (wasCreating.current && document.activeElement === document.body) createRef.current?.focus();
     wasCreating.current = creating;
   }, [creating]);
 
@@ -291,6 +294,7 @@ function OrgScimProvisioning({ orgId, canEdit }: ScimProvisioningPanelProps) {
             <div className="min-w-0 flex-1 space-y-1">
               <label htmlFor="portal-scim-label" className="text-xs font-medium">{t('portalScim.label')}</label>
               <input
+                ref={labelRef}
                 id="portal-scim-label"
                 data-testid="portal-scim-label"
                 value={label}
