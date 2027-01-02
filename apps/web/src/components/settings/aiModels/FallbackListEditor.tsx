@@ -68,7 +68,7 @@ export function FallbackListEditor(props: FallbackListEditorProps) {
           disabled={props.disabled || addable.length === 0}
           onChange={(e) => { if (e.target.value) props.onChange([...props.value, e.target.value]); }}
           data-testid={`${prefix}-fallback-add-${props.rowKey}`}
-          className="h-9 rounded-md border bg-background px-2 text-sm disabled:opacity-60"
+          className="h-9 max-w-full rounded-md border bg-background px-2 text-sm disabled:opacity-60"
         >
           <option value="">{t('aiModels.defaults.addFallback')}</option>
           {addable.map((o) => <option key={o.id as string} value={o.id as string}>{o.displayName}</option>)}
