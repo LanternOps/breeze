@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Dialog } from '../shared/Dialog';
+import { useDiscardGuard } from '../settings/useDiscardGuard';
 import SuppressAlertDialog from './SuppressAlertDialog';
 import type { ActionableAlert, AlertActions } from './useAlertActions';
 
@@ -66,18 +67,16 @@ function ResolveDialog({ title, submitting, onCancel, onConfirm }: {
   const { t } = useTranslation('alerts');
   const [note, setNote] = useState('');
   // Once sent there is nothing left to cancel; the answer closes the dialog.
-  const cancel = () => {
-    if (!submitting) onCancel();
-  };
+  const { requestClose, discardDialog } = useDiscardGuard({ dirty: note.trim() !== '', busy: submitting, onClose: onCancel });
   return (
+    <>
     <Dialog
       open
-      onClose={cancel}
+      onClose={requestClose}
       title={t('alertActions.resolveTitle')}
       labelledBy="resolve-alert-title"
       maxWidth="md"
       className="p-6"
-      dismissOnBackdrop={note.trim() === ''}
     >
       {/* One line and a form, so that Enter sends. */}
       <form
@@ -105,7 +104,7 @@ function ResolveDialog({ title, submitting, onCancel, onConfirm }: {
           className="mt-1 h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
         />
         <div className="mt-5 flex justify-end gap-3">
-          <button type="button" onClick={cancel} disabled={submitting} className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50">
+          <button type="button" onClick={requestClose} disabled={submitting} className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50">
             {t('common:actions.cancel')}
           </button>
           <button
@@ -119,5 +118,7 @@ function ResolveDialog({ title, submitting, onCancel, onConfirm }: {
         </div>
       </form>
     </Dialog>
+    {discardDialog}
+    </>
   );
 }
