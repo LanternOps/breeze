@@ -148,6 +148,16 @@ describe('the height of the page', () => {
     await waitFor(() => expect(screen.getByTestId('workspace-page')).toHaveStyle({ height: '688px' }));
   });
 
+  it('a chat without messages keeps the height that it needs in a low window, and one with messages does not', () => {
+    measured(300);
+    const tab = (messages: unknown[]) => ({ tabs: [{ id: 't1', sessionId: null, title: 'Chat', messages }], activeTabId: 't1' }) as unknown as Partial<ReturnType<typeof useWorkspaceStore.getState>>;
+    useWorkspaceStore.setState(tab([]));
+    render(page(true));
+    expect(screen.getByTestId('workspace-page')).toHaveStyle({ height: '576px' });
+    act(() => useWorkspaceStore.setState(tab([{ id: 'm1', role: 'user', content: 'Hello' }])));
+    expect(screen.getByTestId('workspace-page')).toHaveStyle({ height: '420px' });
+  });
+
   it('is as high as its content on paper', () => {
     measured(52);
     render(page(true));

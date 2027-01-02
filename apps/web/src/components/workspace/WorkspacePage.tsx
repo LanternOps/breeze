@@ -148,9 +148,12 @@ const ROOM_FOR_DOCK = 'lg:pr-[424px]';
 /** The room comes and goes as the dock slides. */
 const ROOM_SLIDES = ['transition-[padding]', 'duration-300'];
 
+/** What the suggestions of a chat without messages and its text field need. They do not scroll, so `<main>` does in a lower window. */
+const NEW_CHAT_HEIGHT = 576;
+
 /** Ends at the bottom of `<main>`, below the notices of the frame. A part of its own: it measures as it mounts, which waits for the permissions. */
-function WorkspaceFrame({ rootRef, children }: { rootRef: RefObject<HTMLDivElement | null>; children: ReactNode }) {
-  const height = useFillAvailableHeight(rootRef);
+function WorkspaceFrame({ rootRef, minHeight, children }: { rootRef: RefObject<HTMLDivElement | null>; minHeight?: number; children: ReactNode }) {
+  const height = useFillAvailableHeight(rootRef, minHeight);
   return (
     <div
       ref={rootRef}
@@ -265,7 +268,7 @@ export default function WorkspacePage() {
   }
 
   return (
-    <WorkspaceFrame rootRef={rootRef}>
+    <WorkspaceFrame rootRef={rootRef} minHeight={activeTab && !activeTab.messages?.length ? NEW_CHAT_HEIGHT : undefined}>
       <WorkspaceSessionLink />
       {tabs.length > 0 ? (
         <>
