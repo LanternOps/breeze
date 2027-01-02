@@ -9685,6 +9685,8 @@
     }
   },
   "wispMemory": {
+    "tabRefusedPermission": "Impossible d’afficher « {{tab}} » : il manque à votre rôle l’autorisation {{permission}}. Demandez l’accès à un administrateur si vous en avez besoin.",
+    "tabRefusedAllOrganizations": "Impossible d’afficher « {{tab}} » : cet onglet est réservé aux personnes qui ont accès à toutes les organisations. Demandez l’accès à un administrateur si vous en avez besoin.",
     "title": "Mémoire de Wisp",
     "description": "Examinez ce que Wisp a retenu pour vous, un client ou toute votre équipe, puis confirmez-le ou retirez-le.",
     "tabs": {

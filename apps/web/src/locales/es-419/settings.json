@@ -9685,6 +9685,8 @@
     }
   },
   "wispMemory": {
+    "tabRefusedPermission": "No se puede mostrar “{{tab}}”: a su rol le falta el permiso {{permission}}. Pida acceso a un administrador si lo necesita.",
+    "tabRefusedAllOrganizations": "No se puede mostrar “{{tab}}”: es solo para personas con acceso a todas las organizaciones. Pida acceso a un administrador si lo necesita.",
     "title": "Memoria de Wisp",
     "description": "Revisa lo que Wisp recordó para ti, un cliente o todo tu equipo, y confírmalo o retíralo.",
     "tabs": {
