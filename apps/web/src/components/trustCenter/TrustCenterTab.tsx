@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   getTrustControls, getTrustPage, type TrustControlsState, type TrustPageDraft, type TrustPageState, type TrustSectionProps,
 } from '@/lib/api/trustPage';
+import ReadFailed from '@/components/shared/ReadFailed';
+import { ErrorState, LoadingState, StateRegion } from '@/components/shared/states';
 import { usePermissions } from '@/lib/permissions';
 import { useLatest, type OrgFetch } from '@/components/organizations/record/orgRecordFetch';
 import TrustAccessSection from './TrustAccessSection';
@@ -83,42 +85,34 @@ export default function TrustCenterTab({ orgId, orgFetch }: { orgId: string; org
     void load();
   }, [load]);
 
-  if (state === null) {
-    return <div className="p-6 text-sm text-muted-foreground" data-testid="trust-loading">{tr('loading')}</div>;
-  }
+  // One region around the states and the content: "Try again" goes away with its message, the focus must not.
+  const region = (content: ReactNode) => <StateRegion label={t('orgRecord.tabs.trust')}>{content}</StateRegion>;
+  if (state === null) return region(<LoadingState layout="block" label={tr('loading')} testId="trust-loading" />);
   if ('failed' in state) {
-    return (
-      <div className="rounded-lg border bg-card p-6 text-sm" role="alert" data-testid="trust-load-error">
-        <p>{tr('loadFailed')}</p>
-        <button type="button" onClick={() => void load()} className="mt-2 rounded-md border px-3 py-1.5 hover:bg-muted" data-testid="trust-retry">
-          {tr('retry')}
-        </button>
-      </div>
-    );
+    const retry = () => { setState(null); void load(); };
+    return region(<ErrorState title={tr('loadFailed')} onRetry={retry} testId="trust-load-error" retryTestId="trust-retry" />);
   }
 
   const { page } = state;
   const statusPage: TrustPageState = state.answered ? { ...page, page: state.answered } : page;
   // The W2 sections (W02b/d/e/f fill them) all take the same props.
   const section: TrustSectionProps = { orgId, orgFetch, state: page, canWrite, onReload: load };
-  return (
+  return region(
     <div className="space-y-4" data-testid="trust-center-tab">
-      {state.rereadFailed && (
-        <div className="rounded-lg border border-warning/40 bg-warning/10 p-4 text-sm" role="alert" data-testid="trust-reread-error">
-          <p>{tc('rereadFailed')}</p>
-          <button type="button" onClick={() => void load()} className="mt-2 rounded-md border bg-background px-3 py-1.5 hover:bg-muted" data-testid="trust-reread-retry">
-            {tr('retry')}
-          </button>
-        </div>
-      )}
-      <TrustStatusCard
-        orgId={orgId}
-        orgFetch={orgFetch}
-        state={statusPage}
-        canWrite={canWrite}
-        onPageChange={onPageChange}
-        onReload={load}
-      />
+      {/* Its own region: the focus belongs up here, not on a section below that failed by itself. */}
+      <StateRegion label={t('orgRecord.tabs.trust')} className="space-y-4">
+        {state.rereadFailed && (
+          <ReadFailed variant="warning" message={tc('rereadFailed')} onRetry={load} testId="trust-reread-error" retryTestId="trust-reread-retry" />
+        )}
+        <TrustStatusCard
+          orgId={orgId}
+          orgFetch={orgFetch}
+          state={statusPage}
+          canWrite={canWrite}
+          onPageChange={onPageChange}
+          onReload={load}
+        />
+      </StateRegion>
       <TrustControlsSection orgId={orgId} orgFetch={orgFetch} state={page} controls={state.controls} canWrite={canWrite} onReload={load} />
       <TrustDeclarationsSection {...section} />
       <TrustFrameworksSection {...section} />
@@ -130,6 +124,6 @@ export default function TrustCenterTab({ orgId, orgFetch }: { orgId: string; org
       <TrustAccessSection {...section} />
       <TrustHistorySection {...section} />
       <TrustBadgeSnippet publicPath={page.publicPath} badgePath={page.badgePath} published={statusPage.page.publishedAt !== null} />
-    </div>
+    </div>,
   );
 }
