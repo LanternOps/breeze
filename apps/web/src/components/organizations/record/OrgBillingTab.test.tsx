@@ -11,23 +11,23 @@ import type { QuotesPageProps } from '../../billing/quotes/QuotesPage';
 // OrgBillingTab itself is responsible for: mounting all three, locked to the
 // record's org, gated on each one's own read grant.
 vi.mock('../../contracts/ContractsList', () => ({
-  default: ({ lockedOrgId }: { lockedOrgId?: string }) => (
-    <div data-testid="stub-contracts-list">contracts:{lockedOrgId}</div>
+  default: ({ lockedOrgId, lockedOrgName }: { lockedOrgId?: string; lockedOrgName?: string }) => (
+    <div data-testid="stub-contracts-list" data-name={lockedOrgName}>contracts:{lockedOrgId}</div>
   ),
 }));
 vi.mock('../../billing/InvoicesPage', () => ({
-  default: ({ lockedOrgId }: InvoicesPageProps) => (
-    <div data-testid="stub-invoices-page">invoices:{lockedOrgId}</div>
+  default: ({ lockedOrgId, lockedOrgName }: InvoicesPageProps) => (
+    <div data-testid="stub-invoices-page" data-name={lockedOrgName}>invoices:{lockedOrgId}</div>
   ),
 }));
 vi.mock('../../billing/quotes/QuotesPage', () => ({
-  default: ({ lockedOrgId }: QuotesPageProps) => (
-    <div data-testid="stub-quotes-page">quotes:{lockedOrgId}</div>
+  default: ({ lockedOrgId, lockedOrgName }: QuotesPageProps) => (
+    <div data-testid="stub-quotes-page" data-name={lockedOrgName}>quotes:{lockedOrgId}</div>
   ),
 }));
 vi.mock('../../agreements/SignedAgreementsPage', () => ({
-  default: ({ lockedOrgId, defaultUnlinkedOnly }: { lockedOrgId?: string; defaultUnlinkedOnly?: boolean }) => (
-    <div data-testid="stub-signed-agreements">agreements:{lockedOrgId}:{String(defaultUnlinkedOnly)}</div>
+  default: ({ lockedOrgId, lockedOrgName, defaultUnlinkedOnly }: { lockedOrgId?: string; lockedOrgName?: string; defaultUnlinkedOnly?: boolean }) => (
+    <div data-testid="stub-signed-agreements" data-name={lockedOrgName}>agreements:{lockedOrgId}:{String(defaultUnlinkedOnly)}</div>
   ),
 }));
 
@@ -56,6 +56,14 @@ describe('OrgBillingTab', () => {
     expect(screen.getByTestId('stub-quotes-page')).toHaveTextContent(`quotes:${ORG_ID}`);
     // The `:undefined` half asserts the embed does NOT default to unlinked-only.
     expect(screen.getByTestId('stub-signed-agreements')).toHaveTextContent(`agreements:${ORG_ID}:undefined`);
+  });
+
+  it('gives every list the name of the organization, so that none reads them all', () => {
+    grantedPermissions.current = [{ resource: '*', action: '*' }];
+    render(<OrgBillingTab orgId={ORG_ID} orgName="Acme" />);
+    for (const id of ['stub-contracts-list', 'stub-invoices-page', 'stub-quotes-page', 'stub-signed-agreements']) {
+      expect(screen.getByTestId(id)).toHaveAttribute('data-name', 'Acme');
+    }
   });
 
   it('renders Contracts first, then Invoices, then Quotes, then Agreements', () => {

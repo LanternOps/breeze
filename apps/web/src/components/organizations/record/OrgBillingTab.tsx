@@ -10,6 +10,8 @@ import { ORG_RECORD_TABS } from './orgRecordTabs';
 
 export interface OrgBillingTabProps {
   orgId: string;
+  /** The record's own name for it, so that no list reads every organization for one name. */
+  orgName?: string;
 }
 
 /** In the order they are drawn. Each name is also the hash prefix of its list. */
@@ -48,7 +50,7 @@ const NONE: readonly Section[] = [];
  * embedded pages' own gating. Checking `can(...)` here before mounting a
  * section avoids ever rendering that combination.
  */
-export default function OrgBillingTab({ orgId }: OrgBillingTabProps) {
+export default function OrgBillingTab({ orgId, orgName }: OrgBillingTabProps) {
   const { t } = useTranslation('organizations');
   const { can } = usePermissions();
 
@@ -71,7 +73,7 @@ export default function OrgBillingTab({ orgId }: OrgBillingTabProps) {
             {t('orgRecord.billing.sections.contracts')}
           </summary>
           <div className="border-t px-4 py-4">
-            <ContractsList lockedOrgId={orgId} />
+            <ContractsList lockedOrgId={orgId} lockedOrgName={orgName} />
           </div>
         </details>
       )}
@@ -81,7 +83,7 @@ export default function OrgBillingTab({ orgId }: OrgBillingTabProps) {
             {t('orgRecord.billing.sections.invoices')}
           </summary>
           <div className="border-t px-4 py-4">
-            <InvoicesPage lockedOrgId={orgId} />
+            <InvoicesPage lockedOrgId={orgId} lockedOrgName={orgName} />
           </div>
         </details>
       )}
@@ -91,7 +93,7 @@ export default function OrgBillingTab({ orgId }: OrgBillingTabProps) {
             {t('orgRecord.billing.sections.quotes')}
           </summary>
           <div className="border-t px-4 py-4">
-            <QuotesPage lockedOrgId={orgId} />
+            <QuotesPage lockedOrgId={orgId} lockedOrgName={orgName} />
           </div>
         </details>
       )}
@@ -105,7 +107,7 @@ export default function OrgBillingTab({ orgId }: OrgBillingTabProps) {
                 "Unlinked only" chip is a triage tool for the standalone page
                 (spec §6 + W03 scope decision 2); on a customer record the
                 question is "what has this customer agreed to". */}
-            <SignedAgreementsPage lockedOrgId={orgId} />
+            <SignedAgreementsPage lockedOrgId={orgId} lockedOrgName={orgName} />
           </div>
         </details>
       )}

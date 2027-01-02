@@ -349,7 +349,7 @@ function OrganizationRecord({ orgId, scope }: { orgId: string; scope: 'system' |
       case 'tickets':
         return <OrgTicketsTab orgId={orgId} orgFetch={orgFetch} mode={mode} />;
       case 'billing':
-        return <OrgBillingTab orgId={orgId} />;
+        return <OrgBillingTab orgId={orgId} orgName={orgName} />;
       case 'service':
         return <OrgServiceTab orgId={orgId} orgFetch={orgFetch} />;
       case 'documents':
