@@ -8,7 +8,8 @@ import { reportActionError } from '../../../lib/reportActionError';
 import { isUnknownOutcome, requireApiAnswer } from '../../../lib/unknownOutcome';
 import ReadFailed from '../../shared/ReadFailed';
 import { SECOND_LOOK_MS } from '../shared/secondLook';
-import { gotNoAnswer } from '../shared/lostDraft';
+import { gotNoAnswer, LostDraftNotice, useLostDraft } from '../shared/lostDraft';
+import { isDraftOf, readNewestDrafts } from './draftOf';
 import { useReadAgain } from '../shared/useReadAgain';
 import { useMenuKeyboard } from '../shared/menuKeyboard';
 import { parseAddressList, MAX_RECIPIENTS } from '../shared/addressList';
@@ -16,7 +17,7 @@ import { scheduleQuoteSend, cancelScheduledSend } from '../../../lib/api/quotes'
 import { showToast } from '../../shared/Toast';
 import { usePermissions } from '../../../lib/permissions';
 import { useOrgStore } from '../../../stores/orgStore';
-import { fetchWithAuth } from '../../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../../stores/auth';
 import { getJwtClaims } from '../../../lib/authScope';
 import { cloneQuote, reviseQuote, deleteQuote, sendQuote, resendQuote, getQuoteShareLink, type SendQuoteOptions, type QuoteSendEmailReason, type QuoteAcceptUrlOrigin } from '../../../lib/api/quotes';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
@@ -323,6 +324,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
   const [deleting, setDeleting] = useState(false);
   const [cloning, setCloning] = useState(false);
   const [cloneOpen, setCloneOpen] = useState(false);
+  const lostClone = useLostDraft<Quote>(useAuthStore.getState().user?.id, cloneOpen);
   const [acceptOpen, setAcceptOpen] = useState(false);
   const [declineOpen, setDeclineOpen] = useState(false);
   const [cloneOrgId, setCloneOrgId] = useState(quote.orgId);
@@ -833,8 +835,9 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
     }).slice(0, 200);
     setCloneTitle(title);
     setOpenedCloneTitle(title);
+    if (!lostClone.waiting) lostClone.clear();
     setCloneOpen(true);
-  }, [quote.orgId, quote.title, quote.quoteNumber, t]);
+  }, [quote.orgId, quote.title, quote.quoteNumber, lostClone, t]);
 
   // Resolve the queued click in strict priority: failed → cancel; still working
   // → wait; otherwise open. Cancelling on a CHANGED failure nonce (captured at
@@ -911,32 +914,64 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
   });
   const releaseClone = cloneGuard.release;
 
+  // What the window shows now: a copy that is found late is only opened from the form that asked for it.
+  const cloneForm = useRef('');
+  cloneForm.current = cloneOpen ? `${cloneOrgId}|${cloneTitle}` : '';
+  useEffect(() => () => { cloneForm.current = ''; }, []);
+
   const clone = useCallback(async () => {
-    if (cloning || savePending) return;
+    if (cloning || savePending || lostClone.waiting) return;
     setCloning(true);
+    lostClone.clear();
+    const pressedAt = Date.now();
+    const asked = cloneForm.current;
+    const title = cloneTitle.trim();
+    const open = (id: string | undefined, drift: QuoteDeviceSetDrift[] | undefined) => {
+      showDeviceSetDriftWarning(t, drift?.filter((entry) => entry.reason === 'org_retargeted'), 'retarget');
+      setCloneOpen(false);
+      releaseClone(); // saved: going to the copy asks nothing
+      if (id) void navigateTo(`/billing/quotes/${id}`);
+    };
     try {
       // Always send the title — an emptied field means "untitled clone" (the API
       // nulls a blank), not "inherit the source title".
       const result = await runAction<{ data: { id: string; deviceSetDrift?: QuoteDeviceSetDrift[] } }>({
-        request: () => cloneQuote(quote.id, { orgId: cloneOrgId, title: cloneTitle.trim() }),
+        request: () => cloneQuote(quote.id, { orgId: cloneOrgId, title }),
         errorFallback: t('quotes.actions.cloneError'),
         successMessage: t('quotes.actions.cloneSuccess'),
+        suppressErrorToast: isUnknownOutcome,
+        parseSuccess: requireApiAnswer,
         onUnauthorized: UNAUTHORIZED,
       });
-      showDeviceSetDriftWarning(
-        t,
-        result?.data?.deviceSetDrift?.filter((entry) => entry.reason === 'org_retargeted'),
-        'retarget',
-      );
-      setCloneOpen(false);
-      releaseClone(); // saved: going to the copy asks nothing
-      if (result?.data?.id) void navigateTo(`/billing/quotes/${result.data.id}`);
+      open(result?.data?.id, result?.data?.deviceSetDrift);
     } catch (err) {
+      if (gotNoAnswer(err)) {
+        await lostClone.look({
+          pressedAt,
+          read: () => readNewestDrafts(cloneOrgId),
+          matches: isDraftOf(cloneOrgId, title, quote),
+          onMissing: () => undefined,
+          onFound: (copy) => {
+            const message = t('quotes.actions.cloneSuccess');
+            // Closed, or another copy is being written in it: the person goes there when they choose.
+            if (cloneForm.current !== asked) {
+              showToast({ type: 'success', message, action: { label: t('workOnDraft.open'), onClick: () => void navigateTo(`/billing/quotes/${copy.id}`) } });
+              return;
+            }
+            showToast({ type: 'success', message });
+            // The lines that the server names in its answer: for another customer they lose their group or site.
+            open(copy.id, cloneOrgId === quote.orgId ? [] : lines
+              .filter((line) => line.contractLineType && (line.deviceGroupId || line.siteId))
+              .map((line) => ({ lineId: line.id, description: line.name ?? line.description ?? '', storedQuantity: line.quantity, liveQuantity: null, reason: 'org_retargeted' })));
+          },
+        });
+        return;
+      }
       handleActionError(err, t('quotes.actions.cloneError'));
     } finally {
       setCloning(false);
     }
-  }, [cloning, quote.id, cloneOrgId, cloneTitle, savePending, releaseClone, t]);
+  }, [cloning, quote, lines, cloneOrgId, cloneTitle, savePending, lostClone, releaseClone, t]);
 
   // Revise: create a linked draft that will REPLACE this quote when sent.
   // Distinct from Clone, which starts an unrelated quote and leaves this one
@@ -1922,6 +1957,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
               className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring disabled:opacity-60"
             />
           </label>
+          <LostDraftNotice lost={lostClone} id="quote-clone-lost" />
         </div>
         <div className="mt-6 flex justify-end gap-3">
           <button
@@ -1935,9 +1971,12 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
           <button
             type="button"
             onClick={() => void clone()}
-            disabled={cloning || savePending}
+            disabled={savePending}
+            // Not `disabled`: the keyboard stays on it, and it says why it waits.
+            aria-disabled={cloning || lostClone.waiting || undefined}
+            aria-describedby={lostClone.waiting ? 'quote-clone-lost' : undefined}
             data-testid="quote-clone-confirm"
-            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50"
+            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
           >
             {cloning ? t('quotes.actions.cloning') : t('quotes.actions.cloneDialog.confirm')}
           </button>

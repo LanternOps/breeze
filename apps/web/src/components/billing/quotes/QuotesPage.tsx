@@ -43,6 +43,7 @@ import { useListScope } from '../shared/useListScope';
 import { gotNoAnswer, LostDraftNotice, useLostDraft } from '../shared/lostDraft';
 import { usePageHistory } from '@/lib/usePageHistory';
 import AccessDenied from '../../shared/AccessDenied';
+import { isDraftOf, readNewestDrafts } from './draftOf';
 import { PageHeader } from '../../shared/PageHeader';
 import { useCreateIntent } from '../../../lib/keyboard/createIntent';
 import { BULK_ID_LIMIT } from '@breeze/shared';
@@ -75,15 +76,6 @@ const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
 
 interface CreatedQuote { data: { id?: string; quote?: { id?: string } } }
 const createdQuote = (data: unknown) => requireApiAnswer(data) as CreatedQuote;
-
-/** The draft that a request made: the customer and title it was asked with, and the contents of its source. */
-const isDraftOf = (orgId: string, title: string | null | undefined, source: Quote | null, siteId: string | null = null) => (row: Quote) =>
-  row.status === 'draft' && row.orgId === orgId && !row.revisionOfQuoteId
-  && (row.title ?? '').trim() === (title ?? '').trim()
-  && (source
-    ? row.currencyCode === source.currencyCode && (Number(row.subtotal) === 0) === (Number(source.subtotal) === 0)
-    : Number(row.subtotal) === 0 && (row.siteId ?? null) === siteId);
-const readNewestDrafts = (orgId: string) => listQuotes({ orgId, status: 'draft', limit: 50 });
 
 interface QuoteTotals extends BillingTotalsBase {
   awaitingCount: number;
