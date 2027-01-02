@@ -27,9 +27,13 @@ import WispCompanionShell from './WispCompanionShell';
 
 const wisp = { grantId: 'g-1', threadId: 'th-1', scopeOrgId: null, focusOrgId: null, focusOrgName: null, status: 'active' as const, expiresAt: '2026-12-01T00:00:00Z', summary: '', budgetCentsPerDay: 200, floorTickMinutes: 30, wideningAvailable: false };
 
+/** `<main>` of the frame holds the page and, above it, the notices (the line about MFA): both make room. */
+const room = () => screen.getByRole('main').className.split(/\s+/).filter((name) => name.includes('pr-'));
+const ROOM = ['lg:pr-[424px]'];
+
 const renderShell = () =>
   render(
-    <WispCompanionShell
+    <main className="p-4 md:p-6"><p>A notice</p><WispCompanionShell
       testId="wisp-home"
       wisp={wisp}
       current={null}
@@ -37,7 +41,7 @@ const renderShell = () =>
       banners={<div data-testid="banner" />}
       column={<section data-testid="column" />}
       rail={<div data-testid="rail" />}
-    />,
+    /></main>,
   );
 
 describe('WispCompanionShell', () => {
@@ -69,11 +73,21 @@ describe('WispCompanionShell', () => {
     h.wide = true;
     h.shown = 'ai';
     const { unmount } = renderShell();
-    expect(screen.getByTestId('wisp-home').className).toContain('lg:pr-[400px]');
+    expect(room()).toEqual(ROOM);
+    // Not twice.
+    expect(screen.getByTestId('wisp-home').className).not.toContain('pr-[');
     unmount();
     h.shown = null;
     renderShell();
-    expect(screen.getByTestId('wisp-home').className).not.toContain('lg:pr-[400px]');
+    expect(room()).toEqual([]);
+  });
+
+  it('gives the room back when the page goes, and its frame stays', () => {
+    h.shown = 'help';
+    const { rerender } = renderShell();
+    rerender(<main className="p-4 md:p-6"><p>A notice</p></main>);
+    // The class was put on by hand: React leaves it unless the page takes it off.
+    expect(screen.getByRole('main').className).toBe('p-4 md:p-6');
   });
 
   // The open pane already carries the grant, spend and pause controls: a third
@@ -96,7 +110,7 @@ describe('WispCompanionShell', () => {
     renderShell();
     expect(screen.getByTestId('wisp-rail-aside')).toContainElement(screen.getByTestId('rail'));
     expect(screen.queryByTestId('strip-stub')).toBeNull();
-    expect(screen.getByTestId('wisp-home').className).not.toContain('lg:pr-[400px]');
+    expect(room()).toEqual([]);
   });
 
   it('a pane showing History beside the page is a real pane: the strip stands in and the content keeps clear', () => {
@@ -107,7 +121,7 @@ describe('WispCompanionShell', () => {
     renderShell();
     expect(screen.queryByTestId('wisp-rail-aside')).toBeNull();
     expect(screen.getByTestId('strip-stub')).toBeInTheDocument();
-    expect(screen.getByTestId('wisp-home').className).toContain('lg:pr-[400px]');
+    expect(room()).toEqual(ROOM);
   });
 
   it('narrow: the strip keeps its lg:hidden fallback (visibleWhenWide off)', () => {
@@ -122,7 +136,7 @@ describe('WispCompanionShell', () => {
     // The page's own conversation says nothing about these two.
     h.pageThreadId = 'th-1';
     renderShell();
-    expect(screen.getByTestId('wisp-home').className).toContain('lg:pr-[400px]');
+    expect(room()).toEqual(ROOM);
     expect(screen.queryByTestId('wisp-rail-aside')).toBeNull();
     expect(screen.getByTestId('strip-stub')).toHaveAttribute('data-visible-when-wide', 'true');
   });

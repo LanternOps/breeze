@@ -5,6 +5,7 @@ import { useAiStore, type WispState } from '@/stores/aiStore';
 import { wispPaneHandedOff } from '@/stores/aiPageContext';
 import { useDockStore } from '@/stores/dockStore';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { useRoomForDock } from '@/hooks/useRoomForDock';
 import WispRailStrip from './WispRailStrip';
 
 /** Tailwind's `lg`: the rail sits beside the thread from here up, and collapses to the strip below. */
@@ -57,18 +58,19 @@ export default function WispCompanionShell({
 }) {
   const { t } = useTranslation('ai');
   const wide = useMediaQuery(WISP_RAIL_WIDE_QUERY);
-  // The dock is fixed over the right 400 px on lg+: keep the content clear of it (as /ai/chat does).
   // An AI pane handed off to this page's composer counts as closed: the rail keeps the grant controls.
   const shown = useDockStore((s) => s.shown);
   const aiHandedOff = useAiStore(wispPaneHandedOff);
   const dockOpen = shown !== null && !(shown === 'ai' && aiHandedOff);
+  const rootRef = useRoomForDock(dockOpen);
   const showAside = wide && !dockOpen;
 
   return (
     <div
+      ref={rootRef}
       data-testid={testId}
       data-wisp-shell=""
-      className={`-mb-4 flex min-h-[28rem] w-full flex-1 gap-6 md:-mb-6${dockOpen ? ' lg:pr-[400px]' : ''}`}
+      className="-mb-4 flex min-h-[28rem] w-full flex-1 gap-6 md:-mb-6"
     >
       <div className="mx-auto flex min-w-0 max-w-[60rem] flex-1 flex-col gap-3">
         {banners}
