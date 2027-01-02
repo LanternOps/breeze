@@ -139,12 +139,13 @@ export default function TicketWorkPanel({ ticketId, canEdit, canDiagnose }: Prop
     }
   };
 
+  const unread = failed && !runs?.length;
   const notice = (
     <ReadFailedLine
       label={t('ticketWork.title')}
       message={t('ticketWork.notRead')}
       // With runs on screen the next refresh makes up for one that failed.
-      onReadAgain={failed && runs === null ? load : undefined}
+      onReadAgain={unread ? load : undefined}
       className="px-4 [&:not(:empty)]:border-t [&:not(:empty)]:py-4"
       testId="ticket-work-failed"
     />
@@ -153,7 +154,8 @@ export default function TicketWorkPanel({ ticketId, canEdit, canDiagnose }: Prop
   if (runs === null || (runs.length === 0 && !showButton)) return <>{notice}{null}</>; // in the same place as below, so that it stays mounted
 
   const atLimit = runs.length >= MAX_RUNS;
-  const busy = starting || runs.some(isActive);
+  // Not read after a start: nobody knows whether one is running.
+  const busy = starting || unread || runs.some(isActive);
   const hasRuns = runs.length > 0;
 
   return (

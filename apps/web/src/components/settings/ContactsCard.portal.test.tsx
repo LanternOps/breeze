@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import ContactsCard from './ContactsCard';
 
 const fetchWithAuthMock = vi.fn();
@@ -170,6 +170,19 @@ describe('ContactsCard portal access', () => {
     fireEvent.click(screen.getByTestId('org-contacts-add-button'));
     expect(screen.queryByTestId('contact-form-portal-access-input')).not.toBeInTheDocument();
     expect(showToastMock).not.toHaveBeenCalled();
+  });
+
+  it('says that portal access could not be read above contacts, and nothing where there are none', async () => {
+    mockApi({ portalStatus: 500 });
+    const { unmount } = render(<ContactsCard orgId={ORG} />);
+    expect(await screen.findByText('Which contacts have portal access could not be read', { exact: false })).toBeInTheDocument();
+    unmount();
+    mockApi({ portalStatus: 500, contacts: [] });
+    render(<ContactsCard orgId={ORG} />);
+    await screen.findByTestId('org-contacts-empty');
+    await waitFor(() => expect(portalListCalls()).toBe(2));
+    await act(async () => {});
+    expect(screen.queryByText('Which contacts have portal access could not be read', { exact: false })).toBeNull();
   });
 
   it('Give portal access posts {email, name, contactId} and reloads portal status', async () => {
