@@ -810,6 +810,7 @@
     "unknown": "Unbekannt"
   },
   "createTicketFromAlertDialog": {
+    "addAlertToExistingTicket": "Warnung zu einem vorhandenen Ticket hinzufügen",
     "createTicketFromAlert": "Ticket aus Benachrichtigung erstellen",
     "close": "Schließen",
     "couldnTCheckForExistingTicketsOn": "Bei dieser Warnung konnte nicht nach vorhandenen Tickets gesucht werden – möglicherweise ist bereits ein Duplikat geöffnet.",

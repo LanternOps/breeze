@@ -64,6 +64,16 @@ describe('add the alert to an existing ticket', () => {
     expect(navigateTo).toHaveBeenCalledWith('/tickets/t-7');
   });
 
+  it('the window is named after the choice, to the eye and to a screen reader', () => {
+    render(<CreateTicketFromAlertDialog {...props} />);
+    const named = (name: string) => within(screen.getByRole('dialog', { name })).getByRole('heading', { name });
+    expect(named('Create ticket from alert')).toBeVisible();
+    fireEvent.click(screen.getByTestId('alert-ticket-target-existing'));
+    expect(named('Add alert to an existing ticket')).toBeVisible();
+    fireEvent.click(screen.getByTestId('alert-ticket-target-new'));
+    expect(named('Create ticket from alert')).toBeVisible();
+  });
+
   it('nothing is sent before a ticket is chosen, and the button says why', async () => {
     render(<CreateTicketFromAlertDialog {...props} />);
     fireEvent.click(screen.getByTestId('alert-ticket-target-existing'));

@@ -810,6 +810,7 @@
     "unknown": "Desconocido"
   },
   "createTicketFromAlertDialog": {
+    "addAlertToExistingTicket": "Agregar la alerta a un ticket existente",
     "createTicketFromAlert": "Crear ticket desde alerta",
     "close": "Cerrar",
     "couldnTCheckForExistingTicketsOn": "No se pudieron verificar los tickets existentes en esta alerta; es posible que ya haya un duplicado abierto.",

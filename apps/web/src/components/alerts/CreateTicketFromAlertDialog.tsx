@@ -178,6 +178,7 @@ export default function CreateTicketFromAlertDialog({
   // Not while the ticket is being created: the outcome belongs to this dialog.
   const dirty = subject !== filledIn.subject || description !== filledIn.description || priority !== filledIn.priority || categoryId !== '' || chosen !== null;
   const ready = existing ? chosen !== null : subject.trim() !== '';
+  const title = existing ? t('createTicketFromAlertDialog.addAlertToExistingTicket') : t('createTicketFromAlertDialog.createTicketFromAlert');
   const { requestClose, discardDialog } = useDiscardGuard({ dirty, busy: submitting, onClose });
 
   return (
@@ -185,7 +186,7 @@ export default function CreateTicketFromAlertDialog({
     <Dialog
       open
       onClose={requestClose}
-      title={t('createTicketFromAlertDialog.createTicketFromAlert')}
+      title={title}
       labelledBy="alert-ticket-title"
       maxWidth="md"
       className="max-h-[90vh] overflow-y-auto"
@@ -194,7 +195,7 @@ export default function CreateTicketFromAlertDialog({
     >
       <div className="p-6" data-testid="alert-ticket-dialog">
         <div className="flex items-start justify-between">
-          <h2 id="alert-ticket-title" className="text-lg font-semibold">{t('createTicketFromAlertDialog.createTicketFromAlert')}</h2>
+          <h2 id="alert-ticket-title" className="text-lg font-semibold">{title}</h2>
           <button type="button" onClick={requestClose} aria-label={t('createTicketFromAlertDialog.close')} className="text-muted-foreground hover:text-foreground">
             <X className="h-4 w-4" />
           </button>

@@ -810,6 +810,7 @@
     "unknown": "Inconnu"
   },
   "createTicketFromAlertDialog": {
+    "addAlertToExistingTicket": "Ajouter l’alerte à un billet existant",
     "createTicketFromAlert": "Créer un ticket depuis l’alerte",
     "close": "Fermer",
     "couldnTCheckForExistingTicketsOn": "Impossible de vérifier s’il existe déjà des tickets pour cette alerte — un doublon pourrait être ouvert.",
