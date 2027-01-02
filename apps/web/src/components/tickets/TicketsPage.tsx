@@ -1235,8 +1235,8 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
           listError('tickets-error')
         ) : (
           // On a phone the filter bar takes most of the height: the page scrolls instead of the list getting none.
-          // Room under it for the bar of the selection, which is at the bottom of the window there.
-          <div className={cn('flex min-h-0 max-sm:min-h-[80dvh] flex-1 flex-col overflow-hidden rounded-lg border', bulkSelectedIds.size > 0 && 'max-sm:mb-36')}>
+          <>
+          <div className="flex min-h-0 max-sm:min-h-[80dvh] flex-1 flex-col overflow-hidden rounded-lg border">
             <div className="flex items-center gap-2 border-b px-3 py-1.5">
               {mayWrite && <button
                 type="button"
@@ -1305,6 +1305,9 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
             </div>
             {pager}
           </div>
+          {/* On a phone the bar of the selection is over the bottom of the window: the pager can be scrolled above it. */}
+          {mayWrite && bulkSelectedIds.size > 0 && <div aria-hidden="true" className="h-36 shrink-0 sm:hidden" />}
+          </>
         )}
         </SortedByDueDate.Provider>
         </StateRegion>
