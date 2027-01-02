@@ -9,6 +9,9 @@ import { ID, NOW } from './names';
 
 const SETS: Record<string, Answers> = { shellAnswers, deviceAnswers, organizationAnswers, serviceAnswers, operationAnswers };
 
+/** One segment of an address. Only an id: `/alerts/channels` is another question than `/alerts/:id`. */
+const ONE_ID = '/[0-9a-f]{8}-[0-9a-f-]{27}';
+
 /** Empty in every envelope that the API uses, so a page that asks for something unknown shows "nothing here yet". */
 const EMPTY = { data: [], items: [], results: [], total: 0, pagination: { page: 1, limit: 50, total: 0, totalPages: 0 } };
 
@@ -18,7 +21,7 @@ for (const [name, answers] of Object.entries(SETS)) {
   for (const [address, answer] of Object.entries(answers)) {
     if (exact.has(address)) throw new Error(`Two made-up answers for "${address}" (the second one in ${name})`);
     exact.set(address, answer);
-    if (address.includes('/:')) patterns.push({ key: new RegExp(`^${address.replace(/\/:[^/]+/g, '/[^/]+')}$`), answer });
+    if (address.includes('/:')) patterns.push({ key: new RegExp(`^${address.replace(/\/:[^/]+/g, ONE_ID)}$`), answer });
   }
 }
 
@@ -46,6 +49,8 @@ export async function setStage(page: Page, options: { signedIn: boolean }): Prom
   await page.clock.setFixedTime(new Date(NOW));
   await page.addInitScript(({ signedIn, person, ids }) => {
     localStorage.setItem('breeze-onboarding-complete', 'true');
+    // A build with a version number tells every new person what is new, on top of every page.
+    localStorage.setItem('breeze.whatsNew.lastSeenVersion', '9999.0.0');
     if (!signedIn) return;
     localStorage.setItem('breeze-auth', JSON.stringify({ state: { user: person, isAuthenticated: true }, version: 2 }));
     localStorage.setItem('breeze-org', JSON.stringify({

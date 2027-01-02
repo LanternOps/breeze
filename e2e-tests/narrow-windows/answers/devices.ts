@@ -305,7 +305,7 @@ export const deviceAnswers: Answers = {
     data: [
       event(1, 'device.command.reboot'),
       event(2, 'script.run', { resource: { type: 'script', id: ID.script, name: WORD }, result: 'failure', errorMessage: `${WORD} ${URL_60}` }),
-      event(3, 'device.update', { initiatedBy: 'automation' }),
+      event(3, 'device.update', { initiatedBy: 'automation', resource: { type: 'script', id: ID.script, name: 'Evening restart' } }),
     ],
     pagination: { limit: 50, total: 3, totalIsLowerBound: false }, timezone: 'UTC',
   },
@@ -327,7 +327,7 @@ export const deviceAnswers: Answers = {
   },
   'GET /devices/:id/placement': {
     subject: { kind: 'device', id: ID.device }, authority: { kind: 'device', id: ID.device, linked: false },
-    placement: { room: COMPOUND, rack: WORD, rackUnit: 42, heightU: 2 },
+    placement: { room: `Cellar ${COMPOUND}`, rack: WORD, rackUnit: 42, heightU: 2 },
   },
   'GET /devices/:id/groups': {
     data: [
@@ -424,7 +424,7 @@ export const deviceAnswers: Answers = {
   'GET /devices/:id/tpm-baseline': { tpmAvailable: true, attested: true, attestedAt: EARLIER, mismatch: null },
   'GET /devices/:id/scripts': {
     data: [
-      scriptRun(1, WORD, 'failed', 1, `${COMPOUND} ${URL_60}`), scriptRun(2, FOUR_WORDS, 'completed', 0, null),
+      scriptRun(1, WORD, 'failed', 1, `${COMPOUND} ${URL_60}`), scriptRun(2, 'Nightly cleanup of the file server', 'completed', 0, null),
       scriptRun(3, COMPOUND, 'completed', 0, null),
     ],
   },

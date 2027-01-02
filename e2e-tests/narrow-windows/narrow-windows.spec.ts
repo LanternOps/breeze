@@ -25,14 +25,25 @@ async function readiness(page: Page, stage: Stage, target: PageUnderTest): Promi
     await document.fonts.ready;
     // Two frames: what the last answer changed is drawn, and what that asks for is asked.
     await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
-    const scope = document.querySelector('main') ?? document.body;
+    const dialogs = [...document.querySelectorAll('[role="dialog"]')];
+    if (dialog && dialogs.length === 0) return 'has not opened its dialog';
     if (document.querySelector('astro-island[ssr]')) return 'an island is not alive yet';
-    const fields = [...scope.querySelectorAll<HTMLInputElement>('input, textarea, select')].map((field) => field.value);
-    const text = [scope.textContent ?? '', ...fields].join('\n');
-    const missing = words.find((word) => !text.includes(word));
+    const scopes = [document.querySelector('main') ?? document.body, ...dialogs];
+    // What a person can read: not the choices of a closed list, nor what is hidden.
+    const text: string[] = [];
+    for (const scope of scopes) {
+      const nodes = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
+      while (nodes.nextNode()) {
+        const around = nodes.currentNode.parentElement;
+        if (around && !around.closest('option') && around.checkVisibility({ visibilityProperty: true })) text.push(nodes.currentNode.textContent ?? '');
+      }
+      for (const field of scope.querySelectorAll<HTMLInputElement>('input, textarea')) text.push(field.value);
+      for (const choice of scope.querySelectorAll('select')) text.push(...[...choice.selectedOptions].map((option) => option.text));
+    }
+    const shown = text.join(' ');
+    const missing = words.find((word) => !shown.includes(word));
     if (missing !== undefined) return `does not show "${missing}"`;
-    if (dialog && !document.querySelector('[role="dialog"]')) return 'has not opened its dialog';
-    const busy = [...scope.querySelectorAll('[aria-busy="true"], .animate-pulse, .animate-spin')].find((el) => el.checkVisibility());
+    const busy = scopes.flatMap((scope) => [...scope.querySelectorAll('[aria-busy="true"], .animate-pulse, .animate-spin')]).find((el) => el.checkVisibility());
     return busy ? `still loads: ${busy.getAttribute('data-testid') ?? busy.getAttribute('class')}` : 'ready';
   }, { words: target.shows, dialog: target.opensDialog === true });
   if (state !== 'ready') return state;
@@ -45,6 +56,7 @@ const widest = (boxes: Width[]): Width => boxes.reduce((a, b) => (b.px > a.px ? 
 function fits(what: string, found: Width, known = 0): void {
   if (known === 0) expect.soft(found.px, `${what} is ${found.px} px too wide: ${found.element}`).toBe(0);
   else if (found.px === 0) expect.soft(found.px, `${what} fits now, take its ${known} px out of knownTooWide.ts`).toBe(known);
+  else if (found.px < known - SLACK) expect.soft(found.px, `${what} is only ${found.px} px too wide now, lower its ${known} px in knownTooWide.ts`).toBe(known);
   else expect.soft(found.px, `${what} is ${found.px} px too wide, more than the known ${known}: ${found.element}`).toBeLessThanOrEqual(known + SLACK);
 }
 
@@ -68,7 +80,10 @@ for (const size of WINDOWS) {
         const known = KNOWN_TOO_WIDE.find((entry) => entry.path === target.path && entry.width === size.width);
         const where = `${target.path} at ${size.width} px`;
         fits(`${where}: the page`, found.page, known?.px);
+        fits(`${where}: the top bar`, found.bar);
         fits(`${where}: the open dialog`, widest(found.dialogs), known?.dialog);
+        // A dialog that belongs to the address covers the head, any other one must not.
+        if (target.opensDialog) return;
         if (known?.headCut) expect.soft(found.head, `${where}: the title and the first button can be seen now, take headCut out of knownTooWide.ts`).not.toEqual([]);
         else expect.soft(found.head, `${where}: the title and the first button can be seen`).toEqual([]);
       });
@@ -86,7 +101,7 @@ test('the list of known pages names only pages that are opened', () => {
 // The frame of the pages clips, so a check of the document alone would pass whatever a page does.
 test('a page that a style makes too wide is found, with the element', async ({ page }) => {
   await page.setViewportSize(WINDOWS[0]);
-  await open(page, { path: '/settings', shows: [] });
+  await open(page, { path: '/settings', shows: ['Custom Fields'] });
   expect((await measure(page)).page.px).toBe(0);
   await page.addStyleTag({ content: '[data-testid="settings-search"] { min-width: 500px !important; }' });
   const found = (await measure(page)).page;
