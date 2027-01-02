@@ -249,7 +249,13 @@ export function DiscoveredToolsTable({
     // In the table the switch and the actions stay above what scrolls: a button with the focus must not be under them.
     const buttonClass = 'h-8 scroll-mr-48 rounded-md border px-2 text-sm aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
     return (
-      <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
+      <div
+        className="flex min-w-0 max-w-full flex-wrap items-center gap-2"
+        // For the browser a button under those columns is in view. Not for a press: it would move the button away.
+        onFocus={({ target }) => {
+          if (target.matches(':focus-visible')) target.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+        }}
+      >
         <select
           id={selectId}
           data-testid={`tool-${surface}-${tool.id}-tier`}

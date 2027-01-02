@@ -7,7 +7,7 @@
  * tool offers the test call — the API rejects a test on anything else with a
  * 403, and an offered-then-refused button is a worse lie than no button.
  */
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -329,6 +329,23 @@ describe('DiscoveredToolsTable — openapi columns (#5217)', () => {
       await user.selectOptions(screen.getByTestId('tool-row-t-1-tier'), '2');
       expect(screen.getByTestId('tool-row-t-1-tier-save')).toHaveClass('scroll-mr-48');
       expect(screen.getByTestId('tool-row-t-1-tier-discard')).toHaveClass('scroll-mr-48');
+
+      // A browser takes a button under another column for one in view, so the table scrolls itself: by keyboard only,
+      // since a button that moves while it is pressed gets no click.
+      const scrolled: unknown[] = [];
+      Element.prototype.scrollIntoView = function () { scrolled.push(this); };
+      const matches = vi.spyOn(Element.prototype, 'matches');
+      try {
+        matches.mockReturnValue(false);
+        act(() => screen.getByTestId('tool-row-t-1-tier-save').focus());
+        expect(scrolled).toEqual([]);
+        matches.mockReturnValue(true);
+        act(() => screen.getByTestId('tool-row-t-1-tier-discard').focus());
+        expect(scrolled).toEqual([screen.getByTestId('tool-row-t-1-tier-discard')]);
+      } finally {
+        matches.mockRestore();
+        Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+      }
     });
   });
 
