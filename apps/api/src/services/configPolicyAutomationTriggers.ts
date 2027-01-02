@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import {
   MAX_TRIGGERS,
   QUIET_PERIOD_MINUTES,
+  canonicalizeTimezone,
   isJobTriggerLimitIssue,
   isValidIanaTimezone,
   jobTriggerInputListSchema,
@@ -143,6 +144,11 @@ function sameShape(a: TriggerShape | undefined, b: TriggerShape | undefined): bo
   if (a.kind !== b.kind) return false;
   if (a.kind === 'schedule' && b.kind === 'schedule') return a.cron === b.cron && a.timezone === b.timezone;
   return a.kind === 'event' && b.kind === 'event' && a.eventType === b.eventType;
+}
+
+/** The shape with its zone under the name of today: US/Central and America/Chicago are one zone. */
+function inCurrentZone(shape: TriggerShape): TriggerShape {
+  return shape.kind === 'schedule' ? { ...shape, timezone: canonicalizeTimezone(shape.timezone) ?? shape.timezone } : shape;
 }
 
 function sameShapes(a: readonly TriggerShape[], b: readonly TriggerShape[]): boolean {
@@ -395,9 +401,11 @@ export function resolveItemTriggers(
   const used = new Set<string>();
   const triggers = shapes.map((shape): ConfigPolicyTrigger => {
     let id = source !== 'legacy' && shape.id && ownKeys.has(shape.id) && !used.has(shape.id) ? shape.id : undefined;
-    id ??= liveTriggers.find((candidate) => !used.has(candidate.id.toLowerCase()) && sameShape(shapeOf(candidate), shape))?.id.toLowerCase();
+    const free = liveTriggers.filter((candidate) => !used.has(candidate.id.toLowerCase()));
+    id ??= (free.find((candidate) => sameShape(shapeOf(candidate), shape))
+      ?? free.find((candidate) => sameShape(inCurrentZone(shapeOf(candidate)), inCurrentZone(shape))))?.id.toLowerCase();
     if (!id && source === 'legacy') {
-      id = liveTriggers.find((candidate) => !used.has(candidate.id.toLowerCase()) && candidate.kind === shape.kind)?.id.toLowerCase();
+      id = free.find((candidate) => candidate.kind === shape.kind)?.id.toLowerCase();
     }
     id ??= randomUUID();
     used.add(id);

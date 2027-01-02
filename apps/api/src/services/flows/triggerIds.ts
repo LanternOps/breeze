@@ -9,7 +9,7 @@
  * a config-policy automation's triggers, contract C9).
  */
 import { randomUUID } from 'node:crypto';
-import { flowDocumentV2Schema, type FlowJobTrigger } from '@breeze/shared';
+import { canonicalizeTimezone, flowDocumentV2Schema, type FlowJobTrigger } from '@breeze/shared';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -38,6 +38,10 @@ function sameTrigger(sent: Record<string, unknown>, own: FlowJobTrigger): boolea
   }
 }
 
+/** The trigger with its zone under the name of today: US/Central and America/Chicago are one zone. */
+const inCurrentZone = <T extends object>(t: T): T =>
+  ('timezone' in t ? { ...t, timezone: canonicalizeTimezone(t.timezone) ?? t.timezone } : t);
+
 /**
  * `document` with every trigger's id settled against the flow's `previous`
  * triggers. A v1 document, and anything that is not a triggers list, is
@@ -59,7 +63,9 @@ export function adoptFlowTriggerIds(document: unknown, previous: readonly FlowJo
     const kept = ownIdOf(t);
     if (kept !== null) return { ...t, id: kept };
     if (t.id !== undefined && !(typeof t.id === 'string' && UUID_RE.test(t.id))) return t;
-    const match = previous.find((p) => !taken.has(p.id.toLowerCase()) && sameTrigger(t, p));
+    const free = previous.filter((p) => !taken.has(p.id.toLowerCase()));
+    const match = free.find((p) => sameTrigger(t, p))
+      ?? free.find((p) => sameTrigger(inCurrentZone(t), inCurrentZone(p)));
     const id = match ? match.id.toLowerCase() : randomUUID();
     taken.add(id);
     return { ...t, id };

@@ -22,6 +22,16 @@ describe('adoptFlowTriggerIds', () => {
     expect(idsOf(adoptFlowTriggerIds(doc([online, daily]), previous))).toEqual([B, A]);
   });
 
+  it('knows a zone under its other name, and takes the same spelling first', () => {
+    const at = (id: string, timezone: string): FlowJobTrigger => ({ id, ...daily, timezone });
+    const sent = (timezone: string) => doc([{ ...daily, timezone }]);
+    expect(idsOf(adoptFlowTriggerIds(sent('America/Chicago'), [at(A, 'US/Central')]))).toEqual([A]);
+    expect(idsOf(adoptFlowTriggerIds(sent('America/Chicago'), [at(A, 'US/Central'), at(B, 'America/Chicago')]))).toEqual([B]);
+    expect(idsOf(adoptFlowTriggerIds(sent('America/Denver'), [at(A, 'US/Central')]))).not.toEqual([A]);
+    // Two names that nobody knows are two zones.
+    expect(idsOf(adoptFlowTriggerIds(sent('Nowhere/One'), [at(A, 'Nowhere/Two')]))).not.toEqual([A]);
+  });
+
   it('mints an id for a new trigger and for an id that is not this flow\'s', () => {
     const ids = idsOf(adoptFlowTriggerIds(doc([{ kind: 'webhook' }, { id: FOREIGN, kind: 'event', eventType: 'device.offline' }]), previous));
     for (const id of ids) expect(id).toMatch(UUID);

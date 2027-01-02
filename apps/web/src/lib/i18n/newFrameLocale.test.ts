@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { applyLocale, i18n } from './index';
+import { applyLocale, i18n, scheduleStoredLocaleAfterHydration } from './index';
 import { LOCALE_STORAGE_KEY, writeLocalePreference } from '../appearance';
 
 // The web server draws every island in English. A hard load waits for hydration before it changes the
@@ -58,6 +58,18 @@ describe('the language while a new frame hydrates', () => {
     swapTo(ISLAND);
     await late;
     expect(i18n.language).toBe('en');
+  });
+
+  it('drops the change that the first page still had planned when the new page comes', async () => {
+    await i18n.changeLanguage('en');
+    let firstPageIsAlive = () => {};
+    scheduleStoredLocaleAfterHydration((task) => { firstPageIsAlive = task; });
+    swapTo(ISLAND);
+    firstPageIsAlive();
+    await settle();
+    expect(i18n.language).toBe('en');
+    hydrated();
+    await vi.waitFor(() => expect(i18n.language).toBe('de-DE'));
   });
 
   it('stays as it is when the frame on screen stays', async () => {

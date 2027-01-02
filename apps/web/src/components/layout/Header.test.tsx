@@ -403,6 +403,17 @@ describe('Header Breeze AI button gating (#6396)', () => {
     await waitFor(() => expect(screen.getByLabelText('layout.header.ai')).toBeInTheDocument());
   });
 
+  // DockShell knows the buttons by this mark, and by nothing else.
+  it('marks the buttons that show and hide a tool of the dock, and no other', async () => {
+    authState.permissions = [{ resource: 'ai_sessions', action: 'use' }];
+    Object.assign(reply, { carried: { ticketId: 't1' } });
+    const { container } = render(<Header />);
+    await waitFor(() => expect(screen.getByLabelText('layout.header.ai')).toBeInTheDocument());
+    expect([...container.querySelectorAll('header [data-dock-toggle]')].map((el) => el.getAttribute('aria-label')))
+      .toEqual(['layout.header.ai', 'layout.header.help', 'layout.header.ticketReply']);
+    Object.assign(reply, { carried: null });
+  });
+
   // #10107: the AI and Help side panels dock at `top-16` (RIGHT_DOCK_PANEL_CLASS
   // in rightDockPanel.ts) so they start below this header. Change the two
   // together, or the panels cover the bell, theme and account menu again.
