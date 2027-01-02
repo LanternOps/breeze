@@ -37,8 +37,8 @@
     "moreHostnames": "+{{count}} más",
     "denyConfirmSummary": "Esto deniega {{count}} solicitudes de {{org}}.",
     "crossOrg": {
-      "summary_one": "{{count}} solicitud de {{tool}} en {{orgCount}} organizaciones",
-      "summary_other": "{{count}} solicitudes de {{tool}} en {{orgCount}} organizaciones",
+      "summary_one": "{{count}} solicitud en {{orgCount}} organizaciones · {{tool}}",
+      "summary_other": "{{count}} solicitudes en {{orgCount}} organizaciones · {{tool}}",
       "reviewHint": "Una sola verificación decide todas las solicitudes de la lista. Revisa cada organización antes de decidir.",
       "review": "Revisar",
       "hideReview": "Ocultar",

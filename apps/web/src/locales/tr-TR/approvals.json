@@ -37,8 +37,8 @@
     "moreHostnames": "+{{count}} daha",
     "denyConfirmSummary": "Bu, {{org}} için {{count}} isteği reddeder.",
     "crossOrg": {
-      "summary_one": "{{orgCount}} kuruluşta {{count}} {{tool}} isteği",
-      "summary_other": "{{orgCount}} kuruluşta {{count}} {{tool}} isteği",
+      "summary_one": "{{orgCount}} kuruluşta {{count}} istek · {{tool}}",
+      "summary_other": "{{orgCount}} kuruluşta {{count}} istek · {{tool}}",
       "reviewHint": "Tek bir doğrulama aşağıda listelenen tüm istekler için karar verir. Karar vermeden önce her kuruluşu kontrol edin.",
       "review": "İncele",
       "hideReview": "Gizle",

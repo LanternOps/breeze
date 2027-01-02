@@ -103,7 +103,7 @@ describe('ApprovalsInbox — cross-org batch panel', () => {
     render(<ApprovalsInbox />);
 
     expect(await screen.findByTestId(`cross-org-batch-${KEY}`)).toHaveTextContent(
-      '3 manage_patches:install requests across 2 organizations',
+      '3 requests across 2 organizations · Manage patches: Install a patch',
     );
     // The per-org group header is unchanged, and org stays outermost in the list.
     expect(screen.getByTestId('approval-group-org-1--manage_patches--install')).toBeInTheDocument();
@@ -259,7 +259,7 @@ describe('ApprovalsInbox — cross-org batch panel', () => {
       expect(await screen.findByTestId(`cross-org-batch-changed-${KEY}`)).toBeInTheDocument();
       expect(screen.getByTestId(`cross-org-batch-approve-${KEY}`)).toHaveAttribute('aria-disabled', 'true');
       expect(screen.getByTestId(`cross-org-batch-summary-${KEY}`)).toHaveTextContent(
-        '2 manage_patches:install requests across 2 organizations',
+        '2 requests across 2 organizations · Manage patches: Install a patch',
       );
 
       // The refused cards keep their per-org "Approve all" group and carry no

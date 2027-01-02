@@ -794,8 +794,8 @@ describe('ApprovalsInbox — grouped agent cards and batch decisions', () => {
     render(<ApprovalsInbox />);
 
     const header = await screen.findByTestId(`approval-group-${GROUP_KEY}`);
-    expect(header).toHaveTextContent('2 similar requests');
-    expect(header).toHaveTextContent('manage_patches');
+    expect(header).toHaveTextContent('2 similar requests · Manage patches: Install a patch');
+    expect(header).not.toHaveTextContent('manage_patches');
     expect(screen.getByTestId(`approval-group-approve-${GROUP_KEY}`)).toHaveTextContent(
       'Approve all (2)',
     );
