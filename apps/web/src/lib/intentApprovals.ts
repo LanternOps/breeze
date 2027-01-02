@@ -701,6 +701,11 @@ export async function decideIntentApproval(
         if (freshFactor && token === 'step_up_required') return i18n.t('ai:aiApprovalDialog.freshFactorRequired');
         return decideErrorCopy(token);
       },
+      // A surface with its own copy for `reauth_required` opens the field and says
+      // it there: a toast would cover that field.
+      suppressErrorToast: (status, _code, refusal) =>
+        status === 401 && Boolean(opts?.reauthRequiredMessage)
+        && (refusal as { error?: unknown } | null | undefined)?.error === 'reauth_required',
       // No success toast for a refused approve: it is reported as an error
       // below, never as "approved".
       successMessage: (result) =>
