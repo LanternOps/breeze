@@ -39,6 +39,7 @@ import { showToast } from "../shared/Toast";
 import { formatUptime } from "../../lib/utils";
 import { runAction, ActionError } from "../../lib/runAction";
 import { formatDate as formatDay, formatDateTime } from "@/lib/dateTimeFormat";
+import { formatDateOnly } from "@/lib/dateOnly";
 import { DOCS_BASE_URL, isAgentUpdateStuck } from "@breeze/shared";
 import {
   DEVICE_ROLES,
@@ -879,7 +880,7 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
       return value ? t("deviceInfoTab.yes") : t("deviceInfoTab.no");
     if (def.type === "dropdown") return dropdownChoiceLabel(def, value) ?? String(value);
     if (def.type === "date" && typeof value === "string")
-      return formatDate(value);
+      return formatDateOnly(value);
     return String(value);
   };
 
