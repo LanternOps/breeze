@@ -2339,7 +2339,9 @@
       "aria": "Fälligkeitsdatum",
       "display": "Fällig {{date}}",
       "updateError": "Das Fälligkeitsdatum konnte nicht aktualisiert werden.",
-      "updateSuccess": "Fälligkeitsdatum aktualisiert"
+      "updateSuccess": "Fälligkeitsdatum aktualisiert",
+      "books": "Das neue Datum wird nicht an {{provider}} gesendet. Ändern Sie es auch in {{provider}}.",
+      "updateSuccessBooks": "Fälligkeitsdatum aktualisiert. Ändern Sie es auch in {{provider}}."
     },
     "from": "Von",
     "lines": {

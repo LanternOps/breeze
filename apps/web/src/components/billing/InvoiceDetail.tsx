@@ -320,6 +320,10 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
   // it belongs beside Issue & Send, and only there is it reachable from the
   // workspace header as well as this rail.
 
+  // A new due date is not sent to the accounting. An older API only says when the invoice was sent there.
+  const sync = detail.accountingSync;
+  const dueDateInBooks = sync && (sync.inBooks ?? (!!sync.lastSyncedAt && !sync.remoteDeleted)) ? ACCOUNTING_PROVIDER_NAMES[sync.provider] : null;
+
   const saveDueDate = useCallback(async () => {
     if (busy || !dueDateDraft) return;
     setBusy(true);
@@ -329,7 +333,8 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
           method: 'PATCH', body: JSON.stringify({ dueDate: dueDateDraft }),
         }),
         errorFallback: t('invoiceDetail.dueDate.updateError'),
-        successMessage: t('invoiceDetail.dueDate.updateSuccess'),
+        successMessage: dueDateInBooks
+          ? t('invoiceDetail.dueDate.updateSuccessBooks', { provider: dueDateInBooks }) : t('invoiceDetail.dueDate.updateSuccess'),
         onUnauthorized: UNAUTHORIZED,
       });
       setDueDateEditing(false);
@@ -339,7 +344,7 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
     } finally {
       setBusy(false);
     }
-  }, [busy, dueDateDraft, invoice.id, refresh, t]);
+  }, [busy, dueDateDraft, dueDateInBooks, invoice.id, refresh, t]);
 
   // Voiding releases time and parts, never the period of a contract: only the
   // reissue in the same dialog bills that again.
@@ -665,6 +670,7 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
                       onChange={(e) => setDueDateDraft(e.target.value)}
                       disabled={busy}
                       aria-label={t('invoiceDetail.dueDate.aria')}
+                      aria-describedby={dueDateInBooks ? 'invoice-due-date-books' : undefined}
                       data-testid="invoice-due-date-input"
                       className="h-7 rounded-md border bg-background px-1.5 text-xs focus:outline-hidden focus:ring-2 focus:ring-ring disabled:opacity-60"
                     />
@@ -697,6 +703,11 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
                 <span className="text-xs text-muted-foreground">{t('invoiceDetail.dueDate.display', { date: formatDate(invoice.dueDate) })}</span>
               )}
             </div>
+            {canEditDueDate && dueDateEditing && dueDateInBooks && (
+              <p id="invoice-due-date-books" className="mb-3 text-xs text-muted-foreground" data-testid="invoice-due-date-books">
+                {t('invoiceDetail.dueDate.books', { provider: dueDateInBooks })}
+              </p>
+            )}
             {(source?.replaces || source?.replacedBy) && (
               <p className="mb-3 flex min-w-0 flex-wrap gap-x-3 text-sm" data-testid="invoice-detail-reissue">
                 {source.replaces && (

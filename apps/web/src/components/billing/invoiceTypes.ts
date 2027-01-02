@@ -221,6 +221,8 @@ export interface AccountingSyncSummary {
   /** An invoice in the accounting system may be this one, and a person has to
    *  decide. Absent on older API responses. */
   question?: AccountingPushQuestion | null;
+  /** In the books of an accounting that is connected now. Absent on older API responses. */
+  inBooks?: boolean;
 }
 
 import type { AccountingPushQuestion, InvoiceAutopayView } from '@breeze/shared';

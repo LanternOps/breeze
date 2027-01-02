@@ -1059,6 +1059,8 @@ export interface InvoiceAccountingSync {
   remoteDeleted: boolean;
   /** An invoice in the books may be this one, and a person has to decide (#15344). */
   question: AccountingPushQuestion | null;
+  /** It is in the books of an accounting that is connected now: what changes here later has to change there too. */
+  inBooks: boolean;
 }
 
 /**
@@ -1084,6 +1086,7 @@ async function getInvoiceAccountingSync(invoiceId: string, partnerId: string, pa
       remoteDocNumber: accountingEntityMappings.remoteDocNumber,
       remoteEntityId: accountingEntityMappings.remoteEntityId,
       pushQuestion: accountingEntityMappings.pushQuestion,
+      connectionStatus: accountingConnections.status,
     })
     .from(accountingEntityMappings)
     .innerJoin(accountingConnections, and(
@@ -1107,6 +1110,7 @@ async function getInvoiceAccountingSync(invoiceId: string, partnerId: string, pa
     remoteDeleted: isInvoiceRemoteDeletedMarker(row.lastError),
     // An API version without questions can finish the push and leave one behind.
     question: row.remoteEntityId || !row.pushQuestion ? null : visibleQuestion(row.pushQuestion, partnerWide),
+    inBooks: !!row.remoteEntityId && row.connectionStatus !== 'disconnected' && !isInvoiceRemoteDeletedMarker(row.lastError),
   };
 }
 

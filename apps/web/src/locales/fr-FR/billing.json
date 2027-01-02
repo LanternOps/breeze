@@ -2339,7 +2339,9 @@
       "aria": "Date d'échéance",
       "display": "Échéance {{date}}",
       "updateError": "Impossible de mettre à jour la date d'échéance.",
-      "updateSuccess": "Date d'échéance mise à jour"
+      "updateSuccess": "Date d'échéance mise à jour",
+      "books": "La nouvelle date n'est pas envoyée à {{provider}}. Modifiez-la aussi dans {{provider}}.",
+      "updateSuccessBooks": "Date d'échéance mise à jour. Modifiez-la aussi dans {{provider}}."
     },
     "from": "De",
     "lines": {

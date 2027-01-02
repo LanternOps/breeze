@@ -2339,7 +2339,9 @@
       "aria": "Data di scadenza",
       "display": "Scadenza {{date}}",
       "updateError": "Impossibile aggiornare la data di scadenza.",
-      "updateSuccess": "Data di scadenza aggiornata"
+      "updateSuccess": "Data di scadenza aggiornata",
+      "books": "La nuova data non viene inviata a {{provider}}. Modificala anche in {{provider}}.",
+      "updateSuccessBooks": "Data di scadenza aggiornata. Modificala anche in {{provider}}."
     },
     "from": "Da",
     "lines": {

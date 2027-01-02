@@ -2339,7 +2339,9 @@
       "aria": "Data de vencimento",
       "display": "Vencimento em {{date}}",
       "updateError": "Não foi possível atualizar a data de vencimento.",
-      "updateSuccess": "Data de vencimento atualizada"
+      "updateSuccess": "Data de vencimento atualizada",
+      "books": "A nova data não é enviada para {{provider}}. Altere-a também no {{provider}}.",
+      "updateSuccessBooks": "Data de vencimento atualizada. Altere-a também no {{provider}}."
     },
     "from": "De",
     "lines": {

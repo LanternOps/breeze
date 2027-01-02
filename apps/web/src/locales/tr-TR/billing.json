@@ -2339,7 +2339,9 @@
       "aria": "Son tarih",
       "display": "Vadesi {{date}}",
       "updateError": "Son tarih güncellenemedi.",
-      "updateSuccess": "Son tarih güncellendi"
+      "updateSuccess": "Son tarih güncellendi",
+      "books": "Yeni tarih {{provider}} uygulamasına gönderilmez. Tarihi {{provider}} içinde de değiştirin.",
+      "updateSuccessBooks": "Son tarih güncellendi. {{provider}} içinde de değiştirin."
     },
     "from": "Gönderen",
     "lines": {

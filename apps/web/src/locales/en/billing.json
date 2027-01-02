@@ -2339,7 +2339,9 @@
       "aria": "Due date",
       "display": "Due {{date}}",
       "updateError": "Could not update the due date.",
-      "updateSuccess": "Due date updated"
+      "updateSuccess": "Due date updated",
+      "books": "The new date is not sent to {{provider}}. Change it in {{provider}} too.",
+      "updateSuccessBooks": "Due date updated. Change it in {{provider}} too."
     },
     "from": "From",
     "lines": {
