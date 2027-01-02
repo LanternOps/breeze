@@ -20,6 +20,7 @@ import {
 } from "../shared/useSecondFactorStepUp";
 import { usePermissions } from "@/lib/permissions";
 import AccessDenied from "../shared/AccessDenied";
+import { CHIP_TONE } from "../shared/chipTones";
 import { Dialog } from "../shared/Dialog";
 import { LoadErrorState } from "../shared/states/LoadErrorState";
 import { StateRegion } from "../shared/states/StateRegion";
@@ -345,10 +346,7 @@ function DeviceRecoveryKeys({ deviceId, timezone }: RecoveryKeysPanelProps) {
             <div
               key={k.id}
               data-testid={`recovery-key-${k.id}`}
-              className={cn(
-                "rounded-md border p-3",
-                k.status === "superseded" && "opacity-70",
-              )}
+              className="rounded-md border p-3"
             >
               <div className="flex items-center justify-between gap-3">
                 <div className="text-sm">
@@ -364,8 +362,8 @@ function DeviceRecoveryKeys({ deviceId, timezone }: RecoveryKeysPanelProps) {
                     className={cn(
                       "ml-2 inline-flex rounded-full border px-2 py-0.5 text-xs",
                       k.status === "active"
-                        ? "bg-success/15 text-success-ink border-success/30"
-                        : "bg-muted text-muted-foreground",
+                        ? CHIP_TONE.success
+                        : CHIP_TONE.neutral,
                     )}
                   >
                     {k.status === "active"

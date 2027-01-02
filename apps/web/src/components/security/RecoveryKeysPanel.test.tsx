@@ -19,6 +19,7 @@ vi.mock('@/lib/runAction', () => ({
 }));
 
 import RecoveryKeysPanel from './RecoveryKeysPanel';
+import { expectReadable, PANE_BASES } from '../../testUtils/themeContrast';
 
 const DEVICE_ID = '11111111-1111-4111-8111-111111111111';
 const KEY_ID = '33333333-3333-4333-8333-333333333333';
@@ -139,6 +140,22 @@ describe('RecoveryKeysPanel', () => {
     expect(screen.getByTestId('recovery-rotate-open')).toHaveAccessibleDescription(/active recovery key of this device/);
     // The key's state in words.
     expect(screen.getByTestId(`recovery-key-${KEY_ID}`)).toHaveTextContent('Replaced');
+  });
+
+  it('shows a replaced key as readable as an active one: it may be the one a disk still has', async () => {
+    fetchWithAuthMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        data: { ...listPayload.data, keys: [{ ...listPayload.data.keys[0], status: 'superseded' }] },
+      }),
+    });
+    render(<RecoveryKeysPanel deviceId={DEVICE_ID} />);
+    const row = await screen.findByTestId(`recovery-key-${KEY_ID}`);
+    for (let at: HTMLElement | null = screen.getByTestId(`recovery-key-reveal-${KEY_ID}`); at; at = at.parentElement) {
+      expect(at.className).not.toMatch(/(^|\s)opacity-/);
+    }
+    // The badge is what tells it apart.
+    expectReadable('badge', within(row).getByText('Replaced').className, [], PANE_BASES);
   });
 
   it('offers neither Rotate nor Collect to a user who may not run things on the device', async () => {
