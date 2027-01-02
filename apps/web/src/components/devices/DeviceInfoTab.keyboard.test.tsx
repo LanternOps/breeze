@@ -9,6 +9,11 @@ import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
+// A person who may change the device; what a reader sees is in the *.readers.test.tsx files.
+vi.mock('@/lib/permissions', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/permissions')>()),
+  usePermissions: () => ({ permissions: [{ resource: '*', action: '*' }], can: () => true }),
+}));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('./time/DeviceTimeSection', () => ({ default: () => null }));
 

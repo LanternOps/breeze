@@ -1,0 +1,70 @@
+import { act, render, screen } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const fetchMock = vi.hoisted(() => vi.fn());
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
+  fetchWithAuth: fetchMock,
+}));
+vi.mock('./BackupVerificationTab', () => ({ default: () => null }));
+vi.mock('./DeviceVaultStatus', () => ({ default: () => null }));
+vi.mock('./ExternalBackupCard', () => ({ default: () => null }));
+
+import { useAuthStore } from '../../stores/auth';
+import DeviceBackupTab from './DeviceBackupTab';
+
+const signIn = (...grants: Array<[string, string]>) =>
+  useAuthStore.setState({
+    user: {
+      id: 'u1', email: 'reader@example.com', name: 'Reader', mfaEnabled: true,
+      permissions: grants.map(([resource, action]) => ({ resource, action })),
+    } as never,
+  });
+const job = { id: 'job-1', deviceId: 'd1', type: 'file', status: 'completed', startedAt: '2026-03-30T00:00:00Z', completedAt: '2026-03-30T00:10:00Z', totalSize: 1, errorCount: 0 };
+
+let isProtected: boolean;
+beforeEach(() => {
+  isProtected = true;
+  fetchMock.mockImplementation(async (url: string) =>
+    url.startsWith('/backup/status') ? Response.json({ data: { protected: isProtected, lastJob: job, lastFinishedJob: job, activeJobs: [] } })
+      : url.startsWith('/backup/jobs') ? Response.json({ data: [job] })
+        : Response.json({ data: [] }));
+});
+
+const run = () => screen.queryByRole('button', { name: 'Run backup now' });
+
+describe('the backup tab by permission', () => {
+  it('offers "Run backup now" to a person who may run commands on devices', async () => {
+    signIn(['backup', 'read'], ['devices', 'execute']);
+    render(<DeviceBackupTab deviceId="d1" deviceStatus="offline" />);
+    expect(await screen.findByTestId('device-backup-last-backup')).toBeInTheDocument();
+    expect(run()).toBeDisabled();
+    expect(screen.getByText(/Device is offline/)).toBeInTheDocument();
+  });
+
+  it('leaves the button and what holds it back out for a reader, who can still read the status again', async () => {
+    signIn(['backup', 'read'], ['devices', 'read']);
+    render(<DeviceBackupTab deviceId="d1" deviceStatus="offline" />);
+    expect(await screen.findByTestId('device-backup-last-backup')).toBeInTheDocument();
+    expect(run()).toBeNull();
+    expect(screen.queryByText(/Device is offline/)).toBeNull();
+    expect(screen.getByRole('button', { name: /Refresh/ })).toBeEnabled();
+  });
+
+  it('still tells a reader that no backup policy is assigned', async () => {
+    isProtected = false;
+    signIn(['backup', 'read'], ['devices', 'read']);
+    render(<DeviceBackupTab deviceId="d1" deviceStatus="online" />);
+    expect(await screen.findByText(/Assign a backup policy/)).toBeInTheDocument();
+    expect(run()).toBeNull();
+  });
+
+  it('offers no run while the permissions are not known', async () => {
+    useAuthStore.setState({ user: { id: 'u1', email: 'reader@example.com', name: 'Reader', mfaEnabled: true } as never });
+    render(<DeviceBackupTab deviceId="d1" deviceStatus="online" />);
+    expect(await screen.findByTestId('device-backup-last-backup')).toBeInTheDocument();
+    expect(run()).toBeNull();
+    act(() => signIn(['devices', 'execute']));
+    expect(run()).toBeEnabled();
+  });
+});

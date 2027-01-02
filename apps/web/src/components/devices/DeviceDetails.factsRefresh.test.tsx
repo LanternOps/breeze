@@ -21,8 +21,10 @@ vi.mock('../../stores/auth', async (importOriginal) => {
 vi.mock('../extensions/ExtensionSlotHost', () => ({ useExtensionSlotDescriptors: () => [], default: () => null }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
-vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
-vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
+vi.mock('@/lib/permissions', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/permissions')>()),
+  usePermissions: () => ({ permissions: [{ resource: '*', action: '*' }], can: () => true }),
+}));
 vi.mock('../shared/ContactResponsibilitiesCard', () => ({ default: () => null }));
 vi.mock('./DeviceBillingCard', () => ({ default: () => null }));
 // Stands in for the Details tab's own sections; the warranty section inside it

@@ -6,7 +6,7 @@ import { fetchWithAuth } from '../../stores/auth';
 
 // #13805: the device Backup tab misreported a running, resuming backup.
 
-vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ can: () => false }) }));
+vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ can: (resource: string, action: string) => `${resource}:${action}` === 'devices:execute' }) }));
 vi.mock('../../stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: vi.fn(),

@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { fetchWithAuth } from '../../stores/auth';
 import { runAction, ActionError } from '@/lib/runAction';
+import { usePermissions } from '@/lib/permissions';
 import { useListFocus } from '../shared/list/useListFocus';
 
 /** Tags are stored lowercased and trimmed; adding one that exists is a no-op. */
@@ -26,6 +27,7 @@ export default function DeviceTagsCard({
   onSaved: (tags: string[]) => void;
 }) {
   const { t } = useTranslation(['devices', 'common']);
+  const canWrite = usePermissions().can('devices', 'write');
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<string[]>(tags);
   const [newTag, setNewTag] = useState('');
@@ -101,7 +103,7 @@ export default function DeviceTagsCard({
         <div className="mb-4 flex items-center gap-2">
           <Tag className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
           <h2 id="device-tags-title" className="text-sm font-semibold">{t('deviceInfoTab.tags')}</h2>
-          {!editing && (
+          {canWrite && !editing && (
             <button
               type="button"
               data-focus-first

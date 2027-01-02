@@ -9,6 +9,7 @@ import { showToast } from '../shared/Toast';
 import { navigateTo } from '@/lib/navigation';
 import { parseDateOnly } from '@/lib/dateOnly';
 import { loginPathWithNext } from '../../lib/authScope';
+import { usePermissions } from '@/lib/permissions';
 import { formatDate as formatDateCentral } from '@/lib/dateTimeFormat';
 
 const UNAUTHORIZED = () => void navigateTo(loginPathWithNext(), { replace: true });
@@ -133,6 +134,8 @@ export default function DeviceWarrantyCard({
   pollTimeoutMs = REFRESH_POLL_TIMEOUT_MS,
 }: DeviceWarrantyCardProps) {
   const { t } = useTranslation('devices');
+  // POST /devices/:id/warranty/refresh asks for devices:write, for the look-up too.
+  const canWrite = usePermissions().can('devices', 'write');
   const [warranty, setWarranty] = useState<WarrantyData | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -280,15 +283,19 @@ export default function DeviceWarrantyCard({
               ) : (
                 <span data-testid="device-warranty-empty" className="font-normal text-muted-foreground">
                   {t('deviceWarrantyCard.noInformation')}
-                  <span aria-hidden="true"> · </span>
-                  <button
-                    type="button"
-                    onClick={() => void handleRefresh()}
-                    disabled={refreshing}
-                    className="font-medium text-foreground underline decoration-muted-foreground/50 underline-offset-4 hover:decoration-foreground disabled:cursor-progress disabled:no-underline"
-                  >
-                    {refreshing ? t('deviceWarrantyCard.checking') : t('deviceWarrantyCard.lookUp')}
-                  </button>
+                  {canWrite && (
+                    <>
+                      <span aria-hidden="true"> · </span>
+                      <button
+                        type="button"
+                        onClick={() => void handleRefresh()}
+                        disabled={refreshing}
+                        className="font-medium text-foreground underline decoration-muted-foreground/50 underline-offset-4 hover:decoration-foreground disabled:cursor-progress disabled:no-underline"
+                      >
+                        {refreshing ? t('deviceWarrantyCard.checking') : t('deviceWarrantyCard.lookUp')}
+                      </button>
+                    </>
+                  )}
                 </span>
               )}
             </WarrantyRow>
@@ -323,15 +330,17 @@ export default function DeviceWarrantyCard({
         </span>
       }
       action={
-        <button
-          type="button"
-          onClick={handleRefresh}
-          disabled={refreshing}
-          className="inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition hover:bg-muted disabled:opacity-50"
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} aria-hidden="true" />
-          {refreshing ? t('deviceWarrantyCard.checking') : t('common:actions.refresh')}
-        </button>
+        canWrite ? (
+          <button
+            type="button"
+            onClick={handleRefresh}
+            disabled={refreshing}
+            className="inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition hover:bg-muted disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} aria-hidden="true" />
+            {refreshing ? t('deviceWarrantyCard.checking') : t('common:actions.refresh')}
+          </button>
+        ) : null
       }
     >
       <dl className="divide-y">

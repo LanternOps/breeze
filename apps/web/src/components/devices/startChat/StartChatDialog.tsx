@@ -6,6 +6,7 @@ import { Dialog } from '@/components/shared/Dialog';
 import { EmptyState } from '@/components/shared/EmptyState';
 import { EntityLink, entityHref } from '@/components/shared/EntityLink';
 import { showToast } from '@/components/shared/Toast';
+import { useOpensRecords } from '@/hooks/useOpensRecords';
 import { getAssistRecipients, startAssistRequest } from '@/lib/assistRecipients';
 import { ENABLE_ENDPOINT_MESSAGING } from '@/lib/featureFlags';
 import { navigateTo } from '@/lib/navigation';
@@ -63,6 +64,7 @@ export default StartChatDialog;
 function Compose({ device, onClose, onMessage }: Omit<Props, 'open'> & { onMessage: () => void }) {
   const { t } = useTranslation('devices');
   const { can } = usePermissions();
+  const opens = useOpensRecords();
   const heading = useId();
   const mounted = useRef(false);
   useEffect(() => {
@@ -205,13 +207,13 @@ function Compose({ device, onClose, onMessage }: Omit<Props, 'open'> & { onMessa
         <header>
           <h2 id={heading} className="text-base font-semibold">{t('startChat.title')}</h2>
           <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-            <EntityLink kind="org" id={device.orgId} name={device.orgName} tone="muted" />
+            <EntityLink kind="org" id={opens.org ? device.orgId : ''} name={device.orgName} tone="muted" />
             {device.siteId && device.siteName && <>
               <span aria-hidden>/</span>
-              <EntityLink kind="site" id={device.siteId} name={device.siteName} tone="muted" />
+              <EntityLink kind="site" id={opens.site ? device.siteId : ''} name={device.siteName} tone="muted" />
             </>}
             <span aria-hidden>/</span>
-            <EntityLink kind="device" id={device.id} name={device.name} />
+            <EntityLink kind="device" id={can('devices', 'read') ? device.id : ''} name={device.name} />
           </div>
         </header>
         {notice === 'recipient_changed' && <p role="status" data-testid="start-chat-accounts-changed">{t('startChat.accountsChanged')}</p>}

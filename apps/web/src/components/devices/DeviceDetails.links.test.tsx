@@ -11,6 +11,11 @@ vi.mock('../../stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: vi.fn(async () => new Response('{}', { status: 404 })),
 }));
+// A person who may change the device; what a reader sees is in the *.readers.test.tsx files.
+vi.mock('@/lib/permissions', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/permissions')>()),
+  usePermissions: () => ({ permissions: [{ resource: '*', action: '*' }], can: () => true }),
+}));
 vi.mock('../extensions/ExtensionSlotHost', () => ({
   useExtensionSlotDescriptors: () => [{ key: 'demo:main', extensionName: 'demo', label: 'Demo' }],
   default: ({ descriptorKey }: { descriptorKey: string }) => <div data-testid="view">ext {descriptorKey}</div>,

@@ -698,9 +698,13 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
     : jobs.some((job) => IN_FLIGHT_STATUSES.includes(job.status));
   // A status that was never read is not "no policy".
   const statusUnknown = status === null && failures.status !== undefined;
+  // Starting one asks for devices:execute. Without it there is no button and no
+  // reason why it is off; that no policy is assigned is a fact about the device.
+  const mayRun = can('devices', 'execute');
+  const noPolicy = !statusUnknown && !status?.protected;
   const runBackupDisabledReason = statusUnknown
     ? t('deviceBackupTab.statusUnknownRunBackup')
-    : !status?.protected
+    : noPolicy
     ? t('deviceBackupTab.assignABackupPolicyToProtectThisDevice')
     : startBlock === 'offline'
       ? t('deviceBackupTab.deviceIsOfflineBackupsRequireAConnectedAgent')
@@ -820,19 +824,21 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
             )}
           </div>
           <div className="flex items-center gap-2">
-            {runBackupDisabledReason ? (
+            {runBackupDisabledReason && (mayRun || noPolicy) ? (
               <p className="text-xs text-muted-foreground">{runBackupDisabledReason}</p>
             ) : null}
-            <button
-              type="button"
-              onClick={() => void handleRunBackupNow()}
-              disabled={runningBackup || runBackupDisabledReason !== undefined}
-              title={runBackupDisabledReason}
-              className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {runningBackup ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
-              {runningBackup ? t('deviceBackupTab.starting') : t('deviceBackupTab.runBackupNow')}
-            </button>
+            {mayRun && (
+              <button
+                type="button"
+                onClick={() => void handleRunBackupNow()}
+                disabled={runningBackup || runBackupDisabledReason !== undefined}
+                title={runBackupDisabledReason}
+                className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {runningBackup ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
+                {runningBackup ? t('deviceBackupTab.starting') : t('deviceBackupTab.runBackupNow')}
+              </button>
+            )}
             <button
               type="button"
               onClick={handleRefresh}

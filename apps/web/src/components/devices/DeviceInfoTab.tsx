@@ -34,6 +34,7 @@ import { fetchForOrg } from "@/lib/orgFetch";
 import { useRecordOrgId } from "@/hooks/useRecordOrg";
 import { LoadErrorState, readBody, useRead } from "../shared/states";
 import { useListFocus } from "../shared/list/useListFocus";
+import { usePermissions } from "@/lib/permissions";
 import { showToast } from "../shared/Toast";
 import { formatUptime } from "../../lib/utils";
 import { runAction, ActionError } from "../../lib/runAction";
@@ -659,6 +660,8 @@ function Section({
 export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: DeviceInfoTabProps) {
   // `remote` is loaded for the desktop-access copy shared with ConnectDesktopButton.
   const { t } = useTranslation(["devices", "remote"]);
+  // PATCH /devices/:id asks for devices:write: a reader sees the values alone.
+  const canWrite = usePermissions().can("devices", "write");
   const [info, setInfo] = useState<DeviceInfo | null>(null);
   const desktopMaturity = maturityForOs(info?.osType);
   const [loading, setLoading] = useState(true);
@@ -1083,20 +1086,22 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
                 >
                   {info?.displayName ?? t("recordWords.notSet")}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDisplayNameDraft(info?.displayName ?? "");
-                    setEditingDisplayName(true);
-                    setSaveError(null);
-                  }}
-                  className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
-                  data-focus-first=""
-                  aria-label={t("deviceInfoTab.editDisplayName")}
-                  title={t("deviceInfoTab.editDisplayName")}
-                >
-                  <Pencil className="h-3.5 w-3.5" />
-                </button>
+                {canWrite && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDisplayNameDraft(info?.displayName ?? "");
+                      setEditingDisplayName(true);
+                      setSaveError(null);
+                    }}
+                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
+                    data-focus-first=""
+                    aria-label={t("deviceInfoTab.editDisplayName")}
+                    title={t("deviceInfoTab.editDisplayName")}
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                  </button>
+                )}
               </>
             )}
           </dd>
@@ -1196,20 +1201,22 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
                       </span>
                     );
                   })()}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedRole(info?.deviceRole ?? "unknown");
-                      setEditingRole(true);
-                      setSaveError(null);
-                    }}
-                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
-                    data-focus-first=""
-                    aria-label={t("deviceInfoTab.changeRole")}
-                    title={t("deviceInfoTab.changeRole")}
-                  >
-                    <Pencil className="h-3.5 w-3.5" />
-                  </button>
+                  {canWrite && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedRole(info?.deviceRole ?? "unknown");
+                        setEditingRole(true);
+                        setSaveError(null);
+                      }}
+                      className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
+                      data-focus-first=""
+                      aria-label={t("deviceInfoTab.changeRole")}
+                      title={t("deviceInfoTab.changeRole")}
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </button>
+                  )}
                 </>
               )}
             </dd>
@@ -1768,20 +1775,22 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
                         <span className="min-w-0 [overflow-wrap:anywhere]" data-testid={`device-custom-field-value-${def.fieldKey}`}>
                           {renderFieldValue(def, currentValue)}
                         </span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditingField(def.fieldKey);
-                            setEditValue(currentValue);
-                            setSaveError(null);
-                          }}
-                          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
-                          data-focus-first=""
-                          aria-label={t("deviceInfoTab.editNamed", { name: def.name })}
-                          title={t("deviceInfoTab.edit")}
-                        >
-                          <Pencil className="h-3.5 w-3.5" />
-                        </button>
+                        {canWrite && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingField(def.fieldKey);
+                              setEditValue(currentValue);
+                              setSaveError(null);
+                            }}
+                            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
+                            data-focus-first=""
+                            aria-label={t("deviceInfoTab.editNamed", { name: def.name })}
+                            title={t("deviceInfoTab.edit")}
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
+                        )}
                       </>
                     )}
                   </dd>

@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import type { DeviceFunctionDto } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
 import { runAction, ActionError } from '../../lib/runAction';
+import { usePermissions } from '../../lib/permissions';
 import { showToast } from '../shared/Toast';
 import { useListFocus } from '../shared/list/useListFocus';
 import {
@@ -46,6 +47,8 @@ interface Props {
 
 export default function DeviceFunctionField({ deviceId, functionKey, functionSource, functionLabel, onChanged }: Props) {
   const { t } = useTranslation('devices');
+  // PUT /devices/:id/function asks for devices:write.
+  const canWrite = usePermissions().can('devices', 'write');
   const [editing, setEditing] = useState(false);
   const [selected, setSelected] = useState<string>('');
   const [customSlug, setCustomSlug] = useState('');
@@ -231,16 +234,18 @@ export default function DeviceFunctionField({ deviceId, functionKey, functionSou
                   {source === 'ai' ? t('deviceInfoTab.functionSource.ai') : t('deviceInfoTab.functionSource.manual')}
                 </span>
               )}
-              <button
-                type="button"
-                onClick={beginEdit}
-                className="inline-flex h-7 w-7 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
-                data-focus-first=""
-                aria-label={t('deviceInfoTab.changeFunction')}
-                title={t('deviceInfoTab.changeFunction')}
-              >
-                <Pencil className="h-3.5 w-3.5" />
-              </button>
+              {canWrite && (
+                <button
+                  type="button"
+                  onClick={beginEdit}
+                  className="inline-flex h-7 w-7 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
+                  data-focus-first=""
+                  aria-label={t('deviceInfoTab.changeFunction')}
+                  title={t('deviceInfoTab.changeFunction')}
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                </button>
+              )}
             </>
           )}
         </dd>

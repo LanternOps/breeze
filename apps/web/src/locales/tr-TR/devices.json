@@ -702,6 +702,7 @@
     "anomalyDetectionIsDisabledForThis": "Bu kuruluş için anormallik algılama devre dışı bırakıldı.",
     "anomalyDetectionDisabled": "Anormallik algılama devre dışı",
     "anomalyDetectionDisabledHint": "Bunu <orgLink>organizasyon ayarları</orgLink> → Yapay Zeka bölümünden açabilirsiniz.",
+    "anomalyDetectionDisabledOther": "Bunu yalnızca organizasyon ayarlarını değiştirebilen biri açabilir.",
     "showingTheLinkedAnomalyAndRecent": "Bağlantılı anormalliği ve yakın zamandaki anormallik geçmişini gösterme",
     "openSignalsDetectedFromMetricRollups": "Metrik toplamalardan açık sinyaller algılandı",
     "refreshAnomalies": "Anormallikleri yenile",

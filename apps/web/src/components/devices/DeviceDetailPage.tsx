@@ -15,6 +15,7 @@ import { useAiStore } from "@/stores/aiStore";
 import { navigateTo } from "@/lib/navigation";
 import { useOrgStore } from "@/stores/orgStore";
 import { RecordOrgProvider } from "@/hooks/useRecordOrg";
+import { useOpensRecords } from "@/hooks/useOpensRecords";
 import { deviceListCrumbHref } from "./deviceListCrumbHref";
 import { applyOrgSwitch } from "@/lib/orgSwitch";
 import { deviceScriptsHash } from "@/lib/deviceScriptsLink";
@@ -256,7 +257,9 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
   }, [device?.id, device?.orgId, recentName, recentsUserId, recordRecentDevice]);
 
   // Working org decides where the "Devices" crumb lands (A4).
-  const devicesHref = device ? deviceListCrumbHref(currentOrgId, device.orgId) : "/devices";
+  // Who cannot open an organization gets the list, and its name as text.
+  const opens = useOpensRecords();
+  const devicesHref = device && opens.org ? deviceListCrumbHref(currentOrgId, device.orgId) : "/devices";
   const home = { href: devicesHref, label: t("deviceDetailPage.backToDevices") };
   // One region around the states and the record: it keeps keyboard focus over Retry.
   const inRegion = (children: ReactNode) => (
@@ -341,7 +344,7 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
           // dropdown + search. Omitted when the device has no orgId (defensive
           // — the detail fetch always sets one for a real device).
           ...(device.orgId
-            ? [{ label: device.orgName, href: `/organizations/${device.orgId}` }]
+            ? [{ label: device.orgName, href: opens.org ? `/organizations/${device.orgId}` : undefined }]
             : []),
           // #10959: a plain click goes to the (org-aware) Devices list, like
           // the link it shows. It must not pop history: "back" landed on the

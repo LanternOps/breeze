@@ -7,6 +7,7 @@ import RemoveDeviceDialog from './RemoveDeviceDialog';
 import ReattachDeviceDialog from './ReattachDeviceDialog';
 import { useReinstallCandidates } from './useReinstallCandidates';
 import type { ReattachCandidate, ReinstallCandidatesView } from '../../lib/deviceReattach';
+import { usePermissions } from '../../lib/permissions';
 import { useCanReattachDevice } from '../../lib/reattachCapability';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
@@ -76,6 +77,7 @@ export default function PossibleReplacementBanner({
   // #8318: the reattach read runs only where the banner shows and the caller
   // named the source. A refused or failed read just leaves the action out.
   const reattach = useReinstallCandidates(oldDeviceId && sourceDeviceId ? sourceDeviceId : null);
+  const mayRemove = usePermissions().can('devices', 'delete');
   // Partner scope + devices:write + devices:delete, as the route requires.
   const canReattach = useCanReattachDevice();
   // The rows the dialog was opened with, held so the re-read after the
@@ -138,7 +140,8 @@ export default function PossibleReplacementBanner({
     oldDevice?.hostname ||
     t('possibleReplacementBanner.unknownDevice');
   const alreadyDecommissioned = oldDevice?.status === 'decommissioned';
-  const canDecommission = !unavailable && oldDevice != null && !alreadyDecommissioned;
+  // DELETE /devices/:id asks for devices:delete.
+  const canDecommission = mayRemove && !unavailable && oldDevice != null && !alreadyDecommissioned;
 
   // Reattach (#8318 §8 "Web"): the same-org case only. The flagged old record
   // must be one of the candidates this viewer is shown (partner users, in
