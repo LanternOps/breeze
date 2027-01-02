@@ -352,7 +352,7 @@ describe('Schedule… for groups', () => {
     // The picker tells the dialog what it read right after it has drawn it.
     await settle();
     fireEvent.click(scheduleButton());
-    expect(notices()).toContain('1 selected group(s) no longer exist');
+    expect(notices()).toContain('1 selected group no longer exists');
     await expectNoHandOff();
   });
 

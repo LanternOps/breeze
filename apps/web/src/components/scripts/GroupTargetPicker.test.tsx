@@ -379,8 +379,8 @@ describe('GroupTargetPicker partner groups', () => {
     fireEvent.click(screen.getByTestId('group-checkbox-g-static'));
     // Known from the list, so at once and also when the number cannot be read.
     expect((onSummary.mock.calls.at(-1)![0] as GroupSelectionSummary).groups).toEqual([
-      { id: 'g-partner', name: 'All workstations', orgId: null, partnerWide: true },
-      { id: 'g-static', name: 'Front desk', orgId: 'org-1', partnerWide: false },
+      { id: 'g-partner', name: 'All workstations', orgId: null, partnerWide: true, ownerLabel: 'All orgs' },
+      { id: 'g-static', name: 'Front desk', orgId: 'org-1', partnerWide: false, ownerLabel: 'Unknown organization' },
     ]);
   });
 

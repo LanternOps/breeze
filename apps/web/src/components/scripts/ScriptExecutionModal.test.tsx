@@ -710,7 +710,7 @@ describe('ScriptExecutionModal initial values (#4885 Run again)', () => {
 
     // Seeded before any click — proves the selection came from the prop, not
     // from the operator checking a box.
-    expect(screen.getByText('1 device(s) selected')).toBeInTheDocument();
+    expect(screen.getByText('1 device selected')).toBeInTheDocument();
 
     fireEvent.click(screen.getByText('Execute'));
     fireEvent.click(await screen.findByText('Confirm Execute'));

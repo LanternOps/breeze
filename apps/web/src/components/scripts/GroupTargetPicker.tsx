@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Loader2, Users } from 'lucide-react';
+import { Building2, Loader2, Users } from 'lucide-react';
 
 import { asList } from '@/lib/asList';
 import { useGroupExecutionVerdicts } from '@/lib/groupExecutionVerdicts';
@@ -9,7 +9,9 @@ import { useScriptRunGroupPreview } from '@/hooks/useScriptRunGroupPreview';
 import { MAX_SCRIPT_RUN_GROUPS, MAX_SCRIPT_RUN_TARGETS } from '@/lib/scriptExecute';
 import { useJwtClaims } from '@/lib/authScope';
 import { AllOrgsBadge } from '../devices/AllOrgsBadge';
+import { useOrgScope } from '../../hooks/useOrgScope';
 import { fetchWithAuth, getAmbientOrgId, useAuthStore } from '../../stores/auth';
+import { useOrgStore } from '../../stores/orgStore';
 
 type GroupRow = {
   id: string;
@@ -42,7 +44,14 @@ export type GroupSelectionSummary = {
   /** `uniqueDevices` is more than one run takes. */
   overLimit: boolean;
   /** The selected groups with their owners, in the order they were ticked. Known in every state. */
-  groups: ReadonlyArray<{ id: string; name: string; orgId: string | null; partnerWide: boolean }>;
+  groups: ReadonlyArray<{
+    id: string;
+    name: string;
+    orgId: string | null;
+    partnerWide: boolean;
+    /** Whose group it is, in words. Null where the list needs no owners: all its groups have the same one. */
+    ownerLabel: string | null;
+  }>;
   /**
    * Of the devices, how many run an OS this script supports. Counted from the
    * member lists, without removed devices. Null when it is not known: a list is
@@ -177,13 +186,28 @@ export default function GroupTargetPicker({
     setMembersReloadKey((k) => k + 1);
   }, [members, previewStatus, retryPreview]);
 
+  // Whose groups these are. Two customers can use the same name for a group, so
+  // as soon as the list does not hold the groups of one owner only, or holds
+  // others than those of the organization in the header, every group says it.
+  const organizations = useOrgStore((s) => s.organizations);
+  const headerScope = useOrgScope();
+  const headerOrgId = orgId ? null : headerScope.orgId;
+  const orgNameOf = useCallback(
+    (id: string | null) => organizations.find((org) => org.id === id)?.name ?? t('scriptFilters.unknownOrganization'),
+    [organizations, t],
+  );
+  const namesOwners = new Set(groups.map((g) => (g.partnerWide ? 'partner' : g.orgId))).size > 1
+    || (headerOrgId !== null && groups.some((g) => g.orgId !== headerOrgId));
+
   const groupNames = useMemo(() => new Map(groups.map((g) => [g.id, g.name])), [groups]);
   const chosenGroups = useMemo(
     () => selectedIds.flatMap((id) => {
       const group = groups.find((g) => g.id === id);
-      return group ? [{ id, name: group.name, orgId: group.orgId, partnerWide: group.partnerWide }] : [];
+      if (!group) return [];
+      const owner = group.partnerWide ? t('devices:partnerGroups.allOrgs') : orgNameOf(group.orgId);
+      return [{ id, name: group.name, orgId: group.orgId, partnerWide: group.partnerWide, ownerLabel: namesOwners ? owner : null }];
     }),
-    [groups, selectedIds],
+    [groups, namesOwners, orgNameOf, selectedIds, t],
   );
 
   // What the server will do with each selected group, for the notice in its row
@@ -248,8 +272,68 @@ export default function GroupTargetPicker({
   // The preview decides whether the run can start, so its reasons are the ones shown.
   const previewed = new Map((preview?.groups ?? []).map((group) => [group.groupId, group]));
   const needle = search.trim().toLowerCase();
-  const visible = needle ? groups.filter((g) => g.name.toLowerCase().includes(needle) || selectedIds.includes(g.id)) : groups;
+  const matches = (g: GroupRow) => g.name.toLowerCase().includes(needle)
+    || (namesOwners && !g.partnerWide && orgNameOf(g.orgId).toLowerCase().includes(needle))
+    || selectedIds.includes(g.id);
+  const visible = needle ? groups.filter(matches) : groups;
+  // The groups of the organization in the header first. Nothing is left out.
+  const sections = namesOwners && headerOrgId !== null
+    ? [
+      { id: 'header', title: orgNameOf(headerOrgId), rows: visible.filter((g) => g.orgId === headerOrgId) },
+      { id: 'others', title: t('scriptExecutionModal.groups.otherOrganizations'), rows: visible.filter((g) => g.orgId !== headerOrgId) },
+    ].filter((section) => section.rows.length > 0)
+    : [{ id: 'all', title: null, rows: visible }];
   const atGroupLimit = selectedIds.length >= MAX_SCRIPT_RUN_GROUPS;
+  const headingId = useId();
+
+  const renderRow = (group: GroupRow) => {
+    const checked = selectedIds.includes(group.id);
+    const disabled = !checked && atGroupLimit;
+    return (
+      <label
+        key={group.id}
+        className={`flex items-start gap-3 rounded-md border bg-background px-3 py-2 text-sm transition ${
+          disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer hover:bg-muted/40'
+        }`}
+      >
+        <input
+          type="checkbox"
+          checked={checked}
+          disabled={disabled}
+          onChange={(e) => toggle(group.id, e.target.checked)}
+          data-testid={`group-checkbox-${group.id}`}
+          className="mt-0.5 h-4 w-4 rounded border-muted text-primary focus:ring-primary"
+        />
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <Users className="h-3.5 w-3.5 text-muted-foreground" />
+            <span className="min-w-0 font-medium wrap-break-word">{group.name}</span>
+            {namesOwners && !group.partnerWide && (
+              <span data-testid={`group-org-${group.id}`} className="inline-flex min-w-0 max-w-full items-center gap-1 text-xs text-foreground">
+                <Building2 className="h-3 w-3 shrink-0 text-muted-foreground" aria-hidden="true" />
+                <span className="min-w-0 wrap-break-word">{orgNameOf(group.orgId)}</span>
+              </span>
+            )}
+            {group.partnerWide && <AllOrgsBadge groupId={group.id} />}
+            {group.type === 'dynamic' && (
+              <span
+                data-testid={`group-dynamic-${group.id}`}
+                className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-primary"
+              >
+                {t('scriptExecutionModal.groups.dynamic')}
+              </span>
+            )}
+            {group.deviceCount !== null && (
+              <span className="text-xs text-muted-foreground">
+                {t('scriptExecutionModal.groups.deviceCount', { count: group.deviceCount })}
+              </span>
+            )}
+          </div>
+          {checked && <GroupExecutionNotice verdict={previewed.get(group.id) ?? verdicts.verdictFor(group.id)} partnerWide={group.partnerWide} className="mt-1" />}
+        </div>
+      </label>
+    );
+  };
 
   return (
     <div className="space-y-3" data-testid="group-target-picker">
@@ -294,48 +378,12 @@ export default function GroupTargetPicker({
 
       {listState === 'ready' && groups.length > 0 && (
         <div className="max-h-64 space-y-1 overflow-y-auto">
-          {visible.map((group) => {
-            const checked = selectedIds.includes(group.id);
-            const disabled = !checked && atGroupLimit;
-            return (
-              <label
-                key={group.id}
-                className={`flex items-start gap-3 rounded-md border bg-background px-3 py-2 text-sm transition ${
-                  disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer hover:bg-muted/40'
-                }`}
-              >
-                <input
-                  type="checkbox"
-                  checked={checked}
-                  disabled={disabled}
-                  onChange={(e) => toggle(group.id, e.target.checked)}
-                  data-testid={`group-checkbox-${group.id}`}
-                  className="mt-0.5 h-4 w-4 rounded border-muted text-primary focus:ring-primary"
-                />
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Users className="h-3.5 w-3.5 text-muted-foreground" />
-                    <span className="font-medium">{group.name}</span>
-                    {group.partnerWide && <AllOrgsBadge groupId={group.id} />}
-                    {group.type === 'dynamic' && (
-                      <span
-                        data-testid={`group-dynamic-${group.id}`}
-                        className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-primary"
-                      >
-                        {t('scriptExecutionModal.groups.dynamic')}
-                      </span>
-                    )}
-                    {group.deviceCount !== null && (
-                      <span className="text-xs text-muted-foreground">
-                        {t('scriptExecutionModal.groups.deviceCount', { count: group.deviceCount })}
-                      </span>
-                    )}
-                  </div>
-                  {checked && <GroupExecutionNotice verdict={previewed.get(group.id) ?? verdicts.verdictFor(group.id)} partnerWide={group.partnerWide} className="mt-1" />}
-                </div>
-              </label>
-            );
-          })}
+          {sections.map(({ id, title, rows }) => (title === null ? rows.map(renderRow) : (
+            <div key={id} role="group" aria-labelledby={`${headingId}-${id}`} data-testid={`group-section-${id}`} className="space-y-1 [&:not(:first-child)]:pt-2">
+              <h4 id={`${headingId}-${id}`} className="text-xs font-medium text-muted-foreground wrap-break-word">{title}</h4>
+              {rows.map(renderRow)}
+            </div>
+          )))}
         </div>
       )}
 

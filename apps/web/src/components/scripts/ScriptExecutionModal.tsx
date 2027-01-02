@@ -22,6 +22,7 @@ import ScriptParametersForm, { validateParameters as validateParamsHelper } from
 import { useRequestOrgId } from '../../hooks/useRequestOrgId';
 import { useDeviceOptions, type UseDeviceOptionsResult } from '../../hooks/useDeviceOptions';
 import { DeviceOptionPicker } from '../filters/DeviceOptionPicker';
+import { ChosenGroups } from './ChosenGroups';
 import GroupTargetPicker, { type GroupSelectionSummary } from './GroupTargetPicker';
 import { ScheduleButton } from './schedule/ScheduleButton';
 import { useScheduleScript, type ScheduleTarget } from './schedule/useScheduleScript';
@@ -525,6 +526,16 @@ export default function ScriptExecutionModal({
     && groupSummary.compatibleDevices < groupDeviceCount;
   const overDeviceCap = !groupMode && selectedDeviceIds.size > MAX_SCRIPT_RUN_TARGETS;
   const groupNames = groupSummary?.groupNames ?? new Map<string, string>();
+  // One that a later list no longer holds is still sent, so it is not left out.
+  const chosenGroups = selectedGroupIds.map((id) => groupSummary?.groups.find((group) => group.id === id)
+    ?? { id, name: t('scriptExecutionModal.groups.unknownGroup'), ownerLabel: null });
+  /** When the runs start. `offline`: on how many devices not at once; null when that is not known. */
+  const startsText = (offline: number | null) => {
+    if (offline === null) return t('scriptExecutionModal.confirm.offlineUnknown');
+    return offline > 0
+      ? t('scriptExecutionModal.confirm.offlineLater', { count: offline })
+      : t('scriptExecutionModal.confirm.startsNow');
+  };
 
   const handleParameterChange = (name: string, value: string | number | boolean) => {
     setParameters(prev => ({ ...prev, [name]: value }));
@@ -1119,43 +1130,20 @@ export default function ScriptExecutionModal({
                   {t('scriptExecutionModal.confirm.title')}
                 </p>
                 {groupMode ? (
-                  <p data-testid="group-confirm-text" className="text-sm text-warning-ink mt-1">
-                    {groupOfflineCount === null
-                      ? t('scriptExecutionModal.groups.confirmDescriptionUnknown', {
-                        name: script.name,
-                        groups: selectedGroupIds.length,
-                        runAs: runAsLabel
-                      })
-                      : groupOfflineCount > 0
-                      ? t('scriptExecutionModal.groups.confirmDescriptionOffline', {
-                        name: script.name,
-                        groups: selectedGroupIds.length,
-                        offline: groupOfflineCount,
-                        runAs: runAsLabel
-                      })
-                      : t('scriptExecutionModal.groups.confirmDescription', {
-                        name: script.name,
-                        groups: selectedGroupIds.length,
-                        runAs: runAsLabel
-                      })}{' '}
-                    {groupDeviceCount !== null
-                      ? t('scriptExecutionModal.groups.confirmMembers', { count: groupDeviceCount })
-                      : t('scriptExecutionModal.groups.confirmMembersUnknown')}
-                  </p>
+                  <div data-testid="group-confirm-text" className="mt-1 space-y-1 text-sm text-warning-ink">
+                    <p>{t('scriptExecutionModal.groups.question', { name: script.name, count: selectedGroupIds.length, runAs: runAsLabel })}</p>
+                    <ChosenGroups groups={chosenGroups} />
+                    <p>
+                      {startsText(groupOfflineCount)}{' '}
+                      {groupDeviceCount !== null
+                        ? t('scriptExecutionModal.groups.confirmMembers', { count: groupDeviceCount })
+                        : t('scriptExecutionModal.groups.confirmMembersUnknown')}
+                    </p>
+                  </div>
                 ) : (
                   <p data-testid="device-confirm-text" className="text-sm text-warning-ink mt-1">
-                    {selectedOfflineCount > 0
-                      ? t('scriptExecutionModal.confirm.descriptionOffline', {
-                        name: script.name,
-                        count: selectedDeviceIds.size,
-                        offline: selectedOfflineCount,
-                        runAs: runAsLabel
-                      })
-                      : t('scriptExecutionModal.confirm.description', {
-                        name: script.name,
-                        count: selectedDeviceIds.size,
-                        runAs: runAsLabel
-                      })}
+                    {t('scriptExecutionModal.confirm.question', { name: script.name, count: selectedDeviceIds.size, runAs: runAsLabel })}{' '}
+                    {startsText(selectedOfflineCount)}
                   </p>
                 )}
               </div>
