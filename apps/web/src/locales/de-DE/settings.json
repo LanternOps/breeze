@@ -44,7 +44,9 @@
       "hideCost": "Kosten ausblenden",
       "notStarted": "Nicht gestartet",
       "refreshFailed": "Die Liste konnte nicht aktualisiert werden. Sie zeigt die Läufe mit Stand {{time}}.",
-      "agentsFailed": "Die Agenten konnten nicht gelesen werden, daher ist dieser Filter unvollständig."
+      "agentsFailed": "Die Agenten konnten nicht gelesen werden, daher ist dieser Filter unvollständig.",
+      "openRun": "Lauf öffnen: {{agent}}, {{time}}",
+      "queuedAt": "in Warteschlange seit {{time}}"
     },
     "detail": {
       "object": "Agent-Lauf",
@@ -139,7 +141,7 @@
     },
     "stop": {
       "action": "Stoppen",
-      "ariaLabel": "Lauf von {{agent}} stoppen",
+      "ariaLabel": "Lauf stoppen: {{agent}}, {{time}}",
       "confirmTitle": "Diesen Lauf stoppen?",
       "confirmBody": "Der Lauf wird bei seinem nächsten Schritt angehalten, danach wird nichts mehr ausgeführt. Was bereits erledigt wurde, wird nicht rückgängig gemacht.",
       "confirmBodyAwaitingApproval": "Seine ausstehenden Genehmigungsschritte bleiben offen, bis ein Genehmigender entscheidet oder sie ablaufen.",

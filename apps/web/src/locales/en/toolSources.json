@@ -154,7 +154,20 @@
     "test": "Test",
     "tier1": "Tier 1 — Reads",
     "tier2": "Tier 2 — Acts and logs (approval by policy)",
-    "tier3": "Tier 3 — Asks first"
+    "tier3": "Tier 3 — Asks first",
+    "tierFor": "Risk tier: {{name}}",
+    "tierNotSaved": "Not saved",
+    "tierNotSavedStatus": "{{name}}: the risk tier is not saved yet",
+    "tierSave": "Save",
+    "tierSaveFor": "Save: risk tier of {{name}}",
+    "tierDiscard": "Discard",
+    "tierDiscardFor": "Discard: risk tier of {{name}}",
+    "tierFirst": "Save or discard the risk tier first",
+    "tierLeave": "A risk tier you chose is not saved. Leave this page and discard it?",
+    "enabledFor": "Enabled: {{name}}",
+    "testFor": "Test: {{name}}",
+    "tierDropped": "Your choice was not kept: the tool has changed",
+    "tierDroppedStatus": "Changed meanwhile, so your choice of risk tier was not kept: {{names}}"
   },
   "test": {
     "title": "Test {{tool}}",

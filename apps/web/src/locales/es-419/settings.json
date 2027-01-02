@@ -44,7 +44,9 @@
       "hideCost": "Ocultar costo",
       "notStarted": "Sin iniciar",
       "refreshFailed": "No se pudo actualizar la lista. Muestra las ejecuciones tal como estaban el {{time}}.",
-      "agentsFailed": "No se pudieron leer los agentes, por lo que este filtro no está completo."
+      "agentsFailed": "No se pudieron leer los agentes, por lo que este filtro no está completo.",
+      "openRun": "Abrir la ejecución: {{agent}}, {{time}}",
+      "queuedAt": "en cola desde {{time}}"
     },
     "detail": {
       "object": "ejecución del agente",
@@ -139,7 +141,7 @@
     },
     "stop": {
       "action": "Detener",
-      "ariaLabel": "Detener la ejecución de {{agent}}",
+      "ariaLabel": "Detener la ejecución: {{agent}}, {{time}}",
       "confirmTitle": "¿Detener esta ejecución?",
       "confirmBody": "La ejecución se detiene en su siguiente paso y no se ejecuta nada más. Lo que ya hizo no se deshace.",
       "confirmBodyAwaitingApproval": "Sus pasos de aprobación pendientes quedan para que un aprobador los resuelva o los deje vencer.",

@@ -154,7 +154,20 @@
     "test": "Tester",
     "tier1": "Niveau 1 — Lectures",
     "tier2": "Niveau 2 — Agit et journalise (approbation selon la politique)",
-    "tier3": "Niveau 3 — Demande d’abord"
+    "tier3": "Niveau 3 — Demande d’abord",
+    "tierFor": "Niveau de risque : {{name}}",
+    "tierNotSaved": "Non enregistré",
+    "tierNotSavedStatus": "{{name}} : le niveau de risque n'est pas encore enregistré",
+    "tierSave": "Enregistrer",
+    "tierSaveFor": "Enregistrer : niveau de risque de {{name}}",
+    "tierDiscard": "Abandonner",
+    "tierDiscardFor": "Abandonner : niveau de risque de {{name}}",
+    "tierFirst": "Enregistrez ou abandonnez d'abord le niveau de risque",
+    "tierLeave": "Un niveau de risque choisi n'est pas enregistré. Quitter cette page et l'abandonner?",
+    "enabledFor": "Activé : {{name}}",
+    "testFor": "Tester : {{name}}",
+    "tierDropped": "Votre choix n'a pas été conservé : l'outil a changé",
+    "tierDroppedStatus": "Modifié entre-temps, votre choix de niveau de risque n'a donc pas été conservé : {{names}}"
   },
   "test": {
     "title": "Tester {{tool}}",

@@ -44,7 +44,9 @@
       "hideCost": "Masquer le coût",
       "notStarted": "Non démarré",
       "refreshFailed": "La liste n’a pas pu être mise à jour. Elle montre les exécutions telles qu’elles étaient le {{time}}.",
-      "agentsFailed": "Les agents n’ont pas pu être lus, ce filtre est donc incomplet."
+      "agentsFailed": "Les agents n’ont pas pu être lus, ce filtre est donc incomplet.",
+      "openRun": "Ouvrir l'exécution : {{agent}}, {{time}}",
+      "queuedAt": "en file d'attente depuis {{time}}"
     },
     "detail": {
       "object": "exécution de l'agent",
@@ -139,7 +141,7 @@
     },
     "stop": {
       "action": "Arrêter",
-      "ariaLabel": "Arrêter l'exécution de {{agent}}",
+      "ariaLabel": "Arrêter l'exécution : {{agent}}, {{time}}",
       "confirmTitle": "Arrêter cette exécution?",
       "confirmBody": "L'exécution s'arrête à sa prochaine étape et plus rien ne s'exécute ensuite. Ce qu'elle a déjà fait n'est pas annulé.",
       "confirmBodyAwaitingApproval": "Ses étapes d'approbation en attente sont laissées à un approbateur, qui peut trancher ou les laisser expirer.",

@@ -67,6 +67,15 @@ function renderPicker(overrides: {
 }
 
 describe('CapabilityPicker', () => {
+  it('names the capability that each box gives', () => {
+    renderPicker();
+
+    expect(screen.getByRole('checkbox', { name: 'Services and startup items' })).toBe(screen.getByTestId('capability-checkbox-services_startup'));
+    const names = screen.getAllByRole('checkbox').map((box) => box.getAttribute('aria-label'));
+    expect(names.every(Boolean)).toBe(true);
+    expect(new Set(names).size).toBe(names.length);
+  });
+
   it('persists a scoped entry when a single operation checkbox is checked', () => {
     const { onChange } = renderPicker();
 

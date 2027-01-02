@@ -154,7 +154,20 @@
     "test": "Testen",
     "tier1": "Stufe 1 — Lesen",
     "tier2": "Stufe 2 — Handelt und protokolliert (Genehmigung per Richtlinie)",
-    "tier3": "Stufe 3 — Fragt zuerst"
+    "tier3": "Stufe 3 — Fragt zuerst",
+    "tierFor": "Risikostufe: {{name}}",
+    "tierNotSaved": "Nicht gespeichert",
+    "tierNotSavedStatus": "{{name}}: Die Risikostufe ist noch nicht gespeichert",
+    "tierSave": "Speichern",
+    "tierSaveFor": "Speichern: Risikostufe von {{name}}",
+    "tierDiscard": "Verwerfen",
+    "tierDiscardFor": "Verwerfen: Risikostufe von {{name}}",
+    "tierFirst": "Speichern oder verwerfen Sie zuerst die Risikostufe",
+    "tierLeave": "Eine gewählte Risikostufe ist nicht gespeichert. Seite verlassen und die Auswahl verwerfen?",
+    "enabledFor": "Aktiviert: {{name}}",
+    "testFor": "Testen: {{name}}",
+    "tierDropped": "Ihre Auswahl wurde nicht übernommen: Das Tool hat sich geändert",
+    "tierDroppedStatus": "Inzwischen geändert, daher wurde Ihre Auswahl der Risikostufe nicht übernommen: {{names}}"
   },
   "test": {
     "title": "{{tool}} testen",

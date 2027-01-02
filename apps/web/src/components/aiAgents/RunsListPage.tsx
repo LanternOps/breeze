@@ -17,6 +17,7 @@ import { usePageHistory } from '@/lib/usePageHistory';
 import ReadFailed from '../shared/ReadFailed';
 import { LinkOrganizationNotice, OrganizationRefused, useOrganizationRefused } from './LinkOrganization';
 import { UnreadableFilterState } from '../shared/filter/UnreadableFilterState';
+import { useListFocus } from '../shared/list/useListFocus';
 import { StateRegion } from '../shared/states/StateRegion';
 import { RunFilterBar } from './RunFilterBar';
 import type { CountedRuns } from './runFilterQuery';
@@ -80,6 +81,14 @@ function StartedCell({ startedAt }: { startedAt: string | null }) {
       <span className="sr-only"> ({absolute})</span>
     </time>
   );
+}
+
+/** The agent and the time of a run, for the name of what acts on it: one agent has many runs. */
+function runWords(t: TFn, run: AiAgentRunListItemDto): { agent: string; time: string } {
+  return {
+    agent: run.agentName ?? t('aiAgentsPage.runs.noAgent'),
+    time: run.startedAt ? formatDateTime(run.startedAt) : t('aiAgentsRuns.list.queuedAt', { time: formatDateTime(run.queuedAt) }),
+  };
 }
 
 interface RunsResponse {
@@ -313,14 +322,14 @@ function VerdictSecondary({ run, t, idPrefix }: { run: AiAgentRunListItemDto; t:
  *  click-anywhere navigation; the confirm dialog is owned by the page. */
 function StopButton({
   testId,
-  agent,
+  run,
   t,
   onStop,
   disabled,
   className = '',
 }: {
   testId: string;
-  agent: string;
+  run: AiAgentRunListItemDto;
   t: TFn;
   onStop: () => void;
   disabled: boolean;
@@ -330,7 +339,7 @@ function StopButton({
     <button
       type="button"
       data-testid={testId}
-      aria-label={t('aiAgentsRuns.stop.ariaLabel', { agent })}
+      aria-label={t('aiAgentsRuns.stop.ariaLabel', runWords(t, run))}
       onClick={(event) => {
         event.stopPropagation();
         onStop();
@@ -365,6 +374,7 @@ function RunCard({
   return (
     <li
       data-testid={`runs-list-card-${run.id}`}
+      data-focus-row={run.id}
       className="cursor-pointer rounded-lg border bg-card p-3 text-sm"
       onClick={() => onNavigate(run.id)}
     >
@@ -373,6 +383,8 @@ function RunCard({
         <a
           href={`/ai-agents/runs/${run.id}`}
           data-testid={`runs-list-card-link-${run.id}`}
+          data-focus-first
+          aria-label={t('aiAgentsRuns.list.openRun', runWords(t, run))}
           className="font-medium text-primary hover:underline"
           onClick={(event) => event.stopPropagation()}
         >
@@ -397,7 +409,7 @@ function RunCard({
         {stop && (
           <StopButton
             testId={`runs-list-card-stop-${run.id}`}
-            agent={run.agentName ?? t('aiAgentsPage.runs.noAgent')}
+            run={run}
             t={t}
             onStop={stop.onStop}
             disabled={stop.disabled}
@@ -779,8 +791,11 @@ export default function RunsListPage() {
   // the active filter and its Clear affordance stay visible.
   const showFilterChrome = loading || held || Boolean(error) || runs.length > 0 || hasActiveFilter;
 
+  const rootRef = useRef<HTMLDivElement>(null);
+  useListFocus(rootRef, t('aiAgentsPage.runs.title'));
+
   return (
-    <div className="space-y-6" data-testid="runs-list-page">
+    <div ref={rootRef} className="space-y-6" data-testid="runs-list-page">
       {stopRun.dialog}
       <PageHeader
         testId="runs-list-header"
@@ -974,6 +989,7 @@ export default function RunsListPage() {
                       <tr
                         key={run.id}
                         data-testid={`runs-list-row-${run.id}`}
+                        data-focus-row={run.id}
                         className="cursor-pointer text-sm hover:bg-muted/30"
                         onClick={() => handleRowNavigate(run.id)}
                       >
@@ -981,6 +997,8 @@ export default function RunsListPage() {
                           <a
                             href={`/ai-agents/runs/${run.id}`}
                             data-testid={`runs-list-row-link-${run.id}`}
+                            data-focus-first
+                            aria-label={t('aiAgentsRuns.list.openRun', runWords(t, run))}
                             className="text-primary hover:underline"
                             onClick={(event) => event.stopPropagation()}
                           >
@@ -1010,7 +1028,7 @@ export default function RunsListPage() {
                           {stop && (
                             <StopButton
                               testId={`runs-list-row-stop-${run.id}`}
-                              agent={run.agentName ?? t('aiAgentsPage.runs.noAgent')}
+                              run={run}
                               t={t}
                               onStop={stop.onStop}
                               disabled={stop.disabled}
@@ -1066,17 +1084,19 @@ export default function RunsListPage() {
 
       {!loading && !error && nextCursor && (
         <div className="flex flex-col items-center gap-2">
-          {loadMoreError && (
-            <p data-testid="runs-list-load-more-error" className="text-sm text-destructive">
-              {loadMoreError}
-            </p>
-          )}
+          <div role="alert" className="empty:-mb-2">
+            {loadMoreError && (
+              <p data-testid="runs-list-load-more-error" className="text-sm text-destructive">
+                {loadMoreError}
+              </p>
+            )}
+          </div>
           <button
             type="button"
             data-testid="runs-list-load-more"
-            onClick={() => void fetchPage(nextCursor, true)}
-            disabled={loadingMore}
-            className="rounded-md border px-4 py-2 text-sm text-muted-foreground hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+            onClick={() => { if (!loadingMore) void fetchPage(nextCursor, true); }}
+            aria-disabled={loadingMore || undefined}
+            className="rounded-md border px-4 py-2 text-sm text-muted-foreground hover:bg-muted hover:text-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
           >
             {t('aiAgentsPage.runs.loadMore')}
           </button>

@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../../stores/auth', () => ({ useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }), fetchWithAuth: vi.fn() }));
@@ -859,5 +860,165 @@ describe('AgentCreateFlow — toolCapabilitiesChosen (#13236 W2)', () => {
     const body = postBody();
     expect(body.ownerScope).toBe('organization');
     expect(body).not.toHaveProperty('toolCapabilitiesChosen');
+  });
+});
+
+describe('AgentCreateFlow — keyboard and screen reader', () => {
+  const next = () => screen.getByTestId('agent-create-flow-next');
+  const heading = (name: string) => screen.getByRole('heading', { level: 3, name });
+  const press = async (user: ReturnType<typeof userEvent.setup>, button: HTMLElement, keys = '{Enter}') => {
+    button.focus();
+    await user.keyboard(keys);
+  };
+
+  it('starts on the heading of the first step, as the button that opened the flow is gone', () => {
+    mockEndpoints();
+    renderFlow();
+    expect(heading('Purpose and posture')).toHaveFocus();
+  });
+
+  it('leaves the focus where it is when something has it as the flow opens', () => {
+    mockEndpoints();
+    const other = document.body.appendChild(document.createElement('button'));
+    other.focus();
+    renderFlow();
+    expect(other).toHaveFocus();
+    other.remove();
+  });
+
+  it('Next without a name goes to the name and reads the problem out', async () => {
+    mockEndpoints();
+    const user = userEvent.setup();
+    renderFlow();
+    const region = screen.getByTestId('agent-create-flow-problems');
+    expect(region).toHaveAttribute('role', 'alert');
+    expect(region).toBeEmptyDOMElement();
+
+    await press(user, next());
+    expect(region).toHaveTextContent('Give the agent a name.');
+    expect(screen.getByTestId('ai-agent-name')).toHaveFocus();
+    expect(screen.getByTestId('ai-agent-name')).toBeInvalid();
+    expect(screen.getByTestId('ai-agent-name')).toHaveAccessibleDescription('Give the agent a name.');
+
+    // And again, for somebody who presses it once more.
+    await press(user, next());
+    expect(screen.getByTestId('ai-agent-name')).toHaveFocus();
+  });
+
+  it('Next, Back, the stepper and an Edit link put the focus on the heading of the step they open', async () => {
+    mockEndpoints();
+    const user = userEvent.setup();
+    renderFlow();
+    await user.type(screen.getByTestId('ai-agent-name'), 'Night watch');
+    // A second Enter lands on the heading and does not skip a step.
+    await press(user, next(), '{Enter}{Enter}');
+    expect(heading('What it does')).toHaveFocus();
+    await press(user, screen.getByTestId('agent-create-flow-back'));
+    expect(heading('Purpose and posture')).toHaveFocus();
+    await press(user, screen.getByTestId('setup-stepper-step-1'));
+    expect(heading('What it does')).toHaveFocus();
+    await press(user, next());
+    expect(heading('Safety and oversight')).toHaveFocus();
+    await press(user, next());
+    expect(heading('Review and create')).toHaveFocus();
+    await press(user, await screen.findByTestId('agent-summary-title-edit'));
+    expect(heading('Purpose and posture')).toHaveFocus();
+  });
+
+  it('Next without a severity goes to the first of them', async () => {
+    mockEndpoints();
+    const user = userEvent.setup();
+    renderFlow();
+    await user.type(screen.getByTestId('ai-agent-name'), 'Night watch');
+    await press(user, next());
+    await user.click(screen.getByTestId('ai-agent-severity-critical'));
+    await user.click(screen.getByTestId('ai-agent-severity-high'));
+    await press(user, next());
+    expect(screen.getByTestId('agent-create-flow-problems')).toHaveTextContent('Select at least one alert severity.');
+    expect(screen.getByRole('checkbox', { name: 'Critical' })).toHaveFocus();
+  });
+
+  it('a jump that stops at an earlier step goes to the field that is missing there', async () => {
+    mockEndpoints();
+    const user = userEvent.setup();
+    renderFlow();
+    await user.type(screen.getByTestId('ai-agent-name'), 'Night watch');
+    await press(user, next());
+    await press(user, next());
+    await press(user, screen.getByTestId('setup-stepper-step-0'));
+    await user.clear(screen.getByTestId('ai-agent-name'));
+    await press(user, screen.getByTestId('setup-stepper-step-2'));
+    expect(screen.getByTestId('ai-agent-name')).toHaveFocus();
+  });
+
+  async function toReview(user: ReturnType<typeof userEvent.setup>) {
+    await user.type(screen.getByTestId('ai-agent-name'), 'Night watch');
+    await press(user, next());
+    await press(user, next());
+    await press(user, next());
+    return screen.findByTestId('agent-create-flow-create');
+  }
+  const posts = () => fetchMock.mock.calls.filter(([url, init]) => url === '/ai/agents' && init?.method === 'POST');
+
+  it('Create keeps the focus while it saves, sends once, and can be pressed again after a refusal', async () => {
+    mockEndpoints();
+    const base = fetchMock.getMockImplementation()!;
+    let answer!: (response: Response) => void;
+    fetchMock.mockImplementation((url: string, init?: RequestInit) =>
+      url === '/ai/agents' && init?.method === 'POST' ? new Promise((resolve) => { answer = resolve; }) : base(url, init));
+    const user = userEvent.setup();
+    const { onCreated } = renderFlow();
+    const create = await toReview(user);
+    await press(user, create, '{Enter}{Enter}');
+    expect(posts()).toHaveLength(1);
+    expect(create).toBeEnabled();
+    expect(create).toHaveAttribute('aria-disabled', 'true');
+    expect(create).toHaveFocus();
+
+    await act(async () => answer(json({ error: 'nope' }, false, 500)));
+    expect(onCreated).not.toHaveBeenCalled();
+    expect(create).not.toHaveAttribute('aria-disabled', 'true');
+    expect(create).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(posts()).toHaveLength(2);
+  });
+
+  it('puts a problem into the alert anew when Next is pressed again', async () => {
+    mockEndpoints();
+    const user = userEvent.setup();
+    renderFlow();
+    await press(user, next());
+    const first = screen.getByTestId('ai-agent-issues');
+    await press(user, next());
+    expect(screen.getByTestId('ai-agent-issues')).not.toBe(first);
+  });
+
+  it('leaves the reading of a refusal to its toast, and describes Create with the list', async () => {
+    mockEndpoints({
+      createStatus: 422,
+      createBody: { error: 'act_prerequisites_not_met', code: 'act_prerequisites_not_met', missing: ['recipient'] },
+    });
+    const user = userEvent.setup();
+    renderFlow();
+    const create = await toReview(user);
+    await press(user, create);
+    const list = await screen.findByTestId('ai-agent-issues');
+    expect(screen.getByTestId('agent-create-flow-problems')).toBeEmptyDOMElement();
+    expect(create).toHaveAccessibleDescription(list.textContent!);
+    expect(create).toHaveFocus();
+  });
+
+  it('a double click on the last Next does not create the agent', async () => {
+    mockEndpoints();
+    const user = userEvent.setup();
+    renderFlow();
+    await user.type(screen.getByTestId('ai-agent-name'), 'Night watch');
+    await press(user, next());
+    await press(user, next());
+    fireEvent.click(next(), { detail: 1 });
+    fireEvent.click(screen.getByTestId('agent-create-flow-create'), { detail: 2 });
+    expect(posts()).toHaveLength(0);
+    fireEvent.click(screen.getByTestId('agent-create-flow-create'), { detail: 1 });
+    await waitFor(() => expect(posts()).toHaveLength(1));
   });
 });

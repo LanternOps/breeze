@@ -44,7 +44,9 @@
       "hideCost": "Maliyeti gizle",
       "notStarted": "Başlamadı",
       "refreshFailed": "Liste güncellenemedi. Çalıştırmaların {{time}} itibarıyla durumunu gösteriyor.",
-      "agentsFailed": "Aracılar okunamadı, bu nedenle bu filtre eksik."
+      "agentsFailed": "Aracılar okunamadı, bu nedenle bu filtre eksik.",
+      "openRun": "Çalıştırmayı aç: {{agent}}, {{time}}",
+      "queuedAt": "sıraya alındı: {{time}}"
     },
     "detail": {
       "object": "aracı çalıştırması",
@@ -139,7 +141,7 @@
     },
     "stop": {
       "action": "Durdur",
-      "ariaLabel": "{{agent}} çalıştırmasını durdur",
+      "ariaLabel": "Çalıştırmayı durdur: {{agent}}, {{time}}",
       "confirmTitle": "Bu çalıştırma durdurulsun mu?",
       "confirmBody": "Çalıştırma bir sonraki adımında durur ve bundan sonra hiçbir şey çalışmaz. Daha önce yaptıkları geri alınmaz.",
       "confirmBodyAwaitingApproval": "Bekleyen onay adımları, bir onaylayanın karar vermesi veya süresinin dolması için bırakılır.",
