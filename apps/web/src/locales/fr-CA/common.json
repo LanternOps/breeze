@@ -1009,6 +1009,7 @@
       "collapseSections": "Réduire toutes les sections",
       "closeMenu": "Fermer le menu",
       "recent": "Récents",
+      "recentHistory": "Historique : {{name}}",
       "hideRecent": "Masquer les récents",
       "showRecent": "Afficher les récents",
       "pinned": "Épinglées",

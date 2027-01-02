@@ -1009,6 +1009,7 @@
       "collapseSections": "Tüm bölümleri daralt",
       "closeMenu": "Menüyü kapat",
       "recent": "Son açılanlar",
+      "recentHistory": "Geçmiş: {{name}}",
       "hideRecent": "Son açılanları gizle",
       "showRecent": "Son açılanları göster",
       "pinned": "Sabitlenenler",

@@ -317,6 +317,15 @@ describe('selectRecentEntries', () => {
     expect(r.map((e) => e.href)).toEqual(['/tickets/t1']);
   });
 
+  it('says of the history of a script that it is one', () => {
+    const r = selectRecentEntries(
+      { devices: [], pages: [page('/scripts/x1/executions?status=failed', 'Reboot', 2), page('/scripts/x1', 'Reboot', 1)] },
+      '/',
+    );
+    expect(r.map((e) => e.label)).toEqual(['History: Reboot', 'Reboot']);
+    expect(r.map((e) => e.kind)).toEqual(['page', 'page']);
+  });
+
   it('treats a blank name as unnamed', () => {
     expect(selectRecentEntries({ devices: [], pages: [page('/tickets/t1', '   ', 1)] }, '/')).toEqual([]);
   });
