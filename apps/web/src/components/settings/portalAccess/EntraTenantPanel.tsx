@@ -16,6 +16,7 @@ import {
   type PortalEntraTenantView,
 } from './types';
 import { PasswordFallbackNotice } from './PasswordFallbackNotice';
+import PermissionFieldset from '../PermissionFieldset';
 import { useDialogReturnFocus } from '@/hooks/useDialogReturnFocus';
 
 export interface EntraTenantPanelProps {
@@ -275,18 +276,21 @@ function OrgEntraTenant({ orgId, canEdit = true, onChanged, focusHome }: EntraTe
 
   return shell(
     <>
-      {passwordFallback && canEdit && (
-        <PasswordFallbackNotice
-          orgId={orgId}
-          notice={passwordFallback}
-          testIdPrefix={ID}
-          // The proof controls are right below: bring the tenant field into view rather than navigate.
-          rerun={{ onClick: () => {
-            hintRef.current?.focus();
-            if (hintRef.current) scrollWithinNearest(hintRef.current, { block: 'center' });
-          } }}
-          onDismissed={() => setState({ status: 'ready', tenant: { ...tenant, passwordFallback: null } })}
-        />
+      {passwordFallback && (
+        // For everybody who reads the page; only its buttons need the permission.
+        <PermissionFieldset allowed={canEdit} note={false} className="[&_button:disabled]:opacity-50">
+          <PasswordFallbackNotice
+            orgId={orgId}
+            notice={passwordFallback}
+            testIdPrefix={ID}
+            // The proof controls are right below: bring the tenant field into view rather than navigate.
+            rerun={{ onClick: () => {
+              hintRef.current?.focus();
+              if (hintRef.current) scrollWithinNearest(hintRef.current, { block: 'center' });
+            } }}
+            onDismissed={() => setState({ status: 'ready', tenant: { ...tenant, passwordFallback: null } })}
+          />
+        </PermissionFieldset>
       )}
       <p data-testid={`${ID}-status`} data-state={tenant.state} className={proven ? 'text-foreground' : 'text-muted-foreground'}>
         {statusText}

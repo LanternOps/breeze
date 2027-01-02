@@ -215,6 +215,13 @@ describe('EntraTenantPanel password-fallback notice (#11582)', () => {
     expect(document.activeElement).toBe(screen.getByTestId('entra-tenant-hint'));
   });
 
+  it('shows the notice to a reader too, with its buttons locked', async () => {
+    mockRoutes({ [`GET ${BASE}`]: () => json({ data: status({ passwordFallback: NOTICE }) }) });
+    render(<EntraTenantPanel orgId={ORG} canEdit={false} />);
+    expect(await screen.findByTestId('entra-tenant-password-fallback')).toHaveTextContent(/another organization proved/i);
+    for (const button of ['rerun', 'dismiss']) expect(screen.getByTestId(`entra-tenant-password-fallback-${button}`)).toBeDisabled();
+  });
+
   it('no notice without passwordFallback, for a malformed one, or for a proven tenant', async () => {
     mockRoutes({ [`GET ${BASE}`]: () => json({ data: status() }) });
     const first = render(<EntraTenantPanel orgId={ORG} />);
