@@ -90,6 +90,20 @@ describe('the search of the device feed', () => {
     }
   });
 
+  it('takes the actions that a page names in its language, of those it knows', async () => {
+    state.wheres = [];
+    await queryDeviceEventFeed(DEVICE, {
+      page: 1, limit: 10, includeAutomated: false, withTotal: false, search: 'Gerät zz', searchActions: ['device.update', 'no.such_action'],
+    });
+    const arms = state.wheres.map((where) => new PgDialect().sqlToQuery(sql`${where as SQL}`));
+    expect(arms).toHaveLength(2);
+    for (const { sql: text, params } of arms) {
+      expect(text).toMatch(/"audit_logs"\."action" in \(/);
+      expect(params).toContain('device.update');
+      expect(params).not.toContain('no.such_action');
+    }
+  });
+
   it('leaves a search that names no action as it was', async () => {
     for (const { sql: text } of await search('PC-1 zz')) expect(text).not.toMatch(/ in \(/);
   });

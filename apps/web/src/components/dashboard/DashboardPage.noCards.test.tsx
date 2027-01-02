@@ -2,13 +2,13 @@ import '@/lib/i18n';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../../stores/auth', async (orig) => ({ ...(await orig<typeof import('../../stores/auth')>()), fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', async (orig) => ({ ...(await orig<typeof import('../../stores/auth')>()), fetchWithAuth: vi.fn(), fetchAndApplyPreferences: vi.fn() }));
 
 const navigation = vi.hoisted(() => ({ links: [] as Array<{ name: string; href: string }> }));
 vi.mock('../extensions/useExtensionNavigation', () => ({ useExtensionNavigation: () => navigation.links }));
 
 import DashboardPage from './DashboardPage';
-import { fetchWithAuth, useAuthStore } from '../../stores/auth';
+import { fetchAndApplyPreferences, fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { useFeaturesStore } from '../../stores/featuresStore';
 import { useRecentsStore } from '../../stores/recentsStore';
@@ -36,6 +36,11 @@ const noCards = () => screen.queryByTestId('dashboard-no-cards');
 
 beforeEach(() => {
   fetchMock.mockReset();
+  // The account still holds what the sign-in stored.
+  vi.mocked(fetchAndApplyPreferences).mockImplementation(async () => {
+    const { user, updateUser } = useAuthStore.getState();
+    if (user?.permissions) updateUser({ permissions: [...user.permissions] });
+  });
   navigation.links = [];
   useAuthStore.setState({ tokens: null });
   localStorage.clear();
@@ -138,6 +143,7 @@ describe('the dashboard of a person whose role opens none of its cards (#14905)'
   it('has the entries of the menu that a switch of the partner or an extension adds', async () => {
     navigation.links = [{ name: 'Field notes', href: '/extensions/field-notes/list' }];
     serve({ '/orgs/partners/me': () => answer({ aiForOfficeEnabled: true }) });
+    // The entry also asks for the right to read organizations.
     signIn([...BILLING, ...grant('organizations:read')]);
     useAuthStore.setState({ tokens: { accessToken: `x.${btoa(JSON.stringify({ scope: 'partner' }))}.x` } as never });
     render(<DashboardPage />);

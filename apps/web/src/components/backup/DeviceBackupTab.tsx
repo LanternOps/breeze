@@ -1424,7 +1424,7 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
       </StateRegion>
 
       {/* Verification & Readiness */}
-      <BackupVerificationTab deviceId={deviceId} deviceStatus={deviceStatus} />
+      <BackupVerificationTab deviceId={deviceId} deviceStatus={deviceStatus} timezone={effectiveZone} />
     </div>
   );
 }

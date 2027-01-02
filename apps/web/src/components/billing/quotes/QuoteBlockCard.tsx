@@ -183,6 +183,9 @@ export function BlockCard({
   // overwrite a number the user typed mid-search.
   const costRef = useRef(cost); costRef.current = cost;
   const priceRef = useRef(price); priceRef.current = price;
+  // Goes up with every line sent: an AI answer asked for before then is for that line, not for the form.
+  const lineForm = useRef(0);
+  const askedFor = lineForm.current;
   const deriveMarkup = (nextPrice: string, nextCost: string) => {
     // A zero/empty price is the form's pristine state, not a -100% pricing
     // decision — show no markup rather than a misleading negative.
@@ -403,6 +406,7 @@ export function BlockCard({
     if (wrong) { manualField(wrong)?.focus(); return; }
     if (descriptorIncomplete) return;
     const from = document.activeElement;
+    lineForm.current += 1;
     const ok = await onAddManual(block.id, {
       name, description: desc, ...(deviceSetOn ? {} : { quantity: qty }), unitPrice: price, cost, sku, partNumber, taxable, recurrence, saveToCatalog,
       ...(deviceSetOn ? {
@@ -843,11 +847,13 @@ export function BlockCard({
                   />
                 )
               ) : (
-                <div className="space-y-3">
+                // While the line is added its fields keep the focus and take no change: the answer empties them.
+                <div className={`space-y-3 ${addLineBusy ? '[&_:is(input,select,textarea):is(:read-only,[aria-disabled=true])]:opacity-60' : ''}`}>
                   <div className="flex flex-wrap items-center gap-2">
                     {canCatalogWrite && (
                       <CatalogEnrichButton
                         idSuffix={`quote-${block.id}`}
+                        disabled={addLineBusy}
                         helpText={
                           defaultMarkupPct != null
                             ? t('quotes.editor.autoFill.helpWithDefaultMarkup', { markup: String(Number(defaultMarkupPct)) })
@@ -855,6 +861,7 @@ export function BlockCard({
                         }
                         guidanceSuffix={null}
                         onApply={(result) => {
+                          if (lineForm.current !== askedFor) return;
                           const d = result.draft;
                           setName(d.name);
                           setDesc(d.description ?? '');
@@ -885,7 +892,9 @@ export function BlockCard({
                     )}
                     {(name.trim() || desc.trim()) && (
                       <PolishButton
+                        key={askedFor}
                         idSuffix={`quote-manual-${block.id}`}
+                        disabled={addLineBusy}
                         label={t('quotes.editor.line.tidyWithAi')}
                         icon={<Sparkles className="h-3.5 w-3.5" aria-hidden="true" />}
                         getText={() => ({ name, description: desc })}
@@ -906,6 +915,7 @@ export function BlockCard({
                   <input
                     type="text" placeholder={t('quotes.editor.line.namePlaceholder')} aria-label={t('quotes.editor.line.nameAria')} value={name}
                     onChange={(e) => setName(e.target.value)}
+                    readOnly={addLineBusy}
                     title={name || undefined}
                     data-testid={`quote-manual-name-${block.id}`}
                     className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
@@ -916,6 +926,7 @@ export function BlockCard({
                       <textarea
                         value={desc}
                         onChange={(e) => setDesc(e.target.value)}
+                        readOnly={addLineBusy}
                         rows={2}
                         data-testid={`quote-manual-desc-${block.id}`}
                         className="min-h-9 w-full resize-y rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
@@ -927,6 +938,7 @@ export function BlockCard({
                         <input
                           type="number" min="1" step="1" value={qty}
                           onChange={(e) => { setQty(e.target.value); clearManualError('qty'); }}
+                          readOnly={addLineBusy}
                           aria-invalid={manualErrors.qty ? true : undefined}
                           aria-describedby={manualErrors.qty ? `quote-manual-qty-error-${block.id}` : undefined}
                           data-testid={`quote-manual-qty-${block.id}`}
@@ -941,6 +953,7 @@ export function BlockCard({
                         <input
                           type="number" min="0" step="0.01" value={price}
                           onChange={(e) => { onPriceChange(e.target.value); clearManualError('price'); }}
+                          readOnly={addLineBusy}
                           aria-invalid={manualErrors.price ? true : undefined}
                           aria-describedby={manualErrors.price ? `quote-manual-price-error-${block.id}` : undefined}
                           data-testid={`quote-manual-price-${block.id}`}
@@ -953,7 +966,9 @@ export function BlockCard({
                       <span className="mb-1 block text-xs text-muted-foreground">{t('quotes.editor.line.billing')}</span>
                       <select
                         value={recurrence}
+                        aria-disabled={addLineBusy}
                         onChange={(e) => {
+                          if (addLineBusy) return;
                           const next = e.target.value as QuoteLineRecurrence;
                           setRecurrence(next);
                           if (next === 'one_time') clearDeviceSet();
@@ -970,25 +985,25 @@ export function BlockCard({
                 {recurrence !== 'one_time' && (
                     <div className="space-y-3 rounded-md border bg-muted/20 p-3" data-testid={`quote-manual-device-set-${block.id}`}>
                       <label className="flex items-center gap-2 text-sm font-medium">
-                        <input type="checkbox" checked={deviceSetOn} onChange={(e) => e.target.checked ? setDeviceSetOn(true) : clearDeviceSet()} data-testid={`quote-manual-device-set-toggle-${block.id}`} />
+                        <input type="checkbox" checked={deviceSetOn} aria-disabled={addLineBusy} onChange={(e) => { if (addLineBusy) return; if (e.target.checked) setDeviceSetOn(true); else clearDeviceSet(); }} data-testid={`quote-manual-device-set-toggle-${block.id}`} />
                         {t('quotes.editor.deviceSet.toggle')}
                       </label>
                       {deviceSetOn && (
                         <>
                           <label className="block text-xs text-muted-foreground">{t('quotes.editor.deviceSet.typeLabel')}
-                            <select value={deviceSetType} onChange={(e) => { setDeviceSetType(e.target.value as QuoteDeviceSetType); setDeviceRoles([]); setDeviceGroupId(''); setDeviceSiteId(''); }} data-testid={`quote-manual-device-set-type-${block.id}`} className="mt-1 h-9 w-full rounded-md border bg-background px-2 text-sm text-foreground">
+                            <select value={deviceSetType} aria-disabled={addLineBusy} onChange={(e) => { if (addLineBusy) return; setDeviceSetType(e.target.value as QuoteDeviceSetType); setDeviceRoles([]); setDeviceGroupId(''); setDeviceSiteId(''); }} data-testid={`quote-manual-device-set-type-${block.id}`} className="mt-1 h-9 w-full rounded-md border bg-background px-2 text-sm text-foreground">
                               {(['per_device', 'per_device_role', 'per_device_group', 'per_seat'] as const).map((type) => <option key={type} value={type}>{t(/* i18n-dynamic */ `quotes.editor.deviceSet.types.${type}`)}</option>)}
                             </select>
                           </label>
                           {deviceSetType === 'per_device_role' && (
                             <fieldset><legend className="mb-1 text-xs text-muted-foreground">{t('quotes.editor.deviceSet.rolesLabel')}</legend>
-                              <div className="flex flex-wrap gap-2">{BILLABLE_DEVICE_ROLES.map((role) => <label key={role} className="flex items-center gap-1 text-xs"><input type="checkbox" checked={deviceRoles.includes(role)} onChange={() => setDeviceRoles((r) => r.includes(role) ? r.filter((x) => x !== role) : [...r, role])} />{getDeviceRoleLabel(role)}</label>)}</div>
+                              <div className="flex flex-wrap gap-2">{BILLABLE_DEVICE_ROLES.map((role) => <label key={role} className="flex items-center gap-1 text-xs"><input type="checkbox" checked={deviceRoles.includes(role)} aria-disabled={addLineBusy} onChange={() => { if (!addLineBusy) setDeviceRoles((r) => r.includes(role) ? r.filter((x) => x !== role) : [...r, role]); }} />{getDeviceRoleLabel(role)}</label>)}</div>
                             </fieldset>
                           )}
                           {deviceSetType === 'per_device_group' && (
                             <>
                             <label className="block text-xs text-muted-foreground">{t('quotes.editor.deviceSet.groupLabel')}
-                              <select disabled={deviceGroups.status !== 'ready'} value={deviceGroupId} onChange={(e) => setDeviceGroupId(e.target.value)} data-testid={`quote-manual-device-set-group-${block.id}`} className="mt-1 h-9 w-full rounded-md border bg-background px-2 text-sm text-foreground disabled:opacity-50"><option value="">{deviceGroups.status === 'loading' ? t('common:states.loading') : ''}</option>{deviceGroups.items.map((g) => <option key={g.id} value={g.id}>{g.name} · {g.type === 'dynamic' ? t('devices:deviceGroupsPage.dynamic') : t('devices:deviceGroupsPage.static')}</option>)}</select>
+                              <select disabled={deviceGroups.status !== 'ready'} value={deviceGroupId} aria-disabled={addLineBusy} onChange={(e) => { if (!addLineBusy) setDeviceGroupId(e.target.value); }} data-testid={`quote-manual-device-set-group-${block.id}`} className="mt-1 h-9 w-full rounded-md border bg-background px-2 text-sm text-foreground disabled:opacity-50"><option value="">{deviceGroups.status === 'loading' ? t('common:states.loading') : ''}</option>{deviceGroups.items.map((g) => <option key={g.id} value={g.id}>{g.name} · {g.type === 'dynamic' ? t('devices:deviceGroupsPage.dynamic') : t('devices:deviceGroupsPage.static')}</option>)}</select>
                             </label>
                             {deviceGroups.status === 'error' && <ReadFailed testId={`quote-manual-device-set-group-error-${block.id}`} message={t('quotes.editor.deviceSet.groupsUnread')} onRetry={deviceGroups.retry} />}
                             </>
@@ -996,7 +1011,7 @@ export function BlockCard({
                           {usesSite && (
                             <>
                             <label className="block text-xs text-muted-foreground">{t('quotes.editor.deviceSet.siteLabel')}
-                              <select disabled={sites.status !== 'ready'} value={deviceSiteId} onChange={(e) => setDeviceSiteId(e.target.value)} data-testid={`quote-manual-device-set-site-${block.id}`} className="mt-1 h-9 w-full rounded-md border bg-background px-2 text-sm text-foreground disabled:opacity-50"><option value="">{sites.status === 'ready' ? t('quotes.editor.deviceSet.allSites') : sites.status === 'loading' ? t('common:states.loading') : ''}</option>{sites.items.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
+                              <select disabled={sites.status !== 'ready'} value={deviceSiteId} aria-disabled={addLineBusy} onChange={(e) => { if (!addLineBusy) setDeviceSiteId(e.target.value); }} data-testid={`quote-manual-device-set-site-${block.id}`} className="mt-1 h-9 w-full rounded-md border bg-background px-2 text-sm text-foreground disabled:opacity-50"><option value="">{sites.status === 'ready' ? t('quotes.editor.deviceSet.allSites') : sites.status === 'loading' ? t('common:states.loading') : ''}</option>{sites.items.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
                             </label>
                             {sites.status === 'error' && <ReadFailed testId={`quote-manual-device-set-site-error-${block.id}`} message={t('quotes.editor.deviceSet.sitesUnread')} onRetry={sites.retry} />}
                             </>
@@ -1010,17 +1025,17 @@ export function BlockCard({
                                 block: the legend names the GROUP, the checkbox names the ACTION,
                                 and only the number input below is "Included quantity". */}
                             <legend className="sr-only">{t('quotes.editor.deviceSet.allowanceGroupLabel')}</legend>
-                            <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={allowanceOn} onChange={(e) => setAllowanceOn(e.target.checked)} data-testid={`quote-manual-device-set-allowance-${block.id}`} />{t('quotes.editor.deviceSet.allowanceToggle')}</label>
+                            <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={allowanceOn} aria-disabled={addLineBusy} onChange={(e) => { if (!addLineBusy) setAllowanceOn(e.target.checked); }} data-testid={`quote-manual-device-set-allowance-${block.id}`} />{t('quotes.editor.deviceSet.allowanceToggle')}</label>
                             {allowanceOn && <div className="grid gap-2 sm:grid-cols-3">
-                              <label className="text-xs text-muted-foreground">{t('quotes.editor.deviceSet.includedLabel')}<input type="number" min="1" step="1" value={includedQuantity} onChange={(e) => setIncludedQuantity(e.target.value)} className="mt-1 h-9 w-full rounded-md border bg-background px-2 text-foreground" /></label>
+                              <label className="text-xs text-muted-foreground">{t('quotes.editor.deviceSet.includedLabel')}<input type="number" min="1" step="1" value={includedQuantity} onChange={(e) => setIncludedQuantity(e.target.value)} readOnly={addLineBusy} className="mt-1 h-9 w-full rounded-md border bg-background px-2 text-foreground" /></label>
                               <fieldset className="space-y-1 text-xs text-muted-foreground">
                                 <legend>{t('quotes.editor.deviceSet.overageModeLabel')}</legend>
                                 <div className="flex flex-wrap gap-3 text-sm text-foreground">
-                                  <label className="inline-flex items-center gap-1.5"><input type="radio" name={`quote-manual-overage-mode-${block.id}`} checked={overageMode === 'bill'} onChange={() => setOverageMode('bill')} />{t('quotes.editor.deviceSet.overageBill')}</label>
-                                  <label className="inline-flex items-center gap-1.5"><input type="radio" name={`quote-manual-overage-mode-${block.id}`} checked={overageMode === 'flag'} onChange={() => setOverageMode('flag')} />{t('quotes.editor.deviceSet.overageFlag')}</label>
+                                  <label className="inline-flex items-center gap-1.5"><input type="radio" name={`quote-manual-overage-mode-${block.id}`} checked={overageMode === 'bill'} aria-disabled={addLineBusy} onChange={() => { if (!addLineBusy) setOverageMode('bill'); }} />{t('quotes.editor.deviceSet.overageBill')}</label>
+                                  <label className="inline-flex items-center gap-1.5"><input type="radio" name={`quote-manual-overage-mode-${block.id}`} checked={overageMode === 'flag'} aria-disabled={addLineBusy} onChange={() => { if (!addLineBusy) setOverageMode('flag'); }} />{t('quotes.editor.deviceSet.overageFlag')}</label>
                                 </div>
                               </fieldset>
-                              {overageMode === 'bill' && <label className="text-xs text-muted-foreground">{t('quotes.editor.deviceSet.overagePriceLabel')}<input type="number" min="0" step="0.01" value={overageUnitPrice} onChange={(e) => setOverageUnitPrice(e.target.value)} className="mt-1 h-9 w-full rounded-md border bg-background px-2 text-foreground" /></label>}
+                              {overageMode === 'bill' && <label className="text-xs text-muted-foreground">{t('quotes.editor.deviceSet.overagePriceLabel')}<input type="number" min="0" step="0.01" value={overageUnitPrice} onChange={(e) => setOverageUnitPrice(e.target.value)} readOnly={addLineBusy} className="mt-1 h-9 w-full rounded-md border bg-background px-2 text-foreground" /></label>}
                             </div>}
                           </fieldset>
                         </>
@@ -1037,6 +1052,7 @@ export function BlockCard({
                       <input
                         type="text" value={sku}
                         onChange={(e) => setSku(e.target.value)}
+                        readOnly={addLineBusy}
                         title={t('quotes.editor.line.skuHelp')}
                         aria-describedby={`quote-manual-sku-help-${block.id}`}
                         data-testid={`quote-manual-sku-${block.id}`}
@@ -1049,6 +1065,7 @@ export function BlockCard({
                       <input
                         type="text" value={partNumber}
                         onChange={(e) => setPartNumber(e.target.value)}
+                        readOnly={addLineBusy}
                         title={t('quotes.editor.line.partNumberHelp')}
                         aria-describedby={manualMissingPartNumber
                           ? `quote-manual-partnumber-help-${block.id} quote-manual-partnumber-hint-${block.id}`
@@ -1073,6 +1090,7 @@ export function BlockCard({
                         <input
                           type="number" min="0" step="0.01" value={cost}
                           onChange={(e) => { onCostChange(e.target.value); clearManualError('cost'); }}
+                          readOnly={addLineBusy}
                           aria-invalid={manualErrors.cost ? true : undefined}
                           aria-describedby={manualErrors.cost ? `quote-manual-cost-error-${block.id}` : undefined}
                           data-testid={`quote-manual-cost-${block.id}`}
@@ -1086,6 +1104,7 @@ export function BlockCard({
                       <input
                         type="number" step="0.1" value={markup}
                         onChange={(e) => onMarkupChange(e.target.value)}
+                        readOnly={addLineBusy}
                         disabled={cost.trim() === ''}
                         // Sighted users can see the empty cost field; AT users can't —
                         // mirror the edit-row band's disabled-reason wiring.
@@ -1100,12 +1119,12 @@ export function BlockCard({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-3 text-xs">
                       <label className="flex items-center gap-1">
-                        <input type="checkbox" checked={taxable} onChange={(e) => setTaxable(e.target.checked)} data-testid={`quote-manual-taxable-${block.id}`} />
+                        <input type="checkbox" checked={taxable} aria-disabled={addLineBusy} onChange={(e) => { if (!addLineBusy) setTaxable(e.target.checked); }} data-testid={`quote-manual-taxable-${block.id}`} />
                         {t('quotes.editor.table.taxable')}
                       </label>
                       {canCatalogWrite && (
                         <label className="flex items-center gap-1">
-                          <input type="checkbox" checked={saveToCatalog} onChange={(e) => setSaveToCatalog(e.target.checked)} data-testid={`quote-manual-save-catalog-${block.id}`} />
+                          <input type="checkbox" checked={saveToCatalog} aria-disabled={addLineBusy} onChange={(e) => { if (!addLineBusy) setSaveToCatalog(e.target.checked); }} data-testid={`quote-manual-save-catalog-${block.id}`} />
                           {t('quotes.editor.line.saveToCatalog')}
                         </label>
                       )}

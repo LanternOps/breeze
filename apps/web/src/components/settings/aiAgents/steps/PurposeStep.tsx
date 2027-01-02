@@ -22,6 +22,7 @@ export interface PurposeStepProps {
   actSupported: boolean;
   actAck: boolean;
   onActAckChange: (checked: boolean) => void;
+  ackMissing?: boolean;
   actKeysWillBeOmitted: boolean;
   /** Set by the flow when a "Next" click was blocked on an empty name, so the
    *  field shows red even before the operator has focused/blurred it once. */
@@ -47,6 +48,7 @@ export default function PurposeStep({
   actSupported,
   actAck,
   onActAckChange,
+  ackMissing,
   actKeysWillBeOmitted,
   forceNameError,
 }: PurposeStepProps) {
@@ -108,6 +110,7 @@ export default function PurposeStep({
         enteringActMode={enteringActMode}
         actAck={actAck}
         onActAckChange={onActAckChange}
+        ackMissing={ackMissing}
         actKeysWillBeOmitted={actKeysWillBeOmitted}
       />
       )}

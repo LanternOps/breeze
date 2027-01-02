@@ -28,6 +28,7 @@ import {
 import { formatDateTime as formatUserDateTime } from "@/lib/dateTimeFormat";
 import { formatTimeAgo } from "@/lib/formatTime";
 import { useActivityTitle } from "./activityTitle";
+import { useActivitySearchCodes } from "./activitySearchCodes";
 import { SearchBox } from "../shared/filter/SearchBox";
 import { pageToHash } from "@/lib/useHashParam";
 import { tabPageWanted, useTabFilters } from "./useTabFilters";
@@ -230,6 +231,9 @@ export default function DeviceEventLogViewer({
   const resultFilter = RESULT_OPTIONS.includes(filters.actResult) ? filters.actResult : "";
   const page = tabPageWanted(filters.actPage);
 
+  // The server knows the English names of the actions; the page says which ones it shows under the words.
+  const searchActions = useActivitySearchCodes(search);
+
   const params = new URLSearchParams();
   params.set("page", String(page));
   params.set("limit", "50");
@@ -237,6 +241,7 @@ export default function DeviceEventLogViewer({
   // the count(*). The lightweight overview feed omits it (issue #1726).
   params.set("withTotal", "true");
   if (search) params.set("search", search);
+  if (searchActions.length > 0) params.set("searchActions", searchActions.join(","));
   if (categoryFilter) params.set("category", categoryFilter);
   if (initiatedByFilter) params.set("initiatedBy", initiatedByFilter);
   if (resultFilter) params.set("result", resultFilter);

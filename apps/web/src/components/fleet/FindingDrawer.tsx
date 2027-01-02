@@ -111,22 +111,30 @@ export default function FindingDrawer({
   // Only the history: a note being typed and the list of devices stay.
   const [runsRetry, setRunsRetry] = useState(0);
   const [runsFailedFor, setRunsFailedFor] = useState<string | null>(null);
+  const [runsReading, setRunsReading] = useState(false);
   const runsRead = `${runsRevision}.${runsRetry}`;
   const shownRunsRead = useRef(runsRead);
   useEffect(() => {
     if (shownRunsRead.current === runsRead) return;
     shownRunsRead.current = runsRead;
     let cancelled = false;
+    setRunsReading(true);
     getFinding(findingId).then(
       ({ runs }) => {
         if (cancelled) return;
+        setRunsReading(false);
         setRunsFailedFor(null);
         setLoaded((prev) => (prev?.forId === findingId ? { ...prev, detail: { ...prev.detail, runs } } : prev));
       },
       // The history as it was read before stays, and says that it is not the latest.
-      () => { if (!cancelled) setRunsFailedFor(findingId); },
+      () => {
+        if (cancelled) return;
+        setRunsReading(false);
+        setRunsFailedFor(findingId);
+      },
     );
-    return () => { cancelled = true; };
+    // A read that is given up ends here: its answer no longer does it.
+    return () => { cancelled = true; setRunsReading(false); };
   }, [findingId, runsRead]);
 
   // Another finding is another list: its members start on page one with the
@@ -316,6 +324,7 @@ export default function FindingDrawer({
                   <ReadFailed
                     message={t('longTail.fleet.FindingDrawer.errors.runsFailed')}
                     onRetry={() => setRunsRetry((n) => n + 1)}
+                    retrying={runsReading}
                     testId="finding-runs-stale"
                     retryTestId="finding-runs-stale-retry"
                   />

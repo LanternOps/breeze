@@ -139,6 +139,14 @@ describe('BackupVerificationTab', () => {
     expect((await table()).getByText('Passed')).toBeTruthy();
   });
 
+  it('writes the times of the checks in the zone that it is given', async () => {
+    fetchMock.mockImplementation(async (input) => makeJsonResponse(String(input).includes('/verifications')
+      ? { data: [{ ...mockVerifications[0], startedAt: '2026-03-30T01:00:00Z' }] } : mockReadiness));
+    render(<BackupVerificationTab deviceId={deviceId} timezone="America/New_York" />);
+    await table();
+    expect(screen.getByTestId('device-verifications')).toHaveTextContent(/Mar 29, 2026.*09:00 PM EDT/);
+  });
+
   it('renders readiness score and verification history', async () => {
     render(<BackupVerificationTab deviceId={deviceId} />);
 

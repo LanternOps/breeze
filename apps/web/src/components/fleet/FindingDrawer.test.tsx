@@ -346,3 +346,44 @@ describe('the fix of a run', () => {
     expect(await screen.findByTestId(`finding-run-${RUN_ID}`)).toHaveTextContent(words);
   });
 });
+
+describe('reading the history of runs again', () => {
+  const OTHER_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  const drawer = (id: string, runsRevision: number) => <FindingDrawer findingId={id} onClose={vi.fn()} runsRevision={runsRevision} />;
+  /** The finding is open and its history could not be read again. */
+  const failed = async () => {
+    const view = render(drawer(FINDING_ID, 0));
+    await screen.findByTestId(`finding-run-${RUN_ID}`);
+    getFindingMock.mockRejectedValueOnce(new Error('down'));
+    view.rerender(drawer(FINDING_ID, 1));
+    await screen.findByTestId('finding-runs-stale');
+    return view;
+  };
+
+  it('Retry shows that it waits, takes no second press, and can be pressed again after another failure', async () => {
+    await failed();
+    let refuse!: (cause: Error) => void;
+    getFindingMock.mockImplementationOnce(() => new Promise((_, reject) => { refuse = reject; }));
+    const reads = getFindingMock.mock.calls.length;
+    const retry = screen.getByTestId('finding-runs-stale-retry');
+    expect(retry).not.toHaveAttribute('aria-disabled');
+    fireEvent.click(retry);
+    expect(retry).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(retry);
+    expect(getFindingMock).toHaveBeenCalledTimes(reads + 1);
+
+    await act(async () => refuse(new Error('down')));
+    expect(screen.getByTestId('finding-runs-stale-retry')).not.toHaveAttribute('aria-disabled');
+  });
+
+  it('a finding opened while another one is read does not wait for it', async () => {
+    const view = await failed();
+    getFindingMock.mockImplementationOnce(() => new Promise(() => {}));
+    fireEvent.click(screen.getByTestId('finding-runs-stale-retry'));
+    expect(screen.getByTestId('finding-runs-stale-retry')).toHaveAttribute('aria-disabled', 'true');
+    view.rerender(drawer(OTHER_ID, 1));
+    view.rerender(drawer(FINDING_ID, 1));
+    await screen.findByTestId(`finding-run-${RUN_ID}`);
+    expect(screen.getByTestId('finding-runs-stale-retry')).not.toHaveAttribute('aria-disabled');
+  });
+});

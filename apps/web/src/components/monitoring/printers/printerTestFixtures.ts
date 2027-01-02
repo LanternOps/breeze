@@ -41,6 +41,7 @@ export function row(overrides: Partial<PrinterFleetRow> = {}): PrinterFleetRow {
     pages30dPartial: false,
     errors: [],
     supplies: [supply()],
+    webPages: { state: 'unchecked', pages: [] },
     ...overrides,
   };
 }

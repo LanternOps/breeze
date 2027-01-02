@@ -53,9 +53,8 @@ const RESEARCH_STEP_KEYS = ['purpose', 'review'] as const satisfies readonly Ste
  *  no row that could ever link back to itself. */
 type EditSection = 'purpose' | 'does' | 'safety';
 
-/** The field that a refused "Next" goes to. The acknowledgement and the owner carry no mark of their own. */
+/** The field that a refused "Next" goes to. The owner carries no mark of its own. */
 const MARKED = '[aria-invalid="true"]';
-const ACKNOWLEDGEMENT = '[data-testid="ai-agent-act-ack"]';
 /** With every kind taken, another owner is what can help, where one can be chosen. */
 const OWNER = 'input[name="ai-agent-owner"]:checked';
 
@@ -134,6 +133,7 @@ export default function AgentCreateFlow({
   const [forceNameError, setForceNameError] = useState(false);
   const [severitiesMissing, setSeveritiesMissing] = useState(false);
   const [actAck, setActAck] = useState(false);
+  const [ackRefused, setAckRefused] = useState(false);
   const [saving, setSaving] = useState(false);
 
   // Create has no existing agent, so entering act is simply "mode is act" —
@@ -153,6 +153,7 @@ export default function AgentCreateFlow({
 
   // Once one of these is put right, its line goes: it would say what is no longer true.
   useEffect(() => {
+    if (!ackMissing) setAckRefused(false);
     const settled = [ackMissing ? '' : t('aiAgentsPage.issues.actAck'), kindsExhausted ? '' : t('aiAgentsPage.issues.allKindsTaken')];
     setProblems((last) => (last.fromServer || !last.list.some((issue) => settled.includes(issue))
       ? last
@@ -181,7 +182,10 @@ export default function AgentCreateFlow({
     // Nothing else is worth asking for: with every kind taken there is no agent to create.
     if (index === 0 && kindsExhausted) return [t('aiAgentsPage.issues.allKindsTaken')];
     const found: string[] = [];
-    if (index === 0 && ackMissing) found.push(t('aiAgentsPage.issues.actAck'));
+    if (index === 0 && ackMissing) {
+      found.push(t('aiAgentsPage.issues.actAck'));
+      setAckRefused(true);
+    }
     if (index === 0 && !draft.name.trim()) {
       found.push(t('aiAgentsPage.issues.name'));
       setForceNameError(true);
@@ -207,7 +211,7 @@ export default function AgentCreateFlow({
           setIssues(found);
           setStep(index);
           // Of several, the one that stands first on the page.
-          const field = index === 0 && kindsExhausted ? (mayCreateForAll ? OWNER : undefined) : ackMissing ? `${ACKNOWLEDGEMENT}, ${MARKED}` : MARKED;
+          const field = index === 0 && kindsExhausted ? (mayCreateForAll ? OWNER : undefined) : MARKED;
           setFocusOn({ place: 'problem', field });
           return;
         }
@@ -345,6 +349,7 @@ export default function AgentCreateFlow({
               actSupported={actSupported}
               actAck={actAck}
               onActAckChange={setActAck}
+              ackMissing={ackRefused}
               actKeysWillBeOmitted={actKeysWillBeOmitted}
               forceNameError={forceNameError}
             />
