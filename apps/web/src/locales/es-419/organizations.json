@@ -20,6 +20,7 @@
       "workingHere": "Trabajando aquí",
       "workingHereLabel": "Trabajando en {{orgName}}",
       "scopeLine": "Trabajando en {{currentOrg}} · este registro es {{orgName}}",
+      "notLoaded": "No se pudo cargar",
       "created": "Agregada el {{date}}"
     },
     "actions": {

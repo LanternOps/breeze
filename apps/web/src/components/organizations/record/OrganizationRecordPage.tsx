@@ -403,6 +403,7 @@ function OrganizationRecord({ orgId, scope }: { orgId: string; scope: 'system' |
         header={(record, { can }) =>
           orgHeader(t, { ...record, status: shownStatus(record.status) }, {
             summary,
+            summaryFailed,
             archived,
             mismatchedScopeOrgName: scopeOrgName,
             workingHere: scopeOrgId === orgId,

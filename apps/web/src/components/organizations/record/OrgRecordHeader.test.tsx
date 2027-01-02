@@ -234,6 +234,18 @@ describe('OrgRecordHeader', () => {
     expect(screen.queryByText('No primary contact')).toBeNull();
   });
 
+  it('a summary that could not be read leaves the sites and the primary contact standing, without a claim', () => {
+    renderHeader({ summary: null, summaryFailed: true });
+    expect(screen.getByTestId('org-record-sites-failed')).toHaveTextContent('Sites: Could not be loaded');
+    expect(screen.getByTestId('org-record-primary-contact-failed')).toHaveTextContent('Primary contact: Could not be loaded');
+    expect(screen.queryByText('No primary contact')).toBeNull();
+  });
+
+  it('says nothing of it for an archived organization, which has no summary', () => {
+    renderHeader({ summary: null, summaryFailed: true, archived: true });
+    expect(screen.queryByText(/Could not be loaded/)).toBeNull();
+  });
+
   it('renders the billing address on its own line under the contact line', () => {
     renderHeader({
       org: {
