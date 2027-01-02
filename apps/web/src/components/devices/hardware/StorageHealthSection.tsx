@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../../stores/auth';
+import { withRequestLimit } from '@/hooks/requestLimit';
 import { formatLastSeen } from '@/lib/formatTime';
 import ComponentStatePill from './ComponentStatePill';
 import ControllerCard, { PhysicalDisksTable } from './ControllerCard';
@@ -20,8 +21,10 @@ export default function StorageHealthSection({ deviceId }: { deviceId: string })
     setLoad({ status: 'loading' });
     void (async () => {
       try {
-        const response = await fetchWithAuth(`/devices/${deviceId}/hardware-health`, { signal: controller.signal });
-        const body = await response.json();
+        const { response, body } = await withRequestLimit(controller.signal, async (signal) => {
+          const answer = await fetchWithAuth(`/devices/${deviceId}/hardware-health`, { signal });
+          return { response: answer, body: await answer.json() };
+        });
         if (!active) return;
         // sweep D15: no report yet is an expected empty state, so the API
         // answers 200 with this same discriminant body (not 404) — a 404 on

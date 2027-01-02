@@ -217,3 +217,20 @@ it('ignores a late old-device response and aborts on unmount', async () => {
     .signal as AbortSignal;
   expect(signal.aborted).toBe(true);
 });
+
+it('ends as a failure when the read never answers, and reads again on Retry', async () => {
+  vi.useFakeTimers();
+  try {
+    vi.mocked(fetchWithAuth).mockImplementation((_url, init?: RequestInit) => new Promise((_, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(init.signal!.reason));
+    }));
+    render(<DeviceTimeSection deviceId="one" />);
+    await act(() => vi.advanceTimersByTimeAsync(29_000));
+    expect(screen.queryByRole('button', { name: /retry|try again/i })).toBeNull();
+    await act(() => vi.advanceTimersByTimeAsync(2_000));
+    fireEvent.click(screen.getByRole('button', { name: /retry|try again/i }));
+    expect(vi.mocked(fetchWithAuth)).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.useRealTimers();
+  }
+});

@@ -7,7 +7,7 @@ vi.mock('../../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
 const response = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { 'Content-Type': 'application/json' },
 });
-beforeEach(() => vi.mocked(fetchWithAuth).mockReset());
+beforeEach(() => { vi.mocked(fetchWithAuth).mockReset(); });
 describe('StorageHealthSection', () => {
   it.each(['ok', 'critical'] as const)('shows the %s server rollup', async health => {
     vi.mocked(fetchWithAuth).mockResolvedValue(response(view({ health })));
@@ -118,4 +118,21 @@ describe('StorageHealthSection', () => {
     result.unmount();
     await waitFor(() => expect(vi.mocked(fetchWithAuth).mock.calls[1][1]?.signal?.aborted).toBe(true));
   });
+});
+
+it('ends as a failure when the read never answers, and reads again on Retry', async () => {
+  vi.useFakeTimers();
+  try {
+    vi.mocked(fetchWithAuth).mockImplementation((_url, init?: RequestInit) => new Promise((_, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(init.signal!.reason));
+    }));
+    render(<StorageHealthSection deviceId="one" />);
+    await act(() => vi.advanceTimersByTimeAsync(29_000));
+    expect(screen.queryByRole('button', { name: /retry|try again/i })).toBeNull();
+    await act(() => vi.advanceTimersByTimeAsync(2_000));
+    fireEvent.click(screen.getByRole('button', { name: /retry|try again/i }));
+    expect(vi.mocked(fetchWithAuth)).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.useRealTimers();
+  }
 });
