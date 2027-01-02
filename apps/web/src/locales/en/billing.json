@@ -2581,7 +2581,9 @@
     "fromContract": "From contract {{name}}"
   },
   "missingRate": {
-    "listLabel": "Time entries with no hourly rate",
+    "count_one": "{{count}} time entry with no hourly rate",
+    "count_other": "{{count}} time entries with no hourly rate",
+    "openTicket": "Ticket {{number}} (opens in a new tab)",
     "hours": "Hours: {{hours}}",
     "setRate": "Set rate",
     "setRateFor": "Set rate for {{description}} (opens in a new tab)",

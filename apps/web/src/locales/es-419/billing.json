@@ -2581,7 +2581,9 @@
     "fromContract": "Del contrato {{name}}"
   },
   "missingRate": {
-    "listLabel": "Registros de tiempo sin tarifa por hora",
+    "count_one": "{{count}} registro de tiempo sin tarifa por hora",
+    "count_other": "{{count}} registros de tiempo sin tarifa por hora",
+    "openTicket": "Ticket {{number}} (se abre en una pestaña nueva)",
     "hours": "Horas: {{hours}}",
     "setRate": "Definir tarifa",
     "setRateFor": "Definir tarifa para {{description}} (se abre en una pestaña nueva)",

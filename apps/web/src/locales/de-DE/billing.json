@@ -2581,7 +2581,9 @@
     "fromContract": "Aus Vertrag {{name}}"
   },
   "missingRate": {
-    "listLabel": "Zeiteinträge ohne Stundensatz",
+    "count_one": "{{count}} Zeiteintrag ohne Stundensatz",
+    "count_other": "{{count}} Zeiteinträge ohne Stundensatz",
+    "openTicket": "Ticket {{number}} (öffnet in einem neuen Tab)",
     "hours": "Stunden: {{hours}}",
     "setRate": "Satz festlegen",
     "setRateFor": "Satz für {{description}} festlegen (öffnet in einem neuen Tab)",

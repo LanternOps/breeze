@@ -2581,7 +2581,9 @@
     "fromContract": "{{name}} sözleşmesinden"
   },
   "missingRate": {
-    "listLabel": "Saatlik ücreti olmayan zaman kayıtları",
+    "count_one": "Saatlik ücreti olmayan {{count}} zaman kaydı",
+    "count_other": "Saatlik ücreti olmayan {{count}} zaman kaydı",
+    "openTicket": "Talep {{number}} (yeni sekmede açılır)",
     "hours": "Saat: {{hours}}",
     "setRate": "Ücret belirle",
     "setRateFor": "{{description}} için ücret belirle (yeni sekmede açılır)",

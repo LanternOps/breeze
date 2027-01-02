@@ -2581,7 +2581,9 @@
     "fromContract": "Du contrat {{name}}"
   },
   "missingRate": {
-    "listLabel": "Saisies de temps sans taux horaire",
+    "count_one": "{{count}} saisie de temps sans taux horaire",
+    "count_other": "{{count}} saisies de temps sans taux horaire",
+    "openTicket": "Ticket {{number}} (s’ouvre dans un nouvel onglet)",
     "hours": "Heures : {{hours}}",
     "setRate": "Définir le taux",
     "setRateFor": "Définir le taux pour {{description}} (s’ouvre dans un nouvel onglet)",

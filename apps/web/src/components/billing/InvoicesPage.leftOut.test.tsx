@@ -102,6 +102,26 @@ describe('InvoicesPage — work that the draft left out', () => {
     expect(screen.getByTestId('invoices-left-out')).toBeInTheDocument();
   });
 
+  it('says how many entries have no rate, in a box of half the window', async () => {
+    await openAndAssemble();
+    expect(await screen.findByTestId('invoices-left-out-missing-rate-count')).toHaveTextContent('2 time entries with no hourly rate');
+    const list = screen.getByRole('list', { name: '2 time entries with no hourly rate' });
+    expect(list).toHaveClass('max-h-[50vh]');
+  });
+
+  it('names the ticket of an entry as a link, when the answer has its number', async () => {
+    assembleAnswer = async () => json({ data: { ...DRAFT, missingRate: [{ ...MINE, ticketNumber: 'T-2026-0042' }, { ...MINE, timeEntryId: 'te-3' }, THEIRS] } });
+    await openAndAssemble();
+    const link = await screen.findByTestId('invoices-left-out-ticket-te-1');
+    expect(link).toHaveTextContent('T-2026-0042');
+    expect(link).toHaveAttribute('href', '/tickets/t-1');
+    // The list exists only here.
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAccessibleName('Ticket T-2026-0042 (opens in a new tab)');
+    expect(screen.queryByTestId('invoices-left-out-ticket-te-3')).toBeNull();
+    expect(screen.queryByTestId('invoices-left-out-ticket-te-2')).toBeNull();
+  });
+
   it('lists the oldest day first, and entries without a day at the end', async () => {
     const noDay = { ...MINE, timeEntryId: 'te-3', description: 'Phone call', day: undefined };
     assembleAnswer = async () => json({ data: { ...DRAFT, missingRate: [noDay, THEIRS, MINE] } });

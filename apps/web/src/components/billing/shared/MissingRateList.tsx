@@ -117,21 +117,26 @@ export function LeftOutWorkList({ work, testIdPrefix, onTicketId }: {
 }
 
 /** Billable time entries that an invoice left out because they have no hourly rate, each with the way to set one. */
-export function MissingRateList({ entries, testIdPrefix }: {
-  entries: readonly MissingRateEntry[];
+export function MissingRateList({ entries, testIdPrefix, onTicketId }: {
+  /** An older API does not name the number of the ticket. */
+  entries: readonly (MissingRateEntry & { ticketNumber?: string | null })[];
   testIdPrefix: string;
+  /** The ticket on screen: no link leads to where the person is. */
+  onTicketId?: string;
 }) {
   const { t } = useTranslation('billing');
   const { maySetRate, maySeeNames } = useTimeRights();
   // An entry without a day comes last; entries of one day keep their order.
   const byDay = [...entries].sort((a, b) => Number(!a.day) - Number(!b.day) || Number((a.day ?? '') > (b.day ?? '')) - Number((a.day ?? '') < (b.day ?? '')));
+  const heading = t('missingRate.count', { count: entries.length });
   return (
     <div className="space-y-2">
+      <p className="font-medium" data-testid={`${testIdPrefix}-missing-rate-count`}>{heading}</p>
       <ul
         // It scrolls, so the keyboard has to reach it.
         tabIndex={0}
-        aria-label={t('missingRate.listLabel')}
-        className="max-h-48 space-y-2 overflow-y-auto rounded-md border bg-muted/30 p-2 text-sm"
+        aria-label={heading}
+        className="max-h-[50vh] space-y-2 overflow-y-auto rounded-md border bg-muted/30 p-2 text-sm"
         data-testid={`${testIdPrefix}-missing-rate`}
       >
         {byDay.map((entry) => (
@@ -143,6 +148,22 @@ export function MissingRateList({ entries, testIdPrefix }: {
             <span className="min-w-0 break-words">
               <span className="font-medium">{entry.description}</span>
               <span className="text-foreground/70">
+                {entry.ticketNumber && entry.ticketId && entry.ticketId !== onTicketId && (
+                  <>
+                    {' · '}
+                    <a
+                      href={entityHref('ticket', entry.ticketId)}
+                      // A tab of its own, as the rate below.
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={t('missingRate.openTicket', { number: entry.ticketNumber })}
+                      className="font-medium text-primary-ink underline"
+                      data-testid={`${testIdPrefix}-ticket-${entry.timeEntryId}`}
+                    >
+                      {entry.ticketNumber}
+                    </a>
+                  </>
+                )}
                 {maySeeNames && entry.technicianName && <> · {entry.technicianName}</>}
                 {entry.day && <> · {dayText(entry.day)}</>}
                 {' · '}{t('missingRate.hours', { hours: formatNumber(Number(entry.hours)) })}
