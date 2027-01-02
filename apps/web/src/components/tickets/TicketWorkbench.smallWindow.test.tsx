@@ -136,4 +136,17 @@ describe('the conversation keeps a height (jsdom has no layout: the classes that
     expect(screen.getByTestId(field)).toHaveFocus();
     expectPanelScrollsWithThePage();
   });
+
+  // At 1280x800 with a notice on top, showing the form's buttons scrolled the title and
+  // the status away: the thread gives way instead. Measured in a browser.
+  it('gives way to an open form, so that the title and the status stay in view', async () => {
+    mockApi();
+    render(<TicketWorkbench ticketId="tk-1" />);
+    const thread = await screen.findByTestId('ticket-workbench-thread');
+    expect(thread).toHaveClass('min-h-60', 'group-has-[[data-pinned=false]]/conversation:min-h-40');
+    const open = () => thread.closest('.group\\/conversation')!.querySelector('[data-pinned=false]');
+    expect(open()).toBeNull();
+    fireEvent.change(screen.getByTestId('ticket-workbench-status'), { target: { value: 'resolved' } });
+    expect(open()).toBe(zone());
+  });
 });
