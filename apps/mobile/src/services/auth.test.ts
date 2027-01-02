@@ -73,6 +73,15 @@ vi.mock('./arrivalMemory', () => ({
   clearArrivalMemory: (...a: unknown[]) => locationCaches.clearArrivalMemory(...a),
 }));
 
+// Text typed into tickets and not sent. AsyncStorage too, so mocked at its module.
+const ticketDrafts = {
+  clearTicketDrafts: vi.fn(),
+};
+vi.mock('../screens/tickets/ticketDrafts', () => ({
+  TICKET_DRAFTS_KEY: 'breeze.ticketDrafts.v1',
+  clearTicketDrafts: (...a: unknown[]) => ticketDrafts.clearTicketDrafts(...a),
+}));
+
 // Work types are partner-owned labels cached in memory (#4628 W04). The next
 // account on this device must not be offered the previous partner's list.
 const workTypes = {
@@ -86,6 +95,7 @@ beforeEach(() => {
   workTypes.clearWorkTypeCache.mockReset();
   secureStore.deleteItemAsync.mockReset().mockResolvedValue(undefined);
   timeQueue.clearQueueForSignOut.mockReset().mockResolvedValue(undefined);
+  ticketDrafts.clearTicketDrafts.mockReset().mockResolvedValue(undefined);
   localTimer.clearLocalTimer.mockReset().mockResolvedValue(undefined);
   aiModelPrefs.clearAiModelPref.mockReset().mockResolvedValue(undefined);
   sentry.captureException.mockReset();
@@ -266,5 +276,22 @@ describe('clearAuthData', () => {
       name: 'SecureWipeError',
       failedKeys: ['breeze.timeEntryQueue.v2'],
     });
+  });
+
+  it('removes unsent ticket text on a DELIBERATE sign-out, and names it when that fails', async () => {
+    await clearAuthData({ deliberate: true });
+    expect(ticketDrafts.clearTicketDrafts).toHaveBeenCalledTimes(1);
+
+    ticketDrafts.clearTicketDrafts.mockRejectedValue(new Error('disk full'));
+    await expect(clearAuthData({ deliberate: true })).rejects.toMatchObject({
+      name: 'SecureWipeError',
+      failedKeys: ['breeze.ticketDrafts.v1'],
+    });
+  });
+
+  it('KEEPS unsent ticket text when the session ended by itself', async () => {
+    await clearAuthData();
+    await clearAuthData({ deliberate: false });
+    expect(ticketDrafts.clearTicketDrafts).not.toHaveBeenCalled();
   });
 });

@@ -10,6 +10,7 @@ import { AI_MODEL_PREF_KEY, clearAiModelPref } from './aiModelPrefs';
 import { LOCATION_SITES_CACHE_KEY, clearLocationSitesOrThrow } from './locationSitesCache';
 import { QUEUE_KEY, clearQueueForSignOut } from './timeEntryQueue';
 import { clearWorkTypeCache } from './workTypes';
+import { TICKET_DRAFTS_KEY, clearTicketDrafts } from '../screens/tickets/ticketDrafts';
 import {
   AUTH_TOKEN_KEY,
   AUTH_USER_KEY,
@@ -183,7 +184,12 @@ export async function clearAuthData(
     // to land first: `clearQueueForSignOut` rejects rather than delete rows it
     // could not copy aside, and that reaches the user as a partial wipe.
     ...(options.deliberate === true
-      ? [{ key: QUEUE_KEY, run: () => clearQueueForSignOut() }]
+      ? [
+          { key: QUEUE_KEY, run: () => clearQueueForSignOut() },
+          // Typed ticket text is unsent work as well. It names its owner, so
+          // after any other session end the same person finds it again.
+          { key: TICKET_DRAFTS_KEY, run: () => clearTicketDrafts() },
+        ]
       : []),
   ];
 
