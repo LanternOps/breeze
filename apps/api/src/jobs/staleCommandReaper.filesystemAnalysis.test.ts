@@ -30,6 +30,7 @@ vi.mock('../services/filesystemScanGenerationRelease', () => ({
   releaseFilesystemScanGenerationForCommand: (...args: unknown[]) => releaseMock(...(args as [])),
 }));
 
+import { restoreJobs } from '../db/schema';
 import { propagateTimedOutDeviceCommand } from './staleCommandReaper';
 
 const COMMAND_ID = '00000000-0000-4000-8000-0000000000aa';
@@ -83,7 +84,8 @@ describe('staleCommandReaper filesystem_analysis scan generation (#9105)', () =>
     releaseMock.mockRejectedValueOnce(new Error('db down'));
     await expect(timedOut({ commandType: 'filesystem_analysis' })).resolves.toBeUndefined();
     expect(captureExceptionMock).toHaveBeenCalledTimes(1);
-    // deployment_results + restore_jobs updates after the release still ran
-    expect(updateMock).toHaveBeenCalledTimes(2);
+    // the restore_jobs update still ran
+    expect(updateMock).toHaveBeenCalledTimes(1);
+    expect(updateMock).toHaveBeenCalledWith(restoreJobs);
   });
 });
