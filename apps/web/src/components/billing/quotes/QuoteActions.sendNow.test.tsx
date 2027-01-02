@@ -118,6 +118,7 @@ describe('"Send now": what each answer does', () => {
     fireEvent.click(screen.getByTestId('quote-send-now'));
     await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(shown()).toEqual([]));
+    expect(screen.getByTestId('quote-cancel-not-known')).toHaveTextContent('it is not known whether this was sent');
     expect(sends()).toBe(1);
   });
 

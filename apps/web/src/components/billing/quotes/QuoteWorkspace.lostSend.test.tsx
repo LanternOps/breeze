@@ -385,6 +385,27 @@ describe('a cancellation of the send that has no clear answer', () => {
     expect(notKnown()).toBeNull();
   });
 
+  it('a gateway gives up while the server still sends: Send waits for a second look, which finds it', async () => {
+    await loseSecondHalf(() => { server.doc = document_(); setTimeout(() => { server.doc = isSent(); }, 1_000); }, () => json(null, 504));
+    const button = screen.getByTestId('quote-send');
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    expect(button).toHaveAccessibleDescription(/not known whether this was sent/);
+    await press('quote-send');
+    expect(screen.queryByTestId('quote-send-confirm')).toBeNull();
+    expect(messages()).toEqual([]);
+    await waitFor(() => expect(messages()).toEqual([expect.stringContaining('Proposal sent')]));
+    expect(posts()).toBe(1);
+  });
+
+  it('lost before the server: after the second look it says that it was not sent, and Send works', async () => {
+    await loseSecondHalf(() => { server.doc = document_(); });
+    await waitFor(() => expect(messages()).toEqual([expect.stringContaining('it was not sent, and no send is waiting')]));
+    expect(notKnown()).toBeNull();
+    await press('quote-send');
+    expect(await screen.findByTestId('quote-send-confirm')).toBeInTheDocument();
+    expect(posts()).toBe(1);
+  });
+
   describe.each(['quote-send-undo', 'quote-send-now'])('%s, and the page is left', (id) => {
     type Said = { message: string; action?: { label: string; onClick: () => void } };
     const leaveWith = async (answer: () => Response | Promise<Response>, doc: ReturnType<typeof document_>) => {

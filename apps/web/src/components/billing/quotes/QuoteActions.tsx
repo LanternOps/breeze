@@ -684,7 +684,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
   const toInputRef = useRef<HTMLInputElement>(null);
 
   const send = useCallback(async () => {
-    if (sending || stale) return;
+    if (sending || stale || cancelDoubtRef.current?.by === 'send') return;
     // The prerequisite IS the click's job: no valid recipients → focus the To
     // field and say why, rather than sitting disabled with no explanation.
     if (!composerValid) {
@@ -1156,6 +1156,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
     if (!cancelDoubt?.read || stale || undoing) return;
     const { by, lost, retry, settled } = cancelDoubt;
     if (by === 'send') {
+      if (isDraft && !settled) return; // it may still be sending
       setCancelDoubt(null);
       cancelDoubtRef.current = null;
       if (isDraft && scheduledAtMs == null) showToast({ message: stableT('quotes.actions.sendNotSent'), type: 'warning' });
@@ -1227,6 +1228,8 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
     : 'inline-flex w-full items-center justify-center rounded-md px-4 py-2 text-sm font-medium';
 
   const canSend = can('quotes', 'send') && isDraft;
+  /** "Send now" lost its answer: the same quote is not offered for sending until that is known. */
+  const nowOnWay = cancelDoubt?.by === 'send';
   // Accepting on a customer's behalf is offered for exactly the statuses the
   // server will accept (services/quoteAcceptService.ts): a draft is claimed to
   // sent inline, an expired or declined quote needs Revise instead. Hidden —
@@ -1341,7 +1344,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
           <button
             type="button"
             onClick={() => {
-              if (stale) return;
+              if (stale || nowOnWay) return;
               // During savePending the click's job is the prerequisite: the
               // click itself blurs the dirty field (starting its save); queue
               // the composer to open the moment the editor goes quiescent —
@@ -1355,16 +1358,17 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
             }}
             disabled={sending || isEmpty}
             // Not `disabled` on an old page: the keyboard reaches it and hears why it waits.
-            aria-disabled={stale || undefined}
+            aria-disabled={stale || nowOnWay || undefined}
             // Tie the disabled button to the visible hint below (rendered in both
             // variants) so AT announces the reason when the button takes focus.
             aria-describedby={
               isEmpty ? `quote-send-empty-hint-${variant}`
-                : heldReason ? `quote-send-held-hint-${variant}`
+                : heldReason || nowOnWay ? `quote-send-held-hint-${variant}`
                 : undefined
             }
             title={
               isEmpty ? t('quotes.actions.emptyHint')
+                : nowOnWay ? t('quotes.actions.sendNotKnown')
                 : heldReason === 'stale' ? t('quotes.actions.staleHint')
                 : heldReason === 'saving' ? t('quotes.actions.savingTitle')
                 : heldReason === 'unsaved' ? t('quotes.actions.unsavedTitle', { field: unsavedFieldLabel })
