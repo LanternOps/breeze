@@ -5543,6 +5543,7 @@
         "read_only": "Sola lettura: sempre disponibile per l'agente, quindi questa voce non ha alcun effetto."
       },
       "remove": "Rimuovi",
+      "removeFor": "Rimuovi: {{name}}",
       "operationsCount_one": "{{selected}} di {{total}} operazione",
       "operationsCount_other": "{{selected}} di {{total}} operazioni",
       "capabilityCount_one": "{{count}} capacità",
@@ -5552,9 +5553,11 @@
       "ungrantedOperations_one": "{{count}} operazione non concessa da rivedere",
       "ungrantedOperations_other": "{{count}} operazioni non concesse da rivedere",
       "ungrantedOperationsReview": "Rivedi",
+      "ungrantedOperationsReviewFor": "Rivedi: {{name}}",
       "ungrantedOperationsHint": "Questa capacità è stata scelta per intero, ma questo agente non ha queste operazioni. Seleziona quelle che deve avere, poi salva. «Smetti di monitorare» rimuove questo avviso e non concede nulla.",
       "ungrantedOperationTag": "Non concessa",
       "ungrantedOperationsStopTracking": "Smetti di monitorare",
+      "ungrantedOperationsStopTrackingFor": "Smetti di monitorare: {{name}}",
       "highImpactConfirm": {
         "title": "Concedere le operazioni di {{capability}}?",
         "message_one": "{{capability}} è una capacità a impatto elevato. Così si aggiunge {{count}} operazione che questo agente può usare.",

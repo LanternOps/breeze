@@ -5543,6 +5543,7 @@
         "read_only": "Lecture seule : toujours accessible à l'agent, donc cette entrée n'a aucun effet."
       },
       "remove": "Retirer",
+      "removeFor": "Retirer : {{name}}",
       "operationsCount_one": "{{selected}} opération sur {{total}}",
       "operationsCount_other": "{{selected}} opérations sur {{total}}",
       "capabilityCount_one": "{{count}} capacité",
@@ -5552,9 +5553,11 @@
       "ungrantedOperations_one": "{{count}} opération non accordée à examiner",
       "ungrantedOperations_other": "{{count}} opérations non accordées à examiner",
       "ungrantedOperationsReview": "Examiner",
+      "ungrantedOperationsReviewFor": "Examiner : {{name}}",
       "ungrantedOperationsHint": "Cette capacité a été choisie en entier, mais cet agent n’a pas ces opérations. Cochez celles qu’il doit avoir, puis enregistrez. « Ne plus suivre » retire cette mention et n’accorde rien.",
       "ungrantedOperationTag": "Non accordée",
       "ungrantedOperationsStopTracking": "Ne plus suivre",
+      "ungrantedOperationsStopTrackingFor": "Ne plus suivre : {{name}}",
       "highImpactConfirm": {
         "title": "Accorder les opérations de {{capability}} ?",
         "message_one": "{{capability}} est une capacité à impact élevé. Cela ajoute {{count}} opération que cet agent peut utiliser.",

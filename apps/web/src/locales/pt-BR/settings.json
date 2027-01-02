@@ -5543,6 +5543,7 @@
         "read_only": "Somente leitura: sempre disponível para o agente, portanto esta entrada não tem efeito."
       },
       "remove": "Remover",
+      "removeFor": "Remover: {{name}}",
       "operationsCount_one": "{{selected}} de {{total}} operação",
       "operationsCount_other": "{{selected}} de {{total}} operações",
       "capabilityCount_one": "{{count}} capacidade",
@@ -5552,9 +5553,11 @@
       "ungrantedOperations_one": "{{count}} operação não concedida para revisar",
       "ungrantedOperations_other": "{{count}} operações não concedidas para revisar",
       "ungrantedOperationsReview": "Revisar",
+      "ungrantedOperationsReviewFor": "Revisar: {{name}}",
       "ungrantedOperationsHint": "Esta capacidade foi escolhida por completo, mas este agente não tem estas operações. Marque as que ele deve ter e depois salve. “Parar de acompanhar” remove este aviso e não concede nada.",
       "ungrantedOperationTag": "Não concedida",
       "ungrantedOperationsStopTracking": "Parar de acompanhar",
+      "ungrantedOperationsStopTrackingFor": "Parar de acompanhar: {{name}}",
       "highImpactConfirm": {
         "title": "Conceder operações de {{capability}}?",
         "message_one": "{{capability}} é uma capacidade de alto impacto. Isso adiciona {{count}} operação que este agente pode usar.",

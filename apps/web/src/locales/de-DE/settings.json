@@ -5543,6 +5543,7 @@
         "read_only": "Schreibgeschützt: für den Agenten immer verfügbar, daher hat dieser Eintrag keine Wirkung."
       },
       "remove": "Entfernen",
+      "removeFor": "Entfernen: {{name}}",
       "operationsCount_one": "{{selected}} von {{total}} Vorgang",
       "operationsCount_other": "{{selected}} von {{total}} Vorgängen",
       "capabilityCount_one": "{{count}} Fähigkeit",
@@ -5552,9 +5553,11 @@
       "ungrantedOperations_one": "{{count}} nicht gewährter Vorgang zu prüfen",
       "ungrantedOperations_other": "{{count}} nicht gewährte Vorgänge zu prüfen",
       "ungrantedOperationsReview": "Prüfen",
+      "ungrantedOperationsReviewFor": "Prüfen: {{name}}",
       "ungrantedOperationsHint": "Diese Fähigkeit wurde vollständig gewählt, aber dieser Agent hat diese Vorgänge nicht. Haken Sie die an, die er haben soll, und speichern Sie dann. „Nicht mehr verfolgen“ entfernt diesen Hinweis und gewährt nichts.",
       "ungrantedOperationTag": "Nicht gewährt",
       "ungrantedOperationsStopTracking": "Nicht mehr verfolgen",
+      "ungrantedOperationsStopTrackingFor": "Nicht mehr verfolgen: {{name}}",
       "highImpactConfirm": {
         "title": "Vorgänge aus „{{capability}}“ gewähren?",
         "message_one": "„{{capability}}“ ist eine Fähigkeit mit hoher Auswirkung. Damit kommt {{count}} Vorgang hinzu, den dieser Agent ausführen kann.",

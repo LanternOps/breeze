@@ -5543,6 +5543,7 @@
         "read_only": "Salt okunur: aracı için her zaman kullanılabilir, bu nedenle bu girişin hiçbir etkisi yok."
       },
       "remove": "Kaldır",
+      "removeFor": "Kaldır: {{name}}",
       "operationsCount_one": "{{total}} işlemden {{selected}} tanesi",
       "operationsCount_other": "{{total}} işlemden {{selected}} tanesi",
       "capabilityCount_one": "{{count}} yetenek",
@@ -5552,9 +5553,11 @@
       "ungrantedOperations_one": "İncelenecek {{count}} verilmemiş işlem",
       "ungrantedOperations_other": "İncelenecek {{count}} verilmemiş işlem",
       "ungrantedOperationsReview": "İncele",
+      "ungrantedOperationsReviewFor": "İncele: {{name}}",
       "ungrantedOperationsHint": "Bu yetenek tamamıyla seçildi, ancak bu aracı bu işlemlere sahip değil. Sahip olması gerekenleri işaretleyin, ardından kaydedin. “İzlemeyi bırak” bu notu kaldırır ve hiçbir izin vermez.",
       "ungrantedOperationTag": "Verilmedi",
       "ungrantedOperationsStopTracking": "İzlemeyi bırak",
+      "ungrantedOperationsStopTrackingFor": "İzlemeyi bırak: {{name}}",
       "highImpactConfirm": {
         "title": "“{{capability}}” yeteneğindeki işlemlere izin verilsin mi?",
         "message_one": "“{{capability}}” yüksek etkili bir yetenektir. Bu, bu aracının kullanabileceği {{count}} işlem ekler.",
