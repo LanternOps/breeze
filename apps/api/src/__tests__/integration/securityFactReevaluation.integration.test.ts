@@ -57,7 +57,7 @@ import { handleSecurityCommandResult, upsertSecurityStatusForDevice } from '../.
 import type { SecurityStatusPayload } from '../../routes/agents/schemas';
 import { agentSecurityRoutes } from '../../routes/agents/security';
 import { changedFactFields, readFactValues } from '../../services/deviceFacts/changes';
-import { SECURITY_FACT_COLUMNS, SECURITY_FACT_NAMES } from '../../services/deviceFacts/securityChanges';
+import { securityFactColumns, SECURITY_FACT_NAMES } from '../../services/deviceFacts/securityChanges';
 import { securityStatusProjection } from '../../services/deviceListQuery/projections/securityStatus';
 import { extractFieldsFromFilter } from '../../services/filterEngine';
 import { escrowRecoveryKeys } from '../../services/recoveryKeyEscrow';
@@ -249,7 +249,7 @@ describe('security reports re-evaluate the groups on security facts', () => {
         expect(await readFacts()).toEqual(before);
       }
     }
-    expect([...movesAFact].sort()).toEqual(Object.keys(SECURITY_FACT_COLUMNS).sort());
+    expect([...movesAFact].sort()).toEqual(Object.keys(securityFactColumns()).sort());
   }, 60_000);
 
   runDb('the same facts with their keys in another order and newer definitions are stored and announce nothing', async () => {

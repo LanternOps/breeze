@@ -20,7 +20,7 @@ export const SECURITY_FACT_NAMES: readonly string[] =
  * reads another one must add it here, or its changes are not announced
  * (securityFactReevaluation.integration.test.ts changes each column to check).
  */
-export const SECURITY_FACT_COLUMNS = {
+export const securityFactColumns = () => ({
   provider: securityStatus.provider,
   realTimeProtection: securityStatus.realTimeProtection,
   threatCount: securityStatus.threatCount,
@@ -29,8 +29,8 @@ export const SECURITY_FACT_COLUMNS = {
   encryptionDetails: securityStatus.encryptionDetails,
   localAdminSummary: securityStatus.localAdminSummary,
   passwordPolicySummary: securityStatus.passwordPolicySummary,
-};
-export type SecurityFactColumns = Pick<typeof securityStatus.$inferSelect, keyof typeof SECURITY_FACT_COLUMNS>;
+});
+export type SecurityFactColumns = Pick<typeof securityStatus.$inferSelect, keyof ReturnType<typeof securityFactColumns>>;
 
 /**
  * Runs `write`, which stores the device's security report with `facts` in it,
@@ -54,7 +54,7 @@ export async function withSecurityFactChanges<T>(
   // Loaded on first use, before the lock: the projection brings the device
   // list's modules with it, which the agent routes do not need to start.
   const { securityStatusProjection } = await import('../deviceListQuery/projections/securityStatus');
-  const [stored] = await db.select(SECURITY_FACT_COLUMNS).from(securityStatus)
+  const [stored] = await db.select(securityFactColumns()).from(securityStatus)
     .where(eq(securityStatus.deviceId, deviceId)).for('no key update');
   // Through JSON, as the jsonb columns were: undefined values are gone.
   if (stored && isDeepStrictEqual(stored, JSON.parse(JSON.stringify(facts)))) return write();

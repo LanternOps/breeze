@@ -15,7 +15,7 @@ vi.mock('../../jobs/deviceGroupJobs', () => ({ requestDeviceGroupReevaluationAft
 vi.mock('./changes', async (original) => ({ ...await original<typeof import('./changes')>(), readFactValues: h.readFactValues }));
 
 import { securityStatusProjection } from '../deviceListQuery/projections/securityStatus';
-import { SECURITY_FACT_COLUMNS, SECURITY_FACT_NAMES, withSecurityFactChanges, type SecurityFactColumns } from './securityChanges';
+import { securityFactColumns, SECURITY_FACT_NAMES, withSecurityFactChanges, type SecurityFactColumns } from './securityChanges';
 
 const DEVICE = '00000000-0000-4000-8000-000000000001';
 const ORG = '00000000-0000-4000-8000-000000000002';
@@ -65,7 +65,7 @@ describe('withSecurityFactChanges', () => {
 
   it.each([
     { when: 'there is no row', stored: [] },
-    ...Object.keys(SECURITY_FACT_COLUMNS).map((column) => ({ when: `only ${column} differs`, stored: [{ ...STORED, [column]: 'other' }] })),
+    ...Object.keys(securityFactColumns()).map((column) => ({ when: `only ${column} differs`, stored: [{ ...STORED, [column]: 'other' }] })),
   ])('locks the row, reads, writes and reads again, in that order, when $when', async ({ stored }) => {
     h.stored = stored;
     h.reads = [facts(), facts()];
