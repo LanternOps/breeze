@@ -132,6 +132,14 @@ function violationFingerprint(violation: SoftwarePolicyViolation): string {
   return `${type}:rule:${ruleName}:${minVersion}:${maxVersion}`;
 }
 
+/** Whether the stored findings name the same things as these, whatever their order and `detectedAt`. */
+export function sameFindings(previous: unknown, next: SoftwarePolicyViolation[]): boolean {
+  if (!Array.isArray(previous)) return false;
+  const before = new Set(previous.map((raw) => (typeof raw?.type === 'string' ? violationFingerprint(raw) : '')));
+  const after = new Set(next.map(violationFingerprint));
+  return before.size === after.size && [...after].every((key) => before.has(key));
+}
+
 /** The later of two stored times. A damaged one is none. */
 function laterStart(a: string | undefined, b: string | undefined): string | undefined {
   const [first, second] = [a, b].map((value) => (typeof value === 'string' ? Date.parse(value) : Number.NaN)) as [number, number];

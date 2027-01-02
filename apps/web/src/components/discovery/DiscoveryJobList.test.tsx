@@ -235,7 +235,7 @@ describe('DiscoveryJobList: many jobs', () => {
       await show();
       fetchMock.mockImplementation(async () => res({}, 500));
       await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
-      expect(await screen.findByRole('alert')).toHaveTextContent('Failed to fetch discovery jobs');
+      expect(await screen.findByRole('alert')).toHaveTextContent('This could not be refreshed. What is shown may be out of date.');
       expect(names()).toEqual(['HQ sweep']);
     } finally {
       vi.useRealTimers();

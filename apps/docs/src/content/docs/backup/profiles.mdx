@@ -57,7 +57,7 @@ Partner-wide profiles carry an **All orgs** badge in the profile list. Because a
 Profiles live on the **Profiles** tab of the **Backup** dashboard.
 
 <Steps>
-1. Open **Backup → Device Backup → Profiles**. Each profile shows its owner badge, the sources it enables, and how many policies currently use it ("Used by N policies").
+1. Open **Backup → Device Backup → Profiles**. Each profile shows its owner badge, the sources it enables, and how many configuration policies currently use it ("Used by N configuration policies"), with the names of those you may see.
 2. Click to create a profile. Start from a template card — **Server**, **Windows Workstation**, **macOS Workstation**, **Linux Server**, or **Blank** — which pre-fills the editor. Everything remains editable.
 3. Choose the owner scope (**This organization** or **All organizations**), name the profile, and enable the sources it should protect.
 4. Save. The profile is now available to assign from any configuration policy's Backup tab.
@@ -127,7 +127,7 @@ For automation, backup profiles are exposed under the backup API (`/api/v1/backu
 
 | Method | Path | Description |
 |--------|------|-------------|
-| `GET` | `/backup/profiles` | List profiles (`includeInactive`, `orgId` query parameters). Each profile includes an in-use policy count. |
+| `GET` | `/backup/profiles` | List profiles (`includeInactive`, `orgId` query parameters). Each profile includes an in-use policy count and, in `policies`, the `id` and `name` of the configuration policies you may see. |
 | `GET` | `/backup/profiles/:id` | Retrieve a single profile. |
 | `POST` | `/backup/profiles` | Create a profile (`name`, `ownerScope`, `orgId`, `selections`, ...). Partner scope requires full partner access. |
 | `PATCH` | `/backup/profiles/:id` | Update a profile's name, description, sources, or active state. Ownership is immutable. |

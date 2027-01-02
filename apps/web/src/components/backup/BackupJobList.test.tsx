@@ -387,6 +387,56 @@ describe('BackupJobList', () => {
     else expect(link).toBeNull();
   });
 
+  describe('what a job came from, in its details', () => {
+    const POLICY = { id: 'cp-1', name: 'Servers' };
+    const open = async (details: object, permissions: object[], kind = 'file') => {
+      useAuthStore.setState({ user: { id: 'u1', permissions } } as never);
+      useOrgStore.setState({ currentOrgId: 'org-1', allOrgs: false, organizations: [{ id: 'org-1', name: 'Contoso' }] } as never);
+      const job = { id: 'job-1', type: 'scheduled', kind, deviceId: 'device-1', deviceName: 'Alpha Workstation', configName: 'Nightly', status: 'completed', startedAt: null, completedAt: null, errorCount: 0 };
+      fetchMock.mockImplementation(async (input) => makeJsonResponse(String(input) === '/backup/jobs' ? { data: [job] } : { ...job, ...details }));
+      render(<BackupJobList />);
+      await screen.findByText('Alpha Workstation');
+      await viewDetails('Alpha Workstation');
+      return screen.findByTestId('backup-job-policy');
+    };
+    const BACKUP = { resource: 'backup', action: 'read' };
+    const DEVICES = { resource: 'devices', action: 'read' };
+
+    it('names the configuration policy and leads to it', async () => {
+      const policy = await open({ configurationPolicy: POLICY, featureLinkId: 'link-1', snapshotId: 'provider-1' }, [BACKUP, DEVICES]);
+      expect(within(policy).getByRole('link', { name: 'Servers' })).toHaveAttribute('href', '/configuration-policies/cp-1');
+      expect(screen.getByRole('link', { name: 'Open this snapshot' })).toHaveAttribute('href', '#snapshots&snapshot=job-1');
+    });
+
+    it('names it without a link for a person who may not open it', async () => {
+      const policy = await open({ configurationPolicy: POLICY }, [BACKUP]);
+      expect(policy).toHaveTextContent('Servers');
+      expect(within(policy).queryByRole('link')).toBeNull();
+    });
+
+    it('keeps the id where the server names no policy', async () => {
+      expect(await open({ configurationPolicy: null, policyId: 'policy-9' }, [BACKUP, DEVICES])).toHaveTextContent('policy-9');
+    });
+
+    it('says that there is a policy when its name is not for this person', async () => {
+      expect(await open({ configurationPolicy: null, featureLinkId: 'link-1' }, [BACKUP, DEVICES])).toHaveTextContent('A policy that was removed or that you may not see');
+    });
+
+    it('keeps the ids for support behind "Show details"', async () => {
+      await open({ configurationPolicy: POLICY, featureLinkId: 'link-1', snapshotId: 'provider-1' }, [BACKUP, DEVICES]);
+      expect(screen.getByText('link-1')).not.toBeVisible();
+      fireEvent.click(screen.getByText('Show details'));
+      expect(screen.getByText('link-1')).toBeVisible();
+      expect(screen.getByText('provider-1')).toBeVisible();
+    });
+
+    it('opens the snapshot of a database, too, though it is not restored from there', async () => {
+      await open({ snapshotId: 'provider-1' }, [BACKUP, DEVICES], 'mssql');
+      expect(screen.getByRole('link', { name: 'Open this snapshot' })).toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: 'Restore from this snapshot' })).toBeNull();
+    });
+  });
+
   it('shows an error when job details cannot be loaded', async () => {
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);

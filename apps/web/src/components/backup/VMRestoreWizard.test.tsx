@@ -34,6 +34,7 @@ const makeJsonResponse = (payload: unknown, ok = true, status = ok ? 200 : 500):
 // Full (Hyper-V) restore and instant boot are hidden features in the feature
 // maturity registry. Every test previews both unless it says otherwise.
 beforeEach(() => {
+  window.location.hash = '';
   useFeaturesStore.setState({
     loaded: true,
     configOk: true,
@@ -254,6 +255,24 @@ describe('VMRestoreWizard', () => {
       expect(review).not.toHaveTextContent('None selected');
     });
 
+    it('keeps the chosen snapshot and the step for a reload, and sends nothing by itself', async () => {
+      const { unmount } = render(<VMRestoreWizard orgId="org-1" />);
+      fireEvent.click((await screen.findAllByTestId('vm-restore-snapshot'))[1]!);
+      fireEvent.click(screen.getByRole('button', { name: /6\. Review/i }));
+      unmount();
+      render(<VMRestoreWizard orgId="org-1" />);
+      expect(await screen.findByTestId('vm-restore-review-snapshot')).toHaveTextContent(formatDateTime(many[1]!.createdAt));
+      expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
+    });
+
+    it('says that the snapshot of a link was not found, and starts at the first step', async () => {
+      window.location.hash = '#hyperv&vmsnapshot=gone&vmstep=review';
+      render(<VMRestoreWizard orgId="org-1" />);
+      expect(await screen.findByTestId('vm-restore-snapshot-not-found')).toHaveTextContent('The snapshot of this link was not found');
+      expect(screen.getAllByTestId('vm-restore-snapshot')).toHaveLength(12);
+      expect(window.location.hash).toBe('#hyperv');
+    });
+
     it('drops a chosen snapshot of a device that is no longer listed', async () => {
       render(<VMRestoreWizard orgId="org-1" />);
       fireEvent.click((await screen.findAllByTestId('vm-restore-snapshot'))[0]!);
@@ -336,6 +355,7 @@ describe('VMRestoreWizard', () => {
     });
     const start = () => screen.getByRole('button', { name: /Start Full Restore/i });
     const review = async (orgId = 'org-1') => {
+      window.location.hash = '';
       render(<VMRestoreWizard orgId={orgId} />);
       fireEvent.click(await screen.findByRole('button', { name: /Nightly Snapshot/i }));
       fireEvent.click(screen.getByRole('button', { name: /3\. Target Host/i }));
@@ -1295,6 +1315,34 @@ describe('VMRestoreWizard — hidden restore modes (feature maturity registry)',
     } finally {
       useFeaturesStore.setState({ load: realLoad });
     }
+  });
+
+  it('keeps the chosen engine for a reload on a later step, also when the features answer last', async () => {
+    const realLoad = useFeaturesStore.getState().load;
+    window.location.hash = '#hyperv&vmsnapshot=snapshot-linux&vmstep=review&vmmode=full';
+    useFeaturesStore.setState({ loaded: false, configOk: false, previewFeatures: [], load: async () => {} });
+    try {
+      mockWithSnapshots([{ ...wholeMachine, layoutPlatform: 'windows' }]);
+      render(<VMRestoreWizard orgId="org-1" />);
+      await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+      await act(async () => {});
+      expect(screen.queryByRole('button', { name: /Start Rebuild/i })).toBeNull();
+      act(() => {
+        useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: ['backup_vm_restore_new'] as never });
+      });
+      expect(await screen.findByRole('button', { name: /Start Full Restore/i })).toBeTruthy();
+    } finally {
+      useFeaturesStore.setState({ load: realLoad });
+    }
+  });
+
+  it('asks for the mode again when the one of the address can no longer be used', async () => {
+    window.location.hash = '#hyperv&vmsnapshot=snapshot-linux&vmstep=review&vmmode=instant';
+    preview(['backup_vm_restore_new']);
+    mockWithSnapshots([{ ...wholeMachine, layoutPlatform: 'windows' }]);
+    render(<VMRestoreWizard orgId="org-1" />);
+    expect(await screen.findByTestId('vm-restore-engine-rebuild')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Start /i })).toBeNull();
   });
 
   it('subtitle does not mention instant boot while it is not previewed', async () => {

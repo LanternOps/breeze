@@ -186,7 +186,8 @@ describe('OrgDevicesTab', () => {
       render(<OrgDevicesTab orgId={RECORD_ORG} orgName="Acme" />);
       await screen.findAllByText('acme-laptop-01');
       await waitFor(() => {
-        expect(optionReads()).toContainEqual({ url: '/device-groups', org: RECORD_ORG });
+        // ownerScope=all on the support fetch so partner-wide groups can be named (#14022).
+        expect(optionReads()).toContainEqual({ url: '/device-groups?ownerScope=all', org: RECORD_ORG });
         expect(optionReads().some(({ url, org }) => url.startsWith('/orgs/sites?') && org === RECORD_ORG)).toBe(true);
       });
     });
@@ -195,7 +196,7 @@ describe('OrgDevicesTab', () => {
       serveQuery([summaryRow()]);
       const base = listFetch.getMockImplementation()!;
       listFetch.mockImplementation(async (url: string, init?: RequestInit & { orgIdOverride?: string }) => {
-        if (url !== '/device-groups') return base(url, init);
+        if (url !== '/device-groups?ownerScope=all') return base(url, init);
         return jsonResponse({
           data: init?.orgIdOverride === RECORD_ORG
             ? [{ id: 'g-record', name: 'Record Group', orgId: RECORD_ORG, type: 'static', deviceCount: 1 }]
