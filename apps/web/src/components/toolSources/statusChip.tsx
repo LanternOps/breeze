@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
+import { formatDateTime } from '@/lib/dateTimeFormat';
 import { cn } from '@/lib/utils';
 import type { ToolSourceDto } from './api';
 
@@ -32,9 +33,9 @@ export function StatusChip({
   );
 }
 
-/** Locale-formatted discovery timestamp, or null when discovery never ran. */
+/** Discovery timestamp in the form of the chosen language, or null when discovery never ran. */
 export function formatDiscoveredAt(value: string | null): string | null {
   if (!value) return null;
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? null : date.toLocaleString();
+  return Number.isNaN(date.getTime()) ? null : formatDateTime(date);
 }
