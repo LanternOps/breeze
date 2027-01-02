@@ -6,7 +6,7 @@
  */
 import './setup';
 import { describe, expect, it, vi } from 'vitest';
-import { asc, eq } from 'drizzle-orm';
+import { asc, eq, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 
 vi.mock('../../services/invoiceEvents', () => ({ emitInvoiceEvent: vi.fn().mockResolvedValue(undefined) }));
@@ -18,13 +18,15 @@ vi.mock('../../middleware/auth', async (original) => ({
   requirePermission: () => async (_c: unknown, next: () => Promise<void>) => next(),
 }));
 
-import { db, withDbAccessContext, withSystemDbAccessContext } from '../../db';
+import { db, runOutsideDbContext, withDbAccessContext, withSystemDbAccessContext } from '../../db';
 import { invoiceLines, invoices, ticketParts, tickets, timeEntries } from '../../db/schema';
 import { dbAccessContextFromAuth, type AuthContext } from '../../middleware/auth';
 import { assembleDraftFromOrg, assembleDraftFromTicket, issueInvoice } from '../../services/invoiceService';
 import { invoiceBulkRoutes } from '../../routes/invoices/bulk';
 import { invoiceCrudRoutes } from '../../routes/invoices/invoices';
 import { invoiceLifecycleRoutes } from '../../routes/invoices/lifecycle';
+import { registerBillingTools } from '../../services/aiToolsBilling';
+import type { AiTool } from '../../services/aiTools';
 import { createOrganization } from './db-utils';
 import { seedGateOrg, type GateOrgFixture } from './multiCurrencyWave6GateFixtures';
 
@@ -110,6 +112,16 @@ describe.each([
     expect(await stored(d.id)).toMatchObject({ status: 'sent', total: price });
   });
 
+  runDb('an hour that is not billable any more can be kept: issued at the old amount, and marked as billed', async () => {
+    const d = await draft(currency, price);
+    await editEntry(d.entryId, writeOff);
+    const { changes } = await ask(d.id);
+    expect((await issue(d.id, changes)).status).toBe(200);
+    expect(await stored(d.id)).toMatchObject({ status: 'sent', total: both, lines: [{ lineTotal: price }, { lineTotal: price }] });
+    const [entry] = await sys(() => db.select({ billingStatus: timeEntries.billingStatus }).from(timeEntries).where(eq(timeEntries.id, d.entryId)));
+    expect(entry!.billingStatus).toBe('billed');
+  });
+
   runDb('a lower rate: both prices are shown, kept or taken', async () => {
     const [keeps, takes] = [await draft(currency, price), await draft(currency, price)];
     for (const d of [keeps, takes]) await editEntry(d.entryId, { hourlyRate: half });
@@ -165,6 +177,40 @@ describe('the answer is checked again', () => {
     await sys(() => db.update(invoiceLines).set({ unitPrice: '45.00', lineTotal: '45.00' }).where(eq(invoiceLines.id, now[0]!.lineId)));
     expect((await issue(d.id, [], now)).body.code).toBe('TIME_ENTRY_CHANGED');
     expect((await stored(d.id)).status).toBe('draft');
+  });
+
+  // The other connection holds the hour while the answer arrives: the answer waits for it and is compared with what it wrote.
+  runDb.each([['take', '40.00'], ['issue', '40.00'], ['take', '50.00'], ['issue', '50.00']] as const)('%s while another connection changes the hour to %s', async (how, rate) => {
+    const d = await draft('USD', '100.00');
+    await editEntry(d.entryId, { hourlyRate: '50.00' });
+    const { changes } = await ask(d.id);
+    let commit!: () => void;
+    const held = new Promise<void>((resolve) => { commit = resolve; });
+    let wrote!: () => void;
+    const written = new Promise<void>((resolve) => { wrote = resolve; });
+    const other = runOutsideDbContext(() => sys(async () => {
+      await db.update(timeEntries).set({ hourlyRate: rate }).where(eq(timeEntries.id, d.entryId));
+      wrote();
+      await held;
+    }));
+    await written;
+    const answer = how === 'take' ? take(d.id, changes) : issue(d.id, changes);
+    const waits = () => sys(async () => ((await db.execute(sql`
+      SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`)) as unknown as unknown[]).length);
+    try {
+      await vi.waitFor(async () => expect(await waits()).toBe(1), { timeout: 5000, interval: 20 });
+    } finally {
+      commit();
+      await other;
+    }
+    if (rate === '50.00') {
+      // It wrote what was shown: the answer still fits.
+      expect((await answer).status).toBe(200);
+      expect(await stored(d.id)).toMatchObject(how === 'take' ? { status: 'draft', total: '150.00' } : { status: 'sent', total: '200.00' });
+      return;
+    }
+    expect(await answer).toMatchObject({ status: 409, body: { code: 'TIME_ENTRY_CHANGED' } });
+    expect(await stored(d.id)).toMatchObject({ status: 'draft', total: '200.00' });
   });
 
   runDb('a part deleted after the question is named in a new question, not refused with an id', async () => {
@@ -270,5 +316,29 @@ describe('several drafts at once', () => {
     expect((await read([one.id])).changes).toEqual([]);
     expect((await call(`/${one.id}/time-changes`)).status).toBe(404);
     await expect(as(other, () => issueInvoice(one.id, other.actor))).rejects.toMatchObject({ status: 404 });
+  });
+});
+
+describe('the AI tools', () => {
+  const tools = new Map<string, AiTool>();
+  registerBillingTools(tools);
+  const run = async (d: { f: GateOrgFixture }, tool: string, input: object) =>
+    JSON.parse(await as(d.f, () => tools.get(tool)!.handler(input as never, authOf(d.f)) as Promise<string>));
+
+  runDb.each([['USD', '100.00', '50.00', '200.00', '150.00'], ['JPY', '10000.00', '5000.00', '20000.00', '15000.00']])('name what changed before the issue, and issue with the answer (%s)', async (currency, price, half, both, lower) => {
+    const [keeps, takes] = [await draft(currency, price), await draft(currency, price)];
+    for (const d of [keeps, takes]) await editEntry(d.entryId, { hourlyRate: half });
+    const refused = await run(keeps, 'manage_invoices', { action: 'issue', invoiceId: keeps.id });
+    expect(refused).toMatchObject({ code: 'TIME_ENTRY_CHANGED', changes: [{ kind: 'changed', lineTotal: price, sourceTotal: half }] });
+    expect(await stored(keeps.id)).toMatchObject({ status: 'draft', total: both });
+    await run(keeps, 'manage_invoices', { action: 'issue', invoiceId: keeps.id, sourceChanges: { kept: refused.changes, taken: [] } });
+    expect(await stored(keeps.id)).toMatchObject({ status: 'sent', total: both });
+
+    // Taken over: the tool writes the line with its own action first.
+    const { sourceChanges } = await run(takes, 'get_invoice', { invoiceId: takes.id });
+    expect(sourceChanges).toMatchObject([{ sourceQuantity: '1.00', sourceUnitPrice: half }]);
+    await run(takes, 'manage_invoices', { action: 'update_line', invoiceId: takes.id, lineId: sourceChanges[0].lineId, patch: { quantity: 1, unitPrice: Number(half) } });
+    await run(takes, 'manage_invoices', { action: 'issue', invoiceId: takes.id, sourceChanges: { kept: [], taken: sourceChanges } });
+    expect(await stored(takes.id)).toMatchObject({ status: 'sent', total: lower });
   });
 });

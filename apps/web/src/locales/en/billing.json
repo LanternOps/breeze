@@ -2234,7 +2234,8 @@
     "deleteConfirm": {
       "message": "This permanently deletes the draft invoice. This cannot be undone.",
       "title": "Delete draft invoice",
-      "contractMessage": "This permanently deletes the draft invoice. It bills a contract: the contract's billing period stays billed and no new invoice is made for it. To bill the period, correct this draft instead. This cannot be undone."
+      "contractMessage": "This permanently deletes the draft invoice. It bills a contract: the contract's billing period stays billed and no new invoice is made for it. To bill the period, correct this draft instead. This cannot be undone.",
+      "quoteMessage": "This permanently deletes the draft invoice. It replaced the invoice of an accepted quote. That invoice is void, so the lines of the quote cannot be billed again with \"{{reissue}}\". To bill them, correct this draft instead. This cannot be undone."
     },
     "deleteDraft": "Delete draft",
     "deleteError": "Could not delete the draft.",
@@ -2669,7 +2670,8 @@
       "description": "Voiding releases billed work so it can be re-invoiced. This cannot be undone.",
       "reason": "Reason",
       "submit": "Void invoices",
-      "title": "Void invoices"
+      "title": "Void invoices",
+      "quoteNote": "The lines of a quote are not released. To bill them again, open the invoice and void it there with \"{{reissue}}\"."
     },
     "deposit": {
       "paid": "Deposit paid",

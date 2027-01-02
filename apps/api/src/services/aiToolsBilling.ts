@@ -43,11 +43,14 @@ import {
   assembleDraftFromOrg,
   assembleDraftFromTicket,
   issueInvoice,
+  getInvoiceSourceChanges,
   recordPayment,
   voidPayment,
   voidInvoice,
   lockContractLineMaterializationSource
 } from './invoiceService';
+import { sourceChangesAnswer } from './invoiceSourceChangesSchema';
+import { isBillingDisabledError } from './billingEnabled';
 import { createInvoicePayLink } from './invoiceCheckout';
 import { InvoiceServiceError, type InvoiceActor } from './invoiceTypes';
 import { actorCan } from './contractTypes';
@@ -94,6 +97,7 @@ const manualLinePayload = z.object({ line: manualLineSchema });
 const lineUpdatePayload = z.object({ patch: updateLineSchema });
 const headerUpdatePayload = z.object({ patch: updateInvoiceSchema });
 const paymentPayload = z.object({ payment: recordPaymentSchema });
+const sourceChangesPayload = z.object({ sourceChanges: sourceChangesAnswer });
 
 /**
  * Adds a derived `depositPaid` boolean (amountPaid >= depositDue, compared in
@@ -240,7 +244,15 @@ export function registerBillingTools(aiTools: Map<string, AiTool>): void {
           return bounded({ invoiceId, lineId, ...page });
         }
         const result = await getInvoice(String(input.invoiceId), actorFromAuth(auth));
-        return JSON.stringify({ ...result, invoice: withDepositPaid(result.invoice) });
+        // What changed since the draft was made is named here, so that it can be
+        // answered before anyone is asked to approve the issue.
+        const changes = result.invoice.status === 'draft'
+          ? await getInvoiceSourceChanges(String(input.invoiceId), actorFromAuth(auth)).then((r) => r.changes, (err) => {
+            if (isBillingDisabledError(err)) return []; // the draft can be read, not issued
+            throw err;
+          })
+          : [];
+        return JSON.stringify({ ...result, invoice: withDepositPaid(result.invoice), ...(changes.length > 0 && { sourceChanges: changes }) });
       } catch (err) {
         const json = serviceErrorToJson(err);
         if (json) return json;
@@ -292,6 +304,7 @@ export function registerBillingTools(aiTools: Map<string, AiTool>): void {
           currencyCode: { type: 'string', description: "ISO-4217 header currency for assemble_from_org / assemble_from_ticket; default org currency. Money inputs use invoice currencyCode." },
           line: { type: 'object', description: 'Manual line fields for add_manual_line' },
           patch: { type: 'object', description: 'Line or header patch fields' },
+          sourceChanges: { type: 'object', description: 'issue: {kept, taken}. kept: entries of get_invoice sourceChanges to bill as they are; taken: those you applied with update_line/remove_line' },
           payment: { type: 'object', description: 'Payment fields (amount in the invoice\'s currencyCode, method, ...)' },
         },
         required: ['action'],
@@ -478,7 +491,23 @@ export function registerBillingTools(aiTools: Map<string, AiTool>): void {
           case 'assemble_from_ticket':
             return JSON.stringify(await assembleDraftFromTicket(String(input.ticketId), actor, { currencyCode: s('currencyCode') }));
           case 'issue':
-            return JSON.stringify(await issueInvoice(String(input.invoiceId), actor));
+          {
+            const invoiceId = String(input.invoiceId);
+            if (input.sourceChanges != null) {
+              const { sourceChanges } = sourceChangesPayload.parse({ sourceChanges: input.sourceChanges });
+              return JSON.stringify(await issueInvoice(invoiceId, actor, { sourceChanges }));
+            }
+            // As on the page: nothing is issued at an amount that nobody was asked about.
+            const { changes } = await getInvoiceSourceChanges(invoiceId, actor);
+            if (changes.length > 0) {
+              return JSON.stringify({
+                error: 'Not issued: time or parts changed since this draft was made. Ask the user what to bill. To keep a line, issue again with it in '
+                  + 'sourceChanges.kept (only if keepable). To bill what the source says now, use update_line (or remove_line when sourceTotal is null), then issue again.',
+                code: 'TIME_ENTRY_CHANGED', changes,
+              });
+            }
+            return JSON.stringify(await issueInvoice(invoiceId, actor, { sourceChanges: { kept: [], taken: [] } }));
+          }
           case 'void':
             return JSON.stringify(await voidInvoice(String(input.invoiceId), String(input.reason), { reissue: Boolean(input.reissue) }, actor));
           case 'record_payment':

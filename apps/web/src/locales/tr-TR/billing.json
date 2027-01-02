@@ -2234,7 +2234,8 @@
     "deleteConfirm": {
       "message": "Bu, taslak faturayı kalıcı olarak siler. Bu geri alınamaz.",
       "title": "Taslak faturayı sil",
-      "contractMessage": "Bu, taslak faturayı kalıcı olarak siler. Taslak bir sözleşmeyi faturalandırır: sözleşmenin fatura dönemi faturalanmış olarak kalır ve bu dönem için yeni fatura oluşturulmaz. Dönemi faturalandırmak için silmek yerine bu taslağı düzeltin. Bu geri alınamaz."
+      "contractMessage": "Bu, taslak faturayı kalıcı olarak siler. Taslak bir sözleşmeyi faturalandırır: sözleşmenin fatura dönemi faturalanmış olarak kalır ve bu dönem için yeni fatura oluşturulmaz. Dönemi faturalandırmak için silmek yerine bu taslağı düzeltin. Bu geri alınamaz.",
+      "quoteMessage": "Bu, taslak faturayı kalıcı olarak siler. Taslak, kabul edilmiş bir teklifin faturasının yerini almıştı. O fatura geçersiz olduğundan teklifin satırları \"{{reissue}}\" ile yeniden faturalandırılamaz. Bunları faturalandırmak için silmek yerine bu taslağı düzeltin. Bu geri alınamaz."
     },
     "deleteDraft": "Taslağı sil",
     "deleteError": "Taslak silinemedi.",
@@ -2669,7 +2670,8 @@
       "description": "İptal etme, faturalanan işi serbest bırakır, böylece yeniden faturalandırılabilir. Bu geri alınamaz.",
       "reason": "Sebep",
       "submit": "Faturaların geçersiz olması",
-      "title": "Faturaların geçersiz olması"
+      "title": "Faturaların geçersiz olması",
+      "quoteNote": "Bir teklifin satırları serbest bırakılmaz. Yeniden faturalandırmak için faturayı açın ve orada \"{{reissue}}\" ile geçersiz kılın."
     },
     "deposit": {
       "paid": "Depozito ödendi",

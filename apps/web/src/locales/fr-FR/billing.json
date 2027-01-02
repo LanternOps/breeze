@@ -2234,7 +2234,8 @@
     "deleteConfirm": {
       "message": "Cette action supprime définitivement la facture brouillon. Elle est irréversible.",
       "title": "Supprimer la facture brouillon",
-      "contractMessage": "Cette action supprime définitivement la facture brouillon. Elle porte sur un contrat : la période de facturation du contrat reste facturée et aucune nouvelle facture n'est créée pour elle. Pour facturer la période, corrigez plutôt ce brouillon. Cette action est irréversible."
+      "contractMessage": "Cette action supprime définitivement la facture brouillon. Elle porte sur un contrat : la période de facturation du contrat reste facturée et aucune nouvelle facture n'est créée pour elle. Pour facturer la période, corrigez plutôt ce brouillon. Cette action est irréversible.",
+      "quoteMessage": "Cette action supprime définitivement la facture brouillon. Elle a remplacé la facture d'un devis accepté. Cette facture est annulée, donc les lignes du devis ne peuvent plus être facturées avec « {{reissue}} ». Pour les facturer, corrigez plutôt ce brouillon. Cette action est irréversible."
     },
     "deleteDraft": "Supprimer le brouillon",
     "deleteError": "Impossible de supprimer le brouillon.",
@@ -2669,7 +2670,8 @@
       "description": "L'annulation libère le travail facturé pour qu'il puisse être refacturé. Cette action est irréversible.",
       "reason": "Motif",
       "submit": "Annuler les factures",
-      "title": "Annuler les factures"
+      "title": "Annuler les factures",
+      "quoteNote": "Les lignes d'un devis ne sont pas libérées. Pour les facturer à nouveau, ouvrez la facture et annulez-la depuis sa page avec « {{reissue}} »."
     },
     "deposit": {
       "paid": "Acompte payé",

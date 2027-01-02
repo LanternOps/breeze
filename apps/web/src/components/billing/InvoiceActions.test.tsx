@@ -582,6 +582,20 @@ describe('InvoiceActions: time entries corrected after the draft was created (#1
       expect(posted('/invoices/inv-1/time-changes')).toEqual([]);
     });
 
+    it('a line whose price would go up starts without its tick: a typed discount does not go with one press', async () => {
+      const discounted = { ...rate, lineUnitPrice: '80.00', lineTotal: '120.00', sourceUnitPrice: '100.00', sourceTotal: '150.00' };
+      const hours = { ...rate, lineId: 'line-3', lineQuantity: '1.00', lineTotal: '100.00', sourceUnitPrice: '100.00', sourceTotal: '150.00' };
+      answer(() => changes(discounted, hours));
+      render(<InvoiceActions detail={detail([timeLine])} variant="header" />);
+      fireEvent.click(screen.getByTestId('invoice-issue'));
+      expect(within(await screen.findByTestId('invoice-time-change-line-2')).getByRole('checkbox')).not.toBeChecked();
+      expect(within(screen.getByTestId('invoice-time-change-line-3')).getByRole('checkbox')).toBeChecked();
+      fireEvent.click(screen.getByTestId('invoice-time-changes-take'));
+      await issueNow();
+      await waitFor(() => expect(posted('/invoices/inv-1/issue')).toHaveLength(1));
+      expect(bodyOf('/invoices/inv-1/issue')).toEqual({ sourceChanges: { kept: [shown(discounted)], taken: [shown(hours)] } });
+    });
+
     it('a deleted part has to come off: no way to keep it, and its tick says why', async () => {
       answer(() => changes(writtenOff, gone));
       render(<InvoiceActions detail={detail([timeLine, partLine])} variant="header" />);
@@ -641,6 +655,35 @@ describe('InvoiceActions: time entries corrected after the draft was created (#1
       expect(bodyOf(path).sourceChanges).toEqual({ kept: [], taken: [] });
       expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ message: 'Time or parts changed again. Check what is different now.' }));
       expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ message: 'raw server text' }));
+    });
+
+    it('the email that is being written stays while the question is asked again, and goes with the new answer', async () => {
+      let reads = 0;
+      let sends = 0;
+      fetchMock.mockImplementation(async (input: string) => {
+        if (input === '/invoices/inv-1/time-changes') return ++reads === 1 ? changes() : changes(rate);
+        if (input === '/invoices/inv-1/send') return ++sends === 1 ? json({ error: 'raw', code: 'TIME_ENTRY_CHANGED' }, false, 409) : json({ data: { emailed: true } });
+        if (input === '/orgs/partners/me') return json({ invoiceDeviceAppendix: false });
+        return json({ data: {} });
+      });
+      render(<InvoiceActions detail={detail([timeLine])} variant="header" />);
+      fireEvent.click(screen.getByTestId('invoice-issue-send'));
+      fireEvent.change(await screen.findByTestId('invoice-send-to'), { target: { value: 'typed@example.com' } });
+      fireEvent.change(screen.getByTestId('invoice-send-message'), { target: { value: 'As discussed' } });
+      fireEvent.click(screen.getByTestId('invoice-issue-send-confirm'));
+      // The question lies over the message: it is the last dialog of the page.
+      const asked = await screen.findByTestId('invoice-time-changes');
+      expect(screen.getAllByRole('dialog').at(-1)).toContainElement(asked);
+      fireEvent.click(screen.getByTestId('invoice-time-changes-keep'));
+      await waitFor(() => expect(screen.queryByTestId('invoice-time-changes')).toBeNull());
+      expect(screen.getByTestId('invoice-send-to')).toHaveValue('typed@example.com');
+      expect(screen.getByTestId('invoice-send-message')).toHaveValue('As discussed');
+      await waitFor(() => expect(screen.getByTestId('invoice-issue-send-confirm')).toBeEnabled());
+      fireEvent.click(screen.getByTestId('invoice-issue-send-confirm'));
+      await waitFor(() => expect(screen.queryByTestId('invoice-send-to')).toBeNull());
+      expect(JSON.parse(String((posted('/invoices/inv-1/send')[1]![1] as RequestInit).body))).toMatchObject({
+        to: ['typed@example.com'], message: 'As discussed', sourceChanges: { kept: [expect.objectContaining({ lineId: 'line-2' })], taken: [] },
+      });
     });
 
     it('a failed check after that refusal does not go on to the confirmation', async () => {
@@ -713,5 +756,17 @@ describe('InvoiceActions: time entries corrected after the draft was created (#1
     fireEvent.click(screen.getByTestId('invoice-delete-open'));
     expect(screen.getByRole('dialog')).toHaveTextContent('This permanently deletes the draft invoice. This cannot be undone.');
     expect(screen.getByRole('dialog')).not.toHaveTextContent('billing period');
+  });
+
+  it('deleting the draft that replaced the invoice of a quote says that the lines cannot be billed again', () => {
+    const source = { contracts: [], quote: null, fromQuote: true, billsPeriod: false };
+    // The draft that a quote of recurring lines alone leaves replaced nothing.
+    const { unmount } = render(<InvoiceActions detail={{ ...detail([visibleLine]), source }} variant="header" />);
+    fireEvent.click(screen.getByTestId('invoice-delete-open'));
+    expect(screen.getByRole('dialog')).toHaveTextContent('This permanently deletes the draft invoice. This cannot be undone.');
+    unmount();
+    render(<InvoiceActions detail={{ ...detail([visibleLine], { replacesInvoiceId: 'inv-0' }), source }} variant="header" />);
+    fireEvent.click(screen.getByTestId('invoice-delete-open'));
+    expect(screen.getByRole('dialog')).toHaveTextContent('That invoice is void, so the lines of the quote cannot be billed again with "Reissue as a new draft".');
   });
 });

@@ -45,6 +45,8 @@ export interface InvoiceSummary {
   orgId: string;
   siteId: string | null;
   status: InvoiceStatus;
+  /** The void invoice that it was reissued from. */
+  replacesInvoiceId?: string | null;
   currencyCode: string;
   /** Stamped when the invoice is issued. The email uses this for money glyphs. */
   documentLocale?: string | null;

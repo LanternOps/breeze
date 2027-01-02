@@ -12,7 +12,7 @@ import {
 } from '../../services/invoiceService';
 import { sameSourceChanges, sameTimeChanges, type InvoiceSourceChange, type InvoiceTimeChange, type ShownSourceChange } from '../../services/invoiceTimeLineRefresh';
 import { invoiceActorFrom, handleServiceError, sourceChangesAudit } from './invoices';
-import { shownSourceChanges } from './sourceChangesSchema';
+import { shownSourceChanges } from '../../services/invoiceSourceChangesSchema';
 import { assertBillingEnabledForPartner } from '../../services/billingEnabled';
 import { InvoiceServiceError, type InvoiceServiceErrorCode } from '../../services/invoiceTypes';
 import { auditBillingDocument } from '../../services/billingDocumentAudit';
