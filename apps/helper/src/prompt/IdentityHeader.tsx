@@ -19,11 +19,14 @@ export function brandAccent(identity: PromptIdentity | null, theme: CardTheme): 
 }
 
 export function IdentityHeader({
+  id,
   identity,
   logoUrl,
   locale,
   theme,
 }: {
+  /** So the card can name who asks in its description. */
+  id?: string;
   identity: PromptIdentity | null;
   /** A local `blob:` object URL from usePromptIdentity; anything else is ignored. */
   logoUrl: string | null;
@@ -37,7 +40,7 @@ export function IdentityHeader({
   const style = accent ? ({ '--prompt-brand-accent': accent } as CSSProperties) : undefined;
   const logo = identity && logoUrl && logoUrl.startsWith('blob:') ? logoUrl : null;
   return (
-    <div className="prompt-identity" data-testid="prompt-identity" data-accent={accent ? 'brand' : 'default'} style={style}>
+    <div className="prompt-identity" id={id} data-testid="prompt-identity" data-accent={accent ? 'brand' : 'default'} style={style}>
       {logo && <img className="prompt-identity-logo" src={logo} alt="" draggable={false} />}
       <span className="prompt-identity-name">{identityDisplayName(identity, locale)}</span>
     </div>

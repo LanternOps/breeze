@@ -62,14 +62,14 @@
       "tr-TR": "{partner} ekibinden {technician}, {program} programını onayladı. Program başlatılıyor."
     },
     "approved.bodyGeneric": {
-      "en": "Your IT support team approved {program}. It is starting.",
-      "de-DE": "Ihr IT-Support-Team hat {program} genehmigt. Das Programm wird gestartet.",
-      "es-419": "Su equipo de soporte de TI aprobó {program}. Se está iniciando.",
-      "fr-FR": "Votre équipe d'assistance informatique a approuvé {program}. Le programme démarre.",
-      "fr-CA": "Votre équipe de soutien informatique a approuvé {program}. Le programme démarre.",
-      "it-IT": "Il tuo team di assistenza IT ha approvato {program}. Il programma si sta avviando.",
-      "pt-BR": "Sua equipe de suporte de TI aprovou {program}. O programa está sendo iniciado.",
-      "tr-TR": "BT destek ekibiniz {program} programını onayladı. Program başlatılıyor."
+      "en": "Your IT team approved {program}. It is starting.",
+      "de-DE": "Ihr IT-Team hat {program} genehmigt. Das Programm wird gestartet.",
+      "es-419": "Su equipo de TI aprobó {program}. Se está iniciando.",
+      "fr-FR": "Votre équipe informatique a approuvé {program}. Le programme démarre.",
+      "fr-CA": "Votre équipe TI a approuvé {program}. Le programme démarre.",
+      "it-IT": "Il tuo team IT ha approvato {program}. Il programma si sta avviando.",
+      "pt-BR": "Sua equipe de TI aprovou {program}. O programa está sendo iniciado.",
+      "tr-TR": "BT ekibiniz {program} programını onayladı. Program başlatılıyor."
     },
     "approved.bodyTechnician": {
       "en": "{technician} approved {program}. It is starting.",
@@ -102,14 +102,14 @@
       "tr-TR": "{program} yönetici hakları gerektiriyor. {partner} ekibine istek gönderilsin mi?"
     },
     "ask.bodyGeneric": {
-      "en": "{program} needs administrator rights. Send a request to your IT support team?",
-      "de-DE": "{program} benötigt Administratorrechte. Eine Anfrage an Ihr IT-Support-Team senden?",
-      "es-419": "{program} necesita permisos de administrador. ¿Enviar una solicitud a su equipo de soporte de TI?",
-      "fr-FR": "{program} a besoin des droits administrateur. Envoyer une demande à votre équipe d'assistance informatique ?",
-      "fr-CA": "{program} a besoin des droits d'administrateur. Envoyer une demande à votre équipe de soutien informatique?",
-      "it-IT": "{program} richiede i diritti di amministratore. Inviare una richiesta al tuo team di assistenza IT?",
-      "pt-BR": "{program} precisa de direitos de administrador. Enviar uma solicitação para sua equipe de suporte de TI?",
-      "tr-TR": "{program} yönetici hakları gerektiriyor. BT destek ekibinize istek gönderilsin mi?"
+      "en": "{program} needs administrator rights. Send a request to your IT team?",
+      "de-DE": "{program} benötigt Administratorrechte. Eine Anfrage an Ihr IT-Team senden?",
+      "es-419": "{program} necesita permisos de administrador. ¿Enviar una solicitud a su equipo de TI?",
+      "fr-FR": "{program} a besoin des droits administrateur. Envoyer une demande à votre équipe informatique ?",
+      "fr-CA": "{program} a besoin des droits d'administrateur. Envoyer une demande à votre équipe TI?",
+      "it-IT": "{program} richiede i diritti di amministratore. Inviare una richiesta al tuo team IT?",
+      "pt-BR": "{program} precisa de direitos de administrador. Enviar uma solicitação para sua equipe de TI?",
+      "tr-TR": "{program} yönetici hakları gerektiriyor. BT ekibinize istek gönderilsin mi?"
     },
     "ask.expiry": {
       "en": "If you don't answer within {remaining}, the request is not sent.",
@@ -162,14 +162,14 @@
       "tr-TR": "{partner} ekibi {program} isteğini reddetti."
     },
     "denied.bodyGeneric": {
-      "en": "Your IT support team denied the request for {program}.",
-      "de-DE": "Ihr IT-Support-Team hat die Anfrage für {program} abgelehnt.",
-      "es-419": "Su equipo de soporte de TI denegó la solicitud para {program}.",
-      "fr-FR": "Votre équipe d'assistance informatique a refusé la demande pour {program}.",
-      "fr-CA": "Votre équipe de soutien informatique a refusé la demande pour {program}.",
-      "it-IT": "Il tuo team di assistenza IT ha negato la richiesta per {program}.",
-      "pt-BR": "Sua equipe de suporte de TI negou a solicitação para {program}.",
-      "tr-TR": "BT destek ekibiniz {program} isteğini reddetti."
+      "en": "Your IT team denied the request for {program}.",
+      "de-DE": "Ihr IT-Team hat die Anfrage für {program} abgelehnt.",
+      "es-419": "Su equipo de TI denegó la solicitud para {program}.",
+      "fr-FR": "Votre équipe informatique a refusé la demande pour {program}.",
+      "fr-CA": "Votre équipe TI a refusé la demande pour {program}.",
+      "it-IT": "Il tuo team IT ha negato la richiesta per {program}.",
+      "pt-BR": "Sua equipe de TI negou a solicitação para {program}.",
+      "tr-TR": "BT ekibiniz {program} isteğini reddetti."
     },
     "denied.title": {
       "en": "Request denied",
@@ -192,14 +192,14 @@
       "tr-TR": "{program} isteğinizin süresi, {partner} ekibi yanıt vermeden doldu."
     },
     "expired.bodyGeneric": {
-      "en": "Your request for {program} expired before your IT support team answered.",
-      "de-DE": "Ihre Anfrage für {program} ist abgelaufen, bevor Ihr IT-Support-Team geantwortet hat.",
-      "es-419": "Su solicitud para {program} venció antes de que su equipo de soporte de TI respondiera.",
-      "fr-FR": "Votre demande pour {program} a expiré avant la réponse de votre équipe d'assistance informatique.",
-      "fr-CA": "Votre demande pour {program} a expiré avant la réponse de votre équipe de soutien informatique.",
-      "it-IT": "La richiesta per {program} è scaduta prima che il tuo team di assistenza IT rispondesse.",
-      "pt-BR": "Sua solicitação para {program} expirou antes de sua equipe de suporte de TI responder.",
-      "tr-TR": "{program} isteğinizin süresi, BT destek ekibiniz yanıt vermeden doldu."
+      "en": "Your request for {program} expired before your IT team answered.",
+      "de-DE": "Ihre Anfrage für {program} ist abgelaufen, bevor Ihr IT-Team geantwortet hat.",
+      "es-419": "Su solicitud para {program} venció antes de que su equipo de TI respondiera.",
+      "fr-FR": "Votre demande pour {program} a expiré avant la réponse de votre équipe informatique.",
+      "fr-CA": "Votre demande pour {program} a expiré avant la réponse de votre équipe TI.",
+      "it-IT": "La richiesta per {program} è scaduta prima che il tuo team IT rispondesse.",
+      "pt-BR": "Sua solicitação para {program} expirou antes de sua equipe de TI responder.",
+      "tr-TR": "{program} isteğinizin süresi, BT ekibiniz yanıt vermeden doldu."
     },
     "expired.title": {
       "en": "Request expired",
@@ -262,14 +262,14 @@
       "tr-TR": "{program} onaylandı ancak başlatılamadı. {partner} ekibiyle iletişime geçin."
     },
     "failed.bodyGeneric": {
-      "en": "{program} was approved but couldn't start. Contact your IT support team.",
-      "de-DE": "{program} wurde genehmigt, konnte aber nicht starten. Wenden Sie sich an Ihr IT-Support-Team.",
-      "es-419": "{program} se aprobó, pero no pudo iniciarse. Comuníquese con su equipo de soporte de TI.",
-      "fr-FR": "{program} a été approuvé mais n'a pas pu démarrer. Contactez votre équipe d'assistance informatique.",
-      "fr-CA": "{program} a été approuvé, mais n'a pas pu démarrer. Communiquez avec votre équipe de soutien informatique.",
-      "it-IT": "{program} è stato approvato ma non è stato possibile avviarlo. Contatta il tuo team di assistenza IT.",
-      "pt-BR": "{program} foi aprovado, mas não pôde ser iniciado. Entre em contato com sua equipe de suporte de TI.",
-      "tr-TR": "{program} onaylandı ancak başlatılamadı. BT destek ekibinizle iletişime geçin."
+      "en": "{program} was approved but couldn't start. Contact your IT team.",
+      "de-DE": "{program} wurde genehmigt, konnte aber nicht starten. Wenden Sie sich an Ihr IT-Team.",
+      "es-419": "{program} se aprobó, pero no pudo iniciarse. Comuníquese con su equipo de TI.",
+      "fr-FR": "{program} a été approuvé mais n'a pas pu démarrer. Contactez votre équipe informatique.",
+      "fr-CA": "{program} a été approuvé, mais n'a pas pu démarrer. Communiquez avec votre équipe TI.",
+      "it-IT": "{program} è stato approvato ma non è stato possibile avviarlo. Contatta il tuo team IT.",
+      "pt-BR": "{program} foi aprovado, mas não pôde ser iniciado. Entre em contato com sua equipe de TI.",
+      "tr-TR": "{program} onaylandı ancak başlatılamadı. BT ekibinizle iletişime geçin."
     },
     "failed.title": {
       "en": "The program couldn't start",
@@ -312,14 +312,14 @@
       "tr-TR": "Windows istemini kapatabilirsiniz; isteğiniz {partner} ekibinde kalır."
     },
     "waiting.dismissUnprovenGeneric": {
-      "en": "You can close the Windows prompt; your request stays with your IT support team.",
-      "de-DE": "Sie können die Windows-Abfrage schließen; Ihr IT-Support-Team erhält Ihre Anfrage trotzdem.",
-      "es-419": "Puede cerrar el aviso de Windows; su solicitud sigue con su equipo de soporte de TI.",
-      "fr-FR": "Vous pouvez fermer la fenêtre Windows ; votre demande reste chez votre équipe d'assistance informatique.",
-      "fr-CA": "Vous pouvez fermer la fenêtre Windows; votre demande reste chez votre équipe de soutien informatique.",
-      "it-IT": "Puoi chiudere la finestra di Windows; la richiesta resta al tuo team di assistenza IT.",
-      "pt-BR": "Você pode fechar o aviso do Windows; sua solicitação continua com sua equipe de suporte de TI.",
-      "tr-TR": "Windows istemini kapatabilirsiniz; isteğiniz BT destek ekibinizde kalır."
+      "en": "You can close the Windows prompt; your request stays with your IT team.",
+      "de-DE": "Sie können die Windows-Abfrage schließen; Ihr IT-Team erhält Ihre Anfrage trotzdem.",
+      "es-419": "Puede cerrar el aviso de Windows; su solicitud sigue con su equipo de TI.",
+      "fr-FR": "Vous pouvez fermer la fenêtre Windows ; votre demande reste chez votre équipe informatique.",
+      "fr-CA": "Vous pouvez fermer la fenêtre Windows; votre demande reste chez votre équipe TI.",
+      "it-IT": "Puoi chiudere la finestra di Windows; la richiesta resta al tuo team IT.",
+      "pt-BR": "Você pode fechar o aviso do Windows; sua solicitação continua com sua equipe de TI.",
+      "tr-TR": "Windows istemini kapatabilirsiniz; isteğiniz BT ekibinizde kalır."
     },
     "waiting.expiry": {
       "en": "If no one answers by {until}, the request expires.",
@@ -342,14 +342,14 @@
       "tr-TR": "{partner} ekibinin yanıtı bekleniyor"
     },
     "waiting.titleGeneric": {
-      "en": "Waiting for your IT support team",
-      "de-DE": "Warten auf Ihr IT-Support-Team",
-      "es-419": "Esperando a su equipo de soporte de TI",
-      "fr-FR": "En attente de votre équipe d'assistance informatique",
-      "fr-CA": "En attente de votre équipe de soutien informatique",
-      "it-IT": "In attesa del tuo team di assistenza IT",
-      "pt-BR": "Aguardando sua equipe de suporte de TI",
-      "tr-TR": "BT destek ekibinizin yanıtı bekleniyor"
+      "en": "Waiting for your IT team",
+      "de-DE": "Warten auf Ihr IT-Team",
+      "es-419": "Esperando a su equipo de TI",
+      "fr-FR": "En attente de votre équipe informatique",
+      "fr-CA": "En attente de votre équipe TI",
+      "it-IT": "In attesa del tuo team IT",
+      "pt-BR": "Aguardando sua equipe de TI",
+      "tr-TR": "BT ekibinizin yanıtı bekleniyor"
     }
   }
 }

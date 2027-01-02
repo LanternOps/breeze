@@ -119,6 +119,15 @@ describe('remote.session pill', () => {
     expect(onAction).not.toHaveBeenCalled();
   });
 
+  it('is described by its sentence while open, and by nothing that is not on screen while closed', () => {
+    renderPill();
+    expect(screen.getByTestId('prompt-card')).not.toHaveAttribute('aria-describedby');
+    fireEvent.click(pillButton(), { detail: 1 });
+    expect(screen.getByTestId('prompt-card')).toHaveAccessibleDescription(
+      'Your IT team Your IT support team is connected to this computer.',
+    );
+  });
+
   it('shows End session only when the agent sent it', () => {
     renderPill({ ...session, actions: [{ id: 'report_problem', label: 'Report a problem', role: 'neutral' }] });
     fireEvent.click(pillButton(), { detail: 1 });
@@ -159,7 +168,7 @@ describe('remote.session pill', () => {
   it('opens itself to show a failed action: timed_out gives an alert and the actions are enabled again', () => {
     const { onExpandedChange } = renderPill({ ...session, lastOutcome: 'timed_out' });
     expect(pillButton()).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByRole('alert')).toHaveTextContent("No answer from your IT provider's agent. Try again.");
+    expect(screen.getByRole('alert')).toHaveTextContent("No answer from your IT team's agent. Try again.");
     expect(screen.getByRole('button', { name: 'End session' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Report a problem' })).toBeEnabled();
     expect(onExpandedChange).toHaveBeenLastCalledWith(true);
@@ -273,7 +282,7 @@ describe('remote.session pill in its window', () => {
       fail("Not connected to your IT provider's agent. Try again in a moment.");
     });
     expect(pill).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByRole('alert')).toHaveTextContent("Not connected to your IT provider's agent.");
+    expect(screen.getByRole('alert')).toHaveTextContent("Not connected to your IT team's agent.");
     expect(screen.getByRole('button', { name: 'End session' })).toBeEnabled();
   });
 

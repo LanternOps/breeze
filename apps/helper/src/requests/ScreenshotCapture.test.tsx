@@ -96,7 +96,7 @@ describe('what the capture brings back', () => {
     expect(prep.prepareImage).toHaveBeenCalledTimes(1);
     expect(prep.prepareImage).toHaveBeenCalledWith(file);
     expect(screen.getByRole('img', { name: 'Screenshot to attach' })).toBeInTheDocument();
-    expect(screen.getByText('Review the screenshot before sending it to support.')).toBeInTheDocument();
+    expect(screen.getByText('Review the screenshot before sending it to your IT team.')).toBeInTheDocument();
     const attach = screen.getByRole('button', { name: 'Attach' });
     expect(document.activeElement).toBe(attach);
     expect(onAttach).not.toHaveBeenCalled();

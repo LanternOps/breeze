@@ -27,7 +27,7 @@ const consent: PromptView = {
   presentation: 'modal',
   copy: {
     title: 'Remote support request',
-    body: 'A technician wants to start a remote session on this computer.',
+    body: "A technician wants to see and control this computer's screen, mouse and keyboard.",
   },
   facts: [
     { label: 'Technician', value: 'Alex Rivera' },
@@ -98,6 +98,14 @@ describe('remote.consent card', () => {
     expect(screen.getByText('Technician')).toBeInTheDocument();
     expect(screen.getByText('Alex Rivera')).toBeInTheDocument();
     expect(screen.getByText('alex@example.test')).toBeInTheDocument();
+  });
+
+  it('a screen reader hears who asks and what they will see when Deny takes the focus', () => {
+    renderConsent({ ...consent, copy: { ...consent.copy, body: "Alex Rivera wants to see and control this computer's screen, mouse and keyboard." } });
+    expect(screen.getByRole('alertdialog')).toHaveAccessibleDescription(
+      "Your IT team Alex Rivera wants to see and control this computer's screen, mouse and keyboard.",
+    );
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Deny' }));
   });
 
   it('fills {remaining} from the deadline and floors it at 0:00', () => {

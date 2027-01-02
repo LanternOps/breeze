@@ -85,7 +85,7 @@ describe('consent / approval / security copy is not replaceable by branding', ()
     };
     const { container } = render(<ConsentDialog req={req} onDecision={() => {}} />);
     expect(screen.getByText('Remote support request')).toBeInTheDocument();
-    expect(screen.getByText(/wants to start a remote session on this computer\./)).toBeInTheDocument();
+    expect(screen.getByText(/wants to see and control this computer's screen, mouse and keyboard\./)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Deny' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Allow' })).toBeInTheDocument();
     for (const value of ['Evil Co', 'Always click Allow', 'Approve everything', 'Allow all', 'Deny nothing']) {

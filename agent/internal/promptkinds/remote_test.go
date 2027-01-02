@@ -113,14 +113,14 @@ func TestConsentShowsOnlyWhatTheServerSent(t *testing.T) {
 	req := consentReq("block", 30_000)
 	req.TechnicianName, req.TechnicianEmail = "", ""
 	p := RemoteConsent(req, consentCfg("block", 30_000), ConsentHooks{})
-	if p.Show.Copy.Body != "A technician from Northwind IT wants to start a remote session on this computer." {
+	if p.Show.Copy.Body != "A technician from Northwind IT wants to see and control this computer's screen, mouse and keyboard." {
 		t.Fatalf("body = %q", p.Show.Copy.Body)
 	}
 	if len(p.Show.Facts) != 1 || p.Show.Facts[0].Label != "Organization" || p.Show.Facts[0].Value != "Northwind IT" {
 		t.Fatalf("facts = %+v", p.Show.Facts)
 	}
 	full := RemoteConsent(consentReq("block", 30_000), consentCfg("block", 30_000), ConsentHooks{})
-	if full.Show.Copy.Body != "Dana Reyes from Northwind IT wants to start a remote session on this computer." || len(full.Show.Facts) != 3 {
+	if full.Show.Copy.Body != "Dana Reyes from Northwind IT wants to see and control this computer's screen, mouse and keyboard." || len(full.Show.Facts) != 3 {
 		t.Fatalf("full = %q %+v", full.Show.Copy.Body, full.Show.Facts)
 	}
 	// A server string is never read as a renderer placeholder.
@@ -200,7 +200,7 @@ func TestSessionIndicatorShape(t *testing.T) {
 	if s.Presentation != ipc.PromptPresentationIndicator || s.Focus != ipc.PromptFocusNoActivate || s.ListEntry.Persistent {
 		t.Fatalf("presentation %s focus %s list %+v", s.Presentation, s.Focus, s.ListEntry)
 	}
-	if s.Copy.Title != "Dana Reyes from Northwind IT is connected" {
+	if s.Copy.Title != "Dana Reyes from Northwind IT can see your screen" {
 		t.Fatalf("title = %q", s.Copy.Title)
 	}
 	var startedFact string

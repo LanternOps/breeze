@@ -254,7 +254,7 @@ func TestUnprovenDismissCopy(t *testing.T) {
 	generic := elevationParams(true)
 	generic.Partner = ""
 	p, err = NewElevation(generic, ElevationHooks{}).WaitingPatch(false)
-	if err != nil || !strings.Contains(p.Copy.StateDetail, "your IT support team") {
+	if err != nil || !strings.Contains(p.Copy.StateDetail, "your IT team") {
 		t.Fatalf("generic unproven detail = %q, %v", p.Copy.StateDetail, err)
 	}
 }

@@ -241,7 +241,7 @@ func TestRestartCardOnlyWhereAllThreeSwitchesAreOn(t *testing.T) {
 	if len(shows) != 1 || shows[0].Kind != "restart.prompt" || shows[0].DefaultActionID != "postpone" {
 		t.Fatalf("A = %+v", shows)
 	}
-	if !strings.HasPrefix(shows[0].Copy.Body, "Your IT support team needs to restart") {
+	if !strings.HasPrefix(shows[0].Copy.Body, "Your IT team needs to restart") {
 		t.Fatalf("body = %q", shows[0].Copy.Body)
 	}
 	if len(rcShows(msgs, "old-b")) != 0 {
@@ -304,7 +304,7 @@ func TestCancelPendingWithdrawsAndLists(t *testing.T) {
 	if len(ups) != 1 || ups[0].State == nil || *ups[0].State != ipc.PromptStateCancelled || len(*ups[0].Actions) != 0 {
 		t.Fatalf("cancel update = %+v", ups)
 	}
-	if ups[0].Copy == nil || ups[0].Copy.Body != "Your IT support team cancelled the restart." {
+	if ups[0].Copy == nil || ups[0].Copy.Body != "Your IT team cancelled the restart." {
 		t.Fatalf("cancel copy = %+v", ups[0].Copy)
 	}
 	f.clock.advance(9 * time.Second)

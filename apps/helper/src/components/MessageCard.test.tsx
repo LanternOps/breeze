@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { MessageCard, MessageCardWindow, type MessageCardApi, type MessageView } from './MessageCard';
 
@@ -21,7 +21,7 @@ describe('MessageCard', () => {
     expect(screen.getByTestId('message-sender')).toHaveTextContent('From Acme IT');
     expect(screen.getByText('Reboot tonight')).toBeInTheDocument();
     expect(screen.getByText('save').tagName).toBe('STRONG');
-    expect(screen.getByText('Sent by your IT provider')).toBeInTheDocument();
+    expect(screen.getByText('Sent by your IT team')).toBeInTheDocument();
   });
 
   it('body text cannot replace the sender slot', () => {
@@ -32,7 +32,7 @@ describe('MessageCard', () => {
     };
     render(<MessageCard view={spoof} onAcknowledge={() => {}} onClose={() => {}} />);
     expect(screen.getByTestId('message-sender')).toHaveTextContent('From Acme IT');
-    expect(screen.getAllByText(/Sent by your IT provider/)).toHaveLength(1);
+    expect(screen.getAllByText(/Sent by your IT team/)).toHaveLength(1);
   });
 
   it('falls back to the display name, then a generic sender, when branding has no company', () => {
@@ -51,7 +51,7 @@ describe('MessageCard', () => {
         onClose={() => {}}
       />,
     );
-    expect(screen.getByTestId('message-sender')).toHaveTextContent('From your IT provider');
+    expect(screen.getByTestId('message-sender')).toHaveTextContent('From your IT team');
   });
 
   it('shows Acknowledge (not Close) when an ack is required', () => {
@@ -156,18 +156,72 @@ describe('MessageCard static copy (BRZ-7567 W3)', () => {
     render(<MessageCard view={{ ...view, locale: 'pt-BR' }} onAcknowledge={() => {}} onClose={() => {}} />);
     expect(screen.getByTestId('message-sender')).toHaveTextContent('De Acme IT');
     expect(screen.getByText('Reboot tonight')).toBeInTheDocument();
-    expect(screen.getByText('Enviada pelo seu provedor de TI')).toBeInTheDocument();
+    expect(screen.getByText('Enviada pela sua equipe de TI')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Confirmar leitura' })).toBeInTheDocument();
   });
 
   it('an unknown locale is English', () => {
     render(<MessageCard view={{ ...view, locale: 'xx-YY' }} onAcknowledge={() => {}} onClose={() => {}} />);
-    expect(screen.getByText('Sent by your IT provider')).toBeInTheDocument();
+    expect(screen.getByText('Sent by your IT team')).toBeInTheDocument();
   });
 
   it('the generic sender is localized too', () => {
     const v = { ...view, locale: 'pt-BR', branding: { companyName: '', displayName: '', accent: null } };
     render(<MessageCard view={v} onAcknowledge={() => {}} onClose={() => {}} />);
-    expect(screen.getByTestId('message-sender')).toHaveTextContent('De seu provedor de TI');
+    expect(screen.getByTestId('message-sender')).toHaveTextContent('De sua equipe de TI');
+  });
+});
+
+// The card is its own window. It takes the focus on itself, never on a button,
+// so a key pressed while it opens answers nothing.
+describe('MessageCard for the keyboard and a screen reader', () => {
+  afterEach(() => vi.restoreAllMocks());
+  const card = () => screen.getByRole('alertdialog');
+  const show = (v: MessageView = view) => render(<MessageCard view={v} onAcknowledge={() => {}} onClose={() => {}} />);
+
+  it('is named by its title and described by who sent it and what it says', () => {
+    show();
+    expect(card()).toHaveAccessibleName('Reboot tonight');
+    expect(card()).toHaveAccessibleDescription('From Acme IT Please save your work.');
+  });
+
+  it('takes the focus when its window has it', () => {
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    show();
+    expect(document.activeElement).toBe(card());
+  });
+
+  it('leaves the focus alone while the person works elsewhere, and takes it when they come to the card', () => {
+    const has = vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+    show();
+    expect(document.activeElement).toBe(document.body);
+    has.mockReturnValue(true);
+    fireEvent.focus(window);
+    expect(document.activeElement).toBe(card());
+  });
+
+  it('does not take the focus from a button the person chose, nor from a field they type in', () => {
+    const has = vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+    const { unmount } = show();
+    const ack = screen.getByRole('button', { name: 'Acknowledge' });
+    ack.focus();
+    has.mockReturnValue(true);
+    fireEvent.focus(window);
+    expect(document.activeElement).toBe(ack);
+    unmount();
+    const field = document.body.appendChild(document.createElement('textarea'));
+    field.focus();
+    show();
+    expect(document.activeElement).toBe(field);
+    field.remove();
+  });
+
+  it('says in the language of the message that there is no connection', async () => {
+    const offline = async () => {
+      throw "Not connected to your IT provider's agent. Try again in a moment.";
+    };
+    render(<MessageCard view={{ ...view, locale: 'de-DE' }} onAcknowledge={offline} onClose={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Zur Kenntnis genommen' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Keine Verbindung zum Agenten Ihres IT-Teams.');
   });
 });

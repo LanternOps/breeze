@@ -2,14 +2,14 @@
   "namespace": "common",
   "messages": {
     "identity.generic": {
-      "en": "Your IT support team",
-      "de-DE": "Ihr IT-Support-Team",
-      "es-419": "Su equipo de soporte de TI",
-      "fr-FR": "Votre équipe d'assistance informatique",
-      "fr-CA": "Votre équipe de soutien informatique",
-      "it-IT": "Il tuo team di assistenza IT",
-      "pt-BR": "Sua equipe de suporte de TI",
-      "tr-TR": "BT destek ekibiniz"
+      "en": "Your IT team",
+      "de-DE": "Ihr IT-Team",
+      "es-419": "Su equipo de TI",
+      "fr-FR": "Votre équipe informatique",
+      "fr-CA": "Votre équipe TI",
+      "it-IT": "Il tuo team IT",
+      "pt-BR": "Sua equipe de TI",
+      "tr-TR": "BT ekibiniz"
     },
     "chrome.notifications": {
       "en": "Notifications",
@@ -192,14 +192,14 @@
       "tr-TR": "{name} talebinizi yanıtladı."
     },
     "notify.requestReply.titleGeneric": {
-      "en": "Your IT support team replied to your request.",
-      "de-DE": "Ihr IT-Support-Team hat auf Ihre Anfrage geantwortet.",
-      "es-419": "Su equipo de soporte de TI respondió a su solicitud.",
-      "fr-FR": "Votre équipe d'assistance informatique a répondu à votre demande.",
-      "fr-CA": "Votre équipe de soutien informatique a répondu à votre demande.",
-      "it-IT": "Il tuo team di assistenza IT ha risposto alla tua richiesta.",
-      "pt-BR": "Sua equipe de suporte de TI respondeu à sua solicitação.",
-      "tr-TR": "BT destek ekibiniz talebinizi yanıtladı."
+      "en": "Your IT team replied to your request.",
+      "de-DE": "Ihr IT-Team hat auf Ihre Anfrage geantwortet.",
+      "es-419": "Su equipo de TI respondió a su solicitud.",
+      "fr-FR": "Votre équipe informatique a répondu à votre demande.",
+      "fr-CA": "Votre équipe TI a répondu à votre demande.",
+      "it-IT": "Il tuo team IT ha risposto alla tua richiesta.",
+      "pt-BR": "Sua equipe de TI respondeu à sua solicitação.",
+      "tr-TR": "BT ekibiniz talebinizi yanıtladı."
     },
     "notify.requestReply.body": {
       "en": "Open your requests from the tray to read the reply.",
@@ -252,14 +252,14 @@
       "tr-TR": "Bir kişi yanıt verdi"
     },
     "notify.requestStarted.title": {
-      "en": "IT sent you a message",
-      "de-DE": "Ihre IT-Abteilung hat Ihnen eine Nachricht gesendet",
-      "es-419": "El equipo de TI le envió un mensaje",
-      "fr-FR": "Le service informatique vous a envoyé un message",
-      "fr-CA": "Le service des TI vous a envoyé un message",
-      "it-IT": "Il team IT ti ha inviato un messaggio",
-      "pt-BR": "A equipe de TI enviou uma mensagem para você",
-      "tr-TR": "BT ekibi size bir mesaj gönderdi"
+      "en": "Your IT team sent you a message",
+      "de-DE": "Ihr IT-Team hat Ihnen eine Nachricht gesendet",
+      "es-419": "Su equipo de TI le envió un mensaje",
+      "fr-FR": "Votre équipe informatique vous a envoyé un message",
+      "fr-CA": "Votre équipe TI vous a envoyé un message",
+      "it-IT": "Il tuo team IT ti ha inviato un messaggio",
+      "pt-BR": "Sua equipe de TI enviou uma mensagem para você",
+      "tr-TR": "BT ekibiniz size bir mesaj gönderdi"
     },
     "notify.requestStarted.body": {
       "en": "Open it to read and reply.",

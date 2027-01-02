@@ -335,7 +335,7 @@ mod tests {
         assert_eq!(t.title, "Northwind IT replied to your request.");
         assert_eq!(t.body, "Open your requests from the tray to read the reply.");
         let generic = notice_text(Notice::RequestReply, "en", None);
-        assert_eq!(generic.title, "Your IT support team replied to your request.");
+        assert_eq!(generic.title, "Your IT team replied to your request.");
         assert_eq!(notice_text(Notice::RequestReply, "en", Some(" ")).title, generic.title);
         assert_eq!(notice_text(Notice::RequestReply, "en", Some("a\u{202E}b")).title, generic.title);
         let de = notice_text(Notice::RequestReply, "de-DE", Some("Northwind IT"));

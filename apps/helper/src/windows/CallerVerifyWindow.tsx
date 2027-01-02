@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useCardFocus } from '../prompt/useCardFocus';
 import { copyFor } from './callerVerifyMessages';
 
 export interface CallerRequest {
@@ -61,6 +62,8 @@ function logoSrc(branding: Branding, logo: CallerLogo | undefined): string | nul
 
 export function CallerVerifyWindow({ req, deadlineMs, branding, logo: resolved, locale, onDecision }: CallerVerifyWindowProps) {
   const copy = copyFor(locale);
+  const card = useRef<HTMLElement | null>(null);
+  useCardFocus(card);
   const sent = useRef(false);
   const timeoutTried = useRef(false);
   const [remaining, setRemaining] = useState(() => Math.max(0, Math.ceil((deadlineMs - Date.now()) / 1000)));
@@ -103,19 +106,32 @@ export function CallerVerifyWindow({ req, deadlineMs, branding, logo: resolved, 
 
   return (
     <main
+      ref={card}
+      tabIndex={-1}
       role="alertdialog"
       aria-labelledby="caller-title"
+      aria-describedby="caller-partner caller-request caller-safety"
       data-testid="caller-verify"
-      style={{ padding: 28, maxWidth: 500, margin: 'auto', fontFamily: 'Inter Variable, Inter, sans-serif' }}
+      style={{
+        outline: 'none',
+        padding: 28,
+        boxSizing: 'border-box',
+        maxWidth: 556,
+        // Large text: scroll, so "This is not me" is never out of reach.
+        maxHeight: '100vh',
+        overflowY: 'auto',
+        margin: 'auto',
+        fontFamily: 'Inter Variable, Inter, sans-serif',
+      }}
     >
       <header style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
         {logo && <img src={logo} alt="" referrerPolicy="no-referrer" style={{ maxWidth: 180, maxHeight: 56 }} />}
-        <strong>{partner}</strong>
+        <strong id="caller-partner">{partner}</strong>
       </header>
       <h1 id="caller-title">{copy.title}</h1>
-      <p>{copy.request(req.technicianName, req.orgName, req.actionLabel, req.targetLabel)}</p>
+      <p id="caller-request">{copy.request(req.technicianName, req.orgName, req.actionLabel, req.targetLabel)}</p>
       <p style={{ fontSize: 48, fontWeight: 800, letterSpacing: 12, textAlign: 'center' }}>{req.reverseCode}</p>
-      <div style={{ display: 'flex', gap: 16, justifyContent: 'center' }}>
+      <div style={{ display: 'flex', gap: 16, justifyContent: 'center', flexWrap: 'wrap' }}>
         {req.choices.map((choice) => (
           <button
             key={choice}
@@ -139,7 +155,7 @@ export function CallerVerifyWindow({ req, deadlineMs, branding, logo: resolved, 
       <p aria-live="off">
         {remaining} {copy.remaining}
       </p>
-      <p>{copy.safety(req.technicianName, partner)}</p>
+      <p id="caller-safety">{copy.safety(req.technicianName, partner)}</p>
       {error && <p role="alert">{copy.failed}</p>}
     </main>
   );

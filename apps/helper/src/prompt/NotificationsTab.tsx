@@ -3,8 +3,11 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 
 import { messageSender, type MessageView } from '../components/MessageCard';
+import { translate, type MessageKey } from '../i18n';
+import { useUiContext } from '../i18n/uiContext';
 import { chromeString } from './chrome';
-import { orderActions, outcomeMessage } from './PromptCard';
+import { hostText } from './hostText';
+import { failureMessage, orderActions } from './PromptCard';
 import { applyPlaceholders } from './placeholders';
 import type { NotificationListView, PromptState, PromptView, VersionNotice } from './types';
 import './prompt.css';
@@ -14,9 +17,10 @@ import './prompt.css';
  * this session that Rust keeps: prompt entries (persistent entries until they
  * expire, plus open prompts without a card) and, since W04, the endpoint
  * message cards on screen. Assist stores nothing; the agent replays both
- * after every reconnect, and a session end empties the list. Chrome strings
- * come from the shared catalog: the heading in the last branding sync's
- * locale, each prompt entry in its own.
+ * after every reconnect, and a session end empties the list. What Assist
+ * writes around the entries comes from the shared catalog and its own texts:
+ * the heading in the last branding sync's locale (else the session's), each
+ * entry in its own.
  *
  * The list is pulled through `get_notification_list` (main window only);
  * `prompt-list-updated` carries only a version (W04 event exposure fix).
@@ -38,9 +42,6 @@ const tauriListApi: NotificationListApi = {
 
 const inTauri = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 
-const LOAD_FAILED = 'Notifications could not be loaded. Reopen this tab to try again.';
-const STALE_NOTICE = 'Live updates are unavailable; this list may be out of date.';
-
 /**
  * The list, kept current from Rust: subscribes FIRST, then pulls; every newer
  * notice pulls again, and the pull with the higher `version` wins, so nothing
@@ -55,9 +56,11 @@ export function useNotificationList(
   retryDelayMs: number = 250,
 ) {
   const [list, setList] = useState<NotificationListView | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [liveError, setLiveError] = useState<string | null>(null);
+  const { locale } = useUiContext();
+  // What failed; turned into text in the session's locale below.
+  const [actionError, setActionError] = useState<{ cause: unknown } | null>(null);
+  const [loadError, setLoadError] = useState<MessageKey | null>(null);
+  const [liveError, setLiveError] = useState<MessageKey | null>(null);
 
   useEffect(() => {
     if (!enabled) return;
@@ -81,7 +84,7 @@ export function useNotificationList(
           if (!live) return;
           console.warn(`[prompt] could not load the notification list (attempt ${attempt + 1})`, err);
           if (attempt === 0) later(() => fetchList(1));
-          else setLoadError(LOAD_FAILED);
+          else setLoadError('prompt.listFailed');
         });
     };
     // A pull after a notice (or when updates are unavailable): retried once
@@ -96,7 +99,7 @@ export function useNotificationList(
           if (!live) return;
           console.warn(`[prompt] could not refresh the notification list (attempt ${attempt + 1})`, e);
           if (attempt === 0) later(() => repull(1));
-          else setLoadError(STALE_NOTICE);
+          else setLoadError('prompt.listStale');
         });
     };
     const onNotice = (n: VersionNotice) => {
@@ -115,7 +118,7 @@ export function useNotificationList(
       .catch((err) => {
         if (!live) return;
         console.warn('[prompt] could not subscribe to notification list updates', err);
-        setLiveError(STALE_NOTICE);
+        setLiveError('prompt.listStale');
         fetchList(0);
         later(() => repull());
       });
@@ -132,7 +135,7 @@ export function useNotificationList(
       try {
         await api.action(promptId, actionId);
       } catch (err) {
-        setActionError(typeof err === 'string' && err ? err : "Couldn't send your choice. Please try again.");
+        setActionError({ cause: err });
       }
     },
     [api],
@@ -140,17 +143,21 @@ export function useNotificationList(
 
   const entries = useMemo(() => list?.prompts ?? [], [list]);
   const messages = useMemo(() => list?.messages ?? [], [list]);
-  return { entries, messages, act, error: actionError ?? loadError ?? liveError };
+  const failed = loadError ?? liveError;
+  const error = actionError
+    ? hostText(actionError.cause, locale, 'prompt.error.send')
+    : failed && translate(failed, locale);
+  return { entries, messages, act, error };
 }
 
-const STATE_LABEL: Record<PromptState, string> = {
-  pending: 'Needs your answer',
-  waiting: 'Waiting',
-  approved: 'Approved',
-  denied: 'Declined',
-  expired: 'Expired',
-  cancelled: 'Cancelled',
-  failed: 'Could not be completed',
+const STATE_KEYS: Record<PromptState, MessageKey> = {
+  pending: 'prompt.state.pending',
+  waiting: 'prompt.state.waiting',
+  approved: 'prompt.state.approved',
+  denied: 'prompt.state.denied',
+  expired: 'prompt.state.expired',
+  cancelled: 'prompt.state.cancelled',
+  failed: 'prompt.state.failed',
 };
 
 /**
@@ -159,10 +166,13 @@ const STATE_LABEL: Record<PromptState, string> = {
  * action: the card itself, still on screen, is where it is acknowledged or
  * closed. The sender comes from `branding` only, as on the card.
  */
-function MessageEntry({ view }: { view: MessageView }) {
+function MessageEntry({ view, locale }: { view: MessageView; locale: string }) {
+  const own = view.locale ?? locale;
   return (
     <li className={`prompt-list-item prompt-list-message is-${view.severity}`} data-kind="message">
-      <div className="prompt-list-state">From {messageSender(view)}</div>
+      <div className="prompt-list-state">
+        {translate('message.from', own, { sender: messageSender({ ...view, locale: own }) })}
+      </div>
       <div className="prompt-list-title">{view.title}</div>
       {view.body && <div className="prompt-list-body">{view.body}</div>}
     </li>
@@ -175,7 +185,7 @@ export function NotificationsTab({
   onAction,
   error,
   clock = Date.now,
-  locale = null,
+  locale: syncedLocale = null,
 }: {
   entries: PromptView[];
   /** The endpoint message cards on screen in this session (W04). */
@@ -183,9 +193,11 @@ export function NotificationsTab({
   onAction: (promptId: string, actionId: string) => void | Promise<void>;
   error?: string | null;
   clock?: () => number;
-  /** The negotiated locale of the last `prompt_branding_sync` (heading, empty list). */
+  /** The negotiated locale of the last `prompt_branding_sync` (heading, empty list); null: the session's. */
   locale?: string | null;
 }) {
+  const { locale: sessionLocale } = useUiContext();
+  const locale = syncedLocale ?? sessionLocale;
   const [nowMs, setNowMs] = useState(clock);
   useEffect(() => {
     const t = setInterval(() => setNowMs(clock()), 1000);
@@ -210,7 +222,7 @@ export function NotificationsTab({
           {entries.map((v) => {
             const fill = (text: string) => applyPlaceholders(text, nowMs, v.locale, v.countdownDeadlineUnixMs);
             const pending = v.pendingActionId !== null;
-            const notice = v.lastError ?? outcomeMessage(v.lastOutcome);
+            const notice = failureMessage(v);
             const detail = v.copy.stateDetail ?? v.copy.consequence;
             return (
               <li
@@ -220,7 +232,7 @@ export function NotificationsTab({
                 dir={v.direction}
                 lang={v.locale}
               >
-                <div className="prompt-list-state">{STATE_LABEL[v.state]}</div>
+                <div className="prompt-list-state">{translate(STATE_KEYS[v.state], v.locale)}</div>
                 <div className="prompt-list-title">{fill(v.copy.title)}</div>
                 {v.copy.body && <div className="prompt-list-body">{fill(v.copy.body)}</div>}
                 {detail && <div className="prompt-list-body">{fill(detail)}</div>}
@@ -245,7 +257,7 @@ export function NotificationsTab({
             );
           })}
           {messages.map((m) => (
-            <MessageEntry key={`message:${m.messageId}`} view={m} />
+            <MessageEntry key={`message:${m.messageId}`} view={m} locale={locale} />
           ))}
         </ul>
       )}

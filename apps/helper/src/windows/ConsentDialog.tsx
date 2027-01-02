@@ -1,5 +1,5 @@
 // apps/helper/src/windows/ConsentDialog.tsx
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useT } from "../i18n/uiContext";
 
 export interface ConsentRequest {
@@ -13,6 +13,12 @@ export interface ConsentRequest {
   nonce?: string | null;
 }
 
+// The window is 380 by 300. With large text or a long name the body scrolls
+// first, then the whole card, so the sentence and the buttons are never cut.
+const SCROLL_CARD: CSSProperties = { maxHeight: "100%", overflowY: "auto" };
+const SCROLL_BODY: CSSProperties = { flex: "1 1 auto", minHeight: "4em", overflowY: "auto", overflowWrap: "anywhere" };
+const KEEP: CSSProperties = { flexShrink: 0 };
+
 export function ConsentDialog({
   req, onDecision, countdownRunning = true,
 }: {
@@ -25,7 +31,7 @@ export function ConsentDialog({
   const [remainingMs, setRemainingMs] = useState(req.timeoutMs);
   const denyRef = useRef<HTMLButtonElement>(null);
 
-  useEffect(() => denyRef.current?.focus(), []);
+  useEffect(() => denyRef.current?.focus({ preventScroll: true }), []);
 
   useEffect(() => {
     if (!countdownRunning) return;
@@ -57,28 +63,28 @@ export function ConsentDialog({
 
   return (
     <div className="helper-consent-overlay" role="alertdialog"
-         aria-labelledby="consent-title" aria-describedby="consent-body">
-      <div className="helper-consent-card">
-        <div className="helper-consent-header">
+         aria-labelledby="consent-title" aria-describedby={`consent-name consent-body${req.orgName ? " consent-org" : ""}`}>
+      <div className="helper-consent-card" style={SCROLL_CARD}>
+        <div className="helper-consent-header" style={KEEP}>
           <span className="helper-consent-icon" aria-hidden>▣</span>
           <span id="consent-title" className="helper-consent-title">{t("consent.title")}</span>
         </div>
-        <div className="helper-consent-body">
+        <div className="helper-consent-body" style={SCROLL_BODY}>
           <div className="helper-consent-identity">
             <span className="helper-consent-avatar" aria-hidden>{initials}</span>
             <div className="helper-consent-who">
-              <span className="helper-consent-name">{name}</span>
+              <span id="consent-name" className="helper-consent-name">{name}</span>
               {req.technicianEmail && <span className="helper-consent-email">{req.technicianEmail}</span>}
             </div>
           </div>
           <p id="consent-body" className="helper-consent-desc">
             {t("consent.body")}
           </p>
-          {req.orgName && <div className="helper-consent-meta">{t("consent.requestedJustNow", { org: req.orgName })}</div>}
+          {req.orgName && <div id="consent-org" className="helper-consent-meta">{t("consent.requestedJustNow", { org: req.orgName })}</div>}
         </div>
-        <div className="helper-consent-footer">
+        <div className="helper-consent-footer" style={{ ...KEEP, flexWrap: "wrap" }}>
           <span className={`helper-consent-countdown${urgent ? " is-urgent" : ""}`}>{label}</span>
-          <div className="helper-consent-actions">
+          <div className="helper-consent-actions" style={{ flexWrap: "wrap" }}>
             <button ref={denyRef} className="helper-btn helper-btn-deny"
                     onClick={() => onDecision(false, "user")}>{t("consent.deny")}</button>
             <button className="helper-btn helper-btn-accept"

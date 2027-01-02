@@ -7,7 +7,7 @@ describe('chromeString', () => {
   it("chrome strings render in the prompt's locale", () => {
     expect(chromeString('chrome.working', 'de-DE')).toBe('Wird bearbeitet…');
     expect(chromeString('chrome.notificationsCount', 'de-DE', { count: 3 })).toBe('Benachrichtigungen (3)');
-    expect(chromeString('identity.generic', 'de-DE')).toBe('Ihr IT-Support-Team');
+    expect(chromeString('identity.generic', 'de-DE')).toBe('Ihr IT-Team');
     expect(chromeString('chrome.working', 'en')).toBe('Working…');
   });
 

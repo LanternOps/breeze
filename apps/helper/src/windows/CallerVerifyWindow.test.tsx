@@ -189,6 +189,43 @@ describe('CallerVerifyWindow', () => {
   });
 });
 
+describe('CallerVerifyWindow for the keyboard and a screen reader', () => {
+  afterEach(() => vi.restoreAllMocks());
+  const show = () =>
+    render(
+      <CallerVerifyWindow
+        req={req}
+        deadlineMs={Date.now() + 30000}
+        branding={{ partnerName: 'Northwind', logoUrl: null }}
+        locale="en"
+        onDecision={vi.fn().mockResolvedValue(undefined)}
+      />,
+    );
+
+  it('is described by who asks, what for, and what to do when unsure', () => {
+    show();
+    const card = screen.getByRole('alertdialog');
+    expect(card).toHaveAccessibleName('Caller verification');
+    expect(card).toHaveAccessibleDescription(
+      /^Northwind Sam from Acme is on the phone with you and wants to reset the password for alex@example\.com Only tap a number/,
+    );
+  });
+
+  it('takes the focus on itself, never on an answer, and only when its window has the focus', () => {
+    const has = vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+    show();
+    expect(document.activeElement).toBe(document.body);
+    has.mockReturnValue(true);
+    fireEvent.focus(window);
+    expect(document.activeElement).toBe(screen.getByRole('alertdialog'));
+    // A countdown tick does not pull the focus back from a chosen button.
+    const notMe = screen.getByRole('button', { name: 'This is not me' });
+    notMe.focus();
+    fireEvent.focus(window);
+    expect(document.activeElement).toBe(notMe);
+  });
+});
+
 describe('callerVerifyMessages', () => {
   it('ships eight translated cards', () => {
     expect(Object.keys(messages).sort()).toEqual(['de-DE', 'en', 'es-419', 'fr-CA', 'fr-FR', 'it-IT', 'pt-BR', 'tr-TR']);

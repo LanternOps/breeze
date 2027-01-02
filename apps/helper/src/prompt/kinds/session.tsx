@@ -4,7 +4,7 @@ import { Card } from '../Card';
 import { chromeString } from '../chrome';
 import { IdentityHeader } from '../IdentityHeader';
 import { applyPlaceholders } from '../placeholders';
-import { orderActions, outcomeMessage, type PromptCardProps } from '../PromptCard';
+import { failureMessage, orderActions, type PromptCardProps } from '../PromptCard';
 
 /*
  * `remote.session@1` (#10190 W06, spec 3.5): the remote-session indicator, a
@@ -60,7 +60,7 @@ export function SessionCard({
 
   // A failed or rejected action (or one that could not be sent) is never
   // hidden in the collapsed pill: open it to show the notice.
-  const notice = error || view.lastError || outcomeMessage(view.lastOutcome);
+  const notice = error || failureMessage(view);
   useEffect(() => {
     if (notice) setExpanded(true);
   }, [notice]);
@@ -108,6 +108,14 @@ export function SessionCard({
 
   const titleId = `prompt-title-${view.promptId}`;
   const detailsId = `prompt-details-${view.promptId}`;
+  const partId = (part: string) => `prompt-${part}-${view.promptId}`;
+  const describedBy = [
+    partId('from'),
+    view.copy.body && partId('body'),
+    view.copy.stateDetail && partId('detail'),
+  ]
+    .filter(Boolean)
+    .join(' ');
 
   return (
     <Card
@@ -115,12 +123,13 @@ export function SessionCard({
       className={`prompt-card prompt-pill is-${view.state}${expanded ? ' is-expanded' : ''}`}
       role="dialog"
       labelledBy={titleId}
+      describedBy={expanded ? describedBy : undefined}
       dir={view.direction}
       lang={view.locale}
       testId="prompt-card"
       kind={view.kind}
       activation="none"
-      header={expanded ? <IdentityHeader identity={identity} logoUrl={logoUrl} locale={view.locale} /> : null}
+      header={expanded ? <IdentityHeader id={partId('from')} identity={identity} logoUrl={logoUrl} locale={view.locale} /> : null}
       title={
         <h1 className="prompt-title prompt-pill-title" id={titleId}>
           <button
@@ -138,8 +147,12 @@ export function SessionCard({
       body={
         expanded ? (
           <div className="prompt-body" id={detailsId}>
-            {view.copy.body && <p>{fill(view.copy.body)}</p>}
-            {view.copy.stateDetail && <p className="prompt-state-detail">{fill(view.copy.stateDetail)}</p>}
+            {view.copy.body && <p id={partId('body')}>{fill(view.copy.body)}</p>}
+            {view.copy.stateDetail && (
+              <p className="prompt-state-detail" id={partId('detail')}>
+                {fill(view.copy.stateDetail)}
+              </p>
+            )}
             {view.facts.length > 0 && (
               <dl className="prompt-facts">
                 {view.facts.map((f, i) => (

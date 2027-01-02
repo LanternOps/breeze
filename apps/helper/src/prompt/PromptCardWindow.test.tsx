@@ -141,6 +141,25 @@ describe('PromptCardWindow', () => {
     expect(api.hide).not.toHaveBeenCalled();
   });
 
+  it('says in the language of the prompt that an action could not be sent, and that the card may be out of date', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const german = { ...view, locale: 'de-DE' };
+    const { api } = fakeApi({
+      getView: vi.fn(async () => german),
+      action: vi.fn(async () => {
+        throw new Error('boom');
+      }),
+      subscribe: vi.fn(async () => Promise.reject('no listener')),
+    });
+    render(<PromptCardWindow promptId={view.promptId} api={api} retryDelayMs={0} />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Diese Anzeige ist möglicherweise nicht aktuell.');
+    fireEvent.click(screen.getByRole('button', { name: 'OK' }), { detail: 1 });
+    await waitFor(() =>
+      expect(screen.getByRole('alert')).toHaveTextContent('Ihre Auswahl konnte nicht gesendet werden.'),
+    );
+    warn.mockRestore();
+  });
+
   it('shows the error Rust recorded for a refused close box', async () => {
     const { api } = fakeApi({ getView: vi.fn(async () => ({ ...view, lastError: 'Your earlier choice is still being sent.' })) });
     render(<PromptCardWindow promptId={view.promptId} api={api} retryDelayMs={0} />);
