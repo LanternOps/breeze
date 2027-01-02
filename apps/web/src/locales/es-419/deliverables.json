@@ -59,6 +59,7 @@
     "description": "Descripción",
     "contract": "Contrato",
     "noContract": "Sin vínculo a un contrato",
+    "contractsLimit": "Se muestran hasta {{limit}} contratos.",
     "contractsUnavailable": "No se pudieron cargar los contratos de esta organización. Recarga la página antes de guardar.",
     "contractsCut": "Se muestran {{shown}} de {{total}} contratos. Para otro, agrega el entregable en la página de ese contrato.",
     "cadence": "Frecuencia",

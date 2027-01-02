@@ -59,6 +59,7 @@
     "description": "Descrizione",
     "contract": "Contratto",
     "noContract": "Non collegato a un contratto",
+    "contractsLimit": "Sono elencati fino a {{limit}} contratti.",
     "contractsUnavailable": "Impossibile caricare i contratti di questa organizzazione. Ricarica la pagina prima di salvare.",
     "contractsCut": "{{shown}} di {{total}} contratti visualizzati. Per un altro, aggiungi il deliverable nella pagina di quel contratto.",
     "cadence": "Cadenza",

@@ -59,6 +59,7 @@
     "description": "Açıklama",
     "contract": "Sözleşme",
     "noContract": "Bir sözleşmeye bağlı değil",
+    "contractsLimit": "En fazla {{limit}} sözleşme listelenir.",
     "contractsUnavailable": "Bu kuruluşun sözleşmeleri yüklenemedi. Kaydetmeden önce sayfayı yenileyin.",
     "contractsCut": "{{total}} sözleşmeden {{shown}} tanesi gösteriliyor. Başka bir sözleşme için çıktıyı o sözleşmenin sayfasında ekleyin.",
     "cadence": "Sıklık",

@@ -113,6 +113,17 @@ describe('ApplyTemplateModal', () => {
     expect(screen.getByTestId('apply-template-items')).toHaveTextContent('This set has no deliverables yet.');
   });
 
+  // The picker reads one page of contracts and had no word about the rest.
+  it.each([[100, true], [99, false]])('with %i contracts read, saying that the list may be cut: %s', async (count, says) => {
+    const contracts = Array.from({ length: count }, (_, i) => ({ id: `c-${i}`, name: `Contract ${i}` }));
+    const fetcher = fetcherFor({ contractsResponse: jsonResponse({ data: contracts }) });
+    render(<ApplyTemplateModal fetcher={fetcher} orgId={ORG_ID} onApplied={vi.fn()} onClose={vi.fn()} />);
+    const select = await screen.findByTestId('apply-template-contract');
+    await waitFor(() => expect(select.querySelectorAll('option')).toHaveLength(count + 1));
+    if (says) expect(select).toHaveAccessibleDescription('Up to 100 contracts are listed.');
+    else expect(screen.queryByText(/contracts are listed/)).toBeNull();
+  });
+
   it('lists template sets and badges the partner-wide ones', async () => {
     const fetcher = fetcherFor({});
     render(<ApplyTemplateModal fetcher={fetcher} orgId={ORG_ID} onApplied={vi.fn()} onClose={vi.fn()} />);

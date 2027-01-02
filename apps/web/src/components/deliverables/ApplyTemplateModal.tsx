@@ -13,6 +13,7 @@ import { runClientAction } from '../../lib/runClientAction';
 import { Drawer } from '../shared/Drawer';
 import { localDateInputValue } from '../../lib/localDate';
 import { PortalVisibilityBadge } from './PortalVisibilityBadge';
+import { CONTRACT_OPTIONS_LIMIT } from './useContractOptions';
 
 export interface ApplyTemplateModalProps {
   fetcher: Fetcher;
@@ -89,7 +90,7 @@ export function ApplyTemplateModal({ fetcher, orgId, contractId, onApplied, onCl
     setContracts('loading');
     (async () => {
       try {
-        const res = await fetcher(`/contracts?limit=100&orgId=${encodeURIComponent(orgId)}`);
+        const res = await fetcher(`/contracts?limit=${CONTRACT_OPTIONS_LIMIT}&orgId=${encodeURIComponent(orgId)}`);
         if (!res.ok) throw new Error(`Request failed (${res.status})`);
         const body = (await res.json()) as { data?: Array<{ id: string; name: string }> };
         const list = Array.isArray(body.data) ? body.data : [];
@@ -150,6 +151,7 @@ export function ApplyTemplateModal({ fetcher, orgId, contractId, onApplied, onCl
   const setsFailed = sets === 'failed';
   const contractsLoading = !contractId && contracts === 'loading';
   const contractsFailed = !contractId && contracts === 'failed';
+  const contractsLimited = Array.isArray(contracts) && contracts.length >= CONTRACT_OPTIONS_LIMIT;
   const selectedSet = Array.isArray(sets) ? sets.find((s) => s.id === setId) : undefined;
 
   return (
@@ -216,6 +218,7 @@ export function ApplyTemplateModal({ fetcher, orgId, contractId, onApplied, onCl
               value={selectedContractId}
               onChange={(e) => setSelectedContractId(e.target.value)}
               disabled={contractsLoading || contractsFailed}
+              aria-describedby={contractsLimited ? `${uid}-contract-limit` : undefined}
             >
               <option value="">{t('templates.apply.noContract')}</option>
               {Array.isArray(contracts) &&
@@ -223,6 +226,11 @@ export function ApplyTemplateModal({ fetcher, orgId, contractId, onApplied, onCl
                   <option key={c.id} value={c.id}>{c.name}</option>
                 ))}
             </select>
+            {contractsLimited && (
+              <p id={`${uid}-contract-limit`} className="mt-1 text-xs text-muted-foreground">
+                {t('form.contractsLimit', { limit: CONTRACT_OPTIONS_LIMIT })}
+              </p>
+            )}
           </div>
         )}
 
