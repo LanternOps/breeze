@@ -505,8 +505,8 @@ describe('ApprovalsInbox: names of the buttons', () => {
     expect(screen.getByRole('button', { name: 'Approve: Install updates, HOST-a, Example Org' })).toBe(button('a'));
     expect(screen.getByRole('button', { name: 'Approve: Install updates, HOST-b, Example Org' })).toBe(button('b'));
     expect(screen.getByRole('button', { name: 'Approve and always allow: Install updates, HOST-b, Example Org' })).toBe(button('b', 'always-allow'));
-    expect(screen.getByRole('button', { name: 'Approve all (2): manage_patches:install, Example Org' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Deny all (2): manage_patches:install, Example Org' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Approve all (2): Manage patches: Install a patch, Example Org' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Deny all (2): Manage patches: Install a patch, Example Org' })).toBeInTheDocument();
   });
 
   it('the heading says of which organization and device the request is', async () => {

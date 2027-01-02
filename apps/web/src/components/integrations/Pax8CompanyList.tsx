@@ -167,6 +167,8 @@ export function Pax8CompanyList({ companies, loading, error, onRetry, onRead, or
       id: "organization",
       label: t("pax8Integration.breezeOrganization"),
       locked: true,
+      // On a phone the field has the width of the card.
+      card: "subtitle",
       sortKey: "organization",
       exportValue: (company) => company.mappedOrgName,
       cell: (company) => (

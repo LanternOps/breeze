@@ -8532,7 +8532,7 @@
     },
     "orgAccess": {
       "title": "Acceso a la organización",
-      "description": "Elija a qué organizaciones puede acceder un socio.",
+      "description": "Elija a qué organizaciones puede acceder esta persona.",
       "level": "Nivel de acceso",
       "all": "Todas las organizaciones",
       "selected": "Organizaciones específicas",

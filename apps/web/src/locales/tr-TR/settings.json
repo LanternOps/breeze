@@ -8598,7 +8598,7 @@
     },
     "orgAccess": {
       "title": "Kuruluş erişimi",
-      "description": "Bir iş ortağının hangi kuruluşlara erişebileceğini seçin.",
+      "description": "Bu kişinin hangi kuruluşlara erişebileceğini seçin.",
       "level": "Erişim düzeyi",
       "all": "Tüm kuruluşlar",
       "selected": "Belirli kuruluşlar",

@@ -7561,7 +7561,7 @@
       "targetQuantity": "Zielmenge für {{product}}",
       "target": "Zielmenge",
       "typeQuantity": "Geben Sie zuerst eine andere Menge ein.",
-      "stageChange": "Änderung vormerken",
+      "stageChange": "Vormerken",
       "cancel": "Kündigen",
       "actionUnavailable": "Dieses Abonnement vor einer Änderung mit einer manuellen Vertragszeile verknüpfen.",
       "commitmentUnavailable": "Die aktive Bindung kann nicht sicher ermittelt werden. Pax8-Daten vor der Bestellung aktualisieren.",
@@ -8532,7 +8532,7 @@
     },
     "orgAccess": {
       "title": "Organisationszugriff",
-      "description": "Wählen Sie aus, auf welche Organisationen ein Partner zugreifen kann.",
+      "description": "Wählen Sie aus, auf welche Organisationen diese Person zugreifen kann.",
       "level": "Zugriffsebene",
       "all": "Alle Organisationen",
       "selected": "Spezifische Organisationen",

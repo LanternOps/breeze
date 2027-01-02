@@ -67,9 +67,9 @@ describe('actionsNamed', () => {
 });
 
 describe('the names of queued commands', () => {
-  const source = readFileSync(resolve(__dirname, '../../../web/src/lib/auditFormat.ts'), 'utf8');
-  const table = source.slice(source.indexOf('const AGENT_COMMAND_NAMES'), source.indexOf('const AGENT_COMMAND_ACTION_RE'));
-  const names = [...table.matchAll(/^ {2}(\w+): '([^']*)',$/gm)].map(([, type, name]) => [type!, name!] as const);
+  const names = Object.entries(JSON.parse(
+    readFileSync(resolve(__dirname, '../../../web/src/locales/en/admin.json'), 'utf8'),
+  ).audit.commands as Record<string, string>);
 
   it('finds each by the name the page shows, with and without "Queued command"', () => {
     expect(names.length).toBeGreaterThan(60);

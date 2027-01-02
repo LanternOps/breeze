@@ -8,33 +8,13 @@ import { useQueuedActionName } from './queuedActionName';
 
 const LOCALES = ['en', 'de-DE', 'es-419', 'fr-CA', 'fr-FR', 'it-IT', 'pt-BR', 'tr-TR'];
 const names = (locale: string): Record<string, string> =>
-  JSON.parse(readFileSync(resolve(__dirname, `../../locales/${locale}/admin.json`), 'utf8')).audit.actions;
+  JSON.parse(readFileSync(resolve(__dirname, `../../locales/${locale}/admin.json`), 'utf8')).audit.commands;
 
 /** Every type that the server lets wait for an offline device. */
 const WAITING = Object.entries(COMMAND_OFFLINE_POLICY_REGISTRY).filter(([, ttl]) => ttl !== 'live').map(([type]) => type).sort();
 
-/**
- * The types without a name: the row then shows the built words. A new type goes
- * into the audit words (`admin:audit.actions`, `agent.command.<type>`), in all
- * languages. The English words must be the ones that `formatAuditAction` builds
- * (src/lib/auditFormat.ts), and for these it builds poor ones, such as "Time resync".
- */
-const WITHOUT_A_NAME = [
-  'agent_rollback_v1',
-  'encryption_collect_keys',
-  'encryption_rotate_key',
-  'oem_update_release',
-  'pam_reconcile_v2',
-  'pam_request_notify',
-  'security_collect_status',
-  'system_cleanup_list',
-  'system_cleanup_run',
-  'system_state_collect',
-  'time_apply_policy',
-  'time_resync',
-  'time_set_timezone',
-  'update',
-];
+/** Inner steps of the product, without a name: the row shows the words of the type. A new type gets one in `admin:audit.commands`. */
+const WITHOUT_A_NAME = ['oem_update_release', 'pam_reconcile_v2', 'pam_request_notify'];
 
 describe('the name of a queued action', () => {
   afterEach(async () => { await applyLocale('en'); });
@@ -43,16 +23,7 @@ describe('the name of a queued action', () => {
     expect(WAITING.length).toBeGreaterThan(55);
     for (const locale of LOCALES) {
       const known = names(locale);
-      expect(WAITING.filter((type) => !known[`agent.command.${type}`]), locale).toEqual(WITHOUT_A_NAME);
-    }
-  });
-
-  it('starts like "Queued command: …" in every language, so that the name can be taken out of it', () => {
-    for (const locale of LOCALES) {
-      const known = names(locale);
-      const start = known['agent.command.*']!.replace('{command}', '');
-      const codes = Object.keys(known).filter((code) => /^agent\.command\.[a-z0-9_]+$/.test(code));
-      expect(codes.filter((code) => !known[code]!.startsWith(start) || known[code] === start), locale).toEqual([]);
+      expect(WAITING.filter((type) => !known[type]), locale).toEqual(WITHOUT_A_NAME);
     }
   });
 
@@ -63,7 +34,7 @@ describe('the name of a queued action', () => {
     expect(english('script')).toBe('Run script');
     await applyLocale('de-DE');
     const german = renderHook(() => useQueuedActionName()).result.current;
-    expect(german('backup_verify')).toBe('Sicherung überprüfen');
+    expect(german('backup_verify')).toBe('Backup prüfen');
     expect(german('reboot')).toBe('Neustart');
   });
 

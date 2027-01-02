@@ -1542,7 +1542,7 @@
     "saveIncomeAccount": "Ertragskonto speichern",
     "mappingSaved": "Zuordnung gespeichert.",
     "entitySynced": "Mit {{provider}} synchronisiert.",
-    "confirmMatch": "Übereinstimmung bestätigen",
+    "confirmMatch": "Bestätigen",
     "chooseRecordFirst": "Wählen Sie zuerst einen {{provider}}-Datensatz aus.",
     "decideFirst": "Bestätigen Sie zuerst eine Übereinstimmung oder wählen Sie „Neu erstellen“.",
     "noProposals": "Noch keine Datensätze zum Zuordnen. Laden Sie Zuordnungen, um zu beginnen.",

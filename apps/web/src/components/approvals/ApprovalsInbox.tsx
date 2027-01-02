@@ -86,6 +86,7 @@ import {
 } from './approvalGrouping';
 import { approvalWispHandled } from './WispHandledLine';
 import { DeviceName, OrganizationName, TicketName } from './ApprovalNames';
+import { approvalToolName } from './approvalToolName';
 import {
   dropRequestFromAddress,
   loadedBefore,
@@ -452,7 +453,7 @@ export default function ApprovalsInbox() {
   // Requester-visible status for a hashed intent that is not in the loaded
   // rows (e.g. an MCP-originated intent the requester cannot decide).
   const [intentStatus, setIntentStatus] = useState<IntentStatusView | null>(null);
-  const { t } = useTranslation('approvals');
+  const { t, i18n } = useTranslation('approvals');
   // A code field is offered only to an account the server takes an
   // authenticator-app code from (`totpEnrolled`, from GET /users/me). Others,
   // and an account not yet known, get copy that says how to get a second
@@ -2233,7 +2234,7 @@ export default function ApprovalsInbox() {
   const moreWaiting = nextCursor !== null;
   const loadedCount = formatNumber(approvals.length);
   const groupTitle = (group: ApprovalGroup) =>
-    [group.tool, group.members[0]?.orgName ?? t('unknownOrganization')].join(', ');
+    [approvalToolName(t, i18n, group), group.members[0]?.orgName ?? t('unknownOrganization')].join(', ');
   const groupErrorId = (group: ApprovalGroup) =>
     groupErrors[group.identity] ? `approval-group-error-${group.testKey}` : undefined;
   const headerOrg = orgScope.scope === 'org' ? orgScope.org : null;
@@ -2583,7 +2584,7 @@ export default function ApprovalsInbox() {
                           <span className="truncate">
                             {t('batch.groupTitle', {
                               count: section.group.members.length,
-                              tool: section.group.tool,
+                              tool: approvalToolName(t, i18n, section.group),
                             })}
                           </span>
                         </p>

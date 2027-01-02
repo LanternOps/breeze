@@ -27,6 +27,12 @@ describe('AuditLogDetail user info', () => {
   });
 });
 
+it('names the resource of an entry without a name by its kind, in words', () => {
+  render(<AuditLogDetail linkableUsers={new Set()} entry={{ ...entry({}), resource: 'audit_log', resourceType: 'audit_log' }} isOpen onClose={() => {}} />);
+  expect(screen.getByText('Audit log')).toBeInTheDocument();
+  expect(screen.getByText('(audit_log)')).toBeInTheDocument();
+});
+
 // #9941: no before-state is stored and non-update actions carry no after-state,
 // so the snapshot must not render empty "{}" blocks.
 describe('AuditLogDetail changes snapshot', () => {

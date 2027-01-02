@@ -8588,7 +8588,7 @@
     },
     "orgAccess": {
       "title": "Accesso organizzazioni",
-      "description": "Scegli a quali organizzazioni può accedere un partner.",
+      "description": "Scegli a quali organizzazioni può accedere questa persona.",
       "level": "Livello di accesso",
       "all": "Tutte le organizzazioni",
       "selected": "Organizzazioni specifiche",

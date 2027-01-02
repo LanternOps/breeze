@@ -8593,7 +8593,7 @@
     },
     "orgAccess": {
       "title": "Organization access",
-      "description": "Choose which organizations a partner can access.",
+      "description": "Choose which organizations this person can access.",
       "level": "Access level",
       "all": "All organizations",
       "selected": "Specific organizations",

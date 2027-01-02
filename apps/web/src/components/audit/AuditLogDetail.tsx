@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next';
 import { Clock, Globe, Shield, User } from 'lucide-react';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { useAuditActionFormatter } from '@/lib/auditFormat';
+import { useAuditResourceTypeFormatter } from '@/lib/auditResourceType';
 import { usePermissions } from '@/lib/permissions';
 import { UserLink } from '../remote/UserLink';
 import { Drawer } from '../shared/Drawer';
@@ -69,10 +70,13 @@ export function AuditActorName({ user, linkableUsers }: { user: AuditLogEntry['u
 /** What the entry is about, as a link where that has a page which the person may open. */
 export function AuditResourceName({ entry }: { entry: AuditLogEntry }) {
   const { can } = usePermissions();
+  const formatResourceType = useAuditResourceTypeFormatter();
   const link = auditResourceLink(entry, can);
+  // A row without a name carries its type in place of it.
+  const name = entry.resource === entry.resourceType ? formatResourceType(entry.resourceType) : entry.resource;
   return link
-    ? <EntityLink {...link} name={entry.resource} className="font-medium" />
-    : <span className="font-medium text-foreground">{entry.resource}</span>;
+    ? <EntityLink {...link} name={name} className="font-medium" />
+    : <span className="font-medium text-foreground">{name}</span>;
 }
 
 /** A link cuts a long name after one line; the details have room for all of it. */

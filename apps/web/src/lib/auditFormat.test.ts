@@ -19,7 +19,7 @@ function auditActions(locale: string): Record<string, string> {
 
 describe('formatAuditAction', () => {
   it('prefers the supplied (translated) catalog over the built-in English one', () => {
-    expect(formatAuditAction('user.login', { 'user.login': 'Sessão iniciada' })).toBe(
+    expect(formatAuditAction('user.login', { actions: { 'user.login': 'Sessão iniciada' } })).toBe(
       'Sessão iniciada',
     );
   });
@@ -30,13 +30,13 @@ describe('formatAuditAction', () => {
 
   it('falls back to English for a code the translated catalog does not cover', () => {
     // A locale bundle only translates the common codes; the API emits hundreds.
-    expect(formatAuditAction('user.login', { 'device.create': 'Dispositivo criado' })).toBe(
+    expect(formatAuditAction('user.login', { actions: { 'device.create': 'Dispositivo criado' } })).toBe(
       'Signed in',
     );
   });
 
-  it('prettifies an unmapped dotted code rather than leaking the raw enum', () => {
-    expect(formatAuditAction('device_group.create')).toBe('Device group create');
+  it('says an unmapped dotted code by the rule rather than leaking the raw enum', () => {
+    expect(formatAuditAction('device_group.create')).toBe('Device group: created');
   });
 
   // #3991: catch-all HTTP audit rows are named `api.<verb>.<path>`, with `:id`
@@ -44,33 +44,16 @@ describe('formatAuditAction', () => {
   // verb, the route template or the placeholder.
   it('renders fallback route codes as an operation without route-template leakage', () => {
     expect(formatAuditAction('api.patch.orgs.:id.billing-settings')).toBe(
-      'Updated orgs \u203a billing settings',
+      'Organization \u203a Billing settings: updated',
     );
-    expect(formatAuditAction('api.post.quotes.:id.send')).toBe('Submitted quotes \u203a send');
+    expect(formatAuditAction('api.post.quotes.:id.send')).toBe('Quote: sent');
     expect(formatAuditAction('api.post.orgs.organizations')).toBe(
-      'Submitted orgs \u203a organizations',
+      'Organization: submitted',
     );
     expect(formatAuditAction('api.delete.alerts.channels.:id')).toBe(
-      'Deleted alerts \u203a channels',
+      'Alert \u203a Channel: deleted',
     );
-    expect(formatAuditAction('api.put.settings.:n')).toBe('Updated settings');
-  });
-
-  it('uses the translated fallback verb template when supplied', () => {
-    expect(
-      formatAuditAction('api.patch.orgs.:id.billing-settings', {
-        'api.fallback.patch': 'Aktualisiert: {target}',
-      }),
-    ).toBe('Aktualisiert: orgs \u203a billing settings');
-  });
-
-  it('ships a {target} verb template for every locale', () => {
-    for (const locale of ['en', 'de-DE', 'es-419', 'fr-CA', 'fr-FR', 'it-IT', 'pt-BR', 'tr-TR']) {
-      const actions = auditActions(locale);
-      for (const verb of ['post', 'put', 'patch', 'delete']) {
-        expect(actions[`api.fallback.${verb}`], `${locale} ${verb}`).toContain('{target}');
-      }
-    }
+    expect(formatAuditAction('api.put.settings.:n')).toBe('Settings: updated');
   });
 
   it('leaves non-mutating or unrecognised api.* codes to the prettifier', () => {
@@ -119,7 +102,7 @@ describe('formatAuditAction', () => {
 
   it('uses the translated ai.tool template when supplied', () => {
     expect(
-      formatAuditAction('ai.tool.query_devices', { 'ai.tool.*': 'KI-Werkzeug: {tool}' }),
+      formatAuditAction('ai.tool.query_devices', { actions: { 'ai.tool.*': 'KI-Werkzeug: {tool}' } }),
     ).toBe('KI-Werkzeug: Query devices');
   });
 
@@ -155,7 +138,7 @@ describe('formatAuditAction', () => {
 
   it('uses the translated agent.command template when supplied', () => {
     expect(
-      formatAuditAction('agent.command.reboot', { 'agent.command.*': 'Befehl: {command}' }),
+      formatAuditAction('agent.command.reboot', { actions: { 'agent.command.*': 'Befehl: {command}' } }),
     ).toBe('Befehl: Reboot');
   });
 
@@ -170,8 +153,8 @@ describe('formatAuditAction', () => {
   });
 
   it('never renders an unmapped ai.* or mcp.* code with a lower-case acronym', () => {
-    expect(formatAuditAction('ai.script_lane.reset')).toBe('AI script lane reset');
-    expect(formatAuditAction('ai.some_future.thing')).toBe('AI some future thing');
+    expect(formatAuditAction('ai.script_lane.reset')).toBe('AI \u203a Script lane: reset');
+    expect(formatAuditAction('ai.some_future.thing')).toBe('AI \u203a Some future \u203a Thing');
     expect(formatAuditAction('mcp.prompts.list')).toBe('MCP prompts list');
   });
 
@@ -259,8 +242,8 @@ describe('useAuditActionFormatter', () => {
 
     expect(result.current('user.login')).toBe('Signed in');
     expect(result.current('agent.command.result.submit')).toBe('Submitted command result');
-    // Unmapped codes still degrade to the prettifier, not the raw enum.
-    expect(result.current('device_group.create')).toBe('Device group create');
+    // Unmapped codes follow the rule, not the raw enum.
+    expect(result.current('device_group.create')).toBe('Device group: created');
     expect(result.current(null)).toBe('');
   });
 
@@ -291,7 +274,8 @@ describe('the activities of a device record', () => {
     const codes = [...labels.matchAll(/^\s*'([^']+)':/gm)].map(([, code]) => code!);
     expect(codes.length).toBeGreaterThan(60);
     const en = auditActions('en');
-    expect(codes.filter((code) => !en[code])).toEqual([]);
+    const commands = JSON.parse(readFileSync(join(localesDir, 'en/admin.json'), 'utf-8')).audit.commands as Record<string, string>;
+    expect(codes.filter((code) => !en[code] && !commands[code.replace('agent.command.', '')])).toEqual([]);
   });
 
   it('names the state change of a heartbeat for all it holds, a new hostname as well as the connection', () => {

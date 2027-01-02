@@ -144,7 +144,21 @@ beforeEach(() => {
 // The filter, the order and the open part of the page stand in the address.
 beforeEach(() => window.history.replaceState(null, '', '/'));
 
+/** The message that the decide shows for a missing second factor. */
+const messageOfRefusal = () => (intentApprovalsMock.decide.mock.calls[0]?.[4] as { mfaRequiredMessage?: string }).mfaRequiredMessage;
+
 describe('ApprovalsInbox — authenticator code after a second-factor refusal', () => {
+  it.each([true, false])('explains the missing second factor with one sentence on the card and in the message (app: %s)', async (totpEnrolled) => {
+    authState.user = { mfaEnabled: true, mfaMethod: 'passkey', totpEnrolled };
+    render(<ApprovalsInbox />);
+    await screen.findByTestId('approval-row-approval-1');
+    intentApprovalsMock.decide.mockRejectedValueOnce(MFA_REQUIRED());
+    fireEvent.click(screen.getByTestId('approval-approve-approval-1'));
+    const card = await screen.findByTestId('approval-error-approval-1');
+    expect(messageOfRefusal()).toMatch(/multi-factor authentication/);
+    expect(card).toHaveTextContent(messageOfRefusal()!);
+  });
+
   it('offers no code field until the server asks for a second factor', async () => {
     render(<ApprovalsInbox />);
     await screen.findByTestId('approval-row-approval-1');

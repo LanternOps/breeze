@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import '@/lib/i18n';
+import { applyLocale } from '@/lib/i18n';
 import AuditFilters from './AuditFilters';
 import { fetchWithAuth } from '../../stores/auth';
 
@@ -37,6 +37,30 @@ describe('AuditFilters (#9672)', () => {
     expect(screen.getByTestId('audit-action-option-device')).toBeTruthy();
     expect(screen.getByTestId('audit-action-option-agent.command')).toBeTruthy();
     expect(screen.queryByTestId('audit-action-option-dataset')).toBeNull();
+  });
+
+  // A grid without columns of its own is as wide as its longest name: on a phone the chosen person ran out of the card.
+  it('gives its parts a column of the card on a phone', () => {
+    render(<AuditFilters />);
+    for (const part of [screen.getByTestId('audit-date-preset-7d'), screen.getByTestId('audit-action-option-script')]) {
+      expect(part.closest('.grid.gap-6')).toHaveClass('grid-cols-1', 'lg:grid-cols-2');
+    }
+  });
+
+  it('names the actions and the resources in the language of the page, and sends the stored value', async () => {
+    await applyLocale('de-DE');
+    try {
+      const onApply = vi.fn();
+      render(<AuditFilters onApply={onApply} />);
+      expect(screen.getByTestId('audit-action-option-agent.command')).toHaveTextContent('Agent-Befehl');
+      const group = screen.getByTestId('audit-resource-option-device_group');
+      expect(group).toHaveTextContent('Gerätegruppe');
+      fireEvent.click(group.querySelector('input')!);
+      fireEvent.click(screen.getByRole('button', { name: 'Filter anwenden' }));
+      expect(onApply).toHaveBeenCalledWith(expect.objectContaining({ resources: ['device_group'] }));
+    } finally {
+      await applyLocale('en');
+    }
   });
 
   it('applies the selected prefix as the action filter', () => {

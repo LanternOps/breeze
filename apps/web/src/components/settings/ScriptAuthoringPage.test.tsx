@@ -11,6 +11,8 @@ vi.mock('../../stores/auth', () => ({
 }));
 
 const orgScopeState: { scope: 'org' | 'all'; orgId: string | null } = { scope: 'org', orgId: 'org-1' };
+const session = vi.hoisted(() => ({ jwt: { status: 'resolved', claims: { scope: 'partner' as string } } as { status: string; claims?: { scope: string } } }));
+vi.mock('@/lib/authScope', () => ({ useJwtClaims: () => session.jwt }));
 vi.mock('@/hooks/useOrgScope', () => ({
   useOrgScope: () => ({
     ready: true,
@@ -172,6 +174,7 @@ function mockRoutes(opts: {
 }
 
 beforeEach(() => {
+  session.jwt = { status: 'resolved', claims: { scope: 'partner' } };
   fetchWithAuth.mockReset();
   showToast.mockReset();
   mintStepUpGrant.mockReset();
@@ -453,6 +456,37 @@ describe('ScriptAuthoringPage', () => {
     const { getByTestId, queryByTestId } = renderPage();
     await waitFor(() => expect(getByTestId('script-authoring-partner-card')).toBeInTheDocument());
     expect(queryByTestId('script-partner-save')).toBeNull();
+  });
+
+  const partnerReads = () => fetchWithAuth.mock.calls.filter(([url]) => url === '/partner/ai/script-policy');
+
+  it('does not ask for the partner policy as a person of an organization, whom the server refuses', async () => {
+    session.jwt = { status: 'resolved', claims: { scope: 'organization' } };
+    mockRoutes({ partnerStatus: 403, partner: { error: 'forbidden' } });
+    const { findByTestId, getByTestId, queryByTestId } = renderPage();
+    await findByTestId('script-authoring-org-name');
+    expect(getByTestId('script-authoring-partner-card')).toHaveTextContent('Only a partner administrator with full organization access');
+    expect(queryByTestId('script-partner-read-error')).toBeNull();
+    expect(queryByTestId('script-partner-save')).toBeNull();
+    expect(partnerReads()).toEqual([]);
+  });
+
+  it('waits until it is known who asks', async () => {
+    session.jwt = { status: 'unresolved' };
+    mockRoutes({});
+    const view = render(<ScriptAuthoringPage />);
+    await act(async () => {});
+    expect(partnerReads()).toEqual([]);
+    session.jwt = { status: 'resolved', claims: { scope: 'partner' } };
+    view.rerender(<ScriptAuthoringPage />);
+    await within(view.container).findByTestId('script-authoring-org-name');
+    expect(partnerReads()).toHaveLength(1);
+  });
+
+  it('warns about a missing partner ceiling in the ink of a warning', async () => {
+    mockRoutes({ org: orgGetBody({ partnerCeilingPresent: false }) });
+    const { findByText } = renderPage();
+    expect(await findByText(/has not granted a ceiling yet/)).toHaveClass('text-warning-ink');
   });
 
   describe('when the partner ceiling cannot be read', () => {

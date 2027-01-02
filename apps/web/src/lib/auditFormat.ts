@@ -1,6 +1,9 @@
 import { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import '@/lib/i18n';
+import enAdmin from '@/locales/en/admin.json';
+import { ENGLISH_ACTION_WORDS, auditActionByRule, auditSubject, type AuditActionWords } from './auditActionRule';
 
 // Routine agent telemetry + MCP plumbing actions that saturate the
 // dashboard Recent Activity widget. Passed as a CSV `excludeActions=` query
@@ -102,12 +105,6 @@ const ACTION_DISPLAY: Record<string, string> = {
   'agent.mtls.renewed': 'Agent certificate renewed',
   'agent.mtls.quarantined': 'Quarantined device: certificate',
   'agent.recovery_keys.submit': 'Escrowed recovery keys',
-  'agent.command.install_patches': 'Queued command: Install patches',
-  'agent.command.rollback_patches': 'Queued command: Roll back patches',
-  'agent.command.script': 'Queued command: Run script',
-  'agent.command.script_cancel': 'Queued command: Cancel script',
-  'agent.command.software_uninstall': 'Queued command: Uninstall software',
-  'agent.command.software_update': 'Queued command: Update software',
   'device.command.queue': 'Queued a command',
   'device.command.cancel': 'Cancelled a command',
   'device.agent_recovery.request': 'Requested an agent restart through the watchdog',
@@ -246,146 +243,87 @@ const ACTION_DISPLAY: Record<string, string> = {
   'unifi.key.update': 'Updated UniFi API key',
   'unifi.key.remove': 'Removed UniFi API key',
 
-  // Verb templates for catch-all HTTP audit rows (`api.<verb>.<path>`, #3991).
-  // `{target}` is the path with ids stripped - see `formatFallbackAction`.
-  'api.fallback.post': 'Submitted {target}',
-  'api.fallback.put': 'Updated {target}',
-  'api.fallback.patch': 'Updated {target}',
-  'api.fallback.delete': 'Deleted {target}',
+  // More that the server writes often. A thousand others have no text and
+  // follow the rule of auditActionRule.ts.
+  'audit_logs.export': 'Exported the audit log',
+  'user.login.failed': 'Sign-in failed',
+  'user.invite': 'Invited user',
+  'user.invite.resend': 'Sent the invitation again',
+  'user.invite.accepted': 'Accepted the invitation',
+  'user.remove': 'Removed user',
+  'user.role.assign': 'Changed a user\'s role',
+  'user.password.change': 'Changed the password',
+  'user.password.reset': 'Reset the password',
+  'user.password.reset.requested': 'Requested a password reset',
+  'user.mfa_reset': 'Reset multi-factor authentication',
+  'auth.mfa.setup': 'Set up multi-factor authentication',
+  'auth.login.account_locked': 'Account locked after failed sign-ins',
+  'contact.create': 'Created contact',
+  'contact.update': 'Updated contact',
+  'contact.delete': 'Deleted contact',
+  'ticket.create': 'Created ticket',
+  'ticket.update': 'Updated ticket',
+  'ticket.delete': 'Deleted ticket',
+  'ticket.assign': 'Assigned ticket',
+  'ticket.comment': 'Commented on a ticket',
+  'ticket.status_change': 'Changed the ticket status',
+  'api_key.create': 'Created API key',
+  'api_key.rotate': 'Rotated API key',
+  'api_key.revoke': 'Revoked API key',
+  'mcp.tool.*': 'MCP tool: {tool}',
+  'oauth.client.partner_revoke': 'Disconnected a connected app',
+  'device.command.mark_failed': 'Marked a command as failed',
+  'software_inventory.remove': 'Requested the removal of an application',
+  'report.detach': 'Took a report out of its series',
+  'monitor.attach': 'Added a monitor to a policy',
+  'monitor.detach': 'Took a monitor out of a policy',
+  'backup.storage_credential.confirm_disabled': 'Confirmed that a storage key is disabled',
+  'ws.ticket.rejected': 'Refused a live connection',
+  'partner_api.request': 'Call to the partner API',
+  'wisp.ceiling_refused': 'Wisp was not allowed to do this',
+  'vulnerability.accept_risk': 'Accepted the risk of a vulnerability',
 };
-
-// The API's catch-all audit middleware names rows `api.<verb>.<seg>.<seg>`
-// (see buildFallbackAction in apps/api/src/index.ts), with `:id` / `:n`
-// standing in for UUIDs and numeric ids. Render those as an operation instead
-// of leaking the HTTP verb and the route template.
-const FALLBACK_ACTION_RE = /^api\.(post|put|patch|delete)\.(.+)$/;
-
-function formatFallbackAction(
-  action: string,
-  labels?: Record<string, string>,
-): string | null {
-  const match = FALLBACK_ACTION_RE.exec(action);
-  if (!match) return null;
-  const [, verb, path] = match;
-  const target = path
-    .split('.')
-    .filter((seg) => seg && seg !== ':id' && seg !== ':n')
-    .map((seg) => seg.replace(/[-_]/g, ' '))
-    .join(' \u203a ');
-  const template = labels?.[`api.fallback.${verb}`] ?? ACTION_DISPLAY[`api.fallback.${verb}`];
-  if (!target || !template) return null;
-  return template.replace('{target}', target);
-}
 
 // Every AI tool call is audited as `ai.tool.<toolName>` (aiAgentSdk.ts), one
 // code per tool — far too many to catalog. Render it as "AI tool: <Tool name>"
 // rather than prettifying it to "Ai tool remediate vulnerability" (#9534).
-const AI_TOOL_ACTION_RE = /^ai\.tool\.(.+)$/;
+// The same tools called over MCP are `mcp.tool.<toolName>`.
+const AI_TOOL_ACTION_RE = /^(ai|mcp)\.tool\.(.+)$/;
 
 function formatAiToolAction(
   action: string,
-  labels?: Record<string, string>,
+  texts: AuditActionTexts,
 ): string | null {
   const match = AI_TOOL_ACTION_RE.exec(action);
   if (!match) return null;
   // A namespaced MCP id (`mcp__<server>__<tool>`) shows only the tool.
-  const words = match[1].replace(/^mcp__.+?__/, '').replace(/[_.]+/g, ' ').trim();
-  const template = labels?.['ai.tool.*'] ?? ACTION_DISPLAY['ai.tool.*'];
+  const tool = match[2]!.replace(/^mcp__.+?__/, '');
+  const words = tool.replace(/[_.]+/g, ' ').trim();
+  const template = texts.actions?.[`${match[1]}.tool.*`] ?? ACTION_DISPLAY[`${match[1]}.tool.*`];
   if (!words || !template) return null;
-  return template.replace('{tool}', words.charAt(0).toUpperCase() + words.slice(1));
+  const name = texts.tools && Object.hasOwn(texts.tools, tool) ? texts.tools[tool]! : words.charAt(0).toUpperCase() + words.slice(1);
+  return template.replace('{tool}', name);
 }
 
 // Every audited command queued to an agent is logged as `agent.command.<type>`
-// (commandQueue.ts AUDITED_COMMANDS). Friendly names for those types; an
-// unlisted type still renders readably by humanizing the type, so a new
-// command type needs no edit here to be legible (#9630).
-const AGENT_COMMAND_NAMES: Readonly<Record<string, string>> = {
-  kill_process: 'Kill process',
-  start_service: 'Start service',
-  stop_service: 'Stop service',
-  restart_service: 'Restart service',
-  task_run: 'Run scheduled task',
-  task_enable: 'Enable scheduled task',
-  task_disable: 'Disable scheduled task',
-  registry_set: 'Set registry value',
-  registry_delete: 'Delete registry value',
-  registry_key_create: 'Create registry key',
-  registry_key_delete: 'Delete registry key',
-  file_write: 'Write file',
-  file_delete: 'Delete file',
-  file_mkdir: 'Create folder',
-  file_rename: 'Rename file',
-  file_copy: 'Copy file',
-  file_trash_restore: 'Restore file from trash',
-  file_trash_purge: 'Purge trash',
-  terminal_start: 'Start terminal',
-  script: 'Run script',
-  script_cancel: 'Cancel script',
-  patch_scan: 'Scan for patches',
-  install_patches: 'Install patches',
-  rollback_patches: 'Roll back patches',
-  software_install: 'Install software',
-  software_uninstall: 'Uninstall software',
-  software_update: 'Update software',
-  homebrew_bootstrap: 'Install Homebrew',
-  cis_benchmark: 'Run CIS benchmark',
-  apply_cis_remediation: 'Apply CIS remediation',
-  security_scan: 'Run security scan',
-  security_threat_quarantine: 'Quarantine threat',
-  security_threat_remove: 'Remove threat',
-  security_threat_restore: 'Restore threat',
-  sensitive_data_scan: 'Scan for sensitive data',
-  encrypt_file: 'Encrypt file',
-  secure_delete_file: 'Securely delete file',
-  quarantine_file: 'Quarantine file',
-  take_screenshot: 'Take screenshot',
-  computer_action: 'Computer action',
-  capture_pprof: 'Capture agent profile',
-  manage_startup_item: 'Manage startup item',
-  apply_audit_policy_baseline: 'Apply audit policy baseline',
-  peripheral_policy_sync: 'Sync peripheral policy',
-  peripheral_policy_sync_v2: 'Sync peripheral policy',
-  reboot: 'Reboot',
-  schedule_reboot: 'Scheduled reboot',
-  cancel_reboot: 'Cancel scheduled reboot',
-  reboot_safe_mode: 'Reboot into safe mode',
-  lock: 'Lock signed-in session',
-  self_uninstall: 'Uninstall agent',
-  backup_run: 'Run backup',
-  backup_stop: 'Stop backup',
-  backup_restore: 'Restore backup',
-  backup_verify: 'Verify backup',
-  backup_test_restore: 'Test restore',
-  vss_writer_list: 'List VSS writers',
-  mssql_backup: 'SQL Server backup',
-  mssql_restore: 'SQL Server restore',
-  mssql_verify: 'Verify SQL Server backup',
-  hyperv_backup: 'Hyper-V backup',
-  hyperv_restore: 'Hyper-V restore',
-  hyperv_checkpoint: 'Hyper-V checkpoint',
-  hyperv_vm_state: 'Change Hyper-V VM state',
-  vm_restore_from_backup: 'Restore VM from backup',
-  vm_instant_boot: 'Instant-boot VM',
-  bmr_recover: 'Bare-metal recovery',
-  bare_metal_rebuild: 'Bare-metal rebuild',
-  vault_sync: 'Sync vault',
-  vault_configure: 'Configure vault',
-  collect_evidence: 'Collect evidence',
-  execute_containment: 'Execute containment',
-};
+// (commandQueue.ts AUDITED_COMMANDS). The names of those types are
+// `admin:audit.commands`; an unlisted type still renders readably by humanizing
+// the type, so a new command type needs no edit to be legible (#9630).
+const AGENT_COMMAND_NAMES: Readonly<Record<string, string>> = enAdmin.audit.commands;
 
 const AGENT_COMMAND_ACTION_RE = /^agent\.command\.(.+)$/;
 
 function formatAgentCommandAction(
   action: string,
-  labels?: Record<string, string>,
+  texts: AuditActionTexts,
 ): string | null {
   const match = AGENT_COMMAND_ACTION_RE.exec(action);
   if (!match) return null;
-  const type = match[1];
+  const type = match[1]!;
   const humanized = type.replace(/[_.]+/g, ' ').trim();
-  const name = AGENT_COMMAND_NAMES[type] ?? humanized.charAt(0).toUpperCase() + humanized.slice(1);
-  const template = labels?.['agent.command.*'] ?? ACTION_DISPLAY['agent.command.*'];
+  const name = [texts.commands, AGENT_COMMAND_NAMES].find((names) => names && Object.hasOwn(names, type))?.[type]
+    ?? humanized.charAt(0).toUpperCase() + humanized.slice(1);
+  const template = texts.actions?.['agent.command.*'] ?? ACTION_DISPLAY['agent.command.*'];
   if (!humanized || !template) return null;
   return template.replace('{command}', name);
 }
@@ -407,28 +345,63 @@ function prettify(action: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+/** The texts of one language. What it lacks is English. */
+export interface AuditActionTexts {
+  /** `admin:audit.actions`, by the code of the action. */
+  actions?: Record<string, string>;
+  /** `admin:audit.commands`, by the type of the command. */
+  commands?: Record<string, string>;
+  /** The names of the AI tools in the agent builder. */
+  tools?: Record<string, string>;
+  /** What the rule for all other actions needs. */
+  words?: AuditActionWords;
+}
+
 /**
- * Render an audit action code for humans.
- *
- * `labels` is the translated catalog (see `useAuditActionFormatter`). When it
- * is omitted or does not cover the code, we fall back to the built-in English
- * catalog and finally to `prettify`. Unmapped codes therefore still render in
- * English under a non-English locale — acceptable, because the API emits many
- * hundreds of action codes and only the common ones are worth translating.
+ * Render an audit action code for humans: its own text, or for a command or an
+ * AI tool the name of that, or else the rule of `auditActionRule.ts` ("Custom
+ * field: created"). What that rule cannot read either is prettified. The code
+ * itself stays in the details of the entry.
  */
 export function formatAuditAction(
   action: string | null | undefined,
-  labels?: Record<string, string>,
+  texts: AuditActionTexts = {},
 ): string {
   if (!action) return '';
   return (
-    labels?.[action] ??
+    texts.actions?.[action] ??
     ACTION_DISPLAY[action] ??
-    formatFallbackAction(action, labels) ??
-    formatAiToolAction(action, labels) ??
-    formatAgentCommandAction(action, labels) ??
+    formatAiToolAction(action, texts) ??
+    formatAgentCommandAction(action, texts) ??
+    auditActionByRule(action, texts.words) ??
     prettify(action)
   );
+}
+
+/** The texts of a node of the language files, whole: the codes have dots, which i18next takes for its own. */
+function textsOf(t: TFunction, key: string): Record<string, string> | undefined {
+  const raw = t(/* i18n-dynamic */ key, { returnObjects: true }) as unknown;
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  // Guard against a malformed/partial bundle handing us non-string leaves.
+  const entries = Object.entries(raw as Record<string, unknown>).filter(
+    (entry): entry is [string, string] => typeof entry[1] === 'string' && entry[1].trim() !== '',
+  );
+  return entries.length > 0 ? Object.fromEntries(entries) : undefined;
+}
+
+function useAuditActionTexts(): AuditActionTexts {
+  const { t } = useTranslation('admin');
+  return useMemo(() => ({
+    actions: textsOf(t, 'audit.actions'),
+    commands: textsOf(t, 'audit.commands'),
+    tools: textsOf(t, 'settings:aiAgentsPage.catalog.tools'),
+    words: {
+      template: textsOf(t, 'audit.actionWords')?.template ?? ENGLISH_ACTION_WORDS.template,
+      done: textsOf(t, 'audit.actionWords.done') ?? {},
+      parts: textsOf(t, 'audit.actionWords.parts') ?? {},
+      resourceTypes: textsOf(t, 'audit.resourceTypes') ?? {},
+    },
+  }), [t]);
 }
 
 /**
@@ -438,21 +411,10 @@ export function formatAuditAction(
 export function useAuditActionFormatter(): (
   action: string | null | undefined,
 ) => string {
-  const { t } = useTranslation('admin');
-
-  const labels = useMemo(() => {
-    const raw = t('audit.actions', { returnObjects: true }) as unknown;
-    if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
-    // Guard against a malformed/partial bundle handing us non-string leaves.
-    const entries = Object.entries(raw as Record<string, unknown>).filter(
-      (entry): entry is [string, string] => typeof entry[1] === 'string',
-    );
-    return entries.length > 0 ? Object.fromEntries(entries) : undefined;
-  }, [t]);
-
+  const texts = useAuditActionTexts();
   return useCallback(
-    (action: string | null | undefined) => formatAuditAction(action, labels),
-    [labels],
+    (action: string | null | undefined) => formatAuditAction(action, texts),
+    [texts],
   );
 }
 
@@ -536,7 +498,13 @@ export function auditActionFilterOptions(): string[] {
   return [...prefixes].sort();
 }
 
-/** Human label for an action prefix / resource type option ("agent.command" -> "Agent command"). */
-export function auditPrefixLabel(prefix: string): string {
-  return prettify(prefix);
+/** Human label for an action prefix ("agent.command" -> "Agent command"). */
+export function auditPrefixLabel(prefix: string, words?: AuditActionWords): string {
+  return auditSubject(prefix, words);
+}
+
+/** Locale-aware `auditPrefixLabel`. */
+export function useAuditPrefixLabel(): (prefix: string) => string {
+  const { words } = useAuditActionTexts();
+  return useCallback((prefix: string) => auditPrefixLabel(prefix, words), [words]);
 }
