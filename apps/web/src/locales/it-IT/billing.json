@@ -1787,7 +1787,9 @@
         "draftHint_other": "{{count}} bozze non fatturano nulla finché non vengono attivate. Verificale e attivale per avviare la fatturazione.",
         "ready": "Pronto da attivare",
         "unavailable": "Impossibile caricare i contratti creati da questo preventivo. Ricarica la pagina per riprovare."
-      }
+      },
+      "viewInvoiceNumber": "Visualizza fattura {{number}}",
+      "viewInvoiceDraft": "Visualizza bozza di fattura"
     },
     "currency": {
       "actions": {
@@ -2509,6 +2511,11 @@
         "fixCustomerHint": "Correggi il cliente in {{provider}}, oppure collega questa organizzazione a quel cliente in Breeze. Poi cerca di nuovo.",
         "lookAgain": "Cerca di nuovo"
       }
+    },
+    "reissue": {
+      "replaces": "Sostituisce la fattura {{number}}",
+      "replacedBy": "Sostituita dalla fattura {{number}}",
+      "replacedByDraft": "Sostituita da una nuova bozza"
     }
   },
   "invoiceDocument": {

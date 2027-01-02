@@ -1787,7 +1787,9 @@
         "draftHint_other": "{{count}} brouillons ne facturent rien tant qu’ils ne sont pas activés. Vérifiez-les et activez-les pour lancer la facturation.",
         "ready": "Prêt à activer",
         "unavailable": "Impossible de charger les contrats créés par ce devis. Rechargez la page pour réessayer."
-      }
+      },
+      "viewInvoiceNumber": "Voir la facture {{number}}",
+      "viewInvoiceDraft": "Voir le brouillon de facture"
     },
     "currency": {
       "actions": {
@@ -2509,6 +2511,11 @@
         "fixCustomerHint": "Corrigez le client dans {{provider}}, ou associez cette organisation à ce client dans Breeze. Cherchez ensuite de nouveau.",
         "lookAgain": "Chercher de nouveau"
       }
+    },
+    "reissue": {
+      "replaces": "Remplace la facture {{number}}",
+      "replacedBy": "Remplacée par la facture {{number}}",
+      "replacedByDraft": "Remplacée par un nouveau brouillon"
     }
   },
   "invoiceDocument": {

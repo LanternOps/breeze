@@ -1787,7 +1787,9 @@
         "draftHint_other": "{{count}} drafts bill nothing until they are activated. Review and activate them to start billing.",
         "ready": "Ready to activate",
         "unavailable": "Couldn't load the contracts this quote created. Reload to try again."
-      }
+      },
+      "viewInvoiceNumber": "View invoice {{number}}",
+      "viewInvoiceDraft": "View invoice draft"
     },
     "currency": {
       "actions": {
@@ -2509,6 +2511,11 @@
         "fixCustomerHint": "Correct the customer in {{provider}}, or link this organization to that customer in Breeze. Then look again.",
         "lookAgain": "Look again"
       }
+    },
+    "reissue": {
+      "replaces": "Replaces invoice {{number}}",
+      "replacedBy": "Replaced by invoice {{number}}",
+      "replacedByDraft": "Replaced by a new draft"
     }
   },
   "invoiceDocument": {

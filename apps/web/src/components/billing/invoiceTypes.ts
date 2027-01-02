@@ -236,7 +236,13 @@ export interface InvoiceDetail {
   invoice: InvoiceSummary;
   lines: InvoiceLine[];
   /** The records behind the invoice that this reader may open. Absent on older API responses. */
-  source?: { contracts: { id: string; name: string }[]; quote: { id: string; quoteNumber: string | null } | null };
+  source?: { contracts: { id: string; name: string }[]; quote: { id: string; quoteNumber: string | null } | null;
+    /** A quote is behind it, also when this reader may not open that quote. This and the two below: absent on older API responses. */
+    fromQuote?: boolean;
+    /** The void invoice it was reissued from, and the one that replaced it. A draft has no number. */
+    replaces?: { id: string; invoiceNumber: string | null } | null;
+    replacedBy?: { id: string; invoiceNumber: string | null } | null;
+  };
   branding?: InvoiceBranding;
   /** Whether the partner has an active Stripe Connect account (gates "Send
    *  payment link"). `null` when it could not be read: then nobody is asked to

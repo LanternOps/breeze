@@ -225,7 +225,7 @@ Click **Accept and issue invoice** to record it. Accepting on behalf does exactl
 
 **Expired** and **declined** quotes cannot be accepted on behalf -- use [Revise quote](#revising-a-quote) to build a follow-up proposal instead.
 
-There is no undo. The resulting invoice can be voided like any other invoice, but the contracts it created and any Pax8 order it staged are not unwound by voiding the invoice.
+There is no undo. The resulting invoice can be [voided and reissued](/features/invoices/#voiding-and-reissuing) like any other invoice, and a reissued one keeps the signed deposit, tax rate, and terms, but the contracts it created and any Pax8 order it staged are not unwound by voiding the invoice.
 
 The quote detail shows the provenance of an on-behalf acceptance: **"Accepted on behalf of &lt;signer&gt; by &lt;tech&gt; on &lt;date&gt; · &lt;method&gt; · &lt;reference&gt;."** The customer's own portal view shows only **"Accepted on your behalf by &lt;provider&gt; on &lt;date&gt;"** -- the method and reference stay internal. Every on-behalf acceptance also writes a `quote.accepted_on_behalf` [audit log](/features/approval-security/) entry recording the tech, method, reference, signer, and resulting invoice number.
 

@@ -1787,7 +1787,9 @@
         "draftHint_other": "{{count}} taslak etkinleştirilene kadar fatura kesmez. Faturalandırmayı başlatmak için inceleyip etkinleştirin.",
         "ready": "Etkinleştirmeye hazır",
         "unavailable": "Bu teklifin oluşturduğu sözleşmeler yüklenemedi. Tekrar denemek için sayfayı yenileyin."
-      }
+      },
+      "viewInvoiceNumber": "{{number}} numaralı faturayı görüntüle",
+      "viewInvoiceDraft": "Fatura taslağını görüntüle"
     },
     "currency": {
       "actions": {
@@ -2509,6 +2511,11 @@
         "fixCustomerHint": "Müşteriyi {{provider}} içinde düzeltin veya bu kuruluşu Breeze içinde o müşteriye bağlayın. Ardından yeniden arayın.",
         "lookAgain": "Yeniden ara"
       }
+    },
+    "reissue": {
+      "replaces": "{{number}} numaralı faturanın yerine geçer",
+      "replacedBy": "Yerine {{number}} numaralı fatura geçti",
+      "replacedByDraft": "Yerine yeni bir taslak geçti"
     }
   },
   "invoiceDocument": {

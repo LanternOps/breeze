@@ -5,6 +5,7 @@ import { and, desc, eq } from 'drizzle-orm';
 import { requireScope, requirePermission, type AuthContext } from '../../middleware/auth';
 import { PERMISSIONS, hasPermission, type UserPermissions } from '../../services/permissions';
 import { listContracts } from '../../services/contractService';
+import { resolveLiveInvoice } from '../../services/invoiceSource';
 import { captureException } from '../../services/sentry';
 import {
   createQuoteSchema, cloneQuoteSchema, updateQuoteSchema, quoteLineInputSchema, catalogQuoteLineSchema,
@@ -183,6 +184,21 @@ async function loadGeneratedContracts(
   }
 }
 
+/**
+ * The invoice that the accepted quote leads to now: a void one that was
+ * reissued leads to its replacement. Named only to a caller who may open it.
+ */
+async function loadLiveInvoice(
+  c: Context, quote: { orgId: string; convertedInvoiceId: string | null },
+): Promise<{ id: string; invoiceNumber: string | null; status: string } | null> {
+  const perms = c.get('permissions') as UserPermissions | undefined;
+  if (!quote.convertedInvoiceId || !perms || !hasPermission(perms, PERMISSIONS.INVOICES_READ.resource, PERMISSIONS.INVOICES_READ.action)) return null;
+  const live = await resolveLiveInvoice(quote.convertedInvoiceId, quote.orgId);
+  const sites = quoteActorFrom(c).allowedSiteIds;
+  if (!live || (sites && (!live.siteId || !sites.includes(live.siteId)))) return null;
+  return { id: live.id, invoiceNumber: live.invoiceNumber, status: live.status };
+}
+
 quoteCrudRoutes.get('/:id', scopes, readPerm, zValidator('param', idParam), async (c) => {
   const id = c.req.valid('param').id;
   try {
@@ -338,6 +354,7 @@ quoteCrudRoutes.get('/:id', scopes, readPerm, zValidator('param', idParam), asyn
     return c.json({ data: {
       ...detail, quote: quoteForClient, blocks: blocksForEditor, branding, presentation, recipients,
       acceptance, contractAutoValues, contracts, contractsUnavailable,
+      liveInvoice: await loadLiveInvoice(c, detail.quote),
       stripeConnected, stripeAccountCurrency, currencyWarning,
       autoEmailInvoiceOnAccept,
       // #9256: whether the server has an email transport at all, so the web can

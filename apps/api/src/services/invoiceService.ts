@@ -14,6 +14,7 @@ import {
 import { sqlOpenForOverdue } from '../db/schema/invoices';
 import { getConnection } from './stripeConnectService';
 import { computeLineTotal, computeInvoiceTotals, resolveEffectiveTaxRate, deriveInvoiceStatus, toCents, fromCents } from './invoiceMath';
+import { cameFromQuote, signedValuesOf } from './invoiceSource';
 import { computeDueDate, resolveInvoiceTermsDays } from './invoiceTerms';
 import { billingJobDay, partnerCalendarDay, partnersBehindUtcDay } from './partnerCalendarDay';
 import { resolvePrice, computeBundleEconomics, CatalogServiceError, type CatalogActor } from './catalogService';
@@ -287,7 +288,7 @@ async function effectiveRateForOrg(inv: { orgId: string; partnerId: string }, db
 const NO_TAX_RATE = resolveEffectiveTaxRate({ taxExempt: true, orgRate: null, partnerRate: null });
 
 /** Recompute subtotal/tax/total/balance from the invoice's current lines. Draft-time
- *  uses the org → partner effective rate; on issue the snapshotted tax_rate is passed instead.
+ *  uses the org → partner effective rate (a reissued quote invoice: the signed rate); on issue the snapshotted tax_rate is passed instead.
  *  Writers holding the invoice row lock pass their `tx` so the recompute stays inside
  *  the same transaction (a global-db call here would escape the lock scope). */
 export async function recomputeInvoiceTotals(invoiceId: string, taxRateOverride?: string | null, dbc: DbExecutor = db) {
@@ -299,7 +300,11 @@ export async function recomputeInvoiceTotals(invoiceId: string, taxRateOverride?
   const lines = await dbc.select({
     lineTotal: invoiceLines.lineTotal, taxable: invoiceLines.taxable, customerVisible: invoiceLines.customerVisible
   }).from(invoiceLines).where(eq(invoiceLines.invoiceId, invoiceId));
-  const taxRate = taxRateOverride !== undefined ? taxRateOverride : await effectiveRateForOrg(inv, dbc);
+  let taxRate = taxRateOverride;
+  if (taxRate === undefined) {
+    const signed = await signedValuesOf(dbc, inv);
+    taxRate = signed ? signed.taxRate : await effectiveRateForOrg(inv, dbc);
+  }
   const totals = computeInvoiceTotals(lines, taxRate, inv.currencyCode);
   const balance = fromCents(toCents(totals.total) - toCents(inv.amountPaid));
   await dbc.update(invoices).set({
@@ -981,7 +986,7 @@ export async function changeInvoiceCurrency(
       }
       // Header restamp first so the recompute rounds in the NEW currency, then
       // sum the repriced lines (the [] shortcut below is only valid line-less).
-      await tx.update(invoices).set({ currencyCode: input.currencyCode, updatedAt: new Date() }).where(eq(invoices.id, invoiceId));
+      await tx.update(invoices).set({ currencyCode: input.currencyCode, depositDue: null, updatedAt: new Date() }).where(eq(invoices.id, invoiceId));
       await recomputeInvoiceTotals(invoiceId, undefined, tx);
       return getOwnedInvoiceOr404(invoiceId, tx);
     }
@@ -1006,7 +1011,8 @@ export async function changeInvoiceCurrency(
     const totals = computeInvoiceTotals([], inv.taxRate, input.currencyCode);
     const balance = fromCents(toCents(totals.total) - toCents(inv.amountPaid));
     const [updated] = await tx.update(invoices).set({
-      currencyCode: input.currencyCode,
+      // A deposit (only a reissued quote invoice has one here) is an amount in the old currency.
+      currencyCode: input.currencyCode, depositDue: null,
       subtotal: totals.subtotal, taxTotal: totals.taxTotal, total: totals.total, balance,
       updatedAt: new Date(),
     }).where(eq(invoices.id, invoiceId)).returning();
@@ -1196,7 +1202,8 @@ export async function getInvoice(invoiceId: string, actor: InvoiceActor) {
   let effectiveTaxRate: string | null = null;
   if (inv.status === 'draft') {
     try {
-      effectiveTaxRate = await resolveOrgTaxRate({ orgId: inv.orgId, partnerId: inv.partnerId });
+      const signed = await signedValuesOf(db, inv);
+      effectiveTaxRate = signed ? signed.taxRate : await resolveOrgTaxRate({ orgId: inv.orgId, partnerId: inv.partnerId });
     } catch (err) {
       if (!(err instanceof OrgNotVisibleForTaxError)) {
         console.error('[invoiceService] EFFECTIVE_TAX_RATE_PREVIEW_FAILED', {
@@ -2023,7 +2030,9 @@ export async function issueInvoice(
     // additional SELECT on a read-only table, no new lock class.
     const [issueBranding] = await db.select({ footerText: portalBranding.footerText })
       .from(portalBranding).where(eq(portalBranding.orgId, inv.orgId)).limit(1);
-    const taxRate = resolveEffectiveTaxRate({ taxExempt: org?.taxExempt ?? false, orgRate: org?.taxRate ?? null, partnerRate: partner?.defaultTaxRate ?? null });
+    // The invoice of an accepted quote keeps what the customer signed when it is reissued.
+    const signed = await signedValuesOf(db, inv);
+    const taxRate = signed ? signed.taxRate : resolveEffectiveTaxRate({ taxExempt: org?.taxExempt ?? false, orgRate: org?.taxRate ?? null, partnerRate: partner?.defaultTaxRate ?? null });
     // The moment is taken once. Issue day, due date and number year all come from
     // the partner's calendar day at that moment (zone from the row read above).
     const issuedAt = new Date();
@@ -2060,18 +2069,18 @@ export async function issueInvoice(
       issueDate, dueDate,
       taxRate, subtotal, taxTotal, total, balance: total,
       billToName: org?.name ?? null, billToAddress, billToTaxId: org?.taxId ?? null,
-      billToTaxExempt: org?.taxExempt ?? false,
+      billToTaxExempt: signed ? signed.billToTaxExempt : org?.taxExempt ?? false,
       // `terms` is the small footer line (org footer, else partner.invoiceFooter); `termsAndConditions`
       // is the labeled Terms & Conditions block (from partner.billingTermsAndConditions).
       // Resolved through the SHARED chain (settings audit rule 5, finding 22)
       // so issue time sees the portal-branding fallback the render path always
-      // had. `documentTerms: null` because a draft's `terms` is not yet
-      // stamped — this call is what establishes it. freezeDocumentFooter stamps
+      // had. `documentTerms` is null because a draft's `terms` is not yet
+      // stamped (except on a reissued quote invoice, which keeps the signed one) — this call is what establishes it. freezeDocumentFooter stamps
       // '' (frozen "no footer") rather than NULL when no level sets one: NULL
       // means "not frozen" to the render path, which would then print a footer
       // added after issue on this invoice (#7216).
       terms: freezeDocumentFooter({
-        documentTerms: null,
+        documentTerms: signed ? inv.terms : null,
         partnerFooter: partner?.invoiceFooter ?? null,
         brandingFooter: issueBranding?.footerText ?? null,
       }),
@@ -3043,6 +3052,12 @@ export async function voidInvoice(invoiceId: string, reason: string, opts: { rei
       // invoice issued before #8604 carries NULLs → the draft inherits.
       lineGrouping: inv.lineGrouping, lineShowDate: inv.lineShowDate,
       lineShowNote: inv.lineShowNote, lineShowWorkedTime: inv.lineShowWorkedTime,
+      // What the customer signed with the quote (acceptQuote put it on the
+      // invoice). Applied payments refuse the void above, so the deposit is
+      // open in full. '' means "no terms": null would take the partner's of today.
+      ...(await cameFromQuote(db, inv) ? {
+        depositDue: inv.depositDue, taxRate: inv.taxRate, terms: inv.terms, termsAndConditions: inv.termsAndConditions ?? '',
+      } : {}),
     }).returning();
     draftId = draft!.id;
     await db.update(invoices).set({ replacedByInvoiceId: draft!.id }).where(eq(invoices.id, invoiceId));

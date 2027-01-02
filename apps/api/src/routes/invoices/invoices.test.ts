@@ -81,6 +81,7 @@ vi.mock('../../middleware/auth', () => ({
 const { dbAppendixState } = vi.hoisted(() => ({
   dbAppendixState: { callOrder: [] as string[] },
 }));
+vi.mock('../../services/invoiceSource', () => ({ readInvoiceSource: vi.fn(async () => null) })); // invoices.source.test.ts
 vi.mock('../../db', () => {
   const chain: Record<string, unknown> = {};
   for (const m of ['select', 'from', 'where', 'limit', 'orderBy', 'insert', 'values', 'delete', 'for', 'update', 'set']) {

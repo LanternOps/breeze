@@ -70,7 +70,7 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
   const { t } = useTranslation('billing');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { can } = usePermissions();
-  const { invoice, lines } = detail;
+  const { invoice, lines, source } = detail;
   const canPushInvoices = can('invoices', 'write');
   // Where a push from the sync card goes when the invoice has no mapping row
   // yet: the partner's active connection, iff it can push invoices. Only asked
@@ -697,6 +697,17 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
                 <span className="text-xs text-muted-foreground">{t('invoiceDetail.dueDate.display', { date: formatDate(invoice.dueDate) })}</span>
               )}
             </div>
+            {(source?.replaces || source?.replacedBy) && (
+              <p className="mb-3 flex min-w-0 flex-wrap gap-x-3 text-sm" data-testid="invoice-detail-reissue">
+                {source.replaces && (
+                  <EntityLink kind="invoice" id={source.replaces.id} tone="muted" name={t('invoiceDetail.reissue.replaces', { number: source.replaces.invoiceNumber ?? '—' })} />
+                )}
+                {source.replacedBy && (
+                  <EntityLink kind="invoice" id={source.replacedBy.id} tone="muted" name={source.replacedBy.invoiceNumber
+                    ? t('invoiceDetail.reissue.replacedBy', { number: source.replacedBy.invoiceNumber }) : t('invoiceDetail.reissue.replacedByDraft')} />
+                )}
+              </p>
+            )}
             <dl className="space-y-1 text-sm tabular-nums">
               <div className="flex justify-between"><dt className="text-muted-foreground">{t('invoiceDetail.summary.subtotal')}</dt><dd>{formatMoney(invoice.subtotal, currency)}</dd></div>
               {showTax && (

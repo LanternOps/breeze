@@ -2,7 +2,7 @@
 // Mirrors invoiceTypes.ts. Money fields arrive from the API as numeric(12,2)
 // strings (e.g. '123.40'); tax rate is a numeric(6,3) FRACTION string ('0.07').
 
-import type { SellerSnapshot } from '../invoiceTypes';
+import type { InvoiceStatus, SellerSnapshot } from '../invoiceTypes';
 export type { SellerSnapshot } from '../invoiceTypes';
 export { sellerLines } from '../invoiceTypes';
 import { STATUS_PILL, type StatusPillRole } from '../invoiceTypes';
@@ -352,6 +352,10 @@ export interface QuoteDetail {
    *  that predate the recipient record. Optional: older payloads/fixtures omit
    *  it entirely, which must read as "unknown", not "sent to nobody". */
   recipients?: string[];
+  /** The invoice that counts now: a void one that was reissued leads to its
+   *  replacement. Null when there is none this reader may open; absent on
+   *  older API responses. */
+  liveInvoice?: { id: string; invoiceNumber: string | null; status: InvoiceStatus } | null;
   /** The latest acceptance record, or null when nobody has accepted. Optional:
    *  older payloads and list fixtures omit it entirely. */
   acceptance?: QuoteAcceptance | null;

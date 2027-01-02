@@ -68,6 +68,9 @@ export default function QuoteDetail({ detail, onChanged, actionsInHeader }: Prop
   const [showMargin, toggleMargin] = useShowMargin();
   const organizations = useOrgStore((s) => s.organizations);
   const { quote, blocks, lines } = detail;
+  // A reissued invoice leads to its replacement. An older API names only the invoice of the acceptance.
+  const viewedInvoice = detail.liveInvoice !== undefined ? detail.liveInvoice
+    : quote.convertedInvoiceId ? { id: quote.convertedInvoiceId, invoiceNumber: null, status: null } : null;
   const recipients = detail.recipients ?? [];
   const currency = quote.currencyCode;
 
@@ -333,14 +336,15 @@ export default function QuoteDetail({ detail, onChanged, actionsInHeader }: Prop
             )}
             {/* Once accepted → converted, the resulting invoice is the next stop; a
                 direct link beats hunting for it in the invoices list. */}
-            {quote.convertedInvoiceId && (
-              <a
-                href={`/billing/invoices/${quote.convertedInvoiceId}`}
-                data-testid="quote-view-invoice"
-                className="mt-3 inline-flex items-center gap-1 rounded-xs text-sm font-medium text-primary hover:underline focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-              >
-                {t('quotes.detail.viewInvoice')} <span aria-hidden>→</span>
-              </a>
+            {viewedInvoice && (
+              <div className="mt-3 text-sm font-medium">
+                <EntityLink
+                  kind="invoice" id={viewedInvoice.id} testId="quote-view-invoice"
+                  name={viewedInvoice.invoiceNumber
+                    ? t('quotes.detail.viewInvoiceNumber', { number: viewedInvoice.invoiceNumber })
+                    : viewedInvoice.status === 'draft' ? t('quotes.detail.viewInvoiceDraft') : t('quotes.detail.viewInvoice')}
+                />
+              </div>
             )}
           </div>
 

@@ -1787,7 +1787,9 @@
         "draftHint_other": "{{count}} borradores no facturan nada hasta que se activen. Revísalos y actívalos para empezar a facturar.",
         "ready": "Listo para activar",
         "unavailable": "No se pudieron cargar los contratos que creó esta cotización. Vuelve a cargar la página para intentarlo de nuevo."
-      }
+      },
+      "viewInvoiceNumber": "Ver factura {{number}}",
+      "viewInvoiceDraft": "Ver borrador de factura"
     },
     "currency": {
       "actions": {
@@ -2509,6 +2511,11 @@
         "fixCustomerHint": "Corrige el cliente en {{provider}}, o vincula esta organización con ese cliente en Breeze. Luego busca de nuevo.",
         "lookAgain": "Buscar de nuevo"
       }
+    },
+    "reissue": {
+      "replaces": "Reemplaza la factura {{number}}",
+      "replacedBy": "Reemplazada por la factura {{number}}",
+      "replacedByDraft": "Reemplazada por un nuevo borrador"
     }
   },
   "invoiceDocument": {

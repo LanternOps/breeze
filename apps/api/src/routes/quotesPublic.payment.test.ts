@@ -100,7 +100,7 @@ beforeEach(() => {
 describe('GET /quotes/public/:token/payment (#3740 — revisit after accept)', () => {
   it('offers the converted invoice\'s payment to the token that accepted the quote, even though it is spent', async () => {
     setToken({ spent: true });
-    dbResults.push([acceptedRow()], [{ name: 'Lantern IT' }]);
+    dbResults.push([acceptedRow()], [{ id: INVOICE_ID, status: 'sent' }], [{ name: 'Lantern IT' }]);
 
     const res = await getPayment();
 
@@ -120,10 +120,22 @@ describe('GET /quotes/public/:token/payment (#3740 — revisit after accept)', (
     expect((await res.json()).data.payment).toEqual(PAYMENT);
   });
 
+  it('follows a void invoice that was reissued, for the amount and for the payment', async () => {
+    setToken({ spent: true });
+    const chain = [[{ id: INVOICE_ID, status: 'void', replacedBy: 'inv-new' }], [{ id: 'inv-new', status: 'sent', replacedBy: null }]];
+    dbResults.push([acceptedRow()], ...chain, [{ name: 'Lantern IT' }]);
+    expect((await getPayment()).status).toBe(200);
+    expect(getConvertedInvoicePayment).toHaveBeenCalledWith('inv-new', ORG_ID);
+
+    dbResults.push([acceptedRow()], ...chain);
+    expect((await postPay()).status).toBe(200);
+    expect(vi.mocked(createInvoicePayLink).mock.calls[0]![0]).toBe('inv-new');
+  });
+
   it('answers payment:null when nothing can be paid online', async () => {
     setToken({ spent: true });
     vi.mocked(getConvertedInvoicePayment).mockResolvedValue(null);
-    dbResults.push([acceptedRow()], [{ name: 'Lantern IT' }]);
+    dbResults.push([acceptedRow()], [{ id: INVOICE_ID, status: 'sent' }], [{ name: 'Lantern IT' }]);
 
     const res = await getPayment();
 

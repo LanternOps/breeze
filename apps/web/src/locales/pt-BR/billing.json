@@ -1787,7 +1787,9 @@
         "draftHint_other": "{{count}} rascunhos não faturam nada até serem ativados. Revise-os e ative-os para começar a faturar.",
         "ready": "Pronto para ativar",
         "unavailable": "Não foi possível carregar os contratos criados por esta cotação. Recarregue a página para tentar novamente."
-      }
+      },
+      "viewInvoiceNumber": "Ver fatura {{number}}",
+      "viewInvoiceDraft": "Ver rascunho da fatura"
     },
     "currency": {
       "actions": {
@@ -2509,6 +2511,11 @@
         "fixCustomerHint": "Corrija o cliente no {{provider}}, ou vincule esta organização a esse cliente no Breeze. Depois procure novamente.",
         "lookAgain": "Procurar novamente"
       }
+    },
+    "reissue": {
+      "replaces": "Substitui a fatura {{number}}",
+      "replacedBy": "Substituída pela fatura {{number}}",
+      "replacedByDraft": "Substituída por um novo rascunho"
     }
   },
   "invoiceDocument": {

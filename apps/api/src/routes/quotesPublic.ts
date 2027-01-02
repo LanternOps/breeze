@@ -24,6 +24,7 @@ import { isPayOnAcceptAvailable, resolveAcceptCheckoutUrl, publicInvoiceCheckout
 import { assembleCustomerQuoteDocument } from '../services/customerQuoteDocument';
 import { renderCustomerQuotePdf, customerQuotePdfFilename } from '../services/customerQuotePdf';
 import { PdfMergeError } from '../services/pdfMerge';
+import { resolveLiveInvoice } from '../services/invoiceSource';
 import { getConvertedInvoicePayment, type ConvertedQuotePayment } from '../services/quotePay';
 import { createInvoicePayLink } from '../services/invoiceCheckout';
 import { bindCheckoutReturnToBrowser, prepareCheckoutReturnBinding } from '../services/checkoutReturnBinding';
@@ -505,7 +506,9 @@ async function loadPayableQuote(
   const acceptedByThisToken = q.publicResponseOutcome === 'accepted' && q.publicResponseJti === claims.jti;
   if (spent && !acceptedByThisToken) return { ok: false, reason: 'invalid' };
   if (q.status !== 'converted' || !q.convertedInvoiceId) return { ok: false, reason: spent ? 'invalid' : 'not_converted' };
-  return { ok: true, quote: { orgId: q.orgId, partnerId: q.partnerId, convertedInvoiceId: q.convertedInvoiceId } };
+  // The invoice that counts now: a void one that was reissued leads to its replacement.
+  const live = await resolveLiveInvoice(q.convertedInvoiceId, q.orgId);
+  return { ok: true, quote: { orgId: q.orgId, partnerId: q.partnerId, convertedInvoiceId: live?.id ?? q.convertedInvoiceId } };
 }
 
 const invalidLink = { error: 'This link is invalid or has expired' } as const;
