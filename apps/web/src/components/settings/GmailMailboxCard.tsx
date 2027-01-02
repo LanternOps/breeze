@@ -478,7 +478,9 @@ function GmailMailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean
         <p className="mt-4 text-sm text-muted-foreground">{t('common:states.loading')}</p>
       // An empty list does not stay: it would say that no mailbox is connected.
       ) : loadError || (stale && visible.length === 0) ? (
-        <p className="mt-4 text-sm text-destructive" data-testid="gmail-load-error">{t('gmailMailbox.loadError')}</p>
+        <div className="mt-4">
+          <ReadFailed message={t('gmailMailbox.loadError')} onRetry={() => refresh()} testId="gmail-load-error" retryTestId="gmail-load-retry" />
+        </div>
       ) : visible.length > 0 ? (
         <ul className="mt-4 space-y-3">
           {visible.map((c) => (

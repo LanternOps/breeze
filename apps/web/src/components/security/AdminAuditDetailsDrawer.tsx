@@ -33,7 +33,7 @@ async function readAdmins({ id, hostname, orgId }: AdminAuditDetailsDrawerProps[
 export default function AdminAuditDetailsDrawer({ device, hasReport, onClose }: AdminAuditDetailsDrawerProps) {
   const { t } = useTranslation("security");
   const name = deviceDisplayLabel(device.displayName, device.hostname, device.id);
-  const read = useRead(`admin-audit|${device.id}`, (_key, signal) => readAdmins(device, signal));
+  const read = useRead(`admin-audit|${device.id}`, (_key, signal) => readAdmins(device, signal), { timeoutMs: 60_000 }); // Page after page.
   return (
     <Drawer open onClose={onClose} width="max-w-3xl" title={<EntityLink kind="device" id={device.id} name={name} />} dataTestId="admin-audit-details">
       <div className="flex-1 overflow-y-auto px-5 py-4">

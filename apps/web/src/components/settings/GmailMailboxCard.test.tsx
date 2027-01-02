@@ -423,6 +423,9 @@ describe('GmailMailboxCard: leaving the page', () => {
       fireEvent.click(screen.getByTestId('gmail-disconnect-confirm'));
       expect(await screen.findByTestId('gmail-load-error')).toBeInTheDocument();
       expect(screen.queryByText(/No Gmail mailbox connected/i)).toBeNull();
+      fetchWithAuth.mockResolvedValueOnce(jsonRes({ connections: [] }));
+      fireEvent.click(screen.getByTestId('gmail-load-retry'));
+      expect(await screen.findByText(/No Gmail mailbox connected/i)).toBeInTheDocument();
     });
   });
 });

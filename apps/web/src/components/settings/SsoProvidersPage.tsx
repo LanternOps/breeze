@@ -240,6 +240,8 @@ export default function SsoProvidersPage() {
   const shownOrg = useRef<string | null>(null);
   useEffect(() => {
     const scope = orgScope.ready ? `${orgScope.scope}:${orgScope.orgId}` : null;
+    // What was read while the organization was still being chosen is not its list.
+    if (scope !== shownScope.current) readBefore.current.customers = false;
     if (shownScope.current !== null && scope !== shownScope.current) {
       // A refresh of the list can choose another organization by itself, without the
       // question that a switch by the person asks.

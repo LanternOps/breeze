@@ -115,7 +115,8 @@ export function useCisBaselines(refreshKey: number): Read<Baseline[]> {
   const read = useRead(
     org.status === 'resolved' ? orgScopeKey(org) : null,
     (_key, signal) => readCisBaselines(org.orgId, signal),
-    { keepOnFailure: () => true },
+    // All pages, one after the other.
+    { keepOnFailure: () => true, timeoutMs: 60_000 },
   );
   // What is shown stays while the page's counts and lists are read again.
   const { reload } = read;

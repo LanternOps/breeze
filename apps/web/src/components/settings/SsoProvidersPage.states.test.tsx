@@ -534,4 +534,25 @@ describe('the list cannot be read again after a save', () => {
     expect(screen.queryByText('Contoso Okta')).toBeNull();
     expect(screen.queryByText('Team Login')).toBeNull();
   });
+
+  it.each([
+    ['after another one', () => { scopeRef.current = org('org-1'); }, 'org-2'],
+    ['when it was still being chosen at first', () => {
+      scopeRef.current = { ready: false, status: 'loading', scope: null, orgId: null, org: null, error: null };
+      answers[ORG] = () => json({ error: 'Organization ID required' }, 400);
+    }, 'org-1'],
+  ])('says that the providers of an organization were never read, %s', async (_when, first, next) => {
+    answers[TEAM] = team;
+    first();
+    const { rerender } = render(<SsoProvidersPage />);
+    await waitFor(() => expect(calls('GET', '/sso/providers?scope=partner')).toHaveLength(1));
+    await act(async () => {});
+    answers[ORG] = down;
+    scopeRef.current = org(next);
+    rerender(<SsoProvidersPage />);
+    expect(await screen.findByTestId('sso-providers-error')).toBeInTheDocument();
+    expect(screen.queryByTestId('sso-providers-stale')).toBeNull();
+    expect(screen.getByText('Team Login')).toBeInTheDocument();
+    expect(screen.queryByText('Contoso Okta')).toBeNull();
+  });
 });
