@@ -949,6 +949,8 @@
       "expiryBlankHint": "Faturalandırma ayarları → Anlaşmalar bölümündeki varsayılanı kullanmak için boş bırakın.",
       "label": "Etiket (isteğe bağlı)",
       "labelHint": "Yalnızca dahili. Müşteriler şablon adını görür.",
+      "templatesUnpublished_one": "{{count}} şablonun yayınlanmış sürümü yok. Yayınlandığında gönderilebilir.",
+      "templatesUnpublished_other": "{{count}} şablonun yayınlanmış sürümü yok. Yayınlandıklarında gönderilebilirler.",
       "createDraft": "Taslak oluştur ve önizle",
       "creating": "Oluşturuluyor…",
       "preview": {

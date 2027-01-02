@@ -1116,6 +1116,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
           pageSizes={pageSizes}
           onPageChange={(page) => update({ page })}
           onPageSizeChange={setPageSize}
+          announces={false}
           testId={`${testId}-pager`}
         />
       )}

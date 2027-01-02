@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
-import { Loader2, RefreshCw } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import { PageHeader } from "../shared/PageHeader";
 interface SecurityPageHeaderProps {
   title: string;
@@ -23,15 +23,15 @@ export default function SecurityPageHeader({
       actions={onRefresh && (
         <button
           type="button"
-          onClick={onRefresh}
-          className="inline-flex h-9 items-center gap-2 rounded-md border bg-background px-3 text-sm hover:bg-muted"
-          disabled={loading}
+          // Not `disabled`: the button keeps its focus.
+          aria-disabled={loading || undefined}
+          aria-busy={loading || undefined}
+          onClick={() => {
+            if (!loading) onRefresh();
+          }}
+          className="inline-flex h-9 items-center gap-2 rounded-md border bg-background px-3 text-sm hover:bg-muted aria-disabled:opacity-60"
         >
-          {loading ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
-          ) : (
-            <RefreshCw className="h-4 w-4" />
-          )}
+          <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} aria-hidden="true" />
           {t("securitySecurityPageHeader.refresh")}
         </button>
       )}
