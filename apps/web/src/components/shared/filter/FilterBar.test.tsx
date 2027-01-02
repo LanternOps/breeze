@@ -615,7 +615,7 @@ describe('FilterBar: the keyboard after Add filter', () => {
 describe('FilterBar: quick chips that do not all fit', () => {
   // Chips of 150 px with 6 px between them, in a strip that shows 320 px.
   function strip(chipWidth: number, shown = 320) {
-    const state = { scrollLeft: 0 };
+    const state = { scrollLeft: 0, pressed: false };
     const chipAt = (el: Element) => (el.parentElement?.getAttribute('role') === 'group' ? [...el.parentElement.children].indexOf(el) : -1);
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
       const at = chipAt(this);
@@ -625,6 +625,12 @@ describe('FilterBar: quick chips that do not all fit', () => {
     vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(shown);
     vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockReturnValue(CHIPS.length * (chipWidth + 6) - 6);
     vi.spyOn(Element.prototype, 'scrollLeft', 'get').mockImplementation(() => state.scrollLeft);
+    vi.spyOn(Element.prototype, 'scrollLeft', 'set').mockImplementation((to) => { state.scrollLeft = Math.max(0, to); });
+    // jsdom does not tell a focus by the keyboard from one by a press.
+    const matches = Element.prototype.matches;
+    vi.spyOn(Element.prototype, 'matches').mockImplementation(function (this: Element, selector: string) {
+      return selector === ':focus-visible' ? this === document.activeElement && !state.pressed : matches.call(this, selector);
+    });
     const scrollBy = vi.fn(({ left }: { left: number }) => { state.scrollLeft += left; });
     Object.defineProperty(Element.prototype, 'scrollBy', { configurable: true, value: scrollBy });
     return state;
@@ -646,6 +652,35 @@ describe('FilterBar: quick chips that do not all fit', () => {
     await userEvent.click(get('quick-left'));
     expect(box(0).right).toBe(320 - 40);
     expect(state.scrollLeft).toBeLessThan(150);
+  });
+
+  // A browser does not scroll for a focus on a chip that is half in view.
+  it('the keyboard and a press bring a chip that is half in view clear of the buttons', async () => {
+    const state = strip(150);
+    show();
+    get('quick-open').focus();
+    await userEvent.tab();
+    expect(get('quick-closed')).toHaveFocus();
+    expect(box(1).right).toBe(320 - 40);
+    await userEvent.tab({ shift: true });
+    expect(state.scrollLeft).toBe(0);
+    state.pressed = true;
+    // While the finger is down the chip stays under it.
+    fireEvent.mouseDown(get('quick-closed'));
+    get('quick-closed').focus();
+    expect(state.scrollLeft).toBe(0);
+    await userEvent.click(get('quick-closed'));
+    expect(get('quick-closed')).toHaveAttribute('aria-pressed', 'true');
+    expect(box(1).right).toBe(320 - 40);
+  });
+
+  it('a chip with no room between the fades stands in the middle', async () => {
+    strip(270);
+    show();
+    get('quick-open').focus();
+    await userEvent.tab();
+    expect(box(1).left).toBe(25);
+    expect(box(1).right).toBe(320 - 25);
   });
 
   it('goes on past a chip that is wider than the strip', async () => {
@@ -670,6 +705,5 @@ describe('FilterBar: quick chips that do not all fit', () => {
     strip(150);
     show();
     expect(asked()).toBe('320px');
-    expect(get('quick')).toHaveClass('scroll-px-10');
   });
 });

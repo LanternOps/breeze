@@ -9,10 +9,17 @@ import type { PartId } from './partId';
 import type { QuickFilter } from './types';
 
 const SCROLL_BUTTON = 'absolute flex h-6 w-6 items-center justify-center rounded-full border bg-background shadow-sm hover:bg-muted';
-/** The fade at an end, with the button in it: `w-10`, and `scroll-px-10` for a chip that the keyboard brings into view. */
+/** The fade at an end, with the button in it: `w-10`. */
 const FADE_PX = 40;
 /** What the strip asks for at most, in pixels. */
 const MOST_ASKED = 320;
+
+/** How far the strip has to move for a chip to stand beside the fade at one end, or in the middle if it is too wide for that. */
+function shiftTo(strip: DOMRect, chip: DOMRect, end: 'left' | 'right'): number {
+  const width = chip.right - chip.left, shown = strip.right - strip.left;
+  if (width > shown - 2 * FADE_PX && width <= shown) return (chip.left + chip.right - strip.left - strip.right) / 2;
+  return end === 'left' ? chip.left - strip.left - FADE_PX : chip.right - strip.right + FADE_PX;
+}
 
 /** The one-click filters: one line that scrolls, with a fade and a button at an end that is cut off. */
 export function ChipStrip({
@@ -50,12 +57,20 @@ export function ChipStrip({
     if (!el) return;
     const strip = el.getBoundingClientRect();
     const boxes = [...el.children].map((chip) => chip.getBoundingClientRect());
-    // The first chip that the edge cuts comes to stand beside the button at the other edge.
+    // The first chip that this edge cuts comes to stand beside the button at the other one.
     const cut = direction === 1 ? boxes.find((box) => box.right > strip.right - FADE_PX) : boxes.findLast((box) => box.left < strip.left + FADE_PX);
-    const wanted = !cut ? 0 : direction === 1 ? cut.left - strip.left - FADE_PX : cut.right - strip.right + FADE_PX;
+    const wanted = cut ? shiftTo(strip, cut, direction === 1 ? 'left' : 'right') : 0;
     // One that is wider than the strip stands there already, and the strip goes on by its own width.
     const left = wanted * direction > 1 ? wanted : direction * Math.max(80, el.clientWidth * 0.8);
     el.scrollBy({ left, behavior: 'smooth' });
+  };
+  /** A browser leaves the strip where it is when the focus goes to a chip that is half in view. */
+  const showWhole = (chip: Element) => {
+    const el = ref.current;
+    if (!el) return;
+    const strip = el.getBoundingClientRect(), box = chip.getBoundingClientRect();
+    if (box.left < strip.left + FADE_PX) el.scrollLeft += shiftTo(strip, box, 'left');
+    else if (box.right > strip.right - FADE_PX) el.scrollLeft += shiftTo(strip, box, 'right');
   };
 
   return (
@@ -67,7 +82,7 @@ export function ChipStrip({
         ref={ref}
         role="group"
         aria-label={t('filterBar.quickFilters')}
-        className="no-scrollbar flex w-full items-center gap-1.5 overflow-x-auto scroll-px-10"
+        className="no-scrollbar flex w-full items-center gap-1.5 overflow-x-auto"
         data-testid={idOf('quick')}
       >
         {chips.map((chip) => {
@@ -77,7 +92,12 @@ export function ChipStrip({
               key={chip.id}
               type="button"
               aria-pressed={on}
-              onClick={() => onToggle(chip)}
+              // Not for a press: the chip would leave the finger before the click.
+              onFocus={(event) => { if (event.currentTarget.matches(':focus-visible')) showWhole(event.currentTarget); }}
+              onClick={(event) => {
+                showWhole(event.currentTarget);
+                onToggle(chip);
+              }}
               title={chip.title}
               data-testid={idOf(`quick-${chip.id}`)}
               className={`inline-flex min-h-6 shrink-0 items-center gap-1 rounded-full border px-2.5 text-xs transition-colors max-sm:min-h-10 ${
