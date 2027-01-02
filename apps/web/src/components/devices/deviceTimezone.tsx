@@ -86,9 +86,13 @@ function zoneOffset(at: number, timeZone: string): number {
 
 /** The first or the last moment of a day in the zone the rows are written in; undefined for no day. */
 export function dayBound(day: string, edge: "start" | "end", timeZone: string): string | undefined {
-  const wall = Date.parse(`${day}T${edge === "start" ? "00:00:00.000" : "23:59:59.999"}Z`);
-  if (Number.isNaN(wall)) return undefined;
-  // Twice: the first answer may lie on the other side of a clock change.
-  const guess = wall - zoneOffset(wall, timeZone);
-  return new Date(wall - zoneOffset(guess, timeZone)).toISOString();
+  const midnight = Date.parse(`${day}T00:00:00.000Z`);
+  if (Number.isNaN(midnight)) return undefined;
+  // A day ends where the next one begins: some clocks change at midnight.
+  const wall = edge === "start" ? midnight : midnight + DAY_MS;
+  // With the clock of a day before or of a day after. A midnight that is skipped is the moment of the change.
+  const before = wall - zoneOffset(wall - DAY_MS, timeZone);
+  const after = wall - zoneOffset(wall + DAY_MS, timeZone);
+  const start = [before, after].find((at) => at + zoneOffset(at, timeZone) === wall) ?? before;
+  return new Date(edge === "start" ? start : start - 1).toISOString();
 }

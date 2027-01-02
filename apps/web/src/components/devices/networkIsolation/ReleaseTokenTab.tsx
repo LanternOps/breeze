@@ -4,6 +4,7 @@ import { fetchWithAuth } from '../../../stores/auth';
 import { formatDateTime } from '../../../lib/dateTimeFormat';
 import { runAction, handleActionError } from '../../../lib/runAction';
 import { isolationRefusalCopy } from './isolationEligibility';
+import { useDeviceTimezone } from '../deviceTimezone';
 import '../../../lib/i18n';
 
 interface IssuedToken { token: string; expiresAt: string; qrCodeDataUrl: string }
@@ -22,6 +23,7 @@ function parseIssued(data: unknown): IssuedToken {
 /** The token is held in component state only, fetched by an explicit audited click, never stored. */
 export default function ReleaseTokenTab({ deviceId, isolationId, generation }: { deviceId: string; isolationId: string; generation?: number }) {
   const { t } = useTranslation('devices');
+  const timeZone = useDeviceTimezone();
   const [issued, setIssued] = useState<IssuedToken | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
@@ -91,7 +93,7 @@ export default function ReleaseTokenTab({ deviceId, isolationId, generation }: {
       </div>
       {copyState === 'error' && <p role="alert" className="text-destructive">{t('networkIsolation.tokenCopyError')}</p>}
       <img data-testid="isolation-token-qr" src={issued.qrCodeDataUrl} alt={t('networkIsolation.tokenQrAlt')} width={160} height={160} className="h-40 w-40 bg-white p-1" />
-      <p className="text-xs text-muted-foreground">{t('networkIsolation.tokenValidUntil', { date: formatDateTime(issued.expiresAt) })}</p>
+      <p className="text-xs text-muted-foreground">{t('networkIsolation.tokenValidUntil', { date: formatDateTime(issued.expiresAt, { timeZone }) })}</p>
       <p className="text-xs text-muted-foreground">{t('networkIsolation.tokenCommandHint')} <code className="font-mono">breeze-agent containment release --token &lt;token&gt;</code></p>
     </div>}
   </div>;
