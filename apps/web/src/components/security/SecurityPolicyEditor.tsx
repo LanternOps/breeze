@@ -80,7 +80,8 @@ export default function SecurityPolicyEditor({
   const { t } = useTranslation("security");
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string>();
+  // The error itself: its sentence is made when it is drawn, in the language of that moment.
+  const [error, setError] = useState<unknown>();
   const [errorKind, setErrorKind] = useState<LoadErrorKind>("none");
   const [policyName, setPolicyName] = useState("");
   const [description, setDescription] = useState("");
@@ -133,7 +134,7 @@ export default function SecurityPolicyEditor({
       // 'denied' renders AccessDenied, which supplies its own copy. Previously the
       // raw `err.message` was rendered, so a denied user was shown the literal
       // string "403 Forbidden". (#2472)
-      if (kind === "other") setError(friendlyFetchError(err));
+      if (kind === "other") setError(err);
     } finally {
       setLoading(false);
     }
@@ -184,7 +185,7 @@ export default function SecurityPolicyEditor({
       console.error("[SecurityPolicyEditor] save error:", err);
       // A save denial is not a page-level denial (the user could still read the
       // policy), so this stays an inline message rather than an AccessDenied panel.
-      setError(friendlyFetchError(err));
+      setError(err);
     } finally {
       setSaving(false);
     }
@@ -506,9 +507,9 @@ export default function SecurityPolicyEditor({
         </div>
       </div>
 
-      {error && (
+      {error !== undefined && (
         <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-center">
-          <p className="text-sm text-destructive">{error}</p>
+          <p className="text-sm text-destructive">{friendlyFetchError(error)}</p>
         </div>
       )}
 

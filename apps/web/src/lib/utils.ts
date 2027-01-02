@@ -4,6 +4,7 @@ import { i18n } from './i18n';
 import { formatNumber as formatLocaleNumber } from './i18n/format';
 import { formatDate, formatRelativeTime as formatRelative } from './dateTimeFormat';
 import { DISPLAY_ACRONYMS } from './displayAcronyms';
+import { HttpError } from './httpError';
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -41,14 +42,27 @@ export function formatSafeDate(value: string | null | undefined, fallback = '-')
   return d.toLocaleDateString();
 }
 
+/**
+ * `503`, `503 Service Unavailable`: a status line of a server error. Not a
+ * sentence that begins with a number ("500 devices could not be read").
+ */
+const SERVER_ERROR_LINE = /^5\d\d(?: (?:[A-Z].*|.{0,16}))?$/;
+
+/**
+ * The sentence for a failed load, in the language of this moment. A page keeps
+ * the error in its state and calls this when it draws: an error can arrive
+ * before the language does.
+ */
 export function friendlyFetchError(err: unknown): string {
   if (!(err instanceof Error)) return i18n.t('common:loadErrors.unexpected');
   const msg = err.message;
+  const status = err instanceof HttpError ? err.status : null;
+  const is = (code: number) => (status === null ? msg.startsWith(String(code)) : status === code);
   if (msg === 'Failed to fetch' || msg.includes('NetworkError')) return i18n.t('common:loadErrors.network');
-  if (msg.startsWith('401')) return i18n.t('common:loadErrors.sessionExpired');
-  if (msg.startsWith('403')) return i18n.t('common:loadErrors.forbidden');
-  if (msg.startsWith('429')) return i18n.t('common:loadErrors.tooManyRequests');
-  if (msg.startsWith('5') && msg.length <= 20) return i18n.t('common:loadErrors.server');
+  if (is(401)) return i18n.t('common:loadErrors.sessionExpired');
+  if (is(403)) return i18n.t('common:loadErrors.forbidden');
+  if (is(429)) return i18n.t('common:loadErrors.tooManyRequests');
+  if (status === null ? SERVER_ERROR_LINE.test(msg) : status >= 500) return i18n.t('common:loadErrors.server');
   if (msg.includes('Unexpected token') || msg.includes('JSON')) return i18n.t('common:loadErrors.invalidResponse');
   return msg;
 }
