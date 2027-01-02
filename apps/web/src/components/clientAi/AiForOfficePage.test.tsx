@@ -30,12 +30,14 @@ vi.mock('./TemplatesTab', () => ({ default: () => <div data-testid="stub-templat
 const grants = vi.hoisted(() => ({
   current: undefined as { resource: string; action: string }[] | undefined,
 }));
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', async (original) => ({
+  ...(await original<typeof import('../../stores/auth')>()),
   useAuthStore: (selector: (s: { user: { permissions?: { resource: string; action: string }[] } }) => unknown) =>
     selector({ user: { permissions: grants.current } }),
 }));
 
 import AiForOfficePage, { getStateFromHash } from './AiForOfficePage';
+import { orgSwitchKeptHash } from '@/lib/orgSwitch';
 
 it.each([
   ['orgs&orgs.sort=cost.desc', { tab: 'orgs' }],
@@ -46,6 +48,24 @@ it.each([
   ['policy/ORG-1&x=1', { tab: 'policy', orgId: 'ORG-1' }],
 ])('a link that also names the order or page of a list (#%s) opens its tab', (hash, state) => {
   expect(getStateFromHash(hash)).toEqual(state);
+});
+
+describe('another organization picked at the top', () => {
+  it.each([
+    ['#sessions', 'sessions'],
+    ['#templates&templates.q=budget', 'templates'],
+    ['#usage', 'usage'],
+    ['#sessions/s-1&sessions.page=2', 'sessions'],
+    ['#policy/ORG-1', 'orgs'],
+    ['', 'orgs'],
+  ])('keeps the tab of %s, and nothing of the organization before', (hash, kept) => {
+    grants.current = [{ resource: 'client_ai_templates', action: 'read' }];
+    window.history.replaceState(null, '', `/ai-for-office${hash}`);
+    const { unmount } = render(<AiForOfficePage />);
+    expect(orgSwitchKeptHash()).toBe(kept);
+    unmount();
+    expect(orgSwitchKeptHash()).toBeNull();
+  });
 });
 
 describe('AiForOfficePage', () => {
