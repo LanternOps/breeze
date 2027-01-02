@@ -38,10 +38,12 @@ const SHORT_PURPOSE = 120;
 
 const getRowId = (request: TrustAccessRequestItem) => request.id;
 
+export const canDeny = (r: TrustAccessRequestItem) => r.status === 'pending_approval' || r.status === 'pending_verification';
+
 /** Which actions the server takes for a request in this state. */
 const OFFERED: Record<TrustAccessVerb, (r: TrustAccessRequestItem) => boolean> = {
   approve: (r) => r.status === 'pending_approval',
-  deny: (r) => r.status === 'pending_approval' || r.status === 'pending_verification',
+  deny: canDeny,
   resend: (r) => r.status === 'approved' && !r.expired,
   revoke: (r) => r.status === 'approved' && !r.expired,
 };
@@ -125,11 +127,13 @@ export interface TrustAccessRequestListProps {
   /** The request an action is being sent for. */
   acting: string | null;
   onAct(verb: TrustAccessVerb, request: TrustAccessRequestItem): void;
+  /** The rows of each read. `covers` says whether all requests with a status are among them. */
+  onRead(requests: TrustAccessRequestItem[], covers: (status: TrustAccessRequestStatus) => boolean): void;
   /** A new number reads the page on screen again. */
   refreshToken: number;
 }
 
-export default function TrustAccessRequestList({ orgId, orgFetch, canWrite, acting, onAct, refreshToken }: TrustAccessRequestListProps) {
+export default function TrustAccessRequestList({ orgId, orgFetch, canWrite, acting, onAct, onRead, refreshToken }: TrustAccessRequestListProps) {
   const { t } = useTranslation('organizations');
   const supports = useMemo(() => oneValuePerField({ status: STATUSES }, t('orgRecord.trust.access.oneStatus')), [t]);
   const fields = useMemo(() => trustAccessFilterFields(t), [t]);
@@ -169,12 +173,16 @@ export default function TrustAccessRequestList({ orgId, orgFetch, canWrite, acti
         const offset = (lastPage(total, query.limit) - 1) * query.limit;
         ({ requests, total } = await pageTrustAccessRequests(orgFetch, orgId, { ...query, offset }, signal));
       }
-      if (!signal.aborted) byId.current = new Map(requests.map((r) => [r.id, r]));
+      if (!signal.aborted) {
+        byId.current = new Map(requests.map((r) => [r.id, r]));
+        const whole = !query.search && requests.length === total;
+        onRead(requests, (status) => whole && (!query.status || query.status === status));
+      }
       return { rows: requests, total };
     } catch (err) {
       throw loadErrorFromThrown(err);
     }
-  }, [orgFetch, orgId]);
+  }, [orgFetch, orgId, onRead]);
 
   const columns = useMemo(() => requestColumns(t), [t]);
   const actions = canWrite ? VERBS.map((verb): ObjectAction<TrustAccessRequestItem, TrustAccessRequestPageQuery> => ({
