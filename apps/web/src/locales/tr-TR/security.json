@@ -2670,7 +2670,7 @@
   },
   "cisHardeningCisRemediationsTab": {
     "title": "Düzeltmeler",
-    "searchPlaceholder": "Kontrol, cihaz veya taban çizgisi arayın...",
+    "searchPlaceholder": "Kontrol, cihaz, taban çizgisi ara",
     "tooltip": "Başarısız CIS kontrolleri için otomatik düzeltmeler. Hedef cihazda yürütülmeden önce her birinin onaylanması gerekir.",
     "filters": {
       "allStatuses": "Tüm durumlar",

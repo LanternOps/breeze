@@ -2670,7 +2670,7 @@
   },
   "cisHardeningCisRemediationsTab": {
     "title": "Remediaciones",
-    "searchPlaceholder": "Buscar comprobación, dispositivo o línea de base...",
+    "searchPlaceholder": "Comprobación, dispositivo o base",
     "tooltip": "Correcciones automatizadas para comprobaciones fallidas de CIS. Cada uno debe aprobarse antes de su ejecución en el dispositivo de destino.",
     "filters": {
       "allStatuses": "Todos los estados",

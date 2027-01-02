@@ -2670,7 +2670,7 @@
   },
   "cisHardeningCisRemediationsTab": {
     "title": "Réhabilitations",
-    "searchPlaceholder": "Rechercher un contrôle, un appareil ou une référence CIS...",
+    "searchPlaceholder": "Contrôle, appareil ou référence",
     "tooltip": "Corrections automatisées pour les échecs des vérifications CIS. Chacun doit être approuvé avant l’exécution sur l’appareil cible.",
     "filters": {
       "allStatuses": "Tous les statuts",

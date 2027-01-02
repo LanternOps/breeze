@@ -10,13 +10,15 @@ import type { FilterValues } from '@/lib/useListUrlState';
 import type { CisList } from './useCisList';
 
 /** The search box of a CIS list. `scope` says what it looks in. */
-export function CisListSearch({ list, scope, testId }: {
+export function CisListSearch({ list, scope, className, testId }: {
   list: { view: Pick<CisList<unknown, FilterValues>['view'], 'search' | 'setSearch'> };
   scope: string;
   testId: string;
+  /** Another width, for a hint that the usual one cuts. */
+  className?: string;
 }): JSX.Element {
   return (
-    <SearchBox framed value={list.view.search} onChange={list.view.setSearch} scope={scope} testId={`${testId}-search`} />
+    <SearchBox framed value={list.view.search} onChange={list.view.setSearch} scope={scope} className={className} testId={`${testId}-search`} />
   );
 }
 

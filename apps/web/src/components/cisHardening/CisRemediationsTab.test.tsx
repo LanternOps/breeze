@@ -1,5 +1,7 @@
 import '@/lib/i18n';
-import { render, screen } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/stores/auth', () => ({
@@ -20,6 +22,19 @@ describe('CisRemediationsTab status filter select accessible name (#7156)', () =
   it('gives the status filter select a real accessible name', async () => {
     render(<CisRemediationsTab refreshKey={0} />);
     expect(await screen.findByRole('combobox', { name: 'Status' })).toBeInTheDocument();
+  });
+});
+
+describe('the search box of the CIS remediations', () => {
+  it('is wider than the usual one, so that its hint is read whole', async () => {
+    render(<CisRemediationsTab refreshKey={0} />);
+    expect((await screen.findByTestId('cis-remediations-search')).closest('label')).toHaveClass('sm:w-80');
+  });
+
+  // Measured in a browser: 36 letters fit into the field at 360 px, and into 20rem from `sm` up.
+  it.each(['en', 'de-DE', 'es-419', 'fr-CA', 'fr-FR', 'it-IT', 'pt-BR', 'tr-TR'])('has a hint that fits on a phone: %s', (language) => {
+    const file = JSON.parse(readFileSync(join(__dirname, '../../locales', language, 'security.json'), 'utf8'));
+    expect(file.cisHardeningCisRemediationsTab.searchPlaceholder.length).toBeLessThanOrEqual(36);
   });
 });
 

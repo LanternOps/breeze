@@ -185,7 +185,7 @@ export default function CisRemediationsTab({ refreshKey, onMutate }: CisRemediat
       </div>
 
       <div className="mt-4 flex">
-        <CisListSearch list={list} scope={t('cisHardeningCisRemediationsTab.searchPlaceholder')} testId="cis-remediations" />
+        <CisListSearch list={list} scope={t('cisHardeningCisRemediationsTab.searchPlaceholder')} className="sm:w-80" testId="cis-remediations" />
       </div>
 
       <span role="status" aria-live="polite" className="sr-only">{selection.announcement}</span>

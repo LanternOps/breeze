@@ -2670,7 +2670,7 @@
   },
   "cisHardeningCisRemediationsTab": {
     "title": "Abhilfemaßnahmen",
-    "searchPlaceholder": "Prüfung, Gerät oder Baseline suchen...",
+    "searchPlaceholder": "Prüfung, Gerät, Baseline suchen",
     "tooltip": "Automatisierte Korrekturen für fehlgeschlagene CIS-Prüfungen. Jedes muss vor der Ausführung auf dem Zielgerät genehmigt werden.",
     "filters": {
       "allStatuses": "Alle Status",

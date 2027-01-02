@@ -2670,7 +2670,7 @@
   },
   "cisHardeningCisRemediationsTab": {
     "title": "Remediation",
-    "searchPlaceholder": "Cerca controllo, dispositivo o baseline...",
+    "searchPlaceholder": "Controllo, dispositivo o baseline",
     "tooltip": "Correzioni automatiche per controlli CIS falliti. Ognuna deve essere approvata prima dell'esecuzione sul dispositivo di destinazione.",
     "filters": {
       "allStatuses": "Tutti gli stati",
