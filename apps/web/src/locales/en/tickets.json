@@ -201,7 +201,8 @@
       "answered": "{{name}} answered at {{time}}.",
       "answeredUnnamed": "Somebody answered at {{time}}.",
       "status": "The status is now {{status}}.",
-      "held": "The reply was not sent yet. Press Send again to send it."
+      "held": "The reply was not sent yet. Press Send again to send it.",
+      "customerWrote": "The customer wrote at {{time}}."
     }
   },
   "ticketFeed": {

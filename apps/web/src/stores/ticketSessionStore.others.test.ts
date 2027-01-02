@@ -53,6 +53,7 @@ describe('readOthers()', () => {
     expect(state().othersNews.t1).toEqual({ answer: { name: 'Sam', at: '2026-06-15T08:30:00.000Z' } });
     expect(reload).toHaveBeenCalledTimes(1);
     // The same news again is no news: nothing is drawn or read again.
+    state().noteThreadShown('t1', ticket([comment({ id: 'c-1' }), comment()]));
     const said = state().othersNews.t1;
     await state().readOthers('t1');
     expect(state().othersNews.t1).toBe(said);

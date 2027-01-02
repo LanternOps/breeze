@@ -183,8 +183,8 @@ const localKey = () => `${Date.now().toString(36)}-${(localKeys++).toString(36)}
 const files = new Map<string, File>();
 /** The checks after a lost answer, by the key of their send. */
 const sendChecks = new Map<string, OutcomeCheck<unknown>>();
-/** Per ticket with text: how it was when the person began to write, and how it was read last. */
-const writing = new Map<string, { base: WritingBase; last?: TicketDetail }>();
+/** Per ticket with text: how it was when the person began to write, and how it was read last. `held`: news held Send once. */
+const writing = new Map<string, { base: WritingBase; last?: TicketDetail; held?: boolean }>();
 /** Messages of a ticket that got no answer and were not found. The server can store one after the last look. */
 const unsettled = new Map<string, LostMessage[]>();
 /** The reply boxes on screen. */
@@ -453,8 +453,8 @@ export const useTicketSessionStore = create<Session>((set, get) => ({
       const read = await readForCheck<TicketDetail>(`/tickets/${ticketId}`);
       // Sent, or the text was taken back: nothing is being written any more.
       if (!mine || writing.get(ticketId) !== mine || owner !== generation) return read;
-      if (!noteRead(ticketId, read.data)) return read;
-      // The conversation shows what the line speaks of.
+      noteRead(ticketId, read.data);
+      if (!hasUnshown(read.data)) return read;
       if (page?.ticketId === ticketId) void reloadPage(page.reload);
       else if (get().carried?.ticketId === ticketId) void get().refresh();
       return read;
@@ -625,17 +625,25 @@ function shownTicket(ticketId: string): TicketDetail | undefined {
 const knownComments = (ticketId: string): ReadonlySet<string> => baseOf(shownTicket(ticketId)).ids ?? new Set();
 
 /** The ticket was read: says what others did since the person began to write. True when that is new. */
-function noteRead(ticketId: string, ticket: TicketDetail): boolean {
+function noteRead(ticketId: string, ticket: TicketDetail): void {
   readAt.set(ticketId, Date.now());
   const mine = writing.get(ticketId);
   const userId = useAuthStore.getState().user?.id;
-  if (!mine || !userId) return false;
+  if (!mine || !userId) return;
   mine.last = ticket;
-  if (!mine.base.ids) { mine.base = baseOf(ticket); return false; }
+  if (!mine.base.ids) { mine.base = baseOf(ticket); return; }
   const news = newsSince(mine.base, ticket, userId, isCustomerReply);
-  if (sameNews(news, getState().othersNews[ticketId])) return false;
+  if (sameNews(news, getState().othersNews[ticketId])) return;
   setState({ othersNews: { ...getState().othersNews, [ticketId]: news } });
-  return news !== undefined;
+}
+
+/** Comments that the conversation on screen does not have yet. Without a conversation there is none to bring up to date. */
+function hasUnshown(ticket: TicketDetail): boolean {
+  const { carried, thread } = getState();
+  const shown = page?.ticketId === ticket.id ? page.ticket : carried?.ticketId === ticket.id ? thread.ticket : undefined;
+  if (!shown) return false;
+  const ids = new Set((shown.comments ?? []).map(comment => comment.id));
+  return !!ticket.comments?.some(comment => !ids.has(comment.id));
 }
 
 /**
@@ -653,7 +661,12 @@ async function lookBeforeSend(ticketId: string, earlier: LostMessage | undefined
   const read = await Promise.race([getState().readOthers(ticketId), late]).finally(() => clearTimeout(timer));
   if (earlier && read && wasStored(earlier, read)) return 'sent';
   const now = getState().othersNews[ticketId];
-  return stale && now !== undefined && !sameNews(before, now) ? 'others' : undefined;
+  const mine = writing.get(ticketId);
+  if (!stale || !mine || !now || sameNews(before, now)) return undefined;
+  // A customer who goes on writing does not hold the same reply again; another answer does.
+  if (mine.held && sameNews(before && { answer: before.answer }, { answer: now.answer })) return undefined;
+  mine.held = true;
+  return 'others';
 }
 
 async function reloadPage(reload: () => void) {
