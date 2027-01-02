@@ -368,26 +368,22 @@ func TestSendTerminalOutput_PlainTextWhenCapabilityAbsent(t *testing.T) {
 		t.Fatalf("SendTerminalOutput error: %v", err)
 	}
 
-	select {
-	case data := <-c.sendChan:
-		var parsed map[string]any
-		if err := json.Unmarshal(data, &parsed); err != nil {
-			t.Fatalf("unmarshal error: %v", err)
-		}
-		if parsed["type"] != "terminal_output" {
-			t.Fatalf("type = %v, want terminal_output", parsed["type"])
-		}
-		if parsed["sessionId"] != "sess-term-1" {
-			t.Fatalf("sessionId = %v, want sess-term-1", parsed["sessionId"])
-		}
-		if _, ok := parsed["encoding"]; ok {
-			t.Fatalf("encoding = %v, want field omitted", parsed["encoding"])
-		}
-		if parsed["data"] != "$ whoami\nroot\n" {
-			t.Fatalf("data = %v, want plain terminal output", parsed["data"])
-		}
-	default:
-		t.Fatal("expected data in sendChan")
+	out, _ := c.nextOutbound(nil, new(turns))
+	var parsed map[string]any
+	if err := json.Unmarshal(out.text, &parsed); err != nil {
+		t.Fatalf("unmarshal error: %v", err)
+	}
+	if parsed["type"] != "terminal_output" {
+		t.Fatalf("type = %v, want terminal_output", parsed["type"])
+	}
+	if parsed["sessionId"] != "sess-term-1" {
+		t.Fatalf("sessionId = %v, want sess-term-1", parsed["sessionId"])
+	}
+	if _, ok := parsed["encoding"]; ok {
+		t.Fatalf("encoding = %v, want field omitted", parsed["encoding"])
+	}
+	if parsed["data"] != "$ whoami\nroot\n" {
+		t.Fatalf("data = %v, want plain terminal output", parsed["data"])
 	}
 }
 
@@ -400,29 +396,21 @@ func TestSendTerminalOutput_Base64WhenCapabilityEnabled(t *testing.T) {
 		t.Fatalf("SendTerminalOutput error: %v", err)
 	}
 
-	select {
-	case data := <-c.sendChan:
-		var parsed map[string]any
-		if err := json.Unmarshal(data, &parsed); err != nil {
-			t.Fatalf("unmarshal error: %v", err)
-		}
-		if parsed["encoding"] != "base64" {
-			t.Fatalf("encoding = %v, want base64", parsed["encoding"])
-		}
-		if parsed["data"] != "JCB3aG9hbWkKcm9vdAo=" {
-			t.Fatalf("data = %v, want base64 terminal output", parsed["data"])
-		}
-	default:
-		t.Fatal("expected data in sendChan")
+	out, _ := c.nextOutbound(nil, new(turns))
+	var parsed map[string]any
+	if err := json.Unmarshal(out.text, &parsed); err != nil {
+		t.Fatalf("unmarshal error: %v", err)
+	}
+	if parsed["encoding"] != "base64" {
+		t.Fatalf("encoding = %v, want base64", parsed["encoding"])
+	}
+	if parsed["data"] != "JCB3aG9hbWkKcm9vdAo=" {
+		t.Fatalf("data = %v, want base64 terminal output", parsed["data"])
 	}
 }
 
 func TestSendTerminalOutput_ClientStopped(t *testing.T) {
 	c := newTestClient("http://localhost", noopHandler)
-	// Fill the send channel so the select can only choose the done case
-	for i := 0; i < cap(c.sendChan); i++ {
-		c.sendChan <- []byte("filler")
-	}
 	close(c.done)
 
 	err := c.SendTerminalOutput("sess-1", []byte("data"))
@@ -430,25 +418,6 @@ func TestSendTerminalOutput_ClientStopped(t *testing.T) {
 		t.Fatal("expected error when client is stopped")
 	}
 	if !strings.Contains(err.Error(), "client is stopped") {
-		t.Fatalf("unexpected error: %v", err)
-	}
-}
-
-func TestSendTerminalOutput_ChannelFull(t *testing.T) {
-	c := newTestClient("http://localhost", noopHandler)
-	oldTimeout := terminalOutputEnqueueTimeout
-	terminalOutputEnqueueTimeout = 10 * time.Millisecond
-	defer func() { terminalOutputEnqueueTimeout = oldTimeout }()
-
-	for i := 0; i < cap(c.sendChan); i++ {
-		c.sendChan <- []byte("filler")
-	}
-
-	err := c.SendTerminalOutput("sess-1", []byte("data"))
-	if err == nil {
-		t.Fatal("expected error when send channel is full")
-	}
-	if !strings.Contains(err.Error(), "timed out waiting for terminal output queue") {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
@@ -505,13 +474,8 @@ func TestSendMethods_ErrorCases(t *testing.T) {
 			wantErr: "client is stopped",
 		},
 		{
-			name: "SendTerminalOutput_stopped",
-			setup: func(c *Client) {
-				for i := 0; i < cap(c.sendChan); i++ {
-					c.sendChan <- []byte("x")
-				}
-				close(c.done)
-			},
+			name:  "SendTerminalOutput_stopped",
+			setup: func(c *Client) { close(c.done) },
 			send: func(c *Client) error {
 				return c.SendTerminalOutput("sess", []byte("data"))
 			},

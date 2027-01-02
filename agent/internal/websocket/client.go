@@ -3,7 +3,6 @@ package websocket
 import (
 	"context"
 	"crypto/tls"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -51,8 +50,6 @@ const (
 )
 
 const capabilityTerminalOutputBase64 = "terminal_output_base64"
-
-var terminalOutputEnqueueTimeout = 5 * time.Second
 
 // Config holds WebSocket client configuration
 type Config struct {
@@ -193,6 +190,7 @@ type Client struct {
 	// them onto the fresh connection, so a plain WS blip loses nothing.
 	resultChan      chan outboundResult
 	binaryFrameChan chan []byte
+	terminals       *terminalLane
 	// orderedCmdChan carries order-sensitive interactive commands (terminal
 	// input/resize/lifecycle) to a single consumer goroutine. Dispatching every
 	// command on its own goroutine (`go processCommand`) is fine for
@@ -500,6 +498,7 @@ func New(cfg *Config, handler CommandHandler) *Client {
 		boundChan:       make(chan boundFrame, 2+ReconcileRequestsPerWindow),
 		resultChan:      make(chan outboundResult, 256),
 		binaryFrameChan: make(chan []byte, 30),
+		terminals:       newTerminalLane(),
 		orderedCmdChan:  make(chan Command, 512),
 		resends:         newSentResultTracker(),
 	}
@@ -852,6 +851,7 @@ func (c *Client) reconnectLoop() {
 			c.writerExited = writerDone
 			conn := c.conn
 			c.connMu.Unlock()
+			c.terminals.setOffline(time.Time{})
 			go c.writePump(pumpDone, writerDone)
 			go c.pingPump(conn, pumpDone, writerDone)
 			readErr := c.readPump()
@@ -863,6 +863,7 @@ func (c *Client) reconnectLoop() {
 			}
 			<-writerDone
 			c.closeCurrentConn(false)
+			c.terminals.setOffline(time.Now())
 			lasted := wsClock.Now().Sub(connStart)
 
 			if c.stopped() {
@@ -1744,38 +1745,6 @@ func (c *Client) SendBackupProgress(commandID string, event any) error {
 		return fmt.Errorf("client is stopped")
 	default:
 		return fmt.Errorf("send channel full, dropping progress")
-	}
-}
-
-// SendTerminalOutput sends terminal output data to the server.
-// When the server advertises terminal_output_base64 in its connected handshake,
-// output is base64-encoded so non-UTF-8 console bytes are not corrupted by JSON.
-func (c *Client) SendTerminalOutput(sessionId string, data []byte) error {
-	msg := map[string]any{
-		"type":      "terminal_output",
-		"sessionId": sessionId,
-	}
-	if c.terminalOutputBase64Enabled() {
-		msg["data"] = base64.StdEncoding.EncodeToString(data)
-		msg["encoding"] = "base64"
-	} else {
-		msg["data"] = string(data)
-	}
-	msgBytes, err := json.Marshal(msg)
-	if err != nil {
-		return fmt.Errorf("failed to marshal terminal output: %w", err)
-	}
-
-	timer := time.NewTimer(terminalOutputEnqueueTimeout)
-	defer timer.Stop()
-
-	select {
-	case c.sendChan <- msgBytes:
-		return nil
-	case <-c.done:
-		return fmt.Errorf("client is stopped")
-	case <-timer.C:
-		return fmt.Errorf("timed out waiting for terminal output queue")
 	}
 }
 
