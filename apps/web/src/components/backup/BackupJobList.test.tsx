@@ -845,6 +845,29 @@ describe('BackupJobList', () => {
     expect(badge.getAttribute('title')).toContain('4');
   });
 
+  it('groups the digits of the files done so far (SB21)', async () => {
+    fetchMock.mockImplementation(async () => makeJsonResponse({ data: [runningJob({ fileCount: 12000, totalFiles: 1843211 })] }));
+    render(<BackupJobList />);
+    expect(await screen.findByText('12,000 / 1,843,211 files')).toBeTruthy();
+  });
+
+  it.each([
+    ['a number, with its digits grouped', 12000, '12,000'],
+    ['0 when the agent reported 0', 0, '0'],
+    ['that no number was reported', null, '\u2014Not reported'],
+  ])('shows in the details of a job %s (SB21)', async (_name, fileCount, text) => {
+    const job = {
+      id: 'job-1', type: 'file', deviceId: 'device-1', configId: 'config-1', deviceName: 'Alpha Workstation', configName: 'Nightly',
+      status: 'completed', startedAt: '2026-04-01T18:00:00.000Z', completedAt: '2026-04-01T18:02:00.000Z',
+      createdAt: '2026-04-01T17:59:00.000Z', updatedAt: '2026-04-01T18:03:00.000Z', totalSize: 10, fileCount, errorCount: 0, errorLog: null,
+    };
+    fetchMock.mockImplementation(async (input) => makeJsonResponse(String(input) === '/backup/jobs' ? { data: [job] } : job));
+    render(<BackupJobList />);
+    await screen.findByText('Alpha Workstation');
+    await viewDetails('Alpha Workstation');
+    expect((await screen.findByText('Files')).nextElementSibling?.textContent).toBe(text);
+  });
+
   it('renders a legacy running job with null progress fields without NaN or Infinity', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-04-01T00:01:00.000Z'));
