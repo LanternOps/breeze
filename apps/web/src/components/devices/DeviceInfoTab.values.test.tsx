@@ -1,7 +1,7 @@
 // What the Details tab shows for a stored value.
-import '@/lib/i18n';
+import { i18n, loadLocale } from '@/lib/i18n';
 
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import DeviceInfoTab from './DeviceInfoTab';
@@ -32,8 +32,9 @@ beforeEach(() => {
     return Response.json({}, { status: 404 });
   });
 });
-afterEach(() => {
+afterEach(async () => {
   process.env.TZ = zone;
+  await act(async () => { await i18n.changeLanguage('en'); });
 });
 
 describe('a custom field of the type date', () => {
@@ -42,5 +43,21 @@ describe('a custom field of the type date', () => {
     expect(new Date(2027, 2, 4).toISOString()).toMatch(tz === 'Asia/Tokyo' ? /^2027-03-03T15/ : tz === 'UTC' ? /T00/ : /T05/);
     render(<DeviceInfoTab deviceId={ID} />);
     expect(await screen.findByTestId('device-custom-field-value-audited')).toHaveTextContent(/^3\/4\/2027$/);
+  });
+});
+
+describe('the cores and threads', () => {
+  it.each([
+    ['en', { cpuCores: 8, cpuThreads: 16 }, '8 cores / 16 threads'],
+    ['en', { cpuCores: 1, cpuThreads: 1 }, '1 core / 1 thread'],
+    ['en', { cpuCores: 4, cpuThreads: null }, '4 cores'],
+    ['de-DE', { cpuCores: 8, cpuThreads: 16 }, '8 Kerne / 16 Threads'],
+    ['es-419', { cpuCores: 8, cpuThreads: 16 }, '8 núcleos / 16 hilos'],
+  ] as const)('are said in the language of the page: %s %j', async (language, given, words) => {
+    hardware = given;
+    await loadLocale(language);
+    await act(async () => { await i18n.changeLanguage(language); });
+    render(<DeviceInfoTab deviceId={ID} />);
+    expect(await screen.findByText(words)).toBeInTheDocument();
   });
 });

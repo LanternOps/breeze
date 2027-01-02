@@ -1321,7 +1321,10 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
           label={t("deviceInfoTab.coresThreads")}
           value={
             hw?.cpuCores
-              ? `${hw.cpuCores} cores${hw.cpuThreads ? ` / ${hw.cpuThreads} threads` : ""}`
+              ? [
+                  t("deviceInfoTab.coreCount", { count: hw.cpuCores }),
+                  hw.cpuThreads ? t("deviceInfoTab.threadCount", { count: hw.cpuThreads }) : null,
+                ].filter(Boolean).join(" / ")
               : t("deviceInfoTab.text")
           }
         />
