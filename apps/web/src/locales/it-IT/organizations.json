@@ -144,7 +144,8 @@
       }
     },
     "archived": {
-      "banner": "Questa organizzazione è archiviata ed è di sola lettura. Ripristinala per apportare modifiche."
+      "banner": "Questa organizzazione è archiviata ed è di sola lettura. Ripristinala per apportare modifiche.",
+      "bannerReadOnly": "Questa organizzazione è archiviata ed è di sola lettura."
     },
     "lifecycle": {
       "inaccessible": "Questa organizzazione è {{status}}, quindi i suoi dati in tempo reale non sono disponibili. Puoi comunque vederla nell'elenco delle organizzazioni.",

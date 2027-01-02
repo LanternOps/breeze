@@ -144,7 +144,8 @@
       }
     },
     "archived": {
-      "banner": "Esta organização está arquivada e é somente leitura. Restaure-a para fazer alterações."
+      "banner": "Esta organização está arquivada e é somente leitura. Restaure-a para fazer alterações.",
+      "bannerReadOnly": "Esta organização está arquivada e é somente leitura."
     },
     "lifecycle": {
       "inaccessible": "Esta organização está {{status}}, portanto seus dados ao vivo não estão disponíveis. Você ainda pode vê-la na lista de organizações.",
