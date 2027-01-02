@@ -89,14 +89,16 @@ describe('OrganizationsBoardPage — Archived filter', () => {
     expect(screen.getByTestId('org-board-filter-archived')).toHaveTextContent('Archived (1)');
   });
 
-  it('renders the badge and purge countdown; a draining org reads Archiving…', async () => {
+  it('renders the badge and purge countdown; an organization that is still being archived reads Archived too, as on its record', async () => {
     mockBoardApi(fetchMock, { archivedOrgs: [ARCHIVED_ORG, DRAINING_ORG] });
     render(<OrganizationsBoardPage />);
     await settle();
     await openArchived();
     expect(row(ARCHIVED_ORG.id).getByTestId('org-board-archived-badge')).toHaveTextContent('Archived');
     expect(row(ARCHIVED_ORG.id).getByTestId('org-board-archived-purge')).toHaveTextContent('Purges in 30 days');
-    expect(row(DRAINING_ORG.id).getByTestId('org-board-archived-badge')).toHaveTextContent('Archiving…');
+    expect(row(DRAINING_ORG.id).getByTestId('org-board-archived-badge')).toHaveTextContent(/^Archived$/);
+    expect(row(DRAINING_ORG.id).getByTestId('org-board-archived-badge').className).toBe(row(ARCHIVED_ORG.id).getByTestId('org-board-archived-badge').className);
+    expect(row(DRAINING_ORG.id).queryByText('Offboarding')).toBeNull();
     expect(row(DRAINING_ORG.id).getByTestId('org-board-archived-purge')).toHaveTextContent('Kept indefinitely');
     expect(desktop().queryByTestId('org-board-drag-handle')).not.toBeInTheDocument();
   });
