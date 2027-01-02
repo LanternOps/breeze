@@ -380,7 +380,9 @@
     },
     "noCards": {
       "title": "Nada no painel para a sua função",
-      "description": "Os cartões exigem permissões que a sua função não tem. Você pode abrir estas páginas:"
+      "description": "Os cartões exigem permissões que a sua função não tem. Você pode abrir estas páginas:",
+      "titleBesideTickets": "Nada mais no painel para a sua função",
+      "descriptionBesideTickets": "Os outros cartões exigem permissões que a sua função não tem. Você pode abrir estas páginas:"
     },
     "fleetStatus": {
       "title": "Status da frota",

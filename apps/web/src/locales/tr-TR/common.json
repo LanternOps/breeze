@@ -380,7 +380,9 @@
     },
     "noCards": {
       "title": "Kontrol panelinde rolünüze uygun bir şey yok",
-      "description": "Buradaki kartlar, rolünüzde olmayan izinler gerektirir. Şu sayfaları açabilirsiniz:"
+      "description": "Buradaki kartlar, rolünüzde olmayan izinler gerektirir. Şu sayfaları açabilirsiniz:",
+      "titleBesideTickets": "Kontrol panelinde rolünüze uygun başka bir şey yok",
+      "descriptionBesideTickets": "Diğer kartlar, rolünüzde olmayan izinler gerektirir. Şu sayfaları açabilirsiniz:"
     },
     "fleetStatus": {
       "title": "Filo Durumu",

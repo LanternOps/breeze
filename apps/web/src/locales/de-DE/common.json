@@ -380,7 +380,9 @@
     },
     "noCards": {
       "title": "Für Ihre Rolle gibt es auf dem Dashboard nichts",
-      "description": "Die Karten erfordern Berechtigungen, die Ihre Rolle nicht hat. Diese Seiten können Sie öffnen:"
+      "description": "Die Karten erfordern Berechtigungen, die Ihre Rolle nicht hat. Diese Seiten können Sie öffnen:",
+      "titleBesideTickets": "Sonst gibt es für Ihre Rolle auf dem Dashboard nichts",
+      "descriptionBesideTickets": "Die übrigen Karten erfordern Berechtigungen, die Ihre Rolle nicht hat. Diese Seiten können Sie öffnen:"
     },
     "fleetStatus": {
       "title": "Status des Gerätebestands",

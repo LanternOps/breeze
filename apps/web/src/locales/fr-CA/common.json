@@ -380,7 +380,9 @@
     },
     "noCards": {
       "title": "Rien sur le tableau de bord pour votre rôle",
-      "description": "Ses cartes nécessitent des autorisations que votre rôle n’a pas. Vous pouvez ouvrir ces pages :"
+      "description": "Ses cartes nécessitent des autorisations que votre rôle n’a pas. Vous pouvez ouvrir ces pages :",
+      "titleBesideTickets": "Rien d’autre sur le tableau de bord pour votre rôle",
+      "descriptionBesideTickets": "Les autres cartes nécessitent des autorisations que votre rôle n’a pas. Vous pouvez ouvrir ces pages :"
     },
     "fleetStatus": {
       "title": "Statut de la flotte",
