@@ -284,7 +284,9 @@ export function DiscoveredToolsTable({
           aria-label={t('tools.tierFor', { name: tool.qualifiedName })}
           aria-describedby={unsavedChoice !== null || wasDropped ? noteId : undefined}
           aria-disabled={isSaving || undefined}
-          className="h-8 min-w-0 max-w-full rounded-md border bg-background px-1.5 text-sm"
+          // In a row it is as wide as its longest choice (460 px in German) and lay under the switch: its text is cut there.
+          title={surface === 'row' ? t(/* i18n-dynamic */ `tools.tier${unsavedChoice ?? tool.tier}`) : undefined}
+          className={cn('h-8 min-w-0 max-w-full rounded-md border bg-background px-1.5 text-sm', surface === 'row' && 'w-30 xl:w-36')}
           value={unsavedChoice ?? tool.tier}
           disabled={!canChange || tool.removedAt !== null}
           onChange={(e) => {
@@ -373,17 +375,23 @@ export function DiscoveredToolsTable({
     );
   };
 
+  const offersTest = (tool: ToolSourceToolDto) => mayTest && tool.tier === 1 && !isUnusable(tool);
+  // The test route takes the tools that the assistant can call: enabled, and of an active source.
+  const testOffReason = (tool: ToolSourceToolDto) =>
+    !sourceActive ? t('tools.testSourceInactive') : !tool.enabled ? t('tools.testOnlyEnabled') : null;
+
   const testButton = (tool: ToolSourceToolDto, surface: 'row' | 'card' = 'row') => {
-    if (!mayTest || tool.tier !== 1 || isUnusable(tool)) return null;
-    // The test route takes the tools that the assistant can call: enabled, and of an active source.
-    const offReason = !sourceActive ? t('tools.testSourceInactive') : !tool.enabled ? t('tools.testOnlyEnabled') : null;
+    if (!offersTest(tool)) return null;
+    const offReason = testOffReason(tool);
     return (
       <button
         type="button"
         data-testid={`tool-${surface}-${tool.id}-test`}
         aria-label={t('tools.testFor', { name: tool.qualifiedName })}
         aria-disabled={offReason !== null || undefined}
-        title={offReason ?? undefined}
+        // A phone has no title to point at: a card says it in words below.
+        title={surface === 'row' ? offReason ?? undefined : undefined}
+        aria-describedby={surface === 'card' && offReason !== null ? `${baseId}-test-off-${tool.id}` : undefined}
         className="h-8 rounded-md border px-2 text-sm aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
         onClick={() => { if (offReason === null) onTest(tool); }}
       >
@@ -515,7 +523,7 @@ export function DiscoveredToolsTable({
                       {op?.path ?? ''}
                     </td>
                   )}
-                  <td className="max-w-xs truncate p-2" title={tool.description}>{tool.description}</td>
+                  <td className="max-w-24 truncate p-2 xl:max-w-xs" title={tool.description}>{tool.description}</td>
                   <td className="p-2" data-testid={`tool-row-${tool.id}-proposed`}>{tool.proposedTier}</td>
                   <td className="p-2">{tierSelect(tool)}</td>
                   <td className="p-2">{flags(tool)}</td>
@@ -553,6 +561,11 @@ export function DiscoveredToolsTable({
                     {enabledSwitch(tool, 'card')}
                     {testButton(tool, 'card')}
                   </div>
+                  {offersTest(tool) && testOffReason(tool) !== null && (
+                    <p id={`${baseId}-test-off-${tool.id}`} data-testid={`tool-card-${tool.id}-test-off`} className="text-xs text-muted-foreground">
+                      {testOffReason(tool)}
+                    </p>
+                  )}
                   {flags(tool, 'card')}
                 </div>
               </DataCard>

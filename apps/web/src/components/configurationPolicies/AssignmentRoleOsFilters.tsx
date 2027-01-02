@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";
 import { DEVICE_ROLES, getDeviceRoleLabel } from "@/lib/deviceRoles";
+import { CHIP_TONE } from "../shared/chipTones";
 import HelpTooltip from "../shared/HelpTooltip";
 import { i18n } from "@/lib/i18n";
 
@@ -163,7 +164,7 @@ export function AssignmentFilterBadges({ roleFilter, osFilter }: BadgeProps) {
       {roles.map((role) => (
         <span
           key={role}
-          className="inline-flex items-center rounded-full border border-purple-500/40 bg-purple-500/10 px-2 py-0.5 text-xs font-medium text-purple-700"
+          className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${CHIP_TONE.neutral}`}
         >
           {getDeviceRoleLabel(role)}
         </span>
@@ -171,7 +172,7 @@ export function AssignmentFilterBadges({ roleFilter, osFilter }: BadgeProps) {
       {oses.map((os) => (
         <span
           key={os}
-          className="inline-flex items-center rounded-full border border-blue-500/40 bg-blue-500/10 px-2 py-0.5 text-xs font-medium text-blue-700"
+          className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${CHIP_TONE.neutral}`}
         >
           {osLabel(os, t)}
         </span>

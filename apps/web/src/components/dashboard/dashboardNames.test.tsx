@@ -59,24 +59,26 @@ describe('recent activity', () => {
     resource: { type: 'device', id: DEVICE, name: 'LAPTOP-01' },
     details: {},
   };
+  /** The cards of a phone say the same. */
+  const table = () => within(screen.getByTestId('responsive-table-desktop'));
   const show = (more: Partial<AuditLogEntry> = {}) =>
     render(<RecentActivity activity={loaded([{ ...entry, ...more }])} onRetry={() => {}} />);
 
   it('leads from the person to their row in Users, and from the device to its page', () => {
     show();
-    expect(screen.getByRole('link', { name: 'Ada Admin' })).toHaveAttribute('href', `/settings/users#${USER}`);
-    expect(screen.getByRole('link', { name: 'LAPTOP-01' })).toHaveAttribute('href', `/devices/${DEVICE}`);
+    expect(table().getByRole('link', { name: 'Ada Admin' })).toHaveAttribute('href', `/settings/users#${USER}`);
+    expect(table().getByRole('link', { name: 'LAPTOP-01' })).toHaveAttribute('href', `/devices/${DEVICE}`);
   });
 
   it('names an agent that did something without a link to Users', () => {
     show({ user: { id: USER, name: 'LAPTOP-02', email: '', role: 'agent' } });
-    expect(screen.getByText('LAPTOP-02')).toBeInTheDocument();
+    expect(table().getByText('LAPTOP-02')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'LAPTOP-02' })).toBeNull();
   });
 
   it('has no link to a device that the entry says was deleted', () => {
     show({ action: 'device.delete' });
-    expect(screen.getByText('LAPTOP-01')).toBeInTheDocument();
+    expect(table().getByText('LAPTOP-01')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'LAPTOP-01' })).toBeNull();
   });
 
@@ -86,13 +88,13 @@ describe('recent activity', () => {
     expect(screen.queryByRole('link', { name: 'T-1' })).toBeNull();
     unmount();
     show({ ...ticket, details: { ticketIds: [DEVICE] } });
-    expect(screen.getByRole('link', { name: 'T-1' })).toHaveAttribute('href', `/tickets/${DEVICE}`);
+    expect(table().getByRole('link', { name: 'T-1' })).toHaveAttribute('href', `/tickets/${DEVICE}`);
   });
 
   it('cuts a long name short and keeps the whole of it in the title, so that the other columns stay in view', () => {
     const long = 'The backup of the file server has failed for the third time in a row';
     show({ resource: { type: 'alert', id: DEVICE, name: long } });
-    const cell = screen.getByRole('link', { name: long }).closest('[title]')!;
+    const cell = table().getByRole('link', { name: long }).closest('[title]')!;
     expect(cell).toHaveAttribute('title', long);
     expect(cell.className).toMatch(/max-w-/);
   });
@@ -100,15 +102,15 @@ describe('recent activity', () => {
   it('names an organization as text to a person who signed in to one organization', () => {
     signIn(['*:*'], 'organization');
     show({ resource: { type: 'organization', id: ORG, name: 'First Org' } });
-    expect(screen.getByText('First Org')).toBeInTheDocument();
+    expect(table().getByText('First Org')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'First Org' })).toBeNull();
   });
 
   it('shows plain names to a person who may open neither', () => {
     signIn(['audit:read']);
     show();
-    expect(screen.getByText('Ada Admin')).toBeInTheDocument();
-    expect(screen.getByText('LAPTOP-01')).toBeInTheDocument();
+    expect(table().getByText('Ada Admin')).toBeInTheDocument();
+    expect(table().getByText('LAPTOP-01')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /Ada Admin|LAPTOP-01/ })).toBeNull();
   });
 });

@@ -175,3 +175,8 @@ export function unconvertibleReasonKeys(reason?: string): [string, string] {
   const code = (reason ?? '').replace(/^unconvertible:/, '') || 'unknown';
   return [`monitoring:conversion.retirement.reasons.${code}`, 'monitoring:conversion.retirement.reasons.unknown'];
 }
+
+/** The code, only for a reason that this build has no words for: support needs it, and the words say nothing. */
+export function unnamedReasonCode(i18n: { exists: (key: string) => boolean }, reason?: string): string | null {
+  return reason && !i18n.exists(unconvertibleReasonKeys(reason)[0]) ? reason : null;
+}

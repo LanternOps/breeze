@@ -96,8 +96,11 @@ describe('DiscoveredToolsTable', () => {
       await user.click(button);
     }
     expect(onTest).not.toHaveBeenCalled();
+    // A phone shows no title: the card says the reason in words.
+    expect(screen.getByTestId('tool-card-t-1-test-off')).toHaveTextContent(reason);
 
     rerender(table(tool({ enabled: true }), true));
+    expect(screen.queryByTestId('tool-card-t-1-test-off')).toBeNull();
     const button = screen.getByTestId('tool-row-t-1-test');
     expect(button).not.toHaveAttribute('aria-disabled');
     expect(button).not.toHaveAttribute('title');
@@ -109,6 +112,7 @@ describe('DiscoveredToolsTable', () => {
     renderTable([tool(), tool({ id: 't-2', qualifiedName: 'hudu__create_asset', tier: 3 })]);
     expect(screen.getByTestId('tool-row-t-1-test')).toBeTruthy();
     expect(screen.queryByTestId('tool-row-t-2-test')).toBeNull();
+    expect(screen.queryByTestId('tool-card-t-2-test-off')).toBeNull();
   });
 
   it('a tool removed upstream cannot be enabled or re-tiered', () => {

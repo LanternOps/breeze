@@ -125,7 +125,7 @@
     "agents": "Agenten",
     "runs": "Läufe",
     "aiTasks": "KI-Aufgaben",
-    "findings": "Erkenntnisse",
+    "findings": "Befunde",
     "impact": "Wirkung",
     "aiKnowledgeSources": "Wissensquellen",
     "wispLockedServer": "Wisp läuft in der Breeze Cloud. Auf diesem Server ist es nicht verfügbar.",
@@ -1083,6 +1083,18 @@
     "cta": "Anleitung zur Migration"
   },
   "longTail": {
+    "sensitiveData": {
+      "patterns": {
+        "socialSecurity": "US-Sozialversicherungsnummer",
+        "email": "E-Mail-Adresse",
+        "cardNumber": "Zahlungskartennummer",
+        "medicalRecord": "Patientenakte oder Diagnose",
+        "awsAccessKey": "AWS-Zugriffsschlüssel",
+        "privateKey": "Privater Schlüssel",
+        "secretInText": "Passwort, Token oder Schlüssel im Text",
+        "bankAccount": "Bankkontonummer oder Bankleitzahl"
+      }
+    },
     "catalog": {
       "CatalogEnrichButton": {
         "aiEstimate": "KI-Schätzung: {{guidance}}{{suffix}}",
@@ -2397,7 +2409,7 @@
         "errors": {
           "loadFailed": "Die Flottenstatistiken konnten nicht geladen werden"
         },
-        "title": "Erkenntnisse",
+        "title": "Befunde",
         "description": "Geräteübergreifende Muster, die die Worker gefunden haben – eine Aktion statt vieler",
         "partialWarning": "Einige Daten sind möglicherweise unvollständig. Fehler beim Laden: {{endpoints}}",
         "cards": {

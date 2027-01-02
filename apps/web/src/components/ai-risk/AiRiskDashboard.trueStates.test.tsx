@@ -134,11 +134,11 @@ describe('AiRiskDashboard says what was read', () => {
       expect(row).toHaveTextContent('Pending');
       // The title Approvals shows, and under it the tool.
       expect(within(row).getByTestId('ai-risk-request-title')).toHaveTextContent(/^Title of r1$/);
-      expect(row).toHaveTextContent('Restore Snapshot');
+      expect(row).toHaveTextContent('Restore a snapshot');
       expect(within(row).getByRole('link')).toHaveAttribute('href', '/approvals#intent-r1');
       const text = document.body.textContent!;
-      expect(text.indexOf('Run Script')).toBeLessThan(text.indexOf('Title of r1'));
-      expect(text.indexOf('Title of r1')).toBeLessThan(text.indexOf('Manage Services'));
+      expect(text.indexOf('Run a script')).toBeLessThan(text.indexOf('Title of r1'));
+      expect(text.indexOf('Title of r1')).toBeLessThan(text.indexOf('Manage services'));
     });
 
     it('Denials lists a denied request with its reason, and asks only for what the filter shows', async () => {
@@ -234,7 +234,7 @@ describe('AiRiskDashboard says what was read', () => {
       window.location.hash = '#approvals';
       answer([execution({ id: 'a', sessionId: 'own-0001-aaaa' })]);
       render(<AiRiskDashboard />);
-      fireEvent.click(await screen.findByText(/run script/i));
+      fireEvent.click(await screen.findByText(/run a script/i));
       expect(await screen.findByRole('button', { name: 'Session: Printer offline' })).toBeInTheDocument();
     });
 

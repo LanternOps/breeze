@@ -1083,6 +1083,18 @@
     "cta": "Nasıl geçiş yapılır?"
   },
   "longTail": {
+    "sensitiveData": {
+      "patterns": {
+        "socialSecurity": "ABD sosyal güvenlik numarası",
+        "email": "E-posta adresi",
+        "cardNumber": "Ödeme kartı numarası",
+        "medicalRecord": "Tıbbi kayıt veya tanı",
+        "awsAccessKey": "AWS erişim anahtarı",
+        "privateKey": "Özel anahtar",
+        "secretInText": "Metinde parola, belirteç veya anahtar",
+        "bankAccount": "Banka hesap veya yönlendirme numarası"
+      }
+    },
     "catalog": {
       "CatalogEnrichButton": {
         "aiEstimate": "AI tahmini: {{guidance}}{{suffix}}",

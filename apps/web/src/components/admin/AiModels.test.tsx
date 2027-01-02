@@ -370,8 +370,23 @@ describe('AiModels admin page', () => {
   it('names each Edit button with its model', async () => {
     mockApi();
     render(<AiModels />);
-    expect(await screen.findByRole('button', { name: 'Edit: Claude Opus 5.5' })).toBe(screen.getByTestId('ai-models-row-id-opus-edit'));
-    expect(screen.getByRole('button', { name: 'Edit: New model' })).toBe(screen.getByTestId('ai-models-row-id-new-edit'));
+    const opus = await screen.findByTestId('ai-models-row-id-opus-edit');
+    for (const [tree, surface] of [['desktop', 'row'], ['cards', 'card']] as const) {
+      const shown = within(screen.getByTestId(`responsive-table-${tree}`));
+      expect(shown.getByRole('button', { name: 'Edit: New model' })).toBe(screen.getByTestId(`ai-models-${surface}-id-new-edit`));
+    }
+    expect(opus).toHaveAccessibleName('Edit: Claude Opus 5.5');
+  });
+
+  it('draws a card for each model on a phone, with whether it is offered and its Edit button', async () => {
+    mockApi();
+    render(<AiModels />);
+    const edit = await screen.findByTestId('ai-models-card-id-opus-edit');
+    const cards = within(screen.getByTestId('responsive-table-cards'));
+    for (const text of ['Claude Opus 5.5', '$4.00 / $20.00', 'Unpriced', 'New']) expect(cards.getByText(text)).toBeInTheDocument();
+    expect(cards.getAllByText('Offered').map((label) => label.nextElementSibling?.textContent)).toEqual(['Yes', 'No']);
+    fireEvent.click(edit);
+    expect(await screen.findByTestId('ai-models-drawer')).toBeInTheDocument();
   });
 
   it('locks the offered and default toggles on the current platform default', async () => {

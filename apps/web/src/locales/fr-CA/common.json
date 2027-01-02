@@ -1083,6 +1083,18 @@
     "cta": "Comment migrer"
   },
   "longTail": {
+    "sensitiveData": {
+      "patterns": {
+        "socialSecurity": "Numéro de sécurité sociale américain",
+        "email": "Adresse courriel",
+        "cardNumber": "Numéro de carte de paiement",
+        "medicalRecord": "Dossier médical ou diagnostic",
+        "awsAccessKey": "Clé d’accès AWS",
+        "privateKey": "Clé privée",
+        "secretInText": "Mot de passe, jeton ou clé dans le texte",
+        "bankAccount": "Numéro de compte ou d’acheminement bancaire"
+      }
+    },
     "catalog": {
       "CatalogEnrichButton": {
         "aiEstimate": "Estimation IA : {{guidance}}{{suffix}}",

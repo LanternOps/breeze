@@ -186,11 +186,7 @@ export function describeNextRun(cron: string, timezone: string, now = new Date()
   // zone it belongs to is named beside it, never inferred from the viewer's.
   return {
     kind: 'at',
-    at: new Intl.DateTimeFormat(undefined, {
-      timeZone: 'UTC',
-      dateStyle: 'medium',
-      timeStyle: 'short',
-    }).format(occurrence),
+    at: formatDateTime(occurrence, { timeZone: 'UTC', dateStyle: 'medium', timeStyle: 'short' }),
   };
 }
 

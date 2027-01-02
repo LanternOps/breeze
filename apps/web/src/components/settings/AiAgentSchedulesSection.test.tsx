@@ -28,7 +28,9 @@ vi.mock('../shared/Toast', () => ({
 }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 
+import { i18n, loadLocale } from '@/lib/i18n';
 import AiAgentSchedulesSection, {
+  describeNextRun,
   nextCronOccurrence,
   parseFiveFieldCron,
 } from './AiAgentSchedulesSection';
@@ -826,6 +828,18 @@ describe('nextCronOccurrence / parseFiveFieldCron', () => {
 });
 
 describe('AiAgentSchedulesSection next-run preview', () => {
+  it('writes the date in the language of the page', async () => {
+    const at = () => describeNextRun('0 6 1 12 *', 'UTC', new Date('2026-09-02T00:00:00Z'));
+    expect(at()).toEqual({ kind: 'at', at: expect.stringContaining('Dec 1, 2026') });
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+    try {
+      expect(at()).toEqual({ kind: 'at', at: '01.12.2026, 06:00' });
+    } finally {
+      await i18n.changeLanguage('en');
+    }
+  });
+
   it('shows a next run beside the stored cron', async () => {
     mockList([BASELINE]);
     render(<AiAgentSchedulesSection {...partnerProps} />);

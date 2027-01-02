@@ -130,7 +130,7 @@ describe('LLM provider catalog', () => {
   const open = async (written?: () => Response) => {
     server({}, written);
     render(<LlmProviderCatalog />);
-    await screen.findByText('Example AI');
+    await screen.findAllByText('Example AI');
   };
 
   it('delist', async () => {

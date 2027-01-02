@@ -71,9 +71,9 @@ export function OrgRequiredState({
               )}
             >
               {switchingId === org.id ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
               ) : (
-                <Building2 className="h-3.5 w-3.5 text-muted-foreground" />
+                <Building2 className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
               )}
               {org.name}
             </button>

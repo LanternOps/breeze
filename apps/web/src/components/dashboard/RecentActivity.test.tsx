@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import '@/lib/i18n';
@@ -12,6 +12,7 @@ function loaded(data: AuditLogEntry[]): DashboardQueryState<AuditLogEntry[]> {
 }
 
 const ts = new Date().toISOString();
+const table = () => within(screen.getByTestId('responsive-table-desktop'));
 
 describe('RecentActivity target column (#9856)', () => {
   it('labels a nameless row by its resource type instead of the raw token', () => {
@@ -24,7 +25,7 @@ describe('RecentActivity target column (#9856)', () => {
       />,
     );
     expect(screen.queryByText('saved_filter')).toBeNull();
-    expect(screen.getByText('Saved view')).toBeInTheDocument();
+    expect(table().getByText('Saved view')).toBeInTheDocument();
   });
 
   it('prefers the target name when the API returns one', () => {
@@ -36,7 +37,7 @@ describe('RecentActivity target column (#9856)', () => {
         ])}
       />,
     );
-    expect(screen.getByText('Offline laptops')).toBeInTheDocument();
+    expect(table().getByText('Offline laptops')).toBeInTheDocument();
     expect(screen.queryByText('Saved view')).toBeNull();
   });
 
@@ -61,5 +62,21 @@ describe('RecentActivity target column (#9856)', () => {
 
   it('leaves the export of a device list in the widget', () => {
     expect(DEFAULT_DASHBOARD_EXCLUDE_ACTIONS).not.toContain('api.post.devices.query.export');
+  });
+});
+
+describe('RecentActivity on a phone', () => {
+  it('draws a card with what happened, when, on what and by whom', () => {
+    render(
+      <RecentActivity
+        onRetry={() => {}}
+        activity={loaded([{
+          id: '1', action: 'filter.create', result: 'failure', timestamp: ts, userName: 'Sam Example',
+          resource: { type: 'saved_filter', id: 'f1', name: 'Offline laptops' },
+        }])}
+      />,
+    );
+    const cards = within(screen.getByTestId('responsive-table-cards'));
+    for (const text of ['now', 'Offline laptops', 'Sam Example', 'Failed']) expect(cards.getByText(text)).toBeInTheDocument();
   });
 });

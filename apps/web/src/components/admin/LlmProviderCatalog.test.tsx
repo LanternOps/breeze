@@ -79,6 +79,38 @@ beforeEach(() => {
 });
 
 describe('LlmProviderCatalog', () => {
+  it('draws a card for each provider on a phone, with its name, state, revisions and buttons', async () => {
+    mockApi([{ ...draftEntry, status: 'listed' }]);
+    render(<LlmProviderCatalog />);
+    const toggle = await screen.findByTestId('llm-catalog-card-entry-1-toggle');
+    const cards = within(screen.getByTestId('responsive-table-cards'));
+    for (const text of ['OpenRouter', 'openrouter', 'Listed']) expect(cards.getByText(text)).toBeInTheDocument();
+    fireEvent.click(toggle);
+    expect(cards.getByRole('button', { name: 'Run verification: claude-sonnet-4-6' })).toBeInTheDocument();
+    fireEvent.click(cards.getByRole('button', { name: 'Delist: OpenRouter' }));
+    expect(await screen.findByRole('dialog')).toHaveTextContent('OpenRouter');
+  });
+
+  it('says in words on a card why List and Activate are off', async () => {
+    mockApi([draftEntry]);
+    render(<LlmProviderCatalog />);
+    fireEvent.click(await screen.findByTestId('llm-catalog-card-entry-1-toggle'));
+    const cards = within(screen.getByTestId('responsive-table-cards'));
+    for (const id of ['llm-catalog-card-entry-1-list', 'llm-catalog-card-revision-rev-1-activate']) {
+      const button = screen.getByTestId(id);
+      expect(button).toBeDisabled();
+      expect(cards.getByText(button.getAttribute('title')!)).toBeVisible();
+      expect(button).toHaveAttribute('aria-describedby', cards.getByText(button.getAttribute('title')!).id);
+    }
+  });
+
+  // A fixed blue is another blue than every other main button in the dark theme.
+  it('paints its main button as the other pages do', async () => {
+    mockApi([]);
+    render(<LlmProviderCatalog />);
+    expect(screen.getByTestId('llm-catalog-add-entry')).toHaveClass('bg-primary', 'text-primary-foreground', 'hover:bg-primary/90');
+  });
+
   // An expanded provider with no revisions said "No catalog entries yet." —
   // the page-level empty state — directly under a list showing that entry.
   it('says the provider has no revisions, not that the catalog is empty', async () => {
@@ -100,8 +132,8 @@ describe('LlmProviderCatalog', () => {
   it('renders catalog entries with slug, name, and status', async () => {
     mockApi([draftEntry]);
     render(<LlmProviderCatalog />);
-    await screen.findByText('OpenRouter');
-    expect(screen.getByText('openrouter')).toBeTruthy();
+    await screen.findAllByText('OpenRouter');
+    expect(within(screen.getByTestId('llm-catalog-row-entry-1')).getByText('openrouter')).toBeTruthy();
     expect(screen.getByTestId('llm-catalog-row-entry-1-status').textContent).toBe('Draft');
     expect(screen.getByTestId('llm-catalog-total').textContent).toBe('1');
   });
@@ -299,7 +331,7 @@ describe('LlmProviderCatalog', () => {
 
     fireEvent.click(screen.getByTestId('llm-catalog-entry-submit'));
 
-    await screen.findByText('LiteLLM');
+    await screen.findAllByText('LiteLLM');
     const call = fetchWithAuth.mock.calls.find(([url, opts]) => url === '/admin/llm-provider-catalog' && (opts as RequestInit)?.method === 'POST');
     expect(call).toBeTruthy();
     const body = JSON.parse((call![1] as RequestInit).body as string);
@@ -329,7 +361,7 @@ describe('LlmProviderCatalog', () => {
   it('expands a row to show its revisions and disables activate until every mapped model is verified', async () => {
     mockApi([draftEntry]);
     render(<LlmProviderCatalog />);
-    await screen.findByText('OpenRouter');
+    await screen.findAllByText('OpenRouter');
 
     fireEvent.click(screen.getByTestId('llm-catalog-row-entry-1-toggle'));
 
@@ -357,7 +389,7 @@ describe('LlmProviderCatalog', () => {
       ['Run verification: claude-sonnet-4-6 (Revision 1)', 'revision-rev-1-claude-sonnet-4-6-verify'],
       ['Run verification: claude-sonnet-4-6 (Revision 2)', 'revision-rev-2-claude-sonnet-4-6-verify'],
       ['Run verification: vendor-new-model', 'revision-rev-3-vendor-new-model-verify'],
-    ]) expect(screen.getByRole('button', { name })).toBe(screen.getByTestId(`llm-catalog-${id}`));
+    ]) expect(within(screen.getByTestId('responsive-table-desktop')).getByRole('button', { name })).toBe(screen.getByTestId(`llm-catalog-${id}`));
   });
 
   it('enables activate once the mapped model shows a passing verification', async () => {
@@ -370,7 +402,7 @@ describe('LlmProviderCatalog', () => {
     };
     mockApi([verifiedEntry]);
     render(<LlmProviderCatalog />);
-    await screen.findByText('OpenRouter');
+    await screen.findAllByText('OpenRouter');
     fireEvent.click(screen.getByTestId('llm-catalog-row-entry-1-toggle'));
 
     await screen.findByTestId('llm-catalog-revision-rev-1');
@@ -383,7 +415,7 @@ describe('LlmProviderCatalog', () => {
       'POST /admin/llm-provider-catalog/revisions/rev-1/verify': () => jsonRes({ passed: true, steps: [], harnessVersion: 'v1' }),
     });
     render(<LlmProviderCatalog />);
-    await screen.findByText('OpenRouter');
+    await screen.findAllByText('OpenRouter');
     fireEvent.click(screen.getByTestId('llm-catalog-row-entry-1-toggle'));
     await screen.findByTestId('llm-catalog-revision-rev-1');
 
@@ -418,7 +450,7 @@ describe('LlmProviderCatalog', () => {
       }),
     });
     render(<LlmProviderCatalog />);
-    await screen.findByText('OpenRouter');
+    await screen.findAllByText('OpenRouter');
     fireEvent.click(screen.getByTestId('llm-catalog-row-entry-1-toggle'));
     await screen.findByTestId('llm-catalog-revision-rev-1');
 
@@ -438,7 +470,7 @@ describe('LlmProviderCatalog', () => {
     const openForm = async (written: () => Response | Promise<Response>) => {
       mockApi([draftEntry], { [VERIFY]: written as () => Response });
       render(<LlmProviderCatalog />);
-      await screen.findByText('OpenRouter');
+      await screen.findAllByText('OpenRouter');
       fireEvent.click(screen.getByTestId('llm-catalog-row-entry-1-toggle'));
       const user = userEvent.setup();
       act(() => screen.getByTestId('llm-catalog-revision-rev-1-claude-sonnet-4-6-verify').focus());
@@ -517,7 +549,7 @@ describe('LlmProviderCatalog', () => {
     it('disables List when the entry has no active revision at all', async () => {
       mockApi([draftEntry]);
       render(<LlmProviderCatalog />);
-      await screen.findByText('OpenRouter');
+      await screen.findAllByText('OpenRouter');
 
       const listBtn = screen.getByTestId('llm-catalog-row-entry-1-list') as HTMLButtonElement;
       expect(listBtn.disabled).toBe(true);
@@ -526,7 +558,7 @@ describe('LlmProviderCatalog', () => {
     it('disables List when the active revision has an unverified mapped model', async () => {
       mockApi([withActiveRevision([])]);
       render(<LlmProviderCatalog />);
-      await screen.findByText('OpenRouter');
+      await screen.findAllByText('OpenRouter');
 
       const listBtn = screen.getByTestId('llm-catalog-row-entry-1-list') as HTMLButtonElement;
       expect(listBtn.disabled).toBe(true);
@@ -540,7 +572,7 @@ describe('LlmProviderCatalog', () => {
     it('enables List once every model on the active revision is verified', async () => {
       mockApi([withActiveRevision(['claude-sonnet-4-6'])]);
       render(<LlmProviderCatalog />);
-      await screen.findByText('OpenRouter');
+      await screen.findAllByText('OpenRouter');
 
       const listBtn = screen.getByTestId('llm-catalog-row-entry-1-list') as HTMLButtonElement;
       expect(listBtn.disabled).toBe(false);
@@ -553,7 +585,7 @@ describe('LlmProviderCatalog', () => {
       'PATCH /admin/llm-provider-catalog/entry-1/status': () => jsonRes({ success: true }),
     });
     render(<LlmProviderCatalog />);
-    await screen.findByText('OpenRouter');
+    await screen.findAllByText('OpenRouter');
 
     mockApi([{ ...draftEntry, status: 'delisted' }], {
       'PATCH /admin/llm-provider-catalog/entry-1/status': () => jsonRes({ success: true }),

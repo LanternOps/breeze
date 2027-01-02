@@ -37,7 +37,8 @@ describe('RecentActivity: corrected and correcting audit entries', () => {
     ['unknown', 'request', 'Request outcome unknown', 'It is not known whether the request that recorded this saved its database changes.'],
   ] as const)('marks a corrected entry (%s, %s) and keeps its action', (outcome, part, label, sentence) => {
     show(ordinary, corrected(outcome, part));
-    expect(screen.getAllByTestId('audit-correction-mark')).toHaveLength(1);
+    // One in the table, one in the cards of a phone.
+    expect(screen.getAllByTestId('audit-correction-mark')).toHaveLength(2);
     const cell = actionCell(1);
     expect(within(cell).getByText('Turned on maintenance mode')).toBeInTheDocument();
     const mark = within(cell).getByTestId('audit-correction-mark');

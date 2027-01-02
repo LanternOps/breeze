@@ -2,6 +2,7 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { i18n } from '@/lib/i18n';
 import { DEVICE_ROLES } from '@/lib/deviceRoles';
+import { expectReadable, PANE_BASES } from '../../testUtils/themeContrast';
 import {
   AssignmentFilterBadges,
   AssignmentRoleOsFilters,
@@ -107,5 +108,12 @@ describe('AssignmentFilterBadges', () => {
     render(<AssignmentFilterBadges roleFilter={['server']} osFilter={null} />);
     expect(screen.getByText('Server')).toBeInTheDocument();
     expect(screen.queryByText('All devices')).not.toBeInTheDocument();
+  });
+});
+
+describe('AssignmentFilterBadges in both themes', () => {
+  it.each([['a role', { roleFilter: ['server'] }], ['a system', { osFilter: ['linux'] }]])('the mark of %s is readable', (name, filter) => {
+    const { container } = render(<AssignmentFilterBadges {...filter} />);
+    expectReadable(name, container.querySelector('.rounded-full')!.className, [], PANE_BASES);
   });
 });

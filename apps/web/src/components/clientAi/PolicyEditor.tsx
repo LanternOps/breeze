@@ -465,7 +465,7 @@ export default function PolicyEditor({
 
   return (
     <div className={`space-y-6 ${lockedFields(!readOnly)}`} data-testid="ai-office-policy-editor">
-      <div className="flex items-center gap-3">
+      <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center">
         <button
           type="button"
           onClick={onBack}

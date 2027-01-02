@@ -71,7 +71,7 @@ interface FindingColumnsProps {
 /** None can be sorted: `GET /sensitive-data/report` has one order, the last seen first. */
 export function useFindingColumns({ labels, showOrg, factsOf, onConnect, notQueued }: FindingColumnsProps): ListColumn<Finding>[] {
   const { t } = useTranslation('security');
-  const { riskLabel, findingStatusLabel, dataTypeLabel } = labels;
+  const { riskLabel, findingStatusLabel, dataTypeLabel, patternLabel } = labels;
   return [
     {
       id: 'filePath', label: t('sensitiveDataFindingsTab.table.filePath'), locked: true, card: 'title',
@@ -99,7 +99,7 @@ export function useFindingColumns({ labels, showOrg, factsOf, onConnect, notQueu
     },
     {
       id: 'pattern', label: t('sensitiveDataFindingsTab.table.pattern'),
-      cell: (f) => <span className="text-xs text-muted-foreground max-sm:break-all">{f.patternId}</span>,
+      cell: (f) => <span className="text-xs text-muted-foreground" title={f.patternId}>{patternLabel(f.patternId)}</span>,
     },
     {
       id: 'confidence', label: t('sensitiveDataFindingsTab.table.confidence'),

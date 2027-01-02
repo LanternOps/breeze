@@ -85,7 +85,7 @@ describe('ApprovalHistoryFeed temp-password reveal', () => {
        
       />,
     );
-    fireEvent.click(screen.getByText(/run script/i));
+    fireEvent.click(screen.getByText(/run a script/i));
     expect(screen.queryByRole('button', { name: /reveal/i })).toBeNull();
   });
 });
