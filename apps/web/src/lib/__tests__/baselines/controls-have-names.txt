@@ -38,11 +38,9 @@ components/configurationPolicies/featureTabs/RemoteAccessTab.tsx RemoteAccessTab
 components/configurationPolicies/featureTabs/RemoteAccessTab.tsx ToggleRow control 1
 components/configurationPolicies/featureTabs/SecurityTab.tsx SecurityTab control 1
 components/configurationPolicies/featureTabs/SecurityTab.tsx SecurityTab field 8
-components/configurationPolicies/featureTabs/SecurityTab.tsx ToggleRow control 1
 components/configurationPolicies/featureTabs/SensitiveDataTab.tsx ListEditor control 1
 components/configurationPolicies/featureTabs/SensitiveDataTab.tsx ListEditor field 1
 components/configurationPolicies/featureTabs/SensitiveDataTab.tsx SensitiveDataTab field 3
-components/configurationPolicies/featureTabs/WarrantyTab.tsx WarrantyTab control 2
 components/configurationPolicies/featureTabs/WarrantyTab.tsx WarrantyTab field 2
 components/devices/AddDeviceModal.tsx AddDeviceModal field 1
 components/devices/CustomFieldDefinitionImportStep.tsx CustomFieldDefinitionImportStep field 2

@@ -1834,7 +1834,6 @@
   "patches.updateRingForm.approvalPolicy.allCategories",
   "patches.updateRingForm.fields.rolloutOrder",
   "patches.updateRingForm.holdAfterRelease",
-  "patches.updateRingForm.placeholders.noDeadline",
   "peripherals.peripheralActivityLog.columns.occurredAt",
   "peripherals.peripheralActivityLog.columns.serialNumber",
   "peripherals.peripheralActivityLog.events.policy_override",
