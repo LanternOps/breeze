@@ -123,8 +123,9 @@ const ACTION_BUTTON =
 const DESTRUCTIVE_BUTTON =
   'inline-flex h-9 items-center rounded-md border border-destructive/40 bg-background px-3 text-sm font-medium text-destructive hover:bg-destructive/10 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-background';
 
+/** No margin on a phone: the list spaces its parts by one, which would lift the bar off the lower edge. */
 const DOCKED_BAR =
-  'fixed inset-x-0 bottom-0 z-20 flex flex-wrap items-center gap-2 border-t bg-card px-4 py-3 shadow-lg sm:sticky sm:top-0 sm:rounded-md sm:border sm:px-3 sm:py-2 sm:shadow-xs';
+  'fixed inset-x-0 bottom-0 z-20 max-sm:m-0! flex flex-wrap items-center gap-2 border-t bg-card px-4 py-3 shadow-lg sm:sticky sm:top-0 sm:rounded-md sm:border sm:px-3 sm:py-2 sm:shadow-xs';
 const IN_LIST_BAR = 'sticky top-0 z-20 flex flex-wrap items-center gap-2 rounded-md border bg-card px-3 py-2 shadow-xs';
 
 /**

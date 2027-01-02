@@ -353,6 +353,8 @@ describe('BulkBar', () => {
     const bar = screen.getByRole('toolbar');
     expect(bar.className).toMatch(/(^|\s)fixed(\s|$)/);
     expect(bar.className).toMatch(/bottom-0/);
+    // Or the gap between the parts of the list lifts it, and a message covers it.
+    expect(bar).toHaveClass('max-sm:m-0!');
   });
 
   // Several lists on one page: docked bars would cover each other.

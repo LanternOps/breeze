@@ -23,7 +23,7 @@ beforeEach(() => {
   });
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
     if (this.getAttribute('role') === 'dialog') return rect(panel);
-    if (this.getAttribute('role') === 'toolbar') return rect(bar);
+    if (this.getAttribute('role') === 'toolbar' || this.hasAttribute('data-selection-bar')) return rect(bar);
     return rect({ top: 0, bottom: 0 });
   });
 });
@@ -131,6 +131,20 @@ describe('messages on a phone', () => {
   it('stand above the bar that is docked to the lower edge', async () => {
     bar = { top: 635, bottom: HEIGHT };
     render(<><div role="toolbar" style={{ position: 'fixed' }} /><ToastContainer /></>);
+    say();
+    await vi.waitFor(() => expect(stack().bottom).toBe('113px'));
+  });
+
+  it('stand above a bar that leaves the row of an iPhone\'s own bar free', async () => {
+    bar = { top: 601, bottom: HEIGHT - 34 };
+    render(<><div role="toolbar" style={{ position: 'fixed' }} /><ToastContainer /></>);
+    say();
+    await vi.waitFor(() => expect(stack().bottom).toBe('147px'));
+  });
+
+  it('stand above a bar for selected rows that is no toolbar', async () => {
+    bar = { top: 635, bottom: HEIGHT };
+    render(<><div data-selection-bar="" style={{ position: 'fixed' }} /><ToastContainer /></>);
     say();
     await vi.waitFor(() => expect(stack().bottom).toBe('113px'));
   });
