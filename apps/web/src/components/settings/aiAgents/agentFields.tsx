@@ -211,14 +211,14 @@ export function RecipientRolesFieldset({
                 </p>
                 <div className="mt-1 flex flex-wrap gap-3" data-testid={`ai-agent-roles-${scope}`}>
                   {group.map((role) => (
-                    <label key={role.id} className="flex items-center gap-1 text-sm">
+                    <label key={role.id} className="flex min-w-0 items-center gap-1 text-sm">
                       <input
                         type="checkbox"
                         checked={roleIds.includes(role.id)}
                         onChange={() => onToggleRole(role.id)}
                         data-testid={`ai-agent-role-${role.id}`}
                       />
-                      {role.name}
+                      <span className="min-w-0 break-words">{role.name}</span>
                       {role.activeUserCount === 0 && (
                         <span className="text-xs text-muted-foreground" data-testid={`ai-agent-role-${role.id}-no-members`}>
                           ({t('settings:aiAgentsPage.fields.recipientRoleNoMembers')})
