@@ -428,7 +428,7 @@ function HypervPage({ orgId, root }: { orgId: string; root: RefObject<HTMLDivEle
               : t('hypervDashboard.manageVmsCheckpointsAndRestoreAsVm')}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex max-w-full flex-wrap items-center gap-2">
           {canExecute && <>
           {discoveryTargets.length > 0 ? (
             singleEligibleDiscoveryTarget ? (
@@ -438,7 +438,7 @@ function HypervPage({ orgId, root }: { orgId: string; root: RefObject<HTMLDivEle
             ) : (
               <select
                 aria-label={t('hypervDashboard.discoverHyperVHost')}
-                className="h-9 min-w-56 rounded-md border bg-background px-3 text-xs"
+                className="h-9 min-w-56 max-w-full rounded-md border bg-background px-3 text-xs"
                 value={discoverTargetDeviceId}
                 onChange={(event) => setDiscoverTargetDeviceId(event.target.value)}
               >
