@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Check, ChevronLeft, ChevronRight } from 'lucide-react';
 import type { FilterConditionGroup } from '@breeze/shared';
 import { formatNumber } from '../../../lib/i18n/format';
+import { useScrollEdges } from '../OverflowTabs';
 import { quickFilterOn, type HoldsOne } from './filterGroup';
 import type { PartId } from './partId';
 import type { QuickFilter } from './types';
@@ -25,30 +26,9 @@ export function ChipStrip({
 }) {
   const { t } = useTranslation('common');
   const ref = useRef<HTMLDivElement>(null);
-  const [edges, setEdges] = useState({ left: false, right: false });
-  const measure = useCallback(() => {
-    const el = ref.current;
-    if (!el) return;
-    const left = el.scrollLeft > 1;
-    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
-    setEdges((prev) => (prev.left === left && prev.right === right ? prev : { left, right }));
-  }, []);
-  const labels = chips.map((c) => `${c.label}${c.count ?? ''}`).join('\u0000');
-  useEffect(() => {
-    measure();
-    const el = ref.current;
-    if (!el) return undefined;
-    el.addEventListener('scroll', measure, { passive: true });
-    window.addEventListener('resize', measure);
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
-    observer?.observe(el);
-    return () => {
-      el.removeEventListener('scroll', measure);
-      window.removeEventListener('resize', measure);
-      observer?.disconnect();
-    };
-    // Chips that arrive or change their counts change the width scrolled over.
-  }, [measure, labels]);
+  // Chips that arrive, change their counts or get their mark change the width scrolled over.
+  const content = chips.map((c) => `${c.label}${c.count ?? ''}${quickFilterOn(filter, c, holdsOne)}`).join('\u0000');
+  const edges = useScrollEdges(ref, content);
   const scroll = (direction: -1 | 1) => {
     const el = ref.current;
     el?.scrollBy({ left: direction * Math.max(80, el.clientWidth * 0.8), behavior: 'smooth' });

@@ -597,7 +597,7 @@ describe('OverflowTabs', () => {
       expect(screen.getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Delta']);
     });
 
-    /** A strip whose four tabs stand at 0, 108, 198 and 360, and which snaps to the start of a tab. */
+    /** A strip whose four tabs stand at 0, 108, 198 and 360, and which snaps to the start of a tab, less the 24 px of the shade. */
     function strip(width: number) {
       const starts: Record<string, [number, number]> = { a: [0, 96], b: [108, 186], c: [198, 328], d: [360, 479] };
       const state = { width, scrollLeft: 0, resize: () => {} };
@@ -608,9 +608,10 @@ describe('OverflowTabs', () => {
       });
       const isStrip = (el: Element) => el.getAttribute('role') === 'tablist';
       vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(function (this: Element) { return isStrip(this) ? state.width : 1000; });
+      vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockImplementation(function (this: Element) { return isStrip(this) ? 479 : 1000; });
       vi.spyOn(Element.prototype, 'scrollLeft', 'get').mockImplementation(() => state.scrollLeft);
       vi.spyOn(Element.prototype, 'scrollLeft', 'set').mockImplementation(function (this: Element, to: number) {
-        const snaps = Object.values(starts).map(([start]) => start);
+        const snaps = Object.values(starts).map(([start]) => Math.max(0, start - 24));
         if (isStrip(this)) state.scrollLeft = snaps.reduce((best, start) => (Math.abs(start - to) < Math.abs(best - to) ? start : best));
       });
       vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
@@ -627,7 +628,8 @@ describe('OverflowTabs', () => {
       const { state, whole } = strip(281);
       const { rerender } = render(<OverflowTabs tabs={four} activeTab="c" onTabChange={() => {}} testIdPrefix="t-" mobileMode="scroll" />);
       expect(whole('c')).toBe(true);
-      expect(state.scrollLeft).toBe(108);
+      // Tab "b" is under the shade of the left edge, and the whole of "c" is beside it.
+      expect(state.scrollLeft).toBe(84);
       rerender(<OverflowTabs tabs={four} activeTab="a" onTabChange={() => {}} testIdPrefix="t-" mobileMode="scroll" />);
       expect(state.scrollLeft).toBe(0);
     });
@@ -654,6 +656,57 @@ describe('OverflowTabs', () => {
       state.scrollLeft = 198;
       rerender(<OverflowTabs tabs={four.map((tab) => ({ ...tab }))} {...props} />);
       expect(state.scrollLeft).toBe(198);
+    });
+
+    describe('the shade at an edge that has more behind it', () => {
+      const LEFT = 'to_right,hsl(var(--foreground)', RIGHT = 'to_left,hsl(var(--foreground)', BOTH = 'transparent_calc(100%-1.5rem)';
+      const shade = () => {
+        const { className } = screen.getByRole('tablist');
+        if (className.includes(BOTH)) return 'both';
+        return className.includes(LEFT) ? 'left' : className.includes(RIGHT) ? 'right' : 'none';
+      };
+      const scrollTo = (state: { scrollLeft: number }, to: number) => {
+        state.scrollLeft = to;
+        fireEvent.scroll(screen.getByRole('tablist'));
+      };
+      const props = { activeTab: 'a', onTabChange: () => {}, testIdPrefix: 't-', mobileMode: 'scroll' as const };
+
+      it('stands where the strip goes on, and leaves an edge that is reached', () => {
+        stubViewport(true);
+        const { state } = strip(281);
+        render(<OverflowTabs tabs={four} {...props} />);
+        expect(shade()).toBe('right');
+        scrollTo(state, 84);
+        expect(shade()).toBe('both');
+        scrollTo(state, 479 - 281);
+        expect(shade()).toBe('left');
+      });
+
+      it('is not there when every tab fits, and comes when the strip gets narrower', () => {
+        stubViewport(true);
+        const { state } = strip(479);
+        render(<OverflowTabs tabs={four} {...props} />);
+        expect(shade()).toBe('none');
+        state.width = 281;
+        fireEvent(window, new Event('resize'));
+        expect(shade()).toBe('right');
+      });
+
+      it('is not there in the strip with "More"', () => {
+        stubViewport(false);
+        strip(281);
+        render(<OverflowTabs tabs={four} {...props} />);
+        expect(shade()).toBe('none');
+      });
+
+      it('leaves the open tab free, also one that just fits at the right edge', () => {
+        stubViewport(true);
+        const { state } = strip(340);
+        render(<OverflowTabs tabs={four} {...props} activeTab="c" />);
+        expect(198 - state.scrollLeft).toBeGreaterThanOrEqual(24);
+        expect(328 - state.scrollLeft).toBeLessThanOrEqual(340 - 24);
+        expect(screen.getByRole('tablist')).toHaveClass('scroll-px-6');
+      });
     });
 
     it('at md and up: behaves exactly like the width-collapsing default', () => {
