@@ -79,6 +79,10 @@ describe('words taken in the wrong sense', () => {
     ['en', 'Last 24 hours', ['remote:eventViewer.ranges.last24Hours']],
     ['de-DE', 'Verwerfen', ['security:securityRecommendationsPage.dismiss']],
     ['de-DE', 'einem Benutzer', ['devices:queuedActions.aUser']],
+    ['de-DE', 'Nachträglich', ['billing:contracts.shared.billingTiming.arrears']],
+    ['es-419', 'A período vencido', ['billing:contracts.shared.billingTiming.arrears']],
+    ['pt-BR', 'Postecipado', ['billing:contracts.shared.billingTiming.arrears']],
+    ['tr-TR', 'Dönem sonunda', ['billing:contracts.shared.billingTiming.arrears']],
   ])('%s says "%s" where it is meant', (locale, text, keys) => {
     expect(keys.map((key) => [key, read(locale, ...(key.split(':') as [string, string]))])).toEqual(keys.map((key) => [key, text]));
   });

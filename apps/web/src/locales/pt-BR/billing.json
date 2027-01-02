@@ -16,7 +16,7 @@
       },
       "billingTiming": {
         "advance": "Antecipado",
-        "arrears": "Em atraso"
+        "arrears": "Postecipado"
       },
       "lineType": {
         "flat": "Taxa fixa",

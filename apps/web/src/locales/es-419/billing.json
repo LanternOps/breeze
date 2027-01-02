@@ -16,7 +16,7 @@
       },
       "billingTiming": {
         "advance": "Por adelantado",
-        "arrears": "en mora"
+        "arrears": "A período vencido"
       },
       "lineType": {
         "flat": "Tarifa fija",

@@ -16,7 +16,7 @@
       },
       "billingTiming": {
         "advance": "Önceden",
-        "arrears": "Gecikmiş"
+        "arrears": "Dönem sonunda"
       },
       "lineType": {
         "flat": "Sabit ücret",
