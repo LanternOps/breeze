@@ -56,6 +56,9 @@ export type Webhook = {
   headers?: WebhookHeader[];
 };
 
+/** The actions stay in view while the table scrolls beneath them. */
+const STICKY_END = 'sticky right-0 bg-card shadow-[-6px_0_6px_-6px_rgba(0,0,0,0.15)]';
+
 type WebhookListProps = {
   webhooks: Webhook[];
   onEdit?: (webhook: Webhook) => void;
@@ -223,7 +226,7 @@ export default function WebhookList({
               <th className="px-4 py-3">{t('longTail.webhooks.WebhookList.headers.events')}</th>
               <SortableTh {...list.column('status', t('common:labels.status'))} className="px-4 py-3 font-semibold" />
               <SortableTh {...list.column('delivered', t('longTail.webhooks.WebhookList.headers.lastTriggered'))} className="px-4 py-3 font-semibold" />
-              {hasRowActions && <th className="px-4 py-3 text-right">{t('common:labels.actions')}</th>}
+              {hasRowActions && <th className={cn('px-4 py-3 text-right', STICKY_END, 'bg-muted')}>{t('common:labels.actions')}</th>}
             </tr>
           </thead>
           <tbody className="divide-y">
@@ -273,7 +276,7 @@ export default function WebhookList({
                       )}
                     </td>
                     <td className="px-4 py-3 text-sm text-muted-foreground">
-                      <span className="truncate block max-w-[260px]" title={webhook.url}>
+                      <span className="truncate block max-w-[140px] 2xl:max-w-[260px]" title={webhook.url}>
                         {webhook.url}
                       </span>
                     </td>
@@ -345,7 +348,7 @@ export default function WebhookList({
                       </div>
                     </td>
                     {hasRowActions && (
-                    <td className="px-4 py-3 text-right">
+                    <td className={cn('px-4 py-3 text-right', STICKY_END)}>
                       <div className="flex justify-end gap-2">
                         {onTest && (
                         <span title={status === 'active' ? undefined : t('longTail.webhooks.WebhooksPage.details.inactiveNote')}>
