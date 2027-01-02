@@ -11,6 +11,7 @@ import {
   ShieldOff,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
+import { formatToolName } from "../../lib/utils";
 import { isToolHiddenForViewer, usePreviewFeatures } from "../../lib/featureMaturity";
 import { TIER_DEFINITIONS, TOOL_CATEGORY_LABEL_KEYS, groupByCategory } from "./tierConfig";
 import type { ToolCategory, TierIconName } from "./tierConfig";
@@ -87,6 +88,7 @@ function TierCard({
       (t) =>
         t.name.toLowerCase().includes(search) ||
         toolName(t.name).toLowerCase().includes(search) ||
+        formatToolName(t.name).toLowerCase().includes(search) ||
         t.description.toLowerCase().includes(search),
     );
   }, [tier.tools, search, previewFeatures, toolName]);

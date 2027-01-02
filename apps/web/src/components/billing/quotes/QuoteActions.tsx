@@ -979,8 +979,9 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
   }, [sentAlready, sendOpen, resendMode, stableT]);
 
   const [undoing, setUndoing] = useState(false);
-  const undoSend = useCallback(async () => {
-    if (undoing) return;
+  /** False when no answer came: the send may still go out. */
+  const undoSend = useCallback(async (): Promise<boolean> => {
+    if (undoing) return true;
     setUndoing(true);
     try {
       const result = await runAction<{ data?: { canceled?: boolean } }>({
@@ -992,15 +993,17 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
         ? { message: t('quotes.actions.undoSuccess'), type: 'success' }
         : { message: t('quotes.actions.undoTooLate'), type: 'warning' });
       refresh(result?.data?.canceled ? 'done' : undefined);
+      return true;
     } catch (err) {
       handleActionError(err, t('quotes.actions.undoError'));
+      return false;
     } finally {
       setUndoing(false);
     }
   }, [undoing, quote.id, refresh, t]);
 
   // A refused one is on the document again, and the customer would get it:
-  // the send is taken back, once.
+  // the send is taken back, once. A lost connection gets one more try.
   const heldBack = useRef(false);
   useEffect(() => {
     if (!sendsSoon) { heldBack.current = false; return; }
@@ -1008,7 +1011,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
     void sendRemovals?.().then((gone) => {
       if (gone || heldBack.current) return;
       heldBack.current = true;
-      void undoSend();
+      void undoSend().then((answered) => { if (!answered) setTimeout(() => void undoSend(), 2_000); });
     });
   }, [sendsSoon, savePending, sendRemovals, nowMs, undoSend]);
 

@@ -99,7 +99,7 @@ export function useFindingColumns({ labels, showOrg, factsOf, onConnect, notQueu
     },
     {
       id: 'pattern', label: t('sensitiveDataFindingsTab.table.pattern'),
-      cell: (f) => <span className="text-xs text-muted-foreground" title={f.patternId}>{patternLabel(f.patternId)}</span>,
+      cell: (f) => <span className="text-xs text-muted-foreground" title={f.patternId}>{patternLabel(f.patternId)}{/* A finger has no tooltip, and a policy asks for this code. */}<code className="block break-all text-[11px] sm:hidden">{f.patternId}</code></span>,
     },
     {
       id: 'confidence', label: t('sensitiveDataFindingsTab.table.confidence'),

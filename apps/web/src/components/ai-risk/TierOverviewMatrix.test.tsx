@@ -63,6 +63,15 @@ describe('TierOverviewMatrix — tool display names (#10197)', () => {
     }
   });
 
+  it('still finds a tool by the words of its code', () => {
+    const { container } = render(<TierOverviewMatrix />);
+    fireEvent.change(container.querySelector('input')!, { target: { value: 'sync edr' } });
+    const names = Array.from(container.querySelectorAll('p > span.font-medium')).map((el) => el.textContent ?? '');
+    expect(names).toContain('Sync EDR data');
+    fireEvent.change(container.querySelector('input')!, { target: { value: 'get fleet device stats' } });
+    expect(container.textContent).toContain('Fleet device counts');
+  });
+
   it('formats every catalogued tool (all four tiers, incl. collapsed tier 1) without naive acronyms or "Operator"', () => {
     const labels = TIER_DEFINITIONS.flatMap((tier) => tier.tools.map((tool) => formatToolName(tool.name)));
     expect(labels.length).toBeGreaterThan(300);
