@@ -247,7 +247,7 @@ describe('OrgUsersTab — invite', () => {
   });
 
   it('a server fault is a toast, and the form stays', async () => {
-    answer = () => json({ error: 'boom' }, 500);
+    answer = () => json({ error: 'boom', code: 'INVITE_FAILED' }, 500);
     await openForm();
     await fill();
     await send();

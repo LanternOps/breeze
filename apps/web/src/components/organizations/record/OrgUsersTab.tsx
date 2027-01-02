@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { UserCog } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
@@ -7,6 +7,7 @@ import MoveUserToOrgDialog from '@/components/settings/MoveUserToOrgDialog';
 import { useCanMoveToOrg } from '@/components/settings/moveToOrg';
 import UserInviteForm, { type InviteFormValues, type RoleOption } from '@/components/settings/UserInviteForm';
 import UserList, { type User } from '@/components/settings/UserList';
+import { sameIds, useLostInvite } from '@/components/settings/useLostInvite';
 import { toUserRow } from '@/components/settings/userRow';
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import { EmptyState, ReadRegion, readBody, useRead } from '@/components/shared/states';
@@ -17,6 +18,8 @@ import { fetchAllPages } from '@/lib/fetchAllPages';
 import { usePermissions } from '@/lib/permissions';
 import { ActionError, handleActionError, runAction } from '@/lib/runAction';
 import { sortByDisplayName } from '@/lib/sortByDisplayName';
+import { isUnknownOutcome, requireApiAnswer } from '@/lib/unknownOutcome';
+import { isLostAnswer } from '@/lib/useLostAnswer';
 import { fetchWithAuth, handleSessionExpired, useAuthStore } from '@/stores/auth';
 import { orgMemberFriendly } from './orgMemberRefusals';
 import OrgMemberRoleDialog from './OrgMemberRoleDialog';
@@ -95,23 +98,31 @@ export default function OrgUsersTab({ orgId, orgName, orgFetch, keepFocus }: Org
   // Nobody can move themselves (`USER_MOVE_SELF`). The id also counts: the signed-in email can be out of date.
   const isSelf = ownEmail || (!!teammate && teammate.id === currentUserId);
 
-  const rows = useMemo<Member[]>(
-    () =>
-      (members.data ?? []).map((raw) => ({
-        ...toUserRow(raw, (at) => (at ? formatDate(at) : tSettings('usersPage.never'))),
-        roleId: raw.roleId as string,
-        siteIds: (raw.siteIds as string[] | null | undefined) ?? null,
-      })),
-    [members.data, tSettings],
-  );
+  const toMember = useCallback((raw: Record<string, unknown>): Member => ({
+    ...toUserRow(raw, (at) => (at ? formatDate(at) : tSettings('usersPage.never'))),
+    roleId: raw.roleId as string,
+    siteIds: (raw.siteIds as string[] | null | undefined) ?? null,
+  }), [tSettings]);
+  const rows = useMemo<Member[]>(() => (members.data ?? []).map(toMember), [members.data, toMember]);
   // From the list, not from the click: a member who is gone after a reload takes their dialog along.
   const selected = dialog && rows.find((row) => row.id === dialog.userId);
 
   const friendly = useMemo(() => orgMemberFriendly(t), [t]);
   const rolesError = roles.error ? t('orgRecord.users.rolesError') : undefined;
 
+  const lostInvite = useLostInvite({
+    readUsers: async () =>
+      ((await readBody<{ data?: Record<string, unknown>[] }>(await orgFetch(membersUrl))).data ?? []).map(toMember),
+    onFound: () => {
+      setInviting(false);
+      members.reload();
+    },
+    onUnknown: members.reload,
+  });
+
   const openInvite = () => {
     keepFocus();
+    lostInvite.clear();
     setRefusal(undefined);
     setTeamEmail(null);
     setInviting(true);
@@ -123,13 +134,14 @@ export default function OrgUsersTab({ orgId, orgName, orgFetch, keepFocus }: Org
   };
   const close = () => {
     if (submitting) return;
+    lostInvite.clear();
     setInviting(false);
     setDialog(null);
   };
 
   /** One write from a dialog. The dialog closes when it is done and stays open when it was refused. */
   const submit = async <T,>(
-    options: { path: string; method: 'POST' | 'DELETE'; body?: unknown; fallback: string; inForm?: boolean; onRefused?: (code?: string) => void },
+    options: { path: string; method: 'POST' | 'DELETE'; body?: unknown; fallback: string; inForm?: boolean; onRefused?: (code?: string) => void; onLost?: () => void },
     onDone: (data: T) => void,
   ) => {
     if (submitting) return;
@@ -146,12 +158,19 @@ export default function OrgUsersTab({ orgId, orgName, orgFetch, keepFocus }: Org
         errorFallback: options.fallback,
         friendly,
         onUnauthorized: handleSessionExpired,
-        suppressErrorToast: options.inForm ? isRefusal : undefined,
+        suppressErrorToast: options.inForm
+          ? (status, code, body) => isRefusal(status) || (!!options.onLost && isUnknownOutcome(status, code, body))
+          : undefined,
+        ...(options.onLost ? { parseSuccess: (data) => requireApiAnswer(data) as T } : {}),
       });
       setInviting(false);
       setDialog(null);
       onDone(data);
     } catch (err) {
+      if (options.onLost && isLostAnswer(err)) {
+        options.onLost();
+        return;
+      }
       handleActionError(err, options.fallback);
       if (options.inForm && err instanceof ActionError && err.status !== 401 && isRefusal(err.status)) {
         setRefusal(err.message);
@@ -165,7 +184,9 @@ export default function OrgUsersTab({ orgId, orgName, orgFetch, keepFocus }: Org
     members.reload();
   };
 
-  const invite = (values: InviteFormValues) =>
+  const invite = async (values: InviteFormValues) => { await lostInvite.press(() => sendInvite(values)); };
+
+  const sendInvite = (values: InviteFormValues) =>
     submit<InviteDelivery>(
       {
         path: `${membersUrl}/invite`,
@@ -182,6 +203,12 @@ export default function OrgUsersTab({ orgId, orgName, orgFetch, keepFocus }: Org
         onRefused: (code) => {
           if (code === 'PARTNER_MEMBER_USE_MOVE') setTeamEmail(values.email);
         },
+        onLost: () => lostInvite.begin({
+          email: values.email,
+          listed: rows.some((row) => sameEmail(row.email, values.email)),
+          fits: (person) => person.roleId === values.roleId
+            && sameIds(person.siteIds, values.siteAccess === 'selected' ? values.siteIds : null),
+        }),
       },
       (delivery) => showInviteDelivery(tSettings, 'invite', values.email, delivery),
     );
@@ -286,9 +313,10 @@ export default function OrgUsersTab({ orgId, orgName, orgFetch, keepFocus }: Org
           onSubmit={invite}
           onCancel={close}
           loading={submitting}
-          errorMessage={refusal && isSelf ? t('orgRecord.users.refusals.partnerSelf') : (refusal ?? rolesError)}
+          lost={lostInvite.form.lost}
+          errorMessage={lostInvite.form.errorMessage ?? (refusal && isSelf ? t('orgRecord.users.refusals.partnerSelf') : (refusal ?? rolesError))}
           errorAction={
-            refusal &&
+            lostInvite.form.errorAction || (refusal &&
             teammate &&
             !isSelf && (
               <button
@@ -302,7 +330,7 @@ export default function OrgUsersTab({ orgId, orgName, orgFetch, keepFocus }: Org
               >
                 {t('settings:moveUserToOrg.actionFor', { name: teammate.name || teammate.email })}
               </button>
-            )
+            ))
           }
           title={t('orgRecord.users.invite.title', { orgName })}
           description={t('orgRecord.users.invite.description')}
