@@ -840,6 +840,7 @@
       "noSelection": "Seleccionar organización",
       "searchOrganizations": "Buscar organizaciones…",
       "noMatches": "Ninguna organización coincide",
+      "unknown": "Organización desconocida",
       "legacyFilterNotice": "El filtrado por organización ahora sigue el selector del encabezado.",
       "recent": "Recientes",
       "pane": {

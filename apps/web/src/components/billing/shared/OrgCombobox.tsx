@@ -96,8 +96,9 @@ const LIST_ROOM_PX = 220;
 /**
  * Puts the list under its field, or above it where there is more room, inside what one sees of the
  * window: the keyboard of a phone makes that smaller (`visualViewport`), not the window itself.
+ * Returns the height that the list asked for.
  */
-function placeList(list: HTMLElement, field: HTMLElement): void {
+function placeList(list: HTMLElement, field: HTMLElement): number {
   const at = field.getBoundingClientRect();
   const seen = window.visualViewport;
   const top = (seen?.offsetTop ?? 0) + GAP_PX;
@@ -114,6 +115,16 @@ function placeList(list: HTMLElement, field: HTMLElement): void {
   list.style.maxHeight = `${height}px`;
   list.style.top = `${Math.max(top, Math.min(wish, bottom - height))}px`;
   list.style.left = `${Math.max(GAP_PX, Math.min(at.left, window.innerWidth - width - GAP_PX))}px`;
+  return wanted;
+}
+
+/** The height of a list without the limit that `placeList` gave it. */
+function fullHeight(list: HTMLElement): number {
+  const limit = list.style.maxHeight;
+  list.style.maxHeight = '';
+  const height = list.offsetHeight;
+  list.style.maxHeight = limit;
+  return height;
 }
 
 /**
@@ -187,16 +198,21 @@ export function OrgCombobox({ options, value, onSelect, disabled, label, variant
     // exact failure this component exists to prevent. Focus sits in the search
     // field, so the cap note is wired to its aria-describedby below; a bare <p>
     // beside it would never reach a screen-reader user.
-    return { results: matches.slice(0, MAX_RESULTS), truncated: matches.length > MAX_RESULTS };
-  }, [options, query, serverMode]);
+    const shown = matches.slice(0, MAX_RESULTS);
+    // The one that is chosen is always in view while nothing is searched: past the cap it comes first.
+    const chosen = words.length === 0 ? matches.findIndex((o) => o.id === value) : -1;
+    if (chosen >= MAX_RESULTS) shown.splice(0, MAX_RESULTS, matches[chosen]!, ...matches.slice(0, MAX_RESULTS - 1));
+    return { results: shown, truncated: matches.length > MAX_RESULTS };
+  }, [options, query, serverMode, value]);
 
   // Where the cursor starts: at the first match, or in the whole list at the entry that is chosen. When
-  // none is chosen, or that one stands past the cap, it starts nowhere (-1): Enter on a list just opened
-  // must not choose the first organization of the alphabet.
+  // none is chosen it starts nowhere (-1): Enter on a list just opened must not choose the first
+  // organization of the alphabet.
   const firstActive = (typed: string) => {
     if (serverMode || typed.trim() !== '') return 0;
     const at = options.findIndex((o) => o.id === value);
-    return at < MAX_RESULTS ? at : -1;
+    // Past the cap it stands first, see `results`.
+    return at < MAX_RESULTS ? at : 0;
   };
   useEffect(() => { setActive(firstActive(query)); }, [query]);
   // Server results arrive after the query changes, so the list can shrink under
@@ -216,12 +232,14 @@ export function OrgCombobox({ options, value, onSelect, disabled, label, variant
     list.popover = 'manual';
     if (!list.matches(':popover-open')) list.showPopover();
   }, [open]);
+  /** The height that the list asked for when it got its place. */
+  const placedFor = useRef(0);
   useLayoutEffect(() => {
     const list = popupRef.current, field = triggerRef.current;
     if (!open || !list || !field) return;
     const place = (e?: Event) => {
       // Its own list scrolls without the field moving.
-      if (!(e?.target instanceof Node && list.contains(e.target))) placeList(list, field);
+      if (!(e?.target instanceof Node && list.contains(e.target))) placedFor.current = placeList(list, field);
     };
     place();
     const seen = window.visualViewport;
@@ -235,12 +253,18 @@ export function OrgCombobox({ options, value, onSelect, disabled, label, variant
       seen?.removeEventListener('resize', place);
       seen?.removeEventListener('scroll', place);
     };
+  }, [open]);
+  // The search box stays where it is while the person types and the list gets shorter. Only a list that is
+  // longer than the one that got the place gets a new one: the first answer of a server, for instance.
+  useLayoutEffect(() => {
+    const list = popupRef.current, field = triggerRef.current;
+    if (open && list && field && fullHeight(list) > placedFor.current) placedFor.current = placeList(list, field);
   }, [open, results, note]);
   useEffect(() => {
     if (!open) return;
-    changeQuery(initialQuery);
-    setActive(firstActive(initialQuery));
     searchRef.current?.focus();
+    // Behind the letter that opened the list.
+    searchRef.current?.setSelectionRange(query.length, query.length);
     const onDown = (e: MouseEvent) => {
       if (!wrapRef.current?.contains(e.target as Node)) setOpen(false);
     };
@@ -257,20 +281,25 @@ export function OrgCombobox({ options, value, onSelect, disabled, label, variant
     byPointer.current = false;
   }, [active, open]);
 
+  // The text goes in together with the list and not after it: who types on at once would lose the first letter.
+  const openWith = (text: string) => {
+    changeQuery(text);
+    setActive(firstActive(text));
+    setOpen(true);
+  };
+  const close = () => { setOpen(false); triggerRef.current?.focus(); };
+
   const choose = (id: string, press?: MouseEvent) => {
     // The rest of a double click or double tap must not reach what the list lay over.
     if (press && press.detail > 0) {
       armGestureTailGuard();
       if ((press as Partial<PointerEvent>).pointerType === 'touch') armTouchTailGuard(press);
     }
-    setOpen(false);
-    triggerRef.current?.focus();
+    close();
     onSelect(id);
   };
 
   const onSearchKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    // Closes only the list, not a dialog around it.
-    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setOpen(false); triggerRef.current?.focus(); return; }
     if (e.key === 'ArrowDown') { e.preventDefault(); setActive((a) => Math.min(a + 1, results.length - 1)); return; }
     if (e.key === 'ArrowUp') { e.preventDefault(); setActive((a) => Math.max(a - 1, 0)); return; }
     // Without a match, too: Enter must not send the form around it.
@@ -307,11 +336,19 @@ export function OrgCombobox({ options, value, onSelect, disabled, label, variant
         aria-describedby={describedBy}
         title={selected && inOneLine(selected)}
         disabled={disabled}
-        onClick={() => setOpen((v) => !v)}
+        // Safari puts no focus on a pressed button: the search box would lose it to the window around, which
+        // closes the list before the click, and the click would open it again.
+        onMouseDown={(e) => { if (open) e.preventDefault(); }}
+        onClick={() => { if (open) close(); else openWith(initialQuery); }}
         onKeyDown={(e) => {
           if (open && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setOpen(false); return; }
           // A key that is held, such as the Enter that just chose, opens nothing again.
-          if (!open && (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); if (!e.repeat) setOpen(true); }
+          if (!open && ['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(e.key)) { e.preventDefault(); if (!e.repeat) openWith(initialQuery); return; }
+          // As a <select> goes to the name that one types.
+          if (!open && e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey && !e.repeat) {
+            e.preventDefault();
+            openWith(e.key);
+          }
         }}
         data-testid={`${testId}-trigger`}
         className={cn(
@@ -335,6 +372,8 @@ export function OrgCombobox({ options, value, onSelect, disabled, label, variant
           // A press beside the entries, on a note or an edge, leaves the focus in the search box: from
           // the page itself the next Escape would close the window around.
           onMouseDown={(e) => { if (!(e.target instanceof HTMLInputElement)) e.preventDefault(); }}
+          // Closes only the list, not a dialog around it, wherever in the list the focus is.
+          onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } }}
           className="fixed inset-auto z-50 m-0 flex flex-col overflow-hidden rounded-md border bg-card p-0 text-left text-foreground shadow-lg print:hidden"
           data-testid={`${testId}-popover`}
         >
@@ -383,7 +422,8 @@ export function OrgCombobox({ options, value, onSelect, disabled, label, variant
             </p>
           )}
           {results.length > 0 ? (
-            <ul id={listId} role="listbox" aria-label={label} className="max-h-64 min-h-0 overflow-y-auto overscroll-contain py-1" data-testid={`${testId}-list`}>
+            // Not a stop for Tab, which a box that scrolls is in some browsers: the arrows walk through it.
+            <ul id={listId} role="listbox" tabIndex={-1} aria-label={label} className="max-h-64 min-h-0 overflow-y-auto overscroll-contain py-1" data-testid={`${testId}-list`}>
               {results.map((o, idx) => (
                 // aria-selected tracks the KEYBOARD cursor, not the committed
                 // value — that is what makes arrow navigation audible. The

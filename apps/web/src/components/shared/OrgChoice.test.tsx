@@ -54,6 +54,12 @@ describe.each([['the browser\'s own choice', FEW, 'SELECT'], ['the choice with a
     rerender(choice({ options: options.filter(({ id }) => id !== 'org-3'), value: 'org-3' }));
     expect(screen.getByText('Customer 003')).toBeInTheDocument();
   });
+
+  it.each([['has no name', undefined], ['is named by its id', 'gone']])('shows no id when one that is not in the list %s', (_case, chosenName) => {
+    render(choice({ options, value: 'gone', chosenName }));
+    expect(field()).toHaveTextContent('Unknown organization');
+    expect(screen.queryByText(/gone/)).toBeNull();
+  });
 });
 
 describe('OrgChoice', () => {
@@ -119,19 +125,28 @@ describe('OrgChoice', () => {
     }
   });
 
-  it('opens at the one that is chosen, so Enter keeps it', () => {
+  // 'south' stands past the end of what is shown.
+  it.each(['org-7', 'south'])('opens at the one that is chosen (%s), and Enter keeps it and is no change', (value) => {
     const onChange = vi.fn();
-    const { rerender } = render(choice({ value: 'org-7', onChange }));
+    render(choice({ value, onChange }));
     fireEvent.keyDown(field(), { key: 'Enter' });
+    const option = screen.getByTestId(`org-option-${value}`);
+    expect(option.closest('li')).toHaveAttribute('aria-selected', 'true');
     fireEvent.keyDown(screen.getByTestId('org-search'), { key: 'Enter' });
-    expect(onChange).toHaveBeenLastCalledWith('org-7');
-
-    // Past the end of what is shown: Enter changes nothing.
-    onChange.mockClear();
-    rerender(choice({ value: 'south', onChange }));
-    fireEvent.keyDown(field(), { key: 'Enter' });
-    fireEvent.keyDown(screen.getByTestId('org-search'), { key: 'Enter' });
+    fireEvent.click(field());
+    fireEvent.click(screen.getByTestId(`org-option-${value}`));
+    expect(screen.queryByTestId('org-popover')).toBeNull();
     expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('shows the chosen one first when it stands past the cap, once, and only while nothing is searched', () => {
+    render(choice({ value: 'south', first: { id: '', name: 'All organizations' } }));
+    fireEvent.click(field());
+    expect(names()).toHaveLength(50);
+    expect(names().slice(0, 3)).toEqual([SOUTH, 'All organizations', 'Customer 000']);
+    expect(screen.getByTestId('org-option-south')).toHaveClass('font-medium');
+    fireEvent.change(screen.getByTestId('org-search'), { target: { value: 'waterworks' } });
+    expect(names()).toEqual([NORTH, SOUTH]);
   });
 
   it('does not send the form around it', () => {
@@ -211,6 +226,39 @@ describe('OrgChoice', () => {
     });
   });
 
+  it('keeps the search box where it is while one types, until the window changes or the list gets longer', () => {
+    vi.stubGlobal('innerWidth', 360);
+    vi.stubGlobal('innerHeight', 740);
+    vi.stubGlobal('visualViewport', undefined);
+    let asked = 340;
+    const high = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(() => asked);
+    const rect = vi.spyOn(HTMLButtonElement.prototype, 'getBoundingClientRect')
+      .mockReturnValue({ top: 680, bottom: 720, left: 16, right: 344, width: 328, height: 40, x: 16, y: 680, toJSON: () => ({}) });
+    try {
+      render(choice());
+      fireEvent.click(field());
+      const list = screen.getByTestId('org-popover'), search = screen.getByTestId('org-search');
+      expect(list.style.top).toBe('336px');
+      asked = 80;
+      fireEvent.change(search, { target: { value: 'southern' } });
+      expect(list.style.top).toBe('336px');
+      asked = 340;
+      fireEvent.change(search, { target: { value: '' } });
+      expect(list.style.top).toBe('336px');
+      asked = 400;
+      fireEvent.change(search, { target: { value: 'customer' } });
+      expect(list.style.top).toBe('276px');
+      asked = 80;
+      fireEvent.change(search, { target: { value: 'southern' } });
+      expect(list.style.top).toBe('276px');
+      fireEvent(window, new Event('resize'));
+      expect(list.style.top).toBe('596px');
+    } finally {
+      high.mockRestore();
+      rect.mockRestore();
+    }
+  });
+
   it('wraps a long name in the list and in the closed field of a form', () => {
     function Form() {
       const [value, setValue] = useState('');
@@ -237,6 +285,40 @@ describe('OrgChoice under the hand', () => {
     fireEvent.keyDown(screen.getByTestId('org-search'), { key: 'ArrowDown' });
     fireEvent.keyDown(screen.getByTestId('org-search'), { key: 'Enter' });
     expect(onChange).toHaveBeenCalledWith('org-0');
+  });
+
+  it('opens with the letter that is typed on the closed field, and leaves shortcuts alone', () => {
+    const onChange = vi.fn();
+    render(choice({ onChange }));
+    for (const key of [{ ctrlKey: true }, { altKey: true }, { metaKey: true }, { repeat: true }]) {
+      expect(fireEvent.keyDown(field(), { key: 's', ...key })).toBe(true);
+    }
+    expect(fireEvent.keyDown(field(), { key: 'Tab' })).toBe(true);
+    expect(screen.queryByTestId('org-popover')).toBeNull();
+    // false: taken here, so the browser does not type it a second time.
+    expect(fireEvent.keyDown(field(), { key: 'S' })).toBe(false);
+    expect(screen.getByTestId('org-search')).toHaveFocus();
+    expect(screen.getByTestId('org-search')).toHaveValue('S');
+    expect(screen.getByTestId<HTMLInputElement>('org-search').selectionStart).toBe(1);
+    expect(names()[0]).toContain('Customer');
+    fireEvent.change(screen.getByTestId('org-search'), { target: { value: 'South' } });
+    fireEvent.keyDown(screen.getByTestId('org-search'), { key: 'Enter' });
+    expect(onChange).toHaveBeenCalledWith('south');
+    // The letter is not kept for the next time.
+    fireEvent.keyDown(field(), { key: 'ArrowUp' });
+    expect(screen.getByTestId('org-search')).toHaveValue('');
+  });
+
+  it('closes by a press on the open field, which leaves the focus in the search box until then', () => {
+    render(choice());
+    const closed = field();
+    expect(fireEvent.mouseDown(closed)).toBe(true);
+    fireEvent.click(closed);
+    // false: Safari would otherwise give the focus to the window around, and the list would close too early.
+    expect(fireEvent.mouseDown(closed)).toBe(false);
+    fireEvent.click(closed);
+    expect(screen.queryByTestId('org-popover')).toBeNull();
+    expect(field()).toHaveFocus();
   });
 
   it('opens nothing by a press on the label, which puts the focus on the field', () => {
