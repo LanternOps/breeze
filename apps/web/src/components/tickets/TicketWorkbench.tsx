@@ -8,6 +8,7 @@ import { customerTicketNumber, type TicketTemplateVars } from '@breeze/shared';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { fetchAllOrganizationsFrom } from '../../lib/fetchAllOrganizations';
 import { listCannedResponses, type CannedResponse } from '../../lib/ticketResponseTemplatesApi';
+import { errorKindOf } from '../../lib/httpError';
 import { ActionError } from '../../lib/runAction';
 import { TicketActionProvider, useTicketMessages } from './ticketActionContext';
 import { showToast } from '../shared/Toast';
@@ -18,7 +19,7 @@ import { loginPathWithNext } from '../../lib/authScope';
 import { scrollWithinNearest } from '../../lib/scrollWithin';
 import { usePermissions } from '../../lib/permissions';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
-import { useOnWindowReturn } from '@/hooks/useOnWindowReturn';
+import { useReadOnReturn } from './useReadOnReturn';
 import { useOrgScope } from '@/hooks/useOrgScope';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { OverflowTabs, overflowPanelId, overflowTabId } from '../shared/OverflowTabs';
@@ -184,7 +185,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
   const workbenchRef = useRef<HTMLDivElement>(null);
   const tabBarRef = useRef<HTMLDivElement>(null);
   const composerZoneRef = useRef<HTMLDivElement>(null);
-  useStickyScrollPadding(workbenchRef, tabBarRef, composerZoneRef, [ticket?.id, !wide]);
+  const measurePinned = useStickyScrollPadding(workbenchRef, tabBarRef, composerZoneRef, [ticket?.id, !wide]);
   // Soft-delete is tickets:manage-gated (server re-enforces). UX-only gate.
   const { permissions, can } = usePermissions();
   const canManage = can('tickets', 'manage');
@@ -326,7 +327,8 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
     } catch (e) {
       console.debug('[TicketWorkbench] canned responses unavailable', e);
       setCannedTemplates([]);
-      setCannedFailed(true);
+      // Refused is not failed: another try would be refused, too.
+      setCannedFailed(errorKindOf(e) === 'other');
       return false;
     } finally {
       readingCannedRef.current = false;
@@ -393,14 +395,8 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
   // Join live: the same background reload every mutation uses (the composer
   // stays mounted, keyed by ticket id), skipped when nothing changed.
   const reloadLiveFeed = useCallback(() => load({ background: true, keepIfUnchanged: true }), [load]);
-  // Somebody else may have changed the ticket while this window was away. The
-  // browser can say "back" twice (visible, then focused): that is one read.
-  const returnReadRef = useRef(false);
-  useOnWindowReturn(() => {
-    if (!hasTicketRef.current || returnReadRef.current) return;
-    returnReadRef.current = true;
-    void reloadLiveFeed().finally(() => { returnReadRef.current = false; });
-  });
+  // The cards beside it (time, parts, checklist, related tickets) do the same for themselves.
+  useReadOnReturn(async () => { if (hasTicketRef.current) await reloadLiveFeed(); });
   const reloadAfterRefusedJoin = useCallback(() => { void load(); }, [load]);
   useTicketOnScreen(ticketId, reloadLiveFeed, ticket);
   useEffect(() => {
@@ -1075,6 +1071,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
           </div>
           <TicketComposerZone
             zoneRef={composerZoneRef}
+            onPinnedChange={measurePinned}
             ticket={ticket}
             merged={merged}
             canWrite={canWrite}
@@ -1155,6 +1152,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
         onClose={() => setMoveOrgOpen(false)}
         ticket={ticket}
         orgs={orgs}
+        draftCount={ai.aiDrafts.length}
         onMoved={() => afterMutation()}
       />
       {canEdit && mergeOpen && (

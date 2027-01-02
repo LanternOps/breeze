@@ -2136,6 +2136,7 @@
         "ticketFallback": "Ticket",
         "running": "Timer läuft, {{duration}}",
         "stopTimer": "Stoppen Sie den Timer",
+        "alreadyStopped": "Dieser Timer wurde bereits gestoppt.",
         "stoppedElsewhere": "Dieser Timer wurde bereits gestoppt, daher wurde dieser Text nicht gespeichert. Kopieren Sie ihn, wenn Sie ihn für den Zeiteintrag brauchen.",
         "stoppedUnanswered": "Der Timer ist gestoppt. Dieser Text ist möglicherweise schon gespeichert: Prüfen Sie zuerst den Zeiteintrag und kopieren Sie den Text, falls er dort fehlt.",
         "longTimer": "Zeiteintrag gespeichert. Der Timer lief {{duration}}. Falls Sie früher aufgehört haben, korrigieren Sie das Ende.",
@@ -2156,7 +2157,8 @@
           "entryDeleteLost": "Der Eintrag wurde während des Löschens geändert. Neu laden und erneut versuchen.",
           "entryNotFound": "Dieser Eintrag existiert nicht mehr.",
           "ticketCurrency": "Der Kunde dieses Tickets wird in einer anderen Währung abgerechnet. Die Zeit kann daher nicht dorthin verschoben werden.",
-          "ticketMerged": "Dieses Ticket wurde mit einem anderen zusammengeführt. Wählen Sie das Ticket, in dem es aufgegangen ist."
+          "ticketMerged": "Dieses Ticket wurde mit einem anderen zusammengeführt. Wählen Sie das Ticket, in dem es aufgegangen ist.",
+          "workTypeArchived": "Diese Arbeitsart ist archiviert. Wählen Sie eine andere."
         },
         "errors": {
           "bulkApprovalFailed": "Die Massengenehmigung ist fehlgeschlagen. Wiederholen.",

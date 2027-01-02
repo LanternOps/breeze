@@ -297,6 +297,125 @@ describe('the place on a page after Back and Forward', () => {
     expect(() => { frames(); document.dispatchEvent(new Event('astro:before-swap')); }).not.toThrow();
   });
 
+  describe('a page with a box of its own that scrolls', () => {
+    /** How long the list in the box is, in a box of 500 px. */
+    let rows = 0;
+    const box = () => document.querySelector<HTMLElement>('[data-main-place]')!;
+    const addBox = (long: number) => {
+      const el = document.createElement('div');
+      el.setAttribute('data-main-place', '');
+      rows = long;
+      let at = 0;
+      Object.defineProperties(el, {
+        clientHeight: { value: 500 },
+        scrollHeight: { get: () => rows },
+        scrollTop: { get: () => (at = Math.min(at, Math.max(0, rows - 500))), set: (to: number) => { at = Math.max(0, Math.min(to, rows - 500)); } },
+      });
+      main().append(el);
+    };
+
+    it('comes back to where the box stood, once it is there and long enough', () => {
+      addBox(3000);
+      box().scrollTop = 900;
+      open('/devices/1', 500);
+      go(-1, 500);
+      frames(1000); // the page draws its box late
+      addBox(500);
+      frames();
+      expect(box().scrollTop).toBe(0);
+      rows = 3000;
+      frames();
+      expect(box().scrollTop).toBe(900);
+      expect(box().style.overflowAnchor).toBe('none');
+      // Drawn anew, as the list of another state.
+      box().remove();
+      addBox(3000);
+      frames();
+      expect(box().scrollTop).toBe(900);
+      frames(3000);
+      expect(vi.getTimerCount()).toBe(0);
+      expect(box().style.overflowAnchor).toBe('');
+    });
+
+    it('keeps both places where the page and its box scroll, and a page opened anew starts at its top', () => {
+      addBox(3000);
+      main().scrollTop = 200;
+      box().scrollTop = 900;
+      open('/x');
+      addBox(3000);
+      frames();
+      expect(box().scrollTop).toBe(0);
+      go(-1);
+      addBox(3000);
+      frames();
+      expect(main().scrollTop).toBe(200);
+      expect(box().scrollTop).toBe(900);
+    });
+
+    it.each(['wheel', 'touchstart', 'keydown', 'pointerdown', 'click'])('the first %s of the person ends it', (type) => {
+      addBox(3000);
+      box().scrollTop = 900;
+      open('/x');
+      go(-1);
+      addBox(500);
+      frames();
+      box().dispatchEvent(new Event(type, { bubbles: true }));
+      rows = 3000;
+      frames();
+      expect(box().scrollTop).toBe(0);
+      expect(vi.getTimerCount()).toBe(0);
+      expect(box().style.overflowAnchor).toBe('');
+    });
+
+    it('a box that the page scrolls to a row of its own wins', () => {
+      addBox(3000);
+      box().scrollTop = 900;
+      open('/x');
+      go(-1);
+      addBox(3000);
+      frames();
+      box().scrollTop = 1400;
+      frames();
+      expect(box().scrollTop).toBe(1400);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('of the page and its box, the one that is scrolled by the page does not end it for the other', () => {
+      addBox(3000);
+      main().scrollTop = 200;
+      box().scrollTop = 900;
+      open('/x');
+      go(-1);
+      addBox(500);
+      frames();
+      main().scrollTop = 50; // also what a browser does when the page is squeezed for a moment
+      frames();
+      rows = 3000;
+      frames();
+      expect(box().scrollTop).toBe(900);
+      expect(main().scrollTop).toBe(50);
+      expect(main().style.overflowAnchor).toBe('');
+    });
+
+    it('three seconds after the page is there it ends, also when the box never came', () => {
+      addBox(3000);
+      box().scrollTop = 900;
+      open('/x');
+      go(-1);
+      frames(3100);
+      expect(vi.getTimerCount()).toBe(0);
+      addBox(3000);
+      frames();
+      expect(box().scrollTop).toBe(0);
+    });
+
+    it('is each box of the tickets page that scrolls: the list, the archive and the review queue', () => {
+      const source = readFileSync(join(process.cwd(), 'src/components/tickets/TicketsPage.tsx'), 'utf8');
+      expect(source).toMatch(/data-main-place=""[^>]*data-testid="tickets-queue-scroll"/);
+      expect(source.match(/data-main-place=""/g)).toHaveLength(source.match(/overflow-y-auto/g)!.length);
+    });
+  });
+
   it('is started by the part of the frame that stays from page to page', () => {
     expect(readFileSync(join(process.cwd(), 'src/components/layout/SkipLink.tsx'), 'utf8')).toMatch(/useEffect\(\(\) => \{ keepMainPlace\(\); \}, \[\]\)/);
   });

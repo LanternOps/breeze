@@ -1184,7 +1184,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
         <StateRegion label={t('ticketsPage.title')} className="flex min-h-0 flex-1 flex-col">
         <SortedByDueDate.Provider value={sort === 'due'}>
         {siteHeld || (!isLiveTab(tab) && !tabReady) ? null : tab === 'review' ? (
-          <div className="min-h-0 flex-1 overflow-y-auto" data-testid="tickets-review-pane">
+          <div className="min-h-0 flex-1 overflow-y-auto" data-main-place="" data-testid="tickets-review-pane">
             <InboundReviewQueue onTotalChange={setReviewTotal} />
           </div>
         ) : heldField ? (
@@ -1197,7 +1197,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
               <div className="p-4">{listError('tickets-archived-error')}</div>
             ) : (
               <>
-                <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto">
+                <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto" data-main-place="">
                   <TicketArchivedList
                     tickets={tickets}
                     loading={loading}
@@ -1265,6 +1265,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
               <div
                 ref={scrollRef}
                 className="min-h-0 flex-1 overflow-y-auto"
+                data-main-place=""
                 data-testid="tickets-queue-scroll"
                 onScroll={(e) => { if (!inFocus) savedScroll.current = e.currentTarget.scrollTop; }}
               >

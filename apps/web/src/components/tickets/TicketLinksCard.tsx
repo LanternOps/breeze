@@ -13,6 +13,7 @@ import { EntityLink } from '../shared/EntityLink';
 import { Dialog } from '../shared/Dialog';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { statusConfig, type TicketStatus } from './ticketConfig';
+import { useReadOnReturn } from './useReadOnReturn';
 import TicketTypeChip from './TicketTypeChip';
 import { isTicketType, type TicketType } from './ticketType';
 
@@ -117,9 +118,10 @@ export default function TicketLinksCard({ ticketId, orgId, ticketType, canWrite,
   const [removing, setRemoving] = useState<TicketLinkRow | null>(null);
   const [removeBusy, setRemoveBusy] = useState(false);
 
-  const load = useCallback(async () => {
-    const seq = ++loadSeq.current;
-    setLoading(true);
+  /** `quiet`: nobody asked for the read, so a failure changes nothing and a later read goes before it. */
+  const load = useCallback(async (quiet = false) => {
+    const seq = quiet ? loadSeq.current : ++loadSeq.current;
+    if (!quiet) setLoading(true);
     try {
       const res = await fetchWithAuth(`/tickets/${encodeURIComponent(ticketId)}/links`);
       if (!res.ok) throw new Error(String(res.status));
@@ -129,13 +131,14 @@ export default function TicketLinksCard({ ticketId, orgId, ticketType, canWrite,
       setLinks(body.data as TicketLinkRow[]);
       setLoadFailed(false);
     } catch (err) {
+      if (quiet) return;
       console.error('[TicketLinksCard] failed to load links', err);
       // A failed load must not read as "no links": that would hide the very
       // links that explain a later LINK_LIMIT / duplicate refusal.
       if (seq !== loadSeq.current) return;
       setLoadFailed(true);
     } finally {
-      if (seq === loadSeq.current) setLoading(false);
+      if (!quiet && seq === loadSeq.current) setLoading(false);
     }
   }, [ticketId]);
 
@@ -145,7 +148,9 @@ export default function TicketLinksCard({ ticketId, orgId, ticketType, canWrite,
     setAddOpen(false);
     setRemoving(null);
     void load();
-  }, [load]);
+    // A move to another organization removes the links.
+  }, [load, orgId]);
+  useReadOnReturn(() => load(true));
 
   // Reset the add dialog whenever it opens.
   useEffect(() => {

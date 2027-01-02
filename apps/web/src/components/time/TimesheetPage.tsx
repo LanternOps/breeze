@@ -162,6 +162,7 @@ const EDIT_FRIENDLY: Record<string, string> = {
   ...FRIENDLY,
   CURRENCY_MISMATCH: 'friendly.ticketCurrency',
   TICKET_MERGED: 'friendly.ticketMerged',
+  WORK_TYPE_NOT_FOUND: 'friendly.workTypeArchived',
 };
 
 // #8133: refusals of a DELETE. NOT_OWN_ENTRY and ENTRY_BILLED need delete
@@ -1144,7 +1145,7 @@ function WeekTimesheet({ active }: { active: boolean }) {
                                 {t('longTail.time.TimesheetPage.approved')}
                               </span>
                             )}
-                            {isAwaitingApproval(entry) && <AwaitingApprovalChip entryId={entry.id} className="order-2 self-center lg:order-none" />}
+                            {isAwaitingApproval(entry) && <AwaitingApprovalChip entry={entry} className="order-2 self-center lg:order-none" />}
                             {!entry.isBillable && (
                               <span className="order-2 self-center text-xs text-muted-foreground lg:order-none">{t('longTail.time.TimesheetPage.nonBillable')}</span>
                             )}

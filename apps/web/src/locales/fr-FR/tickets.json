@@ -1111,6 +1111,9 @@
     },
     "held": {
       "chip": "En attente d'approbation du client",
+      "declined": "Non approuvé",
+      "expired": "Approbation expirée",
+      "withdrawn": "Demande retirée",
       "writeOff": "Passer en perte",
       "writeOffTitle": "Passer en perte le temps en suspens ?",
       "writeOffMessage": "Ce temps est en suspens car le client ne l'a pas approuvé. Le passer en perte le marque sans frais : il ne sera pas facturé.",

@@ -2136,6 +2136,7 @@
         "ticketFallback": "ticket",
         "running": "Timer running, {{duration}}",
         "stopTimer": "Stop timer",
+        "alreadyStopped": "This timer has already been stopped.",
         "stoppedElsewhere": "This timer has already been stopped, so this text was not saved. Copy it if you need it for the time entry.",
         "stoppedUnanswered": "The timer has stopped. This text may already be saved: check the time entry first, and copy the text if it is missing there.",
         "longTimer": "Time entry saved. The timer ran for {{duration}}. If you stopped working earlier, correct the end.",
@@ -2156,7 +2157,8 @@
           "entryDeleteLost": "The entry changed while it was being deleted. Reload and try again.",
           "entryNotFound": "This entry no longer exists.",
           "ticketCurrency": "The customer of this ticket is billed in another currency, so the time cannot be moved there.",
-          "ticketMerged": "This ticket was merged into another one. Choose the ticket it was merged into."
+          "ticketMerged": "This ticket was merged into another one. Choose the ticket it was merged into.",
+          "workTypeArchived": "This work type is archived. Choose another one."
         },
         "errors": {
           "bulkApprovalFailed": "Bulk approval failed. Retry.",

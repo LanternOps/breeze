@@ -1111,6 +1111,9 @@
     },
     "held": {
       "chip": "In attesa di approvazione del cliente",
+      "declined": "Non approvato",
+      "expired": "Approvazione scaduta",
+      "withdrawn": "Richiesta ritirata",
       "writeOff": "Storna",
       "writeOffTitle": "Stornare il tempo trattenuto?",
       "writeOffMessage": "Questo tempo è trattenuto perché il cliente non lo ha approvato. Stornandolo viene contrassegnato come senza addebito e non verrà fatturato.",

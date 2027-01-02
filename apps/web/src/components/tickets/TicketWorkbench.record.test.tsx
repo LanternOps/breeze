@@ -741,6 +741,21 @@ describe('canned responses that cannot be loaded', () => {
     expect(screen.queryByTestId('canned-picker-failed')).toBeNull();
   });
 
+  it('a refusal offers no Retry, also when the page did not know of it; any other failure does', async () => {
+    let status = 403;
+    route(() => json({}, status));
+    const { unmount } = render(<TicketWorkbench ticketId="tk-1" assignees={[]} />);
+    await screen.findByTestId('ticket-composer-input');
+    await act(async () => {});
+    expect(asks()).toBeGreaterThan(0);
+    expect(screen.queryByTestId('canned-picker-failed')).toBeNull();
+    expect(screen.queryByTestId('canned-picker-button')).toBeNull();
+    unmount();
+    status = 404;
+    render(<TicketWorkbench ticketId="tk-1" assignees={[]} />);
+    expect(await screen.findByTestId('canned-picker-failed')).toBeInTheDocument();
+  });
+
   it('a partner without any: no picker', async () => {
     route(() => json({ data: [] }));
     render(<TicketWorkbench ticketId="tk-1" assignees={[]} />);

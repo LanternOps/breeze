@@ -357,6 +357,57 @@ describe('the window "Stop timer" while the person types', () => {
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Devices' })).toHaveFocus());
   });
 
+  it('without text it says only that the timer has been stopped, and follows what is typed', async () => {
+    fetchWithAuth.mockResolvedValue(jsonRes(makeRunning()));
+    render(<main><h1>Devices</h1><TimerWidget /></main>);
+    const user = userEvent.setup();
+    await user.click(await screen.findByTestId('timer-widget-stop'));
+    await user.keyboard('  ');
+    fetchWithAuth.mockResolvedValue(jsonRes(null));
+    await readAgain();
+    expect(screen.getByRole('status').textContent).toBe('This timer has already been stopped.');
+    await user.keyboard('fixed');
+    expect(screen.getByRole('status')).toHaveTextContent(/this text was not saved/);
+  });
+
+  it('without text it does not speak of text either when the answer to the stop was lost', async () => {
+    fetchWithAuth.mockResolvedValue(jsonRes(makeRunning()));
+    render(<main><h1>Devices</h1><TimerWidget /></main>);
+    const user = userEvent.setup();
+    await user.click(await screen.findByTestId('timer-widget-stop'));
+    let stopped = false;
+    fetchWithAuth.mockImplementation(async (url: string) => {
+      if (url !== '/time-entries/stop') return jsonRes(stopped ? null : makeRunning());
+      stopped = true;
+      return jsonRes(null, 502);
+    });
+    await user.click(screen.getByTestId('timer-stop-submit'));
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('This timer has already been stopped.'));
+  });
+
+  it('a stop refused because no timer runs is enough to know it, also when the next read fails', async () => {
+    const user = await type();
+    fetchWithAuth.mockImplementation(async (url: string) => {
+      if (url !== '/time-entries/stop') return fetchWithAuth.mock.calls.some(([u]) => u === '/time-entries/stop') ? jsonRes(null, 503) : jsonRes(makeRunning());
+      return { ok: false, status: 409, json: async () => ({ error: 'x', code: 'NO_RUNNING_TIMER' }) } as Response;
+    });
+    await user.click(screen.getByTestId('timer-stop-submit'));
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(GONE));
+    expect(text()).toHaveValue('fixed');
+  });
+
+  it('the clock of the header stands still once the timer is known to be gone, with the window still open', async () => {
+    await type();
+    fetchWithAuth.mockResolvedValue(jsonRes(null));
+    await readAgain();
+    const now = Date.now();
+    const shown = screen.getByTestId('timer-widget-elapsed').textContent;
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 60_000);
+    await act(async () => { await new Promise((done) => setTimeout(done, 1100)); });
+    expect(screen.getByTestId('timer-widget-elapsed')).toHaveTextContent(shown!);
+    clock.mockRestore();
+  });
+
   it('never gives the text to another timer that was started meanwhile', async () => {
     const user = await type();
     fetchWithAuth.mockResolvedValue(jsonRes({ ...makeRunning(), id: 'te-2', ticketNumber: 'T-2' }));

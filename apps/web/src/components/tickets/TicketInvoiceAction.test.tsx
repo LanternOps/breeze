@@ -162,6 +162,15 @@ describe('the invoices of the ticket', () => {
     expect(screen.getByTestId('ticket-invoice-link-inv-d1')).toHaveAttribute('href', '/billing/invoices/inv-d1');
   });
 
+  it('have their day in the form of the time rows beside them', async () => {
+    list = () => ok(rows);
+    show();
+    await screen.findByTestId('ticket-invoice-link-inv-7');
+    const invoices = screen.getByTestId('ticket-invoices');
+    expect(invoices).toHaveTextContent('Paid · May 1, 2026');
+    expect(invoices).toHaveTextContent('Draft · Jun 3, 2026');
+  });
+
   it('are not read for a person who may not read invoices', async () => {
     rights.may = (r, a) => !(r === 'invoices' && a === 'read');
     show();
@@ -218,6 +227,19 @@ describe('work that the invoice left out', () => {
     expect(screen.getByTestId('ticket-invoice-running')).toHaveTextContent('1 timer is still running.');
     expect(screen.queryByTestId('ticket-invoice-older')).toBeNull();
     expect(navigateTo).not.toHaveBeenCalled();
+  });
+
+  it('Escape closes it, and the focus is on "Create invoice" again', async () => {
+    post = () => ok({ ...made, leftOut });
+    show();
+    const button = screen.getByTestId('ticket-workbench-create-invoice');
+    await userEvent.tab();
+    await userEvent.keyboard('{Enter}');
+    const dialog = await screen.findByRole('dialog');
+    await waitFor(() => expect(dialog).toContainElement(document.activeElement as HTMLElement));
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByTestId('ticket-invoice-blocked')).toBeNull());
+    await waitFor(() => expect(button).toHaveFocus());
   });
 
   it('is named when there was nothing to invoice', async () => {

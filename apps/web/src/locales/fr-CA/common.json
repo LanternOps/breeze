@@ -2136,6 +2136,7 @@
         "ticketFallback": "Ticket",
         "running": "Minuteur en marche, {{duration}}",
         "stopTimer": "Arrêter le minuteur",
+        "alreadyStopped": "Ce minuteur a déjà été arrêté.",
         "stoppedElsewhere": "Ce minuteur a déjà été arrêté, ce texte n'a donc pas été enregistré. Copiez-le si vous en avez besoin pour l'entrée de temps.",
         "stoppedUnanswered": "Le minuteur est arrêté. Ce texte est peut-être déjà enregistré : vérifiez d'abord l'entrée de temps et copiez le texte s'il n'y figure pas.",
         "longTimer": "Entrée de temps enregistrée. Le minuteur a tourné pendant {{duration}}. Si vous avez arrêté de travailler plus tôt, corrigez la fin.",
@@ -2156,7 +2157,8 @@
           "entryDeleteLost": "L’entrée a changé pendant sa suppression. Rechargez et réessayez.",
           "entryNotFound": "Cette entrée n’existe plus.",
           "ticketCurrency": "Le client de ce billet est facturé dans une autre devise; le temps ne peut donc pas y être déplacé.",
-          "ticketMerged": "Ce billet a été fusionné avec un autre. Choisissez le billet dans lequel il a été fusionné."
+          "ticketMerged": "Ce billet a été fusionné avec un autre. Choisissez le billet dans lequel il a été fusionné.",
+          "workTypeArchived": "Ce type de travail est archivé. Choisissez-en un autre."
         },
         "errors": {
           "bulkApprovalFailed": "L’approbation en masse a échoué. Réessayez.",

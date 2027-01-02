@@ -17,6 +17,7 @@ import type { AssistLive } from './useAssistLive';
 import { usePermissions } from '../../lib/permissions';
 import { askToStopTimer, useRunningTimer } from '../../lib/timerActions';
 import { claimSamePageHashClick } from '@/lib/samePageHashClick';
+import { scrollWithinNearest } from '../../lib/scrollWithin';
 
 export interface ResolveFormState {
   open: boolean;
@@ -58,8 +59,10 @@ interface Props {
   /** Join live on an Assist ticket (#13240 W08); null when the user cannot
    *  write to the ticket, so the control is never offered. */
   live?: AssistLive | null;
-  /** The zone's root: pinned to the bottom of the workbench where that scrolls. */
+  /** The zone's root: pinned to the bottom of the workbench where that scrolls, unless a panel is open. */
   zoneRef?: Ref<HTMLDivElement>;
+  /** The zone was pinned or unpinned: what it covers is another height now. */
+  onPinnedChange?: () => void;
 }
 
 const OPEN_WORK_ID = 'resolve-open-work';
@@ -205,7 +208,7 @@ function CannedResponsesFailed({ onRetry }: { onRetry?: () => void }) {
  */
 export default function TicketComposerZone({
   ticket, merged, canWrite, resolve, pending, checklistConfirm, checklistCounts,
-  onChecklistConfirmCancel, onChecklistConfirmAccept, onSend, onUploadAttachment, templates, onRetryTemplates, templateVars, toolbarExtra, composerFocus, live = null, zoneRef,
+  onChecklistConfirmCancel, onChecklistConfirmAccept, onSend, onUploadAttachment, templates, onRetryTemplates, templateVars, toolbarExtra, composerFocus, live = null, zoneRef, onPinnedChange,
 }: Props) {
   const { t } = useTranslation('tickets');
   const { can } = usePermissions();
@@ -244,6 +247,21 @@ export default function TicketComposerZone({
   // Whether the status line below has a sentence (its branches, in order).
   const liveSentence = !!live && (live.joined || !!live.error || !!elsewhere || !!holder);
 
+  const logTimeShown = logTimeOpen && canLogTime;
+  const panelOpen = !merged && canWrite && (logTimeShown || resolve.open || pending.open !== null);
+  // What opens is brought into view with its buttons, and its first field has the focus.
+  const panelsRef = useRef<HTMLDivElement>(null);
+  const openPanel = !panelOpen ? null : pending.open !== null ? 'pending' : resolve.open ? 'resolve' : 'time';
+  const pinnedChanged = useRef(onPinnedChange);
+  pinnedChanged.current = onPinnedChange;
+  useEffect(() => {
+    pinnedChanged.current?.();
+    const panel = panelsRef.current?.lastElementChild;
+    if (!openPanel || !(panel instanceof HTMLElement)) return;
+    panel.querySelector<HTMLElement>('input, select, textarea')?.focus({ preventScroll: true });
+    scrollWithinNearest(panel);
+  }, [openPanel]);
+
   const panels = !merged && canWrite && (
     <>
       <ConfirmDialog
@@ -265,7 +283,7 @@ export default function TicketComposerZone({
         onClose={onChecklistConfirmCancel}
         onConfirm={onChecklistConfirmAccept}
       />
-      {logTimeOpen && canLogTime && (
+      {logTimeShown && (
         <section className="rounded-md border p-3" data-testid="ticket-log-time-panel" aria-labelledby="ticket-log-time-heading">
           <div className="mb-2 flex items-center justify-between">
             <h3 id="ticket-log-time-heading" className="text-xs font-medium">{t('ticketTimeBilling.logTime')}</h3>
@@ -290,10 +308,11 @@ export default function TicketComposerZone({
   return (
     // Rules and the internal wash span the column; only what is written keeps
     // the thread's measure (the feed's right edge). Where the workbench scrolls
-    // (a phone, a low window) the zone stays pinned at its bottom.
-    <div ref={zoneRef} className="sticky bottom-0 z-10 shrink-0 bg-background" data-testid="ticket-composer-zone">
-      <div className="max-h-[45vh] overflow-y-auto border-t pb-1 pt-3 [&:has(>div:empty)]:hidden">
-        <div className="max-w-[78ch] space-y-2 px-4" data-testid="ticket-composer-panels">{panels}</div>
+    // (a phone, a low window) the composer stays pinned at its bottom. With a panel
+    // open it would cover the conversation: then the zone scrolls with the rest.
+    <div ref={zoneRef} className={cn('shrink-0 bg-background', !panelOpen && 'sticky bottom-0 z-10')} data-pinned={!panelOpen} data-testid="ticket-composer-zone">
+      <div className="border-t pb-1 pt-3 [&:has(>div:empty)]:hidden">
+        <div ref={panelsRef} className="max-w-[78ch] space-y-2 px-4" data-testid="ticket-composer-panels">{panels}</div>
       </div>
       {showLive && live && (
         // Join live (#13240 W08): the person in Assist sees the technician is

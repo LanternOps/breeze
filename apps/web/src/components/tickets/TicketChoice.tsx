@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
@@ -41,6 +41,23 @@ export default function TicketChoice({ value, onChange, testId, labelId, describ
   const [more, setMore] = useState(false);
   const [state, setState] = useState<'idle' | 'searching' | 'done' | 'failed'>('idle');
 
+  // The pressed button goes with its press: the focus goes to what took its place. Not for a
+  // value from outside, and not after a press that the form did not take.
+  const changeRef = useRef<HTMLButtonElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const pressed = useRef<{ id: string | null } | null>(null);
+  const choose = (ticket: ChosenTicket | null) => {
+    pressed.current = { id: ticket?.id ?? null };
+    onChange(ticket);
+  };
+  const valueId = value?.id ?? null;
+  useLayoutEffect(() => {
+    const press = pressed.current;
+    pressed.current = null;
+    if (press?.id !== valueId || document.activeElement !== document.body) return;
+    (changeRef.current ?? searchRef.current)?.focus();
+  }, [valueId]);
+
   useEffect(() => {
     const q = query.trim();
     setHits([]);
@@ -72,7 +89,8 @@ export default function TicketChoice({ value, onChange, testId, labelId, describ
         <ClosedMark ticket={value} />
         <button
           type="button"
-          onClick={() => { setQuery(''); onChange(null); }}
+          ref={changeRef}
+          onClick={() => { setQuery(''); choose(null); }}
           className="shrink-0 rounded px-1 py-0.5 hover:bg-muted"
           data-testid={`${testId}-change`}
         >
@@ -84,6 +102,7 @@ export default function TicketChoice({ value, onChange, testId, labelId, describ
   return (
     <div>
       <input
+        ref={searchRef}
         type="search"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
@@ -106,7 +125,7 @@ export default function TicketChoice({ value, onChange, testId, labelId, describ
             <li key={hit.id}>
               <button
                 type="button"
-                onClick={() => onChange(hit)}
+                onClick={() => choose(hit)}
                 className="flex w-full items-center gap-2 px-2 py-1.5 text-left text-xs hover:bg-muted"
                 data-testid={`${testId}-result-${hit.id}`}
               >

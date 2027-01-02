@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 
 // What a row of Time & billing says about its entry.
 
@@ -44,6 +44,16 @@ describe('an invoiced entry', () => {
     await draw();
     expect(invoiced()).toHaveTextContent('Invoiced');
     for (const i of others.keys()) expect(invoiced(`o-${i}`)).toBeNull();
+  });
+});
+
+describe('an entry whose request the customer declined', () => {
+  it('says so and no longer that it waits', async () => {
+    rows = [{ ...entry, billingStatus: 'awaiting_approval', approvalRequestId: 'rq-1' }];
+    const before = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation(async (url: string) => (url === '/tickets/tk-1/approval-summary' ? json({ data: { requests: [{ id: 'rq-1', status: 'denied' }] } }) : before(url)));
+    await draw();
+    await waitFor(() => expect(screen.getByTestId('time-entry-awaiting-approval-te-1')).toHaveTextContent('Not approved'));
   });
 });
 

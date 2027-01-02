@@ -142,7 +142,7 @@ describe('the ticket of an entry', () => {
   it.each([
     ['CURRENCY_MISMATCH', 409, /billed in another currency/], ['TICKET_MERGED', 409, /merged into another one/],
     ['TICKET_WRONG_PARTNER', 400, /different partner/], ['TICKET_NOT_FOUND', 404, /no longer exists/],
-    ['TICKET_ORG_DENIED', 404, /no longer exists/],
+    ['TICKET_ORG_DENIED', 404, /no longer exists/], ['WORK_TYPE_NOT_FOUND', 400, /work type is archived\. Choose another one/],
   ])('refused with %s: said in words, and the choice stays', async (code, status, words) => {
     answer = () => res({ error: 'raw words of the server', code }, status);
     await open();

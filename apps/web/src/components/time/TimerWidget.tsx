@@ -154,7 +154,8 @@ export default function TimerWidget() {
       if (err instanceof ActionError && err.status === 401) return;
       if (!(err instanceof ActionError)) showToast({ type: 'error', message: t('longTail.time.TimerWidget.errors.stopFailed') });
       if (!(err instanceof ActionError) || err.status === 0 || err.status >= 500) setUnanswered(true);
-      // It may be refused because the timer is gone: then the window says so.
+      // Refused because no timer runs: known at once, also when the read that follows fails.
+      if (err instanceof ActionError && err.code === 'NO_RUNNING_TIMER') noteRunningTimer(null);
       refreshRunningTimer();
     } finally {
       sending.current = false;
@@ -212,7 +213,7 @@ export default function TimerWidget() {
             <input type="checkbox" disabled={!canManageBilling} checked={billable} onChange={(e) => setBillable(e.target.checked)} data-testid="timer-stop-billable" />
             {t('longTail.time.TimerWidget.billable')}
           </label>
-          <p role="status" className={gone ? 'mb-3 text-sm text-destructive' : 'sr-only'} data-testid="timer-stop-gone">{gone && (unanswered ? t('longTail.time.TimerWidget.stoppedUnanswered') : t('longTail.time.TimerWidget.stoppedElsewhere'))}</p>
+          <p role="status" className={gone ? 'mb-3 text-sm text-destructive' : 'sr-only'} data-testid="timer-stop-gone">{gone && (!description.trim() ? t('longTail.time.TimerWidget.alreadyStopped') : unanswered ? t('longTail.time.TimerWidget.stoppedUnanswered') : t('longTail.time.TimerWidget.stoppedElsewhere'))}</p>
           <div className="flex justify-end gap-2">
             <button type="button" onClick={closeStop} className="rounded-md border px-3 py-1.5 text-sm hover:bg-muted" data-testid="timer-stop-cancel">{gone ? t('common:actions.close') : t('common:actions.cancel')}</button>
             <button type="button" onClick={() => void submitStop()} aria-disabled={stopping || gone || undefined} className="rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-50" data-testid="timer-stop-submit">

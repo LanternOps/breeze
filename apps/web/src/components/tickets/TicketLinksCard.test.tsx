@@ -403,4 +403,15 @@ describe('TicketLinksCard — ticket switch', () => {
     rerender(<TicketLinksCard ticketId="tk-2" orgId="org-1" canWrite />);
     await screen.findByTestId('ticket-link-row-x');
   });
+  it('reads again when the ticket moves to another organization, which removes its links', async () => {
+    let links = [link({ id: 'x' })];
+    fetchMock.mockImplementation(async () => json({ data: links }));
+    const { rerender } = render(<TicketLinksCard ticketId="tk-1" orgId="org-1" canWrite />);
+    await screen.findByTestId('ticket-link-row-x');
+    links = [];
+    rerender(<TicketLinksCard ticketId="tk-1" orgId="org-2" canWrite />);
+    await screen.findByTestId('ticket-links-empty');
+    expect(screen.queryByTestId('ticket-link-row-x')).toBeNull();
+    expect(listCalls()).toHaveLength(2);
+  });
 });

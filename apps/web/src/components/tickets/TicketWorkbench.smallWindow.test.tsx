@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import TicketWorkbench from './TicketWorkbench';
@@ -105,5 +105,35 @@ describe('the conversation keeps a height (jsdom has no layout: the classes that
     expect(screen.getByTestId('ticket-workbench-rail')).toHaveClass('contain-size', 'overflow-y-auto', '[@media(max-height:719px)]:contain-none');
     // Beside a thread that scrolls with the page they stay in view.
     expect(screen.getByTestId('ticket-workbench-rail').firstElementChild).toHaveClass('[@media(max-height:719px)]:sticky');
+  });
+
+  const zone = () => screen.getByTestId('ticket-composer-zone');
+  const scrollsItself = () => [zone(), ...zone().querySelectorAll('*')].filter((el) => /(^|\s)(max-h-|overflow-y-)/.test(el.getAttribute('class') ?? '') && el.contains(screen.getByTestId('ticket-composer-panels')));
+  const expectPanelScrollsWithThePage = () => {
+    expect(zone()).not.toHaveClass('sticky');
+    expect(scrollsItself()).toEqual([]);
+  };
+
+  it('Log time open: the zone is not pinned over the conversation and has no scroll of its own; the first field has the focus', async () => {
+    permissions.list = [...WRITE, { resource: 'time_entries', action: 'write' }];
+    mockApi();
+    render(<TicketWorkbench ticketId="tk-1" />);
+    await screen.findByTestId('ticket-ai-draft-reply');
+    expect(zone()).toHaveClass('sticky');
+    fireEvent.click(screen.getByTestId('ticket-composer-log-time'));
+    const panel = screen.getByTestId('ticket-log-time-panel');
+    expectPanelScrollsWithThePage();
+    expect(panel.querySelector('input, select, textarea')).toHaveFocus();
+    fireEvent.click(screen.getByTestId('ticket-composer-log-time'));
+    expect(zone()).toHaveClass('sticky', 'bottom-0');
+  });
+
+  it.each([['resolved', 'ticket-workbench-resolve-note'], ['pending', 'ticket-workbench-pending-reason']])('the same for the form of "%s"', async (status, field) => {
+    mockApi();
+    render(<TicketWorkbench ticketId="tk-1" />);
+    await screen.findByTestId('ticket-ai-draft-reply');
+    fireEvent.change(screen.getByTestId('ticket-workbench-status'), { target: { value: status } });
+    expect(screen.getByTestId(field)).toHaveFocus();
+    expectPanelScrollsWithThePage();
   });
 });
