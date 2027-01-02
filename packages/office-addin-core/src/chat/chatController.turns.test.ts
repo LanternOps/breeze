@@ -304,6 +304,55 @@ describe('a connection lost in the middle of an answer', () => {
     expect(texts(controller.getState().thread)).toEqual(['q1', 'All.']);
   });
 
+  it('the rest of an answer that the history has brought already does not appear a second time', async () => {
+    const all = [question(), answer('The whole answer')];
+    const { controller, streams } = setup({ api: { getSession: vi.fn(async () => historyOf(all, { running: false })) } });
+    await controller.send('q1');
+    controller.handleEvent({ type: 'message_delta', text: 'The ' });
+    await streams[0]!.onReconnect?.();
+    expect(controller.getState().busy).toBe(false);
+    // This waited in the new stream while the history was read.
+    controller.handleEvent({ type: 'message_delta', text: 'answer' });
+    controller.handleEvent({ type: 'turn_complete', usage: null });
+    await flush();
+    expect(controller.getState()).toMatchObject({ busy: false, waiting: null, streamingText: '' });
+    expect(texts(controller.getState().thread)).toEqual(['q1', 'The whole answer']);
+  });
+
+  it('a connection that came back between two answers costs no second reading', async () => {
+    const getSession = vi.fn(async () => historyOf([question(), answer('a1')], { running: false }));
+    const { controller, streams } = setup({ api: { getSession } });
+    await controller.send('q1');
+    controller.handleEvent({ type: 'message_delta', text: 'a1' });
+    controller.handleEvent({ type: 'turn_complete', usage: null });
+    await streams[0]!.onReconnect?.();
+    await controller.send('q2');
+    controller.handleEvent({ type: 'message_delta', text: 'a2' });
+    controller.handleEvent({ type: 'turn_complete', usage: null });
+    expect(getSession).toHaveBeenCalledTimes(1);
+    expect(texts(controller.getState().thread)).toEqual(['q1', 'a1', 'q2', 'a2']);
+  });
+
+  it.each([400, 404, 410])('a chat that Breeze does not keep any more (%i) says so and is not busy', async (status) => {
+    const { controller, streams } = setup({
+      api: { getSession: vi.fn(async () => historyOf([question(), answer('a1')], { running: false }, 'closed')) },
+    });
+    await controller.send('q1');
+    controller.handleEvent({ type: 'message_delta', text: 'a' });
+    streams[0]!.onPermanentError?.(new ApiError(status, 'Session is no longer active'));
+    await flush();
+    expect(controller.getState()).toMatchObject({
+      busy: false, waiting: null, banner: { kind: 'notice', text: 'This chat has ended. Start a new chat to go on.' },
+    });
+    expect(texts(controller.getState().thread)).toEqual(['q1', 'a1']);
+  });
+
+  it('a question in a chat that has ended gets the same sentence', async () => {
+    const { controller } = setup({ api: { sendMessage: vi.fn(async () => { throw new ApiError(410, 'Session is no longer active'); }) } });
+    await controller.send('q1');
+    expect(controller.getState()).toMatchObject({ busy: false, banner: { text: 'This chat has ended. Start a new chat to go on.' } });
+  });
+
   it('a sign-in that ended marks the question, and "Try again" opens the stream anew', async () => {
     const { controller, streams, api } = setup({ api: { getSession: vi.fn(async () => historyOf([question()], { running: false })) } });
     await controller.send('q1');

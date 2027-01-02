@@ -50,8 +50,8 @@ type FetchLike = typeof fetch;
  * One request as the signed-in person. Fails with 401 `no_session` when nobody
  * is signed in and the silent sign-in does not help. Only a request with an
  * abort `signal` — a load the caller takes back when it is no longer wanted —
- * waits for the same person to sign in again and then goes on. Everything else
- * the person has to start again: nothing is sent by itself after a sign-in.
+ * waits for the same person to sign in again and then goes on. The result of a
+ * change is sent again after a sign-in (ResultSender); a question is not.
  */
 export function apiFetch(
   path: string,
@@ -240,18 +240,18 @@ export async function postToolResult(
 
 /**
  * POST /client-ai/sessions/:id/stop: ends the answer that is being written; the chat stays open.
- * `signal` takes the request back, also while it waits for the sign-in: it does not say which
- * answer it means, so a late one would stop the next. It is not for conversationFetch, where a
- * signal says that the request waits until the person has signed in again.
+ * `turnId` names the answer that is meant, so that a late request does not stop the next one.
+ * `signal` takes the request back, also while it waits for the sign-in. It is not for
+ * conversationFetch, where a signal says that the request waits until the person has signed in again.
  */
 export async function stopSession(
   sessionId: string,
-  signal?: AbortSignal,
+  { turnId, signal }: { turnId?: string; signal?: AbortSignal } = {},
   fetchImpl: FetchLike = fetch,
 ): Promise<SessionStopped> {
   const send: FetchLike = (url, init) => fetchImpl(url, signal ? { ...init, signal } : init);
   return (await expectOk(
-    await conversationFetch(sessionId, '/stop', { method: 'POST', body: '{}' }, send),
+    await conversationFetch(sessionId, '/stop', { method: 'POST', body: JSON.stringify({ turnId }) }, send),
   )) as SessionStopped;
 }
 
@@ -329,8 +329,9 @@ export type StreamCallbacks = {
   /** Fires after a successful REconnect, and after a lost sign-in — re-GET history and
    *  reconcile (the gap may have streamed events, the end of an answer among them). */
   onReconnect?: () => void | Promise<void>;
-  /** The stream has ended for good: another person signed in. A lost session alone
-   *  does not end it — it opens again once the same person is back. */
+  /** The stream has ended for good: another person signed in, or Breeze does not keep this
+   *  chat any more (CHAT_IS_GONE). A lost session alone does not end it — it opens again
+   *  once the same person is back. */
   onPermanentError?: (err: unknown) => void;
 };
 
@@ -347,6 +348,13 @@ function nextSignIn(signal: AbortSignal): Promise<void> {
     });
     signal.addEventListener('abort', done);
   });
+}
+
+/** Closed (410), not there (404), or not for this program (400): asking again changes nothing. */
+const CHAT_IS_GONE = new Set([400, 404, 410]);
+
+export function isChatGone(err: unknown): boolean {
+  return err instanceof ApiError && CHAT_IS_GONE.has(err.status);
 }
 
 const DEFAULT_BACKOFF_MS = [1000, 2000, 4000, 8000, 15000];
@@ -408,6 +416,10 @@ export function streamEvents(
           }
           signInLost = true;
           continue;
+        }
+        if (isChatGone(err)) {
+          callbacks.onPermanentError?.(err);
+          return;
         }
         // transient (network drop, 5xx) — fall through to backoff
       }

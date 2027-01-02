@@ -74,7 +74,7 @@ describe('Stop', () => {
     const { controller, stopped, state, api } = await answering();
     void controller.stop();
     expect(state()).toMatchObject({ busy: true, stopping: true });
-    expect(api.stopSession).toHaveBeenCalledWith('sess-1', expect.anything());
+    expect(api.stopSession).toHaveBeenCalledWith('sess-1', { signal: expect.any(AbortSignal) });
     stopped.resolve({ stopped: true });
     await flush();
     expect(state()).toMatchObject({ busy: true, stopping: false, canStop: true, announcement: '' });
@@ -136,7 +136,34 @@ describe('Stop', () => {
     void controller.stop();
     stopped.resolve({ stopped: false, reason: 'not_running' });
     await flush();
-    expect(state()).toMatchObject({ busy: true, stopping: false, canStop: true });
+    expect(state()).toMatchObject({ busy: true, stopping: false, canStop: true, banner: { kind: 'error', text: FAILED } });
+  });
+
+  it('names the answer that runs: from the question, from the history, and nothing when Breeze did not say', async () => {
+    let n = 0;
+    const turn = { stopped: false as const, reason: 'not_running' as const };
+    const { controller, api } = setup({
+      api: {
+        sendMessage: vi.fn(async () => (++n < 3 ? { accepted: true as const, turnId: `turn-${n}` } : { accepted: true as const })),
+        getSession: vi.fn(async () => historyOf([question()], { running: true, turnId: 'turn-h' })),
+        stopSession: vi.fn(async () => turn),
+      },
+    });
+    const named = () => vi.mocked(api.stopSession).mock.calls.at(-1)![1]?.turnId;
+    await controller.send('q1');
+    controller.handleEvent(end);
+    await controller.send('q2');
+    await controller.stop();
+    expect(named()).toBe('turn-2');
+    // The history named another one that runs.
+    await controller.stop();
+    expect(named()).toBe('turn-h');
+    controller.handleEvent(end);
+    await flush();
+    await controller.startNewSession();
+    await controller.send('q3');
+    await controller.stop();
+    expect(named()).toBeUndefined();
   });
 
   it('the end of a stopped answer never comes: the history is asked, and Send comes back', async () => {
@@ -252,8 +279,8 @@ describe('Stop that does not go through', () => {
 
   it('no answer at all counts as no connection, and the request is taken back: it must not stop a later answer', async () => {
     let signal: AbortSignal | undefined;
-    const stopSession = vi.fn((_id: string, given?: AbortSignal) => {
-      signal = given;
+    const stopSession = vi.fn((_id: string, given?: { signal?: AbortSignal }) => {
+      signal = given?.signal;
       return new Promise<never>(() => {});
     });
     const { controller, state } = await answering({ api: { stopSession } });

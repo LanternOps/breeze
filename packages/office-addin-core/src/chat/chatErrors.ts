@@ -7,6 +7,8 @@ import { AuthBlockedError, InvalidEntraTokenError } from '../auth/session';
 
 const CANNOT_ANSWER = 'The assistant cannot answer right now. Try again in a few minutes.';
 
+export const CHAT_ENDED = 'This chat has ended. Start a new chat to go on.';
+
 /** What to do when the sign-in ended; the question stays and has "Try again". */
 export const SIGN_IN_AGAIN = 'Sign in again, then press Try again.';
 const SIGN_IN_ENDED = `Your sign-in has ended. ${SIGN_IN_AGAIN}`;
@@ -102,6 +104,7 @@ export function errorSentence(err: unknown): string {
     return 'Something went wrong. Try again.';
   }
   if (isTooLong(err)) return TOO_LONG;
+  if (err.status === 410) return CHAT_ENDED;
   const sentence = serverSentence(err);
   if (sentence) return withLocalTimes(sentence);
   return SENTENCES[err.code] ?? (err.status >= 500 ? CANNOT_ANSWER : 'Breeze refused this. Contact your IT provider.');

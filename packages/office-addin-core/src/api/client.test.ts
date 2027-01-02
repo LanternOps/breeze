@@ -171,11 +171,17 @@ describe('apiFetch wrappers', () => {
 
   it('stopSession POSTs an empty object to /sessions/:id/stop and gives the answer back', async () => {
     const fetchImpl = vi.fn().mockResolvedValue(jsonResponse(200, { stopped: false, reason: 'not_running' }));
-    await expect(stopSession('sess-9', undefined, fetchImpl as unknown as typeof fetch)).resolves.toEqual({ stopped: false, reason: 'not_running' });
+    await expect(stopSession('sess-9', {}, fetchImpl as unknown as typeof fetch)).resolves.toEqual({ stopped: false, reason: 'not_running' });
     const [url, init] = fetchImpl.mock.calls[0] as [string, RequestInit];
     expect(url).toContain('/client-ai/sessions/sess-9/stop');
     expect(init.method).toBe('POST');
     expect(init.body).toBe('{}');
+  });
+
+  it('stopSession names the answer it means, when the pane knows it', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(jsonResponse(200, { stopped: true }));
+    await stopSession('sess-9', { turnId: 'turn-1' }, fetchImpl as unknown as typeof fetch);
+    expect((fetchImpl.mock.calls[0] as [string, RequestInit])[1].body).toBe('{"turnId":"turn-1"}');
   });
 
   it('a stopSession that was taken back does not go out any more', async () => {
@@ -185,7 +191,7 @@ describe('apiFetch wrappers', () => {
       init.signal?.throwIfAborted();
       return jsonResponse(200, { stopped: true });
     });
-    await expect(stopSession('sess-9', taken.signal, fetchImpl as unknown as typeof fetch)).rejects.toBeTruthy();
+    await expect(stopSession('sess-9', { signal: taken.signal }, fetchImpl as unknown as typeof fetch)).rejects.toBeTruthy();
   });
 
   it('flagSession sends an empty body when no reason is given', async () => {
@@ -227,6 +233,25 @@ describe('decodeStreamFrame', () => {
 });
 
 describe('streamEvents', () => {
+  it.each([400, 404, 410])('%i ends the asking: the chat is not there any more', async (status) => {
+    const fetchImpl = vi.fn(async () => jsonResponse(status, { error: 'gone' }));
+    const onPermanentError = vi.fn();
+    const handle = streamEvents('sess-1', { onEvent: () => {}, onPermanentError }, fetchImpl as unknown as typeof fetch, [1]);
+    await new Promise((r) => setTimeout(r, 40));
+    handle.stop();
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(onPermanentError).toHaveBeenCalledWith(expect.objectContaining({ status }));
+  });
+
+  it.each([409, 429, 503])('%i is passing: it asks again', async (status) => {
+    const fetchImpl = vi.fn(async () => jsonResponse(status, { error: 'busy' }));
+    const onPermanentError = vi.fn();
+    const handle = streamEvents('sess-1', { onEvent: () => {}, onPermanentError }, fetchImpl as unknown as typeof fetch, [1]);
+    await vi.waitFor(() => expect(fetchImpl.mock.calls.length).toBeGreaterThan(2));
+    handle.stop();
+    expect(onPermanentError).not.toHaveBeenCalled();
+  });
+
   it('reconnects after a dropped stream with backoff and calls onReconnect', async () => {
     const fetchImpl = vi
       .fn()

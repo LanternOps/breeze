@@ -153,7 +153,8 @@ export type SendMessageBody = { content: string; workbookContext?: WorkbookConte
  * POST /client-ai/sessions/:id/messages 202 body. `writeApproval` is the org's
  * current write policy at the start of the turn (absent from older servers).
  */
-export type SendMessageAccepted = { accepted: true; writeApproval?: WriteApproval };
+/** `turnId` names the answer for a Stop; an older Breeze does not send it. */
+export type SendMessageAccepted = { accepted: true; writeApproval?: WriteApproval; turnId?: string };
 
 export type ToolResultBody = { toolUseId: string; status: ToolResultStatus; output?: unknown };
 
@@ -231,4 +232,6 @@ export type SessionHistory = {
    * know, so nobody does. Absent (an older Breeze): the last rows may tell.
    */
   running?: boolean | null;
+  /** The answer that runs, when `running` is true. */
+  turnId?: string;
 };

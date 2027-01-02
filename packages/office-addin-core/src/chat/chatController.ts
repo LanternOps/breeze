@@ -9,6 +9,7 @@ import {
   createSession,
   flagSession,
   getSession,
+  isChatGone,
   listSessions,
   postToolResult,
   sendMessage,
@@ -20,6 +21,7 @@ import {
 import { ApprovalStore } from '../approval/approvalStore';
 import { sessionOwner } from '../auth/session';
 import {
+  CHAT_ENDED,
   errorSentence,
   isBareCode,
   isSignInError,
@@ -166,7 +168,7 @@ export type ChatApi = {
   getSession: (sessionId: string) => Promise<SessionHistory>;
   listSessions: (host?: ClientHost) => Promise<SessionListItem[]>;
   flagSession: (sessionId: string, reason?: string) => Promise<void>;
-  stopSession: (sessionId: string, signal?: AbortSignal) => Promise<SessionStopped>;
+  stopSession: (sessionId: string, which?: { turnId?: string; signal?: AbortSignal }) => Promise<SessionStopped>;
 };
 
 const realApi: ChatApi = {
@@ -310,7 +312,10 @@ export class ChatController {
   private endedWhileSending = false;
   /** Raised by every question and event, so that a history read before it is not taken for newer. */
   private epoch = 0;
-  /** Events may have been missed: read the history once the answer is complete. */
+  /**
+   * Events may have been missed: read the history once the answer is complete. Also when the
+   * history had the whole answer already: the rest of it may still wait in the stream.
+   */
   private missed = false;
   /** The chat whose answer is over and whose history is being read for it (see endTurnAfterGap). */
   private endingChat: number | null = null;
@@ -324,6 +329,8 @@ export class ChatController {
    * 'confirmed': Breeze ends it. 'refused': this Breeze cannot stop an answer.
    */
   private stopped: 'no' | 'pressed' | 'confirmed' | 'refused' = 'no';
+  /** What Breeze calls the answer that runs; undefined when it did not say. */
+  private turnId: string | undefined;
   /** The answer ended while Stop was on its way. */
   private endedWhileStopping = false;
   /** What the answer that runs has asked for, and what it asked for after Stop was pressed. */
@@ -407,6 +414,7 @@ export class ChatController {
   /** The next answer starts without the Stop of this one. */
   private forgetStop(): void {
     this.stopped = 'no';
+    this.turnId = undefined;
     this.endedWhileStopping = false;
     this.asked.clear();
     this.heldRequests = [];
@@ -429,7 +437,10 @@ export class ChatController {
     let failure: unknown;
     const request = new AbortController();
     try {
-      outcome = await within(STOP_TIMEOUT_MS, this.api.stopSession(sessionId, request.signal));
+      outcome = await within(STOP_TIMEOUT_MS, this.api.stopSession(sessionId, {
+        ...(this.turnId ? { turnId: this.turnId } : {}),
+        signal: request.signal,
+      }));
     } catch (err) {
       failure = err;
       request.abort(); // given up: it must not arrive later and stop the next answer
@@ -443,7 +454,11 @@ export class ChatController {
     this.update({ stopping: false });
     if (outcome) {
       if (outcome.stopped) this.watchAnswer();
-      else await this.settle();
+      else {
+        await this.settle();
+        // Another answer runs than the one that was meant.
+        if (chat === this.chat && this.state.canStop) this.update({ banner: { kind: 'error', text: NOT_STOPPED } });
+      }
       return;
     }
     this.watchAnswer();
@@ -625,17 +640,28 @@ export class ChatController {
         this.missed = true;
         await this.settle();
       },
-      onPermanentError: () => {
+      onPermanentError: (err) => {
         markReady(); // unblock any pending first send so it can surface the error
         if (chat !== this.chat) return;
         this.stream?.stop();
         this.stream = null;
+        if (isChatGone(err)) {
+          void this.endChat();
+          return;
+        }
         // A question still on its way ends with an error of its own.
         const waited = this.state.busy && !this.sending;
         this.endTurn({ banner: { kind: 'error', text: `The connection to Breeze was lost. ${SIGN_IN_AGAIN}` } });
         if (waited) this.update({ thread: markUnanswered(this.state.thread) });
       },
     });
+  }
+
+  /** Breeze does not keep this chat any more. What it has of the answer is read once; then nothing runs. */
+  private async endChat(): Promise<void> {
+    const chat = this.chat;
+    if (this.state.busy && !this.sending) await this.resync();
+    if (chat === this.chat) this.endTurn({ banner: { kind: 'notice', text: CHAT_ENDED } });
   }
 
   /** History list (per-user, workbook-tagged) for the resume picker. */
@@ -880,6 +906,7 @@ export class ChatController {
       if (chat !== this.chat) return;
       this.sending = false;
       this.patchQuestion(id, { delivery: undefined });
+      this.turnId = accepted?.turnId;
       this.update(this.endedWhileSending ? { busy: false } : { canStop: true });
       // The turn's start carries the org's current write policy.
       if (accepted?.writeApproval) this.applyWriteApproval(accepted.writeApproval);
@@ -1242,11 +1269,13 @@ export class ChatController {
       });
     }
     if (turn === 'done') this.update({ thread: markUnanswered(this.state.thread) });
-    this.missed = turn === 'unknown' || turn === 'running';
+    // Only the end of the answer on the stream clears it (endTurnAfterGap).
+    this.missed = turn !== 'done' || (this.missed && this.state.busy && this.endingChat !== chat);
     if (this.state.busy && turn === 'done') {
       this.stopLooking();
       this.update({ busy: false, waiting: null });
     } else if (turn === 'running') {
+      this.turnId = history.turnId;
       this.update({ busy: true, waiting: null, canStop: this.stopped !== 'refused' });
       this.watchAnswer();
     }
