@@ -44,6 +44,9 @@ export interface Features {
    *  rollout flag. Off ⇒ the in-browser desktop page and its entry points stay
    *  closed. Temporary; removed after the lab leg. */
   browserDesktop: boolean;
+  /** OAuth sign-in for programs (MCP): the server's MCP_OAUTH_ENABLED. Undefined when
+   *  nobody said: an older server, or a failed read. Only `false` means switched off. */
+  mcpOAuth?: boolean;
 }
 
 export interface PartnerPreview {
@@ -197,6 +200,8 @@ export const useFeaturesStore = create<FeaturesState>()((set, get) => {
           vendorUpdates: data.features?.vendorUpdates === true,
           // Default CLOSED: only an exact boolean true opens the browser desktop.
           browserDesktop: data.features?.browserDesktop === true,
+          // No default: an older server says nothing, and the reader then asks the address itself.
+          mcpOAuth: typeof data.features?.mcpOAuth === 'boolean' ? data.features.mcpOAuth : undefined,
         },
         cfAccessLogin: {
           enabled: !!data.cfAccessLogin?.enabled,
