@@ -9013,6 +9013,7 @@
     },
     "portal": {
       "column": "Portal",
+      "notRead": "No se pudo leer qué contactos tienen acceso al portal, así que ahora no se puede dar aquí.",
       "status": {
         "none": "Sin acceso",
         "invited": "Invitado",
