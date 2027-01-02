@@ -1,6 +1,6 @@
 import type { ComponentProps } from 'react';
 import { describe, it, expect, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import ExecutionDetails from './ExecutionDetails';
 import type { ScriptExecution } from './scriptRun';
 
@@ -396,5 +396,25 @@ describe('ExecutionDetails output states', () => {
     renderExecution({ stdout: undefined }, { record: 'error', onReadAgain });
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(onReadAgain).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('ExecutionDetails: where the focus starts', () => {
+  it.each(['pending', 'running', 'completed'] as const)('on Close for a run that is %s, never on Stop', async (status) => {
+    renderExecution({ status, completedAt: undefined }, { onStop: vi.fn(), onRunAgain: vi.fn() });
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Close' })[0]).toHaveFocus());
+    // The dialog places its own first focus in the next frame.
+    await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
+    expect(screen.getAllByRole('button', { name: 'Close' })[0]).toHaveFocus();
+  });
+
+  it('gives the focus back to what opened it', async () => {
+    const opener = document.body.appendChild(document.createElement('button'));
+    opener.focus();
+    const { unmount } = renderExecution({ status: 'pending' }, { onStop: vi.fn() });
+    await waitFor(() => expect(opener).not.toHaveFocus());
+    unmount();
+    expect(opener).toHaveFocus();
+    opener.remove();
   });
 });

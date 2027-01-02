@@ -2170,6 +2170,7 @@
       "unlinkedToast": "Dispositivo del provider scollegato",
       "errorUnlink": "Impossibile scollegare il dispositivo del provider",
       "error": "Impossibile caricare lo stato del backup esterno",
+      "denied": "Non hai il permesso per visualizzare lo stato del backup esterno.",
       "alsoCheck": "Controlla anche le connessioni di backup di terze parti in Integrazioni."
     },
     "saasAccountsSubtitle": "Microsoft 365 / Google Workspace",

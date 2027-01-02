@@ -154,3 +154,46 @@ describe('SystemCleanupPanel — names in the result', () => {
     expect(screen.getByTestId('system-cleanup-result-win_new')).toHaveTextContent('win_new: completed');
   });
 });
+
+describe('SystemCleanupPanel — where the focus is', () => {
+  /** As a person does: the button has the focus when the question opens. */
+  const startByKeyboard = async () => {
+    render(<SystemCleanupPanel deviceId="dev-1" />);
+    fireEvent.click(screen.getByTestId('system-cleanup-check'));
+    fireEvent.click(await screen.findByTestId('system-cleanup-check-win_dism'));
+    screen.getByTestId('system-cleanup-run').focus();
+    fireEvent.click(screen.getByTestId('system-cleanup-run'));
+    fireEvent.click(await screen.findByTestId('system-cleanup-confirm'));
+    return screen.findByTestId('system-cleanup-running');
+  };
+  const done = { ...RUNNING, status: 'executed', freedBytes: 1024, volumes: [{ mount: 'C:', freeBefore: 0, freeAfter: 1024 }, { mount: '/', freeBefore: 0, freeAfter: 0 }] };
+
+  it('goes to the line that says that it runs, then to the result', async () => {
+    const line = await startByKeyboard();
+    await waitFor(() => expect(line).toHaveFocus());
+    run = done;
+    await poll();
+    await waitFor(() => expect(screen.getByTestId('system-cleanup-result')).toHaveFocus());
+  });
+
+  it('stays where the person put it meanwhile', async () => {
+    const line = await startByKeyboard();
+    await waitFor(() => expect(line).toHaveFocus());
+    const elsewhere = document.body.appendChild(document.createElement('input'));
+    elsewhere.focus();
+    await poll();
+    run = done;
+    await poll();
+    expect(screen.getByTestId('system-cleanup-result')).toBeInTheDocument();
+    expect(elsewhere).toHaveFocus();
+    elsewhere.remove();
+  });
+
+  it('names a drive with one colon', async () => {
+    await startByKeyboard();
+    run = done;
+    await poll();
+    expect(screen.getByTestId('system-cleanup-volume-C:')).toHaveTextContent(/^C: 1 KB freed$/);
+    expect(screen.getByTestId('system-cleanup-volume-/')).toHaveTextContent(/^\/: 0 Bytes freed$/);
+  });
+});

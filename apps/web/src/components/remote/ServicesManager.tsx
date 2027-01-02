@@ -375,7 +375,7 @@ export default function ServicesManager({
               <SortableTh label={t('common:labels.status')} sortKey="status" {...sortHead} />
               <SortableTh label={t('servicesManager.startup')} sortKey="startupType" {...sortHead} />
               <SortableTh label={t('servicesManager.account')} sortKey="account" {...sortHead} />
-              <th className="px-4 py-3 sm:max-xl:sticky sm:max-xl:right-0 sm:max-xl:bg-muted">{t('common:labels.actions')}</th>
+              <th className="px-4 py-3 sm:max-xl:sticky sm:max-xl:right-0 sm:max-xl:bg-[color-mix(in_srgb,var(--color-muted)_40%,var(--color-card))]">{t('common:labels.actions')}</th>
             </tr>
           </thead>
           <tbody className="divide-y">

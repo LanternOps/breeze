@@ -114,7 +114,7 @@ export function _resetToastQueueForTests() {
 /** Goes to the newest message with a button, and again to the one before it. */
 const TOAST_KEY = 'F8';
 const PLAIN_MS = 5000;
-/** A message and its action of up to this many letters together stand side by side, in two lines at most. */
+/** A message and its button of up to this many letters together stand side by side, in two lines at most. */
 const ONE_ROW_CHARS = 50;
 
 /** A toast on the page. */
@@ -220,8 +220,22 @@ function ToastItem({ toast, order, onClose, onPressed, onLeaveWithFocus }: Toast
       {toast.action.label}
     </button>
   );
+  const undoButton = toast.type === 'undo' && toast.onUndo && (
+    <button
+      type="button"
+      data-toast-button
+      aria-describedby={messageId}
+      aria-keyshortcuts={TOAST_KEY}
+      onClick={() => { toast.onUndo?.(); onPressed(); }}
+      className="flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-primary hover:bg-muted transition-colors"
+    >
+      <Undo2 className="h-3 w-3" />
+      {t('shared.toast.undo')}
+    </button>
+  );
   // Beside a detail or a long message the button would leave the text a narrow column.
-  const actionUnderText = Boolean(toast.detail) || toast.message.length + (toast.action?.label.length ?? 0) > ONE_ROW_CHARS;
+  const labelChars = (toast.action?.label.length ?? 0) + (undoButton ? t('shared.toast.undo').length : 0);
+  const buttonUnderText = Boolean(toast.detail) || toast.message.length + labelChars > ONE_ROW_CHARS;
 
   return (
     <div
@@ -270,25 +284,13 @@ function ToastItem({ toast, order, onClose, onPressed, onLeaveWithFocus }: Toast
         {toast.copyValue && (
           <CopyField value={toast.copyValue} label={toast.copyLabel} copiedLabel={toast.copiedLabel} />
         )}
-        {actionUnderText && actionButton && (
+        {buttonUnderText && (undoButton || actionButton) && (
           // -ml-2 takes back the button's own padding: its label lines up with the text.
-          <span className="-ml-2 mt-1 flex justify-start">{actionButton}</span>
+          <span className="-ml-2 mt-1 flex justify-start">{undoButton}{actionButton}</span>
         )}
       </span>
-      {toast.type === 'undo' && toast.onUndo && (
-        <button
-          type="button"
-          data-toast-button
-          aria-describedby={messageId}
-          aria-keyshortcuts={TOAST_KEY}
-          onClick={() => { toast.onUndo?.(); onPressed(); }}
-          className="flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-primary hover:bg-muted transition-colors"
-        >
-          <Undo2 className="h-3 w-3" />
-          {t('shared.toast.undo')}
-        </button>
-      )}
-      {!actionUnderText && actionButton}
+      {!buttonUnderText && undoButton}
+      {!buttonUnderText && actionButton}
       {keyHint}
       <button
         type="button"

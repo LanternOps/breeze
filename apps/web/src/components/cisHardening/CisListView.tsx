@@ -9,6 +9,7 @@ import { shownPage } from '../shared/list/usePagedRead';
 import { EmptyState, LoadErrorState, LoadingState, NoMatchState, StateRegion } from '../shared/states';
 import type { FilterValues } from '@/lib/useListUrlState';
 import type { CisList } from './useCisList';
+import { STICKY_HEAD_SHADE } from '../shared/list/parts';
 
 /** The search box of a CIS list. `scope` says what it looks in. */
 export function CisListSearch({ list, scope, className, testId }: {
@@ -24,7 +25,7 @@ export function CisListSearch({ list, scope, className, testId }: {
 }
 
 /** The column of a row's buttons: it stays in view when a narrow page scrolls the table. */
-export const CIS_ACTIONS_TH = 'sticky right-0 bg-muted px-4 py-3 text-right';
+export const CIS_ACTIONS_TH = `sticky right-0 px-4 py-3 text-right ${STICKY_HEAD_SHADE}`;
 export const CIS_ACTIONS_TD = 'sticky right-0 bg-card px-4 py-3';
 
 /** The rows of a CIS list with its pager, or the state that stands in their place. */

@@ -56,6 +56,7 @@ export function ValueInput({
           <input
             type="text"
             data-testid="software-version-value-input"
+            data-enter-applies=""
             value={software.version}
             maxLength={100}
             onChange={e => onChange({ ...software, version: e.target.value })}

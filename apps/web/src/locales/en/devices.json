@@ -685,6 +685,15 @@
     "text": "→"
   },
   "deviceAnomaliesPanel": {
+    "kind": {
+      "spike": "spike",
+      "drop": "drop",
+      "trend": "trend",
+      "memory_growth": "memory growth",
+      "disk_growth": "disk growth",
+      "network_egress": "network egress",
+      "process_runaway": "process runaway"
+    },
     "all": "all",
     "open": "open",
     "failedToLoadMetricAnomalies": "Failed to load metric anomalies",

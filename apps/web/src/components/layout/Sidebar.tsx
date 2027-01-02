@@ -793,6 +793,7 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
   const canManagePartnerWide = hydrated ? storedCanManagePartnerWide : undefined;
   // accessToken is the cache key for the decode (getJwtClaims reads the store, not React state).
   const jwtScope = useMemo(() => (hydrated ? getJwtClaims().scope : null), [hydrated, accessToken]);
+  const partnerReadRefused = permissions !== undefined && !hasPermission(permissions, 'organizations', 'read');
 
   // Runtime-extension navigation (see the comment above `navSections`).
   // `useExtensionNavigation` never throws — an empty list here (registry
@@ -891,6 +892,11 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
     // org-scoped user would otherwise fire it before the token lands and take a
     // 403 on every page. Gate the request, don't swallow the 403.
     if (jwtScope !== 'partner') return;
+    // Refused without organizations:read: no name is on its way.
+    if (partnerReadRefused) {
+      setBrandAnswered(true);
+      return;
+    }
 
     let cancelled = false;
     // Shared with the other islands reading partners/me at load (#9172).
@@ -932,7 +938,7 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
       })
       .finally(() => { if (!cancelled) setBrandAnswered(true); });
     return () => { cancelled = true; };
-  }, [jwtScope]);
+  }, [jwtScope, partnerReadRefused]);
 
   useEffect(() => {
     const mqTablet = window.matchMedia('(max-width: 1023px)');

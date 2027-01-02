@@ -685,6 +685,15 @@
     "text": "→"
   },
   "deviceAnomaliesPanel": {
+    "kind": {
+      "spike": "pic",
+      "drop": "chute",
+      "trend": "tendance",
+      "memory_growth": "hausse de l’utilisation de la mémoire",
+      "disk_growth": "hausse de l’utilisation du disque",
+      "network_egress": "trafic réseau sortant",
+      "process_runaway": "processus hors de contrôle"
+    },
     "all": "tous",
     "open": "Ouvert",
     "failedToLoadMetricAnomalies": "Impossible de charger les anomalies métriques",

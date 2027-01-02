@@ -47,6 +47,7 @@ import { ThreatActionDialog, threatActionLabel, type ThreatActionRequest, type T
 import ThreatPath from './ThreatPath';
 import { BULK_THREAT_ACTIONS, canTickThreat, offeredThreatActions, type BreezeThreatAction } from './threatActions';
 import { claimThreatRequests, releaseThreatRequests, threatRequestKey, useThreatRequests } from './threatRequests';
+import { STICKY_HEAD_SHADE } from '../shared/list/parts';
 import { claimSamePageHashClick } from "@/lib/samePageHashClick";
 import { SEVERITY_CHIP } from "../shared/chipTones";
 
@@ -611,7 +612,7 @@ export default function VulnerabilitiesPage() {
                 <th className="px-4 py-3">
                   {t("securityVulnerabilitiesPage.detected")}
                 </th>
-                <th className="sticky right-0 bg-muted px-4 py-3">
+                <th className={`sticky right-0 px-4 py-3 ${STICKY_HEAD_SHADE}`}>
                   <span className="sr-only">{t("common:labels.actions")}</span>
                 </th>
               </tr>

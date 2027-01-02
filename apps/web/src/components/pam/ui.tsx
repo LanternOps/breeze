@@ -17,6 +17,7 @@ import {
   requestTarget,
   statusBadgeClass,
 } from './types';
+import { STICKY_HEAD_SHADE } from '../shared/list/parts';
 
 /**
  * Shared presentational vocabulary for the /pam console. Class constants and
@@ -34,7 +35,7 @@ export const tbodyClass = 'divide-y';
 export const rowClass = 'transition-colors hover:bg-muted/40';
 export const tdClass = 'px-4 py-3';
 /** The column with the row's actions stays in view while a narrow table scrolls sideways. */
-export const thActionsClass = `${thClass} sticky right-0 bg-muted`;
+export const thActionsClass = `${thClass} sticky right-0 ${STICKY_HEAD_SHADE}`;
 export const tdActionsClass = `${tdClass} sticky right-0 bg-card whitespace-nowrap text-right`;
 /** Below each other until the table is wide, so that they leave room for the row. */
 export const actionsClass = 'inline-flex flex-col items-end gap-1.5 2xl:flex-row 2xl:items-center';

@@ -17,6 +17,7 @@ import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { useSortedPages } from './useSortedPages';
 import { ReadOnlyNote, useMayChange } from './PermissionFieldset';
+import { STICKY_HEAD_SHADE } from '../shared/list/parts';
 
 type KnownGuest = {
   id: string;
@@ -252,7 +253,7 @@ export default function KnownGuestsSettings() {
                     <thead className="bg-muted/40">
                       <tr className="text-left text-xs text-muted-foreground">
                         {COLUMNS.map((key) => <SortableTh key={key} {...list.column(key, columnLabel[key])} className="px-4 py-3" />)}
-                        {canWrite && <th className="sticky right-0 bg-muted px-4 py-3 text-right font-medium">{t('common:labels.actions')}</th>}
+                        {canWrite && <th className={`sticky right-0 ${STICKY_HEAD_SHADE} px-4 py-3 text-right font-medium`}>{t('common:labels.actions')}</th>}
                       </tr>
                     </thead>
                     <tbody className="divide-y">

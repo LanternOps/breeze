@@ -15,6 +15,7 @@ import '../../lib/i18n';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { ReasonDialog } from './ReasonDialog';
 import { DialogError, useDialogAction } from './useDialogAction';
+import { STICKY_HEAD_SHADE } from '../shared/list/parts';
 
 interface OrgClient {
   clientId: string;
@@ -237,7 +238,7 @@ function ConnectedAppsOfOrg({ orgId }: { orgId: string | null }) {
                 <th className="px-4 py-3">{t('admin.orgConnectedAppsPage.table.activeUsers')}</th>
                 <th className="px-4 py-3">{t('admin.orgConnectedAppsPage.table.lastUsed')}</th>
                 <th className="px-4 py-3">{t('admin.orgConnectedAppsPage.table.status')}</th>
-                <th className="sticky right-0 bg-muted px-4 py-3 text-right">{t('admin.orgConnectedAppsPage.table.actions')}</th>
+                <th className={`sticky right-0 ${STICKY_HEAD_SHADE} px-4 py-3 text-right`}>{t('admin.orgConnectedAppsPage.table.actions')}</th>
               </tr>
             </thead>
             <tbody className="divide-y">

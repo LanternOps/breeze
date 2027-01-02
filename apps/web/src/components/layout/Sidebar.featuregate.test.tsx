@@ -70,7 +70,6 @@ describe('Sidebar — AI for Office per-partner gate', () => {
     held.current = [{ resource: 'devices', action: 'read' }];
     mockPartner(true);
     const { container } = render(<Sidebar currentPath="/ai-for-office" />);
-    await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalledWith('/orgs/partners/me'));
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
     expect(container.querySelector('a[href="/devices"]')).not.toBeNull();
     expect(container.querySelector('a[href="/ai-for-office"]')).toBeNull();

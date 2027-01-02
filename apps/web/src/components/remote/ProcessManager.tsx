@@ -336,7 +336,7 @@ export default function ProcessManager({
                 <SortableTh label={t('common:labels.user')} sortKey="user" {...sortHead} />
                 <SortableTh label="CPU %" sortKey="cpuPercent" align="right" {...sortHead} />
                 <SortableTh label={t('processManager.columns.memory')} sortKey="memoryMb" align="right" {...sortHead} />
-                <th className="px-4 py-3 sm:max-xl:sticky sm:max-xl:right-0 sm:max-xl:bg-muted">{t('common:labels.actions')}</th>
+                <th className="px-4 py-3 sm:max-xl:sticky sm:max-xl:right-0 sm:max-xl:bg-[color-mix(in_srgb,var(--color-muted)_40%,var(--color-card))]">{t('common:labels.actions')}</th>
               </tr>
             </thead>
             <tbody className="divide-y">

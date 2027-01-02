@@ -262,3 +262,35 @@ describe('FilterPreviewFooter: the organization it counts in (#14214)', () => {
     expect(fetchMock.mock.calls[0]![1]).not.toHaveProperty('orgIdOverride');
   });
 });
+
+describe('FilterPreviewFooter: a software version', () => {
+  const version = (name: string, typed: string) => ({ field: 'software.version', operator: 'below', value: { name, version: typed } }) as const;
+
+  it.each([['', ''], ['Example Browser', ''], ['Example Browser', '  '], ['', '12.1']])('asks nothing for the name "%s" and the version "%s"', async (name, typed) => {
+    fetchMock.mockResolvedValue(okResponse(0));
+    render(<FilterPreviewFooter group={group(version(name, typed))} />);
+    await flushDebounce();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(screen.getByTestId('filter-preview-hint')).toBeInTheDocument();
+  });
+
+  it('asks once both are there', async () => {
+    fetchMock.mockResolvedValue(okResponse(2));
+    const { rerender } = render(<FilterPreviewFooter group={group(version('Example Browser', ''))} />);
+    await flushDebounce();
+    rerender(<FilterPreviewFooter group={group(version('Example Browser', '12.1'))} />);
+    await flushDebounce();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('filter-preview-count')).toHaveTextContent('~2 devices match');
+  });
+
+  it('leaves one without a version out beside others, at any depth', async () => {
+    fetchMock.mockResolvedValue(okResponse(5));
+    const online = { field: 'status', operator: 'equals', value: 'online' } as const;
+    render(<FilterPreviewFooter group={group(
+      online, version('Example Browser', ''), { operator: 'OR', conditions: [version('Example Browser', '')] },
+    )} />);
+    await flushDebounce();
+    expect(JSON.parse(String(fetchMock.mock.calls[0]![1]!.body)).conditions).toEqual(group(online));
+  });
+});

@@ -20,6 +20,8 @@ vi.mock('../../stores/auth', () => ({
   restoreAccessTokenFromCookieDetailed: vi.fn().mockResolvedValue('transient'),
   useAuthStore: vi.fn()
 }));
+let refused: false | Promise<boolean> = false;
+vi.mock('../../lib/refusedRead', () => ({ isRefused: () => refused }));
 
 let jwtClaims: { scope: string | null; orgId: string | null } = { scope: 'partner', orgId: null };
 vi.mock('../../lib/authScope', () => ({ getJwtClaims: () => jwtClaims }));
@@ -80,6 +82,28 @@ describe('AdminSessionManager idle timeout source', () => {
     );
     // It must NOT read the raw org record (that path misses partner defaults).
     expect(fetchWithAuthMock).not.toHaveBeenCalledWith(`/orgs/organizations/${ORG_ID}`);
+  });
+
+  // Both routes ask a partner user for organizations:read; an organization user may always read its own.
+  const OWN = `/orgs/organizations/${ORG_ID}/effective-settings`;
+  it.each([
+    ['partner', ORG_ID, true, null],
+    ['partner', null, true, null],
+    ['partner', ORG_ID, false, OWN],
+    ['partner', null, false, '/orgs/partners/me'],
+    ['organization', ORG_ID, true, OWN],
+  ])('a %s user with the organization %s, refused: %s, asks %s', async (scope, currentOrgId, no, asked) => {
+    // A cold load: the scope is known once the rights were read.
+    jwtClaims = { scope: null, orgId: null };
+    const known = { scope, orgId: scope === 'organization' ? ORG_ID : null };
+    refused = Promise.resolve().then(() => { jwtClaims = known; return no; });
+    useAuthStoreMock.mockImplementation((selector: any) => selector({ isAuthenticated: true, tokens: { accessToken: 'token' } }));
+    useOrgStoreMock.mockImplementation((selector: any) => selector({ currentOrgId }));
+    fetchWithAuthMock.mockResolvedValue(makeJsonResponse({}));
+    render(<AdminSessionManager />);
+    await act(async () => { await refused; await Promise.resolve(); await Promise.resolve(); });
+    refused = false;
+    expect(fetchWithAuthMock.mock.calls.map(([url]) => url)).toEqual(asked === null ? [] : [asked]);
   });
 
   it('org-scoped user with no org selected yet reads own org effective-settings, never partner-only /orgs/partners/me (#7498)', async () => {

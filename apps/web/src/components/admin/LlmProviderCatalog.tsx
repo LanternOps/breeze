@@ -646,7 +646,7 @@ export default function LlmProviderCatalog() {
                 <th className="px-4 py-2 font-medium">{t('admin.llmProviderCatalog.table.name')}</th>
                 <th className="px-4 py-2 font-medium">{t('admin.llmProviderCatalog.table.status')}</th>
                 <th className="px-4 py-2 font-medium">{t('admin.llmProviderCatalog.table.revisions')}</th>
-                <th className="sticky right-0 bg-muted px-4 py-2 font-medium text-right">{t('admin.llmProviderCatalog.table.actions')}</th>
+                <th className="sticky right-0 bg-[color-mix(in_srgb,var(--color-muted)_50%,var(--color-card))] px-4 py-2 font-medium text-right">{t('admin.llmProviderCatalog.table.actions')}</th>
               </tr>
             </thead>
             <tbody>

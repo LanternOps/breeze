@@ -10,6 +10,7 @@ import { getPartnersMe } from '../../lib/api/partnersMe';
 import { verdictOfRefreshOutcome } from '../../lib/refreshVerdict';
 import { useOrgStore } from '../../stores/orgStore';
 import { getJwtClaims } from '../../lib/authScope';
+import { isRefused } from '../../lib/refusedRead';
 import { SHARED_ACTIVITY_KEY, createSharedActivityWriter } from '../../lib/sessionActivity';
 import { SESSION_TIMEOUT_MAX_MINUTES } from '../../lib/sessionTimeout';
 import IdleWarningDialog from './IdleWarningDialog';
@@ -292,6 +293,17 @@ export default function AdminSessionManager() {
         // (that 403s for org users); keep the default budget armed and let the
         // effect re-run when the token lands (accessToken is a dep).
         if (!settingsOrgId && claims.scope === null && !hasAccessToken) return;
+        // Refused to a partner user without organizations:read: the same as a failed read, without asking.
+        // On a cold load the scope is known only after the rights were read again.
+        const refused = (claims.scope === 'partner' || claims.scope === null) && isRefused('organizations', 'read');
+        if (refused) {
+          const isNo = await refused;
+          if (cancelled) return;
+          if (isNo && getJwtClaims().scope === 'partner') {
+            settleTimeout(null);
+            return;
+          }
+        }
         if (settingsOrgId) {
           // Org selected: use that org's effective settings so a partner-level
           // `security.sessionTimeout` default is honored by the idle-logout

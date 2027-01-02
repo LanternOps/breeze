@@ -7,7 +7,7 @@ import HelpTooltip from '../HelpTooltip';
 import { ResponsiveTable } from '../ResponsiveTable';
 import { SortableTh } from '../SortableTh';
 import type { ColumnChooserItem } from './ColumnChooser';
-import { CURRENT_ROW, type ListRowSelection, type ListSort } from './parts';
+import { CURRENT_ROW, STICKY_HEAD_SHADE, type ListRowSelection, type ListSort } from './parts';
 import type { ListColumn, ListContext, RowLayout } from './types';
 import { useRowRefresh } from './useRowRefresh';
 
@@ -102,7 +102,10 @@ const checkboxClass = 'h-4 w-4 rounded border-border disabled:cursor-not-allowed
  * The row-actions column stays at the right edge of the card while a wide table
  * scrolls inside it, so the row menu is never scrolled out of reach.
  */
-const STICKY_END = 'sticky right-0 z-[1] bg-muted shadow-[-6px_0_6px_-6px_rgba(0,0,0,0.15)]';
+const STICKY_END = 'sticky right-0 z-[1] shadow-[-6px_0_6px_-6px_rgba(0,0,0,0.15)]';
+
+/** The tint of the row under the pointer, over the opaque cell of the row buttons. */
+const ROW_HOVER_END = 'group-hover/row:bg-linear-to-r group-hover/row:from-muted/40 group-hover/row:to-muted/40';
 
 interface TableRowProps<Row> extends Pick<ListTableProps<Row>, 'columns' | 'renderRowActions' | 'testId'> {
   row: Row;
@@ -163,7 +166,7 @@ const TableRow = memo(function TableRow<Row>({
         data-focus-row={id}
         data-testid={`${testId}-row-${id}`}
         aria-current={current ? 'true' : undefined}
-        className={cn('hover:bg-muted/40', selected && 'bg-primary/5', current && [CURRENT_ROW.tint, CURRENT_ROW.ink], grouped && GROUP_EDGE_ROW)}
+        className={cn('group/row hover:bg-muted/40', selected && 'bg-primary/5', current && [CURRENT_ROW.tint, CURRENT_ROW.ink], grouped && GROUP_EDGE_ROW)}
       >
         {onToggleRow && (
           <td className="w-10 px-3 py-2 text-sm align-middle">
@@ -201,7 +204,7 @@ const TableRow = memo(function TableRow<Row>({
           </td>
         ))}
         {renderRowActions && (
-          <td className={cn('px-3 py-2 text-sm tabular-nums align-middle', STICKY_END, 'bg-card', current && CURRENT_ROW.opaque)}>
+          <td className={cn('px-3 py-2 text-sm tabular-nums align-middle', STICKY_END, 'bg-card', selected && 'bg-linear-to-r from-primary/5 to-primary/5', !current && ROW_HOVER_END, current && CURRENT_ROW.opaque)}>
             {renderRowActions(row, index)}
           </td>
         )}
@@ -333,7 +336,7 @@ export function ListTable<Row>({
             ),
           )}
           {renderRowActions && (
-            <th scope="col" className={cn('px-3 py-3', STICKY_END)}>
+            <th scope="col" className={cn('px-3 py-3', STICKY_END, STICKY_HEAD_SHADE)}>
               <span className="sr-only">{t('list.row.actionsHeader')}</span>
             </th>
           )}

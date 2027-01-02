@@ -685,6 +685,15 @@
     "text": "→"
   },
   "deviceAnomaliesPanel": {
+    "kind": {
+      "spike": "Spitze",
+      "drop": "Einbruch",
+      "trend": "Trend",
+      "memory_growth": "steigende Speichernutzung",
+      "disk_growth": "steigende Datenträgerbelegung",
+      "network_egress": "ausgehender Netzwerkverkehr",
+      "process_runaway": "Prozess außer Kontrolle"
+    },
     "all": "alle",
     "open": "offen",
     "failedToLoadMetricAnomalies": "Messwertanomalien konnten nicht geladen werden",
