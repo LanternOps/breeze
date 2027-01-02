@@ -305,7 +305,7 @@ function FeedRows({
               )}
               data-testid={`ticket-comment-${b.item.id}`}
             >
-              <div className="mb-1 flex items-center gap-2 text-xs text-muted-foreground max-sm:flex-wrap">
+              <div className="mb-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                 <span className="min-w-0 font-medium text-foreground [overflow-wrap:anywhere]">{b.item.authorName ?? (isCustomerSide(b.item) ? t('ticketFeed.requester') : t('ticketFeed.technician'))}</span>
                 {isCustomerSide(b.item) && b.item.authorRole !== 'participant' && b.item.authorName && (
                   // Same tag as message 1 (the description): who is speaking.

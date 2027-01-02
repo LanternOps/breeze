@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FilterFieldDefinition } from '@breeze/shared';
@@ -671,7 +671,22 @@ describe('FilterBar: quick chips that do not all fit', () => {
     expect(state.scrollLeft).toBe(0);
     await userEvent.click(get('quick-closed'));
     expect(get('quick-closed')).toHaveAttribute('aria-pressed', 'true');
-    expect(box(1).right).toBe(320 - 40);
+    // A second click still meets the same chip. Then the strip moves.
+    expect(state.scrollLeft).toBe(0);
+    await waitFor(() => expect(box(1).right).toBe(320 - 40));
+  });
+
+  it('a second press on a scroll button, while the strip still moves, goes one further', () => {
+    const state = strip(150);
+    show();
+    const moves: number[] = [];
+    // The strip has not moved yet when the second press comes.
+    Object.defineProperty(Element.prototype, 'scrollBy', { configurable: true, value: ({ left }: { left: number }) => moves.push(left) });
+    fireEvent.click(get('quick-right'));
+    fireEvent.click(get('quick-right'));
+    expect(state.scrollLeft).toBe(0);
+    expect(moves[0]).toBe(116);
+    expect(moves[1]).toBeGreaterThan(116);
   });
 
   it('a chip with no room between the fades stands in the middle', async () => {

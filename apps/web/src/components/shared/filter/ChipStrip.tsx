@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Check, ChevronLeft, ChevronRight } from 'lucide-react';
 import type { FilterConditionGroup } from '@breeze/shared';
@@ -13,9 +13,13 @@ const SCROLL_BUTTON = 'absolute flex h-6 w-6 items-center justify-center rounded
 const FADE_PX = 40;
 /** What the strip asks for at most, in pixels. */
 const MOST_ASKED = 320;
+/** A smooth scroll is over by then, and so is a double click. */
+const SCROLL_MS = 500;
+
+type Ends = { left: number; right: number };
 
 /** How far the strip has to move for a chip to stand beside the fade at one end, or in the middle if it is too wide for that. */
-function shiftTo(strip: DOMRect, chip: DOMRect, end: 'left' | 'right'): number {
+function shiftTo(strip: Ends, chip: Ends, end: 'left' | 'right'): number {
   const width = chip.right - chip.left, shown = strip.right - strip.left;
   if (width > shown - 2 * FADE_PX && width <= shown) return (chip.left + chip.right - strip.left - strip.right) / 2;
   return end === 'left' ? chip.left - strip.left - FADE_PX : chip.right - strip.right + FADE_PX;
@@ -42,27 +46,38 @@ export function ChipStrip({
   const edges = useScrollEdges(ref, content);
   // Beside the search the strip asks for room for the longest chip between its two buttons, or for all chips when they
   // are short; with less, what follows it takes a line of its own.
-  const [all, setAll] = useState(MOST_ASKED);
+  const [all, setAll] = useState<number>();
   useLayoutEffect(() => {
     const measure = () => {
       const first = ref.current?.firstElementChild, last = ref.current?.lastElementChild;
-      if (first && last) setAll(Math.ceil(last.getBoundingClientRect().right - first.getBoundingClientRect().left) || MOST_ASKED);
+      if (first && last) setAll(Math.ceil(last.getBoundingClientRect().right - first.getBoundingClientRect().left) || undefined);
     };
     measure();
     // The web font makes the words wider.
     document.fonts?.ready.then(measure, () => {});
   }, [content]);
+  // Where the strip is on its way to, for a second press before it is there.
+  const way = useRef<{ to: number; timer: ReturnType<typeof setTimeout> } | null>(null);
+  const afterPress = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => {
+    clearTimeout(way.current?.timer);
+    clearTimeout(afterPress.current);
+  }, []);
   const scroll = (direction: -1 | 1) => {
     const el = ref.current;
     if (!el) return;
+    const ahead = way.current ? way.current.to - el.scrollLeft : 0;
     const strip = el.getBoundingClientRect();
-    const boxes = [...el.children].map((chip) => chip.getBoundingClientRect());
+    const boxes = [...el.children].map((chip) => chip.getBoundingClientRect()).map(({ left, right }) => ({ left: left - ahead, right: right - ahead }));
     // The first chip that this edge cuts comes to stand beside the button at the other one.
     const cut = direction === 1 ? boxes.find((box) => box.right > strip.right - FADE_PX) : boxes.findLast((box) => box.left < strip.left + FADE_PX);
     const wanted = cut ? shiftTo(strip, cut, direction === 1 ? 'left' : 'right') : 0;
     // One that is wider than the strip stands there already, and the strip goes on by its own width.
     const left = wanted * direction > 1 ? wanted : direction * Math.max(80, el.clientWidth * 0.8);
-    el.scrollBy({ left, behavior: 'smooth' });
+    clearTimeout(way.current?.timer);
+    const to = Math.min(Math.max(0, el.scrollLeft + ahead + left), el.scrollWidth - el.clientWidth);
+    way.current = { to, timer: setTimeout(() => { way.current = null; }, SCROLL_MS) };
+    el.scrollBy({ left: ahead + left, behavior: 'smooth' });
   };
   /** A browser leaves the strip where it is when the focus goes to a chip that is half in view. */
   const showWhole = (chip: Element) => {
@@ -73,10 +88,12 @@ export function ChipStrip({
     else if (box.right > strip.right - FADE_PX) el.scrollLeft += shiftTo(strip, box, 'right');
   };
 
+  // All the room goes to the chips until each can be seen, then to the search and to the space before what follows.
   return (
+    <>
     <div
-      className="relative flex min-w-0 flex-[1_999_auto] items-center sm:basis-(--chips)"
-      style={{ '--chips': `${Math.min(all, MOST_ASKED)}px` } as CSSProperties}
+      className="relative flex min-w-0 flex-[9999_999_auto] items-center sm:max-w-(--all-chips) sm:basis-(--chips)"
+      style={{ '--chips': `${Math.min(all ?? MOST_ASKED, MOST_ASKED)}px`, '--all-chips': all ? `${all}px` : 'none' } as CSSProperties}
     >
       <div
         ref={ref}
@@ -95,8 +112,11 @@ export function ChipStrip({
               // Not for a press: the chip would leave the finger before the click.
               onFocus={(event) => { if (event.currentTarget.matches(':focus-visible')) showWhole(event.currentTarget); }}
               onClick={(event) => {
-                showWhole(event.currentTarget);
                 onToggle(chip);
+                // Once the mark is drawn, and a second click can no longer meet the chip beside it.
+                const pressed = event.currentTarget;
+                clearTimeout(afterPress.current);
+                afterPress.current = setTimeout(() => { if (pressed.isConnected) showWhole(pressed); }, SCROLL_MS);
               }}
               title={chip.title}
               data-testid={idOf(`quick-${chip.id}`)}
@@ -127,5 +147,7 @@ export function ChipStrip({
         </>
       )}
     </div>
+    <div className="-ml-2 hidden flex-1 sm:block" aria-hidden="true" />
+    </>
   );
 }
