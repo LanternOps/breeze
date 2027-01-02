@@ -277,3 +277,33 @@ describe('TicketEndpointPanel', () => {
     expect(screen.queryByTestId('ticket-endpoint-failed')).toBeNull();
   });
 });
+
+describe('TicketEndpointPanel for a person who may not read devices (#14905)', () => {
+  beforeEach(() => { authState.permissions = []; });
+
+  it('offers no device to link, and says that there is none', () => {
+    render(<TicketEndpointPanel {...baseProps} deviceId={null} deviceHostname={null} />);
+    expect(screen.getByTestId('ticket-endpoint-none')).toBeInTheDocument();
+    expect(screen.queryByTestId('ticket-workbench-device-edit')).toBeNull();
+    expect(screen.queryByTestId('ticket-workbench-device-unlink')).toBeNull();
+  });
+
+  it('offers no other device, but the linked one can still be taken off', () => {
+    render(<TicketEndpointPanel {...baseProps} />);
+    expect(screen.queryByTestId('ticket-workbench-device-edit')).toBeNull();
+    fireEvent.click(screen.getByTestId('ticket-workbench-device-unlink'));
+    expect(baseProps.onUnlinkDevice).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers nothing on a merged ticket', () => {
+    render(<TicketEndpointPanel {...baseProps} readOnly />);
+    expect(screen.queryByTestId('ticket-workbench-device-unlink')).toBeNull();
+  });
+
+  it('a person who may read devices keeps the editor', () => {
+    authState.permissions = [READ];
+    mockDevice(ONLINE);
+    render(<TicketEndpointPanel {...baseProps} />);
+    expect(screen.getByTestId('ticket-workbench-device-edit')).toBeInTheDocument();
+  });
+});

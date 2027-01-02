@@ -2793,7 +2793,7 @@ describe('TicketWorkbench device link/unlink', () => {
 });
 
 describe('TicketWorkbench device link/change (#8962)', () => {
-  beforeEach(() => { vi.clearAllMocks(); });
+  beforeEach(() => { vi.clearAllMocks(); authState.permissions = [...TECHNICIAN, { resource: 'devices', action: 'read' }]; });
 
   const DEVICES = [
     { id: 'dev-7', hostname: 'DESK-7', displayName: null, osType: 'windows', status: 'online' },

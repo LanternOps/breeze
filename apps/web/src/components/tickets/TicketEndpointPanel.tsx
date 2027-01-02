@@ -69,9 +69,14 @@ export default function TicketEndpointPanel({ deviceId, deviceHostname, orgId, h
   const { state, session, alerts, refreshDevice, retryDevice, refreshSession, refreshAlerts } = endpoint ?? own;
   const record = state.kind === 'ready' ? state.record : undefined;
 
-  const editor = !readOnly && (
+  // The editor searches the devices. Without that, a linked device can still be taken off: that only changes the ticket.
+  const editor = readOnly ? null : canReadDevice ? (
     <TicketDeviceEditor orgId={orgId} hasDevice={!!deviceId} hasAssignee={hasAssignee} onSelect={onLinkDevice} onUnlink={onUnlinkDevice} />
-  );
+  ) : deviceId ? (
+    <button type="button" data-testid="ticket-workbench-device-unlink" className="text-xs hover:text-destructive" onClick={onUnlinkDevice}>
+      {t('ticketWorkbench.device.unlink')}
+    </button>
+  ) : null;
 
   if (!deviceId) {
     return (
