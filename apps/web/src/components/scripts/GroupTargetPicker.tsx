@@ -194,6 +194,7 @@ export default function GroupTargetPicker({
   const organizations = useOrgStore((s) => s.organizations);
   const headerScope = useOrgScope();
   const headerOrgId = orgId ? null : headerScope.orgId;
+  const organizationIds = new Set(groups.filter((g) => !g.partnerWide).map((g) => g.orgId));
   const orgNameOf = useCallback(
     (id: string | null) => organizations.find((org) => org.id === id)?.name ?? t('scriptFilters.unknownOrganization'),
     [organizations, t],
@@ -274,18 +275,26 @@ export default function GroupTargetPicker({
 
   // The preview decides whether the run can start, so its reasons are the ones shown.
   const previewed = new Map((preview?.groups ?? []).map((group) => [group.groupId, group]));
+  // One organization is named once, above its groups.
+  const rowsNameOrganization = namesOwners && organizationIds.size > 1;
   const needle = search.trim().toLowerCase();
   const matches = (g: GroupRow) => g.name.toLowerCase().includes(needle)
     || (namesOwners && !g.partnerWide && orgNameOf(g.orgId).toLowerCase().includes(needle))
     || selectedIds.includes(g.id);
   const visible = needle ? groups.filter(matches) : groups;
-  // The groups of the organization in the header first. Nothing is left out.
-  const sections = namesOwners && headerOrgId !== null
-    ? [
-      { id: 'header', title: orgNameOf(headerOrgId), rows: visible.filter((g) => g.orgId === headerOrgId) },
-      { id: 'others', title: t('scriptExecutionModal.groups.otherOrganizations'), rows: visible.filter((g) => g.orgId !== headerOrgId) },
-    ].filter((section) => section.rows.length > 0)
-    : [{ id: 'all', title: null, rows: visible }];
+  const ofOrganizations = visible.filter((g) => !g.partnerWide);
+  const [onlyOrganizationId = null] = organizationIds.size === 1 ? organizationIds : [];
+  const onlyOrganizationName = organizations.find((org) => org.id === onlyOrganizationId)?.name ?? (namesOwners ? orgNameOf(onlyOrganizationId) : null);
+  // The groups of the organization in the header first, those of all organizations last. Nothing is left out.
+  const sections = [
+    ...(organizationIds.size > 1 && headerOrgId !== null
+      ? [
+        { id: 'header', title: orgNameOf(headerOrgId), rows: ofOrganizations.filter((g) => g.orgId === headerOrgId) },
+        { id: 'others', title: t('scriptExecutionModal.groups.otherOrganizations'), rows: ofOrganizations.filter((g) => g.orgId !== headerOrgId) },
+      ]
+      : [{ id: 'organizations', title: organizationIds.size === 1 ? onlyOrganizationName : null, rows: ofOrganizations }]),
+    { id: 'partner', title: t('common:layout.org.allOrganizations'), rows: visible.filter((g) => g.partnerWide) },
+  ].filter((section) => section.rows.length > 0);
   const atGroupLimit = selectedIds.length >= MAX_SCRIPT_RUN_GROUPS;
   const headingId = useId();
 
@@ -311,7 +320,7 @@ export default function GroupTargetPicker({
           <div className="flex flex-wrap items-center gap-2">
             <Users className="h-3.5 w-3.5 text-muted-foreground" />
             <span className="min-w-0 font-medium wrap-break-word">{group.name}</span>
-            {namesOwners && !group.partnerWide && (
+            {rowsNameOrganization && !group.partnerWide && (
               <span data-testid={`group-org-${group.id}`} className="inline-flex min-w-0 max-w-full items-center gap-1 text-xs text-foreground">
                 <Building2 className="h-3 w-3 shrink-0 text-muted-foreground" aria-hidden="true" />
                 <span className="min-w-0 wrap-break-word">{orgNameOf(group.orgId)}</span>

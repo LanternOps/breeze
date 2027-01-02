@@ -125,8 +125,42 @@ describe('the groups of a run say whose they are', () => {
     groups = [group('k-contoso', 'Kiosks', 'org-b')];
     await open();
     expect(screen.queryByRole('group', { name: 'Acme' })).toBeNull();
-    expect(rows(screen.getByRole('group', { name: 'Other organizations' }))).toEqual(['k-contoso']);
-    expect(screen.getByTestId('group-org-k-contoso')).toHaveTextContent('Contoso');
+    expect(rows(screen.getByRole('group', { name: 'Contoso' }))).toEqual(['k-contoso']);
+    expect(screen.queryByTestId('group-org-k-contoso')).toBeNull();
+  });
+
+  it.each([[null], ['org-a']])('the one organization of all groups is said once above them, not in every row (header: %s)', async (header) => {
+    inHeader(header);
+    groups = [group('k-acme', 'Kiosks', 'org-a'), group('desk', 'Front desk', 'org-a')];
+    await open();
+    expect(rows(screen.getByRole('group', { name: 'Acme' }))).toEqual(['k-acme', 'desk']);
+    expect(within(screen.getByTestId('group-target-picker')).getAllByText('Acme')).toHaveLength(1);
+  });
+
+  it('an organization that is not known is no heading where nothing has to be told apart', async () => {
+    groups = [group('gone', 'Kiosks', 'org-gone')];
+    await open();
+    expect(rows()).toEqual(['gone']);
+    expect(screen.getByTestId('group-target-picker')).not.toHaveTextContent('Unknown organization');
+  });
+
+  it.each([
+    ['all organizations in the header', null, ['k-contoso', 'k-acme', 'desk', 'wide']],
+    ['one organization in the header', 'org-a', ['k-acme', 'desk', 'k-contoso', 'wide']],
+  ])('groups of all organizations stand under a heading of their own, with %s', async (_what, header, order) => {
+    inHeader(header);
+    groups = [group('k-contoso', 'Kiosks', 'org-b'), group('wide', 'Laptops', null), ...TWO_KIOSKS.slice(1)];
+    await open();
+    expect(rows(screen.getByRole('group', { name: 'All organizations' }))).toEqual(['wide']);
+    expect(rows()).toEqual(order);
+  });
+
+  it('a search that leaves no group of all organizations leaves no heading for them', async () => {
+    groups = [...TWO_KIOSKS, group('wide', 'Laptops', null)];
+    await open();
+    fireEvent.change(screen.getByTestId('group-search'), { target: { value: 'kiosks' } });
+    expect(rows()).toEqual(['k-contoso', 'k-acme']);
+    expect(screen.queryByRole('group', { name: 'All organizations' })).toBeNull();
   });
 
   it('the question names the chosen group and its organization, and what is sent stays the same', async () => {
