@@ -15,6 +15,8 @@ import { fetchWithAuth } from "../../../stores/auth";
 import { extractApiError } from "@/lib/apiError";
 import { Dialog } from "../../shared/Dialog";
 import { Switch } from "../../shared/Switch";
+import { useJwtClaims } from "@/lib/authScope";
+import { usePermissions } from "@/lib/permissions";
 import { useRegisterDirtyForm } from "@/lib/keyboard/useRegisterDirtyForm";
 import UpdateRingForm, {
   DiscardRingChangesDialog,
@@ -268,8 +270,14 @@ export default function PatchTab({
   // Only a successful load can say a linked ring is missing from the list.
   const [ringsLoaded, setRingsLoaded] = useState(false);
   const [ringsFailed, setRingsFailed] = useState(false);
+  // What GET /update-rings asks for. While it is not known yet, the server decides.
+  const claims = useJwtClaims();
+  const { permissions, can } = usePermissions();
+  const mayReadRings =
+    !(claims.status === "resolved" && claims.claims.scope === "organization") &&
+    (permissions === undefined || can("devices", "read"));
   // Rings belong to the partner: an organization user is refused by design.
-  const [ringsDenied, setRingsDenied] = useState(false);
+  const [ringsDenied, setRingsDenied] = useState(!mayReadRings);
   const [settings, setSettings] = useState<PatchDeploymentSettings>(() => ({
     ...defaults,
     ...settingsFromInline(effectiveLink?.inlineSettings),
@@ -294,11 +302,12 @@ export default function PatchTab({
     else setRingEditorOpen(false);
   };
   const fetchRings = useCallback(async () => {
-    setRingsLoading(true);
     setRingsFailed(false);
-    setRingsDenied(false);
     // A stale list must not mark a linked (or just-created) ring unavailable.
     setRingsLoaded(false);
+    setRingsDenied(!mayReadRings);
+    if (!mayReadRings) return;
+    setRingsLoading(true);
     try {
       const response = await fetchWithAuth("/update-rings");
       // fetchWithAuth doesn't throw on 4xx/5xx — without this the picker would
@@ -326,7 +335,7 @@ export default function PatchTab({
     } finally {
       setRingsLoading(false);
     }
-  }, []);
+  }, [mayReadRings]);
   useEffect(() => {
     fetchRings();
   }, [fetchRings]);
@@ -670,7 +679,7 @@ export default function PatchTab({
               )}
             </p>
           </div>
-        ) : (
+        ) : ringsDenied && !selectedRingId ? null : (
           <p
             className="mt-2 text-xs text-muted-foreground"
             data-testid="patch-ring-owns-approval-hint"
