@@ -267,7 +267,7 @@ export interface TenantVariableMenuProps {
    * content editor and the plain `tenantVariable` binding both reject secrets.
    * The `tenantSecret` binding (#3409 PR4c-2) inverts it (`v => v.isSecret`),
    * which is why this is a predicate rather than a boolean flag: exactly one
-   * rule decides both the `disabled` attribute and the reason line, so the two
+   * rule decides both the `aria-disabled` attribute and the reason line, so the two
    * can never disagree.
    */
   selectable?: (variable: TenantVariableEntry) => boolean;

@@ -503,7 +503,7 @@ describe('ScriptForm sourced parameters', () => {
 
     await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalled());
     fireEvent.click(screen.getByTitle('Choose a variable'));
-    expect(await screen.findByRole('menuitem', { name: /Vendor API password/i })).toBeDisabled();
+    expect(await screen.findByRole('menuitem', { name: /Vendor API password/i })).toHaveAttribute('aria-disabled', 'true');
   });
 
   it('warns before save when a binding targets a secret variable (the API 400s it)', async () => {
@@ -658,11 +658,11 @@ describe('ScriptForm sourced parameters', () => {
     await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalled());
     fireEvent.click(screen.getByTitle('Choose a variable'));
     const plainRow = await screen.findByRole('menuitem', { name: /Vendor portal token/i });
-    expect(plainRow).toBeDisabled();
+    expect(plainRow).toHaveAttribute('aria-disabled', 'true');
     expect(plainRow).toHaveTextContent('Not a secret');
 
     const secretRow = await screen.findByRole('menuitem', { name: /Vendor API password/i });
-    expect(secretRow).not.toBeDisabled();
+    expect(secretRow).not.toHaveAttribute('aria-disabled');
     fireEvent.click(secretRow);
     const keyInput = screen.getByPlaceholderText('e.g. vendor_token') as HTMLInputElement;
     await waitFor(() => expect(keyInput.value).toBe('api_password'));
