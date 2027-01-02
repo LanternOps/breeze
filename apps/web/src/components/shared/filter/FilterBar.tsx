@@ -75,6 +75,11 @@ export function FilterBar({
     [quickFilters, hiddenFields, filter, supports, lookup],
   );
 
+  // The most room that the chips asked for since the bar stands here. Where their counts follow the typing, a bar that
+  // takes one line with two chips and two with four would move the list with each key.
+  const [asked, setAsked] = useState(0);
+  const ask = useCallback((width: number) => setAsked((most) => Math.max(most, width)), []);
+
   // A cleared search box starts again, with nothing waiting in it.
   const [clears, setClears] = useState(0);
   const [started, setStarted] = useState<{ condition: FilterCondition; on: string } | null>(null);
@@ -212,8 +217,8 @@ export function FilterBar({
         <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
           {search && <SearchBox key={clears} value={state.search} onChange={state.setSearch} scope={search.scope} wait={search.wait} maxLength={search.maxLength} testId={idOf('search')} />}
           {search && chips.length > 0 && <div className="hidden h-5 w-px shrink-0 bg-border sm:block" aria-hidden="true" />}
-          {chips.length > 0 ? (
-            <ChipStrip chips={chips} filter={filter} holdsOne={lookup.holdsOne} onToggle={toggle} idOf={idOf} />
+          {chips.length > 0 || (asked > 0 && !searchOnly) ? (
+            <ChipStrip chips={chips} filter={filter} holdsOne={lookup.holdsOne} onToggle={toggle} asked={asked} onAsk={ask} idOf={idOf} />
           ) : (
             !searchOnly && <div className="hidden flex-1 sm:block" />
           )}

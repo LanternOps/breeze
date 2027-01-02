@@ -31,12 +31,17 @@ export function ChipStrip({
   filter,
   holdsOne,
   onToggle,
+  asked,
+  onAsk,
   idOf,
 }: {
   chips: readonly QuickFilter[];
   filter: FilterConditionGroup | null;
   holdsOne: HoldsOne;
   onToggle(chip: QuickFilter): void;
+  /** The most that this bar has asked for so far, 0 before it was measured: with less, it would get lower and higher while a person types. */
+  asked: number;
+  onAsk(width: number): void;
   idOf: PartId;
 }) {
   const { t } = useTranslation('common');
@@ -50,12 +55,14 @@ export function ChipStrip({
   useLayoutEffect(() => {
     const measure = () => {
       const first = ref.current?.firstElementChild, last = ref.current?.lastElementChild;
-      if (first && last) setAll(Math.ceil(last.getBoundingClientRect().right - first.getBoundingClientRect().left) || undefined);
+      const width = first && last ? Math.ceil(last.getBoundingClientRect().right - first.getBoundingClientRect().left) : 0;
+      setAll(width || undefined);
+      if (width) onAsk(Math.min(width, MOST_ASKED));
     };
     measure();
     // The web font makes the words wider.
     document.fonts?.ready.then(measure, () => {});
-  }, [content]);
+  }, [content, onAsk]);
   // Where the strip is on its way to, for a second press before it is there.
   const way = useRef<{ to: number; timer: ReturnType<typeof setTimeout> } | null>(null);
   const afterPress = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -88,13 +95,17 @@ export function ChipStrip({
     else if (box.right > strip.right - FADE_PX) el.scrollLeft += shiftTo(strip, box, 'right');
   };
 
+  const none = chips.length === 0;
+  const room = {
+    '--chips': `${none ? asked : Math.max(asked, Math.min(all ?? MOST_ASKED, MOST_ASKED))}px`,
+    '--all-chips': none ? `${asked}px` : all ? `${Math.max(asked, all)}px` : 'none',
+  } as CSSProperties;
   // All the room goes to the chips until each can be seen, then to the search and to the space before what follows.
   return (
     <>
-    <div
-      className="relative flex min-w-0 flex-[9999_999_auto] items-center sm:max-w-(--all-chips) sm:basis-(--chips)"
-      style={{ '--chips': `${Math.min(all ?? MOST_ASKED, MOST_ASKED)}px`, '--all-chips': all ? `${all}px` : 'none' } as CSSProperties}
-    >
+    {/* Their room stays when no chip is left, also where it is a line of its own. */}
+    {none ? <div className="hidden h-6 min-w-0 flex-[9999_999_auto] sm:block sm:max-w-(--all-chips) sm:basis-(--chips)" style={room} aria-hidden="true" data-testid={idOf('quick-room')} /> : (
+    <div className="relative flex min-w-0 flex-[9999_999_auto] items-center sm:max-w-(--all-chips) sm:basis-(--chips)" style={room}>
       <div
         ref={ref}
         role="group"
@@ -147,6 +158,7 @@ export function ChipStrip({
         </>
       )}
     </div>
+    )}
     <div className="-ml-2 hidden flex-1 sm:block" aria-hidden="true" />
     </>
   );
