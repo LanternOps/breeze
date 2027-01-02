@@ -1,5 +1,5 @@
 import { canonicalizeTimezone } from '@breeze/shared';
-import { fetchWithAuth } from '../stores/auth';
+import { getPartnerMe } from './api/sharedRead';
 
 /** The IANA zone this browser reports, 'UTC' when it names none that can be used. */
 export function browserTimezone(): string {
@@ -10,28 +10,18 @@ export function browserTimezone(): string {
   }
 }
 
-let inflight: Promise<string | null> | null = null;
-
 /**
  * The time zone the partner has set; null when none is set or it cannot be read.
  * From `/partner/me`, which organization users may read too (`/orgs/partners/me`
  * refuses them). Only a read in flight is shared, so a zone changed in the
  * settings is used by the next form.
  */
-export function getPartnerTimezone(): Promise<string | null> {
-  if (inflight) return inflight;
-  const read = (async () => {
-    try {
-      const response = await fetchWithAuth('/partner/me');
-      if (!response.ok) return null;
-      const body = (await response.json()) as { timezone?: unknown } | null;
-      return canonicalizeTimezone(body?.timezone);
-    } catch (err) {
-      console.warn('[defaultTimezone] the time zone of the partner could not be read', err);
-      return null;
-    }
-  })();
-  inflight = read;
-  void read.then(() => { if (inflight === read) inflight = null; });
-  return read;
+export async function getPartnerTimezone(): Promise<string | null> {
+  try {
+    const { ok, data } = await getPartnerMe();
+    return ok ? canonicalizeTimezone((data as { timezone?: unknown } | null)?.timezone) : null;
+  } catch (err) {
+    console.warn('[defaultTimezone] the time zone of the partner could not be read', err);
+    return null;
+  }
 }
