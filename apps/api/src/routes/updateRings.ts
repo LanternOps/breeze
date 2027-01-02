@@ -52,9 +52,12 @@ import {
   selectRingScopedApprovalRows,
 } from '../services/patchManualDecisions';
 import { PERMISSIONS, type UserPermissions } from '../services/permissions';
-import { schedulePatchComplianceMarks } from '../services/patchCompliance/marks';
+import { ringEditMovesDevices, schedulePatchComplianceMarks } from '../services/patchCompliance/marks';
 import { loadRingApprovedPatchIds } from '../services/ringApprovedPatches';
 import { loadRingHeldIndefinitely, type RingHeldDraft, type RingHeldIndefinitely } from '../services/ringHeldIndefinitely';
+import { techFacingDeviceConditions } from '../services/deviceStats';
+import { summarizeRingCompliance } from '../services/patchCompliance/ringCompliance';
+import { loadDeviceRingFacts } from '../services/patchCompliance/standings';
 import {
   PARTNER_WIDE_WRITE_DENIED_MESSAGE,
   canManagePartnerWidePolicies,
@@ -592,11 +595,7 @@ updateRingRoutes.patch(
     const data = c.req.valid('json');
 
     const [existing] = await db
-      .select({
-        id: patchPolicies.id,
-        partnerId: patchPolicies.partnerId,
-        autoApprove: patchPolicies.autoApprove,
-      })
+      .select()
       .from(patchPolicies)
       .where(and(eq(patchPolicies.id, id), eq(patchPolicies.kind, 'ring')))
       .limit(1);
@@ -649,7 +648,7 @@ updateRingRoutes.patch(
     const cancelled = data.enabled === false
       ? await cancelQueuedRingPatchWork(id, 'ring_disabled')
       : null;
-    schedulePatchComplianceMarks({ kind: 'ring', ringId: id });
+    if (ringEditMovesDevices(existing, updateFields)) schedulePatchComplianceMarks({ kind: 'ring', ringId: id });
 
     writeRouteAudit(c, {
       orgId: null,
@@ -1012,15 +1011,15 @@ updateRingRoutes.get(
         .orderBy(...terms.orderBy);
       return { visible: visible as VisibleCatalogRow[], sources: terms.sources, ringDecisions, approvedByRing };
     };
-    const readView = async () => {
-      const { visible, sources, ringDecisions, approvedByRing } = await overWholeRing(() => readVisible(false));
+    const readView = () => overWholeRing(async () => {
+      const { visible, sources, ringDecisions, approvedByRing } = await readVisible(false);
       const { pageIds, ...totals } = pageOfCatalogView(visible, sources, { limit, offset });
       const rows = pageIds.length === 0 ? [] : await db
         .select({ ...selection, vendor: identity.vendor, inferredOs: catalogLatestOsSql(callerDeviceScope) })
         .from(patches)
         .where(inArray(patches.id, pageIds));
       return { patchList: inOrderOf(pageIds, rows), ...totals, ringDecisions, approvedByRing };
-    };
+    });
 
     if (query.rows) {
       const { visible, sources, ringDecisions, approvedByRing } = await neverAutoPrepare(() => overWholeRing(() => readVisible(true)));
@@ -1121,6 +1120,14 @@ updateRingRoutes.get(
     // assignment was excluded for matching agent-reported fields.
     const warningsField = warnings.length ? { warnings } : {};
 
+    // Of the caller's devices, those judged against this ring: the ring of the policy that
+    // wins for each, so a device assigned to it by a policy that loses is not among them.
+    const orgCondition = auth.orgCondition(devices.orgId);
+    const ringCompliance = summarizeRingCompliance(await loadDeviceRingFacts([
+      ...techFacingDeviceConditions(),
+      ...(orgCondition ? [orgCondition] : []),
+    ], id));
+
     if (deviceIds.length === 0) {
       return c.json({
         data: {
@@ -1128,6 +1135,7 @@ updateRingRoutes.get(
           ringName: ring.name,
           summary: { total: 0, pending: 0, installed: 0, failed: 0, missing: 0 },
           compliancePercent: 100,
+          ringCompliance,
           ...warningsField,
         },
       });
@@ -1145,6 +1153,7 @@ updateRingRoutes.get(
           summary: { total: 0, pending: 0, installed: 0, failed: 0, missing: 0 },
           compliancePercent: 100,
           approvedPatches: 0,
+          ringCompliance,
           ...warningsField,
         },
       });
@@ -1185,6 +1194,7 @@ updateRingRoutes.get(
         compliancePercent,
         approvedPatches: approvedPatchIds.length,
         totalDevices: deviceIds.length,
+        ringCompliance,
         ...warningsField,
       },
     });

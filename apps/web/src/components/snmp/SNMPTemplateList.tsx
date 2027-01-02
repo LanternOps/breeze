@@ -136,6 +136,8 @@ export default function SNMPTemplateList({
   const mayWrite = can('devices', 'write');
   // Null until a read of the templates answered.
   const [templates, setTemplates] = useState<TemplateRow[] | null>(null);
+  const templatesRef = useRef(templates);
+  templatesRef.current = templates;
   const [loadError, setLoadError] = useState<LoadError | null>(null);
   const [usageError, setUsageError] = useState<LoadError | null>(null);
   // Without the usage the delete waits: it was not read, or it is counted for one organization and none is chosen.
@@ -155,9 +157,11 @@ export default function SNMPTemplateList({
     // The usage is counted per organization: another organization's numbers do not stand in.
     if (rowsOrg.current !== currentOrgId) {
       rowsOrg.current = currentOrgId;
+      templatesRef.current = null;
       setTemplates(null);
     }
-    setLoadError(null);
+    // Rows that could not be read again say so until they could.
+    if (!templatesRef.current) setLoadError(null);
     setUsageError(null);
 
     const [rows, usage] = await Promise.all([
@@ -174,10 +178,15 @@ export default function SNMPTemplateList({
     const usageMap = usage?.ok ? usage.value : null;
     if (!rows.ok) {
       setLoadError(rows.error);
+      if (rows.error && !rows.error.retryable) {
+        setTemplates(null);
+        return;
+      }
       // The rows stay, but not their old usage: it must not free a delete.
       setTemplates((prev) => prev && prev.map((row) => ({ ...row, usageCount: usageMap ? usageMap.get(row.id) ?? 0 : null })));
       return;
     }
+    setLoadError(null);
     if (usage && !usage.ok) setUsageError(usage.error);
     setTemplates(rows.value.map((row) => normalizeTemplate(row, usageMap)).filter((row) => row.id));
   }, [currentOrgId, live]);
@@ -231,26 +240,22 @@ export default function SNMPTemplateList({
     return [
       {
         id: 'name', label: t('common:labels.name'), locked: true, card: 'title', sortKey: 'name', exportValue: (row) => row.name,
-        cell: (row) => {
-          const open = row.id === selectedTemplateId;
-          return (
-            <span className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => handleSelectTemplate(row.id)}
-                aria-current={open ? 'true' : undefined}
-                className={`break-words text-left font-medium text-primary-ink hover:underline ${open ? 'rounded-sm bg-primary/15 px-1.5' : ''}`}
-              >
-                {row.name}
-              </button>
-              {row.source === 'builtin' && (
-                <span className={`inline-flex items-center whitespace-nowrap rounded-full border px-2 py-0.5 text-xs ${CHIP_TONE.neutral}`}>
-                  {t('longTail.snmp.SNMPTemplateList.builtIn')}
-                </span>
-              )}
-            </span>
-          );
-        },
+        cell: (row) => (
+          <span className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => handleSelectTemplate(row.id)}
+              className="break-words text-left font-medium text-primary-ink hover:underline"
+            >
+              {row.name}
+            </button>
+            {row.source === 'builtin' && (
+              <span className={`inline-flex items-center whitespace-nowrap rounded-full border px-2 py-0.5 text-xs ${CHIP_TONE.neutral}`}>
+                {t('longTail.snmp.SNMPTemplateList.builtIn')}
+              </span>
+            )}
+          </span>
+        ),
       },
       {
         // A built-in template is of no organization.
@@ -274,7 +279,7 @@ export default function SNMPTemplateList({
           : <span className="text-muted-foreground">{formatNumber(row.usageCount)}</span>),
       },
     ];
-  }, [t, organizations, selectedTemplateId, handleSelectTemplate, usageHint]);
+  }, [t, organizations, handleSelectTemplate, usageHint]);
 
   const rows = templates ?? NO_TEMPLATES;
   const rowOf = (ids: string[]) => rows.find(({ id }) => id === ids[0]);
@@ -324,7 +329,8 @@ export default function SNMPTemplateList({
     kind: 'static', whole: true, rows, supports, matches: matchesTemplate,
     loading: templates === null,
     error: templates === null ? loadError : null,
-    onRetry: () => void fetchTemplates(),
+    staleError: templates === null ? null : loadError,
+    onRetry: fetchTemplates,
   };
 
   return (
@@ -352,19 +358,16 @@ export default function SNMPTemplateList({
         )}
       </div>
 
-      {/* Without one of the two reads the rows stay, and say what is missing. */}
-      {templates && (loadError || usageError) && (
-        <StateRegion label={t('longTail.snmp.SNMPTemplateList.title')} className="mt-6 space-y-4">
-          {failure}
-          {usageError && (
-            <LoadErrorState
-              error={usageError}
-              onRetry={() => void fetchTemplates()}
-              title={t('longTail.snmp.SNMPTemplateList.errors.loadUsage')}
-              size="sm"
-              testId="snmp-templates-usage-error"
-            />
-          )}
+      {/* Without the usage the rows stay, and say what is missing. */}
+      {templates && usageError && (
+        <StateRegion label={t('longTail.snmp.SNMPTemplateList.title')} className="mt-6">
+          <LoadErrorState
+            error={usageError}
+            onRetry={() => void fetchTemplates()}
+            title={t('longTail.snmp.SNMPTemplateList.errors.loadUsage')}
+            size="sm"
+            testId="snmp-templates-usage-error"
+          />
         </StateRegion>
       )}
       <div className="mt-6">
@@ -379,6 +382,7 @@ export default function SNMPTemplateList({
           source={source}
           getRowId={(row) => row.id}
           getRowLabel={(row) => row.name}
+          isCurrentRow={(row) => row.id === selectedTemplateId}
           rowSelection={false}
           actions={actions}
           toolbar={(list) => (
@@ -394,6 +398,7 @@ export default function SNMPTemplateList({
           states={{
             empty: <EmptyState size="sm" title={t('longTail.snmp.SNMPTemplateList.empty')} testId="snmp-templates-empty" />,
             error: failure,
+            timeout: failure,
             forbidden: failure,
           }}
           testId="snmp-templates"

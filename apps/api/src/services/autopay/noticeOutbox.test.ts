@@ -31,7 +31,7 @@ beforeEach(() => {
   vi.clearAllMocks(); h.billingEnabled = true; h.ackFailures = 0; h.invoiceEligible = true;
   h.send.mockReset().mockResolvedValue(undefined);
   h.row = { id: 'outbox', orgId: 'org', kind: 'autopay_request', status: 'pending', attempts: 0, sentAt: null,
-    rendered: { subject: 'Notice', html: '<p>Notice</p>', text: 'Notice' }, toEmail: 'client@example.test' };
+    rendered: { subject: 'Notice', html: '<p>Notice</p>', text: 'Notice' }, toEmail: 'client@example.test', createdAt: new Date() };
 });
 it('captures sanitized send failure with row identity and terminal status', async () => {
   h.row.attempts = 7;
@@ -115,9 +115,9 @@ it('BRZ-8807: billing off never cancels a blocked-kind row that was already sent
 
 // #12249: a held notice is rescheduled to the held error's retryAt instead of
 // the transport backoff, spends no attempt, and is not a Sentry event per hold.
-// The outbox has no creation timestamp (#12283), so the maximum age runs from
-// the FIRST hold, recorded in last_error; past it the notice is parked failed
-// with a logged reason and one Sentry event, like the other terminal path.
+// The maximum age runs from when the notice was queued (#12283); past it the
+// notice is parked failed with a logged reason and one Sentry event, like the
+// other terminal path.
 const heldError = (retryAt: Date) => Object.assign(new Error('held'), {
   name: 'EmailSendHeldError', reason: 'over_cap', partnerId: 'partner', purpose: 'billing.notice', retryAt,
 });
@@ -125,25 +125,23 @@ it('reschedules a held notice to retryAt without spending an attempt or reportin
   h.row.attempts = 5;
   const retryAt = new Date(Date.now() + 6 * 60 * 60 * 1000);
   h.send.mockRejectedValueOnce(heldError(retryAt));
-  const before = Date.now();
   await dispatchPendingBillingNotices();
   expect(h.row.status).toBe('pending');
   expect(h.row.attempts).toBe(5);
-  expect(h.row.lastError).toMatch(/^EmailSendHeldError since=/);
-  expect(new Date(h.row.lastError.split('since=')[1]).getTime()).toBeGreaterThanOrEqual(before - 1000);
+  expect(h.row.lastError).toBe('EmailSendHeldError');
   expect(h.row.nextAttemptAt.getTime()).toBeGreaterThanOrEqual(retryAt.getTime());
   expect(h.row.nextAttemptAt.getTime()).toBeLessThanOrEqual(retryAt.getTime() + 15 * 60 * 1000);
   expect(h.capture).not.toHaveBeenCalled();
 });
-it('keeps the first-hold time across holds', async () => {
-  const since = new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString();
-  h.row.lastError = `EmailSendHeldError since=${since}`;
+it('a held notice that the version before #12283 left behind is measured from its queue time too', async () => {
+  h.row.createdAt = new Date(Date.now() - 3 * 60 * 60 * 1000);
+  h.row.lastError = `EmailSendHeldError since=${new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString()}`;
   h.send.mockRejectedValueOnce(heldError(new Date(Date.now() + 60 * 60 * 1000)));
   await dispatchPendingBillingNotices();
-  expect(h.row).toMatchObject({ status: 'pending', lastError: `EmailSendHeldError since=${since}` });
+  expect(h.row).toMatchObject({ status: 'pending', lastError: 'EmailSendHeldError' });
 });
-it('parks a held notice failed, with a logged reason, once retryAt is past the maximum age from the first hold', async () => {
-  h.row.lastError = `EmailSendHeldError since=${new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString()}`;
+it('parks a held notice failed, with a logged reason, once retryAt is past the maximum age from when it was queued', async () => {
+  h.row.createdAt = new Date(Date.now() - 25 * 60 * 60 * 1000);
   h.send.mockRejectedValueOnce(heldError(new Date(Date.now() + 6 * 60 * 60 * 1000)));
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   vi.spyOn(console, 'error').mockImplementation(() => {});

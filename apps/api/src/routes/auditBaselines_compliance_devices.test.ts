@@ -6,6 +6,7 @@ import { Hono } from 'hono';
 vi.mock('../db', () => ({
   db: {
     select: vi.fn(),
+    selectDistinctOn: vi.fn(),
     insert: vi.fn(),
     update: vi.fn(),
     delete: vi.fn(),
@@ -45,6 +46,7 @@ vi.mock('../db/schema', () => ({
     updatedAt: 'auditBaselineApplyApprovals.updatedAt',
   },
   auditBaselineResults: {
+    id: 'auditBaselineResults.id',
     orgId: 'auditBaselineResults.orgId',
     deviceId: 'auditBaselineResults.deviceId',
     baselineId: 'auditBaselineResults.baselineId',
@@ -141,6 +143,12 @@ describe('auditBaselines routes', () => {
 
   // ────────────────────── GET /compliance ──────────────────────
   describe('GET /compliance', () => {
+    beforeEach(() => {
+      const newest: Record<string, unknown> = { as: () => ({}) };
+      for (const method of ['from', 'where', 'orderBy']) newest[method] = () => newest;
+      vi.mocked(db.selectDistinctOn).mockReturnValue(newest as any);
+    });
+
     it('returns compliance summary', async () => {
       vi.mocked(resolveOrgId).mockReturnValue({ orgId: ORG_ID } as any);
       const rows = [
@@ -186,6 +194,8 @@ describe('auditBaselines routes', () => {
       expect(body.nonCompliant).toBe(1);
       expect(body.averageScore).toBe(70);
       expect(body.baselines).toHaveLength(1);
+      const read = [...vi.mocked(db.select).mock.calls, ...vi.mocked(db.selectDistinctOn).mock.calls];
+      expect(JSON.stringify(read)).not.toContain('deviations');
     });
 
     it('returns empty compliance when no results', async () => {

@@ -63,6 +63,7 @@ import {
   PolicyHasChildrenError,
 } from './configPolicyOwnership';
 import { pgErrorCode, pgErrorConstraint, isPgForeignKeyViolationCode } from '../utils/pgErrors';
+import { chosenOrder, textOrder } from '../utils/listSort';
 import { captureException } from './sentry';
 import { z } from 'zod';
 import {
@@ -1102,7 +1103,14 @@ export async function listEligibleParentPolicies(
 
 export async function listConfigPolicies(
   auth: AuthContext,
-  filters: { status?: string; search?: string; orgId?: string; appliesToOrgId?: string; notApplied?: boolean },
+  filters: {
+    status?: string; search?: string; orgId?: string; appliesToOrgId?: string; notApplied?: boolean;
+    /** Only policies with a link of their own for this feature; one that only inherits it is left out. */
+    featureType?: ConfigFeatureType;
+    /** Absent = the last change, newest first. */
+    sort?: 'name' | 'status' | 'owner' | 'updatedAt';
+    order?: 'asc' | 'desc';
+  },
   pagination: { page: number; limit: number }
 ) {
   const conditions: SQL[] = [];
@@ -1153,8 +1161,15 @@ export async function listConfigPolicies(
     const escaped = filters.search.replace(/[%_\\]/g, '\\$&');
     conditions.push(sql`${configurationPolicies.name} ILIKE ${'%' + escaped + '%'}`);
   }
+  if (filters.featureType) {
+    conditions.push(sql`EXISTS (SELECT 1 FROM ${configPolicyFeatureLinks} WHERE ${configPolicyFeatureLinks.configPolicyId} = ${configurationPolicies.id} AND ${configPolicyFeatureLinks.featureType} = ${filters.featureType})`);
+  }
 
   const whereCondition = conditions.length > 0 ? and(...conditions) : undefined;
+
+  // The policies of the whole partner have no organization to sort by: they
+  // stand together after all organizations, in both directions.
+  const ownerGroup = filters.sort === 'owner' ? [asc(isNull(configurationPolicies.orgId))] : [];
 
   const countResult = await db
     .select({ count: sql<number>`count(*)` })
@@ -1169,7 +1184,13 @@ export async function listConfigPolicies(
     .from(configurationPolicies)
     .leftJoin(organizations, eq(configurationPolicies.orgId, organizations.id))
     .where(whereCondition)
-    .orderBy(desc(configurationPolicies.updatedAt), desc(configurationPolicies.id))
+    .orderBy(...ownerGroup, ...chosenOrder({
+      name: textOrder(configurationPolicies.name),
+      // The order of the enum: active, inactive, archived.
+      status: configurationPolicies.status,
+      owner: textOrder(organizations.name),
+      updatedAt: configurationPolicies.updatedAt,
+    }, filters), desc(configurationPolicies.updatedAt), desc(configurationPolicies.id))
     .limit(pagination.limit)
     .offset(offset);
 

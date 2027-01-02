@@ -59,6 +59,8 @@ export type ScriptExecution = {
   exitCode?: number | null;
   /** Why the run did not end well, in the words of the server or the agent. */
   errorMessage?: string | null;
+  /** The last line of the output. The runs of a device have it in place of stdout and stderr. */
+  excerpt?: string;
   stdout?: string | null;
   stderr?: string | null;
   // #4342 W2 — set once the retention job removed stdout/stderr (ISO).

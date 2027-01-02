@@ -91,7 +91,7 @@ describe('DeviceScriptHistory "Run again" (#4885)', () => {
     vi.clearAllMocks();
     fetchWithAuthMock.mockImplementation(async (input: string) => {
       const url = String(input);
-      if (url === `/devices/${DEVICE_ID}/scripts`) {
+      if (url === `/devices/${DEVICE_ID}/scripts?output=excerpt`) {
         return jsonResponse({ data: [executionRow] });
       }
       if (url === '/scripts/script-1') {
@@ -138,7 +138,7 @@ describe('DeviceScriptHistory "Run again" (#4885)', () => {
     let executeCalls = 0;
     fetchWithAuthMock.mockImplementation(async (input: string, init?: RequestInit) => {
       const url = String(input);
-      if (url === `/devices/${DEVICE_ID}/scripts`) {
+      if (url === `/devices/${DEVICE_ID}/scripts?output=excerpt`) {
         return jsonResponse({ data: [executionRow] });
       }
       if (url === '/scripts/script-1') return jsonResponse(scriptDetail);
@@ -162,7 +162,7 @@ describe('DeviceScriptHistory "Run again" (#4885)', () => {
     // Two GETs to the history endpoint: the initial mount fetch, plus the
     // post-run refresh.
     await waitFor(() => {
-      const historyCalls = fetchWithAuthMock.mock.calls.filter(([url]) => String(url) === `/devices/${DEVICE_ID}/scripts`);
+      const historyCalls = fetchWithAuthMock.mock.calls.filter(([url]) => String(url) === `/devices/${DEVICE_ID}/scripts?output=excerpt`);
       expect(historyCalls.length).toBeGreaterThanOrEqual(2);
     });
   });
@@ -174,7 +174,7 @@ describe('DeviceScriptHistory "Run again" (#4885)', () => {
     const known = fetchWithAuthMock.getMockImplementation()!;
     fetchWithAuthMock.mockImplementation(async (input: string, init?: RequestInit) =>
       String(input) === '/scripts/script-1/execute' ? execute() : known(input, init));
-    const historyReads = () => fetchWithAuthMock.mock.calls.filter(([url]) => String(url) === `/devices/${DEVICE_ID}/scripts`).length;
+    const historyReads = () => fetchWithAuthMock.mock.calls.filter(([url]) => String(url) === `/devices/${DEVICE_ID}/scripts?output=excerpt`).length;
     await openDetails();
     fireEvent.click(screen.getByTestId('execution-run-again'));
     await screen.findByTestId('mock-execution-modal');
@@ -187,7 +187,7 @@ describe('DeviceScriptHistory "Run again" (#4885)', () => {
   it('toasts an error and does not open the execute modal when the script definition fails to load', async () => {
     fetchWithAuthMock.mockImplementation(async (input: string) => {
       const url = String(input);
-      if (url === `/devices/${DEVICE_ID}/scripts`) {
+      if (url === `/devices/${DEVICE_ID}/scripts?output=excerpt`) {
         return jsonResponse({ data: [executionRow] });
       }
       if (url === '/scripts/script-1') {
@@ -208,7 +208,7 @@ describe('DeviceScriptHistory "Run again" (#4885)', () => {
   it('toasts an error when the script-detail request itself rejects (network failure)', async () => {
     fetchWithAuthMock.mockImplementation(async (input: string) => {
       const url = String(input);
-      if (url === `/devices/${DEVICE_ID}/scripts`) {
+      if (url === `/devices/${DEVICE_ID}/scripts?output=excerpt`) {
         return jsonResponse({ data: [executionRow] });
       }
       if (url === '/scripts/script-1') {
@@ -234,7 +234,7 @@ describe('DeviceScriptHistory highlighted execution (#4886)', () => {
     vi.clearAllMocks();
     fetchWithAuthMock.mockImplementation(async (input: string) => {
       const url = String(input);
-      if (url === `/devices/${DEVICE_ID}/scripts`) {
+      if (url === `/devices/${DEVICE_ID}/scripts?output=excerpt`) {
         return jsonResponse({ data: [executionRow] });
       }
       return jsonResponse({}, 404);
@@ -304,13 +304,16 @@ describe('DeviceScriptHistory highlighted execution (#4886)', () => {
   it('updates an open highlighted execution when polling returns completed output', async () => {
     vi.useFakeTimers();
     let completed = false;
-    fetchWithAuthMock.mockImplementation(async () => jsonResponse({ data: [{
-      ...executionRow,
-      status: completed ? 'completed' : 'pending',
-      stdout: completed ? 'fresh completion output' : '',
-      exitCode: completed ? 0 : null,
-      completedAt: completed ? executionRow.completedAt : null,
-    }] }));
+    fetchWithAuthMock.mockImplementation(async (input: string) => {
+      const row = {
+        ...executionRow,
+        status: completed ? 'completed' : 'pending',
+        stdout: completed ? 'fresh completion output' : '',
+        exitCode: completed ? 0 : null,
+        completedAt: completed ? executionRow.completedAt : null,
+      };
+      return jsonResponse(String(input) === '/scripts/executions/exec-1' ? row : { data: [row] });
+    });
     try {
       render(<DeviceScriptHistory deviceId={DEVICE_ID} deviceName="Front Desk" highlightExecutionId="exec-1" />);
       await act(async () => { await vi.advanceTimersByTimeAsync(0); });
@@ -356,7 +359,7 @@ describe('DeviceScriptHistory run context (#4888)', () => {
   function mockHistory(execution: Record<string, unknown>) {
     fetchWithAuthMock.mockImplementation(async (input: string) => {
       const url = String(input);
-      if (url === `/devices/${DEVICE_ID}/scripts`) {
+      if (url === `/devices/${DEVICE_ID}/scripts?output=excerpt`) {
         return jsonResponse({ data: [execution] });
       }
       return jsonResponse({}, 404);
@@ -409,9 +412,10 @@ describe('DeviceScriptHistory purged output (#4342 W2)', () => {
   function mockHistory(execution: Record<string, unknown>) {
     fetchWithAuthMock.mockImplementation(async (input: string) => {
       const url = String(input);
-      if (url === `/devices/${DEVICE_ID}/scripts`) {
+      if (url === `/devices/${DEVICE_ID}/scripts?output=excerpt`) {
         return jsonResponse({ data: [execution] });
       }
+      if (url === '/scripts/executions/exec-1') return jsonResponse({ deviceId: DEVICE_ID, ...execution });
       return jsonResponse({}, 404);
     });
   }
@@ -447,7 +451,7 @@ describe('DeviceScriptHistory AI initiator chip (#5022 W02)', () => {
   function mockHistory(execution: Record<string, unknown>) {
     fetchWithAuthMock.mockImplementation(async (input: string) => {
       const url = String(input);
-      if (url === `/devices/${DEVICE_ID}/scripts`) {
+      if (url === `/devices/${DEVICE_ID}/scripts?output=excerpt`) {
         return jsonResponse({ data: [execution] });
       }
       if (url.startsWith(`/devices/${DEVICE_ID}/ai-origin`)) {
@@ -503,7 +507,7 @@ describe('DeviceScriptHistory queued copy follows the device status (#9563)', ()
     vi.clearAllMocks();
     fetchWithAuthMock.mockImplementation(async (input: string) => {
       const url = String(input);
-      if (url === `/devices/${DEVICE_ID}/scripts`) {
+      if (url === `/devices/${DEVICE_ID}/scripts?output=excerpt`) {
         return jsonResponse({ data: [{
           ...executionRow,
           status: 'queued',
@@ -559,7 +563,7 @@ describe('DeviceScriptHistory queued-run expiry (#13116)', () => {
   async function renderWith(row: Record<string, unknown>) {
     window.location.hash = '#scripts/view=all';
     fetchWithAuthMock.mockImplementation(async (input: string) =>
-      String(input) === `/devices/${DEVICE_ID}/scripts` ? jsonResponse({ data: [row] }) : jsonResponse({}, 404),
+      String(input) === `/devices/${DEVICE_ID}/scripts?output=excerpt` ? jsonResponse({ data: [row] }) : jsonResponse({}, 404),
     );
     render(<DeviceScriptHistory deviceId={DEVICE_ID} deviceName="Front Desk" deviceStatus="offline" />);
     await screen.findByText('Collect Inventory');
@@ -598,7 +602,7 @@ describe('DeviceScriptHistory queued-run expiry (#13116)', () => {
     const deliverBy = new Date(Date.now() - 2 * 3600 * 1000).toISOString();
     window.location.hash = '#scripts/view=all';
     fetchWithAuthMock.mockImplementation(async (input: string) =>
-      String(input) === `/devices/${DEVICE_ID}/scripts`
+      String(input) === `/devices/${DEVICE_ID}/scripts?output=excerpt`
         ? jsonResponse({ data: [queued({ deliverBy })] })
         : jsonResponse({}, 404),
     );

@@ -9,7 +9,8 @@ import { navigateTo } from '@/lib/navigation';
 import { applyOrgSwitch } from '@/lib/orgSwitch';
 import { tableScreen } from '../history/tableScreen.testUtils';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn(), waitForPendingRefresh: async () => {} }));
+const session = vi.hoisted(() => ({ scope: 'partner' }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn(), useAuthStore: (select: (s: unknown) => unknown) => select({ tokens: { accessToken: `x.${btoa(JSON.stringify({ scope: session.scope }))}.x` } }), waitForPendingRefresh: async () => {} }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 
@@ -53,6 +54,7 @@ let onSave: (body: Body) => Response | Promise<Response>;
 beforeEach(() => {
   window.history.replaceState(null, '', '/logs');
   denied.clear();
+  session.scope = 'partner';
   Object.assign(orgState, { currentOrgId: null, allOrgs: true });
   vi.mocked(showToast).mockReset();
   saved = [{ id: SAVED_ID, name: 'Disk trouble', filters: { search: 'disk', source: 'ntfs', level: ['error'], category: ['hardware'], lastHours: 48, limit: 250, deviceIds: [DEVICE] } }];
@@ -117,6 +119,21 @@ describe('a saved search', () => {
     expect(screen.getByRole('button', { name: 'Device: none of the saved ones is available' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('checkbox', { name: 'Warning' }));
     await waitFor(() => expect(searches().at(-1)).toMatchObject({ level: ['warning'], deviceIds: [] }));
+  });
+});
+
+describe('the list of saved searches', () => {
+  beforeEach(() => { saved = [{ ...saved[0], orgId: 'org-2' }]; });
+
+  it('says whose each one is while all organizations are shown', async () => {
+    render(<LogSearch />);
+    expect(await screen.findByRole('option', { name: 'Disk trouble · Second Org' })).toHaveValue(SAVED_ID);
+  });
+
+  it('does not repeat the organization that the header names', async () => {
+    Object.assign(orgState, { currentOrgId: 'org-2', allOrgs: false });
+    render(<LogSearch />);
+    expect(await screen.findByRole('option', { name: 'Disk trouble' })).toHaveValue(SAVED_ID);
   });
 });
 
@@ -444,6 +461,42 @@ describe('the lines', () => {
     render(<LogSearch />);
     await found();
     expect(screen.queryByRole('link', { name: 'Second Org' })).toBeNull();
+  });
+
+  it.each([
+    ['has no permission to read organizations', () => { denied.add('organizations:read'); }],
+    ['signed in to one organization', () => { session.scope = 'organization'; }],
+  ])('name the organization as text to a person who %s', async (_who, become) => {
+    become();
+    render(<LogSearch />);
+    await found();
+    expect(tableScreen.getByText('Second Org')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Second Org' })).toBeNull();
+    expect(tableScreen.getByRole('link', { name: 'host-1' })).toHaveAttribute('href', '/devices/dev-1');
+  });
+
+  it('say in the file whose device it is while all organizations are shown, and only then', async () => {
+    const createObjectURL = vi.fn((_file: Blob) => 'blob:x');
+    Object.assign(URL, { createObjectURL, revokeObjectURL: vi.fn() });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    const file = async () => {
+      fireEvent.click(await screen.findByRole('button', { name: /CSV/ }));
+      return (await createObjectURL.mock.calls.at(-1)![0].text()).replace(/["\ufeff]/g, '').split(/\r?\n/);
+    };
+    try {
+      const first = render(<LogSearch />);
+      await found();
+      const [header, line] = await file();
+      expect(header!.split(',').slice(-3)).toEqual(['Device', 'Site', 'Organization']);
+      expect(line!.split(',').slice(-3)).toEqual(['host-1', 'Site One', 'Second Org']);
+      first.unmount();
+      Object.assign(orgState, { currentOrgId: 'org-2', allOrgs: false });
+      render(<LogSearch />);
+      await found();
+      expect((await file())[0]!.split(',').slice(-2)).toEqual(['Device', 'Site']);
+    } finally {
+      click.mockRestore();
+    }
   });
 });
 
