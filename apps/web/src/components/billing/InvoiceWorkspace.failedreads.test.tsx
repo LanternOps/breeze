@@ -342,11 +342,11 @@ describe('InvoiceWorkspace — an invoice that may be old is not issued or sent'
     server.detailRead = async () => json(null, 500);
     await compose('invoice-resend', 'invoice-send-confirm');
     const held = await screen.findByTestId('invoice-send-stale');
-    expect(screen.getByTestId('invoice-send-confirm')).toBeDisabled();
+    expect(screen.getByTestId('invoice-send-confirm')).toHaveAttribute('aria-disabled', 'true');
     expect(screen.getByTestId('invoice-send-to')).toHaveValue('ap@customer.example');
     server.detailRead = async () => json({ data: server.detail });
     fireEvent.click(within(held).getByRole('button', { name: 'Retry' }));
-    await waitFor(() => expect(screen.getByTestId('invoice-send-confirm')).toBeEnabled());
+    await waitFor(() => expect(screen.getByTestId('invoice-send-confirm')).not.toHaveAttribute('aria-disabled'));
     expect(screen.queryByTestId('invoice-send-stale')).toBeNull();
   });
 });

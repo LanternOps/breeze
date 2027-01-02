@@ -483,10 +483,10 @@ export default function InvoiceSendComposer({
         <button
           type="button"
           onClick={submit}
-          disabled={sending || stale}
+          aria-disabled={sending || stale || undefined}
           aria-describedby={stale ? 'invoice-send-stale-reason' : toMissing ? 'invoice-send-to-missing' : toError ? 'invoice-send-to-error' : undefined}
           data-testid={confirmTestId}
-          className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50"
+          className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
         >
           {sending ? sendingLabel : confirmLabel}
         </button>

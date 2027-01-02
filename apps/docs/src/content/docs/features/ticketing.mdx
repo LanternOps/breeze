@@ -77,6 +77,8 @@ The resolve form asks for the resolution note and tells you what is still open:
 - **Your timer runs on this ticket.** **Stop timer** opens the timer's window, where you save the time. Resolving does not stop the timer.
 - **Linked alerts are still open**, that is, active or acknowledged. **Show linked alerts** takes you to them in the ticket's details. Resolving a ticket does not resolve its alerts.
 
+If a colleague resolved the ticket first, their note stays. Breeze tells you, keeps your text, and offers to add it as an internal note.
+
 ### Choosing the requester
 
 The requester list on **Create ticket** and in the ticket's requester editor offers the organization's portal users and, under **Organization contacts**, up to 100 of the organization's [contacts](/reference/organizations-and-sites/#contacts) (v0.133.0). For someone not in the list, type their name and email.
@@ -212,6 +214,8 @@ The composer at the bottom of every ticket has two modes:
 Portal users only ever see public replies. Internal notes, status changes, and assignment history stay inside the dashboard.
 
 Press `Cmd+Enter` (or `Ctrl+Enter`) to send without leaving the keyboard. The box is free for your next text while the reply is being sent. If the sending fails, the reply comes back in front of what you wrote since.
+
+If no answer comes back from the server, Breeze reads the conversation to see whether the reply was sent, and only then lets you send it again. While you write a reply, a line above the box tells you when a colleague has answered or changed the status. If that is only found when you press **Send**, the reply is held once; press **Send** again to send it.
 
 ### Public-reply email notice
 

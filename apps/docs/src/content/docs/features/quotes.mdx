@@ -181,6 +181,8 @@ Partners edit the proposal email under **Settings → Partner → Email template
 
 After you confirm, the quote shows a **Sending in Ns…** countdown (30 seconds) before the email actually leaves. Click **Undo send** during that window and nothing is sent — the quote stays a draft and you can keep editing. Click **Send now** to skip the wait. Once the countdown finishes the email goes out and the quote moves to **Sent**.
 
+If the connection breaks while you send, Breeze says that it is not known whether the quote was sent, and holds **Send** until it has read the quote again. It does that by itself when you are online again. If the quote was scheduled, the countdown and **Undo send** appear.
+
 If the send does not finish, the quote page says so within about half an hour. **The scheduled send failed** means that nothing was sent and the quote is still a draft. If Breeze could not confirm that the email went out, ask the customer, or re-send it. Breeze never sends a quote a second time by itself.
 
 <Aside type="caution" title="Who can accept a quote from the customer portal">
@@ -297,6 +299,8 @@ Reuse the structure and line items of an existing proposal instead of rebuilding
 - **Title** -- prefilled with **Clone of** the source quote's title (or its number). You can edit it or leave it blank for an untitled clone.
 
 Click **Create clone**. From the quote list, the copy icon **Duplicate quote** makes the same kind of copy for the same organization without asking, and **New quote** has a **Start from (optional)** field that does it while you create a quote.
+
+If no answer comes back after **New quote** or **Duplicate quote**, Breeze looks for the new draft in the list and opens it. Only when it is not there can you press the button again.
 
 The clone is a fresh, editable **draft** with its own new quote number, in the same partner. It does **not** carry over the source quote's acceptance or conversion state -- you get a clean proposal to adjust and send.
 
