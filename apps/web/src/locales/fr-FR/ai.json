@@ -514,7 +514,7 @@
   },
   "templatesTab": {
     "allApps": "Toutes les applications",
-    "allOrgs": "À l’échelle du partenaire",
+    "allOrgs": "Toutes les organisations",
     "org": "Organisation",
     "errors": {
       "delete": "Impossible de supprimer le modèle",
@@ -549,7 +549,7 @@
     "linkFailed": "Impossible d’ouvrir le modèle de ce lien. Il n’existe peut-être plus ou vous n’y avez pas accès.",
     "categoryPlaceholder": "Par exemple, la finance",
     "promptBody": "Corps du prompt",
-    "partnerWide": "Toutes les organisations (à l’échelle des partenaires)",
+    "partnerWide": "Toutes les organisations",
     "scopeImmutable": "Le scope ne peut pas changer après création — supprimez et recréez pour le déplacer.",
     "appsHint": "Laissez tout non coché pour afficher ce modèle dans chaque application.",
     "saveChanges": "Enregistrer les modifications",

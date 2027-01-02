@@ -514,7 +514,7 @@
   },
   "templatesTab": {
     "allApps": "Todas las aplicaciones",
-    "allOrgs": "En todo el socio",
+    "allOrgs": "Todas las organizaciones",
     "org": "organización",
     "errors": {
       "delete": "No se pudo eliminar la plantilla",
@@ -549,7 +549,7 @@
     "linkFailed": "No se pudo abrir la plantilla de este enlace. Es posible que ya no exista o que no tenga acceso a ella.",
     "categoryPlaceholder": "p.ej. finanzas",
     "promptBody": "cuerpo rápido",
-    "partnerWide": "Todas las organizaciones (en todo el socio)",
+    "partnerWide": "Todas las organizaciones",
     "scopeImmutable": "El alcance no se puede cambiar después de la creación; elimínelo y vuelva a crearlo para moverlo.",
     "appsHint": "Deje todo sin marcar para mostrar esta plantilla en cada aplicación.",
     "saveChanges": "Guardar cambios",

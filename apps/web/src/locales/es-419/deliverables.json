@@ -90,7 +90,7 @@
     "instructionsHint": "Interno — nunca se muestra al cliente.",
     "checklistTemplate": "Plantilla de lista de verificación",
     "checklistTemplateNone": "Ninguna",
-    "checklistTemplateAllOrgs": "Todas las orgs",
+    "checklistTemplateAllOrgs": "Todas las organizaciones",
     "checklistTemplateManage": "Administrar plantillas de lista de verificación",
     "ownerNone": "Sin responsable",
     "ownerHelp": "El ticket de cada ocurrencia se asigna a esta persona si tiene acceso a esta organización.",
@@ -221,9 +221,9 @@
   },
   "templates": {
     "pageTitle": "Plantillas de entregables",
-    "pageDescription": "Defina un nivel de servicio una vez y aplíquelo a cualquier cliente. Los conjuntos de todo el partner están disponibles para cada organización que administra.",
+    "pageDescription": "Defina un nivel de servicio una vez y aplíquelo a cualquier cliente. Los conjuntos para todas las organizaciones están disponibles para cada organización que administra.",
     "empty": "Aún no hay conjuntos de plantillas. Cree uno para definir un nivel de servicio reutilizable para sus clientes.",
-    "allOrganizations": "Todas las orgs",
+    "allOrganizations": "Todas las organizaciones",
     "actions": {
       "newSet": "Nuevo conjunto de plantillas",
       "addItem": "Agregar entregable",
@@ -256,7 +256,7 @@
     },
     "ownerScope": {
       "legend": "¿Para quién es este conjunto?",
-      "allOrganizations": "Todas las organizaciones (todo el partner)",
+      "allOrganizations": "Todas las organizaciones",
       "thisOrganizationOnly": "Solo esta organización"
     },
     "apply": {
@@ -282,7 +282,7 @@
       "duplicateSetName": "Ya existe un conjunto de plantillas con este nombre.",
       "duplicateItemName": "Ya existe un elemento con este nombre en el conjunto.",
       "daysRange": "Ingresa un número entero de días de 0 a 365.",
-      "partnerWideDenied": "Administrar plantillas de todo el partner requiere acceso completo a la organización del partner.",
+      "partnerWideDenied": "Administrar plantillas para todas las organizaciones requiere acceso completo a la organización del partner.",
       "loadFailed": "No se pudieron cargar los conjuntos de plantillas.",
       "saveFailed": "No se pudo guardar el conjunto de plantillas.",
       "deleteFailed": "No se pudo eliminar el conjunto de plantillas.",

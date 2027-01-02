@@ -11,6 +11,7 @@ import { strippedTagsFrom } from '../../lib/richTextWarnings';
 import { showToast } from '../shared/Toast';
 import { StatusPill } from '../billing/shared/StatusPill';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { CHIP_TONE } from '../shared/chipTones';
 import { EntityLink } from '../shared/EntityLink';
 import { PageHeader } from '../shared/PageHeader';
 import { ScopeBadge } from '../shared/ScopeBadge';
@@ -449,15 +450,21 @@ function TemplateEditorBody({ templateId }: Props) {
           description={
             <span className="flex flex-wrap items-center gap-2">
               <span className="inline-flex flex-wrap items-center gap-1.5 text-xs" data-testid="agreement-template-owner">
-                <ScopeBadge
-                  orgId={detail.orgId}
-                  partnerId={detail.partnerId}
-                  isSystem={false}
-                  orgName={t('agreements.templateEditor.oneOrganization')}
-                />
-                {detail.orgId === null
-                  ? <span className="text-muted-foreground">{t('contracts.templatesTab.createDialog.allOrganizations')}</span>
-                  : ownerName && <EntityLink kind="org" id={detail.orgId} name={ownerName} tone="muted" />}
+                {detail.orgId === null ? (
+                  <span className={`inline-flex items-center whitespace-nowrap rounded-full border px-2 py-0.5 font-medium ${CHIP_TONE.info}`}>
+                    {t('contracts.templatesTab.allOrgs')}
+                  </span>
+                ) : (
+                  <>
+                    <ScopeBadge
+                      orgId={detail.orgId}
+                      partnerId={detail.partnerId}
+                      isSystem={false}
+                      orgName={t('agreements.templateEditor.oneOrganization')}
+                    />
+                    {ownerName && <EntityLink kind="org" id={detail.orgId} name={ownerName} tone="muted" />}
+                  </>
+                )}
               </span>
               {usage && (
                 <span className="text-xs text-muted-foreground" data-testid="agreement-template-usage">

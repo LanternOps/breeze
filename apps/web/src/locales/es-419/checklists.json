@@ -56,7 +56,7 @@
   "templates": {
     "title": "Plantillas de lista de verificación",
     "subtitle": "Procedimientos reutilizables que tus técnicos pueden aplicar a cualquier ticket.",
-    "allOrganizations": "Todas las orgs",
+    "allOrganizations": "Todas las organizaciones",
     "partnerWideHint": "Se aplica a todas las organizaciones que administras, ahora y en el futuro.",
     "thisOrganizationOnly": "Solo esta organización",
     "scope": "Quién puede usar esta plantilla",

@@ -604,7 +604,6 @@
   "billing.contracts.templateEditor.manualVariables",
   "billing.contracts.templateEditor.newVersion",
   "billing.contracts.templateEditor.saveDraft",
-  "billing.contracts.templatesTab.allOrgs",
   "billing.contracts.templatesTab.columns.latestVersion",
   "billing.contracts.templatesTab.createDialog.allOrganizations",
   "billing.invoice.status.partially_paid",
