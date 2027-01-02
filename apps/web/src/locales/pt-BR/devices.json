@@ -1597,19 +1597,6 @@
   "deviceFilterToolbar": {
     "searchDevices": "Pesquisar dispositivos"
   },
-  "deviceFilters": {
-    "status": "Status",
-    "osType": "Tipo de SO",
-    "deviceRole": "Função do dispositivo",
-    "allSites": "Todos os sites",
-    "tags": "Tags",
-    "clearFilters": "Limpar filtros",
-    "filters": "Filtros",
-    "clearAll": "Limpar tudo",
-    "operatingSystem": "Sistema operacional",
-    "site": "Site",
-    "activeFilters": "Filtros ativos:"
-  },
   "deviceGroupsPage": {
     "dashboard": {
       "show": "Mostrar no painel",
@@ -2360,15 +2347,6 @@
       "installed": "Instalado",
       "unknown": "Desconhecido"
     }
-  },
-  "deviceMetricsChart": {
-    "failedToLoadMetrics": "Falha ao carregar as métricas",
-    "tryAgain": "Tentar novamente",
-    "performance": "Desempenho",
-    "performanceMetrics": "Métricas de desempenho",
-    "realTimeSystemResourceUtilization": "Utilização de recursos do sistema em tempo real",
-    "disk": "Disco",
-    "current": "atual"
   },
   "deviceMonitoringTab": {
     "autoRestarted": "reiniciado automaticamente",

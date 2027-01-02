@@ -254,30 +254,6 @@
     }
   },
   "reports": {
-    "dashboardWidgets": {
-      "accessDenied": "Non disponi dell'autorizzazione per visualizzare questi dati della dashboard.",
-      "activeAlerts": "Avvisi attivi",
-      "averages": "Medie",
-      "complianceScore": "Punteggio conformità",
-      "cpu": "CPU",
-      "criticalCount": "{{count}} critici",
-      "disk": "Disco",
-      "errors": {
-        "loadDashboardData": "Impossibile caricare i dati della dashboard"
-      },
-      "issueCount": "{{count}} problema",
-      "issueCount_one": "{{count}} problema",
-      "issueCount_other": "{{count}} problemi",
-      "lastUpdated": "Ultimo aggiornamento: {{time}}",
-      "memory": "Memoria",
-      "onlinePercent": "{{percent}} online",
-      "refresh": "Aggiorna",
-      "retry": "Riprova",
-      "topCpuUsage": "Utilizzo CPU più alto",
-      "topDiskUsage": "Utilizzo disco più alto",
-      "topMemoryUsage": "Utilizzo memoria più alto",
-      "totalDevices": "Dispositivi totali"
-    },
     "postureOptions": {
       "requireBackupCoverage": "Richiedi copertura backup",
       "requireBackupCoverageHelp": "Quando è facoltativo, il backup resta visibile come evidenza neutra e non genera una raccomandazione.",

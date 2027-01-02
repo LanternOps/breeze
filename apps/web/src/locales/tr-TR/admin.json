@@ -1626,33 +1626,6 @@
       "yara_rule": "YARA kuralı",
       "yara_rule_set": "YARA kural kümesi"
     },
-    "auditExport": {
-      "title": "Denetim Günlüklerini Dışa Aktarma",
-      "description": "Geçerli filtreleri ve sütunları kullanarak girişleri indirin.",
-      "dateRange": "Tarih Aralığı",
-      "defaultRange": "Son 30 gün",
-      "format": "Biçimi",
-      "columns": "Sütunlar",
-      "includeDetails": "Ayrıntıları ve değişiklikleri ekle",
-      "exporting": "Dışa aktarılıyor...",
-      "exportFormat": "Dışa aktar {{format}}",
-      "formats": {
-        "csv": "CSV",
-        "json": "JSON"
-      },
-      "columnLabels": {
-        "timestamp": "Zaman Damgası",
-        "user": "Kullanıcı",
-        "action": "Eylem",
-        "resource": "Kaynak",
-        "details": "Ayrıntılar",
-        "ipAddress": "IP Adres"
-      },
-      "errors": {
-        "status": "{{status}} {{statusText}}",
-        "export": "Denetim günlükleri dışa aktarılamadı"
-      }
-    },
     "auditFilters": {
       "title": "Denetim Filtreleri",
       "description": "Denetim girişlerini kullanıcıya, eyleme ve kaynağa göre hassaslaştırın.",

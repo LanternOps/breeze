@@ -614,12 +614,6 @@
     "deviceNotFoundDescription": "Aradığınız cihaz mevcut değil veya erişiminiz yok.",
     "deviceNotFoundTitle": "Cihaz bulunamadı",
     "errorTitle": "Terminal açılamadı",
-    "errors": {
-      "deviceNotFound": "Cihaz bulunamadı",
-      "fetchDevice": "Cihaz getirilemedi",
-      "generic": "Bir hata oluştu"
-    },
-    "offlineWarning": "Cihaz durumu şu anda {{status}}. Yine de bağlanmaya çalışıyorum.",
     "title": "Başlık"
   },
   "remoteToolsPage": {

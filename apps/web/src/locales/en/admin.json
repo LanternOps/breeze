@@ -1626,33 +1626,6 @@
       "yara_rule": "YARA rule",
       "yara_rule_set": "YARA rule set"
     },
-    "auditExport": {
-      "title": "Export Audit Logs",
-      "description": "Download entries using the current filters and columns.",
-      "dateRange": "Date Range",
-      "defaultRange": "Last 30 days",
-      "format": "Format",
-      "columns": "Columns",
-      "includeDetails": "Include details & changes",
-      "exporting": "Exporting...",
-      "exportFormat": "Export {{format}}",
-      "formats": {
-        "csv": "CSV",
-        "json": "JSON"
-      },
-      "columnLabels": {
-        "timestamp": "Timestamp",
-        "user": "User",
-        "action": "Action",
-        "resource": "Resource",
-        "details": "Details",
-        "ipAddress": "IP Address"
-      },
-      "errors": {
-        "status": "{{status}} {{statusText}}",
-        "export": "Failed to export audit logs"
-      }
-    },
     "auditFilters": {
       "title": "Audit Filters",
       "description": "Refine audit entries by user, action, and resource.",

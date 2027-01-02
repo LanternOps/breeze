@@ -254,30 +254,6 @@
     }
   },
   "reports": {
-    "dashboardWidgets": {
-      "accessDenied": "Sie sind nicht berechtigt, diese Dashboard-Daten anzuzeigen.",
-      "activeAlerts": "Aktive Warnungen",
-      "averages": "Durchschnittswerte",
-      "complianceScore": "Compliance-Score",
-      "cpu": "CPU",
-      "criticalCount": "{{count}} kritisch",
-      "disk": "Festplatte",
-      "errors": {
-        "loadDashboardData": "Das Laden der Dashboard-Daten ist fehlgeschlagen"
-      },
-      "issueCount": "{{count}} Problem",
-      "issueCount_one": "{{count}} Problem",
-      "issueCount_other": "{{count}} Probleme",
-      "lastUpdated": "Letzte Aktualisierung: {{time}}",
-      "memory": "Arbeitsspeicher",
-      "onlinePercent": "{{percent}} online",
-      "refresh": "Aktualisieren",
-      "retry": "Versuchen Sie es noch einmal",
-      "topCpuUsage": "Höchste CPU-Auslastung",
-      "topDiskUsage": "Höchste Festplattenauslastung",
-      "topMemoryUsage": "Höchste Arbeitsspeicherauslastung",
-      "totalDevices": "Gesamtzahl der Geräte"
-    },
     "postureOptions": {
       "requireBackupCoverage": "Backup-Abdeckung voraussetzen",
       "requireBackupCoverageHelp": "Wenn Backups optional sind, bleiben sie als neutrale Nachweise sichtbar und erzeugen keine Empfehlung.",
