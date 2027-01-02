@@ -11,8 +11,8 @@
  * device. `devicePolicySetBatch.integration.test.ts` compares the two reads.
  *
  * For features whose settings are the link itself or are read elsewhere
- * (`monitors`: the attachments; `pam`, `security`, `system_protection`: the
- * inline settings), and for `time_sync`, whose settings table is joined only
+ * (`monitors`: the attachments; `automation`: its rows; `pam`, `security`,
+ * `system_protection`: the inline settings), and for `time_sync`, whose settings table is joined only
  * when it is asked for. A feature that needs another settings table is not in
  * the type.
  *
@@ -31,7 +31,7 @@ import {
   type PolicySetRow,
 } from './devicePolicySet';
 
-export type BatchPolicySetFeatureType = Extract<PolicySetFeatureType, 'monitors' | 'pam' | 'security' | 'system_protection' | 'time_sync'>;
+export type BatchPolicySetFeatureType = Extract<PolicySetFeatureType, 'automation' | 'monitors' | 'pam' | 'security' | 'system_protection' | 'time_sync'>;
 
 export const POLICY_SET_BATCH_SIZE = 500;
 
