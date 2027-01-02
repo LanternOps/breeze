@@ -337,6 +337,15 @@ it('MOUNT: timesheet PATCHes the selected workTypeId', async () => {
   });
 });
 
+// A closed picker cuts a name it has no room for, and cannot wrap it. jsdom has no layout: 160 px cut "Remote support, after hours".
+it('gives the picker of the work type the room of its longest name', async () => {
+  render(<TimesheetPage />);
+  fireEvent.click(await screen.findByTestId('timesheet-edit-te-1'));
+  const room = screen.getByTestId('timesheet-edit-work-type').parentElement!;
+  expect(room).toHaveClass('w-full', 'sm:w-auto', 'sm:max-w-full');
+  expect(room).not.toHaveClass('sm:w-40');
+});
+
 it('MOUNT: displays an archived row label and can explicitly clear it', async () => {
   const priorRoute = fetchWithAuth.getMockImplementation()!;
   fetchWithAuth.mockImplementation(async (url: string) => {

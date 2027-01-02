@@ -1061,7 +1061,8 @@ function WeekTimesheet({ active }: { active: boolean }) {
                           {timesEdit?.entryId === entry.id && (
                             <EntryTimesFields edit={timesEdit} onEdit={(change) => setTimesEdit((cur) => cur && change(cur))} />
                           )}
-                          <div className="w-full sm:w-40">
+                          {/* As wide as its longest name: a closed picker cuts what does not fit. */}
+                          <div className="w-full sm:w-auto sm:min-w-40 sm:max-w-full">
                             <WorkTypeSelect
                               value={editForm.workTypeId}
                               onChange={(workTypeId) => setEditForm((form) => ({ ...form, workTypeId }))}
