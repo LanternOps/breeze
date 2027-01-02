@@ -14,7 +14,7 @@ const SETS: Record<string, Answers> = { shellAnswers, deviceAnswers, organizatio
 const ONE_ID = '/[0-9a-f]{8}-[0-9a-f-]{27}';
 
 /** Empty in every envelope that the API uses, so a page that asks for something unknown shows "nothing here yet". */
-const EMPTY = { data: [], items: [], results: [], total: 0, pagination: { page: 1, limit: 50, total: 0, totalPages: 0 } };
+export const EMPTY = { data: [], items: [], results: [], total: 0, pagination: { page: 1, limit: 50, total: 0, totalPages: 0 } };
 
 const exact = new Map<string, Answer>();
 const patterns: { key: RegExp; answer: Answer }[] = [];
@@ -28,6 +28,12 @@ for (const [name, answers] of Object.entries(SETS)) {
 
 function answerFor(address: string): Answer | undefined {
   return exact.get(address) ?? patterns.find((pattern) => pattern.key.test(address))?.answer;
+}
+
+/** What the made-up API says to `GET /devices/…`, or undefined when no answer knows the address. */
+export function bodyFor(address: string, url: URL): unknown {
+  const answer = answerFor(address);
+  return typeof answer === 'function' ? answer(url) : answer;
 }
 
 export type Stage = {
@@ -49,19 +55,13 @@ export type Stage = {
 const isWeekOfTheTimesheet = (address: string, message: string): boolean =>
   new URL(address).pathname === '/timesheet' && message.includes('React error #418;') && message.includes('args[]=text&');
 
-/**
- * Puts the made-up API, the clock and the signed-in person in front of the page. Call before the first `goto`.
- * `refused`: the person of the last visit comes back, and the server no longer knows them.
- */
-export async function setStage(page: Page, options: { signedIn: boolean; refused?: boolean }): Promise<Stage> {
-  const pending = new Set<string>(), unanswered = new Set<string>(), errors: string[] = [];
-  let asked = 0;
-
-  // The date stands still at the day of the answers. Timers run on.
-  await page.clock.setFixedTime(new Date(NOW));
+/** The language and the signed-in person, as the browser keeps them from the last visit. Call before the first `goto`. */
+export async function signIn(page: Page, signedIn: boolean): Promise<void> {
   // The choice of a person stands in the browser's storage and in a cookie, which the web server draws by (lib/appearance.ts).
   await page.context().addCookies([{ name: 'breeze.locale', value: LANGUAGE, domain: '127.0.0.1', path: '/' }]);
   await page.addInitScript(({ signedIn, person, ids, language }) => {
+    // The empty page between two others has no storage.
+    if (location.protocol === 'about:') return;
     localStorage.setItem('breeze.locale', language);
     localStorage.setItem('breeze-onboarding-complete', 'true');
     // A build with a version number tells every new person what is new, on top of every page.
@@ -72,7 +72,20 @@ export async function setStage(page: Page, options: { signedIn: boolean; refused
       state: { currentPartnerId: ids.partner, currentOrgId: ids.org, lastOrgId: ids.org, allOrgs: false, serviceManagementMode: 'native', recentOrgIds: [] },
       version: 0,
     }));
-  }, { signedIn: options.signedIn, person: user, ids: ID, language: LANGUAGE });
+  }, { signedIn, person: user, ids: ID, language: LANGUAGE });
+}
+
+/**
+ * Puts the made-up API, the clock and the signed-in person in front of the page. Call before the first `goto`.
+ * `refused`: the person of the last visit comes back, and the server no longer knows them.
+ */
+export async function setStage(page: Page, options: { signedIn: boolean; refused?: boolean }): Promise<Stage> {
+  const pending = new Set<string>(), unanswered = new Set<string>(), errors: string[] = [];
+  let asked = 0;
+
+  // The date stands still at the day of the answers. Timers run on.
+  await page.clock.setFixedTime(new Date(NOW));
+  await signIn(page, options.signedIn);
 
   page.on('pageerror', (error) => {
     if (!isWeekOfTheTimesheet(page.url(), error.message)) errors.push(error.message);
@@ -93,11 +106,10 @@ export async function setStage(page: Page, options: { signedIn: boolean; refused
       pending.delete(ticket);
       return;
     }
-    const answer = answerFor(address);
-    if (answer === undefined) unanswered.add(address);
-    const body = answer === undefined ? EMPTY : typeof answer === 'function' ? answer(url) : answer;
+    const body = bodyFor(address, url);
+    if (body === undefined) unanswered.add(address);
     // A page that is left while it waits takes its requests with it.
-    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) }).catch(() => {});
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body === undefined ? EMPTY : body) }).catch(() => {});
     pending.delete(ticket);
   });
 
