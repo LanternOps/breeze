@@ -182,6 +182,13 @@ describe('OrgsTab', () => {
     expect(notice.textContent!.includes('CLIENT_AI_ENTRA_CLIENT_ID')).toBe(namesTheSetting);
   });
 
+  it('a 404 of another kind is no switch: an older server does not know the address', async () => {
+    fetchMock.mockResolvedValue(makeJsonResponse({ error: 'Not Found' }, false, 404));
+    render(<OrgsTab onOpenPolicy={onOpenPolicy} />);
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(screen.queryByTestId('ai-office-not-enabled')).toBeNull();
+  });
+
   it('a failure of the server is no switch: it offers another try', async () => {
     fetchMock.mockResolvedValueOnce(makeJsonResponse({ error: 'x' }, false, 500));
     render(<OrgsTab onOpenPolicy={onOpenPolicy} />);

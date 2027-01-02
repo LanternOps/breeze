@@ -41,6 +41,7 @@ import {
 import ReadFailed from '../shared/ReadFailed';
 import { NoMatchState, ReadRegion } from '../shared/states';
 import { useElevationRequests, type OnRead } from './useLiveRead';
+import { useFirstPageOfNextOrg } from './useFirstPageOfNextOrg';
 import PamRequestFilters from './PamRequestFilters';
 import { openCleanupLabel } from './openCleanupLabel';
 import { DEFAULT_REQUEST_FILTERS, parseRequestsHash, writeRequestsHash, type RequestFilters } from './requestsHash';
@@ -159,6 +160,7 @@ export default function PamRequestsTab({ liveTick, onRead }: { liveTick: number;
   };
   const { status, flowType, deviceId, page } = filters;
   const goToPage = (next: number) => change({ page: next }, true);
+  useFirstPageOfNextOrg((hash) => parseRequestsHash(hash).page, () => goToPage(1));
 
   const query = new URLSearchParams();
   if (status) query.set('status', status);

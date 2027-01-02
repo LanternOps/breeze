@@ -123,6 +123,19 @@ describe('The audit', () => {
     expect(field('status')).toHaveValue('denied');
   });
 
+  it('the requests too start at the first page of another organization', async () => {
+    useOrgStore.setState({ currentOrgId: 'org-1', allOrgs: false, organizationsLoaded: false, organizations: [], error: null } as never);
+    window.location.hash = '#requests&status=denied&page=3';
+    render(<PamPage />);
+    await waitFor(() => expect(lastRead().get('page')).toBe('3'));
+    await screen.findByTestId('pam-request-row-r1');
+    fetchWithAuth.mockClear();
+    act(() => useOrgStore.setState({ currentOrgId: 'org-2' } as never));
+    await screen.findByTestId('pam-request-row-r1');
+    await waitFor(() => expect(lastRead().get('page')).toBe('1'));
+    expect(window.location.hash).toBe('#requests&status=denied');
+  });
+
   it('does not take the filters of the Requests tab for its own', async () => {
     window.location.hash = '#audit&status=denied&page=4';
     render(<PamPage />);

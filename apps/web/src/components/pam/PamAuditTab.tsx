@@ -1,5 +1,5 @@
 import '@/lib/i18n';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Download, ScrollText } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
@@ -46,7 +46,7 @@ import { endOfLocalDayIso, localDateInputValue } from '../../lib/localDate';
 import { formatNumber } from '../../lib/utils';
 import { showToast } from '../shared/Toast';
 import { useOrgStore } from '../../stores/orgStore';
-import { getOrgScope, orgScopeKey } from '../../hooks/useOrgScope';
+import { useFirstPageOfNextOrg } from './useFirstPageOfNextOrg';
 
 const STATUS_OPTIONS: Array<ElevationStatus | ''> = [
   '',
@@ -165,17 +165,7 @@ export default function PamAuditTab({ liveTick, onRead }: { liveTick: number; on
     (inPlace || typing ? replaceUrl : pushUrl)(`${window.location.pathname}${window.location.search}${hash}`);
   };
   const goToPage = (next: number) => change({ page: next }, true);
-  // Another organization opens this tab anew (`PamPage`), at its first page. The address
-  // has to say so before that tab reads it. A scope found out after the start is no change.
-  useLayoutEffect(() => {
-    const opened = getOrgScope();
-    return () => {
-      const now = getOrgScope();
-      if (!opened.ready || !now.ready || orgScopeKey(opened) === orgScopeKey(now)) return;
-      if (parseAuditHash(window.location.hash).page > 1) goToPage(1);
-    };
-    // Read when the tab closes: `change` goes by refs.
-  }, []);
+  useFirstPageOfNextOrg((hash) => parseAuditHash(hash).page, () => goToPage(1));
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
 

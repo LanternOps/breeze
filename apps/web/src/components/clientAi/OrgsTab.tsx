@@ -82,6 +82,11 @@ const STATUS_CHIP: Record<OrgStatus, { tone: string; icon: LucideIcon; testId: s
 
 /** The 404 of the admin group's gate while AI for Office is off for the partner; the other one is the server's setting. */
 export const PARTNER_OFF = "client_ai_partner_not_enabled";
+/** A 404 that says AI for Office is off on this server. One of another kind is a failure: an older server does not know the address. */
+export const isServerOff = (body: { code?: unknown; error?: unknown } | null) =>
+  body?.code === "client_ai_not_configured"
+  // What a server says that sends no code yet.
+  || (body?.code === undefined && body?.error === "Breeze AI for Office is not enabled");
 
 /** Says which switch is off, the partner's or the server's, and who turns it on. */
 export function NotEnabledNotice({ partnerOff }: { partnerOff: boolean }) {
@@ -124,8 +129,9 @@ export default function OrgsTab({ onOpenPolicy }: OrgsTabProps) {
     if (res.status === 401) void navigateTo("/login", { replace: true });
     if (res.status === 404) {
       const body: unknown = await res.json().catch(() => null);
-      // The code travels with the error, so a late answer for another organization cannot leave it behind.
-      throw { ...loadErrorFromStatus(404, body), code: (body as { code?: unknown } | null)?.code };
+      // What is off travels with the error, so a late answer for another organization cannot leave it behind.
+      const answer = body as { code?: unknown; error?: unknown } | null;
+      throw { ...loadErrorFromStatus(404, body), off: answer?.code === PARTNER_OFF ? "partnerOff" : isServerOff(answer) ? "serverOff" : undefined };
     }
     return (await readBody<{ data?: OrgStatusRow[] }>(res)).data ?? [];
   });
@@ -242,9 +248,8 @@ export default function OrgsTab({ onOpenPolicy }: OrgsTabProps) {
   // The whole /client-ai/admin group 404s until the add-in app registration is
   // configured on the API (CLIENT_AI_ENTRA_CLIENT_ID), and while AI for Office is
   // off for the partner. An older API sends no code: then it is said as before.
-  if (list.source.error?.kind === "notFound") {
-    return <NotEnabledNotice partnerOff={(list.source.error as { code?: unknown }).code === PARTNER_OFF} />;
-  }
+  const off = (list.source.error as { off?: "partnerOff" | "serverOff" } | null)?.off;
+  if (off) return <NotEnabledNotice partnerOff={off === "partnerOff"} />;
 
   const wizardRow = wizardOrgId
     ? (rows.find((r) => r.orgId === wizardOrgId) ?? null)

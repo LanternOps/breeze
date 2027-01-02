@@ -11,7 +11,7 @@ import { PageHeader } from "@/components/shared/PageHeader";
 import { useRead } from "@/components/shared/states";
 import { navigateTo } from "@/lib/navigation";
 import { fetchWithAuth } from "../../stores/auth";
-import OrgsTab, { NotEnabledNotice, PARTNER_OFF } from "./OrgsTab";
+import OrgsTab, { isServerOff, NotEnabledNotice, PARTNER_OFF } from "./OrgsTab";
 import PolicyEditor from "./PolicyEditor";
 import SessionsTab from "./SessionsTab";
 import UsageTab from "./UsageTab";
@@ -41,10 +41,6 @@ const TAB_ICONS: Record<SimpleTab, ReactNode> = {
   templates: <FileText className="h-4 w-4" aria-hidden="true" />,
 };
 
-const SERVER_OFF = "client_ai_not_configured";
-/** What a server says that sends no code yet. */
-const OFF_WITHOUT_CODE = "Breeze AI for Office is not enabled";
-
 /**
  * Whether AI for Office is on. Every route of the admin group answers the same
  * 404 while it is off, before it looks at permissions, so one read speaks for
@@ -58,7 +54,7 @@ async function readSwitch(url: string, signal: AbortSignal): Promise<"on" | "par
   if (res.status !== 404) return "on";
   const body = (await res.json().catch(() => null)) as { code?: unknown; error?: unknown } | null;
   if (body?.code === PARTNER_OFF) return "partnerOff";
-  return body?.code === SERVER_OFF || (body?.code === undefined && body?.error === OFF_WITHOUT_CODE) ? "serverOff" : "on";
+  return isServerOff(body) ? "serverOff" : "on";
 }
 
 /** `session`: the open session, as the address spells it. The sessions tab reads it from there itself. */

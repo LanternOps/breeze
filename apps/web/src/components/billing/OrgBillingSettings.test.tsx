@@ -422,6 +422,18 @@ vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({
     ? reminderPermissions.canManagePayments : resource === 'invoices' && action === 'read' ? reminderPermissions.canReadInvoices : true,
 }) }));
 beforeEach(() => { reminderPermissions.canManagePayments = true; reminderPermissions.canReadInvoices = true; });
+it('a refused read offers no second attempt, whatever the rights say', async () => {
+  fetchMock.mockImplementation(async (url) => {
+    if (String(url).endsWith('/billing/payment-settings')) return json({ error: 'Forbidden' }, false, 403);
+    if (url === '/billing-profiles') return json({ profiles: [] });
+    if (url === '/billing-profiles/work-types') return json({ workTypes: [] });
+    if (String(url).endsWith('/billing-profile')) return json({ assignment: null });
+    return orgPayload();
+  });
+  render(<OrgBillingSettings orgId="org-1" />);
+  expect(await screen.findByTestId('org-billing-payments-denied')).toBeInTheDocument();
+  expect(screen.queryByTestId('org-billing-payments-retry')).toBeNull();
+});
 // Either right opens the read.
 it.each([[true, true], [false, true], [true, false], [false, false]])('preserves tax/address Save when payments cannot load (billing:manage=%s, invoices:read=%s)', async (manages, reads) => {
   reminderPermissions.canManagePayments = manages;
