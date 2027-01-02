@@ -111,7 +111,7 @@ describe('NotificationsTab', () => {
       expect(item(), state).toHaveTextContent(label);
     }
     rerender(at({ lastOutcome: 'timed_out' }));
-    expect(item()).toHaveTextContent('Keine Antwort vom Agenten Ihres IT-Teams. Versuchen Sie es erneut.');
+    expect(item()).toHaveTextContent('Das Support-Programm auf diesem Computer antwortet nicht. Versuchen Sie es gleich noch einmal.');
     rerender(at({ lastError: 'That choice is not available.' }));
     expect(item()).toHaveTextContent('Diese Auswahl ist nicht verfügbar.');
   });

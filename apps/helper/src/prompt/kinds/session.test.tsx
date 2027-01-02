@@ -168,7 +168,7 @@ describe('remote.session pill', () => {
   it('opens itself to show a failed action: timed_out gives an alert and the actions are enabled again', () => {
     const { onExpandedChange } = renderPill({ ...session, lastOutcome: 'timed_out' });
     expect(pillButton()).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByRole('alert')).toHaveTextContent("No answer from your IT team's agent. Try again.");
+    expect(screen.getByRole('alert')).toHaveTextContent("The support program on this computer isn't answering. Try again in a moment.");
     expect(screen.getByRole('button', { name: 'End session' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Report a problem' })).toBeEnabled();
     expect(onExpandedChange).toHaveBeenLastCalledWith(true);
@@ -279,10 +279,10 @@ describe('remote.session pill in its window', () => {
     expect(pill).toHaveAttribute('aria-expanded', 'false');
     // ...and it fails: the pill opens to say so.
     await act(async () => {
-      fail("Not connected to your IT provider's agent. Try again in a moment.");
+      fail("Not connected to your IT team's agent. Try again in a moment.");
     });
     expect(pill).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByRole('alert')).toHaveTextContent("Not connected to your IT team's agent.");
+    expect(screen.getByRole('alert')).toHaveTextContent("The support program on this computer isn't answering.");
     expect(screen.getByRole('button', { name: 'End session' })).toBeEnabled();
   });
 

@@ -218,10 +218,10 @@ describe('MessageCard for the keyboard and a screen reader', () => {
 
   it('says in the language of the message that there is no connection', async () => {
     const offline = async () => {
-      throw "Not connected to your IT provider's agent. Try again in a moment.";
+      throw "Not connected to your IT team's agent. Try again in a moment.";
     };
     render(<MessageCard view={{ ...view, locale: 'de-DE' }} onAcknowledge={offline} onClose={() => {}} />);
     fireEvent.click(screen.getByRole('button', { name: 'Zur Kenntnis genommen' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Keine Verbindung zum Agenten Ihres IT-Teams.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Das Support-Programm auf diesem Computer antwortet nicht.');
   });
 });

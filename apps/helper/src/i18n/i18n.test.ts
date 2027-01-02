@@ -137,4 +137,10 @@ describe('the generic name of the provider', () => {
     const second = Object.entries(catalogFor(locale)).filter(([, text]) => OTHER_NAMES[locale]!.test(text));
     expect(second).toEqual([]);
   });
+
+  it.each(PROMPT_LOCALES)('%s says in one way that the support program does not answer', (locale) => {
+    const texts = catalogFor(locale);
+    expect(texts['prompt.outcome.timedOut']).toBe(texts['chat.error.agent']);
+    expect(texts['prompt.error.notConnected']).toBe(texts['chat.error.agent']);
+  });
 });

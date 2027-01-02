@@ -132,12 +132,12 @@ describe('PromptCardWindow', () => {
   it('shows why an action could not be sent, and keeps the card', async () => {
     const { api } = fakeApi({
       action: vi.fn(async () => {
-        throw "Not connected to your IT provider's agent. Try again in a moment.";
+        throw "Not connected to your IT team's agent. Try again in a moment.";
       }),
     });
     render(<PromptCardWindow promptId={view.promptId} api={api} retryDelayMs={0} />);
     fireEvent.click(await screen.findByRole('button', { name: 'OK' }), { detail: 1 });
-    expect(await screen.findByRole('alert')).toHaveTextContent('Not connected');
+    expect(await screen.findByRole('alert')).toHaveTextContent("The support program on this computer isn't answering.");
     expect(api.hide).not.toHaveBeenCalled();
   });
 
