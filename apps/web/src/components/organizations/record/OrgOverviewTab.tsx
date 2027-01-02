@@ -14,6 +14,7 @@ import {
   useAuditCorrectionText,
   type AuditCorrectionFields,
 } from '@/components/audit/AuditCorrectionMark';
+import { AuditResultChip } from '../../audit/AuditResultChip';
 import { amountsByCode, formatByCurrency } from '@/components/billing/shared/format';
 import { UserLink } from '@/components/remote/UserLink';
 import { EntityLink } from '@/components/shared/EntityLink';
@@ -820,6 +821,10 @@ export default function OrgOverviewTab({
                 return (
                   <li key={row.id} className="px-4 py-2 text-sm [overflow-wrap:anywhere]">
                     <span className="font-medium">{formatAuditAction(row.action)}</span>
+                    {/* The stored failure of a correcting entry is about the entry it corrects. */}
+                    {row.result && row.result !== 'success' && !row.corrects && (
+                      <span className="ml-2"><AuditResultChip result={row.result} /></span>
+                    )}
                     {row.correction && (
                       <AuditCorrectionMark
                         outcome={row.correction.outcome}
