@@ -9,7 +9,7 @@ import {
   getApprovalAssertion,
   getBatchApprovalAssertion,
 } from '../stores/authenticator';
-import { announcingDecision } from './approvalsChanged';
+import { announceApprovalsChanged, announcingDecision } from './approvalsChanged';
 import { i18n } from './i18n';
 import { ActionError, runAction } from './runAction';
 import { showToast } from '../components/shared/Toast';
@@ -574,6 +574,7 @@ export async function decideIntentApproval(
       const message = err instanceof AssertionChallengeError ? closedRequestCopy(err.body) : undefined;
       if (err instanceof AssertionChallengeError && message) {
         showToast({ type: 'error', message });
+        announceApprovalsChanged();
         throw new ActionError(message, err.status, undefined, err.body);
       }
       throw new CeremonyError(err);

@@ -659,7 +659,7 @@ describe('ApprovalsInbox', () => {
       expect(told.mock.calls).toEqual([[undefined]]);
     });
 
-    it('that other requests wait, when a read without the number brings them, and nothing when it brings the same', async () => {
+    it('the new number when a read of the list alone brings other requests, and nothing when it brings the same', async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true });
       try {
         render(<ApprovalsInbox />);
@@ -670,7 +670,8 @@ describe('ApprovalsInbox', () => {
         rows = [pendingApproval, { ...pendingApproval, id: 'approval-2' }];
         await act(async () => { await vi.advanceTimersByTimeAsync(31_000); });
         expect(told).toHaveBeenCalledTimes(2);
-        expect(told).toHaveBeenLastCalledWith(undefined);
+        // The page says the same number under its list.
+        expect(told).toHaveBeenLastCalledWith(2);
       } finally {
         vi.useRealTimers();
       }
