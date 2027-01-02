@@ -88,3 +88,32 @@ describe('PartnerRegisterForm, the link to the sign-in page', () => {
     expect(field).not.toHaveAttribute('aria-invalid');
   });
 });
+
+describe('PartnerRegisterForm, the terms', () => {
+  // The message of the last field would push them from under the pointer between press and release.
+  it.each([
+    ['the box', () => screen.getByTestId('register-accept-terms')],
+    ['its words', () => screen.getByText('I agree to the', { exact: false, selector: 'label' })],
+    ['the terms of service', () => screen.getByRole('link', { name: 'Terms of Service' })],
+    ['the privacy policy', () => screen.getByRole('link', { name: 'Privacy Policy' })],
+  ])('%s: the focus stays in a field with a fault while it is pressed', async (_what, target) => {
+    const user = userEvent.setup();
+    render(<PartnerRegisterForm />);
+    const field = screen.getByTestId('register-confirm-password');
+    await user.type(field, 'nope');
+    await user.pointer({ keys: '[MouseLeft>]', target: target() });
+    expect(field).toHaveFocus();
+    expect(field).not.toHaveAttribute('aria-invalid');
+  });
+
+  it('the box is still ticked with the mouse and with the keyboard', async () => {
+    const user = userEvent.setup();
+    render(<PartnerRegisterForm />);
+    const box = screen.getByTestId('register-accept-terms');
+    await user.click(box);
+    expect(box).toBeChecked();
+    box.focus();
+    await user.keyboard(' ');
+    expect(box).not.toBeChecked();
+  });
+});

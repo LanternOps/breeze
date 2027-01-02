@@ -265,7 +265,8 @@ export default function PartnerRegisterForm({
       </div>
 
       <div>
-        <div className="flex items-start gap-3">
+        {/* As at the link to the sign-in page, for the box, its words and both links. */}
+        <div className="flex items-start gap-3" onMouseDown={(event) => event.preventDefault()}>
           <input
             id="acceptTerms"
             type="checkbox"
