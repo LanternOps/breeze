@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { getMarkRange } from '@tiptap/core';
 import type { Editor } from '@tiptap/react';
 import { submitOnEnter } from '@/lib/submitOnEnter';
+import { useDiscardGuard } from '../settings/useDiscardGuard';
 import { Dialog } from '../shared/Dialog';
 
 /** What the field starts with when there is no link yet. */
@@ -29,6 +30,7 @@ function LinkDialog({ current, onSave, onRemove, onClose }: LinkDialogProps) {
   const start = current ?? START;
   const [address, setAddress] = useState(start);
   const [refused, setRefused] = useState<Refusal | null>(null);
+  const { requestClose, discardDialog } = useDiscardGuard({ dirty: address !== start, onClose });
   const id = useId();
   const fieldRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -46,7 +48,8 @@ function LinkDialog({ current, onSave, onRemove, onClose }: LinkDialogProps) {
   const title = current === undefined ? t('richTextEditor.linkAdd') : t('richTextEditor.linkChange');
 
   return (
-    <Dialog open onClose={onClose} title={title} labelledBy={`${id}-title`} maxWidth="md" dismissOnBackdrop={address === start} className="flex max-h-full flex-col p-6">
+    <>
+    <Dialog open onClose={requestClose} title={title} labelledBy={`${id}-title`} maxWidth="md" className="flex max-h-full flex-col p-6">
       <div className="min-h-0 space-y-4 overflow-y-auto p-1" data-testid="link-dialog">
         <h2 id={`${id}-title`} className="text-base font-semibold">{title}</h2>
         <div>
@@ -79,7 +82,7 @@ function LinkDialog({ current, onSave, onRemove, onClose }: LinkDialogProps) {
             {t('richTextEditor.linkRemove')}
           </button>
         )}
-        <button type="button" onClick={onClose} className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted">
+        <button type="button" onClick={requestClose} className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted">
           {t('actions.cancel')}
         </button>
         <button type="button" onClick={save} data-testid="link-dialog-save" className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90">
@@ -87,6 +90,8 @@ function LinkDialog({ current, onSave, onRemove, onClose }: LinkDialogProps) {
         </button>
       </div>
     </Dialog>
+    {discardDialog}
+    </>
   );
 }
 

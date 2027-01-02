@@ -3,6 +3,7 @@ import { usePermissions } from "../../lib/permissions";
 
 import type { AiTicketDraft } from "@breeze/shared";
 
+import { useDiscardGuard } from "../settings/useDiscardGuard";
 import { Dialog } from "../shared/Dialog";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
@@ -52,6 +53,18 @@ export default function CreateTicketFromChatModal({
     String(draft?.suggestedTimeMinutes ?? 0),
   );
   const [billableOverride, setBillableOverride] = useState<boolean | undefined>(undefined);
+  // A draft that arrives later mounts the form anew, so `draft` is what these fields opened with.
+  const { requestClose, discardDialog } = useDiscardGuard({
+    dirty:
+      subject !== (draft?.subject ?? "") ||
+      description !== (draft?.problemSummary ?? "") ||
+      resolutionNote !== (draft?.resolutionSummary ?? "") ||
+      status !== (draft?.suggestedStatus ?? "open") ||
+      timeMinutes !== String(draft?.suggestedTimeMinutes ?? 0) ||
+      (billableOverride ?? true) !== true,
+    busy,
+    onClose: onCancel,
+  });
   const titleId = useId();
   const about = [orgName ?? draft?.orgName, deviceHostname ?? draft?.deviceHostname].filter(Boolean).join(" - ");
 
@@ -73,11 +86,10 @@ export default function CreateTicketFromChatModal({
   };
 
   return (
+    <>
     <Dialog
       open
-      onClose={() => {
-        if (!busy) onCancel();
-      }}
+      onClose={requestClose}
       title={t("createTicketFromChatModal.title")}
       labelledBy={titleId}
       maxWidth="md"
@@ -197,7 +209,7 @@ export default function CreateTicketFromChatModal({
           <button
             type="button"
             className={`${BTN} hover:bg-muted`}
-            onClick={onCancel}
+            onClick={requestClose}
             disabled={busy}
           >
             {t("common:actions.cancel")}
@@ -213,5 +225,7 @@ export default function CreateTicketFromChatModal({
         </div>
       </div>
     </Dialog>
+    {discardDialog}
+    </>
   );
 }

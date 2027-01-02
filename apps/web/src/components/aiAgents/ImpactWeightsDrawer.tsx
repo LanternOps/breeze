@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { Drawer } from '../shared/Drawer';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { useDiscardGuard } from '../settings/useDiscardGuard';
 import { fetchWithAuth } from '../../stores/auth';
 import { runAction } from '@/lib/runAction';
 import { formatNumber } from '@/lib/i18n/format';
@@ -152,6 +153,8 @@ export default function ImpactWeightsDrawer({
 }: ImpactWeightsDrawerProps) {
   const { t } = useTranslation('settings');
   const [values, setValues] = useState<DraftMinutesText>(() => seedFromEffective(effective));
+  // What the drawer opened with: `effective` may be read again behind it.
+  const [opened, setOpened] = useState(values);
   const [busy, setBusy] = useState<'save' | 'reset' | null>(null);
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
 
@@ -160,7 +163,11 @@ export default function ImpactWeightsDrawer({
   // page re-renders with a new object on every refetch); reseeding on every
   // such change would silently discard an in-progress edit.
   useEffect(() => {
-    if (open) setValues(seedFromEffective(effective));
+    if (open) {
+      const seeded = seedFromEffective(effective);
+      setValues(seeded);
+      setOpened(seeded);
+    }
     // Deliberately NOT depending on `effective` — see the comment above.
     // (No react-hooks plugin is registered in this project's ESLint config, so
     // there is no exhaustive-deps rule to suppress here.)
@@ -271,12 +278,22 @@ export default function ImpactWeightsDrawer({
     if (succeeded) onSaved();
   };
 
+  // Compared as Save sends them: leaving a field turns "7.50" into "7.5" and changes nothing.
+  const { requestClose, discardDialog } = useDiscardGuard({
+    dirty: open && IMPACT_WEIGHT_KEYS.some(
+      (key) => minutesToSeconds(parseDraftMinutes(values[key])) !== minutesToSeconds(parseDraftMinutes(opened[key])),
+    ),
+    busy: busy !== null,
+    onClose,
+  });
+
   if (!open) return null;
 
   return (
+    <>
     <Drawer
       open={open}
-      onClose={onClose}
+      onClose={requestClose}
       title={t('aiAgentsPage.impact.weightsDrawer.title')}
       dataTestId="ai-impact-weights-drawer"
       closeDisabled={busy !== null}
@@ -398,5 +415,7 @@ export default function ImpactWeightsDrawer({
         variant="warning"
       />
     </Drawer>
+    {discardDialog}
+    </>
   );
 }

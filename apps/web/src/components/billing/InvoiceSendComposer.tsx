@@ -13,6 +13,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { getJwtClaims } from '../../lib/authScope';
 import { formatDate } from '../../lib/dateTimeFormat';
 import { Dialog } from '../shared/Dialog';
+import { useDiscardGuard } from '../settings/useDiscardGuard';
 import ReadFailed from '../shared/ReadFailed';
 import { parseAddressList, MAX_RECIPIENTS } from './shared/addressList';
 
@@ -135,6 +136,8 @@ export default function InvoiceSendComposer({
 }: Props) {
   const { t } = useTranslation('billing');
   const [to, setTo] = useState('');
+  // The address filled in from the billing contact: nobody typed it.
+  const [prefilledTo, setPrefilledTo] = useState('');
   const [cc, setCc] = useState('');
   const [ccOpen, setCcOpen] = useState(false);
   const [subject, setSubject] = useState('');
@@ -165,7 +168,7 @@ export default function InvoiceSendComposer({
   // fails (the user types the recipient — Send blocks on a valid To).
   useEffect(() => {
     if (!open) return;
-    setTo(''); setCc(''); setCcOpen(false); setSubject(''); setMessage('');
+    setTo(''); setPrefilledTo(''); setCc(''); setCcOpen(false); setSubject(''); setMessage('');
     setIncludePdf(true); setAppendixChoice(null);
     setSignature(null); setPartnerPreview(null); setToMissing(false); setToPrefillMissing(false);
     let canceled = false;
@@ -176,7 +179,7 @@ export default function InvoiceSendComposer({
         const org = (await res.json()) as { billingContact?: { email?: string | null } | null };
         const email = org.billingContact?.email?.trim();
         // Functional update so a slow response never clobbers a typed address.
-        if (email) setTo((cur) => cur || email);
+        if (email) { setTo((cur) => cur || email); setPrefilledTo(email); }
         else setToPrefillMissing(true);
       } catch { /* leave To empty — the user types the recipient */ }
     })();
@@ -249,6 +252,13 @@ export default function InvoiceSendComposer({
         : null;
   const valid = toParsed.emails.length > 0 && !toError && !ccError;
 
+  const { requestClose, discardDialog } = useDiscardGuard({
+    dirty: open && (to !== prefilledTo || cc !== '' || subject !== '' || message !== '' || !includePdf
+      || (appendixChoice !== null && appendixChoice !== (defaultDeviceAppendix ?? false))),
+    busy: sending,
+    onClose,
+  });
+
   const submit = useCallback(() => {
     if (sending || stale) return;
     // The prerequisite IS the click's job: no valid recipient → focus the To
@@ -275,9 +285,10 @@ export default function InvoiceSendComposer({
   }, [sending, stale, valid, toParsed, toError, ccParsed, subject, message, includePdf, isDraft, includeDeviceAppendix, onSend]);
 
   return (
+    <>
     <Dialog
       open={open}
-      onClose={() => { if (!sending) onClose(); }}
+      onClose={requestClose}
       title={title}
       labelledBy="invoice-send-dialog-title"
       maxWidth="xl"
@@ -463,7 +474,7 @@ export default function InvoiceSendComposer({
       <div className="mt-6 flex justify-end gap-3">
         <button
           type="button"
-          onClick={onClose}
+          onClick={requestClose}
           disabled={sending}
           className="rounded-md border px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-50"
         >
@@ -481,5 +492,7 @@ export default function InvoiceSendComposer({
         </button>
       </div>
     </Dialog>
+    {discardDialog}
+    </>
   );
 }

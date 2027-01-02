@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import type { Editor } from '@tiptap/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { pageAsks } from '@/lib/__tests__/windowAsks';
 import { Dialog } from '../shared/Dialog';
 import { Drawer } from '../shared/Drawer';
 import InlineRichTextEditor from './InlineRichTextEditor';
@@ -203,6 +204,7 @@ describe.each(['block', 'inline'] as const)('the link window of the %s editor', 
     await waitFor(() => expect(field()).toHaveFocus());
     typeAddress('https://example.com');
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(screen.getByTestId('settings-discard-confirm'));
     expect(linkWindow()).toBeNull();
     await waitFor(() => expect(text()).toHaveFocus());
     expect(editor().state.selection).toMatchObject({ from: 7, to: 12 });
@@ -227,16 +229,26 @@ describe.each(['block', 'inline'] as const)('the link window of the %s editor', 
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('a click beside the window closes it, but not once an address was typed', () => {
+  it('each way out asks once an address was typed, and closes at once before', async () => {
     show(kind, '<p>Hello</p>');
-    press(kind);
-    const beside = () => screen.getByRole('dialog').parentElement!;
-    typeAddress('https://example.com/long');
-    fireEvent.click(beside());
-    expect(field()).toHaveValue('https://example.com/long');
-    typeAddress('https://');
-    fireEvent.click(beside());
-    expect(linkWindow()).toBeNull();
+    const panel = () => linkWindow()!.closest('[role="dialog"]')!;
+    for (const leave of [
+      () => fireEvent.keyDown(field(), { key: 'Escape' }),
+      () => fireEvent.click(panel().parentElement!),
+      () => fireEvent.click(within(panel() as HTMLElement).getByRole('button', { name: 'Cancel' })),
+    ]) {
+      press(kind);
+      typeAddress('https://example.com/long');
+      leave();
+      fireEvent.keyDown(screen.getByTestId('settings-discard-dialog'), { key: 'Escape' });
+      await waitFor(() => expect(screen.queryByTestId('settings-discard-dialog')).toBeNull());
+      expect(field()).toHaveValue('https://example.com/long');
+      expect(pageAsks()).toBe(true);
+      typeAddress('https://');
+      expect(pageAsks()).toBe(false);
+      leave();
+      expect(linkWindow()).toBeNull();
+    }
   });
 
   it('a page that saves when the text is left does not save while the window is open, and the marked words get the link', async () => {

@@ -5,6 +5,7 @@ import { fetchWithAuth } from "../../stores/auth";
 import { ActionError, runAction } from "../../lib/runAction";
 import { reportActionError } from "../../lib/reportActionError";
 import { isUnknownOutcome, requireApiAnswer } from "../../lib/unknownOutcome";
+import { useDiscardGuard } from "../settings/useDiscardGuard";
 import { Dialog } from "../shared/Dialog";
 import MissingFieldsHint from "../shared/MissingFieldsHint";
 import { PACKAGE_CATEGORIES } from "./packageCategories";
@@ -100,6 +101,7 @@ function EditPackageForm({ item, categories, onClose, onSaved, onStale }: Omit<P
 
   const changes = changesOf(before, form);
   const changed = Object.keys(changes).length > 0;
+  const { requestClose, discardDialog } = useDiscardGuard({ dirty: changed, busy: saving, onClose });
   const missing = form.name.trim() ? [] : [t("common:labels.name")];
   const addressProblem = (field: (typeof ADDRESSES)[number]): string | null => {
     const next = changes[field];
@@ -180,11 +182,10 @@ function EditPackageForm({ item, categories, onClose, onSaved, onStale }: Omit<P
   const offered = Array.from(new Set(["", ...PACKAGE_CATEGORIES, ...categories, before.category]));
 
   return (
+    <>
     <Dialog
       open
-      // Escape and a click beside the dialog; what was typed only goes with Cancel. While it saves, something is changed.
-      onClose={() => { if (!changed) onClose(); }}
-      dismissOnBackdrop={!changed}
+      onClose={requestClose}
       title={t("software.editPackageDialog.title")}
       labelledBy={`${id}-title`}
       maxWidth="lg"
@@ -255,7 +256,7 @@ function EditPackageForm({ item, categories, onClose, onSaved, onStale }: Omit<P
         <div className="flex justify-end gap-2">
           <button
             type="button"
-            onClick={onClose}
+            onClick={requestClose}
             disabled={saving}
             className="h-9 rounded-md border px-4 text-sm font-medium hover:bg-muted disabled:opacity-50"
           >
@@ -273,5 +274,7 @@ function EditPackageForm({ item, categories, onClose, onSaved, onStale }: Omit<P
         </div>
       </form>
     </Dialog>
+    {discardDialog}
+    </>
   );
 }

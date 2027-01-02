@@ -40,6 +40,7 @@ import {
   type WispPromotionInvalidBy,
   type WispTrustPromotionDto,
 } from '@breeze/shared';
+import { useDiscardGuard } from '@/components/settings/useDiscardGuard';
 import { Dialog } from '@/components/shared/Dialog';
 import { showToast } from '@/components/shared/Toast';
 import { ActionError, runAction } from '@/lib/runAction';
@@ -75,6 +76,11 @@ export default function WispTrustPromotion({ orgId, promotion, canWrite, onChang
   const [removing, setRemoving] = useState<WispPromotionCurrentDto | null>(null);
   const [reason, setReason] = useState('');
   const [busyRemoving, setBusyRemoving] = useState(false);
+  const { requestClose, discardDialog } = useDiscardGuard({
+    dirty: removing !== null && reason.trim() !== '',
+    busy: busyRemoving,
+    onClose: () => setRemoving(null),
+  });
 
   const current = promotion.current;
   const valid = current?.valid === true;
@@ -272,11 +278,10 @@ export default function WispTrustPromotion({ orgId, promotion, canWrite, onChang
       {removing && (
         <Dialog
           open
-          onClose={busyRemoving ? () => {} : () => setRemoving(null)}
+          onClose={requestClose}
           title={t('aiAgentsPage.wispTrust.promotion.removeTitle')}
           maxWidth="md"
           className="p-5"
-          dismissOnBackdrop={false}
         >
           <div className="space-y-4" data-testid="wisp-trust-promotion-remove-dialog">
             <h2 className="text-base font-semibold">{t('aiAgentsPage.wispTrust.promotion.removeTitle')}</h2>
@@ -305,7 +310,7 @@ export default function WispTrustPromotion({ orgId, promotion, canWrite, onChang
                 type="button"
                 className="rounded-md border px-3 py-1.5 text-sm disabled:opacity-50"
                 disabled={busyRemoving}
-                onClick={() => setRemoving(null)}
+                onClick={requestClose}
                 data-testid="wisp-trust-promotion-remove-cancel"
               >
                 {t('aiAgentsPage.wispTrust.promotion.removeCancel')}
@@ -323,6 +328,7 @@ export default function WispTrustPromotion({ orgId, promotion, canWrite, onChang
           </div>
         </Dialog>
       )}
+      {discardDialog}
     </div>
   );
 }

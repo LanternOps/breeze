@@ -7,6 +7,7 @@ import { ActionError, runAction } from '@/lib/runAction';
 import { useNewRecordOrg } from '../../hooks/useNewRecordOrg';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Dialog } from '../shared/Dialog';
+import { useDiscardGuard } from '../settings/useDiscardGuard';
 import { fetchWithAuth } from '../../stores/auth';
 import { NewRecordOrgField } from '../shared/NewRecordOrgField';
 import { switchedOffBy } from './baselineShared';
@@ -74,6 +75,15 @@ export default function BaselineFormModal({ baseline, baselines = [], onClose, o
   const osName = (os: Baseline['osType']) => t(/* i18n-dynamic */ `auditBaselinesBaselineFormModal.os.${os}`);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string>();
+  const { requestClose, discardDialog } = useDiscardGuard({
+    dirty: name !== (baseline?.name ?? '')
+      || osType !== (baseline?.osType ?? 'windows')
+      || profile !== (baseline?.profile ?? 'cis_l1')
+      || isActive !== (baseline?.isActive ?? true)
+      || (typedSettings !== null && typedSettings !== storedText),
+    busy: submitting,
+    onClose,
+  });
   const switchedOff = isActive ? switchedOffBy(baselines, { id: baseline?.id, orgId, osType }) : '';
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -126,7 +136,7 @@ export default function BaselineFormModal({ baseline, baselines = [], onClose, o
     <>
     <Dialog
       open={true}
-      onClose={onClose}
+      onClose={requestClose}
       title={baseline ? t('auditBaselinesBaselineFormModal.title.edit') : t('auditBaselinesBaselineFormModal.title.new')}
       className="max-h-[90vh] overflow-y-auto p-6"
     >
@@ -138,8 +148,9 @@ export default function BaselineFormModal({ baseline, baselines = [], onClose, o
           </h2>
           <button
             type="button"
-            onClick={onClose}
-            className="flex h-8 w-8 items-center justify-center rounded-md border hover:bg-muted"
+            onClick={requestClose}
+            disabled={submitting}
+            className="flex h-8 w-8 items-center justify-center rounded-md border hover:bg-muted disabled:opacity-60"
           >
             <X className="h-4 w-4" />
           </button>
@@ -266,8 +277,9 @@ export default function BaselineFormModal({ baseline, baselines = [], onClose, o
           <div className="flex justify-end gap-3 pt-2">
             <button
               type="button"
-              onClick={onClose}
-              className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground"
+              onClick={requestClose}
+              disabled={submitting}
+              className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground disabled:opacity-60"
             >
               {t('auditBaselinesBaselineFormModal.actions.cancel')}
             </button>
@@ -287,6 +299,7 @@ export default function BaselineFormModal({ baseline, baselines = [], onClose, o
           </div>
         </form>
     </Dialog>
+    {discardDialog}
     {askedOs && (
       <ConfirmDialog
         open
