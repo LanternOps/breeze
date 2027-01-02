@@ -4989,6 +4989,8 @@
     "rangeError": "Scegli un intervallo da 1 a 400 giorni UTC.",
     "exportError": "L’esportazione delle evidenze non è riuscita. Riprova.",
     "siteError": "Impossibile caricare le sedi. Aggiorna per riprovare.",
+    "siteSearch": "Cerca per sede o organizzazione…",
+    "siteNoMatch": "Nessuna sede corrispondente.",
     "loading": "Caricamento dei dati di sincronizzazione dell’ora…",
     "loadError": "Impossibile caricare i dati di sincronizzazione dell’ora.",
     "retry": "Riprova",

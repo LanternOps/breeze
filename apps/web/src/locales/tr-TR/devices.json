@@ -4989,6 +4989,8 @@
     "rangeError": "1 ile 400 UTC günü arasında bir aralık seçin.",
     "exportError": "Kanıtlar dışa aktarılamadı. Yeniden deneyin.",
     "siteError": "Konumlar yüklenemedi. Yeniden denemek için yenileyin.",
+    "siteSearch": "Konuma veya kuruluşa göre arayın…",
+    "siteNoMatch": "Eşleşen konum yok.",
     "loading": "Saat eşitleme verileri yükleniyor…",
     "loadError": "Saat eşitleme verileri yüklenemedi.",
     "retry": "Yeniden dene",

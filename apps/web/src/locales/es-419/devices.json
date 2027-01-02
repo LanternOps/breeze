@@ -4989,6 +4989,8 @@
     "rangeError": "Selecciona un intervalo de 1 a 400 días UTC.",
     "exportError": "No se pudo exportar la evidencia. Inténtalo de nuevo.",
     "siteError": "No se pudieron cargar los sitios. Actualiza para intentarlo de nuevo.",
+    "siteSearch": "Buscar por sitio u organización…",
+    "siteNoMatch": "No hay sitios que coincidan.",
     "loading": "Cargando datos de sincronización de hora…",
     "loadError": "No se pudieron cargar los datos de sincronización de hora.",
     "retry": "Reintentar",

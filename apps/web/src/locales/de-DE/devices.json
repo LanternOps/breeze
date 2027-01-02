@@ -4989,6 +4989,8 @@
     "rangeError": "Wählen Sie einen Zeitraum von 1 bis 400 UTC-Tagen.",
     "exportError": "Der Nachweisexport ist fehlgeschlagen. Versuchen Sie es erneut.",
     "siteError": "Die Standorte konnten nicht geladen werden. Aktualisieren Sie die Ansicht, um es erneut zu versuchen.",
+    "siteSearch": "Nach Standort oder Organisation suchen…",
+    "siteNoMatch": "Keine passenden Standorte.",
     "loading": "Zeitsynchronisierungsdaten werden geladen…",
     "loadError": "Die Zeitsynchronisierungsdaten konnten nicht geladen werden.",
     "retry": "Erneut versuchen",

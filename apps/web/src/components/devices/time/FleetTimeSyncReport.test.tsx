@@ -1243,11 +1243,31 @@ describe('the organization', () => {
     m.sites.mockResolvedValue([{ id: 's1', name: 'Main office', orgId: org }, { id: 's2', name: 'Main office', orgId: '99999999-9999-4999-8999-999999999999' }]);
     const options = () => within(screen.getByTestId('time-filter-site')).getAllByRole('option').map((option) => option.textContent);
     const { unmount } = render(<FleetTimeSyncReport />);
-    await waitFor(() => expect(options().slice(1)).toEqual(['Main office · Customer', 'Main office · Other customer']));
+    await waitFor(() => expect(options().slice(1)).toEqual(['Main office (Customer)', 'Main office (Other customer)']));
     unmount();
     m.currentOrgId = org;
     render(<FleetTimeSyncReport />);
     await waitFor(() => expect(options().slice(1)).toEqual(['Main office', 'Main office']));
+  });
+
+  it('finds a site among many by the words of its organization', async () => {
+    const other = '99999999-9999-4999-8999-999999999999';
+    m.sites.mockResolvedValue([
+      ...Array.from({ length: 60 }, (_, i) => ({ id: `s${i}`, name: 'Archive', orgId: org })),
+      { id: 'wanted', name: 'Archive', orgId: other },
+    ]);
+    render(<FleetTimeSyncReport />);
+    fireEvent.click(await screen.findByTestId('time-filter-site-trigger'));
+    expect(screen.getByRole('combobox', { name: 'Search by site or organization…' })).toHaveFocus();
+    fireEvent.change(screen.getByTestId('time-filter-site-search'), { target: { value: 'archive other' } });
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['Archive Other customer']);
+    fireEvent.click(screen.getByTestId('time-filter-site-option-wanted'));
+    await waitFor(() => expect(window.location.hash).toContain('siteId=wanted'));
+    expect(screen.getByTestId('time-filter-site-trigger')).toHaveTextContent('Archive (Other customer)');
+
+    fireEvent.click(screen.getByTestId('time-filter-site-trigger'));
+    fireEvent.change(screen.getByTestId('time-filter-site-search'), { target: { value: 'nowhere' } });
+    expect(screen.getByText('No matching sites.')).toBeInTheDocument();
   });
 
   it('is not repeated when the header names one', async () => {

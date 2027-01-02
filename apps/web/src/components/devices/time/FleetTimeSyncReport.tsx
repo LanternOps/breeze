@@ -10,8 +10,8 @@ import '../../../lib/i18n';
 import { fetchWithAuth } from '../../../stores/auth';
 import { useOrgStore } from '../../../stores/orgStore';
 import { useOpensRecords } from '../../../hooks/useOpensRecords';
-import { nameWithOrg } from '../../../lib/nameWithOrg';
 import { EntityLink } from '../../shared/EntityLink';
+import { OrgChoice } from '../../shared/OrgChoice';
 import { useHashState } from '../../../lib/useHashState';
 import { replaceUrl } from '../../../lib/replaceUrl';
 import { fetchAllSites } from '../../../lib/fetchAllSites';
@@ -64,7 +64,7 @@ export default function FleetTimeSyncReport() {
   const [loaded, setLoaded] = useState<Loaded | null>(null),
     [loading, setLoading] = useState(true),
     [error, setError] = useState(false);
-  const [sites, setSites] = useState<Array<{ id: string; name: string; orgId?: string | null }>>([]),
+  const [sites, setSites] = useState<Array<{ id: string; name: string; orgId?: string | null }> | null>(null),
     [siteError, setSiteError] = useState(false),
     // Counts the reads after one that failed.
     [siteReads, setSiteReads] = useState(0);
@@ -301,7 +301,7 @@ export default function FleetTimeSyncReport() {
   useEffect(() => {
     const controller = new AbortController();
     let active = true;
-    setSites([]);
+    setSites(null);
     setSiteError(false);
     void fetchAllSites<{ id: string; name: string; orgId?: string | null }>(
       org
@@ -313,7 +313,9 @@ export default function FleetTimeSyncReport() {
         if (active) setSites(value);
       })
       .catch(() => {
-        if (active) setSiteError(true);
+        if (!active) return;
+        setSites([]);
+        setSiteError(true);
       });
     return () => {
       active = false;
@@ -434,22 +436,27 @@ export default function FleetTimeSyncReport() {
             </select>
           </label>
         ))}
-        <label className="text-sm">
-          {t('timeFleet.site')}
-          <select
-            className="ml-2 max-w-72 rounded border border-border bg-background p-2"
+        <div className="flex max-w-full items-center gap-2">
+          <OrgChoice
+            testId="time-filter-site"
+            label={t('timeFleet.site')}
+            labelClassName="shrink-0 text-sm"
+            options={(sites ?? []).map(({ id, name, orgId }) => ({
+              id,
+              name,
+              // With one organization in view, or named in the address, its name would only be noise.
+              detail: org || !orgId ? undefined : orgName(orgId),
+            }))}
+            first={{ id: '', name: t('timeFleet.all') }}
             value={state.siteId}
-            data-testid="time-filter-site"
-            onChange={(e) => change({ siteId: e.target.value, page: 1 })}
-          >
-            <option value="">{t('timeFleet.all')}</option>
-            {nameWithOrg(sites, org ? undefined : orgName).map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-          </select>
-        </label>
+            chosenName={sites === null ? t('common:states.loading') : undefined}
+            onChange={(siteId) => change({ siteId, page: 1 })}
+            className="h-auto w-64 min-w-0 rounded border border-border bg-background p-2 text-sm"
+            oneLine
+            searchPlaceholder={org ? t('common:longTail.logs.LogSearch.scope.searchSites') : t('timeFleet.siteSearch')}
+            noResultsText={t('timeFleet.siteNoMatch')}
+          />
+        </div>
         <FilterToggle
           label={t('devicesPage.listOptions.showRemoved')}
           checked={state.removed === '1'}

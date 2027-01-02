@@ -4989,6 +4989,8 @@
     "rangeError": "Choose between 1 and 400 UTC dates.",
     "exportError": "The evidence export failed. Try again.",
     "siteError": "Sites could not be loaded. Refresh to try again.",
+    "siteSearch": "Search by site or organization…",
+    "siteNoMatch": "No matching sites.",
     "loading": "Loading time synchronization data…",
     "loadError": "Time synchronization data could not be loaded.",
     "retry": "Retry",
