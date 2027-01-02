@@ -172,3 +172,13 @@ describe('NotificationChannelForm: accessible names (#12858)', () => {
     expect(screen.getByRole('textbox', { name: 'Header 1: value' })).toHaveValue('1');
   });
 });
+
+it('the bins of the recipients are as pale as the other buttons for a person who may only read', () => {
+  render(<NotificationChannelForm onSubmit={vi.fn()} readOnly defaultValues={{ name: 'Mail', type: 'email', emailRecipients: [{ value: 'a@example.com' }, { value: 'b@example.com' }] }} />);
+  const bins = screen.getAllByRole('button', { name: /^Remove: .@example\.com$/ });
+  expect(bins).toHaveLength(2);
+  for (const bin of bins) {
+    expect(bin).toBeDisabled();
+    expect(bin).toHaveClass('disabled:opacity-50');
+  }
+});
