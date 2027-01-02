@@ -933,7 +933,10 @@ export function BlockCard({
                           className={`h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring ${manualErrors.qty ? 'border-destructive' : ''}`}
                         />
                       </label>
-                      <FieldRefusal id={`quote-manual-qty-error-${block.id}`} text={manualErrors.qty} className="mt-0.5" />
+                    </div>}
+                    {/* Under the whole row: its own column is too narrow for a sentence. Without a message it takes no place in the grid. */}
+                    {!deviceSetOn && <div className="not-has-[p]:absolute sm:order-last sm:col-span-full">
+                      <FieldRefusal id={`quote-manual-qty-error-${block.id}`} text={manualErrors.qty} />
                     </div>}
                     <div>
                       <label className="block">

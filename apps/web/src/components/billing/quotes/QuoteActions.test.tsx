@@ -65,6 +65,41 @@ function sendable(): QuoteDetailData {
 
 beforeEach(() => { vi.clearAllMocks(); authState.tokens = null; });
 
+describe('QuoteActions: the head of a draft keeps the room for why Send is held', () => {
+  const head = (held: { savePending?: boolean; unsavedFieldLabel?: string | null } = {}, detail = sendable(), variant: 'header' | 'rail' = 'header') =>
+    <QuoteActions detail={detail} onChanged={vi.fn()} variant={variant} {...held} />;
+  const room = () => screen.queryByTestId('quote-send-hint-room');
+
+  it('has the same words in the same place before, during and after', () => {
+    const { rerender } = render(head());
+    const before = room();
+    expect(before).not.toBeNull();
+    expect(before!.firstElementChild).toHaveAttribute('aria-hidden', 'true');
+    const kept = before!.firstElementChild!.textContent;
+    expect(kept).toMatch(/has an unsaved change/);
+    // Nothing is said while nothing is held.
+    expect(before!.children).toHaveLength(1);
+    rerender(head({ savePending: true }));
+    expect(room()).toContainElement(screen.getByTestId('quote-send-saving-hint'));
+    rerender(head({ unsavedFieldLabel: 'Notes' }));
+    expect(room()).toBe(before);
+    expect(room()).toContainElement(screen.getByTestId('quote-send-unsaved-hint'));
+    expect(room()!.firstElementChild!.textContent).toBe(kept);
+    expect(screen.getByTestId('quote-send')).toHaveAccessibleDescription(/“Notes” has an unsaved change/);
+  });
+
+  it('takes no room beside another reason, outside the head, or on a quote that was sent', () => {
+    const { rerender } = render(head({}, draft()));
+    expect(screen.getByTestId('quote-send-empty-hint')).toBeInTheDocument();
+    expect(room()).toBeNull();
+    rerender(head({}, sendable(), 'rail'));
+    expect(room()).toBeNull();
+    const sent = sendable();
+    rerender(head({}, { ...sent, quote: { ...sent.quote, status: 'sent' } }));
+    expect(room()).toBeNull();
+  });
+});
+
 describe('QuoteActions — header variant', () => {
   it('warns after a direct organization retarget leaves scoped descriptors unresolved', async () => {
     const before = sendable();
