@@ -14,7 +14,7 @@ import "@/lib/i18n";
 import { useMayChange } from "../settings/PermissionFieldset";
 import { useUnsavedForm } from "../settings/unsavedForms";
 import { readJsonBody } from "@/lib/readJsonBody";
-import { throwIfNotOk } from "@/lib/httpError";
+import { isSessionEnded, throwIfNotOk } from "@/lib/httpError";
 import ReadFailed from "../shared/ReadFailed";
 import { StateRegion } from "../shared/states/StateRegion";
 
@@ -98,7 +98,7 @@ export default function LinkSubscriptionPicker({
     } catch (err) {
       if (read !== contractsRead.current) return;
       console.error("[LinkSubscriptionPicker] contracts read failed", err);
-      setFailed("contracts");
+      setFailed(isSessionEnded(err) ? null : "contracts");
     }
   }, [subscription.orgId]);
   useEffect(() => {
@@ -112,13 +112,14 @@ export default function LinkSubscriptionPicker({
     try {
       const res = throwIfNotOk(await getContract(id));
       const body = await readJsonBody<{ data?: { lines?: ContractLine[] } }>(res);
+      if (!Array.isArray(body.data?.lines)) throw new Error("the contract came without its lines");
       if (read !== linesRead.current) return;
-      setLines((body.data?.lines ?? []).filter((l) => l.lineType === "manual"));
+      setLines(body.data.lines.filter((l) => l.lineType === "manual"));
       setFailed(null);
     } catch (err) {
       if (read !== linesRead.current) return;
       console.error("[LinkSubscriptionPicker] contract lines read failed", err);
-      setFailed("lines");
+      setFailed(isSessionEnded(err) ? null : "lines");
     }
   };
   const onContract = async (id: string) => {
