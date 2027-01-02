@@ -247,6 +247,28 @@ describe('partner tickets read surface', () => {
     expect(JSON.stringify(body)).not.toContain('AKIAIOSFODNN7EXAMPLE');
   });
 
+  it('returns a ticket and a comment with a rewritten link, with the link masked (#15102)', async () => {
+    const link = 'https://eu.linkprotect.example.com/v2/x?u=Rk9mWv3xQpLz7NcB4dF8hJ2kS6gY1uE5aToPqXo0&g=4f3aB9xQ2mVp7LnWc4TgYhBz6JdFs1AeNu9';
+    selectResults = [[ticketRow(TICKET_A, '900', { description: `Look at ${link} please` })]];
+    const feed = partnerTicketFeedEnvelopeSchema.parse(await (await request('/tickets')).json());
+    expect(feed.blocked).toBeUndefined();
+    expect(feed.data[0]).toMatchObject({
+      id: TICKET_A,
+      description: 'Look at https://eu.linkprotect.example.com/[masked by Breeze] please',
+      maskedFields: ['description'],
+    });
+
+    selectResults = [[ticketRow(TICKET_A, '900', { subject: `Fwd: ${link}` })]];
+    const one = await request(`/tickets/${TICKET_A}`);
+    expect(one.status).toBe(200);
+    expect((await one.json()).data).toMatchObject({ subject: 'Fwd: https://eu.linkprotect.example.com/[masked by Breeze]', maskedFields: ['subject'] });
+
+    selectResults = [[ticketRow(TICKET_A, '900')], [commentRow(COMMENT_B, '2026-09-26T12:05:00.000Z', { content: link })]];
+    const comments = partnerTicketCommentListSchema.parse(await (await request(`/tickets/${TICKET_A}/comments`)).json());
+    expect(comments.blocked).toBeUndefined();
+    expect(comments.data[0]).toMatchObject({ content: 'https://eu.linkprotect.example.com/[masked by Breeze]', maskedFields: ['content'] });
+  });
+
   it('GET /tickets/ids lists live ids in the set, keyset-paged, for reconciliation', async () => {
     selectResults = [[
       { id: TICKET_A, orgId: ORG_ID, changeXid: '900' },

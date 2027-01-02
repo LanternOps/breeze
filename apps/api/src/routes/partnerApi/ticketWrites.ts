@@ -33,7 +33,7 @@ import {
   type TicketExternalRef,
 } from '../../services/ticketExternalRefs';
 import { inPartnerContext } from './dbContext';
-import { safelyExportDefinition } from './exportSafety';
+import { PARTNER_EXPORT_MASK } from './exportSafety';
 import {
   claimIdempotency,
   findIdempotencyReplay,
@@ -45,6 +45,8 @@ import {
 } from './idempotency';
 import { partnerTicketCommentWriteResponseSchema, partnerTicketWriteResponseSchema } from './schemas';
 import {
+  exportTicketCommentRecord,
+  exportTicketRecord,
   getPartnerTicketOr404,
   ticketRowFromRecord,
   toPartnerTicketCommentRecord,
@@ -196,11 +198,26 @@ function idempotencyKeyReused(c: Json): Response {
   return c.json({ error: 'X-Idempotency-Key was already used with a different request.', code: IDEMPOTENCY_CODES.reused }, 409);
 }
 
+/**
+ * A text read from this API can hold the mask of #15102. Written back over the
+ * ticket's own text it would delete what was masked, so such a write is refused.
+ */
+function hasMaskedText(...values: Array<string | null | undefined>): boolean {
+  return values.some((value) => value?.includes(PARTNER_EXPORT_MASK));
+}
+
+function maskedTextRefused(c: Json): Response {
+  return c.json({
+    error: `A text contains "${PARTNER_EXPORT_MASK}". Saving it would replace the original text of the ticket. Leave this field out.`,
+    code: 'partner_tickets_masked_text',
+  }, 422);
+}
+
 type TicketWithRef = { row: TicketRow; ref: TicketExternalRef | null };
 
 function ticketResponse(c: Context, value: TicketWithRef, status: 200 | 201, replay = false): Response {
   const record = toPartnerTicketRecord(value.row, value.ref);
-  const inspected = safelyExportDefinition({ resource: 'tickets' as const, id: record.id, orgId: record.orgId }, record);
+  const inspected = exportTicketRecord(record);
   return c.json(partnerTicketWriteResponseSchema.parse({
     schemaVersion: '1',
     id: record.id,
@@ -219,7 +236,7 @@ function commentResponse(
   replay = false,
 ): Response {
   const record = toPartnerTicketCommentRecord(row, orgId);
-  const inspected = safelyExportDefinition({ resource: 'tickets' as const, id: record.id, orgId }, record);
+  const inspected = exportTicketCommentRecord(record);
   return c.json(partnerTicketCommentWriteResponseSchema.parse({
     schemaVersion: '1',
     id: record.id,
@@ -352,6 +369,7 @@ partnerTicketWriteRoutes.patch(
     if (!hasFields && !hasRef) {
       return c.json({ error: 'No fields to update.', code: 'partner_tickets_no_fields' }, 400);
     }
+    if (hasMaskedText(fields.subject, fields.description)) return maskedTextRefused(c);
     try {
       const result = await inPartnerContext(principal, async (): Promise<TicketWithRef | 'not_found' | 'url_without_id'> => {
         const found = await getPartnerTicketOr404(principal, id);
@@ -401,6 +419,7 @@ partnerTicketWriteRoutes.post(
     const principal = c.get('partnerApiPrincipal');
     const { id } = c.req.valid('param');
     const body = c.req.valid('json');
+    if (hasMaskedText(body.resolutionNote, body.pendingReason)) return maskedTextRefused(c);
     try {
       const value = await inPartnerContext(principal, async (): Promise<TicketWithRef | null> => {
         const found = await getPartnerTicketOr404(principal, id);
