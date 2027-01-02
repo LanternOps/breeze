@@ -9,6 +9,8 @@
  *
  * Today's files that nothing reaches and that stay are in
  * `baselines/no-unreachable-files.txt`, one path per line. The list only gets shorter.
+ * It holds the threats list that no page mounts yet (`components/security/threats/`),
+ * `lib/executionRefusedFields.ts`, and lists and old rules that only tests read.
  */
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, posix } from 'node:path';
@@ -20,7 +22,7 @@ const NAME = 'no-unreachable-files';
 const EXTENSIONS = ['.ts', '.tsx', '.astro', '.mjs', '.js', '.css'];
 /** A part that only tests use, outside a test folder: by its name, or because it imports the test tools. */
 const isTestPart = (rel: string, source: string) =>
-  /^testUtils\/|(?:fixtures?|test(?:Utils|Host|Helpers|Kit|Server|Api))\.tsx?$/i.test(rel) || /^import [^;]*from ['"](?:vitest|@testing-library\/[\w-]+)['"]/m.test(source);
+  /^testUtils\/|(?:(?:(?:^|[/.])f|F)ixtures?|(?:(?:^|[/.])t|T)est(?:Utils|Host|Helpers|[Kk]it|Server|Api))\.tsx?$/.test(rel) || /^import [^;]*from ['"](?:vitest|@testing-library\/[\w-]+)['"]/m.test(source);
 /** Loads the page of an extension from an address that the server gives: no file of ours. */
 const LOADS_ADDRESSES = new Set(['lib/extensions/registry.ts']);
 /** Where the web application starts. */
@@ -127,7 +129,7 @@ describe('no-unreachable-files', () => {
     const files = webFiles();
     expect(files.size).toBeGreaterThan(3_000);
     const { unreached, lost } = scan(files, (rel) => existsSync(join(WEB_SRC, rel)));
-    expect(lost, 'The guard cannot follow these imports. Write the path as plain text, or teach importsOf() the new form').toEqual([]);
+    expect(lost, 'The guard cannot follow these imports. Correct a path that names no file; write a path that is put together as plain text, or teach importsOf() the new form').toEqual([]);
 
     const baseline = readBaseline(NAME);
     expect(baseline, `baselines/${NAME}.txt must be sorted with no line twice`).toEqual([...new Set(baseline)].sort());
@@ -183,8 +185,10 @@ describe('no-unreachable-files', () => {
       'components/rowFixtures.ts': '',
       'testUtils/widths.ts': '',
       'components/rowKit.tsx': "import { act,\n  render } from '@testing-library/react';",
+      'components/a.testkit.tsx': '',
       'components/latest.ts': "// import { it } from 'vitest'",
-    }).unreached).toEqual(['components/latest.ts']);
+      'components/latestApi.ts': '',
+    }).unreached).toEqual(['components/latest.ts', 'components/latestApi.ts']);
   });
 
   it('says which import it cannot follow', () => {

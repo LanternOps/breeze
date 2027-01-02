@@ -5,8 +5,8 @@ const { fetchWithAuth } = vi.hoisted(() => ({ fetchWithAuth: vi.fn() }));
 
 // Both import specifiers are in use across this directory ("@/stores/auth" and
 // the relative "../../stores/auth"); mock both so every component under test
-// resolves to the same spy. Partial mocks: orgStore (pulled in by
-// SecurityPolicyEditor) needs the module's other real exports.
+// resolves to the same spy. Partial mocks: orgStore needs the module's other
+// real exports.
 vi.mock('@/stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/stores/auth')>()),
   fetchWithAuth,
