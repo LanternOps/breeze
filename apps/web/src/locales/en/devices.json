@@ -3933,6 +3933,9 @@
       "unchecked": "This asset was not checked for web pages yet",
       "notConfirmed": "The scan did not check whether a web page answers on this port.",
       "notVerified": "The certificate of this asset could not be verified for this address. To connect, tick the box below.",
+      "tabBlocked": "Your browser blocked the new tab. The web page can be opened by hand for about 10 minutes.",
+      "openByHand": "Open Web UI in a new tab",
+      "linkExpired": "The link has expired. Press Connect for a new one.",
       "otherPort": "Other port",
       "otherPortHint": "Open a web page on a port that the scan does not cover"
     },
@@ -4203,6 +4206,9 @@
     "cancelled": "Queued action cancelled",
     "cancelFailed": "Failed to cancel queued action",
     "loadFailed": "Couldn't load queued actions.",
+    "showAll": "Show all ({{number}})",
+    "showAllOrMore": "Show all ({{number}} or more)",
+    "showFewer": "Show fewer",
     "empty": "No queued actions",
     "powerHold": {
       "title": "{{action}} is waiting for a running command",

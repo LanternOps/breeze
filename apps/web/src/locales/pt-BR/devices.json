@@ -3711,6 +3711,9 @@
       "unchecked": "Ainda não foi verificado se este ativo tem páginas web",
       "notConfirmed": "A verificação não conferiu se uma página web responde nesta porta.",
       "notVerified": "Não foi possível verificar o certificado deste ativo para este endereço. Para conectar, marque a caixa abaixo.",
+      "tabBlocked": "Seu navegador bloqueou a nova aba. A página web pode ser aberta manualmente por cerca de 10 minutos.",
+      "openByHand": "Abrir a interface web em uma nova aba",
+      "linkExpired": "O link expirou. Clique em Conectar para obter um novo.",
       "otherPort": "Outra porta",
       "otherPortHint": "Abrir uma página web em uma porta que a verificação não cobre"
     },
@@ -4513,6 +4516,9 @@
     "cancelled": "Ação na fila cancelada",
     "cancelFailed": "Falha ao cancelar a ação na fila",
     "loadFailed": "Não foi possível carregar as ações na fila.",
+    "showAll": "Mostrar todas ({{number}})",
+    "showAllOrMore": "Mostrar todas ({{number}} ou mais)",
+    "showFewer": "Mostrar menos",
     "empty": "Nenhuma ação na fila",
     "powerHold": {
       "title": "{{action}} está aguardando um comando em execução",

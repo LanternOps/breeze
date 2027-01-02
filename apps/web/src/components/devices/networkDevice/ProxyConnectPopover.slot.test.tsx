@@ -19,7 +19,7 @@ const json = (status: number, body: unknown): Response =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
 async function connect() {
-  vi.spyOn(window, 'open').mockReturnValue(null);
+  vi.spyOn(window, 'open').mockReturnValue({} as Window);
   render(
     <ProxyConnectPopover
       assetId="asset-1"

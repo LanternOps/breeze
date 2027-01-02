@@ -10,6 +10,7 @@ import { deviceScriptsHref } from "@/lib/deviceScriptsLink";
 import { claimSamePageHashClick } from "@/lib/samePageHashClick";
 import { ENTITY_LINK_CLASS } from "../shared/EntityLink";
 import { COMMAND_QUEUED_EVENT } from "./commandQueuedEvent";
+import { useQueuedActionName } from "./queuedActionName";
 import "../../lib/i18n";
 
 type QueuedCommand = {
@@ -42,21 +43,16 @@ function runningMinutes(command: QueuedCommand, now: number): number {
   return Math.max(0, Math.floor((now - startedAt) / 60_000));
 }
 
+/** What one read asks for. A full answer may leave some out. */
+const READ_LIMIT = 50;
+/** Rows before "Show all": the running commands first, then the waiting ones. */
+const SHOWN_FIRST = 5;
+/** The device whose rows were all shown last: the card goes with its tab, and the choice stays. */
+let allShownFor: string | null = null;
+
 type DeviceQueuedActionsProps = {
   deviceId: string;
 };
-
-// No i18n catalog for the raw `device_commands.type` values (dozens of them,
-// most never reach `pending` for long — see commandOfflinePolicy.ts's
-// registry) — humanize the snake_case type instead of maintaining a parallel
-// translated list that would drift from it.
-function humanizeCommandType(type: string): string {
-  return type
-    .split("_")
-    .filter(Boolean)
-    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-    .join(" ");
-}
 
 /** The run that a queued script belongs to. */
 function scriptRunId(command: QueuedCommand): string | undefined {
@@ -71,6 +67,7 @@ function scriptRunId(command: QueuedCommand): string | undefined {
 // in flight, so there's no empty-frame flash on every device page load.
 export default function DeviceQueuedActions({ deviceId }: DeviceQueuedActionsProps) {
   const { t } = useTranslation("devices");
+  const actionName = useQueuedActionName();
   // UX gate; cancel and mark-failed both require devices.execute.
   const { can } = usePermissions();
   const canExecute = can("devices", "execute");
@@ -89,6 +86,11 @@ export default function DeviceQueuedActions({ deviceId }: DeviceQueuedActionsPro
   // a power command is queued, because that is the only case where they hold
   // something back.
   const [runningRows, setRunningRows] = useState<QueuedCommand[]>([]);
+  // Whether each of the two reads came back full.
+  const [rowsCut, setRowsCut] = useState(false);
+  const [runningCut, setRunningCut] = useState(false);
+  const [allFor, setAllFor] = useState(allShownFor);
+  const showAll = allFor === deviceId;
   const [markingIds, setMarkingIds] = useState<Set<string>>(new Set());
   const [now, setNow] = useState(() => Date.now());
 
@@ -96,7 +98,7 @@ export default function DeviceQueuedActions({ deviceId }: DeviceQueuedActionsPro
   // hold banner but must not turn the queued list itself into an error state.
   const loadRunning = useCallback(async (outdated: () => boolean) => {
     try {
-      const res = await fetchWithAuth(`/devices/${deviceId}/commands?status=sent&limit=50`);
+      const res = await fetchWithAuth(`/devices/${deviceId}/commands?status=sent&limit=${READ_LIMIT}`);
       if (outdated()) return;
       if (!res.ok) {
         if (res.status !== 401) {
@@ -107,7 +109,9 @@ export default function DeviceQueuedActions({ deviceId }: DeviceQueuedActionsPro
       }
       const json = await res.json();
       if (outdated()) return;
-      setRunningRows(Array.isArray(json?.data) ? json.data : []);
+      const data: QueuedCommand[] = Array.isArray(json?.data) ? json.data : [];
+      setRunningRows(data);
+      setRunningCut(data.length >= READ_LIMIT);
     } catch (err) {
       if (outdated()) return;
       console.error('[DeviceQueuedActions] failed to load running commands', err);
@@ -122,7 +126,7 @@ export default function DeviceQueuedActions({ deviceId }: DeviceQueuedActionsPro
     const outdated = () => read !== newestRead.current;
     setLoadError(false);
     try {
-      const res = await fetchWithAuth(`/devices/${deviceId}/commands?status=pending&limit=50`);
+      const res = await fetchWithAuth(`/devices/${deviceId}/commands?status=pending&limit=${READ_LIMIT}`);
       if (outdated()) return;
       if (res.status === 401) {
         return;
@@ -138,6 +142,7 @@ export default function DeviceQueuedActions({ deviceId }: DeviceQueuedActionsPro
       if (outdated()) return;
       const data: QueuedCommand[] = Array.isArray(json?.data) ? json.data : [];
       setRows(data);
+      setRowsCut(data.length >= READ_LIMIT);
       if (data.some((row) => POWER_COMMAND_TYPES.has(row.type))) {
         await loadRunning(outdated);
         if (outdated()) return;
@@ -180,6 +185,14 @@ export default function DeviceQueuedActions({ deviceId }: DeviceQueuedActionsPro
     ? runningRows.filter((row) => (row.targetRole ?? "agent") === heldRole)
     : [];
   const showHold = !loadError && !!heldPowerRow && holdingRows.length > 0;
+
+  const shownRunning = showAll ? holdingRows : holdingRows.slice(0, SHOWN_FIRST);
+  const shownRows = showAll ? rows : rows.slice(0, SHOWN_FIRST - shownRunning.length);
+  const total = holdingRows.length + rows.length;
+  const toggleAll = () => {
+    allShownFor = showAll ? null : deviceId;
+    setAllFor(allShownFor);
+  };
 
   // Keep the "running for N min" age and the Mark failed eligibility current
   // while the banner is on screen.
@@ -227,6 +240,8 @@ export default function DeviceQueuedActions({ deviceId }: DeviceQueuedActionsPro
         successMessage: t("queuedActions.cancelled"),
       });
       setRows((prev) => prev.filter((row) => row.id !== commandId));
+      // A full answer left some out: the next one of them takes the free place.
+      if (rowsCut) void load();
     } catch (err) {
       // 409 means the agent claimed the row between this list load and the
       // click — reload so the (no-longer-pending) row is dropped from view
@@ -258,28 +273,27 @@ export default function DeviceQueuedActions({ deviceId }: DeviceQueuedActionsPro
       </div>
       {showHold && heldPowerRow && (
         <div
-          role="status"
           data-testid="power-hold-banner"
           className="mt-3 rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-sm"
         >
-          <p className="flex items-center gap-2 font-medium text-warning-ink">
+          <p role="status" className="flex items-center gap-2 font-medium text-warning-ink">
             <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
-            {t("queuedActions.powerHold.title", { action: humanizeCommandType(heldPowerRow.type) })}
+            {t("queuedActions.powerHold.title", { action: actionName(heldPowerRow.type) })}
           </p>
           <ul className="mt-2 space-y-2">
-            {holdingRows.map((running) => {
+            {shownRunning.map((running) => {
               const minutes = runningMinutes(running, now);
               const eligible = minutes >= MARK_FAILED_MIN_AGE_MINUTES;
               return (
                 <li
                   key={running.id}
                   data-testid="power-hold-running-row"
-                  className="flex items-center justify-between gap-3"
+                  className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1"
                 >
-                  <p className="min-w-0 text-xs text-foreground/80">
+                  <p className="min-w-0 flex-1 basis-48 text-xs text-foreground/80">
                     {t("queuedActions.powerHold.body", {
-                      action: humanizeCommandType(heldPowerRow.type),
-                      command: humanizeCommandType(running.type),
+                      action: actionName(heldPowerRow.type),
+                      command: actionName(running.type),
                       minutes,
                     })}
                     {!eligible && canExecute && (
@@ -320,11 +334,11 @@ export default function DeviceQueuedActions({ deviceId }: DeviceQueuedActionsPro
             {t("common:actions.retry")}
           </button>
         </p>
-      ) : (
+      ) : shownRows.length > 0 && (
         <ul className="mt-3 space-y-2">
-          {rows.map((row) => {
+          {shownRows.map((row) => {
             const runId = canReadScripts ? scriptRunId(row) : undefined;
-            const kind = humanizeCommandType(row.type);
+            const kind = actionName(row.type);
             const name = row.scriptName || kind;
             const nameId = `queued-action-name-${row.id}`;
             return (
@@ -382,6 +396,21 @@ export default function DeviceQueuedActions({ deviceId }: DeviceQueuedActionsPro
             );
           })}
         </ul>
+      )}
+      {total > SHOWN_FIRST && (
+        <button
+          type="button"
+          data-testid="queued-actions-toggle"
+          aria-expanded={showAll}
+          onClick={toggleAll}
+          className="mt-3 rounded-sm text-sm font-medium text-primary hover:underline"
+        >
+          {showAll
+            ? t("queuedActions.showFewer")
+            : rowsCut || (showHold && runningCut)
+              ? t("queuedActions.showAllOrMore", { number: total })
+              : t("queuedActions.showAll", { number: total })}
+        </button>
       )}
     </div>
   );

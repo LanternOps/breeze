@@ -3711,6 +3711,9 @@
       "unchecked": "Aún no se comprobó si este activo tiene páginas web",
       "notConfirmed": "El análisis no comprobó si una página web responde en este puerto.",
       "notVerified": "No se pudo verificar el certificado de este activo para esta dirección. Para conectarte, marca la casilla de abajo.",
+      "tabBlocked": "Su navegador bloqueó la pestaña nueva. Puede abrir la página web manualmente durante unos 10 minutos.",
+      "openByHand": "Abrir la interfaz web en una pestaña nueva",
+      "linkExpired": "El enlace venció. Presione Conectar para obtener uno nuevo.",
       "otherPort": "Otro puerto",
       "otherPortHint": "Abrir una página web en un puerto que el análisis no cubre"
     },
@@ -4513,6 +4516,9 @@
     "cancelled": "Acción en cola cancelada",
     "cancelFailed": "No se pudo cancelar la acción en cola",
     "loadFailed": "No se pudieron cargar las acciones en cola.",
+    "showAll": "Mostrar todas ({{number}})",
+    "showAllOrMore": "Mostrar todas ({{number}} o más)",
+    "showFewer": "Mostrar menos",
     "empty": "No hay acciones en cola",
     "powerHold": {
       "title": "{{action}} está esperando un comando en ejecución",

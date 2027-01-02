@@ -15,7 +15,7 @@ import { jsonResponse as json, makeTicketDetail, setViewport } from './ticketRec
 
 vi.mock('@/stores/aiStore', () => ({ useAiStore: (select: (s: unknown) => unknown) => select({ setPageContext: () => {} }) }));
 vi.mock('../../stores/auth', () => {
-  const state = { user: { id: 'u-me', name: 'Me', permissions: [{ resource: 'tickets', action: 'write' }, { resource: 'tickets', action: 'manage' }] }, tokens: null, sessionGeneration: 1 };
+  const state = { user: { id: 'u-me', name: 'Me', permissions: [{ resource: 'tickets', action: 'read' }, { resource: 'tickets', action: 'write' }, { resource: 'tickets', action: 'manage' }] }, tokens: null, sessionGeneration: 1 };
   return {
     fetchWithAuth: vi.fn(),
     registerOrgIdProvider: vi.fn(),

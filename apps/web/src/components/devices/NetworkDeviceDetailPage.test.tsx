@@ -1148,7 +1148,7 @@ describe('NetworkDeviceDetailPage', () => {
     });
 
     it('Connect POSTs /tunnels/proxy-connect with the selected device and opens the proxy tab with the asset param', async () => {
-      const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
+      const openSpy = vi.spyOn(window, 'open').mockImplementation(() => ({}) as Window);
 
       fetchWithAuthMock
         .mockResolvedValueOnce(
@@ -1277,7 +1277,7 @@ describe('NetworkDeviceDetailPage', () => {
     });
 
     it('Other port opens a port that the scan does not cover', async () => {
-      const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
+      const openSpy = vi.spyOn(window, 'open').mockImplementation(() => ({}) as Window);
       fetchWithAuthMock
         .mockResolvedValueOnce(makeJsonResponse({ data: { ...baseAsset, suggestedBridgeDeviceId: 'dev-42' } }))
         .mockResolvedValueOnce(devicesResponse([{ id: 'dev-42', displayName: 'Agent', status: 'online' }]))
@@ -1416,7 +1416,7 @@ describe('NetworkDeviceDetailPage', () => {
     });
 
     it('shows an inline message and does not open a tab when the target is disabled for proxy access', async () => {
-      const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
+      const openSpy = vi.spyOn(window, 'open').mockImplementation(() => ({}) as Window);
 
       fetchWithAuthMock
         .mockResolvedValueOnce(makeJsonResponse({ data: { ...baseAsset, suggestedBridgeDeviceId: 'dev-42' } }))
@@ -1588,7 +1588,7 @@ describe('NetworkDeviceDetailPage', () => {
     });
 
     it('sends skipTlsVerify only when HTTPS is chosen and the self-signed box is ticked', async () => {
-      vi.spyOn(window, 'open').mockImplementation(() => null);
+      vi.spyOn(window, 'open').mockImplementation(() => ({}) as Window);
       fetchWithAuthMock
         .mockResolvedValueOnce(makeJsonResponse({ data: { ...baseAsset, suggestedBridgeDeviceId: 'dev-42' } }))
         .mockResolvedValueOnce(devicesResponse([{ id: 'dev-42', displayName: 'Agent', status: 'online' }]))
@@ -1630,7 +1630,7 @@ describe('NetworkDeviceDetailPage', () => {
     // bails out on the no-op state update, so the live region's DOM text
     // never actually changes and a screen reader never hears the repeat.
     it('re-announces an identical live-region message as a fresh, observable DOM mutation', async () => {
-      const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
+      const openSpy = vi.spyOn(window, 'open').mockImplementation(() => ({}) as Window);
       fetchWithAuthMock
         .mockResolvedValueOnce(makeJsonResponse({ data: { ...baseAsset, suggestedBridgeDeviceId: 'dev-42' } }))
         .mockResolvedValueOnce(devicesResponse([{ id: 'dev-42', displayName: 'Agent', status: 'online' }]))
@@ -1678,7 +1678,7 @@ describe('NetworkDeviceDetailPage', () => {
     });
 
     it('announces "Web UI opened in a new tab" to the live region once Connect succeeds', async () => {
-      const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
+      const openSpy = vi.spyOn(window, 'open').mockImplementation(() => ({}) as Window);
       fetchWithAuthMock
         .mockResolvedValueOnce(
           makeJsonResponse({ data: { ...baseAsset, suggestedBridgeDeviceId: 'dev-42' } }),

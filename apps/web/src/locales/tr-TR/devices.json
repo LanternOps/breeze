@@ -3711,6 +3711,9 @@
       "unchecked": "Bu varlıkta henüz web sayfası aranmadı",
       "notConfirmed": "Tarama, bu bağlantı noktasında bir web sayfasının yanıt verip vermediğini denetlemedi.",
       "notVerified": "Bu varlığın sertifikası bu adres için doğrulanamadı. Bağlanmak için aşağıdaki kutuyu işaretleyin.",
+      "tabBlocked": "Tarayıcınız yeni sekmeyi engelledi. Web sayfası yaklaşık 10 dakika boyunca elle açılabilir.",
+      "openByHand": "Web kullanıcı arayüzünü yeni sekmede aç",
+      "linkExpired": "Bağlantının süresi doldu. Yenisi için Bağlan'a basın.",
       "otherPort": "Başka bağlantı noktası",
       "otherPortHint": "Taramanın kapsamadığı bir bağlantı noktasında web sayfası aç"
     },
@@ -4513,6 +4516,9 @@
     "cancelled": "Sıradaki eylem iptal edildi",
     "cancelFailed": "Sıradaki eylem iptal edilemedi",
     "loadFailed": "Sıradaki eylemler yüklenemedi.",
+    "showAll": "Tümünü göster ({{number}})",
+    "showAllOrMore": "Tümünü göster ({{number}} veya daha fazla)",
+    "showFewer": "Daha az göster",
     "empty": "Sıraya alınmış eylem yok",
     "powerHold": {
       "title": "{{action}} çalışan bir komutu bekliyor",

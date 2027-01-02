@@ -214,7 +214,7 @@ describe('NetworkAssetRowActions', () => {
   });
 
   it('tells a screen reader that the page opened, although the panel is gone by then', async () => {
-    vi.spyOn(window, 'open').mockReturnValue(null);
+    vi.spyOn(window, 'open').mockReturnValue({} as Window);
     render(<NetworkAssetRowActions asset={ASSET} />);
     await pressButton();
     await screen.findByTestId('network-detail-proxy-popover');
