@@ -68,7 +68,8 @@ const DEFAULT_COLOR = '#1c8a9e';
 const draftOf = (s: StatusRow): EditDraft => ({ name: s.name, coreStatus: s.coreStatus, color: s.color ?? DEFAULT_COLOR });
 
 export default function TicketStatusesTab() {
-  const { t } = useTranslation('settings');
+  const { t } = useTranslation(['settings', 'tickets']);
+  const coreStateName = (status: TicketStatus) => t(/* i18n-dynamic */ `tickets:ticketsPage.status.${status}`);
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const mayChange = useMayChangeTicketSetup();
   const friendlyCode = (code: string): string | undefined =>
@@ -339,7 +340,7 @@ export default function TicketStatusesTab() {
                 data-testid="status-form-core"
               >
                 {CORE_STATUS_ORDER.map((cs) => (
-                  <option key={cs} value={cs}>{statusConfig[cs].label}</option>
+                  <option key={cs} value={cs}>{coreStateName(cs)}</option>
                 ))}
               </select>
             </div>
@@ -396,7 +397,7 @@ export default function TicketStatusesTab() {
             return (
               <div key={coreStatus} data-testid={`status-group-${coreStatus}`}>
                 <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  {statusConfig[coreStatus].label}
+                  {coreStateName(coreStatus)}
                 </h3>
                 <table className="min-w-full divide-y">
                   <tbody className="divide-y">
@@ -494,7 +495,7 @@ export default function TicketStatusesTab() {
                                     data-testid={`status-edit-core-${s.id}`}
                                   >
                                     {CORE_STATUS_ORDER.map((cs) => (
-                                      <option key={cs} value={cs}>{statusConfig[cs].label}</option>
+                                      <option key={cs} value={cs}>{coreStateName(cs)}</option>
                                     ))}
                                   </select>
                                 </div>
