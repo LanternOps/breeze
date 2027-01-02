@@ -37,6 +37,7 @@ vi.mock('../db', () => {
       update: vi.fn(() => ({ set: vi.fn(() => ({ where })) })),
     },
     withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
+    withDbTransaction: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   };
 });
 vi.mock('../db/schema', () => ({

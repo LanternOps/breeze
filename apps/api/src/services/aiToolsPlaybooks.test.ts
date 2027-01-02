@@ -15,7 +15,10 @@ import { PgDialect } from 'drizzle-orm/pg-core';
  * real-user id stays byte-identical.
  */
 
-vi.mock('../db', () => ({ db: { select: vi.fn(), insert: vi.fn() } }));
+vi.mock('../db', () => ({
+  db: { select: vi.fn(), insert: vi.fn() },
+  withDbTransactionIfHeld: vi.fn(async (fn: () => Promise<unknown>) => fn()),
+}));
 
 import { db } from '../db';
 import type { AuthContext } from '../middleware/auth';
