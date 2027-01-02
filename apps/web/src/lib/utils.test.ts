@@ -2,7 +2,7 @@ import { applyLocale } from './i18n';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { HttpError } from './httpError';
-import { formatRelativeTime, formatToolName, friendlyFetchError, plural } from './utils';
+import { formatNumber, formatRelativeTime, formatToolName, friendlyFetchError, plural } from './utils';
 
 describe('plural', () => {
   it('uses the singular form for exactly 1', () => {
@@ -119,5 +119,14 @@ describe('in another language', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('numbers and dates in the language of the person', () => {
+  beforeEach(() => applyLocale('de-DE'));
+  afterEach(() => applyLocale('en'));
+
+  it('formatNumber groups as the person reads it, not as the browser does', () => {
+    expect(formatNumber(1234567)).toBe('1.234.567');
   });
 });

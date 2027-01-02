@@ -10,8 +10,9 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
+/** In the language of the person. Takes the number alone, so it can be handed to `map` or to an axis as it is. */
 export function formatNumber(num: number): string {
-  return new Intl.NumberFormat().format(num);
+  return formatLocaleNumber(num);
 }
 
 /**
