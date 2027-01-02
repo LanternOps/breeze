@@ -1479,3 +1479,54 @@ describe('SoftwareCatalog deploy hand-off by reference (#13852)', () => {
     expect(targetsBodies).toEqual([]);
   });
 });
+
+describe('SoftwareCatalog — make partner-wide (#15261)', () => {
+  beforeEach(() => {
+    account.user = { canManagePartnerWide: true };
+    perms.can = () => true;
+    perms.list = [];
+    fetchMock.mockReset();
+    showToast.mockReset();
+  });
+  afterEach(() => { account.user = undefined; });
+
+  const open = async (item: Row) => {
+    fetchMock.mockImplementation(async (url: string) =>
+      isCatalogRead(url)
+        ? jsonResponse({ data: [item], total: 1 })
+        : jsonResponse({ data: { ...item, orgId: null, partnerId: 'partner-1' } }),
+    );
+    render(<SoftwareCatalog />);
+    fireEvent.click(await screen.findByText('TestApp'));
+    await screen.findByRole('dialog');
+  };
+  const posts = () => fetchMock.mock.calls.filter(([url]) => String(url).includes('make-partner-wide'));
+
+  it('asks first, then posts for the package’s own organization', async () => {
+    await open(ITEM);
+    fireEvent.click(screen.getByTestId('package-make-partner-wide'));
+    expect(screen.getByTestId('package-make-partner-wide-dialog')).toHaveTextContent(/cannot be undone/i);
+    expect(posts()).toHaveLength(0);
+
+    fireEvent.click(screen.getByTestId('package-make-partner-wide-confirm'));
+
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(posts()[0]).toEqual([
+      '/software/catalog/cat-1/make-partner-wide?orgId=org-1',
+      { method: 'POST' },
+    ]);
+    await waitFor(() => expect(screen.queryByTestId('package-make-partner-wide-dialog')).toBeNull());
+  });
+
+  it('is not offered without the partner-wide right', async () => {
+    account.user = { canManagePartnerWide: false };
+    await open(ITEM);
+    expect(screen.getByTestId('package-edit')).toBeInTheDocument();
+    expect(screen.queryByTestId('package-make-partner-wide')).toBeNull();
+  });
+
+  it('is not offered for a package that is already partner-wide', async () => {
+    await open({ ...ITEM, orgId: null, partnerId: 'partner-1' });
+    expect(screen.queryByTestId('package-make-partner-wide')).toBeNull();
+  });
+});

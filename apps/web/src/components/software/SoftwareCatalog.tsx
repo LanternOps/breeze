@@ -268,6 +268,8 @@ export default function SoftwareCatalog() {
   >();
   const [showAddModal, setShowAddModal] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<SoftwareItem | null>(null);
+  const [confirmShare, setConfirmShare] = useState<SoftwareItem | null>(null);
+  const [sharing, setSharing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   // Catalog vs. Deployments tab (+ selected deployment), driven by the URL
   // hash so deep links and back/forward work (see parseCatalogView).
@@ -742,6 +744,29 @@ export default function SoftwareCatalog() {
       );
     } finally {
       setDeleting(false);
+    }
+  };
+  const handleMakePartnerWide = async (item: SoftwareItem) => {
+    const failed = i18n.t("policies:software.softwareCatalog.makePartnerWideFailed");
+    try {
+      setSharing(true);
+      const saved = await runAction<{ data?: { partnerId?: string } }>({
+        // The package's own organization, as for its deletion.
+        request: () =>
+          fetchWithAuth(`/software/catalog/${item.id}/make-partner-wide?orgId=${item.orgId}`, { method: "POST" }),
+        errorFallback: failed,
+        successMessage: i18n.t("policies:software.softwareCatalog.madePartnerWide", { name: item.name }),
+      });
+      setOpenedPackage((prev) =>
+        prev?.id === item.id ? { ...prev, orgId: undefined, partnerId: saved.data?.partnerId } : prev,
+      );
+      rereadLibrary();
+      setConfirmShare(null);
+    } catch (err) {
+      handleActionError(err, failed);
+      rereadLibrary();
+    } finally {
+      setSharing(false);
     }
   };
   const tabs: {
@@ -1276,6 +1301,16 @@ export default function SoftwareCatalog() {
                         {i18n.t("common:actions.edit")}
                       </button>
                     )}
+                    {editable(selectedSoftware) && selectedSoftware.orgId && canManagePartnerWide === true && (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmShare(selectedSoftware)}
+                        data-testid="package-make-partner-wide"
+                        className="inline-flex h-10 items-center justify-center gap-2 rounded-md border bg-background px-4 text-sm font-medium hover:bg-muted"
+                      >
+                        {i18n.t("policies:software.softwareCatalog.makePartnerWide")}
+                      </button>
+                    )}
                     {canWrite && (
                     <button
                       type="button"
@@ -1337,6 +1372,25 @@ export default function SoftwareCatalog() {
           cancelLabel={i18n.t("policies:software.softwareVersionManager.stay")}
           confirmTestId="versions-leave-confirm"
           dialogTestId="versions-leave"
+        />
+      )}
+
+      {confirmShare && (
+        <ConfirmDialog
+          open
+          variant="warning"
+          onClose={() => {
+            if (!sharing) setConfirmShare(null);
+          }}
+          onConfirm={() => void handleMakePartnerWide(confirmShare)}
+          isLoading={sharing}
+          title={i18n.t("policies:software.softwareCatalog.makePartnerWide")}
+          message={i18n.t("policies:software.softwareCatalog.makePartnerWideMeaning", {
+            name: confirmShare.name,
+          })}
+          confirmLabel={i18n.t("policies:software.softwareCatalog.makePartnerWide")}
+          confirmTestId="package-make-partner-wide-confirm"
+          dialogTestId="package-make-partner-wide-dialog"
         />
       )}
 
