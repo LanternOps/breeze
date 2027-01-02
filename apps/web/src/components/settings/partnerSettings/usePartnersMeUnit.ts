@@ -534,8 +534,9 @@ export function usePartnersMeUnit() {
   }, [clearServerErrors]);
 
   // Best-effort: registered versions for the pin selectors (#2124), which stand on
-  // Defaults alone: read once for each load, when that tab is opened. On failure
-  // the dropdowns offer "Latest promoted" only.
+  // Defaults alone: read once for each load, when that tab is opened. After a
+  // failure the dropdowns offer "Latest promoted" and the saved pin, and the next
+  // time the tab is opened asks again.
   const tabShown = useRef<TabKey | null>(null);
   const [defaultsOpen] = useHashState(false, hash => {
     // An address that names no tab leaves the page on the one it shows.
@@ -550,9 +551,12 @@ export function usePartnersMeUnit() {
     const isCurrent = () => generation.current === loadedGeneration;
     fetchWithAuth('/agent-versions/pinnable')
       .then(r => (r.ok ? r.json() : Promise.reject(new Error('pinnable fetch failed'))))
-      .then((p: PinnableVersions) => { if (isCurrent()) setPinnableVersions(p); })
-      .catch(() => { if (isCurrent()) setPinnableVersions(null); })
-      .finally(() => { if (isCurrent()) setVersionsAnsweredFor(loadedGeneration); });
+      .then((p: PinnableVersions) => {
+        if (!isCurrent()) return;
+        setPinnableVersions(p);
+        setVersionsAnsweredFor(loadedGeneration);
+      })
+      .catch(() => { if (isCurrent()) versionsAskedFor.current = 0; });
   }, [defaultsOpen, loadedGeneration]);
 
   // Until the answer is there a saved pin stands for itself: only an answer can call it unregistered.

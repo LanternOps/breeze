@@ -131,6 +131,27 @@ describe('PartnerSettingsPage: the agent versions', () => {
     expect(pin).toHaveTextContent(/1\.2\.3 \(unregistered\)/i);
   });
 
+  it('that could not be read call no saved pin unregistered, and are asked for again when Defaults is opened again', async () => {
+    let works = false;
+    vi.mocked(fetchWithAuth).mockImplementation(async (url: string) => {
+      if (url === '/orgs/partners/me') return json({ ...PARTNER, settings: { ...PARTNER.settings, defaults: { agentVersionPins: { agent: '1.2.3' } } } });
+      if (url === '/agent-versions/pinnable') return works ? json({ components: { agent: { versions: ['1.2.3', '4.5.6'], promoted: [] }, watchdog: { versions: [], promoted: [] } } }) : json({}, 500);
+      return json({ data: [] });
+    });
+    window.location.hash = '#defaults';
+    render(<PartnerSettingsPage />);
+    const pin = await screen.findByTestId('agent-pin-partner-agent');
+    await settle();
+    expect(pin).toHaveValue('1.2.3');
+    expect(pin).not.toHaveTextContent(/unregistered/i);
+    expect(asked()).toBe(1);
+    works = true;
+    await open('company');
+    await open('defaults');
+    expect(asked()).toBe(2);
+    expect(screen.getByTestId('agent-pin-partner-agent')).toHaveTextContent('4.5.6');
+  });
+
   it('are read for the partner of now also after an address without a tab, which leaves Defaults open', async () => {
     window.location.hash = '#defaults';
     const { rerender } = render(<PartnerSettingsPage />);
