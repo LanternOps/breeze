@@ -5,10 +5,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => ({
   fetch: vi.fn(async (_url: string) => new Response(JSON.stringify({ data: [], activeConnection: null }), { status: 200 })),
   read: [] as string[],
+  readAccount: vi.fn(async () => undefined),
 }));
 vi.mock("../../stores/auth", async (original) => ({
   ...(await original<typeof import("../../stores/auth")>()),
   fetchWithAuth: h.fetch,
+  fetchAndApplyPreferences: h.readAccount,
 }));
 // Each panel says that it was opened; a real one would read at that moment.
 const panel = vi.hoisted(() => (id: string) => ({
@@ -62,6 +64,7 @@ const open = (hash = "") => {
 
 beforeEach(() => {
   h.fetch.mockClear();
+  h.readAccount.mockClear();
   h.read.length = 0;
 });
 
@@ -150,6 +153,26 @@ describe("while something is not known yet", () => {
     act(() => signIn(["billing:manage"]));
     expect(entries()).toEqual(["huntress", "unifi", "pax8", "stripe"]);
     expect(screen.getByTestId("panel-pax8")).toBeInTheDocument();
+  });
+
+  it("asks once whether the stored permissions are out of date before the refusal stands", () => {
+    signIn(["tickets:read"]);
+    open("#pax8");
+    expect(h.readAccount).toHaveBeenCalledOnce();
+    act(() => signIn(["tickets:read", "billing:manage"]));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByTestId("panel-pax8")).toBeInTheDocument();
+    expect(h.readAccount).toHaveBeenCalledOnce();
+  });
+
+  it("does not open the overview, which is for partners, for an organization's user", () => {
+    signIn(undefined, "organization");
+    open();
+    expect(h.read).toEqual([]);
+    expect(screen.queryByRole("alert")).toBeNull();
+    act(() => signIn(["*:*"], "organization"));
+    expect(screen.getByTestId("panel-psa")).toBeInTheDocument();
+    expect(h.read).not.toContain("overview");
   });
 
   it("does not list or open before the token what it can still close", () => {

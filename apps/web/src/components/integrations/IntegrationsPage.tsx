@@ -34,6 +34,7 @@ import ConnectionHealthPanel from "./ConnectionHealthPanel";
 import ConnectionHealthSettingsCard from "./ConnectionHealthSettingsCard";
 import { useConnectionHealth } from "./useConnectionHealth";
 import { usePermissions } from "../../lib/permissions";
+import { fetchAndApplyPreferences } from "../../stores/auth";
 import { isNavGateVisible, type NavGate } from "../../lib/navGates";
 import { useNavViewer } from "../../lib/navVisibility";
 import { INTEGRATION_GATES } from "../../lib/palettePages";
@@ -394,6 +395,8 @@ export default function IntegrationsPage({
   const scopeKnown = jwt.status === "resolved";
   const panelState = (hash: string): "open" | "denied" | "waiting" => {
     const gate = gateOf(hash);
+    // The overview has no text for an organization's user: it is left for the first entry.
+    if (isOrgScoped && hash === "overview") return grants === undefined ? "waiting" : "denied";
     if (grants === undefined) return scopeKnown ? "open" : "waiting";
     if (!isNavGateVisible(gate, viewer)) {
       // An organization's user reads there that the page is for partner accounts.
@@ -563,6 +566,11 @@ export default function IntegrationsPage({
   const activeNavHash = activeSubTab[activeTab] ?? activeTab;
   // The first render does not know the address yet: the default's panel must not read.
   const activePanel = linkRead ? panelState(activeNavHash) : "waiting";
+  // The stored permissions can be older than the role: ask once before the refusal stands.
+  const refused = activePanel === "denied" && !(isOrgScoped && activeNavHash === "overview");
+  useEffect(() => {
+    if (refused) void fetchAndApplyPreferences();
+  }, [refused]);
   // Leave an entry that the person cannot open and that no link names (the
   // default, or the first entry of a group like #security) for the first one
   // they can. Never writes the hash. On mount this runs in the same commit as
@@ -585,7 +593,7 @@ export default function IntegrationsPage({
   useEffect(() => keepHashAcrossOrgSwitch(() => activeNavHashRef.current), []);
   // Open incidents per nav entry, from the same fix links the overview's Fix
   // buttons use. Incidents fixed outside this page only count on the overview.
-  const health = useConnectionHealth(!isOrgScoped && panelState("overview") === "open");
+  const health = useConnectionHealth(panelState("overview") === "open");
   // Moving between entries is when somebody comes from a repair.
   const refreshHealth = health.refresh;
   const healthReadForRef = useRef(activeNavHash);
