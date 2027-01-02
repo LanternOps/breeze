@@ -148,9 +148,9 @@ describe('AlertsPage — acknowledge in-flight feedback', () => {
     // Click Ack — the request is now in flight (deferred, unresolved).
     fireEvent.click(ackButton);
 
-    // While in flight, the row must surface a spinner and hide the action buttons.
+    // While in flight, the row must surface a spinner; its button stays and waits.
     await waitFor(() => {
-      expect(within(row).queryByRole('button', { name: /Acknowledge:/i })).not.toBeInTheDocument();
+      expect(within(row).getByRole('button', { name: /Acknowledge:/i })).toHaveAttribute('aria-disabled', 'true');
     });
     expect(row.querySelector('.animate-spin')).toBeInTheDocument();
 
@@ -421,6 +421,7 @@ describe('AlertsPage — empty state distinguishes no-devices from a healthy fle
     fetchMock.mockImplementation((input, init) => {
       const url = String(input);
       const method = init?.method ?? 'GET';
+      if (url.startsWith('/monitor-definitions/coverage')) return Promise.resolve(makeJsonResponse({ data: [{ orgId: 'org-1', watched: 'yes' }] }));
       if ((url === '/alerts' || url.startsWith('/alerts?')) && method === 'GET') {
         return Promise.resolve(makeJsonResponse({ data: [] }));
       }
@@ -511,6 +512,7 @@ describe('AlertsPage — empty state distinguishes no-devices from a healthy fle
     fetchMock.mockImplementation((input, init) => {
       const url = String(input);
       const method = init?.method ?? 'GET';
+      if (url.startsWith('/monitor-definitions/coverage')) return Promise.resolve(makeJsonResponse({ data: [{ orgId: 'org-1', watched: 'yes' }] }));
       if ((url === '/alerts' || url.startsWith('/alerts?')) && method === 'GET') {
         return Promise.resolve(makeJsonResponse({ data: [] }));
       }

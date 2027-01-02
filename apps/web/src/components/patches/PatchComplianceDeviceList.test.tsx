@@ -299,8 +299,7 @@ describe('PatchComplianceDeviceList on the shared device list', () => {
     serve();
     render(<PatchComplianceDeviceList ringId={null} />);
     await table();
-    fireEvent.click(screen.getAllByTestId(`${LIST}-inline-view-patches-agent:${uuid(1)}`)[0]);
-    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith(`/devices/${uuid(1)}#patches`));
+    expect(screen.getAllByTestId(`${LIST}-inline-view-patches-agent:${uuid(1)}`)[0]).toHaveAttribute('href', `/devices/${uuid(1)}#patches`);
   });
 });
 

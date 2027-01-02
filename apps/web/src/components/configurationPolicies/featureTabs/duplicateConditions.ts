@@ -1,3 +1,4 @@
+import { i18n } from '@/lib/i18n';
 import type { FeatureLink } from './types';
 
 // duplicateConditions.ts
@@ -69,7 +70,7 @@ export function findDuplicateConditions(input: DuplicateInput): DuplicateHit[] {
   };
 
   for (const rule of input.inlineRules) {
-    const label = rule.name?.trim() || 'Alert rule';
+    const label = rule.name?.trim() || i18n.t('alerts:correlatedAlertGroups.detail.alertRule');
     for (const cond of rule.conditions ?? []) {
       const kind = kindOfInlineCondition(cond);
       if (!kind) continue;

@@ -513,7 +513,11 @@ export const bmrRecoveryCreateSchema = z.object({
 
 // W05a: POST /bmr/recoveries/:id/cancel — body is optional.
 export const bmrRecoveryCancelSchema = z
-  .object({ reason: z.string().trim().min(1).max(500).optional() })
+  .object({
+    reason: z.string().trim().min(1).max(500).optional(),
+    /** A recovery whose code was used meanwhile goes on: answered with `invalid_state`. */
+    onlyIfNotBegun: z.boolean().optional(),
+  })
   .default({});
 
 export const bmrRecoveryListSchema = z.object({

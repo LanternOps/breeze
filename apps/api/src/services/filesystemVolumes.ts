@@ -18,6 +18,7 @@ import {
   getLatestFilesystemCleanupSnapshot,
   readCheckpointPendingDirectories,
 } from './filesystemAnalysis';
+import { planFilesystemScan } from './filesystemScanPlan';
 
 /**
  * Filesystem types a disk-cleanup scan must never walk (spec §5.1).
@@ -79,6 +80,14 @@ export type FilesystemVolume = {
     partial: boolean;
     cleanupEstimateBytes: number;
   } | null;
+  /** What a scan of the volume reads that leaves the choice to the API (`strategy: "auto"`). */
+  nextScan: {
+    mode: 'baseline' | 'incremental';
+    /** A full scan that was read in part so far; this goes on from there. */
+    resumes: boolean;
+    /** How many folders an incremental scan reads; `null` for a full scan. */
+    directories: number | null;
+  };
 };
 
 export function isScannableVolume(
@@ -101,7 +110,7 @@ export function isScannableVolume(
   return !NON_SCANNABLE_FS_TYPES.has(fsType);
 }
 
-type VolumeBase = Omit<FilesystemVolume, 'scanState' | 'latestSnapshot'>;
+type VolumeBase = Omit<FilesystemVolume, 'scanState' | 'latestSnapshot' | 'nextScan'>;
 
 export async function listFilesystemVolumes(
   deviceId: string,
@@ -171,8 +180,14 @@ export async function listFilesystemVolumes(
       getLatestFilesystemCleanupSnapshot(deviceId, volume.scanPath),
     ]);
 
+    const next = planFilesystemScan({ strategy: 'auto', isVolumeRoot: true, usedPercent: volume.usedPercent, scanState: state });
     return {
       ...volume,
+      nextScan: {
+        mode: next.scanMode,
+        resumes: next.checkpoint !== undefined,
+        directories: next.targetDirectories?.length ?? null,
+      },
       scanState: state
         ? {
             lastRunMode: state.lastRunMode,

@@ -1,12 +1,13 @@
 import '@/lib/i18n';
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import QuarantinedDevices, { QUARANTINED_DEVICES_LIST_ID } from './QuarantinedDevices';
 import { fetchWithAuth, useAuthStore } from '@/stores/auth';
 import { showToast } from '../shared/Toast';
 import { formatDateTime } from '@/lib/dateTimeFormat';
+import { useOrgStore } from '@/stores/orgStore';
 import { json, serveDeviceList, summary, uuid } from '../devices/list/deviceListTestKit';
 
 vi.mock('@/stores/auth', async (importOriginal) => ({
@@ -78,6 +79,7 @@ describe('QuarantinedDevices on the shared device list', () => {
     window.location.hash = '';
     window.localStorage.clear();
     perms.write = true;
+    useOrgStore.setState({ organizations: [] });
     grant(true);
   });
 
@@ -91,10 +93,40 @@ describe('QuarantinedDevices on the shared device list', () => {
       conditions: [{ field: 'status', operator: 'equals', value: 'quarantined' }],
     });
     expect(server.queries[0]!.include).toEqual([{ name: 'quarantine' }]);
-    expect(screen.getAllByText('mtls_cert_expired').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('mTLS certificate expired').length).toBeGreaterThan(0);
     expect(screen.getAllByText('agent-abc').length).toBeGreaterThan(0);
     expect(screen.getAllByText(formatDateTime('2026-09-01T10:30:00.000Z')).length).toBeGreaterThan(0);
     expect(fetchMock.mock.calls.some(([url]) => url === '/agents/quarantined')).toBe(false);
+  });
+
+  it.each([[1, false], [2, true]])('with %i organization(s), the Organization column is shown by default: %s', async (count, shown) => {
+    useOrgStore.setState({ organizations: Array.from({ length: count }, (_, i) => ({ id: `org-${i}`, name: `Org ${i}` })) as never });
+    serve();
+    render(<QuarantinedDevices />);
+    await screen.findAllByText('ROGUE-LAPTOP');
+    const headers = screen.getAllByRole('columnheader').map((th) => th.textContent ?? '');
+    expect(headers.some((text) => text.includes('Organization'))).toBe(shown);
+  });
+
+  it('shows the Organization column by default when the organizations are read after the list is drawn', async () => {
+    serve();
+    render(<QuarantinedDevices />);
+    await screen.findAllByText('ROGUE-LAPTOP');
+    expect(screen.queryByRole('columnheader', { name: /Organization/ })).toBeNull();
+    act(() => useOrgStore.setState({ organizations: [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }] as never }));
+    expect(await screen.findByRole('columnheader', { name: /Organization/ })).toBeInTheDocument();
+  });
+
+  it('keeps the columns a person chose, with several organizations too', async () => {
+    useOrgStore.setState({ organizations: [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }] as never });
+    window.localStorage.setItem(
+      `breeze.list.u1.${QUARANTINED_DEVICES_LIST_ID}`,
+      JSON.stringify({ v: 1, columns: [{ id: 'hostname', visible: true }, { id: 'organization', visible: false }], pageSize: 50 }),
+    );
+    serve();
+    render(<QuarantinedDevices />);
+    await screen.findAllByText('ROGUE-LAPTOP');
+    expect(screen.queryByRole('columnheader', { name: /Organization/ })).toBeNull();
   });
 
   it('opens newest quarantine first', async () => {
@@ -156,6 +188,19 @@ describe('QuarantinedDevices on the shared device list', () => {
     );
     expect(server.queries.length).toBe(1);
   });
+
+  it.each([['approve', 409, 'Device quarantine state changed'], ['deny', 400, 'Device is not quarantined']] as const)(
+    '%s of a device that somebody else has decided on says so and reads the list again (%i)',
+    async (action, status, error) => {
+      const server = serve([HELD], { status, payload: { error } });
+      render(<QuarantinedDevices />);
+      await openRowMenuItem(action);
+      if (action === 'deny') fireEvent.click(await screen.findByRole('button', { name: 'Deny & Decommission' }));
+      await waitFor(() => expect(server.queries.length).toBe(2));
+      expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: expect.stringContaining('no longer in quarantine') }));
+      expect(screen.queryByText('Deny Device')).toBeNull();
+    },
+  );
 
   it('Deny asks first; confirming posts, closes the dialog and reads the list again', async () => {
     const server = serve();

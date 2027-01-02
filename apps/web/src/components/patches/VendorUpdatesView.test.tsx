@@ -203,8 +203,7 @@ describe('VendorUpdatesView on the shared device list', () => {
     fireEvent.click(screen.getAllByTestId(`${LIST}-menu-agent:${uuid(1)}`)[0]);
     const item = await screen.findByTestId(`${LIST}-action-view-vendor-updates-agent:${uuid(1)}`);
     expect(item).toHaveTextContent('View vendor updates');
-    fireEvent.click(item);
-    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith(`/devices/${uuid(1)}#patches`));
+    expect(item).toHaveAttribute('href', `/devices/${uuid(1)}#patches`);
   });
 
   it('keeps the row narrow: no inline action button, and the state and dates never wrap', async () => {

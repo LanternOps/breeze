@@ -5,19 +5,24 @@
  *    invoice_stripe_payments mapping) vs 'manual'. This badge gates whether the
  *    UI offers a hand-void, so a mislabel = accounting drift.
  *
- * Real getConnection (not mocked) so the stripeConnected logic is exercised.
+ * Real getConnection (one test makes its query fail) so the stripeConnected logic is exercised.
  */
 import './setup';
 import { describe, it, expect, vi } from 'vitest';
-import { eq } from 'drizzle-orm';
-import { db, withSystemDbAccessContext } from '../../db';
+import { eq, sql } from 'drizzle-orm';
+import { db, withDbAccessContext, withSystemDbAccessContext } from '../../db';
 import {
   partners, organizations, users, invoices, invoicePayments, invoiceStripePayments, stripeConnectAccounts,
 } from '../../db/schema';
 
 vi.mock('../../services/invoiceEvents', () => ({ emitInvoiceEvent: vi.fn().mockResolvedValue(undefined) }));
 vi.mock('../../jobs/invoiceWorker', () => ({ enqueueInvoicePdfRender: vi.fn().mockResolvedValue(undefined) }));
+vi.mock('../../services/stripeConnectService', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/stripeConnectService')>();
+  return { ...actual, getConnection: vi.fn(actual.getConnection) };
+});
 
+import { getConnection } from '../../services/stripeConnectService';
 import * as svc from '../../services/invoiceService';
 import type { InvoiceActor } from '../../services/invoiceTypes';
 
@@ -65,6 +70,26 @@ describe('invoice read enrichments (breeze_app, real DB)', () => {
     }));
     const after = await withSystemDbAccessContext(() => svc.getInvoice(inv.id, actor));
     expect(after.stripeConnected).toBe(true);
+  });
+
+  runDb('getInvoice.stripeConnected is null when the connection could not be read, and the invoice still answers', async () => {
+    const f = await seedFixture();
+    const actor: InvoiceActor = { userId: f.userId, partnerId: f.partnerId, accessibleOrgIds: [f.orgId] };
+    const inv = await seedIssuedInvoice(f, actor);
+    // A statement that fails in the request's own transaction, as a timeout would.
+    vi.mocked(getConnection).mockImplementationOnce(async () => {
+      await db.execute(sql`SELECT 1 / 0`);
+      return null;
+    });
+    const out = await withDbAccessContext(
+      { scope: 'partner', orgId: null, accessibleOrgIds: [f.orgId], accessiblePartnerIds: [f.partnerId], userId: f.userId },
+      () => svc.getInvoice(inv.id, actor),
+    );
+    expect(out.stripeConnected).toBeNull();
+    expect(out.stripeAccountCurrency).toBeNull();
+    expect(out.currencyWarning).toBeNull();
+    expect(out.invoice.id).toBe(inv.id);
+    expect(out.lines).toHaveLength(1);
   });
 
   runDb('listPayments tags stripe-linked vs manual payments', async () => {

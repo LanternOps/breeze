@@ -133,6 +133,23 @@ describe('OrgsTab', () => {
     await waitFor(() => expect(screen.getByTestId('ai-office-consent-url')).toBeInTheDocument());
   });
 
+  it('the last step shows the files of the four programs, also to who may only read', async () => {
+    mockApi();
+    const other = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) => (String(input) === '/client-ai/admin/addin-manifests'
+      ? makeJsonResponse({ data: ['excel', 'word', 'powerpoint', 'outlook'].map((app) => ({ app, url: `https://${app}.example.com/manifest.xml` })) })
+      : other(input, init)));
+    signIn('organizations:read');
+    render(<OrgsTab onOpenPolicy={onOpenPolicy} />);
+    fireEvent.click(rowAction(await tableRow('Active Org'), 'Manage'));
+    const step = within(await screen.findByTestId('ai-office-wizard-step-4'));
+    expect(await step.findAllByRole('button', { name: /^Copy / })).toHaveLength(4);
+    expect(step.getByText('https://outlook.example.com/manifest.xml')).toBeInTheDocument();
+    expect(step.getByText(/Provide link to manifest file/)).toBeInTheDocument();
+    // Longer than a small screen: the window itself scrolls, so that its buttons can be reached.
+    expect(screen.getByRole('dialog')).toHaveClass('overflow-y-auto');
+  });
+
   it('unmap requires confirmation and DELETEs the mapping', async () => {
     mockApi();
     render(<OrgsTab onOpenPolicy={onOpenPolicy} />);

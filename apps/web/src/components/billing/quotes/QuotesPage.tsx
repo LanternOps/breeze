@@ -32,8 +32,8 @@ import { type CursorRequest, type PagedQuery, useCursorPages } from '../shared/u
 import { AskedRecords } from '../shared/AskedRecords';
 import { useAskedRows } from '../shared/useAskedRows';
 import { useBillingListFilter } from '../shared/useBillingListFilter';
-import { legacyStatus, oneStatusOnly, statusChips, statusOf, withStatus } from '../shared/statusFilter';
-import { QUOTE_COLUMNS, QUOTE_SORTS, QUOTE_STATUSES, QuoteAmount, quoteColumns, quoteFilterFields, quoteName, quoteStatusLabel } from './quoteColumns';
+import { legacyStatus, oneStatusOnly, showsStatusAlone, statusAlone, statusChips, statusOf } from '../shared/statusFilter';
+import { QUOTE_COLUMNS, QUOTE_FILTER_STATUSES, QUOTE_SORTS, QuoteAmount, quoteColumns, quoteFilterFields, quoteName, quoteStatusLabel } from './quoteColumns';
 import { FilterBar } from '../../shared/filter/FilterBar';
 import { ObjectList, type ListQueryState, type ObjectAction } from '../../shared/list';
 import { EmptyState } from '../../shared/states';
@@ -100,10 +100,9 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
 
   // ---- the list: its filter is held here, for the cards above it ----------
   const hashPrefix = lockedOrgId ? 'quotes' : undefined;
-  const legacyKeys = useMemo(() => ({ [hashPrefix ? `${hashPrefix}.status` : 'status']: legacyStatus(QUOTE_STATUSES) }), [hashPrefix]);
-  const supports = useMemo(() => oneStatusOnly(QUOTE_STATUSES, t('billingUi.listFilter.oneStatus')), [t]);
+  const legacyKeys = useMemo(() => ({ [hashPrefix ? `${hashPrefix}.status` : 'status']: legacyStatus(QUOTE_FILTER_STATUSES) }), [hashPrefix]);
+  const supports = useMemo(() => oneStatusOnly(QUOTE_FILTER_STATUSES, t('billingUi.listFilter.oneStatus')), [t]);
   const filterState = useBillingListFilter({ hashPrefix, legacyKeys, supports });
-  const activeStatus = filterState.held ? undefined : statusOf(filterState.filter);
 
   const pages = useCursorPages<Quote, QuoteQuery>(readQuotes, scope);
   const toServerQuery = useCallback(({ filter, search, sort, page, pageSize }: ListQueryState): PagedQuery<QuoteQuery> => ({
@@ -128,6 +127,8 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
     setRefreshToken((n) => n + 1);
     reloadTotals();
   }, [pages, reloadTotals]);
+  /** A figure opens its rows: both are read again, so that they are of the same moment. */
+  const showStatus = (status: string) => { filterState.replace(statusAlone(status)); refresh(); };
 
   const { asked, ask, close, settled, untick } = useAskedRows<'send' | 'delete', Quote>(scope, pages.rowsOf);
   const bulkRunning = useRef(false);
@@ -375,6 +376,8 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
               value={formatByCurrency(outForSignature, totals.fallbackCurrencyCode)}
               hint={t('quotes.page.stats.awaiting', { count: totals.awaitingCount })}
               detail={<ApproximateMoneyLine byCurrency={outForSignature} testId="quotes-signature-approx" />}
+              onClick={() => showStatus('awaiting')}
+              active={showsStatusAlone(filterState, 'awaiting')}
               testId="quotes-signature-card"
             />
           )}
@@ -383,8 +386,8 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
               label={t('quotes.page.stats.drafts')}
               value={totals.draftCount}
               hint={t('quotes.page.stats.notYetSent')}
-              onClick={() => filterState.setFilter(withStatus(filterState.held ? null : filterState.filter, 'draft'))}
-              active={activeStatus === 'draft'}
+              onClick={() => showStatus('draft')}
+              active={showsStatusAlone(filterState, 'draft')}
               testId="quotes-drafts-card"
             />
           )}

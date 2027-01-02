@@ -1,5 +1,5 @@
 import '@/lib/i18n';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({ fetchWithAuth: vi.fn(), showToast: vi.fn(), scope: 'partner' }));
@@ -13,6 +13,7 @@ vi.mock('@/lib/authScope', () => ({ getJwtClaims: () => ({ scope: mocks.scope, o
 vi.mock('@/components/shared/Toast', () => ({ showToast: mocks.showToast }));
 
 import AccessReviewPage from './AccessReviewPage';
+import { leavingAsks } from '@/__tests__/leavingAsks';
 
 const USERS = [
   { id: 'u-me', name: 'Me Admin', email: 'me@example.test' },
@@ -71,6 +72,21 @@ describe('creating an access review', () => {
     await waitFor(() => expect(posted('/access-reviews')).toHaveLength(1));
     expect(JSON.parse(posted('/access-reviews')[0][1].body)).toEqual({ name: 'Q1', description: '', reviewerId: 'u-b' });
     await waitFor(() => expect(posted('/access-reviews/rev-2/notify')).toHaveLength(1));
+  });
+
+  it('asks when the page is left with a review that is not created, and not any more while the list is read again', async () => {
+    await openReviewerStep();
+    expect(leavingAsks()).toBe(true);
+    let list = () => {};
+    await create();
+    answers['GET /access-reviews'] = () => new Promise<Response>((done) => { list = () => done(json({ data: [REVIEW] })); }) as unknown as Response;
+    await waitFor(() => expect(mocks.showToast).toHaveBeenCalledWith({ type: 'success', message: 'Access review created' }));
+    expect(leavingAsks()).toBe(false);
+    // The page takes the next review meanwhile.
+    fireEvent.click(screen.getByRole('button', { name: 'New Review' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByLabelText('Review Name')).toBeNull();
+    await act(async () => list());
   });
 
   it('sends no reviewer and no e-mail when you review it yourself', async () => {

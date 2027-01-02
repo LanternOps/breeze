@@ -11,6 +11,7 @@ import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
 import { formatNumber } from "@/lib/i18n/format";
 import { formatDate } from "@/lib/dateTimeFormat";
+import { CHIP_TONE } from "../shared/chipTones";
 import { replaceUrl } from "../../lib/replaceUrl";
 import { useHashState } from "../../lib/useHashState";
 import { fetchWithAuth } from "../../stores/auth";
@@ -89,32 +90,32 @@ export const statusConfig: Record<
 > = {
   pending: {
     labelKey: "common:states.pending",
-    color: "bg-yellow-500/20 text-yellow-700 border-yellow-500/40",
+    color: CHIP_TONE.warning,
     icon: PlayCircle,
   },
   in_progress: {
     labelKey: "policies:software.deploymentList.inProgress",
-    color: "bg-blue-500/20 text-blue-700 border-blue-500/40",
+    color: CHIP_TONE.info,
     icon: PlayCircle,
   },
   completed: {
     labelKey: "policies:software.deploymentList.completed",
-    color: "bg-emerald-500/20 text-emerald-700 border-emerald-500/40",
+    color: CHIP_TONE.success,
     icon: CheckCircle,
   },
   completed_with_errors: {
     labelKey: "policies:software.deploymentList.completedWithErrors",
-    color: "bg-amber-500/20 text-amber-700 border-amber-500/40",
+    color: CHIP_TONE.warning,
     icon: AlertTriangle,
   },
   failed: {
     labelKey: "policies:software.deploymentList.failed",
-    color: "bg-red-500/20 text-red-700 border-red-500/40",
+    color: CHIP_TONE.danger,
     icon: AlertTriangle,
   },
   cancelled: {
     labelKey: "policies:software.deploymentList.canceled",
-    color: "bg-slate-500/20 text-slate-700 border-slate-500/40",
+    color: CHIP_TONE.neutral,
     icon: XCircle,
   },
 };
@@ -569,7 +570,7 @@ export default function DeploymentList({
                             )}
                             {item.softwarePolicyId && (
                               <span
-                                className="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary"
+                                className="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/15 px-2 py-0.5 text-xs font-medium text-primary-ink"
                                 title={i18n.t(
                                   "policies:software.deploymentList.policyOwnedTooltip",
                                 )}
@@ -651,7 +652,7 @@ export default function DeploymentList({
                                 event.stopPropagation();
                                 setCancelItem(item);
                               }}
-                              className="inline-flex h-8 items-center justify-center rounded-md border px-3 text-xs font-medium text-destructive hover:bg-destructive/10 disabled:opacity-50"
+                              className="inline-flex h-8 items-center justify-center rounded-md border px-3 text-xs font-medium text-destructive-ink hover:bg-destructive/10 disabled:opacity-50"
                             >
                               {i18n.t("common:actions.cancel")}
                             </button>

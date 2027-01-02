@@ -10,12 +10,15 @@ import {
   ProposalAcknowledgeRequirement, ProposalDevices, ProposalExpiry, ProposalField, ProposalFindings, ProposalLanguage, ProposalLinksInNewTab, ProposalNoReview,
   ProposalRisk, ProposalRunFacts, ProposalRunState, ProposalSavedScript, ProposalScanHits, ProposalVerdict, readProposalReview, useProposalStatusLabel,
 } from '../scripts/ScriptProposalParts';
+import { scriptPatternName } from '../scripts/scriptPatternText';
 import SaveProposalToLibraryDialog from './SaveProposalToLibraryDialog';
 
 const COLLAPSE_AFTER_LINES = 40;
 
 export interface ScriptProposalApprovalCardProps {
   proposalId: string;
+  /** What is decided, for the names of Approve and Reject on a page with more than one request. */
+  requestTitle?: string;
   /** Called with the acknowledged STRICT descriptions. The PARENT owns the
    *  approve call, because the approve endpoint differs per surface
    *  (AiApprovalDialog decides an intent, the inbox decides an approval row). */
@@ -89,13 +92,14 @@ export default function ScriptProposalApprovalCard(props: ScriptProposalApproval
 
 function ProposalCard({
   proposalId,
+  requestTitle,
   onApprove,
   onReject,
   readOnly = false,
   onChanged,
   onDismissError,
 }: ScriptProposalApprovalCardProps) {
-  const { t } = useTranslation(['ai', 'approvals', 'common']);
+  const { t } = useTranslation(['ai', 'approvals', 'common', 'scripts']);
   const { data, loading, error, errorStatus, reload } = useScriptProposal(proposalId);
   const statusLabel = useProposalStatusLabel();
   const [acked, setAcked] = useState<Set<string>>(new Set());
@@ -203,6 +207,9 @@ function ProposalCard({
   const canOverrideSave = reviewFailed && data.viewer.canOverrideSave;
   const overrideBlockedByStrict = strictHits.length > 0 && (!allAcked || !data.viewer.canAcknowledge);
 
+  // The request after the visible word, which two languages write otherwise than the buttons of the inbox.
+  const named = (word: string) => <span>{word}{requestTitle && <span className="sr-only">, {requestTitle}</span>}</span>;
+
   return (
     <ProposalLinksInNewTab>
     <section data-testid="script-proposal-card" className="rounded-lg border border-border p-4">
@@ -284,7 +291,7 @@ function ProposalCard({
                   })
                 }
               />
-              <span>{hit}</span>
+              <span>{scriptPatternName(t, hit)}</span>
             </label>
           ))}
           {!allAcked && data.viewer.canAcknowledge && (
@@ -399,7 +406,7 @@ function ProposalCard({
             onClick={() => onApprove?.(strictHits.filter((h) => acked.has(h)))}
             className="flex items-center gap-1.5 rounded-md bg-green-600 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-green-500 disabled:opacity-50"
           >
-            {t('ai:aiApprovalDialog.approve')}
+            {named(t('ai:aiApprovalDialog.approve'))}
           </button>
           <button
             type="button"
@@ -415,7 +422,7 @@ function ProposalCard({
             onClick={() => onReject?.()}
             className="flex items-center gap-1.5 rounded-md bg-gray-200 px-3 py-1.5 text-xs font-medium text-gray-700 transition-colors hover:bg-gray-300 dark:bg-gray-700 dark:text-gray-300 dark:hover:bg-gray-600"
           >
-            {t('ai:aiApprovalDialog.reject')}
+            {named(t('ai:aiApprovalDialog.reject'))}
           </button>
         </div>
       )}

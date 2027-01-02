@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { i18n, loadLocale } from '@/lib/i18n';
 import LogSearch from './LogSearch';
 import { fetchWithAuth } from '../../stores/auth';
-import { tableScreen } from '../history/tableScreen.testUtils';
+import { tableScreen } from '../shared/history/tableScreen.testUtils';
 
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn(), useAuthStore: (select: (s: unknown) => unknown) => select({ tokens: { accessToken: `x.${btoa(JSON.stringify({ scope: 'partner' }))}.x` } }) }));
 const session = vi.hoisted(() => ({ denied: [] as string[] }));

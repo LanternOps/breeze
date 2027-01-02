@@ -84,7 +84,7 @@ export default function OrgSecuritySettings({ orgId, security, mtls, onDirty, on
   const [mtlsError, setMtlsError] = useState<string>();
   const [mtlsSuccess, setMtlsSuccess] = useState(false);
 
-  const handleSave = () => form.save((changes) => onSave?.({
+  const store = () => form.save((changes) => onSave?.({
     // The partner can lock a field after it was edited here; sent along, it
     // would get the whole save refused.
     ...Object.fromEntries(Object.entries(changes).filter(([field]) => !isLocked(field))),
@@ -93,8 +93,20 @@ export default function OrgSecuritySettings({ orgId, security, mtls, onDirty, on
       ? { sessionTimeout: changes.sessionTimeout < 1 ? null : Math.min(SESSION_TIMEOUT_MAX_MINUTES, changes.sessionTimeout) }
       : {}),
   }));
+  const [saving, setSaving] = useState(false);
+  const saveOff = !form.hasEdits || saving;
+  const handleSave = async () => {
+    if (saveOff) return;
+    setSaving(true);
+    try {
+      await store();
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const handleMtlsSave = async () => {
+    if (mtlsSaving) return;
     setMtlsSaving(true);
     onMtlsSaving?.();
     setMtlsError(undefined);
@@ -138,8 +150,9 @@ export default function OrgSecuritySettings({ orgId, security, mtls, onDirty, on
         <button
           type="button"
           onClick={() => void handleSave()}
-          disabled={!form.hasEdits}
-          className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+          // Not `disabled`, which would drop the focus once it has saved.
+          aria-disabled={saveOff || undefined}
+          className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
         >
           <Save className="h-4 w-4" />
           {t('orgSecuritySettings.actions.save')}
@@ -154,8 +167,9 @@ export default function OrgSecuritySettings({ orgId, security, mtls, onDirty, on
           </div>
           <div className="grid gap-4 md:grid-cols-3">
             <div className="space-y-2">
-              <label className="text-sm font-medium">{t('orgSecuritySettings.password.minLength')}</label>
+              <label htmlFor="org-security-min-length" className="text-sm font-medium">{t('orgSecuritySettings.password.minLength')}</label>
               <input
+                id="org-security-min-length"
                 {...limitInput(shown.minLength, next => ({ minLength: next }))}
                 min={8}
                 max={32}
@@ -167,8 +181,9 @@ export default function OrgSecuritySettings({ orgId, security, mtls, onDirty, on
               )}
             </div>
             <div className="space-y-2">
-              <label className="text-sm font-medium">{t('orgSecuritySettings.password.complexity')}</label>
+              <label htmlFor="org-security-complexity" className="text-sm font-medium">{t('orgSecuritySettings.password.complexity')}</label>
               <select
+                id="org-security-complexity"
                 value={complexity ?? ''}
                 disabled={isLocked('complexity')}
                 onChange={event => {
@@ -186,8 +201,9 @@ export default function OrgSecuritySettings({ orgId, security, mtls, onDirty, on
               )}
             </div>
             <div className="space-y-2">
-              <label className="text-sm font-medium">{t('orgSecuritySettings.password.expirationDays')}</label>
+              <label htmlFor="org-security-expiration-days" className="text-sm font-medium">{t('orgSecuritySettings.password.expirationDays')}</label>
               <input
+                id="org-security-expiration-days"
                 {...limitInput(shown.expirationDays, next => ({ expirationDays: next }))}
                 min={30}
                 max={365}
@@ -265,8 +281,9 @@ export default function OrgSecuritySettings({ orgId, security, mtls, onDirty, on
           </div>
           <div className="grid gap-4 md:grid-cols-2">
             <div className="space-y-2">
-              <label className="text-sm font-medium">{t('orgSecuritySettings.sessions.timeout')}</label>
+              <label htmlFor="org-security-session-timeout" className="text-sm font-medium">{t('orgSecuritySettings.sessions.timeout')}</label>
               <input
+                id="org-security-session-timeout"
                 {...limitInput(sessionTimeout, next => ({ sessionTimeout: next }))}
                 min={15}
                 max={SESSION_TIMEOUT_MAX_MINUTES}
@@ -278,8 +295,9 @@ export default function OrgSecuritySettings({ orgId, security, mtls, onDirty, on
               )}
             </div>
             <div className="space-y-2">
-              <label className="text-sm font-medium">{t('orgSecuritySettings.sessions.maxSessions')}</label>
+              <label htmlFor="org-security-max-sessions" className="text-sm font-medium">{t('orgSecuritySettings.sessions.maxSessions')}</label>
               <input
+                id="org-security-max-sessions"
                 {...limitInput(shown.maxSessions, next => ({ maxSessions: next }))}
                 min={1}
                 max={10}
@@ -297,11 +315,13 @@ export default function OrgSecuritySettings({ orgId, security, mtls, onDirty, on
         </div>
 
         <div className="space-y-4 rounded-lg border bg-muted/40 p-4">
-          <div className="flex items-center gap-2 text-sm font-medium">
+          <label htmlFor="org-security-ip-allowlist" className="flex items-center gap-2 text-sm font-medium">
             <ShieldCheck className="h-4 w-4" />
             {t('orgSecuritySettings.ipAllowlist.title')}
-          </div>
+          </label>
           <textarea
+            id="org-security-ip-allowlist"
+            aria-describedby="org-security-ip-allowlist-help"
             value={ipAllowlist}
             disabled={isLocked('ipAllowlist')}
             onChange={event => {
@@ -314,7 +334,7 @@ export default function OrgSecuritySettings({ orgId, security, mtls, onDirty, on
           {isLocked('ipAllowlist') && (
             <span className="text-xs text-amber-600 dark:text-amber-400 italic">{t('orgSecuritySettings.managedByPartner')}</span>
           )}
-          <p className="text-xs text-muted-foreground">
+          <p id="org-security-ip-allowlist-help" className="text-xs text-muted-foreground">
             {t('orgSecuritySettings.ipAllowlist.description')}
           </p>
         </div>
@@ -327,6 +347,7 @@ export default function OrgSecuritySettings({ orgId, security, mtls, onDirty, on
 
       <PermissionFieldset allowed={mayChangeAgentRules} className="space-y-6">
       {/* mTLS Certificate Policy */}
+      <div>
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h3 className="text-base font-semibold">{t('orgSecuritySettings.mtls.title')}</h3>
@@ -336,26 +357,31 @@ export default function OrgSecuritySettings({ orgId, security, mtls, onDirty, on
         </div>
         <button
           type="button"
-          onClick={handleMtlsSave}
-          disabled={mtlsSaving}
-          className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:opacity-50"
+          onClick={() => void handleMtlsSave()}
+          aria-disabled={mtlsSaving || undefined}
+          className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:bg-primary/90 disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
         >
           <Save className="h-4 w-4" />
           {mtlsSaving ? t('common:states.saving') : t('orgSecuritySettings.mtls.actions.save')}
         </button>
       </div>
 
-      {mtlsError ? (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-          {mtlsError}
-        </div>
-      ) : null}
-
-      {mtlsSuccess ? (
-        <div className="rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">
-          {t('orgSecuritySettings.mtls.saved')}
-        </div>
-      ) : null}
+      {/* Both are there before their text, so that it is read out. */}
+      <div role="alert">
+        {mtlsError ? (
+          <div className="mt-6 rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+            {mtlsError}
+          </div>
+        ) : null}
+      </div>
+      <div role="status">
+        {mtlsSuccess ? (
+          <div className="mt-6 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">
+            {t('orgSecuritySettings.mtls.saved')}
+          </div>
+        ) : null}
+      </div>
+      </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
         <div className="space-y-4 rounded-lg border bg-muted/40 p-4">
@@ -364,8 +390,9 @@ export default function OrgSecuritySettings({ orgId, security, mtls, onDirty, on
             {t('orgSecuritySettings.mtls.lifetime.title')}
           </div>
           <div className="space-y-2">
-            <label className="text-sm font-medium">{t('orgSecuritySettings.mtls.lifetime.label')}</label>
+            <label htmlFor="org-security-cert-lifetime" className="text-sm font-medium">{t('orgSecuritySettings.mtls.lifetime.label')}</label>
             <input
+              id="org-security-cert-lifetime"
               type="number"
               min={1}
               max={365}
@@ -388,8 +415,9 @@ export default function OrgSecuritySettings({ orgId, security, mtls, onDirty, on
             {t('orgSecuritySettings.mtls.expiredPolicy.title')}
           </div>
           <div className="space-y-2">
-            <label className="text-sm font-medium">{t('orgSecuritySettings.mtls.expiredPolicy.label')}</label>
+            <label htmlFor="org-security-expired-policy" className="text-sm font-medium">{t('orgSecuritySettings.mtls.expiredPolicy.label')}</label>
             <select
+              id="org-security-expired-policy"
               value={expiredCertPolicy}
               onChange={event => {
                 setExpiredCertPolicy(event.target.value as 'auto_reissue' | 'quarantine');

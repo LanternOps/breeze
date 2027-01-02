@@ -6,5 +6,23 @@
     "unpublishedNote": "Veröffentlichen Sie Ihre Seite, um den Export zu aktivieren.",
     "failed": "Der Export konnte nicht heruntergeladen werden. Bitte erneut versuchen.",
     "publishedOnlyNote": "Exportiert, was Ihre öffentliche Seite zeigt."
-  }
+  },
+  "conflict": {
+    "title": "„{{field}}“ wurde inzwischen an anderer Stelle geändert. Wählen Sie, welcher Wert bleiben soll.",
+    "saved": "Jetzt gespeichert",
+    "own": "Ihre Eingabe",
+    "useSaved": "Gespeicherten Wert übernehmen",
+    "keepMine": "Meine Eingabe behalten",
+    "takenOver": "Inzwischen an anderer Stelle geändert und hier aktualisiert: {{fields}}.",
+    "empty": "Leer",
+    "unread": "Die Seite wurde inzwischen geändert und konnte nicht erneut gelesen werden. Es wurde nichts gespeichert, Ihr Text bleibt erhalten. Speichern Sie gleich noch einmal.",
+    "changedAgain": "Die Seite wurde während des Speicherns noch einmal geändert. Es wurde nichts gespeichert, Ihr Text bleibt erhalten. Speichern Sie erneut.",
+    "switchSetBack": "Diese Einstellung wurde inzwischen an anderer Stelle geändert, daher wurde Ihr Schalter zurückgesetzt. Prüfen Sie den aktuellen Stand und schalten Sie erneut.",
+    "declarationChanged": "Diese Erklärung wurde inzwischen an anderer Stelle geändert und nicht zurückgezogen. Prüfen Sie zuerst die aktuelle.",
+    "switchUnread": "Die Seite wurde inzwischen geändert und konnte nicht erneut gelesen werden, daher wurde Ihr Schalter zurückgesetzt. Versuchen Sie es gleich noch einmal.",
+    "switchChangedAgain": "Die Seite wurde noch einmal geändert, während Ihr Schalter gespeichert wurde, daher wurde er zurückgesetzt. Schalten Sie erneut.",
+    "pageChanged": "Die Seite wurde inzwischen an anderer Stelle geändert, daher wurde nichts gespeichert. Prüfen Sie den aktuellen Stand und versuchen Sie es erneut.",
+    "notSavedAway": "{{section}}: nicht gespeichert. Die Seite des Vertrauenszentrums wurde inzwischen an anderer Stelle geändert. Öffnen Sie das Vertrauenszentrum und geben Sie Ihre Änderung erneut ein."
+  },
+  "rereadFailed": "Die Seite konnte nicht erneut gelesen werden. Die Anzeige kann veraltet sein; Ihr nicht gespeicherter Text bleibt erhalten."
 }

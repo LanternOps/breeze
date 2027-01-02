@@ -110,4 +110,21 @@ describe('SnapshotPanels', () => {
     expect(banner.className).toMatch(/dark:text-amber-\d{3}/);
     expect(banner.className).toMatch(/dark:bg-amber-\d{3}/);
   });
+
+  it('gives every path that can be cut short its full text as a title', () => {
+    const path = 'C:\\Users\\example\\AppData\\Local\\Packages\\Example\\LocalCache\\archive.dat';
+    render(
+      <SnapshotPanels
+        snapshot={snapshot({
+          scanPath: path,
+          topLargestFiles: [{ path, sizeBytes: 2 }],
+          topLargestDirectories: [{ path, sizeBytes: 2 }],
+        })}
+        thresholdEvents={[{ ...events[0]!, path }]}
+      />,
+    );
+    const shown = screen.getAllByText(path);
+    expect(shown).toHaveLength(4);
+    for (const element of shown) expect(element).toHaveAttribute('title', path);
+  });
 });

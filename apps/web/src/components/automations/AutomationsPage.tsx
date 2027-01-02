@@ -350,9 +350,7 @@ export default function AutomationsPage() {
     if (flowsOn) void fetchConversions();
   }, [flowsOn, fetchConversions]);
 
-  const handleEdit = (automation: Automation) => {
-    void navigateTo(`/jobs/${automation.id}`);
-  };
+  const editHref = (automation: Automation) => `/jobs/${automation.id}`;
 
   const handleDelete = (automation: Automation) => {
     setSelectedAutomation(automation);
@@ -637,7 +635,7 @@ export default function AutomationsPage() {
         automations={automations}
         read={read}
         onReadAgain={() => void fetchAutomations()}
-        onEdit={canWrite ? handleEdit : undefined}
+        editHref={canWrite ? editHref : undefined}
         onDelete={canWrite ? handleDelete : undefined}
         onRun={canWrite ? askRun : undefined}
         running={running}

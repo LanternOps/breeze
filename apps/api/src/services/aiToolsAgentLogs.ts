@@ -10,7 +10,7 @@
 import { keysetEnvelope, keysetParamSchema, keysetWhereCondition, readKeysetArgs } from './aiToolPagination';
 import { db } from '../db';
 import { agentLogs, devices } from '../db/schema';
-import { and, eq, gte, lte, ilike, notIlike, inArray, desc, sql, type SQL } from 'drizzle-orm';
+import { and, eq, gte, lte, ilike, inArray, desc, not, or, sql, type SQL } from 'drizzle-orm';
 import { escapeLike } from '../utils/sql';
 import type { AuthContext } from '../middleware/auth';
 import type { AiTool } from './aiTools';
@@ -173,8 +173,10 @@ export async function buildAgentLogConditions(
   if (filters.startTime) conditions.push(gte(agentLogs.timestamp, new Date(filters.startTime)));
   if (filters.endTime) conditions.push(lte(agentLogs.timestamp, new Date(filters.endTime)));
   if (filters.message) conditions.push(ilike(agentLogs.message, `%${escapeLike(filters.message)}%`));
-  if (filters.source === 'watchdog') conditions.push(ilike(agentLogs.component, 'watchdog.%'));
-  if (filters.source === 'agent') conditions.push(notIlike(agentLogs.component, 'watchdog.%'));
+  // The watchdog names itself `watchdog`, its parts `watchdog.<part>`.
+  const fromWatchdog = or(ilike(agentLogs.component, 'watchdog'), ilike(agentLogs.component, 'watchdog.%'))!;
+  if (filters.source === 'watchdog') conditions.push(fromWatchdog);
+  if (filters.source === 'agent') conditions.push(not(fromWatchdog));
 
   return conditions;
 }

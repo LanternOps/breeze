@@ -245,13 +245,16 @@ export default function UserDevicesPage({ userId }: UserDevicesPageProps) {
           <ul className="divide-y">
             {devices.map((device) => {
               const isActive = device.status === 'active';
+              const title = deviceTitle(device, t('admin.userDevicesPage.unknownDevice'));
+              // Two phones of one model have one title.
+              const sameTitle = devices.some((d) => d !== device && deviceTitle(d, t('admin.userDevicesPage.unknownDevice')) === title);
               return (
                 <li key={device.id} className="p-4 sm:p-5">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="space-y-1">
                       <div className="flex items-center gap-2">
                         <Smartphone className="h-4 w-4 text-muted-foreground" aria-hidden />
-                        <span className="font-medium">{deviceTitle(device, t('admin.userDevicesPage.unknownDevice'))}</span>
+                        <span className="font-medium">{title}</span>
                         {isActive ? (
                           <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">
                             {t('admin.userDevicesPage.status.active')}
@@ -298,6 +301,7 @@ export default function UserDevicesPage({ userId }: UserDevicesPageProps) {
                           clearError();
                           setBlocking(device);
                         }}
+                        aria-label={t('admin.userDevicesPage.blockNamedDevice', { name: sameTitle ? `${title} (${device.deviceId})` : title })}
                         className="inline-flex h-9 items-center justify-center rounded-md border border-destructive/40 px-3 text-sm font-medium text-destructive transition hover:bg-destructive/10"
                       >
                         {t('admin.userDevicesPage.blockThisDevice')}

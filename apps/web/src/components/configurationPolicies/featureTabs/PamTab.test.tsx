@@ -97,3 +97,13 @@ describe('PamTab', () => {
     expect(call[1].featurePolicyId).toBeNull();
   });
 });
+
+describe('PamTab: names', () => {
+  it('draws a switch with a name and a state', () => {
+    render(<PamTab {...baseProps} />);
+    const toggle = screen.getByRole('switch', { name: 'Capture Windows UAC elevation prompts' });
+    expect(toggle).not.toBeChecked();
+    fireEvent.click(toggle);
+    expect(toggle).toBeChecked();
+  });
+});

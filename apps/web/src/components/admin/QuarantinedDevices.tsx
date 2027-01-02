@@ -8,6 +8,7 @@ import { formatDateTime } from '@/lib/dateTimeFormat';
 // would otherwise render raw keys (and mismatch the SSR markup).
 import '../../lib/i18n';
 import { ENABLE_ENDPOINT_MESSAGING } from '@/lib/featureFlags';
+import { useOrgStore } from '@/stores/orgStore';
 import { showToast } from '../shared/Toast';
 import type { ActionTargets, ListColumn } from '../shared/list/types';
 import type { DeviceRow } from '../../lib/deviceList/types';
@@ -42,6 +43,8 @@ const AGENT_ID_COLUMN_ID = 'quarantine.agentId';
 
 /** Columns the page shows until the account chooses its own. */
 const QUARANTINED_DEFAULT_COLUMNS = ['hostname', AGENT_ID_COLUMN_ID, 'os', QUARANTINED_AT_COLUMN_ID, QUARANTINE_REASON_COLUMN_ID] as const;
+/** The same for a person with several organizations: whose device it is, beside its name. */
+const SEVERAL_ORGS_DEFAULT_COLUMNS = ['hostname', 'organization', ...QUARANTINED_DEFAULT_COLUMNS.slice(1)] as const;
 
 function quarantineOf(row: DeviceRow): DeviceListQuarantineProjection | undefined {
   return row.projections?.quarantine as DeviceListQuarantineProjection | undefined;
@@ -90,6 +93,7 @@ export default function QuarantinedDevices() {
 function QuarantinedDeviceList({ refreshKey, onChanged }: { refreshKey: number; onChanged: () => void }) {
   const { t } = useTranslation('admin');
   const { approve, requestDeny, denyDialog } = useQuarantineActions(onChanged);
+  const severalOrgs = useOrgStore((state) => state.organizations.length > 1);
 
   const extraColumns = useMemo<ListColumn<DeviceRow>[]>(
     () => [
@@ -186,6 +190,8 @@ function QuarantinedDeviceList({ refreshKey, onChanged }: { refreshKey: number; 
   return (
     <>
       <DeviceListView
+        // The organizations can be read after the list is drawn, which keeps the defaults it began with.
+        key={severalOrgs ? 'several' : 'one'}
         listId={QUARANTINED_DEVICES_LIST_ID}
         label={t('admin.quarantinedDevices.title')}
         context={{ scope: 'all' }}
@@ -193,7 +199,7 @@ function QuarantinedDeviceList({ refreshKey, onChanged }: { refreshKey: number; 
         include={QUARANTINE_INCLUDE}
         defaultSort={QUARANTINED_DEFAULT_SORT}
         extraColumns={extraColumns}
-        defaultColumns={QUARANTINED_DEFAULT_COLUMNS}
+        defaultColumns={severalOrgs ? SEVERAL_ORGS_DEFAULT_COLUMNS : QUARANTINED_DEFAULT_COLUMNS}
         handlers={{}}
         rowSelection={false}
         quickFilters={NO_QUICK_FILTERS}

@@ -13,6 +13,7 @@ import { listRowSelection } from '../shared/list/rowSelection';
 import { SelectPageBox, SelectRowBox } from '../shared/list/SelectBoxes';
 import { useListFocus } from '../shared/list/useListFocus';
 import { useListSelection } from '../shared/list/useListSelection';
+import { CHIP_TONE } from '../shared/chipTones';
 import { StateRegion } from '../shared/states/StateRegion';
 import { loadErrorFromThrown } from '../shared/states/loadError';
 import { readBody } from '../shared/states/useRead';
@@ -43,12 +44,13 @@ import { replaceUrl } from '../../lib/replaceUrl';
 import { AwaitingApprovalChip, WriteOffHeldButton, isAwaitingApproval } from './HeldEntryControls';
 import { laborBreakdown } from './laborBreakdown';
 import UnapprovedEntries from './UnapprovedEntries';
-import { FRIENDLY, MAX_APPROVE, billedVsWorked, entryName, isSameEntry, useApproveEntries, useTechnicians, type TsEntry } from './timesheetShared';
+import { BillingByHandMark, FRIENDLY, MAX_APPROVE, billedVsWorked, entryName, isSameEntry, useApproveEntries, useTechnicians, type TsEntry } from './timesheetShared';
 import { CalendarDays, ClipboardCheck } from 'lucide-react';
 import { OverflowTabs } from '../shared/OverflowTabs';
 import { parseHashGrammar, writeHashKeys } from '../../lib/hashParams';
 import { usePageHistory } from '../../lib/usePageHistory';
-import { useUnsavedForms } from '../settings/unsavedForms';
+import { UnsavedFormsContext, useUnsavedForms } from '../settings/unsavedForms';
+import { useDiscardGuard } from '../settings/useDiscardGuard';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -167,8 +169,14 @@ const timesTyped = (edit: TimesEdit): boolean => {
 // ---------------------------------------------------------------------------
 
 type TimesheetView = 'week' | 'unapproved';
+/** Names one week of one technician. */
+const viewKeyOf = (week: string, tech: string | null) => `${week}|${tech ?? ''}`;
+
 const viewFromHash = (hash: string): TimesheetView =>
   parseHashGrammar(hash, []).params.view?.[0] === 'unapproved' ? 'unapproved' : 'week';
+
+/** Closes the entry being changed, and with `closesLog` (the default) Log time too. */
+type LeaveEntry = (change: () => void, closesLog?: boolean) => void;
 
 /** The frame: the views of the timesheet, one of which is on screen. */
 export default function TimesheetPage() {
@@ -251,6 +259,8 @@ function WeekTimesheet({ active }: { active: boolean }) {
     [canLogTime],
   );
   const [logOpen, setLogOpen] = useState(false);
+  // Whether something is typed in the Log time form.
+  const [logTyped, setLogTyped] = useState(false);
   // The day an entry was just logged on: marked, and brought into view once its
   // week has been read.
   const [loggedDay, setLoggedDay] = useState<string | null>(null);
@@ -267,7 +277,7 @@ function WeekTimesheet({ active }: { active: boolean }) {
   // #14909: the sheet, its ticks, an open edit and an open delete confirm
   // (#8133) belong to one week and technician. Dropped during render, not in an
   // effect, so no frame shows them under the heading of another choice.
-  const viewKey = `${week}|${tech ?? ''}`;
+  const viewKey = viewKeyOf(week, tech);
   const [shownView, setShownView] = useState(viewKey);
   if (shownView !== viewKey) {
     setShownView(viewKey);
@@ -277,6 +287,13 @@ function WeekTimesheet({ active }: { active: boolean }) {
     setLoading(true);
     setLoadError(false);
     setDenied(false);
+  }
+  // Leaving the view was asked about, so what is typed in Log time goes with it.
+  // Only a move to the day of its own entry (`showEntryDay`) keeps the form.
+  const [logView, setLogView] = useState(viewKey);
+  if (logView !== viewKey) {
+    setLogView(viewKey);
+    if (logTyped) setLogOpen(false);
   }
   const selection = useListSelection<TsEntry>({
     getRowId: entryId,
@@ -404,8 +421,13 @@ function WeekTimesheet({ active }: { active: boolean }) {
     scrollWithinNearest(el, { block: 'center' });
   }, [sheet, linkedEntry]);
 
+  // Whether an entry on screen is being changed.
+  const editDirtyRef = useRef(false);
+  const logTypedRef = useRef(false);
+  // The entry whose change is being sent.
+  const savingEdit = useRef<string | null>(null);
   // The latest `leaveEntry` (below): an answer calls it long after its render.
-  const leaveEntryRef = useRef<(change: () => void) => void>((change) => change());
+  const leaveEntryRef = useRef<LeaveEntry>((change) => change());
 
   // Show the week and day an entry stands on. Not when the person has moved on
   // to somebody else's sheet meanwhile.
@@ -424,13 +446,27 @@ function WeekTimesheet({ active }: { active: boolean }) {
       show();
       void loadSheet(now.week, now.tech);
     } else {
-      leaveEntryRef.current(() => {
+      // Not away from an entry that is being changed: the message says where to
+      // look. While that change is being sent, the move waits for its answer.
+      if (editDirtyRef.current && savingEdit.current !== editingRef.current) return;
+      const go = () => {
         show();
         setWeek(entryWeek);
+        setLogView(viewKeyOf(entryWeek, now.tech));
         writeHash(entryWeek, now.tech);
-      });
+      };
+      // What was just saved is still "typed" until the next render: no question.
+      if (editDirtyRef.current) leaveEntryRef.current(go, false); else go();
     }
   }, [isMine, loadSheet]);
+
+  // The sheet stays with an entry that is being changed: say where the new one is.
+  const loggedElsewhere = ({ startedAt }: LoggedTime): string | undefined => {
+    const day = timesheetDayOf(startedAt);
+    const entryWeek = timesheetWeekOf(day);
+    if (!editDirtyRef.current || entryWeek === viewRef.current.week) return undefined;
+    return t('longTail.time.TimesheetPage.toasts.timeLoggedIn', { day: dayLabel(day), week: weekName(entryWeek) });
+  };
 
   // Navigation helpers
   const leaveLoggedDay = () => { setLoggedDay(null); dayToShow.current = null; setLinkedEntry(null); };
@@ -491,36 +527,50 @@ function WeekTimesheet({ active }: { active: boolean }) {
   const openedForm = useRef(editForm);
   const editDirty = editingId !== null && (JSON.stringify(editForm) !== JSON.stringify(openedForm.current)
     || (timesEdit?.entryId === editingId && timesTyped(timesEdit)));
+  editDirtyRef.current = editDirty;
+  logTypedRef.current = logTyped;
   // Another week or technician closes the form, whether a control or the
   // address (Open in week, Back) asks for it: asked first.
   const { register: registerForm, leaveView, leaveViewDialog } = useUnsavedForms({
     view: viewKey,
     viewOf: (hash) => {
       const next = parseHash(hash);
-      return `${next.week}|${next.tech ?? tech ?? ''}`;
+      return viewKeyOf(next.week, next.tech ?? tech);
     },
   });
   useEffect(() => { registerForm('entry', editDirty); }, [registerForm, editDirty]);
-  // The entry whose change is being sent.
-  const savingEdit = useRef<string | null>(null);
+  // Log time is the only form below that signs on itself.
+  const registerLog = useCallback((id: string, dirty: boolean) => { registerForm(id, dirty); setLogTyped(dirty); }, [registerForm]);
+  // Closing it loses nothing of an entry that is being changed, so it asks for itself only.
+  const { requestClose: closeLog, discardDialog: closeLogDialog } = useDiscardGuard({ dirty: logTyped, onClose: () => setLogOpen(false) });
   const [saving, setSaving] = useState(false);
   // What the person asked for while the form's own change was being sent. That
   // change is not lost, so nothing is asked; but it may be refused, so the form
   // stays until the answer is there.
-  const afterSave = useRef<{ week: string; tech: string | null; change: () => void } | null>(null);
+  // `closesLog`: text typed in Log time since then is asked about before the move.
+  const afterSave = useRef<{ week: string; tech: string | null; change: () => void; closesLog: boolean } | null>(null);
   const [moveWaiting, setMoveWaiting] = useState(false);
   // Going anywhere else is a later wish: coming back does not bring the move back.
   useEffect(() => () => {
     afterSave.current = null;
     setMoveWaiting(false);
   }, [active, viewKey]);
-  const leaveEntry = (change: () => void) => {
-    if (editDirty && savingEdit.current !== null && savingEdit.current === editingId) {
-      afterSave.current = { week, tech, change };
-      setMoveWaiting(true);
-    } else {
-      leaveView(change);
+  const leaveEntry: LeaveEntry = (change, closesLog = true) => {
+    const losesLog = closesLog && logTyped;
+    if (!editDirty || savingEdit.current === null || savingEdit.current !== editingId) {
+      if (editDirty || losesLog) leaveView(change); else change();
+      return;
     }
+    const waitForAnswer = () => {
+      if (savingEdit.current !== null) {
+        afterSave.current = { week, tech, change, closesLog: closesLog && !losesLog };
+        setMoveWaiting(true);
+      } else if (!editDirtyRef.current) {
+        change();
+      }
+      // Refused while the question stood: the entry keeps its text.
+    };
+    if (losesLog) leaveView(waitForAnswer); else waitForAnswer();
   };
   leaveEntryRef.current = leaveEntry;
   const startEdit = useCallback((entry: TsEntry) => {
@@ -666,8 +716,9 @@ function WeekTimesheet({ active }: { active: boolean }) {
       const now = viewRef.current;
       if (isSaved && asked && onPage.current && asked.week === now.week && asked.tech === now.tech) {
         // Another form may have been opened meanwhile, with text of its own.
-        if (editingRef.current === null || editingRef.current === entry.id) asked.change();
-        else leaveEntryRef.current(asked.change);
+        const isOtherForm = editingRef.current !== null && editingRef.current !== entry.id;
+        if (isOtherForm || (asked.closesLog && logTypedRef.current)) leaveEntryRef.current(asked.change, asked.closesLog);
+        else asked.change();
       }
     }
   }, [editForm, timesEdit, canEditTimes, week, tech, loadSheet, canManageBilling, friendly, t]);
@@ -717,9 +768,10 @@ function WeekTimesheet({ active }: { active: boolean }) {
   return (
     <>
     {leaveViewDialog}
+    {closeLogDialog}
     <div className={active ? 'flex flex-col gap-4' : 'hidden'} data-testid="timesheet-week">
       <div className="flex flex-wrap items-center gap-2">
-        <StateRegion label={t('longTail.time.TimesheetPage.selectTechnician')} className="empty:hidden">
+        <StateRegion label={t('longTail.time.TimesheetPage.selectTechnician')} className="max-w-full empty:hidden">
         {usersFailed && (
           <ReadFailed message={t('longTail.time.TimesheetPage.techniciansFailed')} onRetry={loadUsers} testId="timesheet-technicians-failed" retryTestId="timesheet-technicians-retry" />
         )}
@@ -729,7 +781,7 @@ function WeekTimesheet({ active }: { active: boolean }) {
             onChange={(e) => handleTechChange(e.target.value)}
             aria-label={t('longTail.time.TimesheetPage.selectTechnician')}
             data-testid="timesheet-tech-select"
-            className="h-8 rounded-md border bg-background py-0 pl-2 pr-8 text-sm"
+            className="h-8 max-w-full rounded-md border bg-background py-0 pl-2 pr-8 text-sm"
           >
             <option value="">{t('longTail.time.TimesheetPage.myTimesheet')}</option>
             {users.map((u) => (
@@ -772,7 +824,7 @@ function WeekTimesheet({ active }: { active: boolean }) {
         {canLogTime && (
           <button
             type="button"
-            onClick={() => setLogOpen((open) => !open)}
+            onClick={() => (logOpen ? closeLog() : setLogOpen(true))}
             aria-expanded={logOpen}
             data-testid="timesheet-log-time"
             className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90"
@@ -784,12 +836,15 @@ function WeekTimesheet({ active }: { active: boolean }) {
 
       {canLogTime && logOpen && (
         <section className="w-full max-w-md rounded-lg border bg-card p-4" aria-label={t('tickets:ticketTimeBilling.logTime')} data-testid="timesheet-log-panel">
-          <TicketQuickTimeEntry
-            chooseTicket
-            testIdPrefix="timesheet-log"
-            onLogged={(logged, stillOpen) => { if (stillOpen) setLogOpen(false); showEntryDay(logged, true); }}
-            onNotKnown={(logged) => showEntryDay(logged, false)}
-          />
+          <UnsavedFormsContext.Provider value={registerLog}>
+            <TicketQuickTimeEntry
+              chooseTicket
+              testIdPrefix="timesheet-log"
+              onLogged={(logged, stillOpen) => { if (stillOpen) setLogOpen(false); showEntryDay(logged, true); }}
+              onNotKnown={(logged) => showEntryDay(logged, false)}
+              savedMessage={loggedElsewhere}
+            />
+          </UnsavedFormsContext.Provider>
         </section>
       )}
 
@@ -797,7 +852,7 @@ function WeekTimesheet({ active }: { active: boolean }) {
       {adminDenied && (
         <div
           data-testid="timesheet-admin-notice"
-          className="rounded-md border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800"
+          className={`rounded-md border px-4 py-2 text-sm ${CHIP_TONE.warning}`}
         >
           {t('longTail.time.TimesheetPage.adminNotice')}
         </div>
@@ -988,14 +1043,17 @@ function WeekTimesheet({ active }: { active: boolean }) {
                           </button>
                         </div>
                       ) : (
-                        // Normal row
+                        // Normal row. Below `lg` the ticket, organization and note have a full line beside the
+                        // tick, and the work type, marks, figures and actions follow on the next. From `lg` all
+                        // stand side by side: the work type gives way first, and the figures go to a line of
+                        // their own before the middle is narrower than its minimum.
                         <>
-                          <span className="w-32 shrink-0 break-words text-sm text-muted-foreground" data-testid={`timesheet-work-type-${entry.id}`}>
+                          <span className="order-2 max-w-full self-center break-words text-sm text-muted-foreground lg:order-none lg:max-w-32 lg:shrink-0 lg:grow-[99] lg:basis-20 lg:self-auto" data-testid={`timesheet-work-type-${entry.id}`}>
                             {entry.workType ? t('tickets:timesheet.workTypeOf', { name: entry.workType.name }) : t('tickets:workType.none')}
                           </span>
                           {canApprove && <SelectRowBox row={entry} id={entry.id} selection={entry.isApproved ? approvedTicks : openTicks} testId={`timesheet-select-${entry.id}`} />}
-                          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                            <div className="flex flex-wrap items-center gap-2">
+                          <div className="contents lg:flex lg:min-w-48 lg:flex-1 lg:flex-wrap lg:items-center lg:gap-2">
+                            <div className="order-1 flex min-w-0 flex-1 basis-[calc(100%-2.25rem)] flex-wrap items-center gap-2 lg:contents" data-testid={`timesheet-what-${entry.id}`}>
                               {entry.ticketId && (
                                 <EntityLink kind="ticket" id={entry.ticketId} name={[entry.ticketNumber, entry.ticketSubject].filter(Boolean).join(' ')} className="text-sm font-medium" />
                               )}
@@ -1003,33 +1061,34 @@ function WeekTimesheet({ active }: { active: boolean }) {
                                 <EntityLink kind="org" id={entry.orgId} name={entry.orgName} tone="muted" className="text-xs" />
                               )}
                               {entry.description ? (
-                                <span className="text-sm">{entry.description}</span>
+                                <span className="min-w-0 break-words text-sm">{entry.description}</span>
                               ) : (
                                 <span className="text-sm text-muted-foreground">{t('longTail.time.TimesheetPage.noDescription')}</span>
                               )}
-                              {sourceBadgeLabelKey(entry.source) && (
-                                <span
-                                  data-testid={`time-entry-source-${entry.id}`}
-                                  className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground"
-                                >
-                                  {t(/* i18n-dynamic */ sourceBadgeLabelKey(entry.source)!)}
-                                </span>
-                              )}
-                              {entry.isApproved && (
-                                <span
-                                  data-testid={`timesheet-approved-${entry.id}`}
-                                  className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-700"
-                                >
-                                  {t('longTail.time.TimesheetPage.approved')}
-                                </span>
-                              )}
-                              {isAwaitingApproval(entry) && <AwaitingApprovalChip entryId={entry.id} />}
-                              {!entry.isBillable && (
-                                <span className="text-xs text-muted-foreground">{t('longTail.time.TimesheetPage.nonBillable')}</span>
-                              )}
                             </div>
+                            {sourceBadgeLabelKey(entry.source) && (
+                              <span
+                                data-testid={`time-entry-source-${entry.id}`}
+                                className={`order-2 self-center rounded-full border px-2 py-0.5 text-xs lg:order-none ${CHIP_TONE.neutral}`}
+                              >
+                                {t(/* i18n-dynamic */ sourceBadgeLabelKey(entry.source)!)}
+                              </span>
+                            )}
+                            {entry.isApproved && (
+                              <span
+                                data-testid={`timesheet-approved-${entry.id}`}
+                                className={`order-2 self-center rounded-full border px-2 py-0.5 text-xs font-medium lg:order-none ${CHIP_TONE.success}`}
+                              >
+                                {t('longTail.time.TimesheetPage.approved')}
+                              </span>
+                            )}
+                            {isAwaitingApproval(entry) && <AwaitingApprovalChip entryId={entry.id} className="order-2 self-center lg:order-none" />}
+                            {!entry.isBillable && (
+                              <span className="order-2 self-center text-xs text-muted-foreground lg:order-none">{t('longTail.time.TimesheetPage.nonBillable')}</span>
+                            )}
+                            <BillingByHandMark entry={entry} className="order-2 self-center lg:order-none" />
                           </div>
-                          <div className="flex flex-wrap items-center gap-2">
+                          <div className="order-3 flex flex-wrap items-center gap-2 lg:order-none lg:ml-auto lg:justify-end">
                             <BillingOutcome stamp={entry} testId={`timesheet-outcome-${entry.id}`} />
                             <span className="text-right text-sm tabular-nums text-muted-foreground">
                               {entry.endedAt ? formatMinutes(entry.durationMinutes) : t('longTail.time.TimesheetPage.running')}
@@ -1049,18 +1108,18 @@ function WeekTimesheet({ active }: { active: boolean }) {
                                 in "h × rate = amount"; a bare rate after the amount read as money. */}
                             <button
                               type="button"
-                              onClick={() => leaveEntry(() => startEdit(entry))}
+                              onClick={() => leaveEntry(() => startEdit(entry), false)}
                               disabled={entry.isApproved && !canApprove}
                               title={entry.isApproved && !canApprove ? t('longTail.time.TimesheetPage.friendly.approvedImmutable') : undefined}
                               data-focus-first=""
                               data-testid={`timesheet-edit-${entry.id}`}
                               aria-label={t('longTail.time.TimesheetPage.editEntry', { entry: entryName(t, entry) })}
-                              className="rounded-md border px-2 py-1 text-xs hover:bg-muted disabled:opacity-50"
+                              className="rounded-md border px-2 py-1 text-xs hover:bg-muted disabled:opacity-50 max-lg:min-h-9 max-lg:px-3"
                             >
                               {t('common:actions.edit')}
                             </button>
                             {isAwaitingApproval(entry) && (
-                              <WriteOffHeldButton entryId={entry.id} onDone={() => void loadSheet(week, tech)} />
+                              <WriteOffHeldButton entry={entry} className="max-lg:min-h-9 max-lg:px-3" onDone={() => void loadSheet(week, tech)} />
                             )}
                             {canWriteTime && entry.billingStatus !== 'billed' && (
                               <button
@@ -1068,7 +1127,7 @@ function WeekTimesheet({ active }: { active: boolean }) {
                                 onClick={() => setPendingDelete(entry)}
                                 data-testid={`timesheet-delete-${entry.id}`}
                                 aria-label={t('longTail.time.TimesheetPage.deleteEntry', { entry: entryName(t, entry) })}
-                                className="rounded-md border px-2 py-1 text-xs text-destructive hover:bg-destructive/10"
+                                className="rounded-md border px-2 py-1 text-xs text-destructive hover:bg-destructive/10 max-lg:min-h-9 max-lg:px-3"
                               >
                                 {t('common:actions.delete')}
                               </button>

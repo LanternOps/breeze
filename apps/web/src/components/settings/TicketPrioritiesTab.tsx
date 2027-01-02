@@ -1,6 +1,7 @@
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
-import { useCallback, useEffect, useState } from 'react';
+import { useStableT } from '@/lib/i18n/useStableT';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { fetchWithAuth } from '../../stores/auth';
 import PermissionFieldset, { useMayChangeTicketSetup } from './PermissionFieldset';
 import { runAction, handleActionError } from '../../lib/runAction';
@@ -9,6 +10,8 @@ import { loginPathWithNext } from '../../lib/authScope';
 import { invalidateTicketConfig } from '../../lib/ticketConfigApi';
 import BusinessHoursCard from './BusinessHoursCard';
 import { parseSlaMinutes } from './slaMinutes';
+import ReadFailed from '../shared/ReadFailed';
+import { useListFocus } from '../shared/list/useListFocus';
 import { priorityConfig, type TicketPriority } from '../tickets/ticketConfig';
 import { useUnsavedForm } from './unsavedForms';
 
@@ -40,6 +43,8 @@ interface RowDraft {
 type DraftState = Record<TicketPriority, RowDraft>;
 
 const SLA_FIELDS = ['response', 'resolution'] as const;
+const FIELDS = ['label', ...SLA_FIELDS] as const;
+const LABEL_KEYS = { label: 'ticketPrioritiesTab.label', response: 'ticketPrioritiesTab.responseMin', resolution: 'ticketPrioritiesTab.resolutionMin' } as const;
 const slaFieldId = (p: TicketPriority, field: (typeof SLA_FIELDS)[number]) => `priority-${field}-${p}`;
 
 const UNAUTHORIZED = () => void navigateTo(loginPathWithNext(), { replace: true });
@@ -80,18 +85,27 @@ const EMPTY_PRIORITIES: PrioritiesState = Object.fromEntries(
 
 export default function TicketPrioritiesTab() {
   const { t } = useTranslation('settings');
+  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const mayChange = useMayChangeTicketSetup();
   const [priorities, setPriorities] = useState<PrioritiesState>(EMPTY_PRIORITIES);
   const [draft, setDraft] = useState<DraftState>(buildDraft(EMPTY_PRIORITIES));
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(false);
+  // False until the first answer: a form that is on screen is not taken away.
+  const [everRead, setEverRead] = useState(false);
+  // Counts the reads that failed since the last good one: each is said anew.
+  const [error, setError] = useState(0);
   const [saving, setSaving] = useState(false);
   // Set by a refused Save; each field then clears its own reason as it is corrected.
   const [showInvalid, setShowInvalid] = useState(false);
 
+  // Retry goes with the answer it brings.
+  const root = useRef<HTMLDivElement>(null);
+  useListFocus(root, t('ticketPrioritiesTab.prioritiesAmpSLAs'));
+
+  // One read at a time: a second answer would replace what was typed after the first.
+  const reading = useRef(false);
   const load = useCallback(async () => {
-    setLoading(true);
-    setError(false);
+    if (reading.current) return;
+    reading.current = true;
     try {
       const res = await fetchWithAuth('/ticket-config');
       if (res.ok) {
@@ -101,13 +115,15 @@ export default function TicketPrioritiesTab() {
         const loadedDraft = buildDraft(loaded);
         setPriorities(loaded);
         setDraft(loadedDraft);
+        setEverRead(true);
+        setError(0);
       } else {
-        setError(true);
+        setError((was) => was + 1);
       }
     } catch {
-      setError(true);
+      setError((was) => was + 1);
     }
-    setLoading(false);
+    reading.current = false;
   }, []);
 
   useEffect(() => { void load(); }, [load]);
@@ -119,6 +135,7 @@ export default function TicketPrioritiesTab() {
   }, []);
 
   const save = useCallback(async () => {
+    if (saving) return;
     const payload = buildPayload(draft);
     if ('invalidField' in payload) {
       setShowInvalid(true);
@@ -134,41 +151,42 @@ export default function TicketPrioritiesTab() {
             method: 'PUT',
             body: JSON.stringify(payload),
           }),
-        errorFallback: t('ticketPrioritiesTab.couldnTSavePrioritiesAndSLAsRetry'),
-        successMessage: t('ticketPrioritiesTab.prioritiesAndSLAsSaved'),
+        errorFallback: stableT('ticketPrioritiesTab.couldnTSavePrioritiesAndSLAsRetry'),
+        successMessage: stableT('ticketPrioritiesTab.prioritiesAndSLAsSaved'),
         onUnauthorized: UNAUTHORIZED,
       });
       invalidateTicketConfig();
-      void load();
+      // The form holds all there is, so it is not read again: what was sent is
+      // now what is stored, and what was typed meanwhile stays.
+      const stored = buildDraft(payload.priorities);
+      setPriorities(payload.priorities);
+      setDraft((now) => Object.fromEntries(PRIORITY_ORDER.map((p) => {
+        const row = { ...now[p] };
+        for (const field of FIELDS) if (row[field] === draft[p][field]) row[field] = stored[p][field];
+        return [p, row];
+      })) as DraftState);
     } catch (err) {
-      handleActionError(err, "Couldn't save priorities and SLAs. Retry.");
+      handleActionError(err, stableT('ticketPrioritiesTab.couldnTSavePrioritiesAndSLAsRetry'));
     }
     setSaving(false);
-  }, [draft, load]);
+  }, [draft, saving]);
+
+  const nameOf = (p: TicketPriority, field: (typeof FIELDS)[number]) => `${priorityConfig[p].label} ${t(/* i18n-dynamic */ LABEL_KEYS[field])}`;
 
   return (
     <div className="max-w-3xl" data-testid="ticket-priorities-tab">
-      <div>
+      <div ref={root}>
         <h2 className="text-lg font-semibold">{t('ticketPrioritiesTab.prioritiesAmpSLAs')}</h2>
         <p className="mt-1 text-sm text-muted-foreground">
           {t('ticketPrioritiesTab.renameTicketPrioritiesAndSetTheDefaultResponseAndResolut')}</p>
-      </div>
 
       <div className="mt-6">
-        {loading ? (
+        {error > 0 && (
+          <ReadFailed variant="warning" message={<span key={error}>{t('ticketPrioritiesTab.prioritySettingsFailedToLoad')}</span>} onRetry={load} testId="ticket-priorities-error" retryTestId="ticket-priorities-retry" />
+        )}
+        {!everRead ? error === 0 && (
           <p className="text-center text-sm text-muted-foreground" data-testid="ticket-priorities-loading">
             {t('ticketPrioritiesTab.loading')}</p>
-        ) : error ? (
-          <p className="text-center text-sm text-muted-foreground" data-testid="ticket-priorities-error">
-            {t('ticketPrioritiesTab.prioritySettingsFailedToLoad')}{' '}
-            <button
-              type="button"
-              onClick={() => void load()}
-              className="underline hover:text-foreground"
-              data-testid="ticket-priorities-retry"
-            >
-              {t('ticketPrioritiesTab.retry')}</button>
-          </p>
         ) : (
           <PermissionFieldset allowed={mayChange}>
             <table className="w-full text-sm">
@@ -191,6 +209,7 @@ export default function TicketPrioritiesTab() {
                         onChange={(e) => updateRow(p, 'label', e.target.value)}
                         maxLength={40}
                         placeholder={priorityConfig[p].label}
+                        aria-label={nameOf(p, 'label')}
                         className="w-full rounded-md border bg-background px-2.5 py-1.5 text-sm"
                         data-testid={`priority-label-${p}`}
                       />
@@ -206,6 +225,7 @@ export default function TicketPrioritiesTab() {
                             value={draft[p][field]}
                             onChange={(e) => updateRow(p, field, e.target.value)}
                             placeholder={PRIORITY_SLA_PLACEHOLDER[p][field]}
+                            aria-label={nameOf(p, field)}
                             aria-invalid={invalid || undefined}
                             aria-describedby={invalid ? `${id}-error` : 'priority-sla-format'}
                             className={`w-full rounded-md border bg-background px-2.5 py-1.5 text-sm ${invalid ? 'border-destructive' : ''}`}
@@ -233,8 +253,8 @@ export default function TicketPrioritiesTab() {
               <button
                 type="button"
                 onClick={() => void save()}
-                disabled={saving}
-                className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
+                aria-disabled={saving}
+                className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                 data-testid="priorities-save"
               >
                 {saving ? t('ticketPrioritiesTab.saving') : t('ticketPrioritiesTab.save')}
@@ -242,6 +262,7 @@ export default function TicketPrioritiesTab() {
             </div>
           </PermissionFieldset>
         )}
+      </div>
       </div>
 
       <BusinessHoursCard />

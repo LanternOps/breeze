@@ -322,8 +322,8 @@ function mockPermanentDelete(...responses: Response[]) {
   });
 }
 
-/** Run `body` with only setTimeout faked, then flush the 5 s undo window. */
-async function withUndoWindow(body: () => void | Promise<void>, ms = 5000) {
+/** Run `body` with only setTimeout faked, then flush the 20 s undo window. */
+async function withUndoWindow(body: () => void | Promise<void>, ms = 20_000) {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   try {
     await body();
@@ -1196,7 +1196,7 @@ describe('Remove and Delete permanently for one device', () => {
   beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], shouldAdvanceTime: true }); });
   afterEach(async () => {
     // Whatever still waits ends inside its own test.
-    await wait(6000);
+    await wait(21_000);
     vi.useRealTimers();
     orgStoreState.organizations = [];
   });
@@ -1209,7 +1209,7 @@ describe('Remove and Delete permanently for one device', () => {
     expect(undoToasts()).toHaveLength(1);
     expect(messages().at(-1)).toBe('This device is already being removed. Use Undo to stop it.');
     act(() => undoToasts()[0]!.onUndo!());
-    await wait(6000);
+    await wait(21_000);
     expect(deleteCalls()).toHaveLength(0);
     expect(deviceActions.decommissionDevice).not.toHaveBeenCalled();
   });
@@ -1223,7 +1223,7 @@ describe('Remove and Delete permanently for one device', () => {
     expect(vi.mocked(deviceActions.bulkDecommissionDevices).mock.calls[0]![0]).toEqual([{ id: DEV_2, hostname: 'host-beta' }]);
     expect(messages()).toContain('host-alpha: This device is already being removed. Use Undo to stop it.');
     act(() => undoToasts()[0]!.onUndo!());
-    await wait(6000);
+    await wait(21_000);
     expect(deviceActions.decommissionDevice).not.toHaveBeenCalled();
   });
 
@@ -1233,7 +1233,7 @@ describe('Remove and Delete permanently for one device', () => {
     await mount(rows);
     await confirmed('permanent-delete', rows[0]!);
     await confirmed('permanent-delete', rows[1]!);
-    await wait(5000);
+    await wait(20_000);
     expect(deletedIds()).toEqual([DEV_1, DEV_2]);
     expect(screen.getByRole('dialog')).toHaveTextContent('host-alpha');
 
@@ -1256,7 +1256,7 @@ describe('Remove and Delete permanently for one device', () => {
     await mount([removed(alpha())]);
     await confirmed('permanent-delete', removed(alpha()));
     cleanup();
-    await wait(5000);
+    await wait(20_000);
     expect(deletedIds()).toEqual([DEV_1]);
     expect(toasts().at(-1)).toEqual({
       type: 'error',
@@ -1270,7 +1270,7 @@ describe('Remove and Delete permanently for one device', () => {
     await mount(rows);
     await confirmed('permanent-delete', rows[0]!);
     await confirmed('permanent-delete', rows[1]!);
-    await wait(5000);
+    await wait(20_000);
     vi.mocked(showToast).mockClear();
     cleanup();
     expect(messages()).toEqual(['Failed to delete host-beta. The uninstall command ran on the device but reported a failure.']);
@@ -1284,7 +1284,7 @@ describe('Remove and Delete permanently for one device', () => {
     expect(vi.mocked(deviceActions.decommissionDevice).mock.calls).toEqual([[DEV_1, { uninstallAgent: true, keepalive: true }]]);
     expect(deleteCalls()).toHaveLength(1);
     expect(deleteCalls()[0]![1]).toMatchObject({ keepalive: true });
-    await wait(6000);
+    await wait(21_000);
     expect(deviceActions.decommissionDevice).toHaveBeenCalledTimes(1);
     expect(deleteCalls()).toHaveLength(1);
   });
@@ -1305,7 +1305,7 @@ describe('Remove and Delete permanently for one device', () => {
     expect(screen.getByRole('dialog')).toHaveTextContent('Delete Front desk (pc-1, Org One) permanently?');
     await act(async () => { fireEvent.click(screen.getByTestId('confirm-device-action')); });
     expect(messages().at(-1)).toBe('Permanently deleting "Front desk (pc-1, Org One)"...');
-    await wait(5000);
+    await wait(20_000);
     expect(messages()).toContain('pc-1 (Org Two) has been removed');
     expect(screen.getByRole('dialog')).toHaveTextContent('Deleting Front desk (pc-1, Org One) now');
     await act(async () => { fireEvent.click(screen.getByTestId(FORCE)); });

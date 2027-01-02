@@ -1,3 +1,5 @@
+import { i18n } from '@/lib/i18n';
+
 /** Single source of truth for the provider set — the union and the type guard
  *  both derive from this, so adding a provider can't leave one of them stale. */
 export const INTEGRATION_PROVIDERS = ['huntress', 'sentinelone'] as const;
@@ -12,23 +14,21 @@ export interface ProviderBranding {
   websiteUrl?: string;
 }
 
-const BRANDING: Record<IntegrationProvider, ProviderBranding> = {
+const BRANDING: Record<IntegrationProvider, Omit<ProviderBranding, 'blurb'>> = {
   huntress: {
     label: 'Huntress',
-    blurb: 'Managed endpoint detection & response — installs the latest agent automatically.',
     setupHref: '/integrations#huntress',
     websiteUrl: 'https://www.huntress.com',
   },
   sentinelone: {
     label: 'SentinelOne',
-    blurb: 'Autonomous EDR agent deployed from your uploaded installer.',
     setupHref: '/integrations#sentinelone',
     websiteUrl: 'https://www.sentinelone.com',
   },
 };
 
 export function getProviderBranding(p: IntegrationProvider): ProviderBranding {
-  return BRANDING[p];
+  return { ...BRANDING[p], blurb: i18n.t(/* i18n-dynamic */ `policies:software.builtinPackageDetail.blurb.${p}`) };
 }
 
 export function isIntegrationProvider(v: unknown): v is IntegrationProvider {

@@ -156,7 +156,7 @@ describe('ApprovalsInbox — authenticator code after a second-factor refusal', 
     expect(screen.getByTestId('approval-error-approval-1')).toHaveTextContent(/authenticator app/i);
     expect(field).toHaveAttribute('autocomplete', 'one-time-code');
     // Nothing to send yet: the approve waits for a code.
-    expect(screen.getByTestId('approval-approve-approval-1')).toBeDisabled();
+    expect(screen.getByTestId('approval-approve-approval-1')).toHaveAttribute('aria-disabled', 'true');
 
     approveWith('123456');
 
@@ -352,7 +352,7 @@ describe('ApprovalsInbox — an account with no authenticator app', () => {
     const error = await screen.findByTestId('approval-error-approval-1');
     await waitFor(() => expect(error).toHaveTextContent(/set up an authenticator app/i));
     expect(screen.queryByTestId('approval-mfa-code-approval-1')).toBeNull();
-    expect(screen.getByTestId('approval-approve-approval-1')).not.toBeDisabled();
+    expect(screen.getByTestId('approval-approve-approval-1')).toHaveAttribute('aria-disabled', 'false');
   });
 
   it('a passkey-primary account the server says has no authenticator app: no field, says how to get one', async () => {

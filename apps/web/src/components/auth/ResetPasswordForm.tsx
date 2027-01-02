@@ -60,9 +60,16 @@ export default function ResetPasswordForm({
 
   return (
     <form
-      onSubmit={handleSubmit(async values => {
-        await onSubmit?.(values);
-      })}
+      onSubmit={(event) => {
+        // The button stays focusable while it waits, so Enter still gets here.
+        if (isLoading || isSubmitting) {
+          event.preventDefault();
+          return;
+        }
+        void handleSubmit(async values => {
+          await onSubmit?.(values);
+        })(event);
+      }}
       className="space-y-6 rounded-lg border bg-card p-6 shadow-xs"
       aria-describedby={errorMessage ? formErrId : undefined}
     >
@@ -116,9 +123,9 @@ export default function ResetPasswordForm({
 
       <button
         type="submit"
-        disabled={isLoading}
+        aria-disabled={isLoading || undefined}
         aria-busy={isLoading || undefined}
-        className="flex h-11 w-full items-center justify-center rounded-md bg-primary text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+        className="flex h-11 w-full items-center justify-center rounded-md bg-primary text-sm font-medium text-primary-foreground transition hover:opacity-90 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
       >
         {isLoading
           ? t('resetPassword.form.resetting', { defaultValue: 'Resetting password…' })

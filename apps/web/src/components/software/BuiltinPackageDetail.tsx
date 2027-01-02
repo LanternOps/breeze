@@ -36,7 +36,7 @@ export default function BuiltinPackageDetail({
   const disabled = readiness.status === "incomplete";
   const deployTitle =
     disabled && gap
-      ? `Resolve: ${gap.label}`
+      ? i18n.t("policies:software.builtinPackageDetail.resolveFirst", { step: gap.label })
       : i18n.t("policies:software.softwareCatalog.deploysToMappedOrganizationsOnly");
   return (
     <div className="space-y-5">
@@ -115,7 +115,7 @@ export default function BuiltinPackageDetail({
                 href={gap.fixHref}
                 className="mt-1 inline-flex items-center gap-1 text-xs font-medium underline"
               >
-                {gap.fixHref === "/integrations"
+                {gap.fixHref.startsWith("/integrations")
                   ? i18n.t(
                       "policies:software.builtinPackageDetail.openIntegrations",
                     )

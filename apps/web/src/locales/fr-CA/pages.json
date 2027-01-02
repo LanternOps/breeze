@@ -363,6 +363,10 @@
       "label": "Rechercher des paramètres",
       "placeholder": "Rechercher des paramètres…"
     },
+    "tabs": {
+      "heading": "À l’intérieur de ces pages",
+      "onPage": "Sur la page {{page}}"
+    },
     "noResults": "Aucun paramètre ne correspond à votre recherche.",
     "noResultsAi": "Aucun paramètre d’IA ne correspond à votre recherche.",
     "openAll": "Ouvrir tous les paramètres"

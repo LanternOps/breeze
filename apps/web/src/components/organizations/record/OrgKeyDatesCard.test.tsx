@@ -3,7 +3,7 @@
 process.env.TZ = 'America/Denver';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@/lib/i18n';
 import OrgKeyDatesCard from './OrgKeyDatesCard';
@@ -200,13 +200,13 @@ describe('OrgKeyDatesCard', () => {
     expect(JSON.parse(String(patch![1]!.body))).toMatchObject({ label: 'Cyber cover', kind: 'insurance_renewal' });
   });
 
-  it('deletes only after the inline two-step confirm, never on the first click', async () => {
+  it('deletes only after the question, never on the first click', async () => {
     const { orgFetch, calls } = fetchFor([keyDate()]);
     const windowConfirm = vi.spyOn(window, 'confirm');
     render(<OrgKeyDatesCard orgId={ORG_ID} orgFetch={orgFetch} />);
 
     await userEvent.click(await screen.findByTestId('key-date-delete-kd-1'));
-    // First click arms the confirm; nothing is sent yet.
+    // The first click asks; nothing is sent yet.
     expect(calls().some(([, init]) => init?.method === 'DELETE')).toBe(false);
     expect(screen.getByTestId('key-date-row-kd-1')).toBeTruthy();
 
@@ -218,13 +218,14 @@ describe('OrgKeyDatesCard', () => {
     windowConfirm.mockRestore();
   });
 
-  it('lets the armed delete be cancelled', async () => {
+  it('does not delete when the question is dismissed, and the focus is on Delete again', async () => {
     const { orgFetch, calls } = fetchFor([keyDate()]);
     render(<OrgKeyDatesCard orgId={ORG_ID} orgFetch={orgFetch} />);
     await userEvent.click(await screen.findByTestId('key-date-delete-kd-1'));
-    await userEvent.click(screen.getByTestId('key-date-delete-cancel-kd-1'));
+    await waitFor(() => expect(screen.getByRole('dialog')).toContainElement(document.activeElement as HTMLElement));
+    await userEvent.keyboard('{Escape}');
     expect(screen.queryByTestId('key-date-delete-confirm-kd-1')).toBeNull();
-    expect(screen.getByTestId('key-date-delete-kd-1')).toBeTruthy();
+    await waitFor(() => expect(screen.getByTestId('key-date-delete-kd-1')).toHaveFocus());
     expect(calls().some(([, init]) => init?.method === 'DELETE')).toBe(false);
   });
 
@@ -252,5 +253,110 @@ describe('OrgKeyDatesCard', () => {
     } finally {
       errSpy.mockRestore();
     }
+  });
+});
+
+describe('OrgKeyDatesCard with the keyboard', () => {
+  const SECOND = keyDate({ id: 'kd-2', label: 'Lease ends', date: '2026-12-01' });
+  const at = (id: string) => screen.getByTestId(id);
+
+  async function tabTo(user: ReturnType<typeof userEvent.setup>, id: string) {
+    for (let i = 0; i < 40 && document.activeElement !== screen.queryByTestId(id); i += 1) await user.tab();
+    expect(at(id)).toHaveFocus();
+  }
+  const press = async (user: ReturnType<typeof userEvent.setup>, id: string) => {
+    await tabTo(user, id);
+    await user.keyboard('{Enter}');
+  };
+  const ask = async (user: ReturnType<typeof userEvent.setup>, id: string) => {
+    await press(user, `key-date-delete-${id}`);
+    await waitFor(() => expect(screen.getByRole('dialog')).toContainElement(document.activeElement as HTMLElement));
+  };
+  async function show(rows: KeyDate[]) {
+    const api = fetchFor(rows);
+    render(<OrgKeyDatesCard orgId={ORG_ID} orgFetch={api.orgFetch} />);
+    await screen.findByTestId(rows.length ? `key-date-row-${rows[0]!.id}` : 'key-date-add');
+    return { ...api, user: userEvent.setup() };
+  }
+
+  it('names the date in its buttons', async () => {
+    await show([keyDate(), SECOND]);
+    expect(at('key-date-edit-kd-1')).toHaveAccessibleName('Edit key date: Cyber insurance renewal');
+    expect(at('key-date-delete-kd-2')).toHaveAccessibleName('Delete: Lease ends');
+  });
+
+  it('after a delete the focus is in the row that took the place', async () => {
+    const { user } = await show([keyDate(), SECOND]);
+    await ask(user, 'kd-1');
+    await press(user, 'key-date-delete-confirm-kd-1');
+    await waitFor(() => expect(screen.queryByTestId('key-date-row-kd-1')).toBeNull());
+    await waitFor(() => expect(at('key-date-edit-kd-2')).toHaveFocus());
+  });
+
+  it('after the last date is deleted the focus is on the heading', async () => {
+    const { user } = await show([keyDate(), CONTRACT_END]);
+    await ask(user, 'kd-1');
+    await press(user, 'key-date-delete-confirm-kd-1');
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Key dates' })).toHaveFocus());
+  });
+
+  it('a refused delete leaves the question open with the focus on it', async () => {
+    const { user, orgFetch } = await show([keyDate()]);
+    await ask(user, 'kd-1');
+    vi.mocked(orgFetch).mockResolvedValueOnce(json({ error: 'no' }, 409));
+    await press(user, 'key-date-delete-confirm-kd-1');
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
+    expect(at('key-date-delete-confirm-kd-1')).toHaveFocus();
+    expect(at('key-date-row-kd-1')).toBeTruthy();
+  });
+
+  it.each(['cancel', 'save'])('Edit puts the focus in the form, and %s puts it back on Edit', async (end) => {
+    const { user } = await show([keyDate(), SECOND]);
+    await press(user, 'key-date-edit-kd-2');
+    expect(screen.getByLabelText('Label')).toHaveFocus();
+    expect(screen.getByRole('form', { name: 'Edit key date: Lease ends' })).toBeTruthy();
+    await press(user, `key-date-form-${end}`);
+    await waitFor(() => expect(at('key-date-edit-kd-2')).toHaveFocus());
+  });
+
+  it.each(['cancel', 'save'])('Add puts the focus in the form, and %s puts it back on Add', async (end) => {
+    const { user } = await show([]);
+    await press(user, 'key-date-add');
+    expect(screen.getByLabelText('Label')).toHaveFocus();
+    await user.type(screen.getByLabelText('Label'), 'Audit');
+    fireEvent.change(screen.getByLabelText('Date'), { target: { value: '2027-03-01' } });
+    await press(user, `key-date-form-${end}`);
+    await waitFor(() => expect(at('key-date-add')).toHaveFocus());
+    expect(screen.queryByTestId('key-date-form')).toBeNull();
+  });
+
+  it('while it saves, Save keeps the focus, sends nothing twice and Cancel waits', async () => {
+    const { user, orgFetch, calls } = await show([keyDate()]);
+    await press(user, 'key-date-edit-kd-1');
+    let answer!: (res: Response) => void;
+    vi.mocked(orgFetch).mockReturnValueOnce(new Promise<Response>((resolve) => { answer = resolve; }));
+    await press(user, 'key-date-form-save');
+    await user.keyboard('{Enter}');
+    expect(at('key-date-form-save')).toHaveFocus();
+    expect(at('key-date-form-save')).toHaveAttribute('aria-disabled', 'true');
+    await user.click(at('key-date-form-cancel'));
+    expect(at('key-date-form')).toBeTruthy();
+    expect(calls().filter(([, init]) => init?.method === 'PATCH')).toHaveLength(1);
+    answer(json({ error: 'no' }, 400));
+    await waitFor(() => expect(at('key-date-form-save')).not.toHaveAttribute('aria-disabled', 'true'));
+    expect(at('key-date-form')).toBeTruthy();
+  });
+
+  it('an answer that comes late does not close the form of another date', async () => {
+    const { user, orgFetch } = await show([keyDate(), SECOND]);
+    await press(user, 'key-date-edit-kd-1');
+    let answer!: (res: Response) => void;
+    vi.mocked(orgFetch).mockReturnValueOnce(new Promise<Response>((resolve) => { answer = resolve; }));
+    await press(user, 'key-date-form-save');
+    await press(user, 'key-date-edit-kd-2');
+    answer(json({ data: keyDate() }));
+    await screen.findByTestId('key-date-edit-kd-1');
+    expect(screen.getByLabelText('Label')).toHaveValue('Lease ends');
+    expect(screen.getByLabelText('Label')).toHaveFocus();
   });
 });

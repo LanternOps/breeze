@@ -42,6 +42,26 @@ Remote Desktop streams the device's screen to your browser and forwards your mou
 
 </Steps>
 
+### Installing the Breeze Viewer the first time
+
+**Connect Desktop** opens the session in the Breeze Viewer, an app on your own computer. If the viewer does not open within about 8 seconds, the console shows the card **Viewer didn't open?** with the steps for your system:
+
+<Steps>
+
+1. Download the viewer from the card. This ends the waiting connection attempt, and the card says so. The card stays open with the steps.
+
+2. Install it:
+
+   - **Windows:** open the downloaded file and follow the installer.
+   - **macOS:** open the downloaded file, drag Breeze Viewer to Applications and open it once.
+   - **Linux:** make the download executable and run it once. See [Linux viewer (AppImage)](#linux-viewer-appimage).
+
+3. Press **Connect Desktop** again. If you had picked **Built-in viewer** from the menu beside the button, pick it again.
+
+</Steps>
+
+The card stays until you close it or the session starts. If the viewer did open, for example with its question about a first connection, you can close the card; the session is not affected.
+
 ### Connection flow
 
 The browser and device negotiate a WebRTC peer-to-peer connection through the Breeze server:
@@ -771,6 +791,8 @@ The Linux build of the Breeze Viewer ships as a single AppImage, `breeze-viewer-
 
    Do not check with `xdg-mime query default`. It also names an entry that is only present and not registered, which GNOME and Firefox do not open.
 
+4. Press **Connect Desktop** in the console again.
+
 </Steps>
 
 <Aside type="caution" title="The Linux viewer cannot connect to Windows devices yet">
@@ -898,6 +920,9 @@ To make either choice permanent, export the variable from your shell profile or 
 ---
 
 ## Troubleshooting
+
+**The viewer says "Breeze links aren't registered".**
+The viewer could not register itself for `breeze://` links on this computer, so **Connect Desktop** cannot open it. It tries again each time it starts: close the window and open Breeze Viewer again. If the message comes back, download the viewer from the console, install it again and open it once, then press **Connect Desktop** again. If it still comes back, send the small text at the bottom of the window, which is the technical reason, to your administrator. A development build does not register itself, and its text says so.
 
 **Linux viewer does nothing when run.**
 The AppImage needs FUSE 2 to mount itself. On Debian 13 / Ubuntu 24.04+ the package is `libfuse2t64`, not `libfuse2`. See [Linux viewer (AppImage)](#linux-viewer-appimage) for the per-distribution package names and the `--appimage-extract-and-run` fallback.

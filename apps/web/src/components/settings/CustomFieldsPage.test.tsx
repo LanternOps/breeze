@@ -45,7 +45,7 @@ function customField(overrides: Record<string, unknown> = {}) {
 const table = () => within(screen.getByTestId('custom-fields-table'));
 const rowIds = () => screen.queryAllByTestId(/^custom-fields-table-row-/).map((el) => el.getAttribute('data-testid')!.replace('custom-fields-table-row-', ''));
 const openEdit = async (id = 'f1') => {
-  fireEvent.click(within(await screen.findByTestId(`custom-fields-table-row-${id}`)).getByRole('button', { name: 'Edit' }));
+  fireEvent.click(within(await screen.findByTestId(`custom-fields-table-row-${id}`)).getByRole('button', { name: /^Edit: / }));
   await screen.findByRole('dialog');
 };
 const search = (value: string) => {
@@ -410,7 +410,7 @@ describe('CustomFieldsPage words and dialogs', () => {
     expect(await screen.findByTestId('custom-field-delete-dialog')).toHaveTextContent('RAM slot type');
     mockedFetchWithAuth.mockResolvedValueOnce({ ok: false, status: 403, json: async () => ({ error: 'Not allowed here' }) } as Response);
     fireEvent.click(screen.getByTestId('custom-field-delete-confirm'));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Not allowed here');
+    expect(await within(screen.getByTestId('custom-field-delete-dialog')).findByText('Not allowed here')).toBeInTheDocument();
     expect(mockedFetchWithAuth).toHaveBeenCalledWith('/custom-fields/f1', { method: 'DELETE' });
   });
 });
@@ -466,7 +466,7 @@ describe('CustomFieldsPage — the list', () => {
     await screen.findByTestId('custom-fields-table-row-f1');
     expect(screen.queryByTestId('custom-field-add')).toBeNull();
     expect(screen.queryByTestId('custom-field-import-rmm')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Edit/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /^Actions for/ })).toBeNull();
     view.unmount();
 

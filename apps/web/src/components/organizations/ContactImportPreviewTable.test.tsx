@@ -284,3 +284,11 @@ describe('ContactImportPreviewTable', () => {
     expect(screen.getByTestId('x-contacts-select-3')).toBeChecked();
   });
 });
+
+describe('ContactImportPreviewTable: names', () => {
+  it('names the box of a row after the contact, or the email of one without a name', () => {
+    renderTable();
+    expect(screen.getByTestId('x-contacts-select-0')).toHaveAccessibleName('Select Ada Byron');
+    expect(screen.getByTestId('x-contacts-select-4')).toHaveAccessibleName('Select shared@acme.test');
+  });
+});

@@ -11,7 +11,7 @@ import {
   Zap,
 } from 'lucide-react';
 import type { TFunction } from 'i18next';
-import { vmRestoreRefusal } from '@breeze/shared';
+import { DOCS_BASE_URL, vmRestoreRefusal } from '@breeze/shared';
 import { cn } from '@/lib/utils';
 import { usePermissions } from '@/lib/permissions';
 import { ActionError, handleActionError, runAction } from '@/lib/runAction';
@@ -162,6 +162,10 @@ const fitsHypervEngine = (snapshot: Snapshot): boolean => vmRestoreRefusal(snaps
 const canBecomeMachine = (snapshot: Snapshot): boolean =>
   fitsHypervEngine(snapshot) || (vmRestoreRefusal(snapshot, 'rebuild') === null && snapshotRebuildPlatform(snapshot) !== null);
 
+/** A SQL Server or Hyper-V backup. No page restores these, only the API does. */
+const needsApiRestore = (snapshot: Snapshot): boolean =>
+  ['database', 'virtual_machine'].includes(vmRestoreRefusal(snapshot, 'rebuild')?.reason ?? '');
+
 type StepId = 'snapshot' | 'mode' | 'target' | 'specs' | 'name' | 'review';
 
 /** The step and the snapshot, in the address. What is typed and the host are not: a link never fills those in. */
@@ -249,9 +253,9 @@ function RestoreModeOptions({
   const cardClass = (option: RestoreMode) =>
     cn('rounded-lg border p-4 text-left', mode === option ? 'border-primary bg-primary/5' : 'border-muted bg-muted/20');
   return (
-    <div className="grid gap-4 md:grid-cols-2">
+    <div role="group" aria-labelledby="vm-restore-mode-heading" className="grid gap-4 md:grid-cols-2">
       {hypervEngineAvailable && <FeatureGate feature="backup_vm_restore_new">
-        <button type="button" onClick={() => onSelect('full')} className={cardClass('full')}>
+        <button type="button" onClick={() => onSelect('full')} aria-pressed={mode === 'full'} className={cardClass('full')}>
           <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
             <Server className="h-4 w-4 text-primary" />
             {t('vMRestoreWizard.fullRestore')} </div>
@@ -260,7 +264,7 @@ function RestoreModeOptions({
         </button>
       </FeatureGate>}
       {hypervEngineAvailable && <FeatureGate feature="backup_instant_boot">
-        <button type="button" onClick={() => onSelect('instant')} className={cardClass('instant')}>
+        <button type="button" onClick={() => onSelect('instant')} aria-pressed={mode === 'instant'} className={cardClass('instant')}>
           <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
             <Zap className="h-4 w-4 text-primary" />
             {t('vMRestoreWizard.instantBoot')} </div>
@@ -272,6 +276,7 @@ function RestoreModeOptions({
         <button
           type="button"
           onClick={() => onSelect('rebuild')}
+          aria-pressed={mode === 'rebuild'}
           data-testid="vm-restore-engine-rebuild"
           className={cardClass('rebuild')}
         >
@@ -626,10 +631,13 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
   }, [availableModes, begin, cpuCount, diskGB, end, hypervRequested, hypervSwitchName, hypervVmName, lose, memoryMB, mode, outputPath, rebuildHostDeviceId, selectedSnapshot, snapshotId, t, targetDeviceId, virtualSwitch, vmName]);
 
   const { run: runWithStepUp } = unattestedStepUp;
+  // One that runs, or has no answer yet: no second one is sent, and the button keeps the focus.
+  const waitsForStart = restoring || unanswered !== null;
   const handleRestore = useCallback(() => {
+    if (waitsForStart) return;
     // Every other failure was surfaced by submitRestore itself.
     void runWithStepUp(submitRestore).catch(() => undefined);
-  }, [runWithStepUp, submitRestore]);
+  }, [runWithStepUp, submitRestore, waitsForStart]);
 
   if (loading) {
     return (
@@ -683,6 +691,7 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
               type="button"
               key={id}
               onClick={() => setStepId(id)}
+              aria-current={id === step ? 'step' : undefined}
               className={cn(
                 'rounded-full border px-4 py-1.5 text-xs font-semibold uppercase tracking-wide transition-colors',
                 id === step
@@ -700,7 +709,7 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
           {step === 'snapshot' && (
             <div className="space-y-4">
               <div>
-                <h3 className="text-base font-semibold text-foreground">{t('vMRestoreWizard.selectBackupSnapshot')}</h3>
+                <h3 id="vm-restore-snapshots-heading" className="text-base font-semibold text-foreground">{t('vMRestoreWizard.selectBackupSnapshot')}</h3>
                 <p className="text-sm text-muted-foreground">
                   {t('vMRestoreWizard.chooseTheSnapshotToRestoreAsAVirtual')} </p>
               </div>
@@ -741,13 +750,14 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
                     </select>
                   </div>
                 )}
-                <div className="grid gap-3 md:grid-cols-2">
+                <div role="group" aria-labelledby="vm-restore-snapshots-heading" className="grid gap-3 md:grid-cols-2">
                   {shown.map((snap) => (
                     <button
                       data-testid="vm-restore-snapshot"
                       key={snap.id}
                       type="button"
                       disabled={isIncomplete(snap)}
+                      aria-pressed={snapshotId === snap.id}
                       onClick={() => selectSnapshot(snap)}
                       className={cn(
                         'rounded-lg border p-4 text-left',
@@ -783,6 +793,19 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
               {unsuitableCount > 0 && (
                 <p data-testid="vm-restore-unsuitable" className="text-xs text-muted-foreground">
                   {t('vMRestoreWizard.unsuitableBackups', { count: unsuitableCount, formatted: formatNumber(unsuitableCount) })}
+                  {allSnapshots.some(needsApiRestore) && (
+                    <>
+                      {' '}{t('vMRestoreWizard.restoredByApi')}{' '}
+                      <a
+                        href={`${DOCS_BASE_URL}/backup/api-reference/`}
+                        target="_blank"
+                        rel="noopener"
+                        className="text-primary-ink underline underline-offset-2"
+                      >
+                        {t('vMRestoreWizard.apiDocumentation')}
+                      </a>
+                    </>
+                  )}
                 </p>
               )}
             </div>
@@ -792,7 +815,7 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
           {step === 'mode' && (
             <div className="space-y-4">
               <div>
-                <h3 className="text-base font-semibold text-foreground">{t('vMRestoreWizard.restoreMode')}</h3>
+                <h3 id="vm-restore-mode-heading" className="text-base font-semibold text-foreground">{t('vMRestoreWizard.restoreMode')}</h3>
                 <p className="text-sm text-muted-foreground">
                   {t('vMRestoreWizard.chooseHowTheVmWillBeCreatedFrom')} </p>
               </div>
@@ -917,6 +940,8 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
               cpuCount={cpuCount}
               diskGB={diskGB}
               source={specsSource}
+              rebuild={mode === 'rebuild' ? (hypervRequested ? 'with-vm' : 'disk-only') : undefined}
+              mayCreateVm={rebuildHostOs === 'windows'}
               onMemoryChange={setMemoryMB}
               onCpuChange={setCpuCount}
               onDiskChange={setDiskGB}
@@ -1018,8 +1043,12 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
               <button
                 type="button"
                 onClick={handleRestore}
-                disabled={restoring || unanswered !== null || !canSubmit || missing !== null || waitingForEstimate}
-                className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                // The button keeps the focus: Enter that is held down would start the next restore as soon as the first was answered.
+                onKeyDown={(event) => { if (event.repeat && event.key === 'Enter') event.preventDefault(); }}
+                disabled={!waitsForStart && (!canSubmit || missing !== null || waitingForEstimate)}
+                aria-disabled={waitsForStart || undefined}
+                aria-busy={restoring || undefined}
+                className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
               >
                 {restoring ? (
                   <>

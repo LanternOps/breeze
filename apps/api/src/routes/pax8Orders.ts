@@ -222,7 +222,10 @@ function routeError(c: Context, thrown: unknown): Response {
   if (error instanceof Pax8NotConnectedError) return c.json(PAX8_NOT_CONNECTED, error.status);
   if (error instanceof Pax8OrderError) {
     if (error.phase !== 'claim') captureException(error, undefined, { errorId: errorIds.PAX8_PERSIST_FAILED });
-    return c.json({ error: error.message }, error.status);
+    // The page reads some codes as proof that nothing was sent, so none is given
+    // once Pax8 may have been called.
+    const code = error.phase === 'claim' ? error.code : undefined;
+    return c.json({ error: error.message, ...(code ? { code } : {}) }, error.status);
   }
   if (error instanceof Pax8ApiError) return rawBody(c, error.body || error.message, 502);
   captureException(error instanceof Error ? error : new Error(String(error)));

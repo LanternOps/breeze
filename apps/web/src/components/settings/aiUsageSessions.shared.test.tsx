@@ -36,7 +36,7 @@ describe('the AI sessions as a shared list', () => {
     expect(listsSession('Chat 1')).toBe(false);
     expect(sessionRequests().at(-1)).toBe('/ai/admin/sessions?limit=51&offset=50');
     expect(screen.getByTestId('ai-usage-sessions-pager-range')).toHaveTextContent(/51.70.*70/);
-    expect(screen.getByTestId('ai-usage-sessions-pager-next')).toBeDisabled();
+    expect(screen.getByTestId('ai-usage-sessions-pager-next')).toHaveAttribute('aria-disabled', 'true');
     expect(window.location.hash).toContain('sessions.page=2');
   });
 

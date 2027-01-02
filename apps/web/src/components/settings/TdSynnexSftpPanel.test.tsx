@@ -1,7 +1,10 @@
 import { act, render, screen, waitFor, fireEvent, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { applyLocale } from '@/lib/i18n';
+import deSettings from '@/locales/de-DE/settings.json';
 
 const fetchWithAuth = vi.fn();
+const de = deSettings.tdSynnexSftpPanel;
 const showToast = vi.fn();
 const navigateTo = vi.fn();
 
@@ -555,5 +558,33 @@ describe('TdSynnexSftpPanel: settings that were not read', () => {
     await waitFor(() => expect(fetchWithAuth.mock.calls.filter(([u]) => String(u).includes('/status'))).toHaveLength(2));
     await waitFor(() => expect(screen.getByTestId('td-synnex-sftp-test')).toBeEnabled());
     expect(screen.getByTestId('td-synnex-sftp-account-number')).toHaveValue('999');
+  });
+});
+
+describe('TdSynnexSftpPanel in another language', () => {
+  afterEach(async () => { await act(() => applyLocale('en')); });
+
+  it.each([
+    ['td-synnex-sftp-save', '/config', de.tDSYNNEXPriceFileSettingsFailedToSave],
+    ['td-synnex-sftp-test', '/test', de.tDSYNNEXPriceFileConnectionTestFailed],
+    ['td-synnex-sftp-sync', '/sync', de.tDSYNNEXPriceFileSyncCouldNotBeQueued],
+    ['td-synnex-sftp-host-key-accept', '/host-key/accept', de.serverKeyCouldNotBeAccepted],
+  ])('%s says in German that it failed', async (button, failing, text) => {
+    fetchWithAuth.mockReset();
+    showToast.mockReset();
+    fetchWithAuth.mockImplementation(async (url: string) => {
+      if (url.includes(failing)) throw new Error('boom');
+      return jsonResponse({ data: {
+        ...statusPayload.data,
+        hostKey: { fingerprint: 'SHA256:a', pinnedAt: '2026-07-10T02:00:00.000Z' },
+        hostKeyPresented: { fingerprint: 'SHA256:b', seenAt: '2026-07-11T02:00:00.000Z' },
+      } });
+    });
+    render(<TdSynnexSftpPanel />);
+    await screen.findByTestId('td-synnex-sftp-panel');
+    await act(async () => { await applyLocale('de-DE'); });
+    fireEvent.click(screen.getByTestId(button));
+    await waitFor(() => expect(showToast).toHaveBeenCalled());
+    expect(showToast.mock.calls.at(-1)?.[0].message).toBe(text);
   });
 });

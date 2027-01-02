@@ -66,7 +66,7 @@ describe('DeviceInfoTab — tags', () => {
     fireEvent.click(within(card).getByRole('button', { name: 'Add' }));
     fireEvent.click(within(card).getByRole('button', { name: 'Remove tag lab' }));
 
-    fireEvent.click(within(card).getByRole('button', { name: 'Save' }));
+    fireEvent.click(within(card).getByRole('button', { name: 'Save: Tags' }));
     await waitFor(() => expect(patchBodies()).toEqual([{ tags: ['kiosk', 'front-desk'] }]));
     await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
     // Back to the read view (no editor), showing the saved list.
@@ -82,13 +82,13 @@ describe('DeviceInfoTab — tags', () => {
     const card = await screen.findByTestId('device-tags');
 
     fireEvent.click(within(card).getByRole('button', { name: 'Edit tags' }));
-    fireEvent.click(within(card).getByRole('button', { name: 'Save' }));
+    fireEvent.click(within(card).getByRole('button', { name: 'Save: Tags' }));
     await waitFor(() => expect(within(card).queryByRole('textbox')).toBeNull());
     expect(patchBodies()).toEqual([]);
 
     fireEvent.click(within(card).getByRole('button', { name: 'Edit tags' }));
     fireEvent.change(within(card).getByRole('textbox', { name: 'Add a tag' }), { target: { value: 'kiosk' } });
-    fireEvent.click(within(card).getByRole('button', { name: 'Save' }));
+    fireEvent.click(within(card).getByRole('button', { name: 'Save: Tags' }));
     await waitFor(() => expect(patchBodies()).toEqual([{ tags: ['lab', 'kiosk'] }]));
   });
 
@@ -99,14 +99,15 @@ describe('DeviceInfoTab — tags', () => {
     const card = await screen.findByTestId('device-tags');
     fireEvent.click(within(card).getByRole('button', { name: 'Edit tags' }));
     fireEvent.change(within(card).getByRole('textbox', { name: 'Add a tag' }), { target: { value: 'kiosk' } });
-    fireEvent.click(within(card).getByRole('button', { name: 'Save' }));
+    fireEvent.click(within(card).getByRole('button', { name: 'Save: Tags' }));
 
-    expect(await within(card).findByRole('alert')).toHaveTextContent('Tag limit exceeded');
+    // Text and no alert: the toast has said it.
+    expect(await within(card).findByText('Tag limit exceeded')).not.toHaveAttribute('role');
     expect(within(card).getByRole('textbox', { name: 'Add a tag' })).toBeInTheDocument();
     expect(onSaved).not.toHaveBeenCalled();
 
-    fireEvent.click(within(card).getByRole('button', { name: 'Cancel' }));
-    expect(within(card).queryByRole('alert')).toBeNull();
+    fireEvent.click(within(card).getByRole('button', { name: 'Cancel: Tags' }));
+    expect(within(card).queryByText('Tag limit exceeded')).toBeNull();
     expect(within(card).getByText('lab')).toBeInTheDocument();
     expect(within(card).queryByText('kiosk')).toBeNull();
   });
@@ -117,7 +118,7 @@ describe('DeviceInfoTab — tags', () => {
     const card = await screen.findByTestId('device-tags');
     fireEvent.click(within(card).getByRole('button', { name: 'Edit tags' }));
     fireEvent.click(within(card).getByRole('button', { name: 'Remove tag lab' }));
-    fireEvent.click(within(card).getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(within(card).getByRole('button', { name: 'Cancel: Tags' }));
     expect(within(card).getByText('lab')).toBeInTheDocument();
     expect(patchBodies()).toEqual([]);
   });
@@ -134,7 +135,7 @@ describe('DeviceInfoTab — purchase date', () => {
     expect(within(row).getByText('Not set')).toBeInTheDocument();
     fireEvent.click(within(row).getByRole('button', { name: 'Edit purchase date' }));
     fireEvent.change(within(row).getByLabelText('Purchase date'), { target: { value: '2024-01-05' } });
-    fireEvent.click(within(row).getByRole('button', { name: 'Save' }));
+    fireEvent.click(within(row).getByRole('button', { name: 'Save: Purchase date' }));
     await waitFor(() => expect(patchBodies()).toEqual([{ purchaseDate: '2024-01-05' }]));
     await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
   });
@@ -145,7 +146,7 @@ describe('DeviceInfoTab — purchase date', () => {
     const row = await screen.findByTestId('device-purchase-date');
     fireEvent.click(within(row).getByRole('button', { name: 'Edit purchase date' }));
     fireEvent.change(within(row).getByLabelText('Purchase date'), { target: { value: '' } });
-    fireEvent.click(within(row).getByRole('button', { name: 'Save' }));
+    fireEvent.click(within(row).getByRole('button', { name: 'Save: Purchase date' }));
     await waitFor(() => expect(patchBodies()).toEqual([{ purchaseDate: null }]));
   });
 
@@ -156,14 +157,14 @@ describe('DeviceInfoTab — purchase date', () => {
     const row = await screen.findByTestId('device-purchase-date');
     fireEvent.click(within(row).getByRole('button', { name: 'Edit purchase date' }));
     fireEvent.change(within(row).getByLabelText('Purchase date'), { target: { value: '2031-01-05' } });
-    fireEvent.click(within(row).getByRole('button', { name: 'Save' }));
+    fireEvent.click(within(row).getByRole('button', { name: 'Save: Purchase date' }));
 
-    expect(await within(row).findByRole('alert')).toHaveTextContent('Purchase date is in the future');
+    expect(await within(row).findByText('Purchase date is in the future')).toBeInTheDocument();
     expect(within(row).getByLabelText('Purchase date')).toHaveValue('2031-01-05');
     expect(onSaved).not.toHaveBeenCalled();
 
-    fireEvent.click(within(row).getByRole('button', { name: 'Cancel' }));
-    expect(within(row).queryByRole('alert')).toBeNull();
+    fireEvent.click(within(row).getByRole('button', { name: 'Cancel: Purchase date' }));
+    expect(within(row).queryByText('Purchase date is in the future')).toBeNull();
     expect(within(row).getByText('Mar 1, 2023')).toBeInTheDocument();
   });
 
@@ -175,9 +176,9 @@ describe('DeviceInfoTab — purchase date', () => {
     const input = within(row).getByLabelText('Purchase date');
     fireEvent.change(input, { target: { value: '2024-01-05' } });
     fireEvent.keyDown(input, { key: 'Enter' });
-    await within(row).findByRole('alert');
+    await within(row).findByText('Nope');
     fireEvent.keyDown(within(row).getByLabelText('Purchase date'), { key: 'Escape' });
-    expect(within(row).queryByRole('alert')).toBeNull();
+    expect(within(row).queryByText('Nope')).toBeNull();
   });
 
   it('pressing Enter twice saves once', async () => {

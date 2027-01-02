@@ -1,6 +1,7 @@
 import { act, render, waitFor } from '@testing-library/react';
 import type { DeviceOption, DeviceOptionPage } from '@breeze/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { i18n, loadLocale } from '@/lib/i18n';
 import { fetchWithAuth } from '../stores/auth';
 import {
   useDeviceOptions,
@@ -444,5 +445,25 @@ describe('useDeviceOptions', () => {
       expect(String(url)).not.toContain('orgId=');
       expect(init).toMatchObject({ skipOrgIdInjection: true });
     }
+  });
+});
+
+describe('useDeviceOptions: devices that cannot be read, in another language', () => {
+  beforeEach(async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+  });
+  afterEach(async () => { await i18n.changeLanguage('en'); });
+
+  const Text = () => <p>{useDeviceOptions({}).error?.message}</p>;
+  it.each([
+    [500, {}, 'Die Geräte konnten nicht geladen werden (HTTP 500)'],
+    [200, {}, 'Die Antwort mit den Geräten war unvollständig'],
+    // The sentence of the server stays as it is.
+    [403, { error: 'Forbidden site' }, 'Forbidden site'],
+  ])('HTTP %i %o', async (status, body, text) => {
+    fetchMock.mockImplementation(async () => response(body, status));
+    const { container } = render(<Text />);
+    await waitFor(() => expect(container).toHaveTextContent(text));
   });
 });

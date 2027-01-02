@@ -53,6 +53,7 @@
     }
   },
   "aiRiskAiRiskDashboard": {
+    "tabRefused": "Impossible d’afficher « {{tab}} » : votre rôle ne permet pas de lire les sessions d’IA d’autres personnes. Demandez l’accès à un administrateur si vous en avez besoin.",
     "aiRiskEngine": "Gouvernance de l'IA",
     "analytics": "Analytique",
     "approvals": "Approbations",
@@ -1103,7 +1104,20 @@
     "searchUsers": "Rechercher des utilisateurs",
     "scoringQuality_one": "Qualité du score, dernier {{count}} jour",
     "scoringQuality_other": "Qualité du score, {{count}} derniers jours",
-    "scoresEvidenceAndLabelsWillAppearHere": "Les scores, preuves et labels apparaîtront ici lorsque le producteur v0 de risque utilisateur est activé.",
+    "switchedOff": {
+      "onServer": "Le risque utilisateur est désactivé sur ce serveur Breeze, pour toutes les organisations. La personne qui gère le serveur peut l’activer.",
+      "inSettings": "Le risque utilisateur est désactivé dans les paramètres qui s’appliquent à cette organisation. Aucune page de paramètres ne propose cette option : demandez à la personne qui gère votre serveur Breeze de l’activer."
+    },
+    "judgement": {
+      "last": "Dernière évaluation",
+      "older": "Évaluation plus ancienne",
+      "forScore": "pour le score {{score}}",
+      "noScore": "score non enregistré",
+      "by": "par {{name}}",
+      "byUnknown": "par une personne dont le nom ne peut pas être affiché ici",
+      "change": "Changer en : {{outcome}}",
+      "judgeAgain": "Le risque a changé de niveau depuis. Évaluez le score actuel."
+    },
     "selectAUserToInspectRiskEvidence": "Sélectionnez un utilisateur pour inspecter les preuves de risque.",
     "topDrivers": "Meilleurs pilotes",
     "trainingCompletion": "Fin de formation",
@@ -1154,6 +1168,11 @@
         "label": "Événements de risque récents",
         "description": "Événements de risque enregistrés pour cet utilisateur ces derniers jours."
       }
+    },
+    "riskStart": {
+      "own": "Cette organisation considère un score de {{score}} ou plus comme un risque.",
+      "standard": "Toutes les organisations sont affichées. Un score de {{score}} ou plus compte ici comme un risque, le seuil standard. Une organisation peut avoir le sien.",
+      "unread": "Le seuil de risque de cette organisation n’a pas pu être lu. Le seuil standard, {{score}}, est utilisé à la place."
     }
   },
   "securityVulnerabilitiesPage": {
@@ -2072,7 +2091,9 @@
       "httpBasicUsername": "Nom d’utilisateur HTTP Basic",
       "httpBasicPassword": "HTTP Mot de passe de base",
       "piholeVersion": "Version de Pi-hole",
-      "appPassword": "Mot de passe d’application"
+      "appPassword": "Mot de passe d’application",
+      "syncIntervalOptional": "Intervalle de synchronisation en minutes (facultatif)",
+      "syncIntervalHint": "De {{min}} à {{max}}. Vide : {{standard}}. Breeze vérifie toutes les {{check}} minutes quelles intégrations sont à synchroniser ; une synchronisation peut donc commencer jusqu’à {{check}} minutes plus tard que ne l’indique l’intervalle. L’intervalle ne peut plus être modifié une fois l’intégration ajoutée."
     },
     "placeholders": {
       "displayName": "par exemple Acme HQ Gateway",
@@ -3563,5 +3584,12 @@
     "open": "Ouvrir l’incident",
     "promoteNamed": "Promouvoir en incident : {{target}}",
     "openNamed": "Ouvrir l’incident : {{target}}"
+  },
+  "vulnExplanations": {
+    "risk": "Score de priorité Breeze (0–100) : le score CVSS ramené sur 100, plus un supplément selon la probabilité d’exploitation (EPSS). Les CVE dont l’exploitation est connue (KEV) ne descendent jamais sous 85. Plus le score est élevé, plus il faut corriger tôt.",
+    "cvss": "Score de gravité standard du secteur (0–10) : il indique les dégâts qu’une exploitation causerait, pas sa probabilité.",
+    "epss": "Probabilité d’exploitation dans les 30 prochains jours (EPSS de FIRST.org).",
+    "kev": "Figure au catalogue Known Exploited Vulnerabilities de la CISA : activement exploitée dans des attaques réelles.",
+    "patch": "Prêt : un correctif géré est en attente sur l’appareil et approuvé ; Corriger l’installe. Mettre à jour vers la dernière version : l’éditeur propose une solution, mais aucun correctif géré approuvé n’est en attente ; mettez le logiciel à jour directement. — : aucune solution n’est encore connue."
   }
 }

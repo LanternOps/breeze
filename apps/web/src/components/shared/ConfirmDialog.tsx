@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { AlertOctagon, AlertTriangle } from 'lucide-react';
 import { Dialog } from './Dialog';
 import { useTranslation } from 'react-i18next';
@@ -77,6 +77,8 @@ export function ConfirmDialog({
   children,
 }: ConfirmDialogProps) {
   const { t } = useTranslation('common');
+  // The focus starts on Cancel, past the message: without the tie a screen reader says only the title.
+  const messageId = useId();
   // Encode severity by SHAPE, not color alone: a stop-octagon for destructive
   // (irreversible removal) vs a caution-triangle for warning (a guarded but
   // non-destructive action like activate/generate). Colorblind users and a
@@ -151,7 +153,7 @@ export function ConfirmDialog({
   const held = isLoading && !closeWhileLoading;
 
   return (
-    <Dialog open={open} onClose={held ? stayOpen : onClose} title={title} maxWidth="md" className={scrollBody ? 'flex max-h-full flex-col p-6' : 'p-6'}>
+    <Dialog open={open} onClose={held ? stayOpen : onClose} title={title} describedBy={messageId} maxWidth="md" className={scrollBody ? 'flex max-h-full flex-col p-6' : 'p-6'}>
       <div
         className={scrollBody ? 'flex min-h-0 gap-4 overflow-y-auto' : 'flex gap-4'}
         data-testid={dialogTestId}
@@ -174,7 +176,7 @@ export function ConfirmDialog({
         <div className="min-w-0 flex-1 break-words">
           <h3 className="text-base font-semibold text-foreground">{title}</h3>
           {/* Not a <p>: call sites pass lists and paragraphs, which a <p> may not hold. */}
-          <div className="mt-1 text-sm text-muted-foreground">{message}</div>
+          <div id={messageId} className="mt-1 text-sm text-muted-foreground">{message}</div>
           {children != null && <div className="mt-4">{children}</div>}
         </div>
       </div>

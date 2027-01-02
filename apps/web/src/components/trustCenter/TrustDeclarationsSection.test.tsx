@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import '@/lib/i18n';
 import { DECLARED_CONTROL_CATALOG } from '@breeze/shared';
 const api = vi.hoisted(() => ({ getTrustDeclarations: vi.fn(), declareTrustControl: vi.fn(), withdrawTrustDeclaration: vi.fn() }));
 vi.mock('@/lib/api/trustPageDeclarations', () => api);
+const toast = vi.hoisted(() => ({ showToast: vi.fn() }));
+vi.mock('@/components/shared/Toast', () => toast);
 const lib = vi.hoisted(() => ({ listOrgDocuments: vi.fn() }));
 vi.mock('@/lib/api/orgDocuments', () => lib);
 import TrustDeclarationsSection from './TrustDeclarationsSection';
@@ -141,15 +143,88 @@ describe('TrustDeclarationsSection', () => {
     expect(screen.queryByTestId('trust-declarations-republish')).toBeNull();
   });
 
-  it('a 409 REVISION_MISMATCH calls onReload', async () => {
-    api.declareTrustControl.mockResolvedValueOnce(json(409, { error: 'stale', code: 'REVISION_MISMATCH' }));
-    const onReload = mount();
-    fireEvent.click(await screen.findByTestId('trust-declare-incident_response_plan'));
-    fireEvent.change(await screen.findByTestId('trust-declare-statement'), { target: { value: 'We test our IR plan every year.' } });
-    fireEvent.click(screen.getByTestId('trust-declare-confirm'));
-    fireEvent.click(screen.getByTestId('trust-declare-submit'));
-    await waitFor(() => expect(onReload).toHaveBeenCalled());
-    await waitFor(() => expect(screen.queryByTestId('trust-declare-dialog')).toBeNull());
+  describe('a change made elsewhere', () => {
+    const stale = () => json(409, { error: 'stale', code: 'REVISION_MISMATCH' });
+    const openAndType = async (text: string) => {
+      fireEvent.click(await screen.findByTestId('trust-declare-incident_response_plan'));
+      fireEvent.change(await screen.findByTestId('trust-declare-statement'), { target: { value: text } });
+      fireEvent.click(screen.getByTestId('trust-declare-confirm'));
+      fireEvent.click(screen.getByTestId('trust-declare-submit'));
+    };
+
+    it('to something else: the statement is sent again with the fresh revision and the dialog closes', async () => {
+      api.getTrustDeclarations.mockResolvedValueOnce(declState()).mockResolvedValue(declState({ publicationRevision: 9 }));
+      api.declareTrustControl.mockResolvedValueOnce(stale());
+      const onReload = mount();
+      await openAndType('We test our IR plan every year.');
+      await waitFor(() => expect(api.declareTrustControl).toHaveBeenLastCalledWith(orgFetch, 'o1', expect.objectContaining({ statement: 'We test our IR plan every year.', expectedRevision: 9 })));
+      await waitFor(() => expect(screen.queryByTestId('trust-declare-dialog')).toBeNull());
+      expect(onReload).toHaveBeenCalled();
+    });
+
+    it('to the same control: the dialog stays with the typed text, shows both, and saves only after the choice and a new confirmation', async () => {
+      api.getTrustDeclarations.mockResolvedValueOnce(declState({ active: [decl()] }))
+        .mockResolvedValue(declState({ active: [decl({ id: 'd2', statement: 'Their newer statement.' })], publicationRevision: 9 }));
+      api.declareTrustControl.mockResolvedValueOnce(stale());
+      mount();
+      await openAndType('We test our IR plan every year.');
+      expect(await screen.findByTestId('trust-declare-conflict-saved')).toHaveTextContent('Their newer statement.');
+      expect(screen.getByTestId('trust-declare-statement')).toHaveValue('We test our IR plan every year.');
+      expect(api.declareTrustControl).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(screen.getByTestId('trust-declare-conflict-keep')).toBeEnabled());
+      fireEvent.click(screen.getByTestId('trust-declare-conflict-keep'));
+      expect(screen.getByTestId('trust-declare-statement')).toHaveFocus();
+      expect(screen.getByTestId('trust-declare-submit')).toBeDisabled();
+      fireEvent.click(screen.getByTestId('trust-declare-confirm'));
+      fireEvent.click(screen.getByTestId('trust-declare-submit'));
+      await waitFor(() => expect(api.declareTrustControl).toHaveBeenLastCalledWith(orgFetch, 'o1', expect.objectContaining({ statement: 'We test our IR plan every year.', expectedRevision: 9 })));
+    });
+
+    it('a newer declaration taken over keeps its evidence document', async () => {
+      const first = declState({ active: [decl({ evidenceDocumentId: 'doc1' })] });
+      const newer = declState({ active: [decl({ id: 'd2', statement: 'Their newer statement.', evidenceDocumentId: 'doc1' })], publicationRevision: 9 });
+      api.getTrustDeclarations.mockResolvedValueOnce(first).mockResolvedValue(newer);
+      const el = (rev: number) => <TrustDeclarationsSection orgId="o1" orgFetch={orgFetch} state={{ page: { ...state.page, publicationRevision: rev } } as never} canWrite onReload={async () => {}} />;
+      const { rerender } = render(el(7));
+      fireEvent.click(await screen.findByTestId('trust-declare-incident_response_plan'));
+      await waitFor(() => expect(screen.getByTestId('trust-declare-evidence')).toHaveValue('doc1'));
+      rerender(el(9));
+      await waitFor(() => expect(screen.getByTestId('trust-declare-statement')).toHaveValue('Their newer statement.'));
+      expect(screen.getByTestId('trust-declare-evidence')).toHaveValue('doc1');
+    });
+
+    it('a statement refused after the tab was left says so, with the section', async () => {
+      let release: (r: Response) => void = () => {};
+      api.getTrustDeclarations.mockResolvedValueOnce(declState({ active: [decl()] }))
+        .mockResolvedValue(declState({ active: [decl({ id: 'd2' })], publicationRevision: 9 }));
+      api.declareTrustControl.mockReturnValueOnce(new Promise<Response>((r) => { release = r; }));
+      mount();
+      await openAndType('We test our IR plan every year.');
+      cleanup();
+      release(stale());
+      await waitFor(() => expect(toast.showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: expect.stringMatching(/^Declared controls: not saved/) })));
+    });
+
+    it('the choice shows the evidence of both sides too', async () => {
+      api.getTrustDeclarations.mockResolvedValueOnce(declState({ active: [decl()] }))
+        .mockResolvedValue(declState({ active: [decl({ id: 'd2', evidenceDocumentId: 'doc1' })], publicationRevision: 9 }));
+      api.declareTrustControl.mockResolvedValueOnce(stale());
+      mount();
+      await openAndType('We test our IR plan every year.');
+      expect(await screen.findByTestId('trust-declare-conflict-saved')).toHaveTextContent('IR plan');
+      expect(screen.getByTestId('trust-declare-conflict-own')).toHaveTextContent('No evidence document');
+    });
+
+    it('a declaration replaced elsewhere is not withdrawn: the person is told to look at the current one', async () => {
+      api.getTrustDeclarations.mockResolvedValueOnce(declState({ active: [decl()] }))
+        .mockResolvedValue(declState({ active: [decl({ id: 'd2', statement: 'Their newer statement.' })], publicationRevision: 9 }));
+      api.withdrawTrustDeclaration.mockResolvedValueOnce(stale());
+      mount();
+      fireEvent.click(await screen.findByTestId('trust-withdraw-incident_response_plan'));
+      fireEvent.click(await screen.findByTestId('trust-withdraw-confirm'));
+      await waitFor(() => expect(toast.showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: expect.stringContaining('was not withdrawn') })));
+      expect(api.withdrawTrustDeclaration).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('a failed load shows an error, not an empty list', async () => {
@@ -157,5 +232,7 @@ describe('TrustDeclarationsSection', () => {
     mount();
     expect(await screen.findByTestId('trust-declarations-load-failed')).toBeInTheDocument();
     expect(screen.queryByTestId('trust-declaration-incident_response_plan-status')).toBeNull();
+    fireEvent.click(screen.getByTestId('trust-declarations-retry'));
+    expect(await screen.findByTestId('trust-declaration-incident_response_plan-status')).toBeInTheDocument();
   });
 });

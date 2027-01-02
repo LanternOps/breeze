@@ -53,6 +53,7 @@
     }
   },
   "aiRiskAiRiskDashboard": {
+    "tabRefused": "Não é possível mostrar “{{tab}}”: sua função não permite ler as sessões de IA de outras pessoas. Peça acesso a um administrador se precisar.",
     "aiRiskEngine": "Governança de IA",
     "analytics": "Análises",
     "approvals": "Aprovações",
@@ -1103,7 +1104,20 @@
     "searchUsers": "Pesquisar usuários",
     "scoringQuality_one": "Qualidade da pontuação, último {{count}} dia",
     "scoringQuality_other": "Qualidade da pontuação, últimos {{count}} dias",
-    "scoresEvidenceAndLabelsWillAppearHere": "Pontuações, evidências e rótulos aparecerão aqui quando o produtor user-risk v0 estiver habilitado.",
+    "switchedOff": {
+      "onServer": "O risco do usuário está desativado neste servidor Breeze, para todas as organizações. A pessoa que administra o servidor pode ativá-lo.",
+      "inSettings": "O risco do usuário está desativado nas configurações que se aplicam a esta organização. Nenhuma página de configurações tem essa opção: peça à pessoa que administra o seu servidor Breeze para ativá-lo."
+    },
+    "judgement": {
+      "last": "Última avaliação",
+      "older": "Avaliação mais antiga",
+      "forScore": "para a pontuação {{score}}",
+      "noScore": "pontuação não registrada",
+      "by": "por {{name}}",
+      "byUnknown": "por uma pessoa cujo nome não pode ser mostrado aqui",
+      "change": "Mudar para: {{outcome}}",
+      "judgeAgain": "Desde então, o risco passou para outro nível. Avalie a pontuação atual."
+    },
     "selectAUserToInspectRiskEvidence": "Selecione um usuário para inspecionar evidências de risco.",
     "topDrivers": "Principais fatores",
     "trainingCompletion": "Conclusão do treinamento",
@@ -1154,6 +1168,11 @@
         "label": "Eventos de risco recentes",
         "description": "Eventos de risco registrados para este usuário nos últimos dias."
       }
+    },
+    "riskStart": {
+      "own": "Esta organização considera um risco uma pontuação de {{score}} ou mais.",
+      "standard": "Todas as organizações são mostradas. Aqui conta como risco uma pontuação de {{score}} ou mais, o limite padrão. Uma organização pode ter o seu.",
+      "unread": "Não foi possível ler o limite de risco desta organização. Em seu lugar é usado o padrão, {{score}}."
     }
   },
   "securityVulnerabilitiesPage": {
@@ -2072,7 +2091,9 @@
       "httpBasicUsername": "Usuário HTTP Basic",
       "httpBasicPassword": "Senha HTTP Basic",
       "piholeVersion": "Versão do Pi-hole",
-      "appPassword": "Senha de aplicativo"
+      "appPassword": "Senha de aplicativo",
+      "syncIntervalOptional": "Intervalo de sincronização em minutos (opcional)",
+      "syncIntervalHint": "De {{min}} a {{max}}. Vazio: {{standard}}. O Breeze verifica a cada {{check}} minutos quais integrações devem sincronizar, portanto uma sincronização pode começar até {{check}} minutos depois do que o intervalo indica. O intervalo não pode ser alterado depois que a integração é adicionada."
     },
     "placeholders": {
       "displayName": "ex.: Gateway da sede Acme",
@@ -3563,5 +3584,12 @@
     "open": "Abrir incidente",
     "promoteNamed": "Promover a incidente: {{target}}",
     "openNamed": "Abrir incidente: {{target}}"
+  },
+  "vulnExplanations": {
+    "risk": "Pontuação de prioridade do Breeze (0–100): a pontuação CVSS convertida para a escala de 100, mais um acréscimo pela probabilidade de exploração (EPSS). CVEs com exploração conhecida (KEV) nunca ficam abaixo de 85. Quanto maior, mais cedo corrigir.",
+    "cvss": "Pontuação de gravidade padrão do setor (0–10): indica o dano que uma exploração causaria, não a probabilidade de ela ocorrer.",
+    "epss": "Probabilidade de exploração nos próximos 30 dias (EPSS do FIRST.org).",
+    "kev": "Consta no catálogo Known Exploited Vulnerabilities da CISA: explorada ativamente em ataques reais.",
+    "patch": "Pronta: há uma correção gerenciada pendente no dispositivo e aprovada; Remediar a instala. Atualizar para a versão mais recente: o fornecedor tem uma solução, mas não há correção gerenciada aprovada pendente; atualize o software diretamente. —: ainda não há solução conhecida."
   }
 }

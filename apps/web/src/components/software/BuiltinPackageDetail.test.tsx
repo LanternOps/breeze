@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { i18n, loadLocale } from '@/lib/i18n';
 import BuiltinPackageDetail from './BuiltinPackageDetail';
 import type { EdrReadiness } from './useEdrReadiness';
 
@@ -22,7 +23,7 @@ const missingKey: EdrReadiness = {
       label: 'Account key configured',
       ok: false,
       detail: 'Add your Huntress account key in Integrations',
-      fixHref: '/integrations',
+      fixHref: '/integrations#huntress',
     },
     { key: 'orgsMapped', label: 'Organizations mapped', ok: true, detail: '2 orgs mapped' },
   ],
@@ -47,6 +48,7 @@ describe('BuiltinPackageDetail', () => {
     const deploy = screen.getByRole('button', { name: /^Deploy$/ });
     expect(deploy).toBeDisabled();
     expect(deploy).toHaveAttribute('title', expect.stringMatching(/account key/i));
+    expect(screen.getByRole('link', { name: 'Open Integrations' })).toHaveAttribute('href', '/integrations#huntress');
   });
 
   it('leaves the package identity to the dialog header (no second name, icon tile or label)', () => {
@@ -67,5 +69,24 @@ describe('BuiltinPackageDetail', () => {
     );
     expect(screen.getByText(/Couldn.t verify setup/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^Deploy$/ })).not.toBeDisabled();
+  });
+});
+
+describe('BuiltinPackageDetail in another language', () => {
+  beforeEach(async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+  });
+  afterEach(async () => { await i18n.changeLanguage('en'); });
+
+  it('describes the package and says what to resolve first', () => {
+    render(<BuiltinPackageDetail provider="huntress" readiness={missingKey} onDeploy={vi.fn()} />);
+    expect(screen.getByText(/^Verwaltete Endpunkterkennung und -reaktion/)).toBeInTheDocument();
+    expect(screen.getByTitle('Zuerst beheben: Account key configured')).toBeDisabled();
+  });
+
+  it('describes the other package', () => {
+    render(<BuiltinPackageDetail provider="sentinelone" readiness={ready} onDeploy={vi.fn()} />);
+    expect(screen.getByText(/^Autonomer EDR-Agent/)).toBeInTheDocument();
   });
 });

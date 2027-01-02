@@ -10,14 +10,15 @@ import { isAgentUpdateStuck } from '@breeze/shared';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { helperInstallIssueKey, helperInstalledDespiteIssue } from '../promptRenderer';
 import type { DeviceSummary } from '@breeze/shared';
+import { CHIP_TONE } from '../../shared/chipTones';
 
 type Row = DeviceSummary;
 
 const PILL =
-  'inline-flex items-center whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-medium bg-warning/15 text-warning border-warning/30';
+  `inline-flex items-center whitespace-nowrap rounded-full border px-2 py-0.5 text-xs font-medium ${CHIP_TONE.warning}`;
 const MUTED_PILL =
-  'inline-flex items-center whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-medium bg-muted text-muted-foreground border-muted';
-const INLINE_BADGE = 'ml-1.5 rounded bg-warning/15 px-1.5 py-0.5 text-xs font-medium text-warning';
+  `inline-flex items-center whitespace-nowrap rounded-full border px-2 py-0.5 text-xs font-medium ${CHIP_TONE.neutral}`;
+const INLINE_BADGE = 'ml-1.5 rounded bg-warning/15 px-1.5 py-0.5 text-xs font-medium text-warning-ink';
 
 const isAgent = (row: Row) => row.class === 'agent';
 
@@ -129,7 +130,7 @@ function secondaryConditions(t: TFunction, row: Row): Secondary[] {
       node: (
         <span
           data-testid={`device-${row.id}-agent-silent-badge`}
-          title={`Main agent has been silent for ${duration}. Watchdog is still reporting in, so the box is alive but the agent has wedged.`}
+          title={t('devices:deviceRowBadges.agentSilent', { duration })}
           className={PILL}
         >
           {t('devices:deviceList.agentSilent')} {duration}
@@ -225,7 +226,7 @@ export function StatusBadges({ t, row }: { t: TFunction; row: Row }): ReactNode 
         <span
           data-testid={`device-${row.id}-status-overflow`}
           title={rest.map((s) => s.label).join(', ')}
-          className="inline-flex items-center whitespace-nowrap rounded-full border px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground bg-muted/40 cursor-default"
+          className={`inline-flex items-center whitespace-nowrap rounded-full border px-1.5 py-0.5 text-xs font-medium ${CHIP_TONE.neutral} cursor-default`}
         >
           <span aria-hidden="true">+{rest.length}</span>
           <span className="sr-only">
@@ -302,9 +303,9 @@ export function reliabilityPresentation(
   const known = row.reliabilityTrend ? TREND_GLYPH[row.reliabilityTrend] : undefined;
   const trend = known && !provisional ? { glyph: known.glyph, label: t(/* i18n-dynamic */ known.key) } : null;
   const title = provisional
-    ? `Reliability ${score}/100 · provisional (recent fix or reimage)`
+    ? t('devices:deviceRowBadges.reliabilityProvisional', { score })
     : trend
-      ? `Reliability ${score}/100 · ${trend.label}`
-      : `Reliability ${score}/100`;
+      ? t('devices:deviceRowBadges.reliabilityTrend', { score, trend: trend.label })
+      : t('devices:deviceRowBadges.reliability', { score });
   return { provisional, title, trend };
 }

@@ -48,7 +48,7 @@ function setup(opts: Partial<ScriptListActionOptions> = {}) {
   const options: ScriptListActionOptions = {
     scripts: [script(), script({ id: 's2', name: 'Other' })],
     categories: ['maintenance', 'security'],
-    onRun: vi.fn(), onEdit: vi.fn(), onDelete: vi.fn(), onChanged: vi.fn(),
+    onRun: vi.fn(), onDelete: vi.fn(), onChanged: vi.fn(),
     ...opts,
   };
   const hook = renderHook(() => useScriptListActions(options));
@@ -67,7 +67,7 @@ async function confirmDelete() {
   vi.useFakeTimers();
   act(() => { fireEvent.click(screen.getByTestId('script-bulk-delete-confirm')); });
   expect(fetchMock).not.toHaveBeenCalled();
-  await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
 }
 const deleted = vi.fn();
 window.addEventListener('breeze:scripts-deleted', deleted);
@@ -92,11 +92,9 @@ describe('useScriptListActions', () => {
   it('row actions hand the page the script of the row', async () => {
     const { action, options } = setup({ onDuplicate: vi.fn() });
     await action('run').run({ mode: 'ids', ids: ['s2'], facts: [] });
-    await action('edit').run({ mode: 'ids', ids: ['s1'], facts: [] });
     await action('delete').run({ mode: 'ids', ids: ['s2'], facts: [] });
     await action('duplicate').run({ mode: 'ids', ids: ['s1'], facts: [] });
     expect(options.onRun).toHaveBeenCalledWith(expect.objectContaining({ id: 's2' }));
-    expect(options.onEdit).toHaveBeenCalledWith(expect.objectContaining({ id: 's1' }));
     expect(options.onDelete).toHaveBeenCalledWith(expect.objectContaining({ id: 's2' }));
     expect(options.onDuplicate).toHaveBeenCalledWith(expect.objectContaining({ id: 's1' }));
   });
@@ -127,7 +125,7 @@ describe('useScriptListActions', () => {
     const question = screen.getByTestId('script-bulk-delete-dialog');
     expect(question).toHaveTextContent('Delete these 2 scripts?');
     expect(question).toHaveTextContent('Cleanup, Other');
-    expect(question).toHaveTextContent('Jobs and flows that use them can no longer run them. You can undo this for 5 seconds after you confirm.');
+    expect(question).toHaveTextContent('Jobs and flows that use them can no longer run them. You can undo this for 20 seconds after you confirm.');
   });
 
   it('one ticked script is asked about in the words of its row', async () => {
@@ -146,7 +144,7 @@ describe('useScriptListActions', () => {
     const undo = showToastMock.mock.calls.map(([toast]) => toast).find((toast) => toast.type === 'undo');
     expect(undo.message).toBe('Deleting 2 scripts…');
     act(() => undo.onUndo());
-    await act(async () => { await vi.advanceTimersByTimeAsync(6000); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(21_000); });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

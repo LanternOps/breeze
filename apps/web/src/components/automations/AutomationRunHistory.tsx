@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useId } from 'react';
+import { useState, useMemo, useEffect, useId, useRef } from 'react';
 import { AUTOMATION_RUN_SKIP_REASONS } from '@breeze/shared';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
@@ -29,6 +29,7 @@ import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import { Dialog } from '@/components/shared/Dialog';
 import { EmptyState } from '@/components/shared/EmptyState';
 import { navigateTo } from '@/lib/navigation';
+import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { reviewListHref } from '@/components/devices/admissions/admissionHash';
 import { fetchRunDetail } from './automationRunData';
 import { useRunHistory, type RunHistorySource, type RunHistoryTrigger } from './useRunHistory';
@@ -510,7 +511,8 @@ function RunItem({
   t: ScriptsT;
   permissions?: Permission[];
   canManagePartnerWide?: boolean;
-  onRunCancelled?: (runId: string) => void;
+  /** With how many of its actions could not be stopped. */
+  onRunCancelled?: (run: AutomationRun, uncancellable: number) => void;
   reviewGroupId?: string | null;
   /** Set on config-policy runs: what fired the run. */
   triggerLabel?: string;
@@ -526,7 +528,6 @@ function RunItem({
   const [scriptPollTick, setScriptPollTick] = useState(0);
   const [confirmingCancel, setConfirmingCancel] = useState(false);
   const [cancelling, setCancelling] = useState(false);
-  const [uncancellableActions, setUncancellableActions] = useState<UncancellableAction[] | null>(null);
 
   const isRunning = run.status === 'running';
   // #4767/#4766 (W05, apps/api/src/routes/automations.ts) — the route this
@@ -549,8 +550,7 @@ function RunItem({
         successMessage: (answer) => cancelRunMessage(answer, t),
         onUnauthorized: () => void navigateTo('/login', { replace: true }),
       });
-      setUncancellableActions(result.uncancellableActions ?? []);
-      onRunCancelled?.(run.id);
+      onRunCancelled?.(run, result?.uncancellableActions?.length ?? 0);
     } catch (err) {
       handleActionError(err, t('automationRunHistory.errors.cancelRun'));
     } finally {
@@ -821,12 +821,6 @@ function RunItem({
         </div>
       )}
 
-      {uncancellableActions && uncancellableActions.length > 0 && (
-        <div className="border-t bg-warning/10 px-4 py-2 text-xs text-warning" data-testid="uncancellable-actions">
-          {t('automationRunHistory.actions.uncancellableActions', { count: uncancellableActions.length })}
-        </div>
-      )}
-
       {confirmingCancel && (
         <ConfirmDialog
           open={true}
@@ -861,6 +855,11 @@ export default function AutomationRunHistory({
 }: AutomationRunHistoryProps) {
   const { t } = useTranslation('scripts');
   const titleId = useId();
+  // Here and not in the row: a filter or a newer read takes the row away, and this is told nowhere else.
+  const [leftRunning, setLeftRunning] = useState<{ startedAt: string; count: number } | null>(null);
+  const leftRunningRef = useRef<HTMLDivElement>(null);
+  // The run can have been far down the list.
+  useEffect(() => { if (leftRunning && leftRunningRef.current) scrollWithinNearest(leftRunningRef.current); }, [leftRunning]);
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [triggerFilter, setTriggerFilter] = useState<string>('all');
   const history = useRunHistory(isOpen ? source : undefined, automationName ?? '');
@@ -990,6 +989,30 @@ export default function AutomationRunHistory({
           </div>
         )}
 
+        {leftRunning && (
+          <div
+            ref={leftRunningRef}
+            role="status"
+            data-testid="uncancellable-actions"
+            className="mb-3 flex items-start justify-between gap-3 rounded-md border border-warning/30 bg-warning/10 p-3 text-sm text-warning-ink"
+          >
+            <span className="min-w-0">
+              {t('automationRunHistory.actions.uncancellableActions', {
+                count: leftRunning.count,
+                date: formatDate(leftRunning.startedAt, timezone),
+              })}
+            </span>
+            <button
+              type="button"
+              onClick={() => setLeftRunning(null)}
+              aria-label={t('common:actions.close')}
+              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md hover:bg-warning/20"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        )}
+
         {filteredRuns.length === 0 ? (
           history.loading ? (
             <p className="text-sm text-muted-foreground">{t('automationRunHistory.loading')}</p>
@@ -1015,9 +1038,10 @@ export default function AutomationRunHistory({
                 canManagePartnerWide={canManagePartnerWide}
                 reviewGroupId={reviewGroupIdForRun?.(run) ?? null}
                 triggerLabel={isPolicySource ? runTriggerLabel(run, triggers, t) : undefined}
-                onRunCancelled={(runId) => {
+                onRunCancelled={(cancelled, count) => {
+                  setLeftRunning(count > 0 ? { startedAt: cancelled.startedAt, count } : null);
                   if (source) history.refresh();
-                  onRunCancelled?.(runId);
+                  onRunCancelled?.(cancelled.id);
                 }}
               />
             ))}

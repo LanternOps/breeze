@@ -82,6 +82,8 @@
     },
     "createPsaTicket": "Crea ticket PSA",
     "psaTicketRequested": "Ticket PSA richiesto",
+    "psaTicketExists": "Questo avviso ha già un ticket PSA: {{number}}.",
+    "psaTicketNotRequested": "Non è stato richiesto un nuovo ticket PSA. Stato della richiesta precedente per questo avviso: {{state}}.",
     "failedToCreatePsaTicket": "Impossibile richiedere il ticket PSA",
     "lifecycleLine": {
       "text": "{{rearm}} · raffreddamento {{minutes}} min ({{source}})",
@@ -230,6 +232,7 @@
     "resolveAlert": "Risolvi: {{title}}",
     "suppressAlert": "Sopprimi: {{title}}",
     "createTicketFor": "Crea ticket: {{title}}",
+    "createPsaTicketFor": "Crea ticket PSA: {{title}}",
     "dismissAlert": "Ignora: {{title}}",
     "severityLabel": {
       "critical": "Critica",
@@ -531,7 +534,8 @@
     "bulkConfirmQuestion_other": "{{action}} {{count}} avvisi?",
     "subtitle": "Monitora gli avvisi su tutti i dispositivi. Le soglie si definiscono in <monitors>Monitor</monitors>; distribuiscile ai clienti con <policies>Criteri di configurazione</policies>.",
     "failedToFetchSummary": "Impossibile leggere il numero di avvisi.",
-    "dismissedAlertsAreHiddenWarranty": "Gli avvisi ignorati escono dall’elenco e non possono essere riattivati. Per vederli, filtra per Stato. La scadenza della garanzia non genera un altro avviso per la stessa data di fine; altri avvisi possono ripresentarsi come nuovi se la loro condizione si ripete."
+    "dismissedAlertsAreHiddenWarranty": "Gli avvisi ignorati escono dall’elenco e non possono essere riattivati. Per vederli, filtra per Stato. La scadenza della garanzia non genera un altro avviso per la stessa data di fine; altri avvisi possono ripresentarsi come nuovi se la loro condizione si ripete.",
+    "noDevicesAskAdministrator": "Nessun dispositivo che puoi vedere al momento. Chiedi a un amministratore di aggiungerne uno."
   },
   "alertsSummary": {
     "vsYesterday": "rispetto a ieri:",
@@ -658,7 +662,14 @@
       "timesRange": "Inserisci un numero intero da 1 a 10 ripetizioni.",
       "targetRequired": "Seleziona almeno un canale o un utente per passaggio.",
       "usersMissing": "L’elenco degli utenti non è ancora stato letto.",
-      "stepsInvalid": "Correggi i passaggi con un messaggio in rosso: {{steps}}."
+      "stepsInvalid": "Correggi i passaggi con un messaggio in rosso: {{steps}}.",
+      "deletedChannelSteps_one": "Canale eliminato nel passaggio {{steps}}",
+      "deletedChannelSteps_other": "Canale eliminato nei passaggi {{steps}}"
+    },
+    "actions": {
+      "editNamed": "Modifica: {{name}}",
+      "deleteNamed": "Elimina: {{name}}",
+      "viewNamed": "Visualizza: {{name}}"
     }
   },
   "correlatedAlertGroups": {
@@ -966,7 +977,13 @@
       "phoneFormat": "Il numero di telefono deve essere in formato E.164 (es. +1234567890)",
       "allPhoneFormat": "Tutti i numeri di telefono SMS devono usare il formato E.164 (es. +1234567890)",
       "fromPhoneFormat": "Il numero mittente deve essere in formato E.164 (es. +1234567890)"
-    }
+    },
+    "recipientNumber": "Destinatario {{number}}",
+    "phoneNumber": "Numero di telefono {{number}}",
+    "headerNumber": "Intestazione {{number}}",
+    "headerKeyNumber": "Intestazione {{number}}: chiave",
+    "headerValueNumber": "Intestazione {{number}}: valore",
+    "removeNamed": "Rimuovi: {{name}}"
   },
   "notificationChannelList": {
     "notificationChannels": "Canali di notifica",
@@ -982,8 +999,8 @@
     "sms": "SMS",
     "pushover": "Pushover",
     "noNotificationChannelsFoundTryAdjustingYour": "Nessun canale di notifica trovato. Prova a modificare ricerca o filtri.",
-    "noChannelsYet": "Nessun canale di notifica. Creane uno per inviare avvisi a email, Slack, Teams o un webhook.",
-    "partnerWideChannelReceivesAlertsFromEvery": "Canale a livello di partner - riceve avvisi da ogni organizzazione",
+    "noChannelsYet": "Nessun canale di notifica. Creane uno per email, Slack, Teams o un webhook, poi selezionalo in una regola di instradamento.",
+    "partnerWideChannelReceivesAlertsFromEvery": "Canale a livello di partner: ogni organizzazione può usarlo. Invia avvisi una volta selezionato in una regola di instradamento o nella riga «Tutto il resto».",
     "testing": "Test in corso...",
     "test": "Test",
     "editChannel": "Modifica canale",
@@ -1019,7 +1036,13 @@
       "sms": "SMS",
       "pushover": "Pushover"
     },
-    "typeLabel": "Tipo"
+    "typeLabel": "Tipo",
+    "testNamed": "Test: {{name}}",
+    "testingNamed": "Test in corso: {{name}}",
+    "editNamed": "Modifica: {{name}}",
+    "deleteNamed": "Elimina: {{name}}",
+    "noAlertsYet": "Non riceve ancora avvisi, tranne da un monitor che lo indica direttamente: nessuna riga di instradamento attiva lo seleziona. Le notifiche dentro Breeze arrivano comunque.",
+    "goToRouting": "Vai all’instradamento"
   },
   "notificationChannelsPage": {
     "loadingNotificationChannels": "Caricamento canali di notifica...",
@@ -1081,7 +1104,13 @@
     "deleteEmptiesRoutingRules_other": "Lascia {{count}} regole di instradamento senza canali: {{names}}",
     "deleteReducesRoutingRules_one": "Rimosso anche da {{count}} regola di instradamento: {{names}}",
     "deleteReducesRoutingRules_other": "Rimosso anche da {{count}} regole di instradamento: {{names}}",
-    "deleteRoutingImpactFailed": "Impossibile verificare quali regole di instradamento usano questo canale. Eliminarlo può lasciare alcune regole senza canali.",
+    "deleteHiddenRules_one": "{{count}} regola di instradamento che non puoi vedere perde questo canale.",
+    "deleteHiddenRules_other": "{{count}} regole di instradamento che non puoi vedere perdono questo canale.",
+    "deleteStopsPolicies_one": "{{count}} criterio di escalation non invia più notifiche tramite questo canale: {{names}}",
+    "deleteStopsPolicies_other": "{{count}} criteri di escalation non inviano più notifiche tramite questo canale: {{names}}",
+    "deleteHiddenPolicies_one": "Usato anche in {{count}} criterio di escalation che non puoi vedere.",
+    "deleteHiddenPolicies_other": "Usato anche in {{count}} criteri di escalation che non puoi vedere.",
+    "deleteRoutingImpactFailed": "Impossibile verificare quali regole di instradamento e criteri di escalation usano questo canale. Eliminarlo può lasciarne alcuni senza canali.",
     "editRoutingRule": "Modifica regola di instradamento",
     "newRoutingRule": "Nuova regola di instradamento",
     "saveRule": "Salva regola",
@@ -1150,5 +1179,14 @@
       "source_retired": "Il monitor non si applica più a questo dispositivo.",
       "expired": "L'avviso è scaduto."
     }
+  },
+  "monitorCoverage": {
+    "noneTitle": "Nessun monitor controlla ancora questi dispositivi",
+    "noneDescription": "Un avviso compare solo quando un monitor rileva un problema. Collega un monitor per iniziare il controllo.",
+    "noneAskAdministrator": "Un avviso compare solo quando un monitor rileva un problema. Chiedi a un amministratore di configurare i monitor.",
+    "someTitle_one": "{{without}} organizzazione su {{total}} non ha alcun monitor",
+    "someTitle_other": "{{without}} organizzazioni su {{total}} non hanno alcun monitor",
+    "someDescription": "Nessun avviso attivo. I dispositivi che nessun monitor controlla non ne generano.",
+    "unknown": "Non sappiamo se un monitor controlla tutti questi dispositivi."
   }
 }

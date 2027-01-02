@@ -63,6 +63,10 @@ const DIRECT_READ_ALLOWLIST = new Set([
   // gets the attachment, and the child inherits it cumulatively), so the
   // effective view would attach to the wrong rows.
   'services/monitors/builtInBackupMonitorAttach.ts',
+  // Is a monitor in force at all? It joins the policy's own link AND its
+  // parent's, because monitors add up along the parent chain and the effective
+  // view hides the parent's. That gives a superset; the monitor resolver decides.
+  'services/monitors/monitorCoverage.ts',
 
   // Auto-quarantine stored authority: reads the execution_authority_* columns
   // of ONE link by id — the link the effective view already chose as winner

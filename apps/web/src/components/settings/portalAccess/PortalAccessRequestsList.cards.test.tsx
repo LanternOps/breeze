@@ -3,7 +3,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 const fetchWithAuth = vi.fn();
-vi.mock('../../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a), registerOrgIdProvider: vi.fn() }));
+vi.mock('../../../stores/auth', () => ({
+  fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
+  registerOrgIdProvider: vi.fn(),
+  // Nobody, so the list saves no preferences among the requests counted here.
+  useAuthStore: Object.assign((sel: (s: unknown) => unknown) => sel({ user: null }), { getState: () => ({ user: null }) }),
+}));
 const session = vi.hoisted(() => ({ grants: [] as string[] }));
 vi.mock('@/lib/permissions', () => ({
   usePermissions: () => ({ can: (resource: string, action: string) => session.grants.includes(`${resource}:${action}`) }),
@@ -48,9 +53,9 @@ beforeEach(() => {
   });
 });
 
-const cardOf = (id: string) => within(screen.getByTestId(`portal-access-request-card-${id}`));
+const cardOf = (id: string) => within(screen.getByTestId(`portal-access-requests-list-cards-card-${id}`));
 const open = async () => { render(<PortalAccessRequestsList orgId="org-1" />); await screen.findByTestId('portal-access-requests'); };
-const cards = () => screen.getAllByTestId(/^portal-access-request-card-r\d+$/).map((card) => card.getAttribute('data-testid')!.replace('portal-access-request-card-', ''));
+const cards = () => screen.getAllByTestId(/^portal-access-requests-list-cards-card-r\d+$/).map((card) => card.getAttribute('data-testid')!.replace('portal-access-requests-list-cards-card-', ''));
 
 describe('requests for portal access on a phone', () => {
   it('each request is a card with who asked, how, when, and both decisions', async () => {
@@ -63,7 +68,7 @@ describe('requests for portal access on a phone', () => {
     expect(card.getByText('Google · acme.test')).toBeInTheDocument();
     expect(card.getByText('Requested')).toBeInTheDocument();
     fireEvent.click(card.getByRole('button', { name: 'Approve' }));
-    await waitFor(() => expect(screen.queryByTestId('portal-access-request-card-r1')).toBeNull());
+    await waitFor(() => expect(screen.queryByTestId('portal-access-requests-list-cards-card-r1')).toBeNull());
     expect(sent('r1/approve')).toHaveLength(1);
     fireEvent.click(cardOf('r2').getByRole('button', { name: 'Deny' }));
     expect(await screen.findByText('Deny the request from r02@acme.test? They get an email saying it was not approved.')).toBeInTheDocument();
@@ -83,12 +88,12 @@ describe('requests for portal access on a phone', () => {
 
   it('ticks requests on cards, one and all, and decides them together', async () => {
     await open();
-    fireEvent.click(cardOf('r2').getByRole('checkbox', { name: 'Select the request from r02@acme.test' }));
-    expect(screen.getByTestId('portal-access-requests-bulk-approve')).toHaveTextContent('Approve selected (1)');
+    fireEvent.click(cardOf('r2').getByRole('checkbox', { name: 'Select r02@acme.test' }));
+    expect(screen.getByTestId('portal-access-requests-list-bulk-count')).toHaveTextContent('1 selected');
     const phone = within(screen.getByTestId('responsive-table-cards'));
     fireEvent.click(phone.getByRole('checkbox', { name: 'Select all requests' }));
-    expect(screen.getByTestId('portal-access-requests-bulk-approve')).toHaveTextContent('Approve selected (3)');
-    fireEvent.click(screen.getByTestId('portal-access-requests-bulk-approve'));
+    expect(screen.getByTestId('portal-access-requests-list-bulk-count')).toHaveTextContent('3 selected');
+    fireEvent.click(screen.getByTestId('portal-access-requests-list-bulk-action-approve'));
     await waitFor(() => expect(sent('decide')).toEqual([{ requestIds: ['r1', 'r2', 'r3'], decision: 'approve' }]));
   });
 
@@ -98,14 +103,14 @@ describe('requests for portal access on a phone', () => {
       : Response.json({ data: rows, hasMore: false })));
     await open();
     fireEvent.click(cardOf('r1').getByRole('checkbox'));
-    fireEvent.click(screen.getByTestId('portal-access-requests-bulk-approve'));
+    fireEvent.click(screen.getByTestId('portal-access-requests-list-bulk-action-approve'));
     await waitFor(() => expect(cardOf('r1').getByRole('status')).toHaveTextContent('Already has an account'));
   });
 
   it('sorts the cards, and what is ticked stays ticked', async () => {
     await open();
     fireEvent.click(cardOf('r1').getByRole('checkbox'));
-    fireEvent.change(screen.getByTestId('portal-access-requests-sort'), { target: { value: 'person:desc' } });
+    fireEvent.change(screen.getByTestId('portal-access-requests-list-cards-sort'), { target: { value: 'person:desc' } });
     expect(cards()).toEqual(['r3', 'r2', 'r1']);
     expect(cardOf('r1').getByRole('checkbox')).toBeChecked();
     expect(window.location.hash).toBe('');
@@ -114,7 +119,7 @@ describe('requests for portal access on a phone', () => {
   it('offers no order for a list that the server cut', async () => {
     hasMore = true;
     await open();
-    expect(screen.queryByTestId('portal-access-requests-sort')).toBeNull();
+    expect(screen.queryByTestId('portal-access-requests-list-cards-sort')).toBeNull();
   });
 
   it('offers neither boxes nor decisions without organizations:write', async () => {
@@ -128,11 +133,11 @@ describe('requests for portal access on a phone', () => {
 
 it('a ticked request that was decided by itself is no longer counted or sent, also when the list cannot be read again', async () => {
   await open();
-  for (const n of [1, 2]) fireEvent.click(screen.getAllByRole('checkbox', { name: `Select the request from r0${n}@acme.test` })[0]!);
+  for (const n of [1, 2]) fireEvent.click(screen.getAllByRole('checkbox', { name: `Select r0${n}@acme.test` })[0]!);
   down = true;
-  fireEvent.click(screen.getByTestId('portal-access-request-approve-r1'));
+  fireEvent.click(cardOf('r1').getByRole('button', { name: 'Approve' }));
   await screen.findByTestId('portal-access-requests-refresh-error');
-  expect(screen.getByTestId('portal-access-requests-bulk-approve')).toHaveTextContent('Approve selected (1)');
-  fireEvent.click(screen.getByTestId('portal-access-requests-bulk-approve'));
+  expect(screen.getByTestId('portal-access-requests-list-bulk-count')).toHaveTextContent('1 selected');
+  fireEvent.click(screen.getByTestId('portal-access-requests-list-bulk-action-approve'));
   await waitFor(() => expect(sent('decide')).toEqual([{ requestIds: ['r2'], decision: 'approve' }]));
 });

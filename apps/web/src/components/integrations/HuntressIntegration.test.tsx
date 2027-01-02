@@ -7,10 +7,12 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { i18n, loadLocale } from "@/lib/i18n";
 import HuntressIntegration from "./HuntressIntegration";
 import { fetchWithAuth } from "../../stores/auth";
 import { getJwtClaims } from "../../lib/authScope";
 import { useOrgStore } from "../../stores/orgStore";
+import { expectReady, expectWaiting, held } from "../../testUtils/waitingButton";
 
 vi.mock("../../stores/auth", () => ({
   useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }),
@@ -192,9 +194,10 @@ describe("HuntressIntegration", () => {
     expect(screen.getByText("Organization mapping")).toBeInTheDocument();
     expect(screen.getByText("Acme Huntress")).toBeInTheDocument();
     expect(fetchWithAuthMock).toHaveBeenCalledWith("/huntress/integration");
-    expect(fetchWithAuthMock).toHaveBeenCalledWith("/huntress/status");
+    expect(fetchWithAuthMock).toHaveBeenCalledWith("/huntress/status", { orgIdOverride: null });
     expect(fetchWithAuthMock).toHaveBeenCalledWith(
       "/huntress/incidents?limit=5",
+      { orgIdOverride: null },
     );
     expect(fetchWithAuthMock).toHaveBeenCalledWith("/huntress/organizations");
     expect(fetchWithAuthMock).toHaveBeenCalledWith("/orgs/organizations?page=1&limit=100", undefined);
@@ -245,7 +248,8 @@ describe("HuntressIntegration", () => {
       expect(screen.getByText("Sync status")).toBeInTheDocument(),
     );
     expect(fetchWithAuthMock).toHaveBeenCalledWith("/huntress/integration");
-    expect(fetchWithAuthMock).toHaveBeenCalledWith("/huntress/status");
+    // That route answers the partner only.
+    expect(fetchWithAuthMock.mock.calls.map(([url]) => url)).not.toContain("/huntress/status");
     expect(fetchWithAuthMock).toHaveBeenCalledWith(
       "/huntress/incidents?limit=5",
     );
@@ -417,22 +421,13 @@ describe("HuntressIntegration", () => {
   });
 
   it("warns when live status fails to load instead of rendering an all-clear", async () => {
-    getJwtClaimsMock.mockReturnValue(orgClaims);
-    fetchWithAuthMock.mockImplementation(async (url) => {
-      if (url === "/huntress/integration")
-        return makeResponse({ data: existingIntegration });
-      if (url === "/huntress/status")
-        return makeResponse({ error: "upstream error" }, false, 502);
-      if (url === "/huntress/incidents?limit=5")
-        return makeResponse({ data: [] });
-      return makeResponse({}, false, 404);
-    });
+    mockPartnerLoad({ integration: existingIntegration, statusOk: false });
 
     render(<HuntressIntegration />);
 
     await waitFor(() =>
       expect(
-        screen.getByText(/Live Huntress status could not be fully loaded/),
+        screen.getByText(/The numbers and incidents of Huntress could not be loaded/),
       ).toBeInTheDocument(),
     );
   });
@@ -454,6 +449,7 @@ describe("HuntressIntegration", () => {
       screen.getByDisplayValue("Select organization"),
       breezeOrg.id,
     );
+    await user.click(screen.getByRole("button", { name: /^Save: / }));
 
     await waitFor(() => {
       expect(
@@ -765,6 +761,7 @@ describe("HuntressIntegration", () => {
     render(<HuntressIntegration />);
     const unmapButton = await screen.findByRole("button", { name: /Unmap/ });
     fireEvent.click(unmapButton);
+    fireEvent.click(await screen.findByTestId("huntress-org-move-confirm"));
 
     await waitFor(() =>
       expect(
@@ -1066,5 +1063,90 @@ describe("HuntressIntegration", () => {
         expect(screen.queryByText("Disconnect Huntress?")).not.toBeInTheDocument(),
       );
     });
+  });
+});
+
+describe("HuntressIntegration in another language", () => {
+  beforeEach(async () => {
+    await loadLocale("de-DE");
+    await i18n.changeLanguage("de-DE");
+  });
+  afterEach(async () => { await i18n.changeLanguage("en"); });
+
+  it("names the button that shows and hides a secret", async () => {
+    getJwtClaimsMock.mockReturnValue(partnerClaims);
+    mockPartnerLoad({ integration: existingIntegration, mappings: [] });
+    render(<HuntressIntegration />);
+    const show = await screen.findAllByRole("button", { name: / anzeigen$/ });
+    fireEvent.click(show[0]!);
+    expect(screen.getByRole("button", { name: / ausblenden$/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^(Show|Hide) / })).not.toBeInTheDocument();
+  });
+});
+
+describe("HuntressIntegration: the connection's buttons keep the focus while they work", () => {
+  const posts = (path: string) => fetchWithAuthMock.mock.calls.filter(([url, init]) => url === path && init?.method === "POST");
+  /** The answer to one request comes when the test says so; the others as before. */
+  const hold = (path: string, method = "POST") => {
+    const waiting = held<Response>();
+    const base = fetchWithAuthMock.getMockImplementation()!;
+    fetchWithAuthMock.mockImplementation((url, init) =>
+      url === path && (init?.method ?? "GET") === method ? waiting.promise : base(url, init));
+    return waiting.answer;
+  };
+  const press = (button: HTMLElement) => {
+    act(() => button.focus());
+    fireEvent.click(button);
+    fireEvent.click(button);
+  };
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getJwtClaimsMock.mockReturnValue(partnerClaims);
+    useOrgStore.setState({ currentOrgId: null });
+  });
+
+  it.each([
+    ["saved", () => makeResponse({ id: "huntress-1" })],
+    ["refused", () => makeResponse({ error: "No access" }, false, 400)],
+  ])("Update: two presses send one request, and it can be pressed again once it was %s", async (_name, answer) => {
+    mockPartnerLoad({ integration: existingIntegration });
+    render(<HuntressIntegration />);
+    const save = await screen.findByRole("button", { name: /Update/ });
+    const release = hold("/huntress/integration");
+    press(save);
+    expectWaiting(save);
+    await act(async () => release(answer()));
+    await waitFor(() => expectReady(save));
+    expect(save).toHaveFocus();
+    expect(posts("/huntress/integration")).toHaveLength(1);
+  });
+
+  it("the first connection: the emptied key does not switch the button off before the connection was read", async () => {
+    mockPartnerLoad();
+    render(<HuntressIntegration />);
+    fireEvent.change(await screen.findByPlaceholderText("Partner Huntress"), { target: { value: "Production" } });
+    fireEvent.change(screen.getByPlaceholderText("hk_..."), { target: { value: "hk_key" } });
+    fireEvent.change(screen.getByPlaceholderText("hs_..."), { target: { value: "hs_secret" } });
+    const save = screen.getByRole("button", { name: /Save & Connect/ });
+    const release = hold("/huntress/integration", "GET");
+    press(save);
+    await waitFor(() => expect(screen.getByPlaceholderText("hk_...")).toHaveValue(""));
+    expectWaiting(save);
+    await act(async () => release(makeResponse({ data: existingIntegration })));
+    await waitFor(() => expectReady(save));
+    expect(save).toHaveFocus();
+  });
+
+  it("Sync: two presses send one request, and a refusal leaves the focus on it", async () => {
+    mockPartnerLoad({ integration: existingIntegration });
+    render(<HuntressIntegration />);
+    const sync = await screen.findByRole("button", { name: /Sync Now/ });
+    const release = hold("/huntress/sync");
+    press(sync);
+    expectWaiting(sync);
+    await act(async () => release(makeResponse({ error: "No access" }, false, 400)));
+    await waitFor(() => expectReady(sync));
+    expect(sync).toHaveFocus();
+    expect(posts("/huntress/sync")).toHaveLength(1);
   });
 });

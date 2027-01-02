@@ -1273,6 +1273,97 @@ export async function getUserRiskDetail(orgId: string, userId: string, siteIds?:
   };
 }
 
+export type UserRiskJudgement = {
+  outcome: 'true_positive' | 'false_positive';
+  /** The score it was given for; null when the caller sent none. */
+  score: number | null;
+  judgedAt: string;
+  /** Null when the reader may not see that account, or when none is recorded. */
+  judgedBy: string | null;
+  /** The score has another level now than the one it was given for. */
+  outdated: boolean;
+};
+
+const USER_RISK_JUDGEMENT_TYPES = ['user_risk.true_positive', 'user_risk.false_positive'] as const;
+
+/** Which of several judgements is the newest: when it happened, when it was stored, the id. */
+const newestJudgementFirst = () => [
+  desc(mlFeedbackEvents.occurredAt),
+  desc(mlFeedbackEvents.createdAt),
+  desc(mlFeedbackEvents.id)
+];
+
+/** The score a judgement was given for; null when the caller sent none. */
+function judgedScore(metadata: Record<string, unknown> | null): number | null {
+  const given = metadata?.score;
+  return typeof given === 'number' && Number.isFinite(given) ? clampScore(given) : null;
+}
+
+export const userRiskPersonKey = (person: { orgId: string; userId: string }): string =>
+  `${person.orgId}:${person.userId}`;
+
+/**
+ * The newest judgement about each of these persons, by `userRiskPersonKey`, in
+ * one query. `people` are rows the caller was already shown, with the score of
+ * now. The labels are the append-only rows the feedback route writes. RLS on
+ * `users` decides whose name the reader sees; a site ceiling narrows that to
+ * members of those sites, as it does for the persons of the list.
+ */
+export async function readLatestUserRiskJudgements(
+  people: ReadonlyArray<{ orgId: string; userId: string; score: number }>,
+  siteIds?: string[],
+): Promise<Map<string, UserRiskJudgement>> {
+  const judgements = new Map<string, UserRiskJudgement>();
+  if (people.length === 0) return judgements;
+
+  const asked = sql.join(people.map(({ orgId, userId }) => sql`(${orgId}::uuid, ${userId}::text)`), sql`, `);
+  const rows = await db
+    .selectDistinctOn([mlFeedbackEvents.orgId, mlFeedbackEvents.sourceId], {
+      orgId: mlFeedbackEvents.orgId,
+      userId: mlFeedbackEvents.sourceId,
+      eventType: mlFeedbackEvents.eventType,
+      metadata: mlFeedbackEvents.metadata,
+      occurredAt: mlFeedbackEvents.occurredAt,
+      judgedBy: users.name,
+      thresholds: userRiskPolicies.thresholds
+    })
+    .from(mlFeedbackEvents)
+    .leftJoin(users, and(
+      eq(users.id, mlFeedbackEvents.actorUserId),
+      userRiskSiteCeiling(mlFeedbackEvents.orgId, users.id, siteIds)
+    ))
+    .leftJoin(userRiskPolicies, eq(userRiskPolicies.orgId, mlFeedbackEvents.orgId))
+    .where(and(
+      eq(mlFeedbackEvents.sourceType, 'user_risk'),
+      inArray(mlFeedbackEvents.eventType, USER_RISK_JUDGEMENT_TYPES),
+      sql`(${mlFeedbackEvents.orgId}, ${mlFeedbackEvents.sourceId}) in (${asked})`,
+      userRiskSiteCeiling(mlFeedbackEvents.orgId, mlFeedbackEvents.sourceId, siteIds)
+    ))
+    .orderBy(
+      mlFeedbackEvents.orgId,
+      mlFeedbackEvents.sourceId,
+      ...newestJudgementFirst()
+    );
+
+  const scoreNow = new Map(people.map((person) => [userRiskPersonKey(person), person.score]));
+  for (const row of rows) {
+    const key = userRiskPersonKey(row);
+    const now = scoreNow.get(key);
+    if (now === undefined) continue;
+    const score = judgedScore(row.metadata);
+    const thresholds = normalizeUserRiskThresholds(row.thresholds);
+    judgements.set(key, {
+      outcome: row.eventType === 'user_risk.true_positive' ? 'true_positive' : 'false_positive',
+      score,
+      judgedAt: row.occurredAt.toISOString(),
+      judgedBy: row.judgedBy ?? null,
+      outdated: score !== null
+        && classifyUserRiskSeverity(score, thresholds) !== classifyUserRiskSeverity(now, thresholds)
+    });
+  }
+  return judgements;
+}
+
 export async function listUserRiskEvents(filter: UserRiskEventFilter): Promise<{
   total: number;
   rows: Array<{
@@ -1361,6 +1452,40 @@ function roundMetric(value: number): number {
   return Math.round(value * 1000) / 1000;
 }
 
+/**
+ * Judgements by outcome, one for each organization, person and level of the
+ * judged score: a changed judgement counts by its newest answer. The levels are
+ * those of the organization's thresholds of now, as in
+ * {@link readLatestUserRiskJudgements}. Judgements without a score have no level
+ * and count together as one for a person.
+ */
+async function countNewestUserRiskJudgements(conditions: SQL[]): Promise<{ truePositives: number; falsePositives: number }> {
+  const rows = await db
+    .select({
+      orgId: mlFeedbackEvents.orgId,
+      userId: mlFeedbackEvents.sourceId,
+      eventType: mlFeedbackEvents.eventType,
+      metadata: mlFeedbackEvents.metadata,
+      thresholds: userRiskPolicies.thresholds
+    })
+    .from(mlFeedbackEvents)
+    .leftJoin(userRiskPolicies, eq(userRiskPolicies.orgId, mlFeedbackEvents.orgId))
+    .where(and(...conditions, inArray(mlFeedbackEvents.eventType, USER_RISK_JUDGEMENT_TYPES)))
+    .orderBy(...newestJudgementFirst());
+
+  const counted = new Set<string>();
+  let truePositives = 0;
+  for (const row of rows) {
+    const score = judgedScore(row.metadata);
+    const level = score === null ? 'none' : classifyUserRiskSeverity(score, normalizeUserRiskThresholds(row.thresholds));
+    const key = `${userRiskPersonKey(row)}:${level}`;
+    if (counted.has(key)) continue;
+    counted.add(key);
+    if (row.eventType === 'user_risk.true_positive') truePositives += 1;
+  }
+  return { truePositives, falsePositives: counted.size - truePositives };
+}
+
 export async function getUserRiskEvaluation(filter: UserRiskEvaluationFilter): Promise<UserRiskEvaluation> {
   const days = Math.min(Math.max(1, filter.days ?? 30), 365);
   const since = new Date(Date.now() - days * DAY_MS);
@@ -1391,14 +1516,15 @@ export async function getUserRiskEvaluation(filter: UserRiskEvaluationFilter): P
     filter.siteIds,
   ));
 
-  const [feedbackRows, signalRows] = await Promise.all([
+  const [{ truePositives, falsePositives }, trainingRows, signalRows] = await Promise.all([
+    countNewestUserRiskJudgements(feedbackConditions),
     db
       .select({
         eventType: mlFeedbackEvents.eventType,
         count: sql<number>`count(*)::int`
       })
       .from(mlFeedbackEvents)
-      .where(and(...feedbackConditions))
+      .where(and(...feedbackConditions, inArray(mlFeedbackEvents.eventType, ['training.assigned', 'training.completed'])))
       .groupBy(mlFeedbackEvents.eventType),
     db
       .select({
@@ -1410,9 +1536,7 @@ export async function getUserRiskEvaluation(filter: UserRiskEvaluationFilter): P
       .groupBy(userRiskEvents.userId)
   ]);
 
-  const countByEventType = new Map(feedbackRows.map((row) => [row.eventType, Number(row.count) || 0]));
-  const truePositives = countByEventType.get('user_risk.true_positive') ?? 0;
-  const falsePositives = countByEventType.get('user_risk.false_positive') ?? 0;
+  const countByEventType = new Map(trainingRows.map((row) => [row.eventType, Number(row.count) || 0]));
   const trainingAssigned = countByEventType.get('training.assigned') ?? 0;
   const trainingCompleted = countByEventType.get('training.completed') ?? 0;
   const totalLabels = truePositives + falsePositives;

@@ -53,6 +53,7 @@
     }
   },
   "aiRiskAiRiskDashboard": {
+    "tabRefused": "Impossibile mostrare “{{tab}}”: il tuo ruolo non consente di leggere le sessioni IA di altre persone. Chiedi l'accesso a un amministratore se ti serve.",
     "aiRiskEngine": "Governance dell'IA",
     "analytics": "Analisi",
     "approvals": "Approvazioni",
@@ -1103,7 +1104,20 @@
     "searchUsers": "Cerca utenti",
     "scoringQuality_one": "Qualità del punteggio, ultimo {{count}} giorno",
     "scoringQuality_other": "Qualità del punteggio, ultimi {{count}} giorni",
-    "scoresEvidenceAndLabelsWillAppearHere": "Punteggi, evidenze ed etichette appariranno qui quando il producer user-risk v0 sarà abilitato.",
+    "switchedOff": {
+      "onServer": "Il rischio utente è disattivato su questo server Breeze, per tutte le organizzazioni. Può attivarlo la persona che gestisce il server.",
+      "inSettings": "Il rischio utente è disattivato nelle impostazioni che si applicano a questa organizzazione. Nessuna pagina delle impostazioni ha questo interruttore: chiedi alla persona che gestisce il tuo server Breeze di attivarlo."
+    },
+    "judgement": {
+      "last": "Ultima valutazione",
+      "older": "Valutazione precedente",
+      "forScore": "per il punteggio {{score}}",
+      "noScore": "punteggio non registrato",
+      "by": "di {{name}}",
+      "byUnknown": "di una persona il cui nome non può essere mostrato qui",
+      "change": "Cambia in: {{outcome}}",
+      "judgeAgain": "Da allora il rischio è passato a un altro livello. Valuta il punteggio attuale."
+    },
     "selectAUserToInspectRiskEvidence": "Seleziona un utente per esaminare le evidenze di rischio.",
     "topDrivers": "Driver principali",
     "trainingCompletion": "Completamento formazione",
@@ -1154,6 +1168,11 @@
         "label": "Eventi di rischio recenti",
         "description": "Eventi di rischio registrati per questo utente negli ultimi giorni."
       }
+    },
+    "riskStart": {
+      "own": "Questa organizzazione considera un rischio un punteggio di {{score}} o superiore.",
+      "standard": "Sono mostrate tutte le organizzazioni. Qui conta come rischio un punteggio di {{score}} o superiore, la soglia standard. Un’organizzazione può avere la propria.",
+      "unread": "Impossibile leggere la soglia di rischio di questa organizzazione. Al suo posto si usa quella standard, {{score}}."
     }
   },
   "securityVulnerabilitiesPage": {
@@ -2072,7 +2091,9 @@
       "httpBasicUsername": "Username HTTP Basic",
       "httpBasicPassword": "Password HTTP Basic",
       "piholeVersion": "Versione di Pi-hole",
-      "appPassword": "Password per app"
+      "appPassword": "Password per app",
+      "syncIntervalOptional": "Intervallo di sincronizzazione in minuti (facoltativo)",
+      "syncIntervalHint": "Da {{min}} a {{max}}. Vuoto: {{standard}}. Breeze controlla ogni {{check}} minuti quali integrazioni sono da sincronizzare, quindi una sincronizzazione può iniziare fino a {{check}} minuti dopo quanto indicato dall’intervallo. L’intervallo non può essere modificato dopo aver aggiunto l’integrazione."
     },
     "placeholders": {
       "displayName": "es. Acme HQ Gateway",
@@ -3563,5 +3584,12 @@
     "open": "Apri incidente",
     "promoteNamed": "Promuovi a incidente: {{target}}",
     "openNamed": "Apri incidente: {{target}}"
+  },
+  "vulnExplanations": {
+    "risk": "Punteggio di priorità Breeze (0–100): il punteggio CVSS riportato su 100, più un aumento per la probabilità di sfruttamento (EPSS). Le CVE con sfruttamento noto (KEV) non scendono mai sotto 85. Più è alto, prima va corretta.",
+    "cvss": "Punteggio di gravità standard del settore (0–10): indica quanto sarebbe dannoso uno sfruttamento, non quanto è probabile.",
+    "epss": "Probabilità di sfruttamento nei prossimi 30 giorni (EPSS di FIRST.org).",
+    "kev": "Presente nel catalogo Known Exploited Vulnerabilities della CISA: sfruttata attivamente in attacchi reali.",
+    "patch": "Pronta: una patch gestita è in attesa sul dispositivo ed è approvata; Correggi la installa. Aggiorna all’ultima versione: il fornitore ha una soluzione, ma nessuna patch gestita approvata è in attesa; aggiorna direttamente il software. —: non si conosce ancora una soluzione."
   }
 }

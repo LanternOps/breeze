@@ -82,6 +82,8 @@
     },
     "createPsaTicket": "Create PSA ticket",
     "psaTicketRequested": "PSA ticket requested",
+    "psaTicketExists": "This alert already has a PSA ticket: {{number}}.",
+    "psaTicketNotRequested": "No new PSA ticket was requested. The earlier request for this alert has the state: {{state}}.",
     "failedToCreatePsaTicket": "Failed to request PSA ticket",
     "lifecycleLine": {
       "text": "{{rearm}} · cooldown {{minutes}} min ({{source}})",
@@ -230,6 +232,7 @@
     "resolveAlert": "Resolve: {{title}}",
     "suppressAlert": "Suppress: {{title}}",
     "createTicketFor": "Create ticket: {{title}}",
+    "createPsaTicketFor": "Create PSA ticket: {{title}}",
     "dismissAlert": "Dismiss: {{title}}",
     "severityLabel": {
       "critical": "Critical",
@@ -531,7 +534,8 @@
     "bulkConfirmQuestion_other": "{{action}} {{count}} alerts?",
     "subtitle": "Monitor alerts across your devices. Thresholds live in <monitors>Monitors</monitors>; deploy them to clients with <policies>Configuration Policies</policies>.",
     "failedToFetchSummary": "The number of alerts could not be read.",
-    "dismissedAlertsAreHiddenWarranty": "Dismissed alerts leave the list and cannot be made active again. To see them, filter by Status. Warranty expiry won't alert again for the same end date; other alerts can still come back as new ones if their condition recurs."
+    "dismissedAlertsAreHiddenWarranty": "Dismissed alerts leave the list and cannot be made active again. To see them, filter by Status. Warranty expiry won't alert again for the same end date; other alerts can still come back as new ones if their condition recurs.",
+    "noDevicesAskAdministrator": "No devices that you can see yet. Ask an administrator to add one."
   },
   "alertsSummary": {
     "vsYesterday": "vs. yesterday:",
@@ -658,7 +662,14 @@
       "timesRange": "Enter a whole number from 1–10 times.",
       "targetRequired": "Select at least one channel or user per step.",
       "usersMissing": "The list of users has not been read yet.",
-      "stepsInvalid": "Correct the steps with a message in red: {{steps}}."
+      "stepsInvalid": "Correct the steps with a message in red: {{steps}}.",
+      "deletedChannelSteps_one": "Deleted channel in step {{steps}}",
+      "deletedChannelSteps_other": "Deleted channel in steps {{steps}}"
+    },
+    "actions": {
+      "editNamed": "Edit: {{name}}",
+      "deleteNamed": "Delete: {{name}}",
+      "viewNamed": "View: {{name}}"
     }
   },
   "correlatedAlertGroups": {
@@ -966,7 +977,13 @@
       "phoneFormat": "Phone number must be in E.164 format (e.g. +1234567890)",
       "allPhoneFormat": "All SMS phone numbers must use E.164 format (e.g. +1234567890)",
       "fromPhoneFormat": "From number must be in E.164 format (e.g. +1234567890)"
-    }
+    },
+    "recipientNumber": "Recipient {{number}}",
+    "phoneNumber": "Phone number {{number}}",
+    "headerNumber": "Header {{number}}",
+    "headerKeyNumber": "Header {{number}}: key",
+    "headerValueNumber": "Header {{number}}: value",
+    "removeNamed": "Remove: {{name}}"
   },
   "notificationChannelList": {
     "notificationChannels": "Notification Channels",
@@ -983,8 +1000,8 @@
     "sms": "SMS",
     "pushover": "Pushover",
     "noNotificationChannelsFoundTryAdjustingYour": "No notification channels found. Try adjusting your search or filters.",
-    "noChannelsYet": "No notification channels yet. Create one to start sending alerts to email, Slack, Teams or a webhook.",
-    "partnerWideChannelReceivesAlertsFromEvery": "Partner-wide channel — receives alerts from every organization",
+    "noChannelsYet": "No notification channels yet. Create one for email, Slack, Teams, or a webhook, then select it in a routing rule.",
+    "partnerWideChannelReceivesAlertsFromEvery": "Partner-wide channel: every organization can use it. It delivers alerts once it is selected in a routing rule or the “Everything else” row.",
     "testing": "Testing...",
     "test": "Test",
     "editChannel": "Edit channel",
@@ -1019,7 +1036,13 @@
       "webhook": "Webhook",
       "sms": "SMS",
       "pushover": "Pushover"
-    }
+    },
+    "testNamed": "Test: {{name}}",
+    "testingNamed": "Testing: {{name}}",
+    "editNamed": "Edit: {{name}}",
+    "deleteNamed": "Delete: {{name}}",
+    "noAlertsYet": "Gets no alerts yet, except from a monitor that names it itself: no active routing row selects it. Notifications inside Breeze arrive all the same.",
+    "goToRouting": "Go to routing"
   },
   "notificationChannelsPage": {
     "loadingNotificationChannels": "Loading notification channels...",
@@ -1081,7 +1104,13 @@
     "deleteEmptiesRoutingRules_other": "Leaves {{count}} routing rules with no channels: {{names}}",
     "deleteReducesRoutingRules_one": "Also removed from {{count}} routing rule: {{names}}",
     "deleteReducesRoutingRules_other": "Also removed from {{count}} routing rules: {{names}}",
-    "deleteRoutingImpactFailed": "Could not check which routing rules use this channel. Deleting it may leave some rules with no channels.",
+    "deleteHiddenRules_one": "{{count}} routing rule that you cannot see loses this channel.",
+    "deleteHiddenRules_other": "{{count}} routing rules that you cannot see lose this channel.",
+    "deleteStopsPolicies_one": "{{count}} escalation policy no longer notifies through it: {{names}}",
+    "deleteStopsPolicies_other": "{{count}} escalation policies no longer notify through it: {{names}}",
+    "deleteHiddenPolicies_one": "Also used in {{count}} escalation policy that you cannot see.",
+    "deleteHiddenPolicies_other": "Also used in {{count}} escalation policies that you cannot see.",
+    "deleteRoutingImpactFailed": "Could not check which routing rules and escalation policies use this channel. Deleting it may leave some of them with no channels.",
     "editRoutingRule": "Edit Routing Rule",
     "newRoutingRule": "New Routing Rule",
     "saveRule": "Save Rule",
@@ -1150,5 +1179,14 @@
       "source_retired": "The monitor no longer applies to this device.",
       "expired": "The alert expired."
     }
+  },
+  "monitorCoverage": {
+    "noneTitle": "No monitor is watching these devices yet",
+    "noneDescription": "An alert appears only when a monitor finds a problem. Attach a monitor to start watching.",
+    "noneAskAdministrator": "An alert appears only when a monitor finds a problem. Ask an administrator to set up monitors.",
+    "someTitle_one": "{{without}} of {{total}} organizations has no monitor",
+    "someTitle_other": "{{without}} of {{total}} organizations have no monitor",
+    "someDescription": "No active alerts. Devices that no monitor watches do not raise any.",
+    "unknown": "We don’t know whether a monitor watches all of these devices."
   }
 }

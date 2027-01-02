@@ -119,15 +119,15 @@ const WINDOWS: AdminWindow[] = [
     name: 'Run verification — model-a', says: [/never stored/], fill: () => type(screen.getByTestId('llm-catalog-verify-apikey'), 'typed-key'), confirm: 'Run',
   },
   {
-    title: 'block an app', page: () => <OrgConnectedAppsPage />, opener: () => button('Block org-wide'),
+    title: 'block an app', page: () => <OrgConnectedAppsPage />, opener: () => button('Block org-wide: Example App'),
     name: 'Block Example App?', says: [/Example Customer/, /2 users currently authorized/], fill: reason, confirm: 'Block org-wide',
   },
   {
-    title: 'unblock an app', page: () => <OrgConnectedAppsPage />, reads: { '/admin/orgs/org%201/oauth-clients': { clients: [blockedApp] } }, opener: () => button('Unblock'),
+    title: 'unblock an app', page: () => <OrgConnectedAppsPage />, reads: { '/admin/orgs/org%201/oauth-clients': { clients: [blockedApp] } }, opener: () => button('Unblock: Example App'),
     name: 'Unblock Example App?', says: [/every user must sign in fresh/], confirm: 'Unblock',
   },
   {
-    title: "block a user's phone", page: () => <UserDevicesPage userId="user/1" />, opener: () => button('Block this device'),
+    title: "block a user's phone", page: () => <UserDevicesPage userId="user/1" />, opener: () => button('Block this device: Example Phone'),
     name: 'Block device', says: [/Example Phone/, /Example Person/], fill: reason, confirm: 'Block device',
   },
   {
@@ -283,7 +283,7 @@ describe('after the action', () => {
     // The read has not answered yet.
     expect(screen.getByText('Example Phone')).toBeInTheDocument();
     expect(screen.getByText('Blocked', { selector: 'span' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Block this device' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Block this device/ })).toBeNull();
     expect(showToast).toHaveBeenCalledWith({ type: 'success', message: expect.stringContaining('Device blocked. Example Person') });
     await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveFocus());
 
@@ -293,10 +293,10 @@ describe('after the action', () => {
   });
 });
 
-it('an override the server does not allow is told in the window, with the queue still there', async () => {
-  const { box } = await open(WINDOWS.find((w) => w.title === 'approve with an override')!, () => answer({ error: 'Second sign-in needed' }, 403));
+it('an override that needs a second factor is told in the window, with the queue still there', async () => {
+  const { box } = await open(WINDOWS.find((w) => w.title === 'approve with an override')!, () => answer({ error: 'MFA required', code: 'MFA_REQUIRED' }, 403));
   confirmIn(box, 'Approve with override');
-  expect(await within(box).findByRole('alert')).toHaveTextContent('Second sign-in needed');
+  expect(await within(box).findByRole('alert')).toHaveTextContent('Sign in again with your second factor.');
   expect(screen.getAllByTestId('trust-queue-fraud-restore-partner/1')[0]).toBeInTheDocument();
 });
 

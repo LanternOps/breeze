@@ -237,6 +237,67 @@ describe('PartnerSendingDomainTab — mutations', () => {
   });
 });
 
+describe('PartnerSendingDomainTab — saved, and not read again', () => {
+  const ok = { supported: true, data: payload({ domains: [domain()] }) };
+
+  it('keeps what it shows and the focus, says so, and Retry reads it again', async () => {
+    api.fetchSendingDomains.mockResolvedValueOnce(ok).mockRejectedValueOnce(new Error('boom')).mockRejectedValueOnce(new Error('boom')).mockResolvedValue(ok);
+    api.upsertSenderIdentity.mockResolvedValue({ id: 'i-1' });
+    const user = userEvent.setup();
+    render(<PartnerSendingDomainTab />);
+    const save = await screen.findByTestId('sending-identity-support-save');
+    await user.click(save);
+
+    const notice = await screen.findByTestId('sending-domains-stale');
+    expect(notice).toHaveAttribute('role', 'alert');
+    expect(notice).toHaveTextContent('This could not be refreshed. What is shown may be out of date.');
+    expect(screen.queryByTestId('sending-domains-error')).toBeNull();
+    expect(screen.getByTestId('sending-identity-support-save')).toBe(save);
+    expect(save).toHaveFocus();
+
+    await user.click(screen.getByTestId('sending-domains-stale-retry'));
+    await waitFor(() => expect(screen.getByTestId('sending-domains-stale-retry')).not.toHaveAttribute('aria-disabled'));
+    expect(screen.getByTestId('sending-domains-stale-retry')).toHaveFocus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(screen.queryByTestId('sending-domains-stale')).toBeNull());
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Custom sender addresses' })).toHaveFocus());
+    expect(api.upsertSenderIdentity).toHaveBeenCalledTimes(1);
+  });
+
+  it('an older reading that fails late does not say that the newer one failed', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const pending = { supported: true, data: payload({ domains: [domain({ status: 'provisioning' })] }) };
+    let failLate!: (err: Error) => void;
+    api.fetchSendingDomains
+      .mockResolvedValueOnce(pending)
+      .mockReturnValueOnce(new Promise((_, reject) => { failLate = reject; }))
+      .mockResolvedValue(ok);
+    api.requestSendingDomainCheck.mockResolvedValue({});
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    render(<PartnerSendingDomainTab />);
+    await waitFor(() => expect(api.fetchSendingDomains).toHaveBeenCalledTimes(1));
+    await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
+    expect(api.fetchSendingDomains).toHaveBeenCalledTimes(2);
+    await user.type(await screen.findByTestId('sending-domains-add-input'), 'mail.example.com');
+    api.createSendingDomain.mockResolvedValue({ id: 'd-2' });
+    await user.click(screen.getByTestId('sending-domains-add-submit'));
+    await waitFor(() => expect(api.fetchSendingDomains).toHaveBeenCalledTimes(3));
+    await act(async () => { failLate(new Error('late')); });
+    expect(screen.queryByTestId('sending-domains-stale')).toBeNull();
+    expect(screen.queryByTestId('sending-domains-error')).toBeNull();
+  });
+
+  it('Retry after a first reading that failed keeps the focus in the tab', async () => {
+    api.fetchSendingDomains.mockRejectedValueOnce(new Error('boom')).mockResolvedValue(ok);
+    const user = userEvent.setup();
+    render(<PartnerSendingDomainTab />);
+    (await screen.findByTestId('sending-domains-retry')).focus();
+    await user.keyboard('{Enter}');
+    await screen.findByTestId('sending-domains-add-form');
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Custom sender addresses' })).toHaveFocus());
+  });
+});
+
 describe('PartnerSendingDomainTab — polling', () => {
   it('re-reads every 2 seconds while a domain is provisioning', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });

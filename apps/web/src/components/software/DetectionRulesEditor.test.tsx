@@ -1,5 +1,6 @@
+import { applyLocale } from '@/lib/i18n';
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { act, render, screen, fireEvent } from '@testing-library/react';
 import type { DetectionRule } from '@breeze/shared';
 import DetectionRulesEditor from './DetectionRulesEditor';
 
@@ -137,4 +138,20 @@ describe('DetectionRulesEditor', () => {
     fireEvent.click(screen.getByTestId('detection-rule-remove'));
     expect(onChange).toHaveBeenCalledWith([]);
   });
+});
+
+it('names the kinds of a rule in the language that is applied after it was drawn', async () => {
+  render(<DetectionRulesEditor rules={[{ type: 'file_exists', path: '' }]} onChange={() => {}} />);
+  const kinds = () => [...(screen.getByTestId('detection-rule-type') as HTMLSelectElement).options].map((o) => [o.value, o.textContent]);
+  expect(kinds()).toEqual([
+    ['registry', 'Registry key/value'], ['file_exists', 'File or folder exists'], ['msi_product_code', 'MSI product code'],
+    ['file_version', 'File version (Windows)'], ['service_running', 'Service running'],
+  ]);
+  try {
+    await act(async () => { await applyLocale('de-DE'); });
+    expect(kinds()).toEqual([
+      ['registry', 'Registrierungsschlüssel/-wert'], ['file_exists', 'Datei oder Ordner vorhanden'], ['msi_product_code', 'MSI Produktcode'],
+      ['file_version', 'Dateiversion (Windows)'], ['service_running', 'Dienst läuft'],
+    ]);
+  } finally { await act(() => applyLocale('en')); }
 });

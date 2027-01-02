@@ -48,6 +48,8 @@ export interface ListHashOptions {
   legacySortKeys?: LegacySortKeys;
   /** The page holds `filters` and `q` (`useListState`): they are not read here, and every rewrite leaves them alone. */
   pageHoldsFilter?: boolean;
+  /** False: the state is kept here alone, and the address is neither read nor written. Fixed for the life of the list. */
+  inAddress?: boolean;
 }
 
 /** The hash in today's form: old filter keys, then an old sort. */
@@ -144,8 +146,11 @@ export function useListHashState(opts?: ListHashOptions): {
   /** How often the address was read (on load, Back, a link), as against changed from here. */
   adoptions: number;
 } {
+  const inAddress = opts?.inAddress !== false;
+  const latestState = useRef(EMPTY_LIST_HASH_STATE);
   const adoptions = useRef(0);
   const [state, setState] = useHashState<ListHashState>(EMPTY_LIST_HASH_STATE, (hash) => {
+    if (!inAddress) return latestState.current;
     adoptions.current += 1;
     return parseListHash(hash, opts);
   });
@@ -161,13 +166,12 @@ export function useListHashState(opts?: ListHashOptions): {
   // screen. The list writes to its own page's address only: `status` there is
   // that page's key, not an old one of ours.
   const ownPath = useRef(typeof window === 'undefined' ? '' : window.location.pathname);
-  const latestState = useRef(state);
   latestState.current = state;
 
   // A link with old keys is rewritten in place each time the hash is adopted
   // (on load, Back, an organization switch), so a copied link has one form.
   useIsomorphicLayoutEffect(() => {
-    if (typeof window === 'undefined' || window.location.pathname !== ownPath.current) return;
+    if (typeof window === 'undefined' || !inAddress || window.location.pathname !== ownPath.current) return;
     if (!legacyRef.current && !legacySortRef.current) return;
     const hash = window.location.hash;
     const next = translateLegacy(hash, {
@@ -177,7 +181,7 @@ export function useListHashState(opts?: ListHashOptions): {
       legacySortKeys: legacySortRef.current,
     });
     if (next !== hash) replaceUrl(window.location.pathname + window.location.search + next);
-  }, [state, prefix, tabs]);
+  }, [state, prefix, tabs, inAddress]);
 
   // The page that holds the filter drops `page` from the address with every write of its own, also one that
   // leaves the filter as it was: the list goes where the address says, in the same render.
@@ -203,7 +207,7 @@ export function useListHashState(opts?: ListHashOptions): {
         pageHoldsFilter,
       };
       // The URL is the source of truth, so rapid successive updates never go stale.
-      const onOwnPage = window.location.pathname === ownPath.current;
+      const onOwnPage = inAddress && window.location.pathname === ownPath.current;
       const current = onOwnPage ? parseListHash(window.location.hash, o) : latestState.current;
       const next: ListHashState = { ...current, ...patch };
       let written = next.filter;
@@ -233,9 +237,10 @@ export function useListHashState(opts?: ListHashOptions): {
           replaceUrl(window.location.pathname + window.location.search + newHash);
         }
       }
+      latestState.current = next;
       setState(next);
     },
-    [prefix, tabs, pageHoldsFilter, setState],
+    [prefix, tabs, pageHoldsFilter, inAddress, setState],
   );
 
   const filter = useStableFilter(state.filter);

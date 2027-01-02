@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { i18n, loadLocale } from '@/lib/i18n';
 import {
   UnverifiedOperationError,
   isUnverifiedWrite,
@@ -94,7 +95,7 @@ describe('uploadFile', () => {
 
     await expect(
       uploadFile('dev-1', { path: '/tmp/x', content: 'Zm9v', encoding: 'base64' }),
-    ).rejects.toThrow(/Upload failed/);
+    ).rejects.toThrow(/Failed to upload/);
   });
 });
 
@@ -182,5 +183,19 @@ describe('summarizeBulkResults', () => {
     const out = summarizeBulkResults([ok('a'), unv('b')]);
     expect(out.result).toBe('unverified');
     expect(out).toMatchObject({ failed: 0, unverified: 1 });
+  });
+});
+
+describe('uploadFile in another language', () => {
+  beforeEach(async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+  });
+  afterEach(async () => { await i18n.changeLanguage('en'); });
+
+  it('says in that language that the upload failed when the device gives no reason', async () => {
+    mockFetch.mockResolvedValueOnce(new Response('{}', { status: 400 }));
+    await expect(uploadFile('d', { path: '/tmp/a', content: '' }, { unknown: '?' })).rejects.toThrow(i18n.t('remote:fileManager.errors.upload'));
+    expect(i18n.t('remote:fileManager.errors.upload')).not.toBe('Failed to upload');
   });
 });

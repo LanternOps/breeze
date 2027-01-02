@@ -7,7 +7,7 @@
 // Billing settings), none of which a first-run user has any reason to visit.
 //
 // Everything here is UI plumbing over existing endpoints; there is no API or
-// schema work. The four writes and why each one exists:
+// schema work. The five writes and why each one exists:
 //   1. PATCH /orgs/partners/me  {settings:{timezone,language}} — partner default.
 //      The route shallow-merges top-level settings keys and mirrors
 //      `settings.timezone` into the first-class `partners.timezone` column
@@ -20,6 +20,12 @@
 //      `invoiceNumberPrefix` and `invoiceTermsDays` are all REQUIRED by
 //      `partnerBillingSettingsSchema`, so the two we are not changing are echoed
 //      back from the load; every other field is omitted and left untouched.
+//   5. PATCH /orgs/:id/billing-settings {currencyCode} — the organization of the
+//      step before (#14905). It exists already, with the currency the company
+//      had then, and a document takes the currency of its organization, never
+//      the company's. The change must name the currency it replaces, so that one
+//      is read right before. Last, so that when it fails all the others are
+//      saved, and the message can say so.
 //
 // Failure handling is deliberately non-advancing: a write that fails names
 // itself in an inline error and the user stays on the step. Advancing on a
@@ -30,7 +36,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Coins, Globe, Loader2, ArrowLeft } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { SupportedLocale } from '@breeze/shared';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, type FetchWithAuthOptions } from '../../stores/auth';
 import { extractApiError } from '@/lib/apiError';
 import { currencyLabel, currencyOptions } from '@/lib/currencies';
 import { applyLocale, i18n } from '@/lib/i18n';
@@ -38,7 +44,30 @@ import { writeLocalePreference } from '@/lib/appearance';
 import TimezoneSelect from '@/components/shared/TimezoneSelect';
 import { showToast } from '../shared/Toast';
 
+/** The path names the organization; the one selected in the header is not added. */
+const OWN_SCOPE: FetchWithAuthOptions = { skipOrgIdInjection: true };
+
+/** Sets what an organization bills in from now on. Null when it is that already. Documents that exist keep theirs. */
+async function changeOrganizationCurrency(orgId: string, currencyCode: string): Promise<Response | null> {
+  const read = await fetchWithAuth(`/orgs/organizations/${orgId}`, OWN_SCOPE);
+  if (!read.ok) return read;
+  const { currencyCode: current } = (await read.json()) as { currencyCode?: unknown };
+  if (typeof current !== 'string') throw new Error('the organization was answered without a currency');
+  if (current === currencyCode) return null;
+  return fetchWithAuth(`/orgs/${orgId}/billing-settings`, {
+    ...OWN_SCOPE,
+    method: 'PATCH',
+    body: JSON.stringify({
+      currencyCode,
+      expectedCurrentCurrencyCode: current,
+      confirmSnapshotRetention: true,
+    }),
+  });
+}
+
 interface RegionalSetupStepProps {
+  /** Organization created in the Organization step; null when it could not be resolved. */
+  orgId: string | null;
   /** Site created in the Organization step; null when it could not be resolved. */
   siteId: string | null;
   onNext: () => void;
@@ -90,12 +119,16 @@ interface PartnerRegional {
   invoiceTermsDays?: number | null;
 }
 
-export default function RegionalSetupStep({ siteId, onNext, onBack }: RegionalSetupStepProps) {
+export default function RegionalSetupStep({ orgId, siteId, onNext, onBack }: RegionalSetupStepProps) {
   const { t } = useTranslation(['auth', 'settings']);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
+  /** What is saved all the same, when only the last write failed. */
+  const [savedPart, setSavedPart] = useState<string>();
   const [success, setSuccess] = useState<string>();
+  // Read at once by a second press, unlike `saving`. It stays set once the step is done.
+  const savingRef = useRef(false);
 
   // The success banner is shown for 600ms before advancing, so `onNext` fires
   // from a timer that outlives an unmount. Without these two guards, a user who
@@ -111,6 +144,8 @@ export default function RegionalSetupStep({ siteId, onNext, onBack }: RegionalSe
   const [timezone, setTimezone] = useState('UTC');
   const [language, setLanguage] = useState<SupportedLocale>('en');
   const [currency, setCurrency] = useState('USD');
+  /** False while the currency on the screen is only a guess, because the company could not be read. */
+  const [currencyKnown, setCurrencyKnown] = useState(true);
   // Echoed back on the billing PATCH because the schema requires them; not edited here.
   const [invoicePrefix, setInvoicePrefix] = useState('INV');
   const [invoiceTermsDays, setInvoiceTermsDays] = useState(30);
@@ -165,7 +200,10 @@ export default function RegionalSetupStep({ siteId, onNext, onBack }: RegionalSe
       // the language is the whole job of the select below — depending on it
       // would refetch the partner and reset the timezone/currency the user had
       // just picked, on the very interaction that is supposed to be free.
-      if (loadFailed) setError(i18n.t('auth:setup.regional.errors.loadFailed'));
+      if (loadFailed) {
+        setCurrencyKnown(false);
+        setError(i18n.t('auth:setup.regional.errors.loadFailed'));
+      }
       setLoading(false);
     };
 
@@ -196,13 +234,17 @@ export default function RegionalSetupStep({ siteId, onNext, onBack }: RegionalSe
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (savingRef.current) return;
+    savingRef.current = true;
     setError(undefined);
+    setSavedPart(undefined);
     setSuccess(undefined);
     setSaving(true);
 
     // Each entry is (request, failure message). Run in order and stop at the
     // first failure so the message names the write that actually broke.
-    const writes: { run: () => Promise<Response>; errorKey: string }[] = [
+    // `savedKey` says what the writes before it saved.
+    const writes: { run: () => Promise<Response | null>; errorKey: string; savedKey?: string }[] = [
       {
         run: () => fetchWithAuth('/orgs/partners/me', {
           method: 'PATCH',
@@ -240,23 +282,40 @@ export default function RegionalSetupStep({ siteId, onNext, onBack }: RegionalSe
       });
     }
 
-    try {
-      for (const write of writes) {
+    // A guess must not replace what the organization has.
+    if (orgId && currencyKnown) {
+      writes.push({
+        run: () => changeOrganizationCurrency(orgId, currency),
+        errorKey: 'auth:setup.regional.errors.saveOrganizationCurrencyFailed',
+        savedKey: 'auth:setup.regional.errors.onlyOrganizationCurrencyLeft',
+      });
+    }
+
+    const failed = (message: string, savedKey: string | undefined) => {
+      setError(message);
+      if (savedKey) setSavedPart(t(/* i18n-dynamic */ savedKey));
+      savingRef.current = false;
+      setSaving(false);
+    };
+
+    for (const write of writes) {
+      try {
         const res = await write.run();
-        if (!res.ok) {
+        if (res && !res.ok) {
           const data = await res.json().catch(() => null);
-          setError(extractApiError(data, t(/* i18n-dynamic */ write.errorKey)));
-          setSaving(false);
+          failed(extractApiError(data, t(/* i18n-dynamic */ write.errorKey)), write.savedKey);
           return;
         }
+      } catch (err) {
+        console.error('[RegionalSetupStep] a setting could not be saved', err);
+        failed(t('auth:setup.common.unexpectedError'), write.savedKey);
+        return;
       }
-      setSuccess(t('auth:setup.regional.success'));
-      advanceTimer.current = setTimeout(() => { if (mounted.current) onNext(); }, 600);
-    } catch {
-      setError(t('auth:setup.common.unexpectedError'));
-    } finally {
-      setSaving(false);
     }
+    setSuccess(t('auth:setup.regional.success'));
+    setSaving(false);
+    // Somebody who left the step meanwhile is not sent on.
+    if (mounted.current) advanceTimer.current = setTimeout(() => { if (mounted.current) onNext(); }, 600);
   };
 
   if (loading) {
@@ -323,7 +382,10 @@ export default function RegionalSetupStep({ siteId, onNext, onBack }: RegionalSe
           <select
             id="setup-currency"
             value={currency}
-            onChange={(e) => setCurrency(e.target.value)}
+            onChange={(e) => {
+              setCurrency(e.target.value);
+              setCurrencyKnown(true);
+            }}
             data-testid="setup-currency"
             className="mt-1 block w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-xs focus:border-primary focus:outline-hidden focus:ring-1 focus:ring-primary"
           >
@@ -335,13 +397,14 @@ export default function RegionalSetupStep({ siteId, onNext, onBack }: RegionalSe
         </div>
 
         {error && (
-          <div className="rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-            {error}
+          <div role="alert" className="space-y-1 rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+            <p>{error}</p>
+            {savedPart && <p>{savedPart}</p>}
           </div>
         )}
 
         {success && (
-          <div className="rounded-md border border-emerald-500/50 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-700 dark:text-emerald-400">
+          <div role="status" className="rounded-md border border-emerald-500/50 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-700 dark:text-emerald-400">
             {success}
           </div>
         )}
@@ -362,14 +425,14 @@ export default function RegionalSetupStep({ siteId, onNext, onBack }: RegionalSe
             <button
               type="button"
               onClick={onNext}
-              disabled={saving}
+              disabled={saving || success !== undefined}
               className="rounded-md px-4 py-2 text-sm font-medium text-muted-foreground hover:text-foreground disabled:opacity-50"
             >
               {t('auth:setup.common.skip')}
             </button>
             <button
               type="submit"
-              disabled={saving}
+              disabled={saving || success !== undefined}
               className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground shadow-xs hover:bg-primary/90 disabled:opacity-50"
             >
               {saving && <Loader2 className="h-4 w-4 animate-spin" />}

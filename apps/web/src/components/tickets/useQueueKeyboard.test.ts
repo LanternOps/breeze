@@ -5,6 +5,7 @@ import { useQueueKeyboard } from './useQueueKeyboard';
 import { QUEUE_SHORTCUTS } from './queueShortcuts';
 import { resetTypingCadence } from '@/lib/keyboard/bareKeyGuard';
 import { useUiStore } from '@/stores/uiStore';
+import { useAuthStore } from '@/stores/auth';
 
 function press(key: string, target: EventTarget = window) {
   target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
@@ -159,6 +160,32 @@ describe('useQueueKeyboard', () => {
     row.focus();
     press('Enter', row);
     expect(handlers.onOpen).toHaveBeenCalledTimes(1);
+  });
+
+  // #14905: the setting is for letters, digits and signs (WCAG 2.1.4). The
+  // list is one tab stop, so without the arrows its other rows are out of reach.
+  it('with the character-key shortcuts off, arrows and Enter still work and letters do not', () => {
+    const before = useAuthStore.getState().user;
+    useAuthStore.setState({ user: { preferences: { characterKeyShortcuts: false } } as never });
+    try {
+      renderHook(() => useQueueKeyboard(handlers));
+      press('ArrowDown');
+      press('ArrowUp');
+      expect(handlers.onMove.mock.calls).toEqual([[1], [-1]]);
+      press('Enter');
+      expect(handlers.onOpen).toHaveBeenCalledTimes(1);
+      for (const key of ['j', 'k', 'o', 'a', 'r', 'n', 'e', 'x']) { press(key); vi.advanceTimersByTime(700); }
+      for (const [name, h] of Object.entries(handlers)) {
+        expect(h, name).toHaveBeenCalledTimes(name === 'onMove' ? 2 : name === 'onOpen' ? 1 : 0);
+      }
+      const ta = document.createElement('textarea');
+      document.body.appendChild(ta);
+      ta.focus();
+      press('ArrowDown', ta);
+      expect(handlers.onMove).toHaveBeenCalledTimes(2);
+    } finally {
+      useAuthStore.setState({ user: before });
+    }
   });
 
   it('leaves arrow keys to a radio group or tab list that owns them', () => {

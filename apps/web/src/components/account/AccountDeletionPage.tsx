@@ -1,9 +1,11 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type RefObject } from 'react';
 import { AlertTriangle, ArrowLeft, CheckCircle2, ShieldAlert } from 'lucide-react';
 import { fetchWithAuth, handleSessionExpired, useAuthStore } from '../../stores/auth';
 import { ActionError, mayHaveHappened, runAction } from '../../lib/runAction';
 import { formatDate } from '@/lib/dateTimeFormat';
+import { FormError } from '../auth/FormMessage';
 import { PageHeader } from '../shared/PageHeader';
+import { useFocusAfterAction } from '../shared/record/useFocusAfterAction';
 import { ReadRegion, readBody, useRead } from '../shared/states';
 import { useTranslation } from 'react-i18next';
 // Initializes the shared i18next singleton. Islands hydrate independently, so
@@ -70,6 +72,20 @@ export default function AccountDeletionPage() {
     } else setCancelError(null);
   }, [recordedId]);
 
+  // The result takes the place of the button that asked for it. Its heading takes
+  // the focus then, and only then: not when the page opens on a waiting request.
+  const rootRef = useRef<HTMLDivElement>(null);
+  const resultRef = useRef<HTMLHeadingElement>(null);
+  const acted = useRef(false);
+  const focusHeadingAfter = useFocusAfterAction(rootRef);
+  const status = pending?.status;
+  useEffect(() => {
+    if (!acted.current || !recordedId) return;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    acted.current = false;
+    resultRef.current?.focus();
+  }, [recordedId, status]);
+
   // The server confirms the request with the password. Absent means not known yet.
   const noPassword = user?.hasPassword === false;
 
@@ -90,6 +106,7 @@ export default function AccountDeletionPage() {
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!canSubmit) return;
+    acted.current = true;
     setBusy(true);
     setSubmitError(null);
     try {
@@ -114,6 +131,8 @@ export default function AccountDeletionPage() {
   }
 
   async function handleCancel(request: PendingRequest) {
+    acted.current = true;
+    focusHeadingAfter();
     setBusy(true);
     setCancelError(null);
     try {
@@ -151,7 +170,7 @@ export default function AccountDeletionPage() {
   }
 
   return (
-    <div className="mx-auto w-full max-w-2xl space-y-6 px-4 py-12">
+    <div ref={rootRef} className="mx-auto w-full max-w-2xl space-y-6 px-4 py-12">
       <div className="space-y-2">
         <a
           href="/settings"
@@ -165,7 +184,7 @@ export default function AccountDeletionPage() {
 
       <ReadRegion read={read} label={t('account.deletion.title')} errorTitle={t('account.deletion.errors.load')} layout="block" testId="account-deletion">
         {() => (pending ? (
-        <PendingState request={pending} onCancel={handleCancel} cancelling={busy} error={cancelError} />
+        <PendingState headingRef={resultRef} request={pending} onCancel={handleCancel} cancelling={busy} error={cancelError} />
       ) : noPassword ? (
         <p data-testid="account-deletion-no-password" className="rounded-lg border bg-card p-6 text-sm shadow-xs">
           {t('account.deletion.noPassword')}
@@ -246,16 +265,16 @@ export default function AccountDeletionPage() {
             />
           </div>
 
-          {submitError && (
-            <div
-              id={formErrId}
-              role="alert"
-              className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
-            >
-              <ShieldAlert className="mt-0.5 h-4 w-4 flex-none" aria-hidden />
-              <span>{submitError}</span>
-            </div>
-          )}
+          <div id={formErrId} role="alert" className="empty:sr-only">
+            {submitError && (
+              <div
+                className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+              >
+                <ShieldAlert className="mt-0.5 h-4 w-4 flex-none" aria-hidden />
+                <span>{submitError}</span>
+              </div>
+            )}
+          </div>
 
           <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-between">
             <a
@@ -281,11 +300,13 @@ export default function AccountDeletionPage() {
 }
 
 function PendingState({
+  headingRef,
   request,
   onCancel,
   cancelling,
   error,
 }: {
+  headingRef: RefObject<HTMLHeadingElement | null>;
   request: PendingRequest;
   onCancel: (request: PendingRequest) => void;
   cancelling: boolean;
@@ -298,7 +319,7 @@ function PendingState({
       <div className="flex gap-3">
         <CheckCircle2 className="h-6 w-6 flex-none text-primary" aria-hidden />
         <div className="space-y-1">
-          <h2 className="text-lg font-semibold">{waiting ? t('account.deletion.received') : t('account.deletion.approved')}</h2>
+          <h2 ref={headingRef} tabIndex={-1} className="text-lg font-semibold focus:outline-hidden">{waiting ? t('account.deletion.received') : t('account.deletion.approved')}</h2>
           {waiting ? (
             <p className="text-sm text-muted-foreground">
               {t('account.deletion.processedByPrefix')}{' '}
@@ -319,14 +340,7 @@ function PendingState({
         <dd className="text-foreground">{longDate(request.processBy)}</dd>
       </dl>
 
-      {error && (
-        <div
-          role="alert"
-          className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
-        >
-          {error}
-        </div>
-      )}
+      <FormError>{error}</FormError>
 
       <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-between">
         <a

@@ -5,7 +5,7 @@ import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { Plus, Upload } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { runAction, ActionError } from '../../lib/runAction';
 import { watchOutcome } from '../../lib/billingWrite';
 import { requireApiAnswer } from '../../lib/unknownOutcome';
@@ -13,7 +13,7 @@ import { ListPager } from '../shared/list/ListPager';
 import { showToast } from '../shared/Toast';
 import { navigateTo } from '@/lib/navigation';
 import { OverflowTabs, type OverflowTab } from '../shared/OverflowTabs';
-import { loginPathWithNext } from '../../lib/authScope';
+import { loginPathWithNext, useJwtClaims } from '../../lib/authScope';
 import { useIsOrganizationScope } from '../../lib/partnerOnlyFeatures';
 import TicketQueueList, { queueOptionId, queueRowHasFocus } from './TicketQueueList';
 import TicketArchivedList from './TicketArchivedList';
@@ -158,6 +158,10 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   const canManage = can('tickets', 'manage');
   // New ticket and every bulk action: without it the rows take no ticks.
   const mayWrite = can('tickets', 'write');
+  const session = useJwtClaims();
+  // The Email tab is there for partner scope (TicketingSettingsTabs), and its route asks for all organizations.
+  const allOrganizations = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
+  const opensEmailTab = allOrganizations && session.status === 'resolved' && session.claims.scope === 'partner';
   // #8313: the import wizard is for partner-scope, partner-wide admins only.
   const canImport = useTicketImportAccess() === 'allowed';
 
@@ -1211,7 +1215,12 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
                 <button type="button" onClick={() => setTab('closed')} className="ml-2 rounded-md border px-3 text-sm hover:bg-muted" data-testid="tickets-empty-closed">{t('ticketsPage.empty.viewClosed')}</button>
               </>
             )}
-            secondary={<a href="/settings/ticketing" className="text-primary-ink hover:underline" data-testid="tickets-empty-settings">{t('ticketsPage.ticketingSettings')}</a>}
+            secondary={(
+              <span className="flex flex-wrap justify-center gap-x-4 gap-y-1">
+                {opensEmailTab && <a href="/settings/ticketing#email" className="text-primary-ink hover:underline" data-testid="tickets-empty-email">{t('ticketsPage.empty.setUpEmail')}</a>}
+                <a href="/settings/ticketing" className="text-primary-ink hover:underline" data-testid="tickets-empty-settings">{t('ticketsPage.ticketingSettings')}</a>
+              </span>
+            )}
           />
         ) : error ? (
           listError('tickets-error')

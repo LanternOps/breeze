@@ -81,11 +81,11 @@ describe('Delete on the script page', () => {
     await show();
     fireEvent.click(screen.getByTestId('script-page-delete'));
     expect(screen.getByRole('dialog')).toHaveTextContent('Delete “Cleanup”?');
-    expect(screen.getByRole('dialog')).toHaveTextContent('Jobs and flows that use it can no longer run it. You can undo this for 5 seconds after you confirm.');
+    expect(screen.getByRole('dialog')).toHaveTextContent('Jobs and flows that use it can no longer run it. You can undo this for 20 seconds after you confirm.');
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     confirm();
     expect(undoToast()).toMatchObject({ message: 'Deleting “Cleanup”…' });
-    await wait(4999);
+    await wait(19_999);
     expect(calls('DELETE /scripts/s1')).toHaveLength(0);
     expect(navigateTo).not.toHaveBeenCalled();
     await wait(1);
@@ -101,15 +101,61 @@ describe('Delete on the script page', () => {
     act(() => form().onDirtyChange(true));
     confirm();
     expect(form().held).toBe(true);
-    expect(screen.getByTestId('script-page-delete')).toBeDisabled();
+    expect(screen.getByTestId('script-page-delete')).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(screen.getByTestId('script-page-delete'));
+    expect(screen.queryByTestId('script-page-delete-confirm')).toBeNull();
     expect(screen.getByRole('button', { name: 'Duplicate' })).toBeDisabled();
     expect(screen.getByTestId('script-page-run')).toBeDisabled();
     act(() => undoToast().onUndo());
-    await wait(6000);
+    await wait(21_000);
     expect(calls('DELETE /scripts/s1')).toHaveLength(0);
     expect(form().held).toBe(false);
-    expect(screen.getByTestId('script-page-delete')).toBeEnabled();
+    expect(screen.getByTestId('script-page-delete')).toHaveAttribute('aria-disabled', 'false');
     expect(navigateTo).not.toHaveBeenCalled();
+  });
+
+  /** Opens the question from the button and answers it, as a keyboard does: the focus is on what is pressed. */
+  const confirmByKeyboard = async () => {
+    const button = screen.getByTestId('script-page-delete');
+    button.focus();
+    fireEvent.click(button);
+    const yes = screen.getByTestId('script-page-delete-confirm');
+    yes.focus();
+    await act(async () => { fireEvent.click(yes); });
+    return button;
+  };
+
+  it('answered by keyboard: the focus is on Delete, and back on it after Undo', async () => {
+    await show();
+    const button = await confirmByKeyboard();
+    expect(button).toHaveFocus();
+    // Undo stands in a message that closes with it.
+    const message = document.body.appendChild(document.createElement('div'));
+    message.dataset.toastType = 'undo';
+    const undo = message.appendChild(document.createElement('button'));
+    undo.focus();
+    act(() => undoToast().onUndo());
+    message.remove();
+    expect(button).toHaveFocus();
+  });
+
+  it('a delete that fails gives the focus back when it is nowhere', async () => {
+    answers['DELETE /scripts/s1'] = () => json({ error: 'No' }, 500);
+    await show();
+    confirm();
+    (document.activeElement as HTMLElement).blur();
+    expect(document.body).toHaveFocus();
+    await wait(20_000);
+    expect(screen.getByTestId('script-page-delete')).toHaveFocus();
+  });
+
+  it('a delete that is given up does not take the focus from where the person is by then', async () => {
+    await show();
+    await confirmByKeyboard();
+    const runs = screen.getByRole('link', { name: 'Execution History' });
+    runs.focus();
+    act(() => undoToast().onUndo());
+    expect(runs).toHaveFocus();
   });
 
   it('is sent once, also when the person has gone to another page, and does not fetch them back', async () => {
@@ -118,7 +164,7 @@ describe('Delete on the script page', () => {
     await screen.findByTestId('form');
     confirm();
     view.unmount();
-    await wait(6000);
+    await wait(21_000);
     expect(calls('DELETE /scripts/s1')).toHaveLength(1);
     expect(navigateTo).not.toHaveBeenCalled();
   });
@@ -136,7 +182,7 @@ describe('Delete on the script page', () => {
       expect(form().held).toBe(true);
       act(() => undoToast().onUndo());
       expect(form().held).toBe(false);
-      await wait(6000);
+      await wait(21_000);
       expect(calls('DELETE /scripts/s1')).toHaveLength(0);
     });
 
@@ -150,7 +196,7 @@ describe('Delete on the script page', () => {
       await wait(0);
       fireEvent.click(screen.getByTestId('script-page-delete'));
       fireEvent.click(screen.getByTestId('script-page-delete-confirm'));
-      await wait(5000);
+      await wait(20_000);
       expect(calls('DELETE /scripts/s1')).toHaveLength(1);
       expect(navigateTo).toHaveBeenCalledWith('/scripts');
     });
@@ -163,7 +209,7 @@ describe('Delete on the script page', () => {
     act(() => runSignOutPressedHooks());
     expect(calls('DELETE /scripts/s1')).toHaveLength(1);
     act(() => runSignOutPressedHooks());
-    await wait(6000);
+    await wait(21_000);
     expect(calls('DELETE /scripts/s1')).toHaveLength(1);
   });
 
@@ -173,7 +219,7 @@ describe('Delete on the script page', () => {
     await show();
     await act(() => form().onSubmit({ name: 'Cleanup 2' }));
     confirm();
-    await wait(5000);
+    await wait(20_000);
     expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: '"Cleanup 2" deleted' }));
     expect(calls('DELETE /scripts/s1')).toHaveLength(1);
   });
@@ -182,7 +228,7 @@ describe('Delete on the script page', () => {
     answers['DELETE /scripts/s1'] = () => json({ error: 'Cannot delete script with active executions' }, 409);
     await show();
     confirm();
-    await wait(5000);
+    await wait(20_000);
     expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({
       type: 'error', message: expect.stringContaining('active executions'),
     }));
@@ -502,5 +548,55 @@ describe('whose script it is', () => {
     answers['GET /scripts/s1'] = () => json({ ...stored, orgId: null });
     await show();
     expect(screen.getByTestId('scope-badge').closest('a')).toBeNull();
+  });
+});
+
+describe('the owner that the picker says', () => {
+  const noOwner = () => json({ error: 'orgId is required to scope a script to a specific organization' }, 400);
+  const sent = () => JSON.parse(calls('PUT /scripts/s1')[0]![1].body);
+
+  it.each([
+    ['of one organization', {}],
+    ['of all organizations', { orgId: null }],
+  ])('a script %s that is set to an organization without one being chosen: not "saved", and the reason is said', async (_name, over) => {
+    answers['GET /scripts/s1'] = () => json({ ...stored, ...over });
+    answers['PUT /scripts/s1'] = noOwner;
+    await show();
+    await act(async () => { await expect(form().onSubmit({ name: 'Cleanup', availability: 'org', orgId: '' })).rejects.toBeTruthy(); });
+    expect(sent()).toEqual({ name: 'Cleanup', availability: 'org', orgId: null });
+    expect(form().saveError).toBe('The script was not saved. Choose an organization under “Available to”.');
+    expect(showToastMock.mock.calls.map(([toast]) => toast.type)).toEqual(['error']);
+  });
+
+  it.each([
+    ['another organization', { availability: 'org', orgId: 'o2' }, { availability: 'org', orgId: 'o2' }],
+    ['all organizations', { availability: 'partner', orgId: 'o1' }, { availability: 'partner', orgId: null }],
+  ])('a script that is given to %s is sent with that owner', async (_name, chosen, owner) => {
+    answers['PUT /scripts/s1'] = () => json(stored);
+    await show();
+    await act(() => form().onSubmit({ name: 'Cleanup', ...chosen }));
+    expect(sent()).toEqual({ name: 'Cleanup', ...owner });
+  });
+
+  it('a new script for an organization, with none chosen here nor in the header, says what is missing', async () => {
+    answers['POST /scripts'] = () => json({ error: 'orgId is required when partner has multiple organizations' }, 400);
+    render(<ScriptEditPage />);
+    await screen.findByTestId('form');
+    await act(async () => { await expect(form().onSubmit({ name: 'Cleanup', availability: 'org' })).rejects.toBeTruthy(); });
+    expect(form().saveError).toBe('The script was not saved. Choose an organization under “Available to”.');
+  });
+
+  it('another reason for a refusal is not taken for a missing organization', async () => {
+    answers['PUT /scripts/s1'] = () => json({ error: 'This script is used by a policy' }, 409);
+    await show();
+    await act(async () => { await expect(form().onSubmit({ name: 'Cleanup', availability: 'org', orgId: '' })).rejects.toBeTruthy(); });
+    expect(form().saveError).toBe('This script is used by a policy');
+  });
+
+  it('an owner that is as it was is not sent', async () => {
+    answers['PUT /scripts/s1'] = () => json(stored);
+    await show();
+    await act(() => form().onSubmit({ name: 'Cleanup', availability: 'org', orgId: 'o1' }));
+    expect(sent()).toEqual({ name: 'Cleanup' });
   });
 });

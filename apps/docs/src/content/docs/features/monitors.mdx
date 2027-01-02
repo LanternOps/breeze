@@ -14,17 +14,30 @@ whether the monitor is enabled; **Critical**, **High** and **Disabled** are one
 click. The filter and search are part of the page address, so a link opens the
 same rows, and they stay when you go to **Needs conversion** and back.
 
+Select rows to enable, disable, attach or delete them. Enable, disable and delete
+take up to 200 monitors at a time. Breeze asks before it deletes a monitor, and
+before it disables one that is attached to a configuration policy, because the
+alerts stop on every device of that policy. The switch in the row and the one at
+the top of a monitor's own page work the same way, and take effect at once.
+
+**Save monitor** and **Cancel** on the page of an existing monitor lead back to the
+list, with the filter and page you left.
+
 ## Create and deploy
 
-1. Select **New monitor**, choose a kind and configure its condition.
+1. Select **New monitor**, choose a kind and configure its condition. The kind
+   cannot be changed after the monitor is saved.
 2. Choose severity, then automatic resolution, re-arm and cooldown, or let them
    inherit. See [Alert lifecycle](#alert-lifecycle).
 3. Add up to ten responses. Responses execute on the device that breached.
-4. In **Notify**, use **Inherit**, **use these channels instead**, or **inbox only**.
-   The inherited preview shows eligible channels, skipped destinations with their reasons, escalation and the winning source.
+4. In **Notify**, choose **Use routing rules**, **Routing rules plus these channels**
+   or **Do not notify**. With **Routing rules plus these channels** the alert goes only
+   to the channels you tick here; routing rules are not used. With **Do not notify**
+   the alert is only in the inbox. The preview under **Use routing rules** shows eligible channels, skipped destinations with their reasons, escalation and the winning source.
 5. Choose an escalation policy if needed and configure recurrence escalation.
-6. Save, test on a device, and attach to a configuration policy. Assign that
-   policy to an organization, site, group or device.
+6. Select **Save monitor**, then **Test on a device**. Under **Deployed to**, select
+   **Attach to configuration policy…**. Assign that policy to an organization, site,
+   device group or device.
 
 To attach several monitors at once, tick them on **Alerts → Monitors** and select
 **Attach to configuration policy…**, up to 50 at a time. Choose an existing policy
@@ -34,17 +47,31 @@ different organizations separately. If some cannot be attached, the dialog names
 them with the reason, and you can try again with those that are left. **Cancel**
 during the run stops after the monitor that is being attached.
 
-Policy **Monitors** tabs also offer **Attach existing**, **Create monitor** and
-recommendations for unattached built-ins. Creating a definition alone does not
+For a monitor of **All organizations** you can also create a configuration policy
+for all organizations in this dialog, if you may manage partner-wide policies.
+Inactive policies are in the list and marked: a monitor in one watches nothing
+until you activate the policy.
+
+While no monitor is in force on the devices you can see, **Alerts** and the
+dashboard say "No monitor is watching these devices yet" instead of "All clear".
+If that is so for some of your organizations, they say for how many.
+
+The **Monitors** feature of a configuration policy also has a list to attach an
+existing monitor, **Create monitor**, and **Attach all built-in monitors** while none
+of the built-ins is attached to that policy. Creating a definition alone does not
 enable policy-based alert evaluation. An enabled network-check definition does
 provision an active probe before attachment. Definitions retain their organization or partner ownership; incompatible
 attachments are refused rather than widening access.
 
 ## Built-in monitors
 
-Breeze ships a set of built-in monitors with sensible defaults. They appear in a
-policy's **Monitors** tab as recommendations until you attach them, and you can
-edit thresholds once attached. All of them resolve their own alert automatically
+Breeze ships a set of built-in monitors with sensible defaults. They do
+nothing until you attach them to a configuration policy. **Alerts → Monitors**
+recommends them while an organization in view has none of them in force, and
+names the organizations. A policy's **Monitors**
+tab recommends them until you attach one of them, and names every monitor that
+**Attach all built-in monitors** attaches. You can edit their thresholds at any
+time. All of them resolve their own alert automatically
 when the condition clears. The current set (source of truth:
 `apps/api/src/services/monitors/builtInMonitors.ts`, `BUILT_IN_MONITOR_DEFAULTS`):
 
@@ -122,8 +149,8 @@ A few kinds have units or evidence rules worth knowing:
   for a new monitor of this kind (the API and the AI assistant leave it to inherit).
   An alert whose drive no longer has a forecast is retired regardless. It is checked once
   a day per organization after the nightly forecast, for offline devices too, never on the
-  heartbeat. It is not a built-in monitor, so nothing fires until you attach one. The
-  policy **Monitors** tab override field does not change its number of days, and
+  heartbeat. It is not a built-in monitor, so nothing fires until you attach one. A
+  policy's **Monitors** tab can override its number of days for that policy, and
   detaching it leaves an open alert open. See
   [Disk Space Over Time](/features/disk-space-over-time/#alerts-before-a-drive-fills).
 
@@ -178,6 +205,15 @@ asset binding, operational probes and retained history.
 alongside inherited monitors; the resolver chooses the effective attachment for
 each monitor using assignment scope and priority, including role and OS filters.
 A closer attachment can disable or override a monitor without editing its definition.
+
+The **Monitors** tab offers an override only for a monitor that has one it can change
+there, and leaves it empty for the monitor's own value:
+
+| Monitor | Field on the tab | Allowed |
+|---|---|---|
+| CPU, memory, disk, disk I/O, bandwidth, network errors, patch compliance, process resource | **Override value** | The range of the monitor's own threshold |
+| Disk projected to fill | **Projected to fill within (days)** | 1 to 365 |
+| Time synchronization | **Consecutive snapshots** | 1 to 10 |
 
 **Replace inherited monitors** preserves converted inline rules' replacement
 behavior. The policy tab shows inherited attachments being ignored. Conversion may

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 
 const fetchWithAuth = vi.fn();
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
@@ -8,6 +9,7 @@ const showToast = vi.fn();
 vi.mock('../shared/Toast', () => ({ showToast: (a: unknown) => showToast(a) }));
 
 import StripePaymentsIntegration from './StripePaymentsIntegration';
+import { expectReady, expectWaiting, held } from '../../testUtils/waitingButton';
 
 const json = (payload: unknown, ok = true, status = ok ? 200 : 500): Response =>
   ({ ok, status, statusText: ok ? 'OK' : 'ERR', json: vi.fn().mockResolvedValue(payload) }) as unknown as Response;
@@ -179,4 +181,108 @@ it('Disconnect asks first and says what goes with it', async () => {
   expect(deletes()).toHaveLength(0);
   fireEvent.click(screen.getByTestId('stripe-disconnect-confirm'));
   await waitFor(() => expect(deletes()).toHaveLength(1));
+});
+
+describe('StripePaymentsIntegration: the field for the key has a label (#14905)', () => {
+  it.each([
+    ['without a connection', { status: 'disconnected' }],
+    ['with a key that no longer works', { status: 'reconnect_required', last4: 'Zz9q' }],
+  ])('%s', async (_name, answer) => {
+    fetchWithAuth.mockImplementation(async () => json(answer));
+    render(<StripePaymentsIntegration />);
+    const field = await screen.findByTestId('stripe-key-input');
+    expect(screen.getByLabelText('Stripe key')).toBe(field);
+    await userEvent.setup().click(screen.getByText('Stripe key'));
+    expect(document.activeElement).toBe(field);
+  });
+});
+
+describe('StripePaymentsIntegration: the keyboard keeps its place', () => {
+  /** Answers every read with `state.now`, and every change when the test says so. */
+  const serve = (now: object) => {
+    const state = { now };
+    const change = held<Response>();
+    fetchWithAuth.mockImplementation((_url: string, init?: RequestInit) => (init?.method ? change.promise : Promise.resolve(json(state.now))));
+    const sent = () => fetchWithAuth.mock.calls.filter(([, init]) => init?.method);
+    return { state, change, sent };
+  };
+  const disconnect = async () => {
+    const button = await screen.findByTestId('stripe-disconnect-button');
+    button.focus();
+    fireEvent.click(button);
+    await screen.findByRole('dialog');
+    return button;
+  };
+
+  it('Disconnect: two presses in one moment send one request', async () => {
+    const { change, sent } = serve(connected);
+    render(<StripePaymentsIntegration />);
+    const button = await disconnect();
+    const confirm = screen.getByTestId('stripe-disconnect-confirm');
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
+    fireEvent.click(button);
+    expect(screen.queryByTestId('stripe-disconnect-confirm')).toBeNull();
+    expect(sent()).toHaveLength(1);
+    await act(async () => change.answer(json({})));
+    expect(sent()).toHaveLength(1);
+  });
+
+  it('Disconnect keeps the focus, which then goes to the heading of the card', async () => {
+    const { state, change } = serve(connected);
+    render(<StripePaymentsIntegration />);
+    const button = await disconnect();
+    fireEvent.click(screen.getByTestId('stripe-disconnect-confirm'));
+    await waitFor(() => expect(button).toHaveFocus());
+    expectWaiting(button);
+    state.now = { status: 'disconnected' };
+    await act(async () => change.answer(json({})));
+    await screen.findByTestId('stripe-key-input');
+    await waitFor(() => expect(screen.getByRole('heading', { level: 2 })).toHaveFocus());
+  });
+
+  it('Disconnect that fails leaves the focus on it', async () => {
+    const { change } = serve(connected);
+    render(<StripePaymentsIntegration />);
+    const button = await disconnect();
+    fireEvent.click(screen.getByTestId('stripe-disconnect-confirm'));
+    await waitFor(() => expect(button).toHaveFocus());
+    await act(async () => change.answer(json({ error: 'no' }, false)));
+    expectReady(button);
+    expect(button).toHaveFocus();
+  });
+
+  it('Refresh stays where it is while it works and while the card is read again', async () => {
+    const { change, sent } = serve(connected);
+    render(<StripePaymentsIntegration />);
+    const button = await screen.findByTestId('stripe-connect-refresh-button');
+    button.focus();
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(sent()).toHaveLength(1);
+    expectWaiting(button);
+    await act(async () => change.answer(json({})));
+    await waitFor(() => expectReady(screen.getByTestId('stripe-connect-refresh-button')));
+    expect(screen.getByTestId('stripe-connect-refresh-button')).toBe(button);
+    expect(button).toHaveFocus();
+  });
+
+  it('Save key keeps the focus, and Enter in the field sends nothing more', async () => {
+    const { state, change, sent } = serve({ status: 'disconnected' });
+    render(<StripePaymentsIntegration />);
+    const field = await screen.findByTestId('stripe-key-input');
+    const button = screen.getByTestId('stripe-key-save-button');
+    expect(button).toBeDisabled();
+    fireEvent.change(field, { target: { value: 'rk_test_example' } });
+    button.focus();
+    fireEvent.click(button);
+    fireEvent.click(button);
+    fireEvent.submit(field.closest('form')!);
+    expect(sent()).toHaveLength(1);
+    expectWaiting(button);
+    state.now = connected;
+    await act(async () => change.answer(json({})));
+    await screen.findByTestId('stripe-disconnect-button');
+    await waitFor(() => expect(screen.getByRole('heading', { level: 2 })).toHaveFocus());
+  });
 });

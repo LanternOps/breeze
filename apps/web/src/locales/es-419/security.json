@@ -53,6 +53,7 @@
     }
   },
   "aiRiskAiRiskDashboard": {
+    "tabRefused": "No se puede mostrar “{{tab}}”: su rol no permite leer las sesiones de IA de otras personas. Pida acceso a un administrador si lo necesita.",
     "aiRiskEngine": "Gobernanza de IA",
     "analytics": "Analítica",
     "approvals": "Aprobaciones",
@@ -1103,7 +1104,20 @@
     "searchUsers": "Buscar usuarios",
     "scoringQuality_one": "Calidad de la puntuación, último {{count}} día",
     "scoringQuality_other": "Calidad de la puntuación, últimos {{count}} días",
-    "scoresEvidenceAndLabelsWillAppearHere": "Las puntuaciones, la evidencia y las etiquetas aparecerán aquí cuando el productor v0 de riesgo de usuario esté habilitado.",
+    "switchedOff": {
+      "onServer": "El riesgo del usuario está desactivado en este servidor de Breeze para todas las organizaciones. Puede activarlo la persona que administra el servidor.",
+      "inSettings": "El riesgo del usuario está desactivado en la configuración que se aplica a esta organización. Ninguna página de configuración tiene este interruptor: pida a la persona que administra su servidor de Breeze que lo active."
+    },
+    "judgement": {
+      "last": "Última evaluación",
+      "older": "Evaluación anterior",
+      "forScore": "para la puntuación {{score}}",
+      "noScore": "puntuación no registrada",
+      "by": "por {{name}}",
+      "byUnknown": "por una persona cuyo nombre no se puede mostrar aquí",
+      "change": "Cambiar a: {{outcome}}",
+      "judgeAgain": "Desde entonces, el riesgo pasó a otro nivel. Evalúe la puntuación actual."
+    },
     "selectAUserToInspectRiskEvidence": "Seleccione un usuario para inspeccionar la evidencia de riesgo.",
     "topDrivers": "Mejores conductores",
     "trainingCompletion": "Finalización de la formación",
@@ -1154,6 +1168,11 @@
         "label": "Eventos de riesgo recientes",
         "description": "Eventos de riesgo registrados para este usuario en los últimos días."
       }
+    },
+    "riskStart": {
+      "own": "Esta organización considera un riesgo una puntuación de {{score}} o más.",
+      "standard": "Se muestran todas las organizaciones. Aquí se considera un riesgo una puntuación de {{score}} o más, el umbral estándar. Una organización puede tener el suyo.",
+      "unread": "No se pudo leer el umbral de riesgo de esta organización. En su lugar se usa el estándar, {{score}}."
     }
   },
   "securityVulnerabilitiesPage": {
@@ -2072,7 +2091,9 @@
       "httpBasicUsername": "HTTP Nombre de usuario básico",
       "httpBasicPassword": "HTTP Contraseña básica",
       "piholeVersion": "Versión de Pi-hole",
-      "appPassword": "Contraseña de aplicación"
+      "appPassword": "Contraseña de aplicación",
+      "syncIntervalOptional": "Intervalo de sincronización en minutos (opcional)",
+      "syncIntervalHint": "De {{min}} a {{max}}. Vacío: {{standard}}. Breeze revisa cada {{check}} minutos qué integraciones deben sincronizarse, por lo que una sincronización puede empezar hasta {{check}} minutos más tarde de lo que indica el intervalo. El intervalo no se puede cambiar después de agregar la integración."
     },
     "placeholders": {
       "displayName": "p.ej. Puerta de enlace Acme HQ",
@@ -3563,5 +3584,12 @@
     "open": "Abrir incidente",
     "promoteNamed": "Promover a incidente: {{target}}",
     "openNamed": "Abrir incidente: {{target}}"
+  },
+  "vulnExplanations": {
+    "risk": "Puntuación de prioridad de Breeze (0–100): la puntuación CVSS llevada a una escala de 100, más un aumento por la probabilidad de explotación (EPSS). Las CVE con explotación conocida (KEV) nunca bajan de 85. Cuanto más alta, antes hay que corregir.",
+    "cvss": "Puntuación de gravedad estándar del sector (0–10): indica cuánto daño causaría una explotación, no qué tan probable es.",
+    "epss": "Probabilidad de explotación en los próximos 30 días (EPSS de FIRST.org).",
+    "kev": "Figura en el catálogo Known Exploited Vulnerabilities de CISA: se explota activamente en ataques reales.",
+    "patch": "Listo: hay un parche gestionado pendiente en el dispositivo y aprobado; Remediar lo instala. Actualizar a la última versión: el proveedor tiene una solución, pero no hay ningún parche gestionado aprobado pendiente; actualice el software directamente. —: todavía no se conoce ninguna solución."
   }
 }

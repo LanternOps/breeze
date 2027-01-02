@@ -21,6 +21,7 @@ vi.mock('../../lib/api/agreementRequests', async (importOriginal) => {
 import { useAuthStore } from '../../stores/auth';
 import { rowAction, rowOffers } from '@/__tests__/listRowKit';
 import AgreementRequestsTable from './AgreementRequestsTable';
+import { leavingAsks } from '@/__tests__/leavingAsks';
 
 const perms = {
   set granted(grants: Set<string>) {
@@ -109,9 +110,11 @@ describe('AgreementRequestsTable', () => {
     await press('r1', 'Void');
     await screen.findByTestId('agreement-request-void-dialog');
     fireEvent.change(screen.getByTestId('agreement-request-void-reason'), { target: { value: 'Wrong template' } });
+    expect(leavingAsks()).toBe(true);
     fireEvent.click(await screen.findByTestId('agreement-request-void-confirm'));
     await waitFor(() => expect(api.voidAgreementRequest).toHaveBeenCalledWith('r1', 'Wrong template'));
     await waitFor(() => expect(api.listAgreementRequests).toHaveBeenCalledTimes(2));
+    expect(leavingAsks()).toBe(false);
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
   });
 

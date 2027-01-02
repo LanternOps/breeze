@@ -13,6 +13,7 @@ import {
   CheckCircle2
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { useStableT } from '@/lib/i18n/useStableT';
 import { fetchWithAuth } from '../../stores/auth';
 import { pageFromHash, pageToHash } from '../../lib/useHashParam';
 import { runAction, ActionError } from '../../lib/runAction';
@@ -154,6 +155,7 @@ type HeldUpdatePrompt = {
 
 export default function DeviceSoftwareInventory({ deviceId, timezone, osType, offline = false }: DeviceSoftwareInventoryProps) {
   const { t } = useTranslation('devices');
+  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [software, setSoftware] = useState<SoftwareItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
@@ -198,7 +200,7 @@ export default function DeviceSoftwareInventory({ deviceId, timezone, osType, of
     try {
       // Fetch all software (use high limit since we're doing client-side filtering)
       const response = await fetchWithAuth(`/devices/${deviceId}/software?limit=1000`);
-      if (!response.ok) throw new Error('Failed to fetch software inventory');
+      if (!response.ok) throw new Error(stableT('deviceSoftwareInventory.failedToFetch'));
       const json = await response.json();
       const payload = json?.data ?? json;
       setSoftware(Array.isArray(payload) ? payload : []);
@@ -209,11 +211,11 @@ export default function DeviceSoftwareInventory({ deviceId, timezone, osType, of
       }
     } catch (err) {
       // A background refresh must not replace a table the user is looking at.
-      if (silent !== true) setError(err instanceof Error ? err.message : 'Failed to fetch software inventory');
+      if (silent !== true) setError(err instanceof Error ? err.message : stableT('deviceSoftwareInventory.failedToFetch'));
     } finally {
       setLoading(false);
     }
-  }, [deviceId]);
+  }, [deviceId, stableT]);
 
   useEffect(() => {
     fetchSoftware();

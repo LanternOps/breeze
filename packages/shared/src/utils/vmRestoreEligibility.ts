@@ -3,8 +3,7 @@
 //
 // Both VM engines place the files of a backup on the disk of a new machine, so
 // the backup has to hold the files of a machine. A SQL Server backup holds a
-// database, and a Hyper-V export holds a machine that Hyper-V imports itself
-// (it is restored on the Hyper-V tab).
+// database, and a Hyper-V export holds a machine that Hyper-V imports itself.
 //
 // The Hyper-V engine (restore as a VM, instant boot) writes a Windows disk; a
 // backup of another platform is left to the rebuild engine, which checks the

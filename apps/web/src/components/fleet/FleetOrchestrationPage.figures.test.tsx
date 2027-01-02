@@ -1,7 +1,7 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import '@/lib/i18n';
+import { applyLocale } from '@/lib/i18n';
 import { encodeAlertsHash, parseAlertsHash } from '../alerts/alertsHash';
 import { statusOrder } from '../alerts/alertConfig';
 import { parseListHash } from '../configurationPolicies/policyListQuery';
@@ -121,6 +121,19 @@ describe('asking Breeze AI', () => {
     expect(h.askOnPickedTab).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Alert overview' }));
     await waitFor(() => expect(h.askOnPickedTab).toHaveBeenCalledWith('Give me a summary of active alerts by severity'));
+    expect(h.askOnPickedTab).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('asking Breeze AI in another language', () => {
+  afterEach(async () => { await act(() => applyLocale('en')); });
+
+  it('sends the question in the language that was applied after the page was drawn', async () => {
+    h.permissions = [{ resource: '*', action: '*' }];
+    await show();
+    await act(async () => { await applyLocale('de-DE'); });
+    fireEvent.click(screen.getByRole('button', { name: 'Alarmübersicht' }));
+    await waitFor(() => expect(h.askOnPickedTab).toHaveBeenCalledWith('Gib mir eine Übersicht über die aktiven Warnungen nach Schweregrad'));
     expect(h.askOnPickedTab).toHaveBeenCalledTimes(1);
   });
 });

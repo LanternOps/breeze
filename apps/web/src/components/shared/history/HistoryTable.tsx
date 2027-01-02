@@ -1,9 +1,9 @@
 import type { JSX, MouseEvent, ReactNode } from 'react';
 import { cn } from '@/lib/utils';
-import { ListCards } from '../shared/list/ListCards';
-import { ListTable } from '../shared/list/ListTable';
-import type { ListSort } from '../shared/list/parts';
-import type { ListColumn } from '../shared/list/types';
+import { ListCards } from '../list/ListCards';
+import { ListTable } from '../list/ListTable';
+import type { ListSort } from '../list/parts';
+import type { ListColumn } from '../list/types';
 
 export interface HistoryColumn<Row> extends ListColumn<Row> {
   /** What a card draws in place of `cell`, where the cell is made for the width of a column. */

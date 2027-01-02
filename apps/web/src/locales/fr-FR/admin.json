@@ -145,7 +145,9 @@
       },
       "actions": {
         "unblock": "Débloquer",
-        "blockOrgWide": "Bloquer dans toute l’organisation"
+        "blockOrgWide": "Bloquer dans toute l’organisation",
+        "unblockApp": "Débloquer : {{name}}",
+        "blockAppOrgWide": "Bloquer dans toute l’organisation : {{name}}"
       },
       "blockDialog": {
         "title": "Bloquer {{name}} ?",
@@ -178,7 +180,11 @@
       },
       "errors": {
         "approve": "Impossible d’approuver l’appareil",
-        "deny": "Impossible de refuser l’appareil"
+        "deny": "Impossible de refuser l’appareil",
+        "noLongerQuarantined": "Cet appareil n’est plus en quarantaine ; rien n’a été modifié. Quelqu’un a peut-être déjà décidé."
+      },
+      "reasons": {
+        "mtlsCertExpired": "Certificat mTLS expiré"
       },
       "empty": {
         "title": "Pas d’appareils en quarantaine",
@@ -288,6 +294,7 @@
         "defaultSeverity": "Sévérité par défaut",
         "breezeTested": "Breeze-testé",
         "homepageUrl": "Page d’accueil URL",
+        "osvEcosystem": "Écosystème OSV",
         "notes": "Notes"
       },
       "placeholders": {
@@ -303,6 +310,8 @@
         "low": "Faible",
         "unknown": "Inconnu"
       },
+      "osvEcosystemNone": "Aucun",
+      "osvEcosystemHint": "Où Breeze recherche les vulnérabilités connues (OSV.dev). Le paquet doit y porter cet ID de paquet, et un test de vérification doit avoir enregistré une version. Sans écosystème, rien n’est recherché.",
       "packageIdLocked": "Le paquet ID ne peut pas être modifié une fois enregistré.",
       "cancel": "Annuler",
       "saveChanges": "Enregistrer les modifications",
@@ -315,6 +324,7 @@
       "unknownDevice": "Dispositif inconnu",
       "thisUser": "cet utilisateur",
       "blockThisDevice": "Bloquer cet appareil",
+      "blockNamedDevice": "Bloquer cet appareil : {{name}}",
       "empty": "Cet utilisateur n’a pas d’appareils appariés.",
       "auditLink": "Voir les événements d’audit de cette personne",
       "auditSuffix": "pour les organisations sélectionnées dans l’en-tête. Un blocage effectué par un administrateur figure parmi les événements de cet administrateur.",
@@ -899,6 +909,13 @@
         "trusted": "de confiance",
         "restricted": "restreint"
       },
+      "autoReasons": {
+        "tor_signup": "Automatique : inscription via Tor",
+        "fraud_identity_match": "Automatique : correspond à une identité connue pour fraude",
+        "corroborated_suspended_network": "Automatique : partage un réseau avec un partenaire suspendu",
+        "recidivist_endpoint": "Automatique : possède un appareil d’un partenaire suspendu",
+        "card_testing": "Automatique : test de cartes soupçonné"
+      },
       "accountStates": {
         "pending": "Compte en attente",
         "suspended": "Compte suspendu",
@@ -919,6 +936,35 @@
         "baseline": "données de base hors ligne",
         "torOnly": "hors ligne : liste Tor seulement",
         "privateAddress": "adresse privée, non vérifiée"
+      },
+      "classifier": {
+        "provider": "Classification des IP : fournisseur <strong>{{provider}}</strong>",
+        "offline": "Classification des IP : <strong>données de base hors ligne</strong> (sorties Tor et ASN d’hébergement ; aucun fournisseur configuré)",
+        "noRun": "Aucune classification n’a eu lieu depuis le démarrage du processus ; l’état des données n’est donc pas encore disponible.",
+        "names": {
+          "tor": "Liste des sorties Tor",
+          "hosting": "ASN d’hébergement",
+          "asn": "Base de données ASN"
+        },
+        "entries": {
+          "tor": "{{entries}} adresses",
+          "hosting": "{{entries}} ASN",
+          "asn": "{{entries}} plages"
+        },
+        "loaded": "{{source}} : {{entries}} ({{state}})",
+        "unavailable": "{{source}} : indisponible",
+        "origins": {
+          "snapshot": "copie fournie",
+          "disk": "téléchargement en cache",
+          "download": "téléchargé"
+        },
+        "dated": "{{origin}}, {{date}}",
+        "refreshFailed": "{{state}} ; échec de la dernière actualisation : {{error}}",
+        "degraded": {
+          "noStatus": "Le processus de classification n’indique aucun état. Tant qu’il ne signale pas de données récentes, les IP d’inscription restent non classées et bloquent l’approbation automatique.",
+          "noAsn": "La base de données ASN est indisponible ; seules les sorties Tor sont détectées. Les autres IP d’inscription restent non classées et bloquent l’approbation automatique jusqu’à son chargement.",
+          "notCurrent": "Les données hors ligne ne sont pas à jour (une copie fournie ou un téléchargement trop ancien). Les IP d’inscription restent non classées et bloquent l’approbation automatique jusqu’à l’actualisation de toutes les sources."
+        }
       },
       "notAvailable": "Non disponible",
       "notRequested": "Non demandé",
@@ -972,6 +1018,25 @@
         "suspend": "Suspendre",
         "restore": "Rétablir"
       },
+      "dialog": {
+        "title": {
+          "approve": "Approuver {{name}} ?",
+          "restrict": "Restreindre {{name}} ?",
+          "suspend": "Suspendre {{name}} ?"
+        },
+        "happens": {
+          "approve": "{{name}} devient de confiance et quitte la file d’attente. Les limites des nouveaux partenaires ne s’appliquent plus.",
+          "approveAsksAgain": "{{name}} est restreint. Une dernière question vous sera posée avant l’approbation.",
+          "restrict": "{{name}} reste dans la file d’attente comme restreint. Là où la confiance des partenaires est appliquée, il ne peut inscrire aucun appareil ni rien y exécuter avant d’être approuvé, et ses paiements en cours sont fermés.",
+          "suspend": "{{name}} est suspendu immédiatement. Ses utilisateurs sont déconnectés et désactivés, ses clés API sont révoquées et son abonnement, s’il en a un, est annulé. Une désinstallation est mise en file d’attente pour ses appareils ({{devices}}). Un appareil qui ne la récupère pas tout de suite, par exemple parce qu’il est hors ligne, garde l’agent mais ne peut plus se connecter. Un appareil désinstallé doit être inscrit à nouveau."
+        },
+        "reason": "Motif",
+        "least": "Au moins {{least}} caractères.",
+        "reasonLost": "Vous devrez ensuite saisir à nouveau le motif.",
+        "email": "L’e-mail de votre propre compte",
+        "emailWhy": "L’e-mail avec lequel vous êtes connecté, pour confirmer la suspension.",
+        "continue": "Continuer"
+      },
       "done": {
         "approve": "Partenaire approuvé",
         "restrict": "Partenaire restreint",
@@ -1003,6 +1068,27 @@
         "message": "{{name}} revient à l’état « {{state}} ». Les objets de facturation à l’origine de cette restriction ne le restreindront plus. Les paiements fermés par la restriction ne sont pas rouverts."
       }
     },
+    "secondFactorNeeded": "Cela exige une session ouverte avec l’authentification à deux facteurs. Reconnectez-vous avec votre second facteur.",
+    "signInAgain": "Se reconnecter",
+    "trustAct": {
+      "loading": "Chargement de l’action de confiance…",
+      "loadFailed": "Impossible de charger cette action de confiance",
+      "description": "Examinez les preuves concernant le partenaire avant de confirmer cette action.",
+      "summary": "Résumé du partenaire",
+      "identity": "Identité et facturation",
+      "asn": "ASN d’inscription",
+      "ipSource": "IP d’inscription classée par",
+      "code": "Code à six chiffres de votre application d’authentification",
+      "openQueue": "Ouvrir la file d’attente de confiance des partenaires",
+      "refused": "Refusé. Le code est peut-être erroné ou déjà utilisé, il y a peut-être eu trop d’essais, ou ce lien n’est plus valide. Attendez quelques minutes avant de saisir un nouveau code, ou décidez dans la file d’attente de confiance des partenaires.",
+      "unclear": "Il n’y a pas eu de réponse claire ; l’action a peut-être été effectuée malgré tout. Consultez la file d’attente de confiance des partenaires avant de réessayer.",
+      "invalid": {
+        "expired": "Ce lien a expiré",
+        "used": "Ce lien a déjà été utilisé",
+        "operator_mismatch": "Ce lien a été émis pour un autre administrateur",
+        "bad_signature": "Ce lien n’est pas valide"
+      }
+    },
     "sendingDomainsAdmin": {
       "title": "Domaines d’envoi des partenaires",
       "object": "domaines d’envoi",
@@ -1017,6 +1103,27 @@
         "bounceRate": "Taux de rebond",
         "complaints": "Plaintes"
       },
+      "statuses": {
+        "provisioning": "en préparation",
+        "pending": "en attente",
+        "verified": "vérifié",
+        "at_risk": "à risque",
+        "failed": "échoué",
+        "suspended": "suspendu",
+        "removing": "en cours de suppression"
+      },
+      "statusReasons": {
+        "provider_conflict": "déjà enregistré chez Breeze ou chez le fournisseur d’e-mail",
+        "provider_rejected": "refusé par le fournisseur d’e-mail",
+        "quota_exhausted": "limite de domaines du fournisseur d’e-mail atteinte",
+        "dns_not_detected": "enregistrements DNS introuvables dans le délai",
+        "dns_removed": "enregistrements DNS supprimés",
+        "platform_suspended": "par un administrateur",
+        "abuse_auto": "automatiquement, après un problème de délivrabilité",
+        "failed_expired": "non vérifié dans le délai",
+        "user_removed": "supprimé par le partenaire",
+        "partner_released": "le compte du partenaire est en cours de fermeture"
+      },
       "sortNotHere": "Les chiffres d’un partenaire ne peuvent pas être triés. Triez par partenaire, domaine ou statut.",
       "olderServer": {
         "note": "Le serveur est plus ancien que cette page. Il liste au plus {{limit}} domaines, ceux dont le statut a changé en dernier, sans recherche ni tri possibles.",
@@ -1030,7 +1137,9 @@
       "errors": {
         "suspend": "Impossible de suspendre {{domain}}",
         "unsuspend": "Impossible de lever la suspension de {{domain}}",
-        "forceRelease": "Impossible de forcer la libération de {{domain}}"
+        "forceRelease": "Impossible de forcer la libération de {{domain}}",
+        "notFound": "Ce domaine n’est plus ici. Il a peut-être déjà été libéré.",
+        "unclear": "Il n’y a pas eu de réponse claire ; l’action a peut-être été effectuée malgré tout. Vérifiez l’état de {{domain}} dans la liste avant de réessayer."
       },
       "suspendConfirm": {
         "title": "Suspendre {{domain}} ?",
@@ -1554,6 +1663,7 @@
       "searchUsers": "Rechercher des utilisateurs",
       "loadingUsers": "Chargement des utilisateurs...",
       "noUsersFound": "Aucun utilisateur trouvé",
+      "keepText": "Conserver le texte « {{text}} »",
       "allUsers": "Tous les utilisateurs",
       "usersFailed": "Impossible de charger les utilisateurs.",
       "usersDenied": "Vous n’avez pas accès à la liste des utilisateurs.",

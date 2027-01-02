@@ -149,11 +149,11 @@ describe('TimeTrackingSettingsCard', () => {
       fireEvent.click(await screen.findByTestId('location-suggestions-enabled'));
       fireEvent.change(screen.getByTestId('location-suggestions-radius'), { target: { value: '20' } });
       fireEvent.click(screen.getByTestId('time-suggestions-save'));
-      await waitFor(() => expect(screen.getByTestId('location-suggestions-error')).toBeTruthy());
+      await waitFor(() => expect(screen.getByTestId('location-suggestions-radius-error')).toBeTruthy());
       expect(lastPatchBody()).toBeNull();
       fireEvent.change(screen.getByTestId('location-suggestions-radius'), { target: { value: '1001' } });
       fireEvent.click(screen.getByTestId('time-suggestions-save'));
-      await waitFor(() => expect(screen.getByTestId('location-suggestions-error')).toBeTruthy());
+      await waitFor(() => expect(screen.getByTestId('location-suggestions-radius-error')).toBeTruthy());
       expect(lastPatchBody()).toBeNull();
     });
   });
@@ -199,13 +199,13 @@ describe('TimeTrackingSettingsCard', () => {
     const min = await screen.findByTestId('time-suggestions-min-session');
     fireEvent.change(min, { target: { value: '0' } });
     fireEvent.click(screen.getByTestId('time-suggestions-save'));
-    await waitFor(() => expect(screen.getByTestId('time-suggestions-error')).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId('time-suggestions-min-session-error')).toBeTruthy());
     expect(lastPatchBody()).toBeNull();
 
     fireEvent.change(min, { target: { value: '120' } });
     fireEvent.change(screen.getByTestId('time-suggestions-merge-gap'), { target: { value: '999' } });
     fireEvent.click(screen.getByTestId('time-suggestions-save'));
-    await waitFor(() => expect(screen.getByTestId('time-suggestions-error')).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId('time-suggestions-merge-gap-error')).toBeTruthy());
     expect(lastPatchBody()).toBeNull();
   });
 
@@ -278,7 +278,7 @@ describe('TimeTrackingSettingsCard', () => {
       await screen.findByTestId('approval-enabled-source');
       fireEvent.change(screen.getByTestId('approval-ttl'), { target: { value: '9999' } });
       fireEvent.click(screen.getByTestId('time-suggestions-save'));
-      expect(await screen.findByTestId('approval-error')).toBeInTheDocument();
+      expect(await screen.findByTestId('approval-ttl-error')).toBeInTheDocument();
       expect(approvalPatchBody()).toBeNull();
     });
 

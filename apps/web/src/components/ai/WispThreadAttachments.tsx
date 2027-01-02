@@ -132,6 +132,7 @@ export default function WispThreadAttachments({
         disabled={disabled}
         rows={3}
         placeholder={t('wisp.attachments.paste')}
+        aria-label={t('wisp.attachments.paste')}
         data-testid="wisp-attachment-paste"
         className="w-full rounded border bg-background px-2 py-1 disabled:opacity-50"
       />
@@ -141,6 +142,7 @@ export default function WispThreadAttachments({
           onChange={(e) => setLabel(e.target.value)}
           disabled={disabled}
           placeholder={t('wisp.attachments.label')}
+          aria-label={t('wisp.attachments.label')}
           maxLength={200}
           data-testid="wisp-attachment-label"
           className="min-w-0 flex-1 rounded border bg-background px-2 py-1 disabled:opacity-50"

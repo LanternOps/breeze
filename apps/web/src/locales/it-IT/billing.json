@@ -250,7 +250,10 @@
         "qty": "Qtà",
         "tax": "Imposta",
         "empty": "Nessuna riga. Aggiungi una riga ricorrente qui sotto.",
-        "edit": "Modifica"
+        "edit": "Modifica",
+        "editNamed": "Modifica: {{item}}",
+        "removeNamed": "Rimuovi: {{item}}",
+        "listName": "Righe del contratto"
       },
       "addLine": {
         "integrationHint": "Aggiungi da un'integrazione: precompila una riga.",
@@ -946,6 +949,8 @@
       "expiryBlankHint": "Lascia vuoto per usare il predefinito da Impostazioni di fatturazione → Accordi.",
       "label": "Etichetta (facoltativo)",
       "labelHint": "Solo interno. I clienti vedono il nome del modello.",
+      "templatesUnpublished_one": "{{count}} modello non ha una versione pubblicata. Potrà essere inviato una volta pubblicato.",
+      "templatesUnpublished_other": "{{count}} modelli non hanno una versione pubblicata. Potranno essere inviati una volta pubblicati.",
       "createDraft": "Crea bozza e anteprima",
       "creating": "Creazione…",
       "preview": {
@@ -1128,14 +1133,14 @@
         "software": "Software"
       },
       "confirm": {
-        "removeLineMessage": "La riga \"{{name}}\" verrà rimossa dal preventivo. L'operazione non può essere annullata.",
+        "removeLineMessage": "La riga \"{{name}}\" verrà rimossa dal preventivo. È possibile annullare per alcuni secondi.",
         "removeLineTitle": "Rimuovi riga",
-        "removeSectionMessage": "Questa sezione verrà rimossa. L'operazione non può essere annullata.",
+        "removeSectionMessage": "Questa sezione verrà rimossa. È possibile annullare per alcuni secondi.",
         "removeSectionTitle": "Rimuovi sezione",
-        "removeSectionWithLines_one": "La tabella prezzi e la sua {{count}} riga verranno rimosse. L'operazione non può essere annullata.",
-        "removeSectionWithLines_other": "La tabella prezzi e le sue {{count}} righe verranno rimosse. L'operazione non può essere annullata.",
+        "removeSectionWithLines_one": "La tabella prezzi e la sua {{count}} riga verranno rimosse. È possibile annullare per alcuni secondi.",
+        "removeSectionWithLines_other": "La tabella prezzi e le sue {{count}} righe verranno rimosse. È possibile annullare per alcuni secondi.",
         "thisLine": "questa riga",
-        "removeSectionWithLines": "La tabella prezzi e le relative righe verranno rimosse. L'operazione non può essere annullata."
+        "removeSectionWithLines": "La tabella prezzi e le relative righe verranno rimosse. È possibile annullare per alcuni secondi."
       },
       "customer": {
         "confirmLabel": "Sposta preventivo",
@@ -1347,7 +1352,7 @@
       "contract": {
         "templateLabel": "Modello di accordo",
         "templatePlaceholder": "Seleziona un modello…",
-        "noTemplates": "Nessun modello di accordo. <templatesLink>Creane uno</templatesLink> in Contratti → Modelli di accordo.",
+        "noTemplates": "Nessun modello di accordo. <templatesLink>Creane uno</templatesLink> in Accordi → Modelli di accordo.",
         "noPublishedVersion": "Questo modello non ha ancora una versione pubblicata. Pubblicalo prima di aggiungerlo a un preventivo.",
         "pinnedVersion": "Fissato a v{{version}}",
         "autoVariablesTitle": "Compilate automaticamente dal preventivo",
@@ -1501,7 +1506,7 @@
         "paymentNoteNoStripe": "Quando il cliente accetta, non avrà un'opzione di pagamento online. Collega Stripe in <integrationsLink>Impostazioni → Integrazioni</integrationsLink> per offrirne una.",
         "paymentWarningDeposit": "Questa proposta richiede un acconto, ma i clienti non possono ancora pagare online: collega Stripe in <integrationsLink>Impostazioni → Integrazioni</integrationsLink> così l'acconto può essere incassato all'accettazione.",
         "recipientRequired": "Inserisci almeno un destinatario per l'invio.",
-        "signaturePreviewLabel": "Firma (impostata in Impostazioni → Branding):",
+        "signaturePreviewLabel": "Firma (impostata in Impostazioni → Partner → Azienda):",
         "subjectLabel": "Oggetto",
         "subjectPartnerFallback": "parte della tua azienda",
         "subjectPlaceholder": "Proposta {{number}} da {{partner}}",
@@ -1611,7 +1616,8 @@
           "newContract": "Nuova bozza da questo preventivo",
           "existingContract": "Contratto esistente",
           "done": "Fatto"
-        }
+        },
+        "signerNameHelp": "Il nome della persona di {{company}} che ha accettato."
       },
       "declineOnBehalf": {
         "button": "Rifiuta per conto del cliente",
@@ -2206,6 +2212,9 @@
       "tooManyRecipients": "Fino a {{max}} indirizzi.",
       "recipientRequired": "Aggiungi almeno un destinatario.",
       "noBillingContactHint": "Questa azienda non ha ancora un contatto di fatturazione — <orgLink>aggiungine uno</orgLink> o digita un indirizzo sopra.",
+      "viewLinkNote": "L'email include un link sicuro con cui il cliente può visualizzare e scaricare questa fattura — senza accesso.",
+      "connectPayments": "Per consentire ai clienti anche di pagare online, collega Stripe in <integrationsLink>Impostazioni → Integrazioni</integrationsLink>.",
+      "connectPaymentsAsk": "Per consentire ai clienti anche di pagare online, chiedi a un amministratore di collegare Stripe.",
       "payLinkNote": "L'email include un link sicuro con cui il cliente può visualizzare, scaricare e pagare questa fattura — senza accesso.",
       "deviceAppendixUnread": "Non è stato possibile leggere l'impostazione predefinita. La fattura viene inviata esattamente come indicato da questa casella."
     },
@@ -2522,7 +2531,21 @@
     },
     "fromContract": "Dal contratto {{name}}"
   },
+  "missingRate": {
+    "listLabel": "Registrazioni di tempo senza tariffa oraria",
+    "hours": "Ore: {{hours}}",
+    "setRate": "Imposta tariffa",
+    "setRateFor": "Imposta tariffa per {{description}} (si apre in una nuova scheda)",
+    "whoCan": "Un amministratore può impostare tutte queste tariffe. Un tecnico il cui ruolo consente di gestire la fatturazione delle registrazioni di tempo può impostare quelle delle proprie registrazioni finché non vengono approvate."
+  },
   "invoicesPage": {
+    "leftOut": {
+      "title_one": "{{count}} registrazione di tempo non è nella bozza",
+      "title_other": "{{count}} registrazioni di tempo non sono nella bozza",
+      "explanation": "La bozza è stata creata, ma questo lavoro non ha una tariffa oraria, quindi non vi compare e non è ancora fatturato. Imposta prima una tariffa. Poi elimina la bozza e componila di nuovo, oppure emetti la bozza e componi il resto come seconda fattura.",
+      "notAssembled": "Le registrazioni di tempo seguenti non hanno una tariffa oraria, quindi non sono state incluse. Imposta una tariffa, poi componi di nuovo la fattura.",
+      "openDraft": "Apri la bozza"
+    },
     "accessDenied": "Non hai l'autorizzazione per visualizzare le fatture.",
     "bulk": {
       "deleteDrafts": "Elimina bozze",
@@ -2550,7 +2573,23 @@
       "title": "Emettere le fatture selezionate?",
       "message_one": "È selezionata {{count}} fattura. Una bozza riceve il numero di fattura e non può più essere modificata, tranne la data di scadenza. In seguito può solo essere stornata. La fattura non viene inviata via email, ma un cliente con pagamento automatico riceve l'avviso del prossimo addebito. Una fattura che non è una bozza o che non può essere emessa viene ignorata.",
       "message_other": "Sono selezionate {{count}} fatture. Ogni bozza riceve il numero di fattura e non può più essere modificata, tranne la data di scadenza. In seguito possono solo essere stornate. Le fatture non vengono inviate via email, ma i clienti con pagamento automatico ricevono l'avviso del prossimo addebito. Le fatture che non sono bozze o che non possono essere emesse vengono ignorate.",
-      "confirm": "Emetti fatture"
+      "confirm": "Emetti fatture",
+      "notIssuedNamed": "Non emesse: {{names}}",
+      "hours": {
+        "title_one": "Le ore di {{count}} bozza sono state corrette dopo la creazione",
+        "title_other": "Le ore di {{count}} bozze sono state corrette dopo la creazione",
+        "intro": "Scegli per ogni bozza quali ore fatturare. Una bozza senza scelta viene esclusa e resta una bozza.",
+        "forAll": "Per tutte:",
+        "choiceFor": "Ore per {{name}}",
+        "leaveOut": "Escludi, non emettere ora",
+        "tickHint": "Le righe selezionate prendono le ore del foglio ore. Le altre mantengono le ore della fattura.",
+        "checking": "Verifica delle registrazioni di tempo cambiate dopo la creazione di queste bozze…",
+        "leftOut_one": "{{count}} bozza viene esclusa e non emessa.",
+        "leftOut_other": "{{count}} bozze vengono escluse e non emesse.",
+        "notChecked": "Impossibile verificare se le registrazioni di tempo sono cambiate dopo la creazione di queste bozze. Nulla può essere emesso prima di questa verifica.",
+        "takenNotIssued": "Queste bozze ora fatturano le ore del foglio ore, ma non è stato possibile emetterle: {{names}}",
+        "leftOutNamed": "Escluse e non emesse, perché le ore sono state corrette: {{names}}"
+      }
     },
     "bulkVoid": {
       "contractNote": "Il periodo di fatturazione di un contratto resta fatturato. Per fatturarlo di nuovo, apri la fattura e stornala da lì con \"{{reissue}}\".",
@@ -2599,7 +2638,8 @@
       "loadSites": "Impossibile caricare i siti."
     },
     "filters": {
-      "searchPlaceholder": "Cerca numero o org"
+      "searchPlaceholder": "Cerca numero o org",
+      "issuedNotSent": "Emessa, non inviata"
     },
     "newInvoice": "Nuova fattura",
     "stats": {
@@ -2812,8 +2852,13 @@
   "billingConnectionsTab": {
     "accounting": {
       "title": "Contabilità",
-      "description": "Stripe, QuickBooks e Xero si collegano da Integrazioni — gestiscili lì.",
+      "description": "QuickBooks e Xero si collegano da Integrazioni — gestiscili lì.",
       "cta": "Gestisci connessioni contabili →"
+    },
+    "payments": {
+      "title": "Pagamenti online",
+      "description": "Stripe incassa i pagamenti con carta delle fatture e gli acconti dei preventivi. Si collega da Integrazioni.",
+      "cta": "Apri la connessione Stripe →"
     },
     "catalog": {
       "title": "Catalogo e distributori",
@@ -3189,12 +3234,18 @@
     "invalidAttestation": "Seleziona entrambe le dichiarazioni oppure nessuna.",
     "listUnread": "Non è stato possibile leggere l'elenco.",
     "listStale": "Non è stato possibile rileggere l'elenco. Gli stati qui sotto potrebbero non essere aggiornati.",
+    "sendUnknown": "Non è arrivata alcuna risposta, quindi non si sa se la richiesta è stata inviata a {{names}}. Controlla lo stato nell'elenco prima di inviarla di nuovo.",
     "sendNowConfirm": {
       "title": "Inviare ora le richieste?",
       "message_one": "{{count}} organizzazione riceverà un'e-mail con la richiesta di pagamento automatico:",
-      "message_other": "{{count}} organizzazioni riceveranno un'e-mail con la richiesta di pagamento automatico:"
+      "message_other": "{{count}} organizzazioni riceveranno un'e-mail con la richiesta di pagamento automatico:",
+      "linkEnds": "Qualsiasi link inviato in precedenza smette di funzionare."
     },
-    "selectFirst": "Seleziona almeno un'organizzazione."
+    "selectFirst": "Seleziona almeno un'organizzazione.",
+    "stripePermission": {
+      "write": "{{resource}} (scrittura)",
+      "read": "{{resource}} (lettura)"
+    }
   },
   "reminders": {
     "title": "Promemoria di pagamento",

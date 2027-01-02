@@ -1,6 +1,6 @@
 ---
 title: Cloud Tenant Integrations — Google Workspace & Microsoft 365
-description: Connect Google Workspace and Microsoft 365 (Entra) tenants on the Settings → Integrations → Cloud tenants tab so Breeze and its AI assistant can administer users and groups.
+description: Connect Google Workspace and Microsoft 365 (Entra) tenants under Cloud tenants on Settings → Integrations so Breeze and its AI assistant can administer users and groups.
 ---
 
 import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
@@ -10,23 +10,23 @@ import BetaNote from '../../../components/BetaNote.astro';
 
 <BetaNote feature="google_workspace" detail="This applies to the Google Workspace connection." />
 
-The **Cloud tenants** tab of the Breeze Integrations page (formerly **Identity**) is where you connect a customer's Google Workspace or Microsoft 365 tenant to Breeze. It has two sub-tabs — **Google Workspace** and **Microsoft 365**. Microsoft 365 offers two connection methods: **consent-based** (Read access, plus optional Admin actions) uses customer-administrator consent without asking you for a reusable secret, while **Legacy direct** accepts a tenant-specific app client secret for existing read and action workflows.
+The **Cloud tenants** group in the list on the Breeze Integrations page is where you connect a customer's Google Workspace or Microsoft 365 tenant to Breeze. It has two entries — **Google Workspace** and **Microsoft 365**, called sub-tabs on this page. Microsoft 365 offers two connection methods: **consent-based** (Read access, plus optional Admin actions) uses customer-administrator consent without asking you for a reusable secret, while **Legacy direct** accepts a tenant-specific app client secret for existing read and action workflows.
 
-Open it at **Settings → Integrations → Cloud tenants** (`/integrations#cloud-tenants`; the old `/integrations#identity` link still works). The two sub-tabs deep-link to `/integrations#google` (Google Workspace) and `/integrations#m365` (Microsoft 365).
+Open **Settings → Integrations** and choose an entry under **Cloud tenants** (`/integrations#cloud-tenants` opens Google Workspace). The bar above the page names the organization you are configuring; **Change** picks another one. The two sub-tabs deep-link to `/integrations#google` (Google Workspace) and `/integrations#m365` (Microsoft 365).
 
 <Aside type="note" title="This page is about *connecting* a tenant">
   This page documents the connection step only — the credential fields and the connect/verify/disconnect flow. For what you can *do* once a tenant is connected (viewing identity posture, the full list of read and mutating AI actions, guided offboarding, and the approval gate), see the [Identity Console](/features/identity-console/). This page and the Identity Console describe the same two connectors from two angles: setup here, day-to-day use there.
 </Aside>
 
 <Aside type="caution" title="Off by default">
-  Both provider sub-tabs are feature-flagged off by default. A host operator must enable `GOOGLE_WORKSPACE_ENABLED` (Google Workspace) and/or `M365_ENABLED` (Microsoft 365). Consent-based Microsoft 365 connections have an additional organization allowlist; if they are not enabled for your organization and nothing is connected yet, the sub-tab shows the legacy direct card followed by a single line: "Consent-based connection isn't available on this Breeze instance yet." Host operators self-hosting Breeze: the environment variables that turn Customer Graph Read on are documented under [Customer Microsoft 365 Graph-read consent](/deploy/environment/#customer-microsoft-365-graph-read-consent-optional). Self-hosters must also run the Graph-read executor, and the Graph-actions executor for admin actions, as separate services: the bundled Compose files start neither (see the [Graph-actions executor](/deploy/environment/#customer-microsoft-365-graph-actions-write-executor-optional) notes).
+  Both provider sub-tabs are feature-flagged off by default. A host operator must enable `GOOGLE_WORKSPACE_ENABLED` (Google Workspace) and/or `M365_ENABLED` (Microsoft 365). Consent-based Microsoft 365 connections have an additional organization allowlist; if they are not enabled for your organization and nothing is connected yet, the sub-tab shows the legacy direct card followed by a single line: "Consent-based connection isn't available on this Breeze instance yet.", or, when the instance offers it but your organization is not on the allowlist, "Consent-based connection isn't enabled for this organization yet. Ask your Breeze administrator to enable it." Host operators self-hosting Breeze: the environment variables that turn Customer Graph Read on are documented under [Customer Microsoft 365 Graph-read consent](/deploy/environment/#customer-microsoft-365-graph-read-consent-optional). Self-hosters must also run the Graph-read executor, and the Graph-actions executor for admin actions, as separate services: the bundled Compose files start neither (see the [Graph-actions executor](/deploy/environment/#customer-microsoft-365-graph-actions-write-executor-optional) notes).
 </Aside>
 
 ---
 
 ## Connecting a tenant
 
-There is one Google Workspace connection per organization. Microsoft 365 can have one Customer Graph Read connection and one separate legacy direct connection per organization. Connecting, re-consenting, retesting, or disconnecting requires organization write permission and current MFA where shown. For a Microsoft 365 consent, Breeze checks the permission of the user who started it again each time Microsoft sends the browser back: if that user was disabled, removed from the organization, or restricted to some sites in the meantime, the flow stops there, the card shows that the consent session could not be verified, and the connection is left as it was. Start consent again as a user who holds the permission.
+There is one Google Workspace connection per organization. Microsoft 365 can have one Read access connection, one Admin actions connection and one separate legacy direct connection per organization. Connecting, re-consenting, retesting, or disconnecting requires organization write permission and current MFA where shown. For a Microsoft 365 consent, Breeze checks the permission of the user who started it again each time Microsoft sends the browser back: if that user was disabled, removed from the organization, or restricted to some sites in the meantime, the flow stops there, the card shows that the consent session could not be verified, and the connection is left as it was. Start consent again as a user who holds the permission.
 
 <Tabs>
   <TabItem label="Google Workspace">
@@ -44,20 +44,20 @@ Google Workspace lives on the sub-tab at `/integrations#google`. Breeze authenti
 ### Connect
 
 <Steps>
-1. Set your scope to the customer organization, then open **Settings → Integrations → Cloud tenants → Google Workspace**.
+1. Choose the customer organization, then open **Settings → Integrations** and choose **Google Workspace** under **Cloud tenants**. Without an organization the page only asks you to choose one.
 2. In the **Google Cloud Console**, open **IAM & Admin → Service Accounts** and create (or pick) a service account.
 3. On that service account, open the **Keys** tab and choose **Add key → Create new key → JSON**. The JSON downloads once — that file is what you paste into Breeze. Note the service account's numeric **Client ID** (its unique ID); you will need it in the next step.
 4. Enable the APIs the identity tools use: **Admin SDK**, **Gmail**, **Calendar**, and **Enterprise License Manager**.
 5. In the **Google Admin Console**, go to **Security → Access and data control → API controls → Manage domain-wide delegation**. Add the service account's **Client ID** and authorize the exact OAuth scopes Breeze shows in the walkthrough (copy them straight from the card).
 6. Back in Breeze, enter the **Primary domain**, the **Super-admin email** to impersonate, and paste the **service-account JSON key**.
-7. Click **Save & Verify**. Breeze makes a live Directory API call to confirm the key works and that domain-wide delegation is correctly authorized, then stores the connection.
+7. Click **Save & verify**. Breeze makes a live Directory API call to confirm the key works and that domain-wide delegation is correctly authorized, then stores the connection.
 </Steps>
 
 ### Domain-wide delegation scopes
 
 The walkthrough card displays the exact comma-separated OAuth scope list to authorize. It covers directory user/group read and write, user security, aliases, mobile-device actions, Gmail settings (basic and sharing), Calendar ACLs, and Apps licensing — the scopes the Google identity tools actually call. Authorize the full list so every supported action works.
 
-One additional scope is optional: `https://www.googleapis.com/auth/admin.directory.domain.readonly`. It is needed only to verify a customer's email domains against the Google Workspace directory (see [Customer domain verification](/features/portal-domain-verification/)). Existing connections keep working without it.
+One scope in the list is optional: `https://www.googleapis.com/auth/admin.directory.domain.readonly`. It is needed only to verify a customer's email domains against the Google Workspace directory (see [Customer domain verification](/features/portal-domain-verification/)). Existing connections keep working without it.
 
   </TabItem>
   <TabItem label="Microsoft 365">
@@ -82,7 +82,7 @@ Customer Graph Read uses Breeze's dedicated multitenant, certificate-backed appl
 4. Breeze shows the tenant you signed in to (tenant ID and username) and asks you to confirm it. If it is your own MSP tenant rather than the customer's, choose **Cancel, wrong tenant** and sign in again with the customer's admin account. Otherwise choose **Continue to Microsoft consent**.
 5. Review Microsoft's consent screen carefully and accept only if it shows the expected application and exact permissions below. The screen is for the tenant you just confirmed and no other.
 6. Breeze verifies its own access to that tenant (application token, organization probe, exact grants) and only then connects the tenant to the organization.
-7. Confirm Read access shows **Active**, the tenant panel header shows the expected tenant, the manifest is version 3, and there are no missing or unexpected permissions.
+7. Confirm Read access shows **Active**, the tenant panel header shows the expected tenant, **Permission manifest** shows **Manifest version 3**, and there are no missing or unexpected permissions.
 </Steps>
 
 <Aside type="caution" title="Guest accounts sign in to their own tenant">
@@ -113,11 +113,12 @@ Customer Graph Read requests exactly these Microsoft Graph **application** permi
 
 The card shows required, observed, missing, and unexpected grants. **Active** requires exact equality. If Microsoft cannot complete authoritative reconciliation—for example, because `Application.Read.All` was removed—the card becomes **Degraded** and labels the retained observed list **Last-known**, rather than presenting it as current.
 
-Use **Retest** to check an already-bound tenant. Use **Re-consent** when permissions were changed or the manifest is stale. Customer Graph Read is read-only and does not authorize password resets, user disablement, other Graph mutations, Exchange PowerShell, or delegated mail/Teams access.
+Use **Retest** to check an already-bound tenant (shown while the connection is **Active** or **Degraded**). When Breeze needs newer permissions, the card shows a notice with **Approve new permissions**; use that button, because reads keep working while the administrator approves. Use **Re-consent** when permissions were changed or are missing; reads stop until that consent is complete. Customer Graph Read is read-only and does not authorize password resets, user disablement, other Graph mutations, Exchange PowerShell, or delegated mail/Teams access.
 
 #### Tenant sync and "as of" semantics
 
-Once a tenant is connected, Breeze keeps a scheduled snapshot of it rather than
+When the operator has turned on tenant sync (`M365_TENANT_SYNC_ENABLED`, off by
+default), Breeze keeps a scheduled snapshot of each connected tenant rather than
 querying Microsoft on every page load. Six domains sync independently:
 
 | Domain | Default cadence | What it stores |
@@ -138,8 +139,9 @@ approved yet is labelled **needs consent** and is simply not scheduled; the
 other five keep running.
 
 Cadences adapt on their own: a domain that truncates or runs slowly backs off,
-a domain that has been quiet drifts back toward its default. You can force a
-refresh from the card at most once every 15 minutes per organization.
+a domain that has been quiet drifts back toward its default. **Sync now** on the
+Read access card forces a refresh, at most once every 15 minutes per
+organization. It does not refresh sign-in activity.
 
 **Sign-in activity requires Microsoft Entra ID P1 or higher.** On a tenant
 without it, Breeze shows "Sign-in activity needs Entra ID P1" rather than an
@@ -174,15 +176,17 @@ Admin actions uses a separate Breeze application with write permissions so the A
 5. Confirm Admin actions shows **Active** for the same tenant.
 </Steps>
 
+The AI assistant offers these actions only when the operator has also set `M365_GRAPH_ACTIONS_TOOLS_ENABLED`, listed the organization in `M365_GRAPH_ACTIONS_TOOLS_ORG_IDS`, and set `M365_ENABLED`.
+
 <Aside type="note" title="Tenants that granted Admin actions before v0.124.0">
-  An earlier grant covers password reset and disable only. Those two keep working, but the actions added in v0.124.0 are refused with a "consent upgrade required" error until the tenant re-consents once to the current permission set -- choose **Grant admin actions…** again from the tenant panel and walk the same steps. A consent that was started on v0.121.x or earlier and never completed now answers "The consent session could not be verified. If the Microsoft sign-in for this connection is still open in another tab, finish it there; otherwise start consent again."; start it over.
+  An earlier grant covers password reset and disable only. Those two keep working, but the actions added in v0.124.0 are refused with a "consent upgrade required" error until the tenant re-consents once to the current permission set. The Admin actions card shows **Re-consent needed for the identity actions**: choose **Review and approve new permissions** there and sign in as an administrator of that tenant. Partner users see every organization that still needs this under **Organizations needing Microsoft 365 re-consent** at the bottom of the page; a click on a row opens that organization. A consent that was started on v0.121.x or earlier and never completed now answers "The consent session could not be verified. If the Microsoft sign-in for this connection is still open in another tab, finish it there; otherwise start consent again."; start it over.
 </Aside>
 
 ### Legacy direct (existing client-secret method)
 
-When consent-based connection is available, this method is under **Advanced: use your own app registration (legacy)** at the bottom of the sub-tab. Disconnecting it asks for confirmation.
+When consent-based connection is available, this method is under **Advanced: use your own app registration (legacy)** at the bottom of the sub-tab. The form is headed **Microsoft 365: legacy app registration (Breeze AI only)**. Disconnecting it asks for confirmation.
 
-Legacy direct uses a customer-specific **Entra app registration** and the client-credentials flow. You create the app in the customer's tenant, grant its permissions, and give Breeze the tenant ID, client ID, and client secret. This method remains available for existing identity read and action workflows.
+Legacy direct uses a customer-specific **Entra app registration** and the client-credentials flow. You create the app in the customer's tenant, grant its permissions, and give Breeze the tenant ID, client ID, and client secret. It powers six AI actions only: user lookup, sign-in activity, list groups, group members, disable user and reset password. Tenant sync, the `m365_query_*` tools and the Microsoft 365 reports need Read access.
 
 #### Credentials required
 
@@ -195,14 +199,14 @@ Legacy direct uses a customer-specific **Entra app registration** and the client
 #### Connect legacy direct
 
 <Steps>
-1. Set your scope to the customer organization, then open **Settings → Integrations → Cloud tenants → Microsoft 365**.
+1. Choose the customer organization, then open **Settings → Integrations** and choose **Microsoft 365** under **Cloud tenants**. If you see **Advanced: use your own app registration (legacy)**, open it.
 2. In the **Microsoft Entra admin center** (entra.microsoft.com) or the Azure portal, open **Microsoft Entra ID → App registrations** and pick an existing app or click **New registration**. Give it a name and choose "Accounts in this organizational directory only."
    After you click **Register**, find the app under **All applications**. The **Owned applications** list can lag by several minutes; if the app is not there yet, wait. Do not register a second time, or you will end up with duplicate registrations.
 3. On the app's **Overview** page, copy the **Directory (tenant) ID** and the **Application (client) ID** into the Breeze fields.
 4. Go to **Certificates & secrets → Client secrets → New client secret**. Set a description and expiry (24 months max), then copy the secret **Value** immediately — not the secret ID; it is shown only once.
 5. Under **API permissions**, add the Microsoft Graph **application** permissions listed below, then click **Grant admin consent**.
 6. Back in Breeze, enter the **Tenant ID**, **App (client) ID**, and the **client secret**.
-7. Click **Save & Verify**. Breeze acquires a token and makes a live Microsoft Graph call to confirm the credentials and admin consent are in place, then stores the connection.
+7. Click **Save & verify**. Breeze acquires a token and makes a live Microsoft Graph call to confirm the credentials and admin consent are in place, then stores the connection.
 </Steps>
 
 #### Legacy direct Microsoft Graph permissions
@@ -211,7 +215,7 @@ The connection card spells out which permissions back which capabilities:
 
 | Capability | Graph application permissions |
 |---|---|
-| **Reads** (user lookup, group memberships, sign-in activity) | `User.Read.All`, `Group.Read.All`, `AuditLog.Read.All` |
+| **Reads** (user lookup, groups, sign-in activity) | `User.Read.All`, `Group.Read.All`, `AuditLog.Read.All` |
 | **Disable user / reset password** | additionally `User.ReadWrite.All` + `User-PasswordProfile.ReadWrite.All`, plus the **User Administrator** Entra role |
 
 Grant admin consent for these in the app registration before saving, or the live verification (and later actions) will fail.
@@ -227,7 +231,7 @@ Grant admin consent for these in the app registration before saving, or the live
 
 ## Remove Customer Graph Read consent
 
-**Disconnect from Breeze** immediately revokes Breeze's local connection, clears its executable tenant/grant state, and rejects delayed callbacks. It does **not** delete the Microsoft Enterprise application or remove tenant-wide admin consent.
+**Disconnect from Breeze** asks you to confirm, names the tenant in the question, and then immediately revokes Breeze's local connection, clears its executable tenant/grant state, and rejects delayed callbacks. It does **not** delete the Microsoft Enterprise application or remove tenant-wide admin consent.
 
 To remove Microsoft consent separately, a customer Entra administrator must:
 
@@ -245,7 +249,7 @@ Removing an individual permission is different from removing tenant-wide consent
 
 ## After connecting
 
-Once a sub-tab shows **Connected**, technicians work with the directory through the in-app AI assistant rather than through this Integrations page. Read-only lookups (user details, group memberships, security posture, Microsoft 365 sign-in activity) run automatically; anything that changes an account is gated behind a human approval step with a mandatory reason and a full audit trail. The two providers are **not** at parity — Google Workspace exposes a much broader mutating action set than Microsoft 365.
+Once a sub-tab shows **Active**, technicians work with the directory through the in-app AI assistant rather than through this Integrations page. Read-only lookups (user details, group memberships, security posture, Microsoft 365 sign-in activity) run automatically; anything that changes an account is gated behind a human approval step with a mandatory reason and a full audit trail. The two providers are **not** at parity — Google Workspace exposes a much broader mutating action set than Microsoft 365.
 
 For the complete list of what you can view and do — including guided offboarding, the security-drift report, and the read-vs-mutating tiers — see the [Identity Console](/features/identity-console/).
 
@@ -256,8 +260,8 @@ For the complete list of what you can view and do — including guided offboardi
 **The Google Workspace or Microsoft 365 sub-tab shows "not enabled on this instance."**
 The connector is feature-flagged off. Ask your host operator to enable `GOOGLE_WORKSPACE_ENABLED` or `M365_ENABLED` on the API server, then reload the page.
 
-**The Microsoft 365 sub-tab says "Consent-based connection isn't available on this Breeze instance yet."**
-Consent-based onboarding is turned off on this Breeze instance, or your organization is not on its allowlist. It is not something you can change from the organization. Self-hosting operators enable it with the variables under [Customer Microsoft 365 Graph-read consent](/deploy/environment/#customer-microsoft-365-graph-read-consent-optional); this also requires the Graph executor sidecar to be deployed.
+**The Microsoft 365 sub-tab says that consent-based connection isn't available, or isn't enabled for this organization.**
+"Isn't available on this Breeze instance yet" means that consent-based onboarding is turned off. "Isn't enabled for this organization yet" means that the organization is not on the allowlist. You cannot change either from the organization. Self-hosting operators enable it with the variables under [Customer Microsoft 365 Graph-read consent](/deploy/environment/#customer-microsoft-365-graph-read-consent-optional); this also requires the Graph executor sidecar to be deployed.
 
 **The connection fails to save with a credentials error.**
 Both providers verify credentials live before storing them. For Google Workspace, confirm the service-account JSON key is valid and that domain-wide delegation was authorized with the exact scopes shown on the card, using the service account's numeric Client ID. For Microsoft 365, confirm the tenant ID and client ID are correct, the client secret **Value** (not the secret ID) was copied and has not expired, and admin consent has been granted for the required Graph permissions.
@@ -266,7 +270,7 @@ Both providers verify credentials live before storing them. For Google Workspace
 Sign in as a Global Administrator or Privileged Role Administrator of the customer tenant. Breeze checks the role when you sign in, before any consent screen; other directory roles stop there.
 
 **The confirm step shows the wrong tenant.**
-You signed in with an account that belongs to a different tenant, usually your own MSP tenant or, for a guest account, its home tenant. Choose **Cancel, wrong tenant**, then **Connect tenant** again and sign in with an account from the customer's tenant. Nothing is consented or connected until you continue past the confirm step.
+You signed in with an account that belongs to a different tenant, usually your own MSP tenant or, for a guest account, its home tenant. Choose **Cancel, wrong tenant**, then start again with **Re-consent** and sign in with an account from the customer's tenant. Nothing is consented or connected until you continue past the confirm step.
 
 **Microsoft blocked the sign-in (Conditional Access).**
 The customer's Conditional Access policy interrupted the sign-in, for example with a device check. Nothing was connected. Try again from a browser or device the tenant trusts, or ask the customer's administrator to complete the sign-in.
@@ -278,10 +282,10 @@ Review missing and unexpected grants on the card. Restore the exact thirteen-per
 This does not mean Microsoft consent was removed. Existing active state is preserved during a transient executor outage. Ask the Breeze operator to restore the private verification service, then Retest again.
 
 **Save is disabled.**
-A fresh connection requires all fields. For Google Workspace: primary domain, super-admin email, and the service-account key. For Microsoft 365: tenant ID, client ID, and client secret. When updating an existing connection, the secret field may be left blank to keep the stored value.
+A fresh connection requires all fields. For Google Workspace: primary domain, super-admin email, and the service-account key. For Microsoft 365: tenant ID, client ID, and client secret. When updating an existing connection, the secret field may be left blank to keep the stored value, unless you changed the domain or admin email (Google Workspace) or the tenant ID or client ID (Microsoft 365): then enter the secret again. A tenant ID that is not a GUID also keeps the button disabled.
 
 **I connected a tenant but AI identity actions still do not work.**
-A verified connection is required *in addition to* the feature flag being on. Re-open the sub-tab and confirm the badge reads **Connected**. Also confirm the service account or app registration carries the write permissions and admin role required for the specific action (see the permissions tables above).
+A verified connection is required *in addition to* the feature flag being on. Re-open the sub-tab and confirm the badge reads **Active**. Also confirm the service account or app registration carries the write permissions and admin role required for the specific action (see the permissions tables above).
 
 ---
 

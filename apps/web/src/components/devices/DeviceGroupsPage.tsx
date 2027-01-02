@@ -344,6 +344,8 @@ export default function DeviceGroupsPage() {
   // answer, so the good one before it still counts.
   const groupsRead = useRef(0);
   const groupsShown = useRef(0);
+  /** A list that was asked for before a change may still hold what the change took out. */
+  const dropReadsBeforeThis = () => { groupsShown.current = ++groupsRead.current; };
   const showGroups = useCallback((read: number, next: DeviceGroup[]) => {
     if (read < groupsShown.current) return;
     groupsShown.current = read;
@@ -603,6 +605,7 @@ export default function DeviceGroupsPage() {
 
       // The question and the group go at once; the list is read behind them.
       if (stillAsked()) handleCloseModal();
+      dropReadsBeforeThis();
       setGroups((shown) => shown.filter((group) => group.id !== selectedGroup.id));
       void reloadGroupsOrSay();
     } catch (err) {

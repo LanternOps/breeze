@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useLayoutEffect, useMemo, useRef } from 'react';
 import { postScriptExecute, type ScriptExecuteResult, type ScriptRunTarget } from '@/lib/scriptExecute';
 import { useTranslation } from 'react-i18next';
-import { Plus, Download, Search, Upload, X, Loader2, Check, FileCode, ArrowRight } from 'lucide-react';
+import { Plus, Download, Search, Upload, X, Loader2, Check, FileCode } from 'lucide-react';
 import ScriptList, { type Script, type ScriptLanguage, type OSType } from './ScriptList';
 import { ScriptBundleExportModal, ScriptBundleImportModal } from './ScriptBundleImport';
 import ScriptExecutionModal from './ScriptExecutionModal';
@@ -23,6 +23,7 @@ import { SCRIPT_LEGACY_KEYS, scriptsHashAcrossOrgSwitch, withoutLibraryLink } fr
 import { showToast } from '../shared/Toast';
 import { PageHeader } from '../shared/PageHeader';
 import { Dialog } from '../shared/Dialog';
+import { EmptyState } from '../shared/EmptyState';
 import ReadFailed from '../shared/ReadFailed';
 import { loadErrorFromStatus, loadErrorFromThrown, LoadingState, readBody, ReadRegion, StateRegion, useRead, type LoadError } from '../shared/states';
 import { cn } from '@/lib/utils';
@@ -197,10 +198,6 @@ export default function ScriptsPage() {
     if (mine !== asked.current) return;
     setSelectedScript(details);
     setModalMode('execute', script.id);
-  };
-
-  const handleEdit = (script: Script) => {
-    void navigateTo(`/scripts/${script.id}`);
   };
 
   // #4887: one-click same-scope duplicate from the list row. Landing on the
@@ -486,26 +483,39 @@ export default function ScriptsPage() {
       {!linkRead ? (
         <LoadingState layout="rows" label={t('scriptsPage.loading')} testId="scripts-loading" />
       ) : !loading && !error && scripts.length === 0 ? (
-        <div className="flex flex-col items-center justify-center py-16 text-center">
-          <div className="rounded-full bg-primary/10 p-4 mb-4">
-            <FileCode className="h-8 w-8 text-primary" />
-          </div>
-          <h2 className="text-lg font-semibold text-foreground mb-1">{t('scriptsPage.empty.title')}</h2>
-          <p className="text-sm text-muted-foreground max-w-md mb-6">
-            {t('scriptsPage.empty.description')}
-          </p>
-{canWrite && (
-          <a href="/scripts/new" className="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 transition-colors">
-            {t('scriptsPage.actions.createScript')}
-            <ArrowRight className="h-4 w-4" />
-          </a>
+        <EmptyState
+          icon={<FileCode className="h-7 w-7" />}
+          headingLevel={2}
+          title={t('scriptsPage.empty.title')}
+          // Nothing while the permissions are not known: whom to ask may not be true.
+          description={canWrite ? t('scriptsPage.empty.description') : permissions ? t('scriptsPage.empty.askAdmin') : undefined}
+          action={canWrite && (
+            <div className="flex flex-wrap justify-center gap-2">
+              <button
+                type="button"
+                onClick={handleOpenLibrary}
+                className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:bg-primary/90"
+                data-testid="scripts-empty-library"
+              >
+                <Download className="h-4 w-4" />
+                {t('scriptsPage.actions.importFromLibrary')}
+              </button>
+              <a
+                href="/scripts/new"
+                className="inline-flex h-10 items-center justify-center gap-2 rounded-md border px-4 text-sm font-medium transition hover:bg-muted"
+                data-testid="scripts-empty-create"
+              >
+                <Plus className="h-4 w-4" />
+                {t('scriptsPage.actions.createScript')}
+              </a>
+            </div>
           )}
-        </div>
+          testId="scripts-empty"
+        />
       ) : (
         <ScriptList
           scripts={scripts}
           onRun={can('scripts', 'execute') ? handleRun : undefined}
-          onEdit={handleEdit}
           onDuplicate={(script) => void handleDuplicate(script)}
           onDelete={handleDelete}
           onOpenLibrary={canWrite ? handleOpenLibrary : undefined}

@@ -741,6 +741,9 @@ export default function M365CustomerGraphReadCard({
     ? t("m365CustomerGraphRead.grants.lastKnownUnexpectedAlert")
     : t("m365CustomerGraphRead.grants.unexpectedAlert");
   const canRetestConnection = connection?.status === "active" || connection?.status === "degraded";
+  // A row is there from the first attempt on. The tenant is bound to it when a
+  // consent is verified, and disconnecting clears it: only then is there one to renew.
+  const hasStoredConsent = connection !== null && connection.tenantId !== null;
   const StatusIcon = connection ? statusIcon(connection.status) : Unplug;
   // "Retest" wording only makes sense where the Retest button is shown; a
   // connection still pending consent has to be connected again instead.
@@ -1027,7 +1030,7 @@ export default function M365CustomerGraphReadCard({
           {!siteLimited && <div className="flex flex-col gap-3 border-t pt-5 sm:flex-row sm:flex-wrap sm:items-center">
             <button type="button" onClick={startConsent} disabled={!canWrite || !data.onboardingEnabled || action !== null} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50">
               {action === "consent" && <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />}
-              {connection ? t("m365CustomerGraphRead.actions.reconsent") : t("m365CustomerGraphRead.actions.connectTenant")}
+              {hasStoredConsent ? t("m365CustomerGraphRead.actions.reconsent") : t("m365CustomerGraphRead.actions.connectTenant")}
             </button>
             {connection && (
               <>

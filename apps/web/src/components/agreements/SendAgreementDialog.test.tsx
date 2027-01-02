@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const showToast = vi.hoisted(() => vi.fn());
@@ -12,7 +13,7 @@ vi.mock('../../stores/auth', () => ({
   useAuthStore: { getState: () => ({ tokens: null }) },
 }));
 
-const templatesApi = vi.hoisted(() => ({ listContractTemplates: vi.fn() }));
+const templatesApi = vi.hoisted(() => ({ listContractTemplates: vi.fn(), getContractTemplate: vi.fn() }));
 vi.mock('../../lib/api/contractTemplates', async (importOriginal) => {
   const orig = await importOriginal<typeof import('../../lib/api/contractTemplates')>();
   return { ...orig, ...templatesApi };
@@ -41,6 +42,7 @@ vi.mock('../../lib/api/agreementRequests', async (importOriginal) => {
 import SendAgreementDialog from './SendAgreementDialog';
 import { AGREEMENT_EMAIL_REASONS } from '../../lib/api/agreementRequests';
 import enBilling from '../../locales/en/billing.json';
+import { leavingAsks } from '@/__tests__/leavingAsks';
 
 const resp = (payload: unknown, status = 200) =>
   ({ ok: status < 400, status, statusText: status < 400 ? 'OK' : 'Error', json: async () => payload }) as unknown as Response;
@@ -98,6 +100,205 @@ describe('SendAgreementDialog', () => {
     api.deleteAgreementRequest.mockResolvedValue(resp({ data: { id: 'r-1' } }));
     api.sendAgreementRequest.mockResolvedValue(resp({ data: sendResult() }));
     api.getAgreementRequestDefaults.mockResolvedValue(resp({ data: { defaultExpiryDays: 30, autoReminder: null } }));
+  });
+
+  describe('a refused field gets the focus, and its reason is tied to it', () => {
+    async function pressContinue(user: ReturnType<typeof userEvent.setup>) {
+      screen.getByTestId('agreements-send-create').focus();
+      await user.keyboard('{Enter}');
+    }
+    async function open() {
+      renderDialog();
+      const select = await screen.findByTestId('agreements-send-template');
+      await waitFor(() => expect(select.querySelectorAll('option').length).toBeGreaterThan(1));
+      fireEvent.change(select, { target: { value: 't-1' } });
+      await waitFor(() => expect(screen.getByTestId('agreements-send-recipients')).toHaveValue('billing@acme.test'));
+      await waitFor(() => expect(screen.getByTestId('agreements-send-expiry')).not.toHaveValue(''));
+    }
+
+    it('the recipients', async () => {
+      const user = userEvent.setup();
+      await open();
+      const field = screen.getByTestId('agreements-send-recipients');
+      // The region is there first, so that the reason is read out when it comes.
+      const region = screen.getByTestId('agreements-send-recipients-alert');
+      expect(region).toBeEmptyDOMElement();
+      expect(region).toHaveAttribute('role', 'alert');
+      await user.clear(field);
+      await user.type(field, 'one@example.com, wrong');
+      await pressContinue(user);
+      expect(document.activeElement).toBe(field);
+      expect(field).toHaveAttribute('aria-invalid', 'true');
+      expect(field).toHaveAccessibleDescription(/wrong/);
+      expect(field).toHaveAccessibleName('Recipients');
+      expect(region).toHaveTextContent(/wrong/);
+      expect(api.createAgreementRequest).not.toHaveBeenCalled();
+      // Not read out again at each key.
+      await user.type(field, 'x');
+      expect(region).toBeEmptyDOMElement();
+      await user.clear(field);
+      await user.type(field, 'one@example.com');
+      expect(field).not.toHaveAttribute('aria-invalid');
+      expect(screen.queryByTestId('agreements-send-recipients-error')).toBeNull();
+    });
+
+    it('the expiry, when the recipients are right', async () => {
+      const user = userEvent.setup();
+      await open();
+      const field = screen.getByTestId('agreements-send-expiry');
+      fireEvent.change(field, { target: { value: '2020-01-01' } });
+      await pressContinue(user);
+      expect(document.activeElement).toBe(field);
+      expect(field).toHaveAccessibleDescription(/future/i);
+      expect(screen.getByTestId('agreements-send-expiry-alert')).toHaveTextContent(/future/i);
+      expect(screen.getByTestId('agreements-send-recipients')).not.toHaveAttribute('aria-invalid');
+    });
+
+    it('both are wrong: the first one, and both say why', async () => {
+      const user = userEvent.setup();
+      await open();
+      await user.clear(screen.getByTestId('agreements-send-recipients'));
+      fireEvent.change(screen.getByTestId('agreements-send-expiry'), { target: { value: '2020-01-01' } });
+      await pressContinue(user);
+      expect(document.activeElement).toBe(screen.getByTestId('agreements-send-recipients'));
+      expect(screen.getByTestId('agreements-send-recipients')).toHaveAccessibleDescription(/at least one recipient/i);
+      expect(screen.getByTestId('agreements-send-expiry')).toHaveAccessibleDescription(/future/i);
+    });
+
+    it('a contact that arrives after the refusal takes the reason away', async () => {
+      let contact: (r: Response) => void = () => {};
+      fetchWithAuth.mockImplementation((path: string) => (path === '/orgs/organizations/org-1'
+        ? new Promise<Response>((r) => { contact = r; }) : Promise.resolve(resp({ data: [{ id: 'org-1', name: 'Example org' }] }))));
+      renderDialog();
+      await fillAndCreate();
+      const region = screen.getByTestId('agreements-send-recipients-alert');
+      expect(region).not.toBeEmptyDOMElement();
+      contact(resp({ billingContact: { email: 'billing@example.com' } }));
+      await waitFor(() => expect(screen.getByTestId('agreements-send-recipients')).toHaveValue('billing@example.com'));
+      expect(region).toBeEmptyDOMElement();
+    });
+
+    it('a request that failed leaves the focus on its button; a draft never puts it on Send', async () => {
+      api.createAgreementRequest.mockResolvedValueOnce(resp({ error: 'no' }, 500));
+      const user = userEvent.setup();
+      await open();
+      const create = screen.getByTestId('agreements-send-create');
+      await pressContinue(user);
+      await waitFor(() => expect(showToast).toHaveBeenCalled());
+      await waitFor(() => expect(create).not.toHaveAttribute('aria-disabled'));
+      expect(create).toBeEnabled();
+      expect(document.activeElement).toBe(create);
+      await user.keyboard('{Enter}');
+      await waitFor(() => expect(screen.getByTestId('agreements-send-submit')).toBeEnabled());
+      expect(document.activeElement).not.toBe(screen.getByTestId('agreements-send-submit'));
+      await user.keyboard('{Enter}');
+      expect(api.sendAgreementRequest).not.toHaveBeenCalled();
+    });
+
+    it('Send keeps the focus while it is sent, and goes out once', async () => {
+      let answer: (r: Response) => void = () => {};
+      api.sendAgreementRequest.mockImplementation(() => new Promise<Response>((r) => { answer = r; }));
+      const user = userEvent.setup();
+      await open();
+      await pressContinue(user);
+      const send = await screen.findByTestId('agreements-send-submit');
+      await waitFor(() => expect(send).toBeEnabled());
+      send.focus();
+      await user.keyboard('{Enter}{Enter}');
+      expect(send).toHaveAttribute('aria-disabled', 'true');
+      expect(send).toBeEnabled();
+      expect(api.sendAgreementRequest).toHaveBeenCalledTimes(1);
+      answer(resp({ error: 'no' }, 422));
+      await waitFor(() => expect(send).not.toHaveAttribute('aria-disabled'));
+      expect(document.activeElement).toBe(send);
+    });
+  });
+
+  describe('a template whose newest version is a draft', () => {
+    const version = (templateId: string, versionNumber: number, status: string) => ({
+      id: `${templateId}-v${versionNumber}`, templateId, versionNumber, status, declaredVariables: [],
+    });
+    const template = (id: string, name: string, latestVersion: unknown, over: Record<string, unknown> = {}) => ({
+      ...TEMPLATE, id, name, latestVersion, ...over,
+    });
+    const DPA = template('t-2', 'DPA', version('t-2', 5, 'draft'));
+    const NDA = template('t-3', 'NDA', version('t-3', 1, 'draft'));
+    const detail = (tpl: { id: string }, ...versions: unknown[]) => resp({ data: { ...tpl, latestVersion: undefined, versions } });
+    const offered = () => Array.from(screen.getByTestId<HTMLSelectElement>('agreements-send-template').options).map((o) => o.text).slice(1);
+
+    it('is offered with its published version, and the sender sees that number', async () => {
+      templatesApi.listContractTemplates.mockResolvedValue(resp({ data: [TEMPLATE, DPA] }));
+      // Newest first, as the server gives them.
+      templatesApi.getContractTemplate.mockResolvedValue(
+        detail(DPA, version('t-2', 5, 'draft'), version('t-2', 4, 'published'), version('t-2', 3, 'published')));
+      renderDialog();
+      await waitFor(() => expect(offered()).toEqual(['MSA — v3', 'DPA — v4']));
+      expect(templatesApi.getContractTemplate.mock.calls).toEqual([['t-2']]);
+      expect(screen.queryByTestId('agreements-send-templates-unpublished')).toBeNull();
+      fireEvent.change(screen.getByTestId('agreements-send-template'), { target: { value: 't-2' } });
+      await waitFor(() => expect(screen.getByTestId('agreements-send-recipients')).not.toHaveValue(''));
+      fireEvent.click(screen.getByTestId('agreements-send-create'));
+      await waitFor(() => expect(api.createAgreementRequest).toHaveBeenCalledWith(expect.objectContaining({ templateId: 't-2' })));
+      expect(await screen.findByText(/DPA — v4/)).toBeInTheDocument();
+    });
+
+    it('with nothing published it is not offered, and the field says why', async () => {
+      const MORE_DRAFTS = template('t-4', 'SLA', version('t-4', 2, 'draft'));
+      templatesApi.listContractTemplates.mockResolvedValue(resp({ data: [TEMPLATE, NDA] }));
+      const { unmount } = render(<SendAgreementDialog open onClose={vi.fn()} onSent={vi.fn()} lockedOrgId="org-1" />);
+      const reason = await screen.findByTestId('agreements-send-templates-unpublished');
+      expect(reason).toHaveTextContent('1 template has no published version. It can be sent once it is published.');
+      expect(screen.getByTestId('agreements-send-template')).toHaveAccessibleDescription(reason.textContent!);
+      expect(screen.getByTestId('agreements-send-template')).toHaveAccessibleName('Agreement template');
+      expect(offered()).toEqual(['MSA — v3']);
+      // A first version cannot have a published one before it.
+      expect(templatesApi.getContractTemplate).not.toHaveBeenCalled();
+      unmount();
+
+      // The last one has no version at all.
+      templatesApi.listContractTemplates.mockResolvedValue(resp({ data: [NDA, MORE_DRAFTS, template('t-6', 'New', null)] }));
+      templatesApi.getContractTemplate.mockResolvedValue(detail(MORE_DRAFTS, version('t-4', 2, 'draft'), version('t-4', 1, 'draft')));
+      renderDialog();
+      await waitFor(() => expect(screen.getByTestId('agreements-send-templates-unpublished'))
+        .toHaveTextContent('3 templates have no published version. They can be sent once they are published.'));
+      expect(offered()).toEqual([]);
+    });
+
+    it('says nothing about a template of another organization, and nothing before one is chosen', async () => {
+      const FOREIGN = template('t-5', 'Other', version('t-5', 2, 'draft'), { ownerScope: 'organization', orgId: 'org-2', partnerId: null });
+      templatesApi.listContractTemplates.mockResolvedValue(resp({ data: [TEMPLATE, NDA, FOREIGN] }));
+      renderDialog({ lockedOrgId: undefined });
+      await waitFor(() => expect(screen.getByTestId<HTMLSelectElement>('agreements-send-org').options).toHaveLength(2));
+      await waitFor(() => expect(templatesApi.listContractTemplates).toHaveBeenCalled());
+      expect(screen.queryByTestId('agreements-send-templates-unpublished')).toBeNull();
+      fireEvent.change(screen.getByTestId('agreements-send-org'), { target: { value: 'org-1' } });
+      expect(await screen.findByTestId('agreements-send-templates-unpublished')).toHaveTextContent(/^1 template /);
+      expect(templatesApi.getContractTemplate).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['an error', () => Promise.resolve(resp({ error: 'no' }, 500))],
+      ['no answer', () => Promise.reject(new Error('offline'))],
+    ])('%s to the read of its versions: the others stay, and the field does not call it a draft', async (_name, answer) => {
+      templatesApi.listContractTemplates.mockResolvedValue(resp({ data: [TEMPLATE, DPA] }));
+      templatesApi.getContractTemplate.mockImplementation(answer);
+      renderDialog();
+      expect(await screen.findByTestId('agreements-send-templates-error')).toBeInTheDocument();
+      expect(offered()).toEqual(['MSA — v3']);
+      expect(screen.queryByTestId('agreements-send-templates-unpublished')).toBeNull();
+    });
+
+    it('a late answer leaves the choice made meanwhile alone', async () => {
+      let answer: (r: Response) => void = () => {};
+      templatesApi.listContractTemplates.mockResolvedValue(resp({ data: [TEMPLATE, DPA] }));
+      templatesApi.getContractTemplate.mockImplementation(() => new Promise<Response>((r) => { answer = r; }));
+      renderDialog();
+      await waitFor(() => expect(offered()).toEqual(['MSA — v3']));
+      fireEvent.change(screen.getByTestId('agreements-send-template'), { target: { value: 't-1' } });
+      answer(detail(DPA, version('t-2', 5, 'draft'), version('t-2', 4, 'published')));
+      await waitFor(() => expect(offered()).toEqual(['MSA — v3', 'DPA — v4']));
+      expect(screen.getByTestId('agreements-send-template')).toHaveValue('t-1');
+    });
   });
 
   describe('#9075 W4a: expiry pre-filled from the partner default', () => {
@@ -329,6 +530,15 @@ describe('SendAgreementDialog', () => {
     await cancelAndDiscard();
     await waitFor(() => expect(api.deleteAgreementRequest).toHaveBeenCalledWith('r-1'));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
+  });
+
+  it('holds the page while it is open only: the text stays in it until it opens again', async () => {
+    const props = { onClose: vi.fn(), onSent: vi.fn(), lockedOrgId: 'org-1' };
+    const { rerender } = render(<SendAgreementDialog open {...props} />);
+    fireEvent.change(await screen.findByTestId('agreements-send-cover'), { target: { value: 'Please sign' } });
+    expect(leavingAsks()).toBe(true);
+    rerender(<SendAgreementDialog open={false} {...props} />);
+    expect(leavingAsks()).toBe(false);
   });
 
   it('just closes (no DELETE) when cancelled before a draft exists', async () => {

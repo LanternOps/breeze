@@ -3,7 +3,8 @@
  * (Operator Recipe Library W07 R2b, Task 18). It only opens
  * `StartRecipeForm`; the form owns every request.
  *
- * Renders nothing unless BOTH hold:
+ * Renders nothing unless ALL hold:
+ *  - the viewer's role may start the recipe (`useMayStartIdentityRecipe`),
  *  - the server's `features.aiOperatorTasks` flag is on (default closed), and
  *  - this org's Library lists `identity_onboarding` with readiness other than
  *    `unavailable` (what the recipe's own flag being off produces). It IS
@@ -21,7 +22,7 @@ import { UserPlus } from 'lucide-react';
 import '@/lib/i18n';
 import { useAiOperatorTasksGate } from '../../stores/featuresStore';
 import { useOperatorWorkflows } from '@/lib/api/aiOperatorWorkflows';
-import { StartRecipeDialog, type StartRecipeLaunch } from './StartRecipeForm';
+import { StartRecipeDialog, useMayStartIdentityRecipe, type StartRecipeLaunch } from './StartRecipeForm';
 import { ONBOARDING_RECIPE_KEY } from './onboardingForm';
 
 export type OnboardPersonLauncherProps =
@@ -40,10 +41,13 @@ export default function OnboardPersonLauncher(props: OnboardPersonLauncherProps)
   const { orgId, source, className } = props;
   const { t } = useTranslation('aiOperator');
   const gate = useAiOperatorTasksGate();
-  const library = useOperatorWorkflows(orgId, gate.loaded && gate.enabled);
+  const mayStart = useMayStartIdentityRecipe();
   const [open, setOpen] = useState(false);
+  // An open form keeps what was typed when the role is read again.
+  const offered = mayStart || open;
+  const library = useOperatorWorkflows(orgId, gate.loaded && gate.enabled && offered);
 
-  if (!gate.loaded || !gate.enabled || library.status !== 'ready') return null;
+  if (!offered || !gate.loaded || !gate.enabled || library.status !== 'ready') return null;
   const workflow = library.workflows.find((w) => w.recipeKey === ONBOARDING_RECIPE_KEY);
   if (!workflow || workflow.readiness === 'unavailable') return null;
 

@@ -245,7 +245,7 @@ quoteCrudRoutes.get('/:id', scopes, readPerm, zValidator('param', idParam), asyn
     // `null` (unknown) rather than `false`: "disconnected" would show the
     // deposit-can't-be-paid warning on a connected account.
     let conn: Awaited<ReturnType<typeof getConnection>> | undefined;
-    try { conn = await getConnection(detail.quote.partnerId); } catch { conn = undefined; }
+    try { conn = await withDbTransaction(() => getConnection(detail.quote.partnerId)); } catch { conn = undefined; }
     const stripeConnected: boolean | null = conn === undefined ? null : conn?.status === 'connected';
     const stripeAccountCurrency = stripeConnected ? conn?.defaultCurrency ?? null : null;
     const currencyWarning = stripeConnected ? buildStripeCurrencyWarning(detail.quote.currencyCode, conn?.defaultCurrency) : null;

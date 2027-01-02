@@ -12,6 +12,7 @@ import { formatDateTime } from '@/lib/dateTimeFormat';
 import { ActionError, handleActionError, runAction } from '@/lib/runAction';
 import { loginPathWithNext } from '@/lib/authScope';
 import { navigateTo } from '@/lib/navigation';
+import { statusLabel } from '../aiAgents/runLabels';
 import { badgeClass, modeTone, runStatusTone } from '../aiAgents/statusBadge';
 import { Drawer } from '../shared/Drawer';
 import { showToast } from '../shared/Toast';
@@ -24,6 +25,7 @@ import AiAgentForm, { type AiAgentDto, type UnsavedWork } from './AiAgentForm';
 import AgentCreateFlow from './aiAgents/AgentCreateFlow';
 import AgentCircuitNotice from './aiAgents/AgentCircuitNotice';
 import AgentSpendToday from './aiAgents/AgentSpendToday';
+import { skipReasonLabel } from './aiAgents/skipReasonLabels';
 import WispPartnerSettingsCard from './WispPartnerSettingsCard';
 import { replaceUrl } from '../../lib/replaceUrl';
 import { useCloseWhenSiteLimited, useSiteLimit } from '@/lib/siteLimit';
@@ -156,19 +158,6 @@ export default function AiAgentsPage() {
       </a>
     );
   };
-  // Same reason, over `AI_AGENT_RUN_STATUSES`. Shares the runs page's own
-  // vocabulary rather than minting a second set of status words.
-  const RUN_STATUS_LABEL: Record<string, string> = {
-    queued: t('aiAgentsPage.runs.statuses.queued'),
-    running: t('aiAgentsPage.runs.statuses.running'),
-    awaiting_approval: t('aiAgentsPage.runs.statuses.awaiting_approval'),
-    completed: t('aiAgentsPage.runs.statuses.completed'),
-    failed: t('aiAgentsPage.runs.statuses.failed'),
-    cancelled: t('aiAgentsPage.runs.statuses.cancelled'),
-    expired: t('aiAgentsPage.runs.statuses.expired'),
-    skipped: t('aiAgentsPage.runs.statuses.skipped'),
-  };
-
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -431,10 +420,7 @@ export default function AiAgentsPage() {
           <p className="mt-1 text-muted-foreground" data-testid="ai-agents-skip-trace">
             {t('aiAgentsPage.subsystemDisabled.skips', {
               total: skips.total,
-              // `kill_switch_off (15)` — the reason is a machine-readable
-              // `AgentRunSkipReason` value and the count a number, so this
-              // format carries no wording to translate.
-              reasons: skips.reasons.map((r) => `${r.reason} (${r.count})`).join(', '),
+              reasons: skips.reasons.map((r) => `${skipReasonLabel(t, r.reason)} (${r.count})`).join(', '),
             })}
           </p>
         )}
@@ -449,11 +435,14 @@ export default function AiAgentsPage() {
   const lastRunCell = (agent: AiAgentDto) => {
     // P0: a run can complete "successfully" and still leave findings an
     // operator has not looked at yet — the status badge alone says nothing
-    // about that. The list DTO carries no `lastRunId`, so the badge links to
-    // the runs list filtered to this agent, same as the row's own Runs link,
-    // rather than the run directly.
+    // about that. The badge opens the run with those findings; an older server
+    // names no run, and then it opens the runs of this agent.
     const findings = agent.lastRunFindingsToReview;
-    const runHref = `/ai-agents/runs#agent=${agent.id}`;
+    const runHref = agent.lastRunId ? `/ai-agents/runs/${agent.lastRunId}` : null;
+    // The run opens whatever organization the header names, so a run of another one says whose it is.
+    const headerOrgId = orgScope.scope === 'org' ? orgScope.orgId : null;
+    const runOrgId = agent.lastRunOrgId !== agent.orgId && agent.lastRunOrgId !== headerOrgId ? agent.lastRunOrgId : null;
+    const lastRunText = agent.lastRunAt ? t('aiAgentsPage.lastRun.at', { at: formatDateTime(agent.lastRunAt) }) : '';
     return (
       <span className="inline-flex flex-wrap items-center gap-1.5" data-testid={`ai-agent-lastrun-${agent.id}`}>
         {agent.lastRunAt && agent.lastRunStatus ? (
@@ -472,19 +461,26 @@ export default function AiAgentsPage() {
               </span>
               <span
                 className={badgeClass(runStatusTone(agent.lastRunStatus), { size: 'sm' })}
-                aria-label={`${t('aiAgentsPage.chipLabels.lastRunStatus')}: ${RUN_STATUS_LABEL[agent.lastRunStatus] ?? agent.lastRunStatus}`}
+                aria-label={`${t('aiAgentsPage.chipLabels.lastRunStatus')}: ${statusLabel(t, agent.lastRunStatus)}`}
               >
-                {RUN_STATUS_LABEL[agent.lastRunStatus] ?? agent.lastRunStatus}
+                {statusLabel(t, agent.lastRunStatus)}
               </span>
             </span>
-            <span>{t('aiAgentsPage.lastRun.at', { at: formatDateTime(agent.lastRunAt) })}</span>
+            {runHref ? (
+              <a href={runHref} className="text-primary hover:underline" data-testid={`ai-agent-lastrun-link-${agent.id}`}>
+                {lastRunText}
+              </a>
+            ) : (
+              <span>{lastRunText}</span>
+            )}
+            <OwnerOrgName orgId={runOrgId} testId={`ai-agent-lastrun-org-${agent.id}`} />
           </>
         ) : (
           t('aiAgentsPage.lastRun.never')
         )}
         {typeof findings === 'number' && findings > 0 && (
           <a
-            href={runHref}
+            href={runHref ?? `/ai-agents/runs#agent=${agent.id}`}
             className={`${badgeClass('warning', { size: 'sm' })} hover:opacity-90`}
             data-testid={`ai-agent-findings-badge-${agent.id}`}
           >

@@ -50,6 +50,13 @@ describe('density rules never reach the document paper', () => {
     expect(offenders).toEqual([]);
   });
 
+  // Account, remote and signed-out pages have a <main> too, and keep their own spacing.
+  it.each(['compact', 'dense'])('%s: every selector stays inside the <main> of the dashboard', (mode) => {
+    const inMain = densitySelectors(mode).filter((s) => /\]\s+main\b/.test(s));
+    expect(inMain.length).toBeGreaterThan(10);
+    expect(inMain.filter((s) => !s.startsWith(`[data-density='${mode}'] main.flex-1`))).toEqual([]);
+  });
+
   it.each(['compact', 'dense'])('%s: no selector matches the document root or its descendants', (mode) => {
     document.body.innerHTML = `<div data-density="${mode}"><main class="flex-1"><article data-document-root class="p-8 px-8 py-8 gap-6 space-y-6 mt-6 mb-6"><p class="p-8 px-6 py-6 gap-6 mt-6 mb-6"></p><div class="space-y-6"><span class="p-4"></span><span class="p-4"></span></div></article></main></div>`;
     const els = [...document.querySelectorAll('[data-document-root], [data-document-root] *')];

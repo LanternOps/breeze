@@ -67,6 +67,7 @@ This page lists all backup API endpoints for teams building integrations or auto
 | Method | Path | Description |
 |--------|------|-------------|
 | GET | `/backup/dashboard` | Organization backup summary. `overdueDevices` and `attentionItems` hold up to 20 rows; `overdueTotal` and `attentionTotal` say how many there are (`attentionTotalIsMinimum: true` means there can be more) |
+| GET | `/backup/attention-items` | Everything that needs attention, one page at a time (query: `orgId`, `limit`, `offset`). `pagination.total` is exact unless `attentionTotalIsMinimum` is `true`; `attentionError: true` means that a part could not be read |
 | GET | `/backup/status/:deviceId` | Per-device backup status and next scheduled run |
 | GET | `/backup/usage-history` | Storage usage time series (query: `days`, 3–90) |
 
@@ -167,7 +168,7 @@ Bootable ISO images for BMR, built from a recovery token. Currently `linux`/`amd
 | GET | `/backup/vault` | List vaults |
 | POST | `/backup/vault` | Create vault |
 | PATCH | `/backup/vault/:id` | Update vault |
-| DELETE | `/backup/vault/:id` | Delete a vault (soft delete) |
+| DELETE | `/backup/vault/:id` | Deactivate a vault. It stays in the list, and its copies stay on the disk |
 | POST | `/backup/vault/:id/sync` | Trigger sync |
 | GET | `/backup/vault/:id/status` | Get vault sync status (last sync time, status, size, error) |
 

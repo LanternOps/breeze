@@ -25,6 +25,7 @@ import UsersPage from './UsersPage';
 import { openMenu } from './settingsListTestKit';
 import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
+import { leavingAsks } from '@/__tests__/leavingAsks';
 
 const fetchMock = vi.mocked(fetchWithAuth);
 const json = (body: unknown, status = 200) =>
@@ -75,6 +76,18 @@ describe('UsersPage — invite', () => {
     expect(await inviteBody()).toEqual({ email: 'noor@example.com', name: 'Noor', roleId: 'role-b' });
   });
 
+  it('asks nothing about an invite that was just sent, while the list is read again', async () => {
+    let sent = false;
+    inviteAnswer = () => { sent = true; return json({ id: 'u-2', inviteEmailSent: true }, 201); };
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url, init) => (sent && url === '/users' ? new Promise(() => {}) : answer(url, init)));
+    await sendInvite();
+    expect(leavingAsks()).toBe(true);
+    await waitFor(() => expect(fetchMock.mock.calls.filter(([url]) => url === '/users')).toHaveLength(2));
+    await waitFor(() => expect(screen.queryByTestId('invite-email-input')).toBeNull());
+    expect(leavingAsks()).toBe(false);
+  });
+
   it('a partner session sends it', async () => {
     await sendInvite();
     expect(await inviteBody()).toMatchObject({ orgAccess: 'all' });
@@ -85,6 +98,26 @@ describe('UsersPage — invite', () => {
     inviteAnswer = () => json({ code: 'CONFLICT', error }, 409);
     await sendInvite();
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: error })));
+  });
+});
+
+describe('UsersPage — the invitation says what a role is for', () => {
+  it('hands the description that the server sends to the form', async () => {
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url, init) =>
+      url === '/users/roles'
+        ? json({ data: [
+            { id: 'role-a', name: 'Admin', scope: 'partner', description: 'Full access to partner and all organizations' },
+            { id: 'role-b', name: 'Viewer', scope: 'partner', description: null },
+          ] })
+        : answer(url, init));
+    await openPage();
+    fireEvent.click(screen.getByTestId('user-list-invite'));
+    await screen.findByRole('option', { name: 'Viewer' });
+    fireEvent.change(screen.getByTestId('invite-role-select'), { target: { value: 'role-a' } });
+    expect(screen.getByTestId('invite-role-description')).toHaveTextContent('Full access to partner and all organizations');
+    fireEvent.change(screen.getByTestId('invite-role-select'), { target: { value: 'role-b' } });
+    expect(screen.queryByTestId('invite-role-description')).toBeNull();
   });
 });
 

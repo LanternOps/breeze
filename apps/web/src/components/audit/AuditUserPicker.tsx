@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import OrgCombobox from '../billing/shared/OrgCombobox';
+import OrgCombobox, { inOneLine, type OrgComboboxOption } from '../billing/shared/OrgCombobox';
 import ReadFailed from '../shared/ReadFailed';
 import { StateRegion } from '../shared/states/StateRegion';
 import { readBody, useRead, type Read } from '../shared/states/useRead';
@@ -33,7 +33,10 @@ export function useAuditUsers(): { read: Read<UserOption[]>; denied: boolean } {
 }
 
 /** Two people can have one name, so the email always stands beside it. */
-const optionName = ({ name, email }: UserOption) => [name, email].filter(Boolean).join(' · ');
+const optionOf = ({ id, name, email }: UserOption): OrgComboboxOption => (name && email ? { id, name, detail: email } : { id, name: name || email });
+
+/** The id of the entry that keeps the typed text. Not the text itself: the closed field shows that one as it is. */
+const KEEP_TEXT = 'keep-typed-text';
 
 /**
  * The user of the audit filter. The caller keeps the typed text: a name or an
@@ -60,18 +63,17 @@ export function AuditUserPicker({ read, selectedId, selectedFallback, typed, onT
     .filter((user) => user.name.toLowerCase().includes(search) || user.email.toLowerCase().includes(search))
     // Enter takes the first: a name typed in full stands before those that only hold it.
     .sort((a, b) => Number(isNamed(b)) - Number(isNamed(a)) || a.name.localeCompare(b.name))
-    .map((user) => ({ id: user.id, name: optionName(user) }));
+    .map(optionOf);
 
-  const everyone = { id: '', name: t('audit.auditFilters.allUsers') };
+  const everyone: OrgComboboxOption = { id: '', name: t('audit.auditFilters.allUsers') };
   const selectedUser = users.find((user) => user.id === selectedId);
-  const selected = selectedId
-    ? { id: selectedId, name: selectedUser ? optionName(selectedUser) : selectedFallback ?? selectedId }
-    : everyone;
+  let selected = everyone;
+  if (selectedId) selected = selectedUser ? optionOf(selectedUser) : { id: selectedId, name: selectedFallback ?? selectedId };
   const choices = selectedId ? [selected, everyone] : [everyone];
   // The first option is the one that Enter takes at once. Without a text that is the
-  // present choice, and for a text that finds nobody (yet) the text itself, which stays.
+  // present choice, and for a text that finds nobody (yet) the one that keeps the text.
   const options = search
-    ? [...(matches.length > 0 ? matches : [{ id: text, name: text }]), ...choices.filter(({ id }) => matches.every((match) => match.id !== id))]
+    ? [...(matches.length > 0 ? matches : [{ id: KEEP_TEXT, name: t('audit.auditFilters.keepText', { text }) }]), ...choices.filter(({ id }) => matches.every((match) => match.id !== id))]
     : [...choices, ...matches.filter(({ id }) => id !== selectedId)];
 
   const failure = t('audit.auditFilters.usersFailed');
@@ -82,7 +84,7 @@ export function AuditUserPicker({ read, selectedId, selectedFallback, typed, onT
 
   const label = t('audit.auditFilters.user');
   // Typed and not picked: the closed field shows it, since it counts when the filters are applied.
-  const shown = search ? text : selected.name;
+  const shown = search ? text : inOneLine(selected);
   return (
     <StateRegion label={label} className="space-y-3">
       <div role="group" aria-label={label} aria-describedby={errorId}>
@@ -90,7 +92,7 @@ export function AuditUserPicker({ read, selectedId, selectedFallback, typed, onT
           options={options}
           // A value that is no option is shown as it is.
           value={search ? text : selected.id}
-          onSelect={(id) => { if (!search || id !== text) onSelect(id || undefined); }}
+          onSelect={(id) => { if (id !== KEEP_TEXT) onSelect(id || undefined); }}
           label={`${label}: ${shown}`}
           testId="audit-user-filter"
           onQueryChange={onTyped}

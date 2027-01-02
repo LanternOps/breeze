@@ -319,6 +319,15 @@ describe('ScriptProposalApprovalCard', () => {
     expect(screen.getByTestId('script-proposal-ack-requirement')).toBeInTheDocument();
   });
 
+  it('names both decisions with what they decide, the visible word first', () => {
+    const { rerender } = render(<ScriptProposalApprovalCard proposalId="p1" requestTitle="Run script, HOST-1, Acme" />);
+    expect(screen.getByTestId('script-proposal-approve-button')).toHaveAccessibleName('Approve, Run script, HOST-1, Acme');
+    expect(screen.getByTestId('script-proposal-reject-button')).toHaveAccessibleName('Deny, Run script, HOST-1, Acme');
+    rerender(<ScriptProposalApprovalCard proposalId="p1" />);
+    expect(screen.getByTestId('script-proposal-approve-button')).toHaveAccessibleName('Approve');
+    expect(screen.getByTestId('script-proposal-reject-button')).toHaveAccessibleName('Deny');
+  });
+
   it('requires a note before Request changes submits', async () => {
     render(<ScriptProposalApprovalCard proposalId="p1" onApprove={vi.fn()} />);
     fireEvent.click(screen.getByTestId('script-proposal-request-changes-button'));

@@ -24,6 +24,7 @@ import { formatDateTime, formatTime } from '@/lib/dateTimeFormat';
 import HashLink from '../shared/HashLink';
 import { buildSnapshotHash } from './snapshotAddress';
 import { EntityLink } from '../shared/EntityLink';
+import { TERMINAL_STATUSES, UnusedRecoveryCode, wasCancelled, type RecoveryCodeFacts } from './UnusedRecoveryCode';
 
 type RecoveryIdentity = 'original' | 'new';
 
@@ -38,8 +39,6 @@ type RecoveryStatus =
   | 'completed'
   | 'failed'
   | 'refused';
-
-const TERMINAL_STATUSES: ReadonlySet<RecoveryStatus> = new Set(['checked_in', 'completed', 'failed', 'refused']);
 
 const TIMELINE_STATUSES: RecoveryStatus[] = [
   'created', 'media_booted', 'planned', 'restoring', 'validated', 'rebooted', 'checked_in',
@@ -62,6 +61,8 @@ interface RecoverySummary {
   status: RecoveryStatus;
   overdue: boolean;
   codeExpiresAt: string;
+  codeOpen: boolean;
+  startedBy: RecoveryCodeFacts['startedBy'];
   failureReason: string | null;
   fileIndexStatus: 'none' | 'agent' | 'hydrating' | 'complete' | 'failed' | null;
 }
@@ -117,6 +118,8 @@ function parseRecoverySummary(payload: unknown): RecoverySummary | null {
     status: (typeof payload.status === 'string' ? payload.status : 'created') as RecoveryStatus,
     overdue: payload.overdue === true,
     codeExpiresAt: toText(payload.codeExpiresAt) ?? '',
+    codeOpen: !['codeUsedAt', 'recoveryTokenId', 'executingDeviceId', 'drExecutionId'].some((key) => payload[key]),
+    startedBy: payload.drExecutionId ? 'plan' : payload.executingDeviceId ? 'host' : null,
     failureReason: toText(payload.failureReason),
     fileIndexStatus:
       typeof payload.fileIndexStatus === 'string'
@@ -210,6 +213,15 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
     }
   }, []);
 
+  const readRecovery = useCallback(async (id: string): Promise<RecoverySummary | null> => {
+    try {
+      const res = await fetchWithAuth(`/backup/bmr/recoveries/${id}?${orgQuery.slice(0, -1)}`);
+      return res.ok ? parseRecoverySummary(await res.json().catch(() => null)) : null;
+    } catch {
+      return null;
+    }
+  }, [orgQuery]);
+
   const activeId = active?.id;
   const activeStatus = active?.status;
 
@@ -223,24 +235,25 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
     let current = true;
     pollTimer.current = setInterval(() => {
       void (async () => {
-        try {
-          const res = await fetchWithAuth(`/backup/bmr/recoveries/${activeId}?${orgQuery.slice(0, -1)}`);
-          if (!res.ok) return;
-          const summary = parseRecoverySummary(await res.json().catch(() => null));
-          if (summary && current) setActive(summary);
-        } catch {
-          // A transient poll failure just leaves the current status showing
-          // until the next tick — no need to surface a toast for this.
-        }
+        // A transient poll failure just leaves the current status showing
+        // until the next tick — no need to surface a toast for this.
+        const summary = await readRecovery(activeId);
+        if (summary && current) setActive(summary);
       })();
     }, POLL_INTERVAL_MS);
     return () => {
       current = false;
       stopPolling();
     };
-  }, [activeId, activeStatus, orgQuery, stopPolling]);
+  }, [activeId, activeStatus, readRecovery, stopPolling]);
 
   useEffect(() => stopPolling, [stopPolling]);
+
+  // "… has not ended, it is shown below" is over when that recovery has.
+  const blockedBelow = t('bareMetalRecovery.unused.blockedBelow');
+  useEffect(() => {
+    if (createError === blockedBelow && activeStatus && TERMINAL_STATUSES.has(activeStatus)) setCreateError(null);
+  }, [activeStatus, blockedBelow, createError]);
 
   // A backup without an integrity attestation is recovered only after the
   // operator confirms it (two-factor when enabled); the server asks for it.
@@ -266,6 +279,7 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
             body: JSON.stringify({ snapshotId: selectedSnapshotId, identity, ...extras, ...(secondFactorGrant ? { secondFactorGrant } : {}) }),
           }),
         errorFallback: t('bareMetalRecovery.createFailed'),
+        friendly: (code) => (code === 'recovery_in_progress' ? t('bareMetalRecovery.unused.blocked') : undefined),
         suppressErrorToast: (status, code) =>
           suppressUnattestedRestoreStepUpToast(status, code) || suppressSecondFactorStepUpToast(status, code),
         parseSuccess: (data) => {
@@ -293,6 +307,19 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
           setCreateErrorReasons(body.reasons.filter((r): r is string => typeof r === 'string'));
         }
         setCreateError(err.message);
+        if (isRecord(body) && body.error === 'recovery_in_progress') {
+          // The one that blocks takes the place of the last one below: it says what it waits for.
+          const follow = ++followed.current;
+          // Without an id the one in the way ended before the server could name it.
+          if (typeof body.recoveryId !== 'string') {
+            setCreateError(t('bareMetalRecovery.unused.blockedEnded'));
+            return false;
+          }
+          const blocking = await readRecovery(body.recoveryId);
+          if (follow !== followed.current) return false;
+          if (blocking) setActive(blocking);
+          setCreateError(blocking ? blockedBelow : t('bareMetalRecovery.unused.blockedNotRead'));
+        }
       } else {
         handleActionError(err, t('bareMetalRecovery.createFailed'));
         setCreateError(t('bareMetalRecovery.createFailed'));
@@ -301,7 +328,7 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
     } finally {
       setCreating(false);
     }
-  }, [snapshots, selectedSnapshotId, identity, orgQuery, t, onUnauthorized, runWithSecondFactor]);
+  }, [snapshots, selectedSnapshotId, identity, orgQuery, t, blockedBelow, onUnauthorized, readRecovery, runWithSecondFactor]);
 
   // The code goes for good: nothing here keeps it. The status of its recovery stays in view.
   const closeCode = () => {
@@ -316,7 +343,16 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
     if (created || !focusForm.current) return;
     focusForm.current = false;
     snapshotSelect.current?.focus();
-  }, [created]);
+  }, [created, active]);
+
+  const takeUnusedState = (recovery: RecoverySummary) => {
+    setActive((current) => (current?.id === recovery.id ? recovery : current));
+    if (!wasCancelled(recovery)) return;
+    // The button that was pressed goes, and so does what stood in the way of the form.
+    focusForm.current = true;
+    setCreated((current) => (current?.id === recovery.id ? null : current));
+    setCreateError(null);
+  };
 
   const { run: runWithStepUp } = unattestedStepUp;
   const handleCreate = useCallback(
@@ -511,6 +547,18 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
             </div>
           )}
 
+          <UnusedRecoveryCode
+            key={active.id}
+            recovery={active}
+            device={active.deviceId ? deviceLabel(active.deviceId) : t('bareMetalRecovery.subject.deviceUnknown')}
+            snapshotTaken={snapshotTime(active)}
+            orgQuery={orgQuery.slice(0, -1)}
+            read={readRecovery}
+            parse={parseRecoverySummary}
+            onRead={takeUnusedState}
+            onUnauthorized={onUnauthorized}
+          />
+
           {active.fileIndexStatus && active.fileIndexStatus !== 'complete' && !isFailedOrRefused && (
             <div
               className="flex items-center gap-2 rounded border border-muted bg-muted/40 px-3 py-2 text-sm text-muted-foreground"
@@ -532,7 +580,11 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
             </div>
           )}
 
-          {isFailedOrRefused ? (
+          {wasCancelled(active) ? (
+            <p className="rounded border bg-muted/40 px-3 py-2 text-sm font-medium" data-testid="bare-metal-recovery-cancelled">
+              {t('bareMetalRecovery.unused.cancelled')}
+            </p>
+          ) : isFailedOrRefused ? (
             <div
               className="flex items-start gap-2 rounded border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm"
               data-testid="bare-metal-recovery-failure"

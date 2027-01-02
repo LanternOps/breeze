@@ -1,10 +1,10 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import SiteList from '@/components/settings/SiteList';
 import SiteModals from '@/components/settings/SiteModals';
 import { siteDevicesHref, siteRemovedDevicesHref } from '@/components/contracts/deviceCoverageLinks';
 import { useSiteCrud } from '@/components/settings/useSiteCrud';
-import { navigateTo } from '@/lib/navigation';
+import { useListFocus } from '@/components/shared/list/useListFocus';
 import { usePermissions } from '@/lib/permissions';
 import { siteRecordHref } from '@/lib/siteLinks';
 import { handleSessionExpired } from '@/stores/auth';
@@ -31,6 +31,8 @@ export default function OrgSitesTab({ orgId, orgName, onSitesChanged }: OrgSites
   const canWrite = can('sites', 'write');
   const canReadDevices = can('devices', 'read');
   const siteCrud = useSiteCrud(orgId, { onUnauthorized: handleSessionExpired, t, onChanged: onSitesChanged });
+  const listRef = useRef<HTMLDivElement>(null);
+  useListFocus(listRef, t('siteList.title'));
 
   useEffect(() => {
     void siteCrud.refresh();
@@ -38,42 +40,48 @@ export default function OrgSitesTab({ orgId, orgName, onSitesChanged }: OrgSites
 
   return (
     <div data-testid="org-sites-tab" className="space-y-4">
-      {siteCrud.sitesLoading ? (
-        <div className="flex items-center justify-center py-8">
-          <div className="h-6 w-6 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-          <span className="ml-3 text-sm text-muted-foreground">{t('organizationsPage.sites.loading')}</span>
+      <div ref={listRef}>
+        {/* There before its text, so that the error is read out. */}
+        <div role="alert" data-testid="org-sites-alert">
+          {/* A failed load must not read as "this org has no sites" — `sites` is
+              reset to `[]` on failure too (existing first-site-guidance callers
+              rely on that), so `sitesFailed` is what actually distinguishes the
+              two here. */}
+          {siteCrud.sitesFailed && (
+            <div
+              data-testid="org-sites-load-error"
+              className="rounded-lg border bg-card p-6 text-sm text-muted-foreground"
+            >
+              {t('organizationsPage.errors.loadSites')}{' '}
+              <button
+                type="button"
+                onClick={() => void siteCrud.refresh()}
+                className="underline hover:text-foreground"
+              >
+                {t('organizationsPage.actions.tryAgain')}
+              </button>
+            </div>
+          )}
         </div>
-      ) : siteCrud.sitesFailed ? (
-        // A failed load must not read as "this org has no sites" — `sites` is
-        // reset to `[]` on failure too (existing first-site-guidance callers
-        // rely on that), so `sitesFailed` is what actually distinguishes the
-        // two here.
-        <div
-          data-testid="org-sites-load-error"
-          className="rounded-lg border bg-card p-6 text-sm text-muted-foreground"
-        >
-          {t('organizationsPage.errors.loadSites')}{' '}
-          <button
-            type="button"
-            onClick={() => void siteCrud.refresh()}
-            className="underline hover:text-foreground"
-          >
-            {t('organizationsPage.actions.tryAgain')}
-          </button>
-        </div>
-      ) : (
-        <SiteList
-          listId="organization.sites"
-          hashPrefix="sites"
-          sites={siteCrud.sites}
-          onAddSite={canWrite ? siteCrud.openAdd : undefined}
-          onEdit={canWrite ? (site) => void navigateTo(siteRecordHref(site.id, 'details') ?? `/sites/${site.id}#details`) : undefined}
-          onDelete={canWrite ? siteCrud.openDelete : undefined}
-          deviceCountHref={(site) => (canReadDevices ? siteDevicesHref(orgId, site.id) : null)}
-          removedDevicesHref={(site) => (canReadDevices ? siteRemovedDevicesHref(orgId, site.id) : null)}
-          onSiteClick={(site) => void navigateTo(`/sites/${site.id}`)}
-        />
-      )}
+        {siteCrud.sitesListed ? (
+          // The rows stay while they are read again after a change.
+          <SiteList
+            listId="organization.sites"
+            hashPrefix="sites"
+            sites={siteCrud.sites}
+            onAddSite={canWrite ? siteCrud.openAdd : undefined}
+            editHref={canWrite ? (site) => siteRecordHref(site.id, 'details') ?? `/sites/${site.id}#details` : undefined}
+            onDelete={canWrite ? siteCrud.openDelete : undefined}
+            deviceCountHref={(site) => (canReadDevices ? siteDevicesHref(orgId, site.id) : null)}
+            removedDevicesHref={(site) => (canReadDevices ? siteRemovedDevicesHref(orgId, site.id) : null)}
+          />
+        ) : !siteCrud.sitesFailed && (
+          <div className="flex items-center justify-center py-8">
+            <div className="h-6 w-6 animate-spin rounded-full border-4 border-primary border-t-transparent" />
+            <span className="ml-3 text-sm text-muted-foreground">{t('organizationsPage.sites.loading')}</span>
+          </div>
+        )}
+      </div>
 
       <SiteModals
         mode={siteCrud.siteModalMode}
@@ -82,7 +90,8 @@ export default function OrgSitesTab({ orgId, orgName, onSitesChanged }: OrgSites
         orgName={orgName}
         submitting={siteCrud.siteSubmitting}
         onSubmit={siteCrud.submit}
-        onClose={siteCrud.close}
+        // The list stays usable while a save runs: closing now would let its answer close the next dialog.
+        onClose={siteCrud.siteSubmitting ? () => {} : siteCrud.close}
         onConfirmDelete={siteCrud.confirmDelete}
         getSiteFormDefaults={siteCrud.getSiteFormDefaults}
       />

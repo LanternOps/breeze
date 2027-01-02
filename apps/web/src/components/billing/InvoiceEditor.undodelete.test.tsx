@@ -8,6 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import InvoiceEditor from './InvoiceEditor';
 import type { InvoiceDetail } from './invoiceTypes';
 import { fetchWithAuth } from '../../stores/auth';
+import { runSignOutPressedHooks } from '../../stores/logoutHooks';
+import type { UndoClock } from '@/lib/undoClock';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
@@ -50,7 +52,7 @@ const deletePosted = () =>
 const lastUndoToast = () => {
   const call = [...showToast.mock.calls].reverse().find((c) => (c[0] as { type: string }).type === 'undo');
   expect(call, 'expected an undo toast').toBeTruthy();
-  return call![0] as { onUndo: () => void };
+  return call![0] as { onUndo: () => void; clock: UndoClock };
 };
 
 describe('InvoiceEditor — undo-able line deletion', () => {
@@ -79,7 +81,7 @@ describe('InvoiceEditor — undo-able line deletion', () => {
     lastUndoToast();
 
     // Grace window lapses → the real DELETE fires.
-    await act(async () => { await vi.advanceTimersByTimeAsync(6000); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(21_000); });
     expect(deletePosted()).toBe(true);
   });
 
@@ -92,7 +94,7 @@ describe('InvoiceEditor — undo-able line deletion', () => {
     act(() => { lastUndoToast().onUndo(); });
 
     expect(screen.getByTestId('invoice-line-line-1')).toBeInTheDocument();
-    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
     expect(deletePosted()).toBe(false);
   });
 
@@ -110,7 +112,7 @@ describe('InvoiceEditor — undo-able line deletion', () => {
     // alone — onChanged here is a bare mock (no refetch ever happens), which is
     // exactly the "quiet reload failed" shape: coupling quiescence to the
     // refetch would leave Issue held forever over a deletion that landed.
-    await act(async () => { await vi.advanceTimersByTimeAsync(6000); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(21_000); });
     expect(deletePosted()).toBe(true);
     await waitFor(() => expect(onPending).toHaveBeenLastCalledWith(false));
     // The row stays hidden even though the (never-refetched) server data still
@@ -132,7 +134,7 @@ describe('InvoiceEditor — undo-able line deletion', () => {
     fireEvent.click(screen.getByTestId('invoice-line-remove-line-1'));
     expect(screen.queryByTestId('invoice-line-line-1')).not.toBeInTheDocument();
 
-    await act(async () => { await vi.advanceTimersByTimeAsync(6000); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(21_000); });
 
     // The DELETE didn't land: the row honestly reappears (it still exists
     // server-side — a silently-hidden zombie line would be billed on Issue),
@@ -246,5 +248,27 @@ describe('InvoiceEditor — undo-able line deletion', () => {
     expect(deletePosted()).toBe(false);
     act(() => { flush!(); });
     expect(deletePosted()).toBe(true);
+  });
+
+  it('waits exactly as long as its toast: while that is held, nothing is sent', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    render(<InvoiceEditor detail={draft([manualLine])} onChanged={vi.fn()} />);
+    fireEvent.click(await screen.findByTestId('invoice-line-remove-line-1'));
+    const release = lastUndoToast().clock.hold();
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    expect(deletePosted()).toBe(false);
+    release();
+    await act(async () => { await vi.advanceTimersByTimeAsync(21_000); });
+    expect(deletePosted()).toBe(true);
+  });
+
+  it('a pressed sign-out sends it, and takes the toast away', async () => {
+    render(<InvoiceEditor detail={draft([manualLine])} onChanged={vi.fn()} />);
+    fireEvent.click(await screen.findByTestId('invoice-line-remove-line-1'));
+    const gone = vi.fn();
+    lastUndoToast().clock?.onEnd(gone);
+    act(() => runSignOutPressedHooks());
+    expect(deletePosted()).toBe(true);
+    expect(gone).toHaveBeenCalledExactlyOnceWith(false);
   });
 });

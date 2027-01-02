@@ -1,7 +1,10 @@
 import { act, render, screen, waitFor, fireEvent } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { applyLocale } from '@/lib/i18n';
+import deSettings from '@/locales/de-DE/settings.json';
 
 const fetchWithAuth = vi.fn();
+const de = deSettings.tdSynnexCatalogPanel;
 const showToast = vi.fn();
 const navigateTo = vi.fn();
 
@@ -488,5 +491,45 @@ describe('TdSynnexCatalogPanel: settings that were not read', () => {
     await waitFor(() => expect(fetchWithAuth.mock.calls.filter(([u]) => String(u).includes('/status'))).toHaveLength(2));
     await waitFor(() => expect(screen.getByTestId('td-synnex-test')).toBeEnabled());
     expect(screen.getByTestId('td-synnex-region')).toHaveValue('CA');
+  });
+});
+
+describe('TdSynnexCatalogPanel in another language', () => {
+  afterEach(async () => { await act(() => applyLocale('en')); });
+
+  const open = async (failing: string) => {
+    fetchWithAuth.mockReset();
+    showToast.mockReset();
+    fetchWithAuth.mockImplementation(async (url: string) => {
+      if (url.includes(failing)) throw new Error('boom');
+      if (url.includes('/orgs/partners/me')) return jsonResponse({ defaultMarkupPercent: null, autoTaxHardware: true, currencyCode: 'USD' });
+      if (url.includes('/search')) return jsonResponse({ data: [product] });
+      return jsonResponse(statusPayload);
+    });
+    render(<TdSynnexCatalogPanel />);
+    await screen.findByTestId('td-synnex-panel');
+    await act(async () => { await applyLocale('de-DE'); });
+  };
+  const openImport = async () => {
+    fireEvent.change(screen.getByTestId('td-synnex-search-query'), { target: { value: 'dock' } });
+    fireEvent.click(screen.getByTestId('td-synnex-search'));
+    fireEvent.click(await screen.findByTestId('td-synnex-import-open-td-1'));
+  };
+  const lastToast = () => showToast.mock.calls.at(-1)?.[0].message;
+
+  it.each([['td-synnex-save', '/config'], ['td-synnex-test', '/test']])('%s says in German that it failed', async (button, url) => {
+    await open(url);
+    fireEvent.click(screen.getByTestId(button));
+    await waitFor(() => expect(showToast).toHaveBeenCalled());
+    expect(lastToast()).toBe(button.endsWith('save') ? de.tDSYNNEXSettingsFailedToSave : de.tDSYNNEXConnectionTestFailed);
+  });
+
+  it('a failed import and a price below cost are in German', async () => {
+    await open('/import');
+    await openImport();
+    fireEvent.change(screen.getByTestId('td-synnex-import-price'), { target: { value: '90.00' } });
+    expect(screen.getByTestId('td-synnex-import-margin').textContent).toMatch(/^Marge .* – Verkauf unter Einkaufspreis$/);
+    fireEvent.click(screen.getByTestId('td-synnex-import-save'));
+    await waitFor(() => expect(lastToast()).toBe(de.tDSYNNEXItemImportFailed));
   });
 });

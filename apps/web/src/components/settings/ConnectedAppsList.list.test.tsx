@@ -1,5 +1,6 @@
 /** The connected apps as the shared list draws them, and the links that lead to the page. */
 import '@/lib/i18n';
+import userEvent from '@testing-library/user-event';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import ConnectedAppsList from './ConnectedAppsList';
@@ -80,6 +81,19 @@ describe('connected apps: the shared list', () => {
     expect(card.getByText('App 03')).toBeInTheDocument();
     expect(card.getByRole('link', { name: 'Person 3' })).toHaveAttribute('href', '/settings/users#u-3');
     expect(card.getByText('Last used')).toBeInTheDocument();
-    expect(card.getByRole('button', { name: 'Revoke' })).toBeInTheDocument();
+    expect(card.getByRole('button', { name: 'Revoke: App 03' })).toBeInTheDocument();
+  });
+
+  it('names the app in Revoke, and after it the focus is in the next row', async () => {
+    clients = [app(1), app(2), app(3)];
+    await open();
+    const user = userEvent.setup();
+    const revoke = within(screen.getByTestId('connected-apps-table')).getByRole('button', { name: 'Revoke: App 02' });
+    revoke.focus();
+    await user.keyboard('{Enter}');
+    within(await screen.findByRole('dialog')).getByRole('button', { name: 'Revoke' }).focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(shownIds('connected-apps')).toEqual(['c-01', 'c-03']));
+    await waitFor(() => expect(document.activeElement?.closest('[data-focus-row]')).toHaveAttribute('data-focus-row', 'c-03'));
   });
 });

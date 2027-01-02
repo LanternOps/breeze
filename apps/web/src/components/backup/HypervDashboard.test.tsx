@@ -104,6 +104,25 @@ describe('HypervDashboard', () => {
     expect(screen.queryByRole('combobox')).toBeNull();
   });
 
+  it('names the list of hosts on the empty page (#14905)', async () => {
+    fetchMock.mockImplementation(async (input) => (String(input) === '/backup/hyperv/vms'
+      ? makeJsonResponse({ vms: [], total: 0 })
+      : makeJsonResponse({ data: [1, 2].map((n) => ({ id: `host-${n}`, displayName: `Host ${n}`, osType: 'windows', status: 'online', eligible: true })) })));
+    render(<HypervDashboard orgId="org-1" />);
+    await screen.findByText('No Hyper-V VMs found');
+    expect(screen.getByRole('combobox', { name: 'Hyper-V host to discover' })).toBeTruthy();
+  });
+
+  // The list of hosts was called "Discover the Hyper-V host": an instruction, like the button beside it.
+  it.each([
+    ['en', 'to discover'], ['de-DE', 'für die Ermittlung'], ['es-419', 'que descubrir'], ['fr-CA', 'à analyser'],
+    ['fr-FR', 'à analyser'], ['it-IT', 'da rilevare'], ['pt-BR', 'para descoberta'], ['tr-TR', 'Keşfedilecek'],
+  ])('%s: the list of hosts has a name worded like the list of SQL Server devices', async (locale, words) => {
+    const { default: texts } = await import(`../../locales/${locale}/backup.json`);
+    expect(texts.mssqlDashboard.deviceToDiscover).toContain(words);
+    expect(texts.hypervDashboard.discoverHyperVHost).toContain(words);
+  });
+
   it('explains when no protected Hyper-V discovery targets exist', async () => {
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);

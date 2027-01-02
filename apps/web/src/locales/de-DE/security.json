@@ -53,6 +53,7 @@
     }
   },
   "aiRiskAiRiskDashboard": {
+    "tabRefused": "„{{tab}}“ kann nicht angezeigt werden: Ihre Rolle erlaubt es nicht, KI-Sitzungen anderer Personen zu lesen. Wenden Sie sich an einen Administrator, wenn Sie den Zugriff brauchen.",
     "aiRiskEngine": "KI-Governance",
     "analytics": "Analytik",
     "approvals": "Zulassungen",
@@ -1103,7 +1104,20 @@
     "searchUsers": "Benutzer suchen",
     "scoringQuality_one": "Güte der Bewertung, letzter {{count}} Tag",
     "scoringQuality_other": "Güte der Bewertung, letzte {{count}} Tage",
-    "scoresEvidenceAndLabelsWillAppearHere": "Bewertungen, Beweise und Beschriftungen werden hier angezeigt, wenn der User-Risk-v0-Produzent aktiviert ist.",
+    "switchedOff": {
+      "onServer": "Das Benutzerrisiko ist auf diesem Breeze-Server für alle Organisationen ausgeschaltet. Einschalten kann es die Person, die den Server betreibt.",
+      "inSettings": "Das Benutzerrisiko ist in den Einstellungen ausgeschaltet, die für diese Organisation gelten. Keine Einstellungsseite hat diesen Schalter: Bitten Sie die Person, die Ihren Breeze-Server betreibt, es einzuschalten."
+    },
+    "judgement": {
+      "last": "Letzte Beurteilung",
+      "older": "Ältere Beurteilung",
+      "forScore": "für Punktzahl {{score}}",
+      "noScore": "Punktzahl nicht erfasst",
+      "by": "von {{name}}",
+      "byUnknown": "von einer Person, deren Name hier nicht gezeigt werden kann",
+      "change": "Ändern in: {{outcome}}",
+      "judgeAgain": "Das Risiko hat seitdem eine andere Stufe. Beurteilen Sie die jetzige Punktzahl."
+    },
     "selectAUserToInspectRiskEvidence": "Wählen Sie einen Benutzer aus, um Risikonachweise zu prüfen.",
     "topDrivers": "Top-Fahrer",
     "trainingCompletion": "Abschluss der Ausbildung",
@@ -1154,6 +1168,11 @@
         "label": "Aktuelle Risikoereignisse",
         "description": "Für diesen Benutzer in den letzten Tagen erfasste Risikoereignisse."
       }
+    },
+    "riskStart": {
+      "own": "Diese Organisation wertet einen Wert ab {{score}} als Risiko.",
+      "standard": "Alle Organisationen werden gezeigt. Als Risiko zählt hier ein Wert ab {{score}}, die Standardschwelle. Eine Organisation kann eine eigene haben.",
+      "unread": "Die Risikoschwelle dieser Organisation konnte nicht gelesen werden. Stattdessen gilt hier die Standardschwelle, {{score}}."
     }
   },
   "securityVulnerabilitiesPage": {
@@ -2072,7 +2091,9 @@
       "httpBasicUsername": "HTTP Einfacher Benutzername",
       "httpBasicPassword": "HTTP Basispasswort",
       "piholeVersion": "Pi-hole-Version",
-      "appPassword": "App-Passwort"
+      "appPassword": "App-Passwort",
+      "syncIntervalOptional": "Synchronisierungsintervall in Minuten (optional)",
+      "syncIntervalHint": "{{min}} bis {{max}}. Leer: {{standard}}. Breeze prüft alle {{check}} Minuten, welche Integrationen fällig sind; eine Synchronisierung kann daher bis zu {{check}} Minuten später beginnen, als das Intervall angibt. Nach dem Hinzufügen der Integration lässt sich das Intervall nicht mehr ändern."
     },
     "placeholders": {
       "displayName": "z.B. Acme-Hauptquartier-Gateway",
@@ -3563,5 +3584,12 @@
     "open": "Vorfall öffnen",
     "promoteNamed": "Zum Vorfall hochstufen: {{target}}",
     "openNamed": "Vorfall öffnen: {{target}}"
+  },
+  "vulnExplanations": {
+    "risk": "Breeze-Prioritätswert (0–100): der auf 100 hochgerechnete CVSS-Score plus ein Zuschlag für die Wahrscheinlichkeit einer Ausnutzung (EPSS). Bekanntermaßen ausgenutzte CVEs (KEV) liegen nie unter 85. Je höher der Wert, desto früher beheben.",
+    "cvss": "Branchenüblicher Schweregrad-Score (0–10): Er sagt, wie schädlich eine Ausnutzung wäre, nicht wie wahrscheinlich sie ist.",
+    "epss": "Wahrscheinlichkeit einer Ausnutzung in den nächsten 30 Tagen (EPSS von FIRST.org).",
+    "kev": "Steht im Katalog Known Exploited Vulnerabilities der CISA: wird in echten Angriffen aktiv ausgenutzt.",
+    "patch": "Bereit: Ein verwalteter Patch steht auf dem Gerät aus und ist freigegeben; „Abhilfe schaffen“ installiert ihn. Auf die neueste Version aktualisieren: Der Hersteller hat eine Lösung, aber es steht kein freigegebener verwalteter Patch aus; aktualisieren Sie die Software direkt. —: Es ist noch keine Lösung bekannt."
   }
 }

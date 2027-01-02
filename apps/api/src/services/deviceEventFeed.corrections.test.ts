@@ -100,8 +100,10 @@ describe('device feed: corrected entries', () => {
     await feed(filter);
     expect(state.wheres).toHaveLength(2);
     for (const where of state.wheres.map(render)) {
-      expect(where.sql).toMatch(/"audit_logs"\."action" = \$\d+ AND "audit_logs"\."details"->>'correctsAction' I?LIKE \$\d+/i);
-      expect(where.params.filter((param) => param === pattern).length).toBeGreaterThanOrEqual(2);
+      // Only an entry that says which one it corrects, as `correctsOf` reads it.
+      expect(where.sql).toMatch(/"audit_logs"\."action" = \$\d+ AND jsonb_typeof\("audit_logs"\."details"->'correctsEntryId'\) = 'string' AND jsonb_typeof\("audit_logs"\."details"->'correctsAction'\) = 'string'\)/);
+      expect(where.sql).toMatch(/"audit_logs"\."details"->>'correctsAction' (I?LIKE \$\d+|ELSE "audit_logs"\."action" END\) LIKE \$\d+)/i);
+      expect(where.params).toContain(pattern);
     }
   });
 });

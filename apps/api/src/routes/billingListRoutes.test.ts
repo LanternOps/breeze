@@ -83,3 +83,18 @@ describe.each([
     expect((await routes.request('/totals')).status).toBe(500);
   });
 });
+
+describe('the list values that stand for more than one stored status', () => {
+  beforeEach(() => { vi.clearAllMocks(); h.granted = new Set(['invoices:read', 'quotes:read']); h.listInvoices.mockResolvedValue([]); h.listQuotes.mockResolvedValue([]); });
+  it.each([
+    ['open', invoiceCrudRoutes, h.listInvoices], ['issued_not_emailed', invoiceCrudRoutes, h.listInvoices],
+    ['issued_emailed', invoiceCrudRoutes, h.listInvoices], ['awaiting', quoteCrudRoutes, h.listQuotes],
+  ])('status=%s reaches the list', async (status, routes, list) => {
+    expect((await routes.request(`/?status=${status}`)).status).toBe(200);
+    expect(list).toHaveBeenCalledWith({ status, limit: 50 }, ACTOR);
+  });
+  it.each([['awaiting', invoiceCrudRoutes, h.listInvoices], ['open', quoteCrudRoutes, h.listQuotes]])('an unknown value %s answers 400', async (status, routes, list) => {
+    expect((await routes.request(`/?status=${status}`)).status).toBe(400);
+    expect(list).not.toHaveBeenCalled();
+  });
+});

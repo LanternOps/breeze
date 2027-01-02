@@ -12,6 +12,7 @@ import { GMAIL_INBOUND_MODIFY_SCOPES } from '@breeze/shared';
 import '@/lib/i18n';
 import { useUnsavedForm } from './unsavedForms';
 import { useDialogReturnFocus } from '@/hooks/useDialogReturnFocus';
+import InboundOffNote from './InboundOffNote';
 import { OrgInText } from './OrgName';
 
 // Gmail management surface (#6593). The API is provider-agnostic — `GET
@@ -463,6 +464,7 @@ function GmailMailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean
                   {t(/* i18n-dynamic */ `gmailMailbox.status.${c.status}`)}
                 </span>
               </div>
+              {c.status === 'connected' ? <InboundOffNote where="gmail" /> : null}
               <p className="text-xs text-muted-foreground" data-testid="gmail-credential-org">
                 <OrgInText
                   id={c.orgName || orgs.some((o) => o.id === c.orgId) ? c.orgId : null}

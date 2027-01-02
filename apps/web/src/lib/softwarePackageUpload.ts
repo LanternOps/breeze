@@ -225,7 +225,7 @@ async function sendChunk(
           kind: 'failed',
           response: new Response(
             JSON.stringify({
-              error: 'Upload chunk was acknowledged with an unexpected response body (expected bytesReceived); the upload cannot continue',
+              error: i18n.t('policies:software.upload.errors.chunkAnswer'),
             }),
             { status: 502, headers: { 'Content-Type': 'application/json' } },
           ),
@@ -247,11 +247,7 @@ async function sendChunk(
           kind: 'failed',
           response: new Response(
             JSON.stringify({
-              error:
-                'Upload cannot continue: it was started on a different API server instance ' +
-                '(the API restarted, or requests are load-balanced across replicas without ' +
-                'session affinity). Enable sticky sessions for the API — or run a single ' +
-                'replica — then start the upload again.',
+              error: i18n.t('policies:software.upload.errors.otherInstance'),
               code: 'upload_instance_mismatch',
             }),
             { status: 409, headers: { 'Content-Type': 'application/json' } },
@@ -273,9 +269,8 @@ async function sendChunk(
     // fetchWithAuth; 404 session gone; 413 size bug).
     return { kind: 'failed', response };
   }
-  throw lastNetworkError instanceof Error
-    ? lastNetworkError
-    : new Error('Chunk upload failed after retries');
+  // Not reached: the last attempt returns or throws above.
+  throw lastNetworkError;
 }
 
 function stalledResponse(message: string): Response {
@@ -339,7 +334,7 @@ export async function uploadPackageVersion(
     | { data?: { uploadId?: string; bytesReceived?: number; chunkSize?: number } }
     | null;
   const uploadId = created?.data?.uploadId;
-  if (!uploadId) throw new Error('Upload session did not return an uploadId');
+  if (!uploadId) throw new Error(i18n.t('policies:software.upload.errors.noUploadId'));
 
   // The server validates the requested chunkSize against its own MIN/MAX and
   // may echo back a different value; adopt it, or every subsequent chunk
@@ -376,9 +371,7 @@ export async function uploadPackageVersion(
       if (outcome.resynced) {
         totalResyncs += 1;
         if (totalResyncs > MAX_TOTAL_RESYNCS) {
-          return stalledResponse(
-            'Upload could not make progress after repeated resyncs; please retry',
-          );
+          return stalledResponse(i18n.t('policies:software.upload.errors.stalledResyncs'));
         }
       }
 
@@ -394,7 +387,7 @@ export async function uploadPackageVersion(
         // synthetic 409 the caller can surface.
         stalledResyncs += 1;
         if (stalledResyncs > MAX_STALLED_RESYNCS) {
-          return stalledResponse('Upload could not make progress; please retry');
+          return stalledResponse(i18n.t('policies:software.upload.errors.stalled'));
         }
       }
       offset = outcome.bytesReceived;

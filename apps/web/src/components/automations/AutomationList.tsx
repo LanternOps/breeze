@@ -4,6 +4,7 @@ import { pageFromHash, useHashParam } from '@/lib/useHashParam';
 import type { TFunction } from 'i18next';
 import { Layers, Clock, Webhook, Zap, Hand, Calendar, ArrowRightLeft, Bot } from 'lucide-react';
 import type { FilterFieldDefinition, FlowConversionFidelity, FlowConversionFinding, FlowConversionState } from '@breeze/shared';
+import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 import { cn } from '@/lib/utils';
 import { EmptyState, ErrorState, MissingValue } from '../shared/states';
 import { formatNumber } from '@/lib/i18n/format';
@@ -15,6 +16,7 @@ import { FilterBar } from '../shared/filter';
 import type { JobTarget } from './JobRunTarget';
 import { FilterSelect } from '../shared/FilterSelect';
 import { decodeListFilter, ObjectList, type ListColumn, type ListQueryState, type ListSource, type ObjectAction } from '../shared/list';
+import { opensPage } from '../shared/list/opensPage';
 import { useOrgStore } from '../../stores/orgStore';
 import { FidelityBadge } from './conversion/FidelityBadge';
 import { CHIP_TONE } from '../shared/chipTones';
@@ -81,7 +83,8 @@ type AutomationListProps = {
   read?: JobListRead;
   onReadAgain?: () => void;
   /** An action is offered when the page hands it down: the page knows who may do what. */
-  onEdit?: (automation: Automation) => void;
+  /** The page a job is edited on; absent for a person who may not. */
+  editHref?: (automation: Automation) => string;
   onDelete?: (automation: Automation) => void;
   onRun?: (automation: Automation) => void;
   /** The jobs that are being started now, by id. */
@@ -178,7 +181,7 @@ export default function AutomationList({
   automations,
   read,
   onReadAgain,
-  onEdit,
+  editHref,
   onDelete,
   onRun,
   running,
@@ -226,8 +229,8 @@ export default function AutomationList({
       cell: (automation) => (
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            {onEdit && lockOf(automation) === null ? (
-              <a href={`/jobs/${automation.id}`} className={cn(ENTITY_LINK_CLASS, 'text-sm font-medium')}>
+            {editHref && lockOf(automation) === null ? (
+              <a href={editHref(automation)} onClick={(event) => claimSamePageHashClick(event)} className={cn(ENTITY_LINK_CLASS, 'text-sm font-medium')}>
                 <span className="break-words">{automation.name}</span>
               </a>
             ) : (
@@ -381,13 +384,14 @@ export default function AutomationList({
     : allColumns;
 
   const actions: ObjectAction<Automation, never>[] = [];
+  const unlessLocked = (automation: Automation) => {
+    const reason = lockOf(automation);
+    return reason === null ? true : { reason };
+  };
   const offer = (
     action: Pick<ObjectAction<Automation, never>, 'id' | 'label' | 'rowLabel' | 'accessibleName' | 'primary' | 'confirm'>,
     act: ((automation: Automation) => unknown) | undefined,
-    appliesTo: (automation: Automation) => true | { reason: string } = (automation) => {
-      const reason = lockOf(automation);
-      return reason === null ? true : { reason };
-    },
+    appliesTo: (automation: Automation) => true | { reason: string } = unlessLocked,
   ) => {
     if (!act) return;
     actions.push({
@@ -414,7 +418,11 @@ export default function AutomationList({
       ?? (automation.enabled ? null : t('automationList.runDisabled'));
     return reason === null ? true : { reason };
   });
-  offer({ id: 'edit', label: t('common:actions.edit') }, onEdit);
+  if (editHref) {
+    actions.push({
+      id: 'edit', label: t('common:actions.edit'), surfaces: ['row'], appliesTo: unlessLocked, ...opensPage(editHref),
+    });
+  }
   offer({ id: 'history', label: t('automationList.actions.runHistory') }, onViewHistory, () => true);
   offer({ id: 'delete', label: t('common:actions.delete'), confirm: 'destructive' }, onDelete);
 

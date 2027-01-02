@@ -9,7 +9,7 @@ const { deviceId } = Astro.params;
 const locale = Astro.locals.locale;
 ---
 
-<Layout titleKey="titles.remoteDesktopDevice">
+<Layout titleKey="titles.remoteDesktopDevice" ownMain>
   <!-- Nothing else belongs on this page: whatever runs here could control the
        device. Guarded by desktopPageScripts.test.ts. -->
   <AuthOverlay client:load />

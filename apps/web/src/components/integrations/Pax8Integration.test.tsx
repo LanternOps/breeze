@@ -1,5 +1,6 @@
 import { act, render, screen, waitFor, fireEvent, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { i18n, loadLocale } from "@/lib/i18n";
 
 const fetchWithAuth = vi.fn();
 const showToast = vi.fn();
@@ -29,6 +30,7 @@ vi.mock("../../lib/authScope", () => ({
 }));
 
 import Pax8Integration from "./Pax8Integration";
+import { expectReady, expectWaiting, held } from "../../testUtils/waitingButton";
 
 const jsonResponse = (payload: unknown, status = 200): Response =>
   ({
@@ -391,6 +393,7 @@ describe("Pax8Integration", () => {
     fireEvent.change(screen.getByTestId("pax8-company-map-pax8-co-1"), {
       target: { value: breezeOrg.id },
     });
+    fireEvent.click(screen.getByTestId("pax8-company-map-pax8-co-1-save"));
 
     await waitFor(() => {
       expect(
@@ -676,6 +679,7 @@ describe("Pax8Integration", () => {
       fireEvent.change(screen.getByTestId("pax8-company-map-pax8-co-1"), {
         target: { value: breezeOrg.id },
       });
+      fireEvent.click(screen.getByTestId("pax8-company-map-pax8-co-1-save"));
 
       await waitFor(() =>
         expect(
@@ -692,7 +696,8 @@ describe("Pax8Integration", () => {
 
     it("accept posts source=suggestion", async () => {
       mockSuggest({
-        companiesQueue: [{ data: [suggestedRow] }, { data: [mappedRow] }],
+        // Read, read again before the change, read after it.
+        companiesQueue: [{ data: [suggestedRow] }, { data: [suggestedRow] }, { data: [mappedRow] }],
         onPost: (url) =>
           url === "/pax8/companies/map" ? jsonResponse({ data: {} }) : undefined,
       });
@@ -991,10 +996,13 @@ describe("Pax8Integration", () => {
 
       it("a successful map with a non-OK companies refetch warns, not 'failed to map'", async () => {
         const counters = { integrationGets: 0, companiesGets: 0 };
+        let mapped = false;
         baseHandler((url, init) => {
-          if (url === "/pax8/companies/map" && init?.method === "POST")
+          if (url === "/pax8/companies/map" && init?.method === "POST") {
+            mapped = true;
             return jsonResponse({ data: {} });
-          if (url.startsWith("/pax8/companies") && counters.companiesGets >= 1)
+          }
+          if (url.startsWith("/pax8/companies") && mapped)
             return jsonResponse({ error: "boom" }, 500);
           return undefined;
         }, counters);
@@ -1091,5 +1099,91 @@ describe("Pax8Integration", () => {
         expect(toastWith("error", "Failed to map")).toBe(false);
       });
     });
+  });
+});
+
+describe("Pax8Integration in another language", () => {
+  beforeEach(async () => {
+    await loadLocale("de-DE");
+    await i18n.changeLanguage("de-DE");
+  });
+  afterEach(async () => { await i18n.changeLanguage("en"); });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.location.hash = "#pax8";
+    scope = "partner";
+  });
+
+  it.each([
+    ["a client ID that is stored", existingIntegration, "•••••••••• (gespeichert)"],
+    ["the field of a new connection", null, "Pax8-Client-ID"],
+  ])("words %s", async (_what, integration, placeholder) => {
+    mockLoad({ integration });
+    render(<Pax8Integration />);
+    expect(await screen.findByTestId("pax8-client-id")).toHaveAttribute("placeholder", placeholder);
+  });
+});
+
+describe("Pax8Integration: the connection's buttons keep the focus while they work", () => {
+  const posts = (path: string) => fetchWithAuth.mock.calls.filter(([url, init]) => url === path && init?.method === "POST");
+  /** The answer to one request comes when the test says so; the others as before. */
+  const hold = (path: string) => {
+    const waiting = held<Response>();
+    const base = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation((url: string, init?: RequestInit) =>
+      url === path && init?.method === "POST" ? waiting.promise : base(url, init));
+    return waiting.answer;
+  };
+  const press = (button: HTMLElement) => {
+    act(() => button.focus());
+    fireEvent.click(button);
+    fireEvent.click(button);
+  };
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.location.hash = "#pax8";
+    scope = "partner";
+    mockLoad({ integration: existingIntegration });
+  });
+
+  it.each([
+    ["pax8-save", "/pax8/integration", () => jsonResponse(existingIntegration)],
+    ["pax8-save", "/pax8/integration", () => jsonResponse({ error: "No access" }, 400)],
+    ["pax8-test", "/pax8/integration/test", () => jsonResponse({ success: true, data: {} })],
+    ["pax8-test", "/pax8/integration/test", () => jsonResponse({ error: "No access" }, 400)],
+    ["pax8-sync", "/pax8/sync", () => jsonResponse({ error: "No access" }, 400)],
+  ])("%s: two presses send one request, and the focus is still on it afterwards", async (id, path, answer) => {
+    render(<Pax8Integration />);
+    const button = await screen.findByTestId(id);
+    const release = hold(path);
+    press(button);
+    expectWaiting(button);
+    await act(async () => release(answer()));
+    await waitFor(() => expectReady(button));
+    expect(button).toHaveFocus();
+    expect(posts(path)).toHaveLength(1);
+  });
+
+  it("the first connection: the emptied credentials do not switch the button off", async () => {
+    mockLoad();
+    render(<Pax8Integration />);
+    fireEvent.change(await screen.findByTestId("pax8-client-id"), { target: { value: "id" } });
+    fireEvent.change(screen.getByTestId("pax8-client-secret"), { target: { value: "secret" } });
+    const save = screen.getByTestId("pax8-save");
+    const release = hold("/pax8/integration");
+    press(save);
+    expectWaiting(save);
+    await act(async () => release(jsonResponse(existingIntegration)));
+    await waitFor(() => expectReady(save));
+    expect(save).toHaveFocus();
+  });
+
+  it("Test stays off, not waiting, while credentials are typed that are not saved", async () => {
+    render(<Pax8Integration />);
+    const test = await screen.findByTestId("pax8-test");
+    fireEvent.change(screen.getByTestId("pax8-client-id"), { target: { value: "id" } });
+    expect(test).toBeDisabled();
+    expect(test).not.toHaveAttribute("aria-disabled");
   });
 });

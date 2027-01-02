@@ -37,6 +37,7 @@ vi.mock('../../lib/api/contractTemplates', async (importOriginal) => {
 import { navigateTo } from '@/lib/navigation';
 import { useAuthStore } from '../../stores/auth';
 import AgreementTemplateEditor from './AgreementTemplateEditor';
+import { leavingAsks } from '@/__tests__/leavingAsks';
 
 /** Signs somebody in who holds these grants. */
 const signIn = (permissions: { resource: string; action: string }[], canManagePartnerWide = true) =>
@@ -733,6 +734,15 @@ describe('AgreementTemplateEditor', () => {
       fireEvent.click(await screen.findByTestId('agreement-template-edit-details'));
       await screen.findByTestId('agreement-template-details-dialog');
     };
+
+    it('asks nothing about a name that was just saved', async () => {
+      await edit();
+      fireEvent.change(screen.getByTestId('agreement-template-details-name'), { target: { value: 'Acme MSA' } });
+      expect(leavingAsks()).toBe(true);
+      fireEvent.click(screen.getByTestId('agreement-template-details-save'));
+      await waitFor(() => expect(screen.queryByTestId('agreement-template-details-dialog')).toBeNull());
+      expect(leavingAsks()).toBe(false);
+    });
 
     it('changes both and keeps the text that is being typed', async () => {
       render(<AgreementTemplateEditor templateId="tpl-1" />);

@@ -58,7 +58,13 @@
       "linuxFirstRun": "Machen Sie die heruntergeladene Datei unter Linux ausführbar (chmod +x) und starten Sie sie einmal. Damit wird der Viewer registriert und Sitzungen öffnen sich danach automatisch.",
       "linuxFuse": "Wenn sie sich ohne Fenster beendet, fehlt FUSE 2: Installieren Sie libfuse2t64 (Debian 13 / Ubuntu 24.04+) bzw. libfuse2 auf älteren Versionen, oder starten Sie sie mit --appimage-extract-and-run.",
       "title": "Viewer nicht geöffnet?",
-      "viewerDescription": "Wenn sich der Viewer geöffnet hat, können Sie dies schließen. Andernfalls laden Sie ihn unten herunter.",
+      "viewerDescription": "Wenn sich der Viewer geöffnet hat, können Sie dies schließen. Andernfalls installieren Sie ihn auf diesem Computer:",
+      "installWindows": "Öffnen Sie die heruntergeladene Datei und folgen Sie dem Installationsprogramm.",
+      "installMacos": "Öffnen Sie die heruntergeladene Datei, ziehen Sie Breeze Viewer in den Ordner „Programme“ und öffnen Sie ihn einmal.",
+      "installOther": "Öffnen Sie unter Windows und macOS die heruntergeladene Datei und installieren Sie den Viewer.",
+      "connectAgain": "Klicken Sie erneut auf „{{action}}“.",
+      "chooseAgain": "Wählen Sie erneut „{{choice}}“.",
+      "attemptEnded": "Dieser Verbindungsversuch ist beendet. Der letzte Schritt startet einen neuen.",
       "vncDescription": "Öffnen Sie die VNC-Sitzung stattdessen im Browser."
     },
     "launcherSkip": {
@@ -107,7 +113,7 @@
       "missingEntitlement": "Der Desktop im Anmeldefenster ist blockiert, bis die erforderliche Apple-Berechtigung genehmigt wurde",
       "missingPermission": "Es fehlen noch die für den unbeaufsichtigten Desktop-Zugriff erforderlichen macOS-Berechtigungen",
       "noDisplaySession": "Keine aktive grafische Sitzung — melden Sie sich zuerst an der Konsole des Geräts bei einer Desktop-Sitzung an",
-      "remoteAccessPermission": "Für den Remotedesktop ist die Berechtigung „Remotezugriff“ (remote:access) erforderlich, die Ihre Rolle nicht enthält. Bitten Sie einen Administrator, sie Ihrer Rolle hinzuzufügen.",
+      "remoteAccessPermission": "Für den Remotedesktop ist die Berechtigung „Fernzugriff“ (remote:access) erforderlich, die Ihre Rolle nicht enthält. Bitten Sie einen Administrator um eine Rolle, die sie enthält. Eine integrierte Rolle lässt sich nicht ändern: Der Administrator kann sie klonen, „Fernzugriff“ hinzufügen und Ihnen die Kopie zuweisen.",
       "unsupportedOs": "macOS blockiert im Anmeldefenster entfernte Tastatur- und Mauseingaben, daher kann Remote Desktop diesen Mac dort nicht steuern. Aktivieren Sie VNC Relay in der Konfigurationsrichtlinie des Geräts, um eine Verbindung auf dem Anmeldebildschirm herzustellen.",
       "virtualDisplay": "Für diesen Mac ist keine erfassbare Anzeige verfügbar. Aktivieren Sie VNC Relay, um eine Verbindung über macOS Screen Sharing herzustellen.",
       "waylandUnsupported": "Remote-Desktop wird in Wayland-Sitzungen noch nicht unterstützt",
@@ -233,7 +239,8 @@
       "olderFailed": "Ältere Ereignisse konnten nicht geladen werden",
       "search_one": "Die Suche umfasst nur die geladenen Ereignisse. {{count}} Treffer.",
       "search_other": "Die Suche umfasst nur die geladenen Ereignisse. {{count}} Treffer."
-    }
+    },
+    "showDetails": "Details anzeigen: {{level}}, {{source}}, {{eventId}}, {{time}}"
   },
   "fileActivityPanel": {
     "actions": {
@@ -361,11 +368,15 @@
     },
     "errors": {
       "handlerNotConfigured": "Der Handler zum Beenden von Prozessen ist nicht konfiguriert",
-      "killFailed": "Prozess konnte nicht beendet werden"
+      "notChecked": "Es konnte nicht geprüft werden, ob das noch derselbe Prozess ist. Deshalb wurde nichts gesendet. Versuchen Sie es erneut."
     },
-    "killConfirm": "Prozessbeendigung bestätigen",
     "killProcess": "Prozess beenden",
-    "killing": "Prozess wird beendet...",
+    "question": {
+      "title": "Diesen Prozess beenden?",
+      "body": "„{{name}}“ (PID {{pid}}) auf {{device}} wird zum Beenden aufgefordert. Nicht gespeicherte Arbeit geht verloren."
+    },
+    "toldToEnd": "{{name}} (PID {{pid}}) wurde zum Beenden aufgefordert.",
+    "alreadyEnded": "{{name}} (PID {{pid}}) war bereits beendet.",
     "loadingDetails": "Details werden geladen",
     "noData": "Keine Daten",
     "noMatches": "Keine Übereinstimmungen",
@@ -375,8 +386,6 @@
     "showing": "Zeigt {{shown}} von {{total}} Prozessen",
     "title": "Prozessmanager",
     "totalCpu": "Insgesamt CPU",
-    "pid": "PID",
-    "cpu": "CPU",
     "monitorThis": "Überwachen",
     "listedOf": "{{listed}} von {{total}}",
     "listedCpu": "CPU der aufgeführten",
@@ -507,10 +516,13 @@
     "hexadecimal": "Hexadezimal",
     "key": "Schlüssel",
     "keyName": "Schlüsselname",
+    "keys": "Registrierungsschlüssel",
+    "keysIn": "Schlüssel in {{name}}",
     "newKey": "Neuer Schlüssel",
     "newValue": "Neuer Wert",
     "noMatchingValues": "Keine passenden Werte",
     "noValues": "Keine Werte",
+    "numberBase": "Zahlensystem",
     "parentPath": "Übergeordneter Pfad",
     "root": "Wurzel",
     "searchPlaceholder": "Werte suchen...",
@@ -530,7 +542,14 @@
     "keysTruncated_other": "Das Gerät hat nur die ersten {{count}} Schlüssel aufgelistet. Es gibt weitere.",
     "valuesTruncated_one": "Das Gerät hat nur {{count}} Wert aufgelistet. Dieser Schlüssel enthält weitere.",
     "valuesTruncated_other": "Das Gerät hat nur {{count}} Werte aufgelistet. Dieser Schlüssel enthält weitere.",
-    "listNotExactReason": "Der Agent auf diesem Gerät hat nicht bestätigt, dass er jeden Eintrag dieser Liste lesen kann. Deshalb lässt sie sich hier nicht bearbeiten; beim Speichern könnten Einträge verloren gehen. Eventuell ist ein Agent-Update nötig."
+    "listNotExactReason": "Der Agent auf diesem Gerät hat nicht bestätigt, dass er jeden Eintrag dieser Liste lesen kann. Deshalb lässt sie sich hier nicht bearbeiten; beim Speichern könnten Einträge verloren gehen. Eventuell ist ein Agent-Update nötig.",
+    "unsaved": {
+      "title": "Nicht gespeicherte Änderungen verwerfen?",
+      "message": "Die Änderungen an „{{name}}“ sind nicht gespeichert. Wenn Sie dieses Fenster schließen, werden sie verworfen.",
+      "messageNew": "Der neue Wert ist nicht gespeichert. Wenn Sie dieses Fenster schließen, wird er verworfen.",
+      "discard": "Änderungen verwerfen",
+      "keep": "Weiter bearbeiten"
+    }
   },
   "remoteDeviceLauncherPage": {
     "action": "Aktion",
@@ -539,6 +558,7 @@
       "loadDevices": "Geräte konnten nicht geladen werden"
     },
     "lastSeen": "Zuletzt gesehen",
+    "loadMore": "Mehr laden",
     "modes": {
       "files": {
         "action": "Dateien öffnen",
@@ -628,6 +648,15 @@
     "agentRestartingDescription": "Der Breeze-Agent wird neu gestartet. Das Gerät verbindet sich automatisch wieder...",
     "agentRestartingTitle": "Agent wird neu gestartet",
     "deviceRegion": "Gerät",
+    "done": {
+      "agentRestarting": "Der Breeze-Agent wird neu gestartet.",
+      "serviceRestarted": "{{service}} wurde neu gestartet.",
+      "serviceStarted": "{{service}} wurde gestartet.",
+      "serviceStopped": "{{service}} wurde gestoppt.",
+      "taskDisabled": "{{task}} wurde deaktiviert.",
+      "taskEnabled": "{{task}} wurde aktiviert.",
+      "taskStarted": "{{task}} wurde gestartet."
+    },
     "errors": {
       "actionUnverified": "Es ist nicht bekannt, ob die Aktion ausgeführt wurde; sie kann noch ausgeführt werden. Prüfen Sie die Liste, bevor Sie es erneut versuchen.",
       "createRegistryKey": "Registrierungsschlüssel konnte nicht erstellt werden",
@@ -673,6 +702,8 @@
       "tasks": "Geplante Aufgaben",
       "terminal": "Terminal"
     },
+    "terminalRunning": "Eine Sitzung läuft",
+    "thisDevice": "diesem Gerät",
     "title": "Remote-Tools",
     "restartGaveUp": {
       "title": "Die Seite wartet nicht mehr auf den Agenten",
@@ -681,11 +712,6 @@
     }
   },
   "scheduledTasks": {
-    "action": {
-      "restart": "Neustart",
-      "start": "Starten",
-      "stop": "Stopp"
-    },
     "adjustSearch": "Versuchen Sie, Ihre Suchanfrage anzupassen",
     "arguments": "Argumente",
     "author": "Autor",
@@ -703,6 +729,12 @@
     "noneInFolder": "In diesem Ordner sind keine geplanten Aufgaben vorhanden",
     "notLoaded": "Für dieses Gerät wurden keine geplanten Aufgaben geladen",
     "programScript": "Programm/Skript",
+    "question": {
+      "runTitle": "Diese Aufgabe jetzt ausführen?",
+      "runBody": "„{{task}}“ auf {{device}} startet sofort, außerhalb des Zeitplans.",
+      "disableTitle": "Diese Aufgabe deaktivieren?",
+      "disableBody": "„{{task}}“ auf {{device}} wird nicht mehr ausgeführt, bis die Aufgabe wieder aktiviert wird."
+    },
     "runNow": "Jetzt ausführen",
     "searchPlaceholder": "Aufgaben suchen...",
     "startProgram": "Programm starten",
@@ -755,21 +787,19 @@
   },
   "servicesManager": {
     "account": "Konto",
-    "action": {
-      "restart": "Neustart",
-      "start": "Starten",
-      "stop": "Stopp"
-    },
-    "actionBlocked": "Aktion blockiert",
     "adjustHint": "Passen Sie Ihre Suche oder Filter an.",
-    "agentRestartConfirm": "Beim Neustart des Breeze-Agenten wird dieses Gerät kurz von Breeze getrennt. Fortfahren?",
+    "agentRestartConfirm": "Der Breeze-Agent auf {{device}} wird neu gestartet. Das Gerät wird kurz von Breeze getrennt und verbindet sich dann von selbst wieder.",
     "agentStopBlocked": "Der Breeze-Agent kann von hier aus nicht gestoppt werden – das würde die Fernverwaltung dieses Geräts unterbrechen.",
+    "question": {
+      "stopTitle": "Diesen Dienst stoppen?",
+      "stopBody": "„{{service}}“ auf {{device}} bleibt gestoppt, bis der Dienst wieder gestartet wird. Was von ihm abhängt, funktioniert möglicherweise nicht mehr.",
+      "restartTitle": "Diesen Dienst neu starten?",
+      "restartBody": "„{{service}}“ auf {{device}} wird gestoppt und wieder gestartet. Wer den Dienst gerade nutzt, wird unterbrochen."
+    },
     "allStatus": "Alle Status",
     "cannotStartMasked": "Maskierte Units können nicht gestartet werden. Heben Sie die Maskierung zuerst auf dem Gerät auf.",
-    "cannotStopAgent": "Der Agent kann nicht gestoppt werden",
     "cannotStopWatchdog": "Der Breeze-Watchdog kann nicht gestoppt werden. Verwenden Sie stattdessen „Dienst neu starten“.",
     "changeStartupType": "Ändern Sie den Starttyp",
-    "confirmAction": "Aktion bestätigen",
     "dependencies": "Abhängigkeiten",
     "displayName": "Anzeigename",
     "executablePath": "Ausführbarer Pfad",
@@ -777,12 +807,10 @@
     "noDescription": "Keine Beschreibung verfügbar",
     "noServicesAvailable": "Keine Dienste verfügbar",
     "noServicesFound": "Keine Dienste gefunden",
-    "ok": "Okay",
     "page": "Seite {{current}} von {{total}}",
     "refreshHint": "Aktualisieren, um nach Diensten zu suchen.",
     "restartService": "Dienst neu starten",
     "searchPlaceholder": "Dienste suchen...",
-    "serviceConfirm": "Möchten Sie den Dienst {{service}} wirklich {{action}}?",
     "showing": "Zeigt {{start}} bis {{end}} von {{total}}",
     "startService": "Dienst starten",
     "startup": "Startup",
@@ -1169,7 +1197,7 @@
     "failed": {
       "title": "Verbindung nicht möglich",
       "deviceStatus": "Dieses Gerät kann im Moment keine Sitzung starten. Möglicherweise ist es offline, wird aktualisiert oder befindet sich in Wartung. Prüfen Sie seinen Status auf der Geräteseite.",
-      "permission": "Für den Remotedesktop ist die Berechtigung „Remotezugriff“ (remote:access) erforderlich, die Ihre Rolle nicht enthält. Bitten Sie einen Administrator, sie Ihrer Rolle hinzuzufügen.",
+      "permission": "Für den Remotedesktop ist die Berechtigung „Fernzugriff“ (remote:access) erforderlich, die Ihre Rolle nicht enthält. Bitten Sie einen Administrator um eine Rolle, die sie enthält. Eine integrierte Rolle lässt sich nicht ändern: Der Administrator kann sie klonen, „Fernzugriff“ hinzufügen und Ihnen die Kopie zuweisen.",
       "policy": "Der Fernzugriff auf dieses Gerät ist im Moment nicht erlaubt. Versuchen Sie es gleich noch einmal. Wenn es so bleibt, bitten Sie einen Administrator, die Fernzugriffsrichtlinie zu prüfen.",
       "noAccess": "Dieses Gerät existiert nicht, oder Sie haben keinen Zugriff darauf. Bitten Sie einen Administrator um Zugriff.",
       "refused": "Breeze hat diese Sitzung aus Sicherheitsgründen abgelehnt. Bitten Sie einen Administrator, Ihr Konto und Ihren Zugriff zu prüfen.",
@@ -1201,5 +1229,6 @@
     "explanationUpload": "Ersetzte Dateien lassen sich nicht wiederherstellen.",
     "replace": "Ersetzen",
     "skip": "Diese überspringen"
-  }
+  },
+  "rowAction": "{{action}}: {{name}}"
 }

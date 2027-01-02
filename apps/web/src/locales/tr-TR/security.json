@@ -53,6 +53,7 @@
     }
   },
   "aiRiskAiRiskDashboard": {
+    "tabRefused": "“{{tab}}” gösterilemiyor: rolünüz başkalarının yapay zekâ oturumlarını okumanıza izin vermiyor. Gerekiyorsa bir yöneticiden erişim isteyin.",
     "aiRiskEngine": "Yapay Zeka Yönetişimi",
     "analytics": "Analitik",
     "approvals": "Onaylar",
@@ -1103,7 +1104,20 @@
     "searchUsers": "Kullanıcı ara",
     "scoringQuality_one": "Puanlamanın isabeti, son {{count}} gün",
     "scoringQuality_other": "Puanlamanın isabeti, son {{count}} gün",
-    "scoresEvidenceAndLabelsWillAppearHere": "Kullanıcı riski v0 üreticisi etkinleştirildiğinde puanlar, kanıtlar ve etiketler burada görünecektir.",
+    "switchedOff": {
+      "onServer": "Kullanıcı riski bu Breeze sunucusunda tüm kuruluşlar için kapalı. Sunucuyu işleten kişi açabilir.",
+      "inSettings": "Kullanıcı riski, bu kuruluş için geçerli olan ayarlarda kapalı. Hiçbir ayar sayfasında bu anahtar yok: Breeze sunucunuzu işleten kişiden açmasını isteyin."
+    },
+    "judgement": {
+      "last": "Son değerlendirme",
+      "older": "Daha eski değerlendirme",
+      "forScore": "{{score}} puanı için",
+      "noScore": "puan kaydedilmemiş",
+      "by": "değerlendiren: {{name}}",
+      "byUnknown": "değerlendirenin adı burada gösterilemiyor",
+      "change": "Şuna değiştir: {{outcome}}",
+      "judgeAgain": "Risk o zamandan beri başka bir düzeye geçti. Şimdiki puanı değerlendirin."
+    },
     "selectAUserToInspectRiskEvidence": "Risk kanıtlarını incelemek için bir kullanıcı seçin.",
     "topDrivers": "En iyi sürücüler",
     "trainingCompletion": "Eğitimin tamamlanması",
@@ -1154,6 +1168,11 @@
         "label": "Son risk olayları",
         "description": "Bu kullanıcı için son günlerde kaydedilen risk olayları."
       }
+    },
+    "riskStart": {
+      "own": "Bu kuruluş {{score}} ve üzeri puanı risk sayar.",
+      "standard": "Tüm kuruluşlar gösteriliyor. Burada standart eşik olan {{score}} ve üzeri puan risk sayılır. Bir kuruluşun kendi eşiği olabilir.",
+      "unread": "Bu kuruluşun risk eşiği okunamadı. Bunun yerine standart eşik olan {{score}} kullanılıyor."
     }
   },
   "securityVulnerabilitiesPage": {
@@ -2072,7 +2091,9 @@
       "httpBasicUsername": "HTTP Temel kullanıcı adı",
       "httpBasicPassword": "HTTP Temel şifresi",
       "piholeVersion": "Pi-hole sürümü",
-      "appPassword": "Uygulama parolası"
+      "appPassword": "Uygulama parolası",
+      "syncIntervalOptional": "Dakika cinsinden eşitleme aralığı (isteğe bağlı)",
+      "syncIntervalHint": "{{min}} ile {{max}} arası. Boş: {{standard}}. Breeze, eşitleme zamanı gelen entegrasyonları {{check}} dakikada bir denetler; bu nedenle bir eşitleme, aralığın belirttiğinden en fazla {{check}} dakika sonra başlayabilir. Aralık, entegrasyon eklendikten sonra değiştirilemez."
     },
     "placeholders": {
       "displayName": "ör. Acme Genel Merkez Ağ Geçidi",
@@ -3563,5 +3584,12 @@
     "open": "Olayı aç",
     "promoteNamed": "Olaya yükselt: {{target}}",
     "openNamed": "Olayı aç: {{target}}"
+  },
+  "vulnExplanations": {
+    "risk": "Breeze öncelik puanı (0–100): 100 ölçeğine çevrilmiş CVSS puanı ve istismar olasılığı (EPSS) için bir ek. İstismar edildiği bilinen (KEV) CVE’ler asla 85’in altında puan almaz. Puan ne kadar yüksekse o kadar erken düzeltin.",
+    "cvss": "Sektör standardı önem puanı (0–10): istismarın ne kadar zarar vereceğini gösterir, ne kadar olası olduğunu değil.",
+    "epss": "Önümüzdeki 30 gün içinde istismar edilme olasılığı (FIRST.org EPSS).",
+    "kev": "CISA’nın Known Exploited Vulnerabilities kataloğunda yer alıyor: gerçek saldırılarda etkin olarak istismar ediliyor.",
+    "patch": "Hazır: yönetilen bir yama cihazda bekliyor ve onaylandı; Düzelt bunu yükler. En son sürüme güncelle: üreticinin bir çözümü var ancak bekleyen onaylı bir yönetilen yama yok; yazılımı doğrudan güncelleyin. —: henüz bilinen bir çözüm yok."
   }
 }

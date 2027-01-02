@@ -235,7 +235,7 @@ export function registerPerformanceTools(aiTools: Map<string, AiTool>): void {
     deviceArgs: ['deviceId'],
     definition: {
       name: 'analyze_metrics',
-      description: 'Query and analyze time-series metrics (CPU, RAM, disk, network) for a device. Supports time range filtering and aggregation. The summary covers the whole window; the point list is the newest `limit` points.',
+      description: 'Query and analyze time-series metrics (CPU, RAM, disk, network) for a device. Supports time range filtering and aggregation. The summary covers the whole window; the point list is the newest `limit` points. Every `*Bps` value is BYTES per second.',
       input_schema: {
         type: 'object' as const,
         properties: {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Activity, ArrowDown, ArrowUp, HardDrive } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -33,10 +33,17 @@ type MetricPoint = {
   diskWriteBps: number;
   diskReadOps: number;
   diskWriteOps: number;
-  bandwidthInBps: number;
-  bandwidthOutBps: number;
+  bandwidthInBits: number;
+  bandwidthOutBits: number;
 };
 
+// `bandwidthInBps` / `bandwidthOutBps` of the API are BYTES per second, whatever
+// the name suggests (agent/internal/collectors/metrics.go: bytes / elapsed). This
+// chart speaks of Kbps and Mbps, like the bandwidth monitor, so the value is
+// turned into bits here, once, as it arrives. Everything below reads bits.
+const bytesToBits = (bytesPerSec: unknown): number => Number(bytesPerSec ?? 0) * 8;
+
+/** Takes bits per second. */
 function formatBandwidth(bps: number): string {
   if (bps >= 1_000_000_000) return `${formatNumber(bps / 1_000_000_000, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} Gbps`;
   if (bps >= 1_000_000) return `${formatNumber(bps / 1_000_000, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} Mbps`;
@@ -118,6 +125,8 @@ export default function DevicePerformanceGraphs({ deviceId, compact = false, off
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [drilldownAt, setDrilldownAt] = useState<string | null>(null);
+  const momentId = useId();
+  const [chosenMoment, setChosenMoment] = useState<string | null>(null);
 
   // The one in-flight metrics request. A new load (range change, device
   // change, retry) cancels the previous one, and unmount cancels whatever is
@@ -161,8 +170,8 @@ export default function DevicePerformanceGraphs({ deviceId, compact = false, off
             diskWriteBps: Number(point.diskWriteBps ?? 0),
             diskReadOps: Number(point.diskReadOps ?? 0),
             diskWriteOps: Number(point.diskWriteOps ?? 0),
-            bandwidthInBps: Number(point.bandwidthInBps ?? 0),
-            bandwidthOutBps: Number(point.bandwidthOutBps ?? 0)
+            bandwidthInBits: bytesToBits(point.bandwidthInBps),
+            bandwidthOutBits: bytesToBits(point.bandwidthOutBps)
           }))
         : [];
       if (request.cancelled) return;
@@ -191,8 +200,13 @@ export default function DevicePerformanceGraphs({ deviceId, compact = false, off
     if (at != null) setDrilldownAt(at);
   }, []);
 
+  // The same answer without a click on the chart. The newest moment first; it
+  // stands in for a chosen one that the range on screen does not have.
+  const moments = useMemo(() => [...new Set(data.map((d) => d.timestamp))].filter((at) => at !== '').reverse(), [data]);
+  const moment = chosenMoment !== null && moments.includes(chosenMoment) ? chosenMoment : moments[0];
+
   const latest = useMemo(() => data[data.length - 1], [data]);
-  const hasBandwidth = useMemo(() => data.some(d => d.bandwidthInBps > 0 || d.bandwidthOutBps > 0), [data]);
+  const hasBandwidth = useMemo(() => data.some(d => d.bandwidthInBits > 0 || d.bandwidthOutBits > 0), [data]);
   const hasDiskActivity = useMemo(
     () => data.some(d => d.diskActivityAvailable || d.diskReadBps > 0 || d.diskWriteBps > 0 || d.diskReadOps > 0 || d.diskWriteOps > 0),
     [data]
@@ -201,7 +215,7 @@ export default function DevicePerformanceGraphs({ deviceId, compact = false, off
   const bandwidthDomain = useMemo(() => {
     if (!hasBandwidth) return [0, 1000];
     const maxVal = Math.max(
-      ...data.map(d => Math.max(d.bandwidthInBps, d.bandwidthOutBps))
+      ...data.map(d => Math.max(d.bandwidthInBits, d.bandwidthOutBits))
     );
     return [0, Math.ceil(maxVal * 1.1)];
   }, [data, hasBandwidth]);
@@ -290,7 +304,27 @@ export default function DevicePerformanceGraphs({ deviceId, compact = false, off
         </div>
       ) : (
         <>
-      <div className={compact ? 'mt-4 h-56' : 'mt-6 h-80'}>
+      {!compact && moment && (
+        <div className="mt-6 flex flex-wrap items-center gap-2 text-sm">
+          <label htmlFor={momentId} className="font-medium">{t('devicePerformanceGraphs.processesAt')}</label>
+          <select
+            id={momentId}
+            value={moment}
+            onChange={(event) => setChosenMoment(event.target.value)}
+            className="h-9 min-w-0 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring max-sm:min-h-11"
+          >
+            {moments.map((at) => <option key={at} value={at}>{formatDateTime(at)}</option>)}
+          </select>
+          <button
+            type="button"
+            onClick={() => setDrilldownAt(moment)}
+            className="h-9 rounded-md border px-3 text-sm font-medium hover:bg-muted max-sm:min-h-11"
+          >
+            {t('devicePerformanceGraphs.showProcesses')}
+          </button>
+        </div>
+      )}
+      <div className={compact ? 'mt-4 h-56' : 'mt-4 h-80'}>
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={data} onClick={handleChartClick}>
             <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
@@ -380,7 +414,7 @@ export default function DevicePerformanceGraphs({ deviceId, compact = false, off
                 {!compact && <Legend />}
                 <Area
                   type="monotone"
-                  dataKey="bandwidthInBps"
+                  dataKey="bandwidthInBits"
                   stroke="#06b6d4"
                   strokeWidth={2}
                   fill="url(#bandwidthInGrad)"
@@ -388,7 +422,7 @@ export default function DevicePerformanceGraphs({ deviceId, compact = false, off
                 />
                 <Area
                   type="monotone"
-                  dataKey="bandwidthOutBps"
+                  dataKey="bandwidthOutBits"
                   stroke="#f97316"
                   strokeWidth={2}
                   fill="url(#bandwidthOutGrad)"
@@ -405,14 +439,14 @@ export default function DevicePerformanceGraphs({ deviceId, compact = false, off
                   <ArrowDown className="h-3.5 w-3.5 text-cyan-500" />
                   <span className="text-sm font-medium">{t('devicePerformanceGraphs.latest.download')}</span>
                 </div>
-                <div className="mt-1 text-2xl font-bold">{formatBandwidth(latest.bandwidthInBps)}</div>
+                <div className="mt-1 text-2xl font-bold">{formatBandwidth(latest.bandwidthInBits)}</div>
               </div>
               <div className="rounded-md border p-4">
                 <div className="flex items-center gap-2">
                   <ArrowUp className="h-3.5 w-3.5 text-orange-500" />
                   <span className="text-sm font-medium">{t('devicePerformanceGraphs.latest.upload')}</span>
                 </div>
-                <div className="mt-1 text-2xl font-bold">{formatBandwidth(latest.bandwidthOutBps)}</div>
+                <div className="mt-1 text-2xl font-bold">{formatBandwidth(latest.bandwidthOutBits)}</div>
               </div>
             </div>
           )}

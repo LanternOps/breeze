@@ -34,13 +34,15 @@ export default function ResolveButton({ alertTitle, look, disabled = false, onRe
       onClick={(e) => {
         // A row opens the alert on click.
         e.stopPropagation();
+        if (disabled) return;
         onResolve();
       }}
-      disabled={disabled}
+      // Not `disabled`, which would drop the focus.
+      aria-disabled={disabled || undefined}
       data-testid={testId}
       title={t('alertList.closeThisAlertMarksTheIssueAs')}
       aria-label={look === 'row' ? t('alertList.resolveAlert', { title: alertTitle }) : undefined}
-      className={cn(style.button, 'disabled:cursor-not-allowed disabled:opacity-50')}
+      className={cn(style.button, 'aria-disabled:cursor-not-allowed aria-disabled:opacity-50')}
     >
       <CheckCircle className={style.icon} aria-hidden="true" />
       {t('alertList.resolve')}

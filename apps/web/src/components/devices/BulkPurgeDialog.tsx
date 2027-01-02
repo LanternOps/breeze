@@ -23,7 +23,7 @@ const MAX_LISTED_HOSTNAMES = 5;
  *
  * This is the ONLY irreversible bulk action in the product: the device row and
  * every record referencing it are gone, across up to 500 machines, with no undo
- * and (unlike single Remove) no 5-second undo window. So it asks for the COUNT
+ * and (unlike single Remove) no time to undo. So it asks for the COUNT
  * to be typed, not just a click — a "type the number" gate is the cheapest
  * control that fails an accidental select-all, which is precisely how a
  * 500-device purge gets started by mistake.

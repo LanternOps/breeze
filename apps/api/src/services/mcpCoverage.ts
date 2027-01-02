@@ -487,6 +487,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'circuits.ts': { exempt: 'internal_plumbing', note: 'Circuits CRUD, termination and served sites (W1-B, #8134): the spec defines no AI/MCP tool for circuits or the WAN role; not an AI surface in this wave.' },
   'cisHardening.ts': { tools: ['get_cis_compliance', 'get_cis_device_report', 'apply_cis_remediation'] },
   'clientAi/admin.ts': { exempt: 'addin_surface' },
+  'clientAi/adminAddins.ts': { exempt: 'addin_surface' },
   'clientAi/adminOrgs.ts': { exempt: 'addin_surface' },
   'clientAi/adminSessions.ts': { exempt: 'addin_surface' },
   'clientAi/adminTemplates.ts': { exempt: 'addin_surface' },

@@ -16,6 +16,7 @@ import { clockTimeOf, earliestLogDay, entrySpan, localDayOf, longestEntryOf, tim
 import TicketChoice, { type ChosenTicket } from './TicketChoice';
 import BillingOutcome, { type BillingOutcomeStamp } from '../time/BillingOutcome';
 import WorkTypeSelect from '../shared/WorkTypeSelect';
+import { useUnsavedForm } from '../settings/unsavedForms';
 
 export type QuickTimeDefaults = (BillingOutcomeStamp & { workTypeId?: string | null }) | null;
 
@@ -37,6 +38,8 @@ interface Props {
   onLogged: (logged: LoggedTime, stillOpen: boolean) => void | Promise<void>;
   /** No answer came: the entry may exist. The form stays as it is. */
   onNotKnown?: (logged: LoggedTime) => void;
+  /** The message after saving, for a host that says more than "Time logged". */
+  savedMessage?: (logged: LoggedTime) => string | undefined;
 }
 
 /** How often an open form looks whether midnight has passed. */
@@ -53,9 +56,10 @@ function Problem({ id, children }: { id: string; children: string }) {
  * Log time on a ticket: day, minutes, description, work type, rate, billable.
  * The one place the quick time entry is written (POST /time-entries), shared by
  * the Time & billing section, the composer's Log time and the timesheet.
- * `entrySpan` decides when an entry of an earlier day starts.
+ * `entrySpan` decides when an entry of an earlier day starts. A page that gives
+ * `UnsavedFormsContext` is told whether something is typed.
  */
-export default function TicketQuickTimeEntry({ ticketId: fixedTicketId, chooseTicket = false, defaults: defaultsProp, testIdPrefix = 'ticket-billing-quick-add', onLogged, onNotKnown }: Props) {
+export default function TicketQuickTimeEntry({ ticketId: fixedTicketId, chooseTicket = false, defaults: defaultsProp, testIdPrefix = 'ticket-billing-quick-add', onLogged, onNotKnown, savedMessage }: Props) {
   const { t } = useTranslation('tickets');
   const runAction = useTicketAction();
   const messageText = useTicketMessageText();
@@ -67,6 +71,8 @@ export default function TicketQuickTimeEntry({ ticketId: fixedTicketId, chooseTi
   const [loadedDefaults, setLoadedDefaults] = useState<QuickTimeDefaults>(null);
   const defaults = defaultsProp === undefined ? loadedDefaults : defaultsProp;
   const [chosen, setChosen] = useState<ChosenTicket | null>(null);
+  // What stands in the search of `TicketChoice`; choosing a ticket, or taking it back, ends the search.
+  const [ticketSearch, setTicketSearch] = useState('');
   const ticketId = fixedTicketId ?? chosen?.id;
   // null = today, whatever day that is when Save is pressed.
   const [pickedDay, setPickedDay] = useState<string | null>(null);
@@ -122,6 +128,7 @@ export default function TicketQuickTimeEntry({ ticketId: fixedTicketId, chooseTi
   // Rate, billable and work type belong to the ticket they were set for.
   const choose = (ticket: ChosenTicket | null) => {
     setChosen(ticket);
+    setTicketSearch('');
     setLoadedDefaults(null);
     setBillableOverride(undefined);
     setWorkTypeId(undefined);
@@ -172,6 +179,12 @@ export default function TicketQuickTimeEntry({ ticketId: fixedTicketId, chooseTi
     return { today, earliest, day, dayProblem, isEarlier, startTime, lengthProblem, span, startProblem };
   };
   const { today, earliest, day, dayProblem, isEarlier, startTime, lengthProblem, span, startProblem } = planAt(new Date());
+  // What the page filled in itself (the day, the ticket's defaults) is nobody's work.
+  const typed = minutes !== '' || description !== '' || chosen !== null || ticketSearch !== '' || workTypeChanged
+    || day !== today || chosenStart !== null
+    || (billableOverride !== undefined && billableOverride !== (defaults?.isBillable ?? true))
+    || (rateDirty && rate !== (workTypeChanged ? '' : defaultRate ?? ''));
+  useUnsavedForm(typed);
   const showDayProblem = (asked || dayLeft) && dayProblem;
   const minutesProblem = lengthProblem ?? (asked && minutesMissing ? t('ticketTimeBilling.minutesMissing') : null);
   const startShown = isEarlier ? chosenStart ?? clockTimeOf(entrySpan(day, lengthProblem || minutesMissing ? 1 : mins).start) : '';
@@ -219,7 +232,8 @@ export default function TicketQuickTimeEntry({ ticketId: fixedTicketId, chooseTi
             }),
           }),
         errorFallback: t('ticketTimeBilling.toast.logFailed'),
-        successMessage: t('ticketTimeBilling.toast.logged'),
+        successMessage: (answer: { data?: { startedAt?: string } }) =>
+          savedMessage?.({ startedAt: answer.data?.startedAt ?? start.toISOString() }) ?? t('ticketTimeBilling.toast.logged'),
         parseSuccess: (data) => requireApiAnswer(data) as { data?: { startedAt?: string } },
         suppressErrorToast: outcome.suppressErrorToast,
       });
@@ -255,7 +269,8 @@ export default function TicketQuickTimeEntry({ ticketId: fixedTicketId, chooseTi
   return (
     <fieldset disabled={busy} className="min-w-0 space-y-1.5" data-testid={testIdPrefix}>
       {chooseTicket && (
-        <div>
+        // The search box is the only field in here.
+        <div onChange={(e) => setTicketSearch((e.target as HTMLInputElement).value)}>
           <span id={id('ticket-label')} className="block text-xs text-muted-foreground">{t('ticketTimeBilling.chooseTicket')}</span>
           <TicketChoice
             value={chosen}

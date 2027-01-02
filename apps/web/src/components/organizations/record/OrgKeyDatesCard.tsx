@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { CalendarClock, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { CreateKeyDateInput } from '@breeze/shared';
@@ -11,6 +11,8 @@ import {
   type KeyDateKind,
 } from '@/lib/api/orgKeyDates';
 import { formatDate } from '@/components/billing/shared/format';
+import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
+import { useListFocus } from '@/components/shared/list/useListFocus';
 import { ActionError, handleActionError } from '@/lib/runAction';
 import { runClientAction } from '@/lib/runClientAction';
 import { usePermissions } from '@/lib/permissions';
@@ -77,8 +79,8 @@ function toInput(form: FormState): CreateKeyDateInput {
 }
 
 const INPUT = 'w-full rounded-md border bg-background px-2 py-1.5 text-sm';
-const BUTTON = 'inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-accent disabled:opacity-60';
-const ICON_BUTTON = 'rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-60';
+const BUTTON = 'inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-accent disabled:opacity-60 aria-disabled:cursor-not-allowed aria-disabled:opacity-60';
+const ICON_BUTTON = 'rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground';
 
 /** `key_date` rows sort with contract ends by date; ties keep label order. */
 function byDate(a: KeyDate, b: KeyDate): number {
@@ -104,10 +106,15 @@ export default function OrgKeyDatesCard({ orgId, orgFetch }: { orgId: string; or
   const [editing, setEditing] = useState<'new' | string | null>(null);
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
-  const [armedDelete, setArmedDelete] = useState<string | null>(null);
-  const [deleting, setDeleting] = useState<string | null>(null);
+  /** The date the open question names. */
+  const [asked, setAsked] = useState<KeyDate | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const latest = useLatest<KeyDate[] | LoadFailure>();
   const formId = useId();
+  const cardRef = useRef<HTMLElement>(null);
+  const addRef = useRef<HTMLButtonElement>(null);
+  const firstFieldRef = useRef<HTMLInputElement>(null);
+  useListFocus(cardRef, t('keyDates.title'));
 
   const load = useCallback(async () => {
     const fallback = stableT('keyDates.errors.loadFailed');
@@ -131,20 +138,36 @@ export default function OrgKeyDatesCard({ orgId, orgFetch }: { orgId: string; or
     void load();
   }, [load]);
 
+  // The form stands apart from the button that opened it.
+  useEffect(() => {
+    if (editing !== null) firstFieldRef.current?.focus();
+  }, [editing]);
+
+  const named = (action: string, row: KeyDate) => t('settings:orgRecordControls.named', { action, name: row.label });
+
   const openAdd = () => {
+    if (editing === 'new') {
+      firstFieldRef.current?.focus();
+      return;
+    }
     setForm(EMPTY_FORM);
     setEditing('new');
-    setArmedDelete(null);
   };
   const openEdit = (row: KeyDate) => {
     setForm(formFrom(row));
     setEditing(row.id);
-    setArmedDelete(null);
   };
-  const close = () => setEditing(null);
+  /** Closes the form of `target`; another one can be open when a late answer comes. */
+  const close = (target: string) => {
+    // A row's form gives the focus to its row (`useListFocus`); the form of a new date has none.
+    if (target === 'new' && cardRef.current?.querySelector('[data-new-key-date]')?.contains(document.activeElement)) {
+      addRef.current?.focus();
+    }
+    setEditing((open) => (open === target ? null : open));
+  };
 
   const save = async () => {
-    if (editing === null) return;
+    if (editing === null || saving) return;
     const body = toInput(form);
     const target = editing;
     setSaving(true);
@@ -153,36 +176,44 @@ export default function OrgKeyDatesCard({ orgId, orgFetch }: { orgId: string; or
         () => (target === 'new' ? createKeyDate(orgFetch, orgId, body) : updateKeyDate(orgFetch, orgId, target, body)),
         { errorFallback: t('keyDates.errors.saveFailed'), successMessage: t('keyDates.toast.saved') },
       );
-      close();
-      await load();
     } catch (err) {
       handleActionError(err, t('keyDates.errors.saveFailed'));
+      return;
     } finally {
       setSaving(false);
     }
+    close(target);
+    await load();
   };
 
-  const remove = async (id: string) => {
-    setDeleting(id);
+  const remove = async ({ id }: KeyDate) => {
+    setDeleting(true);
     try {
       await runClientAction(() => deleteKeyDate(orgFetch, orgId, id), {
         errorFallback: t('keyDates.errors.saveFailed'),
         successMessage: t('keyDates.toast.deleted'),
       });
-      setArmedDelete(null);
-      await load();
     } catch (err) {
       handleActionError(err, t('keyDates.errors.saveFailed'));
+      return;
     } finally {
-      setDeleting(null);
+      setDeleting(false);
     }
+    setAsked(null);
+    // At once: until the list is read again the row would offer to delete it a second time.
+    setRows((shown) => (Array.isArray(shown) ? shown.filter((row) => row.id !== id) : shown));
+    await load();
   };
 
-  const canSave = form.label.trim() !== '' && /^\d{4}-\d{2}-\d{2}$/.test(form.date) && !saving;
+  const canSave = form.label.trim() !== '' && /^\d{4}-\d{2}-\d{2}$/.test(form.date);
+
+  const failure = rows !== null && !Array.isArray(rows) ? rows : null;
+  const editedRow = Array.isArray(rows) ? rows.find((row) => row.id === editing) : undefined;
 
   const renderForm = () => (
     <form
       data-testid="key-date-form"
+      aria-label={editedRow ? named(t('keyDates.edit'), editedRow) : t('keyDates.add')}
       className="space-y-2 border-b bg-muted/30 px-4 py-3"
       onSubmit={(e) => {
         e.preventDefault();
@@ -195,6 +226,7 @@ export default function OrgKeyDatesCard({ orgId, orgFetch }: { orgId: string; or
             {t('keyDates.label')}
           </label>
           <input
+            ref={firstFieldRef}
             id={`${formId}-label`}
             className={INPUT}
             value={form.label}
@@ -278,7 +310,7 @@ export default function OrgKeyDatesCard({ orgId, orgFetch }: { orgId: string; or
         />
       </div>
       <div className="flex justify-end gap-2">
-        <button type="button" className={BUTTON} onClick={close} disabled={saving}>
+        <button type="button" className={BUTTON} data-testid="key-date-form-cancel" onClick={() => { if (!saving && editing) close(editing); }} aria-disabled={saving || undefined}>
           {t('actions.cancel')}
         </button>
         <button
@@ -286,6 +318,7 @@ export default function OrgKeyDatesCard({ orgId, orgFetch }: { orgId: string; or
           data-testid="key-date-form-save"
           className={`${BUTTON} bg-primary text-primary-foreground hover:bg-primary/90`}
           disabled={!canSave}
+          aria-disabled={saving || undefined}
         >
           {t('actions.save')}
         </button>
@@ -294,7 +327,7 @@ export default function OrgKeyDatesCard({ orgId, orgFetch }: { orgId: string; or
   );
 
   return (
-    <section data-testid="org-key-dates" className="rounded-lg border bg-card">
+    <section ref={cardRef} data-testid="org-key-dates" className="rounded-lg border bg-card">
       <header className="flex items-center justify-between border-b px-4 py-2.5">
         <h2 className="flex items-center gap-1.5 text-sm font-semibold">
           <CalendarClock className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
@@ -302,11 +335,11 @@ export default function OrgKeyDatesCard({ orgId, orgFetch }: { orgId: string; or
         </h2>
         {canWrite && (
           <button
+            ref={addRef}
             type="button"
             data-testid="key-date-add"
             className={BUTTON}
             onClick={openAdd}
-            disabled={editing === 'new'}
           >
             <Plus className="h-3.5 w-3.5" aria-hidden="true" />
             {t('keyDates.add')}
@@ -314,16 +347,19 @@ export default function OrgKeyDatesCard({ orgId, orgFetch }: { orgId: string; or
         )}
       </header>
 
-      {editing === 'new' && renderForm()}
+      {editing === 'new' && <div data-new-key-date>{renderForm()}</div>}
+
+      {/* There before its text, so that the error is read out. */}
+      <div role="alert">
+        {failure && <p className="px-4 py-4 text-sm text-destructive" data-testid="org-key-dates-error">{failure.message}</p>}
+      </div>
 
       {rows === null ? (
         <div className="space-y-2 px-4 py-3">
           <div className="h-3 w-3/4 animate-pulse rounded bg-muted" />
           <div className="h-3 w-1/2 animate-pulse rounded bg-muted" />
         </div>
-      ) : !Array.isArray(rows) ? (
-        <p className="px-4 py-4 text-sm text-destructive" data-testid="org-key-dates-error">{rows.message}</p>
-      ) : rows.length === 0 ? (
+      ) : !Array.isArray(rows) ? null : rows.length === 0 ? (
         <p className="px-4 py-4 text-sm text-muted-foreground">{t('keyDates.empty')}</p>
       ) : (
         <ul className="divide-y">
@@ -331,14 +367,19 @@ export default function OrgKeyDatesCard({ orgId, orgFetch }: { orgId: string; or
             const isContract = row.source === 'contract_end';
             if (!isContract && editing === row.id) {
               return (
-                <li key={row.id} data-testid={`key-date-row-${row.id}`}>
+                <li key={row.id} data-testid={`key-date-row-${row.id}`} data-focus-row={row.id}>
                   {renderForm()}
                 </li>
               );
             }
-            const armed = armedDelete === row.id;
             return (
-              <li key={row.id} data-testid={`key-date-row-${row.id}`} className="flex items-start justify-between gap-3 px-4 py-2.5 text-sm">
+              <li
+                key={row.id}
+                data-testid={`key-date-row-${row.id}`}
+                // Only a row with buttons can take the focus of one that left.
+                data-focus-row={isContract ? undefined : row.id}
+                className="flex items-start justify-between gap-3 px-4 py-2.5 text-sm"
+              >
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="truncate font-medium">{row.label}</span>
@@ -364,60 +405,45 @@ export default function OrgKeyDatesCard({ orgId, orgFetch }: { orgId: string; or
                 </div>
                 {canWrite && !isContract && (
                   <div className="flex shrink-0 items-center gap-1">
-                    {armed ? (
-                      <>
-                        <span className="text-xs text-muted-foreground">
-                          {t('confirm.deleteKeyDate', { label: row.label })}
-                        </span>
-                        <button
-                          type="button"
-                          data-testid={`key-date-delete-confirm-${row.id}`}
-                          className={`${BUTTON} border-destructive text-destructive`}
-                          disabled={deleting === row.id}
-                          onClick={() => void remove(row.id)}
-                        >
-                          {t('keyDates.delete')}
-                        </button>
-                        <button
-                          type="button"
-                          data-testid={`key-date-delete-cancel-${row.id}`}
-                          className={BUTTON}
-                          disabled={deleting === row.id}
-                          onClick={() => setArmedDelete(null)}
-                        >
-                          {t('actions.cancel')}
-                        </button>
-                      </>
-                    ) : (
-                      <>
-                        <button
-                          type="button"
-                          data-testid={`key-date-edit-${row.id}`}
-                          className={ICON_BUTTON}
-                          aria-label={t('keyDates.edit')}
-                          title={t('keyDates.edit')}
-                          onClick={() => openEdit(row)}
-                        >
-                          <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                        </button>
-                        <button
-                          type="button"
-                          data-testid={`key-date-delete-${row.id}`}
-                          className={ICON_BUTTON}
-                          aria-label={t('keyDates.delete')}
-                          title={t('keyDates.delete')}
-                          onClick={() => setArmedDelete(row.id)}
-                        >
-                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                        </button>
-                      </>
-                    )}
+                    <button
+                      type="button"
+                      data-testid={`key-date-edit-${row.id}`}
+                      className={ICON_BUTTON}
+                      aria-label={named(t('keyDates.edit'), row)}
+                      title={t('keyDates.edit')}
+                      onClick={() => openEdit(row)}
+                    >
+                      <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      data-testid={`key-date-delete-${row.id}`}
+                      className={ICON_BUTTON}
+                      aria-label={named(t('keyDates.delete'), row)}
+                      title={t('keyDates.delete')}
+                      onClick={() => setAsked(row)}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
                   </div>
                 )}
               </li>
             );
           })}
         </ul>
+      )}
+
+      {asked && (
+        <ConfirmDialog
+          open
+          onClose={() => setAsked(null)}
+          onConfirm={() => void remove(asked)}
+          isLoading={deleting}
+          title={t('settings:orgRecordControls.deleteKeyDateTitle')}
+          message={t('confirm.deleteKeyDate', { label: asked.label })}
+          confirmLabel={t('keyDates.delete')}
+          confirmTestId={`key-date-delete-confirm-${asked.id}`}
+        />
       )}
     </section>
   );

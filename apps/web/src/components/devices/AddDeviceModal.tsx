@@ -3,7 +3,9 @@ import { Download, Copy, Loader2, Check, Link } from "lucide-react";
 import { Dialog } from "../shared/Dialog";
 import { showToast } from "../shared/Toast";
 import { fetchWithAuth, useAuthStore } from "../../stores/auth";
-import { useOrgStore } from "../../stores/orgStore";
+import AddDeviceArrivals from "./AddDeviceArrivals";
+import { useAddDeviceTarget } from "./useAddDeviceTarget";
+import type { DeviceLiveSource } from "./list/DeviceListView";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import {
   fallbackInstallerFilename,
@@ -11,6 +13,7 @@ import {
 } from "@/lib/downloadFilename";
 import { buildInstallCommands } from "@/lib/installCommands";
 import { navigateTo } from "@/lib/navigation";
+import { dispatchTrustDenied, isTrustDenial } from "@/lib/trustProbation";
 import {
   currentRememberEpoch,
   forgetEnrollmentArtifact,
@@ -83,6 +86,22 @@ function extractApiError(body: unknown): string {
   const zodIssue = issues?.[0]?.message;
   if (typeof zodIssue === "string" && zodIssue) return zodIssue;
   return "";
+}
+
+/**
+ * The sentence for a refusal because the partner is not verified yet or is
+ * under review; null for any other body. Also opens the page's own notice
+ * (what is missing, request a review), which stands behind this window.
+ */
+function trustDenialMessage(body: unknown): string | null {
+  if (!isTrustDenial(body)) return null;
+  const why =
+    body.error === "TRUST_RESTRICTED"
+      ? i18n.t("devices:addDeviceModal.trustRestricted")
+      : i18n.t("devices:addDeviceModal.trustProbation");
+  return dispatchTrustDenied(body)
+    ? `${why} ${i18n.t("devices:addDeviceModal.trustSeeNotice")}`
+    : why;
 }
 
 /**
@@ -177,12 +196,15 @@ interface AddDeviceModalProps {
   onClose: () => void;
   /** The site to select when the dialog opens (a site record's Add device); the first site when absent or not in the organization. */
   initialSiteId?: string | null;
+  /** The page's device events; the window names the devices that enroll while it is open. */
+  liveEvents?: DeviceLiveSource;
 }
 
 export default function AddDeviceModal({
   isOpen,
   onClose,
   initialSiteId,
+  liveEvents,
 }: AddDeviceModalProps) {
   const { t } = useTranslation("devices");
   const userOS = detectUserOS();
@@ -202,18 +224,15 @@ export default function AddDeviceModal({
   // modal has to distinguish "still loading", "load failed", and "genuinely no
   // sites" — otherwise a failed fetch looks identical to an unconfigured org and
   // nudges the user to create a duplicate site.
+  const target = useAddDeviceTarget(isOpen);
   const {
-    currentOrgId,
-    sites,
-    fetchSites,
-    isLoading: sitesLoading,
-    error: sitesError,
+    orgId: targetOrgId,
+    sites: orgSites,
+    loading: sitesLoading,
+    failed: sitesError,
     enrollmentDefaults,
-  } = useOrgStore();
-  const orgSites = useMemo(
-    () => sites.filter((s) => s.orgId === currentOrgId),
-    [sites, currentOrgId],
-  );
+    orgIdOverride,
+  } = target;
 
   // The partner/org enrollment defaults ride along on the sites response
   // (#2776); until that resolves — or if the API soft-failed the settings read
@@ -248,12 +267,6 @@ export default function AddDeviceModal({
     ENROLLMENT_TTL_I18N_KEYS[minutes]
       ? t(/* i18n-dynamic */ ENROLLMENT_TTL_I18N_KEYS[minutes])
       : t("addDeviceModal.expiryMinutes", { count: minutes });
-
-  // Sites are fetched lazily now that the org switcher no longer preloads
-  // them; make sure the site picker has data when the modal opens.
-  useEffect(() => {
-    if (isOpen && currentOrgId && sites.length === 0) void fetchSites();
-  }, [isOpen, currentOrgId, sites.length, fetchSites]);
 
   // Tab state
   const [activeTab, setActiveTab] = useState<"installer" | "cli">(
@@ -379,9 +392,8 @@ export default function AddDeviceModal({
       setSelectedSiteId("");
       return;
     }
-    if (orgSites.length > 0) {
-      setSelectedSiteId((orgSites.find((site) => site.id === initialSiteId) ?? orgSites[0]).id);
-    }
+    // No sites (another organization's are being read): no site of the former one stays selected.
+    setSelectedSiteId((orgSites.find((site) => site.id === initialSiteId) ?? orgSites[0])?.id ?? "");
   }, [isOpen, orgSites, initialSiteId]);
 
   // Reset state when modal opens
@@ -451,12 +463,14 @@ export default function AddDeviceModal({
   // a screen that is gone, so it neither displays nor stores anything (#10923).
   const cliDisplayGeneration = useRef(0);
   const linkDisplayGeneration = useRef(0);
+  const downloadDisplayGeneration = useRef(0);
   // An unmounted modal (sign-out navigates away) shows nothing: anything still
   // in flight resolves into a screen that is gone.
   useEffect(
     () => () => {
       cliDisplayGeneration.current += 1;
       linkDisplayGeneration.current += 1;
+      downloadDisplayGeneration.current += 1;
     },
     [],
   );
@@ -487,10 +501,13 @@ export default function AddDeviceModal({
   useEffect(() => {
     const cliGeneration = ++cliDisplayGeneration.current;
     const linkGeneration = ++linkDisplayGeneration.current;
+    downloadDisplayGeneration.current += 1;
     if (!isOpen) return;
 
     setTokenError(undefined);
     setLinkError(undefined);
+    setDownloadError(undefined);
+    setDownloadSuccess(false);
     clearCliToken();
     clearLink();
     if (!userId || !selectedSiteId) return;
@@ -590,6 +607,8 @@ export default function AddDeviceModal({
         // validator `{}` and ttlMinutes is silently dropped (#2777).
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ count, ttlMinutes, siteId }),
+        // Under "All organizations" nothing else names the organization.
+        ...(orgIdOverride ? { orgIdOverride } : {}),
       });
 
       if (!response.ok) {
@@ -607,7 +626,8 @@ export default function AddDeviceModal({
           ) {
             errorMessage = "MFA_REQUIRED";
           } else {
-            errorMessage = rawMessage || errorMessage;
+            errorMessage =
+              trustDenialMessage(errorData) || rawMessage || errorMessage;
           }
         } catch {
           if (response.status === 404) {
@@ -671,7 +691,7 @@ export default function AddDeviceModal({
       setTokenLoading(false);
       cliFetchInFlight.current = false;
     }
-  }, [userId, clearCliToken]);
+  }, [userId, clearCliToken, orgIdOverride]);
 
   // Re-mint the CLI token, e.g. after the operator bumps the device count or
   // wants a fresh one mid-session (#1108).
@@ -693,7 +713,7 @@ export default function AddDeviceModal({
     const keyRes = await fetchWithAuth("/enrollment-keys/add-device-parent", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ siteId: selectedSiteId, orgId: currentOrgId }),
+      body: JSON.stringify({ siteId: selectedSiteId, orgId: targetOrgId }),
     });
     if (!keyRes.ok) {
       const body = await keyRes
@@ -704,7 +724,7 @@ export default function AddDeviceModal({
         return { error: "MFA_REQUIRED" };
       }
       return {
-        error: rawMessage || `Failed to create enrollment key (${keyRes.status})`,
+        error: trustDenialMessage(body) || rawMessage || `Failed to create enrollment key (${keyRes.status})`,
       };
     }
     const data = (await keyRes.json()) as { id: string; reused?: boolean };
@@ -768,20 +788,38 @@ export default function AddDeviceModal({
   // are both enrollment keys bound to ONE site, so they read the same
   // `selectedSiteId`. `siteNotice` covers loading / load-failed / no-sites.
   const siteNotice =
-    orgSites.length === 0 && sitesLoading ? (
+    target.asks && !targetOrgId ? (
+      <p className="rounded-md border p-4 text-sm text-muted-foreground">
+        {t("addDeviceModal.chooseOrganizationFirst")}
+      </p>
+    ) : orgSites.length === 0 && sitesLoading ? (
       <div className="rounded-md border p-4 text-sm text-muted-foreground">
         {t("addDeviceModal.sitesLoading")}
       </div>
-    ) : orgSites.length === 0 && sitesError ? (
+    ) : orgSites.length === 0 && (sitesError || target.organizationsFailed) ? (
       <div className="rounded-md border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive">
-        {t("addDeviceModal.sitesLoadFailed")}{" "}
-        <button
-          type="button"
-          onClick={() => void fetchSites()}
-          className="font-medium underline hover:no-underline"
+        {target.organizationsFailed
+          ? t("addDeviceModal.organizationsLoadFailed")
+          : t("addDeviceModal.sitesLoadFailed")}{" "}
+        {target.retry && (
+          <button
+            type="button"
+            onClick={target.retry}
+            className="font-medium underline hover:no-underline"
+          >
+            {t("addDeviceModal.retrySites")}
+          </button>
+        )}
+      </div>
+    ) : target.noOrganizations ? (
+      <div className="rounded-md border p-4 text-sm text-muted-foreground">
+        {t("addDeviceModal.noOrganizations")}{" "}
+        <a
+          href="/organizations"
+          className="font-medium text-foreground underline hover:no-underline"
         >
-          {t("addDeviceModal.retrySites")}
-        </button>
+          {t("addDeviceModal.openOrganizations")}
+        </a>
       </div>
     ) : orgSites.length === 0 ? (
       <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-700">
@@ -808,6 +846,10 @@ export default function AddDeviceModal({
       forgetSiteEnrollmentArtifacts(userId, selectedSiteId);
     }
     setSelectedSiteId(siteId);
+  };
+  const handleOrgChange = (orgId: string) => {
+    handleSiteChange("");
+    target.pickOrg(orgId);
   };
 
   const renderSiteSelect = (id: string) => (
@@ -841,6 +883,11 @@ export default function AddDeviceModal({
   // --- Installer download ---
   const handleDownload = async () => {
     if (downloading || !selectedSiteId) return;
+    const generation = ++downloadDisplayGeneration.current;
+    const isShown = () => generation === downloadDisplayGeneration.current;
+    const showDownloadError = (message: string) => {
+      if (isShown()) setDownloadError(message);
+    };
     setDownloading(true);
     setDownloadError(undefined);
     setDownloadSuccess(false);
@@ -860,7 +907,7 @@ export default function AddDeviceModal({
       // enforced enrollment budget, not a label.
       const parent = await getAddDeviceParent();
       if ("error" in parent) {
-        setDownloadError(parent.error);
+        showDownloadError(parent.error);
         return;
       }
       if (!parent.reused) freshParentKeyId = parent.id;
@@ -882,8 +929,10 @@ export default function AddDeviceModal({
         const body = await dlRes
           .json()
           .catch(() => ({ error: t("addDeviceModal.downloadFailed") }));
-        setDownloadError(
-          extractApiError(body) || `Download failed (${dlRes.status})`,
+        showDownloadError(
+          trustDenialMessage(body) ||
+            extractApiError(body) ||
+            `Download failed (${dlRes.status})`,
         );
         return;
       }
@@ -903,17 +952,17 @@ export default function AddDeviceModal({
       document.body.removeChild(a);
       setTimeout(() => URL.revokeObjectURL(url), 60_000);
 
-      setDownloadSuccess(true);
+      if (isShown()) setDownloadSuccess(true);
     } catch (err) {
       if (freshParentKeyId && !downloadProduced) void discardMintedKey(freshParentKeyId);
       if (err instanceof DOMException && err.name === "AbortError") {
-        setDownloadError(
+        showDownloadError(
           "Download timed out. Please check your connection and try again.",
         );
       } else {
         const message =
           err instanceof Error ? err.message : t("addDeviceModal.unknownError");
-        setDownloadError(`Failed to download installer: ${message}`);
+        showDownloadError(`Failed to download installer: ${message}`);
       }
     } finally {
       setDownloading(false);
@@ -967,7 +1016,8 @@ export default function AddDeviceModal({
           .json()
           .catch(() => ({ error: t("addDeviceModal.failedToGenerateLink") }));
         showLinkError(
-          extractApiError(body) ||
+          trustDenialMessage(body) ||
+            extractApiError(body) ||
             `Failed to generate link (${linkRes.status})`,
         );
         return;
@@ -1069,11 +1119,15 @@ export default function AddDeviceModal({
     }
   };
 
+  const title = target.orgName
+    ? t("addDeviceModal.addNewDeviceTo", { organization: target.orgName })
+    : t("addDeviceModal.addNewDevice");
+
   return (
     <Dialog
       open={isOpen}
       onClose={onClose}
-      title={t("addDeviceModal.addNewDevice")}
+      title={title}
       maxWidth="2xl"
       // D14: the CLI > Windows tab makes this panel taller than a common
       // 1280x900 viewport, which pushes the Done button below the fold when
@@ -1082,9 +1136,35 @@ export default function AddDeviceModal({
       alignTop
     >
       <div className="p-6">
-        <h2 className="text-lg font-semibold mb-4">
-          {t("addDeviceModal.addNewDevice")}
-        </h2>
+        <h2 className="text-lg font-semibold mb-4 break-words">{title}</h2>
+
+        {/* Under "All organizations": whose device it is comes first. */}
+        {target.asks && (
+          <div className="mb-4">
+            <label
+              htmlFor="add-device-org"
+              className="block text-sm font-medium mb-1.5"
+            >
+              {t("common:labels.organization")}
+            </label>
+            <select
+              id="add-device-org"
+              data-testid="add-device-org"
+              value={targetOrgId ?? ""}
+              onChange={(e) => handleOrgChange(e.target.value)}
+              className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+            >
+              <option value="" disabled>
+                {t("addDeviceModal.selectOrganization")}
+              </option>
+              {target.options.map((org) => (
+                <option key={org.id} value={org.id}>
+                  {org.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
 
         {/* Tab bar */}
         <div className="flex gap-1 mb-6 border-b">
@@ -1505,6 +1585,8 @@ export default function AddDeviceModal({
                           min={1}
                           max={1000}
                           value={cliDeviceCount}
+                          // Until the site is known its defaults may still replace the number.
+                          disabled={!selectedSiteId}
                           onChange={(e) =>
                             setCliDeviceCount(
                               Math.min(
@@ -1513,7 +1595,7 @@ export default function AddDeviceModal({
                               ),
                             )
                           }
-                          className="w-24 rounded-md border bg-background px-2 py-1 text-sm"
+                          className="w-24 rounded-md border bg-background px-2 py-1 text-sm disabled:opacity-50"
                         />
                       </div>
                       <div>
@@ -1527,11 +1609,12 @@ export default function AddDeviceModal({
                           id="cli-link-ttl"
                           data-testid="cli-link-ttl"
                           value={cliTtlMinutes}
+                          disabled={!selectedSiteId}
                           onChange={(e) => {
                             const n = Number(e.target.value);
                             if (Number.isFinite(n)) setCliTtlMinutes(n);
                           }}
-                          className="rounded-md border bg-background px-2 py-1 text-sm"
+                          className="rounded-md border bg-background px-2 py-1 text-sm disabled:opacity-50"
                         >
                           {cliTtlOptions.map((minutes) => (
                             <option key={minutes} value={minutes}>
@@ -1693,6 +1776,19 @@ export default function AddDeviceModal({
             </div>
           </div>
         )}
+
+        <AddDeviceArrivals
+          liveEvents={liveEvents}
+          orgId={targetOrgId}
+          siteId={selectedSiteId}
+          installing={[
+            onboardingToken,
+            generatedLink,
+            downloadSuccess ? "download" : "",
+          ]
+            .filter(Boolean)
+            .join(" ")}
+        />
 
         {/* Footer */}
         <div className="mt-6 flex items-start justify-between gap-4">

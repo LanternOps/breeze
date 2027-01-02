@@ -4,6 +4,7 @@ import DeviceInfoTab from '../DeviceInfoTab';
 import { fetchWithAuth } from '../../../stores/auth';
 import { view } from './fixtures';
 vi.mock('../../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
+vi.mock('../../../lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
 it('places Time between Operating System and Hardware Summary', async () => {
   vi.mocked(fetchWithAuth).mockImplementation(async (input) => {
     const path = String(input);

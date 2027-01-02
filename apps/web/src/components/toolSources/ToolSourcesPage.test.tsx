@@ -37,6 +37,7 @@ vi.mock('../../hooks/useDefaultOwnerScope', () => ({
 
 import { ActionError } from '@/lib/runAction';
 import ToolSourcesPage from './ToolSourcesPage';
+import { leavingAsks } from '@/__tests__/leavingAsks';
 
 function source(overrides: Record<string, unknown> = {}) {
   return {
@@ -457,7 +458,8 @@ describe('ToolSourcesPage', () => {
 
   it('creating a source navigates to its detail page, where discovery becomes visible', async () => {
     const user = userEvent.setup();
-    const assign = vi.fn();
+    const asked: boolean[] = [];
+    const assign = vi.fn((_to: string) => { asked.push(leavingAsks()); });
     const real = Object.getOwnPropertyDescriptor(window, 'location')!;
     onTestFinished(() => { Object.defineProperty(window, 'location', real); });
     Object.defineProperty(window, 'location', {
@@ -471,9 +473,11 @@ describe('ToolSourcesPage', () => {
 
     await user.type(screen.getByTestId('tool-source-name'), 'Hudu');
     await user.type(screen.getByTestId('tool-source-endpoint'), 'https://hudu.example.test/mcp');
+    expect(leavingAsks()).toBe(true);
     await user.click(screen.getByTestId('tool-source-submit'));
 
     await waitFor(() => expect(assign).toHaveBeenCalledWith('/settings/tool-sources/s-new'));
+    expect(asked).toEqual([false]);
   });
 });
 

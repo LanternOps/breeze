@@ -182,8 +182,8 @@ type DeviceDetailsProps = {
   workingOrgId?: string | null;
   /** Switch the working org to this device's org and stay on the record. */
   onSwitchToDeviceOrg?: () => void;
-  /** A field was saved in the Details tab; the page refetches the device in
-   *  place so the header reflects it. */
+  /** A field was saved in the Details tab, or the device's quarantine was decided;
+   *  the page refetches the device in place so the header reflects it. */
   onDeviceUpdated?: () => void;
   /** Mounts the shared layout with the page's own source. Without it the device is drawn as it was given. */
   renderRecord?: (layout: DeviceRecordLayout) => JSX.Element;
@@ -1121,6 +1121,7 @@ export default function DeviceDetails({
   const header = useDeviceHeader(device, {
     scopeMismatch,
     onSwitchToDeviceOrg,
+    onDeviceChanged: onDeviceUpdated,
     identityStrip: (
       <DeviceHeaderFacts
         device={device}

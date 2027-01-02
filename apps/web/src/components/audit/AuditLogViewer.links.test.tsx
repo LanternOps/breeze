@@ -1,9 +1,9 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 import AuditLogViewer from './AuditLogViewer';
 import { fetchWithAuth } from '../../stores/auth';
-import { tableScreen } from '../history/tableScreen.testUtils';
+import { tableScreen } from '../shared/history/tableScreen.testUtils';
 
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
@@ -32,15 +32,27 @@ const entry = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
+/** The ids of the people on Settings, Users, as `GET /users` gives them; null: it cannot be read. */
+let listedUsers: string[] | null;
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+const users = () => (listedUsers ? json({ data: listedUsers.map((id) => ({ id })) }) : json({ error: 'no' }, 500));
+
 async function renderSearch(row: unknown) {
-  vi.mocked(fetchWithAuth).mockImplementation(async () =>
-    new Response(JSON.stringify({ data: [row], pagination: { total: 1, totalPages: 1 } }), { status: 200 }));
+  vi.mocked(fetchWithAuth).mockImplementation(async (url) =>
+    url === '/users' ? users() : json({ data: [row], pagination: { total: 1, totalPages: 1 } }));
   render(<AuditLogViewer orgId="org-record-1" />);
   await tableScreen.findByText('Dana Reed');
+  // The list of users is read after the entries.
+  await act(async () => {});
 }
+const details = async () => {
+  fireEvent.click(tableScreen.getByRole('button', { name: 'View details' }));
+  return within(await screen.findByRole('dialog'));
+};
 
 beforeEach(() => {
   scope = 'partner';
+  listedUsers = [USER];
   allowed.clear();
   for (const grant of ['users:read', 'devices:read']) allowed.add(grant);
 });
@@ -49,19 +61,19 @@ describe('AuditLogViewer — links', () => {
   it('links the same names in the list and after a search', async () => {
     // Both answers as the server gives them: the list has text for the details, and the type a second time.
     const listed = { ...entry(), resourceType: 'device', details: '{}', changes: { before: {}, after: {} } };
-    vi.mocked(fetchWithAuth).mockImplementation(async (url) => new Response(JSON.stringify(String(url).startsWith('/audit-logs/search')
+    vi.mocked(fetchWithAuth).mockImplementation(async (url) => url === '/users' ? users() : new Response(JSON.stringify(String(url).startsWith('/audit-logs/search')
       ? { data: [entry()], pagination: { total: 1 } }
       : { entries: [listed], pagination: { total: 1 } }), { status: 200 }));
     const links = () => tableScreen.getAllByRole('link').map((link) => [link.textContent, link.getAttribute('href')]);
     const expected = [['Dana Reed', `/settings/users#${USER}`], ['edge-01', `/devices/${DEVICE}`]];
 
     render(<AuditLogViewer orgId="org-record-1" />);
-    await tableScreen.findByText('Dana Reed');
+    await tableScreen.findByRole('link', { name: 'Dana Reed' });
     expect(links()).toEqual(expected);
 
     fireEvent.click(screen.getByRole('button', { name: /^Filters/ }));
     fireEvent.click(screen.getByRole('button', { name: 'search' }));
-    await waitFor(() => expect(vi.mocked(fetchWithAuth).mock.calls.at(-1)![0]).toMatch(/^\/audit-logs\/search\?/));
+    await waitFor(() => expect(vi.mocked(fetchWithAuth).mock.calls.map(([url]) => url)).toContainEqual(expect.stringMatching(/^\/audit-logs\/search\?/)));
     await waitFor(() => expect(screen.getByTestId('audit-list')).toHaveAttribute('aria-busy', 'false'));
     expect(links()).toEqual(expected);
   });
@@ -139,5 +151,47 @@ describe('AuditLogViewer — links', () => {
     await renderSearch(entry(over));
     await waitFor(() => expect(tableScreen.getByText(name)).toBeInTheDocument());
     expect(screen.queryByRole('link', { name })).toBeNull();
+  });
+});
+
+describe('AuditLogViewer — a person who is not on Settings, Users', () => {
+  it.each([
+    ['belongs to another organization or was removed', () => { listedUsers = [DEVICE]; }],
+    ['cannot be looked up', () => { listedUsers = null; }],
+  ])('who %s is text, in the list and in the details', async (_why, arrange) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    arrange();
+    await renderSearch(entry());
+    expect(vi.mocked(fetchWithAuth)).toHaveBeenCalledWith('/users');
+    expect(tableScreen.getByText('Dana Reed')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Dana Reed' })).toBeNull();
+    const dialog = await details();
+    expect(dialog.getByText('Dana Reed')).toBeInTheDocument();
+    expect(dialog.queryByRole('link', { name: 'Dana Reed' })).toBeNull();
+  });
+});
+
+describe('the details of an entry — links', () => {
+  it('open the same pages as the list', async () => {
+    await renderSearch(entry());
+    const dialog = await details();
+    expect(dialog.getByRole('link', { name: 'Dana Reed' })).toHaveAttribute('href', `/settings/users#${USER}`);
+    expect(dialog.getByRole('link', { name: 'edge-01' })).toHaveAttribute('href', `/devices/${DEVICE}`);
+  });
+
+  it.each([
+    ['was deleted', { action: 'device.delete' }],
+    ['has no page', { resource: { type: 'device_command', id: DEVICE, name: 'edge-01' } }],
+  ])('leave the name of an object that %s as text', async (_what, over) => {
+    await renderSearch(entry(over));
+    const dialog = await details();
+    expect(dialog.getByTestId('audit-detail-resource')).toHaveTextContent('Resource: edge-01');
+    expect(dialog.queryByRole('link', { name: 'edge-01' })).toBeNull();
+  });
+
+  it('leave an object that the person may not open, and an agent, as text', async () => {
+    allowed.delete('devices:read');
+    await renderSearch(entry({ user: { id: USER, name: 'Dana Reed', email: '', role: 'agent' } }));
+    expect((await details()).queryByRole('link')).toBeNull();
   });
 });

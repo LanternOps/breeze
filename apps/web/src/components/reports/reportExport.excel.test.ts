@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { i18n, loadLocale } from '@/lib/i18n';
 
 /**
  * #9956 — the browser "Excel" export used to save tab-separated text as
@@ -47,5 +48,22 @@ describe('exportReport — Excel format', () => {
       exportReport([], { format: 'excel', reportType: 'device_inventory', timezone: 'UTC' }),
     ).rejects.toThrow('No data to export');
     expect(downloadBlobMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('an export that is refused, in another language', () => {
+  beforeEach(async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+  });
+  afterEach(async () => { await i18n.changeLanguage('en'); });
+
+  it.each(['csv', 'excel'] as const)('says in that language that there is nothing for %s', async (format) => {
+    await expect(exportReport([], { format, reportType: 'device_inventory', timezone: 'UTC' })).rejects.toThrow('Keine Daten zum Exportieren');
+  });
+
+  it('says in that language that the breaches are missing', async () => {
+    await expect(exportReport([{ a: 1 }], { format: 'excel', reportType: 'ticket_sla_performance', timezone: 'UTC' }))
+      .rejects.toThrow(/Zusammenfassung.*SLA-Verstöße/);
   });
 });

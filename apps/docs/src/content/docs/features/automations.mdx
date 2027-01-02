@@ -65,19 +65,19 @@ An event Job runs only when the device of the event is in the Job's [device targ
 
 <Steps>
 
-1. **Open the Jobs page.** Click **Fleet → Automations** in the left menu, then the **Jobs** tab if Flows opens first. Click **New Automation** in the top-right corner. This opens the Job form even while Flows is enabled.
+1. **Open the Jobs page.** Click **Fleet → Automations** in the left menu, then the **Jobs** tab if Flows opens first. Click **New job** in the top-right corner. You need the `automations:write` permission to see it. This opens the Job form even while Flows is enabled.
 
 2. **Enter a name and description.** Give the automation a descriptive name (e.g., "Daily maintenance check") and an optional description explaining its purpose.
 
-3. **Choose an owner scope (partner users only).** If you have partner-wide access, choose **This organization only** (the default) or **All organizations (partner-wide automation)**. This choice is only available when creating the automation -- it can't be changed afterward.
+3. **Choose an owner scope (partner users only).** If you have partner-wide access, choose under **Scope**. With one organization selected in the header, the choices are **This organization only** (the default) and **All organizations (partner-wide job)**. With **All organizations** selected in the header, the partner-wide choice is the default; to make a job for one customer, choose **One organization** and then the organization. This choice is only available when creating the automation -- it can't be changed afterward.
 
 4. **Choose a trigger type.** Select one of the four trigger cards:
    - **Schedule** -- runs on a recurring cron schedule. Use the cron expression field or click a quick preset (Every 15 min, Every hour, Daily 9 AM, Weekdays 9 AM, Weekly Sunday). A plain-language description of the schedule appears below the field.
-   - **Event** -- runs when a platform event occurs. Select the event type from the dropdown (Device Online, Device Offline, Device enrolled, Alert Triggered, Alert Resolved, Script Completed, Script Failed, Policy Violation).
-   - **Webhook** -- runs when an external system sends an HTTP POST to the automation's generated URL. After saving, the webhook URL appears and can be copied with one click. Optionally set a webhook secret for authentication.
+   - **Event** -- runs when a platform event occurs. Select the event type from the dropdown (Device Online, Device Offline, Device enrolled, Alert Triggered, Alert Resolved, Script Completed, Script Failed, Policy Violation, and the Huntress and SentinelOne events). For **Alert Triggered** you can also limit the automation with the **Severities** and **Monitor kinds** checkboxes.
+   - **Webhook** -- runs when an external system sends an HTTP POST to the automation's generated URL. After saving, the webhook URL appears and can be copied with one click. Enter a webhook secret: the save is refused without one. Keep a copy, because Breeze does not show it again.
    - **Manual** -- runs only when you trigger it from the UI or API.
 
-5. **Configure device targeting (optional).** Expand the **Device Targeting** section to filter which devices the automation applies to. Use **Simple** mode to add conditions (Site is, Group is not, OS contains, Tag is) or switch to **Advanced** mode for the full filter builder with live device preview. The target applies to every trigger type; for event triggers, see [Event triggers and device targeting](#event-triggers-and-device-targeting).
+5. **Configure device targeting (optional).** Use the **Device Targeting (Optional)** section to filter which devices the automation applies to. Use **Simple** mode to add conditions on **Site**, **Group**, **Operating System** or **Tag** (**Is**, **Is not**, **Contains**, **Does not contain**), or switch to **Advanced** mode to choose **All Devices**, **Device Groups** or **Advanced Filter**. The target applies to every trigger type; for event triggers, see [Event triggers and device targeting](#event-triggers-and-device-targeting).
 
 6. **Add actions.** Under **Actions**, click **Add Action** and choose the action type:
    - **Run Script** -- select a script from the library.
@@ -95,7 +95,7 @@ An event Job runs only when the device of the event is in the Job's [device targ
 
    Only an action that cannot be started or sent counts as failed; one skipped for an offline device set to Skip, a maintenance window, an unsupported system or an already current version does not, and what an action does on the device afterwards stops nothing and notifies nobody. After an offline device set to Skip, the remaining actions run on that device only with **Continue**.
 
-8. **Save.** Click **Create Automation** to save and enable the automation.
+8. **Save.** Click **Create job** to save and enable the automation. Creating, editing, deleting and running an automation also needs MFA on your session.
 
 </Steps>
 
@@ -105,7 +105,7 @@ An event Job runs only when the device of the event is in the Job's [device targ
 
 Instead of recreating the same automation in every customer organization, a partner-scoped user with access to all organizations can create one automation that fires across every org the partner manages -- for example, "on device offline, run a diagnostic script" applied fleet-wide instead of per org.
 
-- Ownership is chosen at creation time (**This organization only** vs **All organizations (partner-wide automation)**) and can't be changed afterward. To move an automation between an org and partner-wide, delete and recreate it.
+- Ownership is chosen at creation time (one organization vs **All organizations (partner-wide job)**) and can't be changed afterward. To move an automation between an org and partner-wide, delete and recreate it.
 - **Event triggers fan out**: an event (e.g. `device.offline`, `alert.triggered`) occurring in any member organization matches the partner's partner-wide automations, in addition to that org's own automations.
 - Any alert, deployment, or notification an automation's actions create always belongs to the **target device's own organization**, not the partner -- so `create_alert`, `deploy_software`, and `send_notification` actions stay correctly scoped even when the triggering automation is partner-wide.
 - Partner-wide automations show a **Partner-wide** badge in the automations list. Updating, deleting, or manually triggering one requires the same partner-wide management access as creating it.
@@ -167,12 +167,12 @@ An automation can target saved [device groups](/features/device-groups/). In **D
 
 ## Managing Automations
 
-The Automations list page displays all automations in a table with columns for name, trigger type, last run time, and an enabled toggle. With **All organizations** selected, it also names the organization of each automation. Partner-wide automations show a **Partner-wide** badge next to their name. Changing or starting an automation needs the `automations:write` permission, and for a partner-wide one also access to every organization.
+The **Jobs** page shows all automations in a table with the columns **Name**, **Trigger**, **Last Run**, **Enabled** and, while Flows is enabled, **Move to Flows**. The tabs **All**, **Scheduled**, **On demand**, **Webhooks** and **Alert workflows** narrow the list. With **All organizations** selected, it also names the organization of each automation. Partner-wide automations show a **Partner-wide** badge next to their name. Changing or starting an automation needs the `automations:write` permission and MFA, and for a partner-wide one also access to every organization.
 
 - **Search and filter.** Use the search bar to find automations by name or description. Filter by trigger type (Schedule, Event, Webhook, Manual) or by status (Enabled / Disabled).
 - **Sort and page.** Click a column heading to sort. The list shows 50 automations at a time; choose another number below it. When there are more than 1,000, it shows the 1,000 that were changed last, says so, and cannot be sorted.
 - **Enable or disable.** Toggle the switch in the Enabled column. Disabled automations do not fire on schedule or in response to events.
-- **Run manually.** Click **Run** next to any enabled automation to start it now. A question comes first: it names the automation, its organization and its target, with the number of devices when that is known. The AI assistant and the MCP `manage_automations` tool cannot start a run.
+- **Run manually.** Click **Run** next to any enabled automation. A question names the automation, its organization and its target, with the number of devices when that is known. **Run now** starts it at once. The AI assistant and the MCP `manage_automations` tool cannot start a run.
 - **Edit.** Click the name of the automation, or select **Edit** in the three-dot menu, to open the automation editor and modify triggers, conditions, actions, or failure policies.
 - **Delete.** Open the three-dot menu and select **Delete**. A confirmation dialog appears before the automation is removed. For a Job that was moved to Flows, see [Deleting a Job that was moved to Flows](#deleting-a-job-that-was-moved-to-flows).
 - **View run history.** Open the three-dot menu and select **Run History** to see the state of each run.
@@ -184,7 +184,7 @@ The Automations list page displays all automations in a table with columns for n
 To see past executions for an automation, click **Run History** from the three-dot menu on the automations list. A modal opens with a chronological list of runs.
 
 Each run entry shows:
-- **Status badge** -- Running (blue), Success (green), Failed (red), Partial (yellow), or Cancelled (gray).
+- **Status badge** -- Running (blue), Success (green), Failed (red), Partial (yellow), Skipped (gray), or Cancelled (gray).
 - **Trigger source** -- Scheduled, Event Triggered, Webhook, Manual, or API Call.
 - **Device counts** -- how many devices passed, failed, were skipped, or were cancelled.
 - **Duration** -- total run time.
@@ -198,13 +198,13 @@ Use the status filter dropdown to narrow results to Success, Failed, Partial, Ru
 
 ### Cancelling a run
 
-A **Cancel run** button appears on any run that is still `running`. It requires the `automations:write` permission — without it the button does not appear at all, not just disabled. For a partner-wide automation's run, cancelling also requires permission to manage partner-wide policies; a technician who can see the run but not cancel it sees a tooltip explaining why instead of the button.
+A **Cancel run** button appears on any run that is still `running`. It requires the `automations:write` permission and MFA — without the permission the button does not appear at all, not just disabled. For a partner-wide automation's run, cancelling also requires permission to manage partner-wide policies; a technician who can see the run but not cancel it sees a tooltip explaining why instead of the button.
 
 Clicking **Cancel run** asks for confirmation, then stops the run:
 
 - Actions not yet dispatched to any device are marked cancelled immediately.
-- `run_script` actions already sent to a device get a best-effort stop request; the confirmation reports how many were confirmed stopped versus only asked to stop, since a device may not acknowledge in time.
-- `execute_command` and `deploy_software` actions cannot be recalled once dispatched -- the shell command or software install runs to completion on the device regardless. These are listed separately as actions the cancel could not reach, so the run is never reported as fully stopped when one of these is still in flight.
+- `run_script` actions already sent to a device get a best-effort stop request. A device that does not answer in time may still finish its script. The message afterwards gives each number that is not zero: the executions that Breeze took back before the device received them (stopped), those whose device was asked to stop, those that were already being stopped, and those not confirmed as stopped.
+- `execute_command` and `deploy_software` actions cannot be recalled once dispatched -- the shell command or software install runs to completion on the device regardless. A second message gives the number of these actions, so the run is never reported as fully stopped when one of these is still in flight.
 
 The run's status becomes `cancelled` once the stop is processed.
 
@@ -291,6 +291,10 @@ For organizations that manage automations as part of broader device policy, auto
 
 ### Adding an automation feature to a policy
 
+In the web app, open the policy and choose the **Automations** tab. Click **Add Automation**, then set the name, the triggers (**Add schedule**, **Add event**), the **Quiet period (minutes)**, the actions and **On Failure**. **Run history** shows the runs of one automation and **All runs** those of the whole policy. Adding or changing an automation that runs scripts or commands or deploys software needs the `devices:execute` permission and MFA.
+
+Through the API:
+
 ```bash
 POST /configuration-policies/:policyId/features
 Content-Type: application/json
@@ -333,7 +337,7 @@ You can define multiple automations per feature link by adding additional items 
 |-------|------|----------|-------------|
 | `name` | string | Yes | Human-readable name |
 | `enabled` | boolean | No | Whether the automation fires automatically. Defaults to `true` |
-| `triggerType` | string | Yes | `schedule`, `event`, `webhook`, or `manual` |
+| `triggerType` | string | Yes | `schedule`, `event`, or `manual` |
 | `cronExpression` | string | If schedule | Cron expression (5-field format) |
 | `timezone` | string | If schedule | IANA timezone name (e.g., `America/Denver`) |
 | `eventType` | string | If event | Platform event type string (e.g., `alert.triggered`) |
@@ -369,7 +373,7 @@ A policy-managed automation item can run from several triggers:
 
 ### Viewing policy-managed automations
 
-Automations created through Configuration Policies appear in `GET /automations` alongside legacy standalone automations. Policy-managed automations include a `configPolicyId` field in the response. Their runs include `configPolicyId`, the item's `configItemName` as it was when the run started, and its `itemKey`; the `automationId` field is `null` for policy-managed runs.
+Automations created through Configuration Policies do not appear on the **Jobs** page or in `GET /automations`. You find them on the policy's **Automations** tab. Their runs include `configPolicyId`, the item's `configItemName` as it was when the run started, and its `itemKey`; the `automationId` field is `null` for policy-managed runs.
 
 **Run history of a policy's automations:**
 
@@ -424,6 +428,7 @@ Fires when a matching platform event is emitted. The `eventType` field is case-s
 |------------|------------|
 | `alert.triggered` | A new alert is triggered |
 | `alert.resolved` | An alert is resolved |
+| `device.online` | A device comes back online |
 | `device.offline` | A device stops sending heartbeats |
 | `device.enrolled` | A new device completes enrollment |
 | `patch.failed` | A patch deployment fails on a device |
@@ -508,9 +513,9 @@ Sends a message to a configured notification channel. The channel must be config
 | Field | Required | Description |
 |-------|----------|-------------|
 | `notificationChannelId` | Yes | UUID of the target notification channel |
-| `title` | Yes | Notification title or subject |
-| `message` | Yes | Notification body text |
-| `severity` | No | Severity hint: `low`, `medium`, `high`, or `critical` |
+| `title` | No | Notification title or subject |
+| `message` | No | Notification body text |
+| `severity` | No | Severity hint: `info`, `low`, `medium`, `high`, or `critical` |
 
 ### create_alert
 
@@ -528,7 +533,7 @@ Creates a Breeze alert record directly from the automation, without requiring a 
 | Field | Required | Description |
 |-------|----------|-------------|
 | `alertSeverity` | Yes | Alert severity: `info`, `low`, `medium`, `high`, or `critical` |
-| `alertTitle` | Yes | Alert title displayed in the Alerts view |
+| `alertTitle` | No | Alert title displayed in the Alerts view |
 | `alertMessage` | Yes | Detailed message body for the alert |
 
 ### execute_command
@@ -558,7 +563,7 @@ The only field you configure is which catalog item to deploy:
 
 | Field | Required | Description |
 |-------|----------|-------------|
-| `catalogItemId` | Yes | UUID of the software catalog item to deploy |
+| `catalogId` | Yes | UUID of the software catalog item to deploy |
 
 Deployment uses the same built-in or uploaded package that the **Fleet → Software** catalog provides. To use this action with Huntress or SentinelOne, the relevant EDR integration must first be configured (see [EDR Integrations](/features/edr-integrations/)).
 
@@ -597,7 +602,7 @@ GET /automations/runs/:runId
 | Field | Description |
 |-------|-------------|
 | `status` | `running`, `success`, `failed`, `partial`, `cancelled` or `skipped` |
-| `triggeredBy` | How the run was triggered: `schedule`, `event`, `webhook`, or `manual` |
+| `triggeredBy` | How the run was triggered. The value starts with `schedule:`, `event:` or `manual:` followed by a detail (for example `event:device.offline` or `manual:<user id>`), or is `webhook`. Event runs of a configuration policy start with `config-policy-event:` |
 | `devicesTargeted` | Total number of devices the run was dispatched to |
 | `devicesSucceeded` | Number of devices where all actions completed successfully |
 | `devicesFailed` | Number of devices where at least one action failed |
@@ -618,7 +623,7 @@ Any enabled automation can be triggered immediately regardless of its configured
 POST /automations/:id/trigger
 ```
 
-The endpoint returns the `runId` immediately; the run itself is asynchronous. Poll `GET /automations/runs/:runId` to check status.
+The endpoint returns the run immediately, with its id in `run.id`; the run itself is asynchronous. Poll `GET /automations/runs/:runId` to check status.
 
 The automation must be enabled. Triggering a disabled automation returns `400 Bad Request`.
 
@@ -643,7 +648,7 @@ TS=$(date +%s)
 BODY='{"any":"payload"}'
 SIG="sha256=$(printf '%s.%s' "$TS" "$BODY" | openssl dgst -sha256 -hmac "your-secret-here" -binary | xxd -p -c 256)"
 
-curl -X POST https://your-breeze-host/automations/webhooks/:id \
+curl -X POST https://your-breeze-host/api/v1/automations/webhooks/:id \
   -H "Content-Type: application/json" \
   -H "x-breeze-timestamp: $TS" \
   -H "x-breeze-signature: $SIG" \
@@ -708,10 +713,10 @@ These routes remain active for existing integrations but are deprecated. New int
 Verify the cron expression is valid and the timezone is a recognized IANA timezone name. Confirm the automation is enabled — disabled automations do not fire on schedule. Use `POST /automations/:id/trigger` to confirm the actions work correctly independently of the schedule mechanism.
 
 **Event automation not firing.**
-The `eventType` field is case-sensitive — `alert.triggered` and `Alert.Triggered` are different values. Confirm the automation is enabled and that its policy assignment covers the device generating the event. Use `POST /automations/:id/trigger` to verify the action configuration is valid separately from the event matching.
+The `eventType` field is case-sensitive — `alert.triggered` and `Alert.Triggered` are different values. Confirm the automation is enabled and that its device target (for an automation of a configuration policy, the policy's assignment) covers the device generating the event. Use `POST /automations/:id/trigger` to verify the action configuration is valid separately from the event matching.
 
 **Webhook not received.**
-Verify the URL is `/automations/webhooks/:id` where `:id` is the automation's UUID, and that the automation is enabled. A `401` does not say why the delivery was refused: the API log line `[automation-webhook] delivery refused before verification` gives the reason (for example `not_found`, `disabled`, `stale_timestamp` or `bad_signature`). Check that the sender signs `<timestamp>.<raw-body>` with the automation's secret and that its clock is within five minutes of the server's.
+Verify the URL is `https://your-breeze-host/api/v1/automations/webhooks/:id` where `:id` is the automation's UUID, and that the automation is enabled. A `401` does not say why the delivery was refused: the API log line `[automation-webhook] delivery refused before verification` gives the reason (for example `not_found`, `disabled`, `stale_timestamp` or `bad_signature`). Check that the sender signs `<timestamp>.<raw-body>` with the automation's secret and that its clock is within five minutes of the server's.
 
 **Run status is `partial`.**
 Retrieve the full run detail via `GET /automations/runs/:runId` and examine the `logs` array for entries with `level: "error"`. If `onFailure` was `continue`, later actions may have still executed on devices that had earlier failures; with `stop` or `notify` they were skipped on those devices, as they are on a device that `whenOffline: skip` left out — review logs per `actionIndex` separately.

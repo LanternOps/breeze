@@ -105,6 +105,20 @@ Prefer to configure `.env` yourself? The manual path is below.
 
    On macOS, use `sed -i ''` instead of `sed -i`.
 
+   Then set the account you will sign in with. Use your own email address; the
+   API refuses `admin@breeze.local` and a password shorter than 16 characters:
+
+   ```bash
+   sed -i "s|^BREEZE_BOOTSTRAP_ADMIN_EMAIL=.*|BREEZE_BOOTSTRAP_ADMIN_EMAIL=you@example.com|" .env
+   sed -i "s|^BREEZE_BOOTSTRAP_ADMIN_PASSWORD=.*|BREEZE_BOOTSTRAP_ADMIN_PASSWORD=$(openssl rand -base64 24)|" .env
+
+   # Print the password so you can sign in
+   grep '^BREEZE_BOOTSTRAP_ADMIN_PASSWORD=' .env
+   ```
+
+   Breeze reads these two values only while the database has no users. Empty both
+   lines after your first sign-in.
+
    <Aside type="note">
      `APP_ENCRYPTION_KEY` and `MFA_ENCRYPTION_KEY` must differ from each other,
      and `PARTNER_API_CURSOR_SIGNING_KEY` must not reuse `JWT_SECRET`. The loop
@@ -126,6 +140,9 @@ Prefer to configure `.env` yourself? The manual path is below.
    grep '^BREEZE_VERSION=' .env
    ```
 
+   Set it to 0.112.0 or later. The signed image digests that you fill in below
+   exist only from that release on.
+
    To upgrade later, follow the [Upgrade Guide](/deploy/upgrades/). With the
    digest-pinned image refs described below, changing `BREEZE_VERSION` alone
    does not change the images. Update the four refs with it, or run
@@ -138,7 +155,7 @@ Prefer to configure `.env` yourself? The manual path is below.
      with `not found`. The guided installer checks this for you.
    </Aside>
 
-   **Then fill in the image digests.** Since v0.112.0, `.env.example` ships the
+   **Then fill in the image digests.** `.env.example` ships the
    four `BREEZE_*_IMAGE_REF` lines as `@sha256:replace-with-signed-release-digest`
    placeholders, and `docker compose up` will not start until they name real
    images. The guided installer resolves them from the release's signed image
@@ -154,7 +171,8 @@ Prefer to configure `.env` yourself? The manual path is below.
 
    On first boot the API container automatically:
    - Runs database migrations
-   - Seeds the default admin user
+   - Creates the admin account from `BREEZE_BOOTSTRAP_ADMIN_EMAIL` and
+     `BREEZE_BOOTSTRAP_ADMIN_PASSWORD`
    - Starts the background job workers
 
 6. **Verify**
@@ -167,7 +185,15 @@ Prefer to configure `.env` yourself? The manual path is below.
    Once you see `Breeze API running`, open the dashboard:
 
    - **Dashboard**: `https://localhost` (accept the self-signed cert)
-   - **Health check**: `curl -k https://localhost/health`
+   - **Health check**: `curl -k https://localhost/health` answers with
+     `"status":"ok"` and the running version
+
+7. **Sign in**
+
+   Use the email address and password from step 3. The guided installer prints
+   them at the end instead. The
+   [First-Login Setup Wizard](/features/setup-wizard/) opens and leads you through
+   your first organization, regional settings and the first agent.
 
 </Steps>
 
@@ -178,7 +204,7 @@ whose `Host` header matches it. With `BREEZE_DOMAIN=localhost` the ports are
 published on all interfaces, but a browser on your laptop sends
 `Host: 192.168.1.50`, which matches nothing — so a minimal/headless server
 install has no reachable UI even though `curl -k https://localhost/health`
-returns `OK` on the box itself.
+answers on the box itself.
 
 Pick whichever fits:
 
@@ -206,7 +232,7 @@ Pick whichever fits:
   docker compose up -d api
   ```
 
-  The API now accepts same-origin requests on its own, so this entry is
+  The API accepts same-origin requests on its own, so this entry is
   optional — a browser reaching Breeze through the tunnel is already treated as
   same-origin. It stays correct either way.
 
@@ -266,8 +292,8 @@ it is what agent installers and portal links are built from.
   the token refresh that follows it is what got rejected.
 - Confirm: open your browser devtools, go to the **Network** tab, and sign in
   again. `POST /api/v1/auth/refresh` returns **403** with the body
-  `{"error":"Invalid request origin"}`. Newer Breeze builds also say so on the
-  login page itself, naming the exact origin that was refused.
+  `{"error":"Invalid request origin"}`. The login page also says so and
+  names the exact origin that was refused.
 - Fix: browse to the address in `PUBLIC_APP_URL`, or add the address you are
   actually using to `CORS_ALLOWED_ORIGINS` in `.env` (comma-separated, no spaces,
   no trailing paths) and restart the API with `docker compose up -d api`.
@@ -325,14 +351,15 @@ Download and install the Breeze agent on a device. `BREEZE_SERVER` must be the
 URL of your Breeze server **as the target device can reach it** — not
 `localhost`, which on the target device means the target device itself:
 
-Easiest: open **Devices & Assets → Add Device**, switch to the **CLI Commands** tab, pick
-a site, click **Generate token**, and copy the command shown for **Linux/macOS**
-(or **Windows**). The Linux/macOS command looks like this — the dialog fills in
+Easiest: open **Devices & Assets**, choose **Add → Install agent…**, switch to the
+**CLI Commands** tab, pick a **Site**, the **Number of devices** and **Link expires in**,
+click **Generate token**, and copy the command shown for **Linux/macOS** (or
+**Windows**). Generating a token requires multi-factor authentication on your account. The Linux/macOS command looks like this — the dialog fills in
 your real server URL and token:
 
 ```bash
 # On the target device (Linux/macOS):
-f="$(mktemp)" && { curl -fsSL --connect-timeout 10 -o "$f" "https://breeze.example.com/api/v1/agents/install.sh" && head -n1 "$f" | grep -q '^#!' || { echo "[ERROR] Could not fetch the Breeze installer from https://breeze.example.com — verify this machine has network access to your Breeze server." >&2; false; }; } && sudo bash "$f" --server "https://breeze.example.com" --token "<your-enrollment-token>"
+f="$(mktemp)" && { curl -fsSL --connect-timeout 10 -o "$f" "https://breeze.example.com/api/v1/agents/install.sh" && head -n1 "$f" | grep -q '^#!' || { echo "[ERROR] Could not fetch the Breeze installer from https://breeze.example.com — verify this machine has network access to your Breeze server. A captive portal or web filter may be intercepting this network." >&2; false; }; } && sudo bash "$f" --server "https://breeze.example.com" --token "<your-enrollment-token>"
 ```
 
 The enrollment token is **required** — it identifies the organization and site.

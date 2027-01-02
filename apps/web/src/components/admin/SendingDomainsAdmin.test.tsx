@@ -14,6 +14,7 @@ vi.mock('../../stores/auth', async (importOriginal) => ({
 vi.mock('../../lib/runAction', () => ({
   runAction,
   handleActionError: vi.fn(),
+  mayHaveHappened: (err: { status: number }) => err.status === 0 || err.status >= 500,
   ActionError: class ActionError extends Error {
     constructor(message: string, public status: number) { super(message); }
   },
@@ -91,7 +92,7 @@ describe('SendingDomainsAdmin', () => {
       `/admin/sending-domains/${DOMAIN_ID}/suspend`,
       expect.objectContaining({ method: 'POST' }),
     );
-    await waitFor(() => expect(statusText()).toBe('suspended (platform_suspended)'));
+    await waitFor(() => expect(statusText()).toBe('suspended (by an administrator)'));
     expect(toasted()).toBe('Suspended mail.acme.test');
     expect(screen.queryByRole('dialog')).toBeNull();
   });
@@ -204,6 +205,9 @@ describe('SendingDomainsAdmin', () => {
     fireEvent.click(button);
     fireEvent.click(await screen.findByTestId('sending-domains-admin-confirm'));
     answers[0]!({ ok: false, status: 500, json: async () => { throw new Error('refused'); } } as unknown as Response);
+    const dialog = screen.getByRole('dialog');
+    await within(dialog).findByRole('alert');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await waitFor(() => expect(button).toHaveFocus());
   });
@@ -212,7 +216,7 @@ describe('SendingDomainsAdmin', () => {
     fetchWithAuth.mockResolvedValue(jsonResponse({ data: [row({ status: 'suspended', statusReason: 'abuse_auto' })] }));
     render(<SendingDomainsAdmin />);
     const rowEl = await adminRow('mail.acme.test');
-    expect(within(rowEl).getByTestId(`sending-domains-admin-status-${DOMAIN_ID}`).textContent).toContain('abuse_auto');
+    expect(within(rowEl).getByTestId(`sending-domains-admin-status-${DOMAIN_ID}`).textContent).toBe('suspended (automatically, after a deliverability problem)');
   });
 });
 
@@ -312,7 +316,7 @@ describe('a sending domain after an action', () => {
     render(<SendingDomainsAdmin />);
     await press('Suspend', 'd55.example.test');
     fireEvent.click(await screen.findByTestId('sending-domains-admin-confirm'));
-    await waitFor(() => expect(inTable('status', 'd55').textContent).toBe('suspended (platform_suspended)'));
+    await waitFor(() => expect(inTable('status', 'd55').textContent).toBe('suspended (by an administrator)'));
     expect(range()).toBe('51–60 of 60');
     expect(window.location.hash).toContain('sort=domain.asc');
     await waitFor(() => expect(reads()).toHaveLength(2));
@@ -385,7 +389,7 @@ describe('a sending domain after an action', () => {
     fireEvent.click(await screen.findByTestId('sending-domains-admin-confirm'));
     await waitFor(() => expect(waiting).toHaveLength(1));
     const same = () => {
-      expect(inTable('status', 'd1').textContent).toBe('suspended (platform_suspended)');
+      expect(inTable('status', 'd1').textContent).toBe('suspended (by an administrator)');
       expect(inTable('status', 'd1')).toHaveFocus();
       expect(screen.queryByTestId('sending-domains-admin-state-loading')).toBeNull();
     };
@@ -429,9 +433,9 @@ describe('a sending domain after an action', () => {
     await waitFor(() => expect(waiting).toHaveLength(1));
     await press('Suspend', 'd1.example.test');
     fireEvent.click(await screen.findByTestId('sending-domains-admin-confirm'));
-    await waitFor(() => expect(inTable('status', 'd1').textContent).toBe('suspended (platform_suspended)'));
+    await waitFor(() => expect(inTable('status', 'd1').textContent).toBe('suspended (by an administrator)'));
     await act(async () => waiting[0]!.answer({ data: [sendingDomain({ id: 'd1', domain: 'd1.example.test' })], total: 1 }));
-    expect(inTable('status', 'd1').textContent).toBe('suspended (platform_suspended)');
+    expect(inTable('status', 'd1').textContent).toBe('suspended (by an administrator)');
   });
 
   it('offers nothing more for the domain while its action runs', async () => {

@@ -9,10 +9,12 @@ import {
   getUserRiskEvaluation,
   getUserRiskDetail,
   getUserRiskOrgMembership,
-  getOrCreateUserRiskPolicy,
+  readUserRiskPolicy,
   listUserRiskEvents,
   listUserRiskScores,
+  readLatestUserRiskJudgements,
   updateUserRiskPolicy,
+  userRiskPersonKey,
   UserRiskSubjectNotMemberError
 } from '../services/userRiskScoring';
 import { emitUserRiskFeedback } from '../services/mlFeedbackEmitters';
@@ -127,6 +129,16 @@ function resolveWriteOrgId(
   return { error: 'orgId is required for this scope', status: 400 };
 }
 
+/** One person's record with the last judgement about it. */
+async function userRiskDetailWithJudgement(orgId: string, userId: string, siteIds?: string[]) {
+  const detail = await getUserRiskDetail(orgId, userId, siteIds);
+  if (!detail) return null;
+  // The id as it is stored, not as it was typed in the address.
+  const person = { orgId, userId: detail.user.id, score: detail.latestScore.score };
+  const judgements = await readLatestUserRiskJudgements([person], siteIds);
+  return { ...detail, judgement: judgements.get(userRiskPersonKey(person)) ?? null };
+}
+
 export const userRiskRoutes = new Hono();
 
 userRiskRoutes.use('*', authMiddleware);
@@ -173,9 +185,10 @@ userRiskRoutes.get(
       limit: query.limit,
       offset
     });
+    const judgements = await readLatestUserRiskJudgements(result.rows, auth.allowedSiteIds);
 
     return c.json({
-      data: result.rows,
+      data: result.rows.map((row) => ({ ...row, judgement: judgements.get(userRiskPersonKey(row)) ?? null })),
       pagination: {
         total: result.total,
         page: query.page,
@@ -224,7 +237,7 @@ userRiskRoutes.get(
         return c.json({ error: 'orgId is required for users mapped to multiple organizations' }, 400);
       }
 
-      const detail = await getUserRiskDetail(matches[0]!, userId, auth.allowedSiteIds);
+      const detail = await userRiskDetailWithJudgement(matches[0]!, userId, auth.allowedSiteIds);
       if (!detail) return c.json({ error: 'No user risk data available for this user' }, 404);
       return c.json({ data: detail });
     }
@@ -237,7 +250,7 @@ userRiskRoutes.get(
       return c.json({ error: 'Organization context required' }, 400);
     }
 
-    const detail = await getUserRiskDetail(resolvedOrgId, userId, auth.allowedSiteIds);
+    const detail = await userRiskDetailWithJudgement(resolvedOrgId, userId, auth.allowedSiteIds);
     if (!detail) {
       return c.json({ error: 'No user risk data available for this user' }, 404);
     }
@@ -489,7 +502,7 @@ userRiskRoutes.get('/policy', requirePermission('users', 'read'), zValidator('qu
     return c.json({ error: resolved.error ?? 'Organization resolution failed' }, resolved.status ?? 400);
   }
 
-  const policy = await getOrCreateUserRiskPolicy(resolved.orgId);
+  const policy = await readUserRiskPolicy(resolved.orgId);
   return c.json({ data: policy });
 });
 

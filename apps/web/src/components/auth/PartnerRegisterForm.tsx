@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
+import { FieldError, FormError, fieldState } from './FormMessage';
 import PasswordInput from './PasswordInput';
 import PasswordStrength from './PasswordStrength';
 import { meetsPasswordRule } from '@/lib/passwordRule';
@@ -84,16 +85,27 @@ export default function PartnerRegisterForm({
   const isLoading = useMemo(() => loading ?? isSubmitting, [loading, isSubmitting]);
   const passwordValue = watch('password');
 
+  const companyErrId = useId();
+  const nameErrId = useId();
+  const emailErrId = useId();
   const passwordErrId = useId();
   const confirmErrId = useId();
+  const termsErrId = useId();
 
   const inputClass = 'h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring';
 
   return (
     <form
-      onSubmit={handleSubmit(async values => {
-        await onSubmit?.(values);
-      })}
+      onSubmit={(event) => {
+        // The button stays focusable while it waits, so Enter still gets here.
+        if (isLoading || isSubmitting) {
+          event.preventDefault();
+          return;
+        }
+        void handleSubmit(async values => {
+          await onSubmit?.(values);
+        })(event);
+      }}
       className="space-y-6 rounded-lg border bg-card p-6 shadow-xs"
     >
       {(offer || signupIntent.intent === 'wisp') && (
@@ -150,17 +162,18 @@ export default function PartnerRegisterForm({
         <label htmlFor="companyName" className="text-sm font-medium">
           {t('fields.companyName', { defaultValue: 'Company name' })}
         </label>
-        <input
-          id="companyName"
-          type="text"
-          placeholder={t('placeholders.companyName', { defaultValue: 'Acme IT Services' })}
-          className={inputClass}
-          data-testid="register-company-name"
-          {...register('companyName')}
-        />
-        {errors.companyName && touchedFields.companyName && (
-          <p className="text-sm text-destructive">{errors.companyName.message}</p>
-        )}
+        <div>
+          <input
+            id="companyName"
+            type="text"
+            placeholder={t('placeholders.companyName', { defaultValue: 'Acme IT Services' })}
+            className={inputClass}
+            data-testid="register-company-name"
+            {...register('companyName')}
+            {...fieldState(companyErrId, errors.companyName)}
+          />
+          <FieldError id={companyErrId}>{errors.companyName?.message}</FieldError>
+        </div>
       </div>
 
       {/* Account section */}
@@ -176,58 +189,59 @@ export default function PartnerRegisterForm({
           <label htmlFor="name" className="text-sm font-medium">
             {t('fields.fullName', { defaultValue: 'Full name' })}
           </label>
-          <input
-            id="name"
-            type="text"
-            autoComplete="name"
-            placeholder={t('placeholders.fullName', { defaultValue: 'Jane Doe' })}
-            className={inputClass}
-            data-testid="register-name"
-            {...register('name')}
-          />
-          {errors.name && touchedFields.name && (
-            <p className="text-sm text-destructive">{errors.name.message}</p>
-          )}
+          <div>
+            <input
+              id="name"
+              type="text"
+              autoComplete="name"
+              placeholder={t('placeholders.fullName', { defaultValue: 'Jane Doe' })}
+              className={inputClass}
+              data-testid="register-name"
+              {...register('name')}
+              {...fieldState(nameErrId, errors.name)}
+            />
+            <FieldError id={nameErrId}>{errors.name?.message}</FieldError>
+          </div>
         </div>
 
         <div className="space-y-2">
           <label htmlFor="email" className="text-sm font-medium">
             {t('fields.workEmail', { defaultValue: 'Work email' })}
           </label>
-          <input
-            id="email"
-            type="email"
-            autoComplete="email"
-            placeholder={t('placeholders.email', { defaultValue: 'you@company.com' })}
-            className={inputClass}
-            data-testid="register-email"
-            {...register('email')}
-          />
-          {errors.email && touchedFields.email && (
-            <p className="text-sm text-destructive">{errors.email.message}</p>
-          )}
+          <div>
+            <input
+              id="email"
+              type="email"
+              autoComplete="email"
+              placeholder={t('placeholders.email', { defaultValue: 'you@company.com' })}
+              className={inputClass}
+              data-testid="register-email"
+              {...register('email')}
+              {...fieldState(emailErrId, errors.email)}
+            />
+            <FieldError id={emailErrId}>{errors.email?.message}</FieldError>
+          </div>
         </div>
 
         <div className="space-y-2">
           <label htmlFor="password" className="text-sm font-medium">
             {t('fields.password', { defaultValue: 'Password' })}
           </label>
-          <PasswordInput
-            id="password"
-            autoComplete="new-password"
-            placeholder={t('placeholders.createPassword', { defaultValue: 'Create a password' })}
-            data-testid="register-password"
-            aria-invalid={errors.password ? true : undefined}
-            aria-describedby={errors.password ? passwordErrId : undefined}
-            {...register('password', {
-              onChange: () => {
-                if (touchedFields.confirmPassword) trigger('confirmPassword');
-              }
-            })}
-          />
-          {errors.password && (
-            <p id={passwordErrId} className="text-sm text-destructive">{errors.password.message}</p>
-          )}
+          <div>
+            <PasswordInput
+              id="password"
+              autoComplete="new-password"
+              placeholder={t('placeholders.createPassword', { defaultValue: 'Create a password' })}
+              data-testid="register-password"
+              {...register('password', {
+                onChange: () => {
+                  if (touchedFields.confirmPassword) trigger('confirmPassword');
+                }
+              })}
+              {...fieldState(passwordErrId, errors.password)}
+            />
+            <FieldError id={passwordErrId}>{errors.password?.message}</FieldError>
+          </div>
           <PasswordStrength password={passwordValue ?? ''} />
         </div>
 
@@ -235,77 +249,79 @@ export default function PartnerRegisterForm({
           <label htmlFor="confirmPassword" className="text-sm font-medium">
             {t('fields.confirmPassword', { defaultValue: 'Confirm password' })}
           </label>
-          <PasswordInput
-            id="confirmPassword"
-            autoComplete="new-password"
-            placeholder={t('placeholders.confirmPassword', { defaultValue: 'Re-enter your password' })}
-            data-testid="register-confirm-password"
-            aria-invalid={errors.confirmPassword ? true : undefined}
-            aria-describedby={errors.confirmPassword ? confirmErrId : undefined}
-            {...register('confirmPassword')}
-          />
-          {errors.confirmPassword && (
-            <p id={confirmErrId} className="text-sm text-destructive">{errors.confirmPassword.message}</p>
-          )}
+          <div>
+            <PasswordInput
+              id="confirmPassword"
+              autoComplete="new-password"
+              placeholder={t('placeholders.confirmPassword', { defaultValue: 'Re-enter your password' })}
+              data-testid="register-confirm-password"
+              {...register('confirmPassword')}
+              {...fieldState(confirmErrId, errors.confirmPassword)}
+            />
+            <FieldError id={confirmErrId}>{errors.confirmPassword?.message}</FieldError>
+          </div>
         </div>
       </div>
 
-      <div className="flex items-start gap-3">
-        <input
-          id="acceptTerms"
-          type="checkbox"
-          className="mt-0.5 h-4 w-4 rounded border-input accent-primary"
-          data-testid="register-accept-terms"
-          {...register('acceptTerms')}
-        />
-        <label htmlFor="acceptTerms" className="text-sm leading-snug text-muted-foreground">
-          {t('partnerRegister.terms.prefix', { defaultValue: 'I agree to the' })}{' '}
-          <a
-            href="https://breezermm.com/legal/terms-of-service"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-primary hover:underline"
-          >
-            {t('partnerRegister.terms.termsOfService', { defaultValue: 'Terms of Service' })}
-          </a>{' '}
-          {t('partnerRegister.terms.and', { defaultValue: 'and' })}{' '}
-          <a
-            href="https://breezermm.com/legal/privacy-policy"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-primary hover:underline"
-          >
-            {t('partnerRegister.terms.privacyPolicy', { defaultValue: 'Privacy Policy' })}
-          </a>
-        </label>
-      </div>
-      {errors.acceptTerms && (
-        <p className="text-sm text-destructive">{errors.acceptTerms.message}</p>
-      )}
-
-      {errorMessage && (
-        <div className="space-y-2 rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-          <p>{errorMessage}</p>
-          {errorAction && (
+      <div>
+        <div className="flex items-start gap-3">
+          <input
+            id="acceptTerms"
+            type="checkbox"
+            className="mt-0.5 h-4 w-4 rounded border-input accent-primary"
+            data-testid="register-accept-terms"
+            {...fieldState(termsErrId, errors.acceptTerms)}
+            {...register('acceptTerms')}
+          />
+          <label htmlFor="acceptTerms" className="text-sm leading-snug text-muted-foreground">
+            {t('partnerRegister.terms.prefix', { defaultValue: 'I agree to the' })}{' '}
             <a
-              href={errorAction.url}
+              href="https://breezermm.com/legal/terms-of-service"
               target="_blank"
               rel="noopener noreferrer"
-              data-testid="register-error-action"
-              className="inline-block font-medium underline underline-offset-2"
+              className="text-primary hover:underline"
             >
-              {errorAction.label}
+              {t('partnerRegister.terms.termsOfService', { defaultValue: 'Terms of Service' })}
+            </a>{' '}
+            {t('partnerRegister.terms.and', { defaultValue: 'and' })}{' '}
+            <a
+              href="https://breezermm.com/legal/privacy-policy"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-primary hover:underline"
+            >
+              {t('partnerRegister.terms.privacyPolicy', { defaultValue: 'Privacy Policy' })}
             </a>
-          )}
+          </label>
         </div>
-      )}
+        <FieldError id={termsErrId}>{errors.acceptTerms?.message}</FieldError>
+      </div>
+
+      <FormError>
+        {errorMessage && (
+          <div className="space-y-2">
+            <p>{errorMessage}</p>
+            {errorAction && (
+              <a
+                href={errorAction.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-testid="register-error-action"
+                className="inline-block font-medium underline underline-offset-2"
+              >
+                {errorAction.label}
+              </a>
+            )}
+          </div>
+        )}
+      </FormError>
 
       <button
         type="submit"
-        disabled={isLoading}
+        aria-disabled={isLoading || undefined}
         aria-busy={isLoading}
         data-testid="register-submit"
-        className="flex h-11 w-full items-center justify-center rounded-md bg-primary text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+        className="flex h-11 w-full items-center justify-center rounded-md bg-primary text-sm font-medium text-primary-foreground transition hover:opacity-90 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
       >
         {isLoading
           ? t('partnerRegister.creating', { defaultValue: 'Creating account...' })

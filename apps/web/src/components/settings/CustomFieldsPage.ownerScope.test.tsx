@@ -58,6 +58,7 @@ vi.mock('../shared/Toast', () => ({
 
 import { fetchWithAuth } from '../../stores/auth';
 import CustomFieldsPage from './CustomFieldsPage';
+import { leavingAsks } from '@/__tests__/leavingAsks';
 
 const fetchMock = vi.mocked(fetchWithAuth);
 
@@ -119,6 +120,19 @@ describe('CustomFieldsPage partner-wide gating (#2135 step 6)', () => {
     );
   });
 
+  it('asks nothing about a field that was just saved, while the list is read again', async () => {
+    state.canManagePartnerWide = true;
+    render(<CustomFieldsPage />);
+    fireEvent.click(await screen.findByRole('button', { name: /add custom field/i }));
+    fireEvent.change(await screen.findByPlaceholderText('e.g., Asset Tag'), { target: { value: 'Contract Tier' } });
+    expect(leavingAsks()).toBe(true);
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url, opts) => (url === '/custom-fields' && !opts?.method ? new Promise(() => {}) : answer(url, opts)));
+    fireEvent.click(screen.getByRole('button', { name: /create field/i }));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' })));
+    expect(leavingAsks()).toBe(false);
+  });
+
   it('toasts success when a delete succeeds', async () => {
     state.canManagePartnerWide = true;
     render(<CustomFieldsPage />);
@@ -139,7 +153,7 @@ describe('CustomFieldsPage partner-wide gating (#2135 step 6)', () => {
   it('shows Edit and Delete on a partner-wide row to a user who can manage partner-wide state', async () => {
     state.canManagePartnerWide = true;
     render(<CustomFieldsPage />);
-    expect(within(await tableRow(PARTNER_WIDE_FIELD.id)).getByRole('button', { name: 'Edit' })).toBeInTheDocument();
+    expect(within(await tableRow(PARTNER_WIDE_FIELD.id)).getByRole('button', { name: /^Edit: / })).toBeInTheDocument();
     await openMenu(PARTNER_WIDE_FIELD.id);
     expect(await screen.findByTestId(`custom-fields-action-delete-${PARTNER_WIDE_FIELD.id}`)).toBeInTheDocument();
   });
@@ -336,7 +350,7 @@ describe('CustomFieldsPage dropdown choices — legacy string[] shape (#3257 Pha
 
   it('populates choice label/value from legacy string entries when editing', async () => {
     render(<CustomFieldsPage />);
-    fireEvent.click(within(await tableRow(LEGACY_DROPDOWN_FIELD.id)).getByRole('button', { name: 'Edit' }));
+    fireEvent.click(within(await tableRow(LEGACY_DROPDOWN_FIELD.id)).getByRole('button', { name: /^Edit: / }));
 
     const labelInputs = await screen.findAllByPlaceholderText('Label');
     const valueInputs = screen.getAllByPlaceholderText('Value');
@@ -346,7 +360,7 @@ describe('CustomFieldsPage dropdown choices — legacy string[] shape (#3257 Pha
 
   it('does not wipe legacy choices on save when they are untouched', async () => {
     render(<CustomFieldsPage />);
-    fireEvent.click(within(await tableRow(LEGACY_DROPDOWN_FIELD.id)).getByRole('button', { name: 'Edit' }));
+    fireEvent.click(within(await tableRow(LEGACY_DROPDOWN_FIELD.id)).getByRole('button', { name: /^Edit: / }));
     await screen.findAllByPlaceholderText('Label');
     fireEvent.click(screen.getByRole('button', { name: /save changes/i }));
 

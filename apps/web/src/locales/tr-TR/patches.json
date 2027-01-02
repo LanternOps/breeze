@@ -841,6 +841,8 @@
     "noMatches": "Eşleşme yok.",
     "orEnterAPackageIDManually": "Veya manuel olarak bir paket kimliği girin",
     "removeRuleFor": "{{application}} kuralını kaldır",
+    "ruleFor": "{{application}} kuralı",
+    "maxVersionFor": "{{application}} için en yüksek sürüm",
     "scopeNote": "Bu kurallar, yapılandırma ilkesi bu halkaya bağlı olan her cihaz için geçerlidir.",
     "linuxPackage": "Linux paketi",
     "appPackage": "Uygulama paketi",

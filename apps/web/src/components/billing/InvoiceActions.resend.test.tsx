@@ -380,3 +380,52 @@ describe('InvoiceActions — copy invoice link', () => {
     expect(screen.queryByTestId('invoice-pay-link')).not.toBeInTheDocument();
   });
 });
+
+describe('InvoiceActions — what the message says about paying online', () => {
+  const PAY = 'and pay this invoice';
+  const note = () => screen.getByTestId('invoice-send-paylink-note');
+
+  it('follows the connection that the invoice was read with', async () => {
+    const { unmount } = render(<InvoiceActions detail={detail({}, { stripeConnected: true })} variant="rail" />);
+    await openComposer();
+    expect(note()).toHaveTextContent(PAY);
+    unmount();
+    render(<InvoiceActions detail={detail({}, { stripeConnected: false })} variant="rail" />);
+    await openComposer();
+    expect(note()).not.toHaveTextContent(PAY);
+    expect(screen.getByRole('link', { name: /Integrations/ })).toHaveAttribute('href', '/integrations#stripe');
+  });
+
+  it('promises nothing when the answer does not say', async () => {
+    render(<InvoiceActions detail={detail()} variant="rail" />);
+    await openComposer();
+    expect(note()).not.toHaveTextContent(PAY);
+    expect(screen.queryByTestId('invoice-send-connect-payments')).toBeNull();
+  });
+
+  it('a copy of a paid invoice has nothing to pay', async () => {
+    render(<InvoiceActions detail={detail({ status: 'paid', amountPaid: '100.00', balance: '0.00' }, { stripeConnected: true })} variant="rail" />);
+    await openComposer();
+    expect(note()).not.toHaveTextContent(PAY);
+  });
+
+  it('a draft promises payment for its own total, and not when it comes to nothing', async () => {
+    const draft = { status: 'draft', invoiceNumber: null, sentAt: null } as const;
+    const { unmount } = render(<InvoiceActions detail={detail(draft, { stripeConnected: true })} variant="rail" />);
+    fireEvent.click(screen.getByTestId('invoice-issue-send'));
+    expect(await screen.findByTestId('invoice-send-paylink-note')).toHaveTextContent(PAY);
+    unmount();
+    const free = { ...line, unitPrice: '0.00', lineTotal: '0.00' };
+    render(<InvoiceActions detail={detail(draft, { stripeConnected: true, lines: [free] })} variant="rail" />);
+    fireEvent.click(screen.getByTestId('invoice-issue-send'));
+    expect(await screen.findByTestId('invoice-send-paylink-note')).not.toHaveTextContent(PAY);
+  });
+
+  it('a draft says it too, and someone without the billing right sees who can connect a provider', async () => {
+    state.permissions = [{ resource: 'invoices', action: 'send' }];
+    render(<InvoiceActions detail={detail({ status: 'draft', invoiceNumber: null, sentAt: null }, { stripeConnected: false })} variant="rail" />);
+    fireEvent.click(screen.getByTestId('invoice-issue-send'));
+    expect(await screen.findByTestId('invoice-send-connect-payments')).toHaveTextContent(/administrator/);
+    expect(screen.queryByRole('link', { name: /Integrations/ })).toBeNull();
+  });
+});

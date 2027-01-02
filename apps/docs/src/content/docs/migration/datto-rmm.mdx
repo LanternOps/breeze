@@ -98,7 +98,7 @@ This is the fastest part of the migration and the reason to keep Datto running u
 
 <Steps>
 
-1. **Create a component.** In Datto RMM go to **Automation → Components → New Component**, category **Scripts**, and add two variables so one component serves every site:
+1. **Create a component.** In Datto RMM go to **Automation → Components → New Component**, category **Scripts**, and add these variables so one component serves every site:
 
    | Variable | Type | Purpose |
    |---|---|---|
@@ -150,7 +150,7 @@ Import the converted bodies in bulk with [Recipe 6](/migration/toolkit/#recipe-6
 
 ## Migrating UDFs
 
-Datto UDFs are device-scope only — there is no per-organization variant — so the field *definitions* import is a single **partner-wide** pass, not one per site. Use the **Import from another RMM** wizard (Settings → Custom Fields, or the Devices page) rather than hand-rolling the join described in earlier versions of this page.
+Datto UDFs are device-scope only — there is no per-organization variant — so the field *definitions* import is a single **partner-wide** pass, not one per site. Use the **Import from another RMM** wizard (**Settings → Custom Fields**, or the **Devices & Assets** page).
 
 <Steps>
 

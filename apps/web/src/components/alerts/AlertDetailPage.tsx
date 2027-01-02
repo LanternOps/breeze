@@ -1,13 +1,10 @@
 import AlertResolutionInfo from './AlertResolutionInfo';
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { usePermissions } from '../../lib/permissions';
 import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
 import { CheckCircle, XCircle, Clock, ExternalLink, User } from 'lucide-react';
 import { fetchWithAuth } from '../../stores/auth';
 import { useAiStore } from '@/stores/aiStore';
-import { navigateTo } from '@/lib/navigation';
-import { ActionError, handleActionError, runAction } from '../../lib/runAction';
 import ReadFailed from '../shared/ReadFailed';
 import { RecordPage } from '../shared/record';
 import { usePageItem } from '../layout/usePageItemName';
@@ -25,6 +22,7 @@ import { alertsListAddress } from '@/lib/alertsListAddress';
 import type { AlertStaleFields } from './AlertStaleNote';
 import { alertHeader } from './alertRecordHeader';
 import { useAlertActions } from './useAlertActions';
+import { usePsaTicket } from './usePsaTicket';
 import CreateTicketFromAlertDialog from './CreateTicketFromAlertDialog';
 import { useOrgStore } from '@/stores/orgStore';
 import type { TicketStatus, TicketPriority } from '../tickets/ticketConfig';
@@ -124,7 +122,6 @@ export default function AlertDetailPage({ alertId }: AlertDetailPageProps) {
 
 function AlertRecordPage({ alertId }: AlertDetailPageProps) {
   const { t } = useTranslation('alerts');
-  const { can } = usePermissions();
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [alert, setAlert] = useState<AlertRecord | null>(null);
   const linkable = useLinkableUsers([alert?.acknowledgedBy, alert?.resolvedBy]);
@@ -136,9 +133,9 @@ function AlertRecordPage({ alertId }: AlertDetailPageProps) {
   const [linkedError, setLinkedError] = useState<'refused' | 'failed' | null>(null);
   const [externalTickets, setExternalTickets] = useState<ExternalTicket[]>([]);
   const [externalTicketsError, setExternalTicketsError] = useState<'refused' | 'failed' | null>(null);
-  const [psaTicketPending, setPsaTicketPending] = useState(false);
   const [ticketDialogOpen, setTicketDialogOpen] = useState(false);
   const serviceManagementMode = useOrgStore((state) => state.serviceManagementMode);
+  const psaTicket = usePsaTicket(serviceManagementMode);
   const currentOrgId = useOrgStore((state) => state.currentOrgId);
   usePageItem(alert && (alert.title || t('alertDetailPage.alertFallback')), alert?.orgId);
 
@@ -241,24 +238,7 @@ function AlertRecordPage({ alertId }: AlertDetailPageProps) {
   }, [fetchExternalTickets]);
 
   const handleCreatePsaTicket = async () => {
-    if (psaTicketPending || serviceManagementMode !== 'external' || !can('tickets', 'write')) return;
-    setPsaTicketPending(true);
-    try {
-      await runAction({
-        request: () => fetchWithAuth(`/alerts/${alertId}/psa-ticket`, { method: 'POST' }),
-        errorFallback: t('alertDetailPage.failedToCreatePsaTicket'),
-        successMessage: t('alertDetailPage.psaTicketRequested'),
-        onUnauthorized: () => void navigateTo('/login', { replace: true }),
-      });
-      void fetchExternalTickets();
-    } catch (err) {
-      // A 409 can follow a committed admission (binding changed mid-request):
-      // reload the chip so whatever mapping exists becomes visible.
-      if (err instanceof ActionError && err.status === 409) void fetchExternalTickets();
-      handleActionError(err, t('alertDetailPage.failedToCreatePsaTicket'));
-    } finally {
-      setPsaTicketPending(false);
-    }
+    if (await psaTicket.create(alertId)) void fetchExternalTickets();
   };
 
   // Inject AI context when alert data is available
@@ -318,11 +298,11 @@ function AlertRecordPage({ alertId }: AlertDetailPageProps) {
             </div>
             <div>
               <p className="text-xs text-muted-foreground">{t('alertDetailPage.observed')}</p>
-              <p className="text-sm font-medium tabular-nums">{formatAnomalyValue(alert.anomalyContext.observedValue)}</p>
+              <p className="text-sm font-medium tabular-nums">{formatAnomalyValue(alert.anomalyContext.observedValue, alert.anomalyContext.metricName)}</p>
             </div>
             <div>
               <p className="text-xs text-muted-foreground">{t('alertDetailPage.baseline')}</p>
-              <p className="text-sm font-medium tabular-nums">{formatAnomalyValue(alert.anomalyContext.baselineValue)}</p>
+              <p className="text-sm font-medium tabular-nums">{formatAnomalyValue(alert.anomalyContext.baselineValue, alert.anomalyContext.metricName)}</p>
             </div>
             {alert.anomalyContext.modelVersion && (
               <div>
@@ -528,7 +508,7 @@ function AlertRecordPage({ alertId }: AlertDetailPageProps) {
           actions,
           ticketMode: serviceManagementMode,
           onCreateTicket: () => setTicketDialogOpen(true),
-          psaTicketPending,
+          psaTicketPending: psaTicket.pendingIds.has(alertId),
           onCreatePsaTicket: handleCreatePsaTicket,
         })}
         record={alert}

@@ -95,7 +95,14 @@
       "disabled": "Devre dışı"
     },
     "stillDiscovering": "Keşif bir dakikadan uzun sürüyor ve arka planda devam ediyor.",
-    "checkAgain": "Yeniden kontrol et"
+    "checkAgain": "Yeniden kontrol et",
+    "looking": "Araçlar aranıyor…",
+    "unfinished": "Henüz bitmedi.",
+    "lookAgain": "Tekrar bak",
+    "found_one": "{{count}} araç bulundu.",
+    "found_other": "{{count}} araç bulundu.",
+    "removedTools_one": "Etkin {{count}} araç artık sağlayıcı tarafından sunulmuyor ve kapatıldı. Kaynağın kendisi çalışmaya devam ediyor.",
+    "removedTools_other": "Etkin {{count}} araç artık sağlayıcı tarafından sunulmuyor ve kapatıldı. Kaynağın kendisi çalışmaya devam ediyor."
   },
   "tools": {
     "heading": "Keşfedilen araçlar",

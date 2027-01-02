@@ -53,6 +53,7 @@
     }
   },
   "aiRiskAiRiskDashboard": {
+    "tabRefused": "“{{tab}}” can't be shown: your role doesn't let you read other people's AI sessions. Ask an administrator if you need it.",
     "aiRiskEngine": "AI governance",
     "analytics": "Analytics",
     "approvals": "Approvals",
@@ -1103,7 +1104,20 @@
     "searchUsers": "Search users",
     "scoringQuality_one": "How well the scoring did, last {{count}} day",
     "scoringQuality_other": "How well the scoring did, last {{count}} days",
-    "scoresEvidenceAndLabelsWillAppearHere": "Scores, evidence, and labels will appear here when the user-risk v0 producer is enabled.",
+    "switchedOff": {
+      "onServer": "User risk is switched off on this Breeze server, for every organization. The person who runs the server can switch it on.",
+      "inSettings": "User risk is switched off in the settings that apply to this organization. No settings page has this switch: ask the person who runs your Breeze server to switch it on."
+    },
+    "judgement": {
+      "last": "Last judgement",
+      "older": "Older judgement",
+      "forScore": "for score {{score}}",
+      "noScore": "score not recorded",
+      "by": "by {{name}}",
+      "byUnknown": "by a person whose name cannot be shown here",
+      "change": "Change to: {{outcome}}",
+      "judgeAgain": "The risk level has changed since. Judge the current score."
+    },
     "selectAUserToInspectRiskEvidence": "Select a user to inspect risk evidence.",
     "topDrivers": "Top drivers",
     "trainingCompletion": "Training completion",
@@ -1154,6 +1168,11 @@
         "label": "Recent risk events",
         "description": "Risk events recorded for this user in the last few days."
       }
+    },
+    "riskStart": {
+      "own": "This organization counts a score of {{score}} or more as a risk.",
+      "standard": "All organizations are shown. A score of {{score}} or more counts as a risk here, the standard threshold. An organization can have its own.",
+      "unread": "This organization’s risk threshold could not be read. The standard one, {{score}}, is used instead."
     }
   },
   "securityVulnerabilitiesPage": {
@@ -2072,7 +2091,9 @@
       "httpBasicUsername": "HTTP Basic username",
       "httpBasicPassword": "HTTP Basic password",
       "piholeVersion": "Pi-hole version",
-      "appPassword": "App password"
+      "appPassword": "App password",
+      "syncIntervalOptional": "Sync interval in minutes (optional)",
+      "syncIntervalHint": "{{min}} to {{max}}. Empty: {{standard}}. Breeze looks for due integrations every {{check}} minutes, so a sync can start up to {{check}} minutes later than the interval says. The interval cannot be changed after the integration is added."
     },
     "placeholders": {
       "displayName": "e.g. Acme HQ Gateway",
@@ -3563,5 +3584,12 @@
     "open": "Open incident",
     "promoteNamed": "Promote to incident: {{target}}",
     "openNamed": "Open incident: {{target}}"
+  },
+  "vulnExplanations": {
+    "risk": "Breeze priority score (0–100): the CVSS score scaled to 100, plus a bump for exploitation likelihood (EPSS). Known-exploited (KEV) CVEs never score below 85. Higher = fix sooner.",
+    "cvss": "Industry-standard severity score (0–10) for how damaging exploitation would be — not how likely it is.",
+    "epss": "Likelihood of exploitation in the next 30 days (FIRST.org EPSS).",
+    "kev": "On CISA's Known Exploited Vulnerabilities catalog — actively exploited in the wild.",
+    "patch": "Ready: a managed patch is pending on the device and approved — Remediate installs it. Update to latest: the vendor has a fix but no approved managed patch is pending; update the software directly. —: no fix is known yet."
   }
 }

@@ -396,12 +396,12 @@ export default function PartnerServicePrincipalsPage() {
   };
 
   const editGuard = useDiscardGuard({
-    dirty: JSON.stringify(draft) !== JSON.stringify(originalDraft),
+    dirty: editing !== null && JSON.stringify(draft) !== JSON.stringify(originalDraft),
     busy: saving,
     onClose: () => setEditing(null),
   });
   const issueGuard = useDiscardGuard({
-    dirty: keyName !== '' || keyExpiresAt !== '' || keyRateLimit !== '',
+    dirty: issueTarget !== null && (keyName !== '' || keyExpiresAt !== '' || keyRateLimit !== ''),
     busy: issuing,
     onClose: () => setIssueTarget(null),
   });

@@ -24,7 +24,9 @@ vi.mock('../services/userRiskScoring', () => ({
   getUserRiskDetail: vi.fn(),
   getUserRiskOrgMembership: vi.fn(),
   listUserRiskEvents: vi.fn(),
-  getOrCreateUserRiskPolicy: vi.fn(),
+  readLatestUserRiskJudgements: vi.fn(async () => new Map()),
+  userRiskPersonKey: (person: { orgId: string; userId: string }) => `${person.orgId}:${person.userId}`,
+  readUserRiskPolicy: vi.fn(),
   updateUserRiskPolicy: vi.fn(),
   assignSecurityTraining: vi.fn(),
   UserRiskSubjectNotMemberError: class UserRiskSubjectNotMemberError extends Error {}
@@ -37,12 +39,13 @@ vi.mock('../services/mlFeedbackEmitters', () => ({
 import { userRiskRoutes } from './userRisk';
 import {
   assignSecurityTraining,
-  getOrCreateUserRiskPolicy,
+  readUserRiskPolicy,
   getUserRiskEvaluation,
   getUserRiskDetail,
   getUserRiskOrgMembership,
   listUserRiskEvents,
   listUserRiskScores,
+  readLatestUserRiskJudgements,
   updateUserRiskPolicy,
   UserRiskSubjectNotMemberError
 } from '../services/userRiskScoring';
@@ -140,6 +143,28 @@ describe('userRiskRoutes', () => {
     }));
   });
 
+  it('GET /scores asks once for the judgements of all persons of the page, and answers each with its own', async () => {
+    const row = (userId: string) => ({
+      orgId: ORG_ID, userId, userName: 'A', userEmail: 'a@example.com', score: 78, trendDirection: null,
+      calculatedAt: '2026-02-26T00:00:00.000Z', factors: {}
+    });
+    const other = '00000000-0000-0000-0000-000000000011';
+    const judgement = {
+      outcome: 'true_positive' as const, score: 80, judgedAt: '2026-02-27T00:00:00.000Z', judgedBy: 'Tess', outdated: false
+    };
+    vi.mocked(listUserRiskScores).mockResolvedValue({ total: 2, rows: [row(USER_ID), row(other)] });
+    vi.mocked(readLatestUserRiskJudgements).mockResolvedValueOnce(new Map([[`${ORG_ID}:${other}`, judgement]]));
+
+    const res = await buildApp().request('/user-risk/scores');
+
+    expect((await res.json()).data.map((r: any) => r.judgement)).toEqual([null, judgement]);
+    expect(readLatestUserRiskJudgements).toHaveBeenCalledTimes(1);
+    expect(readLatestUserRiskJudgements).toHaveBeenCalledWith(
+      [row(USER_ID), row(other)],
+      ['00000000-0000-4000-8000-000000000050']
+    );
+  });
+
   it('GET /scores rejects an explicit site outside the authenticated ceiling before querying', async () => {
     const app = buildApp();
     const res = await app.request('/user-risk/scores?siteId=00000000-0000-4000-8000-000000000051');
@@ -221,6 +246,30 @@ describe('userRiskRoutes', () => {
     expect(getUserRiskOrgMembership).toHaveBeenNthCalledWith(1, USER_ID, ORG_ID, siteIds);
     expect(getUserRiskOrgMembership).toHaveBeenNthCalledWith(2, USER_ID, ORG_ID_2, siteIds);
     expect(getUserRiskDetail).toHaveBeenCalledWith(ORG_ID_2, USER_ID, siteIds);
+    // The judgement is read for that organization, under the same ceiling.
+    expect(readLatestUserRiskJudgements).toHaveBeenCalledWith([{ orgId: ORG_ID_2, userId: USER_ID, score: 55 }], siteIds);
+    expect((await res.json()).data.judgement).toBeNull();
+  });
+
+  it('GET /users/:userId reads the judgement of the person that was read, not of the id as typed', async () => {
+    const stored = 'abcdef00-0000-4000-8000-000000000010';
+    vi.mocked(getUserRiskDetail).mockResolvedValue({
+      user: { id: stored, name: 'Alice', email: 'alice@example.com', mfaEnabled: true, lastLoginAt: null },
+      latestScore: {
+        score: 55, factors: {}, trendDirection: 'stable', calculatedAt: '2026-02-26T00:00:00.000Z',
+        deltaFromPrevious: 0, severity: 'medium'
+      },
+      recentEvents: [], history: [],
+      policy: { orgId: ORG_ID, weights: {}, thresholds: {}, interventions: {}, updatedAt: '2026-02-26T00:00:00.000Z', updatedBy: null }
+    });
+    const judgement = { outcome: 'true_positive' as const, score: 55, judgedAt: '2026-02-26T00:00:00.000Z', judgedBy: null, outdated: false };
+    vi.mocked(readLatestUserRiskJudgements).mockResolvedValueOnce(new Map([[`${ORG_ID}:${stored}`, judgement]]));
+
+    const res = await buildApp().request(`/user-risk/users/${stored.toUpperCase()}`);
+
+    expect(res.status).toBe(200);
+    expect((await res.json()).data.judgement).toEqual(judgement);
+    expect(readLatestUserRiskJudgements).toHaveBeenCalledWith([{ orgId: ORG_ID, userId: stored, score: 55 }], expect.anything());
   });
 
   it('GET /events returns event history', async () => {
@@ -451,7 +500,7 @@ describe('userRiskRoutes', () => {
   });
 
   it('GET /policy returns org policy', async () => {
-    vi.mocked(getOrCreateUserRiskPolicy).mockResolvedValue({
+    vi.mocked(readUserRiskPolicy).mockResolvedValue({
       orgId: ORG_ID,
       weights: {},
       thresholds: {},

@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import userEvent from '@testing-library/user-event';
 
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import VMRestoreWizard from './VMRestoreWizard';
@@ -7,6 +8,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { clearUnansweredActions } from '../../lib/unansweredActions';
 import { useFeaturesStore } from '../../stores/featuresStore';
 import { showToast } from '../shared/Toast';
+import { expectReady, expectWaiting, held } from '../../testUtils/waitingButton';
 
 const session = vi.hoisted(() => ({ user: { id: 'u1', permissions: [{ resource: '*', action: '*' }] as object[] | undefined } }));
 vi.mock('../../stores/auth', () => ({
@@ -367,6 +369,14 @@ describe('VMRestoreWizard', () => {
       fireEvent.click(screen.getByRole('button', { name: /6\. Review/i }));
     };
 
+    /** Off for as long as nobody knows whether the first one runs: a press sends nothing. */
+    const expectOff = () => {
+      const before = posts().length;
+      expect(start()).toHaveAttribute('aria-disabled', 'true');
+      fireEvent.click(start());
+      expect(posts()).toHaveLength(before);
+    };
+
     it.each(lost)('is not called a failure when %s, and Start comes back only after a yes', async (_name, response) => {
       answer = response;
       await review();
@@ -375,13 +385,13 @@ describe('VMRestoreWizard', () => {
       expect(notice).toHaveTextContent('it is not known whether it started');
       expect(showToastMock.mock.calls.map(([toast]) => toast.message)).toEqual([expect.stringContaining('not known whether the restore started')]);
       expect(screen.queryByText('Failed to start restore')).toBeNull();
-      expect(start()).toBeDisabled();
+      expectOff();
       expect(screen.getByTestId('restore-start-unknown-history')).toHaveAttribute('href', '#restore');
       fireEvent.click(screen.getByTestId('restore-start-unknown-allow'));
       expect(screen.getByTestId('restore-start-unknown-dialog')).toHaveTextContent('can overwrite what the first one wrote');
-      expect(start()).toBeDisabled();
+      expectOff();
       fireEvent.click(screen.getByTestId('restore-start-unknown-confirm'));
-      expect(start()).toBeEnabled();
+      expectReady(start());
       expect(posts()).toHaveLength(1);
     });
 
@@ -392,11 +402,54 @@ describe('VMRestoreWizard', () => {
       await screen.findByTestId('restore-start-unknown');
       cleanup();
       await review('org-2');
-      expect(start()).toBeEnabled();
+      expectReady(start());
       cleanup();
       await review();
       expect(screen.getByTestId('restore-start-unknown')).toBeTruthy();
-      expect(start()).toBeDisabled();
+      expectOff();
+    });
+
+    it('sends one request for two presses in one moment', async () => {
+      const post = held<Response>();
+      answer = () => post.promise;
+      await review();
+      fireEvent.click(start());
+      fireEvent.click(screen.getByRole('button', { name: /Starting/i }));
+      expect(posts()).toHaveLength(1);
+      await act(async () => post.answer(makeJsonResponse({ data: { id: 'restore-1' } })));
+      expect(posts()).toHaveLength(1);
+    });
+
+    it.each([
+      ['started', () => makeJsonResponse({ data: { id: 'restore-1' } })],
+      ['was refused', () => makeJsonResponse({ error: 'Device is offline' }, false, 409)],
+    ])('keeps the focus while it starts and when it %s', async (_name, response) => {
+      const post = held<Response>();
+      answer = () => post.promise;
+      await review();
+      start().focus();
+      fireEvent.click(start());
+      expectWaiting(screen.getByRole('button', { name: /Starting/i }));
+      await act(async () => post.answer(response()));
+      expectReady(start());
+      expect(start()).toHaveFocus();
+    });
+
+    it('does not start again while Enter is held down', async () => {
+      await review();
+      // `fireEvent` answers false when the browser would not press the button.
+      expect(fireEvent.keyDown(start(), { key: 'Enter' })).toBe(true);
+      expect(fireEvent.keyDown(start(), { key: 'Enter', repeat: true })).toBe(false);
+      expect(fireEvent.keyDown(start(), { key: 'Tab', repeat: true })).toBe(true);
+    });
+
+    it('keeps the focus, and stays off, when the answer is lost', async () => {
+      answer = lost[0]![1];
+      await review();
+      start().focus();
+      fireEvent.click(start());
+      await screen.findByTestId('restore-start-unknown');
+      expectWaiting(start());
     });
 
     it('stays a failure when the API says so', async () => {
@@ -472,6 +525,13 @@ describe('VMRestoreWizard', () => {
       expect(await screen.findByRole('button', { name: /Nightly Snapshot/i })).toBeTruthy();
       for (const { label } of unsuitable) expect(screen.queryByText(label)).toBeNull();
       expect(screen.getByTestId('vm-restore-unsuitable').textContent).toMatch(/^5 backups are not listed/);
+      // No tab restores them: the hint names the API, with its documentation (V2).
+      const hint = screen.getByTestId('vm-restore-unsuitable');
+      expect(hint).not.toHaveTextContent(/their own tabs/);
+      expect(hint).toHaveTextContent(/SQL Server and Hyper-V backups through the API/);
+      const link = within(hint).getByRole('link', { name: 'API documentation' });
+      expect(link).toHaveAttribute('href', 'https://docs.breezermm.com/backup/api-reference/');
+      expect(link).toHaveAttribute('target', '_blank');
     });
 
     it('leaves out the file backups of devices that do not run Windows, and keeps those of an unknown system', async () => {
@@ -487,6 +547,8 @@ describe('VMRestoreWizard', () => {
       expect(screen.queryByText('Mac files')).toBeNull();
       expect(screen.queryByText('Linux files')).toBeNull();
       expect(screen.getByTestId('vm-restore-unsuitable').textContent).toMatch(/^2 backups are not listed/);
+      // None of them is a SQL Server or Hyper-V backup.
+      expect(within(screen.getByTestId('vm-restore-unsuitable')).queryByRole('link')).toBeNull();
     });
 
     it('says why the list is empty when no backup can become a machine', async () => {
@@ -860,6 +922,11 @@ describe('VMRestoreWizard', () => {
     expect(screen.queryByTestId('vm-restore-hyperv-options')).toBeNull();
     fireEvent.change(screen.getByLabelText(/Output path/i), { target: { value: '/srv/rebuild/dev-1.vhdx' } });
 
+    // A Linux host creates no VM, so the step does not say how to get one.
+    fireEvent.click(screen.getByRole('button', { name: /3\. VM Specs/i }));
+    expect(screen.getByTestId('vm-specs-no-vm')).toHaveTextContent(/creates no virtual machine/);
+    expect(screen.getByTestId('vm-specs-no-vm')).not.toHaveTextContent(/Mode step/);
+
     fireEvent.click(screen.getByRole('button', { name: /4\. Review/i }));
     expect(screen.getByText(/Attach the VHDX to a Hyper-V VM manually/i)).toBeTruthy();
     expect(screen.getByText('/srv/rebuild/dev-1.vhdx')).toBeTruthy();
@@ -1136,6 +1203,31 @@ describe('VMRestoreWizard — platform-matched rebuild host', () => {
     expect(bodyOfRestoreCall().hyperv).toEqual({ vmName: 'srv-01-restored', memoryMb: 4096, cpuCount: 4 });
   });
 
+  it('asks a rebuild for no value that is not sent, and says what size the new disk gets (V2)', async () => {
+    mockWithSnapshots([windowsSnapshot]);
+    await openRebuildFor(/Windows Server Snapshot/i);
+    fireEvent.click(await screen.findByRole('radio', { name: /hv-rebuild-01/i }));
+    fireEvent.change(screen.getByTestId('vm-restore-rebuild-output-path'), { target: { value: 'C:\\Rebuild\\srv-01.vhdx' } });
+
+    // No VM is asked for: neither memory nor CPU nor a disk size would be sent.
+    fireEvent.click(screen.getByRole('button', { name: /3\. VM Specs/i }));
+    expect(screen.queryAllByRole('spinbutton')).toEqual([]);
+    expect(screen.queryByTestId('vm-specs-suggested')).toBeNull();
+    expect(screen.getByTestId('vm-specs-rebuild-disk')).toHaveTextContent(/size of the system disk of the backed-up machine/);
+    expect(screen.getByTestId('vm-specs-no-vm')).toHaveTextContent(/Mode step/);
+
+    // With a VM, its memory and CPU are sent; the disk size still is not.
+    fireEvent.click(screen.getByRole('button', { name: /2\. Mode/i }));
+    fireEvent.change(screen.getByTestId('vm-restore-hyperv-vm-name'), { target: { value: 'srv-01-restored' } });
+    fireEvent.click(screen.getByRole('button', { name: /3\. VM Specs/i }));
+    expect(screen.getByLabelText(/Memory/i)).toHaveValue(8192);
+    expect(screen.getByLabelText(/CPU/i)).toHaveValue(4);
+    expect(screen.queryByLabelText(/Disk/i)).toBeNull();
+    expect(screen.queryByTestId('vm-specs-no-vm')).toBeNull();
+    expect(screen.getByTestId('vm-specs-rebuild-disk')).toBeTruthy();
+    expect(screen.getByTestId('vm-specs-suggested')).toHaveTextContent(/^Memory and CPU are only a suggestion/);
+  });
+
   it('omits hyperv when no VM name is given and keeps the manual-attach note', async () => {
     mockWithSnapshots([windowsSnapshot]);
     await openRebuildFor(/Windows Server Snapshot/i);
@@ -1375,5 +1467,74 @@ describe('VMRestoreWizard — hidden restore modes (feature maturity registry)',
     expect(screen.queryByRole('button', { name: /^Full Restore/i })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /6\. Review/i }));
     expect(screen.getByRole('button', { name: /Start Instant Boot/i })).toBeTruthy();
+  });
+});
+
+describe('VMRestoreWizard: what is chosen is said, not only coloured (#14905)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    clearUnansweredActions();
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/backup/snapshots') {
+        return makeJsonResponse({ data: [
+          { id: 'a', label: 'Backup A' },
+          { id: 'b', label: 'Backup B' },
+          { id: 'c', label: 'Backup C', coverageKind: 'seed_checkpoint' },
+        ] });
+      }
+      if (url.startsWith('/devices/options?')) {
+        return makeJsonResponse({ data: [], page: { nextCursor: null, returned: 0, total: 0, hasMore: false, observedAt: '2026-08-24T00:00:00.000Z' } });
+      }
+      return makeJsonResponse({});
+    });
+  });
+  const pressed = (group: HTMLElement) => within(group).getAllByRole('button')
+    .filter((button) => button.getAttribute('aria-pressed') === 'true');
+
+  it('says which step is open', async () => {
+    const user = userEvent.setup();
+    render(<VMRestoreWizard orgId="org-1" />);
+    await screen.findByText('Select backup snapshot');
+    const current = () => screen.getAllByRole('button').filter((button) => button.getAttribute('aria-current') === 'step');
+    expect(current()).toEqual([screen.getByRole('button', { name: /^1\. / })]);
+    await user.tab();
+    await user.tab();
+    const mode = screen.getByRole('button', { name: /^2\. / });
+    expect(document.activeElement).toBe(mode);
+    await user.keyboard('{Enter}');
+    expect(current()).toEqual([mode]);
+    expect(document.activeElement).toBe(mode);
+  });
+
+  it('says which backup is chosen, in a group with a name', async () => {
+    const user = userEvent.setup();
+    render(<VMRestoreWizard orgId="org-1" />);
+    const group = await screen.findByRole('group', { name: 'Select backup snapshot' });
+    const backup = (name: string) => within(group).getByRole('button', { name: new RegExp(name) });
+    for (const button of within(group).getAllByRole('button')) expect(button).toHaveAttribute('aria-pressed', 'false');
+    act(() => backup('Backup A').focus());
+    await user.keyboard('{Enter}');
+    expect(pressed(group)).toEqual([backup('Backup A')]);
+    expect(document.activeElement).toBe(backup('Backup A'));
+    await user.tab();
+    await user.keyboard(' ');
+    expect(pressed(group)).toEqual([backup('Backup B')]);
+    expect(backup('Backup C')).toBeDisabled();
+  });
+
+  it('says which mode is chosen, also the one the page chose itself', async () => {
+    const user = userEvent.setup();
+    render(<VMRestoreWizard orgId="org-1" />);
+    await user.click(await screen.findByRole('button', { name: /Backup A/ }));
+    await user.click(screen.getByRole('button', { name: /^2\. / }));
+    const group = screen.getByRole('group', { name: 'Restore mode' });
+    const [full, instant] = within(group).getAllByRole('button');
+    expect(pressed(group)).toEqual([full]);
+    act(() => full!.focus());
+    await user.tab();
+    await user.keyboard('{Enter}');
+    expect(pressed(group)).toEqual([instant]);
+    expect(document.activeElement).toBe(instant);
   });
 });

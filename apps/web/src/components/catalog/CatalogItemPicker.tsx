@@ -193,6 +193,7 @@ export default function CatalogItemPicker({
         disabled={disabled}
         maxLength={SEARCH_MAX_LENGTH}
         placeholder={resolvedPlaceholder}
+        aria-label={resolvedPlaceholder}
         onChange={(e) => { setQuery(e.target.value); setOpen(true); }}
         onFocus={() => setOpen(true)}
         onKeyDown={onKeyDown}

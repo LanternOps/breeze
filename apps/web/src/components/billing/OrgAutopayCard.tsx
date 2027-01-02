@@ -6,6 +6,15 @@ import { autopayButton } from './autopayUi';
 import { readAutopay, mutateAutopay, methodLabel, needsAttentionReason, skippedAutopayReason, type AutopayRow } from './autopayClient';
 import { useBillingStepUp, suppressBillingStepUpToast } from './useBillingStepUp';
 const actionResults = { pause: 'autopay.result.paused', resume: 'autopay.result.resumed', turn_off: 'autopay.result.turnedOff' } as const;
+/** The resources and the access that Stripe lists for a restricted key. The
+ *  names of the resources are Stripe's own, as in its API, in every language. */
+const STRIPE_PERMISSIONS: Record<string, { resource: string; access: 'read' | 'write' }> = {
+  customers_write: { resource: 'Customers', access: 'write' },
+  setup_intents_write: { resource: 'SetupIntents', access: 'write' },
+  payment_intents_write: { resource: 'PaymentIntents', access: 'write' },
+  payment_methods_write: { resource: 'PaymentMethods', access: 'write' },
+  mandates_read: { resource: 'Mandates', access: 'read' },
+};
 const { primary: primaryButton, secondary: secondaryButton, danger: dangerButton } = autopayButton;
 export default function OrgAutopayCard({ orgId }: { orgId: string }) {
   // A new organization gets fresh state, including confirmations and action results.
@@ -62,6 +71,13 @@ function OrgAutopayCardContent({ orgId }: { orgId: string }) {
       if (current === generation.current) setBusy(false);
     }
   }
+  const stripePermission = (code: string): string => {
+    const known = STRIPE_PERMISSIONS[code];
+    if (!known) return code;
+    return known.access === 'read'
+      ? t('autopay.stripePermission.read', { resource: known.resource })
+      : t('autopay.stripePermission.write', { resource: known.resource });
+  };
   if (error) return <p data-testid="autopay-org-error" role="alert">{t('autopay.error')}</p>;
   if (!row) return <p>{t('autopay.loading')}</p>;
   const requested = row.status === 'requested'; const active = row.enrollment?.status === 'active';
@@ -82,7 +98,7 @@ function OrgAutopayCardContent({ orgId }: { orgId: string }) {
       {t('autopay.effective', { date: formatDateTime(effectiveFrom, { dateStyle: 'medium', timeStyle: 'short' }) })}</p>}
     {row.enrollment?.needsAttentionReason && <p role="alert" data-testid="autopay-attention-reason" className="text-sm text-amber-800 dark:text-amber-200">
       {needsAttentionReason(row.enrollment.needsAttentionReason)}</p>}
-    {!stripeReady && <p id="autopay-stripe-not-ready" role="alert" data-testid="autopay-stripe-not-ready" className="text-sm text-amber-800 dark:text-amber-200">{t('autopay.stripeNotReady', {permissions:row.stripeReadiness?.missing.join(', ') || t('autopay.stripeDisconnected')})}</p>}
+    {!stripeReady && <p id="autopay-stripe-not-ready" role="alert" data-testid="autopay-stripe-not-ready" className="text-sm text-amber-800 dark:text-amber-200">{t('autopay.stripeNotReady', {permissions:row.stripeReadiness?.missing.map(stripePermission).join(', ') || t('autopay.stripeDisconnected')})}</p>}
     {canRequest && <label className="block text-sm font-medium">{t('autopay.recipient')}<input data-testid="autopay-recipient" type="email" value={recipient}
       className="mt-1 block w-full rounded-md border bg-background px-3 py-1.5 text-sm font-normal"
       placeholder={row.billingContact?.email ?? ''} onChange={e => setRecipient(e.target.value)} /></label>}

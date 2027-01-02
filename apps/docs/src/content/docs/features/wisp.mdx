@@ -42,7 +42,7 @@ Wisp has three independent gates, and none of them overrides another:
 
 The **Wisp** entry in the AI section of the navigation opens the Wisp home at `/wisp`. It is where you see, at a glance, what Wisp has been doing for you and what is waiting on you. The page is drawn from stored results; opening it never runs a model.
 
-The home appears when Wisp is on for the deployment and you signed in at partner scope. If Wisp is off for the deployment (self-hosted), `/wisp` shows the page locked: "Wisp runs on Breeze Cloud. It is not available on this server." There is no upgrade link, and the Wisp sidebar entry shows the same lock. If you signed in at organization scope, `/wisp` sends you to Breeze AI at `/ai/chat`. If your plan does not include Wisp you see the same locked upgrade prompt as elsewhere. If you have no grant yet, a **Put Wisp to work** card starts one and opens the usual step-up confirmation.
+The home appears when Wisp is on for the deployment and you signed in at partner scope. If Wisp is off for the deployment (self-hosted), `/wisp` shows the page locked: "Wisp runs on Breeze Cloud. It is not available on this server." There is no upgrade link, and the Wisp sidebar entry shows the same lock. If you signed in at organization scope, `/wisp` sends you to Breeze AI at `/ai/chat`. If your plan does not include Wisp you see the same locked upgrade prompt as elsewhere. If you have no grant yet, the **Put Wisp to work** card has a **Start Wisp** button. It opens **Turn on Wisp**: under **Wisp can work on**, choose **This organization** or **All organizations**, confirm with your authenticator code or passkey, and select **Confirm**. For one organization, select it in the header first.
 
 The page is the conversation. One thread sits in the center at reading width with the composer at the bottom, and a rail on the right holds everything else. There is no page heading; the identity card in the rail carries the name.
 
@@ -61,13 +61,13 @@ How the thread reads:
 - When Wisp hands work to specialists, each one shows as a run card in the thread.
 - Time dividers separate the conversation by day and after gaps of more than 20 minutes.
 - Long threads load the newest page first. **Load earlier** at the top of the conversation brings in older messages and posts without moving what you are reading.
-- New posts appear while the page is open. The home refreshes every 30 seconds, and the thread re-reads its newest messages when that refresh shows Wisp starting or finishing a check, a newer brief, or a change in the concerns that need you. If that read fails, the thread says so and offers **Retry**.
+- New posts appear while the page is open. The home refreshes every 30 seconds, and the thread re-reads its newest messages when that refresh shows Wisp starting or finishing a check, a newer brief, or a change in the concerns that need you. If that read fails, the thread says so and offers **Try again**.
 - An empty thread shows Wisp's welcome and four suggestions: **What needs me today?**, **Which devices are offline?**, **Run a health sweep** and **What happened overnight?**. Select one to send it. When a morning brief is already in the thread, only the suggestions show.
 - When you first turn Wisp on, it looks at your first ten organizations, usually within a few minutes. When that batch finishes, a **First look** post appears in the thread. It opens with up to three high or medium concerns that stood out, and names the device or organization when a concern is about one. Then it says how many organizations it looked at and how many are still queued for its regular checks, your open concerns by severity, and what it can't watch yet. The welcome then changes from "I'm looking around" to "I've had a first look". The post is not sent as a push notification, and each delegation gets one.
 - While that batch runs, the welcome on the Wisp home shows how far it has got: how many organizations it has looked at, how many are queued, and how many failed.
 - If the batch finishes with nothing looked at, because the AI model was unavailable, a budget ran out, or no check was allowed to start, Wisp posts **I couldn't look yet** instead. The post says what it tried, why it could not finish (by category, never a raw provider error), and when it will try again, which is its next regular check, or the budget reset if the daily budget is spent. The welcome says the same on the Wisp home, the side panel's Wisp tab and the `/ai/chat` tab. If a later check does look, the usual **First look** post follows.
 
-The composer says **Message Wisp**. Enter sends and Shift+Enter adds a line. The plus button links an item to the thread; see [Working set](#working-set). The thread resumes the last session instead of starting a new one on every visit. **New conversation** closes it, so its summary lands on the thread, and starts a fresh one on the grant. Nothing starts while the grant is paused or ended. While Wisp is paused, the conversation still shows its history, read-only, and the composer is replaced by the paused notice. If the conversation cannot be opened, or the side panel has moved on to another one, the history stays on screen the same way, with the reason and a button to open it again below it. That button continues the same conversation while it is still active, and starts a new one only when it has ended. When the grant has ended, the history is not shown.
+The composer says **Message Wisp**. Enter sends and Shift+Enter adds a line. The plus button links an item to the thread; see [Working set](#working-set). The thread resumes the last session instead of starting a new one on every visit. To start a fresh one on the grant, use **New conversation** in the side panel's **Wisp** tab. It closes the current session, so its summary lands on the thread. Nothing starts while the grant is paused or ended. While Wisp is paused, the conversation still shows its history, read-only, and the composer is replaced by the paused notice. If the conversation cannot be opened, or the side panel has moved on to another one, the history stays on screen the same way, with the reason and a button to open it again below it. That button continues the same conversation while it is still active, and starts a new one only when it has ended. When the grant has ended, the history is not shown.
 
 The rail, from the top:
 
@@ -81,13 +81,13 @@ The rail, from the top:
 
 At the bottom of the rail are links to **All chats** (`/ai/chat`) and **Memory** (`/settings/wisp-memory`).
 
-Below large screen widths the rail becomes a one-line strip under the page header: Wisp's state, how many items need you, and **Details**. **Details** opens the whole rail in a drawer. A link to a concern, such as `/wisp#concern=<id>`, opens the drawer by itself.
+Below large screen widths, and on wide screens while the side panel is open with Breeze AI, Help or Ticket reply, the rail becomes a one-line strip under the page header: Wisp's state, how many items need you, and **Details**. **Details** opens the whole rail in a drawer. A link to a concern, such as `/wisp#concern=<id>`, opens the drawer by itself.
 
 You can link straight to a section: `/wisp#needs-you`, `#activity`, `#thread` and `#links`. `#brief` scrolls to the thread, where the brief now lives. `/wisp#concern=<id>` opens **Needs your attention** on that concern. Below large screen widths, `#needs-you`, `#links`, `#activity` and `#concern=<id>` open the drawer instead of scrolling.
 
 The thread page at `/ai/wisp/thread/<id>`, where nudges land, uses the same layout. The conversation is inline and is the same thread as the home, with the thread summary as its first post. The old **Open in chat** button is gone.
 
-The side panel's **Wisp** tab keeps a two-row header. The first row shows Wisp's status and scope beside History, New and a **More actions** menu (**Open Wisp home**, **Flag conversation**, **Budget & check-ins**, **Refresh grant**, **Turn off Wisp**). The second row holds the **Working on** customer focus and a spend chip that opens today's budget, this month's AI usage, your credits and **Pause Wisp**. Attachments sit behind the paperclip in the composer, and the model and effort pickers sit inside it. The panel shows at most one notice at a time, in priority order: a pause, a spent budget, a wider grant available, then exhausted credits. On the Wisp home the page's own composer is the conversation, so the AI shortcut focuses it instead of opening the panel. Concerns are listed on the home, not in the sidebar. On mobile, the Wisp thread screen shows the brief sections, the full activity timeline and the linked items (read-only, each opening its item).
+The side panel's **Wisp** tab keeps a two-row header. The first row shows Wisp's status and scope beside History, New and a **More actions** menu (**Open Wisp home**, **Flag conversation for review**, **Budget & check-ins…**, **Refresh grant…**, **Turn off Wisp…**). The second row holds the **Working on** customer focus and a spend chip that opens today's budget, this month's AI usage, your credits and **Pause Wisp**. Attachments sit behind the paperclip in the composer, and the model and effort pickers sit inside it. The panel shows at most one notice at a time, in priority order: a pause, a spent budget, a wider grant available, then exhausted credits. On the Wisp home the page's own composer is the conversation, so the AI shortcut focuses it instead of opening the panel. Concerns are listed on the home, not in the sidebar. On mobile, the Wisp thread screen shows the brief sections, the full activity timeline and the linked items (read-only, each opening its item).
 
 ### Where you talk to Wisp
 
@@ -107,7 +107,7 @@ Wisp keeps a bounded working set of the records you are discussing. Its pills ap
 - **Open concerns.** The subjects of open and snoozed concerns. These are derived from the concerns, so there is no separate remove action. They leave this group when the concern resolves. A record that is already stored appears once under its stored source.
 - **Recent.** Records Wisp reads individually or changes in a successful tool call. List and fleet searches do not add records. A thread holds up to 20 recent records; the least recently touched recent record drops out when that cap is reached. Pins are kept. Recent records fade after 24 hours without being touched.
 
-Select a pill to open its record. Use **Pin** on a recent record to keep it, **Dismiss** to drop it from the working set, or **Remove** on a pin. Dismiss removes the reference; a later focal action can add it again. The strip shows twelve records initially; **More** reveals the rest. **Link an item** opens the existing picker, which searches each kind's normal list. Supported kinds include tickets, quotes, invoices, contracts, devices, organizations, sites, alerts, agent runs, operator tasks and users.
+Select a pill to open its record. Use **Pin** on a recent record to keep it, **Dismiss** to drop it from the working set, or **Remove** on a pin. Dismiss removes the reference; a later focal action can add it again. The strip shows twelve records initially; **More** reveals the rest. **Link an item** opens the existing picker, which searches each kind's normal list. Supported kinds are tickets, quotes, invoices, contracts, devices, organizations, sites, alerts, agent runs, AI tasks and users.
 
 ### Talk about a record
 
@@ -137,13 +137,13 @@ A grant is the standing permission you give Wisp.
 - **Reach is a snapshot.** The grant records what you can reach at the time. If your access later shrinks, Wisp's does too; if it grows, you refresh the grant to widen it.
 - **90-day expiry.** A grant lasts 90 days. Refreshing re-snapshots your current reach and renews the 90 days.
 - **A conversation keeps the terms it started with.** Refreshing does not change a conversation that is already open; the header says so and offers **Start a new conversation**, which runs on the refreshed grant.
-- **Revoke.** You, or a partner admin, can revoke a grant at any time. **Turn off Wisp** in the thread header revokes your grant. A revoked or expired grant ends the delegation: Wisp stops working for you and its threads close. The page of a closed thread lists your own conversations with Wisp, and you can open each to read it. Its concerns, activity and posts are no longer shown. To use Wisp again, start a new grant.
+- **Revoke.** You, or a partner admin, can revoke a grant at any time. **Turn off Wisp** in the Wisp header, or **More actions** > **Turn off Wisp…** in the side panel, revokes your grant after you confirm. A revoked or expired grant ends the delegation: Wisp stops working for you and its threads close. The page of a closed thread lists your own conversations with Wisp, and you can open each to read it. Its concerns, activity and posts are no longer shown. To use Wisp again, start a new grant.
 
 A grant can be **paused** rather than ended. You can pause and resume it yourself, and Wisp stays quiet while you are paused. Breeze also pauses a grant by itself, and shows the reason:
 
 | Reason | What it means |
 |---|---|
-| Access changed | You no longer have access to any of the organizations the grant covers, so Wisp stopped. (If your access only narrows, Wisp keeps going with the smaller reach.) Review and refresh the grant. |
+| Access changed | You no longer have access to any of the organizations the grant covers, or your role no longer allows you to use AI, so Wisp stopped. (If your access only narrows, Wisp keeps going with the smaller reach.) Wisp resumes on its own when your access is back, unless the grant has expired. |
 | Account suspended | Your account is suspended. |
 | Sign-in check expired | Your MFA confirmation lapsed. Confirm it and resume. |
 | Plan no longer includes Wisp | The partner lost the entitlement. Grants pause rather than disappear. |
@@ -159,7 +159,7 @@ A grant can be **paused** rather than ended. You can pause and resume it yoursel
 
 ### Unattended reads
 
-Unattended reads is a switch on your grant, off by default, under **Budget and check-in settings** in the Wisp header. When it is on, Wisp and its device troubleshooting runs do these things without a card:
+Unattended reads is a switch on your grant, off by default, under **Budget and check-in** in the Wisp header (in the side panel: **More actions** > **Budget & check-ins…**). When it is on, Wisp and its device troubleshooting runs do these things without a card:
 
 - read a registry key (`registry_operations` `read_key`);
 - read a registry value (`registry_operations` `get_value`);
@@ -186,7 +186,7 @@ When one of Wisp's background checks finds a problem, it can propose a fix. Wisp
 | **Act within policy** | For one kind of fix that has earned trust in the organization, Breeze's policy may accept it without a person. Every other fix still becomes a card. | You, on your own grant, after you verify again with a second factor. The AI agent policy must also allow it. |
 | **Full auto** | Not selectable. The level list shows it as "Not available yet". | Nobody. |
 
-- The level is a control in your grant settings, next to [Unattended reads](#unattended-reads). It applies from the next check.
+- The level is the **When Wisp finds something to fix** choice under **Budget and check-in**, below [Unattended reads](#unattended-reads). It applies from the next check.
 - Lowering a level needs no verification. You can also pause or revoke your grant. A partner administrator can pause or revoke a grant, or turn Wisp off for the company.
 - Concerns, nudges, digests and check-ins work the same at every level. The level only decides what happens to proposed fixes.
 - A new grant starts at Ask first.
@@ -224,14 +224,14 @@ These apply at every level that can act:
 
 ### What you see
 
-- **Concern card.** The card reads from the one proposal record: "Wisp would do this (not sent)", "Wisp proposes", "Wisp did this on its own under your policy", with "It held", "It did not hold: the problem came back" or "Breeze could not tell whether it held". A restart that was not sent says so, for example "Wisp did not restart" the service with the reason, or "Wisp could not confirm whether this restart ran".
+- **Concern card.** The card reads from the one proposal record: "Wisp would do this (not sent)", "Wisp proposes", "Wisp did this on its own under your policy", with "It held", "It did not hold: the problem came back" or "Breeze could not tell whether it held". A restart that was not sent says so, for example "Wisp did not do this" with the service and the reason, or "Wisp could not confirm whether this ran".
 - **Approvals.** A card can reach the Action approvals inbox and then be handled by policy. It then shows as a read-only entry: "Handled by Wisp under your policy, in progress."
 - **After-action post.** Each action Wisp takes on its own is recorded in the audit log, and posted to the Wisp thread while your grant is active. The post says the action was initiated by policy, and names the grant, the level and the outcome. A policy decision is never shown as a person's approval. The morning brief says how many times Wisp acted without asking.
-- **Trust report.** The **What Wisp proposed** section of the AI impact page counts, per organization, how many fixes were proposed, not sent, approved by a person, approved by policy, denied, done, failed, held and did not hold. It also lists **Paused fixes**, where you acknowledge failures, and shows promotion progress. Read it before you let Wisp do more.
+- **Trust report.** Select an organization, then open **AI → Impact**. The **What Wisp proposed** section counts, for that organization, how many fixes were proposed, not sent, approved by a person, approved by policy, denied, done, failed, held and did not hold. It also lists **Paused fixes**, where you acknowledge failures, and shows promotion progress. Read it before you let Wisp do more.
 
 ## Turning Wisp off for your company
 
-A partner administrator can switch Wisp off for the whole company. Go to **AI → Agents** and use the **Wisp enabled** switch on the Wisp card. It is set at partner level only (there is no per-organization override), is on by default, and changes autosave with a confirmation toast. Users who are not partner administrators see it read-only.
+A partner administrator can switch Wisp off for the whole company. Go to **AI → Agents** and use the **Allow Wisp** switch on the Wisp card. It is set at partner level only (there is no per-organization override), is on by default, and changes autosave with a confirmation toast. Users who are not partner administrators see it read-only.
 
 When the switch is off:
 
@@ -247,13 +247,13 @@ This is a governance control. Your plan is the commercial gate and the deploymen
 
 Wisp tells you about a concern once, with one subject, one suggested next step and a link to the thread. If you ignore it, Wisp backs off rather than repeating itself, and after two unanswered nudges a concern moves to your in-app digest.
 
-You control delivery in your nudge preferences:
+You control delivery in the Breeze mobile app, under **Settings** in the **Wisp** section. The web app has no page for these settings. **Push nudges** appears only on a phone registered for push.
 
-- **Channels.** In-app and push, each on or off.
-- **Quiet hours.** Wisp respects your quiet hours. You can let urgent items through (`urgent only`) or never.
-- **Proactivity dial.** `quiet`, `normal` (the default) or `chatty`.
-- **Digest cadence.** How often batched items arrive (default every four hours).
-- **Morning brief.** A short summary at a time you choose (default 08:00) in your timezone. The Wisp home shows the time and the timezone it uses. If you have not chosen a timezone, Wisp uses your phone's, then the one your browser reports, then your company's, then UTC.
+- **In-app nudges** and **Push nudges.** Each on or off.
+- **Quiet hours.** **Respect** lets nothing through during your quiet hours. **Urgent only** lets concerns marked urgent through.
+- **Proactivity.** **Quiet**, **Normal** (the default) or **Chatty**. It sets how serious a concern must be before Wisp sends a push.
+- **Digest.** How often batched items arrive: **Hourly**, **Every 4 hours** (the default) or **Daily**.
+- **Morning brief.** A short summary at 7:00, 8:00 (the default) or 9:00 in your timezone, or **Off**. The Wisp home shows the time and the timezone it uses. If you have not chosen a timezone, Wisp uses your phone's, then the one your browser reports, then your company's, then UTC.
 
 Every nudge accepts feedback, and Wisp uses it to tune what it raises. The thread page also shows an activity feed of what Wisp did and a spend meter.
 
@@ -261,7 +261,7 @@ Every morning brief, concern nudge and digest is also kept on the Wisp thread as
 
 ## Check-ins
 
-Wisp can schedule a **check-in** to come back to something later. The thread shows each scheduled check-in with **Cancel**, and a check-in that has fired offers **Run now**.
+Wisp can schedule a **check-in** to come back to something later. The thread shows each scheduled check-in above the message box with an X button (**Cancel check-in**), and a check-in that has fired offers **Run now**.
 
 A check-in holds two texts: a short label for you, such as "FS01 disk space re-check", and the instruction Wisp wrote for itself. When it fires, the post is written for you. Its title names what happened, such as "Back online: FS01", "Still offline at 15:40 UTC: FS01" or "Check-in: FS01 disk space re-check". The instruction is never posted. Wisp reads it when you reply or press **Run now**, and answers then.
 
@@ -302,11 +302,11 @@ Everything Wisp does under a grant is metered against that grant's daily budget,
 | Enterprise | 500 ¢ |
 | Unlimited | 1000 ¢ |
 
-A partner admin changes it in the **Daily budget** field, opened with the **Budget and check-in** button on the Wisp page or **More actions** > **Budget & check-ins…** in the chat sidebar, up to **5x the plan default** and never beyond the plan ceiling. The budget window is the UTC day. When a budget is exhausted, Wisp makes **no further background model calls** under that grant until the window resets: assessments and specialist requests (including ones you ask for in chat) are skipped, while events are still recorded as concern updates by plain code and appear in your digest. **Chat keeps working**, with a warning in the thread header; the budget is a soft limit for chat, and the organization's AI budget and credits still apply to it. The grant itself stays on (it is not paused), and the grantor is told once per UTC day.
+The person who owns the grant changes it in the **Daily budget** field (in dollars), opened with the **Budget and check-in** button on the Wisp page or **More actions** > **Budget & check-ins…** in the chat sidebar, up to **5x the plan default** and never beyond the plan ceiling. The budget window is the UTC day. When a budget is exhausted, Wisp makes **no further background model calls** under that grant until the window resets: assessments and specialist requests (including ones you ask for in chat) are skipped, while events are still recorded as concern updates by plain code and appear in your digest. **Chat keeps working**, with a warning in the thread header; the budget is a soft limit for chat, and the organization's AI budget and credits still apply to it. The grant itself stays on (it is not paused), and the grantor is told once per UTC day.
 
 ### Session notes
 
-When a conversation closes, Wisp leaves a plain digest on the thread: what was asked, what was checked and the last answer. **Model-written session notes** is a switch on your grant, off by default, under **Budget and check-in settings** in the Wisp header. When it is on, each close also makes one model call that replaces the digest with what was concluded and what is still open. The grantor or a partner admin can change it.
+When a conversation closes, Wisp leaves a plain digest on the thread: what was asked, what was checked and the last answer. **Model-written session notes** is a switch on your grant, off by default, under **Budget and check-in** in the Wisp header. When it is on, each close also makes one model call that replaces the digest with what was concluded and what is still open. The grantor or a partner admin can change it.
 
 Each note counts against the grant's daily budget and shows on the spend meter's background line. Once the budget is spent, Wisp skips the call and keeps the digest. A close can happen with nobody watching, because an idle session is closed for you, so these calls can spend budget while you are away.
 
@@ -333,7 +333,7 @@ An `analysis` result comes back into the conversation on Wisp's next turn, with 
 
 A `device_troubleshooting` run stays on the device it was given and refuses a call that names any other device. It never makes a change itself and raises at most three approval requests. Its steps appear on the run card, and the run appears under Workers in the Wisp rail. If the grant is paused or revoked mid-run, the run stops and is marked failed.
 
-When a `device_troubleshooting` run settles, it posts a report into the Wisp thread: what it found and how many steps are waiting for approval. A run stopped by a paused grant says so. You can approve or deny each step on the run card or under Approvals, and each approved step posts its outcome to the thread. These posts never send a push notification, because each step already raised its own approval request.
+When a `device_troubleshooting` run settles, it posts a report into the Wisp thread: what it found and how many steps are waiting for approval. A run stopped by a paused grant says so. You can approve or deny each step on the run card or under **Action approvals**, and each approved step posts its outcome to the thread. These posts never send a push notification, because each step already raised its own approval request.
 
 A run waiting on its steps stays **awaiting approval** until every step has an outcome: it ran, failed, was denied, expired or was cancelled. An approved step that has not run yet still counts as waiting. The run then becomes **completed** and posts a second report that counts how the steps ended, for example "Steps: 2 ran, 1 denied." The chat that launched the run gets the same count on its next message, with a pointer to read each step's result. A check-in waiting for the run to settle fires at that moment, not while a step is still open. Settling never starts or repeats a step.
 
@@ -341,4 +341,4 @@ A run waiting on its steps stays **awaiting approval** until every step has an o
 
 Two refusals are user-visible. `bulk_reply_incomplete` means a bulk reply stopped part-way; what was sent and what was not is stored on the intent. `uncertain` means Wisp could not tell whether the work had taken effect, so it did not retry.
 
-Work started this way is labeled **Wisp for** followed by the person's name on the agent run and the Operator task detail pages, so the audit trail shows who it was done for. Platform admins also have an `/admin/wisp` page with fleet-level health and counts.
+Work started this way is labeled **Wisp for** followed by the person's name on the agent run and the AI task detail pages, so the audit trail shows who it was done for. Platform admins also have an `/admin/wisp` page with fleet-level health and counts.

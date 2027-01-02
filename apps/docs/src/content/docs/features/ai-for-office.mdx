@@ -22,17 +22,17 @@ The entitlement is granted by the operator, not self-served -- a partner cannot 
 
 ## Configuring an Organization (MSP Admin)
 
-Once your partner is entitled, you configure AI for Office per customer organization through its **org policy**. The policy controls who can use the assistant and what it's allowed to do.
+Once your partner is entitled, **Breeze AI for Office** appears in the sidebar under **AI** for partner users. The page has the tabs **Organizations**, **Sessions**, **Office add-in usage** and **Templates**. You configure AI for Office per customer organization through its **Org policy**: on **Organizations**, choose **Policy** on the organization's row, change the settings, and choose **Save policy**. The policy controls who can use the assistant and what it's allowed to do.
 
 | Setting | What it controls |
 |---------|------------------|
-| Enabled | Master on/off for this organization |
+| Assistant | Master on/off for this organization |
 | User access | Everyone in the customer's Microsoft tenant, or a selected list of users |
-| Write mode | Whether the assistant can edit documents (read/write) or only read and inspect (read-only) |
-| Write approval | Whether each edit must be approved by the user, or the user may switch the pane to apply edits automatically. See [Write approval](#write-approval) for when a change takes effect and what it does and does not control |
+| Access to documents and emails (write mode) | Whether the assistant can edit documents (**Read & write**) or only read and inspect (**Read only**) |
+| Changes to documents and emails (write approval) | Whether each edit must be approved by the user (**Ask every time**), or the user may switch the pane to apply edits automatically (**Allow auto-apply**). See [Write approval](#write-approval) for when a change takes effect and what it does and does not control |
 | Data-loss protection | Redaction rules that strip sensitive data (such as PII) before it leaves the document |
 | Budgets | Optional daily and monthly spend caps |
-| Rate limits | Per-user and per-organization message limits |
+| Rate limits | **Messages/min per user** (default 10) and **Messages/hour per org** (default 500) |
 | Retention | How long chat history is kept after a conversation's last activity. Blank keeps it. A nightly job removes the content of older conversations and keeps a stub (who, when, cost, and each tool call with its input and output replaced by a marker); flagged conversations are held. The job is report-only until `AI_TRANSCRIPT_RETENTION_ENFORCE=true`; see [AI conversation retention](/features/ai/#conversation-retention-preview) |
 | Branding | A display name and logo shown to end-users |
 
@@ -53,10 +53,63 @@ When a card is refused, nothing is changed, the pane tells the user why, and the
 Each customer organization must be mapped to its **Microsoft Entra tenant** so sign-ins resolve to the right org. This mapping is the foundation of tenant isolation and is set once per organization. Creating or changing a tenant mapping requires multi-factor authentication and a user without a site restriction.
 
 <Steps>
-1. Open the AI for Office admin area and choose **Set up** beside the customer organization (**Manage** once it is mapped).
-2. Enter the customer's Entra tenant ID (Breeze suggests it automatically if you already have a Microsoft 365 connection for that customer).
-3. Grant the required admin consent for the add-in on the customer's tenant.
-4. Enable the org policy and set access, write mode, DLP, and budgets.
+1. Open **Breeze AI for Office**, stay on **Organizations**, and choose **Set up** beside the customer organization (**Manage** once it is mapped). A wizard opens with the steps Tenant, Consent, Enable and Deploy.
+2. Enter the customer's **Entra tenant ID** (Breeze fills it in if you already have a Microsoft 365 connection for that customer) and choose **Save & continue**.
+3. Send the consent link to a Microsoft 365 administrator of the customer (**Copy URL**), or open it yourself (**Open in new tab**). When consent is given, choose **I've granted consent**. The list shows **Consent pending** until the first user has signed in.
+4. Choose **Enable AI for Office**. This turns the policy on for all users, with read and write access and approval of every edit.
+5. Deploy the add-ins from the customer's Microsoft 365 admin center. See [Give the add-ins to the people](#give-the-add-ins-to-the-people).
+6. Choose **Open policy editor** to set access, write mode, data-loss protection and budgets, or **Done**.
+</Steps>
+
+### Give the add-ins to the people
+
+Excel, Word, PowerPoint, and Outlook each have their own add-in, and each add-in has its own file, the **manifest**. An administrator of the customer's Microsoft 365 tenant deploys the files in the Microsoft 365 admin center. The last step of **Set up**, **Deploy**, shows the address of each file with **Copy** and **Download**.
+
+| Program | File | Where people find it |
+|---------|------|----------------------|
+| Excel | `manifest.xml` at the address of the Excel add-in | **Breeze AI** on the **Home** tab |
+| Word | `manifest.xml` at the address of the Word add-in | **Breeze AI** on the **Home** tab |
+| PowerPoint | `manifest.xml` at the address of the PowerPoint add-in | **Breeze AI** on the **Home** tab |
+| Outlook | `manifest.xml` at the address of the Outlook add-in | **Breeze AI** on an open email |
+
+Do this once for each program that the customer's people use:
+
+<Steps>
+1. Sign in to the customer's **Microsoft 365 admin center** and open **Settings → Integrated apps**.
+2. Choose **Upload custom apps** and the app type **Office Add-in**.
+3. Choose **Provide link to manifest file** and paste the address from Breeze. If you downloaded the file, choose **Upload manifest file** instead.
+4. Assign the add-in to everyone, or to the people who may use it under the org policy, and finish the deployment.
+</Steps>
+
+It can take up to 24 hours until the add-in appears. The add-ins are in English only.
+
+#### If Breeze says that the address is not set
+
+The add-ins are websites of their own, outside the Breeze server, and the operator of the server tells Breeze where they are. On a self-hosted server that is you:
+
+<Steps>
+1. Choose a host name for each add-in, for example `excel.example.com`. Each needs its own, with `https`, because an add-in loads its files from the root of its host.
+2. In the Entra app registration whose client ID is in the server's `CLIENT_AI_ENTRA_CLIENT_ID`, add for each host:
+   - the Application ID URI `api://excel.example.com/<client-id>`
+   - the single-page application redirect URI `https://excel.example.com/taskpane.html`
+
+   And once for the registration: expose the delegated scope `access_as_user`, pre-authorize the Office client application `ea5a67f6-b6f3-4338-b240-c655ddc3cc8e` for it, and set `requestedAccessTokenVersion` to `2` in the manifest of the registration. Without the pre-authorization people see a Microsoft sign-in window.
+3. Build each add-in for its host. In the Breeze source, run `pnpm install`, then for Excel:
+
+   ```bash
+   cd apps/excel-addin
+   export ADDIN_NO_HTTPS=1   # no development certificate is needed for a build
+   export VITE_API_BASE_URL=https://breeze.example.com
+   export VITE_CLIENT_AI_ENTRA_CLIENT_ID=00000000-0000-0000-0000-000000000000
+   export ADDIN_BASE_URL=https://excel.example.com
+   pnpm run config
+   pnpm run build
+   ```
+
+   Do the same in `apps/word-addin`, `apps/powerpoint-addin`, and `apps/outlook-addin`, each with its own `ADDIN_BASE_URL`.
+4. Serve the contents of `dist/` at that address, and put the `manifest.xml` that the build wrote beside `dist/` there too, so that it answers at `https://excel.example.com/manifest.xml`. To have **Download** save the file rather than show it, send it with the header `Content-Disposition: attachment`.
+5. Add the address of each add-in to `CORS_ALLOWED_ORIGINS`.
+6. Set [`CLIENT_AI_ADDIN_URLS`](/deploy/environment/#breeze-ai-for-office-add-ins-optional) to the four addresses and restart the API.
 </Steps>
 
 ## How End-Users Sign In
@@ -72,9 +125,9 @@ Each customer organization must be mapped to its **Microsoft Entra tenant** so s
 
 The admin area gives you operational visibility for each customer organization:
 
-- **Onboarding status** -- a per-org checklist showing whether the tenant is mapped, consent is granted, and the policy is enabled.
-- **Sessions** -- which end-users are using the assistant, in which Office host, with message and token counts.
-- **Usage and cost** -- monthly usage per user (months are counted in UTC) with token counts and cost, exportable as CSV for resale and accounting.
+- **Organizations** -- one status per organization: **Not provisioned**, **Consent pending**, **Consent granted, AI off** or **Active**, with the Entra tenant and the cost and messages of this month.
+- **Sessions** -- which end-users are using the assistant, with start time, title, turns and cost. Open a session for its transcript, token counts and the tool approval trail, and to **Flag** it. This tab needs the `ai_sessions:read_all` permission.
+- **Office add-in usage** -- monthly usage per user (months are counted in UTC) with token counts and cost. **Export CSV** gives you the same rows for resale and accounting.
 
 <Aside>
   Every policy change, tenant-mapping change, and session is recorded in the [audit log](/reference/audit-logs/), and all queries run under strict per-organization isolation so customer data never crosses tenants.
@@ -97,7 +150,7 @@ On an open received message, the pane shows, top to bottom:
 ### Setting it up
 
 <Steps>
-1. Register the add-in in your own Microsoft Entra tenant and deploy it to your technicians through Microsoft 365 centralized deployment (sideload it first if you just want to try it).
+1. Register the add-in in your own Microsoft Entra tenant and deploy the Outlook file to your technicians as described in [Give the add-ins to the people](#give-the-add-ins-to-the-people) (sideload it first if you just want to try it).
 2. In Outlook, open the Breeze pane and choose **Technician sign-in**.
 3. Sign in with the technician's Breeze email, password, and MFA code. The account must have an **authenticator app (TOTP)** factor — SMS or passkey-only accounts are refused with an "MFA enrollment required" message and the technician is asked to enrol a TOTP factor in Breeze first.
 </Steps>
@@ -110,7 +163,7 @@ This sign-in follows the same rules as signing in to Breeze. Wrong passwords cou
 
 That links the technician's Microsoft identity to their Breeze account once. From then on it is the **Microsoft identity** that authorizes the pane, so nothing about which pane a person gets is left to them: a linked identity gets the technician console, an unlinked one falls through to the customer assistant, and a revoked one is refused outright.
 
-Manage the links at **Settings → Outlook Add-in Bindings**. The list shows each technician, their Microsoft tenant, and when the link was verified; revoking one signs that technician out of the add-in everywhere immediately. Viewing or revoking requires partner-level access across all organizations plus a multi-factor step-up. Links also invalidate themselves when a user is deactivated, a partner is suspended, or a password reset forces a logout.
+Manage the links at **Settings → Outlook Add-in Bindings**. The list shows each technician, their Microsoft tenant, when the link was made and when MFA was verified. **Revoke** asks for confirmation and signs that technician out of the add-in everywhere immediately. Viewing or revoking requires partner-level access across all organizations plus a multi-factor step-up. Links also invalidate themselves when a user is deactivated, a partner is suspended, or a password reset forces a logout.
 
 ### Limits worth knowing
 
@@ -122,12 +175,12 @@ Manage the links at **Settings → Outlook Add-in Bindings**. The list shows eac
 - Compose mode and shared mailboxes are not supported yet, and older Outlook builds fall back to subject-and-sender matching with a banner.
 
 <Aside type="note">
-  Self-hosted: the technician surface stays switched off until the API is configured with the Entra client ID for the add-in and the add-in's origin is in the API's allowed origins. Sessions are held in Redis, so Redis must be reachable -- without it, revoking a technician fails closed.
+  Self-hosted: AI for Office and the technician surface stay switched off until the API has the Entra client ID for the add-in (`CLIENT_AI_ENTRA_CLIENT_ID`) and the add-in's origin is in `CORS_ALLOWED_ORIGINS`. Sessions are held in Redis, so Redis must be reachable -- without it, revoking a technician fails closed.
 </Aside>
 
 ## Permissions
 
-Viewing AI for Office configuration requires organization read access; changing org policies or the tenant mapping requires organization write access and multi-factor authentication. Because the policy and the tenant mapping apply to the whole organization, a user restricted to specific sites cannot change them, or flag and unflag end-user sessions for review, and receives a `403` asking an unrestricted administrator to make the change. The per-partner entitlement is operator-only.
+Viewing AI for Office configuration and usage requires organization read access; viewing end-user sessions requires `ai_sessions:read_all`; changing org policies or the tenant mapping requires organization write access and multi-factor authentication. Because the policy and the tenant mapping apply to the whole organization, a user restricted to specific sites cannot change them, or flag and unflag end-user sessions for review, and receives a `403` asking an unrestricted administrator to make the change. The per-partner entitlement is operator-only.
 
 **Prompt templates have their own permissions** (v0.122.1). The template manager needs `client_ai_templates:read` to view templates and `client_ai_templates:write` to create, edit or delete them; creating, editing and deleting also require MFA when your MFA policy requires it. Users restricted to specific sites can view and use templates but cannot create, edit or delete them. The **Templates** tab is hidden from users without read access, and its edit controls are hidden from users without write access.
 

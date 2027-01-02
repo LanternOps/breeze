@@ -7,6 +7,7 @@ import StorageHealthSection from "./hardware/StorageHealthSection";
 import { formatNumber } from "@/lib/i18n/format";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
+import { useStableT } from "@/lib/i18n/useStableT";
 import "../../lib/i18n";
 
 type DiskDrive = {
@@ -177,6 +178,7 @@ export default function DeviceHardwareInventory({
   deviceId,
 }: DeviceHardwareInventoryProps) {
   const { t } = useTranslation("devices");
+  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [hardware, setHardware] = useState<HardwareInventory | null>(null);
   const [disks, setDisks] = useState<DiskDrive[]>([]);
   const [adapters, setAdapters] = useState<NetworkAdapter[]>([]);
@@ -189,7 +191,7 @@ export default function DeviceHardwareInventory({
     setError(undefined);
     try {
       const response = await fetchWithAuth(`/devices/${deviceId}/hardware`);
-      if (!response.ok) throw new Error("Failed to fetch hardware inventory");
+      if (!response.ok) throw new Error(stableT("deviceHardwareInventory.failedToFetchHardwareInventory"));
       const json: HardwareInventoryResponse & {
         data?: HardwareInventoryResponse;
       } = await response.json();
@@ -213,12 +215,12 @@ export default function DeviceHardwareInventory({
       setError(
         err instanceof Error
           ? err.message
-          : t("deviceHardwareInventory.failedToFetchHardwareInventory"),
+          : stableT("deviceHardwareInventory.failedToFetchHardwareInventory"),
       );
     } finally {
       setLoading(false);
     }
-  }, [deviceId]);
+  }, [deviceId, stableT]);
 
   useEffect(() => {
     fetchHardware();

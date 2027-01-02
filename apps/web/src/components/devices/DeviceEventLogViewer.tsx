@@ -1,7 +1,8 @@
 import { LoadErrorState } from "../shared/states/LoadErrorState";
-import { loadErrorFromThrown, type LoadError } from "../shared/states/loadError";
-import { readBody } from "../shared/states/useRead";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { LoadingState } from "../shared/states/LoadingState";
+import { StateRegion } from "../shared/states/StateRegion";
+import { readBody, useRead } from "../shared/states/useRead";
+import { useState } from "react";
 import {
   AlertTriangle,
   CheckCircle,
@@ -36,6 +37,7 @@ import {
   useAuditCorrectionText,
   type AuditCorrectionFields,
 } from "../audit/AuditCorrectionMark";
+import { CHIP_TONE } from "../shared/chipTones";
 import { formatNumber } from "@/lib/i18n/format";
 import { fetchWithAuth } from "../../stores/auth";
 import { useTranslation } from "react-i18next";
@@ -64,93 +66,84 @@ type ActivityEntry = AuditCorrectionFields & {
   ipAddress: string | null;
 };
 
+type ActivityPage = {
+  activities: ActivityEntry[];
+  pagination: {
+    limit: number;
+    total: number;
+    // Stop-gap for #4834: past FEED_TOTAL_CAP (10,000) matching rows the API
+    // stops counting and reports a lower bound instead of an exact total.
+    // This view always sends withTotal=true, so the field is always present
+    // on a real response.
+    totalIsLowerBound: boolean;
+  };
+  /** The time zone of the device's site. */
+  timezone: string | undefined;
+};
+
+const NOTHING_READ: ActivityPage = {
+  activities: [],
+  pagination: { limit: 50, total: 0, totalIsLowerBound: false },
+  timezone: undefined,
+};
+
+/** `fetchWithAuth` has a limit of its own only for a caller without a signal. */
+const READ_LIMIT_MS = 30_000;
+
+async function readActivities(url: string, signal: AbortSignal): Promise<ActivityPage> {
+  const json = await readBody<{
+    data?: ActivityEntry[];
+    pagination?: ActivityPage["pagination"];
+    timezone?: string;
+    siteTimezone?: string;
+  } | null>(await fetchWithAuth(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(READ_LIMIT_MS)]) }));
+  return {
+    activities: json?.data ?? [],
+    pagination: json?.pagination ?? NOTHING_READ.pagination,
+    timezone: json?.timezone ?? json?.siteTimezone,
+  };
+}
+
 type DeviceEventLogViewerProps = {
   deviceId: string;
   timezone?: string;
 };
 
-const categoryConfig: Record<
-  string,
-  { icon: typeof Monitor; color: string }
-> = {
-  device: {
-    icon: Monitor,
-    color: "border-blue-500/30 bg-blue-500/10 text-blue-600",
-  },
-  agent: {
-    icon: Wifi,
-    color: "border-teal-500/30 bg-teal-500/10 text-teal-600",
-  },
-  script: {
-    icon: Terminal,
-    color: "border-violet-500/30 bg-violet-500/10 text-violet-600",
-  },
-  patch: {
-    icon: Package,
-    color: "border-amber-500/30 bg-amber-500/10 text-amber-600",
-  },
-  alert: {
-    icon: AlertTriangle,
-    color: "border-red-500/30 bg-red-500/10 text-red-600",
-  },
-  policy: {
-    icon: Shield,
-    color: "border-indigo-500/30 bg-indigo-500/10 text-indigo-600",
-  },
-  deployment: {
-    icon: Package,
-    color: "border-cyan-500/30 bg-cyan-500/10 text-cyan-600",
-  },
-  software: {
-    icon: Package,
-    color: "border-emerald-500/30 bg-emerald-500/10 text-emerald-600",
-  },
-  backup: {
-    icon: HardDrive,
-    color: "border-slate-500/30 bg-slate-500/10 text-slate-600",
-  },
-  discovery: {
-    icon: Wifi,
-    color: "border-sky-500/30 bg-sky-500/10 text-sky-600",
-  },
-  automation: {
-    icon: Activity,
-    color: "border-fuchsia-500/30 bg-fuchsia-500/10 text-fuchsia-600",
-  },
-  maintenance: {
-    icon: Wrench,
-    color: "border-orange-500/30 bg-orange-500/10 text-orange-600",
-  },
-  monitoring: {
-    icon: Activity,
-    color: "border-lime-500/30 bg-lime-500/10 text-lime-600",
-  },
-  ai: {
-    icon: Bot,
-    color: "border-purple-500/30 bg-purple-500/10 text-purple-600",
-  },
-  system: {
-    icon: Monitor,
-    color: "border-gray-500/30 bg-gray-500/10 text-gray-600",
-  },
+// A category and a source are no state, so their chips are neutral (DESIGN.md) and told apart by icon and word.
+const categoryIcon: Record<string, typeof Monitor> = {
+  device: Monitor,
+  agent: Wifi,
+  script: Terminal,
+  patch: Package,
+  alert: AlertTriangle,
+  policy: Shield,
+  deployment: Package,
+  software: Package,
+  backup: HardDrive,
+  discovery: Wifi,
+  automation: Activity,
+  maintenance: Wrench,
+  monitoring: Activity,
+  ai: Bot,
+  system: Monitor,
 };
 
 const resultConfig: Record<string, { dot: string; badge: string }> = {
   success: {
-    dot: "bg-green-500",
-    badge: "border-green-500/30 bg-green-500/10 text-green-600",
+    dot: "bg-success",
+    badge: CHIP_TONE.success,
   },
   failure: {
-    dot: "bg-red-500",
-    badge: "border-red-500/30 bg-red-500/10 text-red-600",
+    dot: "bg-destructive",
+    badge: CHIP_TONE.danger,
   },
   denied: {
-    dot: "bg-yellow-500",
-    badge: "border-yellow-500/30 bg-yellow-500/10 text-yellow-600",
+    dot: "bg-warning",
+    badge: CHIP_TONE.warning,
   },
   dispatched: {
-    dot: "bg-blue-500",
-    badge: "border-blue-500/30 bg-blue-500/10 text-blue-600",
+    dot: "bg-primary",
+    badge: CHIP_TONE.info,
   },
 };
 
@@ -158,46 +151,22 @@ const resultConfig: Record<string, { dot: string; badge: string }> = {
 // web client catches up) must never silently render as "Success" — that's
 // the #4223 bug class. Render the raw value with neutral styling instead.
 const unknownResultConfig = {
-  dot: "bg-gray-400",
-  badge: "border-gray-400/30 bg-gray-400/10 text-gray-600",
+  dot: "bg-muted-foreground",
+  badge: CHIP_TONE.neutral,
 };
 
 // A correcting entry carries the result `failure`, which is about the entry it
 // corrects. It has no result badge, no failure colours and no word "Failed".
 const correctingResultConfig = { dot: "bg-warning-strong", badge: "" };
 
-const initiatedByConfig: Record<
-  string,
-  { icon: typeof User; color: string }
-> = {
-  manual: {
-    icon: User,
-    color: "border-gray-400/30 bg-gray-400/10 text-gray-500",
-  },
-  ai: {
-    icon: Bot,
-    color: "border-purple-500/30 bg-purple-500/10 text-purple-600",
-  },
-  automation: {
-    icon: Activity,
-    color: "border-fuchsia-500/30 bg-fuchsia-500/10 text-fuchsia-600",
-  },
-  policy: {
-    icon: Shield,
-    color: "border-indigo-500/30 bg-indigo-500/10 text-indigo-600",
-  },
-  schedule: {
-    icon: Clock,
-    color: "border-orange-500/30 bg-orange-500/10 text-orange-600",
-  },
-  agent: {
-    icon: Wifi,
-    color: "border-teal-500/30 bg-teal-500/10 text-teal-600",
-  },
-  integration: {
-    icon: Plug,
-    color: "border-cyan-500/30 bg-cyan-500/10 text-cyan-600",
-  },
+const initiatedByIcon: Record<string, typeof User> = {
+  manual: User,
+  ai: Bot,
+  automation: Activity,
+  policy: Shield,
+  schedule: Clock,
+  agent: Wifi,
+  integration: Plug,
 };
 
 const INITIATED_BY_OPTIONS = ["", "manual", "ai", "automation", "policy", "schedule", "agent", "integration"];
@@ -251,12 +220,6 @@ export default function DeviceEventLogViewer({
   const { t } = useTranslation("devices");
   const activityTitle = useActivityTitle();
   const correctionText = useAuditCorrectionText();
-  const [activities, setActivities] = useState<ActivityEntry[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<LoadError | null>(null);
-  const [siteTimezone, setSiteTimezone] = useState<string | undefined>(
-    timezone,
-  );
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [filters, setFilters] = useTabFilters("activities", {
     actSearch: "", actCategory: "", actSource: "", actResult: "", actPage: "",
@@ -269,72 +232,24 @@ export default function DeviceEventLogViewer({
   const initiatedByFilter = INITIATED_BY_OPTIONS.includes(filters.actSource) ? filters.actSource : "";
   const resultFilter = RESULT_OPTIONS.includes(filters.actResult) ? filters.actResult : "";
   const page = tabPageWanted(filters.actPage);
-  const [pagination, setPagination] = useState({
-    page: 1,
-    limit: 50,
-    total: 0,
-    // Stop-gap for #4834: past FEED_TOTAL_CAP (10,000) matching rows the API
-    // stops counting and reports a lower bound instead of an exact total.
-    // This view always sends withTotal=true, so the field is always present
-    // on a real response.
-    totalIsLowerBound: false,
-  });
+
+  const params = new URLSearchParams();
+  params.set("page", String(page));
+  params.set("limit", "50");
+  // This view renders a total count and page-number pagination, so it needs
+  // the count(*). The lightweight overview feed omits it (issue #1726).
+  params.set("withTotal", "true");
+  if (search) params.set("search", search);
+  if (categoryFilter) params.set("category", categoryFilter);
+  if (initiatedByFilter) params.set("initiatedBy", initiatedByFilter);
+  if (resultFilter) params.set("result", resultFilter);
+  const read = useRead(`/devices/${deviceId}/events?${params}`, readActivities);
+  const { activities, pagination, timezone: siteTimezone } = read.data ?? NOTHING_READ;
 
   const effectiveTimezone =
     timezone ??
     siteTimezone ??
     Intl.DateTimeFormat().resolvedOptions().timeZone;
-
-  // Only the newest read may draw: the first one leaves before the address is read.
-  const newestRead = useRef(0);
-  const fetchActivities = useCallback(async () => {
-    const read = ++newestRead.current;
-    setLoading(true);
-    setError(null);
-    try {
-      const params = new URLSearchParams();
-      params.set("page", String(page));
-      params.set("limit", "50");
-      // This view renders a total count and page-number pagination, so it needs
-      // the count(*). The lightweight overview feed omits it (issue #1726).
-      params.set("withTotal", "true");
-      if (search) params.set("search", search);
-      if (categoryFilter) params.set("category", categoryFilter);
-      if (initiatedByFilter) params.set("initiatedBy", initiatedByFilter);
-      if (resultFilter) params.set("result", resultFilter);
-
-      const response = await fetchWithAuth(
-        `/devices/${deviceId}/events?${params}`,
-      );
-      const json = await readBody<{
-        data?: ActivityEntry[];
-        pagination?: typeof pagination;
-        timezone?: string;
-        siteTimezone?: string;
-      }>(response);
-      if (read !== newestRead.current) return;
-      setActivities(json?.data ?? []);
-      if (json?.pagination) setPagination(json.pagination);
-      if (json?.timezone || json?.siteTimezone) {
-        setSiteTimezone(json.timezone ?? json.siteTimezone);
-      }
-    } catch (err) {
-      if (read === newestRead.current) setError(loadErrorFromThrown(err));
-    } finally {
-      if (read === newestRead.current) setLoading(false);
-    }
-  }, [
-    deviceId,
-    search,
-    categoryFilter,
-    initiatedByFilter,
-    resultFilter,
-    page,
-  ]);
-
-  useEffect(() => {
-    fetchActivities();
-  }, [fetchActivities]);
 
   const totalPages = Math.max(
     1,
@@ -374,7 +289,7 @@ export default function DeviceEventLogViewer({
             <h3 className="text-lg font-semibold">
               {t("deviceEventLogViewer.activities")}
             </h3>
-            {!loading && !error && (
+            {read.data && (
               <span
                 className="ml-1 text-sm text-muted-foreground"
                 data-testid="event-log-total"
@@ -442,7 +357,7 @@ export default function DeviceEventLogViewer({
                   onClick={() => setFilter({ actResult: opt.value })}
                   className={`px-2.5 py-1 text-xs font-medium transition first:rounded-l-md last:rounded-r-md ${
                     resultFilter === opt.value
-                      ? "bg-primary/10 text-primary"
+                      ? "bg-primary/15 text-primary-ink"
                       : "text-muted-foreground hover:text-foreground"
                   }`}
                 >
@@ -455,24 +370,23 @@ export default function DeviceEventLogViewer({
       </div>
 
       {/* The filters stay above it, so that one the server refuses can be taken back. */}
-      {error ? (
-        <LoadErrorState
-          error={error}
-          onRetry={() => void fetchActivities()}
-          title={t("deviceEventLogViewer.failedToFetchActivities")}
-          testId="device-activities-error"
-        />
-      ) : (
-      <div className="rounded-lg border bg-card shadow-xs">
-        {loading ? (
-          <div className="flex items-center justify-center py-12">
-            <div className="text-center">
-              <div className="mx-auto h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-              <p className="mt-3 text-sm text-muted-foreground">
-                {t("deviceEventLogViewer.loadingActivities")}
-              </p>
-            </div>
+      <div className="rounded-lg border bg-card shadow-xs" data-testid="device-activities-list">
+        <StateRegion label={t("deviceEventLogViewer.activities")}>
+        {read.error ? (
+          <div className="p-4">
+            <LoadErrorState
+              error={read.error}
+              onRetry={read.reload}
+              title={t("deviceEventLogViewer.failedToFetchActivities")}
+              testId="device-activities-error"
+            />
           </div>
+        ) : !read.data ? (
+          <LoadingState
+            layout="rows"
+            label={t("deviceEventLogViewer.loadingActivities")}
+            testId="device-activities-loading"
+          />
         ) : activities.length === 0 ? (
           <div className="py-12 text-center">
             <FileText className="mx-auto h-8 w-8 text-muted-foreground/40" />
@@ -493,10 +407,9 @@ export default function DeviceEventLogViewer({
               const resultLabel = corrects
                 ? correctionText.label(corrects.outcome)
                 : t(/* i18n-dynamic */ `recordWords.result.${activity.result}`, { defaultValue: activity.result });
-              const cc =
-                categoryConfig[activity.category] ?? categoryConfig.system;
-              const categoryLabel = t(/* i18n-dynamic */ `recordWords.category.${categoryConfig[activity.category] ? activity.category : "system"}`);
-              const CatIcon = cc.icon;
+              const category = categoryIcon[activity.category] ? activity.category : "system";
+              const categoryLabel = t(/* i18n-dynamic */ `recordWords.category.${category}`);
+              const CatIcon = categoryIcon[category];
 
               return (
                 <div key={activity.id} data-testid="event-log-row" className="group">
@@ -535,7 +448,7 @@ export default function DeviceEventLogViewer({
                                   effectiveTimezone,
                                 ) ?? t("recordWords.unknown")}
                                 {relTime && (
-                                  <span className="text-muted-foreground/60">
+                                  <span>
                                     ({relTime})
                                   </span>
                                 )}
@@ -549,7 +462,7 @@ export default function DeviceEventLogViewer({
                               {!corrects &&
                                 activity.result === "failure" &&
                                 activity.errorMessage && (
-                                  <span className="flex items-center gap-1 text-red-600">
+                                  <span className="flex items-center gap-1 text-destructive-ink">
                                     <XCircle className="h-3 w-3" />
                                     {activity.errorMessage.length > 60
                                       ? `${activity.errorMessage.slice(0, 60)}...`
@@ -563,15 +476,14 @@ export default function DeviceEventLogViewer({
                           <div className="flex shrink-0 items-center gap-2">
                             {/* Initiated by badge */}
                             {activity.initiatedBy &&
-                              initiatedByConfig[activity.initiatedBy] &&
+                              initiatedByIcon[activity.initiatedBy] &&
                               (() => {
-                                const ib =
-                                  initiatedByConfig[activity.initiatedBy!];
-                                const IbIcon = ib.icon;
+                                const IbIcon =
+                                  initiatedByIcon[activity.initiatedBy!];
                                 return (
                                   <span
                                     data-testid={`event-initiated-by-${activity.initiatedBy}`}
-                                    className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium ${ib.color}`}
+                                    className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium ${CHIP_TONE.neutral}`}
                                   >
                                     <IbIcon className="h-2.5 w-2.5" />
                                     {t(/* i18n-dynamic */ `recordWords.source.${activity.initiatedBy}`)}
@@ -582,7 +494,7 @@ export default function DeviceEventLogViewer({
                             {/* Category badge */}
                             <span
                               data-testid={`event-category-${activity.category}`}
-                              className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium ${cc.color}`}
+                              className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium ${CHIP_TONE.neutral}`}
                             >
                               <CatIcon className="h-2.5 w-2.5" />
                               {categoryLabel}
@@ -721,10 +633,10 @@ export default function DeviceEventLogViewer({
 
                         {!corrects && activity.errorMessage && (
                           <div>
-                            <span className="text-xs font-medium text-red-600">
+                            <span className="text-xs font-medium text-destructive-ink">
                               {t("deviceEventLogViewer.error")}
                             </span>
-                            <p className="mt-1 rounded-md border border-red-200 bg-red-50 p-2 text-xs text-red-700 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-400">
+                            <p className="mt-1 rounded-md border border-destructive/30 bg-destructive/15 p-2 text-xs text-destructive-ink">
                               {activity.errorMessage}
                             </p>
                           </div>
@@ -749,9 +661,10 @@ export default function DeviceEventLogViewer({
             })}
           </div>
         )}
+        </StateRegion>
 
         {/* Pagination */}
-        {!loading && (pagination.total > pagination.limit || page > 1) && (
+        {read.data && (pagination.total > pagination.limit || page > 1) && (
           <div className="flex items-center justify-between border-t px-4 py-3">
             <p
               className="text-xs text-muted-foreground"
@@ -802,7 +715,6 @@ export default function DeviceEventLogViewer({
           </div>
         )}
       </div>
-      )}
     </div>
   );
 }

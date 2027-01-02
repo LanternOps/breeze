@@ -141,6 +141,7 @@ export default function AiChatInput({
                 ? t("aiChatInput.waiting")
                 : (placeholder ?? t("aiChatInput.placeholder"))
             }
+            aria-label={placeholder ?? t("aiChatInput.placeholder")}
             // Typable while a reply is on its way: a disabled box drops the
             // focus, and the next message would need a click first.
             disabled={disabled}
