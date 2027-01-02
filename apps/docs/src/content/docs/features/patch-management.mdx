@@ -228,6 +228,8 @@ Scanning is asynchronous. The scan command is sent to the agent on each target d
 
 To decide on one patch, open **Fleet → Patches → Patches** and choose **Review** on its row. Pick **Approve**, **Decline** or **Defer**, add notes if you like, and confirm. The decision counts for the update ring chosen on the page, or for all rings when none is chosen. **Unapprove** on an approved patch takes the approval back. When you decline, tick **Clear all ring approvals** to also revoke the approvals given in other rings.
 
+People of one organization see the patches, but Approve and Decline are off for them: approvals are managed at the partner level.
+
 All approval endpoints below are **partner-scoped** (partner or system scope, access to all organizations, `devices:execute`, plus MFA). The partner is resolved from your login; system administrators may pass an optional `partnerId` (in the body or as `?partnerId=`). An optional `ringId` field (UUID) ties the approval to a specific [update ring](/features/update-rings/); omit it for a partner-wide approval and the response returns `ringId: null`. No `orgId` is required or accepted — a single decision spans every organization you manage.
 
 ### Approving
@@ -507,7 +509,7 @@ Response:
 
 The creation response always says `queued`; polling via `GET /patches/compliance/report/:id` will return `pending` until the report is `completed` or `failed`.
 
-Available query parameters: `orgId`, `source`, `severity`, `format` (`csv` only — PDF is not yet supported). `orgId` is required when you can access more than one organization. Requesting and downloading a report needs `reports:export`.
+Available query parameters: `orgId`, `source`, `severity`, `format` (`csv` only — PDF is not yet supported). `orgId` is required when you can access more than one organization. Requesting and downloading a report needs `reports:export`. Checking its status needs `reports:read`. Without both, **Export** is off and says so.
 
 ### Checking Report Status
 
