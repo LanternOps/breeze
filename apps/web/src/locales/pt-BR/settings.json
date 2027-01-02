@@ -5910,7 +5910,7 @@
     "revoking": "Revogando...",
     "revokeKey": "Revogar chave",
     "revokedToast": "Chave de API \"{{name}}\" revogada",
-    "lostKeyFound": "Nenhuma resposta chegou, mas a chave \"{{name}}\" foi criada. Seu valor nunca foi mostrado e não pode mais ser lido: rotacione a chave para obter um novo valor ou revogue-a."
+    "lostKeyFound": "Nenhuma resposta chegou, mas a chave \"{{name}}\" ({{prefix}}…) foi criada. Seu valor nunca foi mostrado e não pode mais ser lido: rotacione a chave para obter um novo valor ou revogue-a."
   },
   "approverDevicesSection": {
     "thisDeviceCanNowApproveRequests": "Este dispositivo agora pode aprovar solicitações",

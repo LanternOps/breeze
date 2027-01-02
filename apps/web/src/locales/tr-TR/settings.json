@@ -5910,7 +5910,7 @@
     "revoking": "İptal ediliyor...",
     "revokeKey": "Anahtarı İptal Et",
     "revokedToast": "\"{{name}}\" API anahtarı iptal edildi",
-    "lostKeyFound": "Yanıt gelmedi, ancak \"{{name}}\" anahtarı oluşturuldu. Değeri hiç gösterilmedi ve yeniden okunamaz: yeni bir değer için anahtarı döndürün veya iptal edin."
+    "lostKeyFound": "Yanıt gelmedi, ancak \"{{name}}\" ({{prefix}}…) anahtarı oluşturuldu. Değeri hiç gösterilmedi ve yeniden okunamaz: yeni bir değer için anahtarı döndürün veya iptal edin."
   },
   "approverDevicesSection": {
     "thisDeviceCanNowApproveRequests": "Bu cihaz artık istekleri onaylayabilir",

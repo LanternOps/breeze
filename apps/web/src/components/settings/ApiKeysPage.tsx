@@ -152,7 +152,7 @@ export default function ApiKeysPage() {
           });
           return made && (() => {
             handleCloseModal();
-            showToast({ type: 'warning', message: t('apiKeysPage.lostKeyFound', { name: made.name }), duration: 0 });
+            showToast({ type: 'warning', message: t('apiKeysPage.lostKeyFound', { name: made.name, prefix: made.keyPrefix }), duration: 0 });
             readAgain();
           });
         }, () => {

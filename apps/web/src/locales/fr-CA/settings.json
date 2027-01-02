@@ -5910,7 +5910,7 @@
     "revoking": "Révoque...",
     "revokeKey": "Révoquer la clé",
     "revokedToast": "Clé API \"{{name}}\" révoquée",
-    "lostKeyFound": "Aucune réponse n'est revenue, mais la clé « {{name}} » a été créée. Sa valeur n'a jamais été affichée et ne peut plus être lue : renouvelez la clé pour obtenir une nouvelle valeur, ou révoquez-la."
+    "lostKeyFound": "Aucune réponse n'est revenue, mais la clé « {{name}} » ({{prefix}}…) a été créée. Sa valeur n'a jamais été affichée et ne peut plus être lue : renouvelez la clé pour obtenir une nouvelle valeur, ou révoquez-la."
   },
   "approverDevicesSection": {
     "thisDeviceCanNowApproveRequests": "Cet appareil peut désormais approuver les requêtes",

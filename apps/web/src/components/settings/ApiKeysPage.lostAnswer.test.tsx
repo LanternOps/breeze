@@ -52,7 +52,7 @@ describe('ApiKeysPage: a new key without an answer', () => {
   it('lost after the server: says that the key is there, and that its value is lost', async () => {
     server.losesAfter(made());
     await send();
-    await waitFor(() => expect(toast).toHaveBeenCalledWith({ type: 'warning', duration: 0, message: expect.stringMatching(/"CI key" was created.*rotate the key/) }));
+    await waitFor(() => expect(toast).toHaveBeenCalledWith({ type: 'warning', duration: 0, message: expect.stringMatching(/"CI key" \(brz_a…\) was created.*rotate the key/) }));
     expect(toast).toHaveBeenCalledTimes(1);
     expect(screen.queryByLabelText(/^Name/)).toBeNull();
     expect(server.posts()).toBe(1);

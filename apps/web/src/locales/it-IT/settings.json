@@ -5910,7 +5910,7 @@
     "revoking": "Revoca...",
     "revokeKey": "Revoca chiave",
     "revokedToast": "Chiave API \"{{name}}\" revocata",
-    "lostKeyFound": "Non è arrivata alcuna risposta, ma la chiave \"{{name}}\" è stata creata. Il suo valore non è mai stato mostrato e non può più essere letto: ruota la chiave per ottenere un nuovo valore, oppure revocala."
+    "lostKeyFound": "Non è arrivata alcuna risposta, ma la chiave \"{{name}}\" ({{prefix}}…) è stata creata. Il suo valore non è mai stato mostrato e non può più essere letto: ruota la chiave per ottenere un nuovo valore, oppure revocala."
   },
   "approverDevicesSection": {
     "thisDeviceCanNowApproveRequests": "Questo dispositivo ora può approvare richieste",

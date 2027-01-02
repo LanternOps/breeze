@@ -5910,7 +5910,7 @@
     "revoking": "Widerrufen...",
     "revokeKey": "Schlüssel widerrufen",
     "revokedToast": "API-Schlüssel \"{{name}}\" widerrufen",
-    "lostKeyFound": "Es kam keine Antwort, aber der Schlüssel „{{name}}“ wurde erstellt. Sein Wert wurde nie angezeigt und kann nicht mehr gelesen werden: Rotieren Sie den Schlüssel für einen neuen Wert, oder widerrufen Sie ihn."
+    "lostKeyFound": "Es kam keine Antwort, aber der Schlüssel „{{name}}“ ({{prefix}}…) wurde erstellt. Sein Wert wurde nie angezeigt und kann nicht mehr gelesen werden: Rotieren Sie den Schlüssel für einen neuen Wert, oder widerrufen Sie ihn."
   },
   "approverDevicesSection": {
     "thisDeviceCanNowApproveRequests": "Dieses Gerät kann jetzt Anfragen genehmigen",

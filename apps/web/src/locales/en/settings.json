@@ -5910,7 +5910,7 @@
     "revoking": "Revoking...",
     "revokeKey": "Revoke Key",
     "revokedToast": "API key \"{{name}}\" revoked",
-    "lostKeyFound": "No answer came back, but the key \"{{name}}\" was created. Its value was never shown and cannot be read again: rotate the key for a new value, or revoke it."
+    "lostKeyFound": "No answer came back, but the key \"{{name}}\" ({{prefix}}…) was created. Its value was never shown and cannot be read again: rotate the key for a new value, or revoke it."
   },
   "approverDevicesSection": {
     "thisDeviceCanNowApproveRequests": "This device can now approve requests",
