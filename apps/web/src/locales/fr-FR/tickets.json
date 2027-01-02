@@ -470,7 +470,10 @@
       "high": "Élevée",
       "urgent": "Urgent"
     },
-    "type": "Type"
+    "type": "Type",
+    "notKnown": "Aucune réponse n’est arrivée ; on ignore donc si le ticket a été créé.",
+    "notInList": "Aucune réponse n’est arrivée et le ticket ne figure pas dans la liste. Il n’a pas été créé.",
+    "maybeThis": "Entre-temps, le ticket {{number}} « {{subject}} » a été créé dans cette organisation. Vérifiez s’il s’agit du vôtre avant de le créer à nouveau."
   },
   "ticketFormFields": {
     "selectPlaceholder": "Sélectionner..."

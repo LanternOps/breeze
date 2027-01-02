@@ -470,7 +470,10 @@
       "high": "High",
       "urgent": "Urgent"
     },
-    "type": "Type"
+    "type": "Type",
+    "notKnown": "No answer came back, so it is not known whether the ticket was created.",
+    "notInList": "No answer came back, and the ticket is not in the list. It was not created.",
+    "maybeThis": "Ticket {{number}} “{{subject}}” was created in this organization meanwhile. Check whether it is yours before you create it again."
   },
   "ticketFormFields": {
     "selectPlaceholder": "Select…"

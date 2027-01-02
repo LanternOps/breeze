@@ -470,7 +470,10 @@
       "high": "Hoch",
       "urgent": "Dringend"
     },
-    "type": "Typ"
+    "type": "Typ",
+    "notKnown": "Es kam keine Antwort, daher ist nicht bekannt, ob das Ticket erstellt wurde.",
+    "notInList": "Es kam keine Antwort, und das Ticket steht nicht in der Liste. Es wurde nicht erstellt.",
+    "maybeThis": "Inzwischen wurde in dieser Organisation das Ticket {{number}} „{{subject}}“ erstellt. Prüfen Sie, ob es Ihres ist, bevor Sie es noch einmal erstellen."
   },
   "ticketFormFields": {
     "selectPlaceholder": "Wählen Sie…"

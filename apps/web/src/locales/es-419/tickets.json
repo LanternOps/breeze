@@ -470,7 +470,10 @@
       "high": "Alto",
       "urgent": "Urgente"
     },
-    "type": "Tipo"
+    "type": "Tipo",
+    "notKnown": "No llegó ninguna respuesta, así que no se sabe si el ticket se creó.",
+    "notInList": "No llegó ninguna respuesta y el ticket no está en la lista. No se creó.",
+    "maybeThis": "Mientras tanto se creó en esta organización el ticket {{number}} “{{subject}}”. Compruebe si es el suyo antes de volver a crearlo."
   },
   "ticketFormFields": {
     "selectPlaceholder": "Seleccionar…"

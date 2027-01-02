@@ -470,7 +470,10 @@
       "high": "Yüksek",
       "urgent": "Acil"
     },
-    "type": "Tür"
+    "type": "Tür",
+    "notKnown": "Yanıt gelmedi, bu yüzden biletin oluşturulup oluşturulmadığı bilinmiyor.",
+    "notInList": "Yanıt gelmedi ve bilet listede yok. Oluşturulmadı.",
+    "maybeThis": "Bu arada bu kuruluşta {{number}} “{{subject}}” bileti oluşturuldu. Yeniden oluşturmadan önce sizin olup olmadığını denetleyin."
   },
   "ticketFormFields": {
     "selectPlaceholder": "Seçin…"
