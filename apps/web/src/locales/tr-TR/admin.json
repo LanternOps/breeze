@@ -1206,7 +1206,7 @@
       "agent.command.hyperv_backup": "Komut kuyruğa alındı: Hyper-V yedeklemesi",
       "agent.command.hyperv_checkpoint": "Komut kuyruğa alındı: Hyper-V denetim noktası",
       "agent.command.hyperv_restore": "Komut kuyruğa alındı: Hyper-V geri yüklemesi",
-      "agent.command.lock": "Komut kuyruğa alındı: Oturum açılmış oturumu kilitle",
+      "agent.command.lock": "Komut kuyruğa alındı: Açık oturumu kilitle",
       "agent.command.manage_startup_item": "Komut kuyruğa alındı: Başlangıç öğesini yönet",
       "agent.command.mssql_backup": "Komut kuyruğa alındı: SQL Server yedeklemesi",
       "agent.command.mssql_restore": "Komut kuyruğa alındı: SQL Server geri yüklemesi",

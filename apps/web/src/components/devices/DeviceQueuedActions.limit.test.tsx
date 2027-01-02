@@ -95,4 +95,18 @@ describe('DeviceQueuedActions: the number of rows', () => {
     await waitFor(() => expect(toggle()).toHaveTextContent('Show all (6)'));
     expect(waiting()).toBe(5);
   });
+
+  it('reads again after a cancel when the answer was full, since more may wait on the server', async () => {
+    show(many(50, 'a'));
+    await waitFor(() => expect(waiting()).toBe(5));
+    await userEvent.click(within(screen.getAllByTestId('queued-action-row')[0]!).getByTestId('queued-action-cancel'));
+    const reads = () => vi.mocked(fetchWithAuth).mock.calls.filter(([url]) => String(url).includes('status=pending')).length;
+    await waitFor(() => expect(reads()).toBe(2));
+  });
+
+  it('only the heading of the running ones is a live region, so "Show all" is not read out row by row', async () => {
+    show([command('r', 'reboot')], many(9, 's'));
+    await waitFor(() => expect(running()).toBe(5));
+    expect(screen.getByRole('status')).toHaveTextContent(/^Reboot is waiting for a running command$/);
+  });
 });

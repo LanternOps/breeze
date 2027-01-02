@@ -16,7 +16,8 @@ const WAITING = Object.entries(COMMAND_OFFLINE_POLICY_REGISTRY).filter(([, ttl])
 /**
  * The types without a name: the row then shows the built words. A new type goes
  * into the audit words (`admin:audit.actions`, `agent.command.<type>`), in all
- * languages; into this list only when nobody can have asked for it.
+ * languages. The English words must be the ones that `formatAuditAction` builds
+ * (src/lib/auditFormat.ts), and for these it builds poor ones, such as "Time resync".
  */
 const WITHOUT_A_NAME = [
   'agent_rollback_v1',

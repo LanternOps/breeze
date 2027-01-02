@@ -240,6 +240,8 @@ export default function DeviceQueuedActions({ deviceId }: DeviceQueuedActionsPro
         successMessage: t("queuedActions.cancelled"),
       });
       setRows((prev) => prev.filter((row) => row.id !== commandId));
+      // A full answer left some out: the next one of them takes the free place.
+      if (rowsCut) void load();
     } catch (err) {
       // 409 means the agent claimed the row between this list load and the
       // click — reload so the (no-longer-pending) row is dropped from view
@@ -271,11 +273,10 @@ export default function DeviceQueuedActions({ deviceId }: DeviceQueuedActionsPro
       </div>
       {showHold && heldPowerRow && (
         <div
-          role="status"
           data-testid="power-hold-banner"
           className="mt-3 rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-sm"
         >
-          <p className="flex items-center gap-2 font-medium text-warning-ink">
+          <p role="status" className="flex items-center gap-2 font-medium text-warning-ink">
             <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
             {t("queuedActions.powerHold.title", { action: actionName(heldPowerRow.type) })}
           </p>

@@ -1191,7 +1191,7 @@
       "agent.command.backup_stop": "Commande mise en file : Arrêter une sauvegarde",
       "agent.command.backup_test_restore": "Commande mise en file : Restauration de test",
       "agent.command.backup_verify": "Commande mise en file : Vérifier une sauvegarde",
-      "agent.command.bare_metal_rebuild": "Commande mise en file : Reconstruction bare-metal",
+      "agent.command.bare_metal_rebuild": "Commande mise en file : Reconstruction sur matériel nu",
       "agent.command.bmr_recover": "Commande mise en file : Restauration bare-metal",
       "agent.command.cis_benchmark": "Commande mise en file : Exécuter le benchmark CIS",
       "agent.command.collect_audit_policy": "Commande mise en file : Collecter la stratégie d'audit",

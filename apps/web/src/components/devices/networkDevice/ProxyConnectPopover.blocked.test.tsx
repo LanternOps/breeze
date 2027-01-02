@@ -2,7 +2,7 @@
 // panel keeps its address and the person opens it by hand.
 import '@/lib/i18n';
 
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WebPage } from '@breeze/shared';
@@ -11,9 +11,10 @@ import { ProxyConnectPopover } from './ProxyConnectPopover';
 import { fetchWithAuth } from '../../../stores/auth';
 import { showToast } from '../../shared/Toast';
 
+const signedIn = vi.hoisted(() => ({ id: 'user-1' }));
 vi.mock('../../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
-  useAuthStore: (select: (state: unknown) => unknown) => select({ user: { permissions: [{ resource: '*', action: '*' }] } }),
+  useAuthStore: (select: (state: unknown) => unknown) => select({ user: { id: signedIn.id, permissions: [{ resource: '*', action: '*' }] } }),
 }));
 vi.mock('../../shared/Toast', () => ({ showToast: vi.fn() }));
 
@@ -28,9 +29,10 @@ const announce = vi.fn();
 let assetId = '';
 let count = 0;
 
-const show = () => render(
+const show = (row = false) => render(
   <ProxyConnectPopover
-    variant="header"
+    variant={row ? 'row' : 'header'}
+    defaultOpen={row}
     assetId={assetId}
     assetIp="10.0.0.5"
     pages={PAGES}
@@ -47,6 +49,7 @@ const link = () => screen.queryByTestId('proxy-popover-open-by-hand');
 
 beforeEach(() => {
   assetId = `asset-${++count}`;
+  signedIn.id = 'user-1';
   vi.spyOn(window, 'open').mockReturnValue(null);
   let tunnels = 0;
   fetchMock.mockImplementation(async () => new Response(JSON.stringify({ tunnel: { id: `tun-${++tunnels}` } }), {
@@ -172,5 +175,75 @@ describe('ProxyConnectPopover: the browser blocks the new tab', () => {
     expect(link()).toBeNull();
     await userEvent.selectOptions(screen.getByTestId('proxy-popover-page-select'), '80 · HTTP');
     expect(link()).toHaveAttribute('href', expect.stringContaining('/remote/proxy/tun-late?'));
+  });
+
+  it('is not offered to the next person who signs in on the same page', async () => {
+    show();
+    await openPanel();
+    await connect();
+    await waitFor(() => expect(link()).not.toBeNull());
+    cleanup();
+    signedIn.id = 'user-2';
+    show();
+    await openPanel();
+    expect(link()).toBeNull();
+    await connect();
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+  });
+
+  it('a computer that slept: neither Connect nor the link opens the tunnel that is gone', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    show();
+    await openPanel();
+    await connect();
+    await waitFor(() => expect(link()).toHaveFocus());
+    // The clock went on, the timers of the page did not.
+    vi.setSystemTime(Date.now() + 60 * 60_000);
+    await connect();
+    await waitFor(() => expect(link()).toHaveAttribute('href', expect.stringContaining('/remote/proxy/tun-2?')));
+    vi.setSystemTime(Date.now() + 60 * 60_000);
+    await userEvent.click(link()!);
+    expect(link()).toBeNull();
+    expect(screen.getByTestId('proxy-popover-blocked')).toHaveTextContent('The link has expired');
+    expect(screen.getByTestId('proxy-popover-connect')).toHaveFocus();
+  });
+
+  it('drawing the panel again after the time ran out does not take the link away without a word', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], shouldAdvanceTime: true });
+    show();
+    await openPanel();
+    await connect();
+    await waitFor(() => expect(link()).toHaveFocus());
+    vi.setSystemTime(Date.now() + 60 * 60_000);
+    await userEvent.selectOptions(screen.getByTestId('proxy-popover-page-select'), '80 · HTTP');
+    fireEvent.change(screen.getByTestId('proxy-popover-page-select'), { target: { value: '8080/http' } });
+    fireEvent.change(screen.getByTestId('proxy-popover-page-select'), { target: { value: '80/http' } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+    expect(screen.getByTestId('proxy-popover-blocked')).toHaveTextContent('The link has expired');
+    expect(announce).toHaveBeenLastCalledWith(expect.stringContaining('The link has expired'));
+  });
+
+  it('a list row: closed and opened again before the answer, Connect waits for the first tunnel', async () => {
+    let answer!: (response: Response) => void;
+    fetchMock.mockReturnValueOnce(new Promise<Response>((resolve) => { answer = resolve; }));
+    show(true);
+    await connect();
+    cleanup();
+    show(true);
+    await connect();
+    await act(async () => answer(new Response(JSON.stringify({ tunnel: { id: 'tun-row' } }), { status: 200, headers: { 'Content-Type': 'application/json' } })));
+    await waitFor(() => expect(link()).toHaveFocus());
+    expect(link()).toHaveAttribute('href', expect.stringContaining('/remote/proxy/tun-row?'));
+    expect(screen.getByTestId('proxy-popover-connect')).toBeEnabled();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('a press with the middle button opens the page too', async () => {
+    show();
+    await openPanel();
+    await connect();
+    await waitFor(() => expect(link()).not.toBeNull());
+    fireEvent(link()!, new MouseEvent('auxclick', { bubbles: true, button: 1 }));
+    expect(screen.queryByTestId('network-detail-proxy-popover')).toBeNull();
   });
 });
