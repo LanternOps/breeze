@@ -878,7 +878,8 @@
     "oneDevice": "One device",
     "stateActive": "Queued or running",
     "stateAll": "All scans",
-    "stateEnded": "Ended"
+    "stateEnded": "Ended",
+    "selectionMode": "Number of devices"
   },
   "threatFilters": {
     "search": "Search threats",
@@ -3329,7 +3330,10 @@
         "compileFailed": "This set does not compile with its current rules, so nothing was scanned:",
         "bodyTimeout": "The upload took too long. Try again.",
         "unexpected": "The test could not be completed. Try again."
-      }
+      },
+      "matched": "{{count}} rules matched.",
+      "matched_one": "{{count}} rule matched.",
+      "matched_other": "{{count}} rules matched."
     },
     "severity": {
       "low": "Low",
@@ -3556,6 +3560,8 @@
     "message": "Breeze creates a security incident in Security Response from this finding. Nothing changes on the device.",
     "confirm": "Create incident",
     "created": "The security incident was created.",
-    "open": "Open incident"
+    "open": "Open incident",
+    "promoteNamed": "Promote to incident: {{target}}",
+    "openNamed": "Open incident: {{target}}"
   }
 }

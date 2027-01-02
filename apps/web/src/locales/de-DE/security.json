@@ -878,7 +878,8 @@
     "oneDevice": "Ein Gerät",
     "stateActive": "Wartend oder laufend",
     "stateAll": "Alle Scans",
-    "stateEnded": "Beendet"
+    "stateEnded": "Beendet",
+    "selectionMode": "Anzahl der Geräte"
   },
   "threatFilters": {
     "search": "Bedrohungen suchen",
@@ -3329,7 +3330,10 @@
         "compileFailed": "Dieser Satz lässt sich mit seinen aktuellen Regeln nicht kompilieren, daher wurde nichts gescannt:",
         "bodyTimeout": "Der Upload hat zu lange gedauert. Versuchen Sie es erneut.",
         "unexpected": "Der Test konnte nicht abgeschlossen werden. Versuchen Sie es erneut."
-      }
+      },
+      "matched": "{{count}} Regeln haben angeschlagen.",
+      "matched_one": "{{count}} Regel hat angeschlagen.",
+      "matched_other": "{{count}} Regeln haben angeschlagen."
     },
     "severity": {
       "low": "Niedrig",
@@ -3556,6 +3560,8 @@
     "message": "Breeze erstellt aus diesem Fund einen Sicherheitsvorfall unter „Sicherheitsreaktion“. Auf dem Gerät ändert sich nichts.",
     "confirm": "Vorfall erstellen",
     "created": "Der Sicherheitsvorfall wurde erstellt.",
-    "open": "Vorfall öffnen"
+    "open": "Vorfall öffnen",
+    "promoteNamed": "Zum Vorfall hochstufen: {{target}}",
+    "openNamed": "Vorfall öffnen: {{target}}"
   }
 }

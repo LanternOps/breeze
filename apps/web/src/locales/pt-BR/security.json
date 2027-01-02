@@ -878,7 +878,8 @@
     "oneDevice": "Um dispositivo",
     "stateActive": "Na fila ou em execução",
     "stateAll": "Todas as varreduras",
-    "stateEnded": "Encerradas"
+    "stateEnded": "Encerradas",
+    "selectionMode": "Quantidade de dispositivos"
   },
   "threatFilters": {
     "search": "Pesquisar ameaças",
@@ -3329,7 +3330,10 @@
         "compileFailed": "Este conjunto não compila com as regras atuais, então nada foi verificado:",
         "bodyTimeout": "O envio demorou demais. Tente novamente.",
         "unexpected": "Não foi possível concluir o teste. Tente novamente."
-      }
+      },
+      "matched": "{{count}} regras corresponderam.",
+      "matched_one": "{{count}} regra correspondeu.",
+      "matched_other": "{{count}} regras corresponderam."
     },
     "severity": {
       "low": "Baixa",
@@ -3556,6 +3560,8 @@
     "message": "O Breeze cria um incidente de segurança em Resposta de segurança a partir deste achado. Nada muda no dispositivo.",
     "confirm": "Criar incidente",
     "created": "O incidente de segurança foi criado.",
-    "open": "Abrir incidente"
+    "open": "Abrir incidente",
+    "promoteNamed": "Promover a incidente: {{target}}",
+    "openNamed": "Abrir incidente: {{target}}"
   }
 }

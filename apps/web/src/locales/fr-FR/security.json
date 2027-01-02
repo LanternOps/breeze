@@ -878,7 +878,8 @@
     "oneDevice": "Un appareil",
     "stateActive": "En attente ou en cours",
     "stateAll": "Toutes les analyses",
-    "stateEnded": "Terminées"
+    "stateEnded": "Terminées",
+    "selectionMode": "Nombre d’appareils"
   },
   "threatFilters": {
     "search": "Rechercher des menaces",
@@ -3329,7 +3330,10 @@
         "compileFailed": "Cet ensemble ne compile pas avec ses règles actuelles : rien n’a été analysé :",
         "bodyTimeout": "L’envoi a pris trop de temps. Réessayez.",
         "unexpected": "Le test n’a pas pu aboutir. Réessayez."
-      }
+      },
+      "matched": "{{count}} règles correspondent.",
+      "matched_one": "{{count}} règle correspond.",
+      "matched_other": "{{count}} règles correspondent."
     },
     "severity": {
       "low": "Faible",
@@ -3556,6 +3560,8 @@
     "message": "Breeze crée un incident de sécurité dans Réponse de sécurité à partir de ce résultat. Rien ne change sur l’appareil.",
     "confirm": "Créer l’incident",
     "created": "L’incident de sécurité a été créé.",
-    "open": "Ouvrir l’incident"
+    "open": "Ouvrir l’incident",
+    "promoteNamed": "Promouvoir en incident : {{target}}",
+    "openNamed": "Ouvrir l’incident : {{target}}"
   }
 }
