@@ -450,8 +450,12 @@ describe('registerPartnerSchema: the time zone of the browser', () => {
 
   // Asia/Kolkata, Europe/Kyiv: names that some browsers report and that
   // Intl.supportedValuesOf() does not list.
-  it.each(['America/Denver', 'Asia/Kolkata', 'Asia/Calcutta', 'Europe/Kyiv'])('keeps %s', (timezone) => {
+  it.each(['America/Denver', 'Asia/Kolkata', 'Europe/Kyiv'])('keeps %s', (timezone) => {
     expect(registerPartnerSchema.parse({ ...body, timezone }).timezone).toBe(timezone);
+  });
+
+  it('takes a former name under the name of today', () => {
+    expect(registerPartnerSchema.parse({ ...body, timezone: 'Asia/Calcutta' }).timezone).toBe('Asia/Kolkata');
   });
 
   it.each([

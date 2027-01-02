@@ -1047,6 +1047,30 @@ describe('updateSchedule', () => {
     expect(dbState.updates[1]!.values).toMatchObject({ timezone: 'America/New_York' });
   });
 
+  // The web sends the zone with every save, under its name of today. The key of an
+  // occurrence ends in the stored name, so a new name would run the last one again.
+  it('keeps the stored name of the zone when the same zone is sent under its name of today', async () => {
+    const stored = baselineRow({ timezone: 'Asia/Calcutta' });
+    dbState.scheduleRows = [[stored]];
+    dbState.updateReturning = { ...stored, enabled: false };
+
+    await updateSchedule(partnerAuth(), BASELINE_ID, { timezone: 'Asia/Kolkata', enabled: false });
+
+    expect(dbState.updatedValues).toMatchObject({ enabled: false });
+    expect(dbState.updatedValues).not.toHaveProperty('timezone');
+    // No propagation either: the cadence is the same.
+    expect(dbState.updates).toHaveLength(1);
+  });
+
+  it('stores a really different zone under its name of today', async () => {
+    dbState.scheduleRows = [[baselineRow({ timezone: 'Asia/Calcutta' })]];
+    dbState.updateReturning = baselineRow({ timezone: 'Europe/Kyiv' });
+
+    await updateSchedule(partnerAuth(), BASELINE_ID, { timezone: 'Europe/Kiev' });
+
+    expect(dbState.updatedValues).toMatchObject({ timezone: 'Europe/Kyiv' });
+  });
+
   it('issues NO propagation UPDATE when neither cron nor timezone changed', async () => {
     dbState.scheduleRows = [[baselineRow()]];
     dbState.updateReturning = baselineRow({ enabled: false });
@@ -1198,12 +1222,22 @@ describe('refuseArmedWidening (W16 Decision 3)', () => {
       ['actMode: false', { actMode: false }],
       ['a narrower sweepKinds', { sweepKinds: ['disk_pressure'] }],
       ['the same cron', { cron: CRON }],
-      ['the same timezone', { timezone: 'Europe/Berlin' }],
     ])('allows %s', async (_label, input) => {
       dbState.scheduleRows = [[armed()], [armed()]];
       dbState.updateReturning = armed(input);
       await expect(updateSchedule(partnerAuth(), BASELINE_ID, input as never, guard)).resolves.toBeTruthy();
       expect(dbState.updatedValues).toMatchObject(input);
+    });
+
+    it.each([
+      ['under the same name', 'Europe/Berlin', 'Europe/Berlin'],
+      ['stored under its former name', 'Asia/Calcutta', 'Asia/Kolkata'],
+      ['sent under its former name', 'Asia/Kolkata', 'Asia/Calcutta'],
+    ])('allows the same timezone %s', async (_label, timezone, sent) => {
+      dbState.scheduleRows = [[armed({ timezone })], [armed({ timezone })]];
+      dbState.updateReturning = armed({ timezone, enabled: false });
+      await expect(updateSchedule(partnerAuth(), BASELINE_ID, { timezone: sent, enabled: false }, guard)).resolves.toBeTruthy();
+      expect(dbState.updatedValues).toMatchObject({ enabled: false });
     });
 
     it('takes FOR UPDATE on the target row inside a savepoint', async () => {

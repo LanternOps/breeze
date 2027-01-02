@@ -51,6 +51,13 @@ describe('useDefaultTimezone', () => {
     expect(browserTimezone()).toBe('UTC');
   });
 
+  it('gives the name of today for a zone that the browser or the partner names as before', async () => {
+    browserSays('Asia/Calcutta');
+    expect(browserTimezone()).toBe('Asia/Kolkata');
+    fetchWithAuth.mockResolvedValue(answer({ timezone: 'Europe/Kiev' }));
+    await expect(getPartnerTimezone()).resolves.toBe('Europe/Kyiv');
+  });
+
   it('reads nothing for a stored schedule', () => {
     renderHook(() => useDefaultTimezone(false));
     expect(fetchWithAuth).not.toHaveBeenCalled();

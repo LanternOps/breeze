@@ -1024,6 +1024,20 @@ describe('AiAgentSchedulesSection timezone picker (#4187 UI critique 3)', () => 
     }
   });
 
+  it('shows a zone that is stored under its former name once, as the name of today', async () => {
+    mockList([{ ...BASELINE, timezone: 'Asia/Calcutta' }]);
+    render(<AiAgentSchedulesSection {...partnerProps} />);
+
+    fireEvent.click(await screen.findByTestId('ai-agent-schedule-edit-s-1'));
+    const select = screen.getByTestId('ai-agent-schedule-timezone');
+    expect(select).toHaveValue('Asia/Kolkata');
+    const offered = [...select.querySelectorAll('option')].map((option) => option.value);
+    expect(offered).not.toContain('Asia/Calcutta');
+    expect(offered.filter((zone) => zone === 'Asia/Kolkata')).toHaveLength(1);
+    // The region keeps its place in the list.
+    expect(select.querySelector('optgroup')).not.toHaveAttribute('label', 'Asia');
+  });
+
   it('groups the timezone options into <optgroup>s by region', async () => {
     mockList([]);
     render(<AiAgentSchedulesSection {...partnerProps} />);
