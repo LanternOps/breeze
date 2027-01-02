@@ -29,7 +29,13 @@ describe('withReturnKey', () => {
 });
 
 describe('returnAddress', () => {
-  it('gives the key to the Devices list only', () => {
+  it('gives the key to the inventory, for the drawer of an application', () => {
+    for (const path of ['/software-inventory', '/software-inventory/', '/software-policies']) {
+      expect(returnAddress(`${path}#inventory&app=Chrome`, KEY)).toBe(`${path}#inventory&app=Chrome&from=@${KEY}`);
+    }
+  });
+
+  it('gives the key to no other page', () => {
     expect(returnAddress(`${DEVICES_LIST_PATH}#q=pc`, KEY)).toBe(`/devices#q=pc&from=@${KEY}`);
     expect(returnAddress('/devices', KEY)).toBe(`/devices#from=@${KEY}`);
     for (const other of ['/devices/abc#scripts', '/devices/groups', '/software#devices', '/flows']) {

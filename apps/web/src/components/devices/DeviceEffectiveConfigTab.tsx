@@ -33,7 +33,8 @@ import {
 import type { ConfigFeatureType } from "@breeze/shared";
 
 import { friendlyFetchError } from "../../lib/utils";
-import { useRecordFetch } from "@/hooks/useRecordOrg";
+import { useRecordFetch, useRecordOrgId } from "@/hooks/useRecordOrg";
+import { orgPolicies } from "@/lib/siteLinks";
 import type { TFunction } from "i18next";
 import { Trans, useTranslation } from "react-i18next";
 import { i18n } from "../../lib/i18n";
@@ -488,6 +489,7 @@ export default function DeviceEffectiveConfigTab({
   deviceId,
 }: DeviceEffectiveConfigTabProps) {
   const fetchWithAuth = useRecordFetch();
+  const recordOrgId = useRecordOrgId();
   const { t } = useTranslation("devices");
   const jwtClaims = useJwtClaims();
   const [data, setData] = useState<EffectiveConfiguration | null>(null);
@@ -570,7 +572,8 @@ export default function DeviceEffectiveConfigTab({
           )}{" "}
         </p>
         <a
-          href="/configuration-policies"
+          href={(recordOrgId && orgPolicies(recordOrgId)) || "/configuration-policies"}
+          onClick={(event) => claimSamePageHashClick(event)}
           className="mt-4 inline-block rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
         >
           {t("deviceEffectiveConfigTab.goToConfigPolicies")}{" "}
