@@ -277,12 +277,12 @@ function DeviceRecoveryKeys({ deviceId, timezone }: RecoveryKeysPanelProps) {
     os === "macos" && !((rotateForm.username && rotateForm.password) || rotateForm.currentRecoveryKey);
   return (
     <div className="space-y-4" data-testid="recovery-keys-panel">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <h4 className="flex items-center gap-2 text-sm font-semibold">
           <KeyRound className="h-4 w-4" />
           {t("securityRecoveryKeysPanel.recoveryKeys")}
         </h4>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           {canCollect && (
             <button
               type="button"
