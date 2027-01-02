@@ -10,7 +10,7 @@ const EN = {
   saved: 'Theming preferences saved.',
   englishDescription: 'English (United States)',
   ptBRDescription: 'Portuguese (Brazil)',
-  orgSwitcherTitle: 'Select Organization (Cmd+O)',
+  orgSwitcherTitle: /^Select Organization \((Cmd|Ctrl)\+O\)$/,
 };
 
 const PT_BR = {
@@ -18,7 +18,7 @@ const PT_BR = {
   saved: 'Preferências de tema salvas.',
   englishDescription: 'Inglês (Estados Unidos)',
   ptBRDescription: 'Português (Brasil)',
-  orgSwitcherTitle: 'Selecionar organização (Cmd+O)',
+  orgSwitcherTitle: /^Selecionar organização \((Cmd|Ctrl)\+O\)$/,
 };
 
 // The `users.preferences.locale` change made below is real server-side state
@@ -71,7 +71,7 @@ test.describe('Cross-island language switching', () => {
       .toBe(PT_BR.languageTitle);
     await expect
       .poll(async () => settings.orgSwitcherTrigger().getAttribute('title'), { timeout: 15_000 })
-      .toBe(PT_BR.orgSwitcherTitle);
+      .toMatch(PT_BR.orgSwitcherTitle);
 
     // --- (c) Switch back to en and verify both islands again --------------------
     await settings.localeOptionEn().click();

@@ -56,8 +56,8 @@ export type Webhook = {
   headers?: WebhookHeader[];
 };
 
-/** The actions stay in view while the table scrolls beneath them. */
-const STICKY_END = 'sticky right-0 bg-card shadow-[-6px_0_6px_-6px_rgba(0,0,0,0.15)]';
+/** The actions stay in view while the table scrolls beneath them; on a phone they would leave no room to read the rest. */
+const STICKY_END = 'bg-card sm:sticky sm:right-0 sm:shadow-[-6px_0_6px_-6px_rgba(0,0,0,0.15)]';
 
 type WebhookListProps = {
   webhooks: Webhook[];

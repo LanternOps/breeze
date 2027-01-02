@@ -339,7 +339,14 @@ describe('a recovery code that nobody used and that ran out (V1)', () => {
   });
 
   it('tells a screen reader that the code ran out (SB11)', async () => {
-    await show(recovery());
-    expect(within(screen.getByTestId('bare-metal-recovery-ran-out')).getByRole('status')).toHaveTextContent(/ran out|expired/i);
+    await show(recovery({ codeExpiresAt: new Date(Date.now() + 60_000).toISOString() }));
+    // There before its text, or a screen reader may miss it.
+    const region = screen.getByTestId('bare-metal-recovery-code-status');
+    expect(region).toHaveAttribute('role', 'status');
+    expect(region).toBeEmptyDOMElement();
+    await wait(90_000);
+    expect(screen.getByTestId('bare-metal-recovery-ran-out')).toBeInTheDocument();
+    expect(region).toBeInTheDocument();
+    expect(region).toHaveTextContent(/ran out|expired/i);
   });
 });

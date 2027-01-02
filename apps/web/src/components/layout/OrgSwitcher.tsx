@@ -296,7 +296,8 @@ export default function OrgSwitcher() {
         tabIndex={highlighted && !isRecent ? 0 : -1}
         aria-current={isSelected ? 'true' : undefined}
         onClick={() => enterOrg(org.id)}
-        onMouseEnter={() => setHighlightedOrgId(org.id)}
+        // Not mouseenter: that also comes when the list changes under a pointer that rests.
+        onMouseMove={() => { if (highlightedOrgId !== org.id) setHighlightedOrgId(org.id); }}
         onFocus={() => setHighlightedOrgId(org.id)}
         className={cn(
           'flex w-full items-center justify-between gap-2 rounded-md px-2 py-2 text-sm hover:bg-muted',
@@ -414,15 +415,15 @@ export default function OrgSwitcher() {
                     value={query}
                     onChange={(e) => {
                       setQuery(e.target.value);
-                      // The mark goes to the first match: that is the one Enter enters.
+                      // The mark goes to the first match. Enter enters the row that is marked.
                       setHighlightedOrgId(null);
                     }}
                     onKeyDown={(e) => {
                       // Not the Enter that confirms a composed text (Safari: key code 229 only).
                       if (e.key !== 'Enter' || e.nativeEvent.isComposing || e.keyCode === 229) return;
-                      if (!normalizedQuery || !visibleOrgs[0]) return;
+                      if (!normalizedQuery || !effectiveHighlightId) return;
                       e.preventDefault();
-                      enterOrg(visibleOrgs[0].id);
+                      enterOrg(effectiveHighlightId);
                     }}
                     placeholder={t('layout.org.searchOrganizations')}
                     aria-label={t('layout.org.searchOrganizations')}

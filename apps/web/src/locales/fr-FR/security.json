@@ -591,7 +591,7 @@
     "notMeasuredDescription": "Aucun appareil n'a envoyé de données de sécurité. Les recommandations apparaissent après le premier relevé.",
     "nothingToFixTitle": "Rien à corriger",
     "nothingToFixDescription": "Il n'y a aucune recommandation pour les appareils mesurés.",
-    "open": "Ouvrir",
+    "open": "Ouverte",
     "openPage": "Ouvrir {{page}}",
     "recommendation": "Recommandation",
     "mixedCauses": "Le nombre regroupe les appareils ayant une menace active, des ports ouverts à risque ou un ancien système d’exploitation.",

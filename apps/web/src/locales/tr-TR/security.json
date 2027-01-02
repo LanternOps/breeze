@@ -591,7 +591,7 @@
     "notMeasuredDescription": "Hiçbir cihaz güvenlik verisi göndermedi. Öneriler ilk okumadan sonra görünür.",
     "nothingToFixTitle": "Düzeltilecek bir şey yok",
     "nothingToFixDescription": "Ölçülen cihazlar için bir öneri yok.",
-    "open": "Aç",
+    "open": "Açık",
     "openPage": "{{page}} sayfasını aç",
     "recommendation": "Öneri",
     "mixedCauses": "Bu sayı; etkin tehdidi, riskli açık bağlantı noktaları veya eski işletim sistemi olan cihazları birlikte sayar.",

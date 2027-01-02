@@ -628,7 +628,7 @@
     "title": "Créer un ticket à partir de la conversation",
     "subject": "Sujet",
     "problem": "Problème",
-    "open": "Ouvrir",
+    "open": "Ouvert",
     "resolved": "Résolu",
     "resolution": "Résolution",
     "resolutionRequired": "Une note de résolution est nécessaire pour résoudre le processus.",

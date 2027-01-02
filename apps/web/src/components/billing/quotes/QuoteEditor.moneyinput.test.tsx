@@ -471,4 +471,40 @@ describe('QuoteLineRows — a number typed after Tab replaces the old one', () =
     type(price, '30');
     expect(price.value).toBe('30');
   });
+
+  // The whole amount is selected, so a letter takes its place: it must not leave an empty field that is saved as 0.
+  it.each(['x', ' '])('but the key "%s", which belongs to no amount, changes and saves nothing', async (key) => {
+    await open();
+    fireEvent.click(screen.getByTestId('quote-editor-toggle-internal'));
+    fireEvent.click(screen.getByTestId('quote-line-internal-toggle-line-1'));
+    const price = screen.getByTestId('quote-line-price-line-1') as HTMLInputElement;
+    tabInto(price);
+    type(price, key);
+    expect(price.value).toBe('1234.00');
+    act(() => price.blur());
+    const cost = screen.getByTestId('quote-line-cost-line-1') as HTMLInputElement;
+    tabInto(cost);
+    type(cost, key);
+    expect(cost.value).toBe('100.00');
+    act(() => cost.blur());
+    fireEvent.change(screen.getByTestId('quote-ghost-name-blk-1'), { target: { value: 'Switch' } });
+    const ghost = screen.getByTestId('quote-ghost-price-blk-1') as HTMLInputElement;
+    tabInto(ghost);
+    type(ghost, '25');
+    act(() => ghost.blur());
+    tabInto(ghost);
+    type(ghost, key);
+    expect(ghost.value).toBe('25');
+    expect(updateLineMock).not.toHaveBeenCalled();
+  });
+
+  it('an emptied price is refused, not saved as 0', async () => {
+    await open();
+    const price = screen.getByTestId('quote-line-price-line-1') as HTMLInputElement;
+    tabInto(price);
+    fireEvent.change(price, { target: { value: '' } });
+    act(() => price.blur());
+    expect(await screen.findByTestId('quote-line-price-error-line-1')).toHaveTextContent('0 or more');
+    expect(updateLineMock).not.toHaveBeenCalled();
+  });
 });

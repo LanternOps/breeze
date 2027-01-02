@@ -83,6 +83,12 @@ export function filterMoneyChars(raw: string): string {
   return out;
 }
 
+/** The typed amount, or null when nothing of what was typed belongs to one: over a selected amount, a letter would leave an empty field. */
+function typedAmount(raw: string): string | null {
+  const kept = filterMoneyChars(raw);
+  return kept === '' && raw !== '' ? null : kept;
+}
+
 /** What is wrong with a typed amount, as the server judges it, or null. */
 export function moneyError(raw: string, belowZero: string, tooManyDecimals: string): string | null {
   const n = Number(raw);
@@ -582,7 +588,7 @@ export function GhostRow({ blockId, busy, currency, onAdd, colSpan }: {
             type="text" inputMode="decimal"
             value={ghostPriceDisplay}
             onFocus={enterPrice}
-            onChange={(e) => { setPrice(filterMoneyChars(e.target.value)); setRefused(null); }}
+            onChange={(e) => { const typed = typedAmount(e.target.value); if (typed === null) return; setPrice(typed); setRefused(null); }}
             onBlur={() => leavePrice()}
             onKeyDown={onKeyDown}
             readOnly={busy}
@@ -1195,7 +1201,9 @@ export function EditableLineRow({
     const n = Number(price);
     priceEdited.current = false;
     if (n === Number(line.unitPrice)) { setPrice(line.unitPrice); setFieldError('price', null); return; } // unchanged — silent
-    const problem = moneyError(price, t('quotes.editor.errors.unitPriceZeroOrMore'), t('quotes.editor.errors.atMostTwoDecimals'));
+    const zeroOrMore = t('quotes.editor.errors.unitPriceZeroOrMore');
+    // An empty field is no price: Number('') is 0.
+    const problem = price.trim() === '' ? zeroOrMore : moneyError(price, zeroOrMore, t('quotes.editor.errors.atMostTwoDecimals'));
     if (problem) {
       setFieldError('price', problem);
       refuse('price');
@@ -1341,7 +1349,7 @@ export function EditableLineRow({
           value={priceDisplay}
           aria-label={t('quotes.editor.line.unitPriceForAria', { item: rowLabelItem })}
           onFocus={enterPrice}
-          onChange={(e) => { setPrice(filterMoneyChars(e.target.value)); priceEdited.current = true; hold('price'); setFieldError('price', null); }}
+          onChange={(e) => { const typed = typedAmount(e.target.value); if (typed === null) return; setPrice(typed); priceEdited.current = true; hold('price'); setFieldError('price', null); }}
           onBlur={() => { leavePrice(); commitPrice(); }}
           disabled={fieldBusy('price')}
           aria-invalid={fieldErrors.price ? true : undefined}
@@ -1786,7 +1794,7 @@ export function EditableLineRow({
               type="text" inputMode="decimal"
               value={costDisplay}
               onFocus={enterCost}
-              onChange={(e) => { setCost(filterMoneyChars(e.target.value)); costEdited.current = true; hold('cost'); setFieldError('cost', null); }}
+              onChange={(e) => { const typed = typedAmount(e.target.value); if (typed === null) return; setCost(typed); costEdited.current = true; hold('cost'); setFieldError('cost', null); }}
               onBlur={() => { leaveCost(); commitCost(); }}
               disabled={fieldBusy('cost')}
               aria-invalid={fieldErrors.cost ? true : undefined}

@@ -565,7 +565,7 @@ export default function BackupJobList({ readAgain, onFirstRead }: { readAgain?: 
       locked: true,
       card: 'title',
       cell: (job) => (job.deviceId
-        ? <div className="max-w-48"><DeviceCell device={{ id: job.deviceId, name: job.deviceName, hostname: job.deviceHostname }} showOrg={false} /></div>
+        ? <div className="sm:max-w-48"><DeviceCell device={{ id: job.deviceId, name: job.deviceName, hostname: job.deviceHostname }} showOrg={false} /></div>
         : job.deviceName),
     },
     {

@@ -462,6 +462,18 @@ describe('OrgSwitcher (unified control)', () => {
       expect(screen.queryByTestId('org-switcher-panel')).toBeNull();
     });
 
+    it('Enter enters the row that is marked: the first match, until the pointer moves to another', async () => {
+      stubLocation('/alerts');
+      const search = openWithSearch('org');
+      // The list grew shorter under a pointer that rests: no row is marked by that.
+      fireEvent.mouseEnter(screen.getByTestId('org-option-org-c'));
+      expect(screen.getByTestId('org-option-org-a')).toHaveAttribute('data-highlighted', 'true');
+      fireEvent.mouseMove(screen.getByTestId('org-option-org-c'));
+      expect(screen.getByTestId('org-option-org-c')).toHaveAttribute('data-highlighted', 'true');
+      fireEvent.keyDown(search, { key: 'Enter' });
+      await waitFor(() => expect(selectOrganizationMock).toHaveBeenCalledWith('org-c'));
+    });
+
     it('Enter on a record page stays on the record, as a click on the row does', async () => {
       stubLocation('/devices/abc123');
       fireEvent.keyDown(openWithSearch('Org H'), { key: 'Enter' });
@@ -641,7 +653,7 @@ describe('OrgSwitcher (unified control)', () => {
       stubLocation('/devices');
       render(<OrgSwitcher />);
       openDropdown();
-      fireEvent.mouseEnter(screen.getByTestId('org-option-org-b'));
+      fireEvent.mouseMove(screen.getByTestId('org-option-org-b'));
       expect(within(screen.getByTestId('org-switcher-pane')).getByText('Org B')).toBeTruthy();
       expect(summaryLookupMock).toHaveBeenLastCalledWith('org-b', true);
     });
@@ -650,7 +662,7 @@ describe('OrgSwitcher (unified control)', () => {
       stubLocation('/devices/abc123');
       render(<OrgSwitcher />);
       openDropdown();
-      fireEvent.mouseEnter(screen.getByTestId('org-option-org-b'));
+      fireEvent.mouseMove(screen.getByTestId('org-option-org-b'));
       fireEvent.click(screen.getByTestId('org-switcher-dest-billing'));
 
       expect(selectOrganizationMock).toHaveBeenCalledWith('org-b');
@@ -665,7 +677,7 @@ describe('OrgSwitcher (unified control)', () => {
       stubLocation('/organizations/org-a');
       render(<OrgSwitcher />);
       openDropdown();
-      fireEvent.mouseEnter(screen.getByTestId('org-option-org-b'));
+      fireEvent.mouseMove(screen.getByTestId('org-option-org-b'));
       fireEvent.click(screen.getByTestId('org-switcher-dest-devices'));
       expect(selectOrganizationMock).toHaveBeenCalledWith('org-b');
       await waitFor(() => expect(navigateToMock).toHaveBeenCalledWith('/devices', { replace: false }));
@@ -725,7 +737,7 @@ describe('OrgSwitcher (unified control)', () => {
       openDropdown();
       expect(screen.getByTestId('org-option-org-a').tabIndex).toBe(0);
       expect(screen.getByTestId('org-option-org-b').tabIndex).toBe(-1);
-      fireEvent.mouseEnter(screen.getByTestId('org-option-org-b'));
+      fireEvent.mouseMove(screen.getByTestId('org-option-org-b'));
       expect(screen.getByTestId('org-option-org-a').tabIndex).toBe(-1);
       expect(screen.getByTestId('org-option-org-b').tabIndex).toBe(0);
     });
@@ -746,7 +758,7 @@ describe('OrgSwitcher (unified control)', () => {
       mockStoreState.recentOrgIds = ['org-b'];
       render(<OrgSwitcher />);
       openDropdown();
-      fireEvent.mouseEnter(screen.getByTestId('org-recent-org-b'));
+      fireEvent.mouseMove(screen.getByTestId('org-recent-org-b'));
       expect(document.querySelectorAll('[data-highlighted="true"]')).toHaveLength(1);
       expect(screen.getByTestId('org-option-org-b').getAttribute('data-highlighted')).toBe('true');
       expect(screen.getByTestId('org-recent-org-b').getAttribute('data-highlighted')).toBeNull();

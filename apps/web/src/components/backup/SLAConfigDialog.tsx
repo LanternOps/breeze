@@ -114,8 +114,8 @@ export default function SLAConfigDialog({ config, onClose }: SLAConfigDialogProp
   });
   const devicesChanged = !sameIds(selectedDeviceIds, config?.targetDevices ?? []);
   const groupsChanged = !sameIds(selectedGroupIds, config?.targetGroups ?? []);
-  // Devices that stay as they are need no list: they are not sent.
-  const devicesReady = !devicesChanged || deviceOptions.canSubmit;
+  // Devices that stay as they are need no list: they are not sent. Nor does a selection that was cleared.
+  const devicesReady = !devicesChanged || selectedDeviceIds.length === 0 || deviceOptions.canSubmit;
 
   const fetchGroups = useCallback(async () => {
     setGroupsState('loading');

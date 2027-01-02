@@ -318,6 +318,15 @@ describe('SLAConfigDialog API contract', () => {
     expect(lastWrite()!.body).not.toHaveProperty('targetDevices');
   });
 
+  it('saves groups alone after the devices were cleared, though the devices cannot be read (SB10)', async () => {
+    serveBoth('refused');
+    render(<SLAConfigDialog config={mixed} onClose={vi.fn()} />);
+    fireEvent.click(await screen.findByLabelText('Laptops'));
+    fireEvent.click(screen.getByRole('button', { name: 'Clear selection: Devices' }));
+    fireEvent.click(screen.getByRole('button', { name: /^update$/i }));
+    await waitFor(() => expect(lastWrite()?.body).toMatchObject({ targetDevices: [] }));
+  });
+
   it('clears devices and groups that are no longer listed, so that others can be chosen (SB10)', async () => {
     const config = {
       id: 'c-1', name: 'Gold', rpoTargetMinutes: 1, rtoTargetMinutes: 1, isActive: true,
