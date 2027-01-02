@@ -589,8 +589,8 @@ const actionLabels: Record<string, string> = {
 
 /**
  * The names that the Activities tab shows (`admin:audit.actions` of the web
- * app, English) where they have a word that neither the label above nor the
- * action code has. Only the search reads them;
+ * app, English) where the label above and the action code lack one of their
+ * words. Only the search reads them;
  * deviceEventFeed.search.test.ts compares them with the page's own names.
  */
 const shownNames: Record<string, string> = {
@@ -599,12 +599,6 @@ const shownNames: Record<string, string> = {
   'monitor.check.queue': 'Queued a monitor check',
   'agent.heartbeat.state_change': 'Device state changed',
   'agent.mtls.quarantined': 'Quarantined device: certificate',
-  'agent.command.install_patches': 'Queued command: Install patches',
-  'agent.command.rollback_patches': 'Queued command: Roll back patches',
-  'agent.command.script': 'Queued command: Run script',
-  'agent.command.script_cancel': 'Queued command: Cancel script',
-  'agent.command.software_uninstall': 'Queued command: Uninstall software',
-  'agent.command.software_update': 'Queued command: Update software',
   'device.command.cancel': 'Cancelled a command',
   'device.agent_recovery.request': 'Requested an agent restart through the watchdog',
   'device.agent_token.rotate': 'Rotated the agent token',
@@ -643,19 +637,129 @@ const shownNames: Record<string, string> = {
   'script.create': 'Created script',
   'script.update': 'Updated script',
   'script.delete': 'Deleted script',
+  'script.execute_group_target': 'Requested a script run on device groups',
+  'automation.run.cancel': 'Cancelled an automation run',
+  'deployment.create': 'Created a deployment',
+  'deployment.start': 'Started a deployment',
+  'deployment.cancel': 'Cancelled a deployment',
+  'software.deployment.create': 'Created a software deployment',
+  'software.deployment.cancel': 'Cancelled a software deployment',
+  'software.uninstall.queue': 'Queued a software uninstall',
+  'patch.decline': 'Declined a patch',
+  'patch.defer': 'Deferred a patch',
+  'discovery.scan.queue': 'Queued a discovery scan',
+  'device.command.queue': 'Queued a command',
+  'device.reinstall.reattached': 'Reattached a reinstalled machine',
+  'device.tpm_baseline.mismatch_dismissed': 'Dismissed a held TPM key change',
+  'device.patch.install.queue': 'Queued a patch installation',
+  'device.patch.rollback.queue': 'Queued a patch rollback',
+  'device.filesystem.scan': 'Started a filesystem scan',
+  'device.filesystem.cleanup.preview': 'Previewed a disk cleanup',
+  'backup.job.run': 'Started a backup',
+  'backup.job.cancel': 'Cancelled a backup',
+  'device.recovery_key.reveal': 'Revealed a recovery key',
+  session_initiated: 'Session initiated',
+  session_offer_submitted: 'Session offer submitted',
+  session_consent_granted: 'Remote session consent granted',
+  session_consent_denied: 'Remote session declined by user',
+  session_consent_blocked_unanswered: 'Remote session blocked: consent prompt not answered',
+  session_consent_blocked_unavailable: 'Remote session blocked: consent prompt unavailable',
+  session_consent_bypassed: 'Remote session started without an answer to the consent prompt',
+  screen_access_consent_blocked: 'Screen access blocked: device requires user consent',
+  'remote.session.ended_by_user': 'Remote session ended by the user',
+  'terminal.session.summary': 'Terminal session summary',
 };
+
+/** The names of the web app (`AGENT_COMMAND_NAMES`) for `agent.command.<type>`, shown as "Queued command: <name>". */
+const shownCommandNames: Record<string, string> = {
+  kill_process: 'Kill process',
+  start_service: 'Start service',
+  stop_service: 'Stop service',
+  restart_service: 'Restart service',
+  task_run: 'Run scheduled task',
+  task_enable: 'Enable scheduled task',
+  task_disable: 'Disable scheduled task',
+  registry_set: 'Set registry value',
+  registry_delete: 'Delete registry value',
+  registry_key_create: 'Create registry key',
+  registry_key_delete: 'Delete registry key',
+  file_write: 'Write file',
+  file_delete: 'Delete file',
+  file_mkdir: 'Create folder',
+  file_rename: 'Rename file',
+  file_copy: 'Copy file',
+  file_trash_restore: 'Restore file from trash',
+  file_trash_purge: 'Purge trash',
+  terminal_start: 'Start terminal',
+  script: 'Run script',
+  script_cancel: 'Cancel script',
+  patch_scan: 'Scan for patches',
+  install_patches: 'Install patches',
+  rollback_patches: 'Roll back patches',
+  software_install: 'Install software',
+  software_uninstall: 'Uninstall software',
+  software_update: 'Update software',
+  homebrew_bootstrap: 'Install Homebrew',
+  cis_benchmark: 'Run CIS benchmark',
+  apply_cis_remediation: 'Apply CIS remediation',
+  security_scan: 'Run security scan',
+  security_threat_quarantine: 'Quarantine threat',
+  security_threat_remove: 'Remove threat',
+  security_threat_restore: 'Restore threat',
+  sensitive_data_scan: 'Scan for sensitive data',
+  encrypt_file: 'Encrypt file',
+  secure_delete_file: 'Securely delete file',
+  quarantine_file: 'Quarantine file',
+  take_screenshot: 'Take screenshot',
+  computer_action: 'Computer action',
+  capture_pprof: 'Capture agent profile',
+  manage_startup_item: 'Manage startup item',
+  apply_audit_policy_baseline: 'Apply audit policy baseline',
+  peripheral_policy_sync: 'Sync peripheral policy',
+  peripheral_policy_sync_v2: 'Sync peripheral policy',
+  reboot: 'Reboot',
+  schedule_reboot: 'Scheduled reboot',
+  cancel_reboot: 'Cancel scheduled reboot',
+  reboot_safe_mode: 'Reboot into safe mode',
+  lock: 'Lock signed-in session',
+  self_uninstall: 'Uninstall agent',
+  backup_run: 'Run backup',
+  backup_stop: 'Stop backup',
+  backup_restore: 'Restore backup',
+  backup_verify: 'Verify backup',
+  backup_test_restore: 'Test restore',
+  vss_writer_list: 'List VSS writers',
+  mssql_backup: 'SQL Server backup',
+  mssql_restore: 'SQL Server restore',
+  mssql_verify: 'Verify SQL Server backup',
+  hyperv_backup: 'Hyper-V backup',
+  hyperv_restore: 'Hyper-V restore',
+  hyperv_checkpoint: 'Hyper-V checkpoint',
+  hyperv_vm_state: 'Change Hyper-V VM state',
+  vm_restore_from_backup: 'Restore VM from backup',
+  vm_instant_boot: 'Instant-boot VM',
+  bmr_recover: 'Bare-metal recovery',
+  bare_metal_rebuild: 'Bare-metal rebuild',
+  vault_sync: 'Sync vault',
+  vault_configure: 'Configure vault',
+  collect_evidence: 'Collect evidence',
+  execute_containment: 'Execute containment',
+};
+for (const [type, name] of Object.entries(shownCommandNames)) shownNames[`agent.command.${type}`] = `Queued command: ${name}`;
 
 const wordsOf = (text: string): string[] => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 
-/** What the search of an action reads, in lower case: its label, its code and its shown name. */
-const searchableNames: ReadonlyArray<[action: string, text: string]> = [...new Set([...Object.keys(actionLabels), ...Object.keys(shownNames)])]
-  .map((action) => [action, `${actionLabels[action] ?? ''} ${action} ${shownNames[action] ?? ''}`.toLowerCase()]);
+/** The words of an action for the search: of its label, its code and its shown name. */
+const searchableNames: ReadonlyArray<[action: string, words: string[]]> = [...new Set([...Object.keys(actionLabels), ...Object.keys(shownNames)])]
+  .map((action) => [action, wordsOf(`${actionLabels[action] ?? ''} ${action} ${shownNames[action] ?? ''}`)]);
 
-/** The actions whose name has every word of `search`, in any order. */
+/** The actions whose name has every word of `search`, in any order; a word may be cut short ("remov"). */
 export function actionsNamed(search: string): string[] {
-  const words = wordsOf(search);
-  if (words.length === 0) return [];
-  return searchableNames.filter(([, text]) => words.every((word) => text.includes(word))).map(([action]) => action);
+  const asked = wordsOf(search);
+  if (asked.length === 0) return [];
+  return searchableNames
+    .filter(([, words]) => asked.every((part) => words.some((word) => word.startsWith(part))))
+    .map(([action]) => action);
 }
 
 /** The words "Queued command", under which the list shows `agent.command.<type>`. */

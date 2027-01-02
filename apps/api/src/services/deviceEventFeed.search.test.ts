@@ -52,12 +52,28 @@ describe('actionsNamed', () => {
     expect(actionsNamed('%')).toEqual([]);
   });
 
+  it('reads a word from its start, so the opposite is not found', () => {
+    expect(actionsNamed('remov dev')).toContain('device.delete');
+    expect(actionsNamed('moved device')).not.toContain('device.delete');
+  });
+
   // A name of the list that changes here or there is found missing by this.
   it('finds every entry that a device has by the name the page shows', () => {
     const ofDevice = Object.entries(shown).filter(([action]) =>
-      !action.includes('*') && /^(agent|device|admin\.device|script|software|deployment|patch|alert|maintenance_occurrence|config_policy|backup\.job|ai\.script|automation\.run|monitor\.check|discovery\.scan|audit\.entry)\./.test(action));
+      !action.includes('*') && /^(session_|screen_access_|(agent|device|remote\.session|terminal\.session|admin\.device|script|software|deployment|patch|alert|maintenance_occurrence|config_policy|backup\.job|ai\.script|automation\.run|monitor\.check|discovery\.scan|audit\.entry)\.)/.test(action));
     expect(ofDevice.length).toBeGreaterThan(100);
     expect(ofDevice.filter(([action, name]) => !actionsNamed(name).includes(action))).toEqual([]);
+  });
+});
+
+describe('the names of queued commands', () => {
+  const source = readFileSync(resolve(__dirname, '../../../web/src/lib/auditFormat.ts'), 'utf8');
+  const table = source.slice(source.indexOf('const AGENT_COMMAND_NAMES'), source.indexOf('const AGENT_COMMAND_ACTION_RE'));
+  const names = [...table.matchAll(/^ {2}(\w+): '([^']*)',$/gm)].map(([, type, name]) => [type!, name!] as const);
+
+  it('finds each by the name the page shows, with and without "Queued command"', () => {
+    expect(names.length).toBeGreaterThan(60);
+    expect(names.filter(([type, name]) => ![name, `Queued command: ${name}`].every((text) => actionsNamed(text).includes(`agent.command.${type}`)))).toEqual([]);
   });
 });
 
