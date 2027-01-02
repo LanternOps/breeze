@@ -126,6 +126,8 @@ interface Case {
   shown: () => void;
   /** What was typed, still there after a refusal. */
   typed?: () => void;
+  /** Opens the same row again. */
+  again?: () => HTMLElement;
   /** Where the focus is afterwards. */
   focus: () => HTMLElement;
 }
@@ -144,7 +146,7 @@ const CASES: Record<string, Case> = {
     submit: () => byId('custom-field-submit'), message: /updated/i,
     shown: () => expect(byId('custom-fields-table-row-f1')).toHaveTextContent('Cabinet'),
     typed: () => expect(byId('custom-field-name')).toHaveValue('Cabinet'),
-    focus: () => button('Edit: Cabinet'),
+    again: () => button('Edit: Cabinet'), focus: () => button('Edit: Cabinet'),
   },
   'a new custom field': {
     page: <CustomFieldsPage />, list: '/custom-fields', rows: { data: [field('f1', 'Rack')] },
@@ -179,7 +181,7 @@ const CASES: Record<string, Case> = {
     submit: () => button('Save changes'), message: /Omega/,
     shown: () => expect(screen.getByText('Omega')).toBeInTheDocument(),
     typed: () => expect(screen.getByDisplayValue('Omega')).toBeInTheDocument(),
-    focus: () => button('Edit: Omega'),
+    again: () => button('Edit: Omega'), focus: () => button('Edit: Omega'),
   },
   'a sign-in provider that is deleted': {
     page: <SsoProvidersPage />, list: '/sso/providers', rows: { data: [provider('p1', 'Alpha'), provider('p2', 'Bravo')] },
@@ -202,7 +204,7 @@ const CASES: Record<string, Case> = {
     submit: () => button('Save changes'), message: /role/i,
     shown: () => expect(byId('users-table-row-u1')).toHaveTextContent('Viewer'),
     typed: () => expect(inDialog().getAllByRole('combobox')[0]).toHaveValue('role-b'),
-    focus: () => byId('user-edit-u1'),
+    again: () => byId('user-edit-u1'), focus: () => byId('user-edit-u1'),
   },
   'a user who is removed': {
     page: <UsersPage />, list: '/users', rows: { data: [member('u1', 'Tessa'), member('u2', 'Noor')] },
@@ -225,7 +227,7 @@ const CASES: Record<string, Case> = {
     submit: () => byId('gmail-handling-save'), message: /saved/i,
     shown: () => expect(byId('gmail-handling-summary')).toHaveTextContent('Done'),
     typed: () => expect(byId('gmail-handling-label')).toHaveValue('Done'),
-    focus: () => byId('gmail-handling-edit'),
+    again: () => byId('gmail-handling-edit'), focus: () => byId('gmail-handling-edit'),
   },
   'a mailbox that is disconnected': {
     page: <GmailMailboxCard />, list: '/tickets/mailbox/connections', rows: { connections: [mailbox('m1'), mailbox('m2')] },
@@ -247,7 +249,7 @@ const CASES: Record<string, Case> = {
     submit: () => byId('tenant-variable-save'), message: /saved/i,
     shown: () => expect(byId('tenant-variables-table-row-v1')).toHaveTextContent('new words'),
     typed: () => expect(byId('tenant-variable-description-input')).toHaveValue('new words'),
-    focus: () => byId('tenant-variables-inline-edit-v1'),
+    again: () => byId('tenant-variables-inline-edit-v1'), focus: () => byId('tenant-variables-inline-edit-v1'),
   },
   'a variable that is deleted': {
     page: <TenantVariablesPage />, list: '/tenant-variables', rows: { data: [variable('v1', 'first'), variable('v2', 'second')] },
@@ -274,7 +276,7 @@ const CASES: Record<string, Case> = {
       expect(byId('revoke-key-s1-k1')).toBeInTheDocument();
     },
     typed: () => expect(screen.getByDisplayValue('Archive')).toBeInTheDocument(),
-    focus: () => byId('edit-principal-s1'),
+    again: () => byId('edit-principal-s1'), focus: () => byId('edit-principal-s1'),
   },
   'a guest that is removed': {
     page: <KnownGuestsSettings />, list: '/partner/known-guests', rows: { data: [guest('g1', 'Laptop'), guest('g2', 'Tablet')] },
@@ -351,15 +353,17 @@ const CASES: Record<string, Case> = {
 
 /** Reads of the list; each after the first is held until `readAgain`. */
 let reads: number;
+let changed: boolean;
 let answerChange: (answer: Response) => Promise<void>;
 let readAgain: (answer: Response) => Promise<void>;
 
-type Served = Pick<Case, 'list' | 'rows' | 'change'>;
-function serve({ list, rows, change: [method, url] }: Served) {
+type Served = Pick<Case, 'list' | 'rows' | 'change' | 'answer'>;
+function serve({ list, rows, change: [method, url], answer: saved }: Served) {
   reads = 0;
+  changed = false;
   const change = Promise.withResolvers<Response>();
   const second = Promise.withResolvers<Response>();
-  answerChange = (answer) => act(async () => { change.resolve(answer); });
+  answerChange = (answer) => act(async () => { changed = answer.ok; change.resolve(answer); });
   readAgain = (answer) => act(async () => { second.resolve(answer); });
   mocks.fetchWithAuth.mockImplementation(async (to: string, init?: RequestInit) => {
     if ((init?.method ?? 'GET') !== 'GET') return to === url && init!.method === method ? change.promise : json({ data: {} });
@@ -369,6 +373,8 @@ function serve({ list, rows, change: [method, url] }: Served) {
     }
     if (to === '/users/roles') return json({ data: [{ id: 'role-a', name: 'Admin', scope: 'partner' }, { id: 'role-b', name: 'Viewer', scope: 'partner' }] });
     if (to.endsWith('/usage')) return json({ data: { scripts: [], totalScripts: 0 } });
+    // One row by itself is read anew, so it holds what was saved.
+    if (changed && to === url) return json(saved);
     const found = (rows as { data?: { id: string }[] }).data?.find(({ id }) => to === `${list}/${id}`);
     return json({ data: found ?? [] });
   });
@@ -411,6 +417,18 @@ describe.each(Object.entries(CASES))('%s', (_name, it_) => {
     expect(reads).toBe(2);
     expect(document.querySelector('[data-state-loading], .animate-spin')).toBeNull();
     expect(document.querySelectorAll('[aria-busy="true"]')).toHaveLength(0);
+  });
+});
+
+describe.each(Object.entries(CASES).filter(([, { again }]) => again))('%s', (_name, it_) => {
+  it('opens again at once with the saved values, not with those from before', async () => {
+    const user = await open(it_);
+    await press(user, it_.submit());
+    await answerChange(json(it_.answer ?? { success: true }));
+    await press(user, it_.again!());
+    await waitFor(() => expect(windows()).toHaveLength(1));
+    it_.typed!();
+    expect(reads).toBe(2);
   });
 });
 
@@ -563,5 +581,42 @@ describe('a secret that is shown once', () => {
     expect(JSON.stringify(mocks.showToast.mock.calls[0])).toContain(link);
     await readAgain(json({ error: 'down' }, 500));
     expect(mocks.showToast).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a service principal that just got a new key', () => {
+  const issued = principalKey('s1-k3', 'Third');
+  const start = async () => {
+    serve({ list: SPS, rows: { data: [principal('s1', 'Backup'), principal('s2', 'Reports')] }, change: ['POST', `${SPS}/s1/keys`] });
+    const user = userEvent.setup();
+    render(<PartnerServicePrincipalsPage />);
+    await press(user, await screen.findByTestId('issue-key-s1'));
+    await user.type(screen.getByLabelText('Key name'), 'Third');
+    await press(user, byId('confirm-issue-key'));
+    await answerChange(json({ key: 'one-time-value' }, 201));
+    await press(user, byId('close-key-reveal'));
+    return user;
+  };
+
+  it('asks about Disable when its keys were read, so that the question names every one', async () => {
+    const user = await start();
+    await press(user, byId('disable-principal-s1'));
+    expect(windows()).toHaveLength(0);
+    await readAgain(json({ data: [{ ...principal('s1', 'Backup'), keys: [...principal('s1', '').keys, issued] }] }));
+    expect(byId('principal-action-dialog')).toHaveTextContent('First, Second, Third');
+  });
+
+  it('keeps no other service principal waiting', async () => {
+    const user = await start();
+    await press(user, byId('disable-principal-s2'));
+    expect(byId('principal-action-dialog')).toHaveTextContent('Reports');
+  });
+
+  it('asks nothing when its keys could not be read, and the page says so', async () => {
+    const user = await start();
+    await press(user, byId('disable-principal-s1'));
+    await readAgain(json({ error: 'down' }, 500));
+    expect(windows()).toHaveLength(0);
+    expect(byId('service-principals-error')).toBeInTheDocument();
   });
 });

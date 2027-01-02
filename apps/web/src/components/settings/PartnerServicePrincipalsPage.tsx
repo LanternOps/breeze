@@ -23,6 +23,7 @@ import {
   partnerServicePrincipalScopeI18nKey,
 } from '@breeze/shared';
 import { useDiscardGuard } from './useDiscardGuard';
+import { useOpenAfterRead } from './useOpenAfterRead';
 import PrincipalKeys, { dateTime, isPast, shownStatus, type PrincipalKey } from './PrincipalKeys';
 import { useSortedPages } from './useSortedPages';
 import { UserLink } from '../remote/UserLink';
@@ -174,28 +175,39 @@ export default function PartnerServicePrincipalsPage() {
     !draft.expiresAt || !draft.sourceCidrs.split(/[\n,]/).some((value) => value.trim().length > 0)
   );
 
-  const load = useCallback(async () => {
+  // The rows as they were read last, for a question that waited for that.
+  const latest = useRef(principals);
+  latest.current = principals;
+  const { savedThenRead, openAfterRead } = useOpenAfterRead();
+
+  /** False when it failed; the page says so. */
+  const load = useCallback(async (): Promise<boolean> => {
     const request = ++requestRef.current;
     setLoading(true);
     setLoadError(null);
     try {
       const response = await fetchWithAuth('/partner-service-principals');
-      if (request !== requestRef.current) return;
+      if (request !== requestRef.current) return true;
       if (response.status === 401) {
         UNAUTHORIZED();
-        return;
+        return false;
       }
       if (!response.ok) throw loadErrorFromStatus(response.status, await response.json().catch(() => null));
       const body = await response.json() as { data?: Principal[] };
-      if (request !== requestRef.current) return;
-      setPrincipals(body.data ?? []);
+      if (request !== requestRef.current) return true;
+      latest.current = body.data ?? [];
+      setPrincipals(latest.current);
       setLoaded(true);
+      return true;
     } catch (err) {
       if (request === requestRef.current) setLoadError(loadErrorFromThrown(err));
+      return false;
     } finally {
       if (request === requestRef.current) setLoading(false);
     }
   }, []);
+  /** Reads the list behind a change. `waitFor`: the row that does not show all of it before. */
+  const readAgain = (waitFor: string | null = null) => void savedThenRead(waitFor, load());
 
   useEffect(() => { void load(); }, [load]);
 
@@ -286,7 +298,7 @@ export default function PartnerServicePrincipalsPage() {
       setEditing(null);
       if (!creating) showSaved(editing.id, { ...payload, ...saved?.data });
       showToast({ type: 'success', message: creating ? t('partnerServicePrincipals.created') : t('partnerServicePrincipals.updated') });
-      void load();
+      readAgain();
     } catch (error) {
       handleActionError(error, t('partnerServicePrincipals.saveFailed'));
     } finally {
@@ -310,7 +322,7 @@ export default function PartnerServicePrincipalsPage() {
         onUnauthorized: UNAUTHORIZED,
       });
       showSaved(principal.id, { status });
-      void load();
+      readAgain();
     } catch (error) {
       handleActionError(error, failed);
     } finally {
@@ -350,7 +362,7 @@ export default function PartnerServicePrincipalsPage() {
       setIssueTarget(null);
       setNewKey(issued.key);
       showToast({ type: 'success', message: t('partnerServicePrincipals.issued') });
-      void load();
+      readAgain(issueTarget.id);
     } catch (error) {
       handleActionError(error, t('partnerServicePrincipals.issueFailed'));
     } finally {
@@ -372,7 +384,7 @@ export default function PartnerServicePrincipalsPage() {
       });
       setNewKey(rotated.key);
       showRevoked(principal.id, key.id);
-      void load();
+      readAgain(principal.id);
     } catch (error) {
       handleActionError(error, t('partnerServicePrincipals.rotateFailed'));
     } finally {
@@ -389,7 +401,7 @@ export default function PartnerServicePrincipalsPage() {
         onUnauthorized: UNAUTHORIZED,
       });
       showRevoked(principal.id, key.id);
-      void load();
+      readAgain();
     } catch (error) {
       handleActionError(error, t('partnerServicePrincipals.revokeFailed'));
     }
@@ -402,6 +414,12 @@ export default function PartnerServicePrincipalsPage() {
     else if (question.action === 'rotate') void rotateKey(question.principal, question.key);
     else void revokeKey(question.principal, question.key);
   };
+
+  // The question names every key that stops, also one that was just made.
+  const askDisable = ({ id }: Principal) => openAfterRead(id, () => {
+    const principal = latest.current.find((row) => row.id === id);
+    if (principal) setQuestion({ action: 'disable', principal });
+  });
 
   const questionMessage = () => {
     if (!question) return '';
@@ -445,7 +463,7 @@ export default function PartnerServicePrincipalsPage() {
   const keyReveal = newKey && <Dialog open onClose={() => {}} title={t('partnerServicePrincipals.copyNow')} labelledBy="key-reveal-title" className="space-y-4 p-6"><h2 id="key-reveal-title" className="font-semibold">{t('partnerServicePrincipals.copyNow')}</h2><p className="text-sm text-muted-foreground">{t('partnerServicePrincipals.oneTimeWarning')}</p><pre className="select-all overflow-x-auto rounded bg-muted p-3 text-sm">{newKey}</pre>{copyFailed && <p role="alert" className="text-sm text-destructive">{t('partnerServicePrincipals.copyFailed')}</p>}<div className="flex justify-end gap-2"><button data-testid="copy-key" className="inline-flex items-center gap-1.5 rounded border px-3 py-2" onClick={() => void copyKey()}>{copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}{copied ? t('partnerServicePrincipals.copied') : t('partnerServicePrincipals.copy')}</button><button data-testid="close-key-reveal" className="rounded bg-primary px-3 py-2 text-primary-foreground" onClick={closeReveal}>{t('partnerServicePrincipals.done')}</button></div></Dialog>;
 
   const failure = loadError && !loading
-    ? <LoadErrorState error={loadError} onRetry={() => void load()} title={t('partnerServicePrincipals.loadFailed')} testId="service-principals-error" />
+    ? <LoadErrorState error={loadError} onRetry={() => readAgain()} title={t('partnerServicePrincipals.loadFailed')} testId="service-principals-error" />
     : null;
 
   if (!loaded) {
@@ -460,7 +478,7 @@ export default function PartnerServicePrincipalsPage() {
     <PageHeader
       title={t('partnerServicePrincipals.title')}
       description={t('partnerServicePrincipals.description')}
-      actions={canManage && <button data-testid="create-principal" className="rounded bg-primary px-4 py-2 text-sm text-primary-foreground" onClick={openCreate}>{t('partnerServicePrincipals.create')}</button>}
+      actions={canManage && <button data-testid="create-principal" className="rounded bg-primary px-4 py-2 text-sm text-primary-foreground" onClick={() => openAfterRead(null, openCreate)}>{t('partnerServicePrincipals.create')}</button>}
     />
 
     {failure}
@@ -490,15 +508,15 @@ export default function PartnerServicePrincipalsPage() {
           </div>
         </div>
         {canManage && <div className="flex gap-2">
-          <button data-testid={`edit-principal-${principal.id}`} className="rounded border px-3 py-1.5 text-sm" onClick={() => openEdit(principal)}>{t('partnerServicePrincipals.edit')}</button>
-          {principal.status === 'active' && <button data-testid={`disable-principal-${principal.id}`} className="rounded border px-3 py-1.5 text-sm" onClick={() => setQuestion({ action: 'disable', principal })}>{t('partnerServicePrincipals.disable')}</button>}
+          <button data-testid={`edit-principal-${principal.id}`} className="rounded border px-3 py-1.5 text-sm" onClick={() => openAfterRead(null, () => openEdit(principal))}>{t('partnerServicePrincipals.edit')}</button>
+          {principal.status === 'active' && <button data-testid={`disable-principal-${principal.id}`} className="rounded border px-3 py-1.5 text-sm" onClick={() => askDisable(principal)}>{t('partnerServicePrincipals.disable')}</button>}
           {principal.status === 'disabled' && <span title={isOwner(principal) ? undefined : t('partnerServicePrincipals.ownerOnlyEnableTooltip', { owner: ownerName(principal) })}><button data-testid={`enable-principal-${principal.id}`} disabled={!isOwner(principal)} className="rounded border px-3 py-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-50" onClick={() => void setPrincipalStatus(principal, 'active')}>{t('partnerServicePrincipals.enable')}</button></span>}
-          <span title={issueBlocked(principal)}><button data-testid={`issue-key-${principal.id}`} disabled={issueBlocked(principal) !== undefined || keyBusy} className="rounded border px-3 py-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-50" onClick={(event) => openIssue(principal, event.currentTarget)}>{t('partnerServicePrincipals.issueKey')}</button></span>
+          <span title={issueBlocked(principal)}><button data-testid={`issue-key-${principal.id}`} disabled={issueBlocked(principal) !== undefined || keyBusy} className="rounded border px-3 py-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-50" onClick={({ currentTarget }) => openAfterRead(null, () => openIssue(principal, currentTarget))}>{t('partnerServicePrincipals.issueKey')}</button></span>
         </div>}
       </div>
       <PrincipalKeys
         principal={principal}
-        actions={canManage ? (key) => key.status === 'active' && <><span title={rotateBlocked(principal, key)}><button data-testid={`rotate-key-${key.id}`} disabled={rotateBlocked(principal, key) !== undefined || keyBusy} className="underline disabled:cursor-not-allowed disabled:no-underline disabled:opacity-50" onClick={() => setQuestion({ action: 'rotate', principal, key })}>{t('partnerServicePrincipals.rotate')}</button></span><button data-testid={`revoke-key-${key.id}`} className="underline" onClick={() => setQuestion({ action: 'revoke', principal, key })}>{t('partnerServicePrincipals.revoke')}</button></> : undefined}
+        actions={canManage ? (key) => key.status === 'active' && <><span title={rotateBlocked(principal, key)}><button data-testid={`rotate-key-${key.id}`} disabled={rotateBlocked(principal, key) !== undefined || keyBusy} className="underline disabled:cursor-not-allowed disabled:no-underline disabled:opacity-50" onClick={() => openAfterRead(null, () => setQuestion({ action: 'rotate', principal, key }))}>{t('partnerServicePrincipals.rotate')}</button></span><button data-testid={`revoke-key-${key.id}`} className="underline" onClick={() => openAfterRead(null, () => setQuestion({ action: 'revoke', principal, key }))}>{t('partnerServicePrincipals.revoke')}</button></> : undefined}
       />
     </section>)}
     {list.pager && <ListPager {...list.pager} />}
