@@ -3,6 +3,7 @@ import { Search } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { formatOsLabel } from '../devices/formatOsLabel';
 import type { UseDeviceOptionsResult } from '../../hooks/useDeviceOptions';
+import { deviceOrgName, useDeviceOrgNamer } from './deviceOrganization';
 
 export type DeviceOptionPickerProps = {
   result: UseDeviceOptionsResult;
@@ -22,7 +23,7 @@ export type DeviceOptionPickerProps = {
   /** The most devices the page takes: with that many ticked no other can be, and `limitText` stands beside each. */
   maxSelected?: number;
   limitText?: string;
-  /** Names the site beside the system, where devices of several sites are told apart. */
+  /** Names the site beside the system, where devices of several sites are told apart. With devices of several organizations it always stands there, behind the organization. */
   showSite?: boolean;
   /** Off where the page reads each chosen device itself and names those it cannot read. Default: on. */
   showUnresolved?: boolean;
@@ -54,6 +55,7 @@ export function DeviceOptionPicker({
   className = '',
 }: DeviceOptionPickerProps) {
   const { t } = useTranslation('devices');
+  const orgName = useDeviceOrgNamer(result.options);
   const optionIds = useMemo(
     () => new Set(result.options.map((option) => option.id)),
     [result.options],
@@ -141,6 +143,8 @@ export function DeviceOptionPicker({
             const checked = selectedIds.includes(device.id);
             const blocked = !checked && selectedIds.length >= maxSelected;
             const label = device.displayName?.trim() || device.hostname;
+            const system = knownOs(device.osType) && formatOsLabel(device.osType, null);
+            const facts = orgName ? [deviceOrgName(device, orgName), device.siteName, system] : showSite ? [system, device.siteName] : [];
             return (
               <label
                 key={device.id}
@@ -155,15 +159,13 @@ export function DeviceOptionPicker({
                   className="h-4 w-4 border-muted text-primary focus:ring-primary"
                 />
                 <div className="min-w-0 flex-1">
-                  <span className="block truncate font-medium">{label}</span>
+                  <span className="block wrap-anywhere font-medium">{label}</span>
                   {label !== device.hostname && (
-                    <span className="block truncate text-xs text-muted-foreground">{device.hostname}</span>
+                    <span className="block wrap-anywhere text-xs text-muted-foreground">{device.hostname}</span>
                   )}
                   {/* OS and status read as the Devices list reads them (#14388). */}
-                  <span className="text-xs text-muted-foreground">
-                    {showSite
-                      ? [knownOs(device.osType) && formatOsLabel(device.osType, null), device.siteName].filter(Boolean).join(' · ')
-                      : formatOsLabel(device.osType, null)}
+                  <span className="block wrap-anywhere text-xs text-muted-foreground">
+                    {orgName || showSite ? facts.filter(Boolean).join(' · ') : formatOsLabel(device.osType, null)}
                   </span>
                 </div>
                 {outsideIds?.has(device.id) && (

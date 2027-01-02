@@ -1,5 +1,7 @@
 export type DeviceOption = {
   id: string;
+  /** The organization the device belongs to. `GET /devices/options` always says it; a list built from other rows may not know it. */
+  orgId?: string;
   hostname: string;
   displayName: string | null;
   osType: string;

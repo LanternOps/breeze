@@ -5,7 +5,7 @@ import DRPlanGroupCard, { DR_STEP_TYPES, type DRGroupForm } from './DRPlanGroupC
 import { fetchWithAuth } from '../../stores/auth';
 import { useFeaturesStore } from '../../stores/featuresStore';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(), fetchWithAuth: vi.fn() }));
 const fetchMock = vi.mocked(fetchWithAuth);
 
 // Two step types belong to hidden features in the feature maturity registry

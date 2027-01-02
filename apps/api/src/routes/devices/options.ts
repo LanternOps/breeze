@@ -55,12 +55,13 @@ const optionsQuerySchema = z.object({
   owner: targetOwnerSchema.optional(),
 });
 
-type OptionRow = Omit<DeviceOption, 'maintenanceUntil'> & { maintenanceUntil: Date | null; normalizedLabel: string };
+type OptionRow = Omit<DeviceOption, 'maintenanceUntil' | 'orgId'> & { orgId: string; maintenanceUntil: Date | null; normalizedLabel: string };
 
 const normalizedVisibleLabel = sql<string>`lower(coalesce(nullif(btrim(${devices.displayName}), ''), ${devices.hostname}))`;
 
 const optionSelection = {
   id: devices.id,
+  orgId: devices.orgId,
   hostname: devices.hostname,
   displayName: devices.displayName,
   osType: devices.osType,
@@ -74,6 +75,7 @@ const optionSelection = {
 function publicOption(row: OptionRow): DeviceOption {
   return {
     id: row.id,
+    orgId: row.orgId,
     hostname: row.hostname,
     displayName: row.displayName,
     osType: row.osType,

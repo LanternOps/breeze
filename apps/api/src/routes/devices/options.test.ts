@@ -46,6 +46,7 @@ vi.mock('../../middleware/auth', () => ({
 }));
 
 import { db } from '../../db';
+import { devices } from '../../db/schema';
 import { optionsRoutes } from './options';
 import {
   buildDeviceOptionsFingerprint,
@@ -55,6 +56,7 @@ import {
 
 type OptionRow = {
   id: string;
+  orgId: string;
   hostname: string;
   displayName: string | null;
   osType: string;
@@ -71,6 +73,7 @@ function id(n: number): string {
 function row(n: number, overrides: Partial<OptionRow> = {}): OptionRow {
   return {
     id: id(n),
+    orgId: ORG_A,
     hostname: `host-${String(n).padStart(3, '0')}`,
     displayName: null,
     osType: 'windows',
@@ -184,6 +187,25 @@ describe('GET /devices/options', () => {
     expect(body.data).toEqual([]);
     expect(body.page).toMatchObject({ nextCursor: null, returned: 0, total: 0, hasMore: false });
     expect(Number.isNaN(Date.parse(body.page.observedAt))).toBe(false);
+  });
+
+  it('says for each device which organization it belongs to, also for a chosen one off the page', async () => {
+    authState.scope = 'partner';
+    authState.accessibleOrgIds = [ORG_A, ORG_B];
+    rigQueries({
+      total: 1,
+      page: [row(1, { hostname: 'FRONTDESK-01' })],
+      included: [row(2, { hostname: 'FRONTDESK-01', orgId: ORG_B, siteId: SITE_B })],
+    });
+    const response = await app.request(`/devices/options?limit=1&includeIds=${id(2)}`);
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.data.map((device: { id: string; orgId?: string }) => [device.id, device.orgId])).toEqual([[id(1), ORG_A], [id(2), ORG_B]]);
+    // The mocked rows hold it whatever is asked for, so the columns are looked at as well.
+    for (const call of vi.mocked(db.select).mock.calls.slice(1)) {
+      expect((call as unknown[])[0]).toHaveProperty('orgId', devices.orgId);
+    }
+    expect(body.data[0]).not.toHaveProperty('normalizedLabel');
   });
 
   it('returns exactly 50 rows without a cursor and 51 rows as 50 plus a cursor', async () => {
