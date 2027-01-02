@@ -161,7 +161,9 @@ describe('NetworkDeviceDetailPage', () => {
     fetchWithAuthMock.mockImplementation((url: string) => Promise.resolve(
       makeJsonResponse(url === `/discovery/assets/${ASSET_ID}` ? { data: baseAsset } : { data: [] }),
     ));
-    monitoringFetchMock.mockImplementation(monitoringResponse);
+    monitoringFetchMock.mockImplementation((url: string) => url === `/monitoring/assets/${ASSET_ID}`
+      ? Promise.resolve(makeJsonResponse({ collection: baseCollection, snmpDevice: { lastError: null, lastErrorAt: null } }))
+      : monitoringResponse(url));
     render(<NetworkDeviceDetailPage assetId={ASSET_ID} />);
     expect(await screen.findByTestId('network-detail-reachability-card')).toBeInTheDocument();
     expect(screen.getByTestId('network-detail-health')).toBeInTheDocument();

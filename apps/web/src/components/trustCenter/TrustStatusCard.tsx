@@ -184,9 +184,13 @@ export default function TrustStatusCard({ orgId, orgFetch, state, canWrite, onPa
         <div className="text-xs font-medium text-muted-foreground">{tr('status.publicUrl')}</div>
         <div className="mt-1 flex flex-wrap items-center gap-2">
           <code className="break-all rounded bg-muted px-2 py-1 text-xs" data-testid="trust-public-url">{url}</code>
-          <button type="button" onClick={() => void copyUrl()} className="rounded-md border px-2 py-1 text-xs hover:bg-muted" data-testid="trust-copy-url">
-            {tr('status.copy')}
-          </button>
+          {published ? (
+            <button type="button" onClick={() => void copyUrl()} className="rounded-md border px-2 py-1 text-xs hover:bg-muted" data-testid="trust-copy-url">
+              {tr('status.copy')}
+            </button>
+          ) : (
+            <span className="text-xs text-muted-foreground" data-testid="trust-url-after-publish">{tr('status.urlAfterPublish')}</span>
+          )}
         </div>
         {page.lastEvaluatedAt && (
           <p className="mt-2 text-xs text-muted-foreground">{tr('status.lastEvaluated', { date: formatDate(page.lastEvaluatedAt) })}</p>

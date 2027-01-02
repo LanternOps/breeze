@@ -2163,6 +2163,11 @@
     }
   },
   "deviceList": {
+    "source": {
+      "scan": "Tarama",
+      "unifi": "UniFi",
+      "manual": "Manuel"
+    },
     "diskUsage": "Disk kullanımı",
     "osDiskUsageUnavailable": "Aracı henüz sistem diskini belirlemedi.",
     "agentOnlyBulkAction": "Yalnızca ajanlı cihazlar için geçerlidir",

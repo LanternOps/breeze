@@ -255,7 +255,7 @@ export function TicketTriageControls({ ticket, config, assignees, merged, canWri
               const statuses = reachable(coreStatus) ? all : all.filter((s) => s.id === statusValue);
               return statuses.length > 0 ? (
                 <optgroup key={coreStatus} label={t(/* i18n-dynamic */ `ticketWorkbench.status.${coreStatus}`)}>
-                  {statuses.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                  {statuses.map((s) => <option key={s.id} value={s.id} data-core-status={coreStatus}>{s.name}</option>)}
                 </optgroup>
               ) : null;
             })}

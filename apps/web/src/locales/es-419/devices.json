@@ -2163,6 +2163,11 @@
     }
   },
   "deviceList": {
+    "source": {
+      "scan": "Escaneo",
+      "unifi": "UniFi",
+      "manual": "Manual"
+    },
     "diskUsage": "Uso del disco",
     "osDiskUsageUnavailable": "El agente aún no ha identificado el disco del sistema.",
     "agentOnlyBulkAction": "Solo aplica a dispositivos con agente",

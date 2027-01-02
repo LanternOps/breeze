@@ -2163,6 +2163,11 @@
     }
   },
   "deviceList": {
+    "source": {
+      "scan": "Scan",
+      "unifi": "UniFi",
+      "manual": "Manual"
+    },
     "diskUsage": "Disk Usage",
     "osDiskUsageUnavailable": "The agent has not identified the system disk yet.",
     "agentOnlyBulkAction": "Applies to agent devices only",
