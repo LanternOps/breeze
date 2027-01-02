@@ -1,3 +1,4 @@
+import type { RemoteSessionEndReason } from '@breeze/shared';
 import { sql, type AnyColumn, type SQL } from 'drizzle-orm';
 import { pgTable, uuid, varchar, text, timestamp, pgEnum, integer, bigint, boolean, index } from 'drizzle-orm/pg-core';
 import { devices } from './devices';
@@ -47,7 +48,13 @@ export const tunnelSessions = pgTable('tunnel_sessions', {
   // The sign-in that opened this tunnel; see remote_sessions.auth_epoch_snapshot.
   authEpochSnapshot: integer('auth_epoch_snapshot'),
   mfaEpochSnapshot: integer('mfa_epoch_snapshot'),
+  // The WebRTC desktop session the viewer switched to this VNC tunnel from (#15024);
+  // NULL = opened on its own. Without a foreign key: each table has its own cleanup.
+  remoteSessionId: uuid('remote_session_id'),
+  // Why it ended, as in remote_sessions.end_reason. NULL = not recorded.
+  endReason: text('end_reason').$type<RemoteSessionEndReason>(),
 }, (t) => [
+  index('tunnel_sessions_remote_session_idx').on(t.remoteSessionId).where(sql`${t.remoteSessionId} IS NOT NULL`),
   // GET /remote/devices/:deviceId/active-sessions reads a device's live VNC rows.
   // Created CONCURRENTLY by 2026-12-05-100000-device-live-session-indexes.sql.
   index('tunnel_sessions_device_live_vnc_idx')

@@ -894,6 +894,7 @@
       "exportFetch": "Falha ao buscar as sessões para exportação"
     },
     "fields": {
+      "vncTime": "Tempo em VNC",
       "dataTransferred": "Dados transferidos",
       "deviceId": "ID do dispositivo",
       "duration": "Duração",

@@ -116,6 +116,7 @@ vi.mock('../../db/schema', () => ({
     terminationPhase: 'remoteSessions.terminationPhase',
     endReason: 'remoteSessions.endReason',
   },
+  tunnelSessions: {},
   devices: {
     id: 'devices.id',
     orgId: 'devices.orgId',

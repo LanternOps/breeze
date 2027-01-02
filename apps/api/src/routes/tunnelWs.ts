@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Hono } from 'hono';
 import type { WSContext } from 'hono/ws';
+import type { RemoteSessionEndReason } from '@breeze/shared';
 import { and, eq, inArray } from 'drizzle-orm';
 import { db, withSystemDbAccessContext } from '../db';
 import { tunnelSessions, devices, users } from '../db/schema';
@@ -319,6 +320,8 @@ function closeTunnelLifecycle(
     connection: RemoteConnectionIdentity;
     notifyAgent: boolean;
     reason?: string;
+    /** For the session history (#15024). */
+    endReason: RemoteSessionEndReason;
   },
 ) {
   const conn = activeTunnelConnections.get(tunnelId);
@@ -369,6 +372,7 @@ function closeTunnelLifecycle(
         .set({
           status: 'disconnected',
           endedAt: new Date(),
+          endReason: options.endReason,
           ...(options.reason ? { errorMessage: options.reason } : {}),
         })
         .where(and(
@@ -457,7 +461,7 @@ export function endTunnelsOnAgentMove(agentId: string, only?: string): void {
     if (conn.agentId !== agentId || !ws || conn.state === 'closing') continue;
     if (only !== undefined && tunnelId !== only) continue;
     void closeTunnelInBackground(tunnelId, {
-      expectedWs: ws, connection: conn, notifyAgent: true, reason: 'Agent disconnected',
+      expectedWs: ws, connection: conn, notifyAgent: true, reason: 'Agent disconnected', endReason: 'connection_lost',
     }, 'agent_moved');
     closeViewerForMove(ws);
   }
@@ -492,6 +496,7 @@ export async function closeTunnelSession(tunnelId: string): Promise<boolean> {
     connection: conn,
     notifyAgent: true,
     reason: 'Access revoked',
+    endReason: 'access_revoked',
   });
   try {
     ws.close(4003, 'Access revoked');
@@ -542,12 +547,14 @@ async function closeRevokedTunnelSocket(
   ws: WSContext,
   lifecycleReason: string,
   socketReason: string,
+  endReason: RemoteSessionEndReason = 'access_revoked',
 ): Promise<true> {
   await closeTunnelLifecycle(tunnelId, {
     expectedWs: ws,
     connection: conn,
     notifyAgent: true,
     reason: lifecycleReason,
+    endReason,
   }).catch(() => {
     console.error('[TunnelWs] cleanup retained for retry', {
       tunnelId: tunnelId.slice(0, 12),
@@ -609,7 +616,7 @@ export async function enforceTunnelRevocation(tunnelId: string, ws: WSContext): 
     }
     if (verdict === 'end_unverified') {
       console.warn(`[TunnelWs] Tunnel ${tunnelId}: no access check got an answer for too long, closing socket`);
-      return closeRevokedTunnelSocket(tunnelId, conn, ws, UNVERIFIED_CLOSE_REASON, UNVERIFIED_CLOSE_REASON);
+      return closeRevokedTunnelSocket(tunnelId, conn, ws, UNVERIFIED_CLOSE_REASON, UNVERIFIED_CLOSE_REASON, 'connection_lost');
     }
     if (!check.ok) {
       console.warn(`[TunnelWs] Tunnel ${tunnelId} access revoked mid-session (${check.reason}), closing socket`);
@@ -634,6 +641,7 @@ export async function enforceTunnelRevocation(tunnelId: string, ws: WSContext): 
       ws,
       'Revocation check failed',
       'Revocation check failed',
+      'connection_lost',
     );
   }
 }
@@ -899,6 +907,7 @@ function createTunnelWsHandlers(
               connection: connectionIdentity,
               notifyAgent: true,
               reason: 'Relay send failed',
+              endReason: 'connection_lost',
             }, 'relay_send');
             try { ws.close(4005, 'Relay error'); } catch { /* already closing */ }
           }
@@ -916,6 +925,7 @@ function createTunnelWsHandlers(
             connection: connectionIdentity,
             notifyAgent: true,
             reason: TUNNEL_EARLY_DATA_LIMIT_REASON,
+            endReason: 'start_failed',
           });
           ws.close(4005, 'Relay error');
           return;
@@ -949,6 +959,7 @@ function createTunnelWsHandlers(
               connection: connectionIdentity,
               notifyAgent: true,
               reason: 'Lease renewal failed',
+              endReason: 'connection_lost',
             }, 'lease_renewal');
           }
           if (tick !== 'run') return;
@@ -960,6 +971,7 @@ function createTunnelWsHandlers(
               connection: connectionIdentity,
               notifyAgent: true,
               reason: 'Connection timeout',
+              endReason: 'connection_lost',
             }, 'pong_timeout');
             ws.close(4003, 'Connection timeout');
             return;
@@ -989,6 +1001,7 @@ function createTunnelWsHandlers(
                 connection: connectionIdentity!,
                 notifyAgent: true,
                 reason: 'Relay ping failed',
+                endReason: 'connection_lost',
               }, 'ping_send');
             }
           });
@@ -1008,6 +1021,7 @@ function createTunnelWsHandlers(
                 connection: connectionIdentity,
                 notifyAgent: true,
                 reason: 'Lease renewal failed',
+                endReason: 'connection_lost',
               }, 'lease_renewal');
             }
           });
@@ -1035,6 +1049,7 @@ function createTunnelWsHandlers(
             connection: connectionIdentity,
             notifyAgent: true,
             reason: 'Tunnel ownership lost during setup',
+            endReason: 'start_failed',
           });
           return;
         }
@@ -1046,6 +1061,7 @@ function createTunnelWsHandlers(
             connection: connectionIdentity,
             notifyAgent: false,
             reason: 'Tunnel failed to open on agent',
+            endReason: 'start_failed',
           });
           ws.close(4004, 'Tunnel open failed');
           return;
@@ -1075,6 +1091,7 @@ function createTunnelWsHandlers(
             connection: connectionIdentity,
             notifyAgent: true,
             reason: 'Tunnel activation race',
+            endReason: 'start_failed',
           });
           return;
         }
@@ -1097,6 +1114,7 @@ function createTunnelWsHandlers(
             connection: connectionIdentity,
             notifyAgent: true,
             reason: 'Tunnel setup failed',
+            endReason: 'start_failed',
           }).catch(() => undefined);
         } else {
           await releaseOpeningReservation();
@@ -1153,6 +1171,7 @@ function createTunnelWsHandlers(
               connection: connectionIdentity,
               notifyAgent: false,
               reason: 'Agent disconnected',
+              endReason: 'connection_lost',
             });
             ws.close(4002, 'Agent offline');
             return;
@@ -1193,6 +1212,7 @@ function createTunnelWsHandlers(
               connection: connectionIdentity,
               notifyAgent: false,
               reason: 'Agent disconnected',
+              endReason: 'connection_lost',
             });
             ws.close(4002, 'Agent offline');
             return;
@@ -1212,6 +1232,7 @@ function createTunnelWsHandlers(
         expectedWs: ws,
         connection: connectionIdentity,
         notifyAgent: true,
+        endReason: 'viewer_closed',
       }, 'viewer_close');
     },
 
@@ -1224,6 +1245,7 @@ function createTunnelWsHandlers(
         connection: connectionIdentity,
         notifyAgent: true,
         reason: error instanceof Error ? error.message : 'Tunnel WebSocket error',
+        endReason: 'connection_lost',
       }, 'socket_error');
     },
   };

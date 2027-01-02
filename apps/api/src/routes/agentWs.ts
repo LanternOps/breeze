@@ -342,6 +342,7 @@ async function endTunnelOverBudget(tunnelId: string, authenticatedDeviceId: stri
       status: 'disconnected',
       endedAt: new Date(),
       errorMessage: TUNNEL_OVER_BUDGET_REASON,
+      endReason: 'connection_lost',
     }, FIRST_VERDICT_ONLY);
   } catch (err) {
     console.error(`[AgentWs] Failed to record why tunnel ${tunnelId} ended:`, err);
@@ -2108,6 +2109,7 @@ export async function processOrphanedCommandResult(
         const updated = await updateTunnelSessionForAuthenticatedDevice(tunnelId, authenticatedDeviceId, {
           status: 'failed',
           errorMessage: result.error || result.stderr || 'Agent failed to open tunnel',
+          endReason: 'start_failed',
           endedAt: new Date(),
         }, FIRST_VERDICT_ONLY);
         if (!updated) {
@@ -2169,6 +2171,7 @@ export async function processOrphanedCommandResult(
         status: 'disconnected',
         endedAt: new Date(),
         errorMessage: result.error || null,
+        endReason: 'peer_disconnected',
       }, FIRST_VERDICT_ONLY);
       if (!updated) {
         if (await isEndedTunnelOfDevice(tunnelId, authenticatedDeviceId)) return;

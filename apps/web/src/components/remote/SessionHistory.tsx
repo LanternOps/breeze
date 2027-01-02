@@ -70,6 +70,8 @@ export type RemoteSession = {
   startedAt?: string;
   endedAt?: string;
   durationSeconds?: number;
+  /** Seconds of the duration on VNC (#15024); null when the viewer never switched or the end is not known. */
+  vncSeconds?: number | null;
   bytesTransferred?: number;
   recordingUrl?: string;
   /**
@@ -269,6 +271,7 @@ export function normalizeRemoteSession(session: RemoteSessionApi): RemoteSession
     startedAt: session.startedAt ?? undefined,
     endedAt: session.endedAt ?? undefined,
     durationSeconds: session.durationSeconds ?? undefined,
+    vncSeconds: session.vncSeconds ?? null,
     bytesTransferred: session.bytesTransferred ?? undefined,
     recordingUrl: session.recordingUrl ?? undefined,
     endReason: session.endReason ?? null,

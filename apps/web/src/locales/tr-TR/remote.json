@@ -894,6 +894,7 @@
       "exportFetch": "Dışa aktarma için oturumlar alınamadı"
     },
     "fields": {
+      "vncTime": "VNC süresi",
       "dataTransferred": "Aktarılan Veriler",
       "deviceId": "Cihaz Kimliği",
       "duration": "Süre",

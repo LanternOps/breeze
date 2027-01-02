@@ -318,6 +318,7 @@ export async function terminateUserRemoteSessions(userId: string): Promise<numbe
   const tunnelCount = await disconnectTunnelsAndTeardown(
     eq(tunnelSessions.userId, userId),
     `user ${userId}`,
+    'access_revoked',
   );
   return remoteCount === TEARDOWN_FAILED || tunnelCount === TEARDOWN_FAILED
     ? TEARDOWN_FAILED
@@ -367,18 +368,19 @@ export async function terminateDeviceRemoteSessions(deviceId: string): Promise<n
   const tunnelCount = await disconnectTunnelsAndTeardown(
     eq(tunnelSessions.deviceId, deviceId),
     `device ${deviceId}`,
+    'device_removed',
   );
   return remoteCount === TEARDOWN_FAILED || tunnelCount === TEARDOWN_FAILED
     ? TEARDOWN_FAILED
     : remoteCount + tunnelCount;
 }
 
-async function disconnectTunnelsAndTeardown(scopePredicate: SQL, label: string): Promise<number> {
+async function disconnectTunnelsAndTeardown(scopePredicate: SQL, label: string, endReason: RemoteSessionEndReason): Promise<number> {
   let disconnected: DisconnectedSession[];
   try {
     disconnected = await runOutsideDbContext(() => withSystemDbAccessContext(() => db
       .update(tunnelSessions)
-      .set({ status: 'disconnected', endedAt: new Date() })
+      .set({ status: 'disconnected', endedAt: new Date(), endReason })
       .where(and(scopePredicate, inArray(tunnelSessions.status, [...ACTIVE_REMOTE_SESSION_STATUSES])))
       .returning({ id: tunnelSessions.id, type: tunnelSessions.type, deviceId: tunnelSessions.deviceId })));
   } catch (err) {

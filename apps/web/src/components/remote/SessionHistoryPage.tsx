@@ -240,6 +240,12 @@ export default function SessionHistoryPage() {
                     <dt className="text-sm text-muted-foreground">{t('sessionHistoryPage.fields.duration')}</dt>
                     <dd className="text-sm">{formatDuration(selectedSession.durationSeconds)}</dd>
                   </div>
+                  {typeof selectedSession.vncSeconds === 'number' && (
+                    <div>
+                      <dt className="text-sm text-muted-foreground">{t('sessionHistoryPage.fields.vncTime')}</dt>
+                      <dd className="text-sm" data-testid="session-detail-vnc">{formatDuration(selectedSession.vncSeconds)}</dd>
+                    </div>
+                  )}
                   {selectedSession.errorMessage && (
                     <div className="sm:col-span-2">
                       <dt className="text-sm text-muted-foreground">{t('sessionHistoryPage.fields.error')}</dt>
