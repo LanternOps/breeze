@@ -5,7 +5,7 @@ import type { DesktopAccessState, RemoteAccessPolicy } from '@breeze/shared';
 import { isAllowedLauncherScheme } from '@breeze/shared';
 import { useRecordFetch } from '@/hooks/useRecordOrg';
 import { fetchFromAgentOwner } from '@/lib/agentOwnerFetch';
-import { detectOS, getViewerDownloadInfo, getAllViewerDownloads } from '@/lib/viewerDownload';
+import { detectOS, getViewerDownloadInfo, getAllViewerDownloads, isPhoneOrTablet } from '@/lib/viewerDownload';
 import { buildRemoteVncPageUrl } from '@/lib/remoteTunnelUrls';
 import { buildBrowserDesktopUrl } from '@/lib/remoteDesktopUrls';
 import { startSharedPreflight, useSharedPreflight } from '@/lib/remoteDesktop/sharedPreflight';
@@ -150,6 +150,10 @@ interface SessionAnswer {
   data?: { status?: string; terminationPhase?: string };
 }
 
+function sessionStatusOf(answer: SessionAnswer | null): string | undefined {
+  return answer?.status ?? answer?.data?.status;
+}
+
 function isLoginWindowRefusal(errorMessage: string | null | undefined): boolean {
   return typeof errorMessage === 'string' && errorMessage.includes(LOGIN_WINDOW_REFUSAL_CODE);
 }
@@ -193,7 +197,6 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
   // for the "Open in Browser" fallback card so we don't navigate away automatically.
   const [vncFallback, setVncFallback] = useState<{ tunnelId: string } | null>(null);
   const pollTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const autoDismissTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const readyAgainTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const goneRef = useRef(false);
   const sessionIdRef = useRef<string | null>(null);
@@ -223,7 +226,8 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
     defaultProviderId: remoteAccessDefaultProviderId,
     noDefaultTool,
     browser: { flag: browserFlag, preflight },
-    os: browserFlag ? detectOS() : null,
+    // No viewer runs on a phone, so there the browser comes first, as on Linux.
+    os: !browserFlag ? null : isPhoneOrTablet() ? 'linux' : detectOS(),
     needsVnc: canFallbackToVNC(desktopAccess, remoteAccessPolicy),
     disabled,
     inFlight: connectInFlight,
@@ -238,7 +242,6 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
     return () => {
       goneRef.current = true;
       if (pollTimerRef.current) clearTimeout(pollTimerRef.current);
-      if (autoDismissTimerRef.current) clearTimeout(autoDismissTimerRef.current);
       clearTimeout(readyAgainTimerRef.current);
     };
   }, []);
@@ -254,23 +257,38 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
     fetchWithAuth(`/remote/sessions/${sessionId}/end`, { method: 'POST' }).catch(() => {});
   }, []);
 
+  // Ends a session whose viewer did not open, but only when it was really read
+  // that it still waits: the viewer may have started just now. Answers what was
+  // read, or null.
+  const endWaitingSession = useCallback(async (sessionId: string): Promise<SessionAnswer | null> => {
+    let answer: SessionAnswer | null = null;
+    try {
+      const res = await fetchWithAuth(`/remote/sessions/${sessionId}`);
+      if (res.ok) answer = await res.json() as SessionAnswer | null;
+    } catch { /* not known: nothing is ended */ }
+    if (sessionStatusOf(answer) === 'pending') endSession(sessionId);
+    return answer;
+  }, [endSession, fetchWithAuth]);
+
   // Closes the card of a VNC hand-off by itself, so that it doesn't linger. Not
-  // for an owner that listens (`onPreparingChange`): there the person closes
-  // it. The card with the download always stays: installing takes longer.
-  const startVncAutoDismiss = useCallback(() => {
-    clearTimeout(autoDismissTimerRef.current);
-    if (onPreparingChangeRef.current) return;
-    autoDismissTimerRef.current = setTimeout(() => {
-      setStatus((cur) => cur === 'fallback' ? 'idle' : cur);
+  // while a session is picked for the browser, and not for an owner that
+  // listens (`onPreparingChange`): there the person closes it. The card with
+  // the download always stays: installing takes longer.
+  const pickingForBrowser = pickerOpen && pickerChoice?.kind === 'browser';
+  useEffect(() => {
+    if (status !== 'fallback' || !vncFallback || pickingForBrowser || onPreparingChangeRef.current) return;
+    const timer = setTimeout(() => {
+      setStatus('idle');
       setVncFallback(null);
     }, 30000);
-  }, []);
+    return () => clearTimeout(timer);
+  }, [status, vncFallback, pickingForBrowser]);
 
   // Shows what the session says about the hand-off. False while it still waits
   // for the viewer. `late` is with the card on screen: a session that ended
   // without having started then leaves the card alone.
   const applySessionAnswer = useCallback((data: SessionAnswer, late = false): boolean => {
-    const sessionStatus = data.status ?? data.data?.status;
+    const sessionStatus = sessionStatusOf(data);
     const terminationPhase = data.terminationPhase ?? data.data?.terminationPhase;
     if (terminationPhase === 'pending') {
       // The server has already ended this session but the
@@ -425,7 +443,6 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
         // user can choose to open noVNC in the browser instead.
         setVncFallback({ tunnelId: tunnel.id });
         setStatus((cur) => cur === 'launching' ? 'fallback' : cur);
-        startVncAutoDismiss();
         return;
       }
 
@@ -433,7 +450,7 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
     };
 
     pollTimerRef.current = setTimeout(pollVnc, 1500);
-  }, [deviceId, startVncAutoDismiss, t]);
+  }, [deviceId, t]);
 
   // Request a one-shot launch URL for a third-party tool (RustDesk,
   // ScreenConnect, TeamViewer, …) from POST /devices/:id/remote-access-launch
@@ -558,14 +575,12 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
     handOffTargetRef.current = targetSessionId;
     setPickedBuiltIn(choice?.kind === 'builtin');
     setLateSessionId(null);
+    // The card of an earlier VNC hand-off: this attempt is not about that tunnel.
+    setVncFallback(null);
     setStatus('creating');
     setError(null);
     setStartFailedReason(null);
-    if (onPreparingChangeRef.current) {
-      onPreparingChangeRef.current(true);
-      // It stands without a time limit then; the next attempt is not about that tunnel.
-      setVncFallback(null);
-    }
+    onPreparingChangeRef.current?.(true);
 
     try {
       // #10922: a tool picked from the menu skips the device re-fetch below
@@ -779,18 +794,17 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
   // itself. Nothing may be awaited before `window.open`, or the browser blocks
   // the tab. It answers null either way because of `noopener`.
   const openDesktopTab = useCallback((targetSessionId?: number) => {
-    if (!vncFallback) {
-      // The viewer did not open: its session would stay pending otherwise.
-      if (status === 'fallback' && sessionIdRef.current) {
-        endSession(sessionIdRef.current);
-        sessionIdRef.current = null;
-      }
-      setStatus('idle');
+    // The viewer did not open: its session would stay pending otherwise.
+    if (status === 'fallback' && !vncFallback && sessionIdRef.current) {
+      void endWaitingSession(sessionIdRef.current);
+      sessionIdRef.current = null;
     }
+    setVncFallback(null);
+    setStatus('idle');
     setError(null);
     window.open(buildBrowserDesktopUrl(deviceId, { targetSessionId }), '_blank', 'noopener,noreferrer');
     onConnectedRef.current?.();
-  }, [deviceId, status, vncFallback, endSession]);
+  }, [deviceId, status, vncFallback, endWaitingSession]);
 
   // Every connect click, with the pick from the menu (#10922) or without one
   // for the main click. RDS hosts open the session picker first, except for a
@@ -803,8 +817,6 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
     if (choice?.kind !== 'provider' && helperLifecycleMode === 'on-demand') {
       setPickerChoice(choice);
       setPickerOpen(true);
-      // A VNC card stays meanwhile, as the other one always does.
-      if (choice?.kind === 'browser') clearTimeout(autoDismissTimerRef.current);
       return;
     }
     if (choice?.kind === 'browser') openDesktopTab();
@@ -828,8 +840,6 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
   const handlePickerClosed = () => {
     setPickerOpen(false);
     setPickerChoice(undefined);
-    // Its timer was stopped for the picker.
-    if (pickerChoice?.kind === 'browser' && status === 'fallback' && vncFallback) startVncAutoDismiss();
   };
 
   const handleDismiss = useCallback(() => {
@@ -847,18 +857,15 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
     if (!id) return;
     sessionIdRef.current = null;
     // It may have started since the card last looked.
-    let answer: SessionAnswer | null = null;
-    try {
-      const res = await fetchWithAuth(`/remote/sessions/${id}`);
-      if (res.ok) answer = await res.json() as SessionAnswer;
-    } catch { /* not known: ended as one that waits */ }
-    const sessionStatus = answer?.status ?? answer?.data?.status ?? 'pending';
-    if (sessionStatus === 'pending') endSession(id);
+    const answer = await endWaitingSession(id);
     // Closed meanwhile, or a new attempt: there is no card to tell it to.
     if (cardSessionIdRef.current !== id) return;
-    if (sessionStatus === 'pending' || sessionStatus === 'disconnected') setEndedSessionId(id);
-    else if (answer) applySessionAnswer(answer, true);
-  }, [endSession, applySessionAnswer, fetchWithAuth]);
+    const sessionStatus = sessionStatusOf(answer);
+    // Not read, so not ended: the next press tries again.
+    if (!answer || !sessionStatus) sessionIdRef.current = id;
+    else if (sessionStatus === 'pending' || sessionStatus === 'disconnected') setEndedSessionId(id);
+    else applySessionAnswer(answer, true);
+  }, [endWaitingSession, applySessionAnswer]);
 
   // VNC-specific: open noVNC in the browser when the viewer didn't pick up
   const handleOpenInBrowser = useCallback(() => {

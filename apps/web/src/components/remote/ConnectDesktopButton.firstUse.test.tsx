@@ -226,13 +226,37 @@ describe('Connect Desktop without a viewer: the download', () => {
     expect(connected).toHaveBeenCalledTimes(1);
   });
 
-  it('ends the attempt also when its state cannot be read', async () => {
+  it.each([
+    ['no answer', () => { throw new Error('offline'); }],
+    ['an error', () => json({ error: 'x' }, 500)],
+    ['an answer without a state', () => json({})],
+  ])('ends nothing while the state cannot be read (%s), and the next press looks again', async (_case, unreadable) => {
     await showCard();
-    poll = () => { throw new Error('offline'); };
+    poll = unreadable;
+    fireEvent.click(download());
+    await pass(0);
+    expect(count(`${SESSION}/end`)).toBe(0);
+    expect(title()).toBeInTheDocument();
+    expect(screen.queryByText(/attempt has ended/i)).toBeNull();
+
+    poll = () => json({ status: 'pending' });
     fireEvent.click(download());
     await pass(0);
     expect(count(`${SESSION}/end`)).toBe(1);
     expect(screen.getByRole('status')).toHaveTextContent('This connection attempt has ended.');
+  });
+
+  it('a viewer that starts after a press whose answer failed still counts as connected', async () => {
+    const connected = vi.fn();
+    await showCard({ onConnected: connected });
+    poll = () => { throw new Error('offline'); };
+    fireEvent.click(download());
+    await pass(0);
+    poll = () => json({ status: 'active' });
+    await pass(3_000);
+    expect(title()).toBeNull();
+    expect(connected).toHaveBeenCalledTimes(1);
+    expect(count(`${SESSION}/end`)).toBe(0);
   });
 });
 
@@ -281,5 +305,45 @@ describe('Connect Desktop without a viewer: what stands beside it', () => {
     expect(screen.getByRole('button', { name: 'Open in Browser' })).toBeInTheDocument();
     await pass(10_000);
     expect(screen.getByRole('button', { name: 'Open in Browser' })).toBeInTheDocument();
+  });
+});
+
+describe('Connect Desktop a second time', () => {
+  const vncCard = () => screen.queryByRole('button', { name: 'Open in Browser' });
+
+  /** A start over VNC that nothing picks up; the device is then reached without VNC. */
+  async function showVncCard() {
+    let access: object = { mode: 'unavailable', reason: 'unsupported_os' };
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url, init) => {
+      if (url === '/devices/d-1') return json({ desktopAccess: access });
+      if (url === '/tunnels') return json({ id: 't-1' });
+      if (url === '/tunnels/t-1/connect-code') return json({ code: 'v' });
+      if (url === '/tunnels/t-1') return json({ status: 'pending' });
+      return answer(url, init);
+    });
+    render(<ConnectDesktopButton deviceId="d-1" remoteAccessPolicy={{ webrtcDesktop: true, vncRelay: true } as never} />);
+    fireEvent.click(main());
+    await pass(8_000);
+    expect(vncCard()).toBeInTheDocument();
+    access = { mode: 'available' };
+  }
+
+  it('shows the card of the second start, not the VNC card of the first', async () => {
+    await showVncCard();
+    fireEvent.click(main());
+    await pass(8_000);
+    expect(title()).toBeInTheDocument();
+    expect(vncCard()).toBeNull();
+    expect(download()).toBeInTheDocument();
+  });
+
+  it('the time limit of the first card does not close the second', async () => {
+    await showVncCard();
+    await pass(15_000);
+    fireEvent.click(main());
+    await pass(60_000);
+    expect(title()).toBeInTheDocument();
+    expect(download()).toBeInTheDocument();
   });
 });
