@@ -8,6 +8,7 @@ import { tableScreen } from '../history/tableScreen.testUtils';
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),
+  useAuthStore: (select: (s: unknown) => unknown) => select({ tokens: { accessToken: `x.${btoa(JSON.stringify({ scope: 'partner' }))}.x` } }),
 }));
 vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
 
@@ -213,6 +214,24 @@ describe('LogSearch', () => {
     await screen.findByText('0 shown of 2 total');
     await act(async () => finishCustom(makeResponse({ results: [], total: 20 })));
     expect(screen.getByText('0 shown of 2 total')).toBeInTheDocument();
+  });
+
+  it('ignores the late failure of a superseded search', async () => {
+    const savedQueryId = '75c55207-b3b4-462f-848b-fdd9e849e56d';
+    let finishCustom!: (response: Response) => void;
+    fetchWithAuthMock.mockImplementation(async (url, options) => {
+      if (url === '/logs/queries') return makeResponse({ data: [{ id: savedQueryId, name: 'Service failures' }] });
+      return JSON.parse(String(options?.body)).savedQueryId
+        ? makeResponse({ results: [], total: 2, limit: 17 })
+        : new Promise<Response>((resolve) => { finishCustom = resolve; });
+    });
+    render(<LogSearch />);
+    await screen.findByRole('option', { name: 'Service failures' });
+    fireEvent.change(screen.getByLabelText('Saved queries'), { target: { value: savedQueryId } });
+    await screen.findByText('0 shown of 2 total');
+    await act(async () => finishCustom(makeResponse({ error: 'Too late' }, false)));
+    expect(screen.getByText('0 shown of 2 total')).toBeInTheDocument();
+    expect(screen.queryByTestId('log-search-error')).toBeNull();
   });
 });
 

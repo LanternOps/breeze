@@ -46,7 +46,7 @@ beforeEach(() => {
   fetchMock.mockImplementation(async (input: string) => {
     const url = String(input);
     // The list has only newer runs.
-    if (url.startsWith('/scripts/s1/executions?') || url === '/devices/d1/scripts') return json({ data: [run('new')], pagination: { total: 51 } });
+    if (url.startsWith('/scripts/s1/executions?') || url === '/devices/d1/scripts?output=excerpt') return json({ data: [run('new')], pagination: { total: 51 } });
     if (url === '/scripts/executions/old') {
       open += 1;
       most = Math.max(most, open);

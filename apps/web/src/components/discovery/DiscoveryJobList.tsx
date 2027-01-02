@@ -433,12 +433,6 @@ export default function DiscoveryJobList({ timezone, profileSubnets, profilesLoa
       <h2 className="text-lg font-semibold">{t('discovery:discoveryJobList.title')}</h2>
       <p className="text-sm text-muted-foreground">{t('discovery:discoveryJobList.description')}</p>
 
-      {error && !nothingRead && (
-        <div role="alert" className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
-          {error}
-        </div>
-      )}
-
       <div className="mt-4">
         <ObjectList<DiscoveryJob, never>
           listId="discovery-jobs"
@@ -451,7 +445,8 @@ export default function DiscoveryJobList({ timezone, profileSubnets, profilesLoa
             kind: 'static', rows: jobs, whole: true, supports, loading,
             matches: (job, state) => matchesJob(job, state, profileSubnets),
             error: nothingRead && !loading ? { kind: 'network', message: error ?? '' } : null,
-            onRetry: () => void fetchJobs(),
+            staleError: error && !nothingRead ? { kind: 'network', message: error } : null,
+            onRetry: () => fetchJobs(),
           }}
           filterState={filterState}
           getRowId={(job) => job.id}

@@ -87,8 +87,12 @@ describe('the list of SNMP templates', () => {
     await waitFor(() => expect(names()).toHaveLength(3));
     fireEvent.click(screen.getAllByRole('button', { name: 'edge' })[0]!);
     expect(onSelectTemplate).toHaveBeenCalledWith('edge');
-    expect(screen.getAllByRole('button', { name: 'ups' })[0]).toHaveAttribute('aria-current', 'true');
-    expect(screen.getAllByRole('button', { name: 'edge' })[0]).not.toHaveAttribute('aria-current');
+    for (const part of ['table-row', 'cards-card']) {
+      expect(screen.getByTestId(`snmp-templates-${part}-ups`)).toHaveAttribute('aria-current', 'true');
+      expect(screen.getByTestId(`snmp-templates-${part}-edge`)).not.toHaveAttribute('aria-current');
+    }
+    // The row is the one mark.
+    expect(screen.getAllByRole('button', { name: 'ups' })[0]).not.toHaveAttribute('aria-current');
   });
 
   it('names the organization of a template where several are in view', async () => {

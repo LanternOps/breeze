@@ -7,6 +7,7 @@ import { loginPathWithNext } from '../../lib/authScope';
 import { navigateTo } from '@/lib/navigation';
 import { useDialogReturnFocus } from '@/hooks/useDialogReturnFocus';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import ReadFailed from '../shared/ReadFailed';
 import { showToast } from '../shared/Toast';
 import { resetWorkTypeCache, type WorkTypeOption } from '../shared/WorkTypeSelect';
 import { useUnsavedForm } from './unsavedForms';
@@ -22,12 +23,16 @@ export interface WorkTypesCardHandle {
   rename: (id: string) => void;
   archive: (id: string) => void;
 }
-/** `readOnly` hides every mutation control (add/rename/archive) and no-ops the imperative handle. */
-export default function WorkTypesCard({ onLoad, onLoadFailed, ref, readOnly = false }: { onLoad?: (workTypes: WorkTypeOption[]) => void; onLoadFailed?: () => void; ref?: Ref<WorkTypesCardHandle>; readOnly?: boolean }) {
+/** `onLoadFailed` says whether active work types are missing from what `onLoad` gave last. `readOnly` hides every mutation control (add/rename/archive) and no-ops the imperative handle. */
+export default function WorkTypesCard({ onLoad, onLoadFailed, ref, readOnly = false }: { onLoad?: (workTypes: WorkTypeOption[]) => void; onLoadFailed?: (missing: boolean) => void; ref?: Ref<WorkTypesCardHandle>; readOnly?: boolean }) {
   const { t } = useTranslation('settings');
   const [workTypes, setWorkTypes] = useState<WorkTypeOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
+  /** The list was read at least once: a later read that fails takes no rows away. */
+  const [everRead, setEverRead] = useState(false);
+  /** Active work types that the last answer does not hold: all before the first one, then a new or a restored one. */
+  const missing = useRef(true);
   const [busy, setBusy] = useState(false);
   const [name, setName] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -67,8 +72,7 @@ export default function WorkTypesCard({ onLoad, onLoadFailed, ref, readOnly = fa
   const readRef = useRef(0);
   const load = useCallback(async ({ quiet = false }: { quiet?: boolean } = {}) => {
     const read = ++readRef.current;
-    if (!quiet) setLoading(true);
-    setFailed(false);
+    if (!quiet) { setLoading(true); setFailed(false); }
     try {
       const response = await fetchWithAuth(`${endpoint}?includeInactive=true`);
       if (read !== readRef.current) return;
@@ -84,6 +88,9 @@ export default function WorkTypesCard({ onLoad, onLoadFailed, ref, readOnly = fa
       if (!Array.isArray(data?.workTypes)) throw new Error('Invalid work type list: missing workTypes array');
       if (read !== readRef.current) return;
       setWorkTypes(data.workTypes);
+      setFailed(false);
+      setEverRead(true);
+      missing.current = false;
       onLoad?.(data.workTypes);
     } catch (err) {
       if (read !== readRef.current) return;
@@ -91,7 +98,7 @@ export default function WorkTypesCard({ onLoad, onLoadFailed, ref, readOnly = fa
       // load" with nothing in the console is unsupportable.
       console.error('[WorkTypesCard] failed to load work types', err);
       setFailed(true);
-      onLoadFailed?.();
+      onLoadFailed?.(missing.current);
     } finally {
       if (read === readRef.current) setLoading(false);
     }
@@ -126,8 +133,10 @@ export default function WorkTypesCard({ onLoad, onLoadFailed, ref, readOnly = fa
         onUnauthorized: () => void navigateTo(loginPathWithNext(), { replace: true }),
       });
       resetWorkTypeCache();
-      if (method === 'POST') setName('');
-      else if (id === editingId) setEditingId(null);
+      if (method === 'POST') {
+        setName('');
+        missing.current = true;
+      } else if (id === editingId) setEditingId(null);
       if (method === 'DELETE') {
         // The question goes and the row reads as archived at once; the list is read behind them.
         setArchiving(null);
@@ -162,6 +171,7 @@ export default function WorkTypesCard({ onLoad, onLoadFailed, ref, readOnly = fa
         onUnauthorized: () => void navigateTo(loginPathWithNext(), { replace: true }),
       });
       resetWorkTypeCache();
+      if ('isActive' in flag) missing.current = true;
       await load();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
@@ -184,8 +194,11 @@ export default function WorkTypesCard({ onLoad, onLoadFailed, ref, readOnly = fa
         </label>
         <button type="submit" data-testid="work-type-create" className={buttonClass} disabled={busy || !name.trim()}>{t('workTypes.create')}</button>
       </form>}
+      {!loading && failed && everRead && <div className="mt-4">
+        <ReadFailed variant="warning" message={t('common:stateParts.error.refreshFailed')} onRetry={() => load({ quiet: true })} testId="work-types-load-error" retryTestId="work-types-load-error-retry" />
+      </div>}
       {loading ? <p className="mt-4 text-sm text-muted-foreground" role="status">{t('ticketCategoriesPage.loading')}</p>
-        : failed ? <div className="mt-4 flex flex-wrap items-center gap-2 text-sm" role="alert" data-testid="work-types-load-error">
+        : failed && !everRead ? <div className="mt-4 flex flex-wrap items-center gap-2 text-sm" role="alert" data-testid="work-types-load-error">
           {t('workTypes.loadError')}
           <button type="button" className={buttonClass} onClick={() => void load()}>{t('ticketCategoriesPage.retry')}</button>
         </div>

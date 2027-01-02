@@ -10,7 +10,7 @@ import {
   ShieldAlert,
 } from "lucide-react";
 
-import { friendlyFetchError } from "../../lib/utils";
+import { throwIfNotOk } from "../../lib/httpError";
 import { fetchWithAuth } from "../../stores/auth";
 import { useOrgStore } from "../../stores/orgStore";
 import { useOpensRecords } from "../../hooks/useOpensRecords";
@@ -19,6 +19,8 @@ import { downloadBlob } from "../../lib/downloadBlob";
 import { useTranslation } from "react-i18next";
 import { EntityLink } from "../shared/EntityLink";
 import { PageHeader } from "../shared/PageHeader";
+import { loadErrorFromThrown, type LoadError } from "../shared/states/loadError";
+import { LoadErrorState } from "../shared/states/LoadErrorState";
 import "../../lib/i18n";
 import { useHashState } from "../../lib/useHashState";
 import { parseHashGrammar, writeHashKeys } from "../../lib/hashParams";
@@ -159,7 +161,7 @@ export default function FleetPostureReport() {
   const [remoteAccess, setRemoteAccess] = useState<Summary>();
   const [raUnavailable, setRaUnavailable] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
+  const [error, setError] = useState<LoadError | null>(null);
   const [openList, setOpenListState] = useHashState<OpenList | undefined>(
     undefined,
     (raw) => parseHashGrammar(raw, CATEGORY_ORDER).params.open,
@@ -181,7 +183,7 @@ export default function FleetPostureReport() {
   const fetchSummary = useCallback(async () => {
     const seq = ++requestSeq.current;
     setLoading(true);
-    setError(undefined);
+    setError(null);
     try {
       const query = (cat: CategoryKey) =>
         `/devices/management-posture/summary?category=${cat}&stalenessDays=${stalenessDays}`;
@@ -195,7 +197,7 @@ export default function FleetPostureReport() {
           : fetchWithAuth(query("remoteAccess")).catch(() => undefined),
       ]);
       if (seq !== requestSeq.current) return;
-      if (!main.ok) throw new Error(`${main.status} ${main.statusText}`);
+      throwIfNotOk(main);
       const mainData = (await main.json()).data;
       const raData = ra && ra.ok ? (await ra.json()).data : undefined;
       if (seq !== requestSeq.current) return;
@@ -206,7 +208,7 @@ export default function FleetPostureReport() {
       setRaUnavailable(category !== "remoteAccess" && raData === undefined);
     } catch (err) {
       if (seq !== requestSeq.current) return;
-      setError(friendlyFetchError(err));
+      setError(loadErrorFromThrown(err));
       setSummary(undefined);
     } finally {
       if (seq === requestSeq.current) setLoading(false);
@@ -351,16 +353,12 @@ export default function FleetPostureReport() {
       )}
 
       {error && !loading && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 p-4 text-sm">
-          <p>{error}</p>
-          <button
-            type="button"
-            onClick={fetchSummary}
-            className="mt-2 rounded-md border border-border px-3 py-1 text-sm hover:bg-muted"
-          >
-            {t("fleetPosture.retry")}
-          </button>
-        </div>
+        <LoadErrorState
+          error={error}
+          title={t("fleetPosture.loadFailed")}
+          onRetry={() => void fetchSummary()}
+          testId="posture-error"
+        />
       )}
 
       {summary && !loading && !error && (

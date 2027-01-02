@@ -22,7 +22,7 @@ export function C2CItemsTab({ items, onBrowse }: { items: C2cItems; onBrowse(): 
         <button
           type="button"
           onClick={onBrowse}
-          className="inline-flex h-10 items-center gap-1 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:opacity-90"
+          className="inline-flex h-10 items-center gap-1 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary/90"
         >
           {t('longTail.c2c.C2CDashboard.browseItems')}
         </button>

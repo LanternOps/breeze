@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, RefreshCw, Terminal } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
-import type { AiOriginSummaryDto } from '@breeze/shared';
+import { outputExcerpt, type AiOriginSummaryDto } from '@breeze/shared';
 import { postScriptExecute, type ScriptExecuteResult, type ScriptRunTarget } from '@/lib/scriptExecute';
 import { cn } from '@/lib/utils';
 import { useRecordFetch } from '@/hooks/useRecordOrg';
@@ -14,7 +14,6 @@ import { UnknownOutcomeError } from '@/lib/unknownOutcome';
 import { useQuietPoll } from '../patches/useQuietPoll';
 import ExecutionDetails from '../scripts/ExecutionDetails';
 import ExecutionHistory from '../scripts/ExecutionHistory';
-import { isExecutionFinished } from '../scripts/executionStatus';
 import ScriptExecutionModal from '../scripts/ScriptExecutionModal';
 import type { ScriptParameter } from '../scripts/ScriptForm';
 import type { Script } from '../scripts/ScriptList';
@@ -27,7 +26,7 @@ import type { ArrangedRow } from '../shared/list';
 import ReadFailed from '../shared/ReadFailed';
 import { readBody, StateRegion, useRead } from '../shared/states';
 import { showToast } from '../shared/Toast';
-import { groupExecutionsByScript, outputExcerpt } from './scriptLatestResults';
+import { groupExecutionsByScript } from './scriptLatestResults';
 
 type ScriptWithDetails = Script & {
   parameters?: ScriptParameter[];
@@ -66,6 +65,8 @@ const POLL_MS = 10_000;
 const LATEST_COLUMNS: RunColumnId[] = ['script', 'status', 'started', 'lastOutput'];
 const ALL_COLUMNS: RunColumnId[] = ['script', 'status', 'started', 'completed', 'duration'];
 const NO_RUNS: DeviceRun[] = [];
+/** An older API sends the output itself. */
+const lastOutput = (run: ScriptExecution) => run.excerpt ?? outputExcerpt(run);
 
 /** Another device, or another organization, is another list: nothing of the one before stays. */
 export default function DeviceScriptHistory(props: DeviceScriptHistoryProps) {
@@ -85,7 +86,7 @@ function DeviceScriptRuns({ deviceId, deviceName, orgId, timezone, highlightExec
   // Asked for by Stop and by Run again.
   const canRun = can('scripts', 'execute');
 
-  const read = useRead(`/devices/${deviceId}/scripts`, async (path) => {
+  const read = useRead(`/devices/${deviceId}/scripts?output=excerpt`, async (path) => {
     const response = await recordFetch(path);
     if (response.status === 401) {
       void navigateTo('/login', { replace: true });
@@ -331,7 +332,7 @@ function DeviceScriptRuns({ deviceId, deviceName, orgId, timezone, highlightExec
           startedLabel={isLatest ? t('deviceScriptHistory.table.lastRun') : undefined}
           besideScript={isLatest ? runCount : undefined}
           isNested={isLatest ? isNested : undefined}
-          lastOutput={outputExcerpt}
+          lastOutput={lastOutput}
           loadOrigin={loadOrigin}
           states={{ empty: <EmptyState size="sm" title={t('deviceScriptHistory.empty')} testId="device-script-runs-none" /> }}
           stop={stop}
@@ -351,7 +352,6 @@ function DeviceScriptRuns({ deviceId, deviceName, orgId, timezone, highlightExec
           record={details.record}
           onReadAgain={details.readAgain}
           mayBeOld={details.mayBeOld}
-          listHasOutput={runs.some((run) => run.id === details.run?.id) && isExecutionFinished(details.run.status)}
           loadOrigin={loadOrigin}
         />
       )}

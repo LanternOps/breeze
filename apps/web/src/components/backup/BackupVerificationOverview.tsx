@@ -1,3 +1,4 @@
+import { minutesText } from './durationUnits';
 import { BackupErrorDetail } from './BackupErrorDetail';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { AlertTriangle, CheckCircle2, Clock, Loader2, ShieldCheck } from 'lucide-react';
@@ -69,13 +70,6 @@ function readinessColor(score: number): string {
   return 'text-destructive';
 }
 
-function formatMinutes(minutes: number): string {
-  if (minutes < 60) return `${Math.round(minutes)}m`;
-  const hours = Math.floor(minutes / 60);
-  const remainder = Math.round(minutes % 60);
-  return remainder > 0 ? `${hours}h ${remainder}m` : `${hours}h`;
-}
-
 const isMinutes = (value?: number | null): value is number => value != null && Number.isFinite(value);
 
 const deviceNameOf = (row: Pick<DeviceReadiness, 'deviceId' | 'deviceName'>) => row.deviceName ?? row.deviceId.slice(0, 8);
@@ -126,7 +120,7 @@ function failureColumnsOf(t: TFunction<'backup'>, limitText: string | null): Lis
 const READINESS_COLUMN_IDS = ['device', 'score', 'rto', 'rpo', 'risks'];
 
 function readinessColumnsOf(t: TFunction<'backup'>): ListColumn<DeviceReadiness>[] {
-  const minutes = (value?: number | null) => (isMinutes(value) ? formatMinutes(value) : <MissingValue reason="notReported" />);
+  const minutes = (value?: number | null) => (isMinutes(value) ? minutesText(value) : <MissingValue reason="notReported" />);
   return [
     {
       id: 'device', label: t('backupVerificationOverview.device'), sortKey: 'device', locked: true, card: 'title',
