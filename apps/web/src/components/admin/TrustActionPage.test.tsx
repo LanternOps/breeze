@@ -161,6 +161,7 @@ describe('TrustActionPage', () => {
     render(<TrustActionPage />);
 
     expect(await screen.findByText('Sign in as a platform admin')).toBeTruthy();
+    expect(screen.queryByText('Access denied')).toBeNull();
   });
 
   it('labels a suspend action and accepts the suspension success body', async () => {

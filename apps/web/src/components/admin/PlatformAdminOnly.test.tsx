@@ -14,6 +14,7 @@ import AiModels from './AiModels';
 import LlmProviderCatalog from './LlmProviderCatalog';
 import PatchAdvisoriesAdmin from './PatchAdvisoriesAdmin';
 import ThirdPartyCatalog from './ThirdPartyCatalog';
+import TrustActionPage from './TrustActionPage';
 import WispAdminPage from './WispAdminPage';
 
 const PAGES: [testId: string, title: string, page: ComponentType][] = [
@@ -23,6 +24,7 @@ const PAGES: [testId: string, title: string, page: ComponentType][] = [
   ['catalog-requires-platform-admin', 'Third-Party Package Catalog', ThirdPartyCatalog],
   ['wisp-admin-locked', 'Wisp', WispAdminPage],
   ['patch-advisories-unauthorized', 'Patch advisories', PatchAdvisoriesAdmin],
+  ['trust-action-requires-platform-admin', 'Partner trust action', TrustActionPage],
 ];
 
 beforeEach(() => {

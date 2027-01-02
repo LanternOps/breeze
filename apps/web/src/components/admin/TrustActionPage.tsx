@@ -6,6 +6,7 @@ import { runAction } from '../../lib/runAction';
 import { formatNumber } from '../../lib/i18n/format';
 import { ErrorState } from '../shared/states';
 import { showToast } from '../shared/Toast';
+import { PlatformAdminOnly } from './PlatformAdminOnly';
 import { whatHappens } from './TrustActionDialog';
 import { codeLabel, domainStateLabel, ipSourceLabel, suspendLeftoversText, type SuspendLeftovers } from './serverCodeLabels';
 import { DialogError, useDialogAction } from './useDialogAction';
@@ -57,7 +58,8 @@ type ValidPreview = {
 
 type PageState =
   | { kind: 'loading' }
-  | { kind: 'unauthorized' }
+  | { kind: 'signedOut' }
+  | { kind: 'forbidden' }
   | { kind: 'invalid'; reason: InvalidReason }
   | { kind: 'error' }
   | { kind: 'ready'; preview: ValidPreview }
@@ -121,7 +123,7 @@ export default function TrustActionPage() {
       );
       if (seq !== readSeq.current) return;
       if (response.status === 401 || response.status === 403) {
-        setState({ kind: 'unauthorized' });
+        setState({ kind: response.status === 401 ? 'signedOut' : 'forbidden' });
         return;
       }
       if (!response.ok) {
@@ -201,7 +203,10 @@ export default function TrustActionPage() {
   if (state.kind === 'loading') {
     return <p role="status" className="py-12 text-center text-sm text-muted-foreground">{t('admin.trustAct.loading')}</p>;
   }
-  if (state.kind === 'unauthorized') {
+  if (state.kind === 'forbidden') {
+    return <PlatformAdminOnly title={t('pages:titles.adminTrustAct')} testId="trust-action-requires-platform-admin" />;
+  }
+  if (state.kind === 'signedOut') {
     return <p role="alert" className="rounded-lg border bg-card p-6">{t('admin.trustQueue.requiresPlatformAdmin')}</p>;
   }
   if (state.kind === 'invalid') {
