@@ -456,7 +456,7 @@ describe('TrashView follows the theme', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Empty Trash' })).toBeEnabled());
     await empty();
     await screen.findByText('not known, may still happen');
-    everyWordIsReadable(container);
+    expect(everyWordIsReadable(container)).toBeGreaterThan(8);
   });
 
   it.each([

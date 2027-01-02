@@ -372,7 +372,7 @@ export default function TrashView({ deviceId, onRestore, onPurgeLeft, purgeNotes
                 type="button"
                 onClick={handleRestore}
                 disabled={actionLoading !== null}
-                className="flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
+                className="flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
               >
                 {actionLoading === 'restore' ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -385,7 +385,7 @@ export default function TrashView({ deviceId, onRestore, onPurgeLeft, purgeNotes
                 type="button"
                 onClick={handlePurgeSelected}
                 disabled={actionLoading !== null}
-                className="flex h-8 items-center gap-1.5 rounded-md bg-destructive px-3 text-sm font-medium text-destructive-foreground hover:opacity-90 disabled:opacity-50"
+                className="flex h-8 items-center gap-1.5 rounded-md bg-destructive px-3 text-sm font-medium text-destructive-foreground hover:bg-destructive/90 disabled:opacity-50"
               >
                 {actionLoading === 'purge' ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
