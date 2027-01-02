@@ -7538,7 +7538,8 @@
       "generic": "Si è verificato un errore",
       "saveName": "Impossibile salvare il nome dell'organizzazione",
       "saveSettings": "Impossibile salvare le impostazioni",
-      "saveType": "Impossibile salvare il tipo di organizzazione"
+      "saveType": "Impossibile salvare il tipo di organizzazione",
+      "providerOnly": "Questa pagina è per il team del tuo fornitore di servizi, che può consultare o modificare queste impostazioni per te."
     }
   },
   "pax8": {

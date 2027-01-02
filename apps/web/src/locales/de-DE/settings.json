@@ -7482,7 +7482,8 @@
       "generic": "Es ist ein Fehler aufgetreten",
       "saveName": "Der Name der Organisation konnte nicht gespeichert werden",
       "saveSettings": "Einstellungen konnten nicht gespeichert werden",
-      "saveType": "Der Organisationstyp konnte nicht gespeichert werden"
+      "saveType": "Der Organisationstyp konnte nicht gespeichert werden",
+      "providerOnly": "Diese Seite ist für das Team Ihres Dienstleisters. Es kann diese Einstellungen für Sie nachsehen oder ändern."
     }
   },
   "pax8": {

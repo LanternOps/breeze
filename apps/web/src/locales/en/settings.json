@@ -7543,7 +7543,8 @@
       "generic": "An error occurred",
       "saveName": "Failed to save organization name",
       "saveSettings": "Failed to save settings",
-      "saveType": "Failed to save organization type"
+      "saveType": "Failed to save organization type",
+      "providerOnly": "This page is for the team of your service provider. They can look up or change these settings for you."
     }
   },
   "pax8": {

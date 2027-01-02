@@ -171,3 +171,12 @@ describe('OrgSettingsPage for a person whose request is refused', () => {
     expect(screen.getByTestId('org-settings-denied')).toBeInTheDocument();
   });
 });
+    // Nobody of the customer can be given this page.
+    expect(screen.getByTestId('org-settings-denied')).toHaveTextContent('This page is for the team of your service provider.');
+  });
+
+  it('a person of the provider who is refused is not told that the page is for the provider', async () => {
+    answer(403);
+    render(<OrgSettingsPage orgId="org-1" />);
+    expect(await screen.findByTestId('org-settings-denied')).toHaveTextContent("You don't have permission to view this.");
+    expect(screen.getByTestId('org-settings-denied')).not.toHaveTextContent('service provider');

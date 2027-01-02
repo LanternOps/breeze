@@ -7548,7 +7548,8 @@
       "generic": "Ocorreu um erro",
       "saveName": "Falha ao salvar o nome da organização",
       "saveSettings": "Falha ao salvar as configurações",
-      "saveType": "Falha ao salvar o tipo de organização"
+      "saveType": "Falha ao salvar o tipo de organização",
+      "providerOnly": "Esta página é para a equipe do seu provedor de serviços, que pode consultar ou alterar estas configurações para você."
     }
   },
   "pax8": {

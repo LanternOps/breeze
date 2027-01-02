@@ -7548,7 +7548,8 @@
       "generic": "Bir hata oluştu",
       "saveName": "Kuruluş adı kaydedilemedi",
       "saveSettings": "Ayarlar kaydedilemedi",
-      "saveType": "Kuruluş türü kaydedilemedi"
+      "saveType": "Kuruluş türü kaydedilemedi",
+      "providerOnly": "Bu sayfa hizmet sağlayıcınızın ekibi içindir. Bu ayarlara sizin için bakabilir veya onları değiştirebilirler."
     }
   },
   "pax8": {

@@ -729,7 +729,10 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
     );
   }
 
-  if (deniedOrgId !== null && deniedOrgId === effectiveOrgId) return <AccessDenied testId="org-settings-denied" />;
+  if (deniedOrgId !== null && deniedOrgId === effectiveOrgId) {
+    const ofCustomer = jwt.status === 'resolved' && jwt.claims.scope === 'organization';
+    return <AccessDenied testId="org-settings-denied" message={ofCustomer ? t('orgSettingsPage.errors.providerOnly') : undefined} />;
+  }
 
   // No organization selected
   if (!effectiveOrgId || !displayOrg) {
