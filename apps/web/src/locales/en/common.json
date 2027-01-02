@@ -3871,6 +3871,7 @@
     "makesAnother": "That entry stays as it is. Saving now makes another one.",
     "keepAsSent": "Close without my change",
     "refusedOther": "What would show it may not be read with your access, so it stays unknown. Ask somebody who can see it before you do it again.",
-    "needsName": "That entry stays as it is. Another one needs a different name."
+    "needsName": "That entry stays as it is. Another one needs a different name.",
+    "gone": "\"{{name}}\" is no longer there. Saving now makes a new one."
   }
 }

@@ -322,6 +322,8 @@ export default function DeliverableForm({
     setError(null);
     setSaving(true);
     const pressedAt = Date.now();
+    /** What was found after a lost answer was deleted since: it cannot be changed any more. */
+    const isGone = (status: number) => status === 404 && !opened && initial !== undefined;
     const sent = {
       name: form.name.trim(),
       contractId: resolvedContractId() ?? null,
@@ -362,6 +364,7 @@ export default function DeliverableForm({
         saved = await runClientAction(() => updateDeliverable(fetcher, orgId, initial.id, body), {
           errorFallback: t('errors.saveFailed'),
           successMessage: t('toast.saved'),
+          suppressErrorToast: isGone,
         });
       } else {
         const body: CreateDeliverableInput = {
@@ -380,6 +383,14 @@ export default function DeliverableForm({
     } catch (err) {
       if (err instanceof ActionError && err.status === 409 && err.code === 'DUPLICATE_NAME') {
         setError(t('errors.duplicateName'));
+        return;
+      }
+      if (initial && err instanceof ActionError && isGone(err.status)) {
+        setMade(null);
+        const message = tCommon('lostAnswer.gone', { name: initial.name });
+        setError(message);
+        showToast({ type: 'warning', message });
+        onUnknown?.();
         return;
       }
       if (!initial && err instanceof ActionError && isLost(err.status, err.code, err.body)) {

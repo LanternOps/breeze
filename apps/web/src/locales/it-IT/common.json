@@ -3871,6 +3871,7 @@
     "makesAnother": "Quella voce resta com’è. Salvando ora se ne crea un’altra.",
     "keepAsSent": "Chiudi senza la mia modifica",
     "refusedOther": "Con il suo accesso non si può leggere dove si vedrebbe, quindi non si sa. Chieda a qualcuno che può vederlo prima di rifarlo.",
-    "needsName": "Quella voce resta com’è. Un’altra richiede un nome diverso."
+    "needsName": "Quella voce resta com’è. Un’altra richiede un nome diverso.",
+    "gone": "\"{{name}}\" non c’è più. Salvando ora si crea una nuova voce."
   }
 }

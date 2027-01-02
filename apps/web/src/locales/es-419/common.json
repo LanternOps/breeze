@@ -3871,6 +3871,7 @@
     "makesAnother": "Esa entrada queda como está. Si guardas ahora, se crea otra.",
     "keepAsSent": "Cerrar sin mi cambio",
     "refusedOther": "Con tu acceso no se puede leer dónde se vería, así que no se sabe. Pregunta a alguien que pueda verlo antes de hacerlo de nuevo.",
-    "needsName": "Esa entrada queda como está. Otra necesita un nombre distinto."
+    "needsName": "Esa entrada queda como está. Otra necesita un nombre distinto.",
+    "gone": "\"{{name}}\" ya no está. Si guardas ahora, se crea una entrada nueva."
   }
 }

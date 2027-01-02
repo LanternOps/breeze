@@ -14,8 +14,10 @@ const made = (over: object = {}) => ({ id: 'd-new', name: 'Monthly report', cont
 let list: object[];
 let listFails: boolean;
 let create: () => Promise<Response>;
+let change: () => Promise<Response>;
 const fetcher = vi.fn(async (path: string, init?: RequestInit) => {
   if (path === LIST && init?.method === 'POST') return create();
+  if (init?.method === 'PATCH') return change();
   if (path.startsWith(`${LIST}?`)) return listFails ? json({}, 503) : json({ data: list });
   return json({ data: [] });
 });
@@ -39,6 +41,7 @@ describe('DeliverableForm: a save without an answer', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     list = [];
     listFails = false;
+    change = async () => json({ data: [] });
   });
 
   it('lost after the server: says that it was saved, and closes as after a success', async () => {
@@ -84,6 +87,28 @@ describe('DeliverableForm: a save without an answer', () => {
     save();
     await waitFor(() => expect(fetcher.mock.calls.some(([path, init]) => path === `${LIST}/d-new` && init?.method === 'PATCH' && String(init.body).includes('Quarterly report'))).toBe(true));
     expect(posts()).toBe(1);
+  });
+
+  it('deleted by somebody after it was found: says so, keeps the text, and the next Save makes a new one', async () => {
+    create = async () => { throw new TypeError('Failed to fetch'); };
+    await send();
+    await screen.findByText(/the new entry is not in the list yet/);
+    list = [made({ cadence: 'monthly', anchorDueDate: (screen.getByLabelText('First due date') as HTMLInputElement).value })];
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Quarterly report' } });
+    save();
+    await screen.findByText(/"Monthly report" was saved as you sent it before/);
+    list = [];
+    change = async () => json({ error: 'Not found', code: 'NOT_FOUND' }, 404);
+    save();
+    expect(await screen.findByTestId('deliverable-form-error')).toHaveTextContent('"Monthly report" is no longer there. Saving now makes a new one.');
+    expect(toast.mock.calls).toEqual([[{ type: 'warning', message: expect.stringMatching(/"Monthly report" is no longer there/) }]]);
+    expect(onUnknown).toHaveBeenCalledTimes(2);
+    expect(screen.getByLabelText('Name')).toHaveValue('Quarterly report');
+    expect(posts()).toBe(1);
+    create = async () => json({ data: made({ id: 'd-newer' }) }, 201);
+    save();
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ id: 'd-newer' })));
+    expect(posts()).toBe(2);
   });
 
   it('found after the cadence was changed, which nobody can change later: it offers to close without the change', async () => {

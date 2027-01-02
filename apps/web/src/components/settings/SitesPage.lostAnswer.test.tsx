@@ -105,6 +105,28 @@ describe('SitesPage: a new site without an answer', () => {
     expect(posts()).toBe(1);
   });
 
+  it('deleted by somebody after it was found: says so, keeps the text, and the next Save makes a new one', async () => {
+    create = async () => { throw new TypeError('Failed to fetch'); };
+    await send();
+    await screen.findByText(/the new entry is not in the list yet/);
+    list = [OLD, site('new', 'Branch', new Date().toISOString())];
+    fireEvent.change(screen.getByTestId('site-form-name'), { target: { value: 'Branch North' } });
+    save();
+    await screen.findByText(/"Branch" was saved as you sent it before/);
+    list = [OLD];
+    const before = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url, init) => (init?.method === 'PATCH' ? json({ error: 'Site not found' }, 404) : before(url, init)));
+    save();
+    await waitFor(() => expect(toast.mock.calls).toEqual([[{ type: 'warning', message: expect.stringMatching(/"Branch" is no longer there. Saving now makes a new one/) }]]));
+    expect(screen.queryByText(/Saving now changes that entry/)).toBeNull();
+    expect(screen.getByTestId('site-form-name')).toHaveValue('Branch North');
+    expect(posts()).toBe(1);
+    create = async () => json(site('newer', 'Branch North', new Date().toISOString()), 201);
+    save();
+    await waitFor(() => expect(screen.queryByTestId('site-form-submit')).toBeNull());
+    expect(posts()).toBe(2);
+  });
+
   it('a site of the same name with another address is the one of a colleague, and is never changed', async () => {
     create = async () => { throw new TypeError('Failed to fetch'); };
     await send();

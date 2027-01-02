@@ -317,6 +317,8 @@ export function useSiteCrud(orgId: string | null, opts: UseSiteCrudOptions): Use
       const pressedAt = Date.now();
       const edited = siteModalMode === 'edit' ? selectedSite
         : madeSite.current?.orgId === targetOrgId ? madeSite.current.site : null;
+      /** What was found after a lost answer was deleted since: it cannot be changed any more. */
+      const isGone = (status: number) => status === 404 && edited !== null && madeSite.current?.site === edited;
       /** The window goes, the row shows what was saved, then the message; the list is read behind them. */
       const showAdded = (added: Partial<Site> | null, message: string) => {
         close();
@@ -347,7 +349,7 @@ export function useSiteCrud(orgId: string | null, opts: UseSiteCrudOptions): Use
           // existing status-free sibling, present in all 8 locales.
           errorFallback: t('settings:siteDetailPage.errors.saveSite'),
           onUnauthorized,
-          ...(edited ? {} : { suppressErrorToast: isUnknownOutcome, parseSuccess: (data) => requireApiAnswer(data) as Partial<Site> }),
+          ...(edited ? { suppressErrorToast: isGone } : { suppressErrorToast: isUnknownOutcome, parseSuccess: (data) => requireApiAnswer(data) as Partial<Site> }),
         });
 
         // #10084: confirm the write — the modal closing alone read as nothing happening.
@@ -388,6 +390,12 @@ export function useSiteCrud(orgId: string | null, opts: UseSiteCrudOptions): Use
             showToast({ type: 'warning', message: t('common:lostAnswer.closed', { name }) });
             void latest.current.refresh();
           });
+          return;
+        }
+        if (edited && err instanceof ActionError && isGone(err.status)) {
+          madeSite.current = null;
+          showToast({ type: 'warning', message: t('common:lostAnswer.gone', { name: edited.name }) });
+          void latest.current.refresh();
           return;
         }
         surfaceUnexpectedError(err);

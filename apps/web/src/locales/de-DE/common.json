@@ -3871,6 +3871,7 @@
     "makesAnother": "Dieser Eintrag bleibt, wie er ist. Wenn Sie jetzt speichern, entsteht ein weiterer.",
     "keepAsSent": "Ohne meine Änderung schließen",
     "refusedOther": "Mit Ihrem Zugriff lässt sich nicht lesen, wo es zu sehen wäre, daher bleibt es unbekannt. Fragen Sie jemanden, der es sehen kann, bevor Sie es erneut tun.",
-    "needsName": "Dieser Eintrag bleibt, wie er ist. Ein weiterer braucht einen anderen Namen."
+    "needsName": "Dieser Eintrag bleibt, wie er ist. Ein weiterer braucht einen anderen Namen.",
+    "gone": "„{{name}}“ ist nicht mehr da. Wenn Sie jetzt speichern, entsteht ein neuer Eintrag."
   }
 }

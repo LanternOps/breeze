@@ -3871,6 +3871,7 @@
     "makesAnother": "O kayıt olduğu gibi kalır. Şimdi kaydederseniz bir tane daha oluşturulur.",
     "keepAsSent": "Değişikliğim olmadan kapat",
     "refusedOther": "Bunun görüneceği yer sizin erişiminizle okunamıyor; bu yüzden bilinmiyor. Yeniden yapmadan önce görebilen birine sorun.",
-    "needsName": "O kayıt olduğu gibi kalır. Bir başkası için farklı bir ad gerekir."
+    "needsName": "O kayıt olduğu gibi kalır. Bir başkası için farklı bir ad gerekir.",
+    "gone": "\"{{name}}\" artık yok. Şimdi kaydederseniz yeni bir kayıt oluşturulur."
   }
 }

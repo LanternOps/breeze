@@ -117,6 +117,28 @@ describe('WebhooksPage: a new webhook without an answer', () => {
     expect(JSON.parse(String(patch?.[1]?.body))).toMatchObject({ url: 'https://hooks.example.com/b' });
   });
 
+  it('deleted by somebody after it was found: says so, keeps the text, and the next Save makes a new one', async () => {
+    server.losesBefore();
+    await send();
+    await screen.findByText(/the new entry is not in the list yet/);
+    server.list = [made(), ...server.list];
+    fireEvent.change(screen.getByRole('dialog').querySelector('#webhook-url')!, { target: { value: 'https://hooks.example.com/b' } });
+    save();
+    await screen.findByText(/"Relay" was saved as you sent it before/);
+    server.list = [OLD];
+    held.fetch = ((path: string, init?: RequestInit) => (init?.method === 'PATCH' ? Promise.resolve(server.json({ error: 'Webhook not found' }, 404)) : server.fetch(path, init))) as never;
+    save();
+    expect(await screen.findByText(/"Relay" is no longer there. Saving now makes a new one/)).toBeInTheDocument();
+    expect(toast.mock.calls).toEqual([[{ type: 'warning', message: expect.stringMatching(/"Relay" is no longer there/) }]]);
+    expect(screen.queryByText(/Saving now changes that entry/)).toBeNull();
+    expect(screen.getByRole('dialog').querySelector('#webhook-url')).toHaveValue('https://hooks.example.com/b');
+    expect(server.posts()).toBe(1);
+    server.create = async () => server.json({ ...made(), id: 'newer' }, 201);
+    save();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(server.posts()).toBe(2);
+  });
+
   it('another owner chosen after it was found: the notice says that Save makes another one', async () => {
     useAuthStore.setState({
       user: { id: 'me', canManagePartnerWide: true } as never,

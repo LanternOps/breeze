@@ -410,6 +410,8 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
     // Who owns a webhook cannot be changed: with another owner it is another webhook.
     const made = madeHook.current && isSameOwner(madeHook.current, values) ? madeHook.current : null;
     const edited = modalMode === 'edit' ? selectedWebhook : made;
+    /** What was found after a lost answer was deleted since: it cannot be changed any more. */
+    const isGone = (status: number) => status === 404 && modalMode !== 'edit' && made !== null && seq === openSeq.current;
 
     try {
       const payload = transformFormToPayload(values, edited);
@@ -430,7 +432,7 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
           }),
         errorFallback: t('longTail.webhooks.WebhooksPage.errors.saveWebhook'),
         onUnauthorized: handleSessionExpired,
-        ...(!edited ? { suppressErrorToast: isUnknownOutcome, parseSuccess: requireApiAnswer } : {}),
+        ...(!edited ? { suppressErrorToast: isUnknownOutcome, parseSuccess: requireApiAnswer } : { suppressErrorToast: isGone }),
       });
       const editedId = edited?.id;
       if (editedId) savesRef.current.set(editedId, save.catch(() => undefined));
@@ -483,6 +485,14 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
             changes: (now) => isSameOwner(made, now as WebhookFormValues),
           };
         }, closed);
+        return;
+      }
+      if (made && err instanceof ActionError && isGone(err.status)) {
+        madeHook.current = null;
+        const message = t('lostAnswer.gone', { name: made.name });
+        setFormError(message);
+        showToast({ type: 'warning', message });
+        void fetchWebhooks({ quiet: true });
         return;
       }
       // runAction toasted the failure; also keep the inline message inside the
