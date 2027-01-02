@@ -51,9 +51,12 @@ export function AuthNavigator() {
     );
   }
 
+  // Each navigator has a key of its own. Without one React keeps a single
+  // navigator for both, and that reads its first page only once: leaving the
+  // second factor opened the page this phone started with.
   if (mfaChallenge) {
     return (
-      <Stack.Navigator screenOptions={{ headerShown: false }}>
+      <Stack.Navigator key="second-factor" screenOptions={{ headerShown: false }}>
         <Stack.Screen name="MfaChallenge" component={MfaChallengeScreen} />
       </Stack.Navigator>
     );
@@ -61,6 +64,7 @@ export function AuthNavigator() {
 
   return (
     <Stack.Navigator
+      key="sign-in"
       initialRouteName={initialRoute}
       screenOptions={{
         headerStyle: { backgroundColor: palette.dark.bg0 },
