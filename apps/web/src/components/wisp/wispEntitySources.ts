@@ -79,14 +79,14 @@ export const WISP_ENTITY_SOURCES: Record<WispEntityKind, EntitySource> = {
   })),
   site: source('site', '/orgs/sites?limit=50', true, (r) => ({ label: str(r.name), status: null, orgId: orgOf(r) })),
   alert: source('alert', '/alerts?limit=50', true, (r) => ({ label: str(r.title), status: str(r.status), orgId: orgOf(r) })),
-  // The routes of runs and tasks take no search: newest first, and the picker filters what it got.
+  // This route takes no search: newest first, and the picker filters what it got.
   run: source('run', '/ai/agents/runs?limit=50', false, (r) => ({
     // A run without an agent name is still linkable; its id is the label of last resort.
     label: str(r.agentName) ? joined(str(r.agentName), ' — ', str(r.summaryExcerpt)) : null,
     status: str(r.status),
     orgId: orgOf(r),
   })),
-  task: source('task', '/ai/operator/tasks?limit=50', false, (r) => {
+  task: source('task', '/ai/operator/tasks?limit=50', true, (r) => {
     const target = r.target && typeof r.target === 'object' ? (r.target as Raw) : null;
     return { label: str(r.objective) ?? str(target?.label), status: str(r.state), orgId: orgOf(r) };
   }),

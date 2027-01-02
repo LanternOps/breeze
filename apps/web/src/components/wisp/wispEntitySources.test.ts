@@ -119,10 +119,11 @@ describe('listUrl', () => {
   it('leaves only the kinds to the filter here whose route takes no search', () => {
     expect(WISP_ENTITY_SOURCES.quote.listUrl('laptop')).toBe('/quotes?limit=50&search=laptop');
     expect(WISP_ENTITY_SOURCES.site.listUrl('depot')).toBe('/orgs/sites?limit=50&search=depot');
+    expect(WISP_ENTITY_SOURCES.task.listUrl('offboard')).toBe('/ai/operator/tasks?limit=50&search=offboard');
     expect(WISP_ENTITY_SOURCES.run.listUrl('patch')).toBe('/ai/agents/runs?limit=50');
     expect(WISP_ENTITY_SOURCES.user.listUrl('ada')).toBe('/users');
     const filteredHere = WISP_ENTITY_KINDS.filter((k) => !WISP_ENTITY_SOURCES[k].serverSearch);
-    expect(filteredHere).toEqual(['run', 'task', 'user']);
+    expect(filteredHere).toEqual(['run', 'user']);
   });
 
   it('knows how many rows each list holds at most', () => {

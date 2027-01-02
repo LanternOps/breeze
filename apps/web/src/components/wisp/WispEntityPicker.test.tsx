@@ -135,16 +135,16 @@ describe('WispEntityPicker (W08 T9)', () => {
     expect(screen.queryByTestId('wisp-picker-row-quote-q1')).toBeNull();
   });
 
-  it('fetches the AI tasks once and filters them here, as their route takes no search', async () => {
-    const tasks = { data: [{ id: 'k1', orgId: 'org-a', objective: 'Offboard', state: 'done' }, { id: 'k2', orgId: 'org-a', objective: 'Renew', state: 'done' }] };
-    h.fetchWithAuth.mockImplementation(async (url: string) => res(200, url.startsWith('/ai/operator') ? tasks : tickets));
+  it('fetches the agent runs once and filters them here, as their route takes no search', async () => {
+    const runs = { data: [{ id: 'k1', orgId: 'org-a', agentName: 'Offboard', status: 'done' }, { id: 'k2', orgId: 'org-a', agentName: 'Renew', status: 'done' }] };
+    h.fetchWithAuth.mockImplementation(async (url: string) => res(200, url.startsWith('/ai/agents') ? runs : tickets));
     renderPicker();
-    fireEvent.click(screen.getByTestId('wisp-picker-kind-task'));
-    await screen.findByTestId('wisp-picker-row-task-k1');
+    fireEvent.click(screen.getByTestId('wisp-picker-kind-run'));
+    await screen.findByTestId('wisp-picker-row-run-k1');
     fireEvent.change(screen.getByTestId('wisp-picker-search'), { target: { value: 'renew' } });
-    await waitFor(() => expect(screen.queryByTestId('wisp-picker-row-task-k1')).toBeNull());
+    await waitFor(() => expect(screen.queryByTestId('wisp-picker-row-run-k1')).toBeNull());
     await new Promise((r) => setTimeout(r, 350)); // past the debounce: still no re-fetch
-    expect(h.fetchWithAuth.mock.calls.filter(([u]) => String(u).startsWith('/ai/operator'))).toEqual([['/ai/operator/tasks?limit=50']]);
+    expect(h.fetchWithAuth.mock.calls.filter(([u]) => String(u).startsWith('/ai/agents'))).toEqual([['/ai/agents/runs?limit=50']]);
   });
 
   it('shows the empty state when nothing matches', async () => {
@@ -157,7 +157,7 @@ describe('WispEntityPicker (W08 T9)', () => {
   });
 
   describe('a list that does not hold everything', () => {
-    const many = (n: number) => ({ data: Array.from({ length: n }, (_, i) => ({ id: `m${i}`, orgId: 'org-a', subject: `Item ${i}`, objective: `Item ${i}`, state: 'done' })) });
+    const many = (n: number) => ({ data: Array.from({ length: n }, (_, i) => ({ id: `m${i}`, orgId: 'org-a', subject: `Item ${i}`, agentName: `Item ${i}` })) });
 
     it('says how many it lists and that a search finds the others', async () => {
       h.fetchWithAuth.mockResolvedValue(res(200, many(25)));
@@ -174,9 +174,9 @@ describe('WispEntityPicker (W08 T9)', () => {
     });
 
     it('says what was searched where only the newest can be, also beside "No matches."', async () => {
-      h.fetchWithAuth.mockImplementation(async (url: string) => res(200, many(url.startsWith('/ai/operator') ? 50 : 1)));
+      h.fetchWithAuth.mockImplementation(async (url: string) => res(200, many(url.startsWith('/ai/agents') ? 50 : 1)));
       renderPicker();
-      fireEvent.click(screen.getByTestId('wisp-picker-kind-task'));
+      fireEvent.click(screen.getByTestId('wisp-picker-kind-run'));
       expect((await screen.findByTestId('wisp-picker-limit')).textContent).toBe('Searched in the newest 50.');
       fireEvent.change(screen.getByTestId('wisp-picker-search'), { target: { value: 'zzz' } });
       expect(await screen.findByTestId('wisp-picker-empty')).toBeTruthy();
