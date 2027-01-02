@@ -30,7 +30,7 @@ export function useScriptOwnerLock(): (script: Owner) => ScriptLock | null | und
 }
 
 /** The permissions are not there after the time a read of the account gets: it failed, and is not tried again. */
-function usePermissionsUnread(unknown: boolean): boolean {
+export function usePermissionsUnread(unknown: boolean): boolean {
   const [late, setLate] = useState(false);
   useEffect(() => {
     setLate(false);

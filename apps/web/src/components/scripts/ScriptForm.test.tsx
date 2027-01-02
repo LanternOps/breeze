@@ -1330,3 +1330,66 @@ describe('ScriptForm: locked choices look locked', () => {
     }
   });
 });
+
+describe('ScriptForm asks for the variables only with the right to read them', () => {
+  const grant = (resource: string, action: string) => ({ resource, action });
+  const signIn = (permissions: unknown) => useAuthStore.setState({ user: { id: 'u-1', permissions } } as never);
+  const asked = () => fetchWithAuthMock.mock.calls.filter(([url]) => String(url).startsWith('/tenant-variables')).length;
+  const stored = { name: 'Draft', category: 'Custom', language: 'powershell' as const, content: 'echo {{var.nope}}' };
+  const FORBIDDEN = 'You do not have access to the variables, so unknown ones in the script are not pointed out.';
+  beforeEach(() => {
+    fetchWithAuthMock.mockReset();
+    fetchWithAuthMock.mockImplementation(async (url: string) => new Response(JSON.stringify(
+      String(url).startsWith('/tenant-variables') ? { data: [{ key: 'known', description: null, isSecret: false, ownerScope: 'partner' }] }
+        : String(url).startsWith('/users/me') ? { id: 'u-1', permissions: useAuthStore.getState().user?.permissions ?? [] } : { data: [] },
+    ), { status: 200 }));
+  });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('without it: no request, and the page says the same as after a refusal', async () => {
+    signIn([grant('scripts', 'read'), grant('scripts', 'write'), grant('variables', 'manage')]);
+    render(<ScriptForm defaultValues={stored} />);
+    expect(await screen.findByTestId('script-variables-unread')).toHaveTextContent(FORBIDDEN);
+    await act(async () => {});
+    expect(asked()).toBe(0);
+    expect(screen.queryByTestId('script-variable-warning')).toBeNull();
+  });
+
+  it('with it: one request; also when the right arrives later', async () => {
+    signIn([grant('scripts', 'write')]);
+    render(<ScriptForm defaultValues={stored} />);
+    await screen.findByTestId('script-variables-unread');
+    act(() => signIn([grant('scripts', 'write'), grant('variables', 'read')]));
+    expect(await screen.findByTestId('script-variable-warning')).toHaveTextContent('nope');
+    expect(screen.queryByTestId('script-variables-unread')).toBeNull();
+    expect(asked()).toBe(1);
+    // A new list with the same rights is no reason to read again.
+    await act(async () => signIn([grant('scripts', 'write'), grant('variables', 'read')]));
+    expect(asked()).toBe(1);
+  });
+
+  it('an answer that arrives after the right is gone does not come back', async () => {
+    let answer: (response: Response) => void = () => {};
+    fetchWithAuthMock.mockImplementation((url: string) => (String(url).startsWith('/tenant-variables')
+      ? new Promise<Response>((resolve) => { answer = resolve; })
+      : Promise.resolve(new Response(JSON.stringify({ data: [] }), { status: 200 }))));
+    signIn([grant('variables', 'read')]);
+    render(<ScriptForm defaultValues={stored} />);
+    await waitFor(() => expect(asked()).toBe(1));
+    act(() => signIn([grant('scripts', 'write')]));
+    await act(async () => answer(new Response(JSON.stringify({ data: [{ key: 'known', isSecret: false }] }), { status: 200 })));
+    expect(screen.getByTestId('script-variables-unread')).toHaveTextContent(FORBIDDEN);
+    expect(screen.queryByTestId('script-variable-warning')).toBeNull();
+  });
+
+  it('while the rights are not known it waits; when they do not come, the server decides', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    signIn(undefined);
+    render(<ScriptForm defaultValues={stored} />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
+    expect(asked()).toBe(0);
+    expect(screen.queryByTestId('script-variables-unread')).toBeNull();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
+    expect(asked()).toBe(1);
+  });
+});

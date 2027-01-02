@@ -8,6 +8,7 @@ import type { EditorProps } from '@monaco-editor/react';
 import { SCRIPT_BUILTIN_PARAMETER_KEYS, SCRIPT_PARAMETER_SOURCES, scriptSecretEnvName } from '@breeze/shared';
 import ScriptAiPanel from './ScriptAiPanel';
 import ScriptTestRunner from './ScriptTestRunner';
+import { usePermissionsUnread, useRightsReadAgain } from './useScriptLock';
 import CollapsibleSection from './CollapsibleSection';
 import ScriptSecurityReview from './ScriptSecurityReview';
 import ScriptVariablePicker from './ScriptVariablePicker';
@@ -22,6 +23,7 @@ import type { ScriptFormBridge } from '@/stores/scriptAiStore';
 import type { OSType } from './ScriptList';
 import { useOrgStore } from '@/stores/orgStore';
 import { useAuthStore } from '@/stores/auth';
+import { usePermissions } from '@/lib/permissions';
 import { useJwtClaims } from '@/lib/authScope';
 import {
   scriptSchema, languageOptions, categoryOptions,
@@ -534,7 +536,13 @@ export default function ScriptForm({
   // part of `scriptSchema`/zodResolver, which would block the save: a key may
   // legitimately be created after the script that references it, and dispatch
   // already fails those devices loudly.
-  const { entries: tenantVariables, error: variablesError, retry: retryVariables } = useTenantVariablesRead();
+  const { permissions, can } = usePermissions();
+  const rightsUnread = usePermissionsUnread(permissions === undefined);
+  // Without the right the request is always refused. When the rights could not be read, the API decides.
+  const mayReadVariables = permissions ? can('variables', 'read') : rightsUnread || undefined;
+  // For a locked script the page has asked already.
+  useRightsReadAgain(mayReadVariables === false && writable);
+  const { entries: tenantVariables, error: variablesError, retry: retryVariables } = useTenantVariablesRead(mayReadVariables);
   const knownVariableKeys = useMemo(
     () => new Set(tenantVariables.map(v => v.key)),
     [tenantVariables]
