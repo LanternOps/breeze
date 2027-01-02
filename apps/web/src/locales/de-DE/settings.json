@@ -3358,7 +3358,8 @@
       "scopeLegend": "Gilt für",
       "allOrgs": "Alle Organisationen",
       "allOrgsHint": "(partnerweite Grundlinie)",
-      "thisOrg": "Nur diese Organisation"
+      "thisOrg": "Nur diese Organisation",
+      "thisOrgNeedsOrg": "Wählen Sie zuerst in der Kopfzeile eine Organisation aus."
     },
     "sections": {
       "scope": "Wann er ausgeführt wird",

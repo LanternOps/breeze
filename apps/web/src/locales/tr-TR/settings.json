@@ -3358,7 +3358,8 @@
       "scopeLegend": "Şunun için geçerli",
       "allOrgs": "Tüm kuruluşlar",
       "allOrgsHint": "(iş ortağı genelinde temel çizgi)",
-      "thisOrg": "Yalnızca bu kuruluş"
+      "thisOrg": "Yalnızca bu kuruluş",
+      "thisOrgNeedsOrg": "Önce başlıktan bir kuruluş seçin."
     },
     "sections": {
       "scope": "Ne zaman çalışır",

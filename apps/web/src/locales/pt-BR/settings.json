@@ -3358,7 +3358,8 @@
       "scopeLegend": "Aplica-se a",
       "allOrgs": "Todas as organizações",
       "allOrgsHint": "(linha de base em todo o parceiro)",
-      "thisOrg": "Somente esta organização"
+      "thisOrg": "Somente esta organização",
+      "thisOrgNeedsOrg": "Primeiro escolha uma organização no cabeçalho."
     },
     "sections": {
       "scope": "Quando é executado",

@@ -169,10 +169,17 @@ export default function PurposeStep({
               name="ai-agent-owner"
               value="organization"
               checked={draft.ownerScope === 'organization'}
+              disabled={!orgId}
+              aria-describedby={orgId ? undefined : 'ai-agent-owner-org-needs-org'}
               onChange={() => patch({ ownerScope: 'organization', kind: firstFreeKind(agents, 'organization', orgId) ?? draft.kind })}
               data-testid="ai-agent-owner-org"
             />
-            {t('aiAgentsPage.editor.thisOrg')}
+            {t('aiAgentsPage.editor.thisOrg')}{' '}
+            {!orgId && (
+              <span id="ai-agent-owner-org-needs-org" className="text-muted-foreground" data-testid="ai-agent-owner-org-needs-org">
+                {t('aiAgentsPage.editor.thisOrgNeedsOrg')}
+              </span>
+            )}
           </label>
         </fieldset>
       )}

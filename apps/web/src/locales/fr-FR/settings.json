@@ -3358,7 +3358,8 @@
       "scopeLegend": "S’applique à",
       "allOrgs": "Toutes les organisations",
       "allOrgsHint": "(référence à l’échelle du partenaire)",
-      "thisOrg": "Cette organisation uniquement"
+      "thisOrg": "Cette organisation uniquement",
+      "thisOrgNeedsOrg": "Choisissez d’abord une organisation dans l’en-tête."
     },
     "sections": {
       "scope": "Quand il s’exécute",

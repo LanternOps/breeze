@@ -3358,7 +3358,8 @@
       "scopeLegend": "Applies to",
       "allOrgs": "All organizations",
       "allOrgsHint": "(partner-wide baseline)",
-      "thisOrg": "This organization only"
+      "thisOrg": "This organization only",
+      "thisOrgNeedsOrg": "Choose an organization in the header first."
     },
     "sections": {
       "scope": "When it runs",
