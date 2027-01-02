@@ -357,6 +357,9 @@ describe('ConfigPolicyDetailPage — Applies-to strip and drawer (#12306)', () =
     await screen.findByRole('heading', { name: 'Test Policy' });
     fireEvent.click(screen.getByTestId('config-policy-edit-details'));
 
+    // Only a change is sent.
+    fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'All desks' } });
+
     // A failed save toasts through runAction.
     fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
     await waitFor(() =>

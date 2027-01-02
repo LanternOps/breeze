@@ -5,8 +5,10 @@ import { ActionError, runAction } from '@/lib/runAction';
 import { navigateTo } from '@/lib/navigation';
 import { fetchWithAuth, useAuthStore } from '../../../stores/auth';
 import { useOrgStore } from '../../../stores/orgStore';
+import { isUnknownOutcome, requireApiAnswer } from '@/lib/unknownOutcome';
 import { showToast } from '../../shared/Toast';
 import type { EnsurePolicyResult } from '../featureTabs/policyCreateContext';
+import { findLostPolicy, type LostPolicy } from './findLostPolicy';
 import {
   createOwnerBody,
   creatorKind,
@@ -38,7 +40,7 @@ export type PolicyDraftState = {
 };
 
 function parseCreated(raw: unknown): CreatedPolicy {
-  const row = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const row = requireApiAnswer(raw) as Record<string, unknown>;
   if (typeof row.id !== 'string' || !row.id) throw new Error(i18n.t('policies:configurationPolicies.policyCreate.createFailed'));
   const status = row.status === 'active' || row.status === 'archived' ? row.status : 'inactive';
   return {
@@ -67,6 +69,7 @@ type Options = {
 export function usePolicyDraft({ enabled, onCreated }: Options) {
   const claims = useJwtClaims();
   const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide);
+  const userId = useAuthStore((s) => s.user?.id) ?? null;
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
   const kind: CreatorKind = creatorKind(claims, canManagePartnerWide);
   const ownOrgId = claims.status === 'resolved' ? claims.claims.orgId : null;
@@ -80,11 +83,16 @@ export function usePolicyDraft({ enabled, onCreated }: Options) {
   const [ownerError, setOwnerError] = useState<string | null>(null);
   const [createdId, setCreatedId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  /** It is not known whether the policy exists: what it was made with stays as it was sent. */
+  const [unsure, setUnsure] = useState(false);
 
   // An explicit owner choice is never overwritten by a late default.
   const ownerTouched = useRef(false);
   const createdRef = useRef<string | null>(null);
   const inflight = useRef<Promise<EnsurePolicyResult> | null>(null);
+  // A create that got no answer, with the body it sent. The next try with the
+  // same body looks for its policy first: the server may have been late.
+  const unanswered = useRef<{ body: string; policy: LostPolicy } | null>(null);
 
   // `canManagePartnerWide` is undefined until /users/me answers, which reads
   // as limited access; re-evaluate the default when it resolves, before the
@@ -106,8 +114,8 @@ export function usePolicyDraft({ enabled, onCreated }: Options) {
   }, [owner.kind, kind, currentOrgId, ownOrgId]);
 
   const draft = useMemo<PolicyDraftState>(() => ({ name, description, owner, parent }), [name, description, owner, parent]);
-  const latest = useRef({ draft, kind, onCreated });
-  latest.current = { draft, kind, onCreated };
+  const latest = useRef({ draft, kind, onCreated, userId });
+  latest.current = { draft, kind, onCreated, userId };
 
   const setName = useCallback((next: string) => {
     setNameState(next);
@@ -151,14 +159,65 @@ export function usePolicyDraft({ enabled, onCreated }: Options) {
         ...ownerBody,
         ...(d.parent ? { parentPolicyId: d.parent.id } : {}),
       };
+      const bodyText = JSON.stringify(body);
       const fallback = i18n.t('policies:configurationPolicies.policyCreate.createFailed');
-      const run = (async (): Promise<EnsurePolicyResult> => {
+      const notKnown = i18n.t('policies:configurationPolicies.lostAnswer.policyNotKnown');
+      const adopt = (row: CreatedPolicy): EnsurePolicyResult => {
+        if (createdRef.current) return { ok: true, id: createdRef.current, created: false };
+        unanswered.current = null;
+        setUnsure(false);
+        createdRef.current = row.id;
+        setCreatedId(row.id);
+        try {
+          latest.current.onCreated(row, d);
+        } catch (err) {
+          console.error('[configuration policies] after create', err);
+        }
+        return { ok: true, id: row.id, created: true };
+      };
+      const look = async (policy: LostPolicy): Promise<EnsurePolicyResult | 'absent' | 'refused'> => {
+        const search = await findLostPolicy(policy);
+        if (search.kind !== 'found') {
+          setUnsure(false);
+          return search.kind;
+        }
+        const adopted = adopt(parseCreated(search.row));
+        if (adopted.ok && adopted.created && opts.successMessage) showToast({ type: 'success', message: opts.successMessage });
+        return adopted;
+      };
+      const settle = (policy: LostPolicy) => async (): Promise<EnsurePolicyResult> => {
         setCreating(true);
         try {
+          const found = await look(policy);
+          if (found === 'refused') return { ok: false, message: notKnown };
+          if (found === 'absent') {
+            return { ok: false, message: i18n.t('policies:configurationPolicies.lostAnswer.policyNotCreated') };
+          }
+          return found;
+        } finally {
+          setCreating(false);
+        }
+      };
+      const run = (async (): Promise<EnsurePolicyResult> => {
+        setCreating(true);
+        let sentAt = Date.now();
+        try {
+          const before = unanswered.current?.body === bodyText ? unanswered.current.policy : null;
+          if (before) {
+            sentAt = before.sentAt;
+            try {
+              const found = await look(before);
+              if (typeof found === 'object') return found;
+            } catch {
+              return { ok: false, message: notKnown, settle: settle(before) };
+            }
+          }
           const row = await runAction<CreatedPolicy>({
-            request: () => fetchWithAuth('/configuration-policies', { method: 'POST', body: JSON.stringify(body) }),
+            request: () => fetchWithAuth('/configuration-policies', { method: 'POST', body: bodyText }),
             errorFallback: fallback,
             parseSuccess: parseCreated,
+            // The caller shows the message where the button is.
+            suppressErrorToast: () => true,
             // One human message for every invalid parent (not found, not
             // eligible, hidden): show it, not the machine code.
             friendly: (code, _message, raw) => {
@@ -169,17 +228,21 @@ export function usePolicyDraft({ enabled, onCreated }: Options) {
             ...(opts.successMessage ? { successMessage: opts.successMessage } : {}),
             onUnauthorized: () => void navigateTo('/login', { replace: true }),
           });
-          createdRef.current = row.id;
-          setCreatedId(row.id);
-          try {
-            latest.current.onCreated(row, d);
-          } catch (err) {
-            console.error('[configuration policies] after create', err);
-          }
-          return { ok: true, id: row.id, created: true };
+          return adopt(row);
         } catch (err) {
           if (err instanceof ActionError && err.status === 401) return { ok: false, message: null };
-          if (!(err instanceof ActionError)) showToast({ type: 'error', message: fallback });
+          if (err instanceof ActionError && isUnknownOutcome(err.status, err.code, err.body)) {
+            const policy: LostPolicy = {
+              name: trimmed,
+              owner: d.owner,
+              parentPolicyId: d.parent?.id ?? null,
+              sentAt,
+              userId: latest.current.userId,
+            };
+            unanswered.current = { body: bodyText, policy };
+            setUnsure(true);
+            return { ok: false, message: notKnown, settle: settle(policy) };
+          }
           return { ok: false, message: err instanceof Error && err.message ? err.message : fallback };
         } finally {
           setCreating(false);
@@ -213,6 +276,7 @@ export function usePolicyDraft({ enabled, onCreated }: Options) {
     nameError,
     ownerError,
     creating,
+    unsure,
     createdId,
     ensurePolicy,
   };

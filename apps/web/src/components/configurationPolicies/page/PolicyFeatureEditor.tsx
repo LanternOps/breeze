@@ -26,6 +26,7 @@ import SystemProtectionTab from '../featureTabs/SystemProtectionTab';
 import ContainmentTab from '../featureTabs/ContainmentTab';
 import VendorUpdatesTab from '../featureTabs/VendorUpdatesTab';
 import WakeOnLanTab from '../featureTabs/WakeOnLanTab';
+import FeatureSaveProvider from './FeatureSaveProvider';
 
 type PolicyFeatureEditorProps = {
   featureType: FeatureType;
@@ -118,18 +119,27 @@ export default function PolicyFeatureEditor({
     onLinkChanged(link, type);
   };
   return (
-    <Editor
-      key={removals}
-      policyId={policyId}
-      existingLink={linkFor(featureType)}
-      allLinks={effectiveLinks}
-      inheritedMonitorsLink={parentLinkFor('monitors')}
+    <FeatureSaveProvider
+      key={featureType}
+      featureType={featureType}
+      link={linkFor(featureType)}
       onLinkChanged={handleLinkChanged}
-      linkedPolicyId={linkedPolicyId}
-      parentLink={parentLinkFor(featureType)}
-      siblingLinks={featureLinks}
-      orgId={orgId}
-      partnerId={partnerId}
-    />
+    >
+      {(formLink, onFormLinkChanged, fill) => (
+        <Editor
+          key={`${removals}-${fill}`}
+          policyId={policyId}
+          existingLink={formLink}
+          allLinks={effectiveLinks}
+          inheritedMonitorsLink={parentLinkFor('monitors')}
+          onLinkChanged={onFormLinkChanged}
+          linkedPolicyId={linkedPolicyId}
+          parentLink={parentLinkFor(featureType)}
+          siblingLinks={featureLinks}
+          orgId={orgId}
+          partnerId={partnerId}
+        />
+      )}
+    </FeatureSaveProvider>
   );
 }

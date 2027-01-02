@@ -55,7 +55,12 @@ export default function PolicyCreateHeader({ draft, organizations, onActivate }:
         </button>}
       />
 
-      <div className="grid max-w-2xl gap-4">
+      <fieldset disabled={draft.unsure} aria-describedby={draft.unsure ? 'config-policy-draft-locked' : undefined} className="grid min-w-0 max-w-2xl gap-4">
+        {draft.unsure && (
+          <p id="config-policy-draft-locked" role="status" data-testid="config-policy-draft-locked" className="text-sm text-muted-foreground">
+            {i18n.t('policies:configurationPolicies.lostAnswer.draftLocked')}
+          </p>
+        )}
         <div>
           <label htmlFor="config-policy-create-name" className="text-sm font-medium">
             {i18n.t('common:labels.name')}
@@ -152,7 +157,7 @@ export default function PolicyCreateHeader({ draft, organizations, onActivate }:
           <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           {i18n.t('policies:configurationPolicies.policyCreate.fixedAtFirstSave')}
         </p>
-      </div>
+      </fieldset>
     </div>
   );
 }

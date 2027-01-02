@@ -52,9 +52,9 @@ describe('PolicyDetailsForm (#12469)', () => {
     const [url, init] = fetchMock.mock.calls[1];
     expect(url).toBe('/configuration-policies/pol-1');
     expect((init as RequestInit).method).toBe('PATCH');
-    // No status in the body: a details save can never re-activate a policy
+    // Only what was changed, and no status in the body: a details save can never re-activate a policy
     // someone deactivated while the form was open.
-    expect(JSON.parse(String((init as RequestInit).body))).toEqual({ name: 'Desks', description: 'All desks' });
+    expect(JSON.parse(String((init as RequestInit).body))).toEqual({ name: 'Desks' });
     expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: 'Policy details saved' }));
   });
 
@@ -101,5 +101,110 @@ describe('PolicyDetailsForm (#12469)', () => {
     render(<PolicyDetailsForm policyId="pol-1" initial={initial} onSaved={vi.fn()} onCancel={vi.fn()} />);
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: '   ' } });
     expect(screen.getByTestId('config-policy-details-save')).toBeDisabled();
+  });
+
+  const save = () => screen.getByTestId('config-policy-details-save');
+  const typeName = (value: string) => fireEvent.change(screen.getByLabelText('Name'), { target: { value } });
+  const toasts = (type: string) => showToastMock.mock.calls.map(([t]) => t).filter((t) => t.type === type).map((t) => t.message);
+  const lostAnswer = () => Promise.reject(new TypeError('Failed to fetch'));
+
+  it('nothing changed: no request', async () => {
+    const onSaved = vi.fn();
+    render(<PolicyDetailsForm policyId="pol-1" initial={initial} onSaved={onSaved} onCancel={vi.fn()} />);
+    fireEvent.click(save());
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith(initial));
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('a field that was not touched follows a new read, and is not sent back', async () => {
+    fetchMock.mockResolvedValue(json({ id: 'pol-1' }));
+    const form = (next: typeof initial) => <PolicyDetailsForm policyId="pol-1" initial={next} onSaved={vi.fn()} onCancel={vi.fn()} />;
+    const { rerender } = render(form(initial));
+    typeName('Desks');
+    rerender(form({ name: 'Workstations', description: 'From somebody else' }));
+    expect(screen.getByLabelText('Description')).toHaveValue('From somebody else');
+    expect(screen.getByLabelText('Name')).toHaveValue('Desks');
+    fireEvent.click(save());
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    expect(JSON.parse(String((fetchMock.mock.calls[0][1] as RequestInit).body))).toEqual({ name: 'Desks' });
+  });
+
+  it('lost after the server: the read shows it was saved, and it ends as a success', async () => {
+    const onSaved = vi.fn();
+    fetchMock.mockImplementationOnce(lostAnswer).mockResolvedValueOnce(json({ id: 'pol-1', name: 'Desks', description: 'Newer' }));
+    render(<PolicyDetailsForm policyId="pol-1" initial={initial} onSaved={onSaved} onCancel={vi.fn()} />);
+    typeName('Desks');
+    fireEvent.click(save());
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith({ name: 'Desks', description: 'All desks' }));
+    expect(toasts('success')).toEqual(['Policy details saved']);
+    expect(toasts('error')).toEqual([]);
+  });
+
+  it('lost before the server: says once that it was not saved, and keeps what was typed', async () => {
+    const onSaved = vi.fn();
+    fetchMock.mockImplementationOnce(lostAnswer).mockResolvedValueOnce(json({ id: 'pol-1', ...initial }));
+    render(<PolicyDetailsForm policyId="pol-1" initial={initial} onSaved={onSaved} onCancel={vi.fn()} />);
+    typeName('Desks');
+    fireEvent.click(save());
+    expect(await screen.findByTestId('config-policy-details-error')).toHaveTextContent('your change was not saved');
+    expect(screen.getByLabelText('Name')).toHaveValue('Desks');
+    expect(toasts('error')).toEqual([]);
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(save()).toBeEnabled();
+  });
+
+  it('the read fails too: Save waits with the reason, Cancel stays open, and Retry goes on', async () => {
+    const onSaved = vi.fn();
+    fetchMock.mockImplementation(lostAnswer);
+    render(<PolicyDetailsForm policyId="pol-1" initial={initial} onSaved={onSaved} onCancel={vi.fn()} />);
+    typeName('Desks');
+    fireEvent.click(save());
+    const retry = await screen.findByTestId('config-policy-not-known-retry');
+    expect(save()).toHaveAttribute('aria-disabled', 'true');
+    expect(save()).not.toBeDisabled();
+    expect(save()).toHaveAccessibleDescription(/it is not known whether this was saved/);
+    expect(screen.getByTestId('config-policy-details-cancel')).toBeEnabled();
+    fireEvent.click(save());
+    expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'PATCH')).toHaveLength(1);
+    fetchMock.mockResolvedValue(json({ id: 'pol-1', name: 'Desks', description: 'All desks' }));
+    fireEvent.click(retry);
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  });
+
+  it('a slow answer: Save works until it is there, and a second press sends nothing', async () => {
+    let release!: (value: Response) => void;
+    fetchMock.mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
+    const onSaved = vi.fn();
+    render(<PolicyDetailsForm policyId="pol-1" initial={initial} onSaved={onSaved} onCancel={vi.fn()} />);
+    typeName('Desks');
+    fireEvent.click(save());
+    expect(save()).toBeDisabled();
+    expect(save()).toHaveTextContent('Saving');
+    fireEvent.submit(screen.getByTestId('config-policy-details-form'));
+    release(json({ id: 'pol-1' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('Cancel while it is not known: closes, and the page reads the policy again', async () => {
+    const onSaved = vi.fn();
+    const onCancel = vi.fn();
+    fetchMock.mockImplementation(lostAnswer);
+    render(<PolicyDetailsForm policyId="pol-1" initial={initial} onSaved={onSaved} onCancel={onCancel} />);
+    typeName('Desks');
+    fireEvent.click(save());
+    await screen.findByTestId('config-policy-not-known-retry');
+    fireEvent.click(screen.getByTestId('config-policy-details-cancel'));
+    expect(onSaved).toHaveBeenCalledWith(initial);
+    expect(onCancel).not.toHaveBeenCalled();
+  });
+
+  it('a page of a gateway with status 200 is no answer', async () => {
+    fetchMock.mockResolvedValueOnce(new Response('<html>', { status: 200 })).mockResolvedValueOnce(json({ id: 'pol-1', ...initial }));
+    render(<PolicyDetailsForm policyId="pol-1" initial={initial} onSaved={vi.fn()} onCancel={vi.fn()} />);
+    typeName('Desks');
+    fireEvent.click(save());
+    expect(await screen.findByTestId('config-policy-details-error')).toHaveTextContent('your change was not saved');
+    expect(toasts('success')).toEqual([]);
   });
 });

@@ -1,5 +1,24 @@
 {
   "configurationPolicies": {
+    "lostAnswer": {
+      "notKnown": "No llegó respuesta, por lo que no se sabe si esto se guardó.",
+      "checking": "Se está comprobando qué está guardado. Hasta entonces, no se puede guardar.",
+      "checkFailed": "La comprobación tampoco obtuvo respuesta. Se repetirá cuando vuelva la conexión o cuando regrese a esta ventana. Hasta entonces, no se puede guardar.",
+      "policyNotKnown": "No llegó respuesta, por lo que no se sabe si la política se creó. El próximo intento la busca primero para que no se cree otra.",
+      "policyNotCreated": "No llegó respuesta y la política no se creó. Lo que ingresó sigue aquí: vuelva a intentarlo.",
+      "draftLocked": "Estos campos están bloqueados hasta que se sepa si la política se creó.",
+      "notSaved": "No llegó respuesta y su cambio no se guardó. Lo que ingresó sigue aquí: guárdelo de nuevo.",
+      "differs": "La configuración guardada es distinta de lo que eligió. Lo que eligió sigue aquí y aún no está guardado. Al guardarlo, reemplaza la configuración guardada.",
+      "changedTitle": "Otra persona cambió esta configuración mientras usted la editaba",
+      "changedMessage": "No se envió nada. Cargue la configuración guardada y descarte sus cambios, o guarde los suyos encima.",
+      "removedMessage": "La configuración se quitó de esta política. No se envió nada. Cargue el estado guardado y descarte sus cambios, o guarde los suyos como configuración nueva.",
+      "changedList": "Cambios en la configuración guardada:",
+      "otherSettings": "Otros ajustes",
+      "loadSaved": "Cargar la configuración guardada",
+      "saveMine": "Guardar los míos de todos modos",
+      "unreadTitle": "No se pudo leer la configuración guardada",
+      "unreadMessage": "No se envió nada. No se sabe si otra persona cambió esta configuración mientras usted la editaba. Si guarda ahora, podría reemplazar esos cambios."
+    },
     "assignmentsTab": {
       "windows": "Windows",
       "macOS": "macOS",

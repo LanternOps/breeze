@@ -1,5 +1,24 @@
 {
   "configurationPolicies": {
+    "lostAnswer": {
+      "notKnown": "Yanıt gelmediği için bunun kaydedilip kaydedilmediği bilinmiyor.",
+      "checking": "Neyin kayıtlı olduğu denetleniyor. Kaydetme o zamana kadar bekler.",
+      "checkFailed": "Denetim de yanıt alamadı. Bağlantı geri geldiğinde veya bu pencereye döndüğünüzde yinelenir. Kaydetme o zamana kadar bekler.",
+      "policyNotKnown": "Yanıt gelmediği için politikanın oluşturulup oluşturulmadığı bilinmiyor. İkinci bir politika oluşmaması için sonraki deneme önce onu arar.",
+      "policyNotCreated": "Yanıt gelmedi ve politika oluşturulmadı. Girdikleriniz hâlâ burada: yeniden deneyin.",
+      "draftLocked": "Politikanın oluşturulup oluşturulmadığı belli olana kadar bu alanlar kilitlidir.",
+      "notSaved": "Yanıt gelmedi ve değişikliğiniz kaydedilmedi. Girdikleriniz hâlâ burada: yeniden kaydedin.",
+      "differs": "Kayıtlı ayarlar seçtiklerinizden farklı. Seçtikleriniz hâlâ burada ve henüz kaydedilmedi. Kaydederseniz kayıtlı ayarların yerini alır.",
+      "changedTitle": "Siz düzenlerken başka biri bu ayarları değiştirdi",
+      "changedMessage": "Hiçbir şey gönderilmedi. Kayıtlı ayarları yükleyip değişikliklerinizden vazgeçin ya da kendi ayarlarınızı bunların üzerine kaydedin.",
+      "removedMessage": "Ayarlar bu politikadan kaldırıldı. Hiçbir şey gönderilmedi. Kayıtlı durumu yükleyip değişikliklerinizden vazgeçin ya da kendi ayarlarınızı yeni ayarlar olarak kaydedin.",
+      "changedList": "Kayıtlı ayarlarda değişenler:",
+      "otherSettings": "Diğer ayarlar",
+      "loadSaved": "Kayıtlı ayarları yükle",
+      "saveMine": "Yine de benimkileri kaydet",
+      "unreadTitle": "Kayıtlı ayarlar okunamadı",
+      "unreadMessage": "Hiçbir şey gönderilmedi. Siz düzenlerken başka birinin bu ayarları değiştirip değiştirmediği bilinmiyor. Şimdi kaydederseniz onun değişiklikleri kaybolabilir."
+    },
     "assignmentsTab": {
       "windows": "Windows",
       "macOS": "macOS",

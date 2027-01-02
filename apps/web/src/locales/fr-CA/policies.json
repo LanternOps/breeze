@@ -1,5 +1,24 @@
 {
   "configurationPolicies": {
+    "lostAnswer": {
+      "notKnown": "Aucune réponse n’est revenue : on ne sait donc pas si l’enregistrement a eu lieu.",
+      "checking": "Vérification de ce qui est enregistré. L’enregistrement attend jusque-là.",
+      "checkFailed": "La vérification n’a pas non plus reçu de réponse. Elle est répétée au retour de la connexion ou quand vous revenez dans cette fenêtre. L’enregistrement attend jusque-là.",
+      "policyNotKnown": "Aucune réponse n’est revenue : on ne sait donc pas si la politique a été créée. Le prochain essai la cherche d’abord, pour ne pas en créer une deuxième.",
+      "policyNotCreated": "Aucune réponse n’est revenue et la politique n’a pas été créée. Votre saisie est toujours là : réessayez.",
+      "draftLocked": "Ces champs sont verrouillés jusqu’à ce que l’on sache si la politique a été créée.",
+      "notSaved": "Aucune réponse n’est revenue et votre modification n’a pas été enregistrée. Votre saisie est toujours là : enregistrez-la à nouveau.",
+      "differs": "Les paramètres enregistrés diffèrent de votre choix. Votre choix est toujours là et n’est pas encore enregistré. L’enregistrer remplace les paramètres enregistrés.",
+      "changedTitle": "Quelqu’un d’autre a modifié ces paramètres pendant que vous les modifiiez",
+      "changedMessage": "Rien n’a été envoyé. Chargez les paramètres enregistrés et abandonnez vos modifications, ou remplacez-les par les vôtres.",
+      "removedMessage": "Les paramètres ont été retirés de cette politique. Rien n’a été envoyé. Chargez l’état enregistré et abandonnez vos modifications, ou enregistrez les vôtres comme nouveaux paramètres.",
+      "changedList": "Modifié dans les paramètres enregistrés :",
+      "otherSettings": "Autres paramètres",
+      "loadSaved": "Charger les paramètres enregistrés",
+      "saveMine": "Enregistrer les miens quand même",
+      "unreadTitle": "Les paramètres enregistrés n’ont pas pu être lus",
+      "unreadMessage": "Rien n’a été envoyé. On ne sait pas si quelqu’un d’autre a modifié ces paramètres pendant que vous les modifiiez. Enregistrer maintenant pourrait remplacer ces modifications."
+    },
     "assignmentsTab": {
       "windows": "Windows",
       "macOS": "macOS",
