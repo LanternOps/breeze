@@ -373,7 +373,12 @@ func (c *contentRestorer) finish(ctx context.Context, i int, s *contentSlot) {
 		if c.result.Code == "" {
 			c.result.Code = integrityResultCode(c.integrity, s.outcome.err)
 		}
-		if w := storedBytesFailureWarning(s.displayPath, file, s.outcome.err, c.integrity); w != "" {
+		w := storedBytesFailureWarning(s.displayPath, file, s.outcome.err, c.integrity)
+		if w == "" && isNoRoom(s.outcome.err) {
+			w = fmt.Sprintf("Could not restore %s because %s does not have enough free space for its temporary copy (%s). %s",
+				s.displayPath, driveName(c.stagingDir), formatByteSize(file.Size), freeUpSpace("the restore"))
+		}
+		if w != "" {
 			c.result.Warnings = append(c.result.Warnings, w)
 		}
 		return
@@ -460,6 +465,25 @@ func (c *contentRestorer) fail(displayPath string) {
 	c.result.FailedFiles = append(c.result.FailedFiles, displayPath)
 }
 
+// fits refuses a file that is larger than the free space of the staging
+// drive: its download would fill the drive of a running computer and then
+// fail. Files within restoreStagedBytesBudget are always tried, because others
+// staged beside them give their room back; a larger one is staged alone. A
+// Volatile file is tried too: its object can be smaller than its entry says.
+func (c *contentRestorer) fits(s contentSlot) error {
+	size := s.file.Size
+	if size <= restoreStagedBytesBudget || s.file.Volatile {
+		return nil
+	}
+	// What an interrupted run left of this file is overwritten, so its bytes
+	// are free as well.
+	_ = os.Remove(s.stagingFile)
+	if free, _, err := driveSpace(c.stagingDir); err == nil && free < uint64(size) {
+		return &noRoomError{c.stagingDir, uint64(size), free}
+	}
+	return nil
+}
+
 // fetchAndVerify downloads one object into its staging file and checks the
 // staged bytes against the manifest entry BEFORE the file can be declared
 // restored: exactly in attested mode, with the earlier size/checksum rules
@@ -475,6 +499,14 @@ func (c *contentRestorer) fetchAndVerify(ctx context.Context, s contentSlot) con
 	transferCtx := c.callerCtx
 	if transferCtx == nil {
 		transferCtx = ctx
+	}
+	if err := c.fits(s); err != nil {
+		if ctx != nil && ctx.Err() != nil {
+			return contentFetchOutcome{interrupted: true, err: err}
+		}
+		slog.Warn("file not downloaded: the drive for temporary files is too full",
+			"backupPath", file.BackupPath, "target", s.targetPath, "error", err.Error())
+		return contentFetchOutcome{failed: true, err: err}
 	}
 	check, dlWarnings, err := downloadAndCheckStaged(transferCtx, c.provider, file, s.stagingFile, c.integrity)
 	if err != nil {
