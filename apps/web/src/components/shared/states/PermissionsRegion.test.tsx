@@ -45,7 +45,7 @@ const PLACES: [string, () => JSX.Element, { allowed: string; denied: string | nu
   ['remote-access', () => <RemoteAccessPage />, { allowed: 'remote-quick-support-card', denied: 'remote-access-denied' }],
   ['quick-support', () => <QuickSupportPage />, { allowed: 'quick-support-new', denied: 'quick-support-denied' }],
   ['backup-tabs', () => <Backup />, { allowed: 'backup-tabs', denied: null }],
-  ['filesystem-permissions', () => <DeviceFilesystemTab deviceId="d1" />, { allowed: 'filesystem-analyze-button', denied: 'filesystem-needs-permission' }],
+  ['filesystem-permissions', () => <DeviceFilesystemTab deviceId="d1" osType="windows" />, { allowed: 'filesystem-analyze-button', denied: 'filesystem-needs-permission' }],
 ];
 
 describe.each(PLACES)('%s, while the permissions of the person are not known', (testId, place, { allowed, denied }) => {
