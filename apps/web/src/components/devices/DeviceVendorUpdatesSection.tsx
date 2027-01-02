@@ -28,6 +28,7 @@ import {
   type OemObservationView,
 } from './vendorUpdatesApi';
 import { useDeviceTimezone } from './deviceTimezone';
+import { PAGER_BUTTON_OFF, pagerButton } from '../shared/pagerButton';
 import '../../lib/i18n';
 
 type DevicesT = TFunction<'devices'>;
@@ -560,18 +561,16 @@ export default function DeviceVendorUpdatesSection({ deviceId }: { deviceId: str
                 <button
                   type="button"
                   data-testid="vendor-updates-history-previous"
-                  disabled={offset === 0}
-                  onClick={() => goTo(Math.max(0, offset - HISTORY_PAGE_SIZE))}
-                  className="rounded-md border px-2 py-1 font-medium hover:bg-muted disabled:opacity-50"
+                  {...pagerButton(offset === 0, () => goTo(Math.max(0, offset - HISTORY_PAGE_SIZE)))}
+                  className={`rounded-md border px-2 py-1 font-medium hover:bg-muted ${PAGER_BUTTON_OFF}`}
                 >
                   {t('vendorUpdates.history.previousPage')}
                 </button>
                 <button
                   type="button"
                   data-testid="vendor-updates-history-next"
-                  disabled={pageEnd >= total}
-                  onClick={() => goTo(offset + HISTORY_PAGE_SIZE)}
-                  className="rounded-md border px-2 py-1 font-medium hover:bg-muted disabled:opacity-50"
+                  {...pagerButton(pageEnd >= total, () => goTo(offset + HISTORY_PAGE_SIZE))}
+                  className={`rounded-md border px-2 py-1 font-medium hover:bg-muted ${PAGER_BUTTON_OFF}`}
                 >
                   {t('vendorUpdates.history.nextPage')}
                 </button>

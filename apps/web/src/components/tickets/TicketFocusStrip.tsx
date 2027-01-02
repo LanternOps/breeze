@@ -2,6 +2,7 @@ import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { ArrowLeft, ChevronDown, ChevronUp, CornerDownLeft } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { PAGER_BUTTON_OFF, pagerButton } from '../shared/pagerButton';
 import { formatRelative, slaState, ticketDisplayNumber, type TicketSummary } from './ticketConfig';
 
 interface StripProps {
@@ -19,7 +20,7 @@ interface StripProps {
 }
 
 const NAV_BUTTON =
-  'inline-flex h-8 w-8 items-center justify-center rounded-md border text-muted-foreground hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring';
+  `inline-flex h-8 w-8 items-center justify-center rounded-md border text-muted-foreground hover:bg-muted hover:text-foreground ${PAGER_BUTTON_OFF} focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring`;
 
 /** "← All open · 3 of 9" with previous/next: the way back to the board and
  *  along it without leaving the ticket's place. */
@@ -45,10 +46,10 @@ export function TicketFocusStrip({ tabLabel, position, onBack, onPrevious, onNex
         </span>
       )}
       <div className="ml-auto flex items-center gap-1">
-        <button type="button" onClick={onPrevious} disabled={!canPrevious} className={NAV_BUTTON} aria-label={t('ticketFocus.previous')} title={(!canPrevious && previousStop) || t('ticketFocus.previous')} aria-keyshortcuts="k" data-testid="ticket-focus-prev">
+        <button type="button" {...pagerButton(!canPrevious, onPrevious)} className={NAV_BUTTON} aria-label={t('ticketFocus.previous')} title={(!canPrevious && previousStop) || t('ticketFocus.previous')} aria-keyshortcuts="k" data-testid="ticket-focus-prev">
           <ChevronUp className="h-4 w-4" aria-hidden="true" />
         </button>
-        <button type="button" onClick={onNext} disabled={!canNext} className={NAV_BUTTON} aria-label={t('ticketFocus.next')} title={(!canNext && nextStop) || t('ticketFocus.next')} aria-keyshortcuts="j" data-testid="ticket-focus-next">
+        <button type="button" {...pagerButton(!canNext, onNext)} className={NAV_BUTTON} aria-label={t('ticketFocus.next')} title={(!canNext && nextStop) || t('ticketFocus.next')} aria-keyshortcuts="j" data-testid="ticket-focus-next">
           <ChevronDown className="h-4 w-4" aria-hidden="true" />
         </button>
       </div>

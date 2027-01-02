@@ -2,7 +2,7 @@ import { LoadErrorState } from "../shared/states/LoadErrorState";
 import { LoadingState } from "../shared/states/LoadingState";
 import { StateRegion } from "../shared/states/StateRegion";
 import { readBody, useRead } from "../shared/states/useRead";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle,
@@ -39,6 +39,7 @@ import {
   type AuditCorrectionFields,
 } from "../audit/AuditCorrectionMark";
 import { CHIP_TONE } from "../shared/chipTones";
+import { PAGER_BUTTON_OFF, pagerButton } from "../shared/pagerButton";
 import { formatNumber } from "@/lib/i18n/format";
 import { fetchWithAuth } from "../../stores/auth";
 import { useTranslation } from "react-i18next";
@@ -235,7 +236,6 @@ export default function DeviceEventLogViewer({
   const searchActions = useActivitySearchCodes(search);
 
   const params = new URLSearchParams();
-  params.set("page", String(page));
   params.set("limit", "50");
   // This view renders a total count and page-number pagination, so it needs
   // the count(*). The lightweight overview feed omits it (issue #1726).
@@ -245,8 +245,14 @@ export default function DeviceEventLogViewer({
   if (categoryFilter) params.set("category", categoryFilter);
   if (initiatedByFilter) params.set("initiatedBy", initiatedByFilter);
   if (resultFilter) params.set("result", resultFilter);
-  const read = useRead(`/devices/${deviceId}/events?${params}`, readActivities);
-  const { activities, pagination, timezone: siteTimezone } = read.data ?? NOTHING_READ;
+  const list = `/devices/${deviceId}/events?${params}`;
+  const read = useRead(`${list}&page=${page}`, readActivities);
+  const { activities, timezone: siteTimezone } = read.data ?? NOTHING_READ;
+  // While another page of the same list is read the pager stays: the pressed button keeps the focus.
+  const lastRead = useRef<{ list: string; pagination: typeof NOTHING_READ.pagination } | null>(null);
+  if (read.data) lastRead.current = { list, pagination: read.data.pagination };
+  const sameList = lastRead.current?.list === list ? lastRead.current.pagination : null;
+  const pagination = sameList ?? NOTHING_READ.pagination;
 
   const effectiveTimezone =
     timezone ??
@@ -666,7 +672,7 @@ export default function DeviceEventLogViewer({
         </StateRegion>
 
         {/* Pagination */}
-        {read.data && (pagination.total > pagination.limit || page > 1) && (
+        {(read.data || (read.loading && sameList)) && (pagination.total > pagination.limit || page > 1) && (
           <div className="flex items-center justify-between border-t px-4 py-3">
             <p
               className="text-xs text-muted-foreground"
@@ -677,7 +683,7 @@ export default function DeviceEventLogViewer({
                   comes back empty. Compute the range from the rows actually
                   returned rather than from `limit`, or the trailing page
                   renders an inverted "10051–10050" range. */}
-              {activities.length === 0 ? (
+              {!read.data ? null : activities.length === 0 ? (
                 t("deviceEventLogViewer.noMoreActivity")
               ) : (
                 <>
@@ -693,10 +699,9 @@ export default function DeviceEventLogViewer({
               <button
                 type="button"
                 // An address can name a page past the end; a total that is only a lower bound does not tell the end.
-                onClick={() => setPage(pagination.totalIsLowerBound ? page - 1 : Math.min(page - 1, totalPages))}
-                disabled={page <= 1}
+                {...pagerButton(!read.data || page <= 1, () => setPage(pagination.totalIsLowerBound ? page - 1 : Math.min(page - 1, totalPages)))}
                 aria-label={t("common:actions.previousPage")}
-                className="inline-flex h-7 w-7 items-center justify-center rounded-md border text-muted-foreground transition hover:bg-muted disabled:opacity-40"
+                className={`inline-flex h-7 w-7 items-center justify-center rounded-md border text-muted-foreground transition hover:bg-muted ${PAGER_BUTTON_OFF}`}
               >
                 <ChevronLeft className="h-4 w-4" />
               </button>
@@ -706,10 +711,9 @@ export default function DeviceEventLogViewer({
               <button
                 type="button"
                 data-testid="event-log-next-page"
-                onClick={() => setPage(page + 1)}
-                disabled={!canGoNext}
+                {...pagerButton(!canGoNext, () => setPage(page + 1))}
                 aria-label={t("common:actions.nextPage")}
-                className="inline-flex h-7 w-7 items-center justify-center rounded-md border text-muted-foreground transition hover:bg-muted disabled:opacity-40"
+                className={`inline-flex h-7 w-7 items-center justify-center rounded-md border text-muted-foreground transition hover:bg-muted ${PAGER_BUTTON_OFF}`}
               >
                 <ChevronRight className="h-4 w-4" />
               </button>

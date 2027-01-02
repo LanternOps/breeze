@@ -93,6 +93,24 @@ describe('DeviceLogsTab', () => {
     },
   );
 
+  it('Next on the last page keeps the focus, looks switched off and does nothing', async () => {
+    window.location.hash = '#eventlog';
+    fetchWithAuthMock.mockImplementation(async () => makeResponse({ data: [], pagination: { total: 60 } }));
+    render(<DeviceLogsTab deviceId="device-1" />);
+    const next = await screen.findByRole('button', { name: 'Next page' });
+    expect(screen.getByRole('button', { name: 'Previous page' })).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.click(next);
+    await waitFor(() => expect(String(fetchWithAuthMock.mock.lastCall![0])).toContain('page=2'));
+    await screen.findByText(/^No device logs/);
+    expect(next).toHaveFocus();
+    expect(next).toBeEnabled();
+    expect(next).toHaveAttribute('aria-disabled', 'true');
+    const reads = fetchWithAuthMock.mock.calls.length;
+    await userEvent.click(next);
+    expect(fetchWithAuthMock).toHaveBeenCalledTimes(reads);
+    window.location.hash = '';
+  });
+
   describe('the time fields of a device in another time zone', () => {
     // No zone of a test run: +5:45, and one whose clock changes.
     const KATHMANDU = 'Asia/Kathmandu';

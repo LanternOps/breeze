@@ -196,7 +196,7 @@ describe('the ticket queue has numbered pages (F1)', () => {
     expect(document.activeElement?.id).toContain('tk-101');
     fireEvent.click(screen.getByTestId('ticket-row-tk-200'));
     const next = await screen.findByTestId('ticket-focus-next');
-    expect(next).toBeDisabled();
+    expect(next).toHaveAttribute('aria-disabled', 'true');
     expect(next).toHaveAttribute('title', 'This is the last ticket on this page');
   });
 });

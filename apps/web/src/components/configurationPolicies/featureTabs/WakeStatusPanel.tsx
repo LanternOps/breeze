@@ -8,6 +8,7 @@ import { DeviceMenuOnDemand } from '../../devices/DeviceMenu';
 import { EntityLink } from '../../shared/EntityLink';
 import { showToast } from '../../shared/Toast';
 import ReadFailed from '../../shared/ReadFailed';
+import { PAGER_BUTTON_OFF, pagerButton } from '../../shared/pagerButton';
 import { LoadErrorState, LoadingState, StateRegion, loadErrorFromThrown, readBody, type LoadError } from '../../shared/states';
 import { useFeatureReadOnly } from './featureEditing';
 
@@ -308,9 +309,8 @@ export default function WakeStatusPanel({ policyId }: { policyId: string }) {
           <button
             type="button"
             data-testid="wake-page-prev"
-            disabled={page <= 1}
-            onClick={() => setPage((p) => Math.max(1, p - 1))}
-            className="rounded-md border px-2 py-1 disabled:opacity-50"
+            {...pagerButton(page <= 1, () => setPage((p) => Math.max(1, p - 1)))}
+            className={`rounded-md border px-2 py-1 ${PAGER_BUTTON_OFF}`}
           >
             {t('configurationPolicies.featureTabs.wakeOnLanTab.panel.previous')}
           </button>
@@ -318,9 +318,8 @@ export default function WakeStatusPanel({ policyId }: { policyId: string }) {
           <button
             type="button"
             data-testid="wake-page-next"
-            disabled={page >= pages}
-            onClick={() => setPage((p) => p + 1)}
-            className="rounded-md border px-2 py-1 disabled:opacity-50"
+            {...pagerButton(page >= pages, () => setPage((p) => p + 1))}
+            className={`rounded-md border px-2 py-1 ${PAGER_BUTTON_OFF}`}
           >
             {t('configurationPolicies.featureTabs.wakeOnLanTab.panel.next')}
           </button>
