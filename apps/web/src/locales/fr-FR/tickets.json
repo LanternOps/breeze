@@ -727,7 +727,7 @@
       "partialLeftOut": "Un brouillon de facture a été créé, mais une partie du travail facturable de ce ticket en a été exclue et reste non facturée.",
       "openDraft": "Ouvrir le brouillon",
       "allMissingRate": "Rien n’a pu être facturé : chaque entrée de temps facturable de ce ticket n’a pas de taux horaire.",
-      "missingRateHeading": "Entrées de temps sans taux horaire (non facturées — définissez un taux puis recréez la facture) :",
+      "missingRateHeading": "Ces saisies n’ont pas été facturées. Définissez un taux, puis créez de nouveau la facture.",
       "missingRateDraftExists": "Les entrées de temps ci-dessous n'ont pas de taux horaire et ne figurent donc pas dans le brouillon. Définissez d'abord un taux. Supprimez ensuite le brouillon et recréez la facture, ou émettez le brouillon et créez une deuxième facture pour le reste.",
       "heldForHourBlock_one": "{{count}} saisie de temps ({{hours}} heures) est retenue pour le forfait d'heures de cette organisation et sera facturée à la clôture de la période du forfait.",
       "heldForHourBlock_other": "{{count}} saisies de temps ({{hours}} heures) sont retenues pour le forfait d'heures de cette organisation et seront facturées à la clôture de la période du forfait."

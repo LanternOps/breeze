@@ -727,7 +727,7 @@
       "partialLeftOut": "Bir taslak fatura oluşturuldu, ancak bu biletteki faturalanabilir işin bir kısmı dışarıda bırakıldı ve hâlâ faturalanmadı.",
       "openDraft": "Taslağı aç",
       "allMissingRate": "Hiçbir şey faturalanamadı: bu biletteki her faturalanabilir zaman kaydının saatlik ücreti eksik.",
-      "missingRateHeading": "Saatlik ücreti olmayan zaman kayıtları (faturalanmadı — bir ücret belirleyip faturayı yeniden oluşturun):",
+      "missingRateHeading": "Bu kayıtlar faturalanmadı. Bir ücret belirleyin, ardından faturayı yeniden oluşturun.",
       "missingRateDraftExists": "Aşağıdaki zaman kayıtlarının saatlik ücreti olmadığı için taslakta yer almıyorlar. Önce bir ücret belirleyin. Ardından taslağı silip faturayı yeniden oluşturun veya taslağı faturaya dönüştürüp kalanı için ikinci bir fatura oluşturun.",
       "heldForHourBlock_one": "{{count}} zaman kaydı ({{hours}} saat) bu kuruluşun saat paketi için bekletiliyor ve paket dönemi kapandığında faturalanacak.",
       "heldForHourBlock_other": "{{count}} zaman kaydı ({{hours}} saat) bu kuruluşun saat paketi için bekletiliyor ve paket dönemi kapandığında faturalanacak."

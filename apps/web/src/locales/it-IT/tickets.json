@@ -727,7 +727,7 @@
       "partialLeftOut": "È stata creata una bozza di fattura, ma parte del lavoro fatturabile di questo ticket è stata esclusa e risulta ancora non fatturata.",
       "openDraft": "Apri la bozza",
       "allMissingRate": "Non è stato possibile fatturare nulla: a ogni voce di tempo fatturabile di questo ticket manca la tariffa oraria.",
-      "missingRateHeading": "Voci di tempo senza tariffa oraria (non fatturate — imposta una tariffa e crea di nuovo la fattura):",
+      "missingRateHeading": "Queste registrazioni non sono state fatturate. Imposta una tariffa, poi crea di nuovo la fattura.",
       "missingRateDraftExists": "Le voci di tempo seguenti non hanno una tariffa oraria, quindi non compaiono nella bozza. Imposta prima una tariffa. Poi elimina la bozza e crea di nuovo la fattura, oppure emetti la bozza e crea una seconda fattura per il resto.",
       "heldForHourBlock_one": "{{count}} registrazione di tempo ({{hours}} ore) è trattenuta per il monte ore di questa organizzazione e verrà fatturata alla chiusura del periodo del monte ore.",
       "heldForHourBlock_other": "{{count}} registrazioni di tempo ({{hours}} ore) sono trattenute per il monte ore di questa organizzazione e verranno fatturate alla chiusura del periodo del monte ore."

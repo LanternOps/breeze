@@ -727,7 +727,7 @@
       "partialLeftOut": "A draft invoice was created, but some billable work on this ticket was left out of it and is still unbilled.",
       "openDraft": "Open the draft",
       "allMissingRate": "Nothing could be invoiced: every billable time entry on this ticket is missing an hourly rate.",
-      "missingRateHeading": "Time entries with no hourly rate (not invoiced — set a rate and create the invoice again):",
+      "missingRateHeading": "These entries were not invoiced. Set a rate, then create the invoice again.",
       "missingRateDraftExists": "The time entries below have no hourly rate, so they are not on the draft. Set a rate first. Then delete the draft and create the invoice again, or issue the draft and create a second invoice for the rest.",
       "heldForHourBlock_one": "{{count}} time entry ({{hours}} hours) is held for this organization's block hours and will be billed when the block period closes.",
       "heldForHourBlock_other": "{{count}} time entries ({{hours}} hours) are held for this organization's block hours and will be billed when the block period closes."
