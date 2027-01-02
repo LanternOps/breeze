@@ -21,6 +21,13 @@ const PLACES = [
   'remote/QuickSupportPage.tsx',
   'dnsSecurity/AddDnsIntegrationModal.tsx',
   'devices/time/FleetTimeSyncReport.tsx',
+  'tickets/CreateTicketPage.tsx',
+  'configurationPolicies/page/CopyPolicyDialog.tsx',
+  'configurationPolicies/page/PolicyCreateHeader.tsx',
+  'flows/FlowRunDialog.tsx',
+  'devices/DeviceGroupFormDialog.tsx',
+  'devices/ManualAssetModal.tsx',
+  'security/edr/EdrFilterBar.tsx',
 ];
 
 describe('an organization is chosen with OrgChoice', () => {
