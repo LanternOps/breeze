@@ -7,6 +7,7 @@ import { formatDateTime } from '@/lib/dateTimeFormat';
 import { parseHashGrammar, writeHashKeys } from '@/lib/hashParams';
 import { replaceUrl } from '@/lib/replaceUrl';
 import { useHashState } from '@/lib/useHashState';
+import { wasReplaced } from '../../hooks/requestLimit';
 import { Drawer } from '../shared/Drawer';
 import { ENTITY_LINK_CLASS } from '../shared/EntityLink';
 import { FilterBar } from '../shared/filter/FilterBar';
@@ -103,7 +104,7 @@ export default function PatchInstallHistory({ deviceId }: PatchInstallHistoryPro
       }
       return page;
     } catch (err) {
-      if (!signal.aborted) {
+      if (!wasReplaced(signal)) {
         const refused = isRefresh && loadErrorFromThrown(err)?.kind === 'forbidden';
         if (refused) setRefusals((n) => n + 1);
         // A failed refresh leaves the rows on screen; any other failure takes their place.
@@ -116,7 +117,7 @@ export default function PatchInstallHistory({ deviceId }: PatchInstallHistoryPro
       }
       throw err;
     } finally {
-      if (!signal.aborted) setReading(false);
+      if (!wasReplaced(signal)) setReading(false);
     }
   }, [deviceId]);
 

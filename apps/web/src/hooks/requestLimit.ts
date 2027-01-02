@@ -12,3 +12,10 @@ export async function withRequestLimit<T>(signal: AbortSignal, send: (signal: Ab
     request.settle();
   }
 }
+
+/**
+ * A newer read took the place of this one (or its page is gone), so its outcome is for nobody. Not
+ * plain `aborted`: a read that its limit ended is still the current one, and has to end as a failure.
+ */
+export const wasReplaced = (signal: AbortSignal): boolean =>
+  signal.aborted && (signal.reason as { name?: unknown } | undefined)?.name !== 'TimeoutError';

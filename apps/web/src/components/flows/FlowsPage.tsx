@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import type { FlowSummaryDto } from '@breeze/shared';
 import { useFlowsGate } from '../../stores/featuresStore';
+import { wasReplaced } from '../../hooks/requestLimit';
 import { useOrgScope, orgScopeKey } from '../../hooks/useOrgScope';
 import { keepHashAcrossOrgSwitch } from '../../lib/orgSwitch';
 import { FilterBar } from '../shared/filter';
@@ -120,7 +121,7 @@ export default function FlowsPage() {
         } catch (err) {
           if (typeof err === 'object' && err !== null && (err as { name?: unknown }).name === 'AbortError') throw err;
           // The error takes the old rows away as well.
-          if (!signal.aborted) showStatus(q.status);
+          if (!wasReplaced(signal)) showStatus(q.status);
           // A failed LIST is not "you have no flows", and a refusal is not a fault: say which.
           const failure = loadErrorFromThrown(err);
           throw failure && failure.kind !== 'forbidden' ? { ...failure, message: t('errors.loadFailed') } : failure;

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { formatDateTime } from "@/lib/dateTimeFormat";
+import { wasReplaced } from "../../hooks/requestLimit";
 import { fetchWithAuth } from "../../stores/auth";
 import { useOrgStore } from "../../stores/orgStore";
 import { useCloseWhenSiteLimited } from "../../lib/siteLimit";
@@ -110,7 +111,7 @@ export default function PeripheralActivityLog() {
       }
       return { rows: events, total };
     } catch (err) {
-      if (!signal.aborted) {
+      if (!wasReplaced(signal)) {
         const error = loadErrorFromThrown(err);
         const refusal = error?.kind === "forbidden";
         // A failed refresh leaves the rows on screen; a refusal and any other failure take their place.

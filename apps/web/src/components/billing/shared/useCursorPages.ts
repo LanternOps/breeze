@@ -24,10 +24,6 @@ interface Trail {
   places: Map<string, number>;
 }
 
-const abortIf = (signal: AbortSignal) => {
-  if (signal.aborted) throw new DOMException('The page is no longer wanted', 'AbortError');
-};
-
 /**
  * Numbered pages over GET /invoices, /quotes and /contracts, which only read
  * on from a row (`cursor`). The places already read are remembered, so the next
@@ -63,9 +59,9 @@ export function useCursorPages<Row extends { id: string }, P extends object>(
         const limit = Math.min(MAX_LIMIT, (at < start ? start : start + pageSize) - at);
         const cursor = trail.marks.get(at);
         const res = await readRef.current({ ...params, limit, ...(cursor ? { cursor } : {}), includeTotal: true }, signal);
-        abortIf(signal);
+        signal.throwIfAborted();
         const body = await readBody<{ data?: Row[]; total?: number } | null>(res);
-        abortIf(signal);
+        signal.throwIfAborted();
         if (!Array.isArray(body?.data)) throw new Error('billing list: the answer has no list');
         const total = body.total ?? null;
         if (at > 0 && !trusting && (total !== trail.total || body.data.some((row) => (trail.places.get(row.id) ?? at) < at))) return 'moved';

@@ -19,6 +19,7 @@ import { fetchWithAuth } from '@/stores/auth';
 import { runAction } from '@/lib/runAction';
 import { getSafeExternalHref } from '@/lib/safeHref';
 import { usePageHistory } from '@/lib/usePageHistory';
+import { wasReplaced } from '../../hooks/requestLimit';
 import { orgScopeKey, useOrgScope } from '../../hooks/useOrgScope';
 import { PlatformAdminOnly } from './PlatformAdminOnly';
 import ThirdPartyCatalogEditor, { type CatalogEditorInitial } from './ThirdPartyCatalogEditor';
@@ -232,7 +233,7 @@ export default function ThirdPartyCatalog() {
       return page;
     } catch (err) {
       const failure = loadErrorFromThrown(err);
-      if (!signal.aborted) {
+      if (!wasReplaced(signal)) {
         // The endpoint is for platform admins end to end
         // (`apps/api/src/routes/thirdPartyCatalog/list.ts`), so any 403 is that
         // denial, whatever its text. (#721 Case 1)
@@ -246,7 +247,7 @@ export default function ThirdPartyCatalog() {
       }
       throw failure && { ...failure, message: failure.message || t('admin.thirdPartyCatalog.errors.load') };
     } finally {
-      if (!signal.aborted) setReading(false);
+      if (!wasReplaced(signal)) setReading(false);
     }
   }, [t, scope]);
 
