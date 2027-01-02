@@ -1730,7 +1730,9 @@
       "noPolicy": "Sin política (configuración manual)",
       "detectionClasses": "Clases de detección",
       "devices": "Dispositivos",
-      "devicesHelp": "Elige los dispositivos que quieres escanear."
+      "devicesHelp": "Elige los dispositivos que quieres escanear.",
+      "devicesChosen": "Dispositivos elegidos: {{chosen}} de {{max}} como máximo",
+      "devicesTooMany": "Dispositivos elegidos: {{chosen}}. Un escaneo admite {{max}} como máximo: quita {{over}} y escanéalos en otro."
     },
     "actions": {
       "creating": "Creando...",

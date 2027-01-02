@@ -1730,7 +1730,9 @@
       "noPolicy": "Sem política (configuração manual)",
       "detectionClasses": "Classes de detecção",
       "devices": "Dispositivos",
-      "devicesHelp": "Escolha os dispositivos a serem verificados."
+      "devicesHelp": "Escolha os dispositivos a serem verificados.",
+      "devicesChosen": "Dispositivos escolhidos: {{chosen}} de no máximo {{max}}",
+      "devicesTooMany": "Dispositivos escolhidos: {{chosen}}. Uma verificação aceita no máximo {{max}}: remova {{over}} e verifique-os em outra."
     },
     "actions": {
       "creating": "Criando...",

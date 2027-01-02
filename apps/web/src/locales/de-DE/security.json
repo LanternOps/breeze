@@ -1730,7 +1730,9 @@
       "noPolicy": "Keine Richtlinie (manuelle Konfiguration)",
       "detectionClasses": "Erkennungsklassen",
       "devices": "Geräte",
-      "devicesHelp": "Wählen Sie die zu scannenden Geräte aus."
+      "devicesHelp": "Wählen Sie die zu scannenden Geräte aus.",
+      "devicesChosen": "Gewählte Geräte: {{chosen}} von höchstens {{max}}",
+      "devicesTooMany": "Gewählte Geräte: {{chosen}}. Ein Scan nimmt höchstens {{max}}: Entfernen Sie {{over}} und scannen Sie diese in einem weiteren Scan."
     },
     "actions": {
       "creating": "Erstellen...",

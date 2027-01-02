@@ -1730,7 +1730,9 @@
       "noPolicy": "Nessun criterio (configurazione manuale)",
       "detectionClasses": "Classi di rilevamento",
       "devices": "Dispositivi",
-      "devicesHelp": "Scegli i dispositivi da analizzare."
+      "devicesHelp": "Scegli i dispositivi da analizzare.",
+      "devicesChosen": "Dispositivi scelti: {{chosen}} su un massimo di {{max}}",
+      "devicesTooMany": "Dispositivi scelti: {{chosen}}. Una scansione ne accetta al massimo {{max}}: togline {{over}} e analizzali in un'altra."
     },
     "actions": {
       "creating": "Creazione...",

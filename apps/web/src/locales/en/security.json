@@ -1730,7 +1730,9 @@
       "noPolicy": "No policy (manual config)",
       "detectionClasses": "Detection Classes",
       "devices": "Devices",
-      "devicesHelp": "Choose the devices to scan."
+      "devicesHelp": "Choose the devices to scan.",
+      "devicesChosen": "Devices chosen: {{chosen}} of at most {{max}}",
+      "devicesTooMany": "Devices chosen: {{chosen}}. One scan takes at most {{max}}: remove {{over}} and scan them in another one."
     },
     "actions": {
       "creating": "Creating...",
