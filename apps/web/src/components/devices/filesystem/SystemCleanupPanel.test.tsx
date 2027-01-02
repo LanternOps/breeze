@@ -63,6 +63,21 @@ function listFlow() {
 }
 
 describe('SystemCleanupPanel', () => {
+  it('keeps the focus on the button while it asks the device, and asks once for two presses', async () => {
+    listFlow();
+    render(<SystemCleanupPanel deviceId={DEVICE} />);
+    const check = screen.getByTestId('system-cleanup-check');
+    check.focus();
+    fireEvent.click(check);
+    expect(check).toBeEnabled();
+    expect(check).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(check);
+    await screen.findByText('Package manager cache');
+    await waitFor(() => expect(check).not.toHaveAttribute('aria-disabled'));
+    expect(check).toHaveFocus();
+    expect(fetchWithAuthMock.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
+  });
+
   it('shows heuristic estimates with their explanation instead of an upper-bound label', async () => {
     const estimateDetail = 'heuristic: DISM /AnalyzeComponentStore reports component-store overhead, which is not the same as what the cleanup frees';
     fetchWithAuthMock.mockImplementation((input, init) => {

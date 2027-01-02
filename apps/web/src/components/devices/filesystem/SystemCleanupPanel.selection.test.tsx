@@ -30,7 +30,7 @@ const ticked = () => LEAVES.filter((id) => (screen.queryByTestId(`system-cleanup
 
 async function readActions() {
   fireEvent.click(screen.getByTestId('system-cleanup-check'));
-  await waitFor(() => expect(screen.getByTestId('system-cleanup-check')).toBeEnabled());
+  await waitFor(() => expect(screen.getByTestId('system-cleanup-check')).not.toHaveAttribute('aria-disabled'));
 }
 
 async function runTicked(): Promise<string[]> {
