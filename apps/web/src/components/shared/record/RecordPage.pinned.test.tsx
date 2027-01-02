@@ -1,4 +1,6 @@
 /** What a document (invoice, quote) needs of the layout: a header that stays in view, and an editor that outlives its tab. */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { useEffect, useState } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -83,6 +85,16 @@ describe('a pinned header', () => {
     expect(block).not.toContainElement(screen.getByRole('tabpanel'));
     // Every line of it is taken from the document below: no card around it.
     expect(screen.getByTestId('doc-header')).not.toHaveClass('p-6');
+  });
+
+  it('reaches up no further than the distance below the notices of the frame, at any width', () => {
+    render(page({ pinned: true }));
+    // jsdom has no layout: `mb-4` under a notice (the line about MFA), so `-mt-4` here and no more from `md:` on.
+    const pulled = screen.getByTestId('doc-pinned').className.split(/\s+/).filter((name) => name.includes('-mt-'));
+    expect(pulled).toEqual(['-mt-4']);
+    for (const notice of ['auth/MfaPolicyOffBanner', 'auth/MfaEnrollmentGraceBanner', 'trust/TrustProbationBanner', 'devices/MigrationRequiredBanner']) {
+      expect(readFileSync(join(process.cwd(), `src/components/${notice}.tsx`), 'utf8'), notice).toMatch(/\bmb-4\b/);
+    }
   });
 
   it('is not there unless the page asks', () => {

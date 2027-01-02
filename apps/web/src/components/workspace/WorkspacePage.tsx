@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { usePermissions } from '@/lib/permissions';
 import { useHashState } from '@/lib/useHashState';
@@ -142,6 +142,11 @@ function useOpenPastConversation() {
   return { openPicker, picker };
 }
 
+/** The dock's 400px beside the padding that `<main>` has (`md:p-6`). */
+const ROOM_FOR_DOCK = 'lg:pr-[424px]';
+/** The room comes and goes as the dock slides. */
+const ROOM_SLIDES = ['transition-[padding]', 'duration-300'];
+
 export default function WorkspacePage() {
   const {
     tabs,
@@ -171,9 +176,18 @@ export default function WorkspacePage() {
   const activeTab = tabs.find((t) => t.id === activeTabId) ?? null;
   // #9840 W5: the right dock (Breeze AI, Help, Ticket reply) is `fixed right-0
   // w-[400px]` with no backdrop on lg+, so while it is open it covers the right end of the chat header
-  // ("Continue in side panel", "Create Ticket"). Reserve its width there; below
-  // lg it is an overlay with a backdrop and nothing shifts.
+  // ("Continue in side panel", "Create Ticket") and of the notices of the frame above it. Reserve its
+  // width in `<main>`, which holds both; below lg it is an overlay with a backdrop and nothing shifts.
   const dockOpen = useDockStore((s) => s.shown !== null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const main = rootRef.current?.closest('main');
+    main?.classList.add(...ROOM_SLIDES);
+    return () => main?.classList.remove(...ROOM_SLIDES, ROOM_FOR_DOCK);
+  }, [canUseAi]);
+  useLayoutEffect(() => {
+    rootRef.current?.closest('main')?.classList.toggle(ROOM_FOR_DOCK, dockOpen);
+  }, [dockOpen, canUseAi]);
   const { continueInPanel, replaceDialog } = useContinueInPanel();
   const { openPicker, picker } = useOpenPastConversation();
 
@@ -236,8 +250,9 @@ export default function WorkspacePage() {
 
   return (
     <div
+      ref={rootRef}
       data-testid="workspace-page"
-      className={`flex h-full flex-col bg-white transition-[padding] duration-300 dark:bg-gray-900${dockOpen ? ' lg:pr-[400px]' : ''}`}
+      className="flex h-full flex-col bg-white dark:bg-gray-900"
     >
       <WorkspaceSessionLink />
       {tabs.length > 0 ? (
