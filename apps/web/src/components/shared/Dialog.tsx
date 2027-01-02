@@ -37,22 +37,26 @@ const TYPED_IN = 'textarea,input:not([type="checkbox"],[type="radio"],[type="but
 /** `LoadingState` draws nothing for its first 300 ms: until then only the body that comes tells. */
 const BODY_COMES_MS = 1000;
 
+/** So much of a control that is high, such as a text area, is enough to be in view. */
+const IN_VIEW_PX = 48;
+
 /**
- * Whether a control ends below what can be seen of it before anything scrolls:
- * the window, or a part of the panel that scrolls by itself.
+ * Whether a control stands below what one sees before anything scrolls: the
+ * window, or a part of the panel that scrolls by itself.
  */
-function endsBelowView(control: HTMLElement, panel: HTMLElement): boolean {
+function standsBelowView(control: HTMLElement, panel: HTMLElement): boolean {
   const box = panel.getBoundingClientRect();
   // The panel opens a little smaller (`dialog-panel-in`): places are read as it will stand.
   const scale = box.height / panel.offsetHeight || 1;
   const middle = box.top + box.height / 2;
-  const endOf = (el: HTMLElement) => middle + (el.getBoundingClientRect().bottom - middle) / scale;
+  const asItWillStand = (y: number) => middle + (y - middle) / scale;
   let viewEnd = window.innerHeight;
   for (let el = control.parentElement; el && panel.contains(el); el = el.parentElement) {
-    if (/auto|scroll|hidden|clip/.test(getComputedStyle(el).overflowY)) viewEnd = Math.min(viewEnd, endOf(el));
+    if (/auto|scroll|hidden|clip/.test(getComputedStyle(el).overflowY)) viewEnd = Math.min(viewEnd, asItWillStand(el.getBoundingClientRect().bottom));
   }
+  const { top, bottom } = control.getBoundingClientRect();
   // Half a pixel is rounding.
-  return endOf(control) > viewEnd + 0.5;
+  return asItWillStand(Math.min(bottom, top + IN_VIEW_PX)) > viewEnd + 0.5;
 }
 
 /**
@@ -68,7 +72,7 @@ function placeFirstFocus(panel: HTMLElement): () => void {
   const toPanel = () => panel.focus({ preventScroll: true });
   const first = panel.querySelector<HTMLElement>(FOCUSABLE);
   const typedIn = first?.matches(TYPED_IN) ?? false;
-  if (!first || (!typedIn && panel.querySelector(LOADING)) || endsBelowView(first, panel)) {
+  if (!first || (!typedIn && panel.querySelector(LOADING)) || standsBelowView(first, panel)) {
     toPanel();
     return () => {};
   }

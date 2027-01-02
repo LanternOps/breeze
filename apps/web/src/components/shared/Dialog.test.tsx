@@ -279,6 +279,34 @@ describe('Dialog', () => {
       render(<Dialog open onClose={vi.fn()} title="Terms"><p>Long text</p>{control}</Dialog>);
       await frame();
       expect(screen.getByRole('dialog')).toHaveFocus();
+      await userEvent.tab();
+      expect(screen.getByTestId('first')).toHaveFocus();
+    });
+
+    it('a high field that begins in view has the focus as ever', async () => {
+      drawnAt({ first: [window.innerHeight - 100, window.innerHeight + 200] });
+      render(<Dialog open onClose={vi.fn()} title="Note"><textarea data-testid="first" /></Dialog>);
+      await frame();
+      expect(screen.getByTestId('first')).toHaveFocus();
+    });
+
+    // `dialog-panel-in` begins at 95 %: in the first frame the button is still drawn inside the window.
+    it('below the window once the panel has its full size: the panel has the focus', async () => {
+      const height = window.innerHeight * 2;
+      vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(height);
+      // Around the middle of a panel that ends with the window: 20 px too far down, drawn smaller.
+      const top = -window.innerHeight, middle = top + height / 2;
+      const drawn = (y: number) => middle + (y - middle) * 0.95;
+      const end = window.innerHeight + 20;
+      expect(drawn(end)).toBeLessThan(window.innerHeight);
+      const places = { first: [drawn(end - 30), drawn(end)] } as Record<string, [number, number]>;
+      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+        const [from, to] = this.getAttribute('role') === 'dialog' ? [drawn(top), drawn(top + height)] : places[this.dataset.testid ?? ''] ?? [0, 0];
+        return { top: from, bottom: to, left: 0, right: 0, width: 0, height: to - from, x: 0, y: from, toJSON: () => ({}) } as DOMRect;
+      });
+      render(<Dialog open onClose={vi.fn()} title="Terms"><p>Long text</p><button type="button" data-testid="first">Accept</button></Dialog>);
+      await frame();
+      expect(screen.getByRole('dialog')).toHaveFocus();
     });
 
     it('below the part that scrolls in the window: the panel has the focus', async () => {
