@@ -19,7 +19,7 @@ import { eq, sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { Hono } from 'hono';
 import { withSystemDbAccessContext, db } from '../../db';
-import { deviceCommands, devices, orgMergeEvents } from '../../db/schema';
+import { deviceCommands, devices, orgMergeEvents, scripts } from '../../db/schema';
 import { authMiddleware } from '../../middleware/auth';
 import { deviceRoutes } from '../../routes/devices';
 import { moveOrgRoutes } from '../../routes/devices/moveOrg';
@@ -373,6 +373,37 @@ describe('device command history is scoped to the current organization', () => {
       expect(row).toMatchObject({ payload: { parameters: { path: 'C:/Temp' } }, result: { exitCode: 3, error: 'boom' } });
       expect(row.result.stdout).toContain('omitted');
     }
+  });
+
+  it('the list names a queued script only for a person who may read scripts and can see that script', async () => {
+    const f = await seed();
+    const app = buildApp();
+    const insertScript = async (name: string, owner: { orgId?: string; partnerId?: string }): Promise<string> => {
+      const [row] = await getTestDb()
+        .insert(scripts)
+        .values({ name, osTypes: ['windows'], language: 'powershell', content: 'exit 0', ...owner })
+        .returning({ id: scripts.id });
+      return row!.id;
+    };
+    const own = await insertScript('Clean temp files', { orgId: f.sourceOrg.id });
+    const shared = await insertScript('Collect logs', { partnerId: f.partner.id });
+    const foreign = await insertScript('Of another organization', { orgId: f.targetOrg.id });
+    const queue = (scriptId: string) => insertCommand(f.deviceId, {
+      type: 'script', status: 'pending', completedAt: null, result: null, submittedOrgId: f.sourceOrg.id, payload: { scriptId, executionId: randomUUID() },
+    });
+    const ids = { own: await queue(own), shared: await queue(shared), foreign: await queue(foreign), gone: await queue(randomUUID()), noId: await queue('none') };
+    const names = async (token: string) => {
+      const res = await app.request(`/devices/${f.deviceId}/commands?status=pending`, { headers: { Authorization: `Bearer ${token}` } });
+      expect(res.status, await res.clone().text()).toBe(200);
+      const { data } = (await res.json()) as { data: Array<{ id: string; scriptName?: string }> };
+      const byId = new Map(data.map((row) => [row.id, row.scriptName]));
+      return Object.fromEntries(Object.entries(ids).map(([key, id]) => [key, byId.get(id)]));
+    };
+
+    const reader = await orgUserToken(f.partner.id, f.sourceOrg.id, [...READ_AND_EXECUTE, { resource: 'scripts', action: 'read' }]);
+    expect(await names(reader)).toEqual({ own: 'Clean temp files', shared: 'Collect logs', foreign: undefined, gone: undefined, noId: undefined });
+    const limited = await orgUserToken(f.partner.id, f.sourceOrg.id);
+    expect(await names(limited)).toEqual({ own: undefined, shared: undefined, foreign: undefined, gone: undefined, noId: undefined });
   });
 
   it('the last-scan summary, mark-failed and the cleanup catalogue poll follow the same rule', async () => {

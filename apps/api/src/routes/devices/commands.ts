@@ -2,10 +2,10 @@ import { Hono } from 'hono';
 import type { Context, MiddlewareHandler, Next } from 'hono';
 import { zValidator } from '../../lib/validation';
 import { z } from 'zod';
-import { eq, gt, sql, desc, and, isNull, or } from 'drizzle-orm';
+import { eq, gt, sql, desc, and, inArray, isNull, or } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { db, runAfterDbContextCommit } from '../../db';
-import { deviceCommands, devices } from '../../db/schema';
+import { deviceCommands, devices, scripts } from '../../db/schema';
 import { authMiddleware, requireInteractiveSession, requireMfa, requireScope, requirePermission, withAuthDbAccessContext, dbAccessContextFromAuth, type AuthContext } from '../../middleware/auth';
 import { lockOfflinePolicy, lockRefusal, type LockRefusalCode } from '../../services/deviceLock';
 import type { LockSkipReason } from '@breeze/shared';
@@ -40,6 +40,7 @@ import { cancelledCommandError } from '../../services/commandCancelMessage';
 import { applyAutomationActionTerminal } from '../../services/automationActionResults';
 import { SERVER_TIMEOUT_RESULT_STATUS } from '../../services/commandResultAcceptance';
 import { captureException } from '../../services/sentry';
+import { PG_UUID_REGEX } from '../../utils/uuid';
 import { isNetworkIsolationCommand, USE_NETWORK_ISOLATION_ROUTES } from '../../services/networkIsolation/bypass';
 import { wakeFailureStatus } from '../../services/wakeFailureStatus';
 import {
@@ -1143,6 +1144,21 @@ function callerCanReadScripts(c: Context): boolean {
   return !!permissions && hasPermission(permissions, PERMISSIONS.SCRIPTS_READ.resource, PERMISSIONS.SCRIPTS_READ.action);
 }
 
+/** The library script a command runs; null for any other command, and for a text that is not an id. */
+function commandScriptId(command: { type: string; payload: unknown }): string | null {
+  if (command.type !== 'script') return null;
+  const id = (command.payload as { scriptId?: unknown } | null)?.scriptId;
+  return typeof id === 'string' && PG_UUID_REGEX.test(id) ? id.toLowerCase() : null;
+}
+
+/** The names of the scripts these commands run, by script id, in one read. A script the caller cannot see has none. */
+async function readScriptNames(commands: Array<{ type: string; payload: unknown }>): Promise<Map<string, string>> {
+  const ids = [...new Set(commands.map(commandScriptId).filter((id) => id !== null))];
+  if (ids.length === 0) return new Map();
+  const rows = await db.select({ id: scripts.id, name: scripts.name }).from(scripts).where(inArray(scripts.id, ids));
+  return new Map(rows.map((row) => [row.id, row.name]));
+}
+
 // GET /devices/:id/commands - Get command history
 commandsRoutes.get(
   '/:id/commands',
@@ -1190,8 +1206,15 @@ commandsRoutes.get(
       .offset(pagination.offset);
 
     const canReadScripts = callerCanReadScripts(c);
+    const scriptNames = canReadScripts ? await readScriptNames(commands) : new Map<string, string>();
     return c.json({
-      data: commands.map((command) => sanitizeCommandForHistory(command, { canReadScripts })),
+      data: commands.map((command) => {
+        const scriptName = scriptNames.get(commandScriptId(command) ?? '');
+        return {
+          ...sanitizeCommandForHistory(command, { canReadScripts }),
+          ...(scriptName === undefined ? {} : { scriptName }),
+        };
+      }),
       pagination: {
         page: pagination.page,
         limit: pagination.limit,
