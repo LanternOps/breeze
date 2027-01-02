@@ -375,10 +375,10 @@ function DeviceSetEditorSummary({ line, quoteId, editable, onEdit }: {
     <div className="mt-1 space-y-1 text-xs text-muted-foreground" data-testid={`quote-line-device-set-summary-${line.id}`}>
       <div className="flex flex-wrap items-center gap-2">
         <span>{t('quotes.editor.deviceSet.autoSummary', { count: formatQuantity(line.quantity), set: noun })}</span>
-        {drifted && <span className="rounded-full bg-warning/15 px-2 py-0.5 text-warning-foreground" data-testid={`quote-line-device-set-drift-${line.id}`}>{t('quotes.editor.deviceSet.driftChip', { stored: formatQuantity(line.quantity), live: live.billed })}</span>}
+        {drifted && <span className="rounded-full bg-warning/15 px-2 py-0.5 text-warning-ink" data-testid={`quote-line-device-set-drift-${line.id}`}>{t('quotes.editor.deviceSet.driftChip', { stored: formatQuantity(line.quantity), live: live.billed })}</span>}
         {(drifted || estimateFailed) && editable && <button type="button" onClick={() => void refreshCounts()} className="font-medium text-primary hover:underline" data-testid={`quote-line-device-set-refresh-${line.id}`}>{t('quotes.editor.deviceSet.refresh')}</button>}
       </div>
-      {estimateFailed && <p role="alert" className="text-warning-foreground" data-testid={`quote-line-device-set-estimate-error-${line.id}`}>{t('quotes.editor.deviceSet.estimateError')}</p>}
+      {estimateFailed && <p role="alert" className="text-warning-foreground dark:text-warning" data-testid={`quote-line-device-set-estimate-error-${line.id}`}>{t('quotes.editor.deviceSet.estimateError')}</p>}
       {editable && pickerList?.status === 'error' && (
         <ReadFailed
           testId={`quote-line-device-set-picker-error-${line.id}`}
@@ -386,8 +386,8 @@ function DeviceSetEditorSummary({ line, quoteId, editable, onEdit }: {
           onRetry={pickerList.retry}
         />
       )}
-      {line.descriptorUnresolved && line.contractLineType === 'per_device_group' && <p className="text-warning-foreground" data-testid={`quote-line-device-set-orphan-${line.id}`}>{t('quotes.editor.deviceSet.groupDeleted', { name: line.deviceGroupName ?? '' })}</p>}
-      {line.descriptorUnresolved && line.contractLineType !== 'per_device_group' && <p className="text-warning-foreground" data-testid={`quote-line-device-set-orphan-${line.id}`}>{t('quotes.editor.deviceSet.siteDeleted', { name: line.siteName ?? '' })}</p>}
+      {line.descriptorUnresolved && line.contractLineType === 'per_device_group' && <p className="text-warning-foreground dark:text-warning" data-testid={`quote-line-device-set-orphan-${line.id}`}>{t('quotes.editor.deviceSet.groupDeleted', { name: line.deviceGroupName ?? '' })}</p>}
+      {line.descriptorUnresolved && line.contractLineType !== 'per_device_group' && <p className="text-warning-foreground dark:text-warning" data-testid={`quote-line-device-set-orphan-${line.id}`}>{t('quotes.editor.deviceSet.siteDeleted', { name: line.siteName ?? '' })}</p>}
       <p>{t('quotes.editor.deviceSet.typeLocked')}</p>
       {editable && line.contractLineType === 'per_device_group' && (
         <label className="block">{t('quotes.editor.deviceSet.groupLabel')}

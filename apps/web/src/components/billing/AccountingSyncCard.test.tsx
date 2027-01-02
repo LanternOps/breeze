@@ -6,6 +6,7 @@ import AccountingSyncCard from './AccountingSyncCard';
 import type { AccountingPushQuestion } from '@breeze/shared';
 import type { AccountingSyncSummary, InvoiceStatus } from './invoiceTypes';
 import { fetchWithAuth } from '../../stores/auth';
+import { expectReadable } from '../../testUtils/themeContrast';
 
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
@@ -38,6 +39,22 @@ describe('AccountingSyncCard', () => {
     );
     expect(screen.queryByTestId('invoice-detail-accounting-sync')).not.toBeInTheDocument();
     expect(container).toBeEmptyDOMElement();
+  });
+
+  describe('is readable in light and dark mode', () => {
+    it.each(['pending', 'synced', 'synced_with_tax_variance', 'error'] as const)('when it is %s', (syncStatus) => {
+      render(
+        <AccountingSyncCard provider="quickbooks" invoiceId="inv-1" sync={sync({ syncStatus, lastError: 'Customer not found' })} invoiceStatus="paid" canPush onChanged={vi.fn()} />,
+      );
+      const pill = screen.getByTestId('invoice-accounting-sync-status');
+      // A palette fill of light mode stays a bright patch on a dark card.
+      expect(pill.className).not.toMatch(/\bbg-[a-z]+-50\b/);
+      expectReadable('status', pill.className, [], ['card']);
+      for (const id of ['invoice-accounting-sync-error', 'invoice-accounting-sync-variance']) {
+        const text = screen.queryByTestId(id);
+        if (text) expectReadable(id, text.className, [], ['card']);
+      }
+    });
   });
 
   // "Invoice push" on "Manual": an invoice that was never pushed has no row at all.
