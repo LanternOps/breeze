@@ -114,6 +114,8 @@ export function _resetToastQueueForTests() {
 /** Goes to the newest message with a button, and again to the one before it. */
 const TOAST_KEY = 'F8';
 const PLAIN_MS = 5000;
+/** A message and its action of up to this many letters together stand side by side, in two lines at most. */
+const ONE_ROW_CHARS = 50;
 
 /** A toast on the page. */
 interface ShownToast extends ToastData {
@@ -218,8 +220,8 @@ function ToastItem({ toast, order, onClose, onPressed, onLeaveWithFocus }: Toast
       {toast.action.label}
     </button>
   );
-  // Beside a detail the button would leave the text a narrow column.
-  const actionUnderText = Boolean(toast.detail);
+  // Beside a detail or a long message the button would leave the text a narrow column.
+  const actionUnderText = Boolean(toast.detail) || toast.message.length + (toast.action?.label.length ?? 0) > ONE_ROW_CHARS;
 
   return (
     <div
