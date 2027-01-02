@@ -138,7 +138,8 @@ describe('the dashboard of a person whose role opens none of its cards (#14905)'
   it('has the entries of the menu that a switch of the partner or an extension adds', async () => {
     navigation.links = [{ name: 'Field notes', href: '/extensions/field-notes/list' }];
     serve({ '/orgs/partners/me': () => answer({ aiForOfficeEnabled: true }) });
-    signIn(BILLING);
+    // The entry also asks for the right to read organizations.
+    signIn([...BILLING, ...grant('organizations:read')]);
     useAuthStore.setState({ tokens: { accessToken: `x.${btoa(JSON.stringify({ scope: 'partner' }))}.x` } as never });
     render(<DashboardPage />);
     const state = within(await screen.findByTestId('dashboard-no-cards'));
